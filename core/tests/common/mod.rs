@@ -3,6 +3,7 @@
 
 #![allow(dead_code)]
 
+pub mod key_flow_fake;
 pub mod zurich;
 
 use std::env;

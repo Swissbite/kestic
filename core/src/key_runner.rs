@@ -9,7 +9,7 @@
 
 use crate::backend_credentials::BackendCredentials;
 use crate::child_guard::ChildGuard;
-use crate::restic::{ResticCommandSpec, apply_backend_env, quote_shell, send_sigkill_to_group};
+use crate::restic::{ResticCommandSpec, apply_backend_env, quote_shell};
 use crate::watchdog::{SharedChild, Watchdog, wait_shared};
 use std::ffi::OsString;
 use std::io::Read;
@@ -149,8 +149,14 @@ pub(crate) fn run_step(
     guard.mark_waited();
     let timed_out = watchdog.stop();
     if timed_out {
-        // restic is reaped; anything of its group that is still alive goes too.
-        send_sigkill_to_group(pid);
+        // restic is reaped; anything of its group that is still alive goes too. A group without
+        // members is fine.
+        if let Some(group) = i32::try_from(pid)
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+        {
+            let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+        }
     }
     Ok(StepOutput {
         exit_code: status.code(),

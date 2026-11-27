@@ -621,7 +621,7 @@ impl<'a> KeyFlow<'a> {
         let Some(entry) = fresh.get(target) else {
             return refuse(RemovalRefusal::NotListed);
         };
-        if entry.current {
+        if entry.current || self.list_stored(KeyStep::RemoveKey)?.current().id == target {
             return refuse(RemovalRefusal::CurrentKey);
         }
         let must_stay = staying
