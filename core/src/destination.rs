@@ -15,16 +15,15 @@ use crate::restic::{
     SECRET_KIND_REPO,
 };
 use crate::secrets::{SecretError, SecretStore, SecretValue};
-use crate::sync::LockUnpoisoned;
+use crate::watchdog::{SharedChild, Watchdog, signal_if_running, wait_shared, wait_try};
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use thiserror::Error;
@@ -730,7 +729,7 @@ fn execute_probe_command(
         (started.stdout.take(), started.stderr.take())
     };
     let child: SharedChild = guard.shared();
-    let watchdog = timeout.map(|limit| Watchdog::start(Arc::clone(&child), limit));
+    let watchdog = timeout.map(|limit| Watchdog::start(Arc::clone(&child), limit, KILL_GRACE));
     let stdout_reader = stdout.map(|mut out| {
         thread::spawn(move || {
             let mut buf = Vec::new();
@@ -917,87 +916,6 @@ fn rclone_failure(
 
 /// How long a process stopped with SIGTERM gets to end before SIGKILL.
 const KILL_GRACE: Duration = Duration::from_secs(2);
-
-/// A child process that the reading thread and the [`Watchdog`] share: it is reaped and signalled
-/// only under the lock, so a signal never reaches a process ID that was reaped and reused.
-type SharedChild = Arc<Mutex<Child>>;
-
-/// Sends `signal` to `child` and its children unless it has already ended (and been reaped);
-/// returns whether it was sent.
-fn signal_if_running(child: &SharedChild, signal: fn(u32)) -> bool {
-    let mut guard = child.lock_unpoisoned();
-    let running = matches!(guard.try_wait(), Ok(None));
-    if running {
-        signal(guard.id());
-    }
-    running
-}
-
-/// The exit status of `child` if it has ended (reaping it).
-fn wait_try(child: &SharedChild) -> Option<std::process::ExitStatus> {
-    child.lock_unpoisoned().try_wait().ok().flatten()
-}
-
-/// Waits for `child` to end without holding the lock, so the watchdog can still stop it.
-fn wait_shared(child: &SharedChild) -> std::io::Result<std::process::ExitStatus> {
-    loop {
-        if let Some(status) = child.lock_unpoisoned().try_wait()? {
-            return Ok(status);
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-}
-
-/// Stops a process tree with `SIGTERM` after a time limit, and with `SIGKILL` when it ignores
-/// that, unless [`Watchdog::stop`] comes first.
-struct Watchdog {
-    done: mpsc::Sender<()>,
-    /// The time limit has passed.
-    fired: Arc<AtomicBool>,
-    /// The process was still running at the time limit and was told to stop.
-    stopped: Arc<AtomicBool>,
-    thread: thread::JoinHandle<()>,
-}
-
-impl Watchdog {
-    fn start(child: SharedChild, limit: Duration) -> Self {
-        let (done, done_rx) = mpsc::channel::<()>();
-        let fired = Arc::new(AtomicBool::new(false));
-        let stopped = Arc::new(AtomicBool::new(false));
-        let (fired_flag, stopped_flag) = (Arc::clone(&fired), Arc::clone(&stopped));
-        let thread = thread::spawn(move || {
-            if done_rx.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout) {
-                let signalled = signal_if_running(&child, crate::restic::send_sigterm_to_group);
-                stopped_flag.store(signalled, Ordering::SeqCst);
-                fired_flag.store(true, Ordering::SeqCst);
-                // A backend that ignores SIGTERM must not keep the check waiting.
-                if signalled
-                    && done_rx.recv_timeout(KILL_GRACE) == Err(mpsc::RecvTimeoutError::Timeout)
-                {
-                    signal_if_running(&child, crate::restic::send_sigkill_to_group);
-                }
-            }
-        });
-        Self {
-            done,
-            fired,
-            stopped,
-            thread,
-        }
-    }
-
-    /// Whether the time limit has passed and the process was told to stop.
-    fn has_fired(&self) -> bool {
-        self.fired.load(Ordering::SeqCst)
-    }
-
-    /// Stops the watchdog; returns whether it had to stop the process at the time limit.
-    fn stop(self) -> bool {
-        let _ = self.done.send(());
-        let _ = self.thread.join();
-        self.stopped.load(Ordering::SeqCst)
-    }
-}
 
 /// Whether `error` (from [`conclusive_retry_error`]) says the server could not be reached, as
 /// opposed to a refused login or a missing repository.

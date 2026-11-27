@@ -821,7 +821,7 @@ pub fn parse_recorded_invocation(executable: &str, args: &[String]) -> RecordedI
     }
 }
 
-fn quote_shell(raw: &str) -> String {
+pub(crate) fn quote_shell(raw: &str) -> String {
     // `try_quote` refuses a NUL byte; single quotes with every `'` escaped keep the rest inert.
     shlex::try_quote(raw).map_or_else(
         |_| format!("'{}'", raw.replace('\'', "'\\''")),
