@@ -18,6 +18,7 @@ pub mod destination_types;
 pub mod excludes;
 pub mod generic;
 pub mod history;
+pub mod key_files;
 pub mod key_list;
 pub mod known_hosts;
 pub mod local_path;
