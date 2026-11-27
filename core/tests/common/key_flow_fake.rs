@@ -303,14 +303,11 @@ impl FakeRig {
             .filter(|v| v["event"] == "start")
             .map(|v| Call {
                 cmd: v["cmd"].as_str().unwrap_or_default().to_owned(),
-                argv: v["argv"]
-                    .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|x| x.as_str().map(str::to_owned))
-                            .collect()
-                    })
-                    .unwrap_or_default(),
+                argv: v["argv"].as_array().map_or_else(Vec::new, |a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_owned))
+                        .collect()
+                }),
                 env: v["env"].as_object().cloned().unwrap_or_default(),
                 pid: u32::try_from(v["pid"].as_u64().unwrap_or_default()).unwrap_or_default(),
                 t: v["t"].as_f64().unwrap_or_default(),
@@ -325,8 +322,7 @@ impl FakeRig {
     /// Files left in the password directory.
     pub fn password_files(&self) -> Vec<PathBuf> {
         fs::read_dir(self.runtime.join("kestic/pw"))
-            .map(|d| d.flatten().map(|e| e.path()).collect())
-            .unwrap_or_default()
+            .map_or_else(|_| Vec::new(), |d| d.flatten().map(|e| e.path()).collect())
     }
 
     pub fn record_exists(&self) -> bool {
