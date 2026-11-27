@@ -79,6 +79,7 @@ pub enum KesticDbusError {
     HostKeyChanged(String),
     PreviewRequired(String),
     RestoreRunning(String),
+    KeyFlowFailed(String),
     Internal(String),
 }
 
@@ -103,6 +104,7 @@ impl KesticDbusError {
             Self::HostKeyChanged(_) => ServiceErrorCode::HostKeyChanged,
             Self::PreviewRequired(_) => ServiceErrorCode::PreviewRequired,
             Self::RestoreRunning(_) => ServiceErrorCode::RestoreRunning,
+            Self::KeyFlowFailed(_) => ServiceErrorCode::KeyFlowFailed,
             Self::Internal(_) => ServiceErrorCode::Internal,
         }
     }

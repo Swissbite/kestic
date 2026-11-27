@@ -4601,3 +4601,6 @@ msgstr "Das von Kestic verwaltete restic wird nicht mehr verwendet."
 
 msgid "Delete"
 msgstr "Löschen"
+
+msgid "The keys of this destination could not be changed as planned."
+msgstr "Die Schlüssel dieses Ziels konnten nicht wie geplant geändert werden."

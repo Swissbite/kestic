@@ -1,0 +1,171 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The recovery kit of a destination: creating it through the key flow of `kestic-core`, and
+//! the key-flow files the daemon looks at when it starts.
+
+use super::error::KesticServiceErr;
+use super::state::DaemonCore;
+use crate::dbus_api::DaemonStateDto;
+use crate::tray::KesticTrayState;
+use kestic_core::key_files::KeyRuntimeDir;
+use kestic_core::key_flow::{KeyFlow, KeyFlowDeps, KeyFlowError, KeyFlowLimits};
+use kestic_core::model::{Destination, DestinationId};
+use kestic_core::provider::resolve_and_check;
+use kestic_core::recovery_kit::password_problem;
+use kestic_core::restic_gate::ResticBinaryGate;
+use kestic_core::secret_text::SecretText;
+use kestic_core::sync::LockUnpoisoned;
+use kestic_i18n::codes::KeyFlowCode;
+use std::sync::{Arc, Mutex};
+use zbus::Connection;
+
+/// The code and detail of a failed key flow, for the D-Bus error.
+pub(super) fn key_flow_err(err: KeyFlowError) -> KesticServiceErr {
+    let code = match &err {
+        KeyFlowError::RuntimeDir(_) => KeyFlowCode::RuntimeDirUnusable,
+        KeyFlowError::PasswordUnusable(_) => KeyFlowCode::PasswordUnusable,
+        KeyFlowError::PasswordInUse => KeyFlowCode::PasswordInUse,
+        KeyFlowError::NotConfirmed => {
+            return KesticServiceErr::InvalidInput(err.to_string());
+        }
+        KeyFlowError::StoredPasswordWrong => KeyFlowCode::StoredPasswordWrong,
+        KeyFlowError::NotAdded => KeyFlowCode::NotAdded,
+        KeyFlowError::Unverifiable { .. } => KeyFlowCode::Unverifiable,
+        KeyFlowError::ProofFailed => KeyFlowCode::ProofFailed,
+        KeyFlowError::SecretNotSecured(_) => KeyFlowCode::SecretNotSecured,
+        KeyFlowError::RemovalRefused(_) => KeyFlowCode::RemovalRefused,
+        KeyFlowError::NotRemoved => KeyFlowCode::NotRemoved,
+        KeyFlowError::StayingKeyLost => KeyFlowCode::StayingKeyLost,
+        KeyFlowError::Failed { .. } => KeyFlowCode::Failed,
+    };
+    KesticServiceErr::KeyFlowFailed(code, err.to_string())
+}
+
+/// Whether the key created for `original` may still be recorded: the destination exists and
+/// points at the same repository as when the flow started.
+pub(super) fn kit_still_applies(original: &Destination, current: Option<&Destination>) -> bool {
+    current.is_some_and(|d| d.kind == original.kind)
+}
+
+/// Creates the recovery kit of `dest_id` with `passphrase`, confirmed as stored safely: adds and
+/// proves the key, then records its ID, creation time and `user@host` with the destination.
+pub(crate) fn activate_recovery_kit_unlocked(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest_id: &str,
+    passphrase: SecretText,
+    stored_safely: bool,
+) -> Result<(Option<Connection>, DaemonStateDto, KesticTrayState), KesticServiceErr> {
+    let id =
+        DestinationId::parse(dest_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+    if !stored_safely {
+        return Err(KesticServiceErr::InvalidInput(
+            "the recovery kit must be confirmed as stored safely".to_owned(),
+        ));
+    }
+    if let Some(problem) = password_problem(&passphrase) {
+        return Err(KesticServiceErr::InvalidInput(format!(
+            "the passphrase cannot be used: {problem:?}"
+        )));
+    }
+    let mut run_lease = ResticBinaryGate::global().read();
+    let (dest, deps, _claim) = {
+        let mut guard = shared.lock_unpoisoned();
+        guard.refuse_while_restoring(&id)?;
+        let dest = guard
+            .config
+            .destination(&id)
+            .cloned()
+            .ok_or_else(|| KesticServiceErr::NotFound(dest_id.to_owned()))?;
+        let claim = guard.claim_destination(shared, &dest, false)?;
+        (dest, guard.restic_deps(), claim)
+    };
+    let resolved = resolve_and_check(&deps.provider).map_err(super::error::map_provider_err)?;
+    run_lease.bind(&resolved.binary);
+    let runtime_dir = KeyRuntimeDir::from_env().map_err(|e| key_flow_err(e.into()))?;
+    let flow = KeyFlow::new(
+        KeyFlowDeps {
+            resolved: &resolved,
+            kestic_binary: &deps.kestic_binary,
+            secret_store: deps.secret_store.as_ref(),
+            clock: deps.clock.as_ref(),
+            cache_dir: None,
+            runtime_dir,
+            limits: KeyFlowLimits::default(),
+        },
+        &dest,
+    )
+    .map_err(key_flow_err)?;
+    if let Some(kit) = &dest.recovery_kit_key_id {
+        let keys = flow.stored_keys().map_err(key_flow_err)?;
+        if keys.get(kit).is_some() {
+            return Err(KesticServiceErr::KeyFlowFailed(
+                KeyFlowCode::KitExists,
+                "the destination already has a recovery kit".to_owned(),
+            ));
+        }
+    }
+    let created = flow
+        .create_recovery_key(&passphrase, stored_safely)
+        .map_err(key_flow_err)?;
+    drop(passphrase);
+    {
+        let mut guard = shared.lock_unpoisoned();
+        if !kit_still_applies(&dest, guard.config.destination(&id)) {
+            return Err(KesticServiceErr::KeyFlowFailed(
+                KeyFlowCode::DestinationChanged,
+                "the destination was changed while the kit was created".to_owned(),
+            ));
+        }
+        let mut next = guard.config.clone();
+        if let Some(target) = next.destinations.iter_mut().find(|d| d.id == id) {
+            target.recovery_kit_key_id = Some(created.entry.id.clone());
+            target.recovery_kit_created = Some(created.entry.created.clone());
+            target.recovery_kit_user_host = Some(created.entry.user_host());
+            target.recovery_kit_pending_removal = None;
+        }
+        guard.persist_config(next)?;
+    }
+    // The key is recorded; a failure to delete the record only leaves a notice for the next
+    // start, which drops records whose key is the recorded kit.
+    if let Err(e) = flow.finish() {
+        eprintln!("kestic-daemon: could not remove the key flow record: {e}");
+    }
+    let guard = shared.lock_unpoisoned();
+    let (state_dto, tray_state) = guard.build_state_and_tray();
+    Ok((guard.conn.clone(), state_dto, tray_state))
+}
+
+/// At start: reads the records of key flows a previous daemon did not finish, then removes the
+/// password files of processes that no longer run. A record whose key is the destination's
+/// recorded kit belongs to a flow that only missed its last step and is dropped.
+pub(crate) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
+    let Ok(dir) = KeyRuntimeDir::from_env() else {
+        return;
+    };
+    let config = shared.lock_unpoisoned().config.clone();
+    for found in dir.read_records() {
+        let record = found.record.as_ref();
+        if record.is_some_and(kestic_core::key_files::FlowRecord::owner_runs) {
+            continue;
+        }
+        let kit = config
+            .destination(&found.destination)
+            .and_then(|d| d.recovery_kit_key_id.as_deref());
+        let finished = record
+            .and_then(|r| r.new_id.as_deref())
+            .is_some_and(|new_id| Some(new_id) == kit);
+        if finished {
+            let _ = dir.remove_record(&found.destination);
+            continue;
+        }
+        eprintln!(
+            "kestic-daemon: a key flow on destination {} was interrupted; its recovery kit is possibly not active",
+            found.destination.as_str()
+        );
+    }
+    let removed = dir.remove_orphaned_password_files();
+    if removed > 0 {
+        eprintln!("kestic-daemon: removed {removed} password file(s) of an earlier daemon");
+    }
+}

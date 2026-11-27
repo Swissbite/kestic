@@ -571,6 +571,9 @@ impl ServiceErrorCode {
             Self::PreviewRequired => {
                 i18n_noop("Check the preview again before restoring; it is missing or outdated.")
             }
+            Self::KeyFlowFailed => {
+                i18n_noop("The keys of this destination could not be changed as planned.")
+            }
             Self::RestoreRunning => {
                 i18n_noop("A restore from this destination is running or waiting.")
             }

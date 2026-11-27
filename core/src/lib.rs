@@ -28,6 +28,7 @@ pub mod maintenance;
 pub mod migrations;
 pub mod model;
 pub mod mount;
+pub mod process_hardening;
 pub mod provider;
 pub mod query_list;
 pub mod recovery_kit;

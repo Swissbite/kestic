@@ -523,11 +523,11 @@ fn save_update(
     let mut updated = updated;
     let current = &guard.config.destinations[idx];
     updated.maintenance = current.maintenance.clone();
-    updated.recovery_kit_key_id = if accepted.new_repository {
-        None
+    if accepted.new_repository {
+        updated.clear_recovery_kit();
     } else {
-        current.recovery_kit_key_id.clone()
-    };
+        updated.take_recovery_kit_from(current);
+    }
     guard.refuse_while_restoring(&updated.id)?;
     guard.refuse_duplicate(&updated)?;
     let store = Arc::clone(&guard.secret_store);

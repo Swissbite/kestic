@@ -370,6 +370,11 @@ impl<'a> KeyFlow<'a> {
         }
     }
 
+    /// The key list as the stored password sees it.
+    pub fn stored_keys(&self) -> Result<KeyList, KeyFlowError> {
+        self.list_stored(KeyStep::ListKeys)
+    }
+
     /// Removes the flow record of this destination (end of a flow whose outcome is known).
     pub fn finish(&self) -> Result<(), KeyFlowError> {
         Ok(self.deps.runtime_dir.remove_record(&self.destination.id)?)

@@ -9,17 +9,18 @@ use crate::dbus_api::{
 use crate::monitors::list_known_networks;
 use crate::removable_drives::list_removable_drives;
 use crate::service::{
-    DaemonCore, add_destination_unlocked, add_exclude_rule_for_item_unlocked,
-    detect_source_unlocked, drain_queued_backups_async, format_exclude_rule_for_item,
-    get_run_detail_unlocked, list_backup_snapshots_unlocked, list_destination_snapshots_unlocked,
-    preview_destination_maintenance_unlocked, refresh_availability_unlocked,
-    refresh_probe_unlocked, remove_app_managed_restic, remove_destination_unlocked,
-    run_destination_maintenance_async, set_restic_provider_unlocked, start_all_backups_async,
-    start_backup_async, start_backup_dry_run_async, start_backup_override_async,
-    start_restic_install_async, start_restore_async, start_retention_preview_async,
-    start_snapshot_query_async, test_destination_connection_unlocked,
-    trigger_background_availability_probe, trust_host_key_unlocked, unlock_destination_async,
-    update_destination_password_unlocked, update_destination_unlocked,
+    DaemonCore, activate_recovery_kit_unlocked, add_destination_unlocked,
+    add_exclude_rule_for_item_unlocked, detect_source_unlocked, drain_queued_backups_async,
+    format_exclude_rule_for_item, get_run_detail_unlocked, list_backup_snapshots_unlocked,
+    list_destination_snapshots_unlocked, preview_destination_maintenance_unlocked,
+    refresh_availability_unlocked, refresh_probe_unlocked, remove_app_managed_restic,
+    remove_destination_unlocked, run_destination_maintenance_async, set_restic_provider_unlocked,
+    start_all_backups_async, start_backup_async, start_backup_dry_run_async,
+    start_backup_override_async, start_restic_install_async, start_restore_async,
+    start_retention_preview_async, start_snapshot_query_async,
+    test_destination_connection_unlocked, trigger_background_availability_probe,
+    trust_host_key_unlocked, unlock_destination_async, update_destination_password_unlocked,
+    update_destination_unlocked,
 };
 use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
 use crate::tray::KesticTrayState;
@@ -276,6 +277,25 @@ impl KesticDbusV1Service {
         self.sync_tray_and_emit(conn_opt.as_ref(), &state_dto, tray_state)
             .await;
         serde_json::to_string(&result).map_err(|e| KesticDbusError::Internal(e.to_string()))
+    }
+
+    /// Creates the recovery kit of a destination; the GUI generated `passphrase` and the user
+    /// confirmed the kit as stored safely. The passphrase leaves the daemon with this call.
+    #[zbus(name = "ActivateRecoveryKit")]
+    async fn activate_recovery_kit(
+        &self,
+        dest_id: &str,
+        passphrase: String,
+        stored_safely: bool,
+    ) -> Result<(), KesticDbusError> {
+        let id = dest_id.to_string();
+        let secret = kestic_core::secret_text::SecretText::from_string(passphrase);
+        let (conn_opt, state_dto, tray_state) = self
+            .blocking(move |core| activate_recovery_kit_unlocked(core, &id, secret, stored_safely))
+            .await??;
+        self.sync_tray_and_emit(conn_opt.as_ref(), &state_dto, tray_state)
+            .await;
+        Ok(())
     }
 
     #[zbus(name = "UpdateDestinationPassword")]
