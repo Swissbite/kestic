@@ -169,3 +169,37 @@ pub(crate) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
         eprintln!("kestic-daemon: removed {removed} password file(s) of an earlier daemon");
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kestic_core::model::DestinationKind;
+
+    /// AC-M6-02-10: the key of a flow is recorded only for the destination and repository it was
+    /// created on: not after the destination was removed or pointed at another repository.
+    #[test]
+    fn ac_m6_02_10_destination_changes_during_flow() {
+        let original = Destination::new(
+            "Repo",
+            DestinationKind::Local {
+                path: "/backups/a".into(),
+            },
+        )
+        .expect("destination");
+        let mut renamed = original.clone();
+        renamed.name = "Renamed".to_owned();
+        let mut moved = original.clone();
+        moved.kind = DestinationKind::Local {
+            path: "/backups/b".into(),
+        };
+        assert!(
+            kit_still_applies(&original, Some(&renamed)),
+            "renamed: same repository"
+        );
+        assert!(
+            !kit_still_applies(&original, Some(&moved)),
+            "another repository"
+        );
+        assert!(!kit_still_applies(&original, None), "removed");
+    }
+}

@@ -224,13 +224,23 @@ Entscheid vom 2026-11-26 ([decisions.md](decisions.md)). Ein Fehler beim Ändern
 4. **Key-ID vor `key remove` prüfen:** Unmittelbar davor liest Kestic `restic key list` und vergleicht die ID und ihre Rolle; der Key, mit dem Kestic gerade auf das Repo zugreift, wird nie entfernt.
 5. **Letzter funktionierender Key:** Es bleibt immer mindestens ein Key übrig, der im selben Ablauf nachweislich funktioniert hat.
 
-Neue Passwörter erhält restic nur per `--new-password-file` (P37). Bei einem Fehler an irgendeinem Schritt bleiben alle bestehenden Keys unverändert, und Kestic meldet, was nicht geklappt hat. Der Meilenstein M6 hält vor diesem Pfad an ([milestones/m6-onboarding-und-sicherheit.md](milestones/m6-onboarding-und-sicherheit.md)).
+Neue Passwörter erhält restic nur per `--new-password-file` (P37).
+
+Umsetzung (Halt #242, Entscheide der Maintainer):
+
+- **Identität eines Keys:** `key list --key-hint <id>` mit einem Passwort markiert `<id>` genau dann als `current`, wenn dieser Key mit dem Passwort öffnet. Vor jedem `key add` darf kein Key das neue Passwort haben (`key list` mit ihm endet mit Exit 12). Danach ist jeder Key, der mit dem neuen Passwort öffnet, einer dieses Ablaufs.
+- **Abgleich nach jedem `key add`:** Nach jedem Versuch, auch einem gescheiterten oder beendeten, stellt Kestic fest, was restic gespeichert hat: Neue IDs gegenüber der Liste davor, die mit dem neuen Passwort öffnen, gehören dem Ablauf; Duplikate werden unter denselben Regeln entfernt; ein fremder neuer Key bleibt. Nur Exit 12 erlaubt einen weiteren Versuch; jede andere Antwort heisst «nicht prüfbar».
+- **Prüfung beim Entfernen:** `key remove` prüft im selben Aufruf erneut: `snapshots` mit jedem bleibenden Key (über `--key-hint`), eine frische `key list` mit voller 64-Hex-ID, Rolle (beim alten Recovery-Key `user@host` gleich und `created` plausibel: Abstand ein Vielfaches von 15 Minuten bis 14 Stunden), nie der Key des gespeicherten Passworts.
+- **Zeitlimits:** `key add` und `key remove` 5 Minuten, Prüfungen 2 Minuten (eigene Grenzen statt der 15 s der Verbindungsprüfung); danach SIGTERM an die Prozessgruppe, SIGKILL nach 5 s, dann der Abgleich.
+- **Umgebung:** Ein Schritt erhält genau eine Passwortquelle (`RESTIC_PASSWORD_COMMAND` oder `--password-file`); `RESTIC_PASSWORD*`, `RESTIC_KEY_HINT`, `RESTIC_FROM_*`, `RESTIC_REPOSITORY*`, `RESTIC_CACERT` und `RESTIC_TLS_CLIENT_CERT` des Aufrufers werden entfernt.
+- **Dateien:** Passwortdateien unter `$XDG_RUNTIME_DIR/kestic/pw/` (0700, Datei 0600, nie überschrieben, nach dem Schritt gelöscht), Ablauf-Datensätze ohne Secret unter `$XDG_RUNTIME_DIR/kestic/key-flows/`. Ohne nutzbares `$XDG_RUNTIME_DIR` läuft kein Schlüssel-Ablauf. Beim Start liest der Daemon zuerst die Datensätze und löscht dann Passwortdateien von Prozessen, die nicht mehr laufen.
+- **Speicher:** Passphrase und neue Passwörter liegen in einem Typ ohne `Debug`/`Display`/`Serialize`/`Clone`, der beim Freigeben mit `zeroize` überschrieben wird. Der Daemon ist nicht dumpbar (`PR_SET_DUMPABLE=0`, `RLIMIT_CORE=0`). Bei einem Fehler an irgendeinem Schritt bleiben alle bestehenden Keys unverändert, und Kestic meldet, was nicht geklappt hat. Der Meilenstein M6 hält vor diesem Pfad an ([milestones/m6-onboarding-und-sicherheit.md](milestones/m6-onboarding-und-sicherheit.md)).
 
 ## Bedrohungsmodell (F18)
 
 Gerüst; Ausarbeitung in M6-S08.
 
-- **Explizit akzeptiert:** Prozesse desselben Benutzers können Secrets lesen (Secret Service, `kestic secret get`, `/proc/<pid>/environ` für Backend-Credentials per Env, NFR-02).
+- **Explizit akzeptiert:** Prozesse desselben Benutzers können Secrets lesen (Secret Service, `kestic secret get`, `/proc/<pid>/environ` für Backend-Credentials per Env, NFR-02). Die Recovery-Passphrase liegt nur während eines Ablaufs im Daemon und geht einmal über den Session-D-Bus (sichtbar für Prozesse desselben Benutzers, etwa über einen D-Bus-Monitor, und im Speicher der GUI). Ein Backend kann das Schreiben eines beendeten `key add` noch nach dem Abgleich abschliessen; der späte Key erscheint dann als «nicht zugeordnet».
 - **Risiken mit Gegenmassnahme:**
   - Kit-Datei mit Recovery-Passphrase im Klartext → Hinweistext und Export nicht in eine Backup-Quelle (F8, FR-35).
   - Export-Script → enthält keine Secrets, fragt sie ab (`read -s`) (F16, FR-24).

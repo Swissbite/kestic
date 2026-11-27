@@ -195,6 +195,19 @@ impl KesticClient {
         self.with_proxy(async |p| p.update_destination_password(dest_id, new_password).await)
     }
 
+    /// Creates the recovery kit of `dest_id` with `passphrase` (`ActivateRecoveryKit`).
+    pub fn activate_recovery_kit(
+        &self,
+        dest_id: &str,
+        passphrase: &str,
+        stored_safely: bool,
+    ) -> zbus::Result<()> {
+        self.with_proxy(async |p| {
+            p.activate_recovery_kit(dest_id, passphrase, stored_safely)
+                .await
+        })
+    }
+
     pub fn trust_host_key(&self, host_key_id: &str) -> zbus::Result<()> {
         self.with_proxy(async |p| p.trust_host_key(host_key_id).await)
     }
