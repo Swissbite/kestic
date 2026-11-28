@@ -264,6 +264,12 @@ ColumnLayout {
         // The labels start at the left edge like the messages; Kirigami's FormLayout centres
         // its internal GridLayout (`children[0]`), so anchor it to the left edge instead.
         Layout.fillWidth: true
+        Binding {
+            when: form.editing
+            target: detailsForm
+            property: "wideMode"
+            value: false
+        }
         Component.onCompleted: {
             if (children.length > 0) {
                 children[0].anchors.horizontalCenter = undefined;
@@ -480,6 +486,7 @@ ColumnLayout {
 
             // Column labels over their fields.
             RowLayout {
+                Layout.fillWidth: true
                 Controls.Label {
                     text: Texts.label("name")
                     font: Kirigami.Theme.smallFont

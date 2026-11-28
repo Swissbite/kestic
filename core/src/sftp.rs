@@ -22,7 +22,7 @@ pub fn validate(host: &str, port: u16, user: &str, path: &str) -> Result<(), Mod
     let invalid = |msg: String| Err(ModelError::InvalidDestination(msg));
     if !is_valid_host(host) {
         return invalid(format!(
-            "invalid SFTP host '{}': a host name (letters, digits, dots, hyphens) or an IP address",
+            "invalid SFTP host ‘{}’: a host name (letters, digits, dots, hyphens) or an IP address",
             host.escape_default()
         ));
     }
@@ -34,7 +34,7 @@ pub fn validate(host: &str, port: u16, user: &str, path: &str) -> Result<(), Mod
     let user = user.trim();
     if !is_valid_user(user) {
         return invalid(format!(
-            "invalid SFTP user '{}': only letters, digits, '.', '_' and '-', not starting with '-'",
+            "invalid SFTP user ‘{}’: only letters, digits, ‘.’, ‘_’ and ‘-’, not starting with ‘-’",
             user.escape_default()
         ));
     }
@@ -54,7 +54,7 @@ pub fn check_path(path: &str) -> Result<(), ModelError> {
     // restic refuses a path starting with `~`: it would not be expanded on the server.
     if path.starts_with('~') {
         return invalid(
-            "SFTP path must not start with '~'; enter it relative to the home folder instead",
+            "SFTP path must not start with ‘~’; enter it relative to the home folder instead",
         );
     }
     Ok(())
@@ -196,7 +196,7 @@ pub enum KnownHostsPathError {
     /// ssh reads the path list as one quoted option line; a quote, backslash or control
     /// character in a path would change it.
     #[error(
-        "the path '{0}' contains a quote, backslash or control character, which ssh options cannot carry"
+        "the path ‘{0}’ contains a quote, backslash or control character, which ssh options cannot carry"
     )]
     Unquotable(String),
 }

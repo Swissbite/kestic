@@ -21,7 +21,10 @@ fn ascii_quoted(text: &str) -> Vec<String> {
             && chars.get(i + 1).is_some_and(|c| !c.is_whitespace());
         if opens {
             let close = (i + 1..chars.len()).find(|&j| {
-                chars[j] == '\'' && chars.get(j + 1).is_none_or(|c| !c.is_alphanumeric())
+                chars[j] == '\''
+                    && (chars.get(j + 1).is_none_or(|c| !c.is_alphanumeric())
+                        || (chars.get(j + 1) == Some(&'s')
+                            && chars.get(j + 2).is_none_or(|c| !c.is_alphanumeric())))
             });
             if let Some(j) = close {
                 found.push(chars[i..=j].iter().collect());
@@ -49,6 +52,7 @@ fn ac_m6_30_3_english_texts_quote_typographically() {
         ["'sudo apt install %1'"]
     );
     assert_eq!(ascii_quoted("only '.', '_' and '-'"), ["'.'", "'_'", "'-'"]);
+    assert_eq!(ascii_quoted("The 'NAS's path"), ["'NAS'"]);
     assert!(ascii_quoted("Compare the server's key with restic's releases.").is_empty());
     assert!(ascii_quoted("needs the program ‘rclone’").is_empty());
 

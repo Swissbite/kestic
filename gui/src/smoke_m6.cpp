@@ -713,6 +713,13 @@ int form_edges_checks(QQuickWindow* w, const QString& out_path) {
     M3_CHECK(2013, std::abs(scene_left(add_new) - scene_left(banner)) <= 2.0, "(a) «Add as New Destination…» starts elsewhere than the message");
     show_on_page(w, "destinationEditPage", banner);
     M3_CHECK(2014, save_screenshot(w, out_path), "screenshot failed");
+    // Widening the edit page to 1400 px must not flip the form into 2-column wideMode.
+    w->resize(1400, 740);
+    wait_ms(200);
+    M3_CHECK(2015, std::abs(scene_left(name_label) - scene_left(banner)) <= 2.0,
+        qPrintable(QStringLiteral("(a) at 1400 px the label starts at %1, the message at %2").arg(scene_left(name_label)).arg(scene_left(banner))));
+    M3_CHECK(2016, scene_top(name) > scene_top(name_label) && std::abs(scene_left(name) - scene_left(banner)) <= 2.0,
+        qPrintable(QStringLiteral("(a) at 1400 px the field moved or indented (%1 vs %2)").arg(scene_left(name)).arg(scene_left(banner))));
     return 0;
 }
 
@@ -777,6 +784,16 @@ int form_variables_checks(QQuickWindow* w, const QString& lang, const QString& o
             "the wide wizard collapsed into a 1-column form");
     }
     M3_CHECK(2042, save_screenshot(w, out_path), "screenshot failed");
+    // When EnvError widens the column layout, the «Value» header must stay aligned over EnvValue_0.
+    QQuickItem* env_name0 = item_named(w, "wizDestEnvName_0");
+    M3_CHECK(2045, env_name0 != nullptr, "wizDestEnvName_0 missing");
+    env_name0->setProperty("text", QStringLiteral("PATH"));
+    QQuickItem* env_err = item_named(w, "wizDestEnvError");
+    M3_CHECK(2046, wait_until([&] { return env_err && env_err->isVisible(); }, 2000), "wizDestEnvError did not appear");
+    wait_ms(150);
+    M3_CHECK(2047, std::abs(scene_left(header) - scene_left(value)) <= 2.0,
+        qPrintable(QStringLiteral("(a) «Value» header (%1) drifted from EnvValue_0 (%2) when EnvError appeared")
+            .arg(scene_left(header)).arg(scene_left(value))));
     return 0;
 }
 
