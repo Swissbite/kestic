@@ -1430,8 +1430,8 @@ void install_m1_smoke_check(
                 QList<QQuickItem*> snap_items;
                 collect_visual_descendants(snap_list, snap_items);
                 const QString earlier_header_prefix = (lang == QLatin1String("de"))
-                    ? QString::fromUtf8("Frühere Snapshots auf '")
-                    : QStringLiteral("Earlier snapshots on '");
+                    ? QString::fromUtf8("Frühere Snapshots auf «")
+                    : QStringLiteral("Earlier snapshots on ‘");
                 bool found_prev_header = false;
                 for (QQuickItem* it : snap_items) {
                     if (it->objectName() == QLatin1String("snapshotSectionHeader")) {

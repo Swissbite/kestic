@@ -768,6 +768,14 @@ int form_variables_checks(QQuickWindow* w, const QString& lang, const QString& o
     M3_CHECK(2041, gap >= 0.0 && gap <= small + 0.5,
         qPrintable(QStringLiteral("(a) the header sits %1 px above the first row (limit %2)").arg(gap).arg(small)));
     show_on_page(w, "addDestinationWizard", header);
+    // In a wide window the wizard keeps its 2-column form layout (label beside field).
+    if (w->width() >= 900) {
+        QQuickItem* url_field = item_named(w, "wizDestUrlField");
+        QQuickItem* url_label = text_showing(item_named(w, "addDestinationWizard"), loc(lang, "Repository URL*:", "Repository-URL*:"));
+        M3_CHECK(2043, url_field != nullptr && url_label != nullptr, "URL field or label missing");
+        M3_CHECK(2044, scene_top(url_label) + url_label->height() > scene_top(url_field),
+            "the wide wizard collapsed into a 1-column form");
+    }
     M3_CHECK(2042, save_screenshot(w, out_path), "screenshot failed");
     return 0;
 }
@@ -820,6 +828,11 @@ int form_host_key_checks(QQuickWindow* w, const QString& lang, const QString& ou
     M3_CHECK_EQ(2061, QGuiApplication::clipboard()->text(), fingerprint, "(b) Ctrl+C does not copy the fingerprint");
     M3_CHECK(2062, accessible_name(print).contains(fingerprint), "(c) the fingerprint is not in its accessible name");
     M3_CHECK_EQ(2063, print->property("text").toString(), fingerprint, "the fingerprint is shown unchanged");
+    // Tab leaves the read-only text area cleanly; Shift+Tab returns to it.
+    press_tab(w);
+    M3_CHECK(2065, w->activeFocusItem() != print, "Tab stayed trapped inside the fingerprint area");
+    send_key(w, Qt::Key_Backtab, Qt::ShiftModifier);
+    M3_CHECK(2066, w->activeFocusItem() == print, "Shift+Tab did not return to the fingerprint area");
     (void)lang;
     M3_CHECK(2064, save_screenshot(w, out_path), "screenshot failed");
     return 0;

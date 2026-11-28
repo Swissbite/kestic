@@ -262,11 +262,14 @@ ColumnLayout {
         id: detailsForm
 
         // The labels start at the left edge like the messages; Kirigami's FormLayout centres
-        // its columns inside itself, so it takes only the width of its active column layout.
-        Layout.maximumWidth: detailsForm.implicitWidth <= 0 ? form.width
-            : form.width >= detailsForm.implicitWidth ? detailsForm.implicitWidth
-            : Math.min(form.width, detailsForm.children.length > 0 ? detailsForm.children[0].implicitWidth : form.width)
-        Layout.alignment: Qt.AlignLeft | Qt.AlignTop
+        // its internal GridLayout (`children[0]`), so anchor it to the left edge instead.
+        Layout.fillWidth: true
+        Component.onCompleted: {
+            if (children.length > 0) {
+                children[0].anchors.horizontalCenter = undefined;
+                children[0].anchors.left = detailsForm.left;
+            }
+        }
 
         Controls.TextField {
             objectName: form.namePrefix + "NameField"

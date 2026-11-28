@@ -1398,7 +1398,7 @@ int scenario_restore_unmatchable(const Ctx& c) {
     M4_CHECK(6317, error->property("visible").toBool(), "(a) the reason is shown");
     const QString folder = top.section(QLatin1Char('/'), -1);
     M4_CHECK(6318, error->property("text").toString().contains(
-                       loc(c.lang, "'%1'", "«%1»").arg(folder)),
+                       loc(c.lang, "‘%1’", "«%1»").arg(folder)),
         "(a) the message names the folder to restore instead");
     M4_CHECK(6319, !restore_now->property("enabled").toBool(), "«Restore Now» stays disabled");
     QQuickItem* shown = nullptr;
