@@ -312,6 +312,9 @@ pub(super) fn destination_error_result(
     err: DestinationError,
     clock: &dyn Clock,
 ) -> ConnectionTestResultDto {
+    if let Some(line) = err.sftp_unavailable_detail() {
+        return test_failure(ConnectionTestCode::SftpUnavailable, line);
+    }
     let kind = match err {
         DestinationError::HostKeyUnknown(key) => {
             return ConnectionTestResultDto {
@@ -348,7 +351,6 @@ pub(super) fn destination_error_result(
         DestinationError::HostKeyCheck(HostKeyError::NoAnswer { .. }) => {
             ConnectionTestCode::NotResponding
         }
-        ref unavailable if unavailable.is_sftp_unavailable() => ConnectionTestCode::SftpUnavailable,
         DestinationError::SshKeyRejected(_) => ConnectionTestCode::SshKeyRejected,
         DestinationError::WrongPassword => ConnectionTestCode::WrongPassword,
         DestinationError::AuthFailed(_) => ConnectionTestCode::AuthFailed,
@@ -798,6 +800,10 @@ mod tests {
             refused.error_kind,
             Some(ConnectionTestCode::SftpUnavailable),
             "(a)"
+        );
+        assert_eq!(
+            refused.detail, "subprocess ssh: subsystem request failed on channel 0",
+            "(a) detail is ssh's line without an unreachable prefix"
         );
         let unreachable = destination_error_result(
             DestinationError::Unreachable("dial tcp: connection refused".to_string()),

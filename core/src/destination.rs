@@ -86,10 +86,13 @@ impl DestinationError {
         matches!(self, Self::HostKeyUnknown(_) | Self::HostKeyChanged(_))
     }
 
-    /// Whether an SFTP server accepted the login but refused the SFTP subsystem: the server is
-    /// reached, but offers no SFTP.
-    pub fn is_sftp_unavailable(&self) -> bool {
-        matches!(self, Self::Unreachable(detail) if crate::sftp::sftp_subsystem_refused(detail).is_some())
+    /// ssh's line when an SFTP server accepted the login but refused the SFTP subsystem: the
+    /// server is reached, but offers no SFTP.
+    pub fn sftp_unavailable_detail(&self) -> Option<String> {
+        match self {
+            Self::Unreachable(detail) => crate::sftp::sftp_subsystem_refused(detail),
+            _ => None,
+        }
     }
 
     /// Whether the server answered but restic must not connect: an unknown or changed host key,

@@ -188,6 +188,13 @@ fn ac_m6_20_3_sftp_without_subsystem() {
                         variant.label
                     );
                     assert!(
+                        tested.detail.starts_with("subprocess ssh:")
+                            && tested.detail.contains("subsystem request failed"),
+                        "(a) {} {mode}: detail is ssh's line: {:?}",
+                        variant.label,
+                        tested.detail
+                    );
+                    assert!(
                         !tested.detail.contains("unable to start the sftp session"),
                         "(b) {} {mode}: the detail is ssh's line, not restic's text: {:?}",
                         variant.label,
