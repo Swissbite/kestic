@@ -398,9 +398,38 @@ pub fn ssh_failure(stderr: &str) -> Option<SshFailure> {
     Some(SshFailure::HostKeyVerificationFailed(line.to_string()))
 }
 
+/// ssh's line saying that the server refused the SFTP subsystem (an sshd without
+/// `Subsystem sftp`), when it is ssh's last line in restic's error output: ssh ends right after
+/// it, so a server banner with the same words is followed by ssh's own reason.
+pub fn sftp_subsystem_refused(stderr: &str) -> Option<String> {
+    stderr
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("subprocess ssh:"))
+        .next_back()
+        .filter(|line| line.contains("subsystem request failed on channel"))
+        .map(ToOwned::to_owned)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// M6-S20 (AC-M6-20-3): ssh's line that the server refused the SFTP subsystem counts only as
+    /// ssh's last line; a banner with the same words before ssh's own reason does not.
+    #[test]
+    fn m6_20_refused_subsystem_is_sshs_last_line() {
+        let refused = "subprocess ssh: subsystem request failed on channel 0\n\
+                       Fatal: unable to open repository: unable to start the sftp session";
+        assert_eq!(
+            sftp_subsystem_refused(refused).as_deref(),
+            Some("subprocess ssh: subsystem request failed on channel 0")
+        );
+        let banner = "subprocess ssh: Note: subsystem request failed on channel 0 is rare\n\
+                      subprocess ssh: anna@h: Permission denied (publickey).";
+        assert_eq!(sftp_subsystem_refused(banner), None);
+        assert_eq!(sftp_subsystem_refused("Fatal: connection refused"), None);
+    }
 
     #[test]
     fn absolute_and_relative_paths_become_the_sftp_url_restic_reads() {

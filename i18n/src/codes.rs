@@ -253,6 +253,16 @@ code_enum! {
         /// An `azure:` or `gs:` destination without one of the credential variables its backend
         /// needs entered in the destination; `detail` = those variables.
         CredentialsNotEntered => "credentials_not_entered",
+        /// SFTP: the ssh configuration gives the server a name (`HostName`, `HostKeyAlias`) that
+        /// cannot stand in a `known_hosts` line; `detail` = that name.
+        UnusableSshName => "unusable_ssh_name",
+        /// SFTP: the path of a `known_hosts` file (from `HOME` or `XDG_DATA_HOME`) has a
+        /// character ssh options cannot carry; `detail` = the path.
+        UnquotablePath => "unquotable_path",
+        /// SFTP: ssh did not finish reading its configuration (`ssh -G`) in time.
+        SshConfigTimeout => "ssh_config_timeout",
+        /// SFTP: the server accepts the login but offers no SFTP (no `Subsystem sftp`).
+        SftpUnavailable => "sftp_unavailable",
     }
 }
 
@@ -327,6 +337,9 @@ code_enum! {
         /// `UpdateBackup` or `UpdateDestination` with an outdated revision: the backup or
         /// destination was changed since it was read; nothing was saved.
         Conflict => "Conflict",
+        /// The file system refused a write or delete (folder not writable or read-only); the
+        /// message is the folder.
+        NotWritable => "NotWritable",
         Internal => "Internal",
         /// No D-Bus error name: the daemon could not be reached (transport error, set by the GUI).
         DaemonUnreachable => "DaemonUnreachable",

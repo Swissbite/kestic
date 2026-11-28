@@ -86,12 +86,18 @@ impl DestinationError {
         matches!(self, Self::HostKeyUnknown(_) | Self::HostKeyChanged(_))
     }
 
+    /// Whether an SFTP server accepted the login but refused the SFTP subsystem: the server is
+    /// reached, but offers no SFTP.
+    pub fn is_sftp_unavailable(&self) -> bool {
+        matches!(self, Self::Unreachable(detail) if crate::sftp::sftp_subsystem_refused(detail).is_some())
+    }
+
     /// Whether the server answered but restic must not connect: an unknown or changed host key,
     /// or a host key that could not be checked for another reason than a missing answer (a jump
     /// host in the ssh configuration, a failing tool). The run stops at the key and says why.
     pub fn stops_at_host_key(&self) -> bool {
         match self {
-            Self::HostKeyCheck(HostKeyError::NoAnswer { .. }) => false,
+            Self::HostKeyCheck(err) if err.is_no_answer() => false,
             Self::HostKeyCheck(_) => true,
             other => other.is_host_key_problem(),
         }
@@ -893,6 +899,13 @@ fn classify_probe(
         && let Some(rclone) = rclone_failure(exit_error_msg, raw_stderr)
     {
         return rclone;
+    }
+    // restic only says the SFTP session did not start; ssh's line says the server has no SFTP.
+    if transport == crate::restic::Transport::Sftp
+        && presentation.kind == ResticFailureKind::DestinationUnreachable
+        && let Some(line) = crate::sftp::sftp_subsystem_refused(raw_stderr)
+    {
+        presentation.raw_detail = Some(line);
     }
     presentation
 }

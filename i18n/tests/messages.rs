@@ -513,6 +513,30 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
                 "Enter one of these variables in this destination: %1. Kestic uses no other access data.",
             ),
         ),
+        (
+            C::UnusableSshName,
+            Some(
+                "The ssh configuration gives this server the name '%1', which Kestic cannot enter in known_hosts. Check HostName and HostKeyAlias in the ssh configuration.",
+            ),
+        ),
+        (
+            C::UnquotablePath,
+            Some(
+                "Kestic cannot pass the path '%1' to ssh: it contains a quote, backslash, percent sign, dollar sign or control character. SFTP destinations do not work while HOME or XDG_DATA_HOME points to such a folder.",
+            ),
+        ),
+        (
+            C::SshConfigTimeout,
+            Some(
+                "ssh did not finish reading its configuration in time. Check the commands the ssh configuration runs (Match exec) and test again.",
+            ),
+        ),
+        (
+            C::SftpUnavailable,
+            Some(
+                "The server accepts the login but does not offer SFTP. Turn on SFTP on the server (in sshd_config: Subsystem sftp) and test again.",
+            ),
+        ),
     ];
     assert_table(&C::ALL, &connection, |c| c.text("x"));
 
@@ -592,6 +616,7 @@ fn every_service_error_code_maps_to_its_msgid() {
             S::Conflict,
             Some("Changed elsewhere in the meantime; nothing was saved."),
         ),
+        (S::NotWritable, Some("The folder is not writable.")),
         (
             S::Internal,
             Some("Internal error in the background service."),

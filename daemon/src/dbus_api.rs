@@ -80,6 +80,7 @@ pub enum KesticDbusError {
     PreviewRequired(String),
     RestoreRunning(String),
     Conflict(String),
+    NotWritable(String),
     Internal(String),
 }
 
@@ -105,6 +106,7 @@ impl KesticDbusError {
             Self::PreviewRequired(_) => ServiceErrorCode::PreviewRequired,
             Self::RestoreRunning(_) => ServiceErrorCode::RestoreRunning,
             Self::Conflict(_) => ServiceErrorCode::Conflict,
+            Self::NotWritable(_) => ServiceErrorCode::NotWritable,
             Self::Internal(_) => ServiceErrorCode::Internal,
         }
     }

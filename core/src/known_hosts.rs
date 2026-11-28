@@ -97,8 +97,20 @@ pub enum HostKeyError {
     /// The program got no answer in time (a server that stops answering).
     #[error("{program} got no answer within {secs} s")]
     NoAnswer { program: String, secs: u64 },
+    /// `ssh -G` did not end in time: a command of the ssh configuration (`Match exec`) hangs.
+    #[error("ssh did not finish reading its configuration within {secs} s")]
+    ConfigNoAnswer { secs: u64 },
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+impl HostKeyError {
+    /// Whether a program got no answer in time: from the server, or from a command of the ssh
+    /// configuration that may wait for the network. Before a run both count as an unreachable
+    /// server, not as a host key problem.
+    pub fn is_no_answer(&self) -> bool {
+        matches!(self, Self::NoAnswer { .. } | Self::ConfigNoAnswer { .. })
+    }
 }
 
 /// One `known_hosts` entry for a server: its marker (`@revoked`, if any), type and key.
@@ -164,7 +176,10 @@ fn resolve_target_within(
         "--".to_string(),
         host.clone(),
     ]);
-    let out = run_tool_within("ssh", &args, None, limit)?;
+    let out = run_tool_within("ssh", &args, None, limit).map_err(|err| match err {
+        HostKeyError::NoAnswer { secs, .. } => HostKeyError::ConfigNoAnswer { secs },
+        other => other,
+    })?;
     if !out.status.success() {
         return Err(HostKeyError::Tool {
             program: "ssh -G".to_string(),
@@ -985,7 +1000,7 @@ mod tests {
         let elapsed = started.elapsed();
         crate::sftp::set_test_ssh_config(None);
         assert!(
-            matches!(checked, Err(HostKeyError::NoAnswer { .. })),
+            matches!(checked, Err(HostKeyError::ConfigNoAnswer { .. })),
             "{checked:?}"
         );
         assert!(elapsed < Duration::from_secs(3), "waited {elapsed:?}");
@@ -1010,7 +1025,7 @@ mod tests {
         let elapsed = started.elapsed();
         crate::sftp::set_test_ssh_config(None);
         assert!(
-            matches!(checked, Err(HostKeyError::NoAnswer { .. })),
+            matches!(checked, Err(HostKeyError::ConfigNoAnswer { .. })),
             "{checked:?}"
         );
         assert!(elapsed < Duration::from_secs(3), "waited {elapsed:?}");

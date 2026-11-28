@@ -396,6 +396,11 @@ pub fn remove_app_managed_restic(shared: &Arc<Mutex<DaemonCore>>) -> Result<(), 
                 "a restic process uses the restic managed by Kestic".to_string(),
             ));
         }
+        Err(RemoveError::NotWritable { folder, .. }) => {
+            return Err(KesticServiceErr::NotWritable(
+                folder.to_string_lossy().into_owned(),
+            ));
+        }
         Err(RemoveError::Io(err)) => return Err(KesticServiceErr::Internal(err.to_string())),
     }
     refresh_probe_unlocked(shared);

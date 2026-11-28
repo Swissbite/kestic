@@ -67,6 +67,8 @@ pub enum KesticServiceErr {
     RestoreRunning(String),
     /// The backup or destination was changed since the caller read its revision.
     Conflict(String),
+    /// The file system refused a write or delete; the message is the folder.
+    NotWritable(String),
     Internal(String),
 }
 
@@ -89,6 +91,7 @@ impl std::fmt::Display for KesticServiceErr {
             | Self::PreviewRequired(m)
             | Self::RestoreRunning(m)
             | Self::Conflict(m)
+            | Self::NotWritable(m)
             | Self::Internal(m) => f.write_str(m),
             Self::ManualRunBlocked(reason) => f.write_str(reason.as_str()),
             Self::SleepInProgress => f.write_str("sleep_in_progress"),
@@ -126,6 +129,7 @@ impl From<KesticServiceErr> for KesticDbusError {
             KesticServiceErr::PreviewRequired(m) => KesticDbusError::PreviewRequired(m),
             KesticServiceErr::RestoreRunning(m) => KesticDbusError::RestoreRunning(m),
             KesticServiceErr::Conflict(m) => KesticDbusError::Conflict(m),
+            KesticServiceErr::NotWritable(m) => KesticDbusError::NotWritable(m),
             KesticServiceErr::Internal(m) => KesticDbusError::Internal(m),
         }
     }
@@ -167,9 +171,9 @@ pub(super) fn map_destination_err(err: DestinationError) -> KesticServiceErr {
         DestinationError::Unreachable(m) | DestinationError::NotResponding(m) => {
             KesticServiceErr::DestinationUnreachable(m)
         }
-        err @ DestinationError::HostKeyCheck(kestic_core::known_hosts::HostKeyError::NoAnswer {
-            ..
-        }) => KesticServiceErr::DestinationUnreachable(err.to_string()),
+        DestinationError::HostKeyCheck(err) if err.is_no_answer() => {
+            KesticServiceErr::DestinationUnreachable(err.to_string())
+        }
         err @ DestinationError::HostKeyUnknown(_) => {
             KesticServiceErr::HostKeyUnknown(err.to_string())
         }
