@@ -515,7 +515,7 @@ int scenario_s3_form(const Ctx& c) {
     // The bucket of the scenario does not exist yet: the result names it.
     M3_CHECK_EQ(5451, banner->property("text").toString(),
         loc(c.lang,
-            "Reachable\nBucket 'kestic-en' does not exist yet. Kestic creates it when the destination is added.",
+            "Reachable\nBucket ‘kestic-en’ does not exist yet. Kestic creates it when the destination is added.",
             "Erreichbar\nBucket «kestic-de» gibt es noch nicht; Kestic legt ihn beim Anlegen des Ziels an."),
         "result of the passed test names the missing bucket");
     M3_CHECK(5452, count_visible(w, "wizDestNoteConfirmCheck") == 0, "the missing bucket needs no confirmation");
@@ -607,7 +607,7 @@ int scenario_sftp_form(const Ctx& c) {
     QQuickItem* user_error = item_named(w, "wizDestSftpUserError");
     M3_CHECK(5631, wait_until([&] { return user_error && user_error->isVisible(); }, 2000), "no hint for the user name «anna;id»");
     M3_CHECK_EQ(5632, user_error->property("text").toString(),
-        loc(c.lang, "Enter the user name on the server: only letters, digits, '.', '_' and '-'.",
+        loc(c.lang, "Enter the user name on the server: only letters, digits, ‘.’, ‘_’ and ‘-’.",
             "Geben Sie den Benutzernamen auf dem Server ein: nur Buchstaben, Ziffern, «.», «_» und «-»."),
         "hint for the user name");
     M3_CHECK(5633, !item_named(w, "wizDestTestButton")->isEnabled(), "«Test Connection» enabled for «anna;id»");

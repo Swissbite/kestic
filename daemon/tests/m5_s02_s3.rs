@@ -554,7 +554,7 @@ fn m5_02_missing_bucket_is_named_before_adding_creates_it() {
                     ConnectionNoteCode::BucketMissing
                         .message(new_bucket)
                         .english(),
-                    "Bucket 'kestic-new-bucket' does not exist yet. Kestic creates it when the destination is added.",
+                    "Bucket ‘kestic-new-bucket’ does not exist yet. Kestic creates it when the destination is added.",
                     "the text names the bucket"
                 );
                 assert!(

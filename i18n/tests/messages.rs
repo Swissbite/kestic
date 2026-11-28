@@ -67,7 +67,7 @@ fn source_blocked_and_skip_codes_map_to_texts() {
         BlockedReason::SourceUnavailable
             .manual_block_message("Docs")
             .english(),
-        "Cannot back up 'Docs': source is unavailable."
+        "Cannot back up ‘Docs’: source is unavailable."
     );
     assert_eq!(
         SkipReason::Error.text(Some(ErrorKind::SecretStoreLocked), Some("raw")),
@@ -98,7 +98,7 @@ fn restic_blocking_and_connection_texts() {
     assert_eq!(
         connection_test_text(false, Some(ConnectionTestCode::DuplicateLocation), "NAS"),
         UiText::Message(Message::with_args(
-            "This location is already used by destination '%1'.",
+            "This location is already used by destination ‘%1’.",
             &["NAS"]
         ))
     );
@@ -273,7 +273,7 @@ fn every_error_kind_maps_to_its_msgid() {
         E::Unknown => (k, None),
         E::InvalidTarget => (
             k,
-            Some("Cannot safely restore to %1. Choose 'Into a new folder' instead."),
+            Some("Cannot safely restore to %1. Choose ‘Into a new folder’ instead."),
         ),
         _ => (k, m),
     });
@@ -337,15 +337,15 @@ fn every_source_blocked_and_skip_code_maps_to_its_msgid() {
     let manual = [
         (
             B::SourceUnavailable,
-            Some("Cannot back up '%1': source is unavailable."),
+            Some("Cannot back up ‘%1’: source is unavailable."),
         ),
         (
             B::DestinationUnreachable,
-            Some("Cannot back up '%1': destination is unreachable."),
+            Some("Cannot back up ‘%1’: destination is unreachable."),
         ),
         (
             B::ConditionNotMet,
-            Some("Cannot back up '%1': run conditions are not met."),
+            Some("Cannot back up ‘%1’: run conditions are not met."),
         ),
     ];
     assert_table(&B::ALL, &manual, |r| msg(r.manual_block_message("B")));
@@ -414,13 +414,13 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
         (C::InvalidInput, None),
         (
             C::DuplicateLocation,
-            Some("This location is already used by destination '%1'."),
+            Some("This location is already used by destination ‘%1’."),
         ),
         (C::DestinationUnreachable, Some("Destination unreachable")),
         (
             C::RepositoryExists,
             Some(
-                "This folder already contains a restic repository. Choose 'Connect existing repository' instead.",
+                "This folder already contains a restic repository. Choose ‘Connect existing repository’ instead.",
             ),
         ),
         (
@@ -448,7 +448,7 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
         (
             C::NotALocalPath,
             Some(
-                "'%1' is a network address, not a folder on this computer. restic cannot use it; choose a local or mounted folder.",
+                "‘%1’ is a network address, not a folder on this computer. restic cannot use it; choose a local or mounted folder.",
             ),
         ),
         (
@@ -462,13 +462,13 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
         (
             C::ReservedVariable,
             Some(
-                "Kestic does not pass the variable '%1' to restic. Use only capital letters, digits and underscores. Names starting with RESTIC_PASSWORD, RESTIC_REPOSITORY, LD_ or XDG_ are not allowed. Neither are PATH, HOME, TMPDIR, GCONV_PATH and the address of the session bus.",
+                "Kestic does not pass the variable ‘%1’ to restic. Use only capital letters, digits and underscores. Names starting with RESTIC_PASSWORD, RESTIC_REPOSITORY, LD_ or XDG_ are not allowed. Neither are PATH, HOME, TMPDIR, GCONV_PATH and the address of the session bus.",
             ),
         ),
         (
             C::ProgramMissing,
             Some(
-                "This destination needs the program '%1', which is not installed. Install it with 'sudo apt install %1' and test again.",
+                "This destination needs the program ‘%1’, which is not installed. Install it with ‘sudo apt install %1’ and test again.",
             ),
         ),
         (
@@ -504,7 +504,7 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
         (
             C::SecretInUrl,
             Some(
-                "The repository URL contains the secret parameter '%1'. Enter it as a secret variable instead.",
+                "The repository URL contains the secret parameter ‘%1’. Enter it as a secret variable instead.",
             ),
         ),
         (
@@ -526,7 +526,7 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
         (
             ConnectionNoteCode::BucketMissing,
             Some(
-                "Bucket '%1' does not exist yet. Kestic creates it when the destination is added.",
+                "Bucket ‘%1’ does not exist yet. Kestic creates it when the destination is added.",
             ),
         ),
     ];

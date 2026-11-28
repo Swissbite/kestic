@@ -235,7 +235,7 @@ Kirigami.ScrollablePage {
                 type: Kirigami.MessageType.Warning
                 visible: page.lintWarnings.length > 0
                 text: page.lintWarnings.length > 0
-                    ? i18n("Exclude rule warning on line %1: '%2' has no effect with '%3'.",
+                    ? i18n("Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’.",
                            page.lintWarnings[0].line_number,
                            page.lintWarnings[0].rule,
                            page.lintWarnings[0].parent_rule)

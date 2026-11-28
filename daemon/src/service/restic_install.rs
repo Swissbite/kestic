@@ -110,7 +110,7 @@ impl InstallProgress {
             Err(err) => match err.code() {
                 Some(code) => {
                     self.state = InstallState::Error;
-                    self.error = Some((code, err.to_string()));
+                    self.error = Some((code, err.detail()));
                 }
                 None => self.state = InstallState::Cancelled,
             },

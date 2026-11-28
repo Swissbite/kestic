@@ -894,7 +894,7 @@ fn record_start_all_pending_and_skipped(
             upsert_pending_run_entry(&mut guard, &backup, PendingReason::Queued, msg);
         }
         for (backup, reason, reason_text) in skipped_history_entries {
-            let note = i18n("Skipped by 'Back Up All Now': %1").subs(&[&reason_text]);
+            let note = i18n("Skipped by ‘Back Up All Now’: %1").subs(&[&reason_text]);
             match reason {
                 SkipReason::SourceUnavailable => upsert_pending_run_entry(
                     &mut guard,

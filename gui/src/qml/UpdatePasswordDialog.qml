@@ -53,7 +53,7 @@ Kirigami.Dialog {
         spacing: Kirigami.Units.smallSpacing
 
         Controls.Label {
-            text: i18n("The saved password for '%1' does not match. Here you only change the saved password, not the password of the destination.", dialog.destName)
+            text: i18n("The saved password for ‘%1’ does not match. Here you only change the saved password, not the password of the destination.", dialog.destName)
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }

@@ -34,7 +34,7 @@ Kirigami.Dialog {
         implicitWidth: Kirigami.Units.gridUnit * 24
         Controls.Label {
             text: dialog.appBackend.quit_has_running_run
-                ? i18n("Scheduled backups will not run again until Kestic is started. The running backup '%1' will be cancelled.", dialog.appBackend.quit_running_backup_name)
+                ? i18n("Scheduled backups will not run again until Kestic is started. The running backup ‘%1’ will be cancelled.", dialog.appBackend.quit_running_backup_name)
                 : i18n("Scheduled backups will not run again until Kestic is started.")
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
