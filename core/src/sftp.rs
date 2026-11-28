@@ -347,6 +347,8 @@ pub enum SshFailure {
     HostKeyVerificationFailed(String),
     /// ssh refused the server's host key because a file has another one.
     HostKeyChanged(String),
+    /// The server accepted the login but refused the SFTP subsystem (no `Subsystem sftp`).
+    SubsystemRefused(String),
 }
 
 impl SshFailure {
@@ -355,7 +357,8 @@ impl SshFailure {
         match self {
             Self::KeyRejected(line)
             | Self::HostKeyVerificationFailed(line)
-            | Self::HostKeyChanged(line) => line,
+            | Self::HostKeyChanged(line)
+            | Self::SubsystemRefused(line) => line,
         }
     }
 
@@ -376,6 +379,13 @@ pub fn ssh_failure(stderr: &str) -> Option<SshFailure> {
         .map(str::trim)
         .filter(|line| line.starts_with("subprocess ssh:"))
         .collect();
+    // ssh ends right after refusing the SFTP subsystem, so a banner with the same words is
+    // followed by ssh's own reason; only ssh's last line counts as a refused subsystem.
+    if let Some(&last_line) = lines.last()
+        && last_line.contains("subsystem request failed on channel")
+    {
+        return Some(SshFailure::SubsystemRefused(last_line.to_string()));
+    }
     // Many keys offered by the agent can use up the server's attempts before the right one.
     let rejected = |l: &str| {
         l.contains("Permission denied (") || l.contains("Too many authentication failures")
@@ -424,9 +434,19 @@ mod tests {
             sftp_subsystem_refused(refused).as_deref(),
             Some("subprocess ssh: subsystem request failed on channel 0")
         );
+        assert_eq!(
+            ssh_failure(refused),
+            Some(SshFailure::SubsystemRefused(
+                "subprocess ssh: subsystem request failed on channel 0".to_string()
+            ))
+        );
         let banner = "subprocess ssh: Note: subsystem request failed on channel 0 is rare\n\
                       subprocess ssh: anna@h: Permission denied (publickey).";
         assert_eq!(sftp_subsystem_refused(banner), None);
+        assert!(matches!(
+            ssh_failure(banner),
+            Some(SshFailure::KeyRejected(_))
+        ));
         assert_eq!(sftp_subsystem_refused("Fatal: connection refused"), None);
     }
 

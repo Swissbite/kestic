@@ -597,7 +597,7 @@ fn run_with_temp_repo_password_file(
         verify_sftp_host_key(dest)?;
     }
     let tmp_dir = create_private_temp_dir()?;
-    let res = (|| -> Result<ProbeOutput, DestinationError> {
+    let mut res = (|| -> Result<ProbeOutput, DestinationError> {
         let pw_file = write_private_password_file(&tmp_dir, repo_password)?;
 
         let mut args = subcommand_args;
@@ -639,8 +639,8 @@ fn run_with_temp_repo_password_file(
     {
         verify_sftp_host_key(dest)?;
     }
-    // A refused key is no unreachable server, also in the check before a run.
-    if let Ok(ProbeOutput { result, .. }) = &res
+    // A refused key or missing SFTP subsystem is recovered from ssh when restic exited first.
+    if let Ok(ProbeOutput { result, .. }) = &mut res
         && let Some(failure) = sftp_session_failure(dest, result)
     {
         match failure {
@@ -652,6 +652,10 @@ fn run_with_temp_repo_password_file(
                 if check_host_key_here =>
             {
                 verify_sftp_host_key(dest)?;
+            }
+            crate::sftp::SshFailure::SubsystemRefused(line) => {
+                result.presentation.kind = ResticFailureKind::DestinationUnreachable;
+                result.presentation.raw_detail = Some(line);
             }
             _ => {}
         }
@@ -902,13 +906,6 @@ fn classify_probe(
         && let Some(rclone) = rclone_failure(exit_error_msg, raw_stderr)
     {
         return rclone;
-    }
-    // restic only says the SFTP session did not start; ssh's line says the server has no SFTP.
-    if transport == crate::restic::Transport::Sftp
-        && presentation.kind == ResticFailureKind::DestinationUnreachable
-        && let Some(line) = crate::sftp::sftp_subsystem_refused(raw_stderr)
-    {
-        presentation.raw_detail = Some(line);
     }
     presentation
 }

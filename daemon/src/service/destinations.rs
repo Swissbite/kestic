@@ -306,6 +306,22 @@ fn missing_login(creds: &BackendCredentials, kind: &DestinationKind) -> Option<S
     }
 }
 
+/// Escapes control characters so raw paths in DTO details stay single-line and printable while
+/// leaving offending printable characters (quotes, `%`, `$`, `\`) readable.
+fn escape_control_chars(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch.is_control() {
+            for escaped in ch.escape_default() {
+                out.push(escaped);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 /// The connection test result of a failed restic probe; an unknown SFTP host key is kept for
 /// `TrustHostKey`.
 pub(super) fn destination_error_result(
@@ -340,7 +356,10 @@ pub(super) fn destination_error_result(
         DestinationError::HostKeyCheck(HostKeyError::Paths(KnownHostsPathError::Unquotable(
             path,
         ))) => {
-            return test_failure(ConnectionTestCode::UnquotablePath, path);
+            return test_failure(
+                ConnectionTestCode::UnquotablePath,
+                escape_control_chars(&path),
+            );
         }
         DestinationError::HostKeyCheck(HostKeyError::JumpHost(_)) => {
             ConnectionTestCode::JumpHostUnsupported
@@ -765,6 +784,24 @@ mod tests {
         assert_eq!(
             path.detail, "/home/o'brien/.ssh/known_hosts",
             "(a) the path is the detail"
+        );
+
+        let control = result(HostKeyError::Paths(KnownHostsPathError::Unquotable(
+            "/tmp/a\nb/.ssh/known_hosts".to_string(),
+        )));
+        assert_eq!(
+            control.error_kind,
+            Some(ConnectionTestCode::UnquotablePath),
+            "(a) unquotable path with control char"
+        );
+        assert!(
+            !control.detail.chars().any(char::is_control),
+            "control characters in unquotable path must be escaped: {:?}",
+            control.detail
+        );
+        assert_eq!(
+            control.detail, "/tmp/a\\nb/.ssh/known_hosts",
+            "control char escaped while path stays readable"
         );
 
         let timeout = result(HostKeyError::ConfigNoAnswer { secs: 10 });

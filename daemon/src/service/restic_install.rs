@@ -370,7 +370,10 @@ pub fn remove_app_managed_restic(shared: &Arc<Mutex<DaemonCore>>) -> Result<(), 
         return Ok(());
     };
     let binary = app_managed_binary(&dir);
-    if binary.symlink_metadata().is_err() {
+    if matches!(
+        binary.symlink_metadata(),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound
+    ) {
         return Ok(());
     }
     let mut provider = shared.lock_unpoisoned().config.restic_provider.clone();

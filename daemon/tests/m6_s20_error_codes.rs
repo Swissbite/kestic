@@ -63,9 +63,10 @@ fn test_connection(
         .expect("TestDestinationConnection")
 }
 
-/// AC-M6-20-1 (a): the app-managed restic lies in a folder the daemon may not write to (`0555`)
-/// and is not the restic in use; `RemoveAppManagedRestic` answers with the error name
-/// `NotWritable` and the folder as detail instead of `Internal`, and the binary stays.
+/// AC-M6-20-1 (a): the app-managed restic lies in a folder the daemon may not write to
+/// (`0555`, and non-searchable `0444`) and is not the restic in use; `RemoveAppManagedRestic`
+/// answers with the error name `NotWritable` and the folder as detail instead of `Internal`, and
+/// the binary stays.
 #[test]
 fn ac_m6_20_1_refused_delete_has_its_own_error() {
     run_isolated_test(
@@ -84,25 +85,31 @@ fn ac_m6_20_1_refused_delete_has_its_own_error() {
                 "#!/bin/sh\necho '{\"message_type\":\"version\",\"version\":\"0.19.1\"}'\n",
             );
             let rig = rig(root, "M6S20A");
-            fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).expect("chmod 0555");
+            for mode in [0o555u32, 0o444u32] {
+                fs::set_permissions(&dir, fs::Permissions::from_mode(mode)).expect("chmod dir");
 
-            let refused = rig.daemon.client.remove_app_managed_restic();
-            fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).expect("chmod 0755");
-            let err = refused.expect_err("the folder is not writable");
-            assert_dbus_error_name(&err, "net.daester.Kestic.Error.NotWritable");
-            let err = kestic_daemon::dbus_api::KesticDbusError::from(err);
-            assert_eq!(
-                err.code(),
-                ServiceErrorCode::NotWritable,
-                "(a) its own code"
-            );
-            assert_ne!(err.code(), ServiceErrorCode::Internal, "(a) not Internal");
-            assert_eq!(
-                err.description(),
-                Some(dir.to_string_lossy().as_ref()),
-                "(a) the folder is the detail"
-            );
-            assert!(app.exists(), "the binary is still there");
+                let refused = rig.daemon.client.remove_app_managed_restic();
+                fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).expect("chmod 0755");
+                let err = refused.expect_err("the folder is not writable");
+                assert_dbus_error_name(&err, "net.daester.Kestic.Error.NotWritable");
+                let err = kestic_daemon::dbus_api::KesticDbusError::from(err);
+                assert_eq!(
+                    err.code(),
+                    ServiceErrorCode::NotWritable,
+                    "(a) mode {mode:#o}: its own code"
+                );
+                assert_ne!(
+                    err.code(),
+                    ServiceErrorCode::Internal,
+                    "(a) mode {mode:#o}: not Internal"
+                );
+                assert_eq!(
+                    err.description(),
+                    Some(dir.to_string_lossy().as_ref()),
+                    "(a) mode {mode:#o}: the folder is the detail"
+                );
+                assert!(app.exists(), "mode {mode:#o}: the binary is still there");
+            }
             rig.daemon.stop();
         },
     );
@@ -146,6 +153,48 @@ fn ac_m6_20_2_dbus_unusable_name_and_ssh_config_timeout() {
                 timeout.error_kind,
                 Some(ConnectionTestCode::SshConfigTimeout),
                 "(a) ssh -G timeout: {timeout:?}"
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-20-2 (a) over D-Bus: an `XDG_DATA_HOME` path containing a quote gives
+/// `unquotable_path` with that `known_hosts` path as `detail`, not `command_failed`.
+#[test]
+fn ac_m6_20_2_dbus_unquotable_path() {
+    run_isolated_test(
+        "ac_m6_20_2_dbus_unquotable_path",
+        "KESTIC_M6_20_2_PATH_INNER",
+        |root| {
+            let quoted_data = root.join("o'brien");
+            if std::env::var_os("KESTIC_M6_20_2_PATH_QUOTED").is_none() {
+                fs::create_dir_all(&quoted_data).expect("mkdir quoted data dir");
+                let exe = std::env::current_exe().expect("current_exe");
+                let status = std::process::Command::new(exe)
+                    .arg("ac_m6_20_2_dbus_unquotable_path")
+                    .arg("--exact")
+                    .env("KESTIC_M6_20_2_PATH_QUOTED", "1")
+                    .env("XDG_DATA_HOME", &quoted_data)
+                    .status()
+                    .expect("spawn inner test with quoted XDG_DATA_HOME");
+                assert!(status.success(), "inner unquotable_path test failed");
+                return;
+            }
+
+            let rig = rig(root, "M6S20D");
+            let dest = sftp("backup.invalid", 22, "anna", Path::new("/srv/backup"));
+            let res = test_connection(&rig.daemon.client, &dest, "init");
+            let expected = quoted_data.join("kestic").join("known_hosts");
+            assert_eq!(
+                res.error_kind,
+                Some(ConnectionTestCode::UnquotablePath),
+                "(a) unquotable path: {res:?}"
+            );
+            assert_eq!(
+                res.detail,
+                expected.to_string_lossy(),
+                "(a) the known_hosts path is the detail"
             );
             rig.daemon.stop();
         },
