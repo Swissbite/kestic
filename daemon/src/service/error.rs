@@ -67,6 +67,8 @@ pub enum KesticServiceErr {
     RestoreRunning(String),
     /// The backup or destination was changed since the caller read its revision.
     Conflict(String),
+    /// The destination folder is not writable or is read-only.
+    NotWritable(String),
     Internal(String),
 }
 
@@ -89,6 +91,7 @@ impl std::fmt::Display for KesticServiceErr {
             | Self::PreviewRequired(m)
             | Self::RestoreRunning(m)
             | Self::Conflict(m)
+            | Self::NotWritable(m)
             | Self::Internal(m) => f.write_str(m),
             Self::ManualRunBlocked(reason) => f.write_str(reason.as_str()),
             Self::SleepInProgress => f.write_str("sleep_in_progress"),
@@ -126,6 +129,7 @@ impl From<KesticServiceErr> for KesticDbusError {
             KesticServiceErr::PreviewRequired(m) => KesticDbusError::PreviewRequired(m),
             KesticServiceErr::RestoreRunning(m) => KesticDbusError::RestoreRunning(m),
             KesticServiceErr::Conflict(m) => KesticDbusError::Conflict(m),
+            KesticServiceErr::NotWritable(m) => KesticDbusError::NotWritable(m),
             KesticServiceErr::Internal(m) => KesticDbusError::Internal(m),
         }
     }
@@ -176,6 +180,7 @@ pub(super) fn map_destination_err(err: DestinationError) -> KesticServiceErr {
         DestinationError::HostKeyChanged(file) => {
             KesticServiceErr::HostKeyChanged(file.to_string_lossy().into_owned())
         }
+        DestinationError::NotWritable(m) => KesticServiceErr::NotWritable(m),
         DestinationError::Secret(e) => map_secret_err(e),
         other => KesticServiceErr::InvalidInput(other.to_string()),
     }

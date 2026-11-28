@@ -10,7 +10,8 @@ use super::revisions::{
 };
 use super::{Finish, dbus_error_text, qobject};
 use crate::destination_input::{
-    build_destination, connection_test_input, connection_test_outcome, generic_credentials_error,
+    build_destination, connection_test_input, connection_test_message_text,
+    connection_test_outcome, destination_action_error_text, generic_credentials_error,
     generic_env_error, generic_url_error, rest_url_error, revision_of_fields,
 };
 use crate::i18n::{daemon_unavailable_text, i18n, i18np, tr, tr_text};
@@ -20,14 +21,33 @@ use kestic_core::destination_types::cards_ready_first;
 use kestic_core::local_path::{NotALocalPath, local_path_from_dialog_url};
 use kestic_core::model::DestinationKind;
 use kestic_core::sync::LockUnpoisoned;
-use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto};
-use kestic_i18n::codes::{ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome};
-use kestic_i18n::messages::connection_test_text;
+use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto, KesticDbusError};
+use kestic_i18n::codes::{
+    ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ServiceErrorCode,
+};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// How many snapshot lists the window has asked for; a list answers the latest one only.
 static SNAPSHOTS_ASKED: AtomicU64 = AtomicU64::new(0);
+
+fn sftp_not_writable_override<T, E>(
+    result: &Result<Result<T, E>, String>,
+    is_sftp: bool,
+) -> Option<String>
+where
+    E: Clone + Into<KesticDbusError>,
+{
+    if !is_sftp {
+        return None;
+    }
+    let Ok(Err(err)) = result else {
+        return None;
+    };
+    let dbus_err: KesticDbusError = err.clone().into();
+    (dbus_err.code() == ServiceErrorCode::NotWritable)
+        .then(|| destination_action_error_text(&dbus_err, true))
+}
 
 impl qobject::KesticApp {
     /// Cards of the wizard step «destination type», ready ones first, as
@@ -160,18 +180,15 @@ impl qobject::KesticApp {
         fields_json: &str,
     ) {
         self.as_mut().set_connection_test_ok(res.ok);
-        let bucket = match build_destination(None, fields_json).map(|d| d.kind) {
-            Ok(DestinationKind::S3 { bucket, .. }) => bucket,
-            _ => String::new(),
+        let (bucket, is_sftp) = match build_destination(None, fields_json).map(|d| d.kind) {
+            Ok(DestinationKind::S3 { bucket, .. }) => (bucket, false),
+            Ok(DestinationKind::Sftp { .. }) => (String::new(), true),
+            _ => (String::new(), false),
         };
         // Notes without confirmation belong to the result line; the others need a confirmation.
         let (to_confirm, informational): (Vec<ConnectionNoteCode>, Vec<ConnectionNoteCode>) =
             res.notes.iter().partition(|n| n.needs_confirmation());
-        let mut lines = vec![tr_text(&connection_test_text(
-            res.ok,
-            res.error_kind,
-            &res.detail,
-        ))];
+        let mut lines = vec![connection_test_message_text(res, is_sftp)];
         lines.extend(informational.iter().map(|n| tr(&n.message(&bucket))));
         self.as_mut()
             .set_connection_test_message(QString::from(&lines.join("\n")));
@@ -228,13 +245,18 @@ impl qobject::KesticApp {
             return 0;
         };
         let (mode, repo_pw) = (mode.to_string(), repo_pw.to_string());
+        let is_sftp = matches!(dest.kind, DestinationKind::Sftp { .. });
         // The state is fetched before the answer: it holds the new destination (a backup added
         // next needs its kind) or shows a locked password store.
         self.request_daemon(
             Lane::slow("add-destination"),
             move |client| client.add_destination(&dest, &mode, &repo_pw, &backend),
-            |mut app, result| {
+            move |mut app, result| {
+                let sftp_err = sftp_not_writable_override(&result, is_sftp);
                 let id = app.as_mut().finish_daemon_action(result, Finish::Plain);
+                if let Some(msg) = sftp_err {
+                    app.as_mut().show_action_error(&msg);
+                }
                 app.as_mut().apply_cached_state();
                 (id.is_some(), id.unwrap_or_default())
             },
@@ -265,6 +287,7 @@ impl qobject::KesticApp {
             return 0;
         };
         let (mode, repo_pw) = (mode.to_string(), repo_pw.to_string());
+        let is_sftp = matches!(dest.kind, DestinationKind::Sftp { .. });
         self.request_daemon(
             Lane::slow(&format!("update-destination:{}", dest.id)),
             move |client| {
@@ -294,11 +317,15 @@ impl qobject::KesticApp {
                 }
                 saved
             },
-            |mut app, result| {
+            move |mut app, result| {
                 if is_conflict_reply(&result) {
                     return (false, CONFLICT_ANSWER.to_string());
                 }
+                let sftp_err = sftp_not_writable_override(&result, is_sftp);
                 let Some(result) = app.as_mut().finish_daemon_action(result, Finish::Plain) else {
+                    if let Some(msg) = sftp_err {
+                        app.as_mut().show_action_error(&msg);
+                    }
                     return (false, String::new());
                 };
                 match update_refusal(result.outcome) {

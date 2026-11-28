@@ -327,6 +327,8 @@ code_enum! {
         /// `UpdateBackup` or `UpdateDestination` with an outdated revision: the backup or
         /// destination was changed since it was read; nothing was saved.
         Conflict => "Conflict",
+        /// The destination folder is not writable or is read-only.
+        NotWritable => "NotWritable",
         Internal => "Internal",
         /// No D-Bus error name: the daemon could not be reached (transport error, set by the GUI).
         DaemonUnreachable => "DaemonUnreachable",

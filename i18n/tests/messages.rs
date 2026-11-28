@@ -592,6 +592,7 @@ fn every_service_error_code_maps_to_its_msgid() {
             S::Conflict,
             Some("Changed elsewhere in the meantime; nothing was saved."),
         ),
+        (S::NotWritable, Some("The folder is not writable.")),
         (
             S::Internal,
             Some("Internal error in the background service."),

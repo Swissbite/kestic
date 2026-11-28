@@ -38,6 +38,14 @@ pub const SFTP_PATH_WITH_PARENT: &str = i18n_noop(
     "The path must not contain ‘..’ as a folder name. Enter the path to the repository without it.",
 );
 
+/// Message shown when an SFTP destination path is not writable, hinting that SFTP servers such as
+/// Synology expose shared folders rather than volume paths.
+pub fn sftp_not_writable_message() -> Message {
+    Message::new(i18n_noop(
+        "The folder on the server is not writable. SFTP servers such as Synology show only shared folders (/<share>/… instead of /volume1/…).",
+    ))
+}
+
 /// An argument of a [`Message`]: text as it is, or a percentage that each side formats for its
 /// own language with [`PERCENT_PATTERN`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -587,6 +595,7 @@ impl ServiceErrorCode {
                 i18n_noop("A restore from this destination is running or waiting.")
             }
             Self::Conflict => i18n_noop("Changed elsewhere in the meantime; nothing was saved."),
+            Self::NotWritable => i18n_noop("The folder is not writable."),
             Self::Internal => i18n_noop("Internal error in the background service."),
             Self::DaemonUnreachable => i18n_noop("Background service unavailable."),
         };

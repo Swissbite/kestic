@@ -39,6 +39,7 @@ Der Fehler-Name ist der Code: `KesticDbusError` (`kestic_daemon::dbus_api`, von 
 | `net.daester.Kestic.Error.PreviewRequired` | `StartRestore` ohne passende, frische Vorschau: Ziel ist der Originalort oder ein nicht leerer Ordner, und `preview_id` fehlt, gehört zu anderen Parametern, ist nicht `done` oder älter als 10 Minuten (F5, NFR-08, M4-S05) |
 | `net.daester.Kestic.Error.RestoreRunning` | `RemoveDestination` oder `UpdateDestination` abgelehnt: Ein Restore von diesem Ziel startet, wartet oder läuft; Text «Ein Restore von diesem Ziel läuft oder wartet.» (M4-S05, Entscheid auf #53, R2) |
 | `net.daester.Kestic.Error.Conflict` | `UpdateBackup` oder `UpdateDestination` mit veralteter `revision`: Das Backup bzw. Ziel wurde seit dem Lesen geändert, nichts ist gespeichert; die GUI lädt den aktuellen Stand und sagt es (§Revision, M6-S36) |
+| `net.daester.Kestic.Error.NotWritable` | Der Zielordner ist nicht beschreibbar oder schreibgeschützt (lokaler Ordner oder SFTP-Pfad, M6-S21) |
 | `net.daester.Kestic.Error.Internal` | Unerwarteter I/O-, SQLite- oder Prozessfehler |
 
 ## Methoden auf `net.daester.Kestic1`
