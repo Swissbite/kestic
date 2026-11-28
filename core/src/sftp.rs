@@ -405,8 +405,7 @@ pub fn sftp_subsystem_refused(stderr: &str) -> Option<String> {
     stderr
         .lines()
         .map(str::trim)
-        .filter(|line| line.starts_with("subprocess ssh:"))
-        .next_back()
+        .rfind(|line| line.starts_with("subprocess ssh:"))
         .filter(|line| line.contains("subsystem request failed on channel"))
         .map(ToOwned::to_owned)
 }
