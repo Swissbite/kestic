@@ -4,11 +4,13 @@
 
 # Tests clang-tidy.sh on a temp workspace with a small gui/src/: clean code passes and names
 # qt_bridge.cpp; a bugprone and a performance finding in qt_bridge.cpp fail and are named, also
-# with a .clang-tidy that switches every check off; a finding in qt_bridge.h fails, included next
-# to the source and through cxx-qt's header copy; findings in Qt headers, in headers cxx-qt
-# generates and in the smoke harness pass; qt_bridge.cpp missing from the database fails; a local
-# `// NOLINT(<check>)` with a reason passes, other suppressions fail; the database is found
-# through Cargo's messages; the `_clippy` recipe runs the check. Part of `just _static-checks`.
+# with a .clang-tidy that switches every check off or excludes the header; a finding in
+# qt_bridge.h fails, included next to the source (under any path) and through cxx-qt's header
+# copy; findings in Qt headers, in headers cxx-qt generates and in the smoke harness pass;
+# qt_bridge.cpp missing from the database, a compile error and a crash of clang-tidy fail; a local
+# `// NOLINT(<check>)` with a reason passes, other suppressions, system_header and diagnostic
+# pragmas and line markers fail; the database is found through Cargo's messages; the `_clippy`
+# recipe runs the check. Part of `just _static-checks`.
 set -euo pipefail
 
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -110,13 +112,27 @@ elif ! grep -qE 'gui/src/qt_bridge\.cpp:14:.*\[performance-for-range-copy' "$tmp
     fail "the performance finding in qt_bridge.cpp is not named: $(cat "$tmp/out")"
 fi
 
-# The checks come from the script, not from a .clang-tidy file next to the sources.
+# The checks and the header filter come from the script, not from a .clang-tidy file next to the
+# sources, in the workspace or next to cxx-qt's header copies.
+WEAKENING_CONFIG="Checks: '-*'
+HeaderFilterRegex: 'none'
+ExcludeHeaderFilterRegex: '.*'
+WarningsAsErrors: ''"
 new_workspace
 printf '%s\n' "$INTEGER_DIVISION" >> "$ws/gui/src/qt_bridge.cpp"
-printf "Checks: '-*'\n" > "$ws/gui/src/.clang-tidy"
+printf '%s\n' "$WEAKENING_CONFIG" > "$ws/gui/src/.clang-tidy"
 cp "$ws/gui/src/.clang-tidy" "$ws/.clang-tidy"
 if run; then
     fail "a .clang-tidy file switches the checks off"
+fi
+new_workspace
+printf '#pragma once\n%s\n' "$INTEGER_DIVISION" > "$ws/gui/src/qt_bridge.h"
+printf '%s\n' "$WEAKENING_CONFIG" > "$ws/gui/src/.clang-tidy"
+cp "$ws/gui/src/.clang-tidy" "$ws/.clang-tidy"
+database "$tmp/db.json" qt_bridge.cpp smoke_a.cpp
+cp "$ws/gui/src/.clang-tidy" "$copies/.clang-tidy"
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "a .clang-tidy file excludes qt_bridge.h"
 fi
 
 new_workspace
@@ -136,6 +152,17 @@ elif ! grep -qE 'gui/src/qt_bridge\.h:3:.*\[bugprone-integer-division' "$tmp/out
     fail "the finding in qt_bridge.h next to the source is not named: $(cat "$tmp/out")"
 fi
 
+for form in '"./qt_bridge.h"' '"../src/qt_bridge.h"' '"src/./qt_bridge.h"'; do
+    new_workspace
+    printf '#pragma once\n%s\n' "$INTEGER_DIVISION" > "$ws/gui/src/qt_bridge.h"
+    printf '#include %s\n%s\n' "$form" "$CLEAN_BRIDGE" > "$ws/gui/src/qt_bridge.cpp"
+    if run; then
+        fail "a finding in qt_bridge.h, included as $form, passes"
+    elif ! grep -qE 'qt_bridge\.h:3:.*\[bugprone-integer-division' "$tmp/out"; then
+        fail "the finding in qt_bridge.h included as $form is not named: $(cat "$tmp/out")"
+    fi
+done
+
 # Headers cxx-qt generates (its bridge headers next to the copies, rust/cxx.h) are not analysed.
 new_workspace
 printf '#include "src/qt_bridge.cxxqt.h"\n#include "rust/cxx.h"\n%s\n' "$CLEAN_BRIDGE" \
@@ -150,7 +177,6 @@ fi
 
 new_workspace
 printf '%s\n' "$INTEGER_DIVISION" > "$ws/gui/src/smoke_a.cpp"
-printf '#pragma once\n%s\n' "$INTEGER_DIVISION" > "$ws/gui/src/smoke_a.h"
 if ! run; then
     fail "a finding in the smoke harness is reported: $(cat "$tmp/out")"
 fi
@@ -169,6 +195,18 @@ if run; then
     fail "a compile error in qt_bridge.cpp passes"
 fi
 
+# clang-tidy ending without a diagnostic but with a failure status, as on a crash.
+new_workspace
+mkdir -p "$tmp/bin"
+printf '#!/bin/sh\nexit 139\n' > "$tmp/bin/clang-tidy"
+chmod +x "$tmp/bin/clang-tidy"
+database "$tmp/db.json" qt_bridge.cpp smoke_a.cpp
+if PATH="$tmp/bin:$PATH" "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "a crash of clang-tidy passes"
+elif ! grep -qF "exit status 139" "$tmp/out"; then
+    fail "the crash of clang-tidy is not named: $(cat "$tmp/out")"
+fi
+
 # A suppression names its check and gives a reason, on the line or the line before.
 new_workspace
 printf '%s\n' "${INTEGER_DIVISION/all;/all; \/\/ NOLINT(bugprone-integer-division) test}" \
@@ -185,7 +223,8 @@ fi
 
 for comment in '// NOLINT' '// NOLINT because' '// NOLINTNEXTLINE' '// NOLINT(bugprone-integer-division)' \
     '/* NOLINT(bugprone-integer-division) */' '// NOLINT(bugprone-*) test' '// NOLINT(*) test' \
-    '// NOLINTBEGIN(bugprone-integer-division) test' '// NOLINTEND(bugprone-integer-division) test'; do
+    '// NOLINTBEGIN(bugprone-integer-division) test' '// NOLINTEND(bugprone-integer-division) test' \
+    '// NOLINT(bugprone-integer-division) test NOLINT' '// NOLINTNEXTLINE(bugprone-integer-division) a NOLINTEND'; do
     for file in qt_bridge.cpp qt_bridge.h; do
         new_workspace
         printf '%s\n' "$comment" >> "$ws/gui/src/$file"
@@ -193,6 +232,21 @@ for comment in '// NOLINT' '// NOLINT because' '// NOLINTNEXTLINE' '// NOLINT(bu
             fail "the comment «$comment» in $file passes"
         elif ! grep -qF "suppressed only locally, by check and with a reason" "$tmp/out"; then
             fail "the comment «$comment» in $file is not refused with its rule: $(cat "$tmp/out")"
+        fi
+    done
+done
+
+# Nothing makes clang-tidy treat the files as system headers or switches compiler warnings off.
+for directive in '#pragma clang system_header' '#  pragma GCC system_header' \
+    '#pragma clang diagnostic ignored "-Wall"' '#pragma GCC diagnostic ignored "-Wextra"' \
+    '# 3 "src/qt_bridge.cpp" 3' '#line 3 "src/qt_bridge.cpp"' '_Pragma("clang system_header")'; do
+    for file in qt_bridge.cpp qt_bridge.h; do
+        new_workspace
+        printf '%s\n' "$directive" >> "$ws/gui/src/$file"
+        if run; then
+            fail "the directive «$directive» in $file passes"
+        elif ! grep -qF "no system_header or diagnostic pragma and no line marker" "$tmp/out"; then
+            fail "the directive «$directive» in $file is not refused with its rule: $(cat "$tmp/out")"
         fi
     done
 done

@@ -52,7 +52,7 @@ if [[ ! -f "$database" ]]; then
 fi
 
 # Every NOLINT comment names its checks without a wildcard and gives a reason; a file-wide or
-# block suppression is refused.
+# block suppression, or a second NOLINT on the line, is refused.
 refused=0
 for file in "$src/qt_bridge.cpp" "$src/qt_bridge.h"; do
     while IFS= read -r line; do
@@ -71,6 +71,15 @@ if [[ "$refused" -ne 0 ]]; then
     exit 1
 fi
 
+# A system_header pragma or a line marker would make clang-tidy treat the file as a system
+# header and skip it; a diagnostic pragma would switch compiler warnings off.
+if (cd "$src" && grep -nE '^[[:space:]]*#[[:space:]]*(pragma[[:space:]]+(clang|GCC)[[:space:]]+(system_header|diagnostic)|line\b|[0-9])|_Pragma' \
+    qt_bridge.cpp qt_bridge.h) >&2; then
+    echo "clang-tidy: no system_header or diagnostic pragma and no line marker" \
+        "in qt_bridge.cpp or qt_bridge.h" >&2
+    exit 1
+fi
+
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -81,10 +90,11 @@ if [[ "$(jq length "$tmp/compile_commands.json")" -eq 0 ]]; then
     exit 1
 fi
 
-# Diagnostics in headers count for qt_bridge.h, also through the copy cxx-qt compiles it from
-# (…/include/kestic-gui/src/), but not for the headers cxx-qt generates there. The configuration
-# on the command line keeps .clang-tidy files out.
-header_filter='(^|/gui/|/include/kestic-gui/)src/qt_bridge\.h$'
+# Diagnostics in headers count for qt_bridge.h under any path it is included by, also through
+# the copy cxx-qt compiles it from (…/include/kestic-gui/src/), but not for the headers cxx-qt
+# generates there (qt_bridge.cxx.h …), nor for Qt or system headers, none of which has that name.
+# The configuration on the command line keeps .clang-tidy files out.
+header_filter='(^|/)qt_bridge\.h$'
 status=0
 clang-tidy -p "$tmp" --quiet --config="{Checks: '$CHECKS', WarningsAsErrors: '*'}" \
     --header-filter="$header_filter" --extra-arg=-ferror-limit=0 "$source_file" \
