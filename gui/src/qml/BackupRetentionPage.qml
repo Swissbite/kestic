@@ -411,17 +411,36 @@ EditorPage {
                 : page.validationError
         }
 
-        Kirigami.FormLayout {
+        // The preset starts at the page margin like the table below it.
+        RowLayout {
             Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            Controls.Label {
+                objectName: "retentionPresetLabel"
+                text: i18n("Preset:")
+            }
 
             Controls.ComboBox {
                 id: retentionPresetCombo
                 objectName: "retentionPresetCombo"
-                Kirigami.FormData.label: i18n("Preset:")
-                // In a narrow page the box elides its text instead of reaching past the page.
+                // In a narrow page the box shortens its text with «…» instead of reaching past
+                // the page; the style itself would cut it off at the edge. The style draws the
+                // box as wide as its widest entry plus its frame (`fullWidth`).
+                readonly property real fullWidth: implicitBackgroundWidth + leftInset + rightInset
                 Layout.fillWidth: true
-                Layout.maximumWidth: implicitWidth
+                Layout.preferredWidth: fullWidth
+                Layout.maximumWidth: fullWidth
                 Layout.minimumWidth: Kirigami.Units.gridUnit * 6
+                // Elided after the layout has settled: the text feeds back into the size hints.
+                property string shownText: currentText
+                displayText: shownText
+                function elideShownText() {
+                    presetShownText.elideWidth = width - (fullWidth - widestText);
+                    shownText = presetShownText.elidedText;
+                }
+                onWidthChanged: Qt.callLater(elideShownText)
+                onCurrentTextChanged: Qt.callLater(elideShownText)
                 model: [
                     Texts.label("preset_standard"),
                     Texts.label("preset_economical"),
@@ -438,6 +457,25 @@ EditorPage {
                     } else {
                         page.presetName = "custom";
                     }
+                }
+
+                // The width of the widest entry, measured as the style measures it.
+                readonly property real widestText: {
+                    var widest = 75;
+                    for (var i = 0; i < model.length; ++i) {
+                        widest = Math.max(widest, presetFont.boundingRect(model[i]).width);
+                    }
+                    return widest;
+                }
+                FontMetrics {
+                    id: presetFont
+                    font: retentionPresetCombo.font
+                }
+                TextMetrics {
+                    id: presetShownText
+                    font: retentionPresetCombo.font
+                    text: retentionPresetCombo.currentText
+                    elide: Text.ElideRight
                 }
             }
         }

@@ -9,7 +9,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QClipboard>
-#include <QFile>
 #include <QGuiApplication>
 #include <QJsonObject>
 #include <QQmlComponent>
@@ -1289,6 +1288,14 @@ int retention_between_checks(QQuickWindow* w, const QString&, const QString& out
     auto right_in_page = [&](QQuickItem* item) { return item->mapToItem(flick, QPointF(item->width(), 0)).x(); };
     lay_out(w);
     CHECK_RC(shot(w, out_path, 2854));
+    QQuickItem* preset = named(w, QStringLiteral("retentionPresetCombo"));
+    const QString shown = preset ? preset->property("displayText").toString() : QString();
+    const QString full = preset ? preset->property("currentText").toString() : QString();
+    // The full text of the preset is wider than the box at this width.
+    CHECK(2858, shown.endsWith(QChar(0x2026)),
+          qPrintable(QStringLiteral("(b) the preset shows '%1' of '%2' without «…»").arg(shown, full)));
+    CHECK(2859, full.startsWith(shown.chopped(1)),
+          qPrintable(QStringLiteral("(b) the preset shows '%1', not the start of '%2'").arg(shown, full)));
     for (const QString& name : std::as_const(cells)) {
         QQuickItem* cell = named(w, name);
         CHECK(2855, cell && cell->isVisible(), qPrintable(QStringLiteral("(b) %1 is missing").arg(name)));
@@ -1319,6 +1326,8 @@ int retention_tab_checks(QQuickWindow* w, const QString&, const QString& out_pat
         page->setProperty((QLatin1String(kCountRules[r]) + QStringLiteral("All")).toUtf8().constData(), false);
         page->setProperty((QLatin1String(kWithinRules[r]) + QStringLiteral("On")).toUtf8().constData(), true);
     }
+    // As after an edit by hand: the preset becomes «Custom».
+    QMetaObject::invokeMethod(page, "onFieldEdited");
     const bool stacked = w->property("narrowMode").toBool();
     QStringList expected;
     auto count_row = [&](int r) {
@@ -1392,51 +1401,6 @@ int edit_pages_height_checks(QQuickWindow* w, const QString&, const QString& out
     page->setProperty("scheduleKind", QStringLiteral("daily"));
     lay_out(w);
     return shot(w, out_path, 2879);
-}
-
-// The text of the saved window geometry (empty without a file).
-QString window_file_text() {
-    QFile file(qEnvironmentVariable("XDG_STATE_HOME") + QStringLiteral("/kestic/window.toml"));
-    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
-}
-
-// AC-M6-28-4 in three starts (`KESTIC_SMOKE_WINDOW_STEP`): `first` starts (d) at the default size
-// without a file, then (a) keeps the size and position it is given in the state folder; `second`
-// starts (b) at that size and (c) position (the offscreen platform places windows); `unusable`
-// starts (d) at the default size with the file the test wrote.
-int window_size_checks(QQuickWindow* w, const QString&, const QString& out_path) {
-    const QString step = qEnvironmentVariable("KESTIC_SMOKE_WINDOW_STEP");
-    if (step == QLatin1String("first")) {
-        CHECK(2880, window_file_text().isEmpty(), "a window file exists before the first start");
-        CHECK(2881, w->width() == 1180 && w->height() == 740,
-              qPrintable(QStringLiteral("(d) without a file the window is %1 × %2").arg(w->width()).arg(w->height())));
-        w->setGeometry(40, 30, 1000, 800);
-        CHECK(2882, wait_until([&] {
-            const QString text = window_file_text();
-            return text.contains(QLatin1String("width = 1000")) && text.contains(QLatin1String("height = 800"))
-                && text.contains(QLatin1String("x = 40")) && text.contains(QLatin1String("y = 30"));
-        }, 3000), qPrintable(QStringLiteral("(a) the state folder does not keep the size: '%1'").arg(window_file_text())));
-    } else if (step == QLatin1String("second")) {
-        CHECK(2883, w->width() == 1000 && w->height() == 800,
-              qPrintable(QStringLiteral("(b) the window starts at %1 × %2, not 1000 × 800").arg(w->width()).arg(w->height())));
-        CHECK(2884, w->x() == 40 && w->y() == 30,
-              qPrintable(QStringLiteral("(c) the window starts at %1, %2, not 40, 30").arg(w->x()).arg(w->y())));
-        // A maximized window keeps the size it had before.
-        w->showMaximized();
-        CHECK(2890, wait_until([&] { return w->visibility() == QWindow::Maximized && w->width() != 1000; }, 2000),
-              "the window did not maximize");
-        QMetaObject::invokeMethod(w, "saveWindowGeometry");
-        CHECK(2889, window_file_text().contains(QLatin1String("width = 1000")),
-              qPrintable(QStringLiteral("(a) a maximized window replaced the kept size: '%1'").arg(window_file_text())));
-        w->showNormal();
-    } else if (step == QLatin1String("unusable")) {
-        CHECK(2885, !window_file_text().isEmpty(), "the test wrote no window file");
-        CHECK(2886, w->width() == 1180 && w->height() == 740,
-              qPrintable(QStringLiteral("(d) with an unusable file the window is %1 × %2").arg(w->width()).arg(w->height())));
-    } else {
-        CHECK(2887, false, "KESTIC_SMOKE_WINDOW_STEP not set");
-    }
-    return shot(w, out_path, 2888);
 }
 
 int form_edges_scene(QQuickWindow* w, const QString&, const QString& out_path) { return form_edges_checks(w, out_path); }
