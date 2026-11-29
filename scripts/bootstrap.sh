@@ -40,6 +40,7 @@ APT_PACKAGES=(
     cmake
     extra-cmake-modules
     lld
+    clazy
     gettext
     desktop-file-utils
     appstream

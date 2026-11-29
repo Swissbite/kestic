@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: BSD-2-Clause
 
+use cc::compile_commands::{CompileCommandCollector, json_compilation_database};
 use cxx_qt_build::{CxxQtBuilder, QmlModule};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
 fn compile_mo(po_file: &Path, locale_root: &Path) {
     let out_dir = locale_root.join("de/LC_MESSAGES");
@@ -176,14 +178,24 @@ fn main() {
         }
     }
 
-    // SAFETY: Configures an additional C++ include path during build-script compilation.
+    // Records the command of every C++ file compiled for the crate, for scripts/clazy.sh.
+    let (collector, compile_commands) = CompileCommandCollector::new();
+    let collector = Arc::new(collector);
+    // SAFETY: Configures an additional C++ include path, warnings as errors and the logger of the
+    // compile commands during build-script compilation.
     let builder = unsafe {
         builder.cc_builder(|cc| {
             cc.flag("-isystem/usr/include/KF6/KI18n");
             cc.warnings_into_errors(true);
+            cc.message_logger(Some(collector.clone()));
         })
     };
     builder.build();
+    fs::write(
+        out_dir.join("compile_commands.json"),
+        json_compilation_database(compile_commands).to_string(),
+    )
+    .expect("write compile_commands.json");
 }
 
 /// Makes cxx-qt-build compile the QML module to bytecode only, without the C++ that
