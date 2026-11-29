@@ -347,6 +347,8 @@ pub enum SshFailure {
     HostKeyVerificationFailed(String),
     /// ssh refused the server's host key because a file has another one.
     HostKeyChanged(String),
+    /// The server accepted the login but refused the SFTP subsystem (no `Subsystem sftp`).
+    SubsystemRefused(String),
 }
 
 impl SshFailure {
@@ -355,7 +357,8 @@ impl SshFailure {
         match self {
             Self::KeyRejected(line)
             | Self::HostKeyVerificationFailed(line)
-            | Self::HostKeyChanged(line) => line,
+            | Self::HostKeyChanged(line)
+            | Self::SubsystemRefused(line) => line,
         }
     }
 
@@ -376,6 +379,13 @@ pub fn ssh_failure(stderr: &str) -> Option<SshFailure> {
         .map(str::trim)
         .filter(|line| line.starts_with("subprocess ssh:"))
         .collect();
+    // ssh ends right after refusing the SFTP subsystem, so a banner with the same words is
+    // followed by ssh's own reason; only ssh's last line counts as a refused subsystem.
+    if let Some(&last_line) = lines.last()
+        && last_line.contains("subsystem request failed on channel")
+    {
+        return Some(SshFailure::SubsystemRefused(last_line.to_string()));
+    }
     // Many keys offered by the agent can use up the server's attempts before the right one.
     let rejected = |l: &str| {
         l.contains("Permission denied (") || l.contains("Too many authentication failures")
@@ -398,9 +408,47 @@ pub fn ssh_failure(stderr: &str) -> Option<SshFailure> {
     Some(SshFailure::HostKeyVerificationFailed(line.to_string()))
 }
 
+/// ssh's line saying that the server refused the SFTP subsystem (an sshd without
+/// `Subsystem sftp`), when it is ssh's last line in restic's error output: ssh ends right after
+/// it, so a server banner with the same words is followed by ssh's own reason.
+pub fn sftp_subsystem_refused(stderr: &str) -> Option<String> {
+    stderr
+        .lines()
+        .map(str::trim)
+        .rfind(|line| line.starts_with("subprocess ssh:"))
+        .filter(|line| line.contains("subsystem request failed on channel"))
+        .map(ToOwned::to_owned)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// M6-S20 (AC-M6-20-3): ssh's line that the server refused the SFTP subsystem counts only as
+    /// ssh's last line; a banner with the same words before ssh's own reason does not.
+    #[test]
+    fn m6_20_refused_subsystem_is_sshs_last_line() {
+        let refused = "subprocess ssh: subsystem request failed on channel 0\n\
+                       Fatal: unable to open repository: unable to start the sftp session";
+        assert_eq!(
+            sftp_subsystem_refused(refused).as_deref(),
+            Some("subprocess ssh: subsystem request failed on channel 0")
+        );
+        assert_eq!(
+            ssh_failure(refused),
+            Some(SshFailure::SubsystemRefused(
+                "subprocess ssh: subsystem request failed on channel 0".to_string()
+            ))
+        );
+        let banner = "subprocess ssh: Note: subsystem request failed on channel 0 is rare\n\
+                      subprocess ssh: anna@h: Permission denied (publickey).";
+        assert_eq!(sftp_subsystem_refused(banner), None);
+        assert!(matches!(
+            ssh_failure(banner),
+            Some(SshFailure::KeyRejected(_))
+        ));
+        assert_eq!(sftp_subsystem_refused("Fatal: connection refused"), None);
+    }
 
     #[test]
     fn absolute_and_relative_paths_become_the_sftp_url_restic_reads() {

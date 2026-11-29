@@ -3783,6 +3783,22 @@ msgid "Servers behind a jump host are not supported yet."
 msgstr "Server über Sprungserver werden noch nicht unterstützt."
 
 #: i18n/src/messages.rs
+msgid "The ssh configuration gives this server the name '%1', which Kestic cannot enter in known_hosts. Check HostName and HostKeyAlias in the ssh configuration."
+msgstr "Die ssh-Konfiguration gibt diesem Server den Namen «%1», den Kestic nicht in known_hosts eintragen kann. Prüfen Sie HostName und HostKeyAlias in der ssh-Konfiguration."
+
+#: i18n/src/messages.rs
+msgid "Kestic cannot pass the path '%1' to ssh: it contains a quote, backslash, percent sign, dollar sign or control character. SFTP destinations do not work while HOME or XDG_DATA_HOME points to such a folder."
+msgstr "Kestic kann den Pfad «%1» nicht an ssh übergeben: Er enthält ein Anführungszeichen, einen Backslash, ein Prozent- oder Dollarzeichen oder ein Steuerzeichen. SFTP-Ziele funktionieren nicht, solange HOME oder XDG_DATA_HOME auf einen solchen Ordner zeigt."
+
+#: i18n/src/messages.rs
+msgid "ssh did not finish reading its configuration in time. Check the commands the ssh configuration runs (Match exec) and test again."
+msgstr "ssh hat seine Konfiguration nicht rechtzeitig gelesen. Prüfen Sie die Befehle, die die ssh-Konfiguration ausführt (Match exec), und testen Sie erneut."
+
+#: i18n/src/messages.rs
+msgid "The server accepts the login but does not offer SFTP. Turn on SFTP on the server (in sshd_config: Subsystem sftp) and test again."
+msgstr "Der Server nimmt die Anmeldung an, bietet aber kein SFTP an. Schalten Sie SFTP auf dem Server ein (in sshd_config: Subsystem sftp) und testen Sie erneut."
+
+#: i18n/src/messages.rs
 msgid "Unknown server: test the connection and trust the server first."
 msgstr "Unbekannter Server: Testen Sie zuerst die Verbindung und vertrauen Sie dem Server."
 
@@ -4268,6 +4284,9 @@ msgstr "Dieses Ziel wurde inzwischen an anderer Stelle geändert. Der aktuelle S
 msgid "Changed elsewhere in the meantime; nothing was saved."
 msgstr "Inzwischen an anderer Stelle geändert; nichts wurde gespeichert."
 
+msgid "The folder is not writable."
+msgstr "Der Ordner ist nicht beschreibbar."
+
 msgid "%1: restoring"
 msgstr "%1: stellt wieder her"
 
@@ -4600,6 +4619,9 @@ msgstr "unbekannte Version"
 
 msgid "The restic managed by Kestic is still in use and cannot be deleted now."
 msgstr "Das von Kestic verwaltete restic wird noch verwendet und kann jetzt nicht gelöscht werden."
+
+msgid "Kestic cannot delete the restic it manages: its folder is not writable."
+msgstr "Kestic kann das von ihm verwaltete restic nicht löschen: Der Ordner ist nicht beschreibbar."
 
 msgid "The system restic from %1 on, otherwise the restic managed by Kestic."
 msgstr "Das System-restic ab %1, sonst das von Kestic verwaltete restic."

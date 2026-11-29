@@ -370,7 +370,10 @@ pub fn remove_app_managed_restic(shared: &Arc<Mutex<DaemonCore>>) -> Result<(), 
         return Ok(());
     };
     let binary = app_managed_binary(&dir);
-    if binary.symlink_metadata().is_err() {
+    if matches!(
+        binary.symlink_metadata(),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound
+    ) {
         return Ok(());
     }
     let mut provider = shared.lock_unpoisoned().config.restic_provider.clone();
@@ -394,6 +397,11 @@ pub fn remove_app_managed_restic(shared: &Arc<Mutex<DaemonCore>>) -> Result<(), 
         Err(RemoveError::InUse) => {
             return Err(KesticServiceErr::InUse(
                 "a restic process uses the restic managed by Kestic".to_string(),
+            ));
+        }
+        Err(RemoveError::NotWritable { folder, .. }) => {
+            return Err(KesticServiceErr::NotWritable(
+                folder.to_string_lossy().into_owned(),
             ));
         }
         Err(RemoveError::Io(err)) => return Err(KesticServiceErr::Internal(err.to_string())),

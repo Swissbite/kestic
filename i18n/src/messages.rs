@@ -515,6 +515,24 @@ impl ConnectionTestCode {
                 &[detail],
             ),
             Self::CredentialsNotEntered => credentials_not_entered_message(detail),
+            Self::UnusableSshName => Message::with_args(
+                i18n_noop(
+                    "The ssh configuration gives this server the name '%1', which Kestic cannot enter in known_hosts. Check HostName and HostKeyAlias in the ssh configuration.",
+                ),
+                &[detail],
+            ),
+            Self::UnquotablePath => Message::with_args(
+                i18n_noop(
+                    "Kestic cannot pass the path '%1' to ssh: it contains a quote, backslash, percent sign, dollar sign or control character. SFTP destinations do not work while HOME or XDG_DATA_HOME points to such a folder.",
+                ),
+                &[detail],
+            ),
+            Self::SshConfigTimeout => Message::new(i18n_noop(
+                "ssh did not finish reading its configuration in time. Check the commands the ssh configuration runs (Match exec) and test again.",
+            )),
+            Self::SftpUnavailable => Message::new(i18n_noop(
+                "The server accepts the login but does not offer SFTP. Turn on SFTP on the server (in sshd_config: Subsystem sftp) and test again.",
+            )),
             Self::InvalidInput | Self::Internal | Self::CommandFailed | Self::DaemonUnreachable => {
                 return UiText::Raw(detail.to_string());
             }
@@ -587,6 +605,7 @@ impl ServiceErrorCode {
                 i18n_noop("A restore from this destination is running or waiting.")
             }
             Self::Conflict => i18n_noop("Changed elsewhere in the meantime; nothing was saved."),
+            Self::NotWritable => i18n_noop("The folder is not writable."),
             Self::Internal => i18n_noop("Internal error in the background service."),
             Self::DaemonUnreachable => i18n_noop("Background service unavailable."),
         };
