@@ -23,9 +23,10 @@ verify:
     just _nextest
 
 # Checks that build nothing: formatting, file sizes, the clazy and clang-tidy scripts, licenses
-# and advisories, REUSE, the merge rule, the watcher and the GitHub token of the agent container,
-# the release version arithmetic, the release asset names, screenshots and flags, the job
-# selection of the Verify workflow and the screenshot source of the Pages site
+# and advisories, REUSE, hidden Unicode characters in tracked files, the merge rule, the watcher,
+# the GitHub token and the GitHub text rules of the agent container, the Leitstand watch loop, the
+# release version arithmetic, the release asset names, screenshots and flags, the job selection of
+# the Verify workflow and the screenshot source of the Pages site
 _static-checks:
     cargo fmt --all -- --check
     just _check-file-sizes
@@ -34,9 +35,14 @@ _static-checks:
     scripts/test-clang-tidy.sh
     cargo deny check
     reuse lint
+    .github/scripts/check-hidden-unicode.sh
+    .github/scripts/test-check-hidden-unicode.sh
     .devcontainer/test-gh-wrapper.sh
     .devcontainer/test-kestic-agent-watch.sh
     .devcontainer/test-kestic-agent-token.sh
+    .devcontainer/test-kestic-agent-backends.sh
+    .devcontainer/test-github-thread.sh
+    .agents/skills/leitstand/test-watch.sh .devcontainer/github-trust.jq
     .github/scripts/test-release-version.sh
     .github/scripts/test-release-assets.sh
     .github/scripts/test-release-screenshots.sh

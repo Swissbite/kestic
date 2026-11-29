@@ -16,6 +16,11 @@ export default defineConfig({
     defaultLocale: "en",
     locales: ["en"],
   },
+  // The site is a single page, so a separate stylesheet brings no caching
+  // gain and only delays the first paint by one more request.
+  build: {
+    inlineStylesheets: "always",
+  },
   integrations: [screenshots()],
   vite: {
     server: {
