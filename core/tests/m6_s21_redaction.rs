@@ -28,14 +28,17 @@ fn ac_m6_21_3_plain_path_stays_unredacted_while_secrets_are_redacted() {
 
     // (a) Plain path without secret stays verbatim.
     let redacted_plain = redact_secrets(&line_without_secret, &[&repo_pw, &backend_secret]);
-    assert_eq!(redacted_plain, line_without_secret);
+    assert!(
+        redacted_plain == line_without_secret,
+        "(a) plain path without secret was altered"
+    );
     assert!(
         !redacted_plain.contains("***REDACTED***"),
-        "(a) plain path unexpectedly redacted: {redacted_plain}"
+        "(a) plain path unexpectedly redacted"
     );
     assert!(
         redacted_plain.contains(plain_path),
-        "(a) plain path missing: {redacted_plain}"
+        "(a) plain path missing"
     );
 
     // (b) Real secrets in the log line are redacted while the plain path stays intact.
@@ -45,7 +48,7 @@ fn ac_m6_21_3_plain_path_stays_unredacted_while_secrets_are_redacted() {
     let redacted_with_secrets = redact_secrets(&line_with_secrets, &[&repo_pw, &backend_secret]);
     assert!(
         redacted_with_secrets.contains(plain_path),
-        "(a) plain path redacted alongside secrets: {redacted_with_secrets}"
+        "(a) plain path redacted alongside secrets"
     );
     assert_no_secret(
         &redacted_with_secrets,
@@ -59,7 +62,7 @@ fn ac_m6_21_3_plain_path_stays_unredacted_while_secrets_are_redacted() {
     );
     assert!(
         redacted_with_secrets.contains("***REDACTED***"),
-        "(b) missing redaction marker: {redacted_with_secrets}"
+        "(b) missing redaction marker"
     );
 
     // Same invariant through RunHistory::write_redacted_log on disk.
@@ -90,7 +93,7 @@ fn ac_m6_21_3_plain_path_stays_unredacted_while_secrets_are_redacted() {
     let mut written_lines = written.lines();
     let first = written_lines.next().expect("first log line");
     let second = written_lines.next().expect("second log line");
-    assert_eq!(first, line_without_secret, "(a) disk log line altered");
+    assert!(first == line_without_secret, "(a) disk log line altered");
     assert!(!first.contains("***REDACTED***"), "(a) disk log redacted");
     assert!(second.contains(plain_path), "(a) disk log lost plain path");
     assert_no_secret(second, &repo_pw, "(b) disk log repo secret");
