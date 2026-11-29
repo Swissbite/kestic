@@ -10,8 +10,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   --ink: light-dark(#17191b, #ece9e2);
   --body: light-dark(#34363a, #c9c6bf);
   --mute: light-dark(#6b6a66, #a3a098);
-  --second: light-dark(#858279, #7a776f);
   --rule: light-dark(#d9d6ce, #2e3033);
+  --panel: light-dark(#e9e6df, #1c1d20);
   --accent: light-dark(#b24e28, #ee9164);
   --block-bg: light-dark(#17191b, #0b0c0d);
   --block-text: #e9e6df;
@@ -22,6 +22,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   --mono: "IBM Plex Mono", ui-monospace, monospace;
   --gutter: clamp(16px, 4vw, 48px);
   --measure: 1120px;
+  --nav-column: 168px;
+  --nav-gap: 48px;
+  --hero-top: clamp(40px, 6vw, 72px);
 }
 
 :root[data-theme="light"] {
@@ -88,6 +91,26 @@ a:hover {
   padding: 0 var(--gutter);
 }
 
+/* Room for the «On this page» column beside the content. */
+.wrap.wide {
+  max-width: calc(var(--measure) + var(--nav-column) + var(--nav-gap));
+}
+
+/* Keeps a jumped-to heading clear of the top edge and the sticky section bar. */
+[id] {
+  scroll-margin-top: 24px;
+}
+
+@media (max-width: 1179px) {
+  [id] {
+    scroll-margin-top: 64px;
+  }
+  /* Keeps focused elements clear of the sticky section bar. */
+  html {
+    scroll-padding-top: 64px;
+  }
+}
+
 .mono {
   font-family: var(--mono);
   font-size: 13px;
@@ -125,6 +148,15 @@ a:hover {
   margin: 0;
   max-width: 34em;
   color: var(--body);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .skip-link {

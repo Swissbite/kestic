@@ -2,19 +2,20 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// A cropped screenshot in a plain Breeze-like window frame with a numbered
-// mono caption. The picture links to the full PNG; inside <Lightbox> the link
+// A cropped screenshot in a plain Breeze-like window frame with a mono
+// caption, numbered when `number` is set. The picture links to the full PNG; inside <Lightbox> the link
 // opens the lightbox instead.
 
 import type { Screenshot } from "../screenshots.ts";
 
 interface Props {
   shot: Screenshot;
-  number: number;
+  number?: number;
   eager?: boolean;
 }
 
 const { shot, number, eager = false } = Astro.props;
+const label = number === undefined ? null : String(number).padStart(2, "0");
 const src = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/screenshots/${shot.file}`;
 const { crop } = shot;
 const percent = (ratio: number): string => `${(ratio * 100).toFixed(4)}%`;
@@ -47,13 +48,14 @@ const cropStyle = [
         width={shot.width}
         height={shot.height}
         loading={eager ? "eager" : "lazy"}
+        fetchpriority={eager ? "high" : "auto"}
         decoding="async"
       />
       <span class="enlarge mono" aria-hidden="true">Enlarge&nbsp;⤢</span>
     </a>
   </div>
   <figcaption class="mono">
-    <span class="accent">{String(number).padStart(2, "0")}</span>
+    {label !== null && <span class="accent">{label}</span>}
     <span class="mute">{shot.caption}</span>
   </figcaption>
 </figure>
