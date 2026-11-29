@@ -45,7 +45,7 @@ pub mod schedule_form;
 pub mod scheduler;
 pub mod secrets;
 pub mod sftp;
-pub mod sftp_probe;
+pub(crate) mod sftp_probe;
 pub mod snapshot;
 pub mod snapshot_diff;
 pub mod snapshot_find;

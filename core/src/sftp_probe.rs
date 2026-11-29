@@ -18,7 +18,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const SSH_FXP_INIT: u8 = 1;
 const SSH_FXP_VERSION: u8 = 2;
@@ -72,7 +72,7 @@ pub(crate) fn sftp_ancestor_chain(path: &str) -> Vec<String> {
 
 /// Checks whether a new repository at `path` on the SFTP server can be written by probing the
 /// deepest existing ancestor folder with a temporary file that is closed and removed immediately.
-pub fn probe_sftp_writable(
+pub(crate) fn probe_sftp_writable(
     host: &str,
     port: u16,
     user: &str,
@@ -86,8 +86,9 @@ pub fn probe_sftp_writable(
         .stderr(Stdio::piped())
         .process_group(0);
 
+    let deadline = Instant::now() + timeout;
     let mut guard = ChildGuard::spawn(&mut cmd)?;
-    let (mut stdin, mut stdout, stderr) = {
+    let (mut stdin, mut stdout, stderr, pgid) = {
         let mut started = guard.lock();
         (
             started
@@ -99,11 +100,12 @@ pub fn probe_sftp_writable(
                 .take()
                 .ok_or_else(|| io_err("missing stdout"))?,
             started.stderr.take(),
+            started.id(),
         )
     };
     let child = guard.shared();
     let watchdog = ProbeWatchdog::start(Arc::clone(&child), timeout);
-    let stderr_handle = thread::spawn(move || read_stderr(stderr));
+    let stderr_rx = spawn_stderr_reader(stderr);
 
     let session_res = run_sftp_probe(&mut stdin, &mut stdout, path);
     drop(stdin);
@@ -112,16 +114,30 @@ pub fn probe_sftp_writable(
     let wait_res = wait_shared(&child);
     guard.mark_waited();
     let timed_out = watchdog.stop();
-    let stderr_text = stderr_handle.join().unwrap_or_default();
 
     if timed_out {
-        return Err(DestinationError::NotResponding(format!(
-            "SFTP writability check did not finish within {} s",
-            timeout.as_secs()
-        )));
+        return Err(probe_timed_out(timeout));
     }
     let _ = wait_res?;
+    let stderr_text =
+        match stderr_rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+            Ok(text) => text,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                // Reaped child's PID might be reused, but its process group stays reserved while a
+                // grandchild holds stderr open.
+                crate::restic::send_sigkill_to_group(pgid);
+                return Err(probe_timed_out(timeout));
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => String::new(),
+        };
     map_session_result(session_res, &stderr_text)
+}
+
+fn probe_timed_out(timeout: Duration) -> DestinationError {
+    DestinationError::NotResponding(format!(
+        "SFTP writability check did not finish within {} s",
+        timeout.as_secs()
+    ))
 }
 
 fn build_sftp_command(host: &str, port: u16, user: &str, paths: &KnownHostsPaths) -> Command {
@@ -172,7 +188,10 @@ fn map_session_result(
         Err(SessionError::Transport(detail)) => match ssh_failure(stderr_text) {
             Some(SshFailure::KeyRejected(line)) => Err(DestinationError::SshKeyRejected(line)),
             Some(SshFailure::SubsystemRefused(line)) => Err(DestinationError::Unreachable(line)),
-            _ => Err(DestinationError::Unreachable(detail)),
+            _ => Err(DestinationError::Unreachable(non_empty_or(
+                stderr_text,
+                &detail,
+            ))),
         },
     }
 }
@@ -353,11 +372,17 @@ fn send_close(
     push_sftp_string(&mut req, handle);
     send_packet(stdin, SSH_FXP_CLOSE, &req)?;
     let (ptype, payload) = read_reply_for(stdout, id)?;
-    if ptype == SSH_FXP_STATUS {
-        let (code, msg) = parse_status(&payload)?;
-        if code != SSH_FX_OK {
-            return Err(SessionError::CommandFailed(msg));
-        }
+    if ptype != SSH_FXP_STATUS {
+        return Err(SessionError::Transport(format!(
+            "unexpected SFTP CLOSE reply type {ptype}"
+        )));
+    }
+    let (code, msg) = parse_status(&payload)?;
+    if code != SSH_FX_OK {
+        return Err(SessionError::CommandFailed(non_empty_or(
+            &msg,
+            "close failed",
+        )));
     }
     Ok(())
 }
@@ -374,11 +399,14 @@ fn send_remove(
     push_sftp_string(&mut req, probe_path.as_bytes());
     send_packet(stdin, SSH_FXP_REMOVE, &req)?;
     let (ptype, payload) = read_reply_for(stdout, id)?;
-    if ptype == SSH_FXP_STATUS {
-        let (code, msg) = parse_status(&payload)?;
-        if code != SSH_FX_OK {
-            return Err(SessionError::CommandFailed(non_empty_or(&msg, probe_path)));
-        }
+    if ptype != SSH_FXP_STATUS {
+        return Err(SessionError::Transport(format!(
+            "unexpected SFTP REMOVE reply type {ptype}"
+        )));
+    }
+    let (code, msg) = parse_status(&payload)?;
+    if code != SSH_FX_OK {
+        return Err(SessionError::CommandFailed(non_empty_or(&msg, probe_path)));
     }
     Ok(())
 }
@@ -498,12 +526,19 @@ fn take_sftp_bytes(bytes: &[u8]) -> Result<(&[u8], &[u8]), SessionError> {
     Ok(rest.split_at(len))
 }
 
-fn read_stderr(stderr: Option<std::process::ChildStderr>) -> String {
-    let Some(stream) = stderr else {
-        return String::new();
-    };
+fn spawn_stderr_reader(stderr: Option<std::process::ChildStderr>) -> mpsc::Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let text = stderr.map_or_else(String::new, read_stderr_from);
+        let _ = tx.send(text);
+    });
+    rx
+}
+
+fn read_stderr_from(mut stream: impl Read) -> String {
     let mut buf = Vec::new();
-    let _ = stream.take(STDERR_LIMIT).read_to_end(&mut buf);
+    let _ = stream.by_ref().take(STDERR_LIMIT).read_to_end(&mut buf);
+    let _ = std::io::copy(&mut stream, &mut std::io::sink());
     String::from_utf8_lossy(&buf)
         .lines()
         .map(|line| format!("subprocess ssh: {line}"))
@@ -526,19 +561,13 @@ fn wait_shared(child: &SharedChild) -> std::io::Result<std::process::ExitStatus>
     }
 }
 
-fn signal_if_running(child: &SharedChild, signal: fn(u32)) {
-    let pid = {
-        let mut guard = child.lock_unpoisoned();
-        guard
-            .try_wait()
-            .ok()
-            .flatten()
-            .is_none()
-            .then(|| guard.id())
-    };
-    if let Some(pid) = pid {
-        signal(pid);
+fn signal_if_running(child: &SharedChild, signal: fn(u32)) -> bool {
+    let mut guard = child.lock_unpoisoned();
+    let running = matches!(guard.try_wait(), Ok(None));
+    if running {
+        signal(guard.id());
     }
+    running
 }
 
 struct ProbeWatchdog {
@@ -554,9 +583,11 @@ impl ProbeWatchdog {
         let fired_flag = Arc::clone(&fired);
         let thread = thread::spawn(move || {
             if done_rx.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout) {
-                fired_flag.store(true, Ordering::SeqCst);
-                signal_if_running(&child, crate::restic::send_sigterm_to_group);
-                if done_rx.recv_timeout(KILL_GRACE) == Err(mpsc::RecvTimeoutError::Timeout) {
+                let signalled = signal_if_running(&child, crate::restic::send_sigterm_to_group);
+                fired_flag.store(signalled, Ordering::SeqCst);
+                if signalled
+                    && done_rx.recv_timeout(KILL_GRACE) == Err(mpsc::RecvTimeoutError::Timeout)
+                {
                     signal_if_running(&child, crate::restic::send_sigkill_to_group);
                 }
             }
@@ -578,6 +609,18 @@ impl ProbeWatchdog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn encode_sftp_reply(ptype: u8, id: u32, body: &[u8]) -> Vec<u8> {
+        let mut payload = Vec::with_capacity(5 + body.len());
+        payload.push(ptype);
+        payload.extend_from_slice(&id.to_be_bytes());
+        payload.extend_from_slice(body);
+        let len = u32::try_from(payload.len()).expect("reply fits u32");
+        let mut packet = Vec::with_capacity(4 + payload.len());
+        packet.extend_from_slice(&len.to_be_bytes());
+        packet.extend_from_slice(&payload);
+        packet
+    }
 
     #[test]
     fn sftp_ancestor_chain_covers_absolute_and_relative_paths() {
@@ -601,5 +644,99 @@ mod tests {
         );
         assert_eq!(sftp_ancestor_chain("repo"), vec!["repo", "."]);
         assert_eq!(sftp_ancestor_chain("."), vec!["."]);
+    }
+
+    #[test]
+    fn send_close_rejects_unexpected_reply_type() {
+        let mut stdin = Vec::new();
+        let reply = encode_sftp_reply(SSH_FXP_HANDLE, 7, &[0, 0, 0, 1, b'h']);
+        let mut stdout = std::io::Cursor::new(reply);
+        let mut next_id = 7;
+
+        let err = match send_close(&mut stdin, &mut stdout, b"h", &mut next_id) {
+            Err(err) => err,
+            Ok(()) => panic!("expected CLOSE with HANDLE reply to fail"),
+        };
+        assert!(matches!(
+            err,
+            SessionError::Transport(ref msg) if msg.contains("unexpected SFTP CLOSE reply type")
+        ));
+    }
+
+    #[test]
+    fn send_close_uses_fallback_for_empty_status_message() {
+        let mut stdin = Vec::new();
+        let mut body = Vec::new();
+        body.extend_from_slice(&SSH_FX_FAILURE.to_be_bytes());
+        push_sftp_string(&mut body, b"   ");
+        let reply = encode_sftp_reply(SSH_FXP_STATUS, 9, &body);
+        let mut stdout = std::io::Cursor::new(reply);
+        let mut next_id = 9;
+
+        let err = match send_close(&mut stdin, &mut stdout, b"h", &mut next_id) {
+            Err(err) => err,
+            Ok(()) => panic!("expected failed CLOSE status to fail"),
+        };
+        assert!(matches!(
+            err,
+            SessionError::CommandFailed(ref msg) if msg == "close failed"
+        ));
+    }
+
+    #[test]
+    fn send_remove_rejects_unexpected_reply_type() {
+        let mut stdin = Vec::new();
+        let reply = encode_sftp_reply(SSH_FXP_ATTRS, 11, &[0, 0, 0, 0]);
+        let mut stdout = std::io::Cursor::new(reply);
+        let mut next_id = 11;
+
+        let err = match send_remove(&mut stdin, &mut stdout, "/repo/.probe", &mut next_id) {
+            Err(err) => err,
+            Ok(()) => panic!("expected REMOVE with ATTRS reply to fail"),
+        };
+        assert!(matches!(
+            err,
+            SessionError::Transport(ref msg) if msg.contains("unexpected SFTP REMOVE reply type")
+        ));
+    }
+
+    #[test]
+    fn read_stderr_from_caps_output_and_drains_remainder() {
+        let excess_len = usize::try_from(STDERR_LIMIT).expect("limit") + 1024;
+        let payload = vec![b'x'; excess_len];
+        let mut cursor = std::io::Cursor::new(payload);
+        let text = read_stderr_from(&mut cursor);
+
+        assert_eq!(cursor.position(), u64::try_from(excess_len).expect("len"));
+        let expected_len = "subprocess ssh: ".len() + usize::try_from(STDERR_LIMIT).expect("limit");
+        assert_eq!(text.len(), expected_len);
+    }
+
+    #[test]
+    fn map_session_result_prefers_stderr_over_transport_eof() {
+        let err = map_session_result(
+            Err(SessionError::Transport(
+                "failed to fill whole buffer".into(),
+            )),
+            "subprocess ssh: Connection refused",
+        )
+        .expect_err("transport error");
+        assert!(matches!(
+            err,
+            DestinationError::Unreachable(ref msg)
+                if msg == "subprocess ssh: Connection refused"
+        ));
+
+        let fallback = map_session_result(
+            Err(SessionError::Transport(
+                "failed to fill whole buffer".into(),
+            )),
+            "   ",
+        )
+        .expect_err("transport error");
+        assert!(matches!(
+            fallback,
+            DestinationError::Unreachable(ref msg) if msg == "failed to fill whole buffer"
+        ));
     }
 }
