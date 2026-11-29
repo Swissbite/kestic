@@ -9,6 +9,7 @@
 #include <QElapsedTimer>
 #include <QQuickWindow>
 #include <QTimer>
+#include <chrono>
 #include <functional>
 #include <memory>
 
@@ -33,7 +34,7 @@ inline std::shared_ptr<qint64> watch_main_thread_gaps(QQuickWindow* window, cons
             ticker->stop();
         }
     });
-    ticker->start(20);
+    ticker->start(std::chrono::milliseconds(20));
     return largest;
 }
 
@@ -53,7 +54,7 @@ inline void wait_then(QQuickWindow* window, int limit_ms, int code, const QStrin
             smoke_fail("M6", code, what);
         }
     });
-    poll->start(50);
+    poll->start(std::chrono::milliseconds(50));
 }
 
 // Calls `method` on the backend and fails the scene unless it returns a request id (> 0) within
