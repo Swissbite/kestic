@@ -24,6 +24,7 @@ const SSH_FXP_INIT: u8 = 1;
 const SSH_FXP_VERSION: u8 = 2;
 const SSH_FXP_OPEN: u8 = 3;
 const SSH_FXP_CLOSE: u8 = 4;
+const SSH_FXP_LSTAT: u8 = 7;
 const SSH_FXP_REMOVE: u8 = 13;
 const SSH_FXP_STAT: u8 = 17;
 const SSH_FXP_STATUS: u8 = 101;
@@ -210,13 +211,8 @@ fn find_writable_ancestor(
 ) -> Result<String, SessionError> {
     let chain = sftp_ancestor_chain(path);
     for (idx, candidate) in chain.iter().enumerate() {
-        let id = alloc_id(next_id);
-        let mut req = Vec::with_capacity(8 + candidate.len());
-        req.extend_from_slice(&id.to_be_bytes());
-        push_sftp_string(&mut req, candidate.as_bytes());
-        send_packet(stdin, SSH_FXP_STAT, &req)?;
-
-        let (ptype, payload) = read_reply_for(stdout, id)?;
+        let has_parent = idx + 1 < chain.len();
+        let (ptype, payload) = send_stat(stdin, stdout, SSH_FXP_STAT, candidate, next_id)?;
         match ptype {
             SSH_FXP_ATTRS => {
                 if !attrs_allow_directory(&payload)? {
@@ -229,13 +225,21 @@ fn find_writable_ancestor(
             SSH_FXP_STATUS => {
                 let (code, msg) = parse_status(&payload)?;
                 match code {
-                    SSH_FX_NO_SUCH_FILE => continue,
+                    SSH_FX_NO_SUCH_FILE => {
+                        check_lstat_for_missing_target(
+                            stdin, stdout, candidate, has_parent, next_id,
+                        )?;
+                    }
                     SSH_FX_PERMISSION_DENIED => {
                         return Err(SessionError::NotWritable(non_empty_or(&msg, candidate)));
                     }
-                    // `SSH_FX_FAILURE` is also returned for `ENOTDIR` when an ancestor is a file;
-                    // continue to inspect the ancestor itself if any remain.
-                    SSH_FX_FAILURE if idx + 1 < chain.len() => continue,
+                    // `SSH_FX_FAILURE` is also returned for `ENOTDIR` or `ELOOP`; check `LSTAT`
+                    // so a symlink loop stops here while deeper segments continue to the ancestor.
+                    SSH_FX_FAILURE if has_parent => {
+                        check_lstat_for_missing_target(
+                            stdin, stdout, candidate, has_parent, next_id,
+                        )?;
+                    }
                     SSH_FX_FAILURE => {
                         return Err(SessionError::NotWritable(non_empty_or(&msg, candidate)));
                     }
@@ -250,6 +254,52 @@ fn find_writable_ancestor(
         }
     }
     Err(SessionError::NotWritable(path.to_string()))
+}
+
+fn send_stat(
+    stdin: &mut impl Write,
+    stdout: &mut impl Read,
+    op: u8,
+    candidate: &str,
+    next_id: &mut u32,
+) -> Result<(u8, Vec<u8>), SessionError> {
+    let id = alloc_id(next_id);
+    let mut req = Vec::with_capacity(8 + candidate.len());
+    req.extend_from_slice(&id.to_be_bytes());
+    push_sftp_string(&mut req, candidate.as_bytes());
+    send_packet(stdin, op, &req)?;
+    read_reply_for(stdout, id)
+}
+
+/// Inspects a path where `STAT` failed: an existing symlink (`LSTAT` returning `SSH_FXP_ATTRS`)
+/// that is dangling, loops, or points into an unreadable folder cannot be written through.
+fn check_lstat_for_missing_target(
+    stdin: &mut impl Write,
+    stdout: &mut impl Read,
+    candidate: &str,
+    has_parent: bool,
+    next_id: &mut u32,
+) -> Result<(), SessionError> {
+    let (ptype, payload) = send_stat(stdin, stdout, SSH_FXP_LSTAT, candidate, next_id)?;
+    match ptype {
+        SSH_FXP_ATTRS => Err(SessionError::NotWritable(format!(
+            "'{candidate}' is not a writable folder"
+        ))),
+        SSH_FXP_STATUS => {
+            let (code, msg) = parse_status(&payload)?;
+            match code {
+                SSH_FX_NO_SUCH_FILE => Ok(()),
+                SSH_FX_FAILURE if has_parent => Ok(()),
+                SSH_FX_PERMISSION_DENIED | SSH_FX_FAILURE => {
+                    Err(SessionError::NotWritable(non_empty_or(&msg, candidate)))
+                }
+                _ => Err(SessionError::CommandFailed(non_empty_or(&msg, candidate))),
+            }
+        }
+        other => Err(SessionError::Transport(format!(
+            "unexpected SFTP LSTAT reply type {other}"
+        ))),
+    }
 }
 
 fn probe_create_and_remove(
@@ -476,6 +526,21 @@ fn wait_shared(child: &SharedChild) -> std::io::Result<std::process::ExitStatus>
     }
 }
 
+fn signal_if_running(child: &SharedChild, signal: fn(u32)) {
+    let pid = {
+        let mut guard = child.lock_unpoisoned();
+        guard
+            .try_wait()
+            .ok()
+            .flatten()
+            .is_none()
+            .then(|| guard.id())
+    };
+    if let Some(pid) = pid {
+        signal(pid);
+    }
+}
+
 struct ProbeWatchdog {
     done: mpsc::Sender<()>,
     fired: Arc<AtomicBool>,
@@ -490,20 +555,9 @@ impl ProbeWatchdog {
         let thread = thread::spawn(move || {
             if done_rx.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout) {
                 fired_flag.store(true, Ordering::SeqCst);
-                let pid = {
-                    let mut guard = child.lock_unpoisoned();
-                    guard
-                        .try_wait()
-                        .ok()
-                        .flatten()
-                        .is_none()
-                        .then(|| guard.id())
-                };
-                if let Some(pid) = pid {
-                    crate::restic::send_sigterm_to_group(pid);
-                    if done_rx.recv_timeout(KILL_GRACE) == Err(mpsc::RecvTimeoutError::Timeout) {
-                        crate::restic::send_sigkill_to_group(pid);
-                    }
+                signal_if_running(&child, crate::restic::send_sigterm_to_group);
+                if done_rx.recv_timeout(KILL_GRACE) == Err(mpsc::RecvTimeoutError::Timeout) {
+                    signal_if_running(&child, crate::restic::send_sigkill_to_group);
                 }
             }
         });

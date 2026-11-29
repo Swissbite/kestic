@@ -291,11 +291,11 @@ pub fn probe_new_repository(
 ) -> Result<RepositoryProbe, DestinationError> {
     let probe = match probe_repository(dest, backend, runtime) {
         Ok(probe) => probe,
-        Err(DestinationError::CommandFailed {
-            kind: ResticFailureKind::GenericFailure,
-            message,
-            ..
-        }) if matches!(dest.kind, DestinationKind::Sftp { .. })
+        Err(
+            DestinationError::CommandFailed { message, .. }
+            | DestinationError::AuthFailed(message)
+            | DestinationError::Unreachable(message),
+        ) if matches!(dest.kind, DestinationKind::Sftp { .. })
             && is_permission_denied_error(&message) =>
         {
             return Err(DestinationError::NotWritable(message));
@@ -329,10 +329,16 @@ pub(crate) fn is_permission_denied_error(detail: &str) -> bool {
             return false;
         };
         let reason = tail.trim().trim_end_matches('.').to_ascii_lowercase();
+        let sftp_reason = reason
+            .strip_suffix(" (ssh_fx_permission_denied)")
+            .or_else(|| reason.strip_suffix(" (ssh_fx_failure)"))
+            .unwrap_or(&reason)
+            .trim()
+            .trim_matches('"');
         matches!(
-            reason.as_str(),
-            "permission denied" | "read-only file system"
-        )
+            sftp_reason,
+            "permission denied" | "read-only file system" | "read only file system"
+        ) || reason.ends_with("(ssh_fx_permission_denied)")
     })
 }
 
@@ -399,11 +405,15 @@ pub fn prepare_repository(
 
     if out.result.exit_code != 0 {
         if mode == DestinationSetupMode::InitNew
+            && out.result.exit_code == 1
             && matches!(
                 dest.kind,
                 DestinationKind::Sftp { .. } | DestinationKind::Local { .. }
             )
-            && out.result.presentation.kind == ResticFailureKind::GenericFailure
+            && !matches!(
+                out.result.presentation.kind,
+                ResticFailureKind::HostKeyUnknown | ResticFailureKind::HostKeyChanged
+            )
         {
             let detail = out.result.presentation.detail_or_summary();
             if is_permission_denied_error(&detail) {

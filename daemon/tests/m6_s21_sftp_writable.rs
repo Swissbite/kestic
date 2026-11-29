@@ -109,14 +109,29 @@ fn ac_m6_21_1_sftp_init_not_writable_reports_not_writable() {
                 fs::create_dir_all(&ro_existing).expect("mkdir ro-existing");
                 let ro_parent = rig.dir.join("ro-parent");
                 fs::create_dir_all(&ro_parent).expect("mkdir ro-parent");
-                let _restore = RestoreModeGuard(vec![ro_existing.clone(), ro_parent.clone()]);
+                let ro_forbidden = rig.dir.join("forbidden");
+                fs::create_dir_all(&ro_forbidden).expect("mkdir forbidden");
+                let ro_timed_out = rig.dir.join("timed out");
+                fs::create_dir_all(&ro_timed_out).expect("mkdir timed out");
+                let _restore = RestoreModeGuard(vec![
+                    ro_existing.clone(),
+                    ro_parent.clone(),
+                    ro_forbidden.clone(),
+                    ro_timed_out.clone(),
+                ]);
                 set_mode(&ro_existing, 0o555);
                 set_mode(&ro_parent, 0o555);
+                set_mode(&ro_forbidden, 0o555);
+                set_mode(&ro_timed_out, 0o555);
                 let missing_under_ro = ro_parent.join("sub").join("repo");
+                let missing_under_forbidden = ro_forbidden.join("repo");
+                let missing_under_timed_out = ro_timed_out.join("repo");
 
                 for (label, path) in [
                     ("existing-readonly", ro_existing.as_path()),
                     ("missing-under-readonly-parent", missing_under_ro.as_path()),
+                    ("keyword-forbidden", missing_under_forbidden.as_path()),
+                    ("keyword-timed-out", missing_under_timed_out.as_path()),
                 ] {
                     let dest = sftp_dest(&rig, label, path);
                     let err = rig
@@ -226,8 +241,39 @@ fn ac_m6_21_2_sftp_connection_test_checks_writability_without_leaving_files() {
                     "(a) probe file left behind in parent"
                 );
 
+                // (a) + (c) Symlink pointing to an existing writable folder stays green and leaves
+                // no files behind.
+                let link_target = rig.dir.join("link-target");
+                fs::create_dir_all(&link_target).expect("mkdir link-target");
+                let link_to_rw = writable_dir.join("link-to-rw");
+                std::os::unix::fs::symlink(&link_target, &link_to_rw).expect("symlink rw");
+                let res_symlink_ok = rig
+                    .daemon
+                    .client
+                    .test_destination_connection(
+                        &sftp_dest(&rig, "SymlinkWritable", &link_to_rw.join("repo")),
+                        "init",
+                        "",
+                        &BackendSecrets::default(),
+                    )
+                    .expect("TestDestinationConnection symlink writable");
+                assert!(
+                    res_symlink_ok.ok,
+                    "{}: (c) symlink to writable folder failed: {res_symlink_ok:?}",
+                    variant.label
+                );
+                assert_eq!(
+                    fs::read_dir(&link_target)
+                        .expect("read_dir link_target")
+                        .count(),
+                    0,
+                    "(a) probe file left behind in symlink target"
+                );
+                fs::remove_file(&link_to_rw).expect("cleanup symlink");
+
                 // (b) Non-writable existing folder, non-existent under read-only parent, file as
-                // path, and chmod 0000 non-traversable folder all report `not_writable`.
+                // path, chmod 0000 non-traversable folder (including auth-keyword path), and
+                // dangling/loop/ro-target symlinks all report `not_writable`.
                 let ro_dir = rig.dir.join("ro-dir");
                 fs::create_dir_all(&ro_dir).expect("mkdir ro-dir");
                 let ro_parent = rig.dir.join("ro-parent");
@@ -239,17 +285,40 @@ fn ac_m6_21_2_sftp_connection_test_checks_writability_without_leaving_files() {
 
                 let blocked_dir = rig.dir.join("blocked-dir");
                 fs::create_dir_all(&blocked_dir).expect("mkdir blocked-dir");
-                let _restore =
-                    RestoreModeGuard(vec![ro_dir.clone(), ro_parent.clone(), blocked_dir.clone()]);
+                let blocked_forbidden = rig.dir.join("forbidden-000");
+                fs::create_dir_all(&blocked_forbidden).expect("mkdir forbidden-000");
+
+                let dangling_link = writable_dir.join("dangling");
+                std::os::unix::fs::symlink("/nonexistent_kestic_sftp_target", &dangling_link)
+                    .expect("dangling symlink");
+                let loop_link = writable_dir.join("loop");
+                std::os::unix::fs::symlink("loop", &loop_link).expect("loop symlink");
+                let loop_sub = loop_link.join("repo");
+                let link_to_ro_missing = writable_dir.join("link-to-ro-missing");
+                std::os::unix::fs::symlink(ro_dir.join("missing_sub"), &link_to_ro_missing)
+                    .expect("ro-missing symlink");
+
+                let _restore = RestoreModeGuard(vec![
+                    ro_dir.clone(),
+                    ro_parent.clone(),
+                    blocked_dir.clone(),
+                    blocked_forbidden.clone(),
+                ]);
                 set_mode(&ro_dir, 0o555);
                 set_mode(&ro_parent, 0o555);
                 set_mode(&blocked_dir, 0o000);
+                set_mode(&blocked_forbidden, 0o000);
 
                 for (label, path) in [
                     ("ro-dir", ro_dir.as_path()),
                     ("under-ro-parent", under_ro.as_path()),
                     ("regular-file", file_path.as_path()),
                     ("chmod-0000", blocked_dir.as_path()),
+                    ("chmod-0000-forbidden", blocked_forbidden.as_path()),
+                    ("dangling-symlink", dangling_link.as_path()),
+                    ("loop-symlink", loop_link.as_path()),
+                    ("loop-symlink-sub", loop_sub.as_path()),
+                    ("symlink-to-ro-missing", link_to_ro_missing.as_path()),
                 ] {
                     let dest = sftp_dest(&rig, label, path);
                     let res = rig
