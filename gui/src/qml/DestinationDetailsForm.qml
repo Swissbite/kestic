@@ -99,14 +99,23 @@ ColumnLayout {
                     text: form.draft.hostKey ? form.draft.hostKey.key_type : ""
                 }
 
-                Controls.Label {
+                TabNavTextArea {
+                    id: fingerprintArea
                     objectName: form.namePrefix + "HostKeyFingerprint"
                     Kirigami.FormData.label: i18n("Fingerprint:")
+                    readOnly: true
                     text: form.draft.hostKey ? form.draft.hostKey.fingerprint_sha256 : ""
                     font: Kirigami.Theme.fixedWidthFont
-                    textFormat: Text.PlainText
-                    wrapMode: Text.WrapAnywhere
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.WrapAnywhere
+                    Accessible.name: i18n("Fingerprint:") + " " + text
                     Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+
+                    FocusRing {
+                        target: fingerprintArea
+                        z: 0
+                    }
                 }
             }
 
@@ -134,89 +143,6 @@ ColumnLayout {
             : form.draft.asksRcloneRemote ? i18n("Which rclone remote should be used?")
             : form.draft.kindIsGeneric ? i18n("Where on %1 is the repository?", form.serviceLabel())
             : form.draft.kindIsRest ? i18n("Where is the REST server located?") : i18n("Where should the local repository be stored?")
-    }
-
-    // The connection test is on its way; its result replaces this line.
-    Kirigami.InlineMessage {
-        objectName: form.namePrefix + "TestingMessage"
-        Layout.fillWidth: true
-        type: Kirigami.MessageType.Information
-        visible: form.draft.testing
-        text: i18n("Testing the connection…")
-    }
-
-    Kirigami.InlineMessage {
-        objectName: form.namePrefix + "FeedbackBanner"
-        Layout.fillWidth: true
-        // An unknown server is a question, not an error; a changed host key stays an error.
-        type: form.draft.testFeedbackOk ? Kirigami.MessageType.Positive
-            : form.draft.hostKey !== null ? Kirigami.MessageType.Information
-            : Kirigami.MessageType.Error
-        visible: form.draft.testFeedback !== ""
-        text: form.draft.testFeedback
-        // «Reachable» has its fixed icon; the other results keep the icon of their type.
-        icon.name: form.draft.testFeedbackOk ? "network-connect" : ""
-        actions: [
-            Kirigami.Action {
-                objectName: form.namePrefix + "ShowHostKeyAction"
-                icon.name: "security-high"
-                text: i18n("Trust Server…")
-                visible: !form.draft.testFeedbackOk && form.draft.hostKey !== null
-                onTriggered: hostKeyDialog.open()
-            },
-            Kirigami.Action {
-                objectName: form.namePrefix + "SwitchToInitAction"
-                icon.name: "folder-new"
-                text: i18n("Create New Repository")
-                visible: form.editing && !form.draft.testFeedbackOk && form.draft.setupMode === "connect"
-                    && form.appBackend.connection_test_error_kind === "repository_missing"
-                onTriggered: {
-                    form.draft.setupMode = "init";
-                    form.locationEdited();
-                    form.draft.runConnectionTest();
-                }
-            },
-            Kirigami.Action {
-                objectName: form.namePrefix + "CheckKeysAction"
-                icon.name: "dialog-password"
-                text: i18n("Check Keys")
-                visible: form.draft.kindIsS3 && !form.draft.testFeedbackOk
-                    && form.appBackend.connection_test_error_kind === "auth_failed"
-                onTriggered: {
-                    secretKeyField.forceActiveFocus();
-                    secretKeyField.selectAll();
-                }
-            }
-        ]
-    }
-
-    // Below the message rather than inside it: next to the message the long label leaves the text
-    // no room.
-    Controls.Button {
-        objectName: form.namePrefix + "AddAsNewButton"
-        icon.name: "list-add"
-        text: i18n("Add as New Destination…")
-        visible: form.editing && form.draft.testFeedback !== "" && !form.draft.testFeedbackOk
-            && form.appBackend.connection_test_error_kind === "other_repository"
-        Accessible.name: text
-        onClicked: form.addAsNewRequested()
-    }
-
-    Kirigami.InlineMessage {
-        objectName: form.namePrefix + "NoteBanner"
-        Layout.fillWidth: true
-        type: Kirigami.MessageType.Warning
-        visible: form.draft.connectionVerified && form.draft.testNote !== ""
-        text: form.draft.testNote
-    }
-
-    Controls.CheckBox {
-        objectName: form.namePrefix + "NoteConfirmCheck"
-        visible: form.draft.connectionVerified && form.draft.testNote !== ""
-        text: i18n("Use this folder anyway")
-        checked: form.draft.testNoteConfirmed
-        Accessible.name: text
-        onToggled: form.draft.testNoteConfirmed = checked
     }
 
     // Destination type «External Drive / USB»: the mounted removable drives; choosing one puts
@@ -333,7 +259,23 @@ ColumnLayout {
     }
 
     Kirigami.FormLayout {
+        id: detailsForm
+
+        // The labels start at the left edge like the messages; Kirigami's FormLayout centres
+        // its internal GridLayout (`children[0]`), so anchor it to the left edge instead.
         Layout.fillWidth: true
+        Binding {
+            when: form.editing
+            target: detailsForm
+            property: "wideMode"
+            value: false
+        }
+        Component.onCompleted: {
+            if (children.length > 0) {
+                children[0].anchors.horizontalCenter = undefined;
+                children[0].anchors.left = detailsForm.left;
+            }
+        }
 
         Controls.TextField {
             objectName: form.namePrefix + "NameField"
@@ -442,7 +384,7 @@ ColumnLayout {
         FieldError {
             objectName: form.namePrefix + "SftpUserError"
             visible: form.draft.kindIsSftp && !form.draft.sftpUserValid
-            text: i18n("Enter the user name on the server: only letters, digits, '.', '_' and '-'.")
+            text: i18n("Enter the user name on the server: only letters, digits, ‘.’, ‘_’ and ‘-’.")
         }
 
         Controls.TextField {
@@ -463,7 +405,7 @@ ColumnLayout {
             objectName: form.namePrefix + "SftpPathError"
             visible: form.draft.kindIsSftp && !form.draft.sftpPathValid
             text: form.draft.sftpPathError !== "" ? form.draft.sftpPathError
-                : i18n("Enter an absolute path or one relative to the home folder, not starting with '~'.")
+                : i18n("Enter an absolute path or one relative to the home folder, not starting with ‘~’.")
             Layout.preferredWidth: Kirigami.Units.gridUnit * 24
         }
 
@@ -525,9 +467,26 @@ ColumnLayout {
             visible: form.draft.kindIsGeneric && form.draft.envModel.count > 0
             Layout.fillWidth: true
 
-            // Column labels; the switch and the button stand in invisibly so the labels sit over
-            // their fields.
+            spacing: Kirigami.Units.smallSpacing
+
+            // Sizes of the switch and the button of a row, so the stand-ins below take the
+            // width of the real ones and no height.
+            Controls.Switch {
+                id: switchProbe
+                visible: false
+                text: i18n("Secret")
+            }
+
+            Controls.ToolButton {
+                id: removeProbe
+                visible: false
+                icon.name: "list-remove"
+                display: Controls.AbstractButton.IconOnly
+            }
+
+            // Column labels over their fields.
             RowLayout {
+                Layout.fillWidth: true
                 Controls.Label {
                     text: Texts.label("name")
                     font: Kirigami.Theme.smallFont
@@ -542,21 +501,14 @@ ColumnLayout {
                     Layout.fillWidth: true
                 }
 
-                Controls.Switch {
-                    text: i18n("Secret")
-                    opacity: 0
-                    enabled: false
-                    activeFocusOnTab: false
-                    Accessible.ignored: true
+                Item {
+                    implicitWidth: switchProbe.implicitWidth
+                    implicitHeight: 0
                 }
 
-                Controls.ToolButton {
-                    icon.name: "list-remove"
-                    display: Controls.AbstractButton.IconOnly
-                    opacity: 0
-                    enabled: false
-                    activeFocusOnTab: false
-                    Accessible.ignored: true
+                Item {
+                    implicitWidth: removeProbe.implicitWidth
+                    implicitHeight: 0
                 }
             }
 
@@ -818,5 +770,89 @@ ColumnLayout {
             Accessible.name: text
             onClicked: form.draft.runConnectionTest()
         }
+    }
+
+    // Right below «Test Connection»: the result belongs to the button.
+    // The connection test is on its way; its result replaces this line.
+    Kirigami.InlineMessage {
+        objectName: form.namePrefix + "TestingMessage"
+        Layout.fillWidth: true
+        type: Kirigami.MessageType.Information
+        visible: form.draft.testing
+        text: i18n("Testing the connection…")
+    }
+
+    Kirigami.InlineMessage {
+        objectName: form.namePrefix + "FeedbackBanner"
+        Layout.fillWidth: true
+        // An unknown server is a question, not an error; a changed host key stays an error.
+        type: form.draft.testFeedbackOk ? Kirigami.MessageType.Positive
+            : form.draft.hostKey !== null ? Kirigami.MessageType.Information
+            : Kirigami.MessageType.Error
+        visible: form.draft.testFeedback !== ""
+        text: form.draft.testFeedback
+        // «Reachable» has its fixed icon; the other results keep the icon of their type.
+        icon.name: form.draft.testFeedbackOk ? "network-connect" : ""
+        actions: [
+            Kirigami.Action {
+                objectName: form.namePrefix + "ShowHostKeyAction"
+                icon.name: "security-high"
+                text: i18n("Trust Server…")
+                visible: !form.draft.testFeedbackOk && form.draft.hostKey !== null
+                onTriggered: hostKeyDialog.open()
+            },
+            Kirigami.Action {
+                objectName: form.namePrefix + "SwitchToInitAction"
+                icon.name: "folder-new"
+                text: i18n("Create New Repository")
+                visible: form.editing && !form.draft.testFeedbackOk && form.draft.setupMode === "connect"
+                    && form.appBackend.connection_test_error_kind === "repository_missing"
+                onTriggered: {
+                    form.draft.setupMode = "init";
+                    form.locationEdited();
+                    form.draft.runConnectionTest();
+                }
+            },
+            Kirigami.Action {
+                objectName: form.namePrefix + "CheckKeysAction"
+                icon.name: "dialog-password"
+                text: i18n("Check Keys")
+                visible: form.draft.kindIsS3 && !form.draft.testFeedbackOk
+                    && form.appBackend.connection_test_error_kind === "auth_failed"
+                onTriggered: {
+                    secretKeyField.forceActiveFocus();
+                    secretKeyField.selectAll();
+                }
+            }
+        ]
+    }
+
+    // Below the message rather than inside it: next to the message the long label leaves the text
+    // no room.
+    Controls.Button {
+        objectName: form.namePrefix + "AddAsNewButton"
+        icon.name: "list-add"
+        text: i18n("Add as New Destination…")
+        visible: form.editing && form.draft.testFeedback !== "" && !form.draft.testFeedbackOk
+            && form.appBackend.connection_test_error_kind === "other_repository"
+        Accessible.name: text
+        onClicked: form.addAsNewRequested()
+    }
+
+    Kirigami.InlineMessage {
+        objectName: form.namePrefix + "NoteBanner"
+        Layout.fillWidth: true
+        type: Kirigami.MessageType.Warning
+        visible: form.draft.connectionVerified && form.draft.testNote !== ""
+        text: form.draft.testNote
+    }
+
+    Controls.CheckBox {
+        objectName: form.namePrefix + "NoteConfirmCheck"
+        visible: form.draft.connectionVerified && form.draft.testNote !== ""
+        text: i18n("Use this folder anyway")
+        checked: form.draft.testNoteConfirmed
+        Accessible.name: text
+        onToggled: form.draft.testNoteConfirmed = checked
     }
 }

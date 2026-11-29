@@ -253,7 +253,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 text: chooser.cardTitle(missingEntry.modelData.card)
                 subtitle: chooser.cardDescription(missingEntry.modelData.card) + " · "
-                    + i18n("needs the program '%1'", missingEntry.modelData.missing_program)
+                    + i18n("needs the program ‘%1’", missingEntry.modelData.missing_program)
                 icon.name: chooser.cardIcon(missingEntry.modelData.card)
                 Accessible.name: text
                 Accessible.description: subtitle
@@ -274,7 +274,7 @@ ColumnLayout {
                 Controls.Label {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: i18n("Install the program '%1', then check again.", missingEntry.modelData.missing_program)
+                    text: i18n("Install the program ‘%1’, then check again.", missingEntry.modelData.missing_program)
                 }
 
                 Controls.Label {

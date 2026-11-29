@@ -1109,7 +1109,7 @@ void run_refused_start_scene(QQuickWindow* window, QObject* backend,
         [=]() { return !backend->property("manual_run_blocked_message").toString().isEmpty(); },
         [=]() {
             const QString shown = backend->property("manual_run_blocked_message").toString();
-            if (shown != QStringLiteral("Cannot back up 'Documents': source is unavailable.")) {
+            if (shown != QStringLiteral("Cannot back up ‘Documents’: source is unavailable.")) {
                 smoke_fail("M6", 66, QStringLiteral("the refusal reads '%1'").arg(shown));
                 return;
             }
@@ -1201,6 +1201,8 @@ void run_m6_smoke_scenario(
         run_rest_login_scene(window, warnings, out_path, lang);
     } else if (scen == QLatin1String("m6-sftp-parent")) {
         run_sftp_parent_scene(window, warnings, out_path, lang);
+    } else if (scen.startsWith(QLatin1String("m6-form-"))) {
+        run_form_scene(window, scen, warnings, out_path, lang);
     } else {
         smoke_fail("M6", 99, QStringLiteral("unknown scenario %1").arg(scen));
     }
@@ -1428,8 +1430,8 @@ void install_m1_smoke_check(
                 QList<QQuickItem*> snap_items;
                 collect_visual_descendants(snap_list, snap_items);
                 const QString earlier_header_prefix = (lang == QLatin1String("de"))
-                    ? QString::fromUtf8("Frühere Snapshots auf '")
-                    : QStringLiteral("Earlier snapshots on '");
+                    ? QString::fromUtf8("Frühere Snapshots auf «")
+                    : QStringLiteral("Earlier snapshots on ‘");
                 bool found_prev_header = false;
                 for (QQuickItem* it : snap_items) {
                     if (it->objectName() == QLatin1String("snapshotSectionHeader")) {

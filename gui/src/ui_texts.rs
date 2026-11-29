@@ -136,7 +136,7 @@ gui_texts! {
     ResticSystem = "restic_system" => i18n_noop("System"),
     ResticAppManaged = "restic_app_managed" => i18n_noop("Managed by Kestic"),
     ResticCustom = "restic_custom" => i18n_noop("Custom path"),
-    EarlierSnapshotsOn = "earlier_snapshots_on" => i18n_noop("Earlier snapshots on '%1'"),
+    EarlierSnapshotsOn = "earlier_snapshots_on" => i18n_noop("Earlier snapshots on ‘%1’"),
     Loading = "loading" => i18n_noop("Loading…"),
     LoadingSnapshots = "loading_snapshots" => i18n_noop("Loading snapshots…"),
     NoEntriesMatchFilter = "no_entries_match_filter" => i18n_noop("No entries match the filter."),
@@ -148,8 +148,8 @@ gui_texts! {
     DestinationSaved = "destination_saved" => i18n_noop("Destination saved"),
     CommandCopied = "command_copied" => i18n_noop("Command copied to clipboard"),
     NothingCreatedYet = "nothing_created_yet" => i18n_noop("No repository or configuration has been created yet."),
-    RemoveFromKesticQuestion = "remove_from_kestic_question" => i18n_noop("Remove '%1' from Kestic?"),
-    SourceOverlap = "source_overlap" => i18n_noop("This source overlaps with backup '%1' (%2) on the same destination. Some files may be saved twice or with other exclude rules."),
+    RemoveFromKesticQuestion = "remove_from_kestic_question" => i18n_noop("Remove ‘%1’ from Kestic?"),
+    SourceOverlap = "source_overlap" => i18n_noop("This source overlaps with backup ‘%1’ (%2) on the same destination. Some files may be saved twice or with other exclude rules."),
 }
 
 impl GuiText {

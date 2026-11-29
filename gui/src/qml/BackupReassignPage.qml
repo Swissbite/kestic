@@ -55,10 +55,10 @@ Kirigami.ScrollablePage {
         id: confirmReassignDialog
         objectName: "confirmReassignDialog"
         title: backupData
-            ? i18n("Back up '%1' to '%2'?", backupData.name, page.selectedDestName)
+            ? i18n("Back up ‘%1’ to ‘%2’?", backupData.name, page.selectedDestName)
             : i18n("Switch Destination?")
         subtitle: backupData
-            ? i18n("On '%1' the snapshots start fresh, so the next backup reads all files again. The old snapshots stay on '%2', and you can still restore them there.", page.selectedDestName, backupData.destinationName)
+            ? i18n("On ‘%1’ the snapshots start fresh, so the next backup reads all files again. The old snapshots stay on ‘%2’, and you can still restore them there.", page.selectedDestName, backupData.destinationName)
             : ""
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [

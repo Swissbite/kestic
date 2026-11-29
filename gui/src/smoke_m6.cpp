@@ -8,6 +8,8 @@
 #include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QJsonObject>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -642,6 +644,217 @@ int sftp_parent_checks(QQuickWindow* w, const QString& lang, const QString& out_
     return 0;
 }
 
+double scene_left(QQuickItem* item) {
+    return item->mapToScene(QPointF(0, 0)).x();
+}
+
+double scene_top(QQuickItem* item) {
+    return item->mapToScene(QPointF(0, 0)).y();
+}
+
+// The text item below `root` that shows `text`.
+QQuickItem* text_showing(QQuickItem* root, const QString& text) {
+    QList<QQuickItem*> items;
+    collect_visual_descendants(root, items);
+    for (QQuickItem* it : items) {
+        if (it->inherits("QQuickText") && it->isVisible() && it->property("text").toString() == text) {
+            return it;
+        }
+    }
+    return nullptr;
+}
+
+// The edit page of the destination `KESTIC_SMOKE_DEST_ID` after a connection test that leads to
+// the other repository at `KESTIC_SMOKE_OTHER_PATH`: its result and «Add as New Destination…»
+// are shown.
+int open_edit_page_with_result(QQuickWindow* w, QQuickItem** test, QQuickItem** banner, QQuickItem** add_new) {
+    using namespace m3;
+    const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+    const QString other_path = qEnvironmentVariable("KESTIC_SMOKE_OTHER_PATH");
+    M3_CHECK(2000, !dest_id.isEmpty() && !other_path.isEmpty(), "KESTIC_SMOKE_* not set");
+    QMetaObject::invokeMethod(w, "openDestinationEditPage", Q_ARG(QVariant, dest_id));
+    M3_CHECK(2001, wait_until([&] { return count_visible(w, "destEditLocationField") == 1; }, 3000), "edit page did not open");
+    wait_ms(300);
+    item_named(w, "destEditLocationField")->setProperty("text", other_path);
+    *test = item_named(w, "destEditTestButton");
+    M3_CHECK(2002, wait_until([&] { return *test && (*test)->isEnabled(); }, 2000), "«Test Connection» not enabled");
+    show_on_page(w, "destinationEditPage", *test);
+    M3_CHECK(2003, click_ui_item(w, *test, "Test Connection"), "click on «Test Connection» failed");
+    *banner = item_named(w, "destEditFeedbackBanner");
+    M3_CHECK(2004, wait_until([&] { return *banner && (*banner)->isVisible() && !(*banner)->property("text").toString().isEmpty(); }, 15000),
+        "no result after the connection test");
+    *add_new = item_named(w, "destEditAddAsNewButton");
+    M3_CHECK(2005, wait_until([&] { return *add_new && (*add_new)->isVisible(); }, 3000), "«Add as New Destination…» missing");
+    wait_ms(700);
+    return 0;
+}
+
+// AC-M6-30-1 (a): the label column of the form starts at the left edge of the message and of
+// «Add as New Destination…».
+int form_edges_checks(QQuickWindow* w, const QString& out_path) {
+    using namespace m3;
+    QQuickItem *test = nullptr, *banner = nullptr, *add_new = nullptr;
+    if (const int rc = open_edit_page_with_result(w, &test, &banner, &add_new)) {
+        return rc;
+    }
+    QQuickItem* page = item_named(w, "destinationEditPage");
+    QQuickItem* name = item_named(w, "destEditNameField");
+    QQuickItem* name_label = text_showing(page, QStringLiteral("Name:"));
+    M3_CHECK2(2010, name != nullptr, name_label != nullptr, "name field or label missing");
+    M3_CHECK(2011, std::abs(scene_left(name_label) - scene_left(banner)) <= 2.0,
+        qPrintable(QStringLiteral("(a) the label starts at %1, the message at %2").arg(scene_left(name_label)).arg(scene_left(banner))));
+    if (scene_top(name) > scene_top(name_label)) {
+        M3_CHECK(2012, std::abs(scene_left(name) - scene_left(banner)) <= 2.0,
+            qPrintable(QStringLiteral("(a) the field starts at %1, the message at %2").arg(scene_left(name)).arg(scene_left(banner))));
+    } else {
+        M3_CHECK(2012, scene_left(name) > scene_left(name_label),
+            qPrintable(QStringLiteral("(a) the field (%1) is not right of its label (%2)").arg(scene_left(name)).arg(scene_left(name_label))));
+    }
+    M3_CHECK(2013, std::abs(scene_left(add_new) - scene_left(banner)) <= 2.0, "(a) «Add as New Destination…» starts elsewhere than the message");
+    show_on_page(w, "destinationEditPage", banner);
+    M3_CHECK(2014, save_screenshot(w, out_path), "screenshot failed");
+    // Widening the edit page to 1400 px must not flip the form into 2-column wideMode.
+    w->resize(1400, 740);
+    wait_ms(200);
+    M3_CHECK(2015, std::abs(scene_left(name_label) - scene_left(banner)) <= 2.0,
+        qPrintable(QStringLiteral("(a) at 1400 px the label starts at %1, the message at %2").arg(scene_left(name_label)).arg(scene_left(banner))));
+    M3_CHECK(2016, scene_top(name) > scene_top(name_label) && std::abs(scene_left(name) - scene_left(banner)) <= 2.0,
+        qPrintable(QStringLiteral("(a) at 1400 px the field moved or indented (%1 vs %2)").arg(scene_left(name)).arg(scene_left(banner))));
+    return 0;
+}
+
+// AC-M6-30-2 (a): the result of the connection test stands right below «Test Connection».
+int form_result_checks(QQuickWindow* w, const QString& out_path) {
+    using namespace m3;
+    QQuickItem *test = nullptr, *banner = nullptr, *add_new = nullptr;
+    if (const int rc = open_edit_page_with_result(w, &test, &banner, &add_new)) {
+        return rc;
+    }
+    const double test_bottom = scene_top(test) + test->height();
+    const double gap = scene_top(banner) - test_bottom;
+    M3_CHECK(2020, gap >= 0.0, qPrintable(QStringLiteral("(a) the result is above «Test Connection» (gap %1)").arg(gap)));
+    M3_CHECK(2021, gap <= 24.0, qPrintable(QStringLiteral("(a) the result is %1 px below «Test Connection»").arg(gap)));
+    show_on_page(w, "destinationEditPage", banner);
+    M3_CHECK(2022, save_screenshot(w, out_path), "screenshot failed");
+    return 0;
+}
+
+// AC-M6-30-5 (a): the header «Name»/«Value» of the variables sits right above the first row.
+int form_variables_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    using namespace m3;
+    QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QStringLiteral("init")));
+    QQuickItem* card = nullptr;
+    M3_CHECK(2030, wait_until([&] { return (card = item_named(w, "wizDestTypeCard_cloud")) != nullptr; }, 3000), "cloud card missing");
+    wait_ms(250);
+    finish_incubation(w);
+    show_on_page(w, "addDestinationWizard", card);
+    M3_CHECK(2031, click_ui_item(w, card, "cloud card"), "click on the cloud card failed");
+    QQuickItem* b2 = nullptr;
+    M3_CHECK(2032, wait_until([&] { return (b2 = item_named(w, "wizDestCloudService_b2")) != nullptr && b2->isVisible(); }, 2000), "B2 choice missing");
+    wait_ms(300);
+    show_on_page(w, "addDestinationWizard", b2);
+    M3_CHECK(2033, click_ui_item(w, b2, "Backblaze B2"), "click on «Backblaze B2» failed");
+    QQuickItem* next = item_named(w, "wizDestNextButton");
+    M3_CHECK(2034, wait_until([&] { return next && next->isEnabled(); }, 2000), "«Next» not enabled");
+    M3_CHECK(2035, click_ui_item(w, next, "Next"), "click on «Next» failed");
+    M3_CHECK(2036, wait_until([&] { return count_visible(w, "wizDestUrlField") == 1; }, 2000), "generic form did not open");
+    wait_ms(150);
+    QQuickItem* add = item_named(w, "wizDestEnvAdd");
+    show_on_page(w, "addDestinationWizard", add);
+    M3_CHECK(2037, click_ui_item(w, add, "Add Variable"), "click on «Add Variable» failed");
+    QQuickItem* value = nullptr;
+    M3_CHECK(2038, wait_until([&] { return (value = item_named(w, "wizDestEnvValue_0")) != nullptr && value->isVisible(); }, 2000), "variable row missing");
+    wait_ms(300);
+    QQuickItem* row0 = item_named(w, "wizDestEnvRow_0");
+    QQuickItem* header = text_showing(item_named(w, "addDestinationWizard"), loc(lang, "Value", "Wert"));
+    M3_CHECK(2039, header != nullptr && row0 != nullptr, "header «Value» or row 0 missing");
+    QObject* units = create_in_window(w, "import QtQuick\nimport org.kde.kirigami as Kirigami\nQtObject { property int small: Kirigami.Units.smallSpacing }");
+    M3_CHECK(2040, units != nullptr, "units unavailable");
+    const double small = units->property("small").toInt();
+    const double gap = scene_top(row0) - (scene_top(header) + header->height());
+    M3_CHECK(2041, gap >= 0.0 && gap <= small + 0.5,
+        qPrintable(QStringLiteral("(a) the header sits %1 px above the first row (limit %2)").arg(gap).arg(small)));
+    show_on_page(w, "addDestinationWizard", header);
+    // In a wide window the wizard keeps its 2-column form layout (label beside field).
+    if (w->width() >= 900) {
+        QQuickItem* url_field = item_named(w, "wizDestUrlField");
+        QQuickItem* url_label = text_showing(item_named(w, "addDestinationWizard"), loc(lang, "Repository URL*:", "Repository-URL*:"));
+        M3_CHECK(2043, url_field != nullptr && url_label != nullptr, "URL field or label missing");
+        M3_CHECK(2044, scene_top(url_label) + url_label->height() > scene_top(url_field),
+            "the wide wizard collapsed into a 1-column form");
+    }
+    M3_CHECK(2042, save_screenshot(w, out_path), "screenshot failed");
+    // When EnvError widens the column layout, the «Value» header must stay aligned over EnvValue_0.
+    QQuickItem* env_name0 = item_named(w, "wizDestEnvName_0");
+    M3_CHECK(2045, env_name0 != nullptr, "wizDestEnvName_0 missing");
+    env_name0->setProperty("text", QStringLiteral("PATH"));
+    QQuickItem* env_err = item_named(w, "wizDestEnvError");
+    M3_CHECK(2046, wait_until([&] { return env_err && env_err->isVisible(); }, 2000), "wizDestEnvError did not appear");
+    wait_ms(150);
+    M3_CHECK(2047, std::abs(scene_left(header) - scene_left(value)) <= 2.0,
+        qPrintable(QStringLiteral("(a) «Value» header (%1) drifted from EnvValue_0 (%2) when EnvError appeared")
+            .arg(scene_left(header)).arg(scene_left(value))));
+    return 0;
+}
+
+// AC-M6-30-6: the fingerprint of an unknown SSH server by keyboard.
+int form_host_key_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    using namespace m3;
+    const QString port = qEnvironmentVariable("KESTIC_SMOKE_SFTP_PORT");
+    const QString user = qEnvironmentVariable("KESTIC_SMOKE_SFTP_USER");
+    const QString path = qEnvironmentVariable("KESTIC_SMOKE_SFTP_PATH");
+    const QString fingerprint = qEnvironmentVariable("KESTIC_SMOKE_SFTP_FINGERPRINT");
+    M3_CHECK(2050, !port.isEmpty() && !user.isEmpty() && !path.isEmpty() && !fingerprint.isEmpty(), "KESTIC_SMOKE_SFTP_* not set");
+    QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QStringLiteral("init")));
+    QQuickItem* card = nullptr;
+    M3_CHECK(2051, wait_until([&] { return (card = item_named(w, "wizDestTypeCard_sftp")) != nullptr; }, 3000), "SFTP card missing");
+    wait_ms(250);
+    finish_incubation(w);
+    show_on_page(w, "addDestinationWizard", card);
+    M3_CHECK(2052, click_ui_item(w, card, "SFTP card"), "click on the SFTP card failed");
+    QQuickItem* next = item_named(w, "wizDestNextButton");
+    M3_CHECK(2053, wait_until([&] { return next && next->isEnabled(); }, 2000), "«Next» not enabled");
+    M3_CHECK(2054, click_ui_item(w, next, "Next"), "click on «Next» failed");
+    M3_CHECK(2055, wait_until([&] { return count_visible(w, "wizDestHostField") == 1; }, 2000), "SFTP form did not open");
+    wait_ms(150);
+    item_named(w, "wizDestNameField")->setProperty("text", QStringLiteral("NAS"));
+    item_named(w, "wizDestHostField")->setProperty("text", QStringLiteral("127.0.0.1"));
+    item_named(w, "wizDestPortField")->setProperty("text", port);
+    item_named(w, "wizDestSftpPathField")->setProperty("text", path);
+    item_named(w, "wizDestSftpUserField")->setProperty("text", user);
+    QQuickItem* test = item_named(w, "wizDestTestButton");
+    M3_CHECK(2056, wait_until([&] { return test && test->isEnabled(); }, 2000), "«Test Connection» not enabled");
+    show_on_page(w, "addDestinationWizard", test);
+    M3_CHECK(2057, click_ui_item(w, test, "Test Connection"), "click on «Test Connection» failed");
+    QObject* dialog = object_named(w, "wizDestHostKeyDialog");
+    M3_CHECK(2058, wait_until([&] { return dialog && dialog->property("opened").toBool(); }, 15000), "«Trust This Server?» did not open");
+    wait_ms(400);
+    QQuickItem* print = nullptr;
+    for (int i = 0; i < 40; ++i) {
+        QQuickItem* focus = w->activeFocusItem();
+        if (focus && focus->objectName() == QLatin1String("wizDestHostKeyFingerprint")) {
+            print = focus;
+            break;
+        }
+        press_tab(w);
+    }
+    M3_CHECK(2059, print != nullptr, qPrintable(QStringLiteral("(a) Tab does not reach the fingerprint: ") + describe_focus_item(w->activeFocusItem())));
+    send_key(w, Qt::Key_A, Qt::ControlModifier, QStringLiteral("a"));
+    M3_CHECK_EQ(2060, print->property("selectedText").toString(), fingerprint, "(b) Ctrl+A does not select the fingerprint");
+    send_key(w, Qt::Key_C, Qt::ControlModifier, QStringLiteral("c"));
+    M3_CHECK_EQ(2061, QGuiApplication::clipboard()->text(), fingerprint, "(b) Ctrl+C does not copy the fingerprint");
+    M3_CHECK(2062, accessible_name(print).contains(fingerprint), "(c) the fingerprint is not in its accessible name");
+    M3_CHECK_EQ(2063, print->property("text").toString(), fingerprint, "the fingerprint is shown unchanged");
+    // Tab leaves the read-only text area cleanly; Shift+Tab returns to it.
+    press_tab(w);
+    M3_CHECK(2065, w->activeFocusItem() != print, "Tab stayed trapped inside the fingerprint area");
+    send_key(w, Qt::Key_Backtab, Qt::ShiftModifier);
+    M3_CHECK(2066, w->activeFocusItem() == print, "Shift+Tab did not return to the fingerprint area");
+    (void)lang;
+    M3_CHECK(2064, save_screenshot(w, out_path), "screenshot failed");
+    return 0;
+}
+
 } // namespace
 
 void run_rest_login_scene(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings,
@@ -657,6 +870,25 @@ void run_sftp_parent_scene(QQuickWindow* window, const std::shared_ptr<QStringLi
     const QString& out_path, const QString& lang) {
     if (const int rc = sftp_parent_checks(window, lang, out_path)) {
         smoke_fail("M6", rc, QStringLiteral("AC-M6-19-2 failed with code %1, see stderr").arg(rc));
+        return;
+    }
+    smoke_finish("M6", warnings.get());
+}
+
+void run_form_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang) {
+    int rc = 0;
+    if (scene == QLatin1String("m6-form-edges")) {
+        rc = form_edges_checks(window, out_path);
+    } else if (scene == QLatin1String("m6-form-result")) {
+        rc = form_result_checks(window, out_path);
+    } else if (scene == QLatin1String("m6-form-variables")) {
+        rc = form_variables_checks(window, lang, out_path);
+    } else {
+        rc = form_host_key_checks(window, lang, out_path);
+    }
+    if (rc != 0) {
+        smoke_fail("M6", rc, QStringLiteral("%1 failed with code %2, see stderr").arg(scene).arg(rc));
         return;
     }
     smoke_finish("M6", warnings.get());

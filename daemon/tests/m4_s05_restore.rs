@@ -209,7 +209,7 @@ fn assert_refusal_text(detail: Option<&str>, folder: &str, case: &str) {
     );
     assert_eq!(
         english,
-        format!("Cannot safely restore to {folder}. Choose 'Into a new folder' instead."),
+        format!("Cannot safely restore to {folder}. Choose ‘Into a new folder’ instead."),
         "(c) {case}: English"
     );
 }

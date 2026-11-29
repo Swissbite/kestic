@@ -310,7 +310,7 @@ fn ac_m5_03_7_reserved_and_invalid_variable_names_are_refused() {
         let err = generic("b2:bucket:laptop", vec![var(name, false, Some("x"))])
             .expect_err("destination with the variable");
         assert!(
-            err.to_string().contains(&format!("'{name}'")),
+            err.to_string().contains(&format!("‘{name}’")),
             "(a) message names {name:?}"
         );
     }

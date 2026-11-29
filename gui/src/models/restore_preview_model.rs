@@ -139,13 +139,13 @@ pub(crate) fn title_text(selected: usize) -> String {
 
 /// Why the selection is too large for one restore, and which folder can be restored instead.
 pub(crate) fn too_many_text(folder: &str) -> String {
-    i18n("Too many entries are selected for one restore. Restore their folder '%1' instead.")
+    i18n("Too many entries are selected for one restore. Restore their folder ‘%1’ instead.")
         .subs(&[folder])
 }
 
 /// Why a selected name cannot be restored on its own, and which folder can.
 pub(crate) fn unmatchable_text(path: &str, folder: &str) -> String {
-    i18n("'%1' cannot be restored on its own: its name contains characters that are not valid UTF-8. Restore its folder '%2' instead.")
+    i18n("‘%1’ cannot be restored on its own: its name contains characters that are not valid UTF-8. Restore its folder ‘%2’ instead.")
         .subs(&[path, folder])
 }
 

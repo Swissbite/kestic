@@ -292,7 +292,7 @@ WizardPage {
                     type: Kirigami.MessageType.Information
                     visible: page.detectedSourceKind === "drive"
                     text: page.detectedDriveLabel !== ""
-                        ? i18n("External drive '%1' detected — backed up only when plugged in.", page.detectedDriveLabel)
+                        ? i18n("External drive ‘%1’ detected — backed up only when plugged in.", page.detectedDriveLabel)
                         : i18n("External drive detected — backed up only when plugged in.")
                 }
             }
@@ -432,7 +432,7 @@ WizardPage {
                     type: Kirigami.MessageType.Warning
                     visible: page.nestedWarnings.length > 0
                     text: page.nestedWarnings.length > 0
-                        ? i18n("This source overlaps with backup '%1' (%2) on the same destination. You can still create the backup, but check the exclude rules.",
+                        ? i18n("This source overlaps with backup ‘%1’ (%2) on the same destination. You can still create the backup, but check the exclude rules.",
                                page.nestedWarnings[0].other_backup_name,
                                page.nestedWarnings[0].other_source_path)
                         : ""

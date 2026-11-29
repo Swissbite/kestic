@@ -324,13 +324,13 @@ EditorPage {
             spacing: Kirigami.Units.mediumSpacing
 
             Controls.Label {
-                text: i18n("1. By count ('keep last 7 daily'):\nOnly days with a backup count. Days without a backup are skipped.\nExample: Your PC runs only from Monday to Thursday. Then '7 daily' keeps the backups of the last 7 days with a backup, which covers almost 2 weeks.")
+                text: i18n("1. By count (‘keep last 7 daily’):\nOnly days with a backup count. Days without a backup are skipped.\nExample: Your PC runs only from Monday to Thursday. Then ‘7 daily’ keeps the backups of the last 7 days with a backup, which covers almost 2 weeks.")
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
 
             Controls.Label {
-                text: i18n("2. By time period ('daily for the last 7 days'):\nCounts calendar days back from the newest snapshot.\nExample: 'Daily for the last 7 days' keeps one backup per day for the 7 days before the newest backup.")
+                text: i18n("2. By time period (‘daily for the last 7 days’):\nCounts calendar days back from the newest snapshot.\nExample: ‘Daily for the last 7 days’ keeps one backup per day for the 7 days before the newest backup.")
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
@@ -759,7 +759,7 @@ EditorPage {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Information
             visible: true
-            text: i18n("Count rules ('last 7 daily') skip days without a backup. Time rules ('daily for the last 7 days') count calendar days back from the newest snapshot.")
+            text: i18n("Count rules (‘last 7 daily’) skip days without a backup. Time rules (‘daily for the last 7 days’) count calendar days back from the newest snapshot.")
             actions: [
                 Kirigami.Action {
                     icon.name: "help-contextual"

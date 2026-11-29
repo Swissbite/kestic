@@ -280,7 +280,7 @@ int scenario_foreign(const Ctx& c) {
     M4_CHECK(5708, wait_for_group(w, c.backend, unassigned, 1), "Return opens the unassigned snapshots");
     QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
     M4_CHECK_EQ(5709, role_value(snaps, 0, "sectionName").toString(),
-        loc(c.lang, "Unassigned on 'NAS'\n1 snapshot", "Nicht zugeordnet auf «NAS»\n1 Snapshot"),
+        loc(c.lang, "Unassigned on ‘NAS’\n1 snapshot", "Nicht zugeordnet auf «NAS»\n1 Snapshot"),
         "grouped by destination, with the number of snapshots");
     const QString not_managed = loc(c.lang, "Not managed by Kestic", "Von Kestic nicht verwaltet");
     if (int rc = check_hints(w, not_managed, 5710)) {
@@ -292,7 +292,7 @@ int scenario_foreign(const Ctx& c) {
     M4_CHECK(5714, open_next_group(c, "orphaned", orphaned), "open the orphaned group");
     M4_CHECK(5715, wait_for_group(w, c.backend, orphaned, 1), "the orphaned snapshots are listed");
     M4_CHECK(5716, role_value(snaps, 0, "sectionName").toString().startsWith(
-        loc(c.lang, "Backup without description on 'NAS'\n1 snapshot · latest ",
+        loc(c.lang, "Backup without description on ‘NAS’\n1 snapshot · latest ",
             "Backup ohne Beschreibung auf «NAS»\n1 Snapshot · zuletzt ")),
         "orphaned backup with its number of snapshots and newest snapshot");
     if (int rc = check_hints(w, not_managed, 5717)) {
@@ -1398,7 +1398,7 @@ int scenario_restore_unmatchable(const Ctx& c) {
     M4_CHECK(6317, error->property("visible").toBool(), "(a) the reason is shown");
     const QString folder = top.section(QLatin1Char('/'), -1);
     M4_CHECK(6318, error->property("text").toString().contains(
-                       loc(c.lang, "'%1'", "«%1»").arg(folder)),
+                       loc(c.lang, "‘%1’", "«%1»").arg(folder)),
         "(a) the message names the folder to restore instead");
     M4_CHECK(6319, !restore_now->property("enabled").toBool(), "«Restore Now» stays disabled");
     QQuickItem* shown = nullptr;
@@ -1495,7 +1495,7 @@ int scenario_restore_target_texts(const Ctx& c) {
     const QString text = refusal->property("text").toString();
     // The message wraps the text in a span, so markup in a path shows literally.
     const QString expected =
-        loc(c.lang, "Cannot safely restore to %1. Choose 'Into a new folder' instead.",
+        loc(c.lang, "Cannot safely restore to %1. Choose ‘Into a new folder’ instead.",
             "Wiederherstellen nach %1 ist nicht sicher möglich. Stattdessen «In neuen Ordner» wählen.")
             .arg(top + QStringLiteral("/b.bin"));
     M4_CHECK(6529, text.contains(expected),

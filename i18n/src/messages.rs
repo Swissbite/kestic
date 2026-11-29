@@ -192,7 +192,7 @@ impl ErrorKind {
             }
             Some(path) if self == Self::InvalidTarget && !path.trim().is_empty() => {
                 UiText::Message(Message::with_args(
-                    i18n_noop("Cannot safely restore to %1. Choose 'Into a new folder' instead."),
+                    i18n_noop("Cannot safely restore to %1. Choose ‘Into a new folder’ instead."),
                     &[path],
                 ))
             }
@@ -331,10 +331,10 @@ impl BlockedReason {
     /// Message after a blocked manual start (`ManualRunBlocked`).
     pub fn manual_block_message(self, backup_name: &str) -> Message {
         let msgid = match self {
-            Self::SourceUnavailable => i18n_noop("Cannot back up '%1': source is unavailable."),
-            Self::ConditionNotMet => i18n_noop("Cannot back up '%1': run conditions are not met."),
+            Self::SourceUnavailable => i18n_noop("Cannot back up ‘%1’: source is unavailable."),
+            Self::ConditionNotMet => i18n_noop("Cannot back up ‘%1’: run conditions are not met."),
             Self::DestinationUnreachable => {
-                i18n_noop("Cannot back up '%1': destination is unreachable.")
+                i18n_noop("Cannot back up ‘%1’: destination is unreachable.")
             }
         };
         Message::with_args(msgid, &[backup_name])
@@ -442,11 +442,11 @@ impl ConnectionTestCode {
     pub fn text(self, detail: &str) -> UiText {
         let message = match self {
             Self::DuplicateLocation => Message::with_args(
-                i18n_noop("This location is already used by destination '%1'."),
+                i18n_noop("This location is already used by destination ‘%1’."),
                 &[detail],
             ),
             Self::RepositoryExists => Message::new(i18n_noop(
-                "This folder already contains a restic repository. Choose 'Connect existing repository' instead.",
+                "This folder already contains a restic repository. Choose ‘Connect existing repository’ instead.",
             )),
             Self::NotWritable => Message::with_args(
                 i18n_noop("Kestic cannot write to the folder: %1"),
@@ -465,7 +465,7 @@ impl ConnectionTestCode {
             Self::RepositoryMissing => ErrorKind::RepoMissing.message(None, false),
             Self::NotALocalPath => Message::with_args(
                 i18n_noop(
-                    "'%1' is a network address, not a folder on this computer. restic cannot use it; choose a local or mounted folder.",
+                    "‘%1’ is a network address, not a folder on this computer. restic cannot use it; choose a local or mounted folder.",
                 ),
                 &[detail],
             ),
@@ -477,13 +477,13 @@ impl ConnectionTestCode {
             )),
             Self::ReservedVariable => Message::with_args(
                 i18n_noop(
-                    "Kestic does not pass the variable '%1' to restic. Use only capital letters, digits and underscores. Names starting with RESTIC_PASSWORD, RESTIC_REPOSITORY, LD_ or XDG_ are not allowed. Neither are PATH, HOME, TMPDIR, GCONV_PATH and the address of the session bus.",
+                    "Kestic does not pass the variable ‘%1’ to restic. Use only capital letters, digits and underscores. Names starting with RESTIC_PASSWORD, RESTIC_REPOSITORY, LD_ or XDG_ are not allowed. Neither are PATH, HOME, TMPDIR, GCONV_PATH and the address of the session bus.",
                 ),
                 &[detail],
             ),
             Self::ProgramMissing => Message::with_args(
                 i18n_noop(
-                    "This destination needs the program '%1', which is not installed. Install it with 'sudo apt install %1' and test again.",
+                    "This destination needs the program ‘%1’, which is not installed. Install it with ‘sudo apt install %1’ and test again.",
                 ),
                 &[detail],
             ),
@@ -510,20 +510,20 @@ impl ConnectionTestCode {
             )),
             Self::SecretInUrl => Message::with_args(
                 i18n_noop(
-                    "The repository URL contains the secret parameter '%1'. Enter it as a secret variable instead.",
+                    "The repository URL contains the secret parameter ‘%1’. Enter it as a secret variable instead.",
                 ),
                 &[detail],
             ),
             Self::CredentialsNotEntered => credentials_not_entered_message(detail),
             Self::UnusableSshName => Message::with_args(
                 i18n_noop(
-                    "The ssh configuration gives this server the name '%1', which Kestic cannot enter in known_hosts. Check HostName and HostKeyAlias in the ssh configuration.",
+                    "The ssh configuration gives this server the name ‘%1’, which Kestic cannot enter in known_hosts. Check HostName and HostKeyAlias in the ssh configuration.",
                 ),
                 &[detail],
             ),
             Self::UnquotablePath => Message::with_args(
                 i18n_noop(
-                    "Kestic cannot pass the path '%1' to ssh: it contains a quote, backslash, percent sign, dollar sign or control character. SFTP destinations do not work while HOME or XDG_DATA_HOME points to such a folder.",
+                    "Kestic cannot pass the path ‘%1’ to ssh: it contains a quote, backslash, percent sign, dollar sign or control character. SFTP destinations do not work while HOME or XDG_DATA_HOME points to such a folder.",
                 ),
                 &[detail],
             ),
@@ -550,7 +550,7 @@ impl ConnectionNoteCode {
             )),
             Self::BucketMissing => Message::with_args(
                 i18n_noop(
-                    "Bucket '%1' does not exist yet. Kestic creates it when the destination is added.",
+                    "Bucket ‘%1’ does not exist yet. Kestic creates it when the destination is added.",
                 ),
                 &[bucket],
             ),

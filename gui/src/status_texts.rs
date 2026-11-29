@@ -283,10 +283,10 @@ pub fn localized_manual_block_message(backup_name: &str, reason: BlockedReason) 
 
 pub fn localized_condition_override_message(backup_name: &str, unmet_text: Option<&str>) -> String {
     if let Some(detail) = unmet_text.filter(|s| !s.trim().is_empty()) {
-        i18n("Run conditions for '%1' are currently not met (%2). Start backup anyway?")
+        i18n("Run conditions for ‘%1’ are currently not met (%2). Start backup anyway?")
             .subs(&[backup_name, detail])
     } else {
-        i18n("Run conditions for '%1' are currently not met. Start backup anyway?")
+        i18n("Run conditions for ‘%1’ are currently not met. Start backup anyway?")
             .subs(&[backup_name])
     }
 }
