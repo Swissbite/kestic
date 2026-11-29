@@ -81,7 +81,8 @@ inline QObject* object_named(QQuickWindow* window, const char* name) {
 }
 
 inline QQuickItem* item_named(QQuickWindow* window, const char* name) {
-    for (QObject* o : objects_named(window, name)) {
+    const QList<QObject*> objects = objects_named(window, name);
+    for (QObject* o : objects) {
         if (auto* it = qobject_cast<QQuickItem*>(o)) {
             return it;
         }
@@ -91,7 +92,8 @@ inline QQuickItem* item_named(QQuickWindow* window, const char* name) {
 
 inline int count_visible(QQuickWindow* window, const char* name) {
     int n = 0;
-    for (QObject* o : objects_named(window, name)) {
+    const QList<QObject*> objects = objects_named(window, name);
+    for (QObject* o : objects) {
         auto* it = qobject_cast<QQuickItem*>(o);
         if (it && it->isVisible()) {
             ++n;
