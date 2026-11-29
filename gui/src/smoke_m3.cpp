@@ -172,7 +172,8 @@ int scenario_exit12_and_override(const Ctx& c) {
     // Overview: (a) «Update Saved Password…» replaces «Back Up Now» on the Exit-12 card.
     CHECK(3202, count_visible(w, "overviewUpdatePasswordButton") == 1, "exactly one card must show «Update Saved Password…»");
     CHECK(3203, count_visible(w, "overviewBackUpNowButton") == 1, "exactly one card must keep «Back Up Now»");
-    for (QObject* o : objects_named(w, "overviewUpdatePasswordButton")) {
+    const auto buttons = objects_named(w, "overviewUpdatePasswordButton");
+    for (QObject* o : buttons) {
         auto* it = qobject_cast<QQuickItem*>(o);
         if (it && it->isVisible()) {
             CHECK_EQ(
@@ -188,7 +189,8 @@ int scenario_exit12_and_override(const Ctx& c) {
     int plain = 0;
     const QString anyway_text = loc(c.lang, "Back Up Now Anyway", "Trotzdem jetzt sichern");
     const QString plain_text = loc(c.lang, "Back Up Now", "Jetzt sichern");
-    for (QObject* mi : objects_named(w, "overviewCardBackUpMenuItem")) {
+    const auto menu_items = objects_named(w, "overviewCardBackUpMenuItem");
+    for (QObject* mi : menu_items) {
         const QString t = mi->property("text").toString();
         anyway += (t == anyway_text) ? 1 : 0;
         plain += (t == plain_text) ? 1 : 0;
