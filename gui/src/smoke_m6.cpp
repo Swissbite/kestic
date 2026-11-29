@@ -15,6 +15,8 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlExpression>
+#include <QPointer>
+#include <QUrl>
 #include <chrono>
 
 namespace kestic::smoke {
@@ -886,6 +888,177 @@ int form_host_key_checks(QQuickWindow* w, const QString& lang, const QString& ou
     return shot(w, out_path, 2064);
 }
 
+// The folder dialog `dialog_name` after a click on «Choose» (`button_name`) on the page
+// `page_name`: `*start` gets the folder it opens at; the dialog is closed again. Each click
+// creates a dialog of its own, which closing destroys.
+struct DialogCodes {
+    int c_missing;
+    int c_inside;
+    int c_click;
+    int c_opened;
+    int c_closed;
+    int c_start;
+};
+
+int folder_dialog_start_of(QQuickWindow* w, const char* page_name, const char* button_name,
+    const char* dialog_name, QUrl* start, const DialogCodes& dc) {
+    QQuickItem* button = lookup(w, button_name);
+    CHECK2(dc.c_missing, button != nullptr, lookup<QObject>(w, dialog_name) == nullptr, "«Choose» missing or a folder dialog left over");
+    show_on_page(w, page_name, button);
+    // The form may still be laying out for the narrow window.
+    CHECK(dc.c_inside, wait_until([&] {
+        const QPointF top_left = button->mapToScene(QPointF(0, 0));
+        return button->isVisible() && top_left.x() >= 0.0 && top_left.y() >= 0.0
+            && top_left.x() + button->width() <= w->width() && top_left.y() + button->height() <= w->height();
+    }, 2000), "«Choose» is not inside the window");
+    CHECK(dc.c_click, click_ui_item(w, button, "Choose"), "click on «Choose» failed");
+    QPointer<QObject> dialog;
+    CHECK(dc.c_opened, wait_until([&] {
+        dialog = lookup<QObject>(w, dialog_name);
+        return dialog && dialog->property("visible").toBool();
+    }, 3000), "the folder dialog did not open");
+    *start = dialog->property("currentFolder").toUrl();
+    QMetaObject::invokeMethod(dialog, "reject");
+    // `destroy()` deletes later; the nested waits of the scene do not deliver that on their own.
+    CHECK(dc.c_closed, wait_until([&] {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        return dialog.isNull();
+    }, 3000), "the folder dialog was not closed and destroyed");
+    return 0;
+}
+
+// Checks that the folder dialog behind `button_name` opens at the local folder `expected`.
+int check_dialog_start(QQuickWindow* w, const char* page_name, const char* button_name,
+    const char* dialog_name, const QString& expected, const DialogCodes& dc, const char* what) {
+    QUrl start;
+    CHECK_RC(folder_dialog_start_of(w, page_name, button_name, dialog_name, &start, dc));
+    CHECK_EQ(dc.c_start, start.toString(), QUrl::fromLocalFile(expected).toString(), what);
+    return 0;
+}
+
+// Moves from the step «destination type» of «Add Destination» with the card `card` to the
+// step «destination details».
+struct DetailsCodes {
+    int c_card;
+    int c_click;
+    int c_next;
+    int c_next_click;
+    int c_opened;
+};
+
+int open_destination_details(QQuickWindow* w, const char* card_name, const DetailsCodes& oc) {
+    QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QStringLiteral("init")));
+    QQuickItem* card = nullptr;
+    CHECK(oc.c_card, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && (card = lookup(w, card_name)) != nullptr;
+    }, 3000), "destination type card missing");
+    show_on_page(w, "addDestinationWizard", card);
+    CHECK(oc.c_click, click_ui_item(w, card, card_name), "click on the card failed");
+    QQuickItem* next = lookup(w, "wizDestNextButton");
+    CHECK(oc.c_next, wait_until([&] { return next && next->isEnabled(); }, 2000), "«Next» not enabled after choosing the card");
+    CHECK(oc.c_next_click, click_ui_item(w, next, "Next"), "click on «Next» failed");
+    CHECK(oc.c_opened, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && m3::count_visible(w, "wizDestNameField") == 1;
+    }, 2000), "step «destination details» did not open");
+    return 0;
+}
+
+void close_wizard(QQuickWindow* w) {
+    QMetaObject::invokeMethod(w, "closeWizardLayer");
+    wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 2000);
+}
+
+// AC-M6-31-1: «External Drive / USB» with the drive at `KESTIC_SMOKE_DRIVE_MOUNT` chosen, the
+// folder dialog of the repository path (a) opens at the mount point; (b) on the edit page of the
+// destination `KESTIC_SMOKE_DEST_ID` it opens at its path `KESTIC_SMOKE_DEST_PATH`.
+int folder_drive_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    const QString mount = qEnvironmentVariable("KESTIC_SMOKE_DRIVE_MOUNT");
+    const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+    const QString dest_path = qEnvironmentVariable("KESTIC_SMOKE_DEST_PATH");
+    CHECK(2100, !mount.isEmpty() && !dest_id.isEmpty() && !dest_path.isEmpty(), "KESTIC_SMOKE_* not set");
+    CHECK_RC(open_destination_details(w, "wizDestTypeCard_drive", { 2101, 2102, 2103, 2104, 2105 }));
+    QQuickItem* drive = nullptr;
+    CHECK(2106, wait_until([&] { return (drive = lookup(w, "wizDestDrive_0")) != nullptr && drive->isVisible(); }, 3000),
+          "the drive is not offered");
+    show_on_page(w, "addDestinationWizard", drive);
+    CHECK(2107, click_ui_item(w, drive, "drive"), "click on the drive failed");
+    QQuickItem* location = lookup(w, "wizDestLocationField");
+    CHECK(2108, wait_until([&] { return location && location->property("text").toString() == mount; }, 2000),
+          "choosing the drive did not set the path");
+    CHECK_RC(check_dialog_start(w, "addDestinationWizard", "wizDestChooseFolderButton", "wizDestFolderDialog", mount, { 2110, 2111, 2112, 2113, 2114, 2115 },
+        "(a) the folder dialog does not open at the mount point of the drive"));
+    show_on_page(w, "addDestinationWizard", location);
+    CHECK_RC(shot(w, out_path, 2119));
+    close_wizard(w);
+
+    QMetaObject::invokeMethod(w, "openDestinationEditPage", Q_ARG(QVariant, dest_id));
+    CHECK(2116, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* field = lookup(w, "destEditLocationField");
+        return !pages_moving(w) && field && field->isVisible() && field->property("text").toString() == dest_path;
+    }, 3000), "edit page did not open with the path of the destination");
+    CHECK_RC(check_dialog_start(w, "destinationEditPage", "destEditChooseFolderButton", "destEditFolderDialog", dest_path, { 2120, 2121, 2122, 2123, 2124, 2125 },
+        "(b) the folder dialog does not open at the current path"));
+    return 0;
+}
+
+// AC-M6-31-2 (a) for the folder dialog behind `button_name` that fills `field_name`: with the
+// field empty it opens in the home folder, with `folder` in the field at `folder`.
+int check_empty_then_set(QQuickWindow* w, const char* page_name, const char* field_name, const char* button_name,
+    const char* dialog_name, const QString& folder, int c_field, const DialogCodes& empty, const DialogCodes& set) {
+    const QString home = qEnvironmentVariable("HOME");
+    QQuickItem* field = lookup(w, field_name);
+    CHECK(c_field, field != nullptr, "the field of the folder is missing");
+    field->setProperty("text", QString());
+    CHECK_RC(check_dialog_start(w, page_name, button_name, dialog_name, home, empty,
+        "(a) without a value the folder dialog does not open in the home folder"));
+    field->setProperty("text", folder);
+    return check_dialog_start(w, page_name, button_name, dialog_name, folder, set,
+        "(a) the folder dialog does not open at the current value");
+}
+
+// AC-M6-31-2: the folder dialogs of the «Folder» destination, of the source folder in «New
+// Backup» and on the source page of the backup `KESTIC_SMOKE_BACKUP_ID` (source
+// `KESTIC_SMOKE_SOURCE`) open (a) at the current value, else in the home folder
+// (`KESTIC_SMOKE_FOLDER` is another existing folder).
+int folder_current_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    const QString folder = qEnvironmentVariable("KESTIC_SMOKE_FOLDER");
+    const QString backup_id = qEnvironmentVariable("KESTIC_SMOKE_BACKUP_ID");
+    const QString source = qEnvironmentVariable("KESTIC_SMOKE_SOURCE");
+    CHECK(2130, !folder.isEmpty() && !backup_id.isEmpty() && !source.isEmpty() && !qEnvironmentVariable("HOME").isEmpty(),
+          "KESTIC_SMOKE_* or HOME not set");
+    CHECK_RC(open_destination_details(w, "wizDestTypeCard_folder", { 2131, 2132, 2133, 2134, 2135 }));
+    CHECK_RC(check_empty_then_set(w, "addDestinationWizard", "wizDestLocationField", "wizDestChooseFolderButton",
+        "wizDestFolderDialog", folder, 2140,
+        { 2150, 2151, 2152, 2153, 2154, 2155 }, { 2160, 2161, 2162, 2163, 2164, 2165 }));
+    close_wizard(w);
+
+    QMetaObject::invokeMethod(w, "openNewBackupWizard", Q_ARG(QVariant, false));
+    CHECK(2170, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && m3::count_visible(w, "wizBackupSourceField") == 1;
+    }, 3000), "«New Backup» did not open");
+    CHECK_RC(check_empty_then_set(w, "newBackupWizard", "wizBackupSourceField", "wizBackupChooseSourceButton",
+        "wizBackupSourceDialog", folder, 2171,
+        { 2181, 2182, 2183, 2184, 2185, 2186 }, { 2191, 2192, 2193, 2194, 2195, 2196 }));
+    close_wizard(w);
+
+    QMetaObject::invokeMethod(w, "openBackupSourcePage", Q_ARG(QVariant, backup_id));
+    CHECK(2202, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* field = lookup(w, "sourcePathField");
+        return !pages_moving(w) && field && field->isVisible() && field->property("text").toString() == source;
+    }, 3000), "the source page did not open with the source of the backup");
+    CHECK_RC(check_dialog_start(w, "backupSourceEditPage", "chooseSourceFolderButton", "sourceFolderDialog", source, { 2203, 2204, 2205, 2206, 2207, 2208 },
+        "(a) the folder dialog does not open at the source of the backup"));
+    CHECK_RC(shot(w, out_path, 2210));
+    return check_empty_then_set(w, "backupSourceEditPage", "sourcePathField", "chooseSourceFolderButton",
+        "sourceFolderDialog", folder, 2211,
+        { 2221, 2222, 2223, 2224, 2225, 2226 }, { 2231, 2232, 2233, 2234, 2235, 2236 });
+}
+
 int form_edges_scene(QQuickWindow* w, const QString&, const QString& out_path) { return form_edges_checks(w, out_path); }
 int form_result_scene(QQuickWindow* w, const QString&, const QString& out_path) { return form_result_checks(w, out_path); }
 
@@ -916,6 +1089,8 @@ void run_form_scene(QQuickWindow* window, const QString& scene, const std::share
         { "m6-form-result", form_result_scene },
         { "m6-form-variables", form_variables_checks },
         { "m6-form-host-key", form_host_key_checks },
+        { "m6-form-folder-drive", folder_drive_checks },
+        { "m6-form-folder-current", folder_current_checks },
     };
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {

@@ -121,15 +121,29 @@ EditorPage {
         }
     ]
 
-    FolderDialog {
+    // Opens a new folder dialog at the source folder, else in the home folder; a dialog of its
+    // own each time, as a dialog that was open once ignores a new `currentFolder`.
+    function chooseSourceFolder() {
+        folderDialog.createObject(page, {
+            currentFolder: appBackend.folderDialogStart(page.sourcePath)
+        }).open();
+    }
+
+    Component {
         id: folderDialog
-        title: Texts.label("choose_source_folder_title")
-        onAccepted: {
-            var local = selectedFolder.toString().replace(/^file:\/\//, "");
-            if (local.length > 0) {
-                page.sourcePath = local;
-                page.refreshSourceMetadata();
+
+        FolderDialog {
+            objectName: "sourceFolderDialog"
+            title: Texts.label("choose_source_folder_title")
+            onAccepted: {
+                var local = selectedFolder.toString().replace(/^file:\/\//, "");
+                if (local.length > 0) {
+                    page.sourcePath = local;
+                    page.refreshSourceMetadata();
+                }
+                destroy();
             }
+            onRejected: destroy()
         }
     }
 
@@ -225,8 +239,9 @@ EditorPage {
 
                 Controls.Button {
                     text: Texts.label("choose")
+                    objectName: "chooseSourceFolderButton"
                     Accessible.name: Texts.label("choose_source_folder")
-                    onClicked: folderDialog.open()
+                    onClicked: page.chooseSourceFolder()
                 }
             }
 
