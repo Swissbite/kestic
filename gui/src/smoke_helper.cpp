@@ -174,6 +174,7 @@ void repaint_whole_window(QQuickWindow* window) {
     window->resize(size.width(), size.height() + 1);
     (void)window->grabWindow();
     window->resize(size);
+    // quiet window: one frame at the restored size
     wait_ms(40);
 }
 
@@ -201,6 +202,7 @@ bool save_screenshot(QQuickWindow* window, const QString& out_path) {
         if (window) {
             window->requestUpdate();
         }
+        // quiet window: one frame before grabbing the window image
         wait_ms(40);
         img = window ? window->grabWindow() : QImage();
         if (!img.isNull() && img.width() > 0 && img.height() > 0) {
@@ -239,7 +241,6 @@ bool save_screenshot(QQuickWindow* window, const QString& out_path) {
         );
         return false;
     }
-    wait_ms(60);
     return true;
 }
 
@@ -556,9 +557,6 @@ void send_key(QWindow* window, int key, Qt::KeyboardModifiers mods, const QStrin
     QTest::sendKeyEvent(QTest::Press, window, Qt::Key(key), text, mods);
     QTest::sendKeyEvent(QTest::Release, window, Qt::Key(key), text, mods);
     QCoreApplication::processEvents();
-    if (key == Qt::Key_Return || key == Qt::Key_Enter) {
-        wait_ms(160);
-    }
 }
 
 QQuickItem* tab_until_object(QQuickWindow* window, const QString& obj_name, int max_steps) {
@@ -713,10 +711,61 @@ void poll_backup_run(
     timer->start(200);
 }
 
+bool pages_moving(QQuickWindow* window) {
+    return page_rows_moving(window);
+}
+
 void smoke_fail(const char* tag, int code, const QString& msg) {
     g_smoke_failed = true;
     std::fprintf(stderr, "%s smoke failed (%d): %s\n", tag, code, qPrintable(msg));
     QCoreApplication::exit(code);
+}
+
+QList<QObject*> objects_named(QQuickWindow* window, const char* name) {
+    const QString n = QString::fromLatin1(name);
+    QSet<QObject*> seen;
+    QList<QObject*> out;
+    auto add = [&](QObject* o) {
+        if (!seen.contains(o)) {
+            seen.insert(o);
+            out.append(o);
+        }
+    };
+    for (QObject* o : window->findChildren<QObject*>(n)) {
+        add(o);
+    }
+    QList<QQuickItem*> visual;
+    collect_visual_descendants(window->contentItem(), visual);
+    for (QQuickItem* it : visual) {
+        if (it->objectName() == n) {
+            add(it);
+        }
+        for (QObject* o : it->findChildren<QObject*>(n)) {
+            add(o);
+        }
+    }
+    return out;
+}
+
+void exit_scenario(const char* tag, const QString& scen, int rc, int unknown_code, const QStringList& warnings) {
+    if (rc < 0) {
+        std::fprintf(stderr, "%s smoke failed (%d): unknown smoke scenario %s\n", tag, unknown_code, qPrintable(scen));
+        QCoreApplication::exit(unknown_code);
+        return;
+    }
+    if (rc != 0) {
+        std::fprintf(stderr, "%s smoke `%s` failed with code %d\n", tag, qPrintable(scen), rc);
+        QCoreApplication::exit(rc);
+        return;
+    }
+    if (!warnings.isEmpty()) {
+        for (const auto& w : warnings) {
+            std::fprintf(stderr, "%s QML warning: %s\n", tag, qPrintable(w));
+        }
+        QCoreApplication::exit(3);
+        return;
+    }
+    QCoreApplication::exit(0);
 }
 
 void smoke_finish(
