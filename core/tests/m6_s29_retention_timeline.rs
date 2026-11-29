@@ -170,9 +170,8 @@ impl Scenario {
             serde_json::from_slice(&out.stdout).expect("parse forget output");
         assert_eq!(groups.len(), 1, "{}: one group", self.label);
         let group = &groups[0];
-        let instant = |s: &serde_json::Value| {
-            instant_of(s["time"].as_str().expect("snapshot time"))
-        };
+        let instant =
+            |s: &serde_json::Value| instant_of(s["time"].as_str().expect("snapshot time"));
         let kept = group["reasons"]
             .as_array()
             .expect("reasons")
@@ -189,8 +188,7 @@ impl Scenario {
             .collect();
         let removed = group["remove"]
             .as_array()
-            .map(|list| list.iter().map(instant).collect())
-            .unwrap_or_default();
+            .map_or_else(Vec::new, |list| list.iter().map(instant).collect());
         Verdict { kept, removed }
     }
 }
@@ -328,7 +326,10 @@ fn ac_m6_29_2_simulation_matches_restic_forget() {
             let sim = simulated(&times, &policy);
             let restic_kept: Vec<&i128> = restic.kept.keys().collect();
             let sim_kept: Vec<&i128> = sim.kept.keys().collect();
-            assert_eq!(sim_kept, restic_kept, "{label}, {name}: (a) the same kept snapshots");
+            assert_eq!(
+                sim_kept, restic_kept,
+                "{label}, {name}: (a) the same kept snapshots"
+            );
             let mut restic_removed = restic.removed.clone();
             let mut sim_removed = sim.removed.clone();
             restic_removed.sort_unstable();
@@ -337,7 +338,10 @@ fn ac_m6_29_2_simulation_matches_restic_forget() {
                 sim_removed, restic_removed,
                 "{label}, {name}: (a) the same removed snapshots"
             );
-            assert_eq!(sim.kept, restic.kept, "{label}, {name}: (b) the same reasons");
+            assert_eq!(
+                sim.kept, restic.kept,
+                "{label}, {name}: (b) the same reasons"
+            );
         }
     }
 }
@@ -375,17 +379,31 @@ fn ac_m6_29_3_preview_timeline_from_forget() {
             &TimezoneSpec::Named(ZONE.to_string()),
         );
 
-        assert_eq!(timeline.snapshots.len(), 12, "{label}: every snapshot on the timeline");
-        assert_eq!(timeline.removed, restic.removed.len(), "{label}: (a) removed ones");
-        assert!(timeline.removed > 0, "{label}: the scenario removes snapshots");
+        assert_eq!(
+            timeline.snapshots.len(),
+            12,
+            "{label}: every snapshot on the timeline"
+        );
+        assert_eq!(
+            timeline.removed,
+            restic.removed.len(),
+            "{label}: (a) removed ones"
+        );
+        assert!(
+            timeline.removed > 0,
+            "{label}: the scenario removes snapshots"
+        );
         for snap in &timeline.snapshots {
             let instant = snap.time.unix_timestamp_nanos();
             match restic.kept.get(&instant) {
                 Some(reasons) => {
                     assert!(snap.keep, "{label}: (a) {} is kept", snap.time);
-                    let shown: Vec<String> =
-                        snap.reasons.iter().map(|r| normalized(r)).collect();
-                    assert_eq!(&shown, reasons, "{label}: (a) restic's reasons of {}", snap.time);
+                    let shown: Vec<String> = snap.reasons.iter().map(|r| normalized(r)).collect();
+                    assert_eq!(
+                        &shown, reasons,
+                        "{label}: (a) restic's reasons of {}",
+                        snap.time
+                    );
                     assert!(snap.lane.is_some(), "{label}: a kept one is in a lane");
                 }
                 None => {

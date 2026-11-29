@@ -68,7 +68,7 @@ ColumnLayout {
 
         readonly property real laneHeight: Kirigami.Units.gridUnit * 1.25
         readonly property real bandHeight: Math.max(2, Math.round(Kirigami.Units.smallSpacing * 0.75))
-        readonly property real axisHeight: axisFont.height + Kirigami.Units.smallSpacing * 2
+        readonly property real axisHeight: labelFont.height + Kirigami.Units.smallSpacing * 2
         readonly property var laneLabels: [i18n("All snapshots")].concat(root.lanes.map(l => l.label))
         readonly property real widestLabel: {
             var widest = 0;
@@ -98,7 +98,8 @@ ColumnLayout {
             return best;
         }
 
-        onActiveFocusChanged: if (activeFocus && root.current < 0 && root.snapshots.length > 0) root.current = 0
+        // Entering the chart by keyboard starts at the newest snapshot.
+        onActiveFocusChanged: if (activeFocus && root.snapshots.length > 0) root.current = 0
         // Left goes back in time, right towards «now».
         Keys.onLeftPressed: root.current = Math.min(root.snapshots.length - 1, root.current + 1)
         Keys.onRightPressed: root.current = Math.max(0, root.current - 1)
@@ -112,13 +113,16 @@ ColumnLayout {
             }
         }
 
-        FontMetrics {
-            id: labelFont
+        // The font of the lane names and marks as the labels resolve it.
+        Controls.Label {
+            id: fontProbe
+            visible: false
+            Accessible.ignored: true
             font: Kirigami.Theme.smallFont
         }
         FontMetrics {
-            id: axisFont
-            font: Kirigami.Theme.smallFont
+            id: labelFont
+            font: fontProbe.font
         }
 
         // The rows: the top lane and one per rule, each with its name and a base line.
@@ -161,14 +165,16 @@ ColumnLayout {
             delegate: Column {
                 id: topTick
                 required property var modelData
-                readonly property real fullHeight: (chart.laneHeight - Kirigami.Units.smallSpacing) * root.laneTickHeight(modelData.lane)
                 readonly property bool dashed: !modelData.keep
+                // A snapshot that goes is dashed over the whole lane, so the gaps show.
+                readonly property real fullHeight: (chart.laneHeight - Kirigami.Units.smallSpacing)
+                    * (dashed ? 1 : root.laneTickHeight(modelData.lane))
                 readonly property color tickColor: root.laneColor(modelData.lane)
                 x: chart.xOf(modelData.x) - 1
                 y: chart.laneHeight - 1 - height
                 width: 2
                 height: fullHeight
-                spacing: dashed ? Math.max(1, Math.round(fullHeight / 7)) : 0
+                spacing: dashed ? Math.max(2, Math.round(fullHeight / 7)) : 0
                 Repeater {
                     model: topTick.dashed ? 4 : 1
                     delegate: Rectangle {
@@ -271,7 +277,7 @@ ColumnLayout {
             var places = [];
             var leftmost = chart.width + Kirigami.Units.largeSpacing;
             for (var i = 0; i < root.marks.length; ++i) {
-                var w = axisFont.advanceWidth(root.marks[i].text);
+                var w = labelFont.advanceWidth(root.marks[i].text);
                 var left = Math.max(0, Math.min(chart.width - w, xOf(root.marks[i].x) - w / 2));
                 var fits = left + w + Kirigami.Units.smallSpacing <= leftmost;
                 places.push({ left: left, shown: fits });
@@ -369,44 +375,55 @@ ColumnLayout {
         objectName: "retentionTimelineListDialog"
         title: i18n("Snapshots on the Timeline")
         standardButtons: Kirigami.Dialog.Close
-        preferredWidth: Kirigami.Units.gridUnit * 28
+        // Narrower than the window, so the dialog never has to shrink its content, and of a
+        // fixed height: one that grows while the header and the buttons are laid out would move
+        // the dialog as it centres itself.
+        preferredWidth: Math.min(Kirigami.Units.gridUnit * 28, root.Window.width - Kirigami.Units.gridUnit * 4)
+        preferredHeight: Kirigami.Units.gridUnit * 22
+        y: parent ? Math.round((parent.height - height) / 2) : 0
         onOpened: timelineList.forceActiveFocus(Qt.TabFocusReason)
 
-        KeyboardList {
-            id: timelineList
-            objectName: "retentionTimelineList"
-            implicitHeight: Math.min(Kirigami.Units.gridUnit * 20, contentHeight)
-            clip: true
-            model: root.snapshots
-            Accessible.name: i18n("Snapshots on the Timeline")
-            delegate: Controls.ItemDelegate {
-                id: listRow
-                required property var modelData
-                width: ListView.view.width
-                focusPolicy: Qt.ClickFocus
-                text: modelData.time_text + " — " + modelData.detail
-                Accessible.name: text
+        // The list in a frame: the dialog would otherwise take the height of the list's rows.
+        Item {
+            implicitWidth: timelineListDialog.preferredWidth
+            implicitHeight: Kirigami.Units.gridUnit * 8
 
-                FocusRing {
-                    target: listRow
-                }
+            KeyboardList {
+                id: timelineList
+                objectName: "retentionTimelineList"
+                anchors.fill: parent
+                clip: true
+                model: root.snapshots
+                Accessible.name: i18n("Snapshots on the Timeline")
+                delegate: Controls.ItemDelegate {
+                    id: listRow
+                    required property var modelData
+                    width: ListView.view.width
+                    focusPolicy: Qt.ClickFocus
+                    text: modelData.time_text + " — " + modelData.detail
+                    Accessible.name: text
 
-                contentItem: RowLayout {
-                    spacing: Kirigami.Units.smallSpacing
-                    Kirigami.Icon {
-                        source: listRow.modelData.keep ? "emblem-ok-symbolic" : "edit-delete"
-                        color: listRow.modelData.keep ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.negativeTextColor
-                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                    FocusRing {
+                        target: listRow
                     }
-                    Controls.Label {
-                        text: listRow.modelData.time_text
-                        font: Kirigami.Theme.fixedWidthFont
-                    }
-                    Controls.Label {
-                        text: listRow.modelData.detail
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
+
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.smallSpacing
+                        Kirigami.Icon {
+                            source: listRow.modelData.keep ? "emblem-ok-symbolic" : "edit-delete"
+                            color: listRow.modelData.keep ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.negativeTextColor
+                            Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                            Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                        }
+                        Controls.Label {
+                            text: listRow.modelData.time_text
+                            font: Kirigami.Theme.fixedWidthFont
+                        }
+                        Controls.Label {
+                            text: listRow.modelData.detail
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                        }
                     }
                 }
             }

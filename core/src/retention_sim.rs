@@ -178,16 +178,22 @@ impl ResticDuration {
     /// Go's `AddDate` (an overflowing day rolls into the next month), then the hours.
     pub fn before(&self, latest: &ZonedDateTime) -> Option<ZonedDateTime> {
         let dt = latest.datetime();
-        let months = i64::from(dt.year()) * 12 + i64::from(dt.month()) - 1
-            - self.years * 12
-            - self.months;
+        let months =
+            i64::from(dt.year()) * 12 + i64::from(dt.month()) - 1 - self.years * 12 - self.months;
         let year = i16::try_from(months.div_euclid(12)).ok()?;
         let month = i8::try_from(months.rem_euclid(12) + 1).ok()?;
         let first = Date::new(year, month, 1).ok()?;
         let date = first
-            .checked_add(Span::new().try_days(i64::from(dt.day()) - 1 - self.days).ok()?)
+            .checked_add(
+                Span::new()
+                    .try_days(i64::from(dt.day()) - 1 - self.days)
+                    .ok()?,
+            )
             .ok()?;
-        let calendar = date.to_datetime(dt.time()).to_zoned_datetime(latest.time_zone().clone()).ok()?;
+        let calendar = date
+            .to_datetime(dt.time())
+            .to_zoned_datetime(latest.time_zone().clone())
+            .ok()?;
         calendar
             .checked_sub(Span::new().try_hours(self.hours).ok()?)
             .ok()
@@ -225,7 +231,7 @@ pub struct SimulatedSnapshot {
 /// newest first; an empty policy keeps every snapshot without a reason.
 pub fn apply_policy(times: &[ZonedDateTime], policy: &RetentionPolicy) -> Vec<SimulatedSnapshot> {
     let mut sorted: Vec<ZonedDateTime> = times.to_vec();
-    sorted.sort_by(|a, b| b.timestamp().cmp(&a.timestamp()));
+    sorted.sort_by_key(|t| std::cmp::Reverse(t.timestamp()));
     let rules = RetentionRule::active(policy);
     let Some(latest) = sorted.first().cloned() else {
         return Vec::new();

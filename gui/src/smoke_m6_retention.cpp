@@ -1,0 +1,286 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// M6-S29 smoke scenes: the retention timeline on the retention page and in its preview.
+
+#include "src/smoke_common.h"
+#include "src/smoke_helper.h"
+#include "src/smoke_m6.h"
+#include <QAccessible>
+#include <QColor>
+#include <QJsonDocument>
+#include <QSet>
+#include <QVariantList>
+#include <QVariantMap>
+
+namespace kestic::smoke {
+
+namespace {
+
+QQuickItem* item(QQuickWindow* w, const char* name) {
+    return lookup(w, name);
+}
+
+QVariantMap timeline_of(QQuickItem* timeline) {
+    return timeline ? timeline->property("timeline").toMap() : QVariantMap();
+}
+
+int lane_count(QQuickItem* timeline) {
+    return timeline_of(timeline).value(QStringLiteral("lanes")).toList().size();
+}
+
+QString sentence_of(QQuickItem* timeline) {
+    return timeline_of(timeline).value(QStringLiteral("sentence")).toString();
+}
+
+QString text_of(QQuickItem* label) {
+    return label ? label->property("text").toString() : QString();
+}
+
+double scene_x(QQuickItem* it) { return it->mapToScene(QPointF(0, 0)).x(); }
+double scene_y(QQuickItem* it) { return it->mapToScene(QPointF(0, 0)).y(); }
+
+// The visual descendants of `root` (itself included) whose objectName is `name`.
+QList<QQuickItem*> descendants_named(QQuickItem* root, const QString& name) {
+    QList<QQuickItem*> all;
+    collect_visual_descendants(root, all);
+    QList<QQuickItem*> out;
+    for (QQuickItem* it : all) {
+        if (it->objectName() == name) out.append(it);
+    }
+    return out;
+}
+
+// Every object the accessibility tree of `window` exposes.
+QSet<QObject*> accessible_objects(QQuickWindow* window) {
+    if (!QAccessible::isActive()) {
+        QAccessible::setActive(true);
+    }
+    QSet<QObject*> out;
+    QList<QAccessibleInterface*> todo;
+    if (QAccessibleInterface* root = QAccessible::queryAccessibleInterface(window)) {
+        todo.append(root);
+    }
+    while (!todo.isEmpty()) {
+        QAccessibleInterface* iface = todo.takeLast();
+        if (iface->object()) out.insert(iface->object());
+        for (int i = 0; i < iface->childCount(); ++i) {
+            if (QAccessibleInterface* child = iface->child(i)) todo.append(child);
+        }
+    }
+    return out;
+}
+
+// Clicks the check box `name` of the retention table and waits until the timeline has
+// `lanes` lanes and another sentence than `before`.
+bool toggle_rule(QQuickWindow* w, const char* name, QQuickItem* timeline, int lanes, const QString& before) {
+    QQuickItem* check = item(w, name);
+    if (!check || !click_ui_item(w, check, name)) return false;
+    return wait_until([&] { return lane_count(timeline) == lanes && sentence_of(timeline) != before; }, 3000);
+}
+
+// AC-M6-29-1 (b), -4, -5: the timeline of the retention page with the standard rules: the
+// chart, its lanes, bands and marks, the details on focus and hover, the sentence, «Show as
+// List…» and the chart hidden from screen readers; then it follows changes of the rules.
+int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    QQuickItem* page = open_backup_editor(w, "editRetentionRow", "backupRetentionPage");
+    CHECK(2900, page != nullptr, "the retention page did not open");
+    QQuickItem* timeline = item(w, "retentionTimeline");
+    QQuickItem* chart = item(w, "retentionTimelineChart");
+    CHECK2(2901, timeline != nullptr, chart != nullptr, "the timeline is missing");
+    CHECK(2902, wait_until([&] { return chart->isVisible() && chart->height() > 0 && lane_count(timeline) == 3; }, 3000),
+          "(b) three lanes for 7 daily, 4 weekly, 12 monthly");
+    w->grabWindow();
+
+    // AC-M6-29-4 (b): a colour and a tick height of its own per lane.
+    const QList<QQuickItem*> lanes = descendants_named(chart, QStringLiteral("retentionTimelineLane"));
+    CHECK(2903, lanes.size() == 3, "(b) one lane item per rule");
+    QSet<QRgb> colors;
+    QSet<int> heights;
+    for (QQuickItem* lane : lanes) {
+        colors.insert(lane->property("laneColor").value<QColor>().rgba());
+        heights.insert(qRound(lane->property("tickHeight").toDouble() * 10));
+        // AC-M6-29-4 (c): the band of a rule by count, from the newest snapshot back.
+        const QList<QQuickItem*> bands = descendants_named(lane, QStringLiteral("retentionTimelineBand"));
+        CHECK2(2904, bands.size() == 1, bands.value(0) && bands.value(0)->isVisible() && bands.value(0)->width() > 2,
+               "(c) a band per lane");
+    }
+    CHECK(2905, colors.size() == 3, "(b) a colour per lane");
+    CHECK(2906, heights.size() == 3, "(b) a tick height per lane");
+
+    // AC-M6-29-4 (d): the top lane has every snapshot that stays.
+    const int kept = timeline_of(timeline).value(QStringLiteral("kept")).toInt();
+    QObject* top = lookup<QObject>(w, "retentionTimelineTopTicks");
+    CHECK2(2907, top != nullptr, top && top->property("count").toInt() == kept, "(d) the top lane shows every snapshot");
+    CHECK(2908, kept > 10, "the example keeps snapshots");
+
+    // AC-M6-29-4 (a): «now» at the right edge, the marks right to left.
+    const QList<QQuickItem*> marks = descendants_named(chart, QStringLiteral("retentionTimelineMark"));
+    CHECK(2909, !marks.isEmpty(), "(a) the axis has marks");
+    const QString now = lang == QLatin1String("de") ? QStringLiteral("jetzt") : QStringLiteral("now");
+    QQuickItem* now_mark = nullptr;
+    for (QQuickItem* mark : marks) {
+        if (text_of(mark) == now) now_mark = mark;
+    }
+    CHECK(2910, now_mark && now_mark->isVisible(), "(a) the axis shows «now»");
+    CHECK(2911, scene_x(now_mark) + now_mark->width() >= scene_x(chart) + chart->width() - 2.0,
+          qPrintable(QStringLiteral("(a) «now» stands at the right edge: label %1 + %2, chart %3 + %4")
+              .arg(scene_x(now_mark)).arg(now_mark->width()).arg(scene_x(chart)).arg(chart->width())
+              + QStringLiteral(" plot %1 + %2 places %3").arg(chart->property("plotX").toDouble()).arg(chart->property("plotWidth").toDouble())
+              .arg(QString::fromUtf8(QJsonDocument::fromVariant(chart->property("markPlaces")).toJson(QJsonDocument::Compact)))));
+    int shown = 0;
+    for (QQuickItem* mark : marks) {
+        if (mark == now_mark || !mark->isVisible() || !mark->parentItem()->isVisible()) continue;
+        shown += 1;
+        CHECK(2912, scene_x(mark) + mark->width() <= scene_x(now_mark), "(a) older marks stand left of «now»");
+    }
+    CHECK(2937, shown >= 2, "(a) the axis shows older marks too");
+
+    // AC-M6-29-5 (a), (b): the sentence below the chart and «Show as List…».
+    QQuickItem* sentence = item(w, "retentionTimelineSentence");
+    CHECK2(2913, sentence && sentence->isVisible(), text_of(sentence) == sentence_of(timeline), "(a) the sentence shows");
+    CHECK(2914, text_of(sentence).contains(QString::number(kept)), "(a) the sentence gives the numbers");
+    CHECK(2915, scene_y(sentence) >= scene_y(chart) + chart->height() - 0.5, "(a) the sentence stands below the chart");
+    // AC-M6-29-5 (c): the chart, with everything in it, is no part of the accessibility tree; the
+    // sentence is.
+    const QSet<QObject*> exposed = accessible_objects(w);
+    QList<QQuickItem*> in_chart;
+    collect_visual_descendants(chart, in_chart);
+    in_chart.append(chart);
+    for (QQuickItem* it : in_chart) {
+        CHECK(2916, !exposed.contains(it), "(c) the chart is decoration for screen readers");
+    }
+    CHECK(2917, exposed.contains(sentence), "(a) the sentence is read");
+
+    QQuickItem* list_button = item(w, "retentionTimelineListButton");
+    CHECK(2918, list_button && list_button->isVisible(), "(b) «Show as List…» is there");
+    show_on_page(w, "backupRetentionPage", list_button);
+    CHECK(2919, click_ui_item(w, list_button, "retentionTimelineListButton"), "(b) «Show as List…» did not click");
+    QObject* dialog = lookup<QObject>(w, "retentionTimelineListDialog");
+    CHECK(2920, wait_until([&] { return is_open(dialog); }, 3000), "(b) the list did not open");
+    QObject* list = lookup<QObject>(w, "retentionTimelineList");
+    CHECK(2921, list && wait_until([&] { return list->property("count").toInt() == kept; }, 2000),
+          "(b) the list has every snapshot of the timeline");
+    CHECK_RC(shot(w, other_shot(out_path, "m6-timeline-example", "m6-timeline-list"), 2922));
+    send_key(w, Qt::Key_Escape);
+    CHECK(2923, wait_until([&] { return is_closed(dialog); }, 3000), "Escape did not close the list");
+
+    // AC-M6-29-4 (e): keyboard focus shows date and reasons of the newest snapshot; Left goes
+    // back to the next older one.
+    show_on_page(w, "backupRetentionPage", chart);
+    CHECK(2924, tab_until_object(w, QStringLiteral("retentionTimelineChart"), 60) != nullptr, "(e) Tab did not reach the chart");
+    QObject* detail = lookup<QObject>(w, "retentionTimelineDetail");
+    const QVariantList snaps = timeline_of(timeline).value(QStringLiteral("snapshots")).toList();
+    auto detail_of = [&](int n) {
+        const QVariantMap s = snaps.value(n).toMap();
+        return s.value(QStringLiteral("time_text")).toString() + QLatin1Char('\n') + s.value(QStringLiteral("detail")).toString();
+    };
+    CHECK(2925, detail && wait_until([&] { return is_open(detail); }, 2000), "(e) focus shows no details");
+    CHECK_EQ(2926, detail->property("text").toString(), detail_of(0), "(e) the details of the newest snapshot");
+    const QString newest_reasons = snaps.value(0).toMap().value(QStringLiteral("detail")).toString();
+    CHECK(2927, newest_reasons.count(QLatin1Char(',')) == 2, "(e) the newest counts for all three rules");
+    w->grabWindow();
+    CHECK_RC(shot(w, out_path, 2928));
+    send_key(w, Qt::Key_Left);
+    CHECK(2929, wait_until([&] { return detail->property("text").toString() == detail_of(1); }, 2000),
+          "(e) Left shows the next older snapshot");
+    // Hover over the third snapshot shows its details.
+    const double plot_x = chart->property("plotX").toDouble();
+    const double plot_w = chart->property("plotWidth").toDouble();
+    const double x3 = snaps.value(2).toMap().value(QStringLiteral("x")).toDouble();
+    const QPointF at = chart->mapToScene(QPointF(plot_x + x3 * plot_w, chart->property("laneHeight").toDouble() / 2));
+    send_mouse(w, at, Qt::NoButton, QEvent::MouseMove, 20);
+    CHECK(2930, wait_until([&] { return detail->property("text").toString() == detail_of(2); }, 2000),
+          "(e) hover shows the snapshot under the pointer");
+
+    // AC-M6-29-1 (b): every change of the rules changes the timeline.
+    QString before = sentence_of(timeline);
+    show_on_page(w, "backupRetentionPage", item(w, "keepYearlyCheck"));
+    CHECK(2931, toggle_rule(w, "keepYearlyCheck", timeline, 4, before), "(b) switching yearly on adds its lane");
+    before = sentence_of(timeline);
+    show_on_page(w, "backupRetentionPage", item(w, "withinDailyCheck"));
+    CHECK(2932, toggle_rule(w, "withinDailyCheck", timeline, 5, before), "(b) a rule by period adds its lane");
+    const QVariantList lanes_now = timeline_of(timeline).value(QStringLiteral("lanes")).toList();
+    CHECK(2933, lanes_now.value(1).toMap().value(QStringLiteral("by_period")).toBool(), "(c) the band of a rule by period");
+    before = sentence_of(timeline);
+    show_on_page(w, "backupRetentionPage", item(w, "keepMonthlyCheck"));
+    CHECK(2934, toggle_rule(w, "keepMonthlyCheck", timeline, 4, before), "(b) switching monthly off removes its lane");
+    CHECK_EQ(2935, text_of(sentence), sentence_of(timeline), "(b) the sentence follows");
+    show_on_page(w, "backupRetentionPage", chart);
+    return shot(w, other_shot(out_path, "m6-timeline-example", "m6-timeline-changed"), 2936);
+}
+
+// AC-M6-29-3: «Preview…» with changed, unsaved rules shows the same timeline from the
+// destination's snapshots: (a) what stays, what goes (dashed) and the reasons, (b) before
+// «Save».
+int timeline_preview_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    QQuickItem* page = open_backup_editor(w, "editRetentionRow", "backupRetentionPage");
+    CHECK(2950, page != nullptr, "the retention page did not open");
+    const QString saved = page->property("savedPolicyJson").toString();
+    // 7 daily only: the weekly and monthly snapshots go.
+    for (const char* name : { "keepWeeklyCheck", "keepMonthlyCheck" }) {
+        QQuickItem* check = item(w, name);
+        CHECK(2951, check && click_ui_item(w, check, name), "a rule did not switch off");
+    }
+    CHECK(2952, wait_until([&] { return page->property("dirty").toBool(); }, 2000), "the rules did not change");
+    QObject* preview_action = lookup<QObject>(w, "previewRetentionAction");
+    CHECK(2953, preview_action != nullptr, "no «Preview…»");
+    trigger(preview_action);
+    QQuickItem* timeline = nullptr;
+    CHECK(2954, wait_until([&] {
+        finish_incubation(w);
+        timeline = item(w, "retentionPreviewTimeline");
+        return timeline && timeline->isVisible() && lane_count(timeline) == 1;
+    }, 30000), "(a) the preview shows no timeline");
+    const QVariantMap data = timeline_of(timeline);
+    const int removed = data.value(QStringLiteral("removed")).toInt();
+    CHECK(2955, removed > 0, "(a) the preview removes snapshots");
+    QQuickItem* chart = descendants_named(timeline, QStringLiteral("retentionTimelineChart")).value(0);
+    CHECK(2956, chart != nullptr, "(a) the preview has the chart");
+    QList<QQuickItem*> all;
+    collect_visual_descendants(chart, all);
+    int dashed = 0;
+    int solid = 0;
+    for (QQuickItem* it : all) {
+        if (!it->property("dashed").isValid()) continue;
+        (it->property("dashed").toBool() ? dashed : solid) += 1;
+    }
+    CHECK_EQ(2957, QString::number(dashed), QString::number(removed), "(a) every removed snapshot is dashed");
+    CHECK_EQ(2958, QString::number(solid), QString::number(data.value(QStringLiteral("kept")).toInt()),
+             "(a) every kept snapshot is solid");
+    const QVariantList snaps = data.value(QStringLiteral("snapshots")).toList();
+    bool reasons = false;
+    for (const QVariant& s : snaps) {
+        const QVariantMap m = s.toMap();
+        if (m.value(QStringLiteral("keep")).toBool()) reasons = !m.value(QStringLiteral("detail")).toString().isEmpty();
+    }
+    CHECK(2959, reasons, "(a) kept snapshots carry restic's reasons");
+    QQuickItem* sentence = descendants_named(timeline, QStringLiteral("retentionTimelineSentence")).value(0);
+    CHECK(2960, text_of(sentence).contains(QString::number(removed)), "(a) the sentence names the removed snapshots");
+    // (b) nothing was saved: the backup still has its rules.
+    QQuickItem* retention_page = item(w, "backupRetentionPage");
+    CHECK(2961, retention_page && retention_page->property("dirty").toBool(), "(b) the rules were saved");
+    QVariant data_now;
+    QMetaObject::invokeMethod(w, "findBackupData", Q_RETURN_ARG(QVariant, data_now),
+        Q_ARG(QVariant, retention_page->property("backupId")));
+    CHECK_EQ(2962, data_now.toMap().value(QStringLiteral("retentionJson")).toString(), saved, "(b) the saved rules are unchanged");
+    w->grabWindow();
+    return shot(w, out_path, 2963);
+}
+
+} // namespace
+
+void run_timeline_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang) {
+    static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {
+        { "m6-timeline-example", timeline_example_checks },
+        { "m6-timeline-preview", timeline_preview_checks },
+    };
+    int rc = -1;
+    if (auto* fn = find_scenario(kScenarios, scene)) {
+        rc = fn(window, lang, out_path);
+    }
+    exit_scenario("M6", scene, rc, 2999, *warnings);
+}
+
+} // namespace kestic::smoke

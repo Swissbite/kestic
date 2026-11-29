@@ -75,8 +75,7 @@ fn ac_m6_29_5_preview_sentence_with_removed() {
     );
     let view = timeline_view(&timeline, &policy, TimelineSource::Preview);
     assert_eq!(
-        view.sentence,
-        "1 snapshot is kept: 1 daily. 2 snapshots would be removed.",
+        view.sentence, "1 snapshot is kept: 1 daily. 2 snapshots would be removed.",
         "(a) kept per rule and removed"
     );
     assert_eq!(view.snapshots[1].detail, "would be removed");
@@ -118,5 +117,9 @@ fn ac_m6_29_4_marks_lanes_and_details() {
         "daily snapshot, weekly snapshot, monthly snapshot, daily within 14d",
         "(e) the newest counts for every rule"
     );
-    assert_eq!(view.lanes[0].ticks.len(), 7, "(b) the ticks of the daily rule");
+    assert_eq!(
+        view.lanes[0].ticks.len(),
+        7,
+        "(b) the ticks of the daily rule"
+    );
 }

@@ -38,6 +38,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke_m5.cpp",
     "src/smoke_m6.cpp",
     "src/smoke_m6_daemon.cpp",
+    "src/smoke_m6_retention.cpp",
 ];
 
 const SMOKE_HEADERS: &[&str] = &[

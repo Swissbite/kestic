@@ -109,6 +109,21 @@ void run_sftp_parent_scene(QQuickWindow* window, const std::shared_ptr<QStringLi
 void run_form_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
+// Scrolls the page `page_name` so that `item` is in view.
+void show_on_page(QQuickWindow* w, const char* page_name, QQuickItem* item);
+
+// The other screenshot of a scene: `out_path` with `from` replaced by `to`.
+QString other_shot(const QString& out_path, const char* from, const char* to);
+
+// Opens the editor behind the row `row_name` of the detail page of the backup
+// `KESTIC_SMOKE_BACKUP_ID`, like a user would, and waits until `page_name` stands still.
+QQuickItem* open_backup_editor(QQuickWindow* w, const char* row_name, const char* page_name);
+
+// AC-M6-29-1, -3 to -5: the scenes `m6-timeline-example` and `m6-timeline-preview` of the
+// retention timeline (in smoke_m6_retention.cpp).
+void run_timeline_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang);
+
 // AC-M6-28-4: the scene `m6-window-size` (in smoke_m6_daemon.cpp).
 int window_size_checks(QQuickWindow* w, const QString& lang, const QString& out_path);
 

@@ -104,7 +104,11 @@ pub fn axis_position(age_secs: f64, span_secs: f64) -> f64 {
 
 /// The timeline of `policy` on the assumed schedule: one backup a day over two years up to
 /// `now`, in the time zone `tz`. Only the snapshots that stay are on it.
-pub fn example_timeline(policy: &RetentionPolicy, now: OffsetDateTime, tz: &TimezoneSpec) -> Timeline {
+pub fn example_timeline(
+    policy: &RetentionPolicy,
+    now: OffsetDateTime,
+    tz: &TimezoneSpec,
+) -> Timeline {
     let now = to_zoned(now, tz);
     let days = now
         .checked_sub(Span::new().years(EXAMPLE_YEARS))
@@ -138,9 +142,16 @@ pub fn preview_timeline(
         .snapshots
         .iter()
         .filter_map(|s| {
-            let time = s.time.parse::<Timestamp>().ok()?.to_zoned_datetime(zone.clone());
-            let parsed: Vec<ForgetReason> =
-                s.reasons.iter().filter_map(|r| ForgetReason::parse(r)).collect();
+            let time = s
+                .time
+                .parse::<Timestamp>()
+                .ok()?
+                .to_zoned_datetime(zone.clone());
+            let parsed: Vec<ForgetReason> = s
+                .reasons
+                .iter()
+                .filter_map(|r| ForgetReason::parse(r))
+                .collect();
             Some(Entry {
                 time,
                 keep: s.action == "keep",
@@ -193,7 +204,7 @@ struct Axis<'a> {
 }
 
 fn build(mut entries: Vec<Entry>, policy: &RetentionPolicy, now: &ZonedDateTime) -> Timeline {
-    entries.sort_by(|a, b| b.time.timestamp().cmp(&a.time.timestamp()));
+    entries.sort_by_key(|e| std::cmp::Reverse(e.time.timestamp()));
     let min_span = now
         .checked_sub(Span::new().years(EXAMPLE_YEARS))
         .map_or(730.0 * 86_400.0, |start| age_secs(now, &start));
@@ -210,7 +221,9 @@ fn build(mut entries: Vec<Entry>, policy: &RetentionPolicy, now: &ZonedDateTime)
             time: to_offset_date_time(&e.time),
             keep: e.keep,
             lane: if e.keep {
-                e.rules.iter().find_map(|r| rules.iter().position(|l| l == r))
+                e.rules
+                    .iter()
+                    .find_map(|r| rules.iter().position(|l| l == r))
             } else {
                 None
             },
@@ -250,7 +263,10 @@ fn build(mut entries: Vec<Entry>, policy: &RetentionPolicy, now: &ZonedDateTime)
     let kept = snapshots.iter().filter(|s| s.keep).count();
     Timeline {
         marks: marks(now, span),
-        other: snapshots.iter().filter(|s| s.keep && s.lane.is_none()).count(),
+        other: snapshots
+            .iter()
+            .filter(|s| s.keep && s.lane.is_none())
+            .count(),
         removed: snapshots.len() - kept,
         kept,
         snapshots,
@@ -322,8 +338,7 @@ fn marks(now: &ZonedDateTime, span: f64) -> Vec<AxisMark> {
             });
         }
     }
-    while back(Span::new().years(years + 1))
-        .is_some_and(|then| age_secs(now, &then) <= span + 1.0)
+    while back(Span::new().years(years + 1)).is_some_and(|then| age_secs(now, &then) <= span + 1.0)
     {
         years += 1;
     }

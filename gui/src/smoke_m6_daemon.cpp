@@ -813,6 +813,9 @@ void run_m6_smoke_scenario(
         { "m6-window-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
             run_layout_scene(w, s, warn, out, l);
         } },
+        { "m6-timeline-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
+            run_timeline_scene(w, s, warn, out, l);
+        } },
     };
     if (auto* fn = find_scenario(kM6Scenarios, scen)) {
         fn(window, backend, warnings, out_path, lang, since_load_ms);

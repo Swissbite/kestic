@@ -24,12 +24,21 @@ fn now() -> OffsetDateTime {
 #[test]
 fn ac_m6_29_4_axis_is_compressed_with_now_right() {
     let span = 730.0 * DAY;
-    assert!((axis_position(0.0, span) - 1.0).abs() < 1e-9, "(a) now at x = 1");
-    assert!(axis_position(span, span).abs() < 1e-9, "the span starts at x = 0");
+    assert!(
+        (axis_position(0.0, span) - 1.0).abs() < 1e-9,
+        "(a) now at x = 1"
+    );
+    assert!(
+        axis_position(span, span).abs() < 1e-9,
+        "the span starts at x = 0"
+    );
     let week = 1.0 - axis_position(7.0 * DAY, span);
     assert!(week > 0.3, "(a) the last week is wide: {week}");
     let year_before = axis_position(365.0 * DAY, span) - axis_position(730.0 * DAY, span);
-    assert!(year_before < 0.12, "(a) the year before is narrow: {year_before}");
+    assert!(
+        year_before < 0.12,
+        "(a) the year before is narrow: {year_before}"
+    );
     assert!(
         axis_position(-DAY, span) <= 1.0,
         "a snapshot from the future stays at «now»"
@@ -53,8 +62,14 @@ fn ac_m6_29_4_axis_is_compressed_with_now_right() {
         timeline.marks.windows(2).all(|w| w[0].x > w[1].x),
         "(a) the marks run from right to left"
     );
-    assert!((timeline.marks[0].x - 1.0).abs() < 1e-9, "(a) «now» at the right edge");
-    assert!(timeline.marks[5].x.abs() < 1e-6, "two years ago at the left edge");
+    assert!(
+        (timeline.marks[0].x - 1.0).abs() < 1e-9,
+        "(a) «now» at the right edge"
+    );
+    assert!(
+        timeline.marks[5].x.abs() < 1e-6,
+        "two years ago at the left edge"
+    );
 }
 
 /// AC-M6-29-4 (b)–(e): one lane per rule with its own colour and tick height, a band per lane
@@ -93,7 +108,10 @@ fn ac_m6_29_4_lanes_bands_and_ticks() {
 
     let daily = &timeline.lanes[0];
     assert_eq!(daily.snapshots.len(), 7);
-    assert!((daily.band.to_x - 1.0).abs() < 1e-9, "(c) the band starts at the newest");
+    assert!(
+        (daily.band.to_x - 1.0).abs() < 1e-9,
+        "(c) the band starts at the newest"
+    );
     let seventh = &timeline.snapshots[*daily.snapshots.last().expect("ticks")];
     assert!(
         (daily.band.from_x - seventh.x).abs() < 1e-9,
@@ -130,7 +148,11 @@ fn ac_m6_29_4_lanes_bands_and_ticks() {
     }
     let primary: usize = timeline.lanes.iter().map(|l| l.primary).sum();
     assert_eq!(primary, timeline.kept, "every snapshot has one finest rule");
-    assert_eq!(timeline.snapshots[0].lane, Some(0), "the newest is a daily one first");
+    assert_eq!(
+        timeline.snapshots[0].lane,
+        Some(0),
+        "the newest is a daily one first"
+    );
     assert!(
         timeline
             .snapshots
@@ -148,7 +170,11 @@ fn ac_m6_29_1_example_timeline_of_the_rules() {
     assert_eq!(timeline.kept, 21, "(a) 21 snapshots stay");
     assert_eq!(timeline.removed, 0, "the example shows only what stays");
     let primaries: Vec<usize> = timeline.lanes.iter().map(|l| l.primary).collect();
-    assert_eq!(primaries, vec![7, 3, 11], "(a) 7 daily, 3 weekly, 11 monthly");
+    assert_eq!(
+        primaries,
+        vec![7, 3, 11],
+        "(a) 7 daily, 3 weekly, 11 monthly"
+    );
     assert_eq!(
         timeline.snapshots[0].reasons,
         vec!["daily snapshot", "weekly snapshot", "monthly snapshot"],

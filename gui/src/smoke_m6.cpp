@@ -493,8 +493,6 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
     poll->start(50ms);
 }
 
-namespace {
-
 // Scrolls the page `page_name` so that `item` is in view (the narrow window does not show all of
 // it).
 void show_on_page(QQuickWindow* w, const char* page_name, QQuickItem* item) {
@@ -523,6 +521,8 @@ QString other_shot(const QString& out_path, const char* from, const char* to) {
     shot_path.replace(QLatin1String(from), QLatin1String(to));
     return shot_path;
 }
+
+namespace {
 
 struct FormCheckCodes {
     int c_fields;
@@ -1070,6 +1070,8 @@ QQuickItem* named(QQuickWindow* w, const QString& name) {
     return lookup(w, name.toUtf8().constData());
 }
 
+} // namespace
+
 // Opens the editor behind the row `row` of the detail page of the backup
 // `KESTIC_SMOKE_BACKUP_ID`, like a user would, and waits until `page_name` stands still.
 QQuickItem* open_backup_editor(QQuickWindow* w, const char* row_name, const char* page_name) {
@@ -1102,6 +1104,8 @@ QQuickItem* open_backup_editor(QQuickWindow* w, const char* row_name, const char
     }, 5000);
     return page;
 }
+
+namespace {
 
 // Lays the scene out now: grabbing a frame polishes every item, so sizes and positions are
 // current.
