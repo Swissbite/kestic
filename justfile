@@ -49,8 +49,12 @@ _clippy:
     #!/usr/bin/env bash
     set -euo pipefail
     cargo clippy --workspace --all-targets -- -D warnings
-    cargo clippy --workspace --all-targets --features kestic-gui/test-harness \
-        --message-format=json-render-diagnostics -- -D warnings | scripts/clazy.sh -
+    messages="$(mktemp)"
+    trap 'rm -f "$messages"' EXIT
+    {
+        cargo clippy --workspace --all-targets --features kestic-gui/test-harness --message-format=json-render-diagnostics -- -D warnings
+    } > "$messages"
+    scripts/clazy.sh - < "$messages"
 
 _check-file-sizes:
     scripts/check-file-sizes.sh

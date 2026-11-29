@@ -186,8 +186,9 @@ done
 # `just verify` runs the check on the database of clippy's test-harness build, and a failing
 # clippy still fails the recipe.
 recipe="$(just --justfile "$here/../justfile" --show _clippy)"
-for part in 'set -euo pipefail' '--features kestic-gui/test-harness' \
-    '--message-format=json-render-diagnostics -- -D warnings | scripts/clazy.sh -'; do
+for part in 'set -euo pipefail' \
+    '--features kestic-gui/test-harness --message-format=json-render-diagnostics -- -D warnings' \
+    '} > "$messages"' 'scripts/clazy.sh - < "$messages"'; do
     if ! grep -qF -- "$part" <<< "$recipe"; then
         fail "the _clippy recipe lacks «$part»"
     fi
