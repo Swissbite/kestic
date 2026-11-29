@@ -44,22 +44,37 @@ ColumnLayout {
         form.draft.connectionVerified = false;
     }
 
-    FolderDialog {
-        id: folderDialog
-        title: i18n("Choose Repository Folder")
-        onAccepted: {
-            var reply = {};
-            try {
-                reply = JSON.parse(form.appBackend.localFolderFromUrl(selectedFolder.toString()));
-            } catch (e) {
-                reply = {};
+    // Opens a new folder dialog at the path in the field, else in the home folder. A dialog
+    // that was open once keeps its folder and ignores a new `currentFolder`, so each click
+    // gets a dialog of its own.
+    function chooseFolder() {
+        folderDialogComponent.createObject(form, {
+            currentFolder: form.appBackend.folderDialogStart(form.draft.location)
+        }).open();
+    }
+
+    Component {
+        id: folderDialogComponent
+
+        FolderDialog {
+            objectName: form.namePrefix + "FolderDialog"
+            title: i18n("Choose Repository Folder")
+            onAccepted: {
+                var reply = {};
+                try {
+                    reply = JSON.parse(form.appBackend.localFolderFromUrl(selectedFolder.toString()));
+                } catch (e) {
+                    reply = {};
+                }
+                if (reply.error) {
+                    form.draft.showError(reply.error);
+                } else if (reply.path) {
+                    form.draft.location = reply.path;
+                    form.locationEdited();
+                }
+                destroy();
             }
-            if (reply.error) {
-                form.draft.showError(reply.error);
-            } else if (reply.path) {
-                form.draft.location = reply.path;
-                form.locationEdited();
-            }
+            onRejected: destroy()
         }
     }
 
@@ -314,8 +329,9 @@ ColumnLayout {
             Controls.Button {
                 visible: !form.draft.kindIsRest
                 text: Texts.label("choose")
+                objectName: form.namePrefix + "ChooseFolderButton"
                 Accessible.name: i18n("Choose repository folder")
-                onClicked: folderDialog.open()
+                onClicked: form.chooseFolder()
             }
         }
 

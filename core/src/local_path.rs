@@ -10,7 +10,7 @@ use crate::mount::{
 };
 use kestic_i18n::codes::ConnectionNoteCode;
 use std::ffi::OsString;
-use std::os::unix::ffi::OsStringExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 
@@ -75,6 +75,39 @@ pub fn local_path_from_dialog_url(url: &str) -> Result<PathBuf, NotALocalPath> {
         return Err(NotALocalPath(address_for_display(url)));
     }
     Ok(PathBuf::from(url))
+}
+
+/// The folder a folder dialog opens at, as a `file://` URL: `current` (an absolute local path,
+/// surrounding blanks ignored) or, when it does not exist (yet), its nearest existing parent
+/// folder; `home` when `current` is empty or no absolute path.
+pub fn folder_dialog_start(current: &str, home: &Path) -> String {
+    let current = Path::new(current.trim());
+    let start = if current.is_absolute() {
+        current
+            .ancestors()
+            .find(|folder| folder.is_dir())
+            .unwrap_or(home)
+    } else {
+        home
+    };
+    file_url(start)
+}
+
+/// `path` as a `file://` URL; every byte but the unreserved characters and `/` is
+/// percent-encoded.
+fn file_url(path: &Path) -> String {
+    let mut url = String::from("file://");
+    for &byte in path.as_os_str().as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'.' | b'_' | b'~') {
+            url.push(char::from(byte));
+        } else {
+            const HEX: &[u8; 16] = b"0123456789ABCDEF";
+            url.push('%');
+            url.push(char::from(HEX[usize::from(byte >> 4)]));
+            url.push(char::from(HEX[usize::from(byte & 0x0F)]));
+        }
+    }
+    url
 }
 
 fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {

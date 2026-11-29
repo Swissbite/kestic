@@ -220,6 +220,10 @@ pub mod qobject {
         fn local_folder_from_url(self: &KesticApp, url: &QString) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "folderDialogStart"]
+        fn folder_dialog_start(self: &KesticApp, current: &QString) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "genericFieldsErrors"]
         fn generic_fields_errors(self: &KesticApp, url: &QString, env_json: &QString) -> QString;
 

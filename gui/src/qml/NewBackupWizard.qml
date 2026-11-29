@@ -215,17 +215,31 @@ WizardPage {
         }
     }
 
-    FolderDialog {
+    // Opens a new folder dialog at the source folder, else in the home folder; a dialog of its
+    // own each time, as a dialog that was open once ignores a new `currentFolder`.
+    function chooseSourceFolder() {
+        sourcePickDialog.createObject(page, {
+            currentFolder: appBackend.folderDialogStart(page.sourcePath)
+        }).open();
+    }
+
+    Component {
         id: sourcePickDialog
-        title: Texts.label("choose_source_folder_title")
-        onAccepted: {
-            var local = selectedFolder.toString().replace(/^file:\/\//, "");
-            if (local.length > 0) {
-                page.sourcePath = local;
-                if (!page.nameManuallyEdited) {
-                    page.backupName = page.deriveDefaultName(local);
+
+        FolderDialog {
+            objectName: "wizBackupSourceDialog"
+            title: Texts.label("choose_source_folder_title")
+            onAccepted: {
+                var local = selectedFolder.toString().replace(/^file:\/\//, "");
+                if (local.length > 0) {
+                    page.sourcePath = local;
+                    if (!page.nameManuallyEdited) {
+                        page.backupName = page.deriveDefaultName(local);
+                    }
                 }
+                destroy();
             }
+            onRejected: destroy()
         }
     }
 
@@ -279,8 +293,9 @@ WizardPage {
                         Controls.Button {
                             text: i18n("Choose Other Folder…")
                             icon.name: "folder-open"
+                            objectName: "wizBackupChooseSourceButton"
                             Accessible.name: Texts.label("choose_source_folder")
-                            onClicked: sourcePickDialog.open()
+                            onClicked: page.chooseSourceFolder()
                         }
                     }
                 }

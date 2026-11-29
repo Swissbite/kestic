@@ -18,13 +18,15 @@ use crate::i18n::{daemon_unavailable_text, i18n, i18np, tr, tr_text};
 use crate::state_cache::shared_state;
 use cxx_qt_lib::QString;
 use kestic_core::destination_types::cards_ready_first;
-use kestic_core::local_path::{NotALocalPath, local_path_from_dialog_url};
+use kestic_core::local_path::{NotALocalPath, folder_dialog_start, local_path_from_dialog_url};
 use kestic_core::model::DestinationKind;
+use kestic_core::mount::current_home_dir;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto, KesticDbusError};
 use kestic_i18n::codes::{
     ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ServiceErrorCode,
 };
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -105,6 +107,13 @@ impl qobject::KesticApp {
             }),
         };
         QString::from(&reply.to_string())
+    }
+
+    /// The folder a folder dialog opens at, as a `file://` URL: the folder in `current` (the
+    /// value of the field the dialog fills) or its nearest existing parent, else the home folder.
+    pub fn folder_dialog_start(&self, current: &QString) -> QString {
+        let home = current_home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        QString::from(&folder_dialog_start(&current.to_string(), &home))
     }
 
     /// Why the repository URL and the variables of the generic form are refused, in the GUI

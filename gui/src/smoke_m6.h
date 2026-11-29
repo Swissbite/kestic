@@ -104,7 +104,8 @@ void run_sftp_parent_scene(QQuickWindow* window, const std::shared_ptr<QStringLi
     const QString& out_path, const QString& lang);
 
 // AC-M6-30-1, -2, -5, -6: the scenes `m6-form-edges`, `m6-form-result`, `m6-form-variables`
-// and `m6-form-host-key` of the destination forms.
+// and `m6-form-host-key` of the destination forms; AC-M6-31-1, -2: the scenes
+// `m6-form-folder-drive` and `m6-form-folder-current` of the folder dialogs.
 void run_form_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
