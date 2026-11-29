@@ -48,7 +48,7 @@ fn ac_m6_20_2_texts_de_en() {
     let name = test_message(ConnectionTestCode::UnusableSshName, "nas*.lan");
     assert_eq!(
         name.english(),
-        "The ssh configuration gives this server the name 'nas*.lan', which Kestic cannot enter in known_hosts. Check HostName and HostKeyAlias in the ssh configuration.",
+        "The ssh configuration gives this server the name ‘nas*.lan’, which Kestic cannot enter in known_hosts. Check HostName and HostKeyAlias in the ssh configuration.",
         "(b) English, unusable name"
     );
     assert_eq!(
@@ -60,7 +60,7 @@ fn ac_m6_20_2_texts_de_en() {
     let path = test_message(ConnectionTestCode::UnquotablePath, "/home/o'brien");
     assert_eq!(
         path.english(),
-        "Kestic cannot pass the path '/home/o'brien' to ssh: it contains a quote, backslash, percent sign, dollar sign or control character. SFTP destinations do not work while HOME or XDG_DATA_HOME points to such a folder.",
+        "Kestic cannot pass the path ‘/home/o'brien’ to ssh: it contains a quote, backslash, percent sign, dollar sign or control character. SFTP destinations do not work while HOME or XDG_DATA_HOME points to such a folder.",
         "(b) English, unquotable path"
     );
     assert_eq!(

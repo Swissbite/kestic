@@ -3783,11 +3783,11 @@ msgid "Servers behind a jump host are not supported yet."
 msgstr "Server über Sprungserver werden noch nicht unterstützt."
 
 #: i18n/src/messages.rs
-msgid "The ssh configuration gives this server the name '%1', which Kestic cannot enter in known_hosts. Check HostName and HostKeyAlias in the ssh configuration."
+msgid "The ssh configuration gives this server the name ‘%1’, which Kestic cannot enter in known_hosts. Check HostName and HostKeyAlias in the ssh configuration."
 msgstr "Die ssh-Konfiguration gibt diesem Server den Namen «%1», den Kestic nicht in known_hosts eintragen kann. Prüfen Sie HostName und HostKeyAlias in der ssh-Konfiguration."
 
 #: i18n/src/messages.rs
-msgid "Kestic cannot pass the path '%1' to ssh: it contains a quote, backslash, percent sign, dollar sign or control character. SFTP destinations do not work while HOME or XDG_DATA_HOME points to such a folder."
+msgid "Kestic cannot pass the path ‘%1’ to ssh: it contains a quote, backslash, percent sign, dollar sign or control character. SFTP destinations do not work while HOME or XDG_DATA_HOME points to such a folder."
 msgstr "Kestic kann den Pfad «%1» nicht an ssh übergeben: Er enthält ein Anführungszeichen, einen Backslash, ein Prozent- oder Dollarzeichen oder ein Steuerzeichen. SFTP-Ziele funktionieren nicht, solange HOME oder XDG_DATA_HOME auf einen solchen Ordner zeigt."
 
 #: i18n/src/messages.rs

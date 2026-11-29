@@ -517,13 +517,13 @@ impl ConnectionTestCode {
             Self::CredentialsNotEntered => credentials_not_entered_message(detail),
             Self::UnusableSshName => Message::with_args(
                 i18n_noop(
-                    "The ssh configuration gives this server the name '%1', which Kestic cannot enter in known_hosts. Check HostName and HostKeyAlias in the ssh configuration.",
+                    "The ssh configuration gives this server the name ‘%1’, which Kestic cannot enter in known_hosts. Check HostName and HostKeyAlias in the ssh configuration.",
                 ),
                 &[detail],
             ),
             Self::UnquotablePath => Message::with_args(
                 i18n_noop(
-                    "Kestic cannot pass the path '%1' to ssh: it contains a quote, backslash, percent sign, dollar sign or control character. SFTP destinations do not work while HOME or XDG_DATA_HOME points to such a folder.",
+                    "Kestic cannot pass the path ‘%1’ to ssh: it contains a quote, backslash, percent sign, dollar sign or control character. SFTP destinations do not work while HOME or XDG_DATA_HOME points to such a folder.",
                 ),
                 &[detail],
             ),
