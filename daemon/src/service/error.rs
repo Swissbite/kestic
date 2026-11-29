@@ -67,7 +67,7 @@ pub enum KesticServiceErr {
     RestoreRunning(String),
     /// The backup or destination was changed since the caller read its revision.
     Conflict(String),
-    /// The destination folder is not writable or is read-only.
+    /// The file system refused a write or delete; the message is the folder.
     NotWritable(String),
     Internal(String),
 }
@@ -171,9 +171,9 @@ pub(super) fn map_destination_err(err: DestinationError) -> KesticServiceErr {
         DestinationError::Unreachable(m) | DestinationError::NotResponding(m) => {
             KesticServiceErr::DestinationUnreachable(m)
         }
-        err @ DestinationError::HostKeyCheck(kestic_core::known_hosts::HostKeyError::NoAnswer {
-            ..
-        }) => KesticServiceErr::DestinationUnreachable(err.to_string()),
+        DestinationError::HostKeyCheck(err) if err.is_no_answer() => {
+            KesticServiceErr::DestinationUnreachable(err.to_string())
+        }
         err @ DestinationError::HostKeyUnknown(_) => {
             KesticServiceErr::HostKeyUnknown(err.to_string())
         }

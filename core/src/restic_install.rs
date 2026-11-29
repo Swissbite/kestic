@@ -96,6 +96,12 @@ pub enum RemoveError {
     /// A restic process may run it, or an installation replaces it.
     #[error("the restic managed by Kestic is in use")]
     InUse,
+    /// The file system refused the delete: the folder is not writable or read-only.
+    #[error("cannot remove the restic managed by Kestic, {} is not writable: {source}", .folder.display())]
+    NotWritable {
+        folder: PathBuf,
+        source: std::io::Error,
+    },
     #[error("cannot remove the restic managed by Kestic: {0}")]
     Io(#[from] std::io::Error),
 }
@@ -109,6 +115,17 @@ pub fn remove_app_managed(data_dir: &Path, gate: &ResticBinaryGate) -> Result<bo
     match fs::remove_file(&binary) {
         Ok(()) => Ok(true),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err)
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::ReadOnlyFilesystem
+            ) =>
+        {
+            Err(RemoveError::NotWritable {
+                folder: data_dir.to_path_buf(),
+                source: err,
+            })
+        }
         Err(err) => Err(err.into()),
     }
 }

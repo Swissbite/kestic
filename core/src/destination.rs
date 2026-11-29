@@ -89,12 +89,21 @@ impl DestinationError {
         matches!(self, Self::HostKeyUnknown(_) | Self::HostKeyChanged(_))
     }
 
+    /// ssh's line when an SFTP server accepted the login but refused the SFTP subsystem: the
+    /// server is reached, but offers no SFTP.
+    pub fn sftp_unavailable_detail(&self) -> Option<String> {
+        match self {
+            Self::Unreachable(detail) => crate::sftp::sftp_subsystem_refused(detail),
+            _ => None,
+        }
+    }
+
     /// Whether the server answered but restic must not connect: an unknown or changed host key,
     /// or a host key that could not be checked for another reason than a missing answer (a jump
     /// host in the ssh configuration, a failing tool). The run stops at the key and says why.
     pub fn stops_at_host_key(&self) -> bool {
         match self {
-            Self::HostKeyCheck(HostKeyError::NoAnswer { .. }) => false,
+            Self::HostKeyCheck(err) if err.is_no_answer() => false,
             Self::HostKeyCheck(_) => true,
             other => other.is_host_key_problem(),
         }
@@ -657,7 +666,7 @@ fn run_with_temp_repo_password_file(
         verify_sftp_host_key(dest)?;
     }
     let tmp_dir = create_private_temp_dir()?;
-    let res = (|| -> Result<ProbeOutput, DestinationError> {
+    let mut res = (|| -> Result<ProbeOutput, DestinationError> {
         let pw_file = write_private_password_file(&tmp_dir, repo_password)?;
 
         let mut args = subcommand_args;
@@ -699,8 +708,8 @@ fn run_with_temp_repo_password_file(
     {
         verify_sftp_host_key(dest)?;
     }
-    // A refused key is no unreachable server, also in the check before a run.
-    if let Ok(ProbeOutput { result, .. }) = &res
+    // A refused key or missing SFTP subsystem is recovered from ssh when restic exited first.
+    if let Ok(ProbeOutput { result, .. }) = &mut res
         && let Some(failure) = sftp_session_failure(dest, result)
     {
         match failure {
@@ -712,6 +721,10 @@ fn run_with_temp_repo_password_file(
                 if check_host_key_here =>
             {
                 verify_sftp_host_key(dest)?;
+            }
+            crate::sftp::SshFailure::SubsystemRefused(line) => {
+                result.presentation.kind = ResticFailureKind::DestinationUnreachable;
+                result.presentation.raw_detail = Some(line);
             }
             _ => {}
         }

@@ -189,12 +189,16 @@ impl PendingSwitch {
     }
 }
 
-/// Why `RemoveAppManagedRestic` failed: the restic is in use, or the daemon's text for `code`
-/// (its general «in use» text is about destinations).
+/// Why `RemoveAppManagedRestic` failed: the restic is in use, its folder is not writable, or the
+/// daemon's text for `code` (its general «in use» and «not writable» texts name no restic).
 pub fn remove_failure_text(code: ServiceErrorCode) -> String {
     match code {
         ServiceErrorCode::InUse => {
             i18n("The restic managed by Kestic is still in use and cannot be deleted now.")
+                .to_string()
+        }
+        ServiceErrorCode::NotWritable => {
+            i18n("Kestic cannot delete the restic it manages: its folder is not writable.")
                 .to_string()
         }
         other => tr(&other.message()),

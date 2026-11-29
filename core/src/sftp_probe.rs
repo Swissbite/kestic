@@ -170,6 +170,7 @@ fn map_session_result(
         }),
         Err(SessionError::Transport(detail)) => match ssh_failure(stderr_text) {
             Some(SshFailure::KeyRejected(line)) => Err(DestinationError::SshKeyRejected(line)),
+            Some(SshFailure::SubsystemRefused(line)) => Err(DestinationError::Unreachable(line)),
             _ => Err(DestinationError::Unreachable(detail)),
         },
     }

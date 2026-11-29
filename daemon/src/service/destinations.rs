@@ -32,6 +32,7 @@ use kestic_core::restic::{
 };
 use kestic_core::restic_gate::ResticBinaryGate;
 use kestic_core::secrets::{InMemorySecretStore, SecretError, SecretStore, SecretValue};
+use kestic_core::sftp::KnownHostsPathError;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{ConnectionNoteCode, ConnectionTestCode};
 use std::ffi::OsStr;
@@ -305,12 +306,31 @@ fn missing_login(creds: &BackendCredentials, kind: &DestinationKind) -> Option<S
     }
 }
 
+/// Escapes control characters so raw paths in DTO details stay single-line and printable while
+/// leaving offending printable characters (quotes, `%`, `$`, `\`) readable.
+fn escape_control_chars(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch.is_control() {
+            for escaped in ch.escape_default() {
+                out.push(escaped);
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
 /// The connection test result of a failed restic probe; an unknown SFTP host key is kept for
 /// `TrustHostKey`.
 pub(super) fn destination_error_result(
     err: DestinationError,
     clock: &dyn Clock,
 ) -> ConnectionTestResultDto {
+    if let Some(line) = err.sftp_unavailable_detail() {
+        return test_failure(ConnectionTestCode::SftpUnavailable, line);
+    }
     let kind = match err {
         DestinationError::HostKeyUnknown(key) => {
             return ConnectionTestResultDto {
@@ -327,8 +347,25 @@ pub(super) fn destination_error_result(
         DestinationError::Runner(ResticRunError::CredentialsNotEntered { variables, .. }) => {
             return test_failure(ConnectionTestCode::CredentialsNotEntered, variables);
         }
+        DestinationError::HostKeyCheck(HostKeyError::UnusableName(name)) => {
+            return test_failure(
+                ConnectionTestCode::UnusableSshName,
+                name.escape_default().to_string(),
+            );
+        }
+        DestinationError::HostKeyCheck(HostKeyError::Paths(KnownHostsPathError::Unquotable(
+            path,
+        ))) => {
+            return test_failure(
+                ConnectionTestCode::UnquotablePath,
+                escape_control_chars(&path),
+            );
+        }
         DestinationError::HostKeyCheck(HostKeyError::JumpHost(_)) => {
             ConnectionTestCode::JumpHostUnsupported
+        }
+        DestinationError::HostKeyCheck(HostKeyError::ConfigNoAnswer { .. }) => {
+            ConnectionTestCode::SshConfigTimeout
         }
         DestinationError::HostKeyCheck(HostKeyError::NoAnswer { .. }) => {
             ConnectionTestCode::NotResponding
@@ -716,5 +753,104 @@ mod tests {
         );
         assert!(!result.ok, "the test failed");
         assert_eq!(result.error_kind, Some(ConnectionTestCode::NotResponding));
+    }
+
+    /// AC-M6-20-2 (a): a name from `ssh -G` that cannot stand in `known_hosts`, an unquotable
+    /// `HOME`/`XDG_DATA_HOME` path and an `ssh -G` timeout each get their own code instead of
+    /// `command_failed` or `not_responding`; a server that does not answer the key scan stays
+    /// `not_responding`.
+    #[test]
+    fn ac_m6_20_2_ssh_problems_have_own_codes() {
+        let clock = kestic_core::clock::SystemClock;
+        let result = |err: HostKeyError| {
+            destination_error_result(DestinationError::HostKeyCheck(err), &clock)
+        };
+
+        let name = result(HostKeyError::UnusableName("nas*.lan".to_string()));
+        assert_eq!(
+            name.error_kind,
+            Some(ConnectionTestCode::UnusableSshName),
+            "(a) unusable name"
+        );
+        assert_eq!(name.detail, "nas*.lan", "(a) the name is the detail");
+
+        let path = result(HostKeyError::Paths(KnownHostsPathError::Unquotable(
+            "/home/o'brien/.ssh/known_hosts".to_string(),
+        )));
+        assert_eq!(
+            path.error_kind,
+            Some(ConnectionTestCode::UnquotablePath),
+            "(a) unquotable path"
+        );
+        assert_eq!(
+            path.detail, "/home/o'brien/.ssh/known_hosts",
+            "(a) the path is the detail"
+        );
+
+        let control = result(HostKeyError::Paths(KnownHostsPathError::Unquotable(
+            "/tmp/a\nb/.ssh/known_hosts".to_string(),
+        )));
+        assert_eq!(
+            control.error_kind,
+            Some(ConnectionTestCode::UnquotablePath),
+            "(a) unquotable path with control char"
+        );
+        assert!(
+            !control.detail.chars().any(char::is_control),
+            "control characters in unquotable path must be escaped: {:?}",
+            control.detail
+        );
+        assert_eq!(
+            control.detail, "/tmp/a\\nb/.ssh/known_hosts",
+            "control char escaped while path stays readable"
+        );
+
+        let timeout = result(HostKeyError::ConfigNoAnswer { secs: 10 });
+        assert_eq!(
+            timeout.error_kind,
+            Some(ConnectionTestCode::SshConfigTimeout),
+            "(a) ssh -G timeout"
+        );
+
+        let scan = result(HostKeyError::NoAnswer {
+            program: "ssh-keyscan".to_string(),
+            secs: 10,
+        });
+        assert_eq!(
+            scan.error_kind,
+            Some(ConnectionTestCode::NotResponding),
+            "a key scan without answer stays not_responding"
+        );
+    }
+
+    /// AC-M6-20-3 (a), (b): ssh's line that the server refused the SFTP subsystem gives
+    /// `sftp_unavailable`, not `destination_unreachable`; other unreachable servers keep theirs.
+    #[test]
+    fn ac_m6_20_3_refused_subsystem_has_its_own_code() {
+        let clock = kestic_core::clock::SystemClock;
+        let refused = destination_error_result(
+            DestinationError::Unreachable(
+                "subprocess ssh: subsystem request failed on channel 0".to_string(),
+            ),
+            &clock,
+        );
+        assert_eq!(
+            refused.error_kind,
+            Some(ConnectionTestCode::SftpUnavailable),
+            "(a)"
+        );
+        assert_eq!(
+            refused.detail, "subprocess ssh: subsystem request failed on channel 0",
+            "(a) detail is ssh's line without an unreachable prefix"
+        );
+        let unreachable = destination_error_result(
+            DestinationError::Unreachable("dial tcp: connection refused".to_string()),
+            &clock,
+        );
+        assert_eq!(
+            unreachable.error_kind,
+            Some(ConnectionTestCode::DestinationUnreachable),
+            "(b) only the refused subsystem changes the code"
+        );
     }
 }

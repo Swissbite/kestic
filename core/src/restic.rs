@@ -358,6 +358,7 @@ pub fn classify_exit_for(
         crate::sftp::SshFailure::KeyRejected(_) => ResticFailureKind::BackendAuthFailed,
         crate::sftp::SshFailure::HostKeyVerificationFailed(_) => ResticFailureKind::HostKeyUnknown,
         crate::sftp::SshFailure::HostKeyChanged(_) => ResticFailureKind::HostKeyChanged,
+        crate::sftp::SshFailure::SubsystemRefused(_) => ResticFailureKind::DestinationUnreachable,
     });
     if let Some(kind) = ssh_kind.or_else(|| {
         sftp_failure
