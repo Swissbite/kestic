@@ -28,7 +28,7 @@ const why = [
   },
   {
     title: "restic's options when you need them",
-    text: "Expert mode for raw restic exclude patterns, every restic retention rule, and destinations from a local drive to SFTP, S3, or any rclone remote.",
+    text: "Expert mode takes exclude rules in restic syntax. Retention offers every restic rule. Destinations range from a local drive to SFTP, S3, or any rclone remote.",
   },
   {
     title: "Nothing hidden",
@@ -94,7 +94,7 @@ const automate: Group = {
     },
     {
       term: "Notifications",
-      text: "Progress shows in Plasma's notification area. Errors, warnings, and overdue backups get a notification.",
+      text: "The progress view appears in Plasma's notification area. Errors, warnings, and overdue backups get a notification.",
     },
   ],
   details: [
@@ -111,8 +111,12 @@ const automate: Group = {
       text: "An unreachable destination is tried again later.",
     },
     {
-      term: "Tray",
-      text: "A tray entry is there while the background service runs. Sizes and percentages follow your locale.",
+      term: "System Tray",
+      text: "Kestic has an entry in the System Tray while the background service runs.",
+    },
+    {
+      term: "Locale",
+      text: "Sizes and percentages follow your locale.",
     },
   ],
   shots: automateShots,
@@ -134,7 +138,7 @@ const restore: Group = {
     },
     {
       term: "Restore preview",
-      text: "Restoring to the original location or into a folder with files in it needs a preview first. It lists which files would be new, overwritten, not overwritten, or unchanged. Existing files stay as they are unless you pick an overwrite mode.",
+      text: "Restoring to the original location or into a folder with files in it needs a preview first. The preview lists which files would be new, overwritten, not overwritten, or unchanged. Existing files stay as they are unless you pick an overwrite mode.",
     },
     {
       term: "Compare",
@@ -161,7 +165,7 @@ const restore: Group = {
 const store: Group = {
   id: "store",
   short: "Store",
-  title: "Where it stores, and how it stays safe",
+  title: "Where backups go and how they stay safe",
   lede: "A drive, your own server, or cloud storage. Passwords stay in your password store.",
   essentials: [
     {
@@ -319,7 +323,7 @@ const navItems: readonly PageNavItem[] = [
           <div class="section-head">
             <h2 id="why-title">Why Kestic</h2>
             <p>
-              restic is a fast, encrypted backup program, but it only runs in a terminal. Schedules,
+              restic is an encrypted backup program, but it only runs in a terminal. Schedules,
               retention, checks, and restores turn into commands and scripts you keep up yourself.
               Simple desktop backup apps take that work off you, often with fewer options. Kestic aims
               to be as easy to use as those apps and keep what restic can do.
@@ -384,7 +388,7 @@ RESTIC_PASSWORD_COMMAND='kestic secret get k3n8x2qd' \
             <li>
               <span class="mono accent">App</span>
               <strong>Kestic</strong>
-              <span>Kirigami window for setup, status, history, and restore.</span>
+              <span>Kirigami window for backups, status, history, and restore.</span>
             </li>
             <li>
               <span class="mono accent">D-Bus</span>
@@ -553,8 +557,8 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
   }
   .page {
     display: grid;
-    grid-template-columns: 168px minmax(0, 1fr);
-    gap: 0 48px;
+    grid-template-columns: var(--nav-column) minmax(0, 1fr);
+    gap: 0 var(--nav-gap);
   }
   .page > :global(kestic-lightbox) {
     min-width: 0;
@@ -564,7 +568,7 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
     gap: 40px;
     align-items: center;
-    padding-top: clamp(40px, 6vw, 72px);
+    padding-top: var(--hero-top);
   }
   h1 {
     margin: 0;

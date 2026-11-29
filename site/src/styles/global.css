@@ -22,7 +22,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
   --mono: "IBM Plex Mono", ui-monospace, monospace;
   --gutter: clamp(16px, 4vw, 48px);
   --measure: 1120px;
-  --nav-column: 216px;
+  --nav-column: 168px;
+  --nav-gap: 48px;
+  --hero-top: clamp(40px, 6vw, 72px);
 }
 
 :root[data-theme="light"] {
@@ -91,7 +93,7 @@ a:hover {
 
 /* Room for the «On this page» column beside the content. */
 .wrap.wide {
-  max-width: calc(var(--measure) + var(--nav-column));
+  max-width: calc(var(--measure) + var(--nav-column) + var(--nav-gap));
 }
 
 /* Keeps a jumped-to heading clear of the top edge and the sticky section bar. */
@@ -102,6 +104,10 @@ a:hover {
 @media (max-width: 1179px) {
   [id] {
     scroll-margin-top: 64px;
+  }
+  /* Keeps focused elements clear of the sticky section bar. */
+  html {
+    scroll-padding-top: 64px;
   }
 }
 

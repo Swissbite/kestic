@@ -19,8 +19,8 @@ interface Props {
 
 const { items } = Astro.props;
 const flat = items.flatMap((item) => [
-  { ...item, parent: null as string | null },
-  ...(item.children ?? []).map((child) => ({ ...child, parent: item.id })),
+  { id: item.id, label: item.label, parent: null as string | null },
+  ...(item.children ?? []).map((child) => ({ id: child.id, label: child.label, parent: item.id })),
 ]);
 const first = items[0]?.label ?? "";
 ---
@@ -61,7 +61,9 @@ const first = items[0]?.label ?? "";
         {
           flat.map((item) => (
             <li class={item.parent === null ? undefined : "sub"}>
-              <a href={`#${item.id}`}>{item.label}</a>
+              <a href={`#${item.id}`} data-section={item.id}>
+                {item.label}
+              </a>
             </li>
           ))
         }
@@ -93,22 +95,40 @@ const first = items[0]?.label ?? "";
       });
     };
 
+    // Closing the bar hides the link that has focus; focus goes back to its
+    // summary so keyboard users keep their place.
+    private close(): void {
+      if (this.bar === null || !this.bar.open) {
+        return;
+      }
+      this.bar.open = false;
+      this.bar.querySelector("summary")?.focus({ preventScroll: true });
+    }
+
     private readonly onBarClick = (event: Event): void => {
-      if (this.bar !== null && event.target instanceof Element && event.target.closest("a") !== null) {
-        this.bar.open = false;
+      if (event.target instanceof Element && event.target.closest("a") !== null) {
+        this.close();
+      }
+    };
+
+    private readonly onBarKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        this.close();
       }
     };
 
     connectedCallback(): void {
       this.links = Array.from(this.querySelectorAll<HTMLAnchorElement>("a[data-section]"));
-      this.sections = this.links
-        .map((link) => document.getElementById(link.dataset["section"] ?? ""))
+      const ids = [...new Set(this.links.map((link) => link.dataset["section"] ?? ""))];
+      this.sections = ids
+        .map((id) => document.getElementById(id))
         .filter((section): section is HTMLElement => section !== null);
       this.current = this.querySelector<HTMLElement>("[data-current]");
       this.bar = this.querySelector<HTMLDetailsElement>("details.bar");
       window.addEventListener("scroll", this.onScroll, { passive: true });
       window.addEventListener("resize", this.onScroll);
       this.bar?.addEventListener("click", this.onBarClick);
+      this.bar?.addEventListener("keydown", this.onBarKey);
       this.update();
     }
 
@@ -116,9 +136,16 @@ const first = items[0]?.label ?? "";
       window.removeEventListener("scroll", this.onScroll);
       window.removeEventListener("resize", this.onScroll);
       this.bar?.removeEventListener("click", this.onBarClick);
+      this.bar?.removeEventListener("keydown", this.onBarKey);
     }
 
-    private update(): void {
+    private activeSection(): string {
+      const root = document.documentElement;
+      // The last sections are too short to reach the reading line, so at the
+      // end of the page the last one counts as in view.
+      if (window.scrollY + window.innerHeight >= root.scrollHeight - 2) {
+        return this.sections.at(-1)?.id ?? "";
+      }
       const line = window.innerHeight * READING_LINE;
       let active = this.sections[0]?.id ?? "";
       for (const section of this.sections) {
@@ -126,26 +153,34 @@ const first = items[0]?.label ?? "";
           active = section.id;
         }
       }
-      let activeLink: HTMLAnchorElement | null = null;
+      return active;
+    }
+
+    private update(): void {
+      const active = this.activeSection();
+      let parent: string | undefined;
+      let label: string | null = null;
       for (const link of this.links) {
         if (link.dataset["section"] === active) {
           link.setAttribute("aria-current", "true");
-          activeLink = link;
+          parent ??= link.dataset["parent"];
+          label ??= link.textContent;
         } else {
           link.removeAttribute("aria-current");
         }
       }
-      const parent = activeLink?.dataset["parent"];
       for (const link of this.links) {
         link.classList.toggle("in-path", parent !== undefined && link.dataset["section"] === parent);
       }
-      if (this.current !== null && activeLink !== null) {
-        this.current.textContent = activeLink.textContent;
+      if (this.current !== null && label !== null) {
+        this.current.textContent = label.trim();
       }
     }
   }
 
-  customElements.define("kestic-page-nav", KesticPageNav);
+  if (customElements.get("kestic-page-nav") === undefined) {
+    customElements.define("kestic-page-nav", KesticPageNav);
+  }
 </script>
 
 <style>
@@ -165,7 +200,7 @@ const first = items[0]?.label ?? "";
   .column {
     position: sticky;
     top: 24px;
-    padding-top: clamp(40px, 6vw, 72px);
+    padding-top: var(--hero-top);
   }
   .column > ol {
     margin-top: 12px;
@@ -227,16 +262,20 @@ const first = items[0]?.label ?? "";
       display: none;
     }
     summary::after {
-      content: "▾";
+      content: "▾" / "";
       margin-left: auto;
       color: var(--mute);
     }
     .bar[open] summary::after {
-      content: "▴";
+      content: "▴" / "";
     }
     .current {
       font-weight: 700;
       font-size: 15px;
+    }
+    .bar nav {
+      max-height: calc(100vh - 64px);
+      overflow-y: auto;
     }
     .bar ol {
       display: grid;

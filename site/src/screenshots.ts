@@ -110,7 +110,7 @@ export const storeShots: FeatureShots = {
       file: "m5-sftp-trust-dialog-wide-en.png",
       crop: { x: 330, y: 290, width: 520, height: 170 },
       caption: "Confirm an unknown server's key before Kestic trusts it.",
-      alt: "Dialog Trust This Server? showing the address, key type and SHA256 fingerprint of an unknown SSH server, with the buttons Cancel and Trust Server.",
+      alt: "Dialog “Trust This Server?” showing the address, key type and SHA256 fingerprint of an unknown SSH server, with the buttons Cancel and Trust Server.",
       ...wide,
     },
   ],
@@ -120,7 +120,7 @@ export const commandShot: Screenshot = {
   file: "m1-backups-show-cmd.png",
   crop: { x: 300, y: 110, width: 600, height: 420 },
   caption: "Show Command: the restic command of a backup, ready to copy.",
-  alt: "Dialog Command for the backup Documents, showing the restic command without passwords and the buttons Close and Copy.",
+  alt: "Dialog “Command · Documents” for the backup Documents, showing the restic command without passwords and the buttons Close and Copy.",
   ...wide,
 };
 
