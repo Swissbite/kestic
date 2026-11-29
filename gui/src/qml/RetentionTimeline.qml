@@ -77,8 +77,10 @@ ColumnLayout {
             }
             return widest;
         }
-        readonly property real plotX: Math.min(widestLabel + Kirigami.Units.largeSpacing, width * 0.4)
-        readonly property real plotWidth: Math.max(1, width - plotX - Kirigami.Units.smallSpacing)
+        // Room for the focus ring around the content.
+        readonly property real inset: Kirigami.Units.smallSpacing
+        readonly property real plotX: inset + Math.min(widestLabel + Kirigami.Units.largeSpacing, width * 0.4)
+        readonly property real plotWidth: Math.max(1, width - plotX - inset * 2)
 
         function xOf(fraction) {
             return plotX + fraction * plotWidth;
@@ -141,7 +143,8 @@ ColumnLayout {
                     Accessible.ignored: true
                     text: modelData
                     font: Kirigami.Theme.smallFont
-                    width: chart.plotX - Kirigami.Units.smallSpacing
+                    x: chart.inset
+                    width: chart.plotX - chart.inset - Kirigami.Units.smallSpacing
                     elide: Text.ElideRight
                     anchors.verticalCenter: parent.verticalCenter
                 }
@@ -278,8 +281,9 @@ ColumnLayout {
             var leftmost = chart.width + Kirigami.Units.largeSpacing;
             for (var i = 0; i < root.marks.length; ++i) {
                 var w = labelFont.advanceWidth(root.marks[i].text);
-                var left = Math.max(0, Math.min(chart.width - w, xOf(root.marks[i].x) - w / 2));
-                var fits = left + w + Kirigami.Units.smallSpacing <= leftmost;
+                // Under the axis, not under the lane names, and clear of the focus ring.
+                var left = Math.max(plotX, Math.min(chart.width - inset - w, xOf(root.marks[i].x) - w / 2));
+                var fits = left + w + Kirigami.Units.largeSpacing <= leftmost;
                 places.push({ left: left, shown: fits });
                 if (fits) leftmost = left;
             }
@@ -382,18 +386,17 @@ ColumnLayout {
         objectName: "retentionTimelineListDialog"
         title: i18n("Snapshots on the Timeline")
         standardButtons: Kirigami.Dialog.Close
-        // Narrower than the window, so the dialog never has to shrink its content, and of a
-        // fixed height: one that grows while the header and the buttons are laid out would move
-        // the dialog as it centres itself.
+        // Narrower than the window, so the dialog never has to shrink its content. Centred
+        // without the move animation: a height that grows while the header and the buttons are
+        // laid out would move the dialog as it centres itself.
         preferredWidth: Math.min(Kirigami.Units.gridUnit * 28, root.Window.width - Kirigami.Units.gridUnit * 4)
-        preferredHeight: Kirigami.Units.gridUnit * 22
         y: parent ? Math.round((parent.height - height) / 2) : 0
         onOpened: timelineList.forceActiveFocus(Qt.TabFocusReason)
 
         // The list in a frame: the dialog would otherwise take the height of the list's rows.
         Item {
             implicitWidth: timelineListDialog.preferredWidth
-            implicitHeight: Kirigami.Units.gridUnit * 8
+            implicitHeight: Math.min(Kirigami.Units.gridUnit * 16, root.Window.height - Kirigami.Units.gridUnit * 10)
 
             KeyboardList {
                 id: timelineList
@@ -401,6 +404,7 @@ ColumnLayout {
                 anchors.fill: parent
                 clip: true
                 model: root.snapshots
+                Controls.ScrollBar.vertical: Controls.ScrollBar {}
                 Accessible.name: i18n("Snapshots on the Timeline")
                 delegate: Controls.ItemDelegate {
                     id: listRow

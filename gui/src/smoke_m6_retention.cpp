@@ -124,7 +124,11 @@ int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString&
         if (text_of(mark) == now) now_mark = mark;
     }
     CHECK(2910, now_mark && now_mark->isVisible(), "(a) the axis shows «now»");
-    CHECK(2911, scene_x(now_mark) + now_mark->width() >= scene_x(chart) + chart->width() - 2.0,
+    // At the right edge, inside the room left for the focus ring.
+    const double inset = chart->property("inset").toDouble();
+    CHECK(2939, inset > 0.0, "the chart leaves room for the focus ring");
+    CHECK(2911, scene_x(now_mark) + now_mark->width() >= scene_x(chart) + chart->width() - inset - 2.0
+              && scene_x(now_mark) + now_mark->width() <= scene_x(chart) + chart->width() - inset + 0.5,
           qPrintable(QStringLiteral("(a) «now» stands at the right edge: label %1 + %2, chart %3 + %4")
               .arg(scene_x(now_mark)).arg(now_mark->width()).arg(scene_x(chart)).arg(chart->width())
               + QStringLiteral(" plot %1 + %2 places %3").arg(chart->property("plotX").toDouble()).arg(chart->property("plotWidth").toDouble())
