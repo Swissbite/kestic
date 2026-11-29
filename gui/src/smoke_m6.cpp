@@ -1223,7 +1223,7 @@ int retention_narrow_checks(QQuickWindow* w, const QString&, const QString& out_
         if (!last_count || !within_heading || top_of(within_heading) <= top_of(last_count)) {
             return false;
         }
-        for (const QString& name : labels) {
+        for (const QString& name : std::as_const(labels)) {
             QQuickItem* label = named(w, name);
             if (!label || right_in_page(label) > flick->width() + 0.5) {
                 return false;
@@ -1244,7 +1244,7 @@ int retention_narrow_checks(QQuickWindow* w, const QString&, const QString& out_
         CHECK(2845, within_label && within_label->isVisible() && std::abs(left_of(within_label) - left_of(count_label)) <= 1.0,
               qPrintable(QStringLiteral("(a) the time rules of row %1 have no unit of their own").arg(r)));
     }
-    for (const QString& name : labels) {
+    for (const QString& name : std::as_const(labels)) {
         QQuickItem* label = named(w, name);
         CHECK(2846, label && label->isVisible(), qPrintable(QStringLiteral("(b) %1 is missing").arg(name)));
         CHECK(2847, !label->property("truncated").toBool() && label->property("implicitWidth").toDouble() <= label->width() + 0.5,
