@@ -79,8 +79,14 @@ pub fn local_path_from_dialog_url(url: &str) -> Result<PathBuf, NotALocalPath> {
 
 /// The folder a folder dialog opens at, as a `file://` URL: `current` (an absolute local path,
 /// surrounding blanks ignored) or, when it does not exist (yet), its nearest existing parent
-/// folder; `home` when `current` is empty or no absolute path.
+/// folder; `home` when `current` is empty or no absolute path, and `/` when `home` is no
+/// absolute path either.
 pub fn folder_dialog_start(current: &str, home: &Path) -> String {
+    let home = if home.is_absolute() {
+        home
+    } else {
+        Path::new("/")
+    };
     let current = Path::new(current.trim());
     let start = if current.is_absolute() {
         current

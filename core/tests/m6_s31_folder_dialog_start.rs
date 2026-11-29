@@ -7,6 +7,7 @@
 
 use kestic_core::local_path::folder_dialog_start;
 use std::fs;
+use std::path::Path;
 
 /// AC-M6-31-1 (a) and AC-M6-31-2 (a): an existing folder, e.g. the mount point of the chosen
 /// drive, is where the dialog starts; blanks around the field value do not count.
@@ -43,6 +44,13 @@ fn ac_m6_31_2_no_value_starts_at_home() {
         expected,
         "relative value"
     );
+}
+
+/// AC-M6-31-2 (a): a home folder that is no absolute path would turn into a host name in the
+/// URL (`file://home`); the dialog starts at the root folder instead.
+#[test]
+fn ac_m6_31_2_relative_home_starts_at_root() {
+    assert_eq!(folder_dialog_start("", Path::new("home")), "file:///");
 }
 
 /// AC-M6-31-1 (a): a path that does not exist (yet), e.g. a repository folder still to be
