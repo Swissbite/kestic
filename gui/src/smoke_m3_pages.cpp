@@ -24,7 +24,7 @@ using namespace m3;
 void collect_texts(QQuickItem* root, QStringList& out) {
     QList<QQuickItem*> items;
     collect_visual_descendants(root, items);
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         if (!it->isVisible()) {
             continue;
         }
@@ -45,7 +45,7 @@ void collect_texts(QQuickItem* root, QStringList& out) {
 QString cut_control(QQuickItem* root) {
     QList<QQuickItem*> items;
     collect_visual_descendants(root, items);
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         if (!it->isVisible()) {
             continue;
         }
@@ -87,7 +87,7 @@ struct PageDump {
         collect_texts(window->contentItem(), texts);
         texts.removeDuplicates();
         QTextStream out(file);
-        for (QString t : texts) {
+        for (QString t : std::as_const(texts)) {
             t.replace(QLatin1Char('\n'), QLatin1String("\\n"));
             out << name << '\t' << t << '\n';
         }
@@ -284,7 +284,7 @@ int scenario_all_pages(const Ctx& c) {
     QList<QQuickItem*> about_items;
     collect_visual_descendants(about->contentItem(), about_items);
     int about_links = 0;
-    for (QQuickItem* it : about_items) {
+    for (QQuickItem* it : std::as_const(about_items)) {
         if (!it->isVisible() || !it->property("normalColor").isValid() || it->property("text").toString().isEmpty()) {
             continue;
         }
