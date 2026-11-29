@@ -619,6 +619,7 @@ EditorPage {
                 onItemAdded: Qt.callLater(rulesGrid.orderFocusChain)
             }
 
+            // Not a list: form rows of the retention table, the switch of each count rule.
             Repeater {
                 id: countSwitches
                 model: page.ruleRows
@@ -639,6 +640,7 @@ EditorPage {
                 onItemAdded: Qt.callLater(rulesGrid.orderFocusChain)
             }
 
+            // Not a list: form rows of the retention table, the number of each count rule.
             Repeater {
                 id: countNumbers
                 model: page.ruleRows
@@ -666,6 +668,7 @@ EditorPage {
                 onItemAdded: Qt.callLater(rulesGrid.orderFocusChain)
             }
 
+            // Not a list: form rows of the retention table, «All» of each count rule.
             Repeater {
                 id: countAlls
                 model: page.ruleRows
@@ -703,6 +706,7 @@ EditorPage {
                 onItemAdded: Qt.callLater(rulesGrid.orderFocusChain)
             }
 
+            // Not a list: form rows of the retention table, the switch of each time rule.
             Repeater {
                 id: withinSwitches
                 model: page.ruleRows
@@ -724,6 +728,7 @@ EditorPage {
                 onItemAdded: Qt.callLater(rulesGrid.orderFocusChain)
             }
 
+            // Not a list: form rows of the retention table, the amount of each time rule.
             Repeater {
                 id: withinAmounts
                 model: page.ruleRows
@@ -751,6 +756,7 @@ EditorPage {
                 onItemAdded: Qt.callLater(rulesGrid.orderFocusChain)
             }
 
+            // Not a list: form rows of the retention table, the unit of each time rule.
             Repeater {
                 id: withinUnits
                 model: page.ruleRows

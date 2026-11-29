@@ -170,7 +170,7 @@ fn tab_stops_in(block: &[&str]) -> Vec<usize> {
 /// The `Repeater`s with Tab-stop rows that AC-M4-01-7 exempts, as file and the reason in the
 /// comment line right above them (`// Not a list: <reason>`). The cards of the destination
 /// types are two `Repeater`s, the ready types and those that need a program.
-const EXEMPTIONS: [(&str, &str); 12] = [
+const EXEMPTIONS: [(&str, &str); 18] = [
     (
         "BackupConditionsEditPage.qml",
         "form rows, one check box per known network.",
@@ -178,6 +178,30 @@ const EXEMPTIONS: [(&str, &str); 12] = [
     (
         "BackupExcludesEditPage.qml",
         "form rows, one exclude rule each with its own controls.",
+    ),
+    (
+        "BackupRetentionPage.qml",
+        "form rows of the retention table, the switch of each count rule.",
+    ),
+    (
+        "BackupRetentionPage.qml",
+        "form rows of the retention table, the number of each count rule.",
+    ),
+    (
+        "BackupRetentionPage.qml",
+        "form rows of the retention table, «All» of each count rule.",
+    ),
+    (
+        "BackupRetentionPage.qml",
+        "form rows of the retention table, the switch of each time rule.",
+    ),
+    (
+        "BackupRetentionPage.qml",
+        "form rows of the retention table, the amount of each time rule.",
+    ),
+    (
+        "BackupRetentionPage.qml",
+        "form rows of the retention table, the unit of each time rule.",
     ),
     (
         "BackupScheduleEditPage.qml",
