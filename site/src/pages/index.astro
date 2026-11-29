@@ -309,11 +309,6 @@ const navItems: readonly PageNavItem[] = [
               }
               <a class="button" href={repoUrl}>Source on GitHub</a>
             </div>
-            <p class="mute status-line">
-              {release ? <>The latest release is <a href={release.url}>{release.tag}</a>.</> : "There is no release yet."}{" "}
-              {nextMilestone && <>Still to come before 1.0: {nextMilestone.name.toLowerCase()}.</>}{" "}
-              <a href="#status">Project status</a>
-            </p>
           </div>
           <div class="hero-shot">
             <WindowFrame shot={heroShot} eager />
@@ -610,10 +605,6 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
   .button.primary:hover {
     background: var(--accent);
     color: var(--paper);
-  }
-  .status-line {
-    margin: 20px 0 0;
-    font-size: 15px;
   }
   .why {
     list-style: none;
