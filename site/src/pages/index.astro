@@ -4,6 +4,7 @@
 
 import Base from "../layouts/Base.astro";
 import FeatureGroup, { type Feature } from "../components/FeatureGroup.astro";
+import ExternalLink from "../components/ExternalLink.astro";
 import Lightbox from "../components/Lightbox.astro";
 import PageNav, { type PageNavItem } from "../components/PageNav.astro";
 import RetentionTimeline from "../components/RetentionTimeline.astro";
@@ -280,7 +281,7 @@ const navItems: readonly PageNavItem[] = [
         <a href="#features">What it does</a>
         <a href="#how">How it works</a>
         <a href="#install">Install</a>
-        <a href={repoUrl}>GitHub&nbsp;↗</a>
+        <ExternalLink href={repoUrl}>GitHub</ExternalLink>
       </nav>
       <ThemeToggle />
     </div>
@@ -302,12 +303,12 @@ const navItems: readonly PageNavItem[] = [
             <div class="actions">
               {
                 release ? (
-                  <a class="button primary" href={release.debUrl}>Download {release.tag} (.deb, amd64)</a>
+                  <ExternalLink class="button primary" href={release.debUrl}>Download {release.tag} (.deb, amd64)</ExternalLink>
                 ) : (
                   <a class="button primary" href="#install">Install</a>
                 )
               }
-              <a class="button" href={repoUrl}>Source on GitHub</a>
+              <ExternalLink class="button" href={repoUrl}>Source on GitHub</ExternalLink>
             </div>
           </div>
           <div class="hero-shot">
@@ -319,7 +320,7 @@ const navItems: readonly PageNavItem[] = [
           <div class="section-head">
             <h2 id="why-title">Why Kestic</h2>
             <p>
-              <a href={resticUrl}>restic</a> is an encrypted backup program, but it only runs in a terminal. Schedules,
+              <ExternalLink href={resticUrl}>restic</ExternalLink> is an encrypted backup program, but it only runs in a terminal. Schedules,
               retention, checks, and restores turn into commands and scripts you keep up yourself.
               Simple desktop backup apps take that work off you, often with fewer options. Kestic aims
               to be as easy to use as those apps and keep what restic can do.
@@ -410,7 +411,7 @@ RESTIC_PASSWORD_COMMAND='kestic secret get k3n8x2qd' \
             <p>
               {
                 release ? (
-                  <>Download the package of <a href={release.url}>{release.tag}</a> and install it with apt.</>
+                  <>Download the package of <ExternalLink href={release.url}>{release.tag}</ExternalLink> and install it with apt.</>
                 ) : (
                   <>There is no release yet, so you build the package yourself. The bootstrap script installs the Rust toolchain, the Qt and KDE development packages, and cargo-deb.</>
                 )
@@ -443,9 +444,9 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
                 with your Plasma session.{" "}
                 {
                   release ? (
-                    <>To build the package yourself instead, see <a href={buildFromSource}>Building and testing</a>.</>
+                    <>To build the package yourself instead, see <ExternalLink href={buildFromSource}>Building and testing</ExternalLink>.</>
                   ) : (
-                    <a href={buildFromSource}>Building and testing in detail</a>
+                    <ExternalLink href={buildFromSource}>Building and testing in detail</ExternalLink>
                   )
                 }
               </p>
@@ -505,12 +506,12 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
 
   <footer class="site-footer mono">
     <div class="wrap wide footer-inner">
-      <span>Kestic · GPL-3.0-or-later · <a href={repoUrl}>Source on GitHub</a></span>
+      <span>Kestic · GPL-3.0-or-later · <ExternalLink href={repoUrl}>Source on GitHub</ExternalLink></span>
       <span class="mute">
-        Built from main @ <a href={commitUrl}>{buildShaShort}</a>; the screenshots are rendered by the
+        Built from main @ <ExternalLink href={commitUrl}>{buildShaShort}</ExternalLink>; the screenshots are rendered by the
         GUI tests at that commit.
       </span>
-      <span class="mute">The name combines KDE and restic. Kestic is an independent project, not affiliated with KDE e.V. or the <a href={resticUrl}>restic project</a>.</span>
+      <span class="mute">The name combines KDE and restic. Kestic is an independent project, not affiliated with KDE e.V. or the <ExternalLink href={resticUrl}>restic project</ExternalLink>.</span>
       <span class="mute">Set in Schibsted Grotesk and IBM Plex Mono, both under the SIL Open Font License 1.1.</span>
     </div>
   </footer>
@@ -748,14 +749,6 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
   }
   .strip .next .mono {
     color: var(--accent);
-  }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
   .milestones {
     margin-top: 24px;
