@@ -38,7 +38,8 @@ inline int shot(const Ctx& c, int code) {
 
 // The visible item called `name` (nullptr when there is none or it is hidden).
 inline QQuickItem* visible_item(QQuickWindow* w, const char* name) {
-    for (QObject* o : m3::objects_named(w, name)) {
+    const QList<QObject*> objects = m3::objects_named(w, name);
+    for (QObject* o : objects) {
         auto* it = qobject_cast<QQuickItem*>(o);
         if (it && it->isVisible()) {
             return it;
@@ -171,7 +172,7 @@ inline QImage drawn_under(QQuickWindow* w, QQuickItem* item) {
 inline QQuickItem* text_item_showing(QQuickItem* root, const QString& text) {
     QList<QQuickItem*> items;
     collect_visual_descendants(root, items);
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         if (it->isVisible() && it->inherits("QQuickText") && it->property("text").toString() == text) {
             return it;
         }
