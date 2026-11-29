@@ -45,11 +45,12 @@ fn assert_typographic_quotes(label: &str, msg: &str) {
     let ascii = ascii_quoted(msg);
     assert!(
         ascii.is_empty(),
-        "{label}: expected no ASCII quotes, found {ascii:?} in {msg:?}"
+        "{label}: expected no ASCII quotes, found {} span(s)",
+        ascii.len()
     );
     assert!(
         msg.contains('‘') && msg.contains('’'),
-        "{label}: expected typographic ‘…’ quotes in {msg:?}"
+        "{label}: expected typographic ‘…’ quotes"
     );
 }
 
