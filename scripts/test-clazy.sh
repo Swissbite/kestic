@@ -3,10 +3,12 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 # Tests clazy.sh on a temp workspace with a small gui/src/ against the system's Qt headers: clean
-# code passes; a finding of a default check in a `.cpp`, one in a header of gui/src/ and one of a
-# manual check in qt_bridge.cpp fail and are named; qt_bridge.cpp or another `.cpp` missing from
-# the database fails; a local `// clazy:exclude=` passes; the database is found through Cargo's
-# messages. Part of `just _static-checks`.
+# code passes; a finding of a default check in a source, one in a header of gui/src/ (also through
+# cxx-qt's header copies and in subfolders) and one of a manual check in qt_bridge.cpp fail and are
+# named; qt_bridge.cpp or another source missing from the database fails; a local
+# `// clazy:exclude=` with a reason passes, a file-wide skip or one without a reason fails; the
+# database is found through Cargo's messages; the `_clippy` recipe runs the check. Part of
+# `just _static-checks`.
 set -euo pipefail
 
 here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -64,15 +66,15 @@ database() {
     local entries=()
     local file
     for file in "$@"; do
-        entries+=("$(jq -n --arg dir "$ws/gui" --arg file "$ws/gui/src/$file" --arg qt "$qt" --arg copies "$copies" \
-            '{directory: $dir, file: $file, arguments: ["c++", "-std=c++17", "-fPIC", "-Werror",
-              "-I", $qt, "-I", ($qt + "/QtCore"), "-I", $copies, "-c", ("src/" + ($file | split("/") | last))]}')")
+        entries+=("$(jq -n --arg dir "$ws/gui" --arg rel "$file" --arg qt "$qt" --arg copies "$copies" \
+            '{directory: $dir, file: ($dir + "/src/" + $rel), arguments: ["c++", "-std=c++17", "-fPIC",
+              "-Werror", "-I", $qt, "-I", ($qt + "/QtCore"), "-I", $copies, "-c", ("src/" + $rel)]}')")
     done
     printf '%s\n' "${entries[@]}" | jq -s . > "$out"
     # Like cxx-qt, the build includes `src/X.h` from copies of the headers in its OUT_DIR.
     rm -rf "$copies"
     mkdir -p "$copies/src"
-    cp "$ws"/gui/src/*.h "$copies/src/"
+    cp -r "$ws/gui/src/." "$copies/src/"
 }
 
 # Runs the check on the database of qt_bridge.cpp and smoke_a.cpp; output in $tmp/out.
@@ -142,6 +144,54 @@ if run; then
 elif ! grep -qF "not in the compilation database: gui/src/smoke_b.cpp" "$tmp/out"; then
     fail "the missing smoke_b.cpp is not named: $(cat "$tmp/out")"
 fi
+
+# Sources and headers in subfolders and with other extensions count as well.
+new_workspace
+mkdir "$ws/gui/src/sub"
+printf '%s\n' "$DETACHING_LOOP" > "$ws/gui/src/sub/extra.cc"
+database "$tmp/db.json" qt_bridge.cpp smoke_a.cpp sub/extra.cc
+if "$check" --root "$ws" "$tmp/db.json" > "$tmp/out" 2>&1; then
+    fail "a finding in gui/src/sub/extra.cc passes"
+elif ! grep -qE 'gui/src/sub/extra\.cc:5:.*clazy-range-loop-detach' "$tmp/out"; then
+    fail "a finding in gui/src/sub/extra.cc is not named: $(cat "$tmp/out")"
+fi
+if run; then
+    fail "gui/src/sub/extra.cc missing from the database passes"
+elif ! grep -qF "not in the compilation database: gui/src/sub/extra.cc" "$tmp/out"; then
+    fail "the missing gui/src/sub/extra.cc is not named: $(cat "$tmp/out")"
+fi
+
+new_workspace
+mkdir "$ws/gui/src/sub"
+printf '#pragma once\n%s\n' "$DETACHING_LOOP" > "$ws/gui/src/sub/b.hpp"
+printf '#include "src/sub/b.hpp"\n' > "$ws/gui/src/qt_bridge.cpp"
+if run; then
+    fail "a finding in the header gui/src/sub/b.hpp passes"
+elif ! grep -qE 'gui/src/sub/b\.hpp:6:.*clazy-range-loop-detach' "$tmp/out"; then
+    fail "a finding in gui/src/sub/b.hpp is not named: $(cat "$tmp/out")"
+fi
+
+# Exclusions stay local and carry a reason.
+for comment in '// clazy:skip' '// clazy:excludeall=range-loop-detach because' \
+    '// clazy:exclude=range-loop-detach' '/* clazy:exclude=range-loop-detach */'; do
+    new_workspace
+    printf '%s\n%s\n' "$comment" "$CLEAN_LOOP" > "$ws/gui/src/smoke_a.cpp"
+    if run; then
+        fail "the comment «$comment» passes"
+    elif ! grep -qF "excluded only locally and with a reason" "$tmp/out"; then
+        fail "the comment «$comment» is not refused with its rule: $(cat "$tmp/out")"
+    fi
+done
+
+# `just verify` runs the check on the database of clippy's test-harness build, and a failing
+# clippy still fails the recipe.
+recipe="$(just --justfile "$here/../justfile" --show _clippy)"
+for part in 'set -euo pipefail' '--features kestic-gui/test-harness' \
+    '--message-format=json-render-diagnostics -- -D warnings | scripts/clazy.sh -'; do
+    if ! grep -qF -- "$part" <<< "$recipe"; then
+        fail "the _clippy recipe lacks «$part»"
+    fi
+done
 
 # Cargo's messages name the OUT_DIR of kestic-gui's build script, which holds the database.
 new_workspace
