@@ -147,7 +147,7 @@ QQuickItem* tab_until_text(QQuickWindow* window, const QString& text_needle, int
 
 // Sends one mouse event of `type` (press, release, else a move) at `scene` (window coordinates)
 // through QTest, `delta_ms` after the previous one; `button` is the button that changes.
-void send_mouse(QWindow* window, const QPointF& scene, Qt::MouseButton button, QEvent::Type type, int delta_ms);
+void send_mouse(QWindow* window, QPointF scene, Qt::MouseButton button, QEvent::Type type, int delta_ms);
 
 // Ends the smoke run with a failure: prints `<tag> smoke failed (<code>): <msg>` and quits the event
 // loop with `code`.
@@ -229,7 +229,8 @@ QList<QObject*> objects_named(QQuickWindow* window, const char* name);
 // for any object), from both trees of `objects_named`; nullptr when there is none.
 template <typename T = QQuickItem>
 T* lookup(QQuickWindow* window, const char* name) {
-    for (QObject* o : objects_named(window, name)) {
+    const QList<QObject*> objects = objects_named(window, name);
+    for (QObject* o : objects) {
         if (auto* t = qobject_cast<T*>(o)) {
             return t;
         }

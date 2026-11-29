@@ -73,7 +73,7 @@ int visible_buttons_labelled(QQuickWindow* w, const QString& text) {
     QList<QQuickItem*> items;
     collect_visual_descendants(w->contentItem(), items);
     int n = 0;
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         if (it->isVisible() && it->inherits("QQuickAbstractButton")
             && it->property("text").toString().remove(QLatin1Char('&')) == text) {
             ++n;
@@ -139,7 +139,8 @@ int check_hints(QQuickWindow* w, const QString& hint) {
     wait_until([&] {
         finish_incubation(w);
         drawn = 0;
-        for (QObject* o : m3::objects_named(w, "restoreSnapshotHint")) {
+        const auto hints = m3::objects_named(w, "restoreSnapshotHint");
+        for (QObject* o : hints) {
             auto* label = qobject_cast<QQuickItem*>(o);
             if (label && label->isVisible() && label->property("text").toString() == hint) {
                 ++drawn;
@@ -634,7 +635,7 @@ int check_no_row_tab_stop(QQuickItem* list) {
     auto* content = list->property("contentItem").value<QQuickItem*>();
     QList<QQuickItem*> items;
     collect_visual_descendants(content, items);
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         CHECK(11019, !(it->isVisible() && it->activeFocusOnTab()),
             qPrintable(QStringLiteral("(d) a row of %1 is a Tab stop: %2")
                 .arg(list->objectName(), describe_focus_item(it))));
@@ -673,7 +674,7 @@ int check_one_tab_stop(QQuickWindow* w, const char* name, int row) {
 int check_all_lists(QQuickWindow* w, int* checked) {
     QList<QQuickItem*> items;
     collect_visual_descendants(w->contentItem(), items);
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         if (QByteArray(it->metaObject()->className()).startsWith("KeyboardList")) {
             if (int rc = check_no_row_tab_stop(it)) {
                 return rc;
@@ -773,7 +774,8 @@ int scenario_list_tab_stop(const Ctx& c) {
 
 // The visible row of the snapshot list at `index` (nullptr when it is not created).
 QQuickItem* row_at(QQuickWindow* w, int index) {
-    for (QObject* o : m3::objects_named(w, "restoreSnapshotListItem")) {
+    const auto list_items = m3::objects_named(w, "restoreSnapshotListItem");
+    for (QObject* o : list_items) {
         auto* it = qobject_cast<QQuickItem*>(o);
         if (it && it->isVisible() && it->property("index").toInt() == index) {
             return it;
@@ -925,7 +927,7 @@ int scenario_breakpoint(const Ctx& c) {
     QList<QQuickItem*> items;
     collect_visual_descendants(page, items);
     int names = 0;
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         if (it->objectName() == QLatin1String("browseEntryName") && it->isVisible()) {
             names += 1;
             CHECK(7518, !it->property("truncated").toBool(),

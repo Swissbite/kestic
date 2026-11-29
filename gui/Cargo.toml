@@ -35,6 +35,7 @@ time = { workspace = true }
 zbus = { workspace = true }
 
 [build-dependencies]
+cc = { workspace = true }
 cxx-qt-build = { workspace = true }
 
 [dev-dependencies]

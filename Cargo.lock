@@ -1203,6 +1203,7 @@ dependencies = [
 name = "kestic-gui"
 version = "0.0.0"
 dependencies = [
+ "cc",
  "cxx",
  "cxx-kde-frameworks",
  "cxx-qt",

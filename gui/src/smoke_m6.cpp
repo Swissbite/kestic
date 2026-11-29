@@ -15,8 +15,11 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlExpression>
+#include <chrono>
 
 namespace kestic::smoke {
+
+using namespace std::chrono_literals;
 
 namespace {
 
@@ -96,6 +99,16 @@ bool can_fetch_more(QObject* model) {
 int rows_of(QObject* model) {
     auto* listed = qobject_cast<QAbstractItemModel*>(model);
     return listed ? listed->rowCount() : -1;
+}
+
+// requests_at_once for `call`, which also records the request it returns under `method`.
+bool recorded_request_at_once(QMap<QString, int>& requests, int code, const char* method,
+    const std::function<int()>& call) {
+    return requests_at_once(code, method, [&]() {
+        const int request = call();
+        requests.insert(QLatin1String(method), request);
+        return request;
+    });
 }
 
 } // namespace
@@ -273,7 +286,7 @@ void run_slow_stale_scene(QQuickWindow* window, QObject* backend,
         }
         ++*step;
     });
-    poll->start(250);
+    poll->start(250ms);
 }
 
 // AC-M6-33-1: every reply comes 5 s late. (a) The previews, exclude helpers, source checks,
@@ -326,23 +339,16 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
         }
         // One call per tick, so each pause of the main thread belongs to one call.
         bool ok = true;
-        auto ask = [&](int code, const char* method, const std::function<int()>& call) {
-            ok = requests_at_once(code, method, [&]() {
-                const int request = call();
-                requests->insert(QLatin1String(method), request);
-                return request;
-            });
-        };
         switch ((*step)++) {
         case 0:
-            ask(102, "lintExcludes", [&]() {
+            ok = recorded_request_at_once(*requests, 102, "lintExcludes", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "lintExcludes", Q_RETURN_ARG(int, r), Q_ARG(QString, excludes));
                 return r;
             });
             break;
         case 1:
-            ask(103, "testExcludePath", [&]() {
+            ok = recorded_request_at_once(*requests, 103, "testExcludePath", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "testExcludePath", Q_RETURN_ARG(int, r), Q_ARG(QString, bid),
                     Q_ARG(QString, excludes), Q_ARG(QString, QStringLiteral("/tmp/a.tmp")));
@@ -350,7 +356,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             });
             break;
         case 2:
-            ask(104, "formatExcludeRuleForItem", [&]() {
+            ok = recorded_request_at_once(*requests, 104, "formatExcludeRuleForItem", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "formatExcludeRuleForItem", Q_RETURN_ARG(int, r),
                     Q_ARG(QString, source + QStringLiteral("/file.txt")));
@@ -358,14 +364,14 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             });
             break;
         case 3:
-            ask(105, "detectSource", [&]() {
+            ok = recorded_request_at_once(*requests, 105, "detectSource", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "detectSource", Q_RETURN_ARG(int, r), Q_ARG(QString, source));
                 return r;
             });
             break;
         case 4:
-            ask(106, "checkNestedSources", [&]() {
+            ok = recorded_request_at_once(*requests, 106, "checkNestedSources", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "checkNestedSources", Q_RETURN_ARG(int, r), Q_ARG(QString, QString()),
                     Q_ARG(QString, source), Q_ARG(QString, dest));
@@ -373,7 +379,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             });
             break;
         case 5:
-            ask(107, "startBackupDryRun", [&]() {
+            ok = recorded_request_at_once(*requests, 107, "startBackupDryRun", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "startBackupDryRun", Q_RETURN_ARG(int, r), Q_ARG(QString, bid),
                     Q_ARG(QString, QString()));
@@ -381,7 +387,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             });
             break;
         case 6:
-            ask(108, "startRetentionPreview", [&]() {
+            ok = recorded_request_at_once(*requests, 108, "startRetentionPreview", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "startRetentionPreview", Q_RETURN_ARG(int, r), Q_ARG(QString, bid),
                     Q_ARG(QString, retention));
@@ -389,7 +395,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             });
             break;
         case 7:
-            ask(109, "testDestination", [&]() {
+            ok = recorded_request_at_once(*requests, 109, "testDestination", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "testDestination", Q_RETURN_ARG(int, r), Q_ARG(QString, fields),
                     Q_ARG(QString, QStringLiteral("init")), Q_ARG(QString, QStringLiteral("probe-password")),
@@ -398,7 +404,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             });
             break;
         case 8:
-            ask(110, "applyResticSource", [&]() {
+            ok = recorded_request_at_once(*requests, 110, "applyResticSource", [&]() {
                 int r = 0;
                 QMetaObject::invokeMethod(backend, "applyResticSource", Q_RETURN_ARG(int, r),
                     Q_ARG(QString, QStringLiteral("automatic")), Q_ARG(QString, QString()));
@@ -481,7 +487,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             poll->stop();
         }
     });
-    poll->start(50);
+    poll->start(50ms);
 }
 
 namespace {
@@ -529,7 +535,7 @@ struct FormCheckCodes {
 // `message` below the field, and «Test Connection» and `locked` (Next or Save) are disabled; the
 // same address without the login (`plain_url`) enables «Test Connection» first.
 int check_rest_login_form(QQuickWindow* w, const char* prefix, const char* page, QObject* locked,
-    const QString& plain_url, const QString& login_url, const QString& message, FormCheckCodes fc) {
+    const QString& plain_url, const QString& login_url, const QString& message, const FormCheckCodes& fc) {
     const QByteArray field_name = QByteArray(prefix) + "LocationField";
     const QByteArray error_name = QByteArray(prefix) + "LocationError";
     const QByteArray test_name = QByteArray(prefix) + "TestButton";
@@ -595,7 +601,7 @@ int rest_login_checks(QQuickWindow* w, const QString& lang, const QString& out_p
 // `message` below the path field, and «Test Connection» and `locked` (Next or Save) are disabled;
 // a path with `..` inside a folder name (`dotted_path`) enables «Test Connection» first.
 int check_sftp_parent_form(QQuickWindow* w, const char* prefix, const char* page, QObject* locked,
-    const QString& dotted_path, const QString& parent_path, const QString& message, FormCheckCodes fc) {
+    const QString& dotted_path, const QString& parent_path, const QString& message, const FormCheckCodes& fc) {
     const QByteArray field_name = QByteArray(prefix) + "SftpPathField";
     const QByteArray error_name = QByteArray(prefix) + "SftpPathError";
     const QByteArray test_name = QByteArray(prefix) + "TestButton";
@@ -677,7 +683,7 @@ double scene_top(QQuickItem* item) {
 QQuickItem* text_showing(QQuickItem* root, const QString& text) {
     QList<QQuickItem*> items;
     collect_visual_descendants(root, items);
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         if (it->inherits("QQuickText") && it->isVisible() && it->property("text").toString() == text) {
             return it;
         }

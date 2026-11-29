@@ -586,7 +586,7 @@ void scene_drive_unmounted_nested_and_full_config(const Scene& s) {
     SMOKE_CHECK("M2", 288, !repo_password.isEmpty(), "KESTIC_SMOKE_REPO_PASSWORD not set");
     QList<QQuickItem*> full_items;
     collect_visual_descendants(full_page, full_items);
-    for (QQuickItem* it : full_items) {
+    for (QQuickItem* it : std::as_const(full_items)) {
         SMOKE_CHECK("M2", 12057, !it->property("text").toString().contains(repo_password),
             "plaintext password leaked on BackupFullConfigPage");
     }

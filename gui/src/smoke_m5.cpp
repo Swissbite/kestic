@@ -35,7 +35,8 @@ QQuickItem* text_item_showing(QQuickItem* root, const QString& text) {
     if (root->inherits("QQuickText") && root->property("text").toString() == text) {
         return root;
     }
-    for (QQuickItem* child : root->childItems()) {
+    const auto children = root->childItems();
+    for (QQuickItem* child : children) {
         if (QQuickItem* found = text_item_showing(child, text)) {
             return found;
         }
@@ -337,7 +338,7 @@ int scenario_drive_list_keys(const Ctx& c) {
     QList<QQuickItem*> items;
     collect_visual_descendants(content, items);
     int rows = 0;
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         CHECK(5237, !(it->isVisible() && it->activeFocusOnTab()),
               qPrintable(QStringLiteral("(d) a drive is a Tab stop: ") + describe_focus_item(it)));
         rows += it->objectName().startsWith(QLatin1String("wizDestDrive_")) ? 1 : 0;

@@ -26,6 +26,7 @@
 #include <QUrl>
 #include <QVariant>
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <memory>
 #include <qtestkeyboard.h>
@@ -34,10 +35,12 @@
 
 namespace kestic::smoke {
 
+using namespace std::chrono_literals;
+
 // The window point of `scene` for QTest, inside `window`: rounding may reach its width or height,
 // where QTest warns. QTest sends an event at (0,0) to the middle of the window instead, so that
 // point moves by one pixel.
-QPoint window_point(const QWindow* window, const QPointF& scene) {
+QPoint window_point(const QWindow* window, QPointF scene) {
     const QPoint point(
         qBound(0, qRound(scene.x()), qMax(0, window->width() - 1)),
         qBound(0, qRound(scene.y()), qMax(0, window->height() - 1)));
@@ -61,12 +64,12 @@ QQuickItem* find_visual_item(QQuickWindow* window, const QString& object_name) {
     }
     QList<QQuickItem*> items;
     collect_visual_descendants(window->contentItem(), items);
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         if (it->objectName() == object_name && it->isVisible()) {
             return it;
         }
     }
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         if (it->objectName() == object_name) {
             return it;
         }
@@ -93,7 +96,7 @@ bool verify_tab_bar_labels(
     collect_visual_descendants(nav_bar, items);
     int checked_labels = 0;
     QStringList seen_labels;
-    for (QQuickItem* item : items) {
+    for (QQuickItem* item : std::as_const(items)) {
         const QVariant truncated_var = item->property("truncated");
         const QVariant text_var = item->property("text");
         if (!truncated_var.isValid() || !text_var.isValid()) {
@@ -155,7 +158,7 @@ namespace {
 bool page_rows_moving(QQuickWindow* window) {
     QList<QQuickItem*> items;
     collect_visual_descendants(window->contentItem(), items);
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         const QVariant moving = it->property("moving");
         if (moving.isValid() && moving.toBool()
             && QString::fromLatin1(it->metaObject()->className()).contains(QLatin1String("ColumnView"))) {
@@ -256,7 +259,7 @@ QQuickItem* find_visible_item_by_text(
     collect_visual_descendants(root, items);
     QQuickItem* preferred = nullptr;
     QQuickItem* fallback = nullptr;
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         if (!it->isVisible() || it->width() <= 0.0 || it->height() <= 0.0) {
             continue;
         }
@@ -292,7 +295,7 @@ bool has_visible_text(QQuickItem* root, const QString& needle) {
 }
 
 // The topmost visible item at window point `at` that takes mouse buttons, for failure messages.
-QQuickItem* mouse_item_at(QQuickItem* root, const QPointF& at) {
+QQuickItem* mouse_item_at(QQuickItem* root, QPointF at) {
     if (!root || !root->isVisible()) {
         return nullptr;
     }
@@ -348,7 +351,8 @@ QString click_failure(QQuickWindow* window, QQuickItem* item) {
     QCoreApplication::processEvents();
     if (pressed_prop.isValid() && !hit_pressed) {
         QStringList open_popups;
-        for (QObject* obj : window->findChildren<QObject*>()) {
+        const auto all_objects = window->findChildren<QObject*>();
+        for (QObject* obj : all_objects) {
             if (obj->inherits("QQuickPopup") && obj->property("opened").toBool()) {
                 open_popups << QStringLiteral("%1[%2]").arg(
                     QString::fromLatin1(obj->metaObject()->className()), obj->objectName());
@@ -471,7 +475,8 @@ bool enter_text_field(QQuickWindow* window, QQuickItem* field, const QString& te
     QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
     QTest::keyClick(window, Qt::Key_Backspace);
     // Key code 0 with the text: any character arrives, also a tab or one outside ASCII.
-    for (const char32_t code_point : text.toUcs4()) {
+    const auto code_points = text.toUcs4();
+    for (const char32_t code_point : code_points) {
         const QString s = QString::fromUcs4(&code_point, 1);
         QTest::sendKeyEvent(QTest::Press, window, Qt::Key(0), s, Qt::NoModifier);
         QTest::sendKeyEvent(QTest::Release, window, Qt::Key(0), s, Qt::NoModifier);
@@ -537,7 +542,7 @@ void wait_ms(int ms) {
     loop.exec();
 }
 
-void send_mouse(QWindow* window, const QPointF& scene, Qt::MouseButton button, QEvent::Type type, int delta_ms) {
+void send_mouse(QWindow* window, QPointF scene, Qt::MouseButton button, QEvent::Type type, int delta_ms) {
     const QPoint at = window_point(window, scene);
     switch (type) {
     case QEvent::MouseButtonPress:
@@ -708,7 +713,7 @@ void poll_backup_run(
             smoke_fail(tag, timeout_code, QStringLiteral("timed out waiting for the real restic backup run"));
         }
     });
-    timer->start(200);
+    timer->start(200ms);
 }
 
 bool pages_moving(QQuickWindow* window) {
@@ -731,16 +736,18 @@ QList<QObject*> objects_named(QQuickWindow* window, const char* name) {
             out.append(o);
         }
     };
-    for (QObject* o : window->findChildren<QObject*>(n)) {
+    const auto named_objects = window->findChildren<QObject*>(n);
+    for (QObject* o : named_objects) {
         add(o);
     }
     QList<QQuickItem*> visual;
     collect_visual_descendants(window->contentItem(), visual);
-    for (QQuickItem* it : visual) {
+    for (QQuickItem* it : std::as_const(visual)) {
         if (it->objectName() == n) {
             add(it);
         }
-        for (QObject* o : it->findChildren<QObject*>(n)) {
+        const auto named_children = it->findChildren<QObject*>(n);
+        for (QObject* o : named_children) {
             add(o);
         }
     }

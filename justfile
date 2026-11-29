@@ -22,14 +22,15 @@ verify:
     just _smoke-run
     just _nextest
 
-# Checks that build nothing: formatting, file sizes, licenses and advisories, REUSE, the merge
-# rule, the watcher and the GitHub token of the agent container, the release version arithmetic,
-# the release asset names, screenshots and flags, the job selection of the Verify workflow and the
-# screenshot source of the Pages site
+# Checks that build nothing: formatting, file sizes, the clazy script, licenses and advisories,
+# REUSE, the merge rule, the watcher and the GitHub token of the agent container, the release
+# version arithmetic, the release asset names, screenshots and flags, the job selection of the
+# Verify workflow and the screenshot source of the Pages site
 _static-checks:
     cargo fmt --all -- --check
     just _check-file-sizes
     scripts/test-check-file-sizes.sh
+    scripts/test-clazy.sh
     cargo deny check
     reuse lint
     .devcontainer/test-gh-wrapper.sh
@@ -42,10 +43,18 @@ _static-checks:
     .github/scripts/test-ci-scope.sh
     .github/scripts/test-pages-screenshots.sh
 
-# clippy without and with the test harness
+# clippy without and with the test harness, then clazy over the C++ code of gui/src/ with the
+# compile commands of the test-harness build (scripts/clazy.sh)
 _clippy:
+    #!/usr/bin/env bash
+    set -euo pipefail
     cargo clippy --workspace --all-targets -- -D warnings
-    cargo clippy --workspace --all-targets --features kestic-gui/test-harness -- -D warnings
+    messages="$(mktemp)"
+    trap 'rm -f "$messages"' EXIT
+    {
+        cargo clippy --workspace --all-targets --features kestic-gui/test-harness --message-format=json-render-diagnostics -- -D warnings
+    } > "$messages"
+    scripts/clazy.sh - < "$messages"
 
 _check-file-sizes:
     scripts/check-file-sizes.sh

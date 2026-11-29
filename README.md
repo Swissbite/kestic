@@ -24,7 +24,7 @@ A KDE Plasma desktop app for easy backups with [restic](https://restic.net). Pic
    ./scripts/bootstrap.sh
    ```
 
-2. Run the full verification suite (`fmt`, `clippy -D warnings`, `.deb` packaging, QML offscreen smoke tests, unit & dual-version integration tests, `cargo deny check`, `reuse lint`):
+2. Run the full verification suite (`fmt`, `clippy -D warnings`, `clazy` on the C++ code, `.deb` packaging, QML offscreen smoke tests, unit & dual-version integration tests, `cargo deny check`, `reuse lint`):
 
    ```bash
    just verify

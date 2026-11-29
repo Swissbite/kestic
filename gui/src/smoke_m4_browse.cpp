@@ -42,10 +42,10 @@ QObject* tree_view_part(QQuickItem* root) {
     collect_visual_descendants(root, items);
     QList<QObject*> objects;
     collect_all_qobjects(root, objects);
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         objects << it;
     }
-    for (QObject* o : objects) {
+    for (QObject* o : std::as_const(objects)) {
         if (o->inherits("QQuickTreeView") || QByteArray(o->metaObject()->className()).contains("TreeView")) {
             return o;
         }
@@ -81,10 +81,10 @@ QString nested_view(QQuickItem* row) {
     collect_visual_descendants(row, items);
     QList<QObject*> objects;
     collect_all_qobjects(row, objects);
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         objects << it;
     }
-    for (QObject* o : objects) {
+    for (QObject* o : std::as_const(objects)) {
         if (o == row) {
             continue;
         }
@@ -99,7 +99,7 @@ QString nested_view(QQuickItem* row) {
 /// (nor any part of one), no entry of its folder list can be expanded (no property to expand or
 /// collapse it, no list, repeater or tree view inside it), and its model is a flat list without
 /// child rows.
-int check_no_tree(const Browse& b) {
+int check_no_tree(Browse b) {
     QObject* tree = tree_view_part(b.page);
     CHECK(5334, tree == nullptr,
         qPrintable(QStringLiteral("AC-M4-03-3 (b) the browse page holds no tree view: ")
@@ -108,7 +108,7 @@ int check_no_tree(const Browse& b) {
     QList<QQuickItem*> items;
     collect_visual_descendants(b.page, items);
     int rows = 0;
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         if (it->objectName() != QLatin1String("browseEntryRow")) {
             continue;
         }
@@ -540,7 +540,8 @@ int scenario_browse_select_all(const Ctx& c) {
     QMetaObject::invokeMethod(b.model, "clearSelection");
     QQuickItem* filter = tab_to(w, "browseFilterField", 40);
     CHECK(7232, filter != nullptr, "Tab reaches the filter field");
-    for (const QChar ch : QStringLiteral("bericht")) {
+    const auto letters = QStringLiteral("bericht");
+    for (const QChar ch : letters) {
         send_key(w, Qt::Key_A + (ch.toUpper().unicode() - QLatin1Char('A').unicode()), Qt::NoModifier, QString(ch));
     }
     CHECK(7233, wait_until([&] {
@@ -589,7 +590,7 @@ QList<QQuickItem*> shown_search_fields(QQuickWindow* w) {
     QList<QQuickItem*> items;
     collect_visual_descendants(w->contentItem(), items);
     QList<QQuickItem*> fields;
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         if (it->isVisible() && it->width() > 0 && inside_window(w, it) && is_of_qml_type(it, "SearchField")
             && !is_of_qml_type(it, "FilterField")) {
             fields << it;
@@ -680,7 +681,7 @@ int scenario_search_header(const Ctx& c) {
     collect_visual_descendants(s.page, page_items);
     CHECK(8113, page_items.contains(qobject_cast<QQuickItem*>(lookup<QObject>(w, "searchFilterField"))),
         "the header of the search page is part of the page");
-    for (QQuickItem* it : page_items) {
+    for (QQuickItem* it : std::as_const(page_items)) {
         CHECK(8114, !(is_of_qml_type(it, "SearchField") && !is_of_qml_type(it, "FilterField")),
             "(c) the search page has no search field of its own");
     }
@@ -731,7 +732,7 @@ int scenario_search_header(const Ctx& c) {
     wait_ms(600); // quiet window: hits of the old search would still show by now
     QList<QQuickItem*> items;
     collect_visual_descendants(w->contentItem(), items);
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         CHECK(8140, !(it->objectName() == QLatin1String("searchHitRow") && it->isVisible()
                 && inside_window(w, it)),
             "(d) no hit row shows while the search runs");
@@ -739,7 +740,7 @@ int scenario_search_header(const Ctx& c) {
     QQuickItem* busy = visible_item(w, "searchBusy");
     CHECK(8141, busy != nullptr && inside_window(w, busy), "(d) the loading placeholder is shown");
     CHECK(8142, visible_item(w, "searchCancelButton") != nullptr, "(d) «Cancel» is shown");
-    auto* running_label = qobject_cast<QQuickItem*>(visible_item(w, "searchCountLabel"));
+    QQuickItem* running_label = visible_item(w, "searchCountLabel");
     CHECK(8144, running_label != nullptr, "(e) the header stays while the search runs");
     CHECK_EQ(8145, running_label->property("text").toString(),
         loc(c.lang, "Search for ‹bericht›", "Suche nach ‹bericht›"),

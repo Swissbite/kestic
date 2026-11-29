@@ -23,7 +23,8 @@ bool path_row_starts_with_whole_folder(QQuickWindow* w) {
     if (x < 0.5) {
         return true;
     }
-    for (QQuickItem* crumb : row->childItems()) {
+    const auto crumbs = row->childItems();
+    for (QQuickItem* crumb : crumbs) {
         if (crumb->width() > 0 && qAbs(crumb->x() - x) < 0.5) {
             return true;
         }
@@ -90,7 +91,7 @@ int scenario_restore_unmatchable(const Ctx& c) {
     QQuickItem* shown = nullptr;
     QList<QQuickItem*> parts;
     collect_visual_descendants(qobject_cast<QQuickItem*>(error), parts);
-    for (QQuickItem* it : parts) {
+    for (QQuickItem* it : std::as_const(parts)) {
         if (it->inherits("QQuickTextEdit") && it->isVisible()) {
             shown = it;
         }
@@ -467,7 +468,8 @@ int scenario_restore_chips(const Ctx& c) {
     chip->forceActiveFocus(Qt::TabFocusReason);
     CHECK(6573, wait_until([&] { return chip->hasActiveFocus(); }, 2000), "(b) the chip holds the focus");
     bool ring_shown = false;
-    for (QQuickItem* child : chip->childItems()) {
+    const auto chip_children = chip->childItems();
+    for (QQuickItem* child : chip_children) {
         if (QByteArray(child->metaObject()->className()).startsWith("FocusRing") && child->isVisible()) {
             ring_shown = true;
         }
@@ -838,7 +840,7 @@ int scenario_restore_dialog_tab(const Ctx& c) {
 QQuickItem* message_icon(QObject* message) {
     QList<QQuickItem*> items;
     collect_visual_descendants(qobject_cast<QQuickItem*>(message), items);
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         if (it->isVisible() && it->property("valid").isValid() && it->property("source").isValid()
             && it->width() > 0) {
             return it;
@@ -907,7 +909,7 @@ int scenario_restore_banner(const Ctx& c) {
     QQuickItem* close = nullptr;
     QList<QQuickItem*> items;
     collect_visual_descendants(qobject_cast<QQuickItem*>(banner), items);
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         // A cancelled restore offers no action: the only button is the close button.
         if (it->isVisible() && it->inherits("QQuickAbstractButton")) {
             CHECK(7647, close == nullptr, "one button in the message of a cancelled restore");
