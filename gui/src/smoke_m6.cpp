@@ -893,6 +893,7 @@ int form_host_key_checks(QQuickWindow* w, const QString& lang, const QString& ou
 // creates a dialog of its own, which closing destroys.
 struct DialogCodes {
     int c_missing;
+    int c_inside;
     int c_click;
     int c_opened;
     int c_closed;
@@ -904,6 +905,12 @@ int folder_dialog_start_of(QQuickWindow* w, const char* page_name, const char* b
     QQuickItem* button = lookup(w, button_name);
     CHECK2(dc.c_missing, button != nullptr, lookup<QObject>(w, dialog_name) == nullptr, "«Choose» missing or a folder dialog left over");
     show_on_page(w, page_name, button);
+    // The form may still be laying out for the narrow window.
+    CHECK(dc.c_inside, wait_until([&] {
+        const QPointF top_left = button->mapToScene(QPointF(0, 0));
+        return button->isVisible() && top_left.x() >= 0.0 && top_left.y() >= 0.0
+            && top_left.x() + button->width() <= w->width() && top_left.y() + button->height() <= w->height();
+    }, 2000), "«Choose» is not inside the window");
     CHECK(dc.c_click, click_ui_item(w, button, "Choose"), "click on «Choose» failed");
     QPointer<QObject> dialog;
     CHECK(dc.c_opened, wait_until([&] {
@@ -980,10 +987,10 @@ int folder_drive_checks(QQuickWindow* w, const QString&, const QString& out_path
     QQuickItem* location = lookup(w, "wizDestLocationField");
     CHECK(2108, wait_until([&] { return location && location->property("text").toString() == mount; }, 2000),
           "choosing the drive did not set the path");
-    CHECK_RC(check_dialog_start(w, "addDestinationWizard", "wizDestChooseFolderButton", "wizDestFolderDialog", mount, { 2110, 2111, 2112, 2113, 2114 },
+    CHECK_RC(check_dialog_start(w, "addDestinationWizard", "wizDestChooseFolderButton", "wizDestFolderDialog", mount, { 2110, 2111, 2112, 2113, 2114, 2115 },
         "(a) the folder dialog does not open at the mount point of the drive"));
     show_on_page(w, "addDestinationWizard", location);
-    CHECK_RC(shot(w, out_path, 2115));
+    CHECK_RC(shot(w, out_path, 2119));
     close_wizard(w);
 
     QMetaObject::invokeMethod(w, "openDestinationEditPage", Q_ARG(QVariant, dest_id));
@@ -992,7 +999,7 @@ int folder_drive_checks(QQuickWindow* w, const QString&, const QString& out_path
         QQuickItem* field = lookup(w, "destEditLocationField");
         return !pages_moving(w) && field && field->isVisible() && field->property("text").toString() == dest_path;
     }, 3000), "edit page did not open with the path of the destination");
-    CHECK_RC(check_dialog_start(w, "destinationEditPage", "destEditChooseFolderButton", "destEditFolderDialog", dest_path, { 2120, 2121, 2122, 2123, 2124 },
+    CHECK_RC(check_dialog_start(w, "destinationEditPage", "destEditChooseFolderButton", "destEditFolderDialog", dest_path, { 2120, 2121, 2122, 2123, 2124, 2125 },
         "(b) the folder dialog does not open at the current path"));
     return 0;
 }
@@ -1025,7 +1032,7 @@ int folder_current_checks(QQuickWindow* w, const QString&, const QString& out_pa
     CHECK_RC(open_destination_details(w, "wizDestTypeCard_folder", { 2131, 2132, 2133, 2134, 2135 }));
     CHECK_RC(check_empty_then_set(w, "addDestinationWizard", "wizDestLocationField", "wizDestChooseFolderButton",
         "wizDestFolderDialog", folder, 2140,
-        { 2150, 2151, 2152, 2153, 2154 }, { 2160, 2161, 2162, 2163, 2164 }));
+        { 2150, 2151, 2152, 2153, 2154, 2155 }, { 2160, 2161, 2162, 2163, 2164, 2165 }));
     close_wizard(w);
 
     QMetaObject::invokeMethod(w, "openNewBackupWizard", Q_ARG(QVariant, false));
@@ -1035,7 +1042,7 @@ int folder_current_checks(QQuickWindow* w, const QString&, const QString& out_pa
     }, 3000), "«New Backup» did not open");
     CHECK_RC(check_empty_then_set(w, "newBackupWizard", "wizBackupSourceField", "wizBackupChooseSourceButton",
         "wizBackupSourceDialog", folder, 2171,
-        { 2181, 2182, 2183, 2184, 2185 }, { 2191, 2192, 2193, 2194, 2195 }));
+        { 2181, 2182, 2183, 2184, 2185, 2186 }, { 2191, 2192, 2193, 2194, 2195, 2196 }));
     close_wizard(w);
 
     QMetaObject::invokeMethod(w, "openBackupSourcePage", Q_ARG(QVariant, backup_id));
@@ -1044,12 +1051,12 @@ int folder_current_checks(QQuickWindow* w, const QString&, const QString& out_pa
         QQuickItem* field = lookup(w, "sourcePathField");
         return !pages_moving(w) && field && field->isVisible() && field->property("text").toString() == source;
     }, 3000), "the source page did not open with the source of the backup");
-    CHECK_RC(check_dialog_start(w, "backupSourceEditPage", "chooseSourceFolderButton", "sourceFolderDialog", source, { 2203, 2204, 2205, 2206, 2207 },
+    CHECK_RC(check_dialog_start(w, "backupSourceEditPage", "chooseSourceFolderButton", "sourceFolderDialog", source, { 2203, 2204, 2205, 2206, 2207, 2208 },
         "(a) the folder dialog does not open at the source of the backup"));
     CHECK_RC(shot(w, out_path, 2210));
     return check_empty_then_set(w, "backupSourceEditPage", "sourcePathField", "chooseSourceFolderButton",
         "sourceFolderDialog", folder, 2211,
-        { 2221, 2222, 2223, 2224, 2225 }, { 2231, 2232, 2233, 2234, 2235 });
+        { 2221, 2222, 2223, 2224, 2225, 2226 }, { 2231, 2232, 2233, 2234, 2235, 2236 });
 }
 
 int form_edges_scene(QQuickWindow* w, const QString&, const QString& out_path) { return form_edges_checks(w, out_path); }
