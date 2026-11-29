@@ -20,6 +20,7 @@
 #include <QTimer>
 #include <QVariant>
 #include <QWindow>
+#include <cstddef>
 #include <cstdio>
 #include <functional>
 #include <memory>
@@ -107,6 +108,9 @@ inline QString run_id_at(QQuickWindow* window, int row) {
 
 // Polls `pred` every 40 ms until it holds or `timeout_ms` has passed; returns its last value.
 bool wait_until(const std::function<bool()>& pred, int timeout_ms);
+
+// True while any Kirigami ColumnView in `window` is still animating a page transition.
+bool pages_moving(QQuickWindow* window);
 
 // A Popup/Dialog that finished opening (`opened`); false for a null popup.
 inline bool is_open(QObject* popup) {
@@ -211,10 +215,35 @@ inline void press_tab(QWindow* window) {
     send_key(window, Qt::Key_Tab, Qt::NoModifier, QStringLiteral("\t"));
 }
 
-// Presses `key`, then waits `ms` for the UI to react.
-inline void press_and_wait(QWindow* window, int key, int ms) {
+// Presses `key`, then waits up to `timeout_ms` until `pred` holds; returns its last value.
+inline bool press_until(QWindow* window, int key, const std::function<bool()>& pred, int timeout_ms) {
     send_key(window, key);
-    wait_ms(ms);
+    return wait_until(pred, timeout_ms);
+}
+
+// Every object called `name` below `window`: the QObject tree plus the visual item tree
+// (Repeater delegates and menus are only reachable through one of them).
+QList<QObject*> objects_named(QQuickWindow* window, const char* name);
+
+// The first object called `name` below `window` that is a `T` (an item by default; `QObject`
+// for any object), from both trees of `objects_named`; nullptr when there is none.
+template <typename T = QQuickItem>
+T* lookup(QQuickWindow* window, const char* name) {
+    for (QObject* o : objects_named(window, name)) {
+        if (auto* t = qobject_cast<T*>(o)) {
+            return t;
+        }
+    }
+    return nullptr;
+}
+
+// Saves the screenshot of `window` to `path`: 0, or `code` after saying why it failed.
+inline int shot(QQuickWindow* window, const QString& path, int code) {
+    if (save_screenshot(window, path)) {
+        return 0;
+    }
+    std::fprintf(stderr, "screenshot failed (%d): %s\n", code, qPrintable(path));
+    return code;
 }
 
 inline void trigger(QObject* action) {
@@ -268,6 +297,97 @@ inline void trigger(QObject* action) {
 // Types `text` into `field` or fails the smoke step.
 #define SMOKE_ENTER_TEXT(tag, code, window, field, text, label) \
     SMOKE_CHECK(tag, code, enter_text_field((window), (field), (text), label), QStringLiteral("entering text into '" label "' failed"))
+
+// Checks of a scenario that returns an int: 0 on success, `code` (unique across all smoke
+// sources) on the first failed check. Each prints `<file> check failed (<code>): ...` first.
+#define CHECK(code, cond, msg)                                                         \
+    do {                                                                               \
+        if (!(cond)) {                                                                 \
+            std::fprintf(stderr, "%s check failed (%d): %s [%s]\n", __FILE__, (code), (msg), #cond); \
+            return (code);                                                             \
+        }                                                                              \
+    } while (0)
+
+// N independent checks that share one message; each condition is checked (and named) on its own.
+#define CHECK2(code, c1, c2, msg) \
+    do {                          \
+        CHECK(code, c1, msg);     \
+        CHECK(code, c2, msg);     \
+    } while (0)
+#define CHECK3(code, c1, c2, c3, msg) \
+    do {                              \
+        CHECK2(code, c1, c2, msg);    \
+        CHECK(code, c3, msg);         \
+    } while (0)
+#define CHECK4(code, c1, c2, c3, c4, msg) \
+    do {                                  \
+        CHECK3(code, c1, c2, c3, msg);    \
+        CHECK(code, c4, msg);             \
+    } while (0)
+
+// Returns the failure code of a sub-check (a function or lambda that returns 0 or a code).
+#define CHECK_RC(expr)                \
+    do {                              \
+        if (const int rc_ = (expr)) { \
+            return rc_;               \
+        }                             \
+    } while (0)
+
+// `actual` equals / starts with `expected` (both QString-convertible); prints both on failure.
+#define CHECK_EQ(code, actual, expected, what)                                         \
+    do {                                                                               \
+        const QString a_ = (actual);                                                   \
+        const QString e_ = (expected);                                                 \
+        if (a_ != e_) {                                                                \
+            std::fprintf(stderr, "%s check failed (%d): %s: expected '%s' got '%s'\n", \
+                __FILE__, (code), (what), qPrintable(e_), qPrintable(a_));             \
+            return (code);                                                             \
+        }                                                                              \
+    } while (0)
+
+#define CHECK_STARTS(code, actual, prefix, what)                                       \
+    do {                                                                               \
+        const QString a_ = (actual);                                                   \
+        const QString e_ = (prefix);                                                   \
+        if (!a_.startsWith(e_)) {                                                      \
+            std::fprintf(stderr, "%s check failed (%d): %s: expected prefix '%s' got '%s'\n", \
+                __FILE__, (code), (what), qPrintable(e_), qPrintable(a_));             \
+            return (code);                                                             \
+        }                                                                              \
+    } while (0)
+
+// One entry of a scenario table: the scenario name the test passes and the function that runs it.
+template <typename Fn>
+struct NamedScenario {
+    const char* name;
+    Fn run;
+};
+
+// The function of the scenario called `scen` in `table` (nullptr when the table has none).
+template <typename Fn, std::size_t N>
+Fn find_scenario(const NamedScenario<Fn> (&table)[N], const QString& scen) {
+    for (const auto& entry : table) {
+        if (scen == QLatin1String(entry.name)) {
+            return entry.run;
+        }
+    }
+    return nullptr;
+}
+
+// The function of the first table entry whose name is a prefix of `scen` (nullptr when none).
+template <typename Fn, std::size_t N>
+Fn find_scenario_by_prefix(const NamedScenario<Fn> (&table)[N], const QString& scen) {
+    for (const auto& entry : table) {
+        if (scen.startsWith(QLatin1String(entry.name))) {
+            return entry.run;
+        }
+    }
+    return nullptr;
+}
+
+// Ends a scenario that returned `rc`: exit `rc` when it failed, 3 when QML warned, else 0.
+// `rc` -1 means no table knew `scen` (exit code `unknown_code`).
+void exit_scenario(const char* tag, const QString& scen, int rc, int unknown_code, const QStringList& warnings);
 
 void run_m2_smoke_scenario(
     QQmlApplicationEngine& engine,

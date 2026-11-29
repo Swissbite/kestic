@@ -58,35 +58,38 @@ QQuickItem* open_editor(QQuickWindow* w, const char* row, const char* page) {
         QQuickItem* shown = find_visual_item(w, QString::fromLatin1(row));
         return shown && shown->isVisible() && shown->width() > 0.0 && shown->height() > 0.0;
     }, 3000);
-    wait_ms(100);
     QQuickItem* r = find_visual_item(w, QString::fromLatin1(row));
     if (!r || !click_ui_item(w, r, row)) {
         return nullptr;
     }
-    wait_until([&] { return item_named(w, page) != nullptr; }, 3000);
-    wait_ms(200);
-    name_action_buttons(w);
-    return item_named(w, page);
+    wait_until([&] {
+        finish_incubation(w);
+        if (!lookup(w, page)) {
+            return false;
+        }
+        name_action_buttons(w);
+        return true;
+    }, 3000);
+    return lookup(w, page);
 }
 
 /// Asserts the «Save changes?» prompt `dialog` is open with the localized [Save] / [Discard]
 /// buttons (AC-M3-14-9 (a)). Returns 0 when fine.
-int check_unsaved_dialog_open(const Ctx& c, QObject* dialog, int base) {
-    M3_CHECK(base, wait_until([&] { return is_open(dialog); }, 3000), "unsaved-changes dialog did not open");
+int check_unsaved_dialog_open(const Ctx& c, QObject* dialog, int c_open, int c_btns, int c_save, int c_discard) {
+    CHECK(c_open, wait_until([&] { return is_open(dialog); }, 3000), "unsaved-changes dialog did not open");
     QObject* save = dialog_action(dialog, "unsavedSaveAction");
     QObject* discard = dialog_action(dialog, "unsavedDiscardAction");
-    M3_CHECK2(base + 1, save, discard, "dialog must offer [Save] and [Discard]");
-    M3_CHECK_EQ(base + 2, save->property("text").toString(), loc(c.lang, "Save", "Speichern"), "Save button label");
-    M3_CHECK_EQ(base + 3, discard->property("text").toString(), loc(c.lang, "Discard", "Verwerfen"), "Discard button label");
+    CHECK2(c_btns, save, discard, "dialog must offer [Save] and [Discard]");
+    CHECK_EQ(c_save, save->property("text").toString(), loc(c.lang, "Save", "Speichern"), "Save button label");
+    CHECK_EQ(c_discard, discard->property("text").toString(), loc(c.lang, "Discard", "Verwerfen"), "Discard button label");
     return 0;
 }
 
-int cancel_unsaved_dialog(QObject* dialog, int base) {
+int cancel_unsaved_dialog(QObject* dialog, int c_btn, int c_close) {
     QObject* cancel = dialog_action(dialog, "unsavedCancelAction");
-    M3_CHECK(base, cancel != nullptr, "dialog must offer [Cancel]");
+    CHECK(c_btn, cancel != nullptr, "dialog must offer [Cancel]");
     QMetaObject::invokeMethod(cancel, "trigger");
-    M3_CHECK(base + 1, wait_until([&] { return !is_open(dialog); }, 3000), "dialog did not close on Cancel");
-    wait_ms(350); // let the modal overlay fade out before the next click
+    CHECK(c_close, wait_until([&] { return is_closed(dialog); }, 3000), "dialog did not close on Cancel");
     return 0;
 }
 
@@ -95,110 +98,110 @@ int scenario_schedule_defaults(const Ctx& c) {
     QQuickWindow* w = c.window;
     // (a) The new-backup wizard summary shows «Daily at 12:00» as default.
     QMetaObject::invokeMethod(w, "openNewBackupWizard", Q_ARG(QVariant, false));
-    wait_ms(250);
-    QObject* wiz = object_named(w, "newBackupWizard");
-    M3_CHECK(3301, wiz != nullptr, "newBackupWizard failed to open");
+    CHECK(3301, wait_until([&] { return lookup<QObject>(w, "newBackupWizard") != nullptr; }, 2000), "newBackupWizard failed to open");
+    QObject* wiz = lookup<QObject>(w, "newBackupWizard");
     wiz->setProperty("stepIndex", 2);
-    wait_ms(200);
-    M3_CHECK(3302, has_visible_text(w->contentItem(), loc(c.lang, "Daily at 12:00", "Täglich um 12:00")), "wizard summary must show Daily at 12:00");
+    CHECK(3302, wait_until([&] { return has_visible_text(w->contentItem(), loc(c.lang, "Daily at 12:00", "Täglich um 12:00")); }, 2000),
+          "wizard summary must show Daily at 12:00");
     QMetaObject::invokeMethod(w, "closeWizardLayer");
-    wait_ms(200);
+    wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 2000);
 
     const QString bid = backup_id_at(w, 0);
-    M3_CHECK(3303, !bid.isEmpty(), "no backup found");
-    M3_CHECK(4101, open_backup_detail(w, bid), "backupDetailPage did not open");
+    CHECK(3303, !bid.isEmpty(), "no backup found");
+    CHECK(4101, open_backup_detail(w, bid), "backupDetailPage did not open");
     QQuickItem* page = open_editor(w, "editScheduleRow", "backupScheduleEditPage");
-    M3_CHECK(3304, page != nullptr, "backupScheduleEditPage did not open");
+    CHECK(3304, page != nullptr, "backupScheduleEditPage did not open");
 
-    QQuickItem* combo = item_named(w, "scheduleFrequencyCombo");
-    M3_CHECK(3305, combo != nullptr, "scheduleFrequencyCombo missing");
+    QQuickItem* combo = lookup(w, "scheduleFrequencyCombo");
+    CHECK(3305, combo != nullptr, "scheduleFrequencyCombo missing");
     // (a) «daily 12:00» preselected
-    M3_CHECK(3306, combo->property("currentIndex").toInt() == 0, "«Daily» must be preselected");
-    M3_CHECK_EQ(3307, combo->property("currentText").toString(), loc(c.lang, "Daily", "Täglich"), "preselected option label");
-    M3_CHECK_EQ(3308, spin_text(item_named(w, "scheduleHourSpinBox")), QStringLiteral("12"), "hour field");
-    M3_CHECK_EQ(3309, spin_text(item_named(w, "scheduleMinuteSpinBox")), QStringLiteral("00"), "minute field is two-digit");
-    M3_CHECK(3310, !page->property("dirty").toBool(), "untouched editor must not be dirty");
+    CHECK(3306, combo->property("currentIndex").toInt() == 0, "«Daily» must be preselected");
+    CHECK_EQ(3307, combo->property("currentText").toString(), loc(c.lang, "Daily", "Täglich"), "preselected option label");
+    CHECK_EQ(3308, spin_text(lookup(w, "scheduleHourSpinBox")), QStringLiteral("12"), "hour field");
+    CHECK_EQ(3309, spin_text(lookup(w, "scheduleMinuteSpinBox")), QStringLiteral("00"), "minute field is two-digit");
+    CHECK(3310, !page->property("dirty").toBool(), "untouched editor must not be dirty");
 
     // (b) selectable: «daily at», «on weekdays at», «every n days from date» (+ manual only)
-    M3_CHECK(3311, combo->property("count").toInt() == 4, "exactly 4 options (no Hourly)");
-    M3_CHECK_EQ(3312, combo_text(combo, 0), loc(c.lang, "Daily", "Täglich"), "option 0");
-    M3_CHECK_EQ(3313, combo_text(combo, 1), loc(c.lang, "On specific weekdays", "An bestimmten Wochentagen"), "option 1");
-    M3_CHECK_EQ(3314, combo_text(combo, 2), loc(c.lang, "Every n days", "Alle n Tage"), "option 2");
-    M3_CHECK_EQ(3315, combo_text(combo, 3), loc(c.lang, "Manual only", "Nur manuell"), "option 3");
+    CHECK(3311, combo->property("count").toInt() == 4, "exactly 4 options (no Hourly)");
+    CHECK_EQ(3312, combo_text(combo, 0), loc(c.lang, "Daily", "Täglich"), "option 0");
+    CHECK_EQ(3313, combo_text(combo, 1), loc(c.lang, "On specific weekdays", "An bestimmten Wochentagen"), "option 1");
+    CHECK_EQ(3314, combo_text(combo, 2), loc(c.lang, "Every n days", "Alle n Tage"), "option 2");
+    CHECK_EQ(3315, combo_text(combo, 3), loc(c.lang, "Manual only", "Nur manuell"), "option 3");
 
-    M3_CHECK(3316, save_screenshot(w, c.out_path), "screenshot failed");
-    return 0;
+    return shot(w, c.out_path, 3316);
 }
 
 // AC-M3-14-2 and AC-M3-14-6 (schedule editor).
 int scenario_schedule_validation(const Ctx& c) {
     QQuickWindow* w = c.window;
     const QString bid = backup_id_at(w, 0);
-    M3_CHECK(3401, !bid.isEmpty(), "no backup found");
-    M3_CHECK(4102, open_backup_detail(w, bid), "backupDetailPage did not open");
+    CHECK(3401, !bid.isEmpty(), "no backup found");
+    CHECK(4102, open_backup_detail(w, bid), "backupDetailPage did not open");
     QQuickItem* page = open_editor(w, "editScheduleRow", "backupScheduleEditPage");
-    M3_CHECK(3402, page != nullptr, "backupScheduleEditPage did not open");
-    QQuickItem* combo = item_named(w, "scheduleFrequencyCombo");
-    QQuickItem* save_btn = item_named(w, "saveScheduleActionButton");
-    QObject* save_action = object_named(w, "saveScheduleAction");
-    QQuickItem* banner = item_named(w, "scheduleValidationBanner");
-    M3_CHECK4(3403, combo, save_btn, save_action, banner, "schedule editor controls missing");
+    CHECK(3402, page != nullptr, "backupScheduleEditPage did not open");
+    QQuickItem* combo = lookup(w, "scheduleFrequencyCombo");
+    QQuickItem* save_btn = lookup(w, "saveScheduleActionButton");
+    QObject* save_action = lookup<QObject>(w, "saveScheduleAction");
+    QQuickItem* banner = lookup(w, "scheduleValidationBanner");
+    CHECK4(3403, combo, save_btn, save_action, banner, "schedule editor controls missing");
 
     // Case 1: weekdays without any weekday.
     combo->setProperty("currentIndex", 1);
     QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 1));
-    wait_ms(150);
-    QQuickItem* monday = item_named(w, "weekdayButton_monday");
-    QQuickItem* tuesday = item_named(w, "weekdayButton_tuesday");
-    QQuickItem* frame = item_named(w, "scheduleWeekdaysFrame");
-    M3_CHECK3(3404, monday, tuesday, frame, "weekday controls missing");
-    M3_CHECK(3405, click_ui_item(w, tuesday, "weekdayButton_tuesday"), "failed to select Tuesday");
-    wait_ms(150);
-    M3_CHECK(3406, save_btn->isEnabled(), "Save must be enabled for a valid weekday selection");
-    M3_CHECK(3407, click_ui_item(w, monday, "weekdayButton_monday"), "failed to deselect Monday");
-    M3_CHECK(3408, click_ui_item(w, tuesday, "weekdayButton_tuesday"), "failed to deselect Tuesday");
-    wait_ms(200);
-    M3_CHECK(3409, page->property("selectedWeekdays").toList().isEmpty(), "no weekday may remain selected");
-    M3_CHECK(3410, !save_btn->isEnabled(), "(a) Save button must be disabled without a weekday");
-    M3_CHECK(3411, !save_action->property("enabled").toBool(), "(a) Save toolbar action must be disabled without a weekday");
-    M3_CHECK(3412, border_width(frame) == 2, "(b) weekday field must be marked");
-    M3_CHECK(3413, banner->isVisible(), "validation message must be shown");
-    M3_CHECK(3414, !banner->property("text").toString().isEmpty(), "validation message must not be empty");
+    wait_until([&] {
+        QQuickItem* mon = lookup(w, "weekdayButton_monday");
+        return mon && mon->isVisible();
+    }, 2000);
+    QQuickItem* monday = lookup(w, "weekdayButton_monday");
+    QQuickItem* tuesday = lookup(w, "weekdayButton_tuesday");
+    QQuickItem* frame = lookup(w, "scheduleWeekdaysFrame");
+    CHECK3(3404, monday, tuesday, frame, "weekday controls missing");
+    CHECK(3405, click_ui_item(w, tuesday, "weekdayButton_tuesday"), "failed to select Tuesday");
+    CHECK(3406, wait_until([&] { return save_btn->isEnabled(); }, 1000), "Save must be enabled for a valid weekday selection");
+    CHECK(3407, click_ui_item(w, monday, "weekdayButton_monday"), "failed to deselect Monday");
+    CHECK(3408, click_ui_item(w, tuesday, "weekdayButton_tuesday"), "failed to deselect Tuesday");
+    CHECK(3410, wait_until([&] { return !save_btn->isEnabled(); }, 1000), "(a) Save button must be disabled without a weekday");
+    CHECK(3409, page->property("selectedWeekdays").toList().isEmpty(), "no weekday may remain selected");
+    CHECK(3411, !save_action->property("enabled").toBool(), "(a) Save toolbar action must be disabled without a weekday");
+    CHECK(3412, border_width(frame) == 2, "(b) weekday field must be marked");
+    CHECK(3413, banner->isVisible(), "validation message must be shown");
+    CHECK(3414, !banner->property("text").toString().isEmpty(), "validation message must not be empty");
 
     // Case 2: every 0 days.
     combo->setProperty("currentIndex", 2);
     QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 2));
-    wait_ms(150);
-    QQuickItem* interval = item_named(w, "scheduleIntervalSpinBox");
-    QQuickItem* interval_border = item_named(w, "scheduleIntervalInvalidBorder");
-    M3_CHECK2(3420, interval, interval_border, "interval controls missing");
+    wait_until([&] {
+        QQuickItem* iv = lookup(w, "scheduleIntervalSpinBox");
+        return iv && iv->isVisible();
+    }, 2000);
+    QQuickItem* interval = lookup(w, "scheduleIntervalSpinBox");
+    QQuickItem* interval_border = lookup(w, "scheduleIntervalInvalidBorder");
+    CHECK2(3420, interval, interval_border, "interval controls missing");
     // AC-M6-34-3 (a): the field starts at core's default and ends where core's range ends.
-    M3_CHECK(3426, interval->property("value").toInt() == 3, "«every n days» starts with core's default");
-    M3_CHECK(3427, interval->property("to").toInt() == 365, "the interval field ends at core's range end");
+    CHECK(3426, interval->property("value").toInt() == 3, "«every n days» starts with core's default");
+    CHECK(3427, interval->property("to").toInt() == 365, "the interval field ends at core's range end");
     interval->setProperty("value", 0);
-    wait_ms(200);
-    M3_CHECK(3421, !save_btn->isEnabled(), "(a) Save button must be disabled for «every 0 days»");
-    M3_CHECK(3422, !save_action->property("enabled").toBool(), "(a) Save toolbar action must be disabled for «every 0 days»");
-    M3_CHECK(3423, interval_border->isVisible(), "(b) interval field must be marked (visible)");
-    M3_CHECK(3424, border_width(interval_border) == 2, "(b) interval marking must be a 2px border");
-    M3_CHECK(3425, banner->isVisible(), "validation message must be shown for interval 0");
-    M3_CHECK_EQ(3428, banner->property("text").toString(),
-        loc(c.lang, "Interval must be between 2 and 365 days.", "Das Intervall muss zwischen 2 und 365 Tagen liegen."),
-        "AC-M6-34-3 (a): the message names core's range");
+    CHECK(3421, wait_until([&] { return !save_btn->isEnabled(); }, 1000), "(a) Save button must be disabled for «every 0 days»");
+    CHECK(3422, !save_action->property("enabled").toBool(), "(a) Save toolbar action must be disabled for «every 0 days»");
+    CHECK(3423, interval_border->isVisible(), "(b) interval field must be marked (visible)");
+    CHECK(3424, border_width(interval_border) == 2, "(b) interval marking must be a 2px border");
+    CHECK(3425, banner->isVisible(), "validation message must be shown for interval 0");
+    CHECK_EQ(3428, banner->property("text").toString(),
+             loc(c.lang, "Interval must be between 2 and 365 days.", "Das Intervall muss zwischen 2 und 365 Tagen liegen."),
+             "AC-M6-34-3 (a): the message names core's range");
 
     // The start date is chosen with the date picker (primary control), Escape closes it.
-    QQuickItem* picker = item_named(w, "scheduleStartDatePickerButton");
-    M3_CHECK2(3430, picker, click_ui_item(w, picker, "scheduleStartDatePickerButton"), "date picker button failed to click");
-    QObject* popup = object_named(w, "scheduleStartDatePopup");
-    M3_CHECK(3431, wait_until([&] { return is_open(popup); }, 2000), "date picker popup did not open");
+    QQuickItem* picker = lookup(w, "scheduleStartDatePickerButton");
+    CHECK2(3430, picker, click_ui_item(w, picker, "scheduleStartDatePickerButton"), "date picker button failed to click");
+    QObject* popup = lookup<QObject>(w, "scheduleStartDatePopup");
+    CHECK(3431, wait_until([&] { return is_open(popup); }, 2000), "date picker popup did not open");
     send_key(w, Qt::Key_Escape);
-    M3_CHECK(3432, wait_until([&] { return !is_open(popup); }, 2000), "date picker popup did not close on Escape");
+    CHECK(3432, wait_until([&] { return !is_open(popup); }, 2000), "date picker popup did not close on Escape");
 
     // Valid again: AC-M3-14-6 keyboard reachability and accessible names (schedule editor).
     interval->setProperty("value", 4);
-    wait_ms(200);
-    M3_CHECK(3433, save_btn->isEnabled(), "Save must be enabled again for interval 4");
-    M3_CHECK(3434, page->property("previewSlots").toList().size() == 3, "3 preview slots expected");
+    CHECK(3433, wait_until([&] { return save_btn->isEnabled(); }, 1000), "Save must be enabled again for interval 4");
+    CHECK(3434, page->property("previewSlots").toList().size() == 3, "3 preview slots expected");
     const QStringList controls {
         QStringLiteral("scheduleFrequencyCombo"),
         QStringLiteral("scheduleIntervalSpinBox"),
@@ -210,36 +213,42 @@ int scenario_schedule_validation(const Ctx& c) {
         QStringLiteral("saveScheduleActionButton"),
     };
     const QString unnamed = first_unnamed(w, controls);
-    M3_CHECK(3435, unnamed.isEmpty(), qPrintable(QStringLiteral("(b) control without Accessible.name: ") + unnamed));
+    CHECK(3435, unnamed.isEmpty(), qPrintable(QStringLiteral("(b) control without Accessible.name: ") + unnamed));
     combo->forceActiveFocus(Qt::TabFocusReason);
     QCoreApplication::processEvents();
     const QStringList missing = tab_missing(w, controls, 60);
-    M3_CHECK(3436, missing.isEmpty(), qPrintable(QStringLiteral("(a) not reachable by keyboard: ") + missing.join(QLatin1Char(','))));
-    M3_CHECK(3437, save_screenshot(w, c.out_path), "screenshot failed");
-    return 0;
+    CHECK(3436, missing.isEmpty(), qPrintable(QStringLiteral("(a) not reachable by keyboard: ") + missing.join(QLatin1Char(','))));
+    return shot(w, c.out_path, 3437);
 }
 
 // Leaves the schedule editor through `navigate` while it is dirty; asserts the prompt opens,
 // the editor is kept, then cancels.
-int guarded_navigation(const Ctx& c, const char* what, int base, const std::function<void()>& navigate) {
+struct GuardCodes {
+    int c_open;
+    int c_btns;
+    int c_save;
+    int c_discard;
+    int c_cancel_btn;
+    int c_cancel_close;
+    int c_kept;
+    int c_dirty;
+    int c_tab;
+};
+
+int guarded_navigation(const Ctx& c, const char* what, GuardCodes gc, const std::function<void()>& navigate) {
     QQuickWindow* w = c.window;
-    QObject* dialog = object_named(w, "unsavedTabSwitchDialog");
+    QObject* dialog = lookup<QObject>(w, "unsavedTabSwitchDialog");
     const int tab_before = w->property("activeTab").toInt();
     navigate();
-    const int open_rc = check_unsaved_dialog_open(c, dialog, base);
-    if (open_rc != 0) {
-        std::fprintf(stderr, "navigation path: %s\n", what);
-        return open_rc;
-    }
-    const int cancel_rc = cancel_unsaved_dialog(dialog, base + 4);
-    if (cancel_rc != 0) {
-        return cancel_rc;
-    }
+    CHECK_RC(check_unsaved_dialog_open(c, dialog, gc.c_open, gc.c_btns, gc.c_save, gc.c_discard));
+    (void)what;
+    CHECK_RC(cancel_unsaved_dialog(dialog, gc.c_cancel_btn, gc.c_cancel_close));
+    // quiet window: verify Cancel did not close the dirty editor
     wait_ms(150);
-    QQuickItem* page = item_named(w, "backupScheduleEditPage");
-    M3_CHECK(base + 6, page != nullptr, "dirty editor must stay open after Cancel");
-    M3_CHECK(base + 7, page->property("dirty").toBool(), "edits must be kept after Cancel");
-    M3_CHECK(base + 8, w->property("activeTab").toInt() == tab_before, "active tab must not change");
+    QQuickItem* page = lookup(w, "backupScheduleEditPage");
+    CHECK(gc.c_kept, page != nullptr, "dirty editor must stay open after Cancel");
+    CHECK(gc.c_dirty, page->property("dirty").toBool(), "edits must be kept after Cancel");
+    CHECK(gc.c_tab, w->property("activeTab").toInt() == tab_before, "active tab must not change");
     return 0;
 }
 
@@ -248,100 +257,93 @@ int scenario_schedule_unsaved(const Ctx& c) {
     QQuickWindow* w = c.window;
     const QString bid = backup_id_at(w, 0);
     const QString did = destination_id_at(w, 0);
-    M3_CHECK2(3501, !bid.isEmpty(), !did.isEmpty(), "backup/destination missing");
-    M3_CHECK(4103, open_backup_detail(w, bid), "backupDetailPage did not open");
+    CHECK2(3501, !bid.isEmpty(), !did.isEmpty(), "backup/destination missing");
+    CHECK(4103, open_backup_detail(w, bid), "backupDetailPage did not open");
     QQuickItem* page = open_editor(w, "editScheduleRow", "backupScheduleEditPage");
-    M3_CHECK(3502, page != nullptr, "backupScheduleEditPage did not open");
-    QQuickItem* combo = item_named(w, "scheduleFrequencyCombo");
+    CHECK(3502, page != nullptr, "backupScheduleEditPage did not open");
+    QQuickItem* combo = lookup(w, "scheduleFrequencyCombo");
     QQuickItem* interval = nullptr;
     const QByteArray before = read_config_bytes();
-    M3_CHECK(3503, !before.isEmpty(), "config.toml must exist");
+    CHECK(3503, !before.isEmpty(), "config.toml must exist");
 
     combo->setProperty("currentIndex", 2);
     QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 2));
-    wait_ms(150);
-    interval = item_named(w, "scheduleIntervalSpinBox");
-    M3_CHECK(3504, interval != nullptr, "interval spin box missing");
+    wait_until([&] { return lookup(w, "scheduleIntervalSpinBox") != nullptr; }, 2000);
+    interval = lookup(w, "scheduleIntervalSpinBox");
+    CHECK(3504, interval != nullptr, "interval spin box missing");
     interval->setProperty("value", 4);
-    wait_ms(200);
-    M3_CHECK(3505, page->property("dirty").toBool(), "editor must be dirty after editing");
+    CHECK(3505, wait_until([&] { return page->property("dirty").toBool(); }, 1000), "editor must be dirty after editing");
     // AC-M3-14-8 (d): config.toml is unchanged before [Save]; the draft lives only in the GUI.
-    M3_CHECK(3506, read_config_bytes() == before, "(d) config.toml must be unchanged before Save");
+    CHECK(3506, read_config_bytes() == before, "(d) config.toml must be unchanged before Save");
 
     // AC-M3-14-9 (a): every way of leaving the dirty editor asks first.
-    int rc = guarded_navigation(c, "switchTab", 3510, [&] { QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 0)); });
-    if (rc != 0) {
-        return rc;
-    }
-    rc = guarded_navigation(c, "settings row", 3520, [&] {
+    CHECK_RC(guarded_navigation(c, "switchTab", { 3510, 3511, 3512, 3513, 3514, 3515, 3516, 3517, 3518 },
+        [&] { QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 0)); }));
+    CHECK_RC(guarded_navigation(c, "settings row", { 3520, 3521, 3522, 3523, 3524, 3525, 3526, 3590, 3591 }, [&] {
         QQuickItem* row = find_visual_item(w, QStringLiteral("editConditionsRow"));
         click_ui_item(w, row, "editConditionsRow");
-    });
-    if (rc != 0) {
-        return rc;
-    }
+    }));
+    // quiet window: verify editConditionsRow did not push onto pageStack
     wait_ms(200);
     {
         QObject* stack = qvariant_cast<QObject*>(w->property("pageStack"));
-        M3_CHECK(3527, stack != nullptr, "pageStack missing");
+        CHECK(3527, stack != nullptr, "pageStack missing");
         QObject* last = qvariant_cast<QObject*>(stack->property("lastItem"));
-        M3_CHECK(3528, last != nullptr, "pageStack has no last page");
-        M3_CHECK_EQ(3529, last->objectName(), QStringLiteral("backupScheduleEditPage"), "last page (conditions editor must not be pushed)");
+        CHECK(3528, last != nullptr, "pageStack has no last page");
+        CHECK_EQ(3529, last->objectName(), QStringLiteral("backupScheduleEditPage"), "last page (conditions editor must not be pushed)");
     }
-    rc = guarded_navigation(c, "openBackupDetailById", 3530, [&] { QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, bid)); });
-    if (rc != 0) {
-        return rc;
-    }
-    rc = guarded_navigation(c, "openDestinationDetailById", 3540, [&] { QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, did)); });
-    if (rc != 0) {
-        return rc;
-    }
-    rc = guarded_navigation(c, "openRunDetailById", 3550, [&] { QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, QStringLiteral("none"))); });
-    if (rc != 0) {
-        return rc;
-    }
+    CHECK_RC(guarded_navigation(c, "openBackupDetailById", { 3530, 3531, 3532, 3533, 3534, 3535, 3536, 3537, 3538 },
+        [&] { QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, bid)); }));
+    CHECK_RC(guarded_navigation(c, "openDestinationDetailById", { 3540, 3541, 3542, 3543, 3544, 3545, 3546, 3547, 3548 },
+        [&] { QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, did)); }));
+    CHECK_RC(guarded_navigation(c, "openRunDetailById", { 3550, 3551, 3552, 3553, 3554, 3555, 3556, 3557, 3558 },
+        [&] { QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, QStringLiteral("none"))); }));
 
     // Failed Save (invalid input) keeps the editor, clears the pending navigation.
     interval->setProperty("value", 0);
-    wait_ms(200);
-    QObject* dialog = object_named(w, "unsavedTabSwitchDialog");
+    wait_until([&] {
+        QQuickItem* b = lookup(w, "scheduleValidationBanner");
+        return b && b->isVisible();
+    }, 1000);
+    QObject* dialog = lookup<QObject>(w, "unsavedTabSwitchDialog");
     QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 0));
-    M3_CHECK(3560, wait_until([&] { return is_open(dialog); }, 3000), "prompt must open for invalid dirty editor");
+    CHECK(3560, wait_until([&] { return is_open(dialog); }, 3000), "prompt must open for invalid dirty editor");
     QMetaObject::invokeMethod(dialog_action(dialog, "unsavedSaveAction"), "trigger");
+    // quiet window: verify failed Save did not close the editor
     wait_ms(300);
-    M3_CHECK(3561, item_named(w, "backupScheduleEditPage") != nullptr, "failed Save must keep the editor open");
-    M3_CHECK(3562, w->property("activeTab").toInt() == 1, "failed Save must not switch tabs");
-    M3_CHECK(3563, w->property("pendingNavAction").isNull(), "failed Save must clear the pending navigation");
-    QObject* overview_tab = object_named(w, "overviewTabAction");
-    QObject* backups_tab = object_named(w, "backupsTabAction");
-    M3_CHECK2(3564, overview_tab, backups_tab, "tab actions missing");
-    M3_CHECK(3565, backups_tab->property("checked").toBool(), "tab bar must show the Backups tab as checked");
-    M3_CHECK(3566, !overview_tab->property("checked").toBool(), "tab bar must not show the Overview tab as checked");
+    CHECK(3561, lookup(w, "backupScheduleEditPage") != nullptr, "failed Save must keep the editor open");
+    CHECK(3562, w->property("activeTab").toInt() == 1, "failed Save must not switch tabs");
+    CHECK(3563, w->property("pendingNavAction").isNull(), "failed Save must clear the pending navigation");
+    QObject* overview_tab = lookup<QObject>(w, "overviewTabAction");
+    QObject* backups_tab = lookup<QObject>(w, "backupsTabAction");
+    CHECK2(3564, overview_tab, backups_tab, "tab actions missing");
+    CHECK(3565, backups_tab->property("checked").toBool(), "tab bar must show the Backups tab as checked");
+    CHECK(3566, !overview_tab->property("checked").toBool(), "tab bar must not show the Overview tab as checked");
 
     // (b) [Discard] leaves config.toml byte-identical.
     interval->setProperty("value", 4);
-    wait_ms(200);
+    wait_until([&] { return page->property("dirty").toBool(); }, 1000);
     QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 0));
-    M3_CHECK(3570, wait_until([&] { return is_open(dialog); }, 3000), "prompt must open before discarding");
+    CHECK(3570, wait_until([&] { return is_open(dialog); }, 3000), "prompt must open before discarding");
     QMetaObject::invokeMethod(dialog_action(dialog, "unsavedDiscardAction"), "trigger");
-    M3_CHECK(3571, wait_until([&] { return w->property("activeTab").toInt() == 0; }, 3000), "Discard must continue to the Overview");
-    M3_CHECK(3572, read_config_bytes() == before, "(b) Discard must leave config.toml byte-identical");
+    CHECK(3571, wait_until([&] { return w->property("activeTab").toInt() == 0 && is_closed(dialog); }, 3000),
+          "Discard must continue to the Overview");
+    CHECK(3572, read_config_bytes() == before, "(b) Discard must leave config.toml byte-identical");
 
     // [Save] persists (checked on the test side): every 4 days.
-    M3_CHECK(4104, open_backup_detail(w, bid), "backupDetailPage did not open");
+    CHECK(4104, open_backup_detail(w, bid), "backupDetailPage did not open");
     page = open_editor(w, "editScheduleRow", "backupScheduleEditPage");
-    M3_CHECK(3580, page != nullptr, "schedule editor did not reopen");
-    combo = item_named(w, "scheduleFrequencyCombo");
+    CHECK(3580, page != nullptr, "schedule editor did not reopen");
+    combo = lookup(w, "scheduleFrequencyCombo");
     combo->setProperty("currentIndex", 2);
     QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 2));
-    wait_ms(150);
-    item_named(w, "scheduleIntervalSpinBox")->setProperty("value", 4);
-    wait_ms(200);
-    QQuickItem* save_btn = item_named(w, "saveScheduleActionButton");
-    M3_CHECK2(3581, save_btn, click_ui_item(w, save_btn, "saveScheduleActionButton"), "failed to click Save");
-    M3_CHECK(3582, wait_until([&] { return read_config_bytes() != before; }, 5000), "Save must write config.toml");
-    M3_CHECK(3583, save_screenshot(w, c.out_path), "screenshot failed");
-    return 0;
+    wait_until([&] { return lookup(w, "scheduleIntervalSpinBox") != nullptr; }, 2000);
+    lookup(w, "scheduleIntervalSpinBox")->setProperty("value", 4);
+    wait_until([&] { return page->property("dirty").toBool(); }, 1000);
+    QQuickItem* save_btn = lookup(w, "saveScheduleActionButton");
+    CHECK2(3581, save_btn, click_ui_item(w, save_btn, "saveScheduleActionButton"), "failed to click Save");
+    CHECK(3582, wait_until([&] { return read_config_bytes() != before; }, 5000), "Save must write config.toml");
+    return shot(w, c.out_path, 3583);
 }
 
 const QStringList kConditionControls {
@@ -360,47 +362,52 @@ const QStringList kConditionControls {
 int scenario_conditions_defaults(const Ctx& c) {
     QQuickWindow* w = c.window;
     const QString bid = backup_id_at(w, 0);
-    M3_CHECK(3601, !bid.isEmpty(), "no backup found");
-    M3_CHECK(4105, open_backup_detail(w, bid), "backupDetailPage did not open");
+    CHECK(3601, !bid.isEmpty(), "no backup found");
+    CHECK(4105, open_backup_detail(w, bid), "backupDetailPage did not open");
     QQuickItem* page = open_editor(w, "editConditionsRow", "backupConditionsEditPage");
-    M3_CHECK(3602, page != nullptr, "backupConditionsEditPage did not open");
+    CHECK(3602, page != nullptr, "backupConditionsEditPage did not open");
     // The known networks arrive from the daemon after the editor opened; the layout places
     // their rows in a later pass.
-    wait_until([&] { return item_named(w, "knownNetworkCheck_HomeWifi") != nullptr; }, 10000);
-    wait_ms(100);
-    QQuickItem* ac = item_named(w, "requireAcCheck");
-    QQuickItem* net = item_named(w, "requireNetworkCheck");
-    QQuickItem* metered = item_named(w, "skipMeteredCheck");
-    QQuickItem* home = item_named(w, "knownNetworkCheck_HomeWifi");
-    M3_CHECK4(3603, ac, net, metered, home, "conditions controls missing");
+    wait_until([&] {
+        QQuickItem* shown = lookup(w, "knownNetworkCheck_HomeWifi");
+        return shown && shown->isVisible() && shown->width() > 0.0;
+    }, 10000);
+    QQuickItem* ac = lookup(w, "requireAcCheck");
+    QQuickItem* net = lookup(w, "requireNetworkCheck");
+    QQuickItem* metered = lookup(w, "skipMeteredCheck");
+    QQuickItem* home = lookup(w, "knownNetworkCheck_HomeWifi");
+    CHECK4(3603, ac, net, metered, home, "conditions controls missing");
 
     // (a) defaults: only on AC power + only with network
-    M3_CHECK(3604, ac->property("checked").toBool(), "(a) «only on AC power» must be active");
-    M3_CHECK(3605, net->property("checked").toBool(), "(a) «only with network» must be active");
-    M3_CHECK(3606, !metered->property("checked").toBool(), "metered option must start unchecked");
-    M3_CHECK(3607, !page->property("dirty").toBool(), "untouched editor must not be dirty");
-    M3_CHECK(3608, save_screenshot(w, c.out_path), "screenshot failed");
+    CHECK(3604, ac->property("checked").toBool(), "(a) «only on AC power» must be active");
+    CHECK(3605, net->property("checked").toBool(), "(a) «only with network» must be active");
+    CHECK(3606, !metered->property("checked").toBool(), "metered option must start unchecked");
+    CHECK(3607, !page->property("dirty").toBool(), "untouched editor must not be dirty");
+    CHECK_RC(shot(w, c.out_path, 3608));
 
     // (b) selectable: «not on metered connection» and «only in network …» (known connections)
-    M3_CHECK(3610, metered->isEnabled(), "(b) metered option must be selectable");
-    M3_CHECK(3611, click_ui_item(w, metered, "skipMeteredCheck"), "failed to click metered option");
-    M3_CHECK(3612, metered->property("checked").toBool(), "(b) metered option must become checked");
-    M3_CHECK(3613, item_named(w, "knownNetworkCheck_OfficeWifi") != nullptr, "(b) known connection OfficeWifi must be offered");
-    M3_CHECK(3614, home->isEnabled(), "(b) known network option must be selectable");
-    M3_CHECK(3615, click_ui_item(w, home, "knownNetworkCheck_HomeWifi"), "failed to click HomeWifi");
-    M3_CHECK(3616, home->property("checked").toBool(), "(b) HomeWifi must become checked");
-    M3_CHECK_EQ(3617, accessible_name(home), loc(c.lang, "Allow network HomeWifi", "Netzwerk HomeWifi erlauben"), "known network accessible name");
+    CHECK(3610, metered->isEnabled(), "(b) metered option must be selectable");
+    CHECK(3611, click_ui_item(w, metered, "skipMeteredCheck"), "failed to click metered option");
+    CHECK(3612, metered->property("checked").toBool(), "(b) metered option must become checked");
+    CHECK(3613, lookup(w, "knownNetworkCheck_OfficeWifi") != nullptr, "(b) known connection OfficeWifi must be offered");
+    CHECK(3614, home->isEnabled(), "(b) known network option must be selectable");
+    CHECK(3615, click_ui_item(w, home, "knownNetworkCheck_HomeWifi"), "failed to click HomeWifi");
+    CHECK(3616, home->property("checked").toBool(), "(b) HomeWifi must become checked");
+    CHECK_EQ(3617, accessible_name(home), loc(c.lang, "Allow network HomeWifi", "Netzwerk HomeWifi erlauben"), "known network accessible name");
 
     // AC-M3-14-6: accessible names + keyboard reachability
     const QString unnamed = first_unnamed(w, kConditionControls);
-    M3_CHECK(3620, unnamed.isEmpty(), qPrintable(QStringLiteral("(b) control without Accessible.name: ") + unnamed));
+    CHECK(3620, unnamed.isEmpty(), qPrintable(QStringLiteral("(b) control without Accessible.name: ") + unnamed));
     // «Add» is only enabled (and focusable) once an SSID has been typed.
-    item_named(w, "newNetworkField")->setProperty("text", QStringLiteral("GuestWifi"));
-    wait_ms(100);
+    lookup(w, "newNetworkField")->setProperty("text", QStringLiteral("GuestWifi"));
+    wait_until([&] {
+        QQuickItem* add_btn = lookup(w, "addNetworkButton");
+        return add_btn && add_btn->isEnabled();
+    }, 1000);
     ac->forceActiveFocus(Qt::TabFocusReason);
     QCoreApplication::processEvents();
     const QStringList missing = tab_missing(w, kConditionControls, 60);
-    M3_CHECK(3621, missing.isEmpty(), qPrintable(QStringLiteral("(a) not reachable by keyboard: ") + missing.join(QLatin1Char(','))));
+    CHECK(3621, missing.isEmpty(), qPrintable(QStringLiteral("(a) not reachable by keyboard: ") + missing.join(QLatin1Char(','))));
     return 0;
 }
 
@@ -409,139 +416,133 @@ int scenario_conditions_defaults(const Ctx& c) {
 int scenario_conditions_local(const Ctx& c) {
     QQuickWindow* w = c.window;
     const QString bid = backup_id_at(w, 0);
-    M3_CHECK(3780, !bid.isEmpty(), "no backup found");
-    M3_CHECK(4106, open_backup_detail(w, bid), "backupDetailPage did not open");
+    CHECK(3780, !bid.isEmpty(), "no backup found");
+    CHECK(4106, open_backup_detail(w, bid), "backupDetailPage did not open");
     QQuickItem* page = open_editor(w, "editConditionsRow", "backupConditionsEditPage");
-    M3_CHECK(3781, page != nullptr, "backupConditionsEditPage did not open");
-    QQuickItem* hint = item_named(w, "localDestinationNetworkHint");
-    QQuickItem* net = item_named(w, "requireNetworkCheck");
-    QQuickItem* metered = item_named(w, "skipMeteredCheck");
-    M3_CHECK2(3782, hint, hint->isVisible(), "(a) local destination hint must be visible");
-    M3_CHECK4(3783, net, !net->isVisible(), metered, !metered->isVisible(), "(b) network conditions must be hidden");
-    M3_CHECK(3784, !page->property("dirty").toBool(), "(c) untouched editor must not be dirty");
-    M3_CHECK(3785, save_screenshot(w, c.out_path), "screenshot failed");
-    return 0;
+    CHECK(3781, page != nullptr, "backupConditionsEditPage did not open");
+    QQuickItem* hint = lookup(w, "localDestinationNetworkHint");
+    QQuickItem* net = lookup(w, "requireNetworkCheck");
+    QQuickItem* metered = lookup(w, "skipMeteredCheck");
+    CHECK2(3782, hint, hint->isVisible(), "(a) local destination hint must be visible");
+    CHECK4(3783, net, !net->isVisible(), metered, !metered->isVisible(), "(b) network conditions must be hidden");
+    CHECK(3784, !page->property("dirty").toBool(), "(c) untouched editor must not be dirty");
+    return shot(w, c.out_path, 3785);
 }
 
 int scenario_conditions_unsaved(const Ctx& c) {
     QQuickWindow* w = c.window;
     const QString bid = backup_id_at(w, 0);
-    M3_CHECK(3701, !bid.isEmpty(), "no backup found");
+    CHECK(3701, !bid.isEmpty(), "no backup found");
     const QByteArray before = read_config_bytes();
-    M3_CHECK(4107, open_backup_detail(w, bid), "backupDetailPage did not open");
+    CHECK(4107, open_backup_detail(w, bid), "backupDetailPage did not open");
     QQuickItem* page = open_editor(w, "editConditionsRow", "backupConditionsEditPage");
-    M3_CHECK(3702, page != nullptr, "backupConditionsEditPage did not open");
-    QQuickItem* metered = item_named(w, "skipMeteredCheck");
-    M3_CHECK(3703, click_ui_item(w, metered, "skipMeteredCheck"), "failed to click metered option");
-    wait_ms(150);
-    M3_CHECK(3704, page->property("dirty").toBool(), "editor must be dirty");
-    M3_CHECK(3705, read_config_bytes() == before, "config.toml must be unchanged before Save");
+    CHECK(3702, page != nullptr, "backupConditionsEditPage did not open");
+    QQuickItem* metered = lookup(w, "skipMeteredCheck");
+    CHECK(3703, click_ui_item(w, metered, "skipMeteredCheck"), "failed to click metered option");
+    CHECK(3704, wait_until([&] { return page->property("dirty").toBool(); }, 1000), "editor must be dirty");
+    CHECK(3705, read_config_bytes() == before, "config.toml must be unchanged before Save");
 
-    QObject* dialog = object_named(w, "unsavedTabSwitchDialog");
+    QObject* dialog = lookup<QObject>(w, "unsavedTabSwitchDialog");
     QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 0));
-    int rc = check_unsaved_dialog_open(c, dialog, 3710);
-    if (rc != 0) {
-        return rc;
-    }
-    rc = cancel_unsaved_dialog(dialog, 3720);
-    if (rc != 0) {
-        return rc;
-    }
-    M3_CHECK(3722, item_named(w, "backupConditionsEditPage") != nullptr, "editor must stay after Cancel");
-    M3_CHECK(3723, page->property("dirty").toBool(), "edits must be kept after Cancel");
+    CHECK_RC(check_unsaved_dialog_open(c, dialog, 3710, 3711, 3712, 3713));
+    CHECK_RC(cancel_unsaved_dialog(dialog, 3720, 3721));
+    CHECK(3722, lookup(w, "backupConditionsEditPage") != nullptr, "editor must stay after Cancel");
+    CHECK(3723, page->property("dirty").toBool(), "edits must be kept after Cancel");
 
     QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 0));
-    M3_CHECK(3730, wait_until([&] { return is_open(dialog); }, 3000), "prompt must open again");
+    CHECK(3730, wait_until([&] { return is_open(dialog); }, 3000), "prompt must open again");
     QMetaObject::invokeMethod(dialog_action(dialog, "unsavedDiscardAction"), "trigger");
-    M3_CHECK(3731, wait_until([&] { return w->property("activeTab").toInt() == 0; }, 3000), "Discard must continue to the Overview");
-    M3_CHECK(3732, read_config_bytes() == before, "(b) Discard must leave config.toml byte-identical");
+    CHECK(3731, wait_until([&] { return w->property("activeTab").toInt() == 0 && is_closed(dialog); }, 3000),
+          "Discard must continue to the Overview");
+    CHECK(3732, read_config_bytes() == before, "(b) Discard must leave config.toml byte-identical");
 
     // The editor's own prompt (back/close) offers the same localized buttons.
-    M3_CHECK(4108, open_backup_detail(w, bid), "backupDetailPage did not open");
+    CHECK(4108, open_backup_detail(w, bid), "backupDetailPage did not open");
     page = open_editor(w, "editConditionsRow", "backupConditionsEditPage");
-    M3_CHECK(3740, page != nullptr, "conditions editor did not reopen");
-    metered = item_named(w, "skipMeteredCheck");
-    M3_CHECK(3741, click_ui_item(w, metered, "skipMeteredCheck"), "failed to click metered option");
+    CHECK(3740, page != nullptr, "conditions editor did not reopen");
+    metered = lookup(w, "skipMeteredCheck");
+    CHECK(3741, click_ui_item(w, metered, "skipMeteredCheck"), "failed to click metered option");
     // The known networks arrive from the daemon after the editor opened; the layout places
     // their rows in a later pass.
-    wait_until([&] { return item_named(w, "knownNetworkCheck_HomeWifi") != nullptr; }, 10000);
-    wait_ms(100);
-    QQuickItem* home = item_named(w, "knownNetworkCheck_HomeWifi");
-    M3_CHECK(3742, click_ui_item(w, home, "knownNetworkCheck_HomeWifi"), "failed to click HomeWifi");
-    wait_ms(150);
-    QQuickItem* close_btn = item_named(w, "closeConditionsActionButton");
-    M3_CHECK2(3743, close_btn, click_ui_item(w, close_btn, "closeConditionsActionButton"), "failed to click Cancel button");
-    QObject* own = object_named(w, "unsavedConditionsDialog");
-    rc = check_unsaved_dialog_open(c, own, 3750);
-    if (rc != 0) {
-        return rc;
-    }
-    rc = cancel_unsaved_dialog(own, 3760);
-    if (rc != 0) {
-        return rc;
-    }
-    M3_CHECK(3762, page->property("dirty").toBool(), "edits must survive Cancel of the editor prompt");
+    wait_until([&] {
+        QQuickItem* shown = lookup(w, "knownNetworkCheck_HomeWifi");
+        return shown && shown->isVisible() && shown->width() > 0.0;
+    }, 10000);
+    QQuickItem* home = lookup(w, "knownNetworkCheck_HomeWifi");
+    CHECK(3742, click_ui_item(w, home, "knownNetworkCheck_HomeWifi"), "failed to click HomeWifi");
+    wait_until([&] { return home->property("checked").toBool(); }, 1000);
+    QQuickItem* close_btn = lookup(w, "closeConditionsActionButton");
+    CHECK2(3743, close_btn, click_ui_item(w, close_btn, "closeConditionsActionButton"), "failed to click Cancel button");
+    QObject* own = lookup<QObject>(w, "unsavedConditionsDialog");
+    CHECK_RC(check_unsaved_dialog_open(c, own, 3750, 3751, 3752, 3753));
+    CHECK_RC(cancel_unsaved_dialog(own, 3760, 3761));
+    CHECK(3762, page->property("dirty").toBool(), "edits must survive Cancel of the editor prompt");
     // [Save] persists (checked on the test side).
-    QQuickItem* save_btn = item_named(w, "saveConditionsActionButton");
-    M3_CHECK2(3763, save_btn, click_ui_item(w, save_btn, "saveConditionsActionButton"), "failed to click Save");
-    M3_CHECK(3764, wait_until([&] { return read_config_bytes() != before; }, 5000), "Save must write config.toml");
-    M3_CHECK(3765, save_screenshot(w, c.out_path), "screenshot failed");
-    return 0;
+    QQuickItem* save_btn = lookup(w, "saveConditionsActionButton");
+    CHECK2(3763, save_btn, click_ui_item(w, save_btn, "saveConditionsActionButton"), "failed to click Save");
+    CHECK(3764, wait_until([&] { return read_config_bytes() != before; }, 5000), "Save must write config.toml");
+    return shot(w, c.out_path, 3765);
 }
 
 // AC-M3-14-4 (per backup) and AC-M3-14-6 (pause menu as keyboard-only editor).
 int scenario_pause_menu(const Ctx& c) {
     QQuickWindow* w = c.window;
     const QString bid = backup_id_at(w, 0);
-    M3_CHECK(3801, !bid.isEmpty(), "no backup found");
-    M3_CHECK(4109, open_backup_detail(w, bid), "backupDetailPage did not open");
+    CHECK(3801, !bid.isEmpty(), "no backup found");
+    CHECK(4109, open_backup_detail(w, bid), "backupDetailPage did not open");
 
-    struct Entry { const char* object; const char* en; const char* de; };
+    struct Entry { const char* object; const char* en; const char* de; int c_null; int c_txt; int c_acc; };
     const Entry entries[] = {
-        { "pauseBackup1hItem", "1 Hour", "1 Stunde" },
-        { "pauseBackup3hItem", "3 Hours", "3 Stunden" },
-        { "pauseBackupTomorrowItem", "Until Tomorrow", "Bis morgen" },
-        { "pauseBackupIndefiniteItem", "Until I Resume", "Bis ich fortsetze" },
+        { "pauseBackup1hItem", "1 Hour", "1 Stunde", 3810, 3811, 3812 },
+        { "pauseBackup3hItem", "3 Hours", "3 Stunden", 3813, 3814, 3815 },
+        { "pauseBackupTomorrowItem", "Until Tomorrow", "Bis morgen", 3816, 3817, 3818 },
+        { "pauseBackupIndefiniteItem", "Until I Resume", "Bis ich fortsetze", 3819, 3820, 3821 },
     };
-    int code = 3810;
     for (const Entry& e : entries) {
-        QObject* item = object_named(w, e.object);
-        M3_CHECK(code, item != nullptr, "per-backup pause menu item missing");
-        M3_CHECK_EQ(code + 1, item->property("text").toString(), loc(c.lang, e.en, e.de), e.object);
-        M3_CHECK_EQ(code + 2, accessible_name(item), loc(c.lang, e.en, e.de), "pause item accessible name");
-        code += 3;
+        QObject* item = lookup<QObject>(w, e.object);
+        CHECK(e.c_null, item != nullptr, "per-backup pause menu item missing");
+        CHECK_EQ(e.c_txt, item->property("text").toString(), loc(c.lang, e.en, e.de), e.object);
+        CHECK_EQ(e.c_acc, accessible_name(item), loc(c.lang, e.en, e.de), "pause item accessible name");
     }
 
-    QObject* pause_act = object_named(w, "backupDetailPauseAction");
-    M3_CHECK(3830, pause_act != nullptr, "backupDetailPauseAction missing");
-    M3_CHECK_EQ(3831, pause_act->property("text").toString(), loc(c.lang, "Pause…", "Pausieren…"), "pause action text");
+    QObject* pause_act = lookup<QObject>(w, "backupDetailPauseAction");
+    CHECK(3830, pause_act != nullptr, "backupDetailPauseAction missing");
+    CHECK_EQ(3831, pause_act->property("text").toString(), loc(c.lang, "Pause…", "Pausieren…"), "pause action text");
     QMetaObject::invokeMethod(pause_act, "trigger");
-    QObject* menu = object_named(w, "backupPauseMenu");
-    M3_CHECK(3832, wait_until([&] { return is_open(menu); }, 2000), "pause menu did not open");
-    M3_CHECK(3833, save_screenshot(w, c.out_path), "screenshot failed");
+    QObject* menu = lookup<QObject>(w, "backupPauseMenu");
+    CHECK(3832, wait_until([&] { return is_open(menu); }, 2000), "pause menu did not open");
+    CHECK_RC(shot(w, c.out_path, 3833));
 
     // Keyboard only: arrow keys walk through the four choices in visual order.
-    const char* order[] = { "pauseBackup1hItem", "pauseBackup3hItem", "pauseBackupTomorrowItem", "pauseBackupIndefiniteItem" };
-    code = 3840;
+    struct Step { const char* name; int c_null; int c_eq; };
+    const Step order[] = {
+        { "pauseBackup1hItem", 3840, 3841 },
+        { "pauseBackup3hItem", 3842, 3843 },
+        { "pauseBackupTomorrowItem", 3844, 3845 },
+        { "pauseBackupIndefiniteItem", 3846, 3847 },
+    };
     bool first = true;
-    for (const char* expected : order) {
+    for (const Step& s : order) {
         if (!first) {
             send_key(w, Qt::Key_Down);
         }
         first = false;
+        wait_until([&] {
+            QQuickItem* f = w->activeFocusItem();
+            return f && f->objectName() == QLatin1String(s.name);
+        }, 500);
         QQuickItem* focus = w->activeFocusItem();
-        M3_CHECK(code, focus != nullptr, "no keyboard focus in the pause menu");
-        M3_CHECK_EQ(code + 1, focus->objectName(), QString::fromLatin1(expected), "focused pause menu item");
-        code += 2;
+        CHECK(s.c_null, focus != nullptr, "no keyboard focus in the pause menu");
+        CHECK_EQ(s.c_eq, focus->objectName(), QString::fromLatin1(s.name), "focused pause menu item");
     }
     send_key(w, Qt::Key_Return);
-    QQuickItem* banner = item_named(w, "backupDetailPausedBanner");
-    M3_CHECK(3850, banner != nullptr, "backupDetailPausedBanner missing");
-    M3_CHECK(3851, wait_until([&] { return banner->isVisible(); }, 3000), "Enter on «Until I Resume» must pause the backup");
-    M3_CHECK_STARTS(3852, banner->property("text").toString(), loc(c.lang, "Paused since ", "Pausiert seit "), "paused banner language");
-    M3_CHECK_EQ(3853, pause_act->property("text").toString(), loc(c.lang, "Resume", "Fortsetzen"), "pause action while paused");
+    QQuickItem* banner = lookup(w, "backupDetailPausedBanner");
+    CHECK(3850, banner != nullptr, "backupDetailPausedBanner missing");
+    CHECK(3851, wait_until([&] { return banner->isVisible(); }, 3000), "Enter on «Until I Resume» must pause the backup");
+    CHECK_STARTS(3852, banner->property("text").toString(), loc(c.lang, "Paused since ", "Pausiert seit "), "paused banner language");
+    CHECK_EQ(3853, pause_act->property("text").toString(), loc(c.lang, "Resume", "Fortsetzen"), "pause action while paused");
     QMetaObject::invokeMethod(pause_act, "trigger");
-    M3_CHECK(3854, wait_until([&] { return !banner->isVisible(); }, 3000), "action must resume the backup");
+    CHECK(3854, wait_until([&] { return !banner->isVisible(); }, 3000), "action must resume the backup");
     return 0;
 }
 
@@ -560,7 +561,8 @@ const QStringList kMaintenanceControls {
 void pick_combo_index(QQuickItem* combo, int index) {
     combo->setProperty("currentIndex", index);
     QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, index));
-    wait_ms(150);
+    wait_until([&] { return combo->property("currentIndex").toInt() == index; }, 500);
+    QCoreApplication::processEvents();
 }
 
 // AC-M3-14-5 (a) and (b), AC-M3-05-7 (a): defaults of the maintenance editor, then the prune
@@ -568,9 +570,9 @@ void pick_combo_index(QQuickItem* combo, int index) {
 int scenario_maintenance_prune_confirm(const Ctx& c) {
     QQuickWindow* w = c.window;
     const QString did = destination_id_at(w, 0);
-    M3_CHECK(3901, !did.isEmpty(), "no destination found");
+    CHECK(3901, !did.isEmpty(), "no destination found");
     QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, did));
-    wait_ms(250);
+    wait_until([&] { return lookup(w, "destinationDetailPage") != nullptr; }, 3000);
 
     // (a) defaults: «Clean up: Sundays 12:00» and «Verify: first Sunday of the month 12:00».
     QString summary;
@@ -581,50 +583,49 @@ int scenario_maintenance_prune_confirm(const Ctx& c) {
         Q_RETURN_ARG(QString, summary),
         Q_ARG(QString, QStringLiteral("{\"prune\":{\"kind\":\"weekly\",\"weekday\":\"sunday\",\"hour\":12,\"minute\":0},\"check\":{\"kind\":\"monthly\",\"nth\":\"first\",\"weekday\":\"sunday\",\"hour\":12,\"minute\":0}}"))
     );
-    M3_CHECK(3902, summary.contains(loc(c.lang, "Clean up: Sundays at 12:00", "Aufräumen: sonntags 12:00")), "(a) clean-up default summary");
-    M3_CHECK(3903, summary.contains(loc(c.lang, "Verify: first Sunday of the month at 12:00", "Prüfen: erster Sonntag im Monat 12:00")),
-        "(a) verify default summary");
+    CHECK(3902, summary.contains(loc(c.lang, "Clean up: Sundays at 12:00", "Aufräumen: sonntags 12:00")), "(a) clean-up default summary");
+    CHECK(3903, summary.contains(loc(c.lang, "Verify: first Sunday of the month at 12:00", "Prüfen: erster Sonntag im Monat 12:00")),
+          "(a) verify default summary");
     QQuickItem* content = w->contentItem();
-    M3_CHECK(3905, has_visible_text(content, loc(c.lang, "Next verify:", "Nächstes Prüfen:")), "detail must show «Next verify:»");
+    CHECK(3905, has_visible_text(content, loc(c.lang, "Next verify:", "Nächstes Prüfen:")), "detail must show «Next verify:»");
     // One backup is named in the singular.
-    M3_CHECK(3940, has_visible_text(content, loc(c.lang, "1 configured backup", "1 konfiguriertes Backup")),
-        "detail must show the singular «1 configured backup»");
-    M3_CHECK(3941, !has_visible_text(content, loc(c.lang, "1 configured backups", "1 konfigurierte Backups")),
-        "detail must not use the plural for one backup");
+    CHECK(3940, has_visible_text(content, loc(c.lang, "1 configured backup", "1 konfiguriertes Backup")),
+          "detail must show the singular «1 configured backup»");
+    CHECK(3941, !has_visible_text(content, loc(c.lang, "1 configured backups", "1 konfigurierte Backups")),
+          "detail must not use the plural for one backup");
 
     QQuickItem* page = open_editor(w, "editMaintenanceRow", "destinationMaintenancePage");
-    M3_CHECK(3906, page != nullptr, "destinationMaintenancePage did not open");
-    M3_CHECK_EQ(3907, spin_text(item_named(w, "pruneHourSpin")), QStringLiteral("12"), "prune hour field");
-    M3_CHECK_EQ(3908, spin_text(item_named(w, "pruneMinuteSpin")), QStringLiteral("00"), "prune minute field is two-digit");
+    CHECK(3906, page != nullptr, "destinationMaintenancePage did not open");
+    CHECK_EQ(3907, spin_text(lookup(w, "pruneHourSpin")), QStringLiteral("12"), "prune hour field");
+    CHECK_EQ(3908, spin_text(lookup(w, "pruneMinuteSpin")), QStringLiteral("00"), "prune minute field is two-digit");
 
-    pick_combo_index(item_named(w, "pruneFrequencyCombo"), 2); // Daily
+    pick_combo_index(lookup(w, "pruneFrequencyCombo"), 2); // Daily
 
     // AC-M3-14-5 (b) / AC-M3-05-7 (a): changing the clean-up schedule asks for confirmation
     // and shows the dry-run preview result before it can be confirmed.
-    QQuickItem* save_btn = item_named(w, "saveMaintenanceActionButton");
-    M3_CHECK2(3911, save_btn, save_btn->isEnabled(), "Save must be enabled after changing the clean-up schedule");
-    M3_CHECK(3912, click_ui_item(w, save_btn, "saveMaintenanceActionButton"), "failed to click Save");
-    QObject* dlg = object_named(w, "pruneConfirmDialog");
-    M3_CHECK(3913, wait_until([&] { return is_open(dlg); }, 3000), "pruneConfirmDialog did not open");
+    QQuickItem* save_btn = lookup(w, "saveMaintenanceActionButton");
+    CHECK2(3911, save_btn, save_btn->isEnabled(), "Save must be enabled after changing the clean-up schedule");
+    CHECK(3912, click_ui_item(w, save_btn, "saveMaintenanceActionButton"), "failed to click Save");
+    QObject* dlg = lookup<QObject>(w, "pruneConfirmDialog");
+    CHECK(3913, wait_until([&] { return is_open(dlg); }, 3000), "pruneConfirmDialog did not open");
     QObject* confirm = dialog_action(dlg, "confirmPruneSaveAction");
-    M3_CHECK(3914, confirm != nullptr, "confirmPruneSaveAction missing");
+    CHECK(3914, confirm != nullptr, "confirmPruneSaveAction missing");
     if (!page->property("previewSettled").toBool()) {
-        M3_CHECK(3915, !confirm->property("enabled").toBool(), "confirmation must stay disabled until the preview loaded");
+        CHECK(3915, !confirm->property("enabled").toBool(), "confirmation must stay disabled until the preview loaded");
     }
-    M3_CHECK(3916, wait_until([&] { return page->property("previewSettled").toBool(); }, 20000), "preview did not load or fail");
-    wait_ms(200);
-    QQuickItem* result = item_named(w, "prunePreviewSummaryLabel");
-    M3_CHECK2(3917, result, result->isVisible(), "(a) preview result must be shown before confirming");
-    M3_CHECK_EQ(
+    CHECK(3916, wait_until([&] { return page->property("previewSettled").toBool(); }, 20000), "preview did not load or fail");
+    QQuickItem* result = lookup(w, "prunePreviewSummaryLabel");
+    CHECK2(3917, result, wait_until([&] { return result->isVisible(); }, 2000), "(a) preview result must be shown before confirming");
+    CHECK_EQ(
         3918,
         result->property("text").toString(),
         loc(c.lang, "Data blocks to remove: 0\nSpace to free: 0 B", "Zu entfernende Datenblöcke: 0\nFrei werdender Speicher: 0 B"),
         "preview result text"
     );
-    M3_CHECK(3919, confirm->property("enabled").toBool(), "confirmation must be enabled once the preview is shown");
-    M3_CHECK(3920, save_screenshot(w, c.out_path), "screenshot failed");
+    CHECK(3919, confirm->property("enabled").toBool(), "confirmation must be enabled once the preview is shown");
+    CHECK_RC(shot(w, c.out_path, 3920));
     QMetaObject::invokeMethod(confirm, "trigger");
-    wait_ms(300);
+    wait_until([&] { return is_closed(dlg); }, 3000);
     return 0;
 }
 
@@ -633,29 +634,29 @@ int scenario_maintenance_prune_confirm(const Ctx& c) {
 int scenario_maintenance_discard(const Ctx& c) {
     QQuickWindow* w = c.window;
     const QString did = destination_id_at(w, 0);
-    M3_CHECK(3942, !did.isEmpty(), "no destination found");
+    CHECK(3942, !did.isEmpty(), "no destination found");
     QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, did));
-    wait_ms(250);
+    wait_until([&] { return lookup(w, "destinationDetailPage") != nullptr; }, 3000);
     QQuickItem* page = open_editor(w, "editMaintenanceRow", "destinationMaintenancePage");
-    M3_CHECK(3943, page != nullptr, "destinationMaintenancePage did not open");
+    CHECK(3943, page != nullptr, "destinationMaintenancePage did not open");
 
     const QString unnamed = first_unnamed(w, kMaintenanceControls);
-    M3_CHECK(3909, unnamed.isEmpty(), qPrintable(QStringLiteral("(b) control without Accessible.name: ") + unnamed));
+    CHECK(3909, unnamed.isEmpty(), qPrintable(QStringLiteral("(b) control without Accessible.name: ") + unnamed));
 
-    QQuickItem* prune_combo = item_named(w, "pruneFrequencyCombo");
+    QQuickItem* prune_combo = lookup(w, "pruneFrequencyCombo");
     pick_combo_index(prune_combo, 2); // Daily
     prune_combo->forceActiveFocus(Qt::TabFocusReason);
     QCoreApplication::processEvents();
     const QStringList missing = tab_missing(w, kMaintenanceControls, 80);
-    M3_CHECK(3910, missing.isEmpty(), qPrintable(QStringLiteral("(a) not reachable by keyboard: ") + missing.join(QLatin1Char(','))));
+    CHECK(3910, missing.isEmpty(), qPrintable(QStringLiteral("(a) not reachable by keyboard: ") + missing.join(QLatin1Char(','))));
 
-    pick_combo_index(item_named(w, "checkFrequencyCombo"), 3); // manual only
+    pick_combo_index(lookup(w, "checkFrequencyCombo"), 3); // manual only
     send_key(w, Qt::Key_Escape);
-    QObject* unsaved = object_named(w, "unsavedMaintenanceDialog");
-    M3_CHECK(3921, wait_until([&] { return is_open(unsaved); }, 3000), "unsavedMaintenanceDialog did not open on Escape");
-    M3_CHECK(3944, save_screenshot(w, c.out_path), "screenshot failed");
+    QObject* unsaved = lookup<QObject>(w, "unsavedMaintenanceDialog");
+    CHECK(3921, wait_until([&] { return is_open(unsaved); }, 3000), "unsavedMaintenanceDialog did not open on Escape");
+    CHECK_RC(shot(w, c.out_path, 3944));
     QMetaObject::invokeMethod(dialog_action(unsaved, "unsavedDiscardAction"), "trigger");
-    wait_ms(250);
+    wait_until([&] { return is_closed(unsaved); }, 3000);
     return 0;
 }
 
@@ -663,20 +664,21 @@ int scenario_maintenance_discard(const Ctx& c) {
 int scenario_settings(const Ctx& c) {
     QQuickWindow* w = c.window;
     QMetaObject::invokeMethod(w, "openSettingsWindow");
-    wait_ms(250);
-    QObject* settings = object_named(w, "settingsWindow");
-    M3_CHECK(4001, settings != nullptr, "settingsWindow not found");
-    const QStringList controls {
-        QStringLiteral("defaultOverdueSpinBox"),
-        QStringLiteral("notifErrorSwitch"),
-        QStringLiteral("notifWarningSwitch"),
-        QStringLiteral("notifOverdueSwitch"),
-        QStringLiteral("notifMaintenanceSwitch"),
+    QObject* settings = lookup<QObject>(w, "settingsWindow");
+    CHECK2(4001, settings != nullptr, wait_until([&] { return settings->property("visible").toBool(); }, 2000),
+           "settingsWindow not found");
+    struct Control { const char* name; int c_null; int c_acc; };
+    const Control controls[] = {
+        { "defaultOverdueSpinBox", 4002, 4003 },
+        { "notifErrorSwitch", 4005, 4006 },
+        { "notifWarningSwitch", 4007, 4008 },
+        { "notifOverdueSwitch", 4009, 4010 },
+        { "notifMaintenanceSwitch", 4011, 4012 },
     };
-    for (const QString& name : controls) {
-        QObject* ctl = settings->findChild<QObject*>(name);
-        M3_CHECK(4002, ctl != nullptr, qPrintable(QStringLiteral("settings control missing: ") + name));
-        M3_CHECK(4003, !accessible_name(ctl).trimmed().isEmpty(), qPrintable(QStringLiteral("settings control without Accessible.name: ") + name));
+    for (const Control& ctl_entry : controls) {
+        QObject* ctl = settings->findChild<QObject*>(QString::fromLatin1(ctl_entry.name));
+        CHECK(ctl_entry.c_null, ctl != nullptr, ctl_entry.name);
+        CHECK(ctl_entry.c_acc, !accessible_name(ctl).trimmed().isEmpty(), ctl_entry.name);
     }
     QObject* overdue_spin = settings->findChild<QObject*>(QStringLiteral("defaultOverdueSpinBox"));
     QObject* notif_overdue = settings->findChild<QObject*>(QStringLiteral("notifOverdueSwitch"));
@@ -684,9 +686,9 @@ int scenario_settings(const Ctx& c) {
     QMetaObject::invokeMethod(overdue_spin, "valueModified");
     notif_overdue->setProperty("checked", false);
     QMetaObject::invokeMethod(notif_overdue, "toggled");
-    wait_ms(300);
-    M3_CHECK(4004, save_screenshot(w, c.out_path), "screenshot failed");
-    return 0;
+    CHECK(4005, wait_until([&] { return c.backend->property("default_overdue_threshold").toInt() == 4; }, 3000),
+        "settings did not save");
+    return shot(w, c.out_path, 4004);
 }
 
 // Every way of leaving a dirty editor asks first, also when a page sits on top of the editor
@@ -694,60 +696,51 @@ int scenario_settings(const Ctx& c) {
 int scenario_editor_guard_paths(const Ctx& c) {
     QQuickWindow* w = c.window;
     const QString bid = backup_id_at(w, 0);
-    M3_CHECK(4201, !bid.isEmpty(), "no backup found");
-    M3_CHECK(4202, open_backup_detail(w, bid), "backupDetailPage did not open");
+    CHECK(4201, !bid.isEmpty(), "no backup found");
+    CHECK(4202, open_backup_detail(w, bid), "backupDetailPage did not open");
     QQuickItem* editor = open_editor(w, "editExcludesRow", "backupExcludesEditPage");
-    M3_CHECK(4203, editor != nullptr, "backupExcludesEditPage did not open");
+    CHECK(4203, editor != nullptr, "backupExcludesEditPage did not open");
     const QByteArray before = read_config_bytes();
-    M3_CHECK(4204, !before.isEmpty(), "config.toml must exist");
+    CHECK(4204, !before.isEmpty(), "config.toml must exist");
     editor->setProperty("excludeCaches", true);
-    wait_ms(150);
-    M3_CHECK(4205, editor->property("dirty").toBool(), "editor must be dirty after editing");
+    CHECK(4205, wait_until([&] { return editor->property("dirty").toBool(); }, 1000), "editor must be dirty after editing");
 
     QVariant excludes_json;
     QMetaObject::invokeMethod(editor, "currentExcludesJson", Q_RETURN_ARG(QVariant, excludes_json));
     QMetaObject::invokeMethod(w, "openBackupDryRunPreviewPage", Q_ARG(QVariant, bid), Q_ARG(QVariant, excludes_json));
-    M3_CHECK(4206, wait_until([&] { return item_named(w, "backupPreviewPage") != nullptr; }, 3000), "preview page did not open");
-    wait_ms(200);
-    QObject* dialog = object_named(w, "unsavedTabSwitchDialog");
-    M3_CHECK(4207, dialog != nullptr, "unsavedTabSwitchDialog missing");
+    CHECK(4206, wait_until([&] { return lookup(w, "backupPreviewPage") != nullptr; }, 3000), "preview page did not open");
+    QObject* dialog = lookup<QObject>(w, "unsavedTabSwitchDialog");
+    CHECK(4207, dialog != nullptr, "unsavedTabSwitchDialog missing");
 
     // (a) the breadcrumb back to the backup detail asks, and Cancel keeps editor and preview.
     QMetaObject::invokeMethod(w, "navigateToBreadcrumbIndex", Q_ARG(QVariant, 1));
-    M3_CHECK(4210, wait_until([&] { return is_open(dialog); }, 3000), "(a) breadcrumb under the preview must ask first");
-    int rc = cancel_unsaved_dialog(dialog, 4211);
-    if (rc != 0) {
-        return rc;
-    }
-    M3_CHECK(4213, item_named(w, "backupExcludesEditPage") != nullptr, "(a) Cancel must keep the dirty editor");
-    M3_CHECK(4214, editor->property("dirty").toBool(), "(a) Cancel must keep the edits");
-    M3_CHECK(4215, item_named(w, "backupPreviewPage") != nullptr, "(a) Cancel must keep the preview");
+    CHECK(4210, wait_until([&] { return is_open(dialog); }, 3000), "(a) breadcrumb under the preview must ask first");
+    CHECK_RC(cancel_unsaved_dialog(dialog, 4211, 4212));
+    CHECK(4213, lookup(w, "backupExcludesEditPage") != nullptr, "(a) Cancel must keep the dirty editor");
+    CHECK(4214, editor->property("dirty").toBool(), "(a) Cancel must keep the edits");
+    CHECK(4215, lookup(w, "backupPreviewPage") != nullptr, "(a) Cancel must keep the preview");
 
     // (b) [Save] in the prompt saves the editor below the preview and continues.
     QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 0));
-    M3_CHECK(4220, wait_until([&] { return is_open(dialog); }, 3000), "(b) tab switch must ask first");
+    CHECK(4220, wait_until([&] { return is_open(dialog); }, 3000), "(b) tab switch must ask first");
     QMetaObject::invokeMethod(dialog_action(dialog, "unsavedSaveAction"), "trigger");
-    M3_CHECK(4221, wait_until([&] { return w->property("activeTab").toInt() == 0; }, 3000), "(b) Save must continue to the Overview");
-    M3_CHECK(4222, read_config_bytes() != before, "(b) Save must persist the edited exclude rules");
+    CHECK(4221, wait_until([&] { return w->property("activeTab").toInt() == 0 && is_closed(dialog); }, 3000),
+          "(b) Save must continue to the Overview");
+    CHECK(4222, read_config_bytes() != before, "(b) Save must persist the edited exclude rules");
 
     // (c) closing the window with a dirty editor asks first; Cancel keeps the window.
-    M3_CHECK(4230, open_backup_detail(w, bid), "backupDetailPage did not reopen");
+    CHECK(4230, open_backup_detail(w, bid), "backupDetailPage did not reopen");
     editor = open_editor(w, "editExcludesRow", "backupExcludesEditPage");
-    M3_CHECK(4231, editor != nullptr, "backupExcludesEditPage did not reopen");
+    CHECK(4231, editor != nullptr, "backupExcludesEditPage did not reopen");
     editor->setProperty("excludeCaches", false);
-    wait_ms(150);
-    M3_CHECK(4232, editor->property("dirty").toBool(), "(c) editor must be dirty after editing");
+    CHECK(4232, wait_until([&] { return editor->property("dirty").toBool(); }, 1000), "(c) editor must be dirty after editing");
     w->close();
-    M3_CHECK(4233, wait_until([&] { return is_open(dialog); }, 3000), "(c) closing the window must ask first");
-    M3_CHECK(4234, w->isVisible(), "(c) the window must stay open while asking");
-    rc = cancel_unsaved_dialog(dialog, 4235);
-    if (rc != 0) {
-        return rc;
-    }
-    M3_CHECK(4237, w->isVisible(), "(c) Cancel must keep the window open");
-    M3_CHECK(4238, editor->property("dirty").toBool(), "(c) Cancel must keep the edits");
-    M3_CHECK(4239, save_screenshot(w, c.out_path), "screenshot failed");
-    return 0;
+    CHECK(4233, wait_until([&] { return is_open(dialog); }, 3000), "(c) closing the window must ask first");
+    CHECK(4234, w->isVisible(), "(c) the window must stay open while asking");
+    CHECK_RC(cancel_unsaved_dialog(dialog, 4235, 4236));
+    CHECK(4237, w->isVisible(), "(c) Cancel must keep the window open");
+    CHECK(4238, editor->property("dirty").toBool(), "(c) Cancel must keep the edits");
+    return shot(w, c.out_path, 4239);
 }
 
 // Asks the test to change the backup or destination elsewhere (step `step`) and waits until the
@@ -774,9 +767,11 @@ QQuickItem* open_backup_editor(QQuickWindow* w, const QString& bid, const char* 
         return open_editor(w, "editScheduleRow", page);
     }
     QMetaObject::invokeMethod(w, opener, Q_ARG(QVariant, bid));
-    wait_until([&] { return item_named(w, page) != nullptr; }, 3000);
-    wait_ms(200);
-    return item_named(w, page);
+    wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, page) != nullptr;
+    }, 3000);
+    return lookup(w, page);
 }
 
 // Saves `page` through its save function and waits for the answer (`saving` back to false).
@@ -792,10 +787,21 @@ void save_page(QQuickItem* page, const char* method, const QVariantList& args) {
         break;
     }
     wait_until([&] { return !page->property("saving").toBool(); }, 15000);
-    wait_ms(200);
     // A reload after the answer may create delegates again; they finish before the page closes.
     finish_incubation(page->window());
 }
+
+struct ConflictCodes {
+    int c_open;
+    int c_rev;
+    int c_chg;
+    int c_keep;
+    int c_msg;
+    int c_txt;
+    int c_type;
+    int c_clean;
+    int c_cur;
+};
 
 struct ConflictEditor {
     const char* opener;
@@ -804,18 +810,19 @@ struct ConflictEditor {
     // The property the edit changes, and its new value.
     const char* field;
     QVariant value;
+    ConflictCodes codes;
 };
 
 // AC-M6-36-10 (a)-(c): an editor page opened before a change made elsewhere refuses to overwrite
 // it: the save sends the page's revision, the daemon answers `Conflict`, the page says so,
 // shows the current state and takes its revision.
-int check_conflict(QObject* backend, QQuickItem* page, const char* kind, const QString& id, int step, int base) {
-    M3_CHECK(base, page != nullptr, "editor page did not open");
+int check_conflict(QObject* backend, QQuickItem* page, const char* kind, const QString& id, int step, ConflictCodes cc) {
+    CHECK(cc.c_open, page != nullptr, "editor page did not open");
     const QString opened_with = page->property("revision").toString();
-    M3_CHECK(base + 1, opened_with == backend_revision(backend, kind, id), "(a) the page keeps the revision it opened with");
-    M3_CHECK(base + 2, request_change_elsewhere(backend, kind, id, step), "the change made elsewhere did not arrive");
-    M3_CHECK(base + 3, page->property("revision").toString() == opened_with,
-        "(a) the page must not take the new revision from the window's state");
+    CHECK(cc.c_rev, opened_with == backend_revision(backend, kind, id), "(a) the page keeps the revision it opened with");
+    CHECK(cc.c_chg, request_change_elsewhere(backend, kind, id, step), "the change made elsewhere did not arrive");
+    CHECK(cc.c_keep, page->property("revision").toString() == opened_with,
+          "(a) the page must not take the new revision from the window's state");
     return 0;
 }
 
@@ -835,16 +842,16 @@ QString changed_elsewhere_text(const char* kind, const QString& lang) {
 }
 
 int check_reloaded(QObject* backend, QQuickItem* page, const char* kind, const QString& id, const QString& lang,
-    int base) {
+    ConflictCodes cc) {
     QQuickItem* message = find_visual_item(page->window(), QStringLiteral("editorChangedElsewhereMessage"));
-    M3_CHECK(base, message && message->isVisible(), "(b) the page must say the backup or destination changed");
-    M3_CHECK(base + 1, message->property("text").toString() == changed_elsewhere_text(kind, lang),
-        "(b) the message must be the text of AC-M6-36-10 (b)");
+    CHECK(cc.c_msg, message && message->isVisible(), "(b) the page must say the backup or destination changed");
+    CHECK(cc.c_txt, message->property("text").toString() == changed_elsewhere_text(kind, lang),
+          "(b) the message must be the text of AC-M6-36-10 (b)");
     // Kirigami.MessageType.Warning
-    M3_CHECK(base + 8, message->property("type").toInt() == 2, "(b) the message is a warning");
-    M3_CHECK(base + 2, !page->property("dirty").toBool(), "(c) the page must show the current state again");
-    M3_CHECK(base + 3, page->property("revision").toString() == backend_revision(backend, kind, id),
-        "(c) the page must hold the current revision");
+    CHECK(cc.c_type, message->property("type").toInt() == 2, "(b) the message is a warning");
+    CHECK(cc.c_clean, !page->property("dirty").toBool(), "(c) the page must show the current state again");
+    CHECK(cc.c_cur, page->property("revision").toString() == backend_revision(backend, kind, id),
+          "(c) the page must hold the current revision");
     return 0;
 }
 
@@ -853,27 +860,28 @@ int scenario_revision_conflict(const Ctx& c) {
     QObject* backend = c.backend;
     const QString bid = backup_id_at(w, 0);
     const QString did = destination_id_at(w, 0);
-    M3_CHECK(6100, !bid.isEmpty() && !did.isEmpty(), "no backup or destination found");
+    CHECK(6100, !bid.isEmpty() && !did.isEmpty(), "no backup or destination found");
     const ConflictEditor editors[] = {
-        { "openBackupConditionsPage", "backupConditionsEditPage", "saveForGuard", "requireAcPower", false },
-        { "openBackupSchedulePage", "backupScheduleEditPage", "saveForGuard", "hour", 13 },
-        { "openBackupExcludesPage", "backupExcludesEditPage", "saveForGuard", "excludeCaches", true },
-        { "openBackupRetentionPage", "backupRetentionPage", "commitSave", "keepDailyNum", 9 },
-        { "openBackupSourcePage", "backupSourceEditPage", "saveForGuard", "sourcePath", QStringLiteral("/tmp") },
+        { "openBackupConditionsPage", "backupConditionsEditPage", "saveForGuard", "requireAcPower", false,
+          { 6110, 6111, 6112, 6113, 6114, 6115, 6116, 6117, 6118 } },
+        { "openBackupSchedulePage", "backupScheduleEditPage", "saveForGuard", "hour", 13,
+          { 6130, 6131, 6132, 6133, 6134, 6135, 6136, 6137, 6138 } },
+        { "openBackupExcludesPage", "backupExcludesEditPage", "saveForGuard", "excludeCaches", true,
+          { 6150, 6151, 6152, 6153, 6154, 6155, 6156, 6157, 6158 } },
+        { "openBackupRetentionPage", "backupRetentionPage", "commitSave", "keepDailyNum", 9,
+          { 6170, 6171, 6172, 6173, 6174, 6175, 6176, 6177, 6178 } },
+        { "openBackupSourcePage", "backupSourceEditPage", "saveForGuard", "sourcePath", QStringLiteral("/tmp"),
+          { 6190, 6191, 6192, 6193, 6194, 6195, 6196, 6197, 6198 } },
     };
     int step = 1;
-    int base = 6110;
     for (const ConflictEditor& e : editors) {
         QQuickItem* page = open_backup_editor(w, bid, e.opener, e.page);
-        int rc = check_conflict(backend, page, "backup", bid, step, base);
-        if (rc != 0) {
-            return rc;
-        }
+        CHECK_RC(check_conflict(backend, page, "backup", bid, step, e.codes));
         if (e.field) {
             // A switch flips, so the page is dirty also when an earlier run left it at the value.
             const QVariant current = page->property(e.field);
             page->setProperty(e.field, current.typeId() == QMetaType::Bool ? QVariant(!current.toBool()) : e.value);
-            wait_ms(100);
+            wait_until([&] { return page->property("dirty").toBool(); }, 1000);
         }
         QVariantList args;
         if (QLatin1String(e.save) == QLatin1String("commitSave")) {
@@ -882,32 +890,28 @@ int scenario_revision_conflict(const Ctx& c) {
             args << json;
         }
         save_page(page, e.save, args);
-        rc = check_reloaded(backend, page, "backup", bid, c.lang, base + 4);
-        if (rc != 0) {
-            return rc;
-        }
+        CHECK_RC(check_reloaded(backend, page, "backup", bid, c.lang, e.codes));
         // The first change elsewhere also switched «skip on metered networks» on: the page shows it.
         if (step == 1) {
-            M3_CHECK(6129, page->property("skipOnMetered").toBool(), "(c) the page must show the change made elsewhere");
+            CHECK(6129, page->property("skipOnMetered").toBool(), "(c) the page must show the change made elsewhere");
         }
         ++step;
-        base += 20;
     }
 
     // The destination form: a new name, while the maintenance schedule was changed elsewhere.
     finish_incubation(w);
     QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 2));
-    wait_ms(150);
+    wait_until([&] { return w->property("activeTab").toInt() == 2; }, 1000);
     QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, did));
-    wait_ms(200);
+    wait_until([&] { return lookup(w, "destinationDetailPage") != nullptr; }, 3000);
     QMetaObject::invokeMethod(w, "openDestinationEditPage", Q_ARG(QVariant, did));
-    wait_until([&] { return item_named(w, "destinationEditPage") != nullptr; }, 3000);
-    wait_ms(200);
-    QQuickItem* dest_page = item_named(w, "destinationEditPage");
-    int rc = check_conflict(backend, dest_page, "destination", did, step, 6210);
-    if (rc != 0) {
-        return rc;
-    }
+    wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "destinationEditPage") != nullptr;
+    }, 3000);
+    QQuickItem* dest_page = lookup(w, "destinationEditPage");
+    const ConflictCodes dest_codes { 6210, 6211, 6212, 6213, 6220, 6221, 6228, 6222, 6223 };
+    CHECK_RC(check_conflict(backend, dest_page, "destination", did, step, dest_codes));
     QObject* draft = nullptr;
     for (QObject* child : dest_page->findChildren<QObject*>()) {
         if (child->metaObject()->indexOfProperty("connectionAccepted") >= 0) {
@@ -915,45 +919,42 @@ int scenario_revision_conflict(const Ctx& c) {
             break;
         }
     }
-    M3_CHECK(6232, draft != nullptr, "destination draft missing");
+    CHECK(6232, draft != nullptr, "destination draft missing");
     const QString typed_name = draft->property("name").toString() + QStringLiteral(" typed");
     draft->setProperty("name", typed_name);
     // A typed password makes the save check the connection; the page treats it as tested.
     draft->setProperty("repoPassword", QUuid::createUuid().toString(QUuid::WithoutBraces));
     draft->setProperty("connectionVerified", true);
-    wait_ms(100);
-    M3_CHECK(6230, dest_page->property("canSave").toBool(), "precondition: the destination form can save");
+    CHECK(6230, wait_until([&] { return dest_page->property("canSave").toBool(); }, 1000),
+          "precondition: the destination form can save");
     save_page(dest_page, "saveForGuard", {});
-    rc = check_reloaded(backend, dest_page, "destination", did, c.lang, 6220);
-    if (rc != 0) {
-        return rc;
-    }
+    CHECK_RC(check_reloaded(backend, dest_page, "destination", did, c.lang, dest_codes));
     const QString daemon_name =
         role_value(model_named(w, "destinationsModel"), model_row(w, "destinationsModel", "destinationId", did), "name")
             .toString();
-    M3_CHECK(6231, draft->property("repoPassword").toString().isEmpty(), "(c) the typed password must be cleared");
+    CHECK(6231, draft->property("repoPassword").toString().isEmpty(), "(c) the typed password must be cleared");
     // The message after the refused save, for the UI review.
-    M3_CHECK(6234, save_screenshot(w, QString(c.out_path).replace(QStringLiteral(".png"), QStringLiteral("-conflict.png"))),
-        "conflict screenshot failed");
-    M3_CHECK(6233, draft->property("name").toString() == daemon_name && daemon_name != typed_name,
-        "(c) the form must show the name the destination got elsewhere");
+    CHECK_RC(shot(w, QString(c.out_path).replace(QStringLiteral(".png"), QStringLiteral("-conflict.png")), 6234));
+    CHECK(6233, draft->property("name").toString() == daemon_name && daemon_name != typed_name,
+          "(c) the form must show the name the destination got elsewhere");
 
     // AC-M6-36-10 (d): two saves right after another on one page, and (e) a second page opened
     // right after a save: no `Conflict` with the window's own saves.
     QQuickItem* cond = open_backup_editor(w, bid, "openBackupConditionsPage", "backupConditionsEditPage");
-    M3_CHECK(6240, cond != nullptr, "conditions page did not reopen");
+    CHECK(6240, cond != nullptr, "conditions page did not reopen");
     cond->setProperty("requireAcPower", !cond->property("requireAcPower").toBool());
-    wait_ms(100);
+    wait_until([&] { return cond->property("dirty").toBool(); }, 1000);
     QMetaObject::invokeMethod(cond, "saveForGuard", Q_ARG(QVariant, QVariant()));
     QMetaObject::invokeMethod(cond, "saveForGuard", Q_ARG(QVariant, QVariant()));
     wait_until([&] { return !cond->property("saving").toBool(); }, 15000);
+    // quiet window: verify no conflict arrives after the second quick save settles
     wait_ms(200);
-    M3_CHECK(6241, !cond->property("changedElsewhere").toBool(), "(d) two quick saves must not conflict");
+    CHECK(6241, !cond->property("changedElsewhere").toBool(), "(d) two quick saves must not conflict");
     cond->setProperty("requireAcPower", !cond->property("requireAcPower").toBool());
-    wait_ms(100);
+    wait_until([&] { return cond->property("dirty").toBool(); }, 1000);
     save_page(cond, "saveForGuard", {});
-    M3_CHECK(6242, !cond->property("changedElsewhere").toBool(), "(d) the next save takes the returned revision");
-    M3_CHECK(6243, !cond->property("dirty").toBool(), "(d) the save went through");
+    CHECK(6242, !cond->property("changedElsewhere").toBool(), "(d) the next save takes the returned revision");
+    CHECK(6243, !cond->property("dirty").toBool(), "(d) the save went through");
     // A save of another page queued while the first is on its way, with the revision from before
     // the first: it only missed the window's own save, so it must not conflict.
     const QString before_both = backend_revision(backend, "backup", bid);
@@ -961,14 +962,14 @@ int scenario_revision_conflict(const Ctx& c) {
         role_value(model_named(w, "backupsModel"), model_row(w, "backupsModel", "backupId", bid), "scheduleJson").toString();
     QSignalSpy answers(backend, SIGNAL(daemonCallDone(int, bool, QString)));
     cond->setProperty("requireAcPower", !cond->property("requireAcPower").toBool());
-    wait_ms(100);
+    wait_until([&] { return cond->property("dirty").toBool(); }, 1000);
     QMetaObject::invokeMethod(cond, "saveForGuard", Q_ARG(QVariant, QVariant()));
     int queued = 0;
     QMetaObject::invokeMethod(backend, "updateBackupSchedule", Q_RETURN_ARG(int, queued), Q_ARG(QString, bid),
         Q_ARG(QString, schedule_json), Q_ARG(int, 0), Q_ARG(QString, before_both));
-    M3_CHECK(6250, queued > 0, "the queued save was not sent");
+    CHECK(6250, queued > 0, "the queued save was not sent");
     bool queued_ok = false;
-    M3_CHECK(6251, wait_until([&] {
+    CHECK(6251, wait_until([&] {
         for (const QList<QVariant>& answer : answers) {
             if (answer.at(0).toInt() == queued) {
                 queued_ok = answer.at(1).toBool();
@@ -977,37 +978,40 @@ int scenario_revision_conflict(const Ctx& c) {
         }
         return false;
     }, 15000), "the queued save got no answer");
-    M3_CHECK(6252, queued_ok, "(d) a save queued behind the window's own save must not conflict");
+    CHECK(6252, queued_ok, "(d) a save queued behind the window's own save must not conflict");
     wait_until([&] { return !cond->property("saving").toBool(); }, 15000);
-    wait_ms(200);
 
     QQuickItem* sched = open_backup_editor(w, bid, "openBackupSchedulePage", "backupScheduleEditPage");
-    M3_CHECK(6244, sched != nullptr, "schedule page did not open");
+    CHECK(6244, sched != nullptr, "schedule page did not open");
     sched->setProperty("hour", sched->property("hour").toInt() == 14 ? 15 : 14);
-    wait_ms(100);
+    wait_until([&] { return sched->property("dirty").toBool(); }, 1000);
     save_page(sched, "saveForGuard", {});
-    M3_CHECK(6245, !sched->property("changedElsewhere").toBool(), "(e) a page opened after a save must not conflict");
-    M3_CHECK(6246, !sched->property("dirty").toBool(), "(e) the save went through");
-    M3_CHECK(6247, save_screenshot(w, c.out_path), "screenshot failed");
-    return 0;
+    CHECK(6245, !sched->property("changedElsewhere").toBool(), "(e) a page opened after a save must not conflict");
+    CHECK(6246, !sched->property("dirty").toBool(), "(e) the save went through");
+    return shot(w, c.out_path, 6247);
 }
 
 } // namespace
 
 int run_m3_editor_scenario(const m3::Ctx& ctx, const QString& scen, bool* handled) {
-    *handled = true;
-    if (scen == QLatin1String("m3-schedule-editor-defaults")) return scenario_schedule_defaults(ctx);
-    if (scen == QLatin1String("m3-schedule-editor-validation")) return scenario_schedule_validation(ctx);
-    if (scen == QLatin1String("m3-schedule-editor-unsaved")) return scenario_schedule_unsaved(ctx);
-    if (scen == QLatin1String("m3-conditions-editor-defaults")) return scenario_conditions_defaults(ctx);
-    if (scen == QLatin1String("m3-conditions-editor-unsaved")) return scenario_conditions_unsaved(ctx);
-    if (scen == QLatin1String("m3-conditions-editor-local")) return scenario_conditions_local(ctx);
-    if (scen == QLatin1String("m3-pause-menu-keyboard")) return scenario_pause_menu(ctx);
-    if (scen == QLatin1String("m3-maintenance-editor-prune-confirm")) return scenario_maintenance_prune_confirm(ctx);
-    if (scen == QLatin1String("m3-maintenance-editor-discard")) return scenario_maintenance_discard(ctx);
-    if (scen == QLatin1String("m3-settings-monitoring")) return scenario_settings(ctx);
-    if (scen == QLatin1String("m3-editor-guard-paths")) return scenario_editor_guard_paths(ctx);
-    if (scen == QLatin1String("m3-revision-conflict")) return scenario_revision_conflict(ctx);
+    static const NamedScenario<int (*)(const Ctx&)> kScenarios[] = {
+        { "m3-schedule-editor-defaults", scenario_schedule_defaults },
+        { "m3-schedule-editor-validation", scenario_schedule_validation },
+        { "m3-schedule-editor-unsaved", scenario_schedule_unsaved },
+        { "m3-conditions-editor-defaults", scenario_conditions_defaults },
+        { "m3-conditions-editor-unsaved", scenario_conditions_unsaved },
+        { "m3-conditions-editor-local", scenario_conditions_local },
+        { "m3-pause-menu-keyboard", scenario_pause_menu },
+        { "m3-maintenance-editor-prune-confirm", scenario_maintenance_prune_confirm },
+        { "m3-maintenance-editor-discard", scenario_maintenance_discard },
+        { "m3-settings-monitoring", scenario_settings },
+        { "m3-editor-guard-paths", scenario_editor_guard_paths },
+        { "m3-revision-conflict", scenario_revision_conflict },
+    };
+    if (auto* fn = find_scenario(kScenarios, scen)) {
+        *handled = true;
+        return fn(ctx);
+    }
     *handled = false;
     return 0;
 }

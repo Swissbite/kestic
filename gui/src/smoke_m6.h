@@ -107,4 +107,15 @@ void run_sftp_parent_scene(QQuickWindow* window, const std::shared_ptr<QStringLi
 void run_form_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
+// Dispatches an `m6-*` smoke scenario.
+void run_m6_smoke_scenario(
+    QQuickWindow* window,
+    QObject* backend,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& scen,
+    const QString& out_path,
+    const QString& lang,
+    qint64 since_load_ms
+);
+
 } // namespace kestic::smoke
