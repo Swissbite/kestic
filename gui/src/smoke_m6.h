@@ -109,6 +109,15 @@ void run_sftp_parent_scene(QQuickWindow* window, const std::shared_ptr<QStringLi
 void run_form_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
+// AC-M6-28-4: the scene `m6-window-size` (in smoke_m6_daemon.cpp).
+int window_size_checks(QQuickWindow* w, const QString& lang, const QString& out_path);
+
+// AC-M6-28-1 to -5: the scenes `m6-retention-table`, `m6-retention-narrow`,
+// `m6-retention-between`, `m6-retention-tab`, `m6-edit-pages-height` and `m6-window-size` of
+// the edit pages and the window size.
+void run_layout_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang);
+
 // Dispatches an `m6-*` smoke scenario.
 void run_m6_smoke_scenario(
     QQuickWindow* window,

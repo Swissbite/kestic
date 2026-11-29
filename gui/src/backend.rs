@@ -676,6 +676,31 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "maintenancePreviewText"]
         fn maintenance_preview_text(self: &KesticApp, summary_json: &QString) -> QString;
+
+        /// The geometry the main window starts with on the Qt platform `platform`, as JSON
+        /// (`width`, `height` and, where the window may place itself, `x`, `y`).
+        #[qinvokable]
+        #[cxx_name = "startupWindowGeometry"]
+        fn startup_window_geometry(
+            self: &KesticApp,
+            platform: &QString,
+            minimum_width: i32,
+            minimum_height: i32,
+            default_width: i32,
+            default_height: i32,
+        ) -> QString;
+
+        /// Keeps the current geometry of the main window for the next start.
+        #[qinvokable]
+        #[cxx_name = "saveWindowGeometry"]
+        fn save_window_geometry(
+            self: &KesticApp,
+            platform: &QString,
+            width: i32,
+            height: i32,
+            x: i32,
+            y: i32,
+        ) -> bool;
     }
 
     // Background threads hand the daemon's news to the object on the Qt thread.
@@ -694,6 +719,7 @@ pub(crate) mod restore;
 mod revisions;
 mod schedules;
 mod state;
+mod window;
 
 use crate::i18n::not_found_text;
 use crate::state_cache::{lookup_backup_summary, shared_state};

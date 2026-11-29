@@ -2123,10 +2123,6 @@ msgstr "Behalten: %1"
 msgid "Number of %1 snapshots"
 msgstr "Anzahl Snapshots (%1)"
 
-#: gui/src/qml/BackupRetentionPage.qml:491
-msgid "All (unlimited)"
-msgstr "Alle (unbegrenzt)"
-
 #: gui/src/qml/BackupRetentionPage.qml:494
 msgid "Keep all %1 snapshots without limit"
 msgstr "Alle Snapshots (%1) unbegrenzt behalten"
@@ -2176,8 +2172,16 @@ msgid "Retention preset"
 msgstr "Aufbewahrungsvorlage"
 
 #: gui/src/qml/BackupRetentionPage.qml:612
-msgid "By count: keep last n…"
-msgstr "Nach Anzahl: letzte n behalten…"
+msgid "By count"
+msgstr "Nach Anzahl"
+
+#: gui/src/qml/BackupRetentionPage.qml
+msgid "Count"
+msgstr "Anzahl"
+
+#: gui/src/qml/BackupRetentionPage.qml
+msgid "Snapshots:"
+msgstr "Snapshots:"
 
 #: gui/src/qml/BackupRetentionPage.qml:622
 msgid "Explain count rules"
@@ -2217,8 +2221,16 @@ msgid "Yearly:"
 msgstr "Jährlich:"
 
 #: gui/src/qml/BackupRetentionPage.qml:720
-msgid "By time period: keep all… for last"
-msgstr "Nach Zeitraum: alle… behalten für die letzten"
+msgid "By time period"
+msgstr "Nach Zeitraum"
+
+#: gui/src/qml/BackupRetentionPage.qml
+msgid "Amount"
+msgstr "Menge"
+
+#: gui/src/qml/BackupRetentionPage.qml
+msgid "Unit"
+msgstr "Einheit"
 
 #: gui/src/qml/BackupRetentionPage.qml:730
 msgid "Explain time rules"

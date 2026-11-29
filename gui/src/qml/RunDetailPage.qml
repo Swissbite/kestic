@@ -362,7 +362,7 @@ Kirigami.ScrollablePage {
                     Controls.ComboBox {
                         id: logFilterCombo
                         objectName: "runLogFilterCombo"
-                        model: [i18n("All"), i18n("Warnings"), i18n("Errors")]
+                        model: [Texts.label("all"), i18n("Warnings"), i18n("Errors")]
                         Accessible.name: i18n("Filter log severity")
                         onActivated: runLogsModel.setFilter(page.logLevelFilter(), logSearchField.text)
                     }

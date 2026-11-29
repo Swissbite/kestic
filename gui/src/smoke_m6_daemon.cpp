@@ -690,6 +690,55 @@ void run_state_change_scene(
 
 } // namespace
 
+namespace {
+
+// The text of the saved window geometry (empty without a file).
+QString window_file_text() {
+    QFile file(qEnvironmentVariable("XDG_STATE_HOME") + QStringLiteral("/kestic/window.toml"));
+    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+}
+
+} // namespace
+
+// AC-M6-28-4 in three starts (`KESTIC_SMOKE_WINDOW_STEP`): `first` starts (d) at the default size
+// without a file, then (a) keeps the size and position it is given in the state folder; `second`
+// starts (b) at that size and (c) position (the offscreen platform places windows); `unusable`
+// starts (d) at the default size with the file the test wrote.
+int window_size_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    const QString step = qEnvironmentVariable("KESTIC_SMOKE_WINDOW_STEP");
+    if (step == QLatin1String("first")) {
+        CHECK(2880, window_file_text().isEmpty(), "a window file exists before the first start");
+        CHECK(2881, w->width() == 1180 && w->height() == 740,
+              qPrintable(QStringLiteral("(d) without a file the window is %1 × %2").arg(w->width()).arg(w->height())));
+        w->setGeometry(40, 30, 1000, 800);
+        CHECK(2882, wait_until([&] {
+            const QString text = window_file_text();
+            return text.contains(QLatin1String("width = 1000")) && text.contains(QLatin1String("height = 800"))
+                && text.contains(QLatin1String("x = 40")) && text.contains(QLatin1String("y = 30"));
+        }, 3000), qPrintable(QStringLiteral("(a) the state folder does not keep the size: '%1'").arg(window_file_text())));
+    } else if (step == QLatin1String("second")) {
+        CHECK(2883, w->width() == 1000 && w->height() == 800,
+              qPrintable(QStringLiteral("(b) the window starts at %1 × %2, not 1000 × 800").arg(w->width()).arg(w->height())));
+        CHECK(2884, w->x() == 40 && w->y() == 30,
+              qPrintable(QStringLiteral("(c) the window starts at %1, %2, not 40, 30").arg(w->x()).arg(w->y())));
+        // A maximized window keeps the size it had before.
+        w->showMaximized();
+        CHECK(2890, wait_until([&] { return w->visibility() == QWindow::Maximized && w->width() != 1000; }, 2000),
+              "the window did not maximize");
+        QMetaObject::invokeMethod(w, "saveWindowGeometry");
+        CHECK(2889, window_file_text().contains(QLatin1String("width = 1000")),
+              qPrintable(QStringLiteral("(a) a maximized window replaced the kept size: '%1'").arg(window_file_text())));
+        w->showNormal();
+    } else if (step == QLatin1String("unusable")) {
+        CHECK(2885, !window_file_text().isEmpty(), "the test wrote no window file");
+        CHECK(2886, w->width() == 1180 && w->height() == 740,
+              qPrintable(QStringLiteral("(d) with an unusable file the window is %1 × %2").arg(w->width()).arg(w->height())));
+    } else {
+        CHECK(2887, false, "KESTIC_SMOKE_WINDOW_STEP not set");
+    }
+    return shot(w, out_path, 2888);
+}
+
 void run_m6_smoke_scenario(
     QQuickWindow* window,
     QObject* backend,
@@ -754,6 +803,15 @@ void run_m6_smoke_scenario(
     static const NamedScenario<PrefixFn> kM6Prefixes[] = {
         { "m6-form-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
             run_form_scene(w, s, warn, out, l);
+        } },
+        { "m6-retention-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
+            run_layout_scene(w, s, warn, out, l);
+        } },
+        { "m6-edit-pages-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
+            run_layout_scene(w, s, warn, out, l);
+        } },
+        { "m6-window-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
+            run_layout_scene(w, s, warn, out, l);
         } },
     };
     if (auto* fn = find_scenario(kM6Scenarios, scen)) {
