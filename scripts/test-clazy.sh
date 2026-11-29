@@ -21,6 +21,7 @@ fail() {
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 ws="$tmp/ws"
+copies="$tmp/out_dir/cxxqtbuild/include/kestic-gui"
 qt="$(qmake6 -query QT_INSTALL_HEADERS)"
 
 CLEAN_LOOP='#include <QList>
@@ -63,11 +64,15 @@ database() {
     local entries=()
     local file
     for file in "$@"; do
-        entries+=("$(jq -n --arg dir "$ws/gui" --arg file "$ws/gui/src/$file" --arg qt "$qt" \
+        entries+=("$(jq -n --arg dir "$ws/gui" --arg file "$ws/gui/src/$file" --arg qt "$qt" --arg copies "$copies" \
             '{directory: $dir, file: $file, arguments: ["c++", "-std=c++17", "-fPIC", "-Werror",
-              "-I", $qt, "-I", ($qt + "/QtCore"), "-I", $dir, "-c", ("src/" + ($file | split("/") | last))]}')")
+              "-I", $qt, "-I", ($qt + "/QtCore"), "-I", $copies, "-c", ("src/" + ($file | split("/") | last))]}')")
     done
     printf '%s\n' "${entries[@]}" | jq -s . > "$out"
+    # Like cxx-qt, the build includes `src/X.h` from copies of the headers in its OUT_DIR.
+    rm -rf "$copies"
+    mkdir -p "$copies/src"
+    cp "$ws"/gui/src/*.h "$copies/src/"
 }
 
 # Runs the check on the database of qt_bridge.cpp and smoke_a.cpp; output in $tmp/out.
@@ -95,6 +100,16 @@ if run; then
     fail "a finding in the header smoke_a.h passes"
 elif ! grep -qE 'gui/src/smoke_a\.h:6:.*clazy-range-loop-detach' "$tmp/out"; then
     fail "a finding in smoke_a.h is not named: $(cat "$tmp/out")"
+fi
+
+# A header included next to its source resolves in gui/src/ itself, not through the copies.
+new_workspace
+printf '#pragma once\n%s\n' "$DETACHING_LOOP" > "$ws/gui/src/smoke_b.h"
+printf '#include "smoke_b.h"\n' > "$ws/gui/src/qt_bridge.cpp"
+if run; then
+    fail "a finding in the header smoke_b.h, included from gui/src/, passes"
+elif ! grep -qE 'gui/src/smoke_b\.h:6:.*clazy-range-loop-detach' "$tmp/out"; then
+    fail "a finding in smoke_b.h is not named: $(cat "$tmp/out")"
 fi
 
 new_workspace

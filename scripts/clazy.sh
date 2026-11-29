@@ -81,7 +81,7 @@ headers=("$src"/*.h)
 if [[ -e "${headers[0]}" ]]; then
     names=("${headers[@]##*/}")
     names=("${names[@]%.h}")
-    header_filter="/(gui|include/kestic-gui)/src/($(IFS='|'; echo "${names[*]}"))\\.h\$"
+    header_filter="(^|/gui/|/include/kestic-gui/)src/($(IFS='|'; echo "${names[*]}"))\\.h\$"
 fi
 
 mkdir "$tmp/results"
@@ -96,6 +96,8 @@ printf '%s\0' "${sources[@]}" | xargs -0 -P "$(nproc)" -I{} bash -c '
     fi
 ' _ {}
 
+# gui/src/ as a literal in a sed pattern.
+src_pattern="$(printf '%s' "$src" | sed 's/[][\\.*^$#|+?(){}]/\\&/g')"
 failed=0
 for file in "${sources[@]}"; do
     name="${file##*/}"
@@ -106,8 +108,8 @@ for file in "${sources[@]}"; do
         echo "clazy: gui/src/$name (exit status $status):" >&2
         # Name every file by its place in the repository: clazy names the sources relative to gui/ and
         # the headers by cxx-qt's copy.
-        sed -E 's#[^ :]*/include/kestic-gui/src/#gui/src/#; s#'"$src"'/#gui/src/#
-            s#(^|[^/[:alnum:]_.-])src/#\1gui/src/#g' "$log" >&2
+        sed -E 's#[^ :]*/include/kestic-gui/src/#gui/src/#; s#'"$src_pattern"'/#gui/src/#
+            s#^src/#gui/src/#; s#(from |processing )src/#\1gui/src/#' "$log" >&2
     fi
 done
 if [[ "$failed" -ne 0 ]]; then
