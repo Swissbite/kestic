@@ -131,13 +131,13 @@ fn generic_error(err: GenericInputError) -> DestinationInputError {
             i18n("Enter the address of the storage after the scheme.").to_string(),
         ),
         GenericInputError::OptionLikeAddress(_) => DestinationInputError::Invalid(
-            i18n("The address after the scheme must not start with '-'.").to_string(),
+            i18n("The address after the scheme must not start with ‘-’.").to_string(),
         ),
         GenericInputError::DuplicateVariable(name) => {
-            DestinationInputError::Invalid(i18n("The variable '%1' is given twice.").subs(&[&name]))
+            DestinationInputError::Invalid(i18n("The variable ‘%1’ is given twice.").subs(&[&name]))
         }
         GenericInputError::NulInValue(name) => DestinationInputError::Invalid(
-            i18n("The value of '%1' contains a character that cannot be passed on.").subs(&[&name]),
+            i18n("The value of ‘%1’ contains a character that cannot be passed on.").subs(&[&name]),
         ),
         other @ GenericInputError::SecretValueStored(_) => {
             DestinationInputError::Invalid(other.to_string())

@@ -209,7 +209,7 @@ fn push_group_rows(
     let not_managed = i18n("Not managed by Kestic").to_string();
     match group {
         SnapshotGroup::Unassigned => {
-            let head = i18n("Unassigned on '%1'").subs(&[dest_name]);
+            let head = i18n("Unassigned on ‘%1’").subs(&[dest_name]);
             let count = u64::try_from(dto.unassigned.len()).unwrap_or(u64::MAX);
             let section = format!("{head}\n{}", snapshot_count_text(count));
             let part = ListPart {
@@ -220,7 +220,7 @@ fn push_group_rows(
             push_rows(out, &dto.unassigned, &part, now);
         }
         SnapshotGroup::Orphaned => {
-            let head = i18n("Backup without description on '%1'").subs(&[dest_name]);
+            let head = i18n("Backup without description on ‘%1’").subs(&[dest_name]);
             for o in &dto.orphaned {
                 let section = backup_section(
                     &head,
@@ -240,7 +240,7 @@ fn push_group_rows(
             }
         }
         SnapshotGroup::Described => {
-            let head = i18n("Backup on '%1'").subs(&[dest_name]);
+            let head = i18n("Backup on ‘%1’").subs(&[dest_name]);
             let not_configured = i18n("Backup not configured here").to_string();
             for d in &dto.described {
                 let section = backup_section(
@@ -390,7 +390,7 @@ fn destination_errors() -> String {
                 Err(err) => err.clone(),
                 Ok(dto) => super::restore_backups_model::destination_error_text(dto)?,
             };
-            Some(i18n("'%1': %2").subs(&[name, &reason]))
+            Some(i18n("‘%1’: %2").subs(&[name, &reason]))
         })
         .collect::<Vec<_>>()
         .join("\n")

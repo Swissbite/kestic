@@ -102,4 +102,9 @@ void run_rest_login_scene(QQuickWindow* window, const std::shared_ptr<QStringLis
 void run_sftp_parent_scene(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
+// AC-M6-30-1, -2, -5, -6: the scenes `m6-form-edges`, `m6-form-result`, `m6-form-variables`
+// and `m6-form-host-key` of the destination forms.
+void run_form_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang);
+
 } // namespace kestic::smoke

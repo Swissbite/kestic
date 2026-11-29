@@ -27,37 +27,37 @@ pub struct EnvVar {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum GenericInputError {
     /// The repository URL does not start with a known scheme; carries what was entered.
-    #[error("unsupported repository scheme in '{0}': expected b2:, azure:, gs:, swift: or rclone:")]
+    #[error("unsupported repository scheme in ‘{0}’: expected b2:, azure:, gs:, swift: or rclone:")]
     UnsupportedScheme(String),
     /// Only the scheme is there, no address of the backend after it.
-    #[error("the repository URL '{0}' has no address after the scheme")]
+    #[error("the repository URL ‘{0}’ has no address after the scheme")]
     MissingAddress(String),
     /// The address after the scheme starts with `-`, which the backend program would read as one
     /// of its options.
-    #[error("the address in the repository URL '{0}' must not start with '-'")]
+    #[error("the address in the repository URL ‘{0}’ must not start with ‘-’")]
     OptionLikeAddress(String),
     /// The variable name would override Kestic's own environment or is no valid name.
     #[error(
-        "environment variable '{0}' is not allowed: names are A-Z, 0-9 and _, and must not \
+        "environment variable ‘{0}’ is not allowed: names are A-Z, 0-9 and _, and must not \
          override RESTIC_PASSWORD*, RESTIC_REPOSITORY*, PATH, HOME, LD_*, XDG_*, \
          DBUS_SESSION_BUS_ADDRESS, GCONV_PATH or TMPDIR"
     )]
     ReservedVariable(String),
     /// The variable name is given more than once.
-    #[error("the environment variable '{0}' is given twice")]
+    #[error("the environment variable ‘{0}’ is given twice")]
     DuplicateVariable(String),
     /// A value is stored for a secret variable; it belongs in the password store only.
-    #[error("the value of the secret variable '{0}' belongs in the password store")]
+    #[error("the value of the secret variable ‘{0}’ belongs in the password store")]
     SecretValueStored(String),
     /// An `rclone:` URL carries a secret parameter (`pass=`, `token=`, …); carries the parameter
     /// name. Secrets belong in a secret variable, which stays in the password store.
     #[error(
-        "the rclone URL contains the secret parameter '{0}': enter it as a secret environment \
+        "the rclone URL contains the secret parameter ‘{0}’: enter it as a secret environment \
          variable instead"
     )]
     SecretInUrl(String),
     /// The value contains a NUL byte, which no process environment can hold.
-    #[error("the value of the environment variable '{0}' contains a NUL byte")]
+    #[error("the value of the environment variable ‘{0}’ contains a NUL byte")]
     NulInValue(String),
 }
 

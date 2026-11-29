@@ -12,7 +12,7 @@ pub fn validate(endpoint: &str, bucket: &str, path: Option<&str>) -> Result<(), 
     normalized_endpoint(endpoint)?;
     if !is_valid_bucket_name(bucket) {
         return Err(ModelError::InvalidDestination(format!(
-            "invalid S3 bucket name '{bucket}': 3 to 63 lowercase letters, digits, dots or \
+            "invalid S3 bucket name ‘{bucket}’: 3 to 63 lowercase letters, digits, dots or \
              hyphens, starting and ending with a letter or digit"
         )));
     }
@@ -25,7 +25,7 @@ pub fn check_path(path: &str) -> Result<(), ModelError> {
     let trimmed = trimmed_path(path);
     if !trimmed.is_empty() && trimmed.split('/').any(|seg| matches!(seg, "" | "." | "..")) {
         return Err(ModelError::InvalidDestination(format!(
-            "S3 path must not contain empty, '.' or '..' segments: '{path}'"
+            "S3 path must not contain empty, ‘.’ or ‘..’ segments: ‘{path}’"
         )));
     }
     // restic reads the address as URL: `#` and `?` would cut the path, `%` would decode it.
@@ -35,7 +35,7 @@ pub fn check_path(path: &str) -> Result<(), ModelError> {
         .any(|c| matches!(c, '#' | '?' | '%' | '"') || c.is_control() || c.is_whitespace())
     {
         return Err(ModelError::InvalidDestination(format!(
-            "S3 path must not contain '#', '?', '%', quotes, spaces or control characters: '{path}'"
+            "S3 path must not contain ‘#’, ‘?’, ‘%’, quotes, spaces or control characters: ‘{path}’"
         )));
     }
     Ok(())
@@ -47,7 +47,7 @@ pub fn validate_region(region: Option<&str>) -> Result<(), ModelError> {
     match region.map(str::trim) {
         Some(r) if r.chars().any(|c| c.is_control() || c.is_whitespace()) => {
             Err(ModelError::InvalidDestination(format!(
-                "S3 region must not contain spaces or control characters: '{}'",
+                "S3 region must not contain spaces or control characters: ‘{}’",
                 r.escape_default()
             )))
         }

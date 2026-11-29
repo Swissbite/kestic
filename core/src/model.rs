@@ -717,7 +717,7 @@ impl Destination {
                 // restic gets the path as text: another path would be written to.
                 let Some(text) = path.to_str().filter(|t| !t.contains('\0')) else {
                     return Err(ModelError::InvalidDestination(format!(
-                        "local destination path must be valid UTF-8 without NUL characters: '{}'",
+                        "local destination path must be valid UTF-8 without NUL characters: ‘{}’",
                         path.display()
                     )));
                 };
@@ -729,7 +729,7 @@ impl Destination {
                 }
                 if !path.is_absolute() {
                     return Err(ModelError::InvalidDestination(format!(
-                        "local destination path must be absolute: '{}'",
+                        "local destination path must be absolute: ‘{}’",
                         path.display()
                     )));
                 }

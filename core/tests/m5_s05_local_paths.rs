@@ -126,7 +126,7 @@ fn ac_m5_05_3_kio_address_is_rejected_with_hint() {
     };
     assert_eq!(
         hint.msgid,
-        "'%1' is a network address, not a folder on this computer. restic cannot use it; choose a local or mounted folder.",
+        "‘%1’ is a network address, not a folder on this computer. restic cannot use it; choose a local or mounted folder.",
         "(a) hint text"
     );
     assert_eq!(

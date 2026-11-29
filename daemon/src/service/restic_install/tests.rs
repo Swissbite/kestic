@@ -69,10 +69,7 @@ fn finished_installs_expire_ten_minutes_after_their_end() {
     let dto = progress.dto();
     assert_eq!(dto.state, "error");
     assert_eq!(dto.error_kind, Some(ResticInstallCode::Network));
-    assert_eq!(
-        dto.error_detail.as_deref(),
-        Some("download from the restic release server failed: offline")
-    );
+    assert_eq!(dto.error_detail.as_deref(), Some("offline"));
 }
 
 /// A worker that ends without a result leaves an error, so a new installation can start.
@@ -177,4 +174,98 @@ fn ac_m5_07_5_app_managed_in_use_as_active_source() {
         &app,
         &at(Some(&linked_system))
     ));
+}
+
+/// What the settings show in German for a failed installation: the translated sentence of its
+/// code and, under «Details», the raw detail.
+fn german_details(err: InstallError) -> (String, String) {
+    let mut progress = InstallProgress::new();
+    progress.finish(Err(err), START);
+    let dto = progress.dto();
+    let german = kestic_test_support::po::translations(&kestic_test_support::po::catalog(
+        &kestic_test_support::workspace::workspace_root(),
+    ));
+    let msgid = dto.error_kind.expect("error code").message().msgid;
+    (
+        german.get(msgid).expect("German translation").clone(),
+        dto.error_detail.unwrap_or_default(),
+    )
+}
+
+/// AC-M6-30-4 (a): the German details of a failed restic download hold the translated sentence
+/// and the raw text, none of Kestic's English sentences around it.
+#[test]
+fn ac_m6_30_4_install_error_details_are_raw_text_de() {
+    // (a) the two errors of the review, as a German text snapshot
+    assert_eq!(
+        german_details(InstallError::Network(
+            "https://api.github.com/repos/restic/restic/releases/latest: connection refused"
+                .to_string()
+        )),
+        (
+            "restic konnte nicht heruntergeladen werden. Prüfen Sie die Internetverbindung und \
+             versuchen Sie es erneut."
+                .to_string(),
+            "https://api.github.com/repos/restic/restic/releases/latest: connection refused"
+                .to_string()
+        )
+    );
+    assert_eq!(
+        german_details(InstallError::SignatureInvalid(
+            "[GNUPG:] BADSIG 4F30B1D8 restic".to_string()
+        )),
+        (
+            "Die Signatur des restic-Release ist nicht gültig. Es wurde nichts installiert."
+                .to_string(),
+            "[GNUPG:] BADSIG 4F30B1D8 restic".to_string()
+        )
+    );
+    // (a) every other error: only its raw part, never the English sentence of its `Display`
+    let raw = |text: &str| text.to_string();
+    for (err, detail) in [
+        (
+            InstallError::HostNotAllowed(raw("https://evil.example/x")),
+            "https://evil.example/x",
+        ),
+        (InstallError::AssetMissing(raw("SHA256SUMS")), "SHA256SUMS"),
+        (
+            InstallError::UnsupportedArchitecture(raw("riscv64")),
+            "riscv64",
+        ),
+        (InstallError::GpgvMissing, ""),
+        (
+            InstallError::ChecksumMismatch(raw("restic_0.99.0_linux_amd64.bz2")),
+            "restic_0.99.0_linux_amd64.bz2",
+        ),
+        (
+            InstallError::VersionMismatch {
+                expected: raw("0.99.0"),
+                found: raw("0.98.0"),
+            },
+            "0.98.0 ≠ 0.99.0",
+        ),
+        (
+            InstallError::TooOld {
+                found: raw("0.17.3"),
+                min: raw("0.18.0"),
+            },
+            "0.17.3 < 0.18.0",
+        ),
+        (
+            InstallError::OlderThanInstalled {
+                release: raw("0.18.0"),
+                installed: raw("0.18.1"),
+            },
+            "0.18.0 < 0.18.1",
+        ),
+        (
+            InstallError::WriteFailed(raw("No space left on device (os error 28)")),
+            "No space left on device (os error 28)",
+        ),
+    ] {
+        let english = err.to_string();
+        let (sentence, shown) = german_details(err);
+        assert!(!sentence.is_empty(), "German sentence for {english}");
+        assert_eq!(shown, detail, "detail of «{english}»");
+    }
 }

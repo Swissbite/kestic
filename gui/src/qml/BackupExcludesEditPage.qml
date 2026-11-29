@@ -499,7 +499,7 @@ EditorPage {
                     visible: activeWarn !== null
                     type: Kirigami.MessageType.Warning
                     text: activeWarn
-                        ? i18n("Line %1: '%2' has no effect because '%3' excludes the folder itself. Use '%4' instead.",
+                        ? i18n("Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use ‘%4’ instead.",
                                activeWarn.line_number,
                                activeWarn.rule,
                                activeWarn.parent_rule,
@@ -511,7 +511,7 @@ EditorPage {
                     id: applyLintSuggestionAction
                     objectName: "applyLintSuggestionAction"
                     Layout.alignment: Qt.AlignRight
-                    text: i18n("Use '%1'", excludeLintWarningMessage.activeWarn ? excludeLintWarningMessage.activeWarn.suggested_fix : "/*")
+                    text: i18n("Use ‘%1’", excludeLintWarningMessage.activeWarn ? excludeLintWarningMessage.activeWarn.suggested_fix : "/*")
                     Accessible.name: text
                     function trigger() {
                         if (excludeLintWarningMessage.activeWarn) {
