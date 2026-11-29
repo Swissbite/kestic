@@ -338,3 +338,20 @@ fn ac_m5_07_5_no_remove_offer_for_a_linked_system_restic() {
     assert!(!view.offer_remove, "{view:?}");
     assert!(view.uses_app_managed);
 }
+
+/// AC-M6-20-1 (b): a delete of the app-managed restic that the file system refused
+/// (`NotWritable`) shows its own text, which names the restic and is not the text of `Internal`
+/// (its German translation: `i18n/tests/m6_s20_codes.rs`).
+#[test]
+fn ac_m6_20_1_gui_text_of_refused_delete() {
+    let text = remove_failure_text(ServiceErrorCode::NotWritable);
+    assert_eq!(
+        text, "Kestic cannot delete the restic it manages: its folder is not writable.",
+        "(b) its own text"
+    );
+    assert_ne!(
+        text,
+        remove_failure_text(ServiceErrorCode::Internal),
+        "(b) not «Internal error in the background service.»"
+    );
+}
