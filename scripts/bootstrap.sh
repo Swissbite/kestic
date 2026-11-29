@@ -41,6 +41,8 @@ APT_PACKAGES=(
     extra-cmake-modules
     lld
     clazy
+    # Clang's builtin headers (stddef.h …) for clazy, whose package does not pull them everywhere
+    clang
     gettext
     desktop-file-utils
     appstream
