@@ -418,6 +418,10 @@ EditorPage {
                 id: retentionPresetCombo
                 objectName: "retentionPresetCombo"
                 Kirigami.FormData.label: i18n("Preset:")
+                // In a narrow page the box elides its text instead of reaching past the page.
+                Layout.fillWidth: true
+                Layout.maximumWidth: implicitWidth
+                Layout.minimumWidth: Kirigami.Units.gridUnit * 6
                 model: [
                     Texts.label("preset_standard"),
                     Texts.label("preset_economical"),
@@ -448,10 +452,11 @@ EditorPage {
             columnSpacing: Kirigami.Units.smallSpacing
             rowSpacing: Kirigami.Units.smallSpacing
 
-            // The width of the table with both groups side by side, measured while they are.
+            // The width of the table with both groups side by side, measured while they are,
+            // against the width of the page (the content of a scrollable page may grow wider).
             property real sideBySideWidth: 0
             readonly property bool stacked: page.rootWindow.narrowMode
-                || (sideBySideWidth > 0 && width < sideBySideWidth)
+                || (sideBySideWidth > 0 && page.width - page.leftPadding - page.rightPadding < sideBySideWidth)
             onImplicitWidthChanged: if (!stacked) sideBySideWidth = implicitWidth
             onStackedChanged: Qt.callLater(orderFocusChain)
 

@@ -103,7 +103,9 @@ fn ac_m6_28_1_retention_table_without_scrolling() {
 
 /// AC-M6-28-2: in the narrow window the retention page (a) stacks «By time period» below «By
 /// count», each group with its own unit column, and (b) cuts no label of the table, in English
-/// and German. Screenshots of the top and the end of the page.
+/// and German. Screenshots of the top and the end of the page. Just above the narrow break the
+/// page column is narrower than the table: (b) no rule, field or label reaches past it there
+/// either (scene `m6-retention-between`).
 #[test]
 fn ac_m6_28_2_retention_narrow_stacked() {
     run_isolated_test(
@@ -114,6 +116,22 @@ fn ac_m6_28_2_retention_narrow_stacked() {
                 root,
                 "m6-retention-narrow",
                 &[("narrow", "en"), ("narrow", "de")],
+            );
+        },
+    );
+}
+
+/// AC-M6-28-2 (b) just above the narrow break (35 grid units + 2 px), in English and German.
+#[test]
+fn ac_m6_28_2_retention_just_above_the_break() {
+    run_isolated_test(
+        "ac_m6_28_2_retention_just_above_the_break",
+        "KESTIC_M6_28_2_BETWEEN_INNER",
+        |root| {
+            smoke_with_backup(
+                root,
+                "m6-retention-between",
+                &[("wide", "en"), ("wide", "de")],
             );
         },
     );

@@ -40,9 +40,18 @@ pub fn platform_places_windows(platform: &str) -> bool {
     !platform.starts_with("wayland")
 }
 
-/// The saved geometry, or `None` if there is none or the file cannot be read.
+/// The largest file read as a window geometry; a real one has a few dozen bytes.
+const MAX_FILE_BYTES: u64 = 4096;
+
+/// The saved geometry, or `None` if there is none or the file cannot be read. Anything but a
+/// small regular file (a FIFO would block the start of the window) counts as unreadable.
 pub fn load_window_geometry(state_dir: &Path) -> Option<WindowGeometry> {
-    let text = fs::read_to_string(window_state_path(state_dir)).ok()?;
+    let path = window_state_path(state_dir);
+    let meta = fs::metadata(&path).ok()?;
+    if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+        return None;
+    }
+    let text = fs::read_to_string(path).ok()?;
     toml::from_str(&text).ok()
 }
 

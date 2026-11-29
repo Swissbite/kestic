@@ -43,10 +43,11 @@ Kirigami.ApplicationWindow {
         restoreMode: Binding.RestoreNone
     }
 
-    // Keeps the size (and, where the platform allows it, the position) for the next start; a
-    // maximized or full-screen window keeps the size it had before.
+    // Keeps the size (and, where the platform allows it, the position) for the next start, only
+    // of a normal window: a maximized or full-screen one keeps the size it had before, and a
+    // hidden one (after closing) has nothing new to keep.
     function saveWindowGeometry() {
-        if (!startGeometryApplied || visibility === Window.Maximized || visibility === Window.FullScreen) {
+        if (!startGeometryApplied || visibility !== Window.Windowed) {
             return;
         }
         appBackend.saveWindowGeometry(Qt.platform.pluginName, width, height, x, y);
@@ -93,6 +94,8 @@ Kirigami.ApplicationWindow {
             close.accepted = false;
             return;
         }
+        saveGeometryTimer.stop();
+        saveWindowGeometry();
         appBackend.windowActive(false, "");
         aboutWindow.visible = false;
     }

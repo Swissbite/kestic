@@ -19,6 +19,7 @@
 #include <QPointer>
 #include <QUrl>
 #include <chrono>
+#include <cmath>
 
 namespace kestic::smoke {
 
@@ -1170,6 +1171,13 @@ int retention_table_checks(QQuickWindow* w, const QString&, const QString& out_p
     CHECK4(2820, inside_viewport(flick, count_header), inside_viewport(flick, all_header),
            inside_viewport(flick, amount_header), inside_viewport(flick, unit_header),
            "(b) a column header of the table is not visible");
+    QQuickItem* count_heading = named(w, QStringLiteral("countRulesHeading"));
+    QQuickItem* within_heading = named(w, QStringLiteral("withinRulesHeading"));
+    CHECK(2828, count_heading && within_heading && std::abs(top_of(count_heading) - top_of(within_heading)) <= 1.0
+              && top_of(count_heading) + count_heading->height() <= top_of(count_header) + 0.5
+              && std::abs(left_of(count_heading) - left_of(count_header)) <= 1.0
+              && std::abs(left_of(within_heading) - left_of(amount_header)) <= 1.0,
+          "(b) «By count» and «By time period» do not head their column groups");
     CHECK(2821, std::abs(top_of(count_header) - top_of(amount_header)) <= 1.0
               && left_of(all_header) > left_of(count_header) && left_of(amount_header) > left_of(all_header)
               && left_of(unit_header) > left_of(amount_header),
@@ -1257,6 +1265,40 @@ int retention_narrow_checks(QQuickWindow* w, const QString&, const QString& out_
     return shot(w, other_shot(out_path, "m6-retention-narrow", "m6-retention-narrow-end"), 2850);
 }
 
+// AC-M6-28-2 (b) just above the narrow break: the window is wide, its columns are narrow, so
+// the rules stack by the width of the page; no rule, field or label reaches past the page.
+int retention_between_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    // The minimum width is 26 grid units, the narrow break 35.
+    const int width = static_cast<int>(std::ceil(w->minimumWidth() / 26.0 * 35.0)) + 2;
+    w->resize(width, 740);
+    CHECK(2852, wait_until([&] { return w->width() == width && !w->property("narrowMode").toBool(); }, 2000),
+          "the window did not become wide just above the break");
+    QQuickItem* flick = flickable_of(open_backup_editor(w, "editRetentionRow", "backupRetentionPage"));
+    CHECK(2853, flick != nullptr, "the retention page did not open");
+    QStringList cells = { QStringLiteral("retentionPresetCombo"), QStringLiteral("countRulesHeading"),
+        QStringLiteral("withinRulesHeading"), QStringLiteral("countNumberHeader"), QStringLiteral("countAllHeader"),
+        QStringLiteral("withinAmountHeader"), QStringLiteral("withinUnitHeader") };
+    for (int r = 0; r < 6; ++r) {
+        for (const char* suffix : { "Label", "Check", "Spin", "UnlimitedCheck" }) {
+            cells << QLatin1String(kCountRules[r]) + QLatin1String(suffix);
+        }
+        for (const char* suffix : { "Label", "Check", "Spin", "UnitCombo" }) {
+            cells << QLatin1String(kWithinRules[r]) + QLatin1String(suffix);
+        }
+    }
+    auto right_in_page = [&](QQuickItem* item) { return item->mapToItem(flick, QPointF(item->width(), 0)).x(); };
+    lay_out(w);
+    CHECK_RC(shot(w, out_path, 2854));
+    for (const QString& name : std::as_const(cells)) {
+        QQuickItem* cell = named(w, name);
+        CHECK(2855, cell && cell->isVisible(), qPrintable(QStringLiteral("(b) %1 is missing").arg(name)));
+        CHECK(2856, right_in_page(cell) <= flick->width() + 0.5,
+              qPrintable(QStringLiteral("(b) %1 reaches past the page: %2 > %3").arg(name).arg(right_in_page(cell)).arg(flick->width())));
+        CHECK(2857, !cell->property("truncated").toBool(), qPrintable(QStringLiteral("(b) %1 is cut").arg(name)));
+    }
+    return 0;
+}
+
 // The objectName of the control that holds the focus (a SpinBox gives it to its text field).
 QString focus_name(QQuickWindow* w) {
     for (QQuickItem* it = w->activeFocusItem(); it; it = it->parentItem()) {
@@ -1311,50 +1353,45 @@ int retention_tab_checks(QQuickWindow* w, const QString&, const QString& out_pat
 
 // AC-M6-28-5: at the default size the schedule and run-conditions pages (a) show all their fields
 // without scrolling; the exclude rules (a growing list) only get a screenshot.
+// The content of the page in `flick` is no higher than the page.
+bool fits(QQuickItem* flick) {
+    return flick->property("contentHeight").toDouble() <= flick->height() + 0.5;
+}
+
 int edit_pages_height_checks(QQuickWindow* w, const QString&, const QString& out_path) {
     CHECK(2870, w->width() == 1180 && w->height() == 740, "the window does not have the default size");
-    struct Editor {
-        const char* row_name;
-        const char* page_name;
-        const char* shot_name;
-        bool must_fit;
-        int code;
-    };
-    const Editor editors[] = {
-        { "editConditionsRow", "backupConditionsEditPage", "conditions", true, 2874 },
-        { "editExcludesRow", "backupExcludesEditPage", "excludes", false, 2877 },
-        { "editScheduleRow", "backupScheduleEditPage", nullptr, true, 2871 },
-    };
-    for (const Editor& e : editors) {
-        QQuickItem* flick = flickable_of(open_backup_editor(w, e.row_name, e.page_name));
-        CHECK(e.code, flick != nullptr, qPrintable(QStringLiteral("%1 did not open").arg(QLatin1String(e.page_name))));
-        if (e.must_fit) {
-            CHECK(e.code + 1, flick->property("contentHeight").toDouble() <= flick->height() + 0.5,
-                  qPrintable(QStringLiteral("(a) %1 scrolls: %2").arg(QLatin1String(e.page_name), heights(flick))));
+
+    QQuickItem* flick = flickable_of(open_backup_editor(w, "editConditionsRow", "backupConditionsEditPage"));
+    CHECK(2871, flick != nullptr, "the run conditions did not open");
+    QQuickItem* network = lookup(w, "requireNetworkCheck");
+    CHECK(2872, network && network->isVisible() && lookup(w, "knownNetworkCheck_OfficeWifi"),
+          "(a) the run conditions show no network conditions");
+    CHECK(2873, fits(flick), qPrintable(QStringLiteral("(a) the run conditions scroll: %1").arg(heights(flick))));
+    CHECK_RC(shot(w, other_shot(out_path, "m6-edit-pages-height", "m6-edit-pages-conditions"), 2874));
+    finish_incubation(w);
+
+    flick = flickable_of(open_backup_editor(w, "editExcludesRow", "backupExcludesEditPage"));
+    CHECK(2875, flick != nullptr, "the exclude rules did not open");
+    CHECK_RC(shot(w, other_shot(out_path, "m6-edit-pages-height", "m6-edit-pages-excludes"), 2876));
+    finish_incubation(w);
+
+    QQuickItem* page = open_backup_editor(w, "editScheduleRow", "backupScheduleEditPage");
+    flick = flickable_of(page);
+    CHECK(2877, flick != nullptr, "the schedule did not open");
+    // Every frequency, with the global overdue threshold and with one of its own (one more row).
+    for (const bool global_overdue : { true, false }) {
+        page->setProperty("useGlobalOverdue", global_overdue);
+        for (const char* kind : { "daily", "specific_weekdays", "every_n_days", "manual_only" }) {
+            page->setProperty("scheduleKind", QString::fromLatin1(kind));
+            lay_out(w);
+            CHECK(2878, fits(flick), qPrintable(QStringLiteral("(a) the schedule «%1» (global overdue threshold: %2) scrolls: %3")
+                .arg(QLatin1String(kind)).arg(global_overdue).arg(heights(flick))));
         }
-        if (qstrcmp(e.page_name, "backupConditionsEditPage") == 0) {
-            QQuickItem* network = lookup(w, "requireNetworkCheck");
-            CHECK(e.code + 1, network && network->isVisible() && lookup(w, "knownNetworkCheck_OfficeWifi"),
-                  "(a) the run conditions show no network conditions");
-        }
-        if (qstrcmp(e.page_name, "backupScheduleEditPage") == 0) {
-            QQuickItem* page = lookup(w, e.page_name);
-            const QString saved_kind = page->property("scheduleKind").toString();
-            for (const char* kind : { "daily", "specific_weekdays", "every_n_days", "manual_only" }) {
-                page->setProperty("scheduleKind", QString::fromLatin1(kind));
-                lay_out(w);
-                CHECK(e.code + 1, flick->property("contentHeight").toDouble() <= flick->height() + 0.5,
-                      qPrintable(QStringLiteral("(a) the schedule «%1» scrolls: %2").arg(QLatin1String(kind), heights(flick))));
-            }
-            page->setProperty("scheduleKind", saved_kind);
-        }
-        // The schedule page is the scene's own screenshot, the others get one next to it.
-        const QByteArray shot_name = QByteArray("m6-edit-pages-") + e.shot_name;
-        const QString path = e.shot_name ? other_shot(out_path, "m6-edit-pages-height", shot_name.constData()) : out_path;
-        CHECK_RC(shot(w, path, e.code + 2));
-        finish_incubation(w);
     }
-    return 0;
+    page->setProperty("useGlobalOverdue", true);
+    page->setProperty("scheduleKind", QStringLiteral("daily"));
+    lay_out(w);
+    return shot(w, out_path, 2879);
 }
 
 // The text of the saved window geometry (empty without a file).
@@ -1384,6 +1421,14 @@ int window_size_checks(QQuickWindow* w, const QString&, const QString& out_path)
               qPrintable(QStringLiteral("(b) the window starts at %1 × %2, not 1000 × 800").arg(w->width()).arg(w->height())));
         CHECK(2884, w->x() == 40 && w->y() == 30,
               qPrintable(QStringLiteral("(c) the window starts at %1, %2, not 40, 30").arg(w->x()).arg(w->y())));
+        // A maximized window keeps the size it had before.
+        w->showMaximized();
+        CHECK(2890, wait_until([&] { return w->visibility() == QWindow::Maximized && w->width() != 1000; }, 2000),
+              "the window did not maximize");
+        QMetaObject::invokeMethod(w, "saveWindowGeometry");
+        CHECK(2889, window_file_text().contains(QLatin1String("width = 1000")),
+              qPrintable(QStringLiteral("(a) a maximized window replaced the kept size: '%1'").arg(window_file_text())));
+        w->showNormal();
     } else if (step == QLatin1String("unusable")) {
         CHECK(2885, !window_file_text().isEmpty(), "the test wrote no window file");
         CHECK(2886, w->width() == 1180 && w->height() == 740,
@@ -1439,6 +1484,7 @@ void run_layout_scene(QQuickWindow* window, const QString& scene, const std::sha
     static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {
         { "m6-retention-table", retention_table_checks },
         { "m6-retention-narrow", retention_narrow_checks },
+        { "m6-retention-between", retention_between_checks },
         { "m6-retention-tab", retention_tab_checks },
         { "m6-edit-pages-height", edit_pages_height_checks },
         { "m6-window-size", window_size_checks },

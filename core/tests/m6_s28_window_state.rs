@@ -150,3 +150,39 @@ fn ac_m6_28_4_default_size_without_a_usable_value() {
         "(d) exactly the minimum is usable"
     );
 }
+
+/// AC-M6-28-4 (d): a file that does not parse is overwritten by the next save, and only a small
+/// regular file counts: a FIFO (which would block the start) and an oversized file read as no
+/// value.
+#[test]
+fn ac_m6_28_4_unusable_files_are_ignored_and_replaced() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let state = tmp.path().join("kestic");
+    fs::create_dir_all(&state).expect("mkdir");
+    let path = window_state_path(&state);
+
+    fs::write(&path, "width = \"wide\"\n").expect("write");
+    let saved = geometry(900, 700, Some(5), Some(6));
+    save_window_geometry(&state, saved, "xcb").expect("save over the unreadable file");
+    assert_eq!(
+        load_window_geometry(&state),
+        Some(saved),
+        "(d) the next save replaces a file that does not parse"
+    );
+
+    let mut large = String::from("width = 900\nheight = 700\n");
+    large.push_str(&"# padding\n".repeat(1000));
+    fs::write(&path, large).expect("write large file");
+    assert_eq!(load_window_geometry(&state), None, "(d) an oversized file");
+
+    fs::remove_file(&path).expect("remove");
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        &path,
+        rustix::fs::FileType::Fifo,
+        rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+        0,
+    )
+    .expect("mkfifo");
+    assert_eq!(load_window_geometry(&state), None, "(d) a FIFO");
+}
