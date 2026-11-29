@@ -66,7 +66,7 @@ ColumnLayout {
         readonly property bool hovering: plotMouse.containsMouse
         readonly property bool showsDetail: root.current >= 0 && (hovering || activeFocus)
 
-        readonly property real laneHeight: Kirigami.Units.gridUnit * 1.25
+        readonly property real laneHeight: Kirigami.Units.gridUnit
         readonly property real bandHeight: Math.max(2, Math.round(Kirigami.Units.smallSpacing * 0.75))
         readonly property real axisHeight: labelFont.height + Kirigami.Units.smallSpacing * 2
         readonly property var laneLabels: [i18n("All snapshots")].concat(root.lanes.map(l => l.label))
@@ -157,11 +157,11 @@ ColumnLayout {
         }
 
         // The top lane: every snapshot, in the colour and height of its finest rule; one that
-        // goes is dashed.
+        // goes is dashed. Snapshots on the same spot share a tick.
         Repeater {
             id: topTicks
             objectName: "retentionTimelineTopTicks"
-            model: root.snapshots
+            model: root.timeline && root.timeline.top_ticks ? root.timeline.top_ticks : []
             delegate: Column {
                 id: topTick
                 required property var modelData
@@ -353,21 +353,28 @@ ColumnLayout {
         }
     }
 
-    Controls.Label {
-        objectName: "retentionTimelineSentence"
+    // The sentence with «Show as List…» beside it: the page keeps its height for the rules.
+    RowLayout {
         Layout.fillWidth: true
-        text: root.timeline && root.timeline.sentence ? root.timeline.sentence : ""
-        wrapMode: Text.WordWrap
-        visible: text !== ""
-    }
+        spacing: Kirigami.Units.largeSpacing
 
-    Controls.Button {
-        objectName: "retentionTimelineListButton"
-        text: i18n("Show as List…")
-        icon.name: "view-list-details"
-        visible: root.snapshots.length > 0
-        Accessible.name: text
-        onClicked: timelineListDialog.open()
+        Controls.Label {
+            objectName: "retentionTimelineSentence"
+            Layout.fillWidth: true
+            text: root.timeline && root.timeline.sentence ? root.timeline.sentence : ""
+            wrapMode: Text.WordWrap
+            visible: text !== ""
+        }
+
+        Controls.Button {
+            objectName: "retentionTimelineListButton"
+            Layout.alignment: Qt.AlignTop
+            text: i18n("Show as List…")
+            icon.name: "view-list-details"
+            visible: root.snapshots.length > 0
+            Accessible.name: text
+            onClicked: timelineListDialog.open()
+        }
     }
 
     Kirigami.Dialog {

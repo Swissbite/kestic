@@ -95,8 +95,8 @@ fn ac_m6_29_4_lanes_bands_and_ticks() {
         ],
         "(b) one lane per active rule"
     );
-    let mut colors: Vec<usize> = timeline.lanes.iter().map(|l| l.color).collect();
-    colors.dedup();
+    let colors: std::collections::BTreeSet<usize> =
+        timeline.lanes.iter().map(|l| l.color).collect();
     assert_eq!(colors.len(), 5, "(b) a colour per lane");
     assert!(colors.iter().all(|c| *c < LANE_COLORS));
     let heights: Vec<f64> = timeline.lanes.iter().map(|l| l.tick_height).collect();
@@ -218,9 +218,10 @@ fn ac_m6_29_3_preview_timeline_from_forget_result() {
             preview_snapshot("2026-11-20T12:00:00+01:00", "keep", &["weekly snapshot"]),
             preview_snapshot("2026-11-19T12:00:00+01:00", "remove", &[]),
             preview_snapshot("2026-11-18T12:00:00+01:00", "keep", &["has tags"]),
+            preview_snapshot("not a time", "remove", &[]),
         ],
         keep_count: 3,
-        remove_count: 1,
+        remove_count: 2,
     };
     let policy = RetentionPolicy {
         keep_daily: Some(KeepCount::Count(1)),
@@ -229,7 +230,15 @@ fn ac_m6_29_3_preview_timeline_from_forget_result() {
     };
     let timeline = preview_timeline(&result, &policy, now(), &zurich());
     assert_eq!(timeline.kept, 3, "(a) kept");
-    assert_eq!(timeline.removed, 1, "(a) removed");
+    assert_eq!(
+        timeline.removed, 2,
+        "(a) removed, also one whose time cannot be read"
+    );
+    assert_eq!(
+        timeline.snapshots.len(),
+        4,
+        "a time that cannot be read is not drawn"
+    );
     assert_eq!(timeline.other, 1, "kept for a reason Kestic does not know");
     let removed = &timeline.snapshots[2];
     assert!(!removed.keep, "(a) the removed snapshot is on the timeline");

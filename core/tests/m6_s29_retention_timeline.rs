@@ -298,6 +298,15 @@ fn policies() -> Vec<(&'static str, RetentionPolicy)> {
             },
         ),
         (
+            "periods with the oldest inside",
+            RetentionPolicy {
+                keep_within_weekly: within("6y"),
+                keep_within_monthly: within("7y"),
+                keep_within_yearly: within("10y"),
+                ..empty()
+            },
+        ),
+        (
             "cutoffs",
             RetentionPolicy {
                 keep_within: within("1m"),
@@ -307,6 +316,54 @@ fn policies() -> Vec<(&'static str, RetentionPolicy)> {
             },
         ),
     ]
+}
+
+/// Local times (Europe/Zurich) whose newest is at 02:30, so that «one month back» lands in the
+/// hour that occurs twice at the end of summer time.
+const FOLD_TIMES: [&str; 5] = [
+    "2026-11-25 02:30:00",
+    "2026-10-25 02:45:00",
+    "2026-10-25 02:30:00",
+    "2026-10-25 02:15:00",
+    "2026-10-24 12:00:00",
+];
+
+/// AC-M6-29-2 (a), (b) for a cutoff in the repeated hour and for rules by period that keep the
+/// oldest snapshot.
+#[test]
+fn ac_m6_29_2_simulation_matches_restic_at_the_dst_fold() {
+    for (label, restic_bin) in common::restic_test_binaries() {
+        let sc = Scenario::new(label, &restic_bin);
+        for time in FOLD_TIMES {
+            sc.snapshot(time);
+        }
+        let times = sc.snapshot_times();
+        let policies = [
+            RetentionPolicy {
+                keep_within: within("1m"),
+                ..RetentionPolicy::empty()
+            },
+            RetentionPolicy {
+                keep_within_daily: within("1m"),
+                keep_within_yearly: within("1y"),
+                ..RetentionPolicy::empty()
+            },
+        ];
+        for policy in policies {
+            let restic = sc.restic_forget(&policy);
+            let sim = simulated(&times, &policy);
+            let restic_kept: Vec<&i128> = restic.kept.keys().collect();
+            let sim_kept: Vec<&i128> = sim.kept.keys().collect();
+            assert_eq!(
+                sim_kept, restic_kept,
+                "{label}, {policy:?}: (a) the same kept snapshots"
+            );
+            assert_eq!(
+                sim.kept, restic.kept,
+                "{label}, {policy:?}: (b) the same reasons"
+            );
+        }
+    }
 }
 
 /// AC-M6-29-2: with backdated snapshots in a temp repository and the same rules, (a) the

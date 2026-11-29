@@ -215,3 +215,67 @@ fn ac_m6_29_1_rules_of_policy_and_reasons() {
         Some("weekly within 6m".to_string())
     );
 }
+
+/// AC-M6-29-1 (a): like restic, a rule by period also keeps the oldest snapshot when it lies
+/// inside the period and shares its bucket with a newer one («oldest yearly within 1y»).
+#[test]
+fn ac_m6_29_1_period_rules_keep_the_oldest_like_restic() {
+    let times = [
+        zurich(2026, 11, 25, 12),
+        zurich(2026, 11, 24, 12),
+        zurich(2026, 11, 20, 12),
+        zurich(2026, 11, 10, 12),
+    ];
+    let policy = RetentionPolicy {
+        keep_within_yearly: Some("1y".to_string()),
+        ..RetentionPolicy::empty()
+    };
+    let snaps = apply_policy(&times, &policy);
+    let kept: Vec<String> = snaps
+        .iter()
+        .filter(|s| s.keep)
+        .map(|s| s.time.date().to_string())
+        .collect();
+    assert_eq!(
+        kept,
+        ["2026-11-25", "2026-11-10"],
+        "(a) newest and oldest stay"
+    );
+    assert_eq!(
+        snaps[3].reasons,
+        vec![ForgetReason::Period {
+            period: RetentionPeriod::Yearly,
+            within: Some("1y".to_string()),
+            oldest: true,
+        }],
+        "(a) restic's reason «oldest yearly within 1y»"
+    );
+}
+
+/// AC-M6-29-1 (a): a cutoff on a local time that occurs twice (the end of summer time) is the
+/// later of the two moments, as restic computes it; a cutoff restic cannot reach keeps every
+/// snapshot instead of failing.
+#[test]
+fn ac_m6_29_1_cutoff_in_the_repeated_hour_and_out_of_range() {
+    let latest = jiff::civil::date(2026, 11, 25)
+        .at(2, 30, 0, 0)
+        .to_zoned_datetime(TimeZone::get("Europe/Zurich").expect("Europe/Zurich"))
+        .expect("valid local time");
+    let cutoff = ResticDuration::parse("1m")
+        .expect("1m")
+        .before(&latest)
+        .expect("cutoff");
+    assert_eq!(
+        cutoff.timestamp().to_string(),
+        "2026-10-25T01:30:00Z",
+        "(a) 02:30 local in the repeated hour is the later moment (CET)"
+    );
+    let huge = ResticDuration::parse("9223372036854775807y").expect("parses like restic");
+    assert_eq!(huge.before(&latest), None, "an unreachable cutoff");
+    let policy = RetentionPolicy {
+        keep_within: Some("9223372036854775807y".to_string()),
+        ..RetentionPolicy::empty()
+    };
+    let snaps = apply_policy(&daily_backups(&latest, 10), &policy);
+    assert!(snaps.iter().all(|s| s.keep), "every snapshot is within it");
+}

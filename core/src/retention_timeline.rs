@@ -129,7 +129,8 @@ pub fn example_timeline(
 }
 
 /// The timeline of a retention preview (`forget --dry-run --json`) of `policy`: every snapshot
-/// of the backup with restic's verdict and reasons, seen from `now` in the time zone `tz`.
+/// of the backup with restic's verdict and reasons, seen from `now` in the time zone `tz`. A
+/// snapshot whose time cannot be read is counted but not drawn.
 pub fn preview_timeline(
     result: &ForgetPreviewResult,
     policy: &RetentionPolicy,
@@ -159,8 +160,20 @@ pub fn preview_timeline(
                 reasons: s.reasons.iter().map(|r| r.trim().to_string()).collect(),
             })
         })
+        .collect::<Vec<Entry>>();
+    let mut timeline = build(entries, policy, &now);
+    // A snapshot whose time cannot be read has no place on the axis; it still counts.
+    let unplaced: Vec<&str> = result
+        .snapshots
+        .iter()
+        .filter(|s| s.time.parse::<Timestamp>().is_err())
+        .map(|s| s.action.as_str())
         .collect();
-    build(entries, policy, &now)
+    let unplaced_kept = unplaced.iter().filter(|a| **a == "keep").count();
+    timeline.kept += unplaced_kept;
+    timeline.other += unplaced_kept;
+    timeline.removed += unplaced.len() - unplaced_kept;
+    timeline
 }
 
 struct Entry {

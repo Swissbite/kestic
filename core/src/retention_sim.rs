@@ -178,25 +178,28 @@ impl ResticDuration {
     /// Go's `AddDate` (an overflowing day rolls into the next month), then the hours.
     pub fn before(&self, latest: &ZonedDateTime) -> Option<ZonedDateTime> {
         let dt = latest.datetime();
-        let months =
-            i64::from(dt.year()) * 12 + i64::from(dt.month()) - 1 - self.years * 12 - self.months;
+        let months = (i64::from(dt.year()) * 12 + i64::from(dt.month()) - 1)
+            .checked_sub(self.years.checked_mul(12)?)?
+            .checked_sub(self.months)?;
         let year = i16::try_from(months.div_euclid(12)).ok()?;
         let month = i8::try_from(months.rem_euclid(12) + 1).ok()?;
         let first = Date::new(year, month, 1).ok()?;
-        let date = first
-            .checked_add(
-                Span::new()
-                    .try_days(i64::from(dt.day()) - 1 - self.days)
-                    .ok()?,
-            )
-            .ok()?;
-        let calendar = date
-            .to_datetime(dt.time())
-            .to_zoned_datetime(latest.time_zone().clone())
-            .ok()?;
+        let days = (i64::from(dt.day()) - 1).checked_sub(self.days)?;
+        let date = first.checked_add(Span::new().try_days(days).ok()?).ok()?;
+        let calendar = go_local_time(date.to_datetime(dt.time()), latest.time_zone())?;
         calendar
             .checked_sub(Span::new().try_hours(self.hours).ok()?)
             .ok()
+    }
+}
+
+/// The moment of the local time `dt` in `tz` as Go's `time.Date` picks it: in a gap the offset
+/// before the gap, in a fold (the repeated hour) the later moment.
+fn go_local_time(dt: jiff::civil::DateTime, tz: &jiff::tz::TimeZone) -> Option<ZonedDateTime> {
+    let ambiguous = tz.to_ambiguous_zoned_datetime(dt);
+    match ambiguous.offset() {
+        jiff::tz::AmbiguousOffset::Fold { .. } => ambiguous.later().ok(),
+        _ => ambiguous.compatible().ok(),
     }
 }
 
@@ -307,12 +310,14 @@ pub fn apply_policy(times: &[ZonedDateTime], policy: &RetentionPolicy) -> Vec<Si
                     continue;
                 }
                 let value = bucket_value(bucket.rule, &time, nr);
-                if Some(value) != bucket.last {
+                // Like the rules by count, the oldest snapshot inside the period stays as well.
+                if Some(value) != bucket.last || nr == total - 1 {
+                    let same = Some(value) == bucket.last;
                     bucket.last = Some(value);
                     reasons.push(ForgetReason::Period {
                         period: bucket.rule.period().unwrap_or(RetentionPeriod::Daily),
                         within: Some(bucket.duration.to_string()),
-                        oldest: false,
+                        oldest: same,
                     });
                 }
             }

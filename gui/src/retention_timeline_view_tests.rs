@@ -123,3 +123,34 @@ fn ac_m6_29_4_marks_lanes_and_details() {
         "(b) the ticks of the daily rule"
     );
 }
+
+/// AC-M6-29-4 (d): the top lane draws every snapshot, but snapshots on the same spot of the axis
+/// (hourly backups years ago) share one tick, so a long history stays light to draw.
+#[test]
+fn ac_m6_29_4_top_lane_shares_ticks_on_one_spot() {
+    let rows: Vec<PreviewSnapshotInput> = (0..2000)
+        .map(|h| PreviewSnapshotInput {
+            time: format!("2024-06-{:02}T{:02}:00:00Z", 1 + h / 24 % 28, h % 24),
+            action: "remove".to_string(),
+            reasons: Vec::new(),
+        })
+        .collect();
+    let policy = RetentionPolicy {
+        keep_daily: Some(KeepCount::Count(1)),
+        ..RetentionPolicy::empty()
+    };
+    let timeline = preview_timeline(
+        &preview_result_of(&rows),
+        &policy,
+        datetime!(2026-11-29 11:00:00 UTC),
+        &zurich(),
+    );
+    let view = timeline_view(&timeline, &policy, TimelineSource::Preview);
+    assert_eq!(view.snapshots.len(), 2000, "(e) details for every snapshot");
+    assert!(
+        view.top_ticks.len() < 200,
+        "(d) far fewer ticks than snapshots: {}",
+        view.top_ticks.len()
+    );
+    assert!(!view.top_ticks.is_empty(), "(d) the snapshots are drawn");
+}

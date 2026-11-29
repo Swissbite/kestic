@@ -57,12 +57,32 @@ pub struct SnapshotView {
     pub detail: String,
 }
 
+/// One tick of the top lane as it is drawn: snapshots that fall on the same spot of the axis
+/// share it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TickView {
+    pub x: f64,
+    pub keep: bool,
+    /// The lane of its finest rule, −1 for none.
+    pub lane: i64,
+}
+
+/// The positions the chart tells apart: finer than any window is wide.
+const TICK_STEPS: f64 = 4000.0;
+
+/// `x` on the grid of [`TICK_STEPS`], to find ticks on the same spot.
+fn tick_step(x: f64) -> f64 {
+    (x * TICK_STEPS).round()
+}
+
 /// The timeline with every text the page shows.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TimelineView {
     pub marks: Vec<MarkView>,
     pub lanes: Vec<LaneView>,
     pub snapshots: Vec<SnapshotView>,
+    /// The ticks of the top lane; [`Self::snapshots`] holds every snapshot for the details.
+    pub top_ticks: Vec<TickView>,
     /// The text equivalent below the chart: the numbers per rule.
     pub sentence: String,
     pub kept: usize,
@@ -169,11 +189,15 @@ fn lane_view(lane: &TimelineLane, timeline: &Timeline, policy: &RetentionPolicy)
         band_to: lane.band.to_x,
         by_period: lane.band.by_period,
         open_left: lane.band.open_left,
-        ticks: lane
-            .snapshots
-            .iter()
-            .map(|&n| timeline.snapshots[n].x)
-            .collect(),
+        ticks: {
+            let mut ticks: Vec<f64> = lane
+                .snapshots
+                .iter()
+                .map(|&n| timeline.snapshots[n].x)
+                .collect();
+            ticks.dedup_by(|b, a| tick_step(*a) == tick_step(*b));
+            ticks
+        },
     }
 }
 
@@ -200,6 +224,22 @@ fn snapshot_view(snapshot: &TimelineSnapshot) -> SnapshotView {
     }
 }
 
+/// The ticks of the top lane, one per spot, lane and verdict; snapshots are newest first, so
+/// ticks on the same spot follow each other.
+fn top_ticks(timeline: &Timeline) -> Vec<TickView> {
+    let mut ticks: Vec<TickView> = timeline
+        .snapshots
+        .iter()
+        .map(|s| TickView {
+            x: s.x,
+            keep: s.keep,
+            lane: s.lane.and_then(|l| i64::try_from(l).ok()).unwrap_or(-1),
+        })
+        .collect();
+    ticks.dedup_by(|b, a| tick_step(a.x) == tick_step(b.x) && a.keep == b.keep && a.lane == b.lane);
+    ticks
+}
+
 /// The timeline of `policy` as the page draws it.
 pub fn timeline_view(
     timeline: &Timeline,
@@ -221,6 +261,7 @@ pub fn timeline_view(
             .map(|lane| lane_view(lane, timeline, policy))
             .collect(),
         snapshots: timeline.snapshots.iter().map(snapshot_view).collect(),
+        top_ticks: top_ticks(timeline),
         sentence: timeline_sentence(timeline, policy, source),
         kept: timeline.kept,
         removed: timeline.removed,

@@ -422,8 +422,10 @@ void scene_keyboard_nav(const Scene& s) {
         QStringLiteral("withinAllCheck"),
         QStringLiteral("withinDailyCheck"),
     };
+    // A full round of the page: the table, the timeline (chart and «Show as List…») and the
+    // actions.
     for (const QString& obj : ret_objs) {
-        SMOKE_CHECK("M2", 263, tab_until_object(window, obj, 40), QStringLiteral("Retention Tab did not reach %1").arg(obj));
+        SMOKE_CHECK("M2", 263, tab_until_object(window, obj, 50), QStringLiteral("Retention Tab did not reach %1").arg(obj));
     }
     // Toggle withinDailyCheck on with Return so withinDailySpin + withinDailyUnitCombo become keyboard focusable
     QQuickItem* wd_cb = window->activeFocusItem();

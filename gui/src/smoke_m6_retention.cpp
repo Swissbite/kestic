@@ -12,6 +12,7 @@
 #include <QSet>
 #include <QVariantList>
 #include <QVariantMap>
+#include <utility>
 
 namespace kestic::smoke {
 
@@ -45,7 +46,7 @@ QList<QQuickItem*> descendants_named(QQuickItem* root, const QString& name) {
     QList<QQuickItem*> all;
     collect_visual_descendants(root, all);
     QList<QQuickItem*> out;
-    for (QQuickItem* it : all) {
+    for (QQuickItem* it : std::as_const(all)) {
         if (it->objectName() == name) out.append(it);
     }
     return out;
@@ -147,7 +148,7 @@ int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString&
     QList<QQuickItem*> in_chart;
     collect_visual_descendants(chart, in_chart);
     in_chart.append(chart);
-    for (QQuickItem* it : in_chart) {
+    for (QQuickItem* it : std::as_const(in_chart)) {
         CHECK(2916, !exposed.contains(it), "(c) the chart is decoration for screen readers");
     }
     CHECK(2917, exposed.contains(sentence), "(a) the sentence is read");
@@ -197,6 +198,15 @@ int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString&
     QString before = sentence_of(timeline);
     show_on_page(w, "backupRetentionPage", item(w, "keepYearlyCheck"));
     CHECK(2931, toggle_rule(w, "keepYearlyCheck", timeline, 4, before), "(b) switching yearly on adds its lane");
+    // AC-M6-28-1 (c) with the timeline: at the default size the page with four rules (as the
+    // preset «Long») still does not scroll.
+    if (w->width() == 1180 && w->height() == 740) {
+        QQuickItem* flick = qvariant_cast<QQuickItem*>(page->property("flickable"));
+        w->grabWindow();
+        CHECK(2938, flick && flick->property("contentHeight").toDouble() <= flick->height() + 0.5,
+              qPrintable(QStringLiteral("AC-M6-28-1 (c): the page scrolls with four rules: content %1 px, page %2 px")
+                  .arg(flick ? flick->property("contentHeight").toDouble() : -1).arg(flick ? flick->height() : -1)));
+    }
     before = sentence_of(timeline);
     show_on_page(w, "backupRetentionPage", item(w, "withinDailyCheck"));
     CHECK(2932, toggle_rule(w, "withinDailyCheck", timeline, 5, before), "(b) a rule by period adds its lane");
@@ -207,6 +217,8 @@ int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString&
     CHECK(2934, toggle_rule(w, "keepMonthlyCheck", timeline, 4, before), "(b) switching monthly off removes its lane");
     CHECK_EQ(2935, text_of(sentence), sentence_of(timeline), "(b) the sentence follows");
     show_on_page(w, "backupRetentionPage", chart);
+    // The details of the last hover have faded out.
+    wait_until([&] { return is_closed(detail); }, 2000);
     return shot(w, other_shot(out_path, "m6-timeline-example", "m6-timeline-changed"), 2936);
 }
 
@@ -241,7 +253,7 @@ int timeline_preview_checks(QQuickWindow* w, const QString&, const QString& out_
     collect_visual_descendants(chart, all);
     int dashed = 0;
     int solid = 0;
-    for (QQuickItem* it : all) {
+    for (QQuickItem* it : std::as_const(all)) {
         if (!it->property("dashed").isValid()) continue;
         (it->property("dashed").toBool() ? dashed : solid) += 1;
     }
@@ -249,10 +261,12 @@ int timeline_preview_checks(QQuickWindow* w, const QString&, const QString& out_
     CHECK_EQ(2958, QString::number(solid), QString::number(data.value(QStringLiteral("kept")).toInt()),
              "(a) every kept snapshot is solid");
     const QVariantList snaps = data.value(QStringLiteral("snapshots")).toList();
-    bool reasons = false;
+    bool reasons = true;
     for (const QVariant& s : snaps) {
         const QVariantMap m = s.toMap();
-        if (m.value(QStringLiteral("keep")).toBool()) reasons = !m.value(QStringLiteral("detail")).toString().isEmpty();
+        if (m.value(QStringLiteral("keep")).toBool()) {
+            reasons = reasons && !m.value(QStringLiteral("detail")).toString().isEmpty();
+        }
     }
     CHECK(2959, reasons, "(a) kept snapshots carry restic's reasons");
     QQuickItem* sentence = descendants_named(timeline, QStringLiteral("retentionTimelineSentence")).value(0);
