@@ -48,6 +48,7 @@ const cropStyle = [
         width={shot.width}
         height={shot.height}
         loading={eager ? "eager" : "lazy"}
+        fetchpriority={eager ? "high" : "auto"}
         decoding="async"
       />
       <span class="enlarge mono" aria-hidden="true">Enlarge&nbsp;⤢</span>
