@@ -13,9 +13,12 @@
 #include <QQmlContext>
 #include <QQmlExpression>
 #include <QTimer>
+#include <chrono>
 #include <functional>
 
 namespace kestic::smoke {
+
+using namespace std::chrono_literals;
 
 namespace {
 
@@ -69,7 +72,7 @@ void run_daemon_starting_scene(
                 .arg(waited->elapsed()).arg(backend->property("blocking_message").toString()));
         }
     });
-    poll->start(100);
+    poll->start(100ms);
 }
 
 // AC-M6-33-5: building the shown command of a backup does not run `restic version` (held by
@@ -239,7 +242,7 @@ void run_slow_daemon_scene(
             smoke_finish("M6", warnings.get(), window, out_path);
         }
     });
-    poll->start(50);
+    poll->start(50ms);
 }
 
 // AC-M6-33-1: the quit dialog opens before the first state arrived (tray «Quit» without a
@@ -435,7 +438,7 @@ void run_slow_edits_scene(QQuickWindow* window, QObject* backend,
             poll->stop();
         }
     });
-    poll->start(50);
+    poll->start(50ms);
 }
 
 // The row of `id` in the model `model_name` (role `id_role`), or -1.
@@ -523,7 +526,7 @@ void run_slow_order_scene(QQuickWindow* window, QObject* backend,
         }
         ++*step;
     });
-    poll->start(50);
+    poll->start(50ms);
 }
 
 // Second half of the slow-save scene: the exclude rules of the first backup, saved twice.
@@ -682,7 +685,7 @@ void run_state_change_scene(
             smoke_fail("M6", 12209, QStringLiteral("(a) the change never reached the window"));
         }
     });
-    poll->start(20);
+    poll->start(20ms);
 }
 
 } // namespace
