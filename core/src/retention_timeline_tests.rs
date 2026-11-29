@@ -1,0 +1,222 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::*;
+use crate::backup::{ForgetPreviewResult, ForgetPreviewSnapshot};
+use crate::retention::{KeepCount, RetentionPolicy};
+use crate::retention_sim::RetentionRule;
+use time::macros::datetime;
+
+const DAY: f64 = 86_400.0;
+
+fn zurich() -> TimezoneSpec {
+    TimezoneSpec::Named("Europe/Zurich".to_string())
+}
+
+/// Sunday 2026-11-29 12:00 in Zurich.
+fn now() -> OffsetDateTime {
+    datetime!(2026-11-29 11:00:00 UTC)
+}
+
+/// AC-M6-29-4 (a): the axis is compressed: «now» at the right edge, the last week takes about a
+/// third of the width, the year before the last one about a tenth; the marks run from «now»
+/// back to «2 years ago» at the left edge.
+#[test]
+fn ac_m6_29_4_axis_is_compressed_with_now_right() {
+    let span = 730.0 * DAY;
+    assert!((axis_position(0.0, span) - 1.0).abs() < 1e-9, "(a) now at x = 1");
+    assert!(axis_position(span, span).abs() < 1e-9, "the span starts at x = 0");
+    let week = 1.0 - axis_position(7.0 * DAY, span);
+    assert!(week > 0.3, "(a) the last week is wide: {week}");
+    let year_before = axis_position(365.0 * DAY, span) - axis_position(730.0 * DAY, span);
+    assert!(year_before < 0.12, "(a) the year before is narrow: {year_before}");
+    assert!(
+        axis_position(-DAY, span) <= 1.0,
+        "a snapshot from the future stays at «now»"
+    );
+
+    let timeline = example_timeline(&RetentionPolicy::standard(), now(), &zurich());
+    let marks: Vec<(MarkUnit, u32)> = timeline.marks.iter().map(|m| (m.unit, m.amount)).collect();
+    assert_eq!(
+        marks,
+        vec![
+            (MarkUnit::Now, 0),
+            (MarkUnit::Week, 1),
+            (MarkUnit::Month, 1),
+            (MarkUnit::Month, 3),
+            (MarkUnit::Year, 1),
+            (MarkUnit::Year, 2),
+        ],
+        "(a) the marks of the axis"
+    );
+    assert!(
+        timeline.marks.windows(2).all(|w| w[0].x > w[1].x),
+        "(a) the marks run from right to left"
+    );
+    assert!((timeline.marks[0].x - 1.0).abs() < 1e-9, "(a) «now» at the right edge");
+    assert!(timeline.marks[5].x.abs() < 1e-6, "two years ago at the left edge");
+}
+
+/// AC-M6-29-4 (b)–(e): one lane per rule with its own colour and tick height, a band per lane
+/// from the newest snapshot back as far as the rule reaches (open when it reaches further), a
+/// top lane with every snapshot, and the newest snapshot in every lane.
+#[test]
+fn ac_m6_29_4_lanes_bands_and_ticks() {
+    let policy = RetentionPolicy {
+        keep_yearly: Some(KeepCount::Unlimited),
+        keep_within_daily: Some("14d".to_string()),
+        ..RetentionPolicy::standard()
+    };
+    let timeline = example_timeline(&policy, now(), &zurich());
+    let rules: Vec<RetentionRule> = timeline.lanes.iter().map(|l| l.rule).collect();
+    assert_eq!(
+        rules,
+        vec![
+            RetentionRule::KeepDaily,
+            RetentionRule::KeepWithinDaily,
+            RetentionRule::KeepWeekly,
+            RetentionRule::KeepMonthly,
+            RetentionRule::KeepYearly,
+        ],
+        "(b) one lane per active rule"
+    );
+    let mut colors: Vec<usize> = timeline.lanes.iter().map(|l| l.color).collect();
+    colors.dedup();
+    assert_eq!(colors.len(), 5, "(b) a colour per lane");
+    assert!(colors.iter().all(|c| *c < LANE_COLORS));
+    let heights: Vec<f64> = timeline.lanes.iter().map(|l| l.tick_height).collect();
+    assert!(
+        heights.windows(2).all(|w| w[1] > w[0] + 0.05),
+        "(b) a tick height per lane: {heights:?}"
+    );
+    assert!(heights.iter().all(|h| *h > 0.0 && *h <= 1.0));
+
+    let daily = &timeline.lanes[0];
+    assert_eq!(daily.snapshots.len(), 7);
+    assert!((daily.band.to_x - 1.0).abs() < 1e-9, "(c) the band starts at the newest");
+    let seventh = &timeline.snapshots[*daily.snapshots.last().expect("ticks")];
+    assert!(
+        (daily.band.from_x - seventh.x).abs() < 1e-9,
+        "(c) a rule by count reaches back to its oldest snapshot"
+    );
+    assert!(!daily.band.by_period);
+    assert!(!daily.band.open_left, "(c) 7 daily: all counts used");
+    let within = &timeline.lanes[1];
+    let span = axis_position(14.0 * DAY, 730.0 * DAY);
+    assert!(within.band.by_period, "(c) a rule by period");
+    assert!(
+        (within.band.from_x - span).abs() < 0.01,
+        "(c) «daily within 14d» reaches back 14 days: {} vs {span}",
+        within.band.from_x
+    );
+    assert!(
+        timeline.lanes[4].band.open_left,
+        "(c) «all yearly» reaches further back than the axis"
+    );
+
+    assert_eq!(
+        timeline.snapshots.len(),
+        timeline.kept,
+        "(d) the top lane has every snapshot that stays"
+    );
+    assert!(timeline.snapshots.iter().all(|s| s.keep));
+    for lane in &timeline.lanes {
+        assert_eq!(
+            lane.snapshots.first(),
+            Some(&0),
+            "(e) the newest snapshot counts for {:?}",
+            lane.rule
+        );
+    }
+    let primary: usize = timeline.lanes.iter().map(|l| l.primary).sum();
+    assert_eq!(primary, timeline.kept, "every snapshot has one finest rule");
+    assert_eq!(timeline.snapshots[0].lane, Some(0), "the newest is a daily one first");
+    assert!(
+        timeline
+            .snapshots
+            .windows(2)
+            .all(|w| w[0].x > w[1].x && w[0].time > w[1].time),
+        "the snapshots newest first, from right to left"
+    );
+}
+
+/// AC-M6-29-1 (a): the example plays the rules of the form on one backup a day over two years;
+/// the reasons are restic's.
+#[test]
+fn ac_m6_29_1_example_timeline_of_the_rules() {
+    let timeline = example_timeline(&RetentionPolicy::standard(), now(), &zurich());
+    assert_eq!(timeline.kept, 21, "(a) 21 snapshots stay");
+    assert_eq!(timeline.removed, 0, "the example shows only what stays");
+    let primaries: Vec<usize> = timeline.lanes.iter().map(|l| l.primary).collect();
+    assert_eq!(primaries, vec![7, 3, 11], "(a) 7 daily, 3 weekly, 11 monthly");
+    assert_eq!(
+        timeline.snapshots[0].reasons,
+        vec!["daily snapshot", "weekly snapshot", "monthly snapshot"],
+        "(a) reasons as restic writes them"
+    );
+    let smaller = RetentionPolicy {
+        keep_monthly: Some(KeepCount::Count(6)),
+        ..RetentionPolicy::standard()
+    };
+    assert_eq!(
+        example_timeline(&smaller, now(), &zurich()).kept,
+        15,
+        "(a) a changed rule changes the result"
+    );
+}
+
+fn preview_snapshot(time: &str, action: &str, reasons: &[&str]) -> ForgetPreviewSnapshot {
+    ForgetPreviewSnapshot {
+        snapshot_id: format!("{time}-{action}"),
+        short_id: "abcd1234".to_string(),
+        time: time.to_string(),
+        hostname: "host".to_string(),
+        paths: vec!["/src".to_string()],
+        action: action.to_string(),
+        reasons: reasons.iter().map(|r| (*r).to_string()).collect(),
+    }
+}
+
+/// AC-M6-29-3 (a): the preview of a destination becomes the same timeline: kept snapshots with
+/// restic's reasons in the lanes of their rules, removed ones in the top lane only.
+#[test]
+fn ac_m6_29_3_preview_timeline_from_forget_result() {
+    let result = ForgetPreviewResult {
+        backup_id: "b1".to_string(),
+        snapshots: vec![
+            preview_snapshot(
+                "2026-11-28T12:00:00.5+01:00",
+                "keep",
+                &["daily snapshot", "weekly snapshot"],
+            ),
+            preview_snapshot("2026-11-20T12:00:00+01:00", "keep", &["weekly snapshot"]),
+            preview_snapshot("2026-11-19T12:00:00+01:00", "remove", &[]),
+            preview_snapshot("2026-11-18T12:00:00+01:00", "keep", &["has tags"]),
+        ],
+        keep_count: 3,
+        remove_count: 1,
+    };
+    let policy = RetentionPolicy {
+        keep_daily: Some(KeepCount::Count(1)),
+        keep_weekly: Some(KeepCount::Count(2)),
+        ..RetentionPolicy::empty()
+    };
+    let timeline = preview_timeline(&result, &policy, now(), &zurich());
+    assert_eq!(timeline.kept, 3, "(a) kept");
+    assert_eq!(timeline.removed, 1, "(a) removed");
+    assert_eq!(timeline.other, 1, "kept for a reason Kestic does not know");
+    let removed = &timeline.snapshots[2];
+    assert!(!removed.keep, "(a) the removed snapshot is on the timeline");
+    assert_eq!(removed.lane, None, "(a) no rule keeps it");
+    assert_eq!(
+        timeline.snapshots[0].reasons,
+        vec!["daily snapshot", "weekly snapshot"],
+        "(a) restic's reasons per snapshot"
+    );
+    assert_eq!(timeline.lanes[0].snapshots, vec![0]);
+    assert_eq!(timeline.lanes[1].snapshots, vec![0, 1]);
+    assert!(
+        timeline.snapshots[0].x < 1.0,
+        "the newest snapshot is a day old: left of «now»"
+    );
+}

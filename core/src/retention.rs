@@ -531,6 +531,37 @@ impl ForgetReason {
     }
 }
 
+impl fmt::Display for ForgetReason {
+    /// The reason as restic writes it (`daily snapshot`, `oldest yearly snapshot`,
+    /// `weekly within 6m`, `within 30d`, `last snapshot`).
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Last => f.write_str("last snapshot"),
+            Self::Within(duration) => write!(f, "within {duration}"),
+            Self::Period {
+                period,
+                within,
+                oldest,
+            } => {
+                if *oldest {
+                    f.write_str("oldest ")?;
+                }
+                f.write_str(match period {
+                    RetentionPeriod::Hourly => "hourly",
+                    RetentionPeriod::Daily => "daily",
+                    RetentionPeriod::Weekly => "weekly",
+                    RetentionPeriod::Monthly => "monthly",
+                    RetentionPeriod::Yearly => "yearly",
+                })?;
+                match within {
+                    Some(duration) => write!(f, " within {duration}"),
+                    None => f.write_str(" snapshot"),
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
