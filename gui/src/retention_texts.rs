@@ -73,6 +73,9 @@ pub struct RetentionPreviewRow {
     pub time_text: String,
     /// The reasons for keeping it, separated by commas; empty for a snapshot to remove.
     pub reasons_text: String,
+    /// The time and the reasons as restic writes them, for the timeline.
+    pub time: String,
+    pub reasons: Vec<String>,
 }
 
 /// The retention preview as the page shows it.
@@ -116,6 +119,8 @@ pub fn retention_preview_view(result: &ForgetPreviewResult) -> RetentionPreviewV
                 .map(|r| forget_reason_text(r))
                 .collect::<Vec<_>>()
                 .join(", "),
+            time: s.time.clone(),
+            reasons: s.reasons.clone(),
         })
         .collect();
     RetentionPreviewView {

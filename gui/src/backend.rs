@@ -615,6 +615,18 @@ pub mod qobject {
         fn retention_form_json(self: &KesticApp, policy_json: &QString) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "retentionTimelineExample"]
+        fn retention_timeline_example(self: &KesticApp, policy_json: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "retentionTimelinePreview"]
+        fn retention_timeline_preview(
+            self: &KesticApp,
+            snapshots_json: &QString,
+            policy_json: &QString,
+        ) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "retentionFormState"]
         fn retention_form_state(
             self: &KesticApp,

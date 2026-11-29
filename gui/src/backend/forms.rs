@@ -7,13 +7,18 @@
 use super::qobject;
 use crate::dto_builders::json_or;
 use crate::i18n::i18n;
-use crate::time_texts::cached_today_iso_date;
+use crate::retention_timeline_view::{
+    PreviewSnapshotInput, TimelineSource, preview_result_of, timeline_view,
+};
+use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
 use cxx_qt_lib::QString;
 use kestic_core::exclude_form::{ExcludeForm, apply_lint_fix};
 use kestic_core::maintenance::PrunePreviewSummary;
 use kestic_core::maintenance_form::MaintenanceForm;
 use kestic_core::model::{ExcludeRules, MaintenanceSchedule, RetentionPolicy, Schedule};
 use kestic_core::retention_form::RetentionForm;
+use kestic_core::retention_timeline::{example_timeline, preview_timeline};
+use kestic_core::scheduler::TimezoneSpec;
 use kestic_core::schedule_form::ScheduleForm;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -53,6 +58,32 @@ impl qobject::KesticApp {
             Some(form) => to_qml(&form.state(&saved_policy(saved_json))),
             None => QString::from("{}"),
         }
+    }
+
+    /// The timeline of the rules `policy_json` on one backup a day over two years, as the
+    /// retention page draws it.
+    pub fn retention_timeline_example(&self, policy_json: &QString) -> QString {
+        let policy = saved_policy(policy_json);
+        let timeline = example_timeline(&policy, cached_daemon_now(), &TimezoneSpec::System);
+        to_qml(&timeline_view(&timeline, &policy, TimelineSource::Example))
+    }
+
+    /// The timeline of a retention preview: its rows `snapshots_json` (time, action and reasons
+    /// as restic writes them) with the previewed rules `policy_json`.
+    pub fn retention_timeline_preview(
+        &self,
+        snapshots_json: &QString,
+        policy_json: &QString,
+    ) -> QString {
+        let rows: Vec<PreviewSnapshotInput> = parsed(snapshots_json).unwrap_or_default();
+        let policy = saved_policy(policy_json);
+        let timeline = preview_timeline(
+            &preview_result_of(&rows),
+            &policy,
+            cached_daemon_now(),
+            &TimezoneSpec::System,
+        );
+        to_qml(&timeline_view(&timeline, &policy, TimelineSource::Preview))
     }
 
     /// The fields after loading `schedule_json` with its threshold over the current fields

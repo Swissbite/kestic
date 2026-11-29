@@ -107,6 +107,7 @@ fn main() {
         "src/qml/BackupSourceEditPage.qml",
         "src/qml/BackupExcludesEditPage.qml",
         "src/qml/BackupRetentionPage.qml",
+        "src/qml/RetentionTimeline.qml",
         "src/qml/BackupPreviewPage.qml",
         "src/qml/BackupReassignPage.qml",
         "src/qml/BackupSnapshotsPage.qml",

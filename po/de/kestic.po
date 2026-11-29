@@ -4722,3 +4722,145 @@ msgstr "Einen Snapshot durchsuchen und markieren, was wiederhergestellt wird"
 
 msgid "The folder on the server is not writable. SFTP servers such as Synology show only shared folders (/<share>/… instead of /volume1/…)."
 msgstr "Der Ordner auf dem Server ist nicht beschreibbar. SFTP-Server wie Synology zeigen nur Freigaben (/<Freigabe>/… statt /volume1/…)."
+
+#: gui/src/retention_timeline_view.rs
+msgid "now"
+msgstr "jetzt"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 week ago"
+msgid_plural "%1 weeks ago"
+msgstr[0] "vor %1 Woche"
+msgstr[1] "vor %1 Wochen"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 month ago"
+msgid_plural "%1 months ago"
+msgstr[0] "vor %1 Monat"
+msgstr[1] "vor %1 Monaten"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 year ago"
+msgid_plural "%1 years ago"
+msgstr[0] "vor %1 Jahr"
+msgstr[1] "vor %1 Jahren"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 latest"
+msgid_plural "%1 latest"
+msgstr[0] "%1 jüngster"
+msgstr[1] "%1 jüngste"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 within %2"
+msgid_plural "%1 within %2"
+msgstr[0] "%1 innerhalb von %2"
+msgstr[1] "%1 innerhalb von %2"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 hourly"
+msgid_plural "%1 hourly"
+msgstr[0] "%1 stündlicher"
+msgstr[1] "%1 stündliche"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 hourly within %2"
+msgid_plural "%1 hourly within %2"
+msgstr[0] "%1 stündlicher innerhalb von %2"
+msgstr[1] "%1 stündliche innerhalb von %2"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 daily"
+msgid_plural "%1 daily"
+msgstr[0] "%1 täglicher"
+msgstr[1] "%1 tägliche"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 daily within %2"
+msgid_plural "%1 daily within %2"
+msgstr[0] "%1 täglicher innerhalb von %2"
+msgstr[1] "%1 tägliche innerhalb von %2"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 weekly"
+msgid_plural "%1 weekly"
+msgstr[0] "%1 wöchentlicher"
+msgstr[1] "%1 wöchentliche"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 weekly within %2"
+msgid_plural "%1 weekly within %2"
+msgstr[0] "%1 wöchentlicher innerhalb von %2"
+msgstr[1] "%1 wöchentliche innerhalb von %2"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 monthly"
+msgid_plural "%1 monthly"
+msgstr[0] "%1 monatlicher"
+msgstr[1] "%1 monatliche"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 monthly within %2"
+msgid_plural "%1 monthly within %2"
+msgstr[0] "%1 monatlicher innerhalb von %2"
+msgstr[1] "%1 monatliche innerhalb von %2"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 yearly"
+msgid_plural "%1 yearly"
+msgstr[0] "%1 jährlicher"
+msgstr[1] "%1 jährliche"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 yearly within %2"
+msgid_plural "%1 yearly within %2"
+msgstr[0] "%1 jährlicher innerhalb von %2"
+msgstr[1] "%1 jährliche innerhalb von %2"
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 for other reasons"
+msgid_plural "%1 for other reasons"
+msgstr[0] "%1 aus anderen Gründen"
+msgstr[1] "%1 aus anderen Gründen"
+
+#: gui/src/retention_timeline_view.rs
+msgid "With one backup a day, %1 snapshot is kept: %2."
+msgid_plural "With one backup a day, %1 snapshots are kept: %2."
+msgstr[0] "Mit einem Backup pro Tag bleibt %1 Snapshot: %2."
+msgstr[1] "Mit einem Backup pro Tag bleiben %1 Snapshots: %2."
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 snapshot is kept: %2."
+msgid_plural "%1 snapshots are kept: %2."
+msgstr[0] "%1 Snapshot bleibt: %2."
+msgstr[1] "%1 Snapshots bleiben: %2."
+
+#: gui/src/retention_timeline_view.rs
+msgid "%1 snapshot would be removed."
+msgid_plural "%1 snapshots would be removed."
+msgstr[0] "%1 Snapshot würde entfernt."
+msgstr[1] "%1 Snapshots würden entfernt."
+
+#: gui/src/retention_timeline_view.rs
+msgid "would be removed"
+msgstr "würde entfernt"
+
+#: gui/src/qml/RetentionTimeline.qml
+msgid "Retention timeline"
+msgstr "Aufbewahrung als Zeitachse"
+
+#: gui/src/qml/RetentionTimeline.qml
+msgid "All snapshots"
+msgstr "Alle Snapshots"
+
+#: gui/src/qml/RetentionTimeline.qml
+msgid "Show as List…"
+msgstr "Als Liste anzeigen…"
+
+#: gui/src/qml/RetentionTimeline.qml
+msgid "Snapshots on the Timeline"
+msgstr "Snapshots auf der Zeitachse"
+
+#: gui/src/qml/BackupRetentionPage.qml
+msgid "Timeline"
+msgstr "Zeitachse"
