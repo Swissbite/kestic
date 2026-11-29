@@ -17,6 +17,54 @@ Kirigami.ApplicationWindow {
     minimumHeight: Math.round(Kirigami.Units.gridUnit * 24)
     visible: true
 
+    // The geometry of the last start, applied before the window shows; afterwards the window
+    // keeps whatever size the user gives it.
+    readonly property var startGeometry: parseJsonOr(appBackend.startupWindowGeometry(
+        Qt.platform.pluginName, minimumWidth, minimumHeight, 1180, 740), ({}))
+    property bool startGeometryApplied: false
+    Binding on width {
+        when: !root.startGeometryApplied && root.startGeometry.width !== undefined
+        value: root.startGeometry.width
+        restoreMode: Binding.RestoreNone
+    }
+    Binding on height {
+        when: !root.startGeometryApplied && root.startGeometry.height !== undefined
+        value: root.startGeometry.height
+        restoreMode: Binding.RestoreNone
+    }
+    Binding on x {
+        when: !root.startGeometryApplied && root.startGeometry.x !== undefined
+        value: root.startGeometry.x
+        restoreMode: Binding.RestoreNone
+    }
+    Binding on y {
+        when: !root.startGeometryApplied && root.startGeometry.y !== undefined
+        value: root.startGeometry.y
+        restoreMode: Binding.RestoreNone
+    }
+
+    // Keeps the size (and, where the platform allows it, the position) for the next start; a
+    // maximized or full-screen window keeps the size it had before.
+    function saveWindowGeometry() {
+        if (!startGeometryApplied || visibility === Window.Maximized || visibility === Window.FullScreen) {
+            return;
+        }
+        appBackend.saveWindowGeometry(Qt.platform.pluginName, width, height, x, y);
+    }
+    Timer {
+        id: saveGeometryTimer
+        interval: 500
+        onTriggered: root.saveWindowGeometry()
+    }
+    onWidthChanged: if (startGeometryApplied) saveGeometryTimer.restart()
+    onHeightChanged: if (startGeometryApplied) saveGeometryTimer.restart()
+    onXChanged: if (startGeometryApplied) saveGeometryTimer.restart()
+    onYChanged: if (startGeometryApplied) saveGeometryTimer.restart()
+    Connections {
+        target: Qt.application
+        function onAboutToQuit() { root.saveWindowGeometry(); }
+    }
+
     // Primary tabs: Overview (0), Restore (4), Backups (1), Destinations (2), History (3); the
     // number is the tab's `tabIndex`, not its position in the tab bar.
     property int activeTab: 0
@@ -1026,6 +1074,7 @@ Kirigami.ApplicationWindow {
     }
 
     Component.onCompleted: {
+        startGeometryApplied = true;
         appBackend.initialize();
         pageStack.push(overviewPageComponent.createObject(pageStack, {}));
         appBackend.windowActive(true, "overview");

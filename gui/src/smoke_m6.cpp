@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QClipboard>
+#include <QFile>
 #include <QGuiApplication>
 #include <QJsonObject>
 #include <QQmlComponent>
@@ -1059,6 +1060,340 @@ int folder_current_checks(QQuickWindow* w, const QString&, const QString& out_pa
         { 2221, 2222, 2223, 2224, 2225, 2226 }, { 2231, 2232, 2233, 2234, 2235, 2236 });
 }
 
+// M6-S28: the edit pages at the default window size and the window size between starts.
+
+// The rules of the retention table, as their objectName prefixes, row by row.
+const char* const kCountRules[] = { "keepLast", "keepHourly", "keepDaily", "keepWeekly", "keepMonthly", "keepYearly" };
+const char* const kWithinRules[] = { "withinAll", "withinHourly", "withinDaily", "withinWeekly", "withinMonthly", "withinYearly" };
+
+QQuickItem* named(QQuickWindow* w, const QString& name) {
+    return lookup(w, name.toUtf8().constData());
+}
+
+// Opens the editor behind the row `row` of the detail page of the backup
+// `KESTIC_SMOKE_BACKUP_ID`, like a user would, and waits until `page_name` stands still.
+QQuickItem* open_backup_editor(QQuickWindow* w, const char* row_name, const char* page_name) {
+    const QString backup_id = qEnvironmentVariable("KESTIC_SMOKE_BACKUP_ID");
+    if (backup_id.isEmpty()) {
+        return nullptr;
+    }
+    wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
+    // The page open before must be complete when it closes now.
+    finish_incubation(w);
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup_id));
+    QQuickItem* row = nullptr;
+    wait_until([&] {
+        finish_incubation(w);
+        row = find_visual_item(w, QString::fromLatin1(row_name));
+        return row && row->isVisible() && row->width() > 0.0 && !pages_moving(w);
+    }, 5000);
+    if (!row) {
+        return nullptr;
+    }
+    show_on_page(w, "backupDetailPage", row);
+    if (!click_ui_item(w, row, row_name)) {
+        return nullptr;
+    }
+    QQuickItem* page = nullptr;
+    wait_until([&] {
+        finish_incubation(w);
+        page = lookup(w, page_name);
+        return page && page->isVisible() && !pages_moving(w);
+    }, 5000);
+    return page;
+}
+
+// Lays the scene out now: grabbing a frame polishes every item, so sizes and positions are
+// current.
+void lay_out(QQuickWindow* w) {
+    w->grabWindow();
+}
+
+QQuickItem* flickable_of(QQuickItem* page) {
+    return page ? qvariant_cast<QQuickItem*>(page->property("flickable")) : nullptr;
+}
+
+// The height of the page's content and of its viewport, for messages.
+QString heights(QQuickItem* flick) {
+    return QStringLiteral("content %1 px, page %2 px")
+        .arg(flick->property("contentHeight").toDouble()).arg(flick->height());
+}
+
+// `item` lies inside the viewport of `flick` without scrolling.
+bool inside_viewport(QQuickItem* flick, QQuickItem* item) {
+    if (!item || !item->isVisible() || item->height() <= 0.0) {
+        return false;
+    }
+    const QPointF top = item->mapToItem(flick, QPointF(0, 0));
+    return top.y() >= -0.5 && top.y() + item->height() <= flick->height() + 0.5
+        && top.x() >= -0.5 && top.x() + item->width() <= flick->width() + 0.5;
+}
+
+double left_of(QQuickItem* item) { return item->mapToScene(QPointF(0, 0)).x(); }
+double top_of(QQuickItem* item) { return item->mapToScene(QPointF(0, 0)).y(); }
+double middle_of(QQuickItem* item) { return item->mapToScene(QPointF(0, item->height() / 2)).y(); }
+
+// AC-M6-28-1: at the default size the retention page shows every rule of both kinds (a) in its
+// viewport, (b) as one table: a row per unit with its label, the count rule and the time rule
+// side by side under the column headers, and (c) its content fits the page.
+int retention_table_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    CHECK(2800, w->width() == 1180 && w->height() == 740, "the window does not have the default size");
+    QQuickItem* page = open_backup_editor(w, "editRetentionRow", "backupRetentionPage");
+    QQuickItem* flick = flickable_of(page);
+    CHECK(2801, flick != nullptr, "the retention page did not open");
+    QQuickItem* grid = named(w, QStringLiteral("retentionRulesGrid"));
+    CHECK(2802, grid && !grid->property("stacked").toBool(), "(b) the rule groups are stacked at the default size");
+    QQuickItem* first_count = named(w, QStringLiteral("keepLastCheck"));
+    QQuickItem* first_within = named(w, QStringLiteral("withinAllCheck"));
+    // The grid lays itself out once its rows exist.
+    wait_until([&] {
+        return first_count && first_within && left_of(first_within) > left_of(first_count)
+            && std::abs(middle_of(first_count) - middle_of(first_within)) <= 2.0;
+    }, 3000);
+    CHECK_RC(shot(w, out_path, 2803));
+    for (int r = 0; r < 6; ++r) {
+        for (const QString& suffix : { QStringLiteral("Check"), QStringLiteral("Spin"), QStringLiteral("UnlimitedCheck") }) {
+            QQuickItem* cell = named(w, QLatin1String(kCountRules[r]) + suffix);
+            CHECK(2810, inside_viewport(flick, cell),
+                  qPrintable(QStringLiteral("(a) %1%2 is not visible without scrolling").arg(QLatin1String(kCountRules[r]), suffix)));
+        }
+        for (const QString& suffix : { QStringLiteral("Check"), QStringLiteral("Spin"), QStringLiteral("UnitCombo") }) {
+            QQuickItem* cell = named(w, QLatin1String(kWithinRules[r]) + suffix);
+            CHECK(2811, inside_viewport(flick, cell),
+                  qPrintable(QStringLiteral("(a) %1%2 is not visible without scrolling").arg(QLatin1String(kWithinRules[r]), suffix)));
+        }
+    }
+    QQuickItem* count_header = named(w, QStringLiteral("countNumberHeader"));
+    QQuickItem* all_header = named(w, QStringLiteral("countAllHeader"));
+    QQuickItem* amount_header = named(w, QStringLiteral("withinAmountHeader"));
+    QQuickItem* unit_header = named(w, QStringLiteral("withinUnitHeader"));
+    CHECK4(2820, inside_viewport(flick, count_header), inside_viewport(flick, all_header),
+           inside_viewport(flick, amount_header), inside_viewport(flick, unit_header),
+           "(b) a column header of the table is not visible");
+    CHECK(2821, std::abs(top_of(count_header) - top_of(amount_header)) <= 1.0
+              && left_of(all_header) > left_of(count_header) && left_of(amount_header) > left_of(all_header)
+              && left_of(unit_header) > left_of(amount_header),
+          "(b) the column headers are not one row «Count, All, Amount, Unit»");
+    double previous_middle = -1.0;
+    for (int r = 0; r < 6; ++r) {
+        QQuickItem* label = named(w, QLatin1String(kCountRules[r]) + QStringLiteral("Label"));
+        QQuickItem* count = named(w, QLatin1String(kCountRules[r]) + QStringLiteral("Check"));
+        QQuickItem* all = named(w, QLatin1String(kCountRules[r]) + QStringLiteral("UnlimitedCheck"));
+        QQuickItem* within = named(w, QLatin1String(kWithinRules[r]) + QStringLiteral("Check"));
+        QQuickItem* unit = named(w, QLatin1String(kWithinRules[r]) + QStringLiteral("UnitCombo"));
+        QQuickItem* within_label = named(w, QLatin1String(kWithinRules[r]) + QStringLiteral("Label"));
+        CHECK(2822, inside_viewport(flick, label), "(b) the unit of a row is not visible");
+        CHECK(2823, std::abs(middle_of(label) - middle_of(count)) <= 2.0 && std::abs(middle_of(count) - middle_of(within)) <= 2.0
+                  && std::abs(middle_of(within) - middle_of(unit)) <= 2.0,
+              qPrintable(QStringLiteral("(b) the rules of row %1 are not on one line").arg(r)));
+        CHECK(2824, left_of(label) < left_of(count) && left_of(count) < left_of(all) && left_of(all) < left_of(within)
+                  && left_of(within) < left_of(unit),
+              qPrintable(QStringLiteral("(b) row %1 is not «unit, count rule, time rule» from left to right").arg(r)));
+        CHECK(2825, std::abs(left_of(all) - left_of(all_header)) <= 1.0 && std::abs(left_of(unit) - left_of(unit_header)) <= 1.0,
+              qPrintable(QStringLiteral("(b) row %1 is not under the column headers").arg(r)));
+        CHECK(2826, within_label && !within_label->isVisible(), "(b) the unit stands twice in a row");
+        CHECK(2827, middle_of(label) > previous_middle, "(b) the units are not one row each, top to bottom");
+        previous_middle = middle_of(label);
+    }
+    CHECK(2830, flick->property("contentHeight").toDouble() <= flick->height() + 0.5,
+          qPrintable(QStringLiteral("(c) the page scrolls: %1").arg(heights(flick))));
+    return 0;
+}
+
+// AC-M6-28-2: in the narrow window the retention page (a) stacks the time rules below the count
+// rules, each group with the same columns, and (b) shows every label of the table whole.
+int retention_narrow_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    CHECK(2840, w->property("narrowMode").toBool(), "the window is not narrow");
+    QQuickItem* page = open_backup_editor(w, "editRetentionRow", "backupRetentionPage");
+    QQuickItem* flick = flickable_of(page);
+    CHECK(2841, flick != nullptr, "the retention page did not open");
+    QQuickItem* grid = named(w, QStringLiteral("retentionRulesGrid"));
+    CHECK(2842, grid && grid->property("stacked").toBool(), "(a) the rule groups are side by side in the narrow window");
+    QStringList labels = { QStringLiteral("countRulesHeading"), QStringLiteral("withinRulesHeading"),
+        QStringLiteral("countNumberHeader"), QStringLiteral("countAllHeader"),
+        QStringLiteral("withinAmountHeader"), QStringLiteral("withinUnitHeader") };
+    for (int r = 0; r < 6; ++r) {
+        labels << QLatin1String(kCountRules[r]) + QStringLiteral("Label") << QLatin1String(kWithinRules[r]) + QStringLiteral("Label");
+    }
+    auto right_in_page = [&](QQuickItem* item) { return item->mapToItem(flick, QPointF(item->width(), 0)).x(); };
+    QQuickItem* last_count = named(w, QStringLiteral("keepYearlyUnlimitedCheck"));
+    QQuickItem* within_heading = named(w, QStringLiteral("withinRulesHeading"));
+    // The grid lays itself out again once it has stacked and its children are in reading order.
+    wait_until([&] {
+        if (!last_count || !within_heading || top_of(within_heading) <= top_of(last_count)) {
+            return false;
+        }
+        for (const QString& name : labels) {
+            QQuickItem* label = named(w, name);
+            if (!label || right_in_page(label) > flick->width() + 0.5) {
+                return false;
+            }
+        }
+        return true;
+    }, 3000);
+    CHECK_RC(shot(w, out_path, 2849));
+    CHECK(2843, last_count && within_heading && top_of(within_heading) >= top_of(last_count) + last_count->height(),
+          "(a) «By time period» does not start below the count rules");
+    for (int r = 0; r < 6; ++r) {
+        QQuickItem* count = named(w, QLatin1String(kCountRules[r]) + QStringLiteral("Check"));
+        QQuickItem* within = named(w, QLatin1String(kWithinRules[r]) + QStringLiteral("Check"));
+        QQuickItem* count_label = named(w, QLatin1String(kCountRules[r]) + QStringLiteral("Label"));
+        QQuickItem* within_label = named(w, QLatin1String(kWithinRules[r]) + QStringLiteral("Label"));
+        CHECK(2844, count && within && std::abs(left_of(count) - left_of(within)) <= 1.0 && top_of(within) > top_of(within_heading),
+              qPrintable(QStringLiteral("(a) the time rule of row %1 is not in the stacked group").arg(r)));
+        CHECK(2845, within_label && within_label->isVisible() && std::abs(left_of(within_label) - left_of(count_label)) <= 1.0,
+              qPrintable(QStringLiteral("(a) the time rules of row %1 have no unit of their own").arg(r)));
+    }
+    for (const QString& name : labels) {
+        QQuickItem* label = named(w, name);
+        CHECK(2846, label && label->isVisible(), qPrintable(QStringLiteral("(b) %1 is missing").arg(name)));
+        CHECK(2847, !label->property("truncated").toBool() && label->property("implicitWidth").toDouble() <= label->width() + 0.5,
+              qPrintable(QStringLiteral("(b) %1 is cut: needs %2 px, has %3 px")
+                  .arg(name).arg(label->property("implicitWidth").toDouble()).arg(label->width())));
+        CHECK(2848, right_in_page(label) <= flick->width() + 0.5,
+              qPrintable(QStringLiteral("(b) %1 reaches past the page: %2 > %3").arg(name).arg(right_in_page(label)).arg(flick->width())));
+    }
+    show_on_page(w, "backupRetentionPage", named(w, QStringLiteral("withinYearlyUnitCombo")));
+    return shot(w, other_shot(out_path, "m6-retention-narrow", "m6-retention-narrow-end"), 2850);
+}
+
+// The objectName of the control that holds the focus (a SpinBox gives it to its text field).
+QString focus_name(QQuickWindow* w) {
+    for (QQuickItem* it = w->activeFocusItem(); it; it = it->parentItem()) {
+        if (!it->objectName().isEmpty()) {
+            return it->objectName();
+        }
+    }
+    return QString();
+}
+
+// AC-M6-28-3: with every rule switched on, Tab walks the retention table (a) in the order the
+// eye reads it: row by row and left to right side by side, group by group when stacked.
+int retention_tab_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    QQuickItem* page = open_backup_editor(w, "editRetentionRow", "backupRetentionPage");
+    CHECK(2860, page != nullptr, "the retention page did not open");
+    for (int r = 0; r < 6; ++r) {
+        page->setProperty((QLatin1String(kCountRules[r]) + QStringLiteral("On")).toUtf8().constData(), true);
+        page->setProperty((QLatin1String(kCountRules[r]) + QStringLiteral("All")).toUtf8().constData(), false);
+        page->setProperty((QLatin1String(kWithinRules[r]) + QStringLiteral("On")).toUtf8().constData(), true);
+    }
+    const bool stacked = w->property("narrowMode").toBool();
+    QStringList expected;
+    auto count_row = [&](int r) {
+        expected << QLatin1String(kCountRules[r]) + QStringLiteral("Check") << QLatin1String(kCountRules[r]) + QStringLiteral("Spin")
+                 << QLatin1String(kCountRules[r]) + QStringLiteral("UnlimitedCheck");
+    };
+    auto within_row = [&](int r) {
+        expected << QLatin1String(kWithinRules[r]) + QStringLiteral("Check") << QLatin1String(kWithinRules[r]) + QStringLiteral("Spin")
+                 << QLatin1String(kWithinRules[r]) + QStringLiteral("UnitCombo");
+    };
+    if (stacked) {
+        expected << QStringLiteral("countRulesHelpButton");
+        for (int r = 0; r < 6; ++r) count_row(r);
+        expected << QStringLiteral("withinRulesHelpButton");
+        for (int r = 0; r < 6; ++r) within_row(r);
+    } else {
+        expected << QStringLiteral("countRulesHelpButton") << QStringLiteral("withinRulesHelpButton");
+        for (int r = 0; r < 6; ++r) {
+            count_row(r);
+            within_row(r);
+        }
+    }
+    CHECK(2861, tab_until_object(w, QStringLiteral("retentionPresetCombo"), 40) != nullptr, "Tab did not reach the preset");
+    QStringList walked;
+    for (int i = 0; i < expected.size(); ++i) {
+        press_tab(w);
+        walked << focus_name(w);
+    }
+    CHECK_EQ(2862, walked.join(QStringLiteral(", ")), expected.join(QStringLiteral(", ")), "(a) Tab order of the retention table");
+    return shot(w, out_path, 2863);
+}
+
+// AC-M6-28-5: at the default size the schedule and run-conditions pages (a) show all their fields
+// without scrolling; the exclude rules (a growing list) only get a screenshot.
+int edit_pages_height_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    CHECK(2870, w->width() == 1180 && w->height() == 740, "the window does not have the default size");
+    struct Editor {
+        const char* row_name;
+        const char* page_name;
+        const char* shot_name;
+        bool must_fit;
+        int code;
+    };
+    const Editor editors[] = {
+        { "editConditionsRow", "backupConditionsEditPage", "conditions", true, 2874 },
+        { "editExcludesRow", "backupExcludesEditPage", "excludes", false, 2877 },
+        { "editScheduleRow", "backupScheduleEditPage", nullptr, true, 2871 },
+    };
+    for (const Editor& e : editors) {
+        QQuickItem* flick = flickable_of(open_backup_editor(w, e.row_name, e.page_name));
+        CHECK(e.code, flick != nullptr, qPrintable(QStringLiteral("%1 did not open").arg(QLatin1String(e.page_name))));
+        if (e.must_fit) {
+            CHECK(e.code + 1, flick->property("contentHeight").toDouble() <= flick->height() + 0.5,
+                  qPrintable(QStringLiteral("(a) %1 scrolls: %2").arg(QLatin1String(e.page_name), heights(flick))));
+        }
+        if (qstrcmp(e.page_name, "backupConditionsEditPage") == 0) {
+            QQuickItem* network = lookup(w, "requireNetworkCheck");
+            CHECK(e.code + 1, network && network->isVisible() && lookup(w, "knownNetworkCheck_OfficeWifi"),
+                  "(a) the run conditions show no network conditions");
+        }
+        if (qstrcmp(e.page_name, "backupScheduleEditPage") == 0) {
+            QQuickItem* page = lookup(w, e.page_name);
+            const QString saved_kind = page->property("scheduleKind").toString();
+            for (const char* kind : { "daily", "specific_weekdays", "every_n_days", "manual_only" }) {
+                page->setProperty("scheduleKind", QString::fromLatin1(kind));
+                lay_out(w);
+                CHECK(e.code + 1, flick->property("contentHeight").toDouble() <= flick->height() + 0.5,
+                      qPrintable(QStringLiteral("(a) the schedule «%1» scrolls: %2").arg(QLatin1String(kind), heights(flick))));
+            }
+            page->setProperty("scheduleKind", saved_kind);
+        }
+        // The schedule page is the scene's own screenshot, the others get one next to it.
+        const QByteArray shot_name = QByteArray("m6-edit-pages-") + e.shot_name;
+        const QString path = e.shot_name ? other_shot(out_path, "m6-edit-pages-height", shot_name.constData()) : out_path;
+        CHECK_RC(shot(w, path, e.code + 2));
+        finish_incubation(w);
+    }
+    return 0;
+}
+
+// The text of the saved window geometry (empty without a file).
+QString window_file_text() {
+    QFile file(qEnvironmentVariable("XDG_STATE_HOME") + QStringLiteral("/kestic/window.toml"));
+    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+}
+
+// AC-M6-28-4 in three starts (`KESTIC_SMOKE_WINDOW_STEP`): `first` starts (d) at the default size
+// without a file, then (a) keeps the size and position it is given in the state folder; `second`
+// starts (b) at that size and (c) position (the offscreen platform places windows); `unusable`
+// starts (d) at the default size with the file the test wrote.
+int window_size_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    const QString step = qEnvironmentVariable("KESTIC_SMOKE_WINDOW_STEP");
+    if (step == QLatin1String("first")) {
+        CHECK(2880, window_file_text().isEmpty(), "a window file exists before the first start");
+        CHECK(2881, w->width() == 1180 && w->height() == 740,
+              qPrintable(QStringLiteral("(d) without a file the window is %1 × %2").arg(w->width()).arg(w->height())));
+        w->setGeometry(40, 30, 1000, 800);
+        CHECK(2882, wait_until([&] {
+            const QString text = window_file_text();
+            return text.contains(QLatin1String("width = 1000")) && text.contains(QLatin1String("height = 800"))
+                && text.contains(QLatin1String("x = 40")) && text.contains(QLatin1String("y = 30"));
+        }, 3000), qPrintable(QStringLiteral("(a) the state folder does not keep the size: '%1'").arg(window_file_text())));
+    } else if (step == QLatin1String("second")) {
+        CHECK(2883, w->width() == 1000 && w->height() == 800,
+              qPrintable(QStringLiteral("(b) the window starts at %1 × %2, not 1000 × 800").arg(w->width()).arg(w->height())));
+        CHECK(2884, w->x() == 40 && w->y() == 30,
+              qPrintable(QStringLiteral("(c) the window starts at %1, %2, not 40, 30").arg(w->x()).arg(w->y())));
+    } else if (step == QLatin1String("unusable")) {
+        CHECK(2885, !window_file_text().isEmpty(), "the test wrote no window file");
+        CHECK(2886, w->width() == 1180 && w->height() == 740,
+              qPrintable(QStringLiteral("(d) with an unusable file the window is %1 × %2").arg(w->width()).arg(w->height())));
+    } else {
+        CHECK(2887, false, "KESTIC_SMOKE_WINDOW_STEP not set");
+    }
+    return shot(w, out_path, 2888);
+}
+
 int form_edges_scene(QQuickWindow* w, const QString&, const QString& out_path) { return form_edges_checks(w, out_path); }
 int form_result_scene(QQuickWindow* w, const QString&, const QString& out_path) { return form_result_checks(w, out_path); }
 
@@ -1097,6 +1432,22 @@ void run_form_scene(QQuickWindow* window, const QString& scene, const std::share
         rc = fn(window, lang, out_path);
     }
     exit_scenario("M6", scene, rc, 2099, *warnings);
+}
+
+void run_layout_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang) {
+    static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {
+        { "m6-retention-table", retention_table_checks },
+        { "m6-retention-narrow", retention_narrow_checks },
+        { "m6-retention-tab", retention_tab_checks },
+        { "m6-edit-pages-height", edit_pages_height_checks },
+        { "m6-window-size", window_size_checks },
+    };
+    int rc = -1;
+    if (auto* fn = find_scenario(kScenarios, scene)) {
+        rc = fn(window, lang, out_path);
+    }
+    exit_scenario("M6", scene, rc, 2899, *warnings);
 }
 
 } // namespace kestic::smoke

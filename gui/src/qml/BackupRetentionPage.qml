@@ -369,121 +369,22 @@ EditorPage {
         ]
     }
 
-    component CountRuleRow: RowLayout {
-        id: countRow
-        required property string labelText
-        required property string rowObjectPrefix
-        property bool ruleEnabled: false
-        property int ruleNumber: 7
-        property bool ruleUnlimited: false
-        signal edited()
-
-        Layout.fillWidth: true
-        spacing: Kirigami.Units.smallSpacing
-
-        Controls.CheckBox {
-            id: countRuleCheck
-            objectName: countRow.rowObjectPrefix + "Check"
-            text: countRow.labelText
-            checked: countRow.ruleEnabled
-            Layout.minimumWidth: Kirigami.Units.gridUnit * 8
-            Accessible.name: i18n("Keep %1", countRow.labelText)
-            onToggled: {
-                countRow.ruleEnabled = checked;
-                countRow.edited();
-                countRuleCheck.forceActiveFocus(Qt.TabFocusReason);
-            }
-        }
-
-        Controls.SpinBox {
-            objectName: countRow.rowObjectPrefix + "Spin"
-            // The digits are centred in the whole box: Fusion makes the box lower than the
-            // padding of the style allows and would cut them.
-            topPadding: 0
-            bottomPadding: 0
-            from: 1
-            to: 9999
-            editable: true
-            enabled: countRow.ruleEnabled && !countRow.ruleUnlimited
-            value: countRow.ruleNumber
-            Accessible.name: i18n("Number of %1 snapshots", countRow.labelText)
-            onValueModified: {
-                countRow.ruleNumber = value;
-                countRow.edited();
-            }
-        }
-
-        Controls.CheckBox {
-            id: countUnlimitedCheck
-            objectName: countRow.rowObjectPrefix + "UnlimitedCheck"
-            text: i18n("All (unlimited)")
-            enabled: countRow.ruleEnabled
-            checked: countRow.ruleUnlimited
-            Accessible.name: i18n("Keep all %1 snapshots without limit", countRow.labelText)
-            onToggled: {
-                countRow.ruleUnlimited = checked;
-                countRow.edited();
-                countUnlimitedCheck.forceActiveFocus(Qt.TabFocusReason);
-            }
-        }
-    }
-
-    component WithinRuleRow: RowLayout {
-        id: withinRow
-        required property string labelText
-        required property string rowObjectPrefix
-        property bool ruleEnabled: false
-        property int ruleNumber: 7
-        property string ruleUnit: "d"
-        signal edited()
-
-        Layout.fillWidth: true
-        spacing: Kirigami.Units.smallSpacing
-
-        Controls.CheckBox {
-            id: withinRuleCheck
-            objectName: withinRow.rowObjectPrefix + "Check"
-            text: withinRow.labelText
-            checked: withinRow.ruleEnabled
-            Layout.minimumWidth: Kirigami.Units.gridUnit * 8
-            Accessible.name: i18n("Keep %1 by time period", withinRow.labelText)
-            onToggled: {
-                withinRow.ruleEnabled = checked;
-                withinRow.edited();
-                withinRuleCheck.forceActiveFocus(Qt.TabFocusReason);
-            }
-        }
-
-        Controls.SpinBox {
-            objectName: withinRow.rowObjectPrefix + "Spin"
-            // The digits are centred in the whole box: Fusion makes the box lower than the
-            // padding of the style allows and would cut them.
-            topPadding: 0
-            bottomPadding: 0
-            from: 1
-            to: 9999
-            editable: true
-            enabled: withinRow.ruleEnabled
-            value: withinRow.ruleNumber
-            Accessible.name: i18n("Time period length for %1", withinRow.labelText)
-            onValueModified: {
-                withinRow.ruleNumber = value;
-                withinRow.edited();
-            }
-        }
-
-        Controls.ComboBox {
-            objectName: withinRow.rowObjectPrefix + "UnitCombo"
-            enabled: withinRow.ruleEnabled
-            model: [i18n("Hours"), i18n("Days"), i18n("Months"), i18n("Years")]
-            currentIndex: Math.max(0, page.unitValues.indexOf(withinRow.ruleUnit))
-            Accessible.name: i18n("Time unit for %1", withinRow.labelText)
-            onActivated: function(idx) {
-                withinRow.ruleUnit = page.unitValues[idx] || "d";
-                withinRow.edited();
-            }
-        }
-    }
+    // The rows of the rule table: the unit and the page properties of its count rule and its
+    // time rule; `countName` and `withinName` name the two rules for screen readers.
+    readonly property var ruleRows: [
+        { label: i18n("Snapshots:"), count: "keepLast", within: "withinAll",
+          countName: i18n("Last backups:"), withinName: i18n("All backups:") },
+        { label: i18n("Hourly:"), count: "keepHourly", within: "withinHourly",
+          countName: i18n("Hourly:"), withinName: i18n("Hourly:") },
+        { label: i18n("Daily:"), count: "keepDaily", within: "withinDaily",
+          countName: i18n("Daily:"), withinName: i18n("Daily:") },
+        { label: i18n("Weekly:"), count: "keepWeekly", within: "withinWeekly",
+          countName: i18n("Weekly:"), withinName: i18n("Weekly:") },
+        { label: i18n("Monthly:"), count: "keepMonthly", within: "withinMonthly",
+          countName: i18n("Monthly:"), withinName: i18n("Monthly:") },
+        { label: i18n("Yearly:"), count: "keepYearly", within: "withinYearly",
+          countName: i18n("Yearly:"), withinName: i18n("Yearly:") }
+    ]
 
     ColumnLayout {
         width: parent.width
@@ -537,219 +438,333 @@ EditorPage {
             }
         }
 
-        RowLayout {
+
+        // One table: a row per unit, the count rules and the time rules side by side. Where the
+        // two groups do not fit next to each other they stack, each with its own unit column.
+        GridLayout {
+            id: rulesGrid
+            objectName: "retentionRulesGrid"
             Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
+            columnSpacing: Kirigami.Units.smallSpacing
+            rowSpacing: Kirigami.Units.smallSpacing
 
-            Kirigami.Heading {
-                level: 3
-                text: i18n("By count: keep last n…")
+            // The width of the table with both groups side by side, measured while they are.
+            property real sideBySideWidth: 0
+            readonly property bool stacked: page.rootWindow.narrowMode
+                || (sideBySideWidth > 0 && width < sideBySideWidth)
+            onImplicitWidthChanged: if (!stacked) sideBySideWidth = implicitWidth
+            onStackedChanged: Qt.callLater(orderFocusChain)
+
+            // The grid row of unit `unit` (−1: the column headers, −2: the group header) in
+            // group `group` (0: by count, 1: by time period).
+            function cellRow(group, unit) {
+                return (stacked ? group * (page.ruleRows.length + 2) : 0) + 2 + unit;
+            }
+            // The grid column of column `column` (0: unit, 1: switch, 2: number, 3: all or
+            // unit of time) in group `group`.
+            function cellColumn(group, column) {
+                return (stacked || group === 0 || column === 0) ? column : column + 3;
+            }
+
+            // Tab follows what the eye reads: row by row, left to right, and group by group when
+            // the groups are stacked. The focus chain follows the order of the grid's children.
+            function orderFocusChain() {
+                var ordered = [];
+                var groups = [
+                    [countHeader, countNumberHeader, countAllHeader,
+                     countLabels, countSwitches, countNumbers, countAlls],
+                    [withinHeader, withinAmountHeader, withinUnitHeader,
+                     withinLabels, withinSwitches, withinAmounts, withinUnits]
+                ];
+                var g, r, c;
+                if (stacked) {
+                    for (g = 0; g < 2; ++g) {
+                        ordered.push(groups[g][0], groups[g][1], groups[g][2]);
+                        for (r = 0; r < page.ruleRows.length; ++r) {
+                            for (c = 3; c < 7; ++c) ordered.push(groups[g][c].itemAt(r));
+                        }
+                    }
+                } else {
+                    for (g = 0; g < 2; ++g) ordered.push(groups[g][0]);
+                    for (g = 0; g < 2; ++g) ordered.push(groups[g][1], groups[g][2]);
+                    for (r = 0; r < page.ruleRows.length; ++r) {
+                        for (g = 0; g < 2; ++g) {
+                            for (c = 3; c < 7; ++c) ordered.push(groups[g][c].itemAt(r));
+                        }
+                    }
+                }
+                // An item given back to the grid becomes its last child.
+                var focused = page.rootWindow.activeFocusItem;
+                for (var i = 0; i < ordered.length; ++i) {
+                    if (!ordered[i]) continue;
+                    ordered[i].parent = null;
+                    ordered[i].parent = rulesGrid;
+                }
+                if (focused && !focused.activeFocus && focused.visible) {
+                    focused.forceActiveFocus(Qt.TabFocusReason);
+                }
+            }
+            Component.onCompleted: Qt.callLater(orderFocusChain)
+
+            RowLayout {
+                id: countHeader
+                Layout.row: rulesGrid.cellRow(0, -2)
+                Layout.column: rulesGrid.stacked ? 0 : 1
+                Layout.columnSpan: rulesGrid.stacked ? 4 : 3
                 Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+
+                Kirigami.Heading {
+                    objectName: "countRulesHeading"
+                    level: 3
+                    text: i18n("By count")
+                }
+
+                Controls.ToolButton {
+                    id: countRulesHelpButton
+                    objectName: "countRulesHelpButton"
+                    icon.name: "help-contextual"
+                    text: "?"
+                    display: Controls.AbstractButton.IconOnly
+                    Accessible.name: i18n("Explain count rules")
+                    Controls.ToolTip.visible: hovered || activeFocus
+                    Controls.ToolTip.delay: 150
+                    Controls.ToolTip.text: i18n("Only days with a backup count. Click for an example.")
+                    onClicked: retentionExamplesDialog.open()
+                }
             }
 
-            Controls.ToolButton {
-                id: countRulesHelpButton
-                objectName: "countRulesHelpButton"
-                icon.name: "help-contextual"
-                text: "?"
-                display: Controls.AbstractButton.IconOnly
-                Accessible.name: i18n("Explain count rules")
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.delay: 150
-                Controls.ToolTip.text: i18n("Only days with a backup count. Click for an example.")
-                onClicked: retentionExamplesDialog.open()
-            }
-        }
-
-        CountRuleRow {
-            labelText: i18n("Last backups:")
-            rowObjectPrefix: "keepLast"
-            ruleEnabled: page.keepLastOn
-            ruleNumber: page.keepLastNum
-            ruleUnlimited: page.keepLastAll
-            onEdited: {
-                page.keepLastOn = ruleEnabled;
-                page.keepLastNum = ruleNumber;
-                page.keepLastAll = ruleUnlimited;
-                page.onFieldEdited();
-            }
-        }
-
-        CountRuleRow {
-            labelText: i18n("Hourly:")
-            rowObjectPrefix: "keepHourly"
-            ruleEnabled: page.keepHourlyOn
-            ruleNumber: page.keepHourlyNum
-            ruleUnlimited: page.keepHourlyAll
-            onEdited: {
-                page.keepHourlyOn = ruleEnabled;
-                page.keepHourlyNum = ruleNumber;
-                page.keepHourlyAll = ruleUnlimited;
-                page.onFieldEdited();
-            }
-        }
-
-        CountRuleRow {
-            labelText: i18n("Daily:")
-            rowObjectPrefix: "keepDaily"
-            ruleEnabled: page.keepDailyOn
-            ruleNumber: page.keepDailyNum
-            ruleUnlimited: page.keepDailyAll
-            onEdited: {
-                page.keepDailyOn = ruleEnabled;
-                page.keepDailyNum = ruleNumber;
-                page.keepDailyAll = ruleUnlimited;
-                page.onFieldEdited();
-            }
-        }
-
-        CountRuleRow {
-            labelText: i18n("Weekly:")
-            rowObjectPrefix: "keepWeekly"
-            ruleEnabled: page.keepWeeklyOn
-            ruleNumber: page.keepWeeklyNum
-            ruleUnlimited: page.keepWeeklyAll
-            onEdited: {
-                page.keepWeeklyOn = ruleEnabled;
-                page.keepWeeklyNum = ruleNumber;
-                page.keepWeeklyAll = ruleUnlimited;
-                page.onFieldEdited();
-            }
-        }
-
-        CountRuleRow {
-            labelText: i18n("Monthly:")
-            rowObjectPrefix: "keepMonthly"
-            ruleEnabled: page.keepMonthlyOn
-            ruleNumber: page.keepMonthlyNum
-            ruleUnlimited: page.keepMonthlyAll
-            onEdited: {
-                page.keepMonthlyOn = ruleEnabled;
-                page.keepMonthlyNum = ruleNumber;
-                page.keepMonthlyAll = ruleUnlimited;
-                page.onFieldEdited();
-            }
-        }
-
-        CountRuleRow {
-            labelText: i18n("Yearly:")
-            rowObjectPrefix: "keepYearly"
-            ruleEnabled: page.keepYearlyOn
-            ruleNumber: page.keepYearlyNum
-            ruleUnlimited: page.keepYearlyAll
-            onEdited: {
-                page.keepYearlyOn = ruleEnabled;
-                page.keepYearlyNum = ruleNumber;
-                page.keepYearlyAll = ruleUnlimited;
-                page.onFieldEdited();
-            }
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
-
-            Kirigami.Heading {
-                level: 3
-                text: i18n("By time period: keep all… for last")
+            RowLayout {
+                id: withinHeader
+                Layout.row: rulesGrid.cellRow(1, -2)
+                Layout.column: rulesGrid.stacked ? 0 : 4
+                Layout.columnSpan: rulesGrid.stacked ? 4 : 3
+                Layout.leftMargin: rulesGrid.stacked ? 0 : Kirigami.Units.gridUnit
+                Layout.topMargin: rulesGrid.stacked ? Kirigami.Units.largeSpacing : 0
                 Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+
+                Kirigami.Heading {
+                    objectName: "withinRulesHeading"
+                    level: 3
+                    text: i18n("By time period")
+                }
+
+                Controls.ToolButton {
+                    id: withinRulesHelpButton
+                    objectName: "withinRulesHelpButton"
+                    icon.name: "help-contextual"
+                    text: "?"
+                    display: Controls.AbstractButton.IconOnly
+                    Accessible.name: i18n("Explain time rules")
+                    Controls.ToolTip.visible: hovered || activeFocus
+                    Controls.ToolTip.delay: 150
+                    Controls.ToolTip.text: i18n("Counts calendar days back from the newest snapshot. Click for an example.")
+                    onClicked: retentionExamplesDialog.open()
+                }
             }
 
-            Controls.ToolButton {
-                id: withinRulesHelpButton
-                objectName: "withinRulesHelpButton"
-                icon.name: "help-contextual"
-                text: "?"
-                display: Controls.AbstractButton.IconOnly
-                Accessible.name: i18n("Explain time rules")
-                Controls.ToolTip.visible: hovered || activeFocus
-                Controls.ToolTip.delay: 150
-                Controls.ToolTip.text: i18n("Counts calendar days back from the newest snapshot. Click for an example.")
-                onClicked: retentionExamplesDialog.open()
+            Controls.Label {
+                id: countNumberHeader
+                objectName: "countNumberHeader"
+                text: i18n("Count")
+                font.bold: true
+                Layout.row: rulesGrid.cellRow(0, -1)
+                Layout.column: rulesGrid.cellColumn(0, 1)
+                Layout.columnSpan: 2
             }
-        }
-
-        WithinRuleRow {
-            labelText: i18n("All backups:")
-            rowObjectPrefix: "withinAll"
-            ruleEnabled: page.withinAllOn
-            ruleNumber: page.withinAllNum
-            ruleUnit: page.withinAllUnit
-            onEdited: {
-                page.withinAllOn = ruleEnabled;
-                page.withinAllNum = ruleNumber;
-                page.withinAllUnit = ruleUnit;
-                page.onFieldEdited();
+            Controls.Label {
+                id: countAllHeader
+                objectName: "countAllHeader"
+                text: Texts.label("all")
+                font.bold: true
+                Layout.row: rulesGrid.cellRow(0, -1)
+                Layout.column: rulesGrid.cellColumn(0, 3)
             }
-        }
-
-        WithinRuleRow {
-            labelText: i18n("Hourly:")
-            rowObjectPrefix: "withinHourly"
-            ruleEnabled: page.withinHourlyOn
-            ruleNumber: page.withinHourlyNum
-            ruleUnit: page.withinHourlyUnit
-            onEdited: {
-                page.withinHourlyOn = ruleEnabled;
-                page.withinHourlyNum = ruleNumber;
-                page.withinHourlyUnit = ruleUnit;
-                page.onFieldEdited();
+            Controls.Label {
+                id: withinAmountHeader
+                objectName: "withinAmountHeader"
+                text: i18n("Amount")
+                font.bold: true
+                Layout.row: rulesGrid.cellRow(1, -1)
+                Layout.column: rulesGrid.cellColumn(1, 1)
+                Layout.columnSpan: 2
+                Layout.leftMargin: rulesGrid.stacked ? 0 : Kirigami.Units.gridUnit
             }
-        }
-
-        WithinRuleRow {
-            labelText: i18n("Daily:")
-            rowObjectPrefix: "withinDaily"
-            ruleEnabled: page.withinDailyOn
-            ruleNumber: page.withinDailyNum
-            ruleUnit: page.withinDailyUnit
-            onEdited: {
-                page.withinDailyOn = ruleEnabled;
-                page.withinDailyNum = ruleNumber;
-                page.withinDailyUnit = ruleUnit;
-                page.onFieldEdited();
+            Controls.Label {
+                id: withinUnitHeader
+                objectName: "withinUnitHeader"
+                text: i18n("Unit")
+                font.bold: true
+                Layout.row: rulesGrid.cellRow(1, -1)
+                Layout.column: rulesGrid.cellColumn(1, 3)
             }
-        }
 
-        WithinRuleRow {
-            labelText: i18n("Weekly:")
-            rowObjectPrefix: "withinWeekly"
-            ruleEnabled: page.withinWeeklyOn
-            ruleNumber: page.withinWeeklyNum
-            ruleUnit: page.withinWeeklyUnit
-            onEdited: {
-                page.withinWeeklyOn = ruleEnabled;
-                page.withinWeeklyNum = ruleNumber;
-                page.withinWeeklyUnit = ruleUnit;
-                page.onFieldEdited();
+            Repeater {
+                id: countLabels
+                model: page.ruleRows
+                delegate: Controls.Label {
+                    required property var modelData
+                    required property int index
+                    objectName: modelData.count + "Label"
+                    text: modelData.label
+                    Layout.row: rulesGrid.cellRow(0, index)
+                    Layout.column: 0
+                }
+                onItemAdded: Qt.callLater(rulesGrid.orderFocusChain)
             }
-        }
 
-        WithinRuleRow {
-            labelText: i18n("Monthly:")
-            rowObjectPrefix: "withinMonthly"
-            ruleEnabled: page.withinMonthlyOn
-            ruleNumber: page.withinMonthlyNum
-            ruleUnit: page.withinMonthlyUnit
-            onEdited: {
-                page.withinMonthlyOn = ruleEnabled;
-                page.withinMonthlyNum = ruleNumber;
-                page.withinMonthlyUnit = ruleUnit;
-                page.onFieldEdited();
+            Repeater {
+                id: countSwitches
+                model: page.ruleRows
+                delegate: Controls.CheckBox {
+                    required property var modelData
+                    required property int index
+                    objectName: modelData.count + "Check"
+                    checked: page[modelData.count + "On"]
+                    Accessible.name: i18n("Keep %1", modelData.countName)
+                    Layout.row: rulesGrid.cellRow(0, index)
+                    Layout.column: rulesGrid.cellColumn(0, 1)
+                    onToggled: {
+                        page[modelData.count + "On"] = checked;
+                        page.onFieldEdited();
+                        forceActiveFocus(Qt.TabFocusReason);
+                    }
+                }
+                onItemAdded: Qt.callLater(rulesGrid.orderFocusChain)
             }
-        }
 
-        WithinRuleRow {
-            labelText: i18n("Yearly:")
-            rowObjectPrefix: "withinYearly"
-            ruleEnabled: page.withinYearlyOn
-            ruleNumber: page.withinYearlyNum
-            ruleUnit: page.withinYearlyUnit
-            onEdited: {
-                page.withinYearlyOn = ruleEnabled;
-                page.withinYearlyNum = ruleNumber;
-                page.withinYearlyUnit = ruleUnit;
-                page.onFieldEdited();
+            Repeater {
+                id: countNumbers
+                model: page.ruleRows
+                delegate: Controls.SpinBox {
+                    required property var modelData
+                    required property int index
+                    objectName: modelData.count + "Spin"
+                    // The digits are centred in the whole box: Fusion makes the box lower than
+                    // the padding of the style allows and would cut them.
+                    topPadding: 0
+                    bottomPadding: 0
+                    from: 1
+                    to: 9999
+                    editable: true
+                    enabled: page[modelData.count + "On"] && !page[modelData.count + "All"]
+                    value: page[modelData.count + "Num"]
+                    Accessible.name: i18n("Number of %1 snapshots", modelData.countName)
+                    Layout.row: rulesGrid.cellRow(0, index)
+                    Layout.column: rulesGrid.cellColumn(0, 2)
+                    onValueModified: {
+                        page[modelData.count + "Num"] = value;
+                        page.onFieldEdited();
+                    }
+                }
+                onItemAdded: Qt.callLater(rulesGrid.orderFocusChain)
+            }
+
+            Repeater {
+                id: countAlls
+                model: page.ruleRows
+                delegate: Controls.CheckBox {
+                    required property var modelData
+                    required property int index
+                    objectName: modelData.count + "UnlimitedCheck"
+                    enabled: page[modelData.count + "On"]
+                    checked: page[modelData.count + "All"]
+                    Accessible.name: i18n("Keep all %1 snapshots without limit", modelData.countName)
+                    Layout.row: rulesGrid.cellRow(0, index)
+                    Layout.column: rulesGrid.cellColumn(0, 3)
+                    onToggled: {
+                        page[modelData.count + "All"] = checked;
+                        page.onFieldEdited();
+                        forceActiveFocus(Qt.TabFocusReason);
+                    }
+                }
+                onItemAdded: Qt.callLater(rulesGrid.orderFocusChain)
+            }
+
+            Repeater {
+                id: withinLabels
+                model: page.ruleRows
+                delegate: Controls.Label {
+                    required property var modelData
+                    required property int index
+                    objectName: modelData.within + "Label"
+                    text: modelData.label
+                    // Side by side the row's unit stands once, left of the count rules.
+                    visible: rulesGrid.stacked
+                    Layout.row: rulesGrid.cellRow(1, index)
+                    Layout.column: 0
+                }
+                onItemAdded: Qt.callLater(rulesGrid.orderFocusChain)
+            }
+
+            Repeater {
+                id: withinSwitches
+                model: page.ruleRows
+                delegate: Controls.CheckBox {
+                    required property var modelData
+                    required property int index
+                    objectName: modelData.within + "Check"
+                    checked: page[modelData.within + "On"]
+                    Accessible.name: i18n("Keep %1 by time period", modelData.withinName)
+                    Layout.row: rulesGrid.cellRow(1, index)
+                    Layout.column: rulesGrid.cellColumn(1, 1)
+                    Layout.leftMargin: rulesGrid.stacked ? 0 : Kirigami.Units.gridUnit
+                    onToggled: {
+                        page[modelData.within + "On"] = checked;
+                        page.onFieldEdited();
+                        forceActiveFocus(Qt.TabFocusReason);
+                    }
+                }
+                onItemAdded: Qt.callLater(rulesGrid.orderFocusChain)
+            }
+
+            Repeater {
+                id: withinAmounts
+                model: page.ruleRows
+                delegate: Controls.SpinBox {
+                    required property var modelData
+                    required property int index
+                    objectName: modelData.within + "Spin"
+                    // The digits are centred in the whole box: Fusion makes the box lower than
+                    // the padding of the style allows and would cut them.
+                    topPadding: 0
+                    bottomPadding: 0
+                    from: 1
+                    to: 9999
+                    editable: true
+                    enabled: page[modelData.within + "On"]
+                    value: page[modelData.within + "Num"]
+                    Accessible.name: i18n("Time period length for %1", modelData.withinName)
+                    Layout.row: rulesGrid.cellRow(1, index)
+                    Layout.column: rulesGrid.cellColumn(1, 2)
+                    onValueModified: {
+                        page[modelData.within + "Num"] = value;
+                        page.onFieldEdited();
+                    }
+                }
+                onItemAdded: Qt.callLater(rulesGrid.orderFocusChain)
+            }
+
+            Repeater {
+                id: withinUnits
+                model: page.ruleRows
+                delegate: Controls.ComboBox {
+                    required property var modelData
+                    required property int index
+                    objectName: modelData.within + "UnitCombo"
+                    enabled: page[modelData.within + "On"]
+                    model: [i18n("Hours"), i18n("Days"), i18n("Months"), i18n("Years")]
+                    currentIndex: Math.max(0, page.unitValues.indexOf(page[modelData.within + "Unit"]))
+                    Accessible.name: i18n("Time unit for %1", modelData.withinName)
+                    Layout.row: rulesGrid.cellRow(1, index)
+                    Layout.column: rulesGrid.cellColumn(1, 3)
+                    onActivated: function(idx) {
+                        page[modelData.within + "Unit"] = page.unitValues[idx] || "d";
+                        page.onFieldEdited();
+                    }
+                }
+                onItemAdded: Qt.callLater(rulesGrid.orderFocusChain)
             }
         }
 

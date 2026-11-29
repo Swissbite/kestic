@@ -755,6 +755,15 @@ void run_m6_smoke_scenario(
         { "m6-form-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
             run_form_scene(w, s, warn, out, l);
         } },
+        { "m6-retention-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
+            run_layout_scene(w, s, warn, out, l);
+        } },
+        { "m6-edit-pages-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
+            run_layout_scene(w, s, warn, out, l);
+        } },
+        { "m6-window-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
+            run_layout_scene(w, s, warn, out, l);
+        } },
     };
     if (auto* fn = find_scenario(kM6Scenarios, scen)) {
         fn(window, backend, warnings, out_path, lang, since_load_ms);

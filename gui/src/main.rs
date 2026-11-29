@@ -362,6 +362,15 @@ fn main() -> ExitCode {
     #[cfg(feature = "test-harness")]
     let smoke_opts = parse_smoke_args();
     let launch_cfg = parse_gui_launch_config(&raw_args);
+    // Smoke scenes start at the default size, whatever an earlier scene of the same test left;
+    // only the scene about the window size reads and writes it.
+    #[cfg(feature = "test-harness")]
+    let launch_cfg = state_cache::GuiLaunchConfig {
+        remember_window_geometry: smoke_opts
+            .as_ref()
+            .is_none_or(|opts| opts.scenario == "m6-window-size"),
+        ..launch_cfg
+    };
     state_cache::set_launch_config(launch_cfg);
     configure_dev_locale_search_path();
 

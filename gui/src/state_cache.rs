@@ -24,6 +24,9 @@ pub struct GuiLaunchConfig {
     pub show_about_on_start: bool,
     /// Open the window on the tab «Restore» (`--show-restore`, tray «Restore Files…»).
     pub show_restore_on_start: bool,
+    /// Read the window size of the last start and keep the current one
+    /// (`$XDG_STATE_HOME/kestic/window.toml`).
+    pub remember_window_geometry: bool,
 }
 
 impl Default for GuiLaunchConfig {
@@ -35,6 +38,7 @@ impl Default for GuiLaunchConfig {
             show_quit_dialog_on_start: false,
             show_about_on_start: false,
             show_restore_on_start: false,
+            remember_window_geometry: true,
         }
     }
 }

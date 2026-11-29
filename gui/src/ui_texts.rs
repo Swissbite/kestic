@@ -97,6 +97,7 @@ gui_texts! {
     SearchInBackupSnapshots = "search_in_backup_snapshots" => i18n_noop("Search in the snapshots of this backup"),
 
     // Values
+    All = "all" => i18n_noop("All"),
     None = "none" => i18n_noop("None"),
     Folder = "folder" => i18n_noop("Folder"),
     Drive = "drive" => i18n_noop("Drive"),
