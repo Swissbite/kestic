@@ -41,7 +41,7 @@ QObject* dialog_action(QObject* dialog, const char* name) {
 void name_action_buttons(QQuickWindow* w) {
     QList<QQuickItem*> items;
     collect_visual_descendants(w->contentItem(), items);
-    for (QQuickItem* it : items) {
+    for (QQuickItem* it : std::as_const(items)) {
         if (!it->isVisible()) {
             continue;
         }
@@ -235,7 +235,7 @@ struct GuardCodes {
     int c_tab;
 };
 
-int guarded_navigation(const Ctx& c, const char* what, GuardCodes gc, const std::function<void()>& navigate) {
+int guarded_navigation(const Ctx& c, const char* what, const GuardCodes& gc, const std::function<void()>& navigate) {
     QQuickWindow* w = c.window;
     QObject* dialog = lookup<QObject>(w, "unsavedTabSwitchDialog");
     const int tab_before = w->property("activeTab").toInt();
@@ -346,17 +346,20 @@ int scenario_schedule_unsaved(const Ctx& c) {
     return shot(w, c.out_path, 3583);
 }
 
-const QStringList kConditionControls {
-    QStringLiteral("requireAcCheck"),
-    QStringLiteral("requireNetworkCheck"),
-    QStringLiteral("skipMeteredCheck"),
-    QStringLiteral("knownNetworkCheck_HomeWifi"),
-    QStringLiteral("knownNetworkCheck_OfficeWifi"),
-    QStringLiteral("newNetworkField"),
-    QStringLiteral("addNetworkButton"),
-    QStringLiteral("closeConditionsActionButton"),
-    QStringLiteral("saveConditionsActionButton"),
-};
+// The named controls of the conditions editor.
+QStringList condition_controls() {
+    return {
+        QStringLiteral("requireAcCheck"),
+        QStringLiteral("requireNetworkCheck"),
+        QStringLiteral("skipMeteredCheck"),
+        QStringLiteral("knownNetworkCheck_HomeWifi"),
+        QStringLiteral("knownNetworkCheck_OfficeWifi"),
+        QStringLiteral("newNetworkField"),
+        QStringLiteral("addNetworkButton"),
+        QStringLiteral("closeConditionsActionButton"),
+        QStringLiteral("saveConditionsActionButton")
+    };
+}
 
 // AC-M3-14-3 (new backup defaults) and AC-M3-14-6 (conditions editor).
 int scenario_conditions_defaults(const Ctx& c) {
@@ -396,7 +399,7 @@ int scenario_conditions_defaults(const Ctx& c) {
     CHECK_EQ(3617, accessible_name(home), loc(c.lang, "Allow network HomeWifi", "Netzwerk HomeWifi erlauben"), "known network accessible name");
 
     // AC-M3-14-6: accessible names + keyboard reachability
-    const QString unnamed = first_unnamed(w, kConditionControls);
+    const QString unnamed = first_unnamed(w, condition_controls());
     CHECK(3620, unnamed.isEmpty(), qPrintable(QStringLiteral("(b) control without Accessible.name: ") + unnamed));
     // «Add» is only enabled (and focusable) once an SSID has been typed.
     lookup(w, "newNetworkField")->setProperty("text", QStringLiteral("GuestWifi"));
@@ -406,7 +409,7 @@ int scenario_conditions_defaults(const Ctx& c) {
     }, 1000);
     ac->forceActiveFocus(Qt::TabFocusReason);
     QCoreApplication::processEvents();
-    const QStringList missing = tab_missing(w, kConditionControls, 60);
+    const QStringList missing = tab_missing(w, condition_controls(), 60);
     CHECK(3621, missing.isEmpty(), qPrintable(QStringLiteral("(a) not reachable by keyboard: ") + missing.join(QLatin1Char(','))));
     return 0;
 }
@@ -546,16 +549,19 @@ int scenario_pause_menu(const Ctx& c) {
     return 0;
 }
 
-const QStringList kMaintenanceControls {
-    QStringLiteral("pruneFrequencyCombo"),
-    QStringLiteral("pruneHourSpin"),
-    QStringLiteral("pruneMinuteSpin"),
-    QStringLiteral("checkFrequencyCombo"),
-    QStringLiteral("checkHourSpin"),
-    QStringLiteral("checkMinuteSpin"),
-    QStringLiteral("closeMaintenanceActionButton"),
-    QStringLiteral("saveMaintenanceActionButton"),
-};
+// The named controls of the maintenance editor.
+QStringList maintenance_controls() {
+    return {
+        QStringLiteral("pruneFrequencyCombo"),
+        QStringLiteral("pruneHourSpin"),
+        QStringLiteral("pruneMinuteSpin"),
+        QStringLiteral("checkFrequencyCombo"),
+        QStringLiteral("checkHourSpin"),
+        QStringLiteral("checkMinuteSpin"),
+        QStringLiteral("closeMaintenanceActionButton"),
+        QStringLiteral("saveMaintenanceActionButton")
+    };
+}
 
 // Switches `combo` to `index` the way a user pick does.
 void pick_combo_index(QQuickItem* combo, int index) {
@@ -640,14 +646,14 @@ int scenario_maintenance_discard(const Ctx& c) {
     QQuickItem* page = open_editor(w, "editMaintenanceRow", "destinationMaintenancePage");
     CHECK(3943, page != nullptr, "destinationMaintenancePage did not open");
 
-    const QString unnamed = first_unnamed(w, kMaintenanceControls);
+    const QString unnamed = first_unnamed(w, maintenance_controls());
     CHECK(3909, unnamed.isEmpty(), qPrintable(QStringLiteral("(b) control without Accessible.name: ") + unnamed));
 
     QQuickItem* prune_combo = lookup(w, "pruneFrequencyCombo");
     pick_combo_index(prune_combo, 2); // Daily
     prune_combo->forceActiveFocus(Qt::TabFocusReason);
     QCoreApplication::processEvents();
-    const QStringList missing = tab_missing(w, kMaintenanceControls, 80);
+    const QStringList missing = tab_missing(w, maintenance_controls(), 80);
     CHECK(3910, missing.isEmpty(), qPrintable(QStringLiteral("(a) not reachable by keyboard: ") + missing.join(QLatin1Char(','))));
 
     pick_combo_index(lookup(w, "checkFrequencyCombo"), 3); // manual only
@@ -816,7 +822,7 @@ struct ConflictEditor {
 // AC-M6-36-10 (a)-(c): an editor page opened before a change made elsewhere refuses to overwrite
 // it: the save sends the page's revision, the daemon answers `Conflict`, the page says so,
 // shows the current state and takes its revision.
-int check_conflict(QObject* backend, QQuickItem* page, const char* kind, const QString& id, int step, ConflictCodes cc) {
+int check_conflict(QObject* backend, QQuickItem* page, const char* kind, const QString& id, int step, const ConflictCodes& cc) {
     CHECK(cc.c_open, page != nullptr, "editor page did not open");
     const QString opened_with = page->property("revision").toString();
     CHECK(cc.c_rev, opened_with == backend_revision(backend, kind, id), "(a) the page keeps the revision it opened with");
@@ -842,7 +848,7 @@ QString changed_elsewhere_text(const char* kind, const QString& lang) {
 }
 
 int check_reloaded(QObject* backend, QQuickItem* page, const char* kind, const QString& id, const QString& lang,
-    ConflictCodes cc) {
+    const ConflictCodes& cc) {
     QQuickItem* message = find_visual_item(page->window(), QStringLiteral("editorChangedElsewhereMessage"));
     CHECK(cc.c_msg, message && message->isVisible(), "(b) the page must say the backup or destination changed");
     CHECK(cc.c_txt, message->property("text").toString() == changed_elsewhere_text(kind, lang),
@@ -874,6 +880,7 @@ int scenario_revision_conflict(const Ctx& c) {
           { 6190, 6191, 6192, 6193, 6194, 6195, 6196, 6197, 6198 } },
     };
     int step = 1;
+    QVariantList args;
     for (const ConflictEditor& e : editors) {
         QQuickItem* page = open_backup_editor(w, bid, e.opener, e.page);
         CHECK_RC(check_conflict(backend, page, "backup", bid, step, e.codes));
@@ -883,7 +890,7 @@ int scenario_revision_conflict(const Ctx& c) {
             page->setProperty(e.field, current.typeId() == QMetaType::Bool ? QVariant(!current.toBool()) : e.value);
             wait_until([&] { return page->property("dirty").toBool(); }, 1000);
         }
-        QVariantList args;
+        args.clear();
         if (QLatin1String(e.save) == QLatin1String("commitSave")) {
             QVariant json;
             QMetaObject::invokeMethod(page, "currentPolicyJson", Q_RETURN_ARG(QVariant, json));
@@ -913,7 +920,8 @@ int scenario_revision_conflict(const Ctx& c) {
     const ConflictCodes dest_codes { 6210, 6211, 6212, 6213, 6220, 6221, 6228, 6222, 6223 };
     CHECK_RC(check_conflict(backend, dest_page, "destination", did, step, dest_codes));
     QObject* draft = nullptr;
-    for (QObject* child : dest_page->findChildren<QObject*>()) {
+    const auto page_children = dest_page->findChildren<QObject*>();
+    for (QObject* child : page_children) {
         if (child->metaObject()->indexOfProperty("connectionAccepted") >= 0) {
             draft = child;
             break;
@@ -960,7 +968,8 @@ int scenario_revision_conflict(const Ctx& c) {
     const QString before_both = backend_revision(backend, "backup", bid);
     const QString schedule_json =
         role_value(model_named(w, "backupsModel"), model_row(w, "backupsModel", "backupId", bid), "scheduleJson").toString();
-    QSignalSpy answers(backend, SIGNAL(daemonCallDone(int, bool, QString)));
+    const QMetaObject* backend_meta = backend->metaObject();
+    QSignalSpy answers(backend, backend_meta->method(backend_meta->indexOfSignal("daemonCallDone(int,bool,QString)")));
     cond->setProperty("requireAcPower", !cond->property("requireAcPower").toBool());
     wait_until([&] { return cond->property("dirty").toBool(); }, 1000);
     QMetaObject::invokeMethod(cond, "saveForGuard", Q_ARG(QVariant, QVariant()));
