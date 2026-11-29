@@ -1,0 +1,152 @@
+---
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// One task a user has, such as getting files back: a short lede, the
+// essential features, the rest folded into <details>, and the screenshots that
+// show it. Content placed in the default slot appears below the essentials.
+
+import WindowFrame from "./WindowFrame.astro";
+import type { FeatureShots } from "../screenshots.ts";
+
+export interface Feature {
+  readonly term: string;
+  readonly text: string;
+}
+
+interface Props {
+  id: string;
+  title: string;
+  lede: string;
+  essentials: readonly Feature[];
+  details: readonly Feature[];
+  shots: FeatureShots;
+}
+
+const { id, title, lede, essentials, details, shots } = Astro.props;
+const headingId = `${id}-title`;
+const moreLabel = `More: ${details.map((d) => d.term.toLowerCase()).join(", ")}`;
+---
+
+<article class="group" id={id} aria-labelledby={headingId}>
+  <div class="text">
+    <h3 id={headingId}>{title}</h3>
+    <p class="lede">{lede}</p>
+    <dl class="essentials">
+      {
+        essentials.map((f) => (
+          <div>
+            <dt>{f.term}</dt>
+            <dd>{f.text}</dd>
+          </div>
+        ))
+      }
+    </dl>
+    <slot />
+    {
+      details.length > 0 && (
+        <details>
+          <summary class="mono">{moreLabel}</summary>
+          <dl>
+            {details.map((f) => (
+              <div>
+                <dt>{f.term}</dt>
+                <dd>{f.text}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      )
+    }
+  </div>
+  <div class="shots">
+    <WindowFrame shot={shots.main} />
+    {
+      shots.more.length > 0 && (
+        <div class="more">
+          {shots.more.map((shot) => (
+            <WindowFrame shot={shot} />
+          ))}
+        </div>
+      )
+    }
+  </div>
+</article>
+
+<style>
+  .group {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 24px 48px;
+    padding: clamp(36px, 5vw, 56px) 0;
+    border-top: 1px solid var(--rule);
+  }
+  h3 {
+    margin: 0;
+    font-size: clamp(22px, 2.4vw, 27px);
+    line-height: 1.15;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+  .lede {
+    margin: 10px 0 0;
+    color: var(--body);
+  }
+  .essentials {
+    display: grid;
+    gap: 14px;
+    margin: 22px 0 0;
+  }
+  dt {
+    font-weight: 700;
+  }
+  dd {
+    margin: 2px 0 0;
+    color: var(--body);
+    font-size: 16px;
+  }
+  details {
+    margin-top: 22px;
+    padding-top: 12px;
+    border-top: 1px solid var(--rule);
+  }
+  summary {
+    cursor: pointer;
+    padding: 6px 0;
+  }
+  summary:hover {
+    color: var(--accent);
+  }
+  details dl {
+    display: grid;
+    gap: 10px;
+    margin: 10px 0 0;
+  }
+  details dt {
+    font-size: 15px;
+  }
+  details dd {
+    font-size: 15px;
+  }
+  .shots {
+    display: grid;
+    gap: 24px;
+    align-content: start;
+  }
+  .more {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+  @media (max-width: 960px) {
+    .group {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 480px) {
+    .more {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>
