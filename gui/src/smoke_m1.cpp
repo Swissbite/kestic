@@ -536,7 +536,7 @@ void install_m1_smoke_check(
 
     QTimer::singleShot(0, &engine, [&engine, warnings, scen, out_path, mode, lang, since_load]() {
         SMOKE_CHECK("M1", 2, wait_until([&] { return !engine.rootObjects().isEmpty(); }, 5000), "no root objects loaded");
-        auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+        auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst());
         SMOKE_CHECK("M1", 4, window, "root object is not a QQuickWindow");
         QObject* backend = child_object(window, "appBackend");
         SMOKE_CHECK("M1", 5, backend, "appBackend not found");
@@ -654,7 +654,7 @@ void install_m1_smoke_check(
                 QList<QQuickItem*> nav_items;
                 collect_visual_descendants(mode == QLatin1String("narrow") ? bottom_nav : top_nav, nav_items);
                 auto tab_x = [&](const QString& label) -> qreal {
-                    for (QQuickItem* it : nav_items) {
+                    for (QQuickItem* it : std::as_const(nav_items)) {
                         if (it->isVisible() && it->property("truncated").isValid()
                                 && it->property("text").toString() == label) {
                             return it->mapToScene(QPointF(0, 0)).x();
@@ -683,7 +683,7 @@ void install_m1_smoke_check(
                     QStringLiteral("Quit Kestic"),
                     QStringLiteral("Kestic beenden"),
                 };
-                for (QObject* o : objs) {
+                for (QObject* o : std::as_const(objs)) {
                     const QString txt = o->property("text").toString();
                     for (const QString& forbidden : forbidden_items) {
                         SMOKE_CHECK("M1", 17, !txt.contains(forbidden), QStringLiteral("forbidden hamburger item '%1'").arg(txt));
@@ -777,7 +777,7 @@ void install_m1_smoke_check(
                     const bool found_prev_header = wait_until([&] {
                         QList<QQuickItem*> snap_items;
                         collect_visual_descendants(snap_list, snap_items);
-                        for (QQuickItem* it : snap_items) {
+                        for (QQuickItem* it : std::as_const(snap_items)) {
                             if (it->objectName() == QLatin1String("snapshotSectionHeader")
                                 && it->property("text").toString().contains(earlier_header_prefix)) {
                                 return true;
