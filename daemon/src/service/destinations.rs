@@ -16,7 +16,7 @@ use kestic_core::clock::Clock;
 use kestic_core::config::ConfigError;
 use kestic_core::destination::{
     DEFAULT_CONNECT_TIMEOUT, DestinationError, DestinationSetupMode, RepositoryProbe,
-    check_existing_repository, preflight_check_destination, probe_repository,
+    check_existing_repository, preflight_check_destination, probe_new_repository, probe_repository,
     remove_destination_secrets, setup_destination, verify_and_update_stored_password,
 };
 use kestic_core::generic::{GenericInputError, missing_program};
@@ -270,7 +270,7 @@ fn check_login_before_init(inputs: &DestinationTestInputs<'_>) -> ConnectionTest
         clock: inputs.clock,
         cache_dir: None,
     };
-    match probe_repository(inputs.dest, &backend, &runtime) {
+    match probe_new_repository(inputs.dest, &backend, &runtime) {
         Ok(RepositoryProbe::Missing) => test_ok(),
         Ok(RepositoryProbe::BucketMissing) => ConnectionTestResultDto {
             notes: vec![ConnectionNoteCode::BucketMissing],
@@ -376,6 +376,7 @@ pub(super) fn destination_error_result(
         DestinationError::RepositoryMissing(_) => ConnectionTestCode::RepositoryMissing,
         DestinationError::Unreachable(_) => ConnectionTestCode::DestinationUnreachable,
         DestinationError::NotResponding(_) => ConnectionTestCode::NotResponding,
+        DestinationError::NotWritable(_) => ConnectionTestCode::NotWritable,
         _ => ConnectionTestCode::CommandFailed,
     };
     test_failure(kind, err.to_string())

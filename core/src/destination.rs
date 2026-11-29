@@ -60,6 +60,9 @@ pub enum DestinationError {
         message: String,
         kind: ResticFailureKind,
     },
+    /// SFTP or local destination folder is not writable (`permission denied` / read-only).
+    #[error("destination folder is not writable: {0}")]
+    NotWritable(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
     /// `restic cat config` succeeded but printed no repository ID; its first output line.
@@ -279,6 +282,66 @@ pub fn probe_repository(
     probe_repository_with(dest, backend, ProbeRuntime::connection_test(runtime))
 }
 
+/// Checks whether a new repository can be created at `dest`: verifies no repository exists yet
+/// and, for SFTP destinations, checks writability in the target path without leaving files behind.
+pub fn probe_new_repository(
+    dest: &Destination,
+    backend: &BackendCredentials,
+    runtime: &ResticRuntime<'_>,
+) -> Result<RepositoryProbe, DestinationError> {
+    let probe = match probe_repository(dest, backend, runtime) {
+        Ok(probe) => probe,
+        Err(
+            DestinationError::CommandFailed { message, .. }
+            | DestinationError::AuthFailed(message)
+            | DestinationError::Unreachable(message),
+        ) if matches!(dest.kind, DestinationKind::Sftp { .. })
+            && is_permission_denied_error(&message) =>
+        {
+            return Err(DestinationError::NotWritable(message));
+        }
+        Err(err) => return Err(err),
+    };
+    if probe == RepositoryProbe::Missing
+        && let DestinationKind::Sftp {
+            host,
+            port,
+            user,
+            path,
+        } = &dest.kind
+    {
+        crate::sftp_probe::probe_sftp_writable(host, *port, user, path, CONNECTION_TEST_TIMEOUT)?;
+    }
+    Ok(probe)
+}
+
+/// Whether restic's raw error message indicates a filesystem permission or read-only refusal
+/// rather than an SSH login rejection.
+pub(crate) fn is_permission_denied_error(detail: &str) -> bool {
+    if detail
+        .lines()
+        .any(|line| line.trim_start().starts_with("subprocess ssh:"))
+    {
+        return false;
+    }
+    detail.lines().any(|line| {
+        let Some((_, tail)) = line.trim().rsplit_once(": ") else {
+            return false;
+        };
+        let reason = tail.trim().trim_end_matches('.').to_ascii_lowercase();
+        let sftp_reason = reason
+            .strip_suffix(" (ssh_fx_permission_denied)")
+            .or_else(|| reason.strip_suffix(" (ssh_fx_failure)"))
+            .unwrap_or(&reason)
+            .trim()
+            .trim_matches('"');
+        matches!(
+            sftp_reason,
+            "permission denied" | "read-only file system" | "read only file system"
+        ) || reason.ends_with("(ssh_fx_permission_denied)")
+    })
+}
+
 fn probe_repository_with(
     dest: &Destination,
     backend: &BackendCredentials,
@@ -341,6 +404,22 @@ pub fn prepare_repository(
     )?;
 
     if out.result.exit_code != 0 {
+        if mode == DestinationSetupMode::InitNew
+            && out.result.exit_code == 1
+            && matches!(
+                dest.kind,
+                DestinationKind::Sftp { .. } | DestinationKind::Local { .. }
+            )
+            && !matches!(
+                out.result.presentation.kind,
+                ResticFailureKind::HostKeyUnknown | ResticFailureKind::HostKeyChanged
+            )
+        {
+            let detail = out.result.presentation.detail_or_summary();
+            if is_permission_denied_error(&detail) {
+                return Err(DestinationError::NotWritable(detail));
+            }
+        }
         return Err(map_execution_failure(dest, &out.result));
     }
     Ok(PreparedRepository {

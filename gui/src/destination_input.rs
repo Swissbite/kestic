@@ -9,8 +9,11 @@ use kestic_core::generic::{EnteredSecret, EnvVar, GenericInputError};
 use kestic_core::local_path::NotALocalPath;
 use kestic_core::model::{Destination, DestinationId, DestinationKind, ModelError};
 use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto, KesticDbusError};
-use kestic_i18n::codes::ConnectionTestCode;
-use kestic_i18n::messages::{Message, REST_ADDRESS_WITH_LOGIN, SFTP_PATH_WITH_PARENT};
+use kestic_i18n::codes::{ConnectionTestCode, ServiceErrorCode};
+use kestic_i18n::messages::{
+    Message, REST_ADDRESS_WITH_LOGIN, SFTP_PATH_WITH_PARENT, connection_test_text,
+    sftp_not_writable_message,
+};
 use std::path::PathBuf;
 
 #[derive(serde::Deserialize)]
@@ -242,6 +245,24 @@ pub fn connection_test_outcome(
         Ok(Err(err)) => failed_test(ConnectionTestCode::Internal, dbus_error_text(&err)),
         Err(err) => failed_test(ConnectionTestCode::DaemonUnreachable, err),
     }
+}
+
+/// Text shown for a connection test result in the GUI language; SFTP `not_writable` failures show
+/// the Synology shared-folder hint.
+pub fn connection_test_message_text(res: &ConnectionTestResultDto, is_sftp: bool) -> String {
+    if !res.ok && is_sftp && res.error_kind == Some(ConnectionTestCode::NotWritable) {
+        return tr(&sftp_not_writable_message());
+    }
+    tr_text(&connection_test_text(res.ok, res.error_kind, &res.detail))
+}
+
+/// Text shown for a failed destination save/update call in the GUI language; SFTP `NotWritable`
+/// shows the Synology shared-folder hint.
+pub fn destination_action_error_text(err: &KesticDbusError, is_sftp: bool) -> String {
+    if is_sftp && err.code() == ServiceErrorCode::NotWritable {
+        return tr(&sftp_not_writable_message());
+    }
+    dbus_error_text(err)
 }
 
 fn non_empty(raw: &str) -> Option<String> {
@@ -491,6 +512,35 @@ mod tests {
         assert!(
             generic_env_error(ok).is_none(),
             "(b) a valid secret variable"
+        );
+    }
+
+    /// AC-M6-21-1 (b): SFTP `NotWritable` uses the SFTP message with the Synology hint, while
+    /// local `NotWritable` keeps the local message.
+    #[test]
+    fn ac_m6_21_1_sftp_not_writable_gui_text() {
+        let sftp_res = failed_test(ConnectionTestCode::NotWritable, "permission denied".into());
+        let sftp_msg = connection_test_message_text(&sftp_res, true);
+        assert!(
+            sftp_msg.contains("Synology") && sftp_msg.to_lowercase().contains("not writable"),
+            "SFTP test message: {sftp_msg}"
+        );
+        let local_msg = connection_test_message_text(&sftp_res, false);
+        assert!(
+            !local_msg.contains("Synology"),
+            "Local test message: {local_msg}"
+        );
+
+        let err = KesticDbusError::NotWritable("permission denied".into());
+        let action_sftp = destination_action_error_text(&err, true);
+        assert!(
+            action_sftp.contains("Synology") && action_sftp.to_lowercase().contains("not writable"),
+            "SFTP action message: {action_sftp}"
+        );
+        let action_local = destination_action_error_text(&err, false);
+        assert!(
+            !action_local.contains("Synology"),
+            "Local action message: {action_local}"
         );
     }
 }

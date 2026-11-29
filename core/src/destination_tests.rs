@@ -880,3 +880,33 @@ fn ac_m6_20_3_login_failure_recovers_refused_subsystem() {
         "expected SubsystemRefused, got {failure:?}"
     );
 }
+
+/// AC-M6-21-1: restic's filesystem permission-denied / read-only messages are recognised, while
+/// SSH authentication lines and filenames containing the phrase are not.
+#[test]
+fn is_permission_denied_error_distinguishes_fs_refusals() {
+    assert!(is_permission_denied_error(
+        "Fatal: create repository at sftp://u@nas:22//volume1/NetBackup/test-ssh-backup failed: MkdirAll /volume1/NetBackup/test-ssh-backup/snapshots: permission denied"
+    ));
+    assert!(is_permission_denied_error(
+        "Fatal: create repository failed: mkdir /mnt/ro/repo: read-only file system"
+    ));
+    assert!(is_permission_denied_error(
+        "Fatal: create repository at sftp://u@h:22/rw/repo failed: MkdirAll rw/repo/keys: sftp: \"Read only file system\" (SSH_FX_FAILURE)"
+    ));
+    assert!(is_permission_denied_error(
+        "Fatal: create repository at sftp://u@h:22/rw/repo failed: MkdirAll rw/repo/keys: sftp: \"Permission denied\" (SSH_FX_PERMISSION_DENIED)"
+    ));
+    assert!(is_permission_denied_error(
+        "Fatal: unable to open config file: Lstat /srv/blocked/config: permission denied\nIs there a repository at the following location?\nsftp://u@h:22//srv/blocked"
+    ));
+    assert!(!is_permission_denied_error(
+        "Fatal: create repository at sftp://u@h:22/rw/repo failed: MkdirAll rw/repo/keys: sftp: \"Failure\" (SSH_FX_FAILURE)"
+    ));
+    assert!(!is_permission_denied_error(
+        "subprocess ssh: u@h: Permission denied (publickey)."
+    ));
+    assert!(!is_permission_denied_error(
+        "Fatal: open /srv/permission denied/config: no such file or directory"
+    ));
+}

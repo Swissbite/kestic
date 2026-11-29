@@ -72,9 +72,7 @@ impl EditError {
             Self::MissingRepoPassword => {
                 KesticServiceErr::InvalidInput("missing stored repository password".to_string())
             }
-            Self::NotWritable(detail) => {
-                KesticServiceErr::InvalidInput(format!("the folder is not writable: {detail}"))
-            }
+            Self::NotWritable(detail) => KesticServiceErr::NotWritable(detail),
             Self::Secret(err) => map_secret_err(err),
             Self::Restic(err) => map_provider_err(&err),
             Self::Destination(err) => map_destination_err(err),

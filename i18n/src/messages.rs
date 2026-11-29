@@ -38,6 +38,14 @@ pub const SFTP_PATH_WITH_PARENT: &str = i18n_noop(
     "The path must not contain ‘..’ as a folder name. Enter the path to the repository without it.",
 );
 
+/// Message shown when an SFTP destination path is not writable, hinting that SFTP servers such as
+/// Synology expose shared folders rather than volume paths.
+pub fn sftp_not_writable_message() -> Message {
+    Message::new(i18n_noop(
+        "The folder on the server is not writable. SFTP servers such as Synology show only shared folders (/<share>/… instead of /volume1/…).",
+    ))
+}
+
 /// An argument of a [`Message`]: text as it is, or a percentage that each side formats for its
 /// own language with [`PERCENT_PATTERN`].
 #[derive(Debug, Clone, PartialEq, Eq)]

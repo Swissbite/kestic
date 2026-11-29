@@ -4707,3 +4707,6 @@ msgstr "Zeitplan eines Backups festlegen"
 #: packaging/screenshots.tsv
 msgid "Browse a snapshot and mark what to restore"
 msgstr "Einen Snapshot durchsuchen und markieren, was wiederhergestellt wird"
+
+msgid "The folder on the server is not writable. SFTP servers such as Synology show only shared folders (/<share>/… instead of /volume1/…)."
+msgstr "Der Ordner auf dem Server ist nicht beschreibbar. SFTP-Server wie Synology zeigen nur Freigaben (/<Freigabe>/… statt /volume1/…)."
