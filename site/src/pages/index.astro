@@ -250,6 +250,7 @@ const milestones = [
 const doneCount = milestones.filter((m) => m.done).length;
 const nextMilestone = milestones.find((m) => !m.done);
 const buildFromSource = `${repoUrl}#building--testing`;
+const resticUrl = "https://restic.net";
 
 const navItems: readonly PageNavItem[] = [
   { id: "intro", label: "Kestic" },
@@ -323,7 +324,7 @@ const navItems: readonly PageNavItem[] = [
           <div class="section-head">
             <h2 id="why-title">Why Kestic</h2>
             <p>
-              restic is an encrypted backup program, but it only runs in a terminal. Schedules,
+              <a href={resticUrl}>restic</a> is an encrypted backup program, but it only runs in a terminal. Schedules,
               retention, checks, and restores turn into commands and scripts you keep up yourself.
               Simple desktop backup apps take that work off you, often with fewer options. Kestic aims
               to be as easy to use as those apps and keep what restic can do.
@@ -514,7 +515,7 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
         Built from main @ <a href={commitUrl}>{buildShaShort}</a>; the screenshots are rendered by the
         GUI tests at that commit.
       </span>
-      <span class="mute">The name combines KDE and restic. Kestic is an independent project, not affiliated with KDE e.V. or the restic project.</span>
+      <span class="mute">The name combines KDE and restic. Kestic is an independent project, not affiliated with KDE e.V. or the <a href={resticUrl}>restic project</a>.</span>
       <span class="mute">Set in Schibsted Grotesk and IBM Plex Mono, both under the SIL Open Font License 1.1.</span>
     </div>
   </footer>
