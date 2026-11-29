@@ -43,6 +43,8 @@ APT_PACKAGES=(
     clazy
     # Clang's builtin headers (stddef.h …) for clazy, whose package does not pull them everywhere
     clang
+    # The unversioned package, on the same LLVM as clazy
+    clang-tidy
     gettext
     desktop-file-utils
     appstream
