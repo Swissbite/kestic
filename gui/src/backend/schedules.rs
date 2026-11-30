@@ -297,6 +297,8 @@ impl qobject::KesticApp {
         self.as_mut()
             .set_selected_run_unreadable_json(QString::from("[]"));
         self.as_mut()
+            .set_selected_run_clean_up_json(QString::from("[]"));
+        self.as_mut()
             .set_selected_run_commands_json(QString::from("[]"));
         self.as_mut()
             .set_selected_run_transparent_command(empty.clone());
@@ -342,6 +344,13 @@ impl qobject::KesticApp {
         let transparent_joined = detail.transparent_commands.join("\n");
         let commands_json = json_or(&cmds, "[]");
         let unreadable_json = json_or(&detail.unreadable_files, "[]");
+        let clean_up_rows = match detail.run.kind {
+            kestic_core::model::RunKind::Maintenance => {
+                crate::run_log_texts::prune_rows(&detail.log_lines)
+            }
+            _ => Vec::new(),
+        };
+        let clean_up_json = json_or(&clean_up_rows, "[]");
         let log_path_str = detail
             .run
             .log_path
@@ -381,6 +390,8 @@ impl qobject::KesticApp {
         ));
         self.as_mut()
             .set_selected_run_unreadable_json(QString::from(&unreadable_json));
+        self.as_mut()
+            .set_selected_run_clean_up_json(QString::from(&clean_up_json));
         self.as_mut()
             .set_selected_run_commands_json(QString::from(&commands_json));
         self.as_mut()

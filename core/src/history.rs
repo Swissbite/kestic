@@ -84,7 +84,8 @@ impl RunHistory {
         &self.state_dir
     }
 
-    /// Writes redacted log lines for `run_id` into `<state_dir>/logs/<run_id>.log`.
+    /// Writes redacted log lines for `run_id` into `<state_dir>/logs/<run_id>.log`. Each line is
+    /// redacted whole, the time it begins with included.
     pub fn write_redacted_log(
         &self,
         run_id: &RunId,

@@ -42,6 +42,7 @@ pub mod retention_form;
 pub mod retention_sim;
 pub mod retention_timeline;
 pub mod revision;
+pub mod run_log;
 pub mod s3;
 pub mod schedule_form;
 pub mod scheduler;

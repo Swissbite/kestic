@@ -43,6 +43,7 @@ use kestic_core::restic::{
     ResticStreamEvent, SECRET_KIND_REPO, Transport, redact_secrets,
 };
 use kestic_core::restic_gate::ResticBinaryGate;
+use kestic_core::run_log::kestic_error_line;
 use kestic_core::scheduler::{
     SystemEnvironment, UnmetPrecondition, evaluate_run_conditions, format_local_slot_hint,
     mark_backup_slot_handled, record_backup_backoff_failure,
@@ -681,7 +682,7 @@ fn process_backup_success_result(
         res.presentation.status
     };
     let backup_exit = res.exit_code;
-    let mut combined_logs = res.log_lines;
+    let mut combined_logs = res.timed_log_lines();
     run.commands = vec![res.command_record];
     run.stats = res.stats;
 
@@ -888,7 +889,8 @@ fn run_post_backup_forget(
         Ok(retention) => {
             record_retention(&retention, run, combined_logs);
             if let Some(err) = &retention.error {
-                combined_logs.push(redact_secrets(&err.to_string(), secret_strs));
+                let msg = redact_secrets(&err.to_string(), secret_strs);
+                combined_logs.push(kestic_error_line(runtime.clock.now_utc(), &msg));
             }
             if retention.succeeded() {
                 *out.primary_forget_state = Some(false);
@@ -929,7 +931,8 @@ fn run_post_backup_forget(
             if backup_exit == 0 {
                 *out.summary = Some(tr(&ErrorKind::RetentionPending.message(None, false)));
             }
-            combined_logs.push(redact_secrets(&f_err.to_string(), secret_strs));
+            let msg = redact_secrets(&f_err.to_string(), secret_strs);
+            combined_logs.push(kestic_error_line(runtime.clock.now_utc(), &msg));
         }
     }
 }
@@ -943,7 +946,7 @@ pub(super) fn record_retention(
 ) {
     for res in retention.results() {
         run.commands.push(res.command_record.clone());
-        combined_logs.extend(res.log_lines.iter().cloned());
+        combined_logs.extend(res.timed_log_lines());
     }
 }
 

@@ -17,9 +17,10 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use thiserror::Error;
+use time::OffsetDateTime;
 
 /// Secret kind selector passed to `kestic secret get <dest-id> [kind]`.
 pub const SECRET_KIND_REPO: &str = "repo";
@@ -570,14 +571,44 @@ fn is_location(word: &str) -> bool {
     word.contains("://") || word.contains('[') || has_port(word)
 }
 
-/// Replaces any known secret values in `text` with `***REDACTED***`.
+/// Replaces any known secret values in `text` with `***REDACTED***`, also where restic wrote
+/// them escaped inside a JSON message: the log view decodes those messages.
 pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
+    let mut forms: Vec<String> = Vec::with_capacity(secrets.len() * 2);
+    for secret in secrets.iter().filter(|s| !s.is_empty()) {
+        let escaped = go_json_escaped(secret);
+        if escaped != *secret {
+            forms.push(escaped);
+        }
+        forms.push((*secret).to_string());
+    }
     // Longest first: a secret that contains a shorter one must not be cut apart before its turn.
-    let mut ordered: Vec<&str> = secrets.iter().copied().filter(|s| !s.is_empty()).collect();
-    ordered.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    forms.sort_by_key(|s| std::cmp::Reverse(s.len()));
     let mut out = text.to_string();
-    for secret in ordered {
-        out = out.replace(secret, "***REDACTED***");
+    for form in forms {
+        out = out.replace(&form, "***REDACTED***");
+    }
+    out
+}
+
+/// `text` as Go's `encoding/json` writes it inside a JSON string (restic's `--json` output),
+/// without the quotes: besides quotes, backslashes and control characters it escapes `<`, `>`,
+/// `&`, U+2028 and U+2029.
+fn go_json_escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' => {
+                out.push_str(&format!("\\u{:04x}", u32::from(c)));
+            }
+            c if u32::from(c) < 0x20 => out.push_str(&format!("\\u{:04x}", u32::from(c))),
+            c => out.push(c),
+        }
     }
     out
 }
@@ -933,11 +964,28 @@ pub struct ResticExecutionResult {
     pub stats: Option<RunStats>,
     pub command_record: CommandRecord,
     pub log_lines: Vec<String>,
+    /// When each line of `log_lines` was read.
+    pub log_times: Vec<OffsetDateTime>,
     pub errors: Vec<ResticErrorMessage>,
     /// The first stdout line holding a JSON array (`restic snapshots --json`), before
     /// redaction: replacing a secret that happens to equal a tag, host name or key would change
     /// the data. It is only parsed, never logged.
     pub stdout_json_array: Option<UnredactedLine>,
+}
+
+impl ResticExecutionResult {
+    /// The log lines as a log file holds them, each with the time it was read (a line without
+    /// a recorded time stays as it is).
+    pub fn timed_log_lines(&self) -> Vec<String> {
+        self.log_lines
+            .iter()
+            .enumerate()
+            .map(|(i, line)| match self.log_times.get(i) {
+                Some(at) => crate::run_log::timed_line(*at, line),
+                None => line.clone(),
+            })
+            .collect()
+    }
 }
 
 /// A restic output line before redaction; its `Debug` output leaves the text out, so it never
@@ -1078,13 +1126,37 @@ fn build_restic_command(
     })
 }
 
+/// What a restic call wrote, collected while it runs.
+#[derive(Default)]
+struct StreamLog {
+    lines: Vec<String>,
+    times: Vec<OffsetDateTime>,
+    stderr_lines: Vec<String>,
+    stats: Option<RunStats>,
+    errors: Vec<ResticErrorMessage>,
+    exit_error: Option<String>,
+    stdout_json_array: Option<UnredactedLine>,
+}
+
+/// Sends every line of `stream` with the time it was read to `tx`, marked as stdout or stderr.
+fn send_lines(
+    stream: impl std::io::Read,
+    is_stdout: bool,
+    clock: &dyn Clock,
+    tx: &mpsc::Sender<(bool, OffsetDateTime, String)>,
+) {
+    for line in BufReader::new(stream).lines().map_while(Result::ok) {
+        if tx.send((is_stdout, clock.now_utc(), line)).is_err() {
+            break;
+        }
+    }
+}
+
 fn handle_stream_line<F>(
     line: &str,
     secrets_to_redact: &[&str],
     is_stdout: bool,
-    stats: &mut Option<RunStats>,
-    error_messages: &mut Vec<ResticErrorMessage>,
-    exit_error_msg: &mut Option<String>,
+    log: &mut StreamLog,
     on_event: &mut F,
 ) -> String
 where
@@ -1093,10 +1165,10 @@ where
     let redacted = redact_secrets(line, secrets_to_redact);
     if let Ok(event) = parse_json_line(&redacted) {
         match &event {
-            ResticStreamEvent::Summary(s) if is_stdout => *stats = Some(s.clone()),
-            ResticStreamEvent::Error(e) => error_messages.push(e.clone()),
+            ResticStreamEvent::Summary(s) if is_stdout => log.stats = Some(s.clone()),
+            ResticStreamEvent::Error(e) => log.errors.push(e.clone()),
             ResticStreamEvent::ExitError { message, .. } => {
-                *exit_error_msg = Some(message.clone());
+                log.exit_error = Some(message.clone());
             }
             ResticStreamEvent::Summary(_)
             | ResticStreamEvent::Status(_)
@@ -1230,7 +1302,7 @@ where
     // On an early return or a panic it is dropped before `child`, so the pid is forgotten
     // before the process is reaped and its pid can be reused.
     let registration = PidRegistration(cancel);
-    let (mut stdout, stderr) = {
+    let (stdout, stderr) = {
         let mut started = child.lock();
         if let Some(handle) = cancel {
             handle.set_pid(Some(started.id()));
@@ -1241,63 +1313,54 @@ where
         (started.stdout.take(), started.stderr.take())
     };
 
-    let stderr_handle = thread::spawn(move || -> Vec<String> {
-        let mut lines = Vec::new();
-        if let Some(err_stream) = stderr {
-            let reader = BufReader::new(err_stream);
-            lines.extend(reader.lines().map_while(Result::ok));
-        }
-        lines
-    });
-
-    let mut log_lines = Vec::new();
-    let mut stats: Option<RunStats> = None;
-    let mut error_messages: Vec<ResticErrorMessage> = Vec::new();
-    let mut exit_error_msg: Option<String> = None;
-    let mut stdout_json_array: Option<UnredactedLine> = None;
-
-    if let (Some(out_stream), StdoutSink::Reader(read)) = (stdout.as_mut(), &mut sink) {
-        let mut reader = BufReader::new(out_stream);
-        read(&mut reader);
-        // Unread output is dropped; reading errors end the drain like the end of the output.
-        let _ = std::io::copy(&mut reader, &mut std::io::sink());
-    } else if let Some(out_stream) = stdout {
-        for line in BufReader::new(out_stream).lines().map_while(Result::ok) {
-            if let StdoutSink::Data(on_line) = &mut sink {
-                on_line(&line);
-                continue;
+    let mut log = StreamLog::default();
+    thread::scope(|scope| {
+        let (tx, rx) = mpsc::channel::<(bool, OffsetDateTime, String)>();
+        let stderr_tx = tx.clone();
+        scope.spawn(move || {
+            if let Some(err_stream) = stderr {
+                send_lines(err_stream, false, clock, &stderr_tx);
             }
-            if stdout_json_array.is_none() && line.trim_start().starts_with('[') {
-                stdout_json_array = Some(UnredactedLine(line.clone()));
+        });
+        match (stdout, &mut sink) {
+            (Some(mut out_stream), StdoutSink::Reader(read)) => {
+                let mut reader = BufReader::new(&mut out_stream);
+                read(&mut reader);
+                // Unread output is dropped; reading errors end the drain like the end of the output.
+                let _ = std::io::copy(&mut reader, &mut std::io::sink());
+            }
+            (Some(out_stream), StdoutSink::Data(on_line)) => {
+                for line in BufReader::new(out_stream).lines().map_while(Result::ok) {
+                    on_line(&line);
+                }
+            }
+            (Some(out_stream), StdoutSink::Log) => {
+                let stdout_tx = tx.clone();
+                scope.spawn(move || send_lines(out_stream, true, clock, &stdout_tx));
+            }
+            (None, _) => {}
+        }
+        drop(tx);
+        // Lines of stdout and stderr in the order restic wrote them, each with the time it was
+        // read.
+        for (is_stdout, at, line) in rx {
+            if is_stdout && log.stdout_json_array.is_none() && line.trim_start().starts_with('[') {
+                log.stdout_json_array = Some(UnredactedLine(line.clone()));
             }
             let redacted = handle_stream_line(
                 &line,
                 &secrets_to_redact,
-                true,
-                &mut stats,
-                &mut error_messages,
-                &mut exit_error_msg,
+                is_stdout,
+                &mut log,
                 &mut on_event,
             );
-            log_lines.push(redacted);
+            if !is_stdout {
+                log.stderr_lines.push(redacted.clone());
+            }
+            log.lines.push(redacted);
+            log.times.push(at);
         }
-    }
-
-    let raw_stderr_lines = stderr_handle.join().unwrap_or_default();
-    let mut redacted_stderr_lines = Vec::with_capacity(raw_stderr_lines.len());
-    for line in raw_stderr_lines {
-        let redacted = handle_stream_line(
-            &line,
-            &secrets_to_redact,
-            false,
-            &mut stats,
-            &mut error_messages,
-            &mut exit_error_msg,
-            &mut on_event,
-        );
-        redacted_stderr_lines.push(redacted.clone());
-        log_lines.push(redacted);
-    }
+    });
 
     let status = child.wait();
     drop(registration);
@@ -1308,15 +1371,12 @@ where
     let exit_code = status.code().unwrap_or(130);
     let cancelled = cancel.is_some_and(CancelHandle::is_cancelled);
 
-    let raw_stderr = redacted_stderr_lines.join("\n");
-    let unreadable_items = error_messages
-        .iter()
-        .filter_map(|e| e.item.clone())
-        .collect();
+    let raw_stderr = log.stderr_lines.join("\n");
+    let unreadable_items = log.errors.iter().filter_map(|e| e.item.clone()).collect();
     let mut presentation = classify_exit_for(
         Transport::of(&destination.kind),
         exit_code,
-        exit_error_msg.as_deref(),
+        log.exit_error.as_deref(),
         unreadable_items,
         &raw_stderr,
     );
@@ -1330,7 +1390,7 @@ where
         exit_code,
         cancelled,
         presentation,
-        stats,
+        stats: log.stats,
         command_record: CommandRecord {
             executable: prepared.executable,
             args: prepared.args,
@@ -1339,9 +1399,10 @@ where
             duration_ms,
             exit_code,
         },
-        log_lines,
-        errors: error_messages,
-        stdout_json_array,
+        log_lines: log.lines,
+        log_times: log.times,
+        errors: log.errors,
+        stdout_json_array: log.stdout_json_array,
     })
 }
 

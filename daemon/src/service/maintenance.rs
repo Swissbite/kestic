@@ -39,6 +39,7 @@ use kestic_core::mount::{MountInspector, SourceCheckResult, current_home_dir};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{CancelHandle, ResticRuntime, redact_secrets};
 use kestic_core::restic_gate::ResticBinaryGate;
+use kestic_core::run_log::kestic_error_line;
 use kestic_core::scheduler::{
     evaluate_run_conditions, mark_maintenance_slot_handled, record_maintenance_backoff_failure,
 };
@@ -436,7 +437,7 @@ fn run_maintenance_operations(
         runtime,
         pending_backups,
         cancel,
-        clock: _,
+        clock,
         secret_strs,
         run_prune,
         run_check,
@@ -456,7 +457,8 @@ fn run_maintenance_operations(
                     out.last_exit = 1;
                     let msg = redact_secrets(&run_error_detail(err), secret_strs);
                     out.failure_detail = Some(msg.clone());
-                    out.combined_logs.push(msg);
+                    out.combined_logs
+                        .push(kestic_error_line(clock.now_utc(), &msg));
                 }
                 if retention.succeeded() {
                     out.cleared_ids.push(b.id.clone());
@@ -478,7 +480,8 @@ fn run_maintenance_operations(
                 out.last_exit = 1;
                 let msg = redact_secrets(&run_error_detail(&err), secret_strs);
                 out.failure_detail = Some(msg.clone());
-                out.combined_logs.push(msg);
+                out.combined_logs
+                    .push(kestic_error_line(clock.now_utc(), &msg));
             }
         }
     }
@@ -516,7 +519,7 @@ fn run_single_maintenance_step(
     match res {
         Ok(step_res) => {
             run.commands.push(step_res.command_record.clone());
-            out.combined_logs.extend(step_res.log_lines.iter().cloned());
+            out.combined_logs.extend(step_res.timed_log_lines());
             out.last_exit = step_res.exit_code;
             if !is_prune {
                 out.stats.check = parse_check_summary(&step_res.log_lines);
@@ -551,7 +554,8 @@ fn run_single_maintenance_step(
                 out.last_exit = 1;
                 let msg = redact_secrets(&run_error_detail(&err), input.secret_strs);
                 out.failure_detail = Some(msg.clone());
-                out.combined_logs.push(msg);
+                out.combined_logs
+                    .push(kestic_error_line(input.clock.now_utc(), &msg));
             }
         }
     }

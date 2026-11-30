@@ -5,7 +5,9 @@
 #include "src/smoke_common.h"
 #include "src/smoke_m6.h"
 #include "src/smoke_m3_util.h"
+#include <QClipboard>
 #include <QElapsedTimer>
+#include <QGuiApplication>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -13,6 +15,7 @@
 #include <QLocale>
 #include <QQmlContext>
 #include <QQmlExpression>
+#include <QRegularExpression>
 #include <QTimer>
 #include <chrono>
 #include <functional>
@@ -859,6 +862,287 @@ int settings_links_missing_checks(QQuickWindow* w, const QString& lang, const QS
     return shot(sw, out_path, 12739);
 }
 
+// Opens the run detail page of `run_id` on tab `tab` and waits until its detail arrived.
+QQuickItem* open_run_detail(QQuickWindow* w, const QString& run_id, int tab) {
+    QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id));
+    QObject* backend = child_object(w, "appBackend");
+    const bool loaded = wait_until([&] {
+        finish_incubation(w);
+        return backend && lookup(w, "runDetailPage") != nullptr && lookup(w, "runDetailTabBar") != nullptr
+            && backend->property("selected_run_id").toString() == run_id
+            && !backend->property("selected_run_title").toString().isEmpty();
+    }, 10000);
+    if (!loaded) {
+        return nullptr;
+    }
+    lookup<QObject>(w, "runDetailTabBar")->setProperty("currentIndex", tab);
+    finish_incubation(w);
+    return lookup(w, "runDetailPage");
+}
+
+// Scrolls the run detail page to its top, where it starts.
+void flick_to_top(QQuickWindow* w) {
+    QObject* page = lookup<QObject>(w, "runDetailPage");
+    if (auto* flick = page ? qvariant_cast<QQuickItem*>(page->property("flickable")) : nullptr) {
+        flick->setProperty("contentY", 0.0);
+    }
+    QCoreApplication::processEvents();
+}
+
+// The delegate of row `row` of the log list, scrolled into view.
+QQuickItem* log_row(QQuickItem* list, int row) {
+    QMetaObject::invokeMethod(list, "positionViewAtIndex", Q_ARG(int, row), Q_ARG(int, 0));
+    QCoreApplication::processEvents();
+    auto* content = qvariant_cast<QQuickItem*>(list->property("contentItem"));
+    const QList<QQuickItem*> items = content ? content->childItems() : QList<QQuickItem*>();
+    for (QQuickItem* item : items) {
+        if (item->property("index").isValid() && item->property("index").toInt() == row
+            && item->property("lineText").isValid()) {
+            return item;
+        }
+    }
+    return nullptr;
+}
+
+QString child_text(QQuickItem* row, const char* name) {
+    QObject* label = row ? child_object(row, name) : nullptr;
+    return label ? label->property("text").toString() : QStringLiteral("<missing %1>").arg(QLatin1String(name));
+}
+
+// Whether `time` is a local time `HH:MM:SS` with `second` seconds: the seeded log has the
+// time Kestic read each line, one second after the line before.
+bool read_at(const QString& time, int second) {
+    static const QRegularExpression shape(QStringLiteral("^\\d\\d:\\d\\d:(\\d\\d)$"));
+    const QRegularExpressionMatch match = shape.match(time);
+    return match.hasMatch() && match.captured(1).toInt() == second;
+}
+
+int log_texts(QAbstractItemModel* logs, const QString& lang) {
+    const int rows = logs->rowCount();
+    CHECK(12801, rows == 39, qPrintable(QStringLiteral("39 rows expected, got %1").arg(rows)));
+    for (int r = 0; r < rows; ++r) {
+        const QString text = role_value(logs, r, "lineText").toString();
+        CHECK(12802, !text.contains(QLatin1String("message_type")) && !text.startsWith(QLatin1Char('{'))
+                  && !text.startsWith(QLatin1Char('[')),
+              qPrintable(QStringLiteral("(1a) row %1 shows JSON: %2").arg(r).arg(text)));
+    }
+    CHECK_EQ(12803, role_value(logs, 0, "lineText").toString(),
+             m3::loc(lang, "New: /home/anna/docs/file-01.txt", "Neu: /home/anna/docs/file-01.txt"), "(1a) file row");
+    CHECK_STARTS(12804, role_value(logs, 35, "lineText").toString(),
+                 m3::loc(lang, "Backup finished: 30 new, 0 changed, 0 unchanged files", "Backup beendet: 30 neue, 0 geänderte, 0 unveränderte Dateien"),
+                 "(1a) summary row");
+    CHECK_EQ(12805, role_value(logs, 36, "lineText").toString(),
+             m3::loc(lang, "Retention plan: keep 2, remove 1 snapshot", "Aufbewahrungsplan: 2 behalten, 1 Snapshot entfernen"),
+             "(1a) retention row");
+    CHECK_EQ(12806, role_value(logs, 33, "lineText").toString(),
+             m3::loc(lang, "restic message brand_new: count: 3", "restic-Meldung brand_new: count: 3"), "(1b) unknown type");
+    CHECK_EQ(12807, role_value(logs, 34, "lineText").toString(), QStringLiteral("Fatal: login failed for ***REDACTED***"),
+             "(1c) redacted secret");
+    int scanning = 0;
+    int backing_up = 0;
+    for (int r = 0; r < rows; ++r) {
+        const QString text = role_value(logs, r, "lineText").toString();
+        scanning += text.startsWith(m3::loc(lang, "Looking for files:", "Dateien werden gesucht:")) ? 1 : 0;
+        backing_up += text.startsWith(m3::loc(lang, "Backing up:", "Sichern:")) ? 1 : 0;
+    }
+    CHECK2(12808, scanning == 1, backing_up == 1,
+           qPrintable(QStringLiteral("(5b) %1 scanning and %2 backing-up rows, one each expected").arg(scanning).arg(backing_up)));
+    const QString progress_time = role_value(logs, 32, "timeText").toString();
+    CHECK(12809, read_at(progress_time, 34),
+          qPrintable(QStringLiteral("(5a) time of the last progress line: %1, not HH:MM:34").arg(progress_time)));
+    return 0;
+}
+
+int log_filter(QQuickWindow* w, QAbstractItemModel* logs) {
+    QObject* combo = lookup<QObject>(w, "runLogFilterCombo");
+    QObject* search = lookup<QObject>(w, "runLogSearchField");
+    CHECK2(12810, combo != nullptr, search != nullptr, "filter or search field missing");
+    // The detail pane of every smoke layout is too narrow for the search field next to the
+    // filter and the buttons: it gets a row of its own, as wide as the toolbar.
+    auto* search_item = qobject_cast<QQuickItem*>(search);
+    auto* combo_item = qobject_cast<QQuickItem*>(combo);
+    CHECK2(12845, search_item != nullptr, combo_item != nullptr, "search field or filter is no item");
+    CHECK(12846, search_item->isVisible() && search_item->width() >= 200.0,
+          qPrintable(QStringLiteral("(2a) the search field is %1 px wide, too narrow to use").arg(search_item->width())));
+    CHECK(12847, search_item->y() + search_item->height() <= combo_item->y(),
+          "(2a) the search field shares its row with the filter and the buttons");
+    auto choose = [&](int index) {
+        combo->setProperty("currentIndex", index);
+        QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, index));
+        finish_incubation(w);
+    };
+    choose(2);
+    CHECK(12811, logs->rowCount() == 2, qPrintable(QStringLiteral("(2a) «Errors» shows %1 rows, not 2").arg(logs->rowCount())));
+    choose(1);
+    CHECK(12812, logs->rowCount() == 4, qPrintable(QStringLiteral("(2a) «Warnings» shows %1 rows, not 4").arg(logs->rowCount())));
+    search->setProperty("text", QStringLiteral("permission"));
+    finish_incubation(w);
+    CHECK(12813, logs->rowCount() == 1, qPrintable(QStringLiteral("(2a) search in «Warnings» shows %1 rows, not 1").arg(logs->rowCount())));
+    choose(0);
+    for (const char* raw_word : { "message_type", "files_new", "archival" }) {
+        search->setProperty("text", QString::fromLatin1(raw_word));
+        finish_incubation(w);
+        CHECK(12814, logs->rowCount() == 0,
+              qPrintable(QStringLiteral("(2b) «%1» of the raw JSON finds %2 rows").arg(QLatin1String(raw_word)).arg(logs->rowCount())));
+    }
+    search->setProperty("text", QString());
+    finish_incubation(w);
+    CHECK(12815, logs->rowCount() == 39, "the cleared filter shows all rows again");
+    return 0;
+}
+
+int log_copy(QQuickWindow* w, const QString& lang) {
+    QQuickItem* copy = find_visible_item_by_text(w->contentItem(), { m3::loc(lang, "Copy Log", "Protokoll kopieren") });
+    QQuickItem* open = find_visible_item_by_text(w->contentItem(), { m3::loc(lang, "Open Log File", "Protokolldatei öffnen") });
+    CHECK2(12816, copy != nullptr, open != nullptr, "«Copy Log» or «Open Log File» missing");
+    CHECK(12817, open->isEnabled(), "(3b) «Open Log File» is disabled");
+    QObject* backend = child_object(w, "appBackend");
+    QFile raw_log(backend ? backend->property("selected_run_log_path").toString() : QString());
+    CHECK(12842, raw_log.open(QIODevice::ReadOnly), "(3b) the log file of «Open Log File» cannot be read");
+    const QString raw_text = QString::fromUtf8(raw_log.readAll());
+    CHECK(12843, raw_text.contains(QLatin1String("\"message_type\":\"error\"")),
+          "(3b) the log file does not hold restic's raw JSON lines");
+    QGuiApplication::clipboard()->clear();
+    CHECK(12818, click_ui_item(w, copy, "Copy Log"), "click on «Copy Log» failed");
+    QString copied;
+    wait_until([&] {
+        copied = QGuiApplication::clipboard()->text();
+        return !copied.isEmpty();
+    }, 2000);
+    const QStringList lines = copied.split(QLatin1Char('\n'));
+    CHECK(12819, lines.size() == 39, qPrintable(QStringLiteral("(3a) %1 copied lines, not 39").arg(lines.size())));
+    CHECK(12820, !copied.contains(QLatin1String("message_type")) && !copied.contains(QLatin1Char('{')), "(3a) JSON copied");
+    const QString error_line = lines.value(31);
+    const QString error_suffix = m3::loc(lang, "  Error  open /home/anna/docs/locked.txt: permission denied",
+                                         "  Fehler  open /home/anna/docs/locked.txt: permission denied");
+    CHECK(12821, error_line.endsWith(error_suffix), qPrintable(QStringLiteral("(3a) copied error line: %1").arg(error_line)));
+    CHECK(12844, read_at(error_line.chopped(error_suffix.size()), 33),
+          qPrintable(QStringLiteral("(3a) time of the copied error line: %1").arg(error_line)));
+    CHECK(12822, copied.contains(QLatin1String("***REDACTED***")), "(3a) the redaction is copied");
+    return 0;
+}
+
+int log_rows_shown(QQuickWindow* w, QQuickItem* list, const QString& lang) {
+    struct Expect { int row; int second; const char* icon; const char* en; const char* de; };
+    for (const Expect& e : { Expect { 31, 33, "dialog-error", "Error", "Fehler" }, Expect { 37, 39, "dialog-warning", "Warning", "Warnung" } }) {
+        QQuickItem* row = log_row(list, e.row);
+        CHECK(12823, row != nullptr, qPrintable(QStringLiteral("row %1 not shown").arg(e.row)));
+        const QString word = m3::loc(lang, e.en, e.de);
+        CHECK_EQ(12824, child_text(row, "runLogSeverityLabel"), word, "(5c) severity word");
+        QObject* icon = child_object(row, "runLogSeverityIcon");
+        CHECK2(12825, icon != nullptr, icon && icon->property("visible").toBool(), "(5c) severity icon missing");
+        CHECK_EQ(12826, icon->property("source").toString(), QString::fromLatin1(e.icon), "(5c) severity icon");
+        const QString time = child_text(row, "runLogTimeLabel");
+        CHECK(12827, read_at(time, e.second), qPrintable(QStringLiteral("(5a) time column of row %1: %2").arg(e.row).arg(time)));
+        CHECK_STARTS(12828, m3::accessible_name(row), word + QStringLiteral(": "), "(6a) accessible name");
+    }
+    QQuickItem* info = log_row(list, 32);
+    CHECK(12829, info != nullptr, "progress row not shown");
+    const QString info_time = child_text(info, "runLogTimeLabel");
+    CHECK(12830, read_at(info_time, 34), qPrintable(QStringLiteral("(5a) time column: %1").arg(info_time)));
+    CHECK_EQ(12831, child_text(info, "runLogSeverityLabel"), QStringLiteral("Info"), "(5a) severity column");
+    QObject* info_icon = child_object(info, "runLogSeverityIcon");
+    CHECK(12832, info_icon && info_icon->property("source").toString().isEmpty(), "an information row shows a severity icon");
+    QQuickItem* severity = qobject_cast<QQuickItem*>(child_object(info, "runLogSeverityLabel"));
+    QQuickItem* warning = log_row(list, 37);
+    QQuickItem* warning_word = warning ? qobject_cast<QQuickItem*>(child_object(warning, "runLogSeverityLabel")) : nullptr;
+    CHECK2(12840, severity != nullptr, warning_word != nullptr, "severity labels missing");
+    CHECK(12841, !warning_word->property("truncated").toBool() && warning_word->width() >= warning_word->implicitWidth(),
+          "(5c) the severity word is cut off");
+
+    // (5d): at the end the last row lies whole inside the list, and the list inside the page.
+    flick_to_top(w);
+    QMetaObject::invokeMethod(list, "positionViewAtEnd");
+    QCoreApplication::processEvents();
+    QQuickItem* last = log_row(list, 38);
+    CHECK(12833, last != nullptr, "last row not shown");
+    QMetaObject::invokeMethod(list, "positionViewAtEnd");
+    QCoreApplication::processEvents();
+    const double list_top = list->mapToScene(QPointF(0, 0)).y();
+    const double list_bottom = list->mapToScene(QPointF(0, list->height())).y();
+    const double row_top = last->mapToScene(QPointF(0, 0)).y();
+    const double row_bottom = last->mapToScene(QPointF(0, last->height())).y();
+    CHECK(12834, row_top >= list_top - 0.5 && row_bottom <= list_bottom + 0.5,
+          qPrintable(QStringLiteral("(5d) last row %1–%2 outside the list %3–%4").arg(row_top).arg(row_bottom).arg(list_top).arg(list_bottom)));
+    auto* flick = qvariant_cast<QQuickItem*>(lookup<QObject>(w, "runDetailPage")->property("flickable"));
+    CHECK(12839, flick != nullptr, "page flickable missing");
+    const double page_bottom = flick->mapToScene(QPointF(0, flick->height())).y();
+    CHECK(12835, list_bottom <= page_bottom + 0.5,
+          qPrintable(QStringLiteral("(5d) the list ends at %1 below the page (%2)").arg(list_bottom).arg(page_bottom)));
+    return 0;
+}
+
+// AC-M6-12-1 to -3, -5 and -6: the tab «Log» of the seeded backup run.
+int log_view_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    QQuickItem* page = open_run_detail(w, qEnvironmentVariable("KESTIC_SMOKE_RUN_ID"), 1);
+    CHECK(12800, page != nullptr, "the run detail page did not load");
+    QAbstractItemModel* logs = model_named(w, "runLogsModel");
+    CHECK(12836, logs != nullptr && wait_until([&] { return logs->rowCount() > 0; }, 5000), "no log rows");
+    CHECK_RC(log_texts(logs, lang));
+    CHECK_RC(log_filter(w, logs));
+    CHECK_RC(log_copy(w, lang));
+    QQuickItem* list = lookup(w, "runLogsListView");
+    CHECK(12837, list != nullptr, "runLogsListView missing");
+    CHECK_RC(log_rows_shown(w, list, lang));
+    // The screenshot shows the end of the log: the error, the progress and the summary rows.
+    flick_to_top(w);
+    QMetaObject::invokeMethod(list, "positionViewAtEnd");
+    QCoreApplication::processEvents();
+    return shot(w, out_path, 12838);
+}
+
+// AC-M6-12-4: the tab «Result» of the maintenance runs with and without `prune --json`.
+int clean_up_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    CHECK(12850, open_run_detail(w, qEnvironmentVariable("KESTIC_SMOKE_TEXT_CLEAN_UP_RUN_ID"), 0) != nullptr,
+          "the run detail page of the text run did not load");
+    QQuickItem* table = lookup(w, "runCleanUpTable");
+    CHECK(12851, table != nullptr && !table->isVisible(), "(c) a table without prune --json");
+    QObject* result = lookup<QObject>(w, "runResultSummaryLabel");
+    CHECK(12852, result != nullptr, "runResultSummaryLabel missing");
+    CHECK_EQ(12853, result->property("text").toString().split(QLatin1Char('\n')).value(1),
+             m3::loc(lang, "Clean up: 1.0 MB freed", "Aufräumen: 1,0 MB freigegeben"), "(c) the text as before");
+
+    CHECK(12854, open_run_detail(w, qEnvironmentVariable("KESTIC_SMOKE_CLEAN_UP_RUN_ID"), 0) != nullptr,
+          "the run detail page of the JSON run did not load");
+    table = lookup(w, "runCleanUpTable");
+    CHECK(12855, table != nullptr && wait_until([&] { return table->isVisible(); }, 3000), "(a) no clean-up table");
+    QStringList cells;
+    const auto cell_objects = objects_named(w, "runCleanUpCell");
+    for (QObject* cell : cell_objects) {
+        cells << cell->property("text").toString();
+    }
+    const QStringList expected = lang == QLatin1String("de")
+        ? QStringList { "Umgepackt", "3", "1,0 MB", "Entfernt", "2", "400 KB", "Gelöscht", "3", "887 B",
+                        "Insgesamt freigegeben", "5", "401 KB", "Verbleibend", "5", "601 KB",
+                        "Unbenutzt nach dem Aufräumen", "–", "0 B" }
+        : QStringList { "Repacked", "3", "1.0 MB", "Removed", "2", "400 KB", "Deleted", "3", "887 B",
+                        "Total freed", "5", "401 KB", "Remaining", "5", "601 KB",
+                        "Unused after clean up", "–", "0 B" };
+    CHECK_EQ(12856, cells.join(QLatin1Char('|')), expected.join(QLatin1Char('|')), "(a) rows and cells");
+    CHECK_EQ(12857, child_text(table, "runCleanUpBlobsHeader"), QStringLiteral("Blobs"), "(a) column blobs");
+    CHECK_EQ(12858, child_text(table, "runCleanUpSizeHeader"), m3::loc(lang, "Size", "Grösse"), "(a) column size");
+    result = lookup<QObject>(w, "runResultSummaryLabel");
+    const QStringList lines = result->property("text").toString().split(QLatin1Char('\n'));
+    CHECK_EQ(12859, lines.value(0), m3::loc(lang, "Documents: 2 snapshots removed", "Documents: 2 Snapshots entfernt"),
+             "(b) removed snapshots");
+    CHECK_EQ(12860, lines.value(2), m3::loc(lang, "Verify: no errors found", "Prüfen: keine Fehler gefunden"), "(b) check result");
+    return shot(w, out_path, 12861);
+}
+
+// AC-M6-12-1 to -6: the scenes `m6-log-view` and `m6-log-clean-up` of the run detail page.
+void run_log_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang) {
+    static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {
+        { "m6-log-view", log_view_checks },
+        { "m6-log-clean-up", clean_up_checks },
+    };
+    int rc = -1;
+    if (auto* fn = find_scenario(kScenarios, scene)) {
+        rc = fn(window, lang, out_path);
+    }
+    exit_scenario("M6", scene, rc, 12899, *warnings);
+}
+
 } // namespace
 
 // AC-M6-27-1, -2: the scenes `m6-settings-links` and `m6-settings-links-missing` of the buttons
@@ -958,6 +1242,9 @@ void run_m6_smoke_scenario(
         } },
         { "m6-settings-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
             run_settings_scene(w, s, warn, out, l);
+        } },
+        { "m6-log-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
+            run_log_scene(w, s, warn, out, l);
         } },
     };
     if (auto* fn = find_scenario(kM6Scenarios, scen)) {

@@ -551,6 +551,12 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setFilter"]
         fn set_filter(self: Pin<&mut RunLogsModel>, level_filter: &QString, query: &QString);
+        #[qinvokable]
+        #[cxx_name = "copyText"]
+        fn copy_text(self: &RunLogsModel) -> QString;
+        #[qinvokable]
+        #[cxx_name = "longestSeverityText"]
+        fn longest_severity_text(self: &RunLogsModel) -> QString;
 
         // RestoreBackupsModel
         #[qinvokable]

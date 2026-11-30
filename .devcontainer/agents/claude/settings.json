@@ -38,5 +38,6 @@
   "env": {
     "BASH_MAX_TIMEOUT_MS": "2700000"
   },
-  "effortLevel": "high"
+  "effortLevel": "high",
+  "autoCompactWindow": 200000
 }
