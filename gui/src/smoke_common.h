@@ -50,14 +50,43 @@ QQuickItem* find_visible_item_by_text(
 
 bool has_visible_text(QQuickItem* root, const QString& needle);
 
-// Clicks the middle of `item` (hover, press, release); returns why the press did not reach the
-// item, or an empty string. Prints nothing.
-QString click_failure(QQuickWindow* window, QQuickItem* item);
+// How long a click waits for its target to become clickable and keep its place.
+constexpr int kClickReadyMs = 5000;
+
+// How long the self-checks wait on a target that stays covered.
+constexpr int kSelfCheckWaitMs = 150;
+
+// Waits until `item` kept its scene place over the last frames (each frame applies pending
+// layout first). Returns how it still moves after `timeout_ms`, or an empty string.
+QString wait_settled(QQuickWindow* window, QQuickItem* item, int timeout_ms = kClickReadyMs);
+
+// Waits until a press at the middle of `item` reaches it: the item is visible, enabled, inside
+// the window, not clipped, not covered by another item or a modal popup, and kept its scene
+// place over the last frames (as `wait_settled`). Returns why it is not
+// clickable after `timeout_ms`, naming what covers it, or an empty string.
+QString wait_click_ready(QQuickWindow* window, QQuickItem* item, int timeout_ms = kClickReadyMs);
+
+// Clicks the middle of `item` once it is clickable (see `wait_click_ready`): hover, press,
+// release. Returns why the press did not reach the item, or an empty string. Prints nothing.
+QString click_failure(QQuickWindow* window, QQuickItem* item, int timeout_ms = kClickReadyMs);
 
 // Checks the click helper on a throwaway overlay: a target centred on (0,0) gets the hover and
-// two separate clicks, and a click on a covered target fails. Returns what failed, or an empty
-// string.
+// two separate clicks, and a click on a covered target fails naming the cover. Returns what
+// failed, or an empty string.
 QString input_self_check(QQuickWindow* window);
+
+// Checks that a click on a target that is still sliding lands once, where it stopped.
+QString moving_target_self_check(QQuickWindow* window);
+
+// Checks that a click on a target outside an open modal popup fails naming the popup.
+QString modal_popup_self_check(QQuickWindow* window);
+
+// Checks that a click on a target outside a modal popup that is closing waits until it is gone
+// and then lands once, also when a label lies over the target.
+QString closing_popup_self_check(QQuickWindow* window);
+
+// Checks that a click on a label lying over a mouse area beside it lands on that mouse area.
+QString label_target_self_check(QQuickWindow* window);
 
 bool click_ui_item(QQuickWindow* window, QQuickItem* item, const char* label);
 
