@@ -5,14 +5,32 @@
 //! (M6-S12).
 
 use super::*;
+use crate::time_texts::format_time_seconds;
+use kestic_core::run_log::timed_line;
+use time::OffsetDateTime;
+use time::macros::datetime;
 
 fn lines(text: &[&str]) -> Vec<String> {
     text.iter().map(|l| (*l).to_string()).collect()
 }
 
+/// When Kestic read line `index` of [`backup_log`]: one second after the line before.
+fn read_at(index: i64) -> OffsetDateTime {
+    datetime!(2026-11-30 10:15:00 UTC) + time::Duration::seconds(index)
+}
+
 /// A backup log with a file line, progress, a read error, the summary, the retention plan and
-/// the exit error.
+/// the exit error, each line with the time Kestic read it.
 fn backup_log() -> Vec<String> {
+    untimed_backup_log()
+        .iter()
+        .zip(0..)
+        .map(|(line, i)| timed_line(read_at(i), line))
+        .collect()
+}
+
+/// [`backup_log`] as a log written before Kestic recorded the time of each line.
+fn untimed_backup_log() -> Vec<String> {
     lines(&[
         r#"{"message_type":"verbose_status","action":"new","item":"/home/u/docs/a.txt"}"#,
         r#"{"message_type":"status","seconds_elapsed":3,"seconds_remaining":2,"percent_done":0.5,"total_files":4,"files_done":2,"total_bytes":2000,"bytes_done":1000}"#,
@@ -179,15 +197,25 @@ fn ac_m6_12_3_a_copied_log_is_readable() {
     let copied_lines: Vec<&str> = copied.lines().collect();
     assert_eq!(copied_lines.len(), rows.len(), "(a) one line per row");
     assert_eq!(
-        copied_lines[1], "0:03  Info  Backing up: 50% · 2 of 4 files · 1 KB of 2 KB",
+        copied_lines[1],
+        format!(
+            "{}  Info  Backing up: 50% · 2 of 4 files · 1 KB of 2 KB",
+            format_time_seconds(read_at(1))
+        ),
         "(a) time, severity, text"
     );
+    let untimed = copy_text(&log_rows(&untimed_backup_log()));
     assert_eq!(
-        copied_lines[2], "–  Error  open /home/u/docs/b.txt: permission denied",
-        "(a) a line without time"
+        untimed.lines().nth(2),
+        Some("–  Error  open /home/u/docs/b.txt: permission denied"),
+        "(a) a line of an older log, without time"
     );
     assert!(!copied.contains("message_type"), "(a) no raw JSON copied");
-    assert_eq!(rows[2].raw, backup_log()[2], "(b) the raw line is kept");
+    assert_eq!(
+        rows[2].raw,
+        untimed_backup_log()[2],
+        "(b) the raw line is kept, without its time"
+    );
 }
 
 /// AC-M6-12-4 (a): the clean-up table of the restic 0.20.0 fixture has its six labelled rows
@@ -217,29 +245,37 @@ fn ac_m6_12_4_clean_up_table_rows() {
     assert!(prune_rows(&text_lines).is_empty(), "(c) no table from text");
 }
 
-/// AC-M6-12-5 (a), (c): each row has a time («–» without), a severity word and a level code
-/// that QML shows with an icon.
+/// AC-M6-12-5 (a), (c): each row has the local time Kestic read its line («–» in older logs),
+/// a severity word and a level code that QML shows with an icon.
 #[test]
 fn ac_m6_12_5_rows_have_time_and_severity() {
     let rows = log_rows(&backup_log());
-    let cells: Vec<(&str, &str, &str)> = rows
+    let cells: Vec<(String, &str, &str)> = rows
         .iter()
-        .map(|r| (r.time.as_str(), r.level, r.severity.as_str()))
+        .map(|r| (r.time.clone(), r.level, r.severity.as_str()))
         .collect();
+    let at = |i| format_time_seconds(read_at(i));
     assert_eq!(
         cells,
         vec![
-            ("–", "info", "Info"),
-            ("0:03", "info", "Info"),
-            ("–", "error", "Error"),
-            ("1:15", "info", "Info"),
-            ("–", "info", "Info"),
-            ("–", "warning", "Warning"),
-            ("–", "error", "Error"),
+            (at(0), "info", "Info"),
+            (at(1), "info", "Info"),
+            (at(2), "error", "Error"),
+            (at(3), "info", "Info"),
+            (at(4), "info", "Info"),
+            (at(5), "warning", "Warning"),
+            (at(6), "error", "Error"),
         ],
         "(a), (c) time, level and severity word"
     );
-    assert_eq!(elapsed_text(Some(3723)), "1:02:03", "(a) hours");
+    let shown = format_time_seconds(read_at(2));
+    assert_eq!(shown.len(), 8, "(a) the time as HH:MM:SS: {shown}");
+    assert!(shown.ends_with(":02"), "(a) with its seconds: {shown}");
+    let untimed = log_rows(&untimed_backup_log());
+    assert!(
+        untimed.iter().all(|r| r.time == "–"),
+        "(a) «–» for the lines of an older log"
+    );
 }
 
 /// AC-M6-12-6 (a): the accessible name of a warning or error row begins with its severity.

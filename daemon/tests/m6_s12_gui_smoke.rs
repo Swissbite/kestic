@@ -18,6 +18,7 @@ use kestic_core::model::{
     Backup, CheckSummary, Destination, DestinationKind, MaintenanceForget, MaintenanceStats, Run,
     RunStatus, Source,
 };
+use kestic_core::run_log::timed_line;
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,7 +34,8 @@ fn fixture(name: &str) -> String {
 
 /// The log of a backup run with an `error` message: many file lines (so the list scrolls),
 /// progress of both phases, a read error, a warning, a message type Kestic does not know, a
-/// redacted secret, the summary, the retention plan and the exit error.
+/// redacted secret, the summary, the retention plan and the exit error. Line `i` was read at
+/// 10:15:`i` UTC.
 fn backup_log() -> Vec<String> {
     let mut lines: Vec<String> = (1..=30)
         .map(|i| {
@@ -58,7 +60,12 @@ fn backup_log() -> Vec<String> {
         ]
         .map(ToOwned::to_owned),
     );
+    let first = datetime!(2026-11-30 10:15:00 UTC);
     lines
+        .iter()
+        .zip(0..)
+        .map(|(line, i)| timed_line(first + time::Duration::seconds(i), line))
+        .collect()
 }
 
 struct Seeded {

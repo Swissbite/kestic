@@ -6,10 +6,45 @@
 //! its values and, where the line carries one, the time since restic started. Progress lines
 //! are condensed to one entry per phase. Texts are made by the GUI; this module only decides
 //! what a line says.
+//!
+//! Each line of a log file begins with the time Kestic read it (`2026-11-30T10:15:02Z`, a tab,
+//! then the line); logs written before Kestic recorded that time have lines without it.
 
 use serde::Deserialize;
 use serde_json::Value;
 use std::time::Duration;
+use time::format_description::well_known::Rfc3339;
+use time::{OffsetDateTime, UtcOffset};
+
+/// `text` as a line of a log file: the time `at` (UTC, whole seconds), a tab, then `text`.
+pub fn timed_line(at: OffsetDateTime, text: &str) -> String {
+    let at = at
+        .to_offset(UtcOffset::UTC)
+        .replace_nanosecond(0)
+        .unwrap_or(at);
+    match at.format(&Rfc3339) {
+        Ok(stamp) => format!("{stamp}\t{text}"),
+        Err(_) => text.to_string(),
+    }
+}
+
+/// The time a log line was read, when it carries one, and the line without it.
+pub fn split_timed_line(line: &str) -> (Option<OffsetDateTime>, &str) {
+    if let Some((stamp, text)) = line.split_once('\t')
+        && let Ok(at) = OffsetDateTime::parse(stamp, &Rfc3339)
+    {
+        return (Some(at), text);
+    }
+    (None, line)
+}
+
+/// The log `lines` without the times they were read.
+pub fn untimed_lines<'a>(lines: impl IntoIterator<Item = &'a String>) -> Vec<String> {
+    lines
+        .into_iter()
+        .map(|line| split_timed_line(line).1.to_string())
+        .collect()
+}
 
 /// How serious a log entry is; the log view filters on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -107,11 +142,13 @@ pub enum LogMessage {
 /// One entry of the log view.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LogEntry {
+    /// When Kestic read the line; `None` in logs written before Kestic recorded it.
+    pub at: Option<OffsetDateTime>,
     /// Seconds since restic started, when the line says it.
     pub elapsed_secs: Option<u64>,
     pub severity: LogSeverity,
     pub message: LogMessage,
-    /// The line as it stands in the log file (secrets already redacted).
+    /// The line as restic wrote it, without its time (secrets already redacted).
     pub raw: String,
 }
 
@@ -126,10 +163,12 @@ pub fn read_log(lines: &[String]) -> Vec<LogEntry> {
     // Phase key and index of the last progress entry.
     let mut last_progress: Option<(String, usize)> = None;
     for line in lines {
-        if line.trim().is_empty() {
+        let (at, text) = split_timed_line(line);
+        if text.trim().is_empty() {
             continue;
         }
-        let entry = read_line(line, &mut scan_finished);
+        let mut entry = read_line(text, &mut scan_finished);
+        entry.at = at;
         if let Some(key) = progress_key(&entry.message) {
             if let Some((last_key, index)) = &last_progress
                 && *last_key == key
@@ -165,6 +204,7 @@ fn text_progress_phase(text: &str) -> String {
 
 fn entry(raw: &str, severity: LogSeverity, message: LogMessage) -> LogEntry {
     LogEntry {
+        at: None,
         elapsed_secs: None,
         severity,
         message,

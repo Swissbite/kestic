@@ -442,6 +442,12 @@ Kirigami.ScrollablePage {
                     text: runLogsModel.longestSeverityText()
                 }
 
+                TextMetrics {
+                    id: timeMetrics
+                    font: Kirigami.Theme.fixedWidthFont
+                    text: "00:00:00"
+                }
+
                 KeyboardList {
                     id: runLogsListView
                     objectName: "runLogsListView"
@@ -510,7 +516,7 @@ Kirigami.ScrollablePage {
                                 font: Kirigami.Theme.fixedWidthFont
                                 color: logRow.rowColor
                                 horizontalAlignment: Text.AlignRight
-                                Layout.preferredWidth: Kirigami.Units.gridUnit * 3
+                                Layout.preferredWidth: Math.ceil(timeMetrics.advanceWidth)
                                 Layout.alignment: Qt.AlignTop
                             }
 

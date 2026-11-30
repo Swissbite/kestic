@@ -17,7 +17,8 @@ use kestic_core::run_log::{
 /// One row of the log view as the GUI shows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LogRowView {
-    /// Time since restic started (`0:12`), «–» when the line does not say it.
+    /// Local time Kestic read the line (`10:15:02`), «–» in logs written before Kestic recorded
+    /// it.
     pub time: String,
     /// `info`, `warning` or `error`: the code QML colours and filters by.
     pub level: &'static str,
@@ -32,7 +33,9 @@ pub struct LogRowView {
 impl LogRowView {
     fn of(entry: &LogEntry) -> Self {
         Self {
-            time: elapsed_text(entry.elapsed_secs),
+            time: entry
+                .at
+                .map_or_else(|| String::from("–"), crate::time_texts::format_time_seconds),
             level: level_code(entry.severity),
             severity: severity_text(entry.severity),
             text: message_text(&entry.message),
@@ -118,19 +121,6 @@ pub fn longest_severity_text() -> String {
         .into_iter()
         .max_by_key(|word| word.chars().count())
         .unwrap_or_default()
-}
-
-/// Seconds since restic started as `m:ss` or `h:mm:ss`; «–» without.
-pub fn elapsed_text(seconds: Option<u64>) -> String {
-    let Some(total) = seconds else {
-        return String::from("–");
-    };
-    let (hours, minutes, secs) = (total / 3600, total / 60 % 60, total % 60);
-    if hours > 0 {
-        format!("{hours}:{minutes:02}:{secs:02}")
-    } else {
-        format!("{minutes}:{secs:02}")
-    }
 }
 
 fn count(n: u64) -> String {

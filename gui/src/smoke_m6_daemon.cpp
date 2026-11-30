@@ -15,6 +15,7 @@
 #include <QLocale>
 #include <QQmlContext>
 #include <QQmlExpression>
+#include <QRegularExpression>
 #include <QTimer>
 #include <chrono>
 #include <functional>
@@ -911,6 +912,14 @@ QString child_text(QQuickItem* row, const char* name) {
     return label ? label->property("text").toString() : QStringLiteral("<missing %1>").arg(QLatin1String(name));
 }
 
+// Whether `time` is a local time `HH:MM:SS` with `second` seconds: the seeded log has the
+// time Kestic read each line, one second after the line before.
+bool read_at(const QString& time, int second) {
+    static const QRegularExpression shape(QStringLiteral("^\\d\\d:\\d\\d:(\\d\\d)$"));
+    const QRegularExpressionMatch match = shape.match(time);
+    return match.hasMatch() && match.captured(1).toInt() == second;
+}
+
 int log_texts(QAbstractItemModel* logs, const QString& lang) {
     const int rows = logs->rowCount();
     CHECK(12801, rows == 39, qPrintable(QStringLiteral("39 rows expected, got %1").arg(rows)));
@@ -941,7 +950,9 @@ int log_texts(QAbstractItemModel* logs, const QString& lang) {
     }
     CHECK2(12808, scanning == 1, backing_up == 1,
            qPrintable(QStringLiteral("(5b) %1 scanning and %2 backing-up rows, one each expected").arg(scanning).arg(backing_up)));
-    CHECK_EQ(12809, role_value(logs, 32, "timeText").toString(), QStringLiteral("0:07"), "(5a) time of the last progress line");
+    const QString progress_time = role_value(logs, 32, "timeText").toString();
+    CHECK(12809, read_at(progress_time, 34),
+          qPrintable(QStringLiteral("(5a) time of the last progress line: %1, not HH:MM:34").arg(progress_time)));
     return 0;
 }
 
@@ -989,15 +1000,18 @@ int log_copy(QQuickWindow* w, const QString& lang) {
     const QStringList lines = copied.split(QLatin1Char('\n'));
     CHECK(12819, lines.size() == 39, qPrintable(QStringLiteral("(3a) %1 copied lines, not 39").arg(lines.size())));
     CHECK(12820, !copied.contains(QLatin1String("message_type")) && !copied.contains(QLatin1Char('{')), "(3a) JSON copied");
-    CHECK_EQ(12821, lines.value(31), m3::loc(lang, "–  Error  open /home/anna/docs/locked.txt: permission denied",
-                                              "–  Fehler  open /home/anna/docs/locked.txt: permission denied"), "(3a) copied error line");
+    const QString error_line = lines.value(31);
+    const QString error_suffix = m3::loc(lang, "  Error  open /home/anna/docs/locked.txt: permission denied",
+                                         "  Fehler  open /home/anna/docs/locked.txt: permission denied");
+    CHECK(12821, error_line.endsWith(error_suffix) && read_at(error_line.chopped(error_suffix.size()), 33),
+          qPrintable(QStringLiteral("(3a) copied error line: %1").arg(error_line)));
     CHECK(12822, copied.contains(QLatin1String("***REDACTED***")), "(3a) the redaction is copied");
     return 0;
 }
 
 int log_rows_shown(QQuickWindow* w, QQuickItem* list, const QString& lang) {
-    struct Expect { int row; const char* icon; const char* en; const char* de; };
-    for (const Expect& e : { Expect { 31, "dialog-error", "Error", "Fehler" }, Expect { 37, "dialog-warning", "Warning", "Warnung" } }) {
+    struct Expect { int row; int second; const char* icon; const char* en; const char* de; };
+    for (const Expect& e : { Expect { 31, 33, "dialog-error", "Error", "Fehler" }, Expect { 37, 39, "dialog-warning", "Warning", "Warnung" } }) {
         QQuickItem* row = log_row(list, e.row);
         CHECK(12823, row != nullptr, qPrintable(QStringLiteral("row %1 not shown").arg(e.row)));
         const QString word = m3::loc(lang, e.en, e.de);
@@ -1005,12 +1019,14 @@ int log_rows_shown(QQuickWindow* w, QQuickItem* list, const QString& lang) {
         QObject* icon = child_object(row, "runLogSeverityIcon");
         CHECK2(12825, icon != nullptr, icon && icon->property("visible").toBool(), "(5c) severity icon missing");
         CHECK_EQ(12826, icon->property("source").toString(), QString::fromLatin1(e.icon), "(5c) severity icon");
-        CHECK_EQ(12827, child_text(row, "runLogTimeLabel"), QStringLiteral("–"), "(5a) a line without time shows «–»");
+        const QString time = child_text(row, "runLogTimeLabel");
+        CHECK(12827, read_at(time, e.second), qPrintable(QStringLiteral("(5a) time column of row %1: %2").arg(e.row).arg(time)));
         CHECK_STARTS(12828, m3::accessible_name(row), word + QStringLiteral(": "), "(6a) accessible name");
     }
     QQuickItem* info = log_row(list, 32);
     CHECK(12829, info != nullptr, "progress row not shown");
-    CHECK_EQ(12830, child_text(info, "runLogTimeLabel"), QStringLiteral("0:07"), "(5a) time column");
+    const QString info_time = child_text(info, "runLogTimeLabel");
+    CHECK(12830, read_at(info_time, 34), qPrintable(QStringLiteral("(5a) time column: %1").arg(info_time)));
     CHECK_EQ(12831, child_text(info, "runLogSeverityLabel"), QStringLiteral("Info"), "(5a) severity column");
     QObject* info_icon = child_object(info, "runLogSeverityIcon");
     CHECK(12832, info_icon && info_icon->property("source").toString().isEmpty(), "an information row shows a severity icon");

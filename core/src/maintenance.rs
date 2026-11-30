@@ -240,11 +240,12 @@ pub struct PruneTable {
     pub rows: Vec<PruneTableRow>,
 }
 
-/// The result table of the `summary` message of `prune --json` in `lines`; `None` without one,
-/// in particular for restic versions that print `prune`'s result as text only.
+/// The result table of the `summary` message of `prune --json` in the log `lines` (with or
+/// without the times they were read); `None` without one, in particular for restic versions that print `prune`'s result as text only.
 pub fn parse_prune_table(lines: &[String]) -> Option<PruneTable> {
     let raw = lines.iter().rev().find_map(|line| {
-        let raw: RawPruneTable = serde_json::from_str(line.trim()).ok()?;
+        let text = crate::run_log::split_timed_line(line).1;
+        let raw: RawPruneTable = serde_json::from_str(text.trim()).ok()?;
         (raw.message_type == "summary" && raw.bytes.remove_total.is_some()).then_some(raw)
     })?;
     let (blobs, bytes) = (&raw.blobs, &raw.bytes);

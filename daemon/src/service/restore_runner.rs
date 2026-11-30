@@ -38,6 +38,7 @@ use kestic_core::restore_target::{
     PREVIEW_MAX_AGE, TargetCheck, check_target, create_restore_folder, lies_inside,
     preview_required, remove_empty_folders,
 };
+use kestic_core::run_log::{split_timed_line, timed_line};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::transfer_speed::TransferSpeed;
 use kestic_i18n::codes::{
@@ -918,9 +919,10 @@ fn record_outcome(
             stats.files_overwritten = result.files_overwritten;
             stats.bytes_restored = result.bytes_restored;
             run.exit_code = Some(execution.exit_code);
+            let log_lines = execution.timed_log_lines();
             run.commands = vec![execution.command_record];
             let Some(err) = failure else {
-                run.log_path = write_log(shared, &run.id, &execution.log_lines, secrets);
+                run.log_path = write_log(shared, &run.id, &log_lines, secrets);
                 run.restore = Some(stats);
                 return if result.nothing_matched {
                     run.summary_message = Some(tr(&nothing_restored_message()));
@@ -932,7 +934,7 @@ fn record_outcome(
                     RunStatus::Ok
                 };
             };
-            (err, execution.log_lines)
+            (err, log_lines)
         }
         Err(err) => (err, Vec::new()),
     };
@@ -968,7 +970,8 @@ fn record_outcome(
             stats.error_kind = Some(backup_run_error_kind(&err));
             run.restore = Some(stats);
             run.summary_message = Some(redact_secrets(&text, secrets));
-            let mut lines = vec![redact_secrets(&err.to_string(), secrets)];
+            let now = shared.lock_unpoisoned().clock.now_utc();
+            let mut lines = vec![timed_line(now, &redact_secrets(&err.to_string(), secrets))];
             lines.extend(restic_lines);
             if let BackupRunError::Destination(
                 kestic_core::destination::DestinationError::CommandFailed { exit_code, .. },
@@ -1009,7 +1012,7 @@ pub(crate) fn restore_error_kind(run: &Run, log_lines: &[String]) -> Option<Erro
     let kind = run.restore.as_ref().and_then(|s| s.error_kind).or_else(|| {
         log_lines
             .iter()
-            .find_map(|l| l.strip_prefix(ERROR_KIND_LINE))
+            .find_map(|l| split_timed_line(l).1.strip_prefix(ERROR_KIND_LINE))
             .and_then(ErrorKind::parse)
     });
     Some(kind.unwrap_or(ErrorKind::Unknown))

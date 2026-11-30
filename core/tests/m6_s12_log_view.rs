@@ -10,20 +10,39 @@
 mod common;
 
 use common::execute_backup;
-use kestic_core::clock::FakeClock;
+use kestic_core::clock::{Clock, FakeClock};
 use kestic_core::history::RunHistory;
 use kestic_core::maintenance::{
     PRUNE_JSON_MIN_VERSION, PruneTableRow, PruneTableRowKind, execute_prune, parse_prune_table,
 };
-use kestic_core::model::{Backup, Run, Source};
+use kestic_core::model::{Backup, Destination, DestinationKind, Run, Source};
+use kestic_core::provider::ResolvedRestic;
+use kestic_core::restic::{ResticCommandSpec, run_restic};
 use kestic_core::run_log::{
-    FileAction, LogEntry, LogMessage, LogSeverity, ProgressPhase, read_log,
+    FileAction, LogEntry, LogMessage, LogSeverity, ProgressPhase, read_log, split_timed_line,
+    timed_line,
 };
+use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
+use kestic_test_support::tools::write_executable;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use tempfile::TempDir;
+use time::OffsetDateTime;
 use time::macros::datetime;
+
+/// A clock that moves on by one second every time it is read, so every line read gets a time
+/// of its own.
+struct TickingClock(Mutex<OffsetDateTime>);
+
+impl Clock for TickingClock {
+    fn now_utc(&self) -> OffsetDateTime {
+        let mut now = self.0.lock().expect("clock");
+        *now += time::Duration::seconds(1);
+        *now
+    }
+}
 
 fn fixture_lines(name: &str) -> Vec<String> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -418,4 +437,138 @@ fn ac_m6_12_5_b_progress_condensed_per_phase() {
         prune.iter().all(|e| !e.raw.trim().is_empty()),
         "empty lines are no entries"
     );
+    let first = datetime!(2026-11-30 10:15:01 UTC);
+    let last = datetime!(2026-11-30 10:15:09 UTC);
+    let timed = read_log(&[
+        timed_line(first, "[0:01] 10.00%  1 / 10 packs repacked"),
+        timed_line(last, "[0:09] 100.00%  10 / 10 packs repacked"),
+    ]);
+    assert_eq!(timed.len(), 1, "(b) timed progress lines condensed");
+    assert_eq!(
+        timed[0].at,
+        Some(last),
+        "(b) the condensed entry has the time of its last line"
+    );
+}
+
+/// AC-M6-12-5 (a): Kestic records the time it read each line of restic's output, stdout and
+/// stderr in the order restic wrote them; the log file holds the time before each line, and
+/// the log view reads it back. A log written before has no times.
+#[test]
+fn ac_m6_12_5_a_each_line_keeps_the_time_it_was_read() {
+    let dir = TempDir::new().expect("tempdir");
+    let bin = dir.path().join("restic");
+    write_executable(
+        &bin,
+        "#!/bin/sh\necho 'out 1'\nsleep 0.3\necho 'err 1' >&2\nsleep 0.3\necho 'out 2'\nexit 0\n",
+    );
+    let resolved = ResolvedRestic {
+        binary: bin,
+        version: semver::Version::new(0, 18, 0),
+    };
+    let dest = Destination::new(
+        "Local",
+        DestinationKind::Local {
+            path: dir.path().join("repo"),
+        },
+    )
+    .expect("destination");
+    let store = InMemorySecretStore::new();
+    store
+        .set_secret(
+            dest.id.as_str(),
+            kestic_core::restic::SECRET_KIND_REPO,
+            &SecretValue::from_str_secret(strong_password()),
+        )
+        .expect("password");
+    let start = datetime!(2026-11-30 10:15:00 UTC);
+    let clock = TickingClock(Mutex::new(start));
+    let spec = ResticCommandSpec::for_destination(
+        &resolved.binary,
+        dir.path().join("kestic"),
+        &dest,
+        vec!["prune".to_string()],
+    );
+    let res = run_restic(&spec, &dest, Some(&store), &clock, None, &[], |_| {}).expect("run");
+    assert_eq!(
+        res.log_lines,
+        vec!["out 1", "err 1", "out 2"],
+        "(a) stdout and stderr lines in the order restic wrote them"
+    );
+    assert_eq!(
+        res.log_times.len(),
+        res.log_lines.len(),
+        "(a) a time for every line"
+    );
+    assert!(
+        res.log_times[0] > start,
+        "(a) the first line has the time it was read: {:?}",
+        res.log_times
+    );
+    assert!(
+        res.log_times.windows(2).all(|w| w[0] < w[1]),
+        "(a) each line has the time it was read: {:?}",
+        res.log_times
+    );
+    let timed = res.timed_log_lines();
+    let stamp = |i: usize| {
+        res.log_times[i]
+            .format(&time::format_description::well_known::Rfc3339)
+            .expect("format")
+    };
+    assert_eq!(
+        timed[1],
+        format!("{}\terr 1", stamp(1)),
+        "(a) the log file line begins with the time, then a tab"
+    );
+    let entries = read_log(&timed);
+    let times: Vec<Option<OffsetDateTime>> = entries.iter().map(|e| e.at).collect();
+    assert_eq!(
+        times,
+        res.log_times.iter().copied().map(Some).collect::<Vec<_>>(),
+        "(a) the log view reads the time of each line"
+    );
+    assert_eq!(
+        entries[1].message,
+        LogMessage::Text("err 1".into()),
+        "(a) the time is not part of the text"
+    );
+    let older = read_log(&res.log_lines);
+    assert!(
+        older.iter().all(|e| e.at.is_none()),
+        "(a) a line of an older log has no time"
+    );
+    assert_eq!(
+        split_timed_line("2026-11-30 not a time\tout"),
+        (None, "2026-11-30 not a time\tout"),
+        "(a) a tab without a time before it stays part of the line"
+    );
+}
+
+/// The redaction before the log is written also covers a line that begins with its time: the
+/// secret is gone, the time stays readable.
+#[test]
+fn ac_m6_12_1_c_timed_line_still_redacts() {
+    let secret = strong_password();
+    let dir = TempDir::new().expect("tempdir");
+    let history = RunHistory::open(dir.path()).expect("history");
+    let clock = FakeClock::new(datetime!(2026-11-30 10:00:00 UTC));
+    let run = Run::new_maintenance(
+        &clock,
+        kestic_core::model::DestinationId::generate().expect("id"),
+    )
+    .expect("run");
+    let at = datetime!(2026-11-30 10:15:02 UTC);
+    let line = timed_line(at, &format!("Fatal: login with {secret} failed"));
+    let path = history
+        .write_redacted_log(&run.id, &[line], &[&secret])
+        .expect("write log");
+    let written = fs::read_to_string(&path).expect("read log");
+    assert_no_secret(&written, &secret, "(c) log file");
+    assert_eq!(
+        written, "2026-11-30T10:15:02Z\tFatal: login with ***REDACTED*** failed\n",
+        "(c) the line keeps its time and loses the secret"
+    );
+    let entries = read_log(&written.lines().map(ToOwned::to_owned).collect::<Vec<_>>());
+    assert_eq!(entries[0].at, Some(at), "(c) the time is read back");
 }
