@@ -86,7 +86,6 @@ Kirigami.ScrollablePage {
     // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
     globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
 
-    // Show Command is ALWAYS present in ⋮ regardless of expert_mode
     header: PageActionsBar {
         ownerPage: page
         narrow: page.rootWindow.narrowMode
@@ -98,6 +97,7 @@ Kirigami.ScrollablePage {
         atBottom: true
     }
 
+    // Show Command is ALWAYS present in ⋮ regardless of expert_mode
     actions: [
         Kirigami.Action {
             id: runDetailShowCommandAction
