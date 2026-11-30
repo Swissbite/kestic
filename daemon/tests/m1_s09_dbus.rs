@@ -196,9 +196,9 @@ fn ac_m1_09_2_09_3_09_4_crud_validation_config_persistence_and_signals() {
 }
 
 #[test]
-fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_respects_window_active() {
+fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_notifies() {
     run_isolated_test(
-        "ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_respects_window_active",
+        "ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_notifies",
         "KESTIC_M1_S09_BLOCKED",
         |root| {
             let (_notif_conn, notif_capture) = start_fake_notifications();
@@ -239,7 +239,7 @@ fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_respects_window_
             // Remove source directory so preflight fails before launching restic.
             fs::remove_dir_all(&source_dir).expect("remove source dir");
 
-            // 1. When window_active = true -> ManualRunBlocked error + signal, NO notification.
+            // 1. With the window open -> ManualRunBlocked error + signal for the GUI.
             client
                 .window_active(true, "overview")
                 .expect("WindowActive(true)");
@@ -267,12 +267,8 @@ fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_respects_window_
                 })
             });
             assert!(!sigs1.is_empty());
-            assert!(
-                notif_capture.snapshot().is_empty(),
-                "notification must be suppressed while window_active = true"
-            );
 
-            // 2. When window_active = false -> emits ManualRunBlocked AND sends notification.
+            // 2. Without a window (start from the tray) -> ManualRunBlocked AND a notification.
             client
                 .window_active(false, "")
                 .expect("WindowActive(false)");

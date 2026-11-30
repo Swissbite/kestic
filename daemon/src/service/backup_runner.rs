@@ -201,8 +201,8 @@ fn handle_backup_precheck_failure(
     notify_manual_run_blocked(guard, claim_guard, backup, &dest.id, reason, &source_body)
 }
 
-/// Ends the claim of a refused manual start, tells the GUI with `ManualRunBlocked` and, when no
-/// window is open, shows a notification with `body`. Returns the error for the caller.
+/// Ends the claim of a refused manual start, tells the GUI with `ManualRunBlocked` and shows a
+/// notification with `body`, also while the window is active. Returns the error for the caller.
 fn notify_manual_run_blocked(
     guard: &mut DaemonCore,
     claim_guard: &mut DestinationClaimGuard,
@@ -212,17 +212,14 @@ fn notify_manual_run_blocked(
     body: &str,
 ) -> KesticServiceErr {
     guard.release_claim(dest_id, claim_guard);
-    let window_active = guard.window_active;
     let conn_opt = guard.conn.clone();
     let state_dto = guard.push_tray_state();
     if let Some(conn) = &conn_opt {
         emit_manual_run_blocked(conn, &backup.id, reason);
         emit_status_changed(conn, &state_dto);
     }
-    if !window_active {
-        let title = i18n("%1: Backup cannot start").subs(&[&backup.name]);
-        let _ = send_event_notification(KesticEvent::ManualRunBlocked, &title, body);
-    }
+    let title = i18n("%1: Backup cannot start").subs(&[&backup.name]);
+    let _ = send_event_notification(KesticEvent::ManualRunBlocked, &title, body);
     KesticServiceErr::ManualRunBlocked(reason)
 }
 

@@ -677,7 +677,16 @@ fn localized_start_failure(err: &KesticServiceErr) -> (String, ErrorKind) {
 fn notify_restore_finished(destination_name: &str, run: &Run) {
     let title = i18n("Restore from %1 finished").subs(&[destination_name]);
     let body = run.summary_message.clone().unwrap_or_default();
-    let _ = send_event_notification(KesticEvent::RestoreFinished, &title, &body);
+    let _ = send_event_notification(restore_finished_event(run.status), &title, &body);
+}
+
+/// The notification event of a restore that ended with `status`: an error stays on screen.
+fn restore_finished_event(status: RunStatus) -> KesticEvent {
+    if status == RunStatus::Error {
+        KesticEvent::RestoreFailed
+    } else {
+        KesticEvent::RestoreFinished
+    }
 }
 
 struct RestoreWorker {
@@ -1039,6 +1048,24 @@ mod tests {
         run.status = RunStatus::Error;
         run.restore = serde_json::from_str(stats_json).expect("stats");
         run
+    }
+
+    /// AC-M6-25-2: a restore that ends with an error sends the event that stays on screen; any
+    /// other end sends the one that expires.
+    #[test]
+    fn ac_m6_25_2_failed_restore_notifies_with_the_persistent_event() {
+        assert_eq!(
+            restore_finished_event(RunStatus::Error),
+            KesticEvent::RestoreFailed
+        );
+        assert_eq!(
+            restore_finished_event(RunStatus::Ok),
+            KesticEvent::RestoreFinished
+        );
+        assert_eq!(
+            restore_finished_event(RunStatus::Warning),
+            KesticEvent::RestoreFinished
+        );
     }
 
     /// The error code of a failed restore comes from its stats; a row stored before the stats

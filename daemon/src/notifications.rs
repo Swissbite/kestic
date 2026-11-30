@@ -4,7 +4,7 @@
 //! Desktop notifications over `org.freedesktop.Notifications` via `notify-rust`
 //! with `desktop-entry` and `kestic.notifyrc` event hints.
 
-use notify_rust::{Hint, Notification, Urgency};
+use notify_rust::{Hint, Notification, Timeout, Urgency};
 
 /// Application desktop-entry identifier matching `net.daester.Kestic.desktop`.
 pub const KESTIC_DESKTOP_ENTRY: &str = "net.daester.Kestic";
@@ -19,6 +19,17 @@ pub enum KesticEvent {
     ResticUpdateAvailable,
     ManualRunBlocked,
     RestoreFinished,
+    /// A restore that ended with an error; same notifyrc event as [`Self::RestoreFinished`].
+    RestoreFailed,
+}
+
+/// How long a notification stays on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lifetime {
+    /// Goes away when the notification server decides.
+    Transient,
+    /// Stays until the user closes it: errors and overdue backups need an answer.
+    Persistent,
 }
 
 impl KesticEvent {
@@ -31,7 +42,21 @@ impl KesticEvent {
             Self::MaintenanceFailed => "MaintenanceFailed",
             Self::ResticUpdateAvailable => "ResticUpdateAvailable",
             Self::ManualRunBlocked => "ManualRunBlocked",
-            Self::RestoreFinished => "RestoreFinished",
+            Self::RestoreFinished | Self::RestoreFailed => "RestoreFinished",
+        }
+    }
+
+    /// Errors and overdue backups stay until the user closes them; everything else expires.
+    pub fn lifetime(self) -> Lifetime {
+        match self {
+            Self::BackupFailed
+            | Self::BackupOverdue
+            | Self::MaintenanceFailed
+            | Self::RestoreFailed => Lifetime::Persistent,
+            Self::BackupWarning
+            | Self::ResticUpdateAvailable
+            | Self::ManualRunBlocked
+            | Self::RestoreFinished => Lifetime::Transient,
         }
     }
 }
@@ -69,7 +94,9 @@ pub fn is_event_enabled(
         KesticEvent::BackupOverdue => settings.on_overdue,
         KesticEvent::MaintenanceFailed => settings.on_maintenance_failed,
         KesticEvent::ResticUpdateAvailable => settings.on_restic_update,
-        KesticEvent::ManualRunBlocked | KesticEvent::RestoreFinished => true,
+        KesticEvent::ManualRunBlocked
+        | KesticEvent::RestoreFinished
+        | KesticEvent::RestoreFailed => true,
     }
 }
 
@@ -87,7 +114,7 @@ pub fn send_configured_notification(
 }
 
 /// Sends a notification via `org.freedesktop.Notifications` using `notify-rust`
-/// with `desktop-entry`, `x-kde-eventId`, and `Urgency::Normal`.
+/// with `desktop-entry`, `x-kde-eventId`, `Urgency::Normal` and the event's [`Lifetime`].
 pub fn send_event_notification(
     event: KesticEvent,
     summary: &str,
@@ -96,7 +123,13 @@ pub fn send_event_notification(
     if !notification_service_available() {
         return Ok(0);
     }
-    let handle = Notification::new()
+    let handle = event_notification(event, summary, body).show()?;
+    Ok(handle.id())
+}
+
+fn event_notification(event: KesticEvent, summary: &str, body: &str) -> Notification {
+    let mut notification = Notification::new();
+    notification
         .appname("Kestic")
         .summary(summary)
         .body(body)
@@ -106,7 +139,52 @@ pub fn send_event_notification(
         .hint(Hint::Custom(
             "x-kde-eventId".to_string(),
             event.as_str().to_string(),
-        ))
-        .show()?;
-    Ok(handle.id())
+        ));
+    match event.lifetime() {
+        Lifetime::Persistent => notification
+            .hint(Hint::Resident(true))
+            .timeout(Timeout::Never),
+        Lifetime::Transient => notification.timeout(Timeout::Default),
+    };
+    notification
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn is_resident(n: &Notification) -> bool {
+        n.hints.contains(&Hint::Resident(true))
+    }
+
+    /// AC-M6-25-2: a failed maintenance and a failed restore are errors, so (a) urgency
+    /// `Normal` and (b) they stay (`resident`, no expiry); (c) a finished restore expires.
+    #[test]
+    fn ac_m6_25_2_maintenance_and_restore_errors_stay_finished_restore_expires() {
+        for event in [KesticEvent::MaintenanceFailed, KesticEvent::RestoreFailed] {
+            let n = event_notification(event, "s", "b");
+            assert!(
+                n.hints.contains(&Hint::Urgency(Urgency::Normal)),
+                "(a) {event:?}: urgency Normal"
+            );
+            assert!(is_resident(&n), "(b) {event:?}: resident");
+            assert_eq!(n.timeout, Timeout::Never, "(b) {event:?}: no expiry");
+        }
+        let finished = event_notification(KesticEvent::RestoreFinished, "s", "b");
+        assert!(
+            !is_resident(&finished),
+            "(c) finished restore: not resident"
+        );
+        assert_eq!(
+            finished.timeout,
+            Timeout::Default,
+            "(c) finished restore: server default expiry"
+        );
+    }
+
+    /// A failed restore keeps the notifyrc event of a finished restore.
+    #[test]
+    fn restore_failed_uses_the_restore_finished_event() {
+        assert_eq!(KesticEvent::RestoreFailed.as_str(), "RestoreFinished");
+    }
 }
