@@ -434,9 +434,9 @@ QList<QQuickItem*> visible_hit_rows(QQuickItem* page) {
 }
 
 /// AC-M6-44-4: the search field reads (c) «Search for a file or folder»; each hit has (a)
-/// «Restore…» next to «Show», which opens the restore dialog for the hit, and (b) its path
-/// relative to the backed-up folder; (d) the column of the hits explains how to find a deleted
-/// file.
+/// «Restore…» next to «Show», which opens the restore dialog for the hit (by keyboard through
+/// the hit's context menu), and (b) its path relative to the backed-up folder; (d) the column
+/// of the hits explains how to find a deleted file.
 int scenario_search_hit_restore(const Ctx& c) {
     QQuickWindow* w = c.window;
     if (int rc = open_restore_snapshots(c, 3)) {
@@ -481,9 +481,37 @@ int scenario_search_hit_restore(const Ctx& c) {
     repaint_fully(w);
     CHECK(14422, save_screenshot(w, c.out_path), "screenshot failed");
 
+    // By keyboard: the context menu of the older hit (Menu key) offers «Restore…».
+    QQuickItem* row = tab_to(w, "searchHitRow", 40);
+    CHECK(14429, row != nullptr, "Tab reaches the hits");
+    for (int i = 0; i < 4 && focused_hit_index(w) != 1; ++i) {
+        const int at = focused_hit_index(w);
+        press_until(w, Qt::Key_Down, [&] { return focused_hit_index(w) != at; }, 80);
+    }
+    CHECK(14430, focused_hit_index(w) == 1, "the arrow keys reach the older hit");
+    QObject* menu = lookup<QObject>(w, "searchHitContextMenu");
+    CHECK(14431, menu != nullptr, "searchHitContextMenu missing");
+    send_key(w, Qt::Key_Menu);
+    CHECK(14432, wait_until([&] { return is_open(menu); }, 2000), "(a) the Menu key opens the context menu of a hit");
+    for (int i = 0; i < 4 && menu->property("currentIndex").toInt() != 1; ++i) {
+        const int at = menu->property("currentIndex").toInt();
+        press_until(w, Qt::Key_Down, [&] { return menu->property("currentIndex").toInt() != at; }, 60);
+    }
+    CHECK(14433, menu->property("currentIndex").toInt() == 1, "(a) the arrow keys reach «Restore…» in the menu");
+    send_key(w, Qt::Key_Return);
+    Restore by_key = restore_dialog(w);
+    CHECK(14434, by_key.dialog && wait_until([&] { return is_open(by_key.dialog); }, 3000),
+        "(a) «Restore…» in the context menu opens the restore dialog");
+    CHECK_EQ(14435, by_key.dialog->property("title").toString(),
+        loc(c.lang, "Restore 1 Item", "1 Element wiederherstellen"), "(a) the dialog restores the hit alone");
+    send_key(w, Qt::Key_Escape);
+    CHECK(14436, wait_until([&] { return is_closed(by_key.dialog); }, 3000), "Escape closes the restore dialog");
+
     // «Restore…» on the older hit opens the restore dialog for that file of that snapshot.
     const QString path = role_value(s.model, 1, "path").toString();
-    QObject* restore = child_object(rows[1], "searchRestoreButton");
+    const QList<QQuickItem*> shown_rows = visible_hit_rows(s.page);
+    CHECK(14437, shown_rows.size() == 2, "both hits are still shown");
+    QObject* restore = child_object(shown_rows[1], "searchRestoreButton");
     CHECK(14423, click_ui_item(w, qobject_cast<QQuickItem*>(restore), "Restore… of a hit"),
         "«Restore…» could not be clicked");
     Restore r = restore_dialog(w);

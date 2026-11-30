@@ -142,6 +142,10 @@ pub fn path_in_source(start_dir: &str, path: &str) -> String {
     if start_dir.is_empty() || start_dir == "/" {
         return path.to_string();
     }
+    let path = match path.trim_end_matches('/') {
+        "" => path,
+        trimmed => trimmed,
+    };
     if path == start_dir {
         return start_dir
             .rsplit('/')
@@ -325,6 +329,12 @@ mod tests {
             "Dokumente/bericht.pdf"
         );
         assert_eq!(path_in_source("/home/u", "/home/u"), "u");
+        assert_eq!(
+            path_in_source("/home/u", "/home/u/"),
+            "u",
+            "a trailing slash never leaves an empty path"
+        );
+        assert_eq!(path_in_source("/home/u", "/home/u/docs/"), "docs");
         assert_eq!(
             path_in_source("/home/u", "/home/user2/x.txt"),
             "/home/user2/x.txt",

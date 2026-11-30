@@ -94,7 +94,13 @@ fn restore_msgids() -> BTreeSet<String> {
 fn says_ziel(german: &str) -> bool {
     german
         .split(|c: char| !c.is_alphanumeric())
-        .any(|word| word.starts_with("Ziel") || word.contains("ziel"))
+        .map(str::to_lowercase)
+        .any(|word| {
+            word.starts_with("ziel")
+                || ["ziel", "ziels", "ziele", "zielen"]
+                    .iter()
+                    .any(|end| word.ends_with(end))
+        })
 }
 
 fn german_of<'a>(entries: &'a [PoEntry], msgid: &str) -> Option<&'a PoEntry> {
@@ -150,7 +156,8 @@ fn ac_m6_44_3_b_ziel_stays_for_the_destination() {
     }
 }
 
-/// The check finds «Ziel» and «Zielordner» and lets other words through.
+/// The check finds «Ziel», «Zielordner» and compounds ending in «ziel» and lets other words,
+/// such as «spezielle», through.
 #[test]
 fn ziel_check_finds_planted_words() {
     assert!(says_ziel("Zielordner wählen"));
@@ -158,4 +165,5 @@ fn ziel_check_finds_planted_words() {
     assert!(says_ziel("Den Wiederherstellungsziel-Ordner wählen"));
     assert!(!says_ziel("Ordner wählen"));
     assert!(!says_ziel("an diesem Ort"));
+    assert!(!says_ziel("spezielle Dateien"));
 }

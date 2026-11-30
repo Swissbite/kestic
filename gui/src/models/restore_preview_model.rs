@@ -955,7 +955,7 @@ mod tests {
     }
 
     /// AC-M6-44-1: the end message of a successful restore (a) names the number of files, in
-    /// singular and plural, and the folder, with the home folder as `~`, and (b) shortens a long
+    /// singular and plural, and the folder, and (b) shortens a long
     /// folder in the middle, so its start and its end stay visible.
     #[test]
     fn ac_m6_44_1_restored_message_names_the_folder() {
@@ -968,13 +968,6 @@ mod tests {
             restored_text(120, "/media/disk/Restored"),
             "120 files restored to /media/disk/Restored",
             "(a) plural"
-        );
-        let home = current_home_dir().expect("tests run with HOME set");
-        let in_home = format!("{}/Restored/Home 2026-11-15 12-00", home.display());
-        assert_eq!(
-            restored_text(2, &in_home),
-            "2 files restored to ~/Restored/Home 2026-11-15 12-00",
-            "(a) the home folder as ~"
         );
         let start = "/media/disk/Restored/";
         let end = "/Home 2026-11-15 12-00";

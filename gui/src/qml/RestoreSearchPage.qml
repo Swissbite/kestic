@@ -9,8 +9,9 @@ import net.daester.kestic 1.0
 
 // Restore area: the hits of a search in the snapshots of one backup, each with its path and the
 // date of its snapshot. «Show», a click or Return on a hit opens the hit in the folder list of its
-// snapshot; «Restore…» opens the restore dialog for the hit alone. The daemon searches once; the
-// hits load page by page while scrolling.
+// snapshot; «Restore…» opens the restore dialog for the hit alone. The context menu of a hit
+// (Menu key, Shift+F10 or right click) offers both. The daemon searches once; the hits load page
+// by page while scrolling.
 Kirigami.ScrollablePage {
     id: page
     objectName: "restoreSearchPage"
@@ -55,6 +56,18 @@ Kirigami.ScrollablePage {
         var hit = snapshotSearchModel.index(row, 0);
         page.restoreRequested(page.destinationId, snapshotSearchModel.data(hit, 1),
             [snapshotSearchModel.data(hit, 0)]);
+    }
+
+    // Opens the context menu of hit `row`: at the point `x`, `y` of the row (a click), or below
+    // the row without a point (the keyboard).
+    function openHitMenu(row, x, y) {
+        searchListView.currentIndex = row.index;
+        hitMenu.row = row.index;
+        if (x === undefined) {
+            hitMenu.popup(row, 0, row.height);
+        } else {
+            hitMenu.popup(row, x, y);
+        }
     }
 
     Component.onCompleted: runSearch(searchText)
@@ -199,6 +212,24 @@ Kirigami.ScrollablePage {
                 page.showHit(index);
             }
 
+            Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Menu
+                        || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                    page.openHitMenu(hitRow);
+                    event.accepted = true;
+                }
+            }
+
+            // The menu opens on the press of the right button, at the pointer, like KDE's
+            // context menus.
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.RightButton
+                onPressed: function(mouse) {
+                    page.openHitMenu(hitRow, mouse.x, mouse.y);
+                }
+            }
+
             FocusRing {
                 target: hitRow
             }
@@ -246,9 +277,35 @@ Kirigami.ScrollablePage {
                     icon.name: "document-revert"
                     focusPolicy: Qt.NoFocus
                     Accessible.name: i18n("Restore %1…", hitRow.shownPath)
+                    Accessible.description: hitRow.subtitle
                     onClicked: page.restoreHit(hitRow.index)
                 }
             }
+        }
+    }
+
+    Controls.Menu {
+        id: hitMenu
+        objectName: "searchHitContextMenu"
+
+        property int row: -1
+
+        Controls.MenuItem {
+            objectName: "searchShowMenuItem"
+            icon.name: "go-next-symbolic"
+            text: i18n("Show")
+            onTriggered: page.showHit(hitMenu.row)
+        }
+        Controls.MenuItem {
+            objectName: "searchRestoreMenuItem"
+            icon.name: "document-revert"
+            text: i18n("Restore…")
+            onTriggered: page.restoreHit(hitMenu.row)
+        }
+
+        onClosed: {
+            var item = searchListView.itemAtIndex(searchListView.currentIndex);
+            if (item) item.forceActiveFocus(Qt.TabFocusReason);
         }
     }
 }
