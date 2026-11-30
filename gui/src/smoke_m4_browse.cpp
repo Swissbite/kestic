@@ -4,6 +4,7 @@
 // M4 GUI smoke scenarios of the «Restore» area: browsing a snapshot and searching it.
 
 #include <algorithm>
+#include <utility>
 
 #include "src/smoke_m4_util.h"
 
@@ -422,7 +423,7 @@ QList<QQuickItem*> visible_hit_rows(QQuickItem* page) {
     QList<QQuickItem*> all;
     collect_visual_descendants(page, all);
     QList<QQuickItem*> rows;
-    for (QQuickItem* it : all) {
+    for (QQuickItem* it : std::as_const(all)) {
         if (it->objectName() == QLatin1String("searchHitRow") && it->isVisible()) {
             rows << it;
         }
