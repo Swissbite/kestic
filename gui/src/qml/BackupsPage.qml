@@ -54,7 +54,7 @@ Kirigami.ScrollablePage {
         }
         Controls.MenuItem {
             objectName: "backupRowPreviewItem"
-            text: i18n("Preview: What Would Be Backed Up?")
+            text: Texts.label("preview_what_would_be_backed_up")
             enabled: rowMenu.reachable
             onTriggered: {
                 rootWindow.openBackupDetailById(rowMenu.backupId);

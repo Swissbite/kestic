@@ -782,9 +782,17 @@ int backup_row_checks(QQuickWindow* w, const QString& lang, const QString& home,
         [&] { send_key(w, Qt::Key_F10, Qt::ShiftModifier); }));
     send_key(w, Qt::Key_Menu);
     CHECK(2748, wait_until([&] { return is_open(menu); }, 2000), "the Menu key does not open the menu again");
+    // The entries of ⋮ in the backup's detail, in its order (the error entry is hidden for «Home»).
+    QStringList entries;
+    for (const char* name : { "backupRowPreviewItem", "backupRowRenameItem", "backupRowShowCommandItem", "backupRowRemoveItem" }) {
+        auto* item = menu->findChild<QQuickItem*>(QLatin1String(name));
+        entries.append(item && item->isVisible() ? item->property("text").toString() : QString());
+    }
+    CHECK_EQ(2749, entries.join(QLatin1Char('|')),
+             loc(lang, "Preview: What Would Be Backed Up?|Rename…|Show Command|Remove from Kestic…",
+                 "Vorschau: Was würde gesichert?|Umbenennen…|Befehl anzeigen|Aus Kestic entfernen…"),
+             "(c) the menu of the row has the entries of ⋮");
     auto* rename = menu->findChild<QQuickItem*>(QStringLiteral("backupRowRenameItem"));
-    CHECK_EQ(2749, rename ? rename->property("text").toString() : QString(), loc(lang, "Rename…", "Umbenennen…"),
-             "(c) the menu of the row has «Rename…»");
     click_ui_item(w, rename, "Rename…");
     QObject* dialog = lookup<QObject>(w, "renameBackupDialog");
     CHECK(2782, rename_open_for(w, dialog, home), "(c) «Rename…» of the row does not rename «Home»");
