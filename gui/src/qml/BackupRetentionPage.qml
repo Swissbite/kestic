@@ -339,7 +339,7 @@ EditorPage {
 
     unsavedObjectName: "unsavedRetentionDialog"
     unsavedSubtitle: i18n("You have unsaved changes to retention rules.")
-    extraDialogs: [retentionExamplesDialog, confirmRemoveDialog]
+    extraDialogs: [retentionExamplesDialog, confirmRemoveDialog, retentionTimeline.listDialog]
 
     onUnsavedSaveRequested: page.triggerSave(true)
     onUnsavedDiscardRequested: {
@@ -815,6 +815,25 @@ EditorPage {
                 }
                 onItemAdded: Qt.callLater(rulesGrid.orderFocusChain)
             }
+        }
+
+        Kirigami.Heading {
+            objectName: "retentionTimelineHeading"
+            level: 3
+            text: i18n("Timeline")
+            visible: retentionTimeline.visible
+            Layout.topMargin: Kirigami.Units.largeSpacing
+        }
+
+        // What the rules keep with one backup a day over two years; follows every change of the
+        // fields.
+        RetentionTimeline {
+            id: retentionTimeline
+            Layout.fillWidth: true
+            visible: page.hasAnyRule
+            timeline: page.hasAnyRule
+                ? page.rootWindow.parseJsonOr(appBackend.retentionTimelineExample(page.currentPolicyJson()), ({}))
+                : ({})
         }
 
         Kirigami.InlineMessage {

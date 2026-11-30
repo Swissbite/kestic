@@ -16,6 +16,7 @@ mod qt_bridge;
 mod restic_install_view;
 mod restic_section_view;
 mod retention_texts;
+mod retention_timeline_view;
 mod run_texts;
 #[cfg(feature = "test-harness")]
 mod smoke;

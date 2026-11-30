@@ -434,6 +434,21 @@ Kirigami.ScrollablePage {
                 text: page.retentionPreviewData ? page.retentionPreviewData.summary : ""
             }
 
+            // The same timeline as on the retention page, from the destination's snapshots:
+            // what stays, what goes (dashed) and why.
+            RetentionTimeline {
+                id: retentionPreviewTimeline
+                objectName: "retentionPreviewTimeline"
+                Layout.fillWidth: true
+                readonly property var rows: page.retentionPreviewState === "done"
+                    && page.retentionPreviewData && page.retentionPreviewData.snapshots
+                    ? page.retentionPreviewData.snapshots : []
+                visible: rows.length > 0
+                timeline: rows.length > 0
+                    ? page.rootWindow.parseJsonOr(page.appBackend.retentionTimelinePreview(JSON.stringify(rows), page.retentionJson), ({}))
+                    : ({})
+            }
+
             Kirigami.PlaceholderMessage {
                 Layout.fillWidth: true
                 visible: page.retentionPreviewState === "done"

@@ -14,6 +14,9 @@
 #include <QQmlContext>
 #include <QQmlExpression>
 #include <QLocale>
+#include <QIcon>
+#include <QSettings>
+#include <QStandardPaths>
 
 namespace kestic::smoke {
 
@@ -517,6 +520,17 @@ void install_m1_smoke_check(
     // Numbers and sizes follow the formats locale; the smoke stands in for a system whose formats
     // match its language, because the test image has only the en_US glibc locale.
     QLocale::setDefault(QLocale(lang));
+    // Plasma's platform theme takes the icon theme from `[Icons] Theme` in kdeglobals (Breeze
+    // Dark brings breeze-dark); the offscreen run has no platform theme, so the smoke applies it.
+    // Only the user's file (the test's isolated config folder), never one below /etc/xdg.
+    const QString kdeglobals = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+        + QStringLiteral("/kdeglobals");
+    if (QFile::exists(kdeglobals)) {
+        const QString icon_theme = QSettings(kdeglobals, QSettings::IniFormat).value(QStringLiteral("Icons/Theme")).toString();
+        if (!icon_theme.isEmpty()) {
+            QIcon::setThemeName(icon_theme);
+        }
+    }
     auto warnings = std::make_shared<QStringList>();
     // Time since before the window loaded: a main thread that waits while loading shows here.
     auto since_load = std::make_shared<QElapsedTimer>();

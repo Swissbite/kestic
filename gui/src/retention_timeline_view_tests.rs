@@ -1,0 +1,156 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Unit tests of `retention_timeline_view`: lane names, axis marks and the sentence below the
+//! retention timeline.
+
+use super::*;
+use kestic_core::model::KeepCount;
+use kestic_core::retention_timeline::{example_timeline, preview_timeline};
+use kestic_core::scheduler::TimezoneSpec;
+use time::macros::datetime;
+
+fn zurich() -> TimezoneSpec {
+    TimezoneSpec::Named("Europe/Zurich".to_string())
+}
+
+fn example(policy: &RetentionPolicy) -> TimelineView {
+    let timeline = example_timeline(policy, datetime!(2026-11-29 11:00:00 UTC), &zurich());
+    timeline_view(&timeline, policy, TimelineSource::Example)
+}
+
+/// AC-M6-29-5 (a): below the chart a sentence gives the numbers per rule: the example with one
+/// backup a day (every snapshot counted once, for its finest rule), rules by period with their
+/// duration.
+#[test]
+fn ac_m6_29_5_sentence_per_rule() {
+    let view = example(&RetentionPolicy::standard());
+    assert_eq!(
+        view.sentence,
+        "With one backup a day, 21 snapshots are kept: 7 daily, 3 weekly, 11 monthly.",
+        "(a) the numbers per rule"
+    );
+    let policy = RetentionPolicy {
+        keep_last: Some(KeepCount::Count(2)),
+        keep_within_weekly: Some("2m".to_string()),
+        ..RetentionPolicy::empty()
+    };
+    assert_eq!(
+        example(&policy).sentence,
+        "With one backup a day, 10 snapshots are kept: 2 latest, 8 weekly within 2m.",
+        "(a) rules by count and by period"
+    );
+}
+
+/// AC-M6-29-5 (a): in the preview the sentence gives the kept snapshots of the destination per
+/// rule and how many would be removed.
+#[test]
+fn ac_m6_29_5_preview_sentence_with_removed() {
+    let rows = vec![
+        PreviewSnapshotInput {
+            time: "2026-11-28T12:00:00+01:00".to_string(),
+            action: "keep".to_string(),
+            reasons: vec!["daily snapshot".to_string()],
+        },
+        PreviewSnapshotInput {
+            time: "2026-11-27T12:00:00+01:00".to_string(),
+            action: "remove".to_string(),
+            reasons: Vec::new(),
+        },
+        PreviewSnapshotInput {
+            time: "2026-11-26T12:00:00+01:00".to_string(),
+            action: "remove".to_string(),
+            reasons: Vec::new(),
+        },
+    ];
+    let policy = RetentionPolicy {
+        keep_daily: Some(KeepCount::Count(1)),
+        ..RetentionPolicy::empty()
+    };
+    let timeline = preview_timeline(
+        &preview_result_of(&rows),
+        &policy,
+        datetime!(2026-11-29 11:00:00 UTC),
+        &zurich(),
+    );
+    let view = timeline_view(&timeline, &policy, TimelineSource::Preview);
+    assert_eq!(
+        view.sentence, "1 snapshot is kept: 1 daily. 2 snapshots would be removed.",
+        "(a) kept per rule and removed"
+    );
+    assert_eq!(view.snapshots[1].detail, "would be removed");
+    assert!(!view.snapshots[1].keep, "AC-M6-29-3 (a): drawn as removed");
+    assert_eq!(view.snapshots[1].lane, -1);
+}
+
+/// AC-M6-29-4 (a), (b), (e): the marks of the axis, the name of each lane and the details of a
+/// snapshot (date and every reason) in the GUI language.
+#[test]
+fn ac_m6_29_4_marks_lanes_and_details() {
+    let policy = RetentionPolicy {
+        keep_within_daily: Some("14d".to_string()),
+        ..RetentionPolicy::standard()
+    };
+    let view = example(&policy);
+    let marks: Vec<&str> = view.marks.iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(
+        marks,
+        [
+            "now",
+            "1 week ago",
+            "1 month ago",
+            "3 months ago",
+            "1 year ago",
+            "2 years ago"
+        ],
+        "(a) «now» first, at the right edge"
+    );
+    let labels: Vec<&str> = view.lanes.iter().map(|l| l.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        ["7 daily", "daily within 14d", "4 weekly", "12 monthly"],
+        "(b) one lane per rule"
+    );
+    assert_eq!(view.snapshots[0].time_text.len(), "2026-11-29 12:00".len());
+    assert_eq!(
+        view.snapshots[0].detail,
+        "daily snapshot, weekly snapshot, monthly snapshot, daily within 14d",
+        "(e) the newest counts for every rule"
+    );
+    assert_eq!(
+        view.lanes[0].ticks.len(),
+        7,
+        "(b) the ticks of the daily rule"
+    );
+}
+
+/// AC-M6-29-4 (d): the top lane draws every snapshot, but snapshots on the same spot of the axis
+/// (hourly backups years ago) share one tick, so a long history stays light to draw.
+#[test]
+fn ac_m6_29_4_top_lane_shares_ticks_on_one_spot() {
+    let rows: Vec<PreviewSnapshotInput> = (0..2000)
+        .map(|h| PreviewSnapshotInput {
+            time: format!("2024-06-{:02}T{:02}:00:00Z", 1 + h / 24 % 28, h % 24),
+            action: "remove".to_string(),
+            reasons: Vec::new(),
+        })
+        .collect();
+    let policy = RetentionPolicy {
+        keep_daily: Some(KeepCount::Count(1)),
+        ..RetentionPolicy::empty()
+    };
+    let timeline = preview_timeline(
+        &preview_result_of(&rows),
+        &policy,
+        datetime!(2026-11-29 11:00:00 UTC),
+        &zurich(),
+    );
+    let view = timeline_view(&timeline, &policy, TimelineSource::Preview);
+    assert_eq!(view.snapshots.len(), 2000, "(e) details for every snapshot");
+    assert!(
+        view.top_ticks.len() < 200,
+        "(d) far fewer ticks than snapshots: {}",
+        view.top_ticks.len()
+    );
+    assert!(!view.top_ticks.is_empty(), "(d) the snapshots are drawn");
+}

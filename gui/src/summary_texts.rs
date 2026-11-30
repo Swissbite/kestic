@@ -13,6 +13,7 @@ use kestic_core::model::{
     RetentionPeriod, RetentionPolicy, RetentionPreset, RunConditions, Schedule, Source, SourceKind,
     Weekday,
 };
+use kestic_core::retention_sim::RetentionRule;
 use kestic_core::scheduler::{TimezoneSpec, format_local_slot_hint, next_backup_slots};
 use kestic_i18n::messages::pause_message;
 use time::OffsetDateTime;
@@ -22,6 +23,47 @@ fn format_keep_count_part(kc: KeepCount, unit_singular_plural: &str) -> String {
         KeepCount::Unlimited => i18n("all %1").subs(&[unit_singular_plural]),
         KeepCount::Count(n) => format!("{n} {unit_singular_plural}"),
     }
+}
+
+fn period_word(period: RetentionPeriod) -> String {
+    match period {
+        RetentionPeriod::Hourly => i18n("hourly"),
+        RetentionPeriod::Daily => i18n("daily"),
+        RetentionPeriod::Weekly => i18n("weekly"),
+        RetentionPeriod::Monthly => i18n("monthly"),
+        RetentionPeriod::Yearly => i18n("yearly"),
+    }
+    .to_string()
+}
+
+/// The duration of a rule by period in `policy` as the form wrote it (`14d`); `None` for a rule
+/// by count or one that is off.
+pub fn retention_rule_duration(rule: RetentionRule, policy: &RetentionPolicy) -> Option<String> {
+    rule.duration_in(policy)?;
+    let raw = match rule {
+        RetentionRule::KeepWithin => &policy.keep_within,
+        RetentionRule::KeepWithinHourly => &policy.keep_within_hourly,
+        RetentionRule::KeepWithinDaily => &policy.keep_within_daily,
+        RetentionRule::KeepWithinWeekly => &policy.keep_within_weekly,
+        RetentionRule::KeepWithinMonthly => &policy.keep_within_monthly,
+        RetentionRule::KeepWithinYearly => &policy.keep_within_yearly,
+        _ => &None,
+    };
+    raw.as_deref().map(|d| d.trim().to_string())
+}
+
+/// One rule of `policy` with its value («Last 3», «7 daily», «all yearly», «daily within 14d»);
+/// `None` when the rule is off.
+pub fn retention_rule_text(rule: RetentionRule, policy: &RetentionPolicy) -> Option<String> {
+    if let Some(duration) = retention_rule_duration(rule, policy) {
+        return Some(within_text(rule.period(), &duration));
+    }
+    let count = rule.count_in(policy)?;
+    Some(match (rule.period(), count) {
+        (None, KeepCount::Unlimited) => i18n("all snapshots").to_string(),
+        (None, KeepCount::Count(n)) => i18n("Last %1").subs(&[&n.to_string()]),
+        (Some(period), count) => format_keep_count_part(count, &period_word(period)),
+    })
 }
 
 pub fn format_retention_summary(policy: &RetentionPolicy) -> String {
@@ -38,41 +80,13 @@ pub fn format_retention_summary(policy: &RetentionPolicy) -> String {
         RetentionPreset::Custom => {}
     }
 
-    let mut parts: Vec<String> = Vec::new();
-    if let Some(kc) = policy.keep_last {
-        parts.push(match kc {
-            KeepCount::Unlimited => i18n("all snapshots").to_string(),
-            KeepCount::Count(n) => i18n("Last %1").subs(&[&n.to_string()]),
-        });
-    }
-    if let Some(kc) = policy.keep_hourly {
-        parts.push(format_keep_count_part(kc, &i18n("hourly").to_string()));
-    }
-    if let Some(kc) = policy.keep_daily {
-        parts.push(format_keep_count_part(kc, &i18n("daily").to_string()));
-    }
-    if let Some(kc) = policy.keep_weekly {
-        parts.push(format_keep_count_part(kc, &i18n("weekly").to_string()));
-    }
-    if let Some(kc) = policy.keep_monthly {
-        parts.push(format_keep_count_part(kc, &i18n("monthly").to_string()));
-    }
-    if let Some(kc) = policy.keep_yearly {
-        parts.push(format_keep_count_part(kc, &i18n("yearly").to_string()));
-    }
-    let within_rules = [
-        (None, &policy.keep_within),
-        (Some(RetentionPeriod::Hourly), &policy.keep_within_hourly),
-        (Some(RetentionPeriod::Daily), &policy.keep_within_daily),
-        (Some(RetentionPeriod::Weekly), &policy.keep_within_weekly),
-        (Some(RetentionPeriod::Monthly), &policy.keep_within_monthly),
-        (Some(RetentionPeriod::Yearly), &policy.keep_within_yearly),
-    ];
-    for (period, duration) in within_rules {
-        if let Some(duration) = duration {
-            parts.push(within_text(period, duration));
-        }
-    }
+    // The rules by count first, then those by period.
+    let parts: Vec<String> = RetentionRule::ALL
+        .iter()
+        .filter(|rule| !rule.by_period())
+        .chain(RetentionRule::ALL.iter().filter(|rule| rule.by_period()))
+        .filter_map(|rule| retention_rule_text(*rule, policy))
+        .collect();
     if parts.is_empty() {
         i18n("No rules configured").to_string()
     } else {
