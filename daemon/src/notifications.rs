@@ -182,6 +182,25 @@ mod tests {
         );
     }
 
+    /// AC-M6-25-2: errors and overdue backups stay; warnings, updates, refused manual starts
+    /// and finished restores expire.
+    #[test]
+    fn ac_m6_25_2_lifetime_of_every_event() {
+        let expected = [
+            (KesticEvent::BackupFailed, Lifetime::Persistent),
+            (KesticEvent::BackupOverdue, Lifetime::Persistent),
+            (KesticEvent::MaintenanceFailed, Lifetime::Persistent),
+            (KesticEvent::RestoreFailed, Lifetime::Persistent),
+            (KesticEvent::BackupWarning, Lifetime::Transient),
+            (KesticEvent::ResticUpdateAvailable, Lifetime::Transient),
+            (KesticEvent::ManualRunBlocked, Lifetime::Transient),
+            (KesticEvent::RestoreFinished, Lifetime::Transient),
+        ];
+        for (event, lifetime) in expected {
+            assert_eq!(event.lifetime(), lifetime, "{event:?}");
+        }
+    }
+
     /// A failed restore keeps the notifyrc event of a finished restore.
     #[test]
     fn restore_failed_uses_the_restore_finished_event() {

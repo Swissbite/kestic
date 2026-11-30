@@ -6,7 +6,8 @@ mod common;
 use common::revision::UpdateNow;
 
 use common::m3::{
-    LockableSecretStore, M3DaemonOpts, assert_dbus_error_name, connect_local_repo, spawn_m3_daemon,
+    LockableSecretStore, M3DaemonOpts, assert_dbus_error_name, connect_local_repo, settle,
+    spawn_m3_daemon, wait_for_notifications,
 };
 use common::{
     CapturedKesticSignal, KesticSignalCollector, connect_default_client, find_kestic_binary,
@@ -267,6 +268,12 @@ fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_notifies() {
                 })
             });
             assert!(!sigs1.is_empty());
+            wait_for_notifications(
+                &notif_capture,
+                "ManualRunBlocked",
+                1,
+                Duration::from_secs(5),
+            );
 
             // 2. Without a window (start from the tray) -> ManualRunBlocked AND a notification.
             client
@@ -296,6 +303,13 @@ fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_notifies() {
                 })
             });
 
+            wait_for_notifications(
+                &notif_capture,
+                "ManualRunBlocked",
+                1,
+                Duration::from_secs(5),
+            );
+            settle();
             let notifs = notif_capture.snapshot();
             assert_eq!(notifs.len(), 1, "expected 1 ManualRunBlocked notification");
             assert_eq!(

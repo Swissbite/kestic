@@ -158,37 +158,46 @@ fn ac_m6_25_2_errors_and_overdue_are_persistent_other_notifications_are_not() {
 }
 
 /// AC-M6-25-4 (U17): with the window active, a refused manual start (a) still sends the
-/// `ManualRunBlocked` notification.
+/// `ManualRunBlocked` notification, for a missing source and for an unmet run condition.
 #[test]
 fn ac_m6_25_4_a_manual_run_blocked_notifies_while_the_window_is_active() {
     run_isolated_test(
         "ac_m6_25_4_a_manual_run_blocked_notifies_while_the_window_is_active",
         "KESTIC_M6_25_4_INNER",
         |root| {
-            let fakes = StdFakes::start();
+            let fakes = StdFakes::start_with_power(true, 55.0);
             let notif = &fakes.notif;
             let variant = latest_variant();
             let rig = M3Rig::start(root, &variant, "M6S25B", BEFORE_SLOT, |_| {});
-            let fx = add_manual(&rig, "Photos");
-            fs::remove_dir_all(&fx.src_dir).expect("remove source");
-
+            let gone = add_manual(&rig, "Photos");
+            fs::remove_dir_all(&gone.src_dir).expect("remove source");
+            let on_battery = rig.add_backup("Music", |b| {
+                b.schedule = Schedule::ManualOnly;
+                b.run_conditions.require_ac_power = true;
+            });
             rig.daemon
                 .client
                 .window_active(true, "backup")
                 .expect("WindowActive(true)");
-            notif.clear();
-            rig.daemon
-                .client
-                .start_backup(&fx.backup_id_str)
-                .expect_err("a missing source refuses the start");
 
-            let sent = wait_for_notifications(notif, "ManualRunBlocked", 1, Duration::from_secs(5));
-            settle();
-            assert_eq!(
-                notifications_for(notif, "ManualRunBlocked").len(),
-                1,
-                "(a) exactly one notification with the window active: {sent:?}"
-            );
+            for (fx, case) in [
+                (&gone, "missing source"),
+                (&on_battery, "unmet run condition"),
+            ] {
+                notif.clear();
+                rig.daemon
+                    .client
+                    .start_backup(&fx.backup_id_str)
+                    .expect_err("the start is refused");
+                let sent =
+                    wait_for_notifications(notif, "ManualRunBlocked", 1, Duration::from_secs(5));
+                settle();
+                assert_eq!(
+                    notifications_for(notif, "ManualRunBlocked").len(),
+                    1,
+                    "(a) {case}: exactly one notification with the window active: {sent:?}"
+                );
+            }
             rig.daemon.stop();
         },
     );

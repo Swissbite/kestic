@@ -424,6 +424,8 @@ fn ac_m3_04_3_no_alert_until_overdue_and_manual_run_blocked_only_on_state_change
                 )),
                 "(c) ManualRunBlocked reason: {sigs:?}"
             );
+            wait_for_notifications(notif, "ManualRunBlocked", 1, Duration::from_secs(5));
+            settle();
             assert_eq!(
                 notifications_for(notif, "ManualRunBlocked").len(),
                 1,
