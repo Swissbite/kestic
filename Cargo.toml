@@ -38,7 +38,7 @@ cxx-qt = "0.10.0"
 cxx-qt-lib = { version = "0.10.0", features = ["qt_full"] }
 cxx-qt-lib-extras = "0.10.0"
 cxx-qt-build = "0.10.0"
-cxx-kde-frameworks = { git = "https://invent.kde.org/libraries/cxx-kde-frameworks.git", rev = "1d2c1abc84d5643b3f8baf8aa73db9d6aa47b252" }
+cxx-kde-frameworks = { git = "https://invent.kde.org/libraries/cxx-kde-frameworks.git", rev = "092cf13ab1f259abfc5a1bc8f2bbc1b63a7c9af9" }
 jiff = "1.0"
 ksni = { version = "0.3.7", default-features = false, features = ["blocking", "async-io"] }
 notify-rust = "4.19.0"
