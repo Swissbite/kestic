@@ -486,7 +486,7 @@ struct FindCodes {
     int focused;
 };
 
-int expect_find(QQuickWindow* w, const FindCodes& codes, const char* field_name, const char* where_text) {
+int expect_find(QQuickWindow* w, FindCodes codes, const char* field_name, const char* where_text) {
     const QStringList hits = enabled_shortcuts_for(w, QKeySequence(Qt::CTRL | Qt::Key_F));
     CHECK(codes.count, hits.size() == (field_name ? 1 : 0),
           qPrintable(QStringLiteral("(a) %1: %2 shortcuts react to Ctrl+F: %3")
@@ -648,7 +648,7 @@ struct TipCodes {
     int placed;
 };
 
-int focus_tooltip_checks(QQuickWindow* w, const TipCodes& codes, QQuickItem* button, const QString& name) {
+int focus_tooltip_checks(QQuickWindow* w, TipCodes codes, QQuickItem* button, const QString& name) {
     QObject* tip = lookup<QObject>(w, "keyboardFocusToolTip");
     CHECK(codes.shown, tip && wait_until([&] { return is_open(tip) && tip->property("text").toString() == name; }, 3000),
           qPrintable(QStringLiteral("(b) no tooltip «%1» with the keyboard focus").arg(name)));
