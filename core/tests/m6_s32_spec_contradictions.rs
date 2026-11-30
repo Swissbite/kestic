@@ -41,15 +41,21 @@ fn marked_after_mvp(line: &str) -> bool {
     line.contains("nach MVP") || line.contains("nach dem MVP")
 }
 
-/// Phrases that name a visible restic-update hint: the tray entry, the notification event, the
-/// Overview message and its action.
-const RESTIC_UPDATE_HINTS: [&str; 5] = [
+/// Phrases that name a visible restic-update hint or the release check behind it: the tray entry,
+/// the notification event, the Overview message, the notification setting.
+const RESTIC_UPDATE_HINTS: [&str; 6] = [
     "restic aktualisieren…",
     "ResticUpdateAvailable",
-    "restic-Update verfügbar",
+    "restic-Update",
+    "restic-Aktualisierung",
     "restic <v> installieren",
-    "restic-Updates",
+    "Release-Prüfung",
 ];
+
+/// Lines of this story that describe the contradiction itself rather than the product.
+fn names_this_story(line: &str) -> bool {
+    line.contains("(#223)")
+}
 
 /// AC-M6-32-1 (a) AC-M1-11-2 and the tray line of architecture.md list «restic aktualisieren…»
 /// as after the MVP (FR-51), not from M5; (b) no spec file claims a restic-update tray entry or
@@ -88,7 +94,7 @@ fn ac_m6_32_1_restic_update_after_mvp() {
         }
         let text = fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
         for (n, line) in text.lines().enumerate() {
-            if RESTIC_UPDATE_HINTS.iter().any(|h| line.contains(h)) {
+            if !names_this_story(line) && RESTIC_UPDATE_HINTS.iter().any(|h| line.contains(h)) {
                 hints += 1;
                 if !marked_after_mvp(line) {
                     let rel = file.strip_prefix(&spec).expect("file under docs/spec");
@@ -105,6 +111,38 @@ fn ac_m6_32_1_restic_update_after_mvp() {
     assert!(
         unmarked.is_empty(),
         "(b) restic-update hint without «nach MVP»: {unmarked:?}"
+    );
+
+    let tray_spec = read("docs/spec/ui/tray-und-benachrichtigungen.md");
+    // The urgency rule names no update notification except the restic one marked after the MVP.
+    let urgency = single_line(
+        &tray_spec,
+        "Dringlichkeit (U7)",
+        "tray-und-benachrichtigungen.md",
+    );
+    assert_eq!(
+        urgency.matches("Update").count(),
+        urgency.matches("restic-Update").count(),
+        "(b) U7 names an update hint that is not the restic one: {urgency}"
+    );
+    assert!(
+        marked_after_mvp(urgency),
+        "(b) U7 restic-update hint without «nach MVP»: {urgency}"
+    );
+    // The tray mockup still shows the entry; the line under it says it comes after the MVP.
+    let mockup_note = tray_spec
+        .lines()
+        .skip_while(|l| !l.contains("assets/kestic-tray-dark.png"))
+        .skip(1)
+        .find(|l| !l.trim().is_empty())
+        .expect("a line after the tray mockup");
+    assert!(
+        mockup_note.contains("«restic aktualisieren…»"),
+        "(b) note under the tray mockup names the entry: {mockup_note}"
+    );
+    assert!(
+        marked_after_mvp(mockup_note),
+        "(b) note under the tray mockup without «nach MVP»: {mockup_note}"
     );
 }
 
@@ -150,6 +188,24 @@ fn ac_m6_32_2_screenshot_themes_agree() {
             "(b) {label}: AC-M6-09-7: {line}"
         );
     }
+
+    // (b) no other UI spec line promises an automatic High Contrast or RTL screenshot
+    let ui = workspace_root().join("docs/spec/ui");
+    let mut unmarked = Vec::new();
+    for file in markdown_files(&ui) {
+        let text = fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        for (n, line) in text.lines().enumerate() {
+            let names_check = line.contains("RTL") || line.contains("Hoher Kontrast");
+            if names_check && !line.contains("AC-M6-09-7") {
+                let rel = file.strip_prefix(&ui).expect("file under docs/spec/ui");
+                unmarked.push(format!("{}:{}", rel.display(), n + 1));
+            }
+        }
+    }
+    assert!(
+        unmarked.is_empty(),
+        "(b) High Contrast or RTL without the manual check AC-M6-09-7: {unmarked:?}"
+    );
 }
 
 /// AC-M6-32-3 (a) the sentence on window size and position in ui/struktur.md §4.3 cites

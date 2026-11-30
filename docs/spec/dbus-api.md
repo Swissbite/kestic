@@ -235,4 +235,4 @@ Jeder Text hat genau einen Ort:
 
 Noch nicht im Interface (die Zeile gehört in die Tabelle, sobald das Signal umgesetzt ist; `AC-M4-00-1 (c)` vergleicht die Tabelle mit dem Code):
 
-- `ResticStatusChanged` `(restic_status_json: s)` (`ResticStatusDto`-JSON): Nach Installation, Umstellen oder Löschen, nach der Release-Prüfung und wenn sich die Version des System-restic ändert (M3-S11) (FR-33, FR-51, M5-S06..S08)
+- `ResticStatusChanged` `(restic_status_json: s)` (`ResticStatusDto`-JSON): Nach Installation, Umstellen oder Löschen, nach der Release-Prüfung (nach MVP, FR-51) und wenn sich die Version des System-restic ändert (M3-S11) (FR-33, FR-51, M5-S06..S08)
