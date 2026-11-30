@@ -192,6 +192,8 @@ EditorPage {
     Kirigami.Dialog {
         id: pruneConfirmDialog
         objectName: "pruneConfirmDialog"
+        // Cleaning up deletes data for good: «Cancel» takes the focus.
+        readonly property bool cancelTakesFocus: true
         title: i18n("Confirm Clean Up Schedule")
         standardButtons: Kirigami.Dialog.Cancel
         padding: Kirigami.Units.largeSpacing

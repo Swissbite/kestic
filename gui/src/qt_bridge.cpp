@@ -128,7 +128,8 @@ QQuickItem* first_tab_stop(QQuickItem* item) {
     if (takes_tab_focus(item)) {
         return item;
     }
-    for (QQuickItem* child : item->childItems()) {
+    const auto children = item->childItems();
+    for (QQuickItem* child : children) {
         if (QQuickItem* found = first_tab_stop(child)) {
             return found;
         }
@@ -148,8 +149,26 @@ QQuickItem* reject_button(QQuickItem* item) {
             return item;
         }
     }
-    for (QQuickItem* child : item->childItems()) {
+    const auto children = item->childItems();
+    for (QQuickItem* child : children) {
         if (QQuickItem* found = reject_button(child)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+// The shown footer button below `item` that triggers `action`.
+QQuickItem* button_of_action(QQuickItem* item, QObject* action) {
+    if (!item || !action) {
+        return nullptr;
+    }
+    if (item->property("action").value<QObject*>() == action && takes_tab_focus(item)) {
+        return item;
+    }
+    const auto children = item->childItems();
+    for (QQuickItem* child : children) {
+        if (QQuickItem* found = button_of_action(child, action)) {
             return found;
         }
     }
@@ -165,6 +184,10 @@ QQuickItem* initial_focus_of(QObject* dialog) {
     auto* footer = dialog->property("footer").value<QQuickItem*>();
     if (dialog->property("cancelTakesFocus").toBool()) {
         if (QQuickItem* cancel = reject_button(footer)) {
+            return cancel;
+        }
+        // A dialog without a standard «Cancel» names the action that cancels.
+        if (QQuickItem* cancel = button_of_action(footer, dialog->property("cancelAction").value<QObject*>())) {
             return cancel;
         }
     }

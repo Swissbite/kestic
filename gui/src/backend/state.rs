@@ -324,7 +324,12 @@ impl qobject::KesticApp {
             .rust_mut()
             .run_announcer
             .observe(&state.backups);
-        for announcement in said {
+        let maintenance = self
+            .as_mut()
+            .rust_mut()
+            .run_announcer
+            .observe_maintenance(&state.destinations);
+        for announcement in said.into_iter().chain(maintenance) {
             self.as_mut().announce(&announcement);
         }
         let hint = back_up_all_hint(&state);

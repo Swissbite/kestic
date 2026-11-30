@@ -141,7 +141,8 @@ QList<Control> shown_controls(QQuickWindow* window) {
 
 QStringList names_without_text(QQuickWindow* window, const QString& where) {
     QStringList found;
-    for (const Control& c : shown_controls(window)) {
+    const auto controls = shown_controls(window);
+    for (const Control& c : controls) {
         const QString text = normalized(visible_text(c));
         if (!text.isEmpty() && !normalized(c.name).contains(text, Qt::CaseInsensitive)) {
             found << QStringLiteral("%1: %2 \"%3\" lacks \"%4\"")
@@ -153,7 +154,8 @@ QStringList names_without_text(QQuickWindow* window, const QString& where) {
 
 QStringList names_shown_twice(QQuickWindow* window, const QString& where) {
     QHash<QString, QStringList> by_name;
-    for (const Control& c : shown_controls(window)) {
+    const auto controls = shown_controls(window);
+    for (const Control& c : controls) {
         if (!c.name.isEmpty()) {
             by_name[c.name] << c.object->objectName();
         }
@@ -203,7 +205,6 @@ void settle(QQuickWindow* w) {
         wait_settled(w, top);
     }
     wait_until([&] { return incubated(w); }, 5000);
-    wait_ms(50);
 }
 
 void switch_tab(QQuickWindow* w, int tab) {
@@ -306,7 +307,8 @@ int report(int code, const char* what, const QStringList& found) {
 // The visible top-level windows of the application (the main window, the settings, «About»).
 QList<QQuickWindow*> shown_windows() {
     QList<QQuickWindow*> out;
-    for (QWindow* win : QGuiApplication::topLevelWindows()) {
+    const auto windows = QGuiApplication::topLevelWindows();
+    for (QWindow* win : windows) {
         if (auto* quick = qobject_cast<QQuickWindow*>(win); quick && quick->isVisible()) {
             out << quick;
         }
@@ -337,7 +339,8 @@ QList<Screen> all_screens(QQuickWindow* w, const QString& home, const QString& n
         { "reassign", "openBackupReassignPage" },
         { "full config", "openBackupFullConfigPage" },
     };
-    for (const auto& [label, fn] : editors) {
+    for (const auto& [label, open] : editors) {
+        const char* fn = open;
         s << Screen { QString::fromLatin1(label), [w, home, fn] { call(w, fn, { home }); } };
     }
     s << Screen { QStringLiteral("snapshots"),
@@ -370,19 +373,21 @@ QList<Screen> all_screens(QQuickWindow* w, const QString& home, const QString& n
                  } };
     s << Screen { QStringLiteral("settings"), [w] {
                      call(w, "openSettingsWindow");
-                     wait_ms(300);
+                     wait_until([] { return shown_windows().size() > 1; }, 5000);
                  } };
     s << Screen { QStringLiteral("about"), [w] {
-                     for (QQuickWindow* win : shown_windows()) {
+                     const auto windows = shown_windows();
+                     for (QQuickWindow* win : windows) {
                          if (win != w) {
                              win->close();
                          }
                      }
                      call(w, "openAboutPage");
-                     wait_ms(300);
+                     wait_until([] { return shown_windows().size() > 1; }, 5000);
                  } };
     s << Screen { QStringLiteral("new backup"), [w] {
-                     for (QQuickWindow* win : shown_windows()) {
+                     const auto windows = shown_windows();
+                     for (QQuickWindow* win : windows) {
                          if (win != w) {
                              win->close();
                          }
@@ -402,7 +407,8 @@ QStringList over_screens(const QList<Screen>& screens,
     QStringList found;
     for (const Screen& screen : screens) {
         screen.open();
-        for (QQuickWindow* win : shown_windows()) {
+        const auto windows = shown_windows();
+        for (QQuickWindow* win : windows) {
             found << check(win, screen.label);
         }
     }
@@ -447,7 +453,8 @@ int names_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_pa
                                   rows(QStringLiteral("schedule"), { QStringLiteral("scheduleStartDatePickerButton") });
                               } });
     const QStringList found = over_screens(screens, names_without_text);
-    for (QQuickWindow* win : shown_windows()) {
+    const auto windows = shown_windows();
+    for (QQuickWindow* win : windows) {
         if (win != w) {
             win->close();
         }
@@ -497,7 +504,8 @@ QList<QObject*> shown_rows(QQuickWindow* w, const char* name) {
     wait_until([&] {
         finish_incubation(w);
         rows.clear();
-        for (QObject* obj : objects_named(w, name)) {
+        const auto objects = objects_named(w, name);
+        for (QObject* obj : objects) {
             auto* item = qobject_cast<QQuickItem*>(obj);
             if (item && item->isVisible()) {
                 rows << obj;
@@ -560,7 +568,8 @@ int rows_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QSt
     switch_tab(w, 0);
     status << rows_lacking(w, "overviewBackupCard", "statusText");
     const QString attention = loc(lang, "needs attention", "braucht Aufmerksamkeit");
-    for (const Control& c : shown_controls(w)) {
+    const auto controls = shown_controls(w);
+    for (const Control& c : controls) {
         QObject* action = c.object->property("action").value<QObject*>();
         const QString tab = action ? action->objectName() : QString();
         const bool needs = (tab == QLatin1String("backupsTabAction")
@@ -601,7 +610,8 @@ int rows_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QSt
 int detail_focus_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_path) {
     const QString home = backup_id(w, QStringLiteral("Home"));
     const QString nas = destination_id(w, QStringLiteral("NAS"));
-    CHECK2(1430, !home.isEmpty(), !nas.isEmpty(), "«Home» and «NAS» are listed");
+    const QString gone = backup_id(w, QStringLiteral("Gone"));
+    CHECK2(1430, !home.isEmpty() && !gone.isEmpty(), !nas.isEmpty(), "«Home», «Gone» and «NAS» are listed");
     QAbstractItemModel* runs = model_named(w, "runsModel");
     CHECK(1431, wait_until([&] { return runs && runs->rowCount() > 0; }, 30000), "History holds a run");
     struct Detail {
@@ -615,6 +625,8 @@ int detail_focus_scene(QQuickWindow* w, QObject*, const QString&, const QString&
     const Detail details[] = {
         { "backup", "openBackupDetailById", home, "backupDetailPage", "backupsModel",
             m3::row_by_name(model_named(w, "backupsModel"), QStringLiteral("Home")) },
+        { "backup that cannot run", "openBackupDetailById", gone, "backupDetailPage", "backupsModel",
+            m3::row_by_name(model_named(w, "backupsModel"), QStringLiteral("Gone")) },
         { "destination", "openDestinationDetailById", nas, "destinationDetailPage", "destinationsModel",
             m3::row_by_name(model_named(w, "destinationsModel"), QStringLiteral("NAS")) },
         { "run", "openRunDetailById", run_id_at(w, 0), "runDetailPage", "runsModel", 0 },
@@ -677,7 +689,8 @@ int choices_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_
         }
     };
     const auto rows = [&](const char* name, const char* prop, const QString& chosen_id) {
-        for (QObject* row : shown_rows(w, name)) {
+        const auto rows = shown_rows(w, name);
+        for (QObject* row : rows) {
             const bool chosen = row->property(prop).toString() == chosen_id;
             check(QStringLiteral("%1 %2").arg(QString::fromLatin1(name), name_of(row)), row, chosen, true);
         }
@@ -743,7 +756,8 @@ int choices_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_
 
 // The overview card of the backup called `name`.
 QObject* card_of(QQuickWindow* w, const QString& name) {
-    for (QObject* card : objects_named(w, "overviewBackupCard")) {
+    const auto objects = objects_named(w, "overviewBackupCard");
+    for (QObject* card : objects) {
         if (card->property("name").toString() == name) {
             return card;
         }

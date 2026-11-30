@@ -69,12 +69,11 @@ Kirigami.Dialog {
             }
         }
 
-        Controls.Label {
+        FieldError {
+            objectName: "updatePasswordError"
+            field: updatePasswordField
             visible: dialog.appBackend.last_action_error !== ""
             text: dialog.appBackend.last_action_error
-            color: Kirigami.Theme.negativeTextColor
-            wrapMode: Text.WordWrap
-            Layout.fillWidth: true
         }
     }
 }

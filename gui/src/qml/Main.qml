@@ -379,10 +379,14 @@ Kirigami.ApplicationWindow {
     // without a popup it leaves the assistant or the page.
     function handleGlobalEscape(topPopup) {
         var it = root.activeFocusItem;
-        if (it && it.hasOwnProperty("popup") && it.popup && closeIfOpen(it.popup)) {
+        // A field's own popup (a combo box list, a date picker) closes first, unless a popup
+        // above it holds the keys.
+        if (it && it.hasOwnProperty("popup") && it.popup && (!topPopup || topPopup === it.popup)
+                && closeIfOpen(it.popup)) {
             return true;
         }
-        if (unsavedTabSwitchDialog.opened || unsavedTabSwitchDialog.visible) {
+        if (topPopup === unsavedTabSwitchDialog
+                || (!topPopup && (unsavedTabSwitchDialog.opened || unsavedTabSwitchDialog.visible))) {
             unsavedTabSwitchDialog.close();
             root.cancelPendingNavigation();
             return true;
@@ -1051,7 +1055,7 @@ Kirigami.ApplicationWindow {
             Layout.preferredWidth: bottomNavBar.buttonWidth
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Accessible.description: bottomTabEmblem.visible ? i18n("needs attention") : ""
+            Accessible.description: bottomTabEmblem.visible ? Texts.label("needs_attention") : ""
 
             TextMetrics {
                 id: bottomNavTabText

@@ -16,6 +16,8 @@ QtObject {
     property Item pendingRestoreFocusItem: null
     property Item nextTriggerItem: null
     property int breadcrumbRevision: 0
+    // The controls that already carry the status of their page as description.
+    property var describedItems: []
 
     property Timer focusRestoreTimer: Timer {
         interval: 35
@@ -426,15 +428,24 @@ QtObject {
             if (button) return describedByPage(button, pageItem);
             if (waitForAction && act.visible && act.enabled) return null;
         }
-        return findFirstTabFocusable(pageItem);
+        var first = findFirstTabFocusable(pageItem);
+        return first ? describedByPage(first, pageItem) : null;
     }
 
     // A screen reader announces the focused control, not the page: the control that takes the
     // focus when a page opens carries the page's `focusDescription` (its status) as description.
     function describedByPage(item, pageItem) {
-        if (typeof pageItem.focusDescription === "string" && item.Accessible.description === "") {
-            item.Accessible.description = Qt.binding(function() { return pageItem.focusDescription; });
+        if (typeof pageItem.focusDescription !== "string" || describedItems.indexOf(item) >= 0) {
+            return item;
         }
+        // Controls of closed pages drop out as null.
+        describedItems = describedItems.filter(function(i) { return i; }).concat([item]);
+        // A control with a description of its own keeps it after the status.
+        var own = item.Accessible.description;
+        item.Accessible.description = Qt.binding(function() {
+            return own === "" ? pageItem.focusDescription
+                              : (pageItem.focusDescription === "" ? own : pageItem.focusDescription + " · " + own);
+        });
         return item;
     }
 

@@ -195,7 +195,7 @@ ColumnLayout {
                 Layout.maximumWidth: topNavBar.buttonWidth
                 Layout.fillHeight: true
                 // The emblem says it in colour; a screen reader says it in words.
-                Accessible.description: topTabEmblem.visible ? i18n("needs attention") : ""
+                Accessible.description: topTabEmblem.visible ? Texts.label("needs_attention") : ""
 
                 Kirigami.Icon {
                     id: topTabEmblem

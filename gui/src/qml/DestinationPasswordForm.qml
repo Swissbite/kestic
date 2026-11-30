@@ -49,6 +49,7 @@ ColumnLayout {
         }
 
         Controls.TextField {
+            id: confirmField
             objectName: form.namePrefix + "PasswordConfirmField"
             visible: form.draft.setupMode === "init"
             Kirigami.FormData.label: i18n("Repeat password*:")
@@ -58,10 +59,11 @@ ColumnLayout {
             Accessible.name: i18n("Repeat backup password")
         }
 
-        Controls.Label {
+        FieldError {
+            objectName: form.namePrefix + "PasswordConfirmError"
+            field: confirmField
             visible: form.draft.setupMode === "init" && form.draft.repoPasswordConfirm.length > 0 && form.draft.repoPassword !== form.draft.repoPasswordConfirm
             text: i18n("Passwords do not match.")
-            color: Kirigami.Theme.negativeTextColor
         }
     }
 }

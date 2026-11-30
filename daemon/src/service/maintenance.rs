@@ -617,7 +617,7 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
     }
 
     if status == RunStatus::Error && (!is_scheduled || maint_backoff_attempt == 1) {
-        let summary = i18n("%1: Maintenance failed").subs(&[&ctx.dest.name]);
+        let summary = i18n(kestic_i18n::messages::MAINTENANCE_FAILED).subs(&[&ctx.dest.name]);
         let body = run
             .summary_message
             .clone()

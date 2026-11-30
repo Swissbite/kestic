@@ -55,8 +55,21 @@ QObject* wait_open(QQuickWindow* w, const char* name) {
 // Presses Space on `opener` the way a user does after tabbing to it.
 void press_on(QQuickWindow* w, QQuickItem* opener) {
     opener->forceActiveFocus(Qt::TabFocusReason);
-    wait_ms(50);
+    wait_until([&] { return opener->hasActiveFocus(); }, 1000);
     send_key(w, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+}
+
+// Whether `item` is a control inside `popup` that Tab reaches, or a row of such a list.
+bool in_tab_stop(QQuickItem* item, QObject* popup) {
+    if (!item || !inside(item, popup)) {
+        return false;
+    }
+    for (QQuickItem* it = item; it && inside(it, popup); it = it->parentItem()) {
+        if (it->activeFocusOnTab() || it->inherits("QQuickItemView")) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // The focus checks of one dialog: what it found under (a), (b) and (c) of AC-M6-41-4.
@@ -75,6 +88,8 @@ struct DialogCase {
     bool destructive;
     // The action of the menu `opener` opens that opens the dialog (nullptr: `opener` opens it).
     const char* menu_action = nullptr;
+    // Undoes what `go` changed once the dialog closed.
+    std::function<void()> done = [] {};
 };
 
 // The overflow button ⋮ of the actions of the top page.
@@ -110,7 +125,7 @@ bool choose_in_menu(QQuickWindow* w, QQuickItem* button, const char* action) {
         auto* act = it->property("action").value<QObject*>();
         if (act && act->objectName() == QLatin1String(action) && it->isVisible()) {
             it->forceActiveFocus(Qt::TabFocusReason);
-            wait_ms(50);
+            wait_until([&] { return it->hasActiveFocus(); }, 1000);
             send_key(w, Qt::Key_Return);
             return true;
         }
@@ -118,8 +133,8 @@ bool choose_in_menu(QQuickWindow* w, QQuickItem* button, const char* action) {
     return false;
 }
 
-void check_dialog(QQuickWindow* w, const QString& lang, const DialogCase& c, DialogFindings& f) {
-    c.go();
+// Checks the dialog of `c` on the page already shown.
+void check_open_dialog(QQuickWindow* w, const QString& lang, const DialogCase& c, DialogFindings& f) {
     QQuickItem* opener = c.opener();
     if (!opener || !opener->isVisible() || !opener->isEnabled()) {
         f.inside << QStringLiteral("%1: no enabled control opens %2").arg(c.label, QString::fromLatin1(c.dialog));
@@ -135,9 +150,9 @@ void check_dialog(QQuickWindow* w, const QString& lang, const DialogCase& c, Dia
         f.inside << QStringLiteral("%1: %2 did not open").arg(c.label, QString::fromLatin1(c.dialog));
         return;
     }
-    wait_ms(150);
+    wait_until([&] { return in_tab_stop(focused(w), dlg); }, 1000);
     QQuickItem* now = focused(w);
-    if (!now || !inside(now, dlg) || !now->activeFocusOnTab()) {
+    if (!in_tab_stop(now, dlg)) {
         f.inside << QStringLiteral("%1: the focus is on %2").arg(c.label, describe(now));
     }
     if (c.destructive && name_of(now) != loc(lang, "Cancel", "Abbrechen")) {
@@ -154,13 +169,23 @@ void check_dialog(QQuickWindow* w, const QString& lang, const DialogCase& c, Dia
     }
 }
 
+// Opens the dialog of `c` from its page, checks it and undoes what opening it changed.
+void check_dialog(QQuickWindow* w, const QString& lang, const DialogCase& c, DialogFindings& f) {
+    c.go();
+    check_open_dialog(w, lang, c, f);
+    c.done();
+}
+
 // The step of the assistant `wizard` shows: (a) of AC-M6-41-4 for the focus, (d) for the name of
 // its progress.
 void check_step(QQuickWindow* w, const QString& lang, const char* wizard, int step, int steps, QStringList& focus,
     QStringList& progress) {
     settle(w);
-    wait_ms(150);
     QObject* wiz = lookup<QObject>(w, wizard);
+    wait_until([&] {
+        QQuickItem* now = focused(w);
+        return wiz && now && inside(now, wiz) && now->activeFocusOnTab();
+    }, 1000);
     const QString where = QStringLiteral("%1 step %2").arg(QString::fromLatin1(wizard)).arg(step);
     QQuickItem* now = focused(w);
     if (!wiz || !now || !inside(now, wiz) || !now->activeFocusOnTab()) {
@@ -194,6 +219,26 @@ int dialogs_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
     const auto retention = [w, ids] { call(w, "openBackupRetentionPage", { ids.home }); };
     const auto item = [w](const char* name) { return [w, name] { return lookup(w, name); }; };
     const auto more = [w] { return [w] { return overflow_button(w); }; };
+    const auto action = [w](const char* name) { return [w, name] { return action_button(w, QString::fromLatin1(name)); }; };
+    // Sets `property` of the top page once it is `page`.
+    const auto set_on_page = [w](const char* page, const char* property, const QVariant& value) {
+        QQuickItem* top = nullptr;
+        wait_until([&] { return (top = top_page(w)) && top->objectName() == QLatin1String(page); }, 3000);
+        if (top) {
+            top->setProperty(property, value);
+        }
+        settle(w);
+    };
+    const auto source_page = [w, ids, set_on_page] {
+        call(w, "openBackupSourcePage", { ids.home });
+        set_on_page("backupSourceEditPage", "sourcePath", QStringLiteral("/srv/elsewhere"));
+    };
+    const auto source_back = [w] {
+        if (QQuickItem* top = top_page(w)) {
+            QMetaObject::invokeMethod(top, "reloadFromDaemon");
+        }
+        settle(w);
+    };
     const QList<DialogCase> cases = {
         { QStringLiteral("rename"), backup_detail, more(), "renameBackupDialog", false, "backupDetailRenameAction" },
         { QStringLiteral("show command"), backup_detail, more(), "showCommandDialog", false,
@@ -213,11 +258,50 @@ int dialogs_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
                 settle(w);
             },
             more(), "showCommandDialog", false, "runDetailShowCommandAction" },
+        { QStringLiteral("timeline list"), retention, item("retentionTimelineListButton"),
+            "retentionTimelineListDialog", false },
+        { QStringLiteral("expert mode"), [w, ids] { call(w, "openBackupExcludesPage", { ids.home }); },
+            item("enableExpertModeAction"), "enableExpertModeDialog", false },
+        { QStringLiteral("switch destination"),
+            [w, ids, set_on_page] {
+                call(w, "openBackupReassignPage", { ids.home });
+                set_on_page("backupReassignPage", "selectedDestId", ids.spare);
+            },
+            action("switchDestinationAction"), "confirmReassignDialog", false },
+        { QStringLiteral("clean up"),
+            [w, ids, set_on_page] {
+                call(w, "openDestinationMaintenancePage", { ids.nas });
+                set_on_page("destinationMaintenancePage", "pruneKind", QStringLiteral("daily"));
+            },
+            action("saveMaintenanceAction"), "pruneConfirmDialog", true, nullptr,
+            [w] {
+                if (QQuickItem* top = top_page(w)) {
+                    QMetaObject::invokeMethod(top, "loadFromSaved", Q_ARG(QVariant, top->property("savedMaintenanceJson")));
+                }
+                settle(w);
+            } },
+        { QStringLiteral("change source"), source_page, action("saveSourceAction"), "confirmChangeSourceDialog",
+            false },
+        { QStringLiteral("unsaved source"), [] {}, action("closeSourceAction"), "unsavedSourceDialog", true, nullptr,
+            source_back },
     };
     DialogFindings f;
     for (const DialogCase& c : cases) {
         check_dialog(w, lang, c, f);
     }
+
+    // Quitting during a run asks first; nothing on a page opens it, so (c) does not apply.
+    QObject* quit = lookup<QObject>(w, "quitConfirmDialog");
+    CHECK(1504, quit != nullptr, "the question before quitting exists");
+    QMetaObject::invokeMethod(quit, "open");
+    wait_until([&] { return is_open(quit) && in_tab_stop(focused(w), quit); }, 3000);
+    if (!in_tab_stop(focused(w), quit)) {
+        f.inside << QStringLiteral("quit: the focus is on %1").arg(describe(focused(w)));
+    } else if (name_of(focused(w)) != loc(lang, "Cancel", "Abbrechen")) {
+        f.cancel << QStringLiteral("quit: the focus is on %1").arg(describe(focused(w)));
+    }
+    QMetaObject::invokeMethod(quit, "close");
+    wait_until([&] { return is_closed(quit); }, 3000);
 
     QStringList progress;
     call(w, "openAddDestinationWizard", { QVariant(), QVariant() });
@@ -390,6 +474,7 @@ int escape_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_p
         const QPointer<QObject> below = c.below();
         const bool has_below = !below.isNull();
         finish_incubation(w);
+        // quiet window: lets the popup finish opening so that Escape reaches it, not its opener.
         wait_ms(100);
         send_key(w, Qt::Key_Escape);
         if (!wait_until([&] { return gone_or_closed(popup); }, 3000)) {
@@ -398,7 +483,7 @@ int escape_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_p
             wait_until([&] { return gone_or_closed(popup); }, 3000);
         }
         settle(w);
-        // Closing the popup gives the page or the popup below time to react to the same key.
+        // quiet window: the page or the popup below must not react to the same key.
         wait_ms(200);
         finish_incubation(w);
         if (!page || stack_depth(w) != depth || top_page(w) != page.data()) {
@@ -426,7 +511,7 @@ bool has_focus_ring(QQuickItem* item) {
     }
     QList<QQuickItem*> all;
     collect_visual_descendants(item, all);
-    for (QQuickItem* child : all) {
+    for (QQuickItem* child : std::as_const(all)) {
         if (QString::fromLatin1(child->metaObject()->className()).startsWith(QLatin1String("FocusRing"))
             && child->isVisible() && child->opacity() > 0.0) {
             return true;
@@ -443,7 +528,7 @@ QQuickItem* current_row(QQuickWindow* w, const char* name) {
     }
     list->forceActiveFocus(Qt::TabFocusReason);
     send_key(w, Qt::Key_Down);
-    wait_ms(150);
+    wait_until([&] { return list->property("currentItem").value<QQuickItem*>() != nullptr; }, 1000);
     return list->property("currentItem").value<QQuickItem*>();
 }
 
@@ -581,13 +666,29 @@ int field_errors_scene(QQuickWindow* w, QObject*, const QString&, const QString&
         QStringLiteral("details"));
     location->forceActiveFocus(Qt::TabFocusReason);
     send_key(w, Qt::Key_Return);
-    wait_ms(200);
+    wait_until([&] { return focused(w) == name; }, 1000);
     if (focused(w) != name) {
         first << QStringLiteral("details: Enter moved the focus to %1, not to the name").arg(describe(focused(w)));
     }
     if (next->isEnabled() || m3::count_visible(w, "wizDestLocationField") != 1) {
         first << QStringLiteral("details: Enter left the step");
     }
+    // The password step of a new repository: two passwords that differ.
+    QObject* wizard = lookup<QObject>(w, "addDestinationWizard");
+    CHECK(1560, wizard != nullptr, "the wizard is shown");
+    wizard->setProperty("step", 3);
+    QQuickItem* password = nullptr;
+    QQuickItem* confirm = nullptr;
+    CHECK(1561, wait_until([&] {
+        password = lookup(w, "wizDestPasswordField");
+        confirm = lookup(w, "wizDestPasswordConfirmField");
+        return password && confirm && confirm->isVisible();
+    }, 3000), "the password step is shown");
+    password->setProperty("text", QStringLiteral("one"));
+    confirm->setProperty("text", QStringLiteral("two"));
+    CHECK(1562, wait_until([&] { return m3::count_visible(w, "wizDestPasswordConfirmError") == 1; }, 2000),
+        "the passwords differ");
+    described << field_errors_described(w, { QStringLiteral("wizDestPasswordConfirmError") }, QStringLiteral("password"));
     call(w, "closeWizardLayer");
 
     call(w, "openBackupSourcePage", { home });
@@ -603,6 +704,7 @@ int field_errors_scene(QQuickWindow* w, QObject*, const QString&, const QString&
     // Return in the empty path keeps the focus there and does not save.
     source->forceActiveFocus(Qt::TabFocusReason);
     send_key(w, Qt::Key_Return);
+    // quiet window: Return in an empty path must neither save nor open the confirmation.
     wait_ms(200);
     if (focused(w) != source) {
         first << QStringLiteral("source: Enter moved the focus to %1, not to the path").arg(describe(focused(w)));

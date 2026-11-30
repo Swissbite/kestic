@@ -95,6 +95,12 @@ fn announce_rig(root: &Path) -> Rig {
     let keys = root.join("repo-Damaged").join("keys");
     fs::remove_dir_all(&keys).expect("remove the keys of «Damaged»");
     fs::create_dir(&keys).expect("empty keys folder");
+    add_gone(&r, root);
+    r
+}
+
+/// Adds «Gone» on «NAS», whose source folder is missing: it cannot run.
+fn add_gone(r: &Rig, root: &Path) {
     let nas = r
         .rig
         .daemon
@@ -110,7 +116,6 @@ fn announce_rig(root: &Path) -> Rig {
         b.run_conditions = no_conditions();
     });
     fs::remove_dir_all(root.join("src-Gone")).expect("remove the source of «Gone»");
-    r
 }
 
 fn smoke(root: &Path, scene: &str, layout: &str, lang: &str) {
@@ -178,15 +183,22 @@ fn ac_m6_41_2_rows_expose_status_and_date() {
     );
 }
 
-/// AC-M6-41-3: on the detail of a backup, a destination and a run, (a) the element that gets the
-/// focus when the page opens carries the status of the page as accessible description. English
-/// and German.
+/// AC-M6-41-3: on the detail of a backup (one that can run and «Gone», which cannot, so that its
+/// main action is off), a destination and a run, (a) the element that gets the focus when the
+/// page opens carries the status of the page as accessible description. English and German.
 #[test]
 fn ac_m6_41_3_detail_default_focus_has_status() {
     run_isolated_test(
         "ac_m6_41_3_detail_default_focus_has_status",
         "KESTIC_M6_41_3_INNER",
-        |root| scene_with_backups(root, "m6-a11y-detail-focus", WIDE_EN_DE),
+        |root| {
+            let r = backups_rig(root);
+            add_gone(&r, root);
+            for (layout, lang) in WIDE_EN_DE {
+                smoke(root, "m6-a11y-detail-focus", layout, lang);
+            }
+            r.rig.daemon.stop();
+        },
     );
 }
 

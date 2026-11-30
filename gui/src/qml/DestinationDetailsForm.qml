@@ -586,6 +586,8 @@ ColumnLayout {
                         text: envRow.name
                         placeholderText: i18n("NAME")
                         Accessible.name: i18n("Variable name")
+                        // Why the list of variables is refused, read with each name.
+                        Accessible.description: form.draft.kindIsGeneric ? form.draft.genericErrors.env : ""
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 6
                         Layout.fillWidth: true
                         onTextChanged: if (text !== envRow.name) form.draft.editEnvVar(envRow.index, "name", text)
@@ -597,6 +599,8 @@ ColumnLayout {
                         echoMode: envRow.secret ? TextInput.Password : TextInput.Normal
                         placeholderText: form.editing && envRow.secret ? i18n("Leave empty to keep the saved value") : i18n("Value")
                         Accessible.name: i18n("Variable value")
+                        Accessible.description: envRow.secret && envRow.value === "" && !form.draft.keysValid
+                            ? i18n("Enter a value for every secret variable.") : placeholderText
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 6
                         Layout.fillWidth: true
                         onTextChanged: if (text !== envRow.value) form.draft.editEnvVar(envRow.index, "value", text)

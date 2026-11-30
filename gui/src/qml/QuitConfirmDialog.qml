@@ -9,6 +9,8 @@ import org.kde.kirigami as Kirigami
 Kirigami.Dialog {
     id: dialog
     objectName: "quitConfirmDialog"
+    // Quitting cancels a running backup: «Cancel» takes the focus.
+    readonly property bool cancelTakesFocus: true
     title: i18n("Quit Kestic?")
     y: parent ? Math.round((parent.height - height) / 2) : 0
     standardButtons: Kirigami.Dialog.Cancel

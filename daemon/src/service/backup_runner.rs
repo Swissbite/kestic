@@ -1043,7 +1043,7 @@ fn finalize_backup_run_state(
 
     match outcome.final_status {
         RunStatus::Error => {
-            let summary = i18n("%1: Backup failed").subs(&[&ctx.backup.name]);
+            let summary = i18n(kestic_i18n::messages::BACKUP_FAILED).subs(&[&ctx.backup.name]);
             let body = outcome
                 .raw_detail
                 .unwrap_or_else(|| localized_failure_summary(&ResticFailureKind::GenericFailure));

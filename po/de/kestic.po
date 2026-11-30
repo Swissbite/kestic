@@ -5033,6 +5033,14 @@ msgstr "%1: Backup fehlgeschlagen: %2"
 msgid "%1: Backup could not be started: %2"
 msgstr "%1: Backup konnte nicht gestartet werden: %2"
 
+#: gui/src/announcements.rs
+msgid "%1: Maintenance started"
+msgstr "%1: Wartung gestartet"
+
+#: gui/src/announcements.rs
+msgid "%1: Maintenance finished: %2"
+msgstr "%1: Wartung beendet: %2"
+
 #: gui/src/qml/MainHeaderArea.qml:335
 msgid "Back to %1"
 msgstr "Zurück zu %1"

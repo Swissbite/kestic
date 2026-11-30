@@ -36,6 +36,7 @@ use std::pin::Pin;
 impl qobject::KesticApp {
     pub fn start_backup(self: Pin<&mut Self>, backup_id: &QString) {
         let b_id = backup_id.to_string();
+        let unreached_id = b_id.clone();
         // A refused start is explained from the state as it is after the refusal.
         self.call_daemon_with(
             Lane::slow(&format!("start:{b_id}")),
@@ -44,16 +45,37 @@ impl qobject::KesticApp {
                 (b_id, result)
             },
             |(_, result)| result.is_err(),
-            |mut app, outcome| match outcome {
+            move |mut app, outcome| match outcome {
                 Ok((_, Ok(_))) => {
                     app.as_mut()
                         .set_manual_run_blocked_message(QString::from(""));
                     app.finish_daemon_action(Ok(Ok::<_, zbus::Error>(())), Finish::Plain);
                 }
                 Ok((b_id, Err(err))) => app.handle_start_backup_error(&b_id, &err),
-                Err(_) => app.show_action_error(&daemon_unavailable_text()),
+                Err(_) => {
+                    let msg = daemon_unavailable_text();
+                    app.as_mut().show_action_error(&msg);
+                    app.show_refused_start(&unreached_id, &msg);
+                }
             },
         );
+    }
+
+    /// Keeps a refused start on the page with the backup's name, as a toast alone would vanish,
+    /// and announces it.
+    fn show_refused_start(mut self: Pin<&mut Self>, b_id: &str, msg: &str) {
+        let name = {
+            let guard = shared_state().lock_unpoisoned();
+            guard
+                .state
+                .as_ref()
+                .and_then(|s| lookup_backup_summary(s, b_id))
+                .map_or_else(|| b_id.to_string(), |b| b.backup.name.clone())
+        };
+        let refused = refused_start(&name, msg);
+        self.as_mut()
+            .set_manual_run_blocked_message(QString::from(&refused.message));
+        self.as_mut().announce(&refused);
     }
 
     fn handle_start_backup_error(mut self: Pin<&mut Self>, b_id: &str, err: &zbus::Error) {
@@ -64,19 +86,7 @@ impl qobject::KesticApp {
         if !is_blocked {
             let msg = dbus_error_text(err);
             self.as_mut().show_action_error(&msg);
-            // The page keeps the refusal with the backup's name; a toast alone would vanish.
-            let name = {
-                let guard = shared_state().lock_unpoisoned();
-                guard
-                    .state
-                    .as_ref()
-                    .and_then(|s| lookup_backup_summary(s, b_id))
-                    .map_or_else(|| b_id.to_string(), |b| b.backup.name.clone())
-            };
-            let refused = refused_start(&name, &msg);
-            self.as_mut()
-                .set_manual_run_blocked_message(QString::from(&refused.message));
-            self.as_mut().announce(&refused);
+            self.show_refused_start(b_id, &msg);
             return;
         }
         {
