@@ -19,15 +19,36 @@ Kirigami.ScrollablePage {
     // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
     globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
 
+    // Why «Back Up All Now» cannot start every backup stands beside the action, in the bar
+    // that shows it.
     header: PageActionsBar {
         ownerPage: page
         narrow: page.rootWindow.narrowMode
+        leadingShown: !narrow && backUpAllAction.visible && appBackend.back_up_all_hint !== ""
+
+        Controls.Label {
+            objectName: "backUpAllHintLabel"
+            text: appBackend.back_up_all_hint
+            horizontalAlignment: Text.AlignRight
+            opacity: 0.8
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
     }
 
     footer: PageActionsBar {
         ownerPage: page
         narrow: page.rootWindow.narrowMode
         atBottom: true
+        leadingShown: narrow && backUpAllAction.visible && appBackend.back_up_all_hint !== ""
+
+        Controls.Label {
+            objectName: "backUpAllHintLabelNarrow"
+            text: appBackend.back_up_all_hint
+            opacity: 0.8
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
     }
 
     actions: [
@@ -207,16 +228,6 @@ Kirigami.ScrollablePage {
                     }
 
                     Controls.Label {
-                        objectName: "backUpAllHintLabel"
-                        visible: appBackend.back_up_all_hint !== ""
-                        text: appBackend.back_up_all_hint
-                        color: Kirigami.Theme.textColor
-                        opacity: 0.8
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
-
-                    Controls.Label {
                         visible: appBackend.overall_subtitle !== ""
                         text: appBackend.overall_subtitle
                         color: Kirigami.Theme.textColor
@@ -257,7 +268,7 @@ Kirigami.ScrollablePage {
                         required property bool activeScanning
                         required property string errorAction
                         required property string nextScheduledAtText
-                        required property string pendingReasonsTooltip
+                        required property string pendingReasonsText
 
                         // Without banner and actions: Kirigami's empty banner has a negative height
                         // and pulled the content onto the top border, its empty action bar added
@@ -319,39 +330,51 @@ Kirigami.ScrollablePage {
                                 }
                             }
 
-                            Item {
+                            RowLayout {
+                                id: cardStatusRow
                                 Layout.fillWidth: true
-                                implicitHeight: cardStatusRow.implicitHeight
+                                spacing: Kirigami.Units.smallSpacing
 
-                                RowLayout {
-                                    id: cardStatusRow
-                                    anchors.fill: parent
-                                    spacing: Kirigami.Units.smallSpacing
-
-                                    Kirigami.Icon {
-                                        source: card.statusIcon
-                                        color: rootWindow.iconColorFor(card.statusColorKind, page.Kirigami.Theme)
-                                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                                    }
-
-                                    Controls.Label {
-                                        text: card.statusText
-                                        color: Kirigami.Theme.textColor
-                                        wrapMode: Text.WordWrap
-                                        Layout.fillWidth: true
-                                    }
+                                Kirigami.Icon {
+                                    source: card.statusIcon
+                                    color: rootWindow.iconColorFor(card.statusColorKind, page.Kirigami.Theme)
+                                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
                                 }
 
-                                MouseArea {
-                                    id: statusHoverArea
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    acceptedButtons: Qt.NoButton
+                                Controls.Label {
+                                    text: card.statusText
+                                    color: Kirigami.Theme.textColor
+                                    wrapMode: Text.WordWrap
+                                    Layout.fillWidth: true
                                 }
+                            }
 
-                                Controls.ToolTip.visible: statusHoverArea.containsMouse && card.pendingReasonsTooltip !== ""
-                                Controls.ToolTip.text: card.pendingReasonsTooltip
+                            // The further reasons why the backup waits, below the first one in
+                            // the status line.
+                            Controls.Label {
+                                objectName: "cardMorePendingReasonsLabel"
+                                readonly property string reasons: card.pendingReasonsText.split("\n")
+                                    .filter(function(line) { return line !== "" && line !== card.statusText; })
+                                    .join("\n")
+                                visible: !card.isRunning && reasons !== ""
+                                text: reasons
+                                opacity: 0.8
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+
+                            // Why «Back Up Now» is disabled, unless the status line or the reasons
+                            // to wait say so already.
+                            Controls.Label {
+                                objectName: "cardBackUpNowReasonLabel"
+                                visible: !card.isRunning && !card.available && card.availabilityReason !== ""
+                                    && (card.statusText + "\n" + card.pendingReasonsText).toLowerCase()
+                                        .indexOf(card.availabilityReason.toLowerCase()) < 0
+                                text: card.availabilityReason
+                                opacity: 0.8
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
                             }
 
                             Controls.Label {
@@ -398,10 +421,9 @@ Kirigami.ScrollablePage {
                                     text: Texts.label("back_up_now")
                                     enabled: card.available && appBackend.blocking_kind === ""
                                     Accessible.name: i18n("Back Up Now: %1", card.name)
-                                    Controls.ToolTip.visible: hovered && !enabled
-                                    Controls.ToolTip.text: appBackend.blocking_kind !== ""
+                                    Accessible.description: enabled ? "" : (appBackend.blocking_kind !== ""
                                         ? appBackend.blocking_message
-                                        : card.availabilityReason
+                                        : card.availabilityReason)
                                     onClicked: appBackend.startBackup(card.backupId)
                                 }
 

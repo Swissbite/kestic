@@ -3,14 +3,18 @@
 
 // M6-S39 smoke scenes: the page actions in the header of each column in the wide window, in the
 // footer and ☰ in the breadcrumb row in the narrow one, «Back Up Now» once on the backup detail,
-// and the file list of «Restore» in the narrow window. The Rust tests are in
-// `daemon/tests/m6_s39_gui_smoke.rs`.
+// and the file list of «Restore» in the narrow window (Rust tests in
+// `daemon/tests/m6_s39_gui_smoke.rs`). M6-S43 smoke scenes of the Overview: when the data was
+// last safe, the hint of a manual-only backup, reasons as text and the banner of skipped backups
+// (Rust tests in `daemon/tests/m6_s43_gui_smoke.rs`).
 
 #include "src/smoke_common.h"
 #include "src/smoke_helper.h"
 #include "src/smoke_m3_util.h"
 #include "src/smoke_m6.h"
+#include <QDateTime>
 #include <QQmlListReference>
+#include <QRegularExpression>
 #include <QQmlProperty>
 #include <QRectF>
 #include <algorithm>
@@ -529,6 +533,211 @@ int browse_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_p
     return shot(w, out_path, 1356);
 }
 
+// The shown items named `name` in the window.
+QList<QQuickItem*> shown_named(QQuickWindow* w, const char* name) {
+    QList<QQuickItem*> found;
+    for (QObject* o : objects_named(w, name)) {
+        auto* it = qobject_cast<QQuickItem*>(o);
+        if (it && it->isVisible() && it->height() > 0.0) {
+            found.append(it);
+        }
+    }
+    return found;
+}
+
+// The overall headline of the Overview.
+QString headline(QQuickWindow* w) {
+    QQuickItem* label = lookup(w, "overallHeadlineLabel");
+    return label ? label->property("text").toString() : QString();
+}
+
+// The row of the backup `name` in the backups model once the daemon listed `count` backups.
+int listed_row(QQuickWindow* w, int count, const QString& name) {
+    QAbstractItemModel* backups = model_named(w, "backupsModel");
+    wait_until([&] { return backups && backups->rowCount() == count; }, 30000);
+    return backups ? m3::row_by_name(backups, name) : -1;
+}
+
+// AC-M6-43-1: «Home» and «Photos» are backed up, «Photos» later: (a) the headline names the
+// last success of «Home», the older one (`KESTIC_SMOKE_OLDEST_SUCCESS`, Unix seconds).
+int last_safe_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
+    const qint64 oldest = qEnvironmentVariable("KESTIC_SMOKE_OLDEST_SUCCESS").toLongLong();
+    CHECK(4300, oldest > 0, "KESTIC_SMOKE_OLDEST_SUCCESS not set");
+    CHECK(4301, listed_row(w, 2, QStringLiteral("Home")) >= 0, "the backups «Home» and «Photos» are listed");
+    switch_tab(w, 0);
+    const QString time = QDateTime::fromSecsSinceEpoch(oldest).toString(QStringLiteral("HH:mm"));
+    const QString expected = loc(lang, "All data backed up · last today ", "Alle Daten gesichert · zuletzt heute ") + time;
+    CHECK(4302, wait_until([&] { return headline(w) == expected; }, 10000),
+        qPrintable(QStringLiteral("(a) the headline is «%1», expected «%2»").arg(headline(w), expected)));
+    settle(w);
+    CHECK(4303, has_visible_text(w->contentItem(), expected), "(a) the headline is shown");
+    return shot(w, out_path, 4304);
+}
+
+// The settings window, opened like the main menu does.
+QQuickWindow* settings_window(QQuickWindow* w) {
+    QMetaObject::invokeMethod(w, "openSettingsWindow");
+    auto* sw = w->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
+    if (!sw || !wait_until([&] { return sw->isVisible(); }, 3000)) {
+        return nullptr;
+    }
+    finish_incubation(sw);
+    wait_until([&] {
+        QQuickItem* box = lookup(sw, "manualOnlyHintSpinBox");
+        return box && box->height() > 0.0;
+    }, 2000);
+    return sw;
+}
+
+// Sets «Manual only: hint after» in the settings window `sw` to `days` like the field does and
+// waits until the daemon sent the value back.
+bool save_hint_days(QQuickWindow* sw, QObject* backend, int days) {
+    QQuickItem* box = lookup(sw, "manualOnlyHintSpinBox");
+    if (!box) {
+        return false;
+    }
+    box->setProperty("value", days);
+    QMetaObject::invokeMethod(sw, "saveSettingsFromUi");
+    return wait_until([&] { return backend->property("manual_only_hint_days").toInt() == days; }, 10000);
+}
+
+// AC-M6-43-2, -5: «Manual» (manual only) was last backed up five days ago. With the default
+// threshold (a) of 7 days its card shows its last backup; the field «Manual only: hint after
+// days» in the settings is set to 3 (c), after which the card shows (a) «Not backed up for 5
+// days», (b) not «overdue», and the headline names nothing overdue.
+int manual_hint_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QString& out_path) {
+    const int row = listed_row(w, 1, QStringLiteral("Manual"));
+    CHECK(4310, row >= 0, "the backup «Manual» is listed");
+    switch_tab(w, 0);
+    QAbstractItemModel* backups = model_named(w, "backupsModel");
+    const QString before = role_value(backups, row, "statusText").toString();
+    CHECK(4311, before.startsWith(loc(lang, "Backed up · ", "Gesichert · ")),
+        qPrintable(QStringLiteral("(c) below the threshold the card reads «%1»").arg(before)));
+
+    QQuickWindow* sw = settings_window(w);
+    CHECK(4312, sw != nullptr, "the settings window opened");
+    QQuickItem* box = lookup(sw, "manualOnlyHintSpinBox");
+    CHECK(4313, box != nullptr && box->isVisible(), "(a) the field «Manual only: hint after days» is shown");
+    CHECK(4314, box->property("value").toInt() == 7,
+        qPrintable(QStringLiteral("(a) the field holds %1, expected the default 7").arg(box->property("value").toInt())));
+    const QString label = loc(lang, "Manual only: hint after days:", "Nur manuell: Hinweis nach Tagen:");
+    CHECK(4315, wait_until([&] { return has_visible_text(sw->contentItem(), label); }, 3000), "(a) the field has its label");
+    CHECK(4316, save_hint_days(sw, backend, 3), "(b) the daemon saved the threshold 3");
+    settle(w);
+    CHECK_RC(shot(sw, step_shot(out_path, QStringLiteral("settings")), 4317));
+    sw->close();
+
+    const QString hint = loc(lang, "Not backed up for 5 days", "Seit 5 Tagen nicht gesichert");
+    CHECK(4318, wait_until([&] { return role_value(backups, row, "statusText").toString() == hint; }, 10000),
+        qPrintable(QStringLiteral("(a, c) the card reads «%1», expected «%2»")
+            .arg(role_value(backups, row, "statusText").toString(), hint)));
+    settle(w);
+    CHECK(4319, has_visible_text(w->contentItem(), hint), "(a) the hint is shown on the card");
+    CHECK(4320, !role_value(backups, row, "isOverdue").toBool(), "(b) «Manual» is not overdue");
+    const QString overdue = loc(lang, "verdue", "berfällig");
+    CHECK(4321, !headline(w).contains(overdue, Qt::CaseInsensitive),
+        qPrintable(QStringLiteral("(b) the headline «%1» names something overdue").arg(headline(w))));
+    const int rc = shot(w, out_path, 4322);
+
+    QQuickWindow* again = settings_window(w);
+    CHECK(4323, again != nullptr && save_hint_days(again, backend, 7), "the threshold is back at 7");
+    again->close();
+    return rc;
+}
+
+// The text of the one shown item named `name`, or an empty string.
+QString only_shown_text(QQuickWindow* w, const char* name) {
+    const QList<QQuickItem*> items = shown_named(w, name);
+    return items.size() == 1 ? items.constFirst()->property("text").toString() : QString();
+}
+
+// AC-M6-43-4: «Laptop» waits for AC power, «Photos» has lost its source, so its «Back Up Now»
+// is disabled, and «NAS» still holds backups, so «Remove Destination…» is disabled: (a) each
+// reason is a line of text on the card and the page, not only a tooltip.
+int reasons_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
+    const int laptop = listed_row(w, 3, QStringLiteral("Laptop"));
+    QAbstractItemModel* backups = model_named(w, "backupsModel");
+    const int photos = m3::row_by_name(backups, QStringLiteral("Photos"));
+    CHECK2(4330, laptop >= 0, photos >= 0, "the backups «Laptop» and «Photos» are listed");
+    switch_tab(w, 0);
+    settle(w);
+    QQuickItem* content = w->contentItem();
+    const QString waiting = loc(lang, "Waiting: AC power", "Wartet: Netzstrom");
+    CHECK(4331, role_value(backups, laptop, "statusText").toString() == waiting,
+        qPrintable(QStringLiteral("«Laptop» reads «%1»").arg(role_value(backups, laptop, "statusText").toString())));
+    const QStringList reasons = role_value(backups, laptop, "pendingReasonsText").toString().split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    CHECK(4332, !reasons.isEmpty(), "«Laptop» has a reason to wait");
+    for (const QString& reason : reasons) {
+        CHECK(4333, has_visible_text(content, reason),
+            qPrintable(QStringLiteral("(a) the reason «%1» of «Laptop» is no line on its card").arg(reason)));
+    }
+    const QString unavailable = role_value(backups, photos, "availabilityReason").toString();
+    CHECK(4334, !role_value(backups, photos, "available").toBool() && !unavailable.isEmpty(),
+        "«Photos» cannot start and has a reason");
+    // The card of «Photos» says the reason once: as a reason to wait, not again below it.
+    const QString photos_waits = role_value(backups, photos, "pendingReasonsText").toString();
+    CHECK(4335, photos_waits.contains(unavailable, Qt::CaseInsensitive) && has_visible_text(content, photos_waits),
+        qPrintable(QStringLiteral("(a) the card of «Photos» shows «%1» as a line of text, it reads «%2»").arg(unavailable, photos_waits)));
+    CHECK(4344, shown_named(w, "cardBackUpNowReasonLabel").isEmpty(),
+        "the card of «Photos» does not repeat the reason below its reasons to wait");
+    CHECK_RC(shot(w, out_path, 4336));
+
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup_id_at(w, photos)));
+    CHECK(4337, wait_until([&] { return lookup(w, "backupDetailPage") != nullptr && !pages_moving(w); }, 5000),
+        "the detail of «Photos» opened");
+    settle(w);
+    QQuickItem* now = action_button(w, QStringLiteral("detailBackupNowAction"));
+    CHECK(4338, now != nullptr && !now->isEnabled(), "«Back Up Now» of «Photos» is disabled");
+    CHECK(4339, only_shown_text(w, "backupDetailMorePendingReasonsLabel").contains(unavailable, Qt::CaseInsensitive),
+        qPrintable(QStringLiteral("(a) the detail of «Photos» shows «%1» as a line of text, it reads «%2»")
+            .arg(unavailable, only_shown_text(w, "backupDetailMorePendingReasonsLabel"))));
+    CHECK(4345, shown_named(w, "backupDetailUnavailableReason").isEmpty(),
+        "the detail of «Photos» does not repeat the reason below its reasons to wait");
+    CHECK_RC(shot(w, step_shot(out_path, QStringLiteral("detail")), 4340));
+
+    switch_tab(w, 2);
+    QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, destination_id_at(w, 0)));
+    CHECK(4341, wait_until([&] { return !shown_named(w, "destRemoveReasonLabel").isEmpty() && !pages_moving(w); }, 5000),
+        "(a) the detail of «NAS» says why «Remove Destination…» is disabled");
+    settle(w);
+    const QString remove = only_shown_text(w, "destRemoveReasonLabel");
+    CHECK(4342, !remove.isEmpty() && has_visible_text(content, remove), "(a) the reason is a line of text");
+    return shot(w, step_shot(out_path, QStringLiteral("destination")), 4343);
+}
+
+// AC-M6-43-3: of «Home», «Laptop» and «Photos» only «Home» can start: (a) «Only 1 of 3 backups
+// can start now.» stands by «Back Up All Now»; (b) after it, the banner names for each skipped
+// backup its reason and the action that fixes it.
+int start_all_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QString& out_path) {
+    CHECK(4350, listed_row(w, 3, QStringLiteral("Home")) >= 0, "the three backups are listed");
+    switch_tab(w, 0);
+    settle(w);
+    const QString hint = loc(lang, "Only 1 of 3 backups can start now.", "Nur 1 von 3 Backups können jetzt starten.");
+    CHECK(4351, only_shown_text(w, "backUpAllHintLabel") == hint,
+        qPrintable(QStringLiteral("(a) the hint by «Back Up All Now» is «%1»").arg(only_shown_text(w, "backUpAllHintLabel"))));
+    QQuickItem* all = action_button(w, QStringLiteral("backUpAllAction"));
+    QQuickItem* hint_label = shown_named(w, "backUpAllHintLabel").constFirst();
+    CHECK(4352, all != nullptr && scene_rect(hint_label).bottom() > scene_rect(all).top()
+            && scene_rect(hint_label).top() < scene_rect(all).bottom(),
+        "(a) the hint stands in the row of «Back Up All Now»");
+    CHECK(4353, shown_named(w, "startAllSkippedBanner").isEmpty(), "(a) no banner before the click");
+    QMetaObject::invokeMethod(backend, "startAllBackups");
+    CHECK(4354, wait_until([&] { return !shown_named(w, "startAllSkippedBanner").isEmpty(); }, 10000),
+        "(b) the banner «skipped» is shown");
+    settle(w);
+    const QString text = only_shown_text(w, "startAllSkippedBanner");
+    const QRegularExpression photos(loc(lang, "Photos \\([^;()]+; connect the source\\)", "Photos \\([^;()]+; Quelle anschliessen\\)"));
+    const QRegularExpression laptop(loc(lang, "Laptop \\([^;()]+; start it with ‘Back Up Now’ on its card\\)",
+        "Laptop \\([^;()]+; auf der Karte mit «Jetzt sichern» starten\\)"));
+    CHECK(4355, photos.match(text).hasMatch(),
+        qPrintable(QStringLiteral("(b) the banner «%1» names no reason and fix for «Photos»").arg(text)));
+    CHECK(4356, laptop.match(text).hasMatch(),
+        qPrintable(QStringLiteral("(b) the banner «%1» names no reason and fix for «Laptop»").arg(text)));
+    QQuickItem* banner = shown_named(w, "startAllSkippedBanner").constFirst();
+    CHECK(4358, wait_until([&] { return banner->opacity() >= 1.0; }, 3000), "the banner faded in");
+    return shot(w, out_path, 4357);
+}
+
 } // namespace
 
 void run_header_scene(QQuickWindow* window, QObject* backend, const QString& scene,
@@ -539,6 +748,10 @@ void run_header_scene(QQuickWindow* window, QObject* backend, const QString& sce
         { "m6-header-narrow", narrow_scene },
         { "m6-header-backup-now", backup_now_scene },
         { "m6-header-browse", browse_scene },
+        { "m6-overview-last-safe", last_safe_scene },
+        { "m6-overview-manual-hint", manual_hint_scene },
+        { "m6-overview-reasons", reasons_scene },
+        { "m6-overview-start-all", start_all_scene },
     };
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {

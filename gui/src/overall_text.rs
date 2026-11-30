@@ -5,20 +5,46 @@
 //! locale from the language-independent DTO codes via the shared mapping in
 //! `kestic_i18n::messages`; the DTOs carry no daemon-language texts.
 
-use crate::i18n::{i18np, tr};
-use kestic_daemon::dbus_api::{BackupAvailabilityDto, DaemonStateDto, blocking_message};
+use crate::i18n::{i18n, i18np, tr};
+use crate::time_texts::{daemon_now, format_day_time};
+use kestic_daemon::dbus_api::{
+    BackupAvailabilityDto, BackupSummaryDto, DaemonStateDto, blocking_message,
+};
 use kestic_i18n::codes::PendingReasonCode;
-use kestic_i18n::messages::{maintenance_running_message, overall_headline as headline_message};
+use kestic_i18n::messages::{
+    all_backed_up_message, maintenance_running_message, overall_headline as headline_message,
+};
 
 /// Headline for the status card (priority order of the overall status, `kestic_i18n::messages::overall_headline`).
 pub fn overall_headline(state: &DaemonStateDto) -> String {
     let o = &state.overall;
     let active = o.active_run_info();
-    tr(&headline_message(
+    let message = headline_message(
         &o.counts(state.backups.len()),
         active.as_ref(),
         blocking_message(state.blocking.as_ref(), &state.restic_status),
-    ))
+    );
+    if message == all_backed_up_message()
+        && let Some(text) = all_backed_up_headline(&state.backups, daemon_now(state))
+    {
+        return text;
+    }
+    tr(&message)
+}
+
+/// «All data backed up · last today 12:00»: the headline when every backup is backed up, with
+/// the oldest of their last successes; `None` while a backup has no last success.
+pub fn all_backed_up_headline(
+    backups: &[BackupSummaryDto],
+    now: time::OffsetDateTime,
+) -> Option<String> {
+    let mut oldest: Option<i64> = None;
+    for b in backups {
+        let ts = b.last_success_at_unix?;
+        oldest = Some(oldest.map_or(ts, |o| o.min(ts)));
+    }
+    let oldest = time::OffsetDateTime::from_unix_timestamp(oldest?).ok()?;
+    Some(i18n("All data backed up · last %1").subs(&[&format_day_time(oldest, now)]))
 }
 
 /// Subtitle while a run is active next to failed/overdue backups.
@@ -77,6 +103,10 @@ pub fn localized_availability_reason(avail: &BackupAvailabilityDto) -> String {
         .blocked_reason
         .map_or_default(|reason| tr(&reason.message(avail.source_status)))
 }
+
+#[cfg(test)]
+#[path = "overall_text_tests.rs"]
+mod s43_tests;
 
 #[cfg(test)]
 mod tests {

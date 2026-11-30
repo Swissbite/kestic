@@ -105,7 +105,7 @@ Strukturierte DTOs werden als UTF-8-JSON übergeben (mit festem Schema in `kesti
 | `UnlockDestination` | `(destination_id: s) -> u` (Anzahl entfernter Locks) | Prüft veraltete lokale Locks (`hostname` + tote PID) und führt nur dann `restic unlock` aus (`P16`) | FR-19, P16, M3-S06 |
 | `PreviewDestinationMaintenance` | `(destination_id: s) -> s` (`PrunePreviewSummary`-JSON) | Führt `restic prune --dry-run --no-lock` vor Aktivierung/Änderung des Aufräum-Zeitplans aus | NFR-08, P10, P41, M3-S05 |
 | `UpdateDestinationMaintenance` | `(destination_id: s, maintenance_json: s) -> ()` | Validiert `MaintenanceSchedule` in `core` und speichert es in `config.toml` | FR-45, FR-11, P15, M3-S14 |
-| `UpdateSettings` | `(default_overdue_threshold: u, notifications_json: s) -> ()` | Aktualisiert globale Überfälligkeits-Schwelle und F3-Benachrichtigungs-Toggles in `config.toml` | F3, §9.6, M3-S08 |
+| `UpdateSettings` | `(default_overdue_threshold: u, manual_only_hint_days: u, notifications_json: s) -> ()` | Aktualisiert globale Überfälligkeits-Schwelle, Schwelle «Nur manuell: Hinweis nach» (Tage, ≥ 1) und F3-Benachrichtigungs-Toggles in `config.toml` | F3, §9.6, M3-S08, M6-S43 |
 | `ListKnownNetworks` | `() -> s` (`Vec<String>`-JSON) | Liest bekannte Netzwerkverbindungen aus `org.freedesktop.NetworkManager.Settings` für die Laufbedingungen | FR-13, M3-S14 |
 
 Noch nicht im Interface (die Zeile gehört in die Tabelle, sobald die Methode umgesetzt ist; `AC-M4-00-1 (c)` vergleicht die Tabelle mit dem Code):

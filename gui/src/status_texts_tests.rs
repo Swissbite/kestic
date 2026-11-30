@@ -116,7 +116,7 @@ const NOW: OffsetDateTime = datetime!(2026-12-01 13:00:00 UTC);
 #[test]
 fn ac_m6_42_2_a_overdue_card_names_last_success() {
     let summary = overdue_summary(&sample_backup(), None, Some(NOW - time::Duration::days(3)));
-    let (text, icon, _) = format_backup_status(&summary, None, NOW);
+    let (text, icon, _) = format_backup_status(&summary, None, NOW, 7);
     assert_eq!(text, "Overdue (3 missed) · Last successful: 3 days ago");
     assert_eq!(icon, "alarm-symbolic");
 }
@@ -125,7 +125,7 @@ fn ac_m6_42_2_a_overdue_card_names_last_success() {
 #[test]
 fn ac_m6_42_2_b_overdue_card_without_success() {
     let summary = overdue_summary(&sample_backup(), None, None);
-    let (text, _, _) = format_backup_status(&summary, None, NOW);
+    let (text, _, _) = format_backup_status(&summary, None, NOW, 7);
     assert_eq!(text, "Overdue (3 missed) · Never backed up successfully");
 }
 
@@ -138,7 +138,85 @@ fn ac_m6_42_2_failed_overdue_card_keeps_the_failed_line() {
     let mut failed = Run::new_backup(&clock, &backup).expect("run");
     failed.status = RunStatus::Error;
     let summary = overdue_summary(&backup, Some(&failed), Some(NOW - time::Duration::days(3)));
-    let (text, icon, _) = format_backup_status(&summary, None, NOW);
+    let (text, icon, _) = format_backup_status(&summary, None, NOW, 7);
     assert!(text.starts_with("Failed: "), "{text}");
     assert_eq!(icon, "state-error");
+}
+
+/// A manual-only `backup` whose newest run succeeded `days_ago` days before [`NOW`].
+fn manual_only_summary(days_ago: i64) -> BackupSummaryDto {
+    let mut backup = sample_backup();
+    backup.schedule = Schedule::ManualOnly;
+    let finished = NOW - time::Duration::days(days_ago);
+    let clock = kestic_core::clock::FakeClock::new(finished - time::Duration::minutes(1));
+    let mut run = Run::new_backup(&clock, &backup).expect("run");
+    run.status = RunStatus::Ok;
+    run.finished_at = Some(finished);
+    let mut summary = overdue_summary(&backup, Some(&run), Some(finished));
+    summary.is_overdue = false;
+    summary.missed_slots_count = 0;
+    summary
+}
+
+/// AC-M6-43-2 (a): a manual-only backup last backed up 10 days ago reads «Not backed up for 10
+/// days», neutral, once the threshold of 7 days has passed; below it the card keeps its line.
+#[test]
+fn ac_m6_43_2_manual_only_hint_after_threshold() {
+    let (text, icon, color) = format_backup_status(&manual_only_summary(10), None, NOW, 7);
+    assert_eq!(text, "Not backed up for 10 days", "(a) text");
+    assert_eq!(icon, "state-information", "(a) neutral icon");
+    assert_eq!(color, "text", "(a) neutral colour, not negative");
+    let (one_day, _, _) = format_backup_status(&manual_only_summary(1), None, NOW, 1);
+    assert_eq!(one_day, "Not backed up for 1 day", "(a) singular");
+    let (recent, _, _) = format_backup_status(&manual_only_summary(6), None, NOW, 7);
+    assert_eq!(
+        recent, "Backed up · 6 days ago",
+        "below the threshold the card keeps its line"
+    );
+}
+
+/// AC-M6-43-5 (c): the card uses the configured threshold: 3 days hint after 3 days.
+#[test]
+fn ac_m6_43_5_card_uses_threshold() {
+    let (text, _, _) = format_backup_status(&manual_only_summary(3), None, NOW, 3);
+    assert_eq!(text, "Not backed up for 3 days", "(c) threshold 3");
+    let (text, _, _) = format_backup_status(&manual_only_summary(3), None, NOW, 7);
+    assert_eq!(text, "Backed up · 3 days ago", "(c) threshold 7");
+}
+
+/// AC-M6-43-3 (b): the summary of «Back Up All Now» names each skipped backup with its reason
+/// and the action that fixes it.
+#[test]
+fn ac_m6_43_3_start_all_summary_names_reason_and_fix() {
+    use kestic_daemon::dbus_api::{SkippedBackupDto, StartAllResultDto};
+    use kestic_i18n::codes::SkipReason;
+    let res = StartAllResultDto {
+        started_run_ids: Vec::new(),
+        skipped: vec![
+            SkippedBackupDto {
+                backup_id: "b1".to_string(),
+                backup_name: "Photos".to_string(),
+                reason: SkipReason::SourceUnavailable,
+                error_kind: None,
+                error_detail: None,
+            },
+            SkippedBackupDto {
+                backup_id: "b2".to_string(),
+                backup_name: "Mail".to_string(),
+                reason: SkipReason::Error,
+                error_kind: Some(ErrorKind::SecretStoreLocked),
+                error_detail: None,
+            },
+        ],
+        queued_backup_ids: Vec::new(),
+    };
+    let text = localized_start_all_summary(&res).expect("summary");
+    assert!(
+        text.contains("Photos (Source unavailable; connect the source)"),
+        "source unavailable: reason and fix: {text}"
+    );
+    assert!(
+        text.contains("; choose ‘Unlock…’)"),
+        "password store locked: fix: {text}"
+    );
 }

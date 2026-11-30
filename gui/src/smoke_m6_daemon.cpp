@@ -343,7 +343,7 @@ void run_slow_edits_scene(QQuickWindow* window, QObject* backend,
             ok = requests_at_once(72, "updateSettings", [&]() {
                 int request = 0;
                 QMetaObject::invokeMethod(backend, "updateSettings", Q_RETURN_ARG(int, request),
-                    Q_ARG(int, 5), Q_ARG(bool, true), Q_ARG(bool, true), Q_ARG(bool, true),
+                    Q_ARG(int, 5), Q_ARG(int, 7), Q_ARG(bool, true), Q_ARG(bool, true), Q_ARG(bool, true),
                     Q_ARG(bool, true), Q_ARG(bool, false));
                 return request;
             });
@@ -1252,7 +1252,7 @@ void run_m6_smoke_scenario(
         fn(window, backend, warnings, out_path, lang, since_load_ms);
     } else if (scen.startsWith(QLatin1String("m6-keys-"))) {
         run_keys_scene(window, backend, scen, warnings, out_path, lang);
-    } else if (scen.startsWith(QLatin1String("m6-header-"))) {
+    } else if (scen.startsWith(QLatin1String("m6-header-")) || scen.startsWith(QLatin1String("m6-overview-"))) {
         run_header_scene(window, backend, scen, warnings, out_path, lang);
     } else if (scen.startsWith(QLatin1String("m6-a11y-"))) {
         run_a11y_scene(window, backend, scen, warnings, out_path, lang);

@@ -221,7 +221,7 @@ int scenario_exit12_and_override(const Ctx& c) {
     QAbstractItemModel* bm = model_named(w, "backupsModel");
     const QString code_text = role_value(bm, 1, "pendingPrimaryCode").toString();
     CHECK_EQ(3220, code_text, QStringLiteral("on_battery"), "pending code of battery backup");
-    CHECK(3221, !role_value(bm, 1, "pendingReasonsTooltip").toString().isEmpty(), "pending reasons tooltip must not be empty");
+    CHECK(3221, !role_value(bm, 1, "pendingReasonsText").toString().isEmpty(), "pending reasons tooltip must not be empty");
     QQuickItem* run_btn = action_button(w, QStringLiteral("detailBackupNowAction"));
     CHECK3(3222, run_btn, run_btn->isVisible(), run_btn->isEnabled(), "Back Up Now must be enabled to allow override");
     CHECK(3223, click_ui_item(w, run_btn, "Back Up Now (on battery)"), "failed to click Back Up Now");

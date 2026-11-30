@@ -660,9 +660,16 @@ impl KesticDbusV1Service {
         &self,
         default_overdue_threshold: u32,
         notifications_json: &str,
+        manual_only_hint_days: u32,
     ) -> Result<(), KesticDbusError> {
-        self.mutate_unit(|core| core.update_settings(default_overdue_threshold, notifications_json))
-            .await
+        self.mutate_unit(|core| {
+            core.update_settings(
+                default_overdue_threshold,
+                notifications_json,
+                manual_only_hint_days,
+            )
+        })
+        .await
     }
 
     #[zbus(name = "ListKnownNetworks")]

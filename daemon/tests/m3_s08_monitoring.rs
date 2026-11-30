@@ -212,6 +212,7 @@ fn ac_m3_08_2_disabled_warning_notification_still_shows_warning_in_history_and_t
                 client
                     .update_settings(
                         2,
+                        7,
                         &NotificationSettings {
                             on_warning: false,
                             ..Default::default()

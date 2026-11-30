@@ -9,6 +9,7 @@ use crate::summary_texts::{
     format_last_success, format_pause_line, format_relative_time, format_slot_timestamp,
 };
 use crate::ui_texts::GuiText;
+use kestic_core::manual_hint::manual_only_unsaved_days;
 use kestic_core::model::{Run, RunKind, RunStatus, Schedule};
 use kestic_daemon::dbus_api::{
     ActiveRunProgressDto, BackupAvailabilityDto, BackupSummaryDto, DestinationSummaryDto,
@@ -81,10 +82,13 @@ fn unavailable_status(
     (reason_line, "chronometer".to_string(), "text".to_string())
 }
 
+/// Status line, icon and colour of a backup card; `manual_only_hint_days` is the setting
+/// «Manual only: hint after».
 pub fn format_backup_status(
     summary: &BackupSummaryDto,
     active_progress: Option<&ActiveRunProgressDto>,
     now: OffsetDateTime,
+    manual_only_hint_days: u32,
 ) -> (String, String, String) {
     if summary.active_run.is_some() {
         let text = match active_progress {
@@ -135,6 +139,24 @@ pub fn format_backup_status(
 
     if !summary.availability.available {
         return unavailable_status(&summary.backup.schedule, &summary.availability);
+    }
+
+    let last_success = summary
+        .last_success_at_unix
+        .and_then(|ts| OffsetDateTime::from_unix_timestamp(ts).ok());
+    if let Some(days) = manual_only_unsaved_days(
+        &summary.backup.schedule,
+        last_success,
+        now,
+        manual_only_hint_days,
+    ) {
+        let text = i18np(
+            "Not backed up for %1 day",
+            "Not backed up for %1 days",
+            days,
+            &[],
+        );
+        return (text, "state-information".to_string(), "text".to_string());
     }
 
     if let Some(run) = &summary.last_run {
@@ -313,7 +335,14 @@ pub fn localized_start_all_summary(res: &StartAllResultDto) -> Option<String> {
     let details: Vec<String> = res
         .skipped
         .iter()
-        .map(|s| format!("{} ({})", s.backup_name, localized_skip_reason(s)))
+        .map(|s| {
+            format!(
+                "{} ({}; {})",
+                s.backup_name,
+                localized_skip_reason(s),
+                tr(&s.reason.fix_message(s.error_kind))
+            )
+        })
         .collect();
     let details = details.join(", ");
     if skipped == 0 {

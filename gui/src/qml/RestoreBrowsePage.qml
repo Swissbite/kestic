@@ -325,7 +325,7 @@ Kirigami.ScrollablePage {
                                     font.bold: crumb.isCurrent
                                     activeFocusOnTab: true
                                     Accessible.name: label
-                                    Controls.ToolTip.visible: crumb.index === 0 && hovered
+                                    Controls.ToolTip.visible: crumb.index === 0 && (hovered || visualFocus)
                                     Controls.ToolTip.text: label
                                     // Folder names from the snapshot are shown literally, never as rich text.
                                     contentItem: RowLayout {
@@ -471,7 +471,7 @@ Kirigami.ScrollablePage {
                         && browseListView.count > 0
                     checkState: snapshotBrowseModel.header_check_state
                     Accessible.name: i18n("Select All")
-                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.visible: hovered || visualFocus
                     Controls.ToolTip.text: i18n("Select All")
                     onClicked: {
                         snapshotBrowseModel.toggleAll();

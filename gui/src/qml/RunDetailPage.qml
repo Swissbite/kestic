@@ -424,7 +424,7 @@ Kirigami.ScrollablePage {
                         // Ctrl+F reaches it through the window (WindowShortcuts.qml), which also gives its hint.
                         focusSequences: []
                         Controls.ToolTip.text: rootWindow.findShortcutText
-                        Controls.ToolTip.visible: text.length === 0 && hovered
+                        Controls.ToolTip.visible: text.length === 0 && (hovered || activeFocus)
                         onTextChanged: runLogsModel.setFilter(page.logLevelFilter(), text)
                     }
 

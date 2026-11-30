@@ -441,12 +441,17 @@ impl KesticClient {
     pub fn update_settings(
         &self,
         default_overdue_threshold: u32,
+        manual_only_hint_days: u32,
         notifications: &NotificationSettings,
     ) -> zbus::Result<()> {
         let json = to_failure_arg("notifications", notifications)?;
         self.with_proxy(async |p| {
-            p.update_settings(default_overdue_threshold, json.as_str())
-                .await
+            p.update_settings(
+                default_overdue_threshold,
+                json.as_str(),
+                manual_only_hint_days,
+            )
+            .await
         })
     }
 

@@ -48,6 +48,20 @@ pub fn format_day_group(ts: OffsetDateTime, now: OffsetDateTime) -> String {
     iso_date(date)
 }
 
+/// «today 12:00», «yesterday 12:00» or the date with the time, all local.
+pub fn format_day_time(ts: OffsetDateTime, now: OffsetDateTime) -> String {
+    let date = to_local(ts).date();
+    let today = to_local(now).date();
+    let time = format_time_short(ts);
+    if date == today {
+        return i18n("today %1").subs(&[&time]);
+    }
+    if today.previous_day() == Some(date) {
+        return i18n("yesterday %1").subs(&[&time]);
+    }
+    format_datetime_display(ts)
+}
+
 pub fn format_time_short(ts: OffsetDateTime) -> String {
     let local = to_local(ts);
     format!("{:02}:{:02}", local.hour(), local.minute())

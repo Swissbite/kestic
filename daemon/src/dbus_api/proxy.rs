@@ -107,6 +107,7 @@ pub trait Kestic1 {
         &self,
         default_overdue_threshold: u32,
         notifications_json: &str,
+        manual_only_hint_days: u32,
     ) -> zbus::Result<()>;
     fn list_known_networks(&self) -> zbus::Result<String>;
     fn list_destination_types(&self) -> zbus::Result<String>;

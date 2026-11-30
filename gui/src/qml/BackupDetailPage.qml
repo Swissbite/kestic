@@ -284,41 +284,39 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
 
-            Item {
+            RowLayout {
+                id: detailStatusRow
                 Layout.fillWidth: true
-                implicitHeight: detailStatusRow.implicitHeight
+                spacing: Kirigami.Units.smallSpacing
 
-                RowLayout {
-                    id: detailStatusRow
-                    anchors.fill: parent
-                    spacing: Kirigami.Units.smallSpacing
-
-                    Kirigami.Icon {
-                        source: currentData ? currentData.statusIcon : "state-information"
-                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                    }
-
-                    Controls.Label {
-                        objectName: "backupDetailStatusLine"
-                        text: page.focusDescription
-                        color: Kirigami.Theme.textColor
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
+                Kirigami.Icon {
+                    source: currentData ? currentData.statusIcon : "state-information"
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 }
 
-                MouseArea {
-                    id: detailStatusHoverArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    acceptedButtons: Qt.NoButton
+                Controls.Label {
+                    objectName: "backupDetailStatusLine"
+                    text: page.focusDescription
+                    color: Kirigami.Theme.textColor
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
                 }
+            }
 
-                Controls.ToolTip.visible: detailStatusHoverArea.containsMouse
-                    && currentData !== null
-                    && currentData.pendingReasonsTooltip !== ""
-                Controls.ToolTip.text: currentData ? currentData.pendingReasonsTooltip : ""
+            // The further reasons why the backup waits, below the first one in the status line.
+            Controls.Label {
+                objectName: "backupDetailMorePendingReasonsLabel"
+                readonly property string reasons: currentData
+                    ? currentData.pendingReasonsText.split("\n")
+                        .filter(function(line) { return line !== "" && line !== currentData.statusText; })
+                        .join("\n")
+                    : ""
+                visible: currentData !== null && !currentData.isRunning && reasons !== ""
+                text: reasons
+                opacity: 0.8
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
             }
 
             Controls.Label {
@@ -344,7 +342,11 @@ Kirigami.ScrollablePage {
             Controls.Label {
                 id: backupDetailUnavailableReason
                 objectName: "backupDetailUnavailableReason"
-                visible: currentData !== null && !currentData.isRunning && !currentData.available && currentData.availabilityReason !== ""
+                // Unless the status line or the reasons to wait say so already.
+                visible: currentData !== null && !currentData.isRunning && !currentData.available
+                    && currentData.availabilityReason !== ""
+                    && (currentData.statusText + "\n" + currentData.pendingReasonsText).toLowerCase()
+                        .indexOf(currentData.availabilityReason.toLowerCase()) < 0
                 text: currentData ? currentData.availabilityReason : ""
                 opacity: 0.85
                 wrapMode: Text.WordWrap

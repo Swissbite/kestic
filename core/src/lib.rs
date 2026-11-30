@@ -24,6 +24,7 @@ pub mod known_hosts;
 pub mod local_path;
 pub mod maintenance;
 pub mod maintenance_form;
+pub mod manual_hint;
 pub mod migrations;
 pub mod model;
 pub mod mount;
