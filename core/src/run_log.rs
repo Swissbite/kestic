@@ -28,6 +28,12 @@ pub fn timed_line(at: OffsetDateTime, text: &str) -> String {
     }
 }
 
+/// A failure Kestic writes into the log of a run itself, with the time `at`: it begins with
+/// «Error: », so the log view shows it as an error.
+pub fn kestic_error_line(at: OffsetDateTime, message: &str) -> String {
+    timed_line(at, &format!("Error: {message}"))
+}
+
 /// The time a log line was read, when it carries one, and the line without it.
 pub fn split_timed_line(line: &str) -> (Option<OffsetDateTime>, &str) {
     if let Some((stamp, text)) = line.split_once('\t')
@@ -159,7 +165,12 @@ pub struct LogEntry {
 /// line. Empty lines are left out.
 pub fn read_log(lines: &[String]) -> Vec<LogEntry> {
     let mut entries: Vec<LogEntry> = Vec::new();
-    let mut scan_finished = false;
+    let mut state = ReadState {
+        scan_finished: false,
+        restore: lines
+            .iter()
+            .any(|line| is_restore_line(split_timed_line(line).1)),
+    };
     // Phase key and index of the last progress entry.
     let mut last_progress: Option<(String, usize)> = None;
     for line in lines {
@@ -167,7 +178,7 @@ pub fn read_log(lines: &[String]) -> Vec<LogEntry> {
         if text.trim().is_empty() {
             continue;
         }
-        let mut entry = read_line(text, &mut scan_finished);
+        let mut entry = read_line(text, &mut state);
         entry.at = at;
         if let Some(key) = progress_key(&entry.message) {
             if let Some((last_key, index)) = &last_progress
@@ -212,11 +223,11 @@ fn entry(raw: &str, severity: LogSeverity, message: LogMessage) -> LogEntry {
     }
 }
 
-fn read_line(raw: &str, scan_finished: &mut bool) -> LogEntry {
+fn read_line(raw: &str, state: &mut ReadState) -> LogEntry {
     let trimmed = raw.trim();
     if trimmed.starts_with('{') || trimmed.starts_with('[') {
         match serde_json::from_str::<Value>(trimmed) {
-            Ok(Value::Object(map)) => return read_message(raw, &map, scan_finished),
+            Ok(Value::Object(map)) => return read_message(raw, &map, state),
             Ok(Value::Array(groups)) => {
                 if let Some(message) = retention(&groups) {
                     return entry(raw, LogSeverity::Info, message);
@@ -292,12 +303,12 @@ fn retention(groups: &[Value]) -> Option<LogMessage> {
 
 type JsonMap = serde_json::Map<String, Value>;
 
-fn read_message(raw: &str, map: &JsonMap, scan_finished: &mut bool) -> LogEntry {
+fn read_message(raw: &str, map: &JsonMap, state: &mut ReadState) -> LogEntry {
     let message_type = map.get("message_type").and_then(Value::as_str);
     match message_type {
-        Some("status") => status(raw, map, scan_finished),
+        Some("status") => status(raw, map, state),
         Some("verbose_status") => entry(raw, LogSeverity::Info, verbose_status(map)),
-        Some("summary") => summary(raw, map),
+        Some("summary") => summary(raw, map, state.restore),
         Some("error") => {
             let message = map
                 .get("error")
@@ -372,18 +383,51 @@ struct RawStatus {
     bytes_restored: Option<u64>,
 }
 
+/// What reading the lines before a line found out.
+struct ReadState {
+    /// A backup has finished looking for files.
+    scan_finished: bool,
+    /// The log is the log of a restore.
+    restore: bool,
+}
+
+/// Fields only the messages of `restore --json` carry. restic leaves out a count that is zero,
+/// so a single `status` line of a restore need not have any of them; one line of the log is
+/// enough to tell a restore from a backup.
+const RESTORE_FIELDS: [&str; 5] = [
+    "files_restored",
+    "bytes_restored",
+    "files_skipped",
+    "bytes_skipped",
+    "files_deleted",
+];
+
+/// Whether `line` is a message only a restore writes.
+fn is_restore_line(line: &str) -> bool {
+    let trimmed = line.trim();
+    if !trimmed.starts_with('{') {
+        return false;
+    }
+    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(trimmed) else {
+        return false;
+    };
+    let message_type = map.get("message_type").and_then(Value::as_str);
+    matches!(message_type, Some("status" | "summary"))
+        && RESTORE_FIELDS.iter().any(|field| map.contains_key(*field))
+}
+
 /// A `status` message. A backup is scanning until restic sends `seconds_remaining` for the
-/// first time, like the progress of a running backup; a message with restored files belongs
-/// to a restore.
-fn status(raw: &str, map: &JsonMap, scan_finished: &mut bool) -> LogEntry {
+/// first time, like the progress of a running backup; every `status` of a restore's log is
+/// restore progress.
+fn status(raw: &str, map: &JsonMap, state: &mut ReadState) -> LogEntry {
     let status: RawStatus = serde_json::from_value(Value::Object(map.clone())).unwrap_or_default();
-    let restore = status.files_restored.is_some() || status.bytes_restored.is_some();
+    let restore = state.restore;
     if status.seconds_remaining.is_some_and(|s| s > 0) {
-        *scan_finished = true;
+        state.scan_finished = true;
     }
     let phase = if restore {
         ProgressPhase::Restoring
-    } else if *scan_finished {
+    } else if state.scan_finished {
         ProgressPhase::BackingUp
     } else {
         ProgressPhase::Scanning
@@ -434,8 +478,9 @@ fn verbose_status(map: &JsonMap) -> LogMessage {
     }
 }
 
-/// A `summary` message: which command wrote it shows in its fields.
-fn summary(raw: &str, map: &JsonMap) -> LogEntry {
+/// A `summary` message: which command wrote it shows in its fields, or, for a restore that
+/// restored nothing (restic leaves out the zero counts), that the log is a restore's.
+fn summary(raw: &str, map: &JsonMap, restore: bool) -> LogEntry {
     let freed = map
         .get("bytes")
         .and_then(|b| b.get("remove_total"))
@@ -450,7 +495,7 @@ fn summary(raw: &str, map: &JsonMap) -> LogEntry {
             LogSeverity::Info
         };
         (severity, LogMessage::CheckSummary { errors })
-    } else if map.contains_key("files_restored") {
+    } else if restore || map.contains_key("files_restored") {
         elapsed = number(map, "seconds_elapsed");
         (
             LogSeverity::Info,

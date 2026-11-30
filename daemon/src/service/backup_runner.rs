@@ -43,7 +43,7 @@ use kestic_core::restic::{
     ResticStreamEvent, SECRET_KIND_REPO, Transport, redact_secrets,
 };
 use kestic_core::restic_gate::ResticBinaryGate;
-use kestic_core::run_log::timed_line;
+use kestic_core::run_log::kestic_error_line;
 use kestic_core::scheduler::{
     SystemEnvironment, UnmetPrecondition, evaluate_run_conditions, format_local_slot_hint,
     mark_backup_slot_handled, record_backup_backoff_failure,
@@ -890,7 +890,7 @@ fn run_post_backup_forget(
             record_retention(&retention, run, combined_logs);
             if let Some(err) = &retention.error {
                 let msg = redact_secrets(&err.to_string(), secret_strs);
-                combined_logs.push(timed_line(runtime.clock.now_utc(), &msg));
+                combined_logs.push(kestic_error_line(runtime.clock.now_utc(), &msg));
             }
             if retention.succeeded() {
                 *out.primary_forget_state = Some(false);
@@ -932,7 +932,7 @@ fn run_post_backup_forget(
                 *out.summary = Some(tr(&ErrorKind::RetentionPending.message(None, false)));
             }
             let msg = redact_secrets(&f_err.to_string(), secret_strs);
-            combined_logs.push(timed_line(runtime.clock.now_utc(), &msg));
+            combined_logs.push(kestic_error_line(runtime.clock.now_utc(), &msg));
         }
     }
 }

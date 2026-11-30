@@ -19,8 +19,8 @@ use kestic_core::model::{Backup, Destination, DestinationKind, Run, Source};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{ResticCommandSpec, run_restic};
 use kestic_core::run_log::{
-    FileAction, LogEntry, LogMessage, LogSeverity, ProgressPhase, read_log, split_timed_line,
-    timed_line,
+    FileAction, LogEntry, LogMessage, LogSeverity, ProgressPhase, kestic_error_line, read_log,
+    split_timed_line, timed_line,
 };
 use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
@@ -274,6 +274,64 @@ fn ac_m6_12_2_severity_from_the_structure_not_from_substrings() {
         severities[7],
         LogSeverity::Warning,
         "(a) exit code 3 is a warning, like the run"
+    );
+}
+
+/// AC-M6-12-2 (a): a failure Kestic writes into the log itself (a restic call that failed, a
+/// restore target it refused) is an error, whatever its text begins with.
+#[test]
+fn ac_m6_12_2_a_kestic_failures_are_errors() {
+    let at = datetime!(2026-11-30 10:15:02 UTC);
+    let entries = read_log(&[
+        kestic_error_line(at, "restic failed (exit 1): boom"),
+        kestic_error_line(at, "invalid restore target /x: not writable"),
+    ]);
+    let severities: Vec<LogSeverity> = entries.iter().map(|e| e.severity).collect();
+    assert_eq!(
+        severities,
+        vec![LogSeverity::Error, LogSeverity::Error],
+        "(a) Kestic's own failure lines are errors"
+    );
+    assert_eq!(
+        entries[0].at,
+        Some(at),
+        "(a) with the time they were written"
+    );
+}
+
+/// AC-M6-12-1 (a), AC-M6-12-5 (b): restic leaves the zero counts out of the messages of a
+/// restore, so a `status` without restored files, or a `summary` of a restore that restored
+/// nothing, is still read as the restore's when another line of the log shows it is a restore.
+#[test]
+fn ac_m6_12_1_a_restore_lines_without_restored_counts() {
+    let entries = read_log(&lines(&[
+        r#"{"message_type":"status","percent_done":0,"total_files":1,"total_bytes":60000000}"#,
+        r#"{"message_type":"status","percent_done":1,"total_files":1,"files_skipped":300,"bytes_skipped":60000000}"#,
+        r#"{"message_type":"summary","seconds_elapsed":1,"total_files":300,"files_skipped":300,"total_bytes":60000000,"bytes_skipped":60000000}"#,
+    ]));
+    assert_eq!(entries.len(), 2, "(5b) one progress row and the summary");
+    assert!(
+        matches!(
+            entries[0].message,
+            LogMessage::Progress {
+                phase: ProgressPhase::Restoring,
+                ..
+            }
+        ),
+        "(1a) restore progress, not a backup scan: {:?}",
+        entries[0].message
+    );
+    assert!(
+        matches!(
+            entries[1].message,
+            LogMessage::RestoreSummary {
+                files_restored: 0,
+                total_files: 300,
+                ..
+            }
+        ),
+        "(1a) the summary of a restore that restored nothing: {:?}",
+        entries[1].message
     );
 }
 

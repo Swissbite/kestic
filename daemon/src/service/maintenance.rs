@@ -39,7 +39,7 @@ use kestic_core::mount::{MountInspector, SourceCheckResult, current_home_dir};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{CancelHandle, ResticRuntime, redact_secrets};
 use kestic_core::restic_gate::ResticBinaryGate;
-use kestic_core::run_log::timed_line;
+use kestic_core::run_log::kestic_error_line;
 use kestic_core::scheduler::{
     evaluate_run_conditions, mark_maintenance_slot_handled, record_maintenance_backoff_failure,
 };
@@ -457,7 +457,8 @@ fn run_maintenance_operations(
                     out.last_exit = 1;
                     let msg = redact_secrets(&run_error_detail(err), secret_strs);
                     out.failure_detail = Some(msg.clone());
-                    out.combined_logs.push(timed_line(clock.now_utc(), &msg));
+                    out.combined_logs
+                        .push(kestic_error_line(clock.now_utc(), &msg));
                 }
                 if retention.succeeded() {
                     out.cleared_ids.push(b.id.clone());
@@ -479,7 +480,8 @@ fn run_maintenance_operations(
                 out.last_exit = 1;
                 let msg = redact_secrets(&run_error_detail(&err), secret_strs);
                 out.failure_detail = Some(msg.clone());
-                out.combined_logs.push(timed_line(clock.now_utc(), &msg));
+                out.combined_logs
+                    .push(kestic_error_line(clock.now_utc(), &msg));
             }
         }
     }
@@ -553,7 +555,7 @@ fn run_single_maintenance_step(
                 let msg = redact_secrets(&run_error_detail(&err), input.secret_strs);
                 out.failure_detail = Some(msg.clone());
                 out.combined_logs
-                    .push(timed_line(input.clock.now_utc(), &msg));
+                    .push(kestic_error_line(input.clock.now_utc(), &msg));
             }
         }
     }

@@ -561,6 +561,8 @@ Kirigami.ScrollablePage {
                             Controls.Label {
                                 objectName: "runLogTextLabel"
                                 text: logRow.lineText
+                                // File names in a snapshot are not trusted: never read them as markup.
+                                textFormat: Text.PlainText
                                 font: Kirigami.Theme.fixedWidthFont
                                 wrapMode: Text.Wrap
                                 color: logRow.rowColor

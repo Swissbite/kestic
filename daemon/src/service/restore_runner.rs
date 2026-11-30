@@ -38,7 +38,7 @@ use kestic_core::restore_target::{
     PREVIEW_MAX_AGE, TargetCheck, check_target, create_restore_folder, lies_inside,
     preview_required, remove_empty_folders,
 };
-use kestic_core::run_log::{split_timed_line, timed_line};
+use kestic_core::run_log::{kestic_error_line, split_timed_line};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::transfer_speed::TransferSpeed;
 use kestic_i18n::codes::{
@@ -971,7 +971,10 @@ fn record_outcome(
             run.restore = Some(stats);
             run.summary_message = Some(redact_secrets(&text, secrets));
             let now = shared.lock_unpoisoned().clock.now_utc();
-            let mut lines = vec![timed_line(now, &redact_secrets(&err.to_string(), secrets))];
+            let mut lines = vec![kestic_error_line(
+                now,
+                &redact_secrets(&err.to_string(), secrets),
+            )];
             lines.extend(restic_lines);
             if let BackupRunError::Destination(
                 kestic_core::destination::DestinationError::CommandFailed { exit_code, .. },
