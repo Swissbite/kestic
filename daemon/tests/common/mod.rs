@@ -301,6 +301,12 @@ pub struct CapturedNotification {
     pub desktop_entry: Option<String>,
     pub event_id: Option<String>,
     pub urgency: Option<u8>,
+    /// The `resident` hint, if sent.
+    pub resident: Option<bool>,
+    /// `expire_timeout` in milliseconds: -1 server default, 0 never.
+    pub expire_timeout: i32,
+    /// Action keys and labels, alternating as on the wire.
+    pub actions: Vec<String>,
 }
 
 /// Thread-safe store of captured `Notify` calls.
@@ -334,9 +340,9 @@ impl FakeNotificationsServer {
         _app_icon: &str,
         summary: &str,
         body: &str,
-        _actions: Vec<String>,
+        actions: Vec<String>,
         hints: &HashMap<String, OwnedVariant>,
-        _expire_timeout: i32,
+        expire_timeout: i32,
     ) -> u32 {
         let desktop_entry = hints
             .get("desktop-entry")
@@ -347,6 +353,7 @@ impl FakeNotificationsServer {
             .and_then(|v| <&str>::try_from(v).ok())
             .map(ToOwned::to_owned);
         let urgency = hints.get("urgency").and_then(|v| u8::try_from(v).ok());
+        let resident = hints.get("resident").and_then(|v| bool::try_from(v).ok());
 
         self.capture
             .calls
@@ -359,6 +366,9 @@ impl FakeNotificationsServer {
                 desktop_entry,
                 event_id,
                 urgency,
+                resident,
+                expire_timeout,
+                actions,
             });
         self.capture.counter.fetch_add(1, Ordering::SeqCst) + 1
     }
