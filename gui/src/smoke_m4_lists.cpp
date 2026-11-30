@@ -939,8 +939,8 @@ int scenario_breakpoint(const Ctx& c) {
     return shot(c, 7520);
 }
 
-// Where the Tab stop `it` lies: the header with the navigation, a page's content, or the action
-// bar of a page at the bottom of the page row.
+// Where the Tab stop `it` lies: the header with the navigation, or the header, content or
+// footer of a page («backupDetailPage header»).
 QString tab_region(QQuickWindow* w, QQuickItem* it) {
     if (!it) {
         return QStringLiteral("none");
@@ -950,11 +950,13 @@ QString tab_region(QQuickWindow* w, QQuickItem* it) {
     }
     for (QQuickItem* p = it; p; p = p->parentItem()) {
         if (p->inherits("QQuickPage")) {
-            return QStringLiteral("content");
+            for (const char* part : { "header", "footer" }) {
+                if (lies_in(it, p->property(part).value<QQuickItem*>())) {
+                    return p->objectName() + QLatin1Char(' ') + QLatin1String(part);
+                }
+            }
+            return p->objectName() + QStringLiteral(" content");
         }
-    }
-    if (lies_in(it, w->property("pageStack").value<QQuickItem*>())) {
-        return QStringLiteral("action bar");
     }
     return QStringLiteral("other: ") + describe_focus_item(it);
 }
@@ -990,23 +992,27 @@ QStringList tab_round_regions(QQuickWindow* w, int max_steps) {
     return runs;
 }
 
-/// AC-M4-01-4 (b): the Tab order follows the visible order. On «Restore» one Tab from the
-/// snapshot list reaches «Compare…» in the action bar, Shift+Tab from the backup list reaches the
-/// navigation, and a full Tab round runs navigation, content, action bar; on «Backups» the
-/// content is followed by the action bar and then the navigation.
+/// AC-M4-01-4 (b): the Tab order follows the visible order, column by column, each with the
+/// actions in its header before its content. On «Restore» Shift+Tab from the snapshot list
+/// reaches an action in the header of its column, Shift+Tab from the backup list reaches the
+/// navigation, and a full Tab round runs navigation, backup list, header and list of the
+/// snapshots; on «Backups» navigation, header and list of the backups, header and content of
+/// the detail.
 int scenario_tab_order(const Ctx& c) {
     QQuickWindow* w = c.window;
     if (int rc = open_restore_snapshots(c, 3)) {
         return rc;
     }
     CHECK(10535, tab_to(w, "restoreSnapshotListItem", 40) != nullptr, "Tab reaches the snapshot list");
-    press_tab(w);
+    press_backtab(w);
+    QObject* refresh = lookup<QObject>(w, "restoreSnapshotsRefreshAction");
     QObject* compare = lookup<QObject>(w, "restoreCompareAction");
-    CHECK(10536, compare != nullptr, "restoreCompareAction missing");
-    CHECK(10537, tab_region(w, w->activeFocusItem()) == QLatin1String("action bar"),
-        qPrintable(QStringLiteral("one Tab from the snapshot list reaches the action bar: ") + focus_name(w)));
-    CHECK(10538, w->activeFocusItem()->property("text").toString() == compare->property("text").toString(),
-        qPrintable(QStringLiteral("one Tab from the snapshot list reaches «Compare…»: ") + focus_name(w)));
+    CHECK2(10536, refresh != nullptr, compare != nullptr, "the actions of the snapshot list are missing");
+    CHECK(10537, tab_region(w, w->activeFocusItem()) == QLatin1String("restoreSnapshotsPage header"),
+        qPrintable(QStringLiteral("Shift+Tab from the snapshot list reaches the header of its column: ") + focus_name(w)));
+    QObject* reached = w->activeFocusItem()->property("action").value<QObject*>();
+    CHECK(10538, reached == refresh || reached == compare,
+        qPrintable(QStringLiteral("Shift+Tab from the snapshot list reaches an action of its header: ") + focus_name(w)));
 
     CHECK(10539, tab_to(w, "restoreBackupListItem", 40) != nullptr, "Tab reaches the backup list");
     press_backtab(w);
@@ -1014,10 +1020,11 @@ int scenario_tab_order(const Ctx& c) {
         qPrintable(QStringLiteral("Shift+Tab from the backup list reaches the navigation: ") + focus_name(w)));
 
     const QStringList round = tab_round_regions(w, 60);
-    const QStringList expected { QStringLiteral("navigation"), QStringLiteral("content"), QStringLiteral("action bar") };
+    const QStringList expected { QStringLiteral("navigation"), QStringLiteral("restorePage content"),
+        QStringLiteral("restoreSnapshotsPage header"), QStringLiteral("restoreSnapshotsPage content") };
     CHECK(7830, round == expected,
-        qPrintable(QStringLiteral("a full Tab round on «Restore» runs navigation, content, action bar: ")
-            + round.join(QStringLiteral(", "))));
+        qPrintable(QStringLiteral("a full Tab round on «Restore» runs ") + expected.join(QStringLiteral(", "))
+            + QStringLiteral(", not ") + round.join(QStringLiteral(", "))));
     CHECK(7831, save_screenshot(w, c.out_path), "screenshot failed");
 
     QObject* backups_tab = lookup<QObject>(w, "backupsTabAction");
@@ -1029,20 +1036,19 @@ int scenario_tab_order(const Ctx& c) {
             && lies_in(w->activeFocusItem(), list);
     }, 5000), qPrintable(QStringLiteral("«Backups» shows the list with the focus and the detail page: ") + focus_name(w)));
     finish_incubation(w);
-    QString before = tab_region(w, w->activeFocusItem());
-    for (int i = 0; i < 60 && tab_region(w, w->activeFocusItem()) != QLatin1String("action bar"); ++i) {
-        before = tab_region(w, w->activeFocusItem());
-        press_tab(w);
+    // The round starts on a button of the navigation, a Tab stop that stays the same item.
+    for (int i = 0; i < 10 && tab_region(w, w->activeFocusItem()) != QLatin1String("navigation"); ++i) {
+        press_backtab(w);
     }
-    CHECK(10541, tab_region(w, w->activeFocusItem()) == QLatin1String("action bar"),
-        qPrintable(QStringLiteral("Tab reaches the action bar of «Backups»: ") + focus_name(w)));
-    CHECK(10542, before == QLatin1String("content"),
-        qPrintable(QStringLiteral("on «Backups» the action bar follows the content, not ") + before));
-    for (int i = 0; i < 10 && tab_region(w, w->activeFocusItem()) == QLatin1String("action bar"); ++i) {
-        press_tab(w);
-    }
-    CHECK(10543, tab_region(w, w->activeFocusItem()) == QLatin1String("navigation"),
-        qPrintable(QStringLiteral("on «Backups» the navigation follows the action bar: ") + focus_name(w)));
+    CHECK(10542, tab_region(w, w->activeFocusItem()) == QLatin1String("navigation"),
+        qPrintable(QStringLiteral("Shift+Tab from the list of «Backups» reaches the navigation: ") + focus_name(w)));
+    const QStringList backups_round = tab_round_regions(w, 60);
+    const QStringList backups_expected { QStringLiteral("navigation"), QStringLiteral("backupsListPage header"),
+        QStringLiteral("backupsListPage content"), QStringLiteral("backupDetailPage header"),
+        QStringLiteral("backupDetailPage content") };
+    CHECK(10541, backups_round == backups_expected,
+        qPrintable(QStringLiteral("a full Tab round on «Backups» runs ") + backups_expected.join(QStringLiteral(", "))
+            + QStringLiteral(", not ") + backups_round.join(QStringLiteral(", "))));
     return 0;
 }
 

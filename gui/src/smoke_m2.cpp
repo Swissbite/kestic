@@ -42,6 +42,9 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
     SMOKE_CHECK("M2", 201, !bid.isEmpty(), "no backup found in backupsModel");
     QMetaObject::invokeMethod(window, "openBackupDetailById", Q_ARG(QVariant, bid));
     wait_until([&] { return child_item(window, "editExcludesRow") != nullptr; }, 2000);
+    // The keys go to the detail once it stands still: Kirigami enables the pages in view as
+    // they slide.
+    wait_until([&] { return !pages_moving(window); }, 2000);
     QQuickItem* excl_row = child_item(window, "editExcludesRow");
     SMOKE_CHECK("M2", 12031, excl_row, "editExcludesRow missing on BackupDetailPage");
     QMetaObject::invokeMethod(window, "focusItemInPageStack", Q_ARG(QVariant, QVariant::fromValue<QObject*>(excl_row)));
@@ -58,8 +61,11 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
     SMOKE_CHECK("M2", 12033, readonly_info, "expertRulesReadonlyInfo missing");
     SMOKE_CHECK("M2", 12034, add_btn, "addExcludeFolderButton missing");
     SMOKE_CHECK("M2", 12035, cache_cb, "excludeCachesCheckbox missing");
+    // In the narrow window Kirigami enables the new page only as it slides into view; the focus
+    // follows within a few frames.
+    wait_until([&] { return window->activeFocusItem() == add_btn; }, 1000);
     SMOKE_CHECK("M2", 12036, window->activeFocusItem() == add_btn,
-        QStringLiteral("opening BackupExcludesEditPage must focus addExcludeFolderButton immediately, focus is on %1") .arg(describe_focus_item(window->activeFocusItem())));
+        QStringLiteral("opening BackupExcludesEditPage must focus addExcludeFolderButton, focus is on %1") .arg(describe_focus_item(window->activeFocusItem())));
     SMOKE_CHECK2("M2", 203, !expert_sec->isVisible(), readonly_info->isVisible(),
         "Simple Mode must hide excludeExpertSection and show expertRulesReadonlyInfo");
     SMOKE_CHECK("M2", 204, readonly_info->property("text").toString().contains(QStringLiteral("3")),
@@ -86,12 +92,14 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
     press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupExcludesEditPage"); }, 1000);
     SMOKE_CHECK("M2", 208, !child_item(window, "backupExcludesEditPage"),
         "clean Escape did not close BackupExcludesEditPage");
+    wait_until([&] { return window->activeFocusItem() == excl_row; }, 1000);
     SMOKE_CHECK("M2", 12037, window->activeFocusItem() == excl_row,
         QStringLiteral("closing BackupExcludesEditPage with Escape did not restore focus to editExcludesRow, focus is on %1") .arg(describe_focus_item(window->activeFocusItem())));
 
     // Second cycle: pressing Return on editExcludesRow and Escape again must behave identically (no alternating columnView scroll/stack leak).
     press_until(window, Qt::Key_Return, [&] { return child_item(window, "backupExcludesEditPage") != nullptr; }, 1000);
     add_btn = child_item(window, "addExcludeFolderButton");
+    wait_until([&] { return add_btn && window->activeFocusItem() == add_btn; }, 1000);
     SMOKE_CHECK2("M2", 12038, add_btn, window->activeFocusItem() == add_btn,
         "second Return on editExcludesRow did not focus addExcludeFolderButton");
     // Verify 2-column Shift-Left invariant (in wide mode: Lv1 disabled off-screen, Lv2 + Lv3 visible at ~50% width each) and accessible breadcrumb bar.
@@ -118,6 +126,7 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
     SMOKE_CHECK2("M2", 12043, !child_item(window, "backupExcludesEditPage"), child_item(window, "backupSourceEditPage"),
         "opening BackupSourceEditPage from Lv2 did not replace BackupExcludesEditPage at depth 3");
     press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupSourceEditPage"); }, 1000);
+    wait_until([&] { return window->activeFocusItem() == excl_row; }, 1000);
     SMOKE_CHECK2("M2", 12044, !child_item(window, "backupSourceEditPage"), window->activeFocusItem() == excl_row,
         "Escape after Lv3 replacement did not close subpage or restore focus to editExcludesRow");
 
@@ -522,9 +531,9 @@ void scene_drive_unmounted_nested_and_full_config(const Scene& s) {
 
     // AC-M2-09-1: Unmounted drive backup disables Back Up Now & displays reason
     QMetaObject::invokeMethod(window, "openBackupDetailById", Q_ARG(QVariant, drive_bid));
-    wait_until([&] { return child_item(window, "backupDetailBackUpNowButton") != nullptr; }, 2000);
+    wait_until([&] { return action_button(window, QStringLiteral("detailBackupNowAction")) != nullptr; }, 2000);
     QObject* detail_act = child_object(window, "detailBackupNowAction");
-    QQuickItem* detail_btn = child_item(window, "backupDetailBackUpNowButton");
+    QQuickItem* detail_btn = action_button(window, QStringLiteral("detailBackupNowAction"));
     QQuickItem* reason_lbl = child_item(window, "backupDetailUnavailableReason");
     SMOKE_CHECK3("M2", 281, detail_act, detail_btn, reason_lbl, "BackupDetailPage controls missing for drive backup");
     SMOKE_CHECK3("M2", 282, !detail_act->property("enabled").toBool(), !detail_btn->isEnabled(), reason_lbl->isVisible(),

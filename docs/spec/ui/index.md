@@ -119,7 +119,7 @@ Das Hauptfenster ist nie Voraussetzung für einen Lauf (NFR-04). Fenster schlies
 | U1 | Navigationsziele | Übersicht (Start), Wiederherstellen, Backups, Ziele, Verlauf; Hamburger-Menü; Zustandsleiste | M1-S13 (M1 ohne «Wiederherstellen») |
 | U2 | Formulare + Abhängigkeit | `Kirigami.FormLayout`; Kirigami Addons nur `dateandtime`, `tableview`; `Depends` `qml6-module-org-kde-kirigamiaddons-datetime` und `-tableview` (>= 1.11) | [architecture.md](../architecture.md) («Native Pakete»), AC-M1-17-1 bzw. M2/M4 |
 | U3 | Einstellungen | eigenes Fenster, eine FormLayout-Seite, sofort wirksam ausser Aktionen mit Folgen (Knopf) | – |
-| U4 | Breadcrumbs | `pageStack.globalToolBar` im Breadcrumb-Stil | Spike |
+| U4 | Breadcrumbs und Seitenaktionen | eigene Breadcrumb-Zeile über den Spalten; Seitenaktionen breit in einer Kopfzeile je Spalte, schmal in der Fusszeile (`pageStack.globalToolBar` nur schmal im Breadcrumb-Stil, [struktur.md](struktur.md) §4.1) | Spike, M6-S39 |
 | U5 | Fortschrittsanzeige | FR-53 «Fortschrittsanzeige in Plasma» (MVP, M3-S12); Taskleisten-Fortschritt FR-54 (P2) | [requirements.md](../requirements.md), M3 |
 | U6 | notifyrc | `kestic.notifyrc` + Hint `desktop-entry`; Installation nach `/usr/share/knotifications6/` | M1-S11, M1-S17, AC-M1-17-1, M3-S08 |
 | U7 | Dringlichkeit | Fehler/überfällig `Normal` + persistent; nie `Critical`/`Low` | F3 |

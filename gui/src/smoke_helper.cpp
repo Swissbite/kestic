@@ -77,6 +77,22 @@ QQuickItem* find_visual_item(QQuickWindow* window, const QString& object_name) {
     return nullptr;
 }
 
+QQuickItem* action_button(QQuickWindow* window, const QString& action_name) {
+    if (!window) {
+        return nullptr;
+    }
+    QList<QQuickItem*> items;
+    collect_visual_descendants(window->contentItem(), items);
+    for (QQuickItem* it : std::as_const(items)) {
+        auto* act = it->property("action").value<QObject*>();
+        if (act && act->objectName() == action_name && it->isVisible() && it->width() > 0.0
+            && it->inherits("QQuickAbstractButton")) {
+            return it;
+        }
+    }
+    return nullptr;
+}
+
 void collect_all_qobjects(QObject* root, QList<QObject*>& out) {
     if (!root) {
         return;

@@ -166,12 +166,16 @@ ColumnLayout {
         ]
     }
 
+    // Narrow, ☰ moves into the breadcrumb row once there is one, so the window keeps one row
+    // above the page.
+    readonly property bool menuInBreadcrumb: rootWindow.narrowMode && breadcrumbToolBar.visible
+
     // Tabs (wide layout only) and, at the right end, the ☰ button of the main menu.
     RowLayout {
         id: topRow
         Layout.fillWidth: true
         spacing: 0
-        visible: !headerArea.rootWindow.inWizardLayer
+        visible: !headerArea.rootWindow.inWizardLayer && !headerArea.menuInBreadcrumb
 
         Kirigami.NavigationTabBar {
             id: topNavBar
@@ -212,6 +216,7 @@ ColumnLayout {
             position: Controls.ToolBar.Header
 
             RowLayout {
+                id: mainMenuRow
                 anchors.fill: parent
 
                 Item {
@@ -220,6 +225,7 @@ ColumnLayout {
 
                 Controls.ToolButton {
                     id: mainMenuButton
+                    parent: headerArea.menuInBreadcrumb ? narrowMenuSlot : mainMenuRow
                     objectName: "mainMenuButton"
                     icon.name: "application-menu"
                     text: i18n("Main Menu")
@@ -351,6 +357,12 @@ ColumnLayout {
 
             Item {
                 Layout.fillWidth: true
+            }
+
+            // Holds ☰ in the narrow window, apart from the crumbs that change with the pages.
+            RowLayout {
+                id: narrowMenuSlot
+                spacing: 0
             }
         }
     }

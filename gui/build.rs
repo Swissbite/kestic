@@ -40,6 +40,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke_m6_daemon.cpp",
     "src/smoke_m6_retention.cpp",
     "src/smoke_m6_keys.cpp",
+    "src/smoke_m6_header.cpp",
 ];
 
 const SMOKE_HEADERS: &[&str] = &[
@@ -136,6 +137,7 @@ fn main() {
         "src/qml/WizardPage.qml",
         "src/qml/EditorPage.qml",
         "src/qml/FocusRing.qml",
+        "src/qml/PageActionsBar.qml",
         "src/qml/KeyboardList.qml",
         "src/qml/RowIcon.qml",
         "src/qml/FieldError.qml",

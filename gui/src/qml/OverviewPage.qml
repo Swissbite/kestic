@@ -16,6 +16,20 @@ Kirigami.ScrollablePage {
     required property var appBackend
     required property var backupsModel
 
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    header: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+    }
+
+    footer: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+        atBottom: true
+    }
+
     actions: [
         Kirigami.Action {
             id: backUpAllAction

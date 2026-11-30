@@ -1185,9 +1185,9 @@ fn ac_m4_01_7_every_list_is_one_tab_stop() {
     );
 }
 
-/// AC-M4-01-4 (b): the Tab order follows the visible order: navigation, the content, the action
-/// bar at the bottom of the page, then the navigation again (scene `m4-tab-order`, «Restore»
-/// and «Backups»).
+/// AC-M4-01-4 (b): the Tab order follows the visible order: navigation, then column by column
+/// the actions in the header of the column and its content, then the navigation again (scene
+/// `m4-tab-order`, «Restore» and «Backups»).
 #[test]
 fn ac_m4_01_4_b_tab_order_follows_the_visible_order() {
     run_isolated_test(

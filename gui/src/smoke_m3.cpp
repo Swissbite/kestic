@@ -200,12 +200,13 @@ int scenario_exit12_and_override(const Ctx& c) {
 
     // Detail: (a)+(b)
     CHECK(3209, open_backup_detail(w, bid_err), "backupDetailPage of the failed backup did not open");
-    QQuickItem* inline_run = lookup(w, "backupDetailBackUpNowButton");
-    QQuickItem* inline_pwd = lookup(w, "backupDetailUpdatePasswordButton");
+    QQuickItem* detail_run = action_button(w, QStringLiteral("detailBackupNowAction"));
     QObject* anyway_act = lookup<QObject>(w, "backupDetailBackUpAnywayAction");
-    CHECK3(3210, inline_run, inline_pwd, anyway_act, "BackupDetailPage Exit 12 controls missing");
-    CHECK(3211, !inline_run->isVisible(), "detail: «Back Up Now» must be replaced");
-    CHECK(3212, inline_pwd->isVisible(), "detail: «Update Saved Password…» must be shown");
+    CHECK2(3210, detail_run, anyway_act, "BackupDetailPage Exit 12 controls missing");
+    CHECK(3211, !has_visible_text(w->contentItem(), plain_text), "detail: «Back Up Now» must be replaced");
+    CHECK_EQ(3212, detail_run->property("text").toString().remove(QLatin1Char('&')),
+        loc(c.lang, "Update Saved Password…", "Gespeichertes Passwort aktualisieren…"),
+        "detail: «Update Saved Password…» must be shown");
     CHECK(3213, anyway_act->property("visible").toBool(), "detail: «Back Up Now Anyway» must be in the ⋮ menu");
     CHECK_EQ(3214, anyway_act->property("text").toString(), anyway_text, "detail anyway action text");
 
@@ -215,7 +216,7 @@ int scenario_exit12_and_override(const Ctx& c) {
     const QString code_text = role_value(bm, 1, "pendingPrimaryCode").toString();
     CHECK_EQ(3220, code_text, QStringLiteral("on_battery"), "pending code of battery backup");
     CHECK(3221, !role_value(bm, 1, "pendingReasonsTooltip").toString().isEmpty(), "pending reasons tooltip must not be empty");
-    QQuickItem* run_btn = find_visual_item(w, QStringLiteral("backupDetailBackUpNowButton"));
+    QQuickItem* run_btn = action_button(w, QStringLiteral("detailBackupNowAction"));
     CHECK3(3222, run_btn, run_btn->isVisible(), run_btn->isEnabled(), "Back Up Now must be enabled to allow override");
     CHECK(3223, click_ui_item(w, run_btn, "Back Up Now (on battery)"), "failed to click Back Up Now");
     QObject* override_dlg = lookup<QObject>(w, "conditionOverrideDialog");

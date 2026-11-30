@@ -132,7 +132,7 @@ inline QString combo_text(QObject* combo, int index) {
         finish_incubation(window);
         return !pages_moving(window)
             && lookup(window, "backupDetailPage") != nullptr
-            && lookup(window, "backupDetailBackUpNowButton") != nullptr;
+            && action_button(window, QStringLiteral("detailBackupNowAction")) != nullptr;
     }, 3000);
 }
 
