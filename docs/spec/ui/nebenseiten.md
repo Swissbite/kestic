@@ -126,7 +126,7 @@ Nur lesen. `FormLayout` mit Abschnitten Quelle, Ziel, Ausschluss-Regeln (alle, i
 
 ### 8.13 Log (Tab im Lauf-Detail, FR-18)
 
-Monospace, Secrets bereits redacted (ab M6-S12 lesbar aufbereitete Log-Einträge statt roher restic-JSON-Zeilen, Roh-JSON optional im Expertenmodus). Werkzeugleiste: `Kirigami.SearchField`, Filter `[Alle ▾]` (Alle · Warnungen · Fehler), `[Log kopieren]`, `[Log-Datei öffnen]` (Standard-Texteditor). Während eines Laufs scrollt die Ansicht mit, bis der Benutzer nach oben scrollt. Leer: «Für diesen Lauf gibt es kein Log» (z. B. nach Ablauf der Aufbewahrung, F13).
+Monospace, Secrets bereits redacted (ab M6-S12 lesbar aufbereitete Log-Einträge statt roher restic-JSON-Zeilen, Roh-JSON optional im Expertenmodus; AC-M6-12-1, AC-M6-12-3). Werkzeugleiste: `Kirigami.SearchField`, Filter `[Alle ▾]` (Alle · Warnungen · Fehler), `[Log kopieren]`, `[Log-Datei öffnen]` (Standard-Texteditor). Während eines Laufs scrollt die Ansicht mit, bis der Benutzer nach oben scrollt. Leer: «Für diesen Lauf gibt es kein Log» (z. B. nach Ablauf der Aufbewahrung, F13).
 
 ### 8.14 Nicht zugeordnete und verwaiste Snapshots (FR-36, FR-49, P20)
 
@@ -145,4 +145,4 @@ M1 baut die Assistenten bereits in reduzierter Form, damit Struktur und Texte ni
 - **Ziel hinzufügen (M1):** Ziel-Typ (nur Lokal und REST) → Ziel-Details mit Prüfung (Felder §8.9) → Backup-Passwort (bei neuem Repo; bei «Vorhandenes verbinden» entfällt dieser Schritt). Kit (4b) kommt mit M6.
 - **Erstes Backup anlegen / Neues Backup ohne vorhandenes Ziel (M1):** Ein durchgängiger linearer Assistent ohne verschachtelten Unter-Assistenten: Quelle (§8.10) → Ziel-Typ → Ziel-Details mit Prüfung → Backup-Passwort (bei neuem Repo) → Zusammenfassung mit Ausschluss-Textfeld in restic-Syntax; Ziel und Backup werden erst beim Abschluss angelegt.
 - **Neues Backup mit vorhandenem Ziel (M1):** Quelle (§8.10) → Ziel wählen (oder «Neues Ziel hinzufügen…» auf demselben `layers`-Stapel) → Zusammenfassung mit Ausschluss-Textfeld in restic-Syntax (wie Expertenabschnitt §7.3, ohne Linter); einfacher Editor, Zeitplan und Aufbewahrung kommen mit M2/M3, bis dahin Defaults.
-- Bearbeiten in M1: Name (Umbenennen-Dialog), Quelle (§8.10), Ausschluss-Textfeld, Verbindung (§8.9 für Lokal und REST; Repo-ID-Abgleich ab M5).
+- Bearbeiten in M1: Name (Umbenennen-Dialog), Quelle (§8.10), Ausschluss-Textfeld, Verbindung (§8.9 für Lokal und REST; Repo-ID-Abgleich ab M5, AC-M5-09-1).

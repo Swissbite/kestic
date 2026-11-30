@@ -13,4 +13,4 @@ Mindestversion 0.18.0 (NFR-05). System-restic bevorzugt (im `.deb` als `Recommen
 
 ## Konsequenzen
 
-Download mit `SHA256SUMS` + PGP-Signatur und fest eingebautem Fingerprint; Release-Prüfung höchstens wöchentlich, abschaltbar (FR-51).
+Download mit `SHA256SUMS` + PGP-Signatur und fest eingebautem Fingerprint; Release-Prüfung höchstens wöchentlich, abschaltbar (FR-51, nach MVP).

@@ -15,7 +15,7 @@ Teil von [index.md](index.md) (§11–§13). Verbindlichkeit, Referenz-Datensatz
 - System-Schrift; Überschriften nur `Kirigami.Heading`; Monospace (Pfade, Befehle, Logs, Regeln, Passphrase) `Kirigami.Theme.fixedWidthFont`; Hilfetexte `Kirigami.Theme.smallFont`.
 - Abstände nach HIG-Tabelle: zusammengehörig `smallSpacing`, Gruppen `largeSpacing`, Toolbar `mediumSpacing`, Seitenrand `largeSpacing`, feste Grössen in `gridUnit`. Icons: Toolbar/Listen ohne Untertitel `iconSizes.smallMedium`, Listen mit Untertitel `iconSizes.medium`, Menüs `iconSizes.small`.
 - Animationen nur mit `Kirigami.Units.*Duration`.
-- RTL: Layouts über Anker/Qt-Layouts, Richtungs-Icons `-rtl`, Test mit `LANGUAGE=ar_AR` (Screenshot).
+- RTL: Layouts über Anker/Qt-Layouts, Richtungs-Icons `-rtl`; ein Mensch sieht die Screens mit `LANGUAGE=ar_AR` an (M6-S09, AC-M6-09-7), `just verify` erzeugt dafür keine Screenshots.
 
 ### 11.3 Icons
 
@@ -134,4 +134,4 @@ Ctrl+Q und das Fenster-Kreuz beenden die **GUI**; der Daemon läuft weiter (getr
 - Eine Liste ist ein Tab-Halt, in der ganzen App: Tab führt auf ihren aktuellen Eintrag (beim ersten Mal den ersten), Hoch/Runter, Pos1/Ende und Bild auf/ab bewegen innerhalb, Leertaste setzt ein Kästchen, Enter öffnet, der nächste Tab bzw. Umschalt+Tab verlässt die Liste; Esc bleibt «eine Ebene zurück» (AC-M4-01-7). Ausgenommen sind die Backup-Karten in «Übersicht» (ein Kartenraster, keine Liste), die Karten der Befehle eines Laufs und die Karten der Ziel-Typen; jede Karte ist ein eigener Tab-Halt. Ebenso keine Listen sind Knopfreihen und Formularzeilen (Breadcrumb, Pfadzeile, Wochentage, Filter-Chips nach Art bei Unterschieden und Vorschau, Auswahl des Cloud-Dienstes, Zeilen der Ausschluss-Regeln, Zeilen der Umgebungsvariablen, Kästchen der bekannten Netzwerke). Ein Kontextmenü öffnet beim Drücken der rechten Maustaste an der Zeigerposition und ist nie der einzige Weg zu einer Aktion (HIG).
 - Keine Information nur über Farbe (unterschiedliche Icons je Zustand, §6.2), nur im Tooltip oder nur in `showPassiveNotification`; keine gleichen Beschriftungen zweimal in einem Fenster.
 - Fortschritt mit `Accessible.role: ProgressBar` und Textwert.
-- Abnahme pro Screen (M6-S09): Tastatur-Durchlauf, Orca liest Status, Screenshot Hoher Kontrast und RTL.
+- Abnahme pro Screen (M6-S09): Tastatur-Durchlauf, Orca liest Status, Hoher Kontrast und RTL von Hand angesehen (AC-M6-09-7).
