@@ -10,6 +10,8 @@
 #include <QColor>
 #include <QIcon>
 #include <QJsonDocument>
+#include <QQmlContext>
+#include <QQmlExpression>
 #include <QSet>
 #include <QVariantList>
 #include <QVariantMap>
@@ -37,6 +39,12 @@ QString sentence_of(QQuickItem* timeline) {
 
 QString text_of(QQuickItem* label) {
     return label ? label->property("text").toString() : QString();
+}
+
+// The colour `name` of the Kirigami theme as `item` sees it.
+QColor theme_color(QQuickItem* item, const char* name) {
+    QQmlExpression expr(qmlContext(item), item, QStringLiteral("Kirigami.Theme.%1").arg(QLatin1String(name)));
+    return expr.evaluate().value<QColor>();
 }
 
 double scene_x(QQuickItem* it) { return it->mapToScene(QPointF(0, 0)).x(); }
@@ -105,7 +113,7 @@ int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString&
           "(b) three lanes for 7 daily, 4 weekly, 12 monthly");
     w->grabWindow();
 
-    // AC-M6-29-4 (b): a colour and a tick height of its own per lane.
+    // AC-M6-29-4 (b): the three standard rules are three units: a colour and a tick height each.
     const QList<QQuickItem*> lanes = descendants_named(chart, QStringLiteral("retentionTimelineLane"));
     CHECK(2903, lanes.size() == 3, "(b) one lane item per rule");
     QSet<QRgb> colors;
@@ -118,8 +126,8 @@ int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString&
         CHECK2(2904, bands.size() == 1, bands.value(0) && bands.value(0)->isVisible() && bands.value(0)->width() > 2,
                "(c) a band per lane");
     }
-    CHECK(2905, colors.size() == 3, "(b) a colour per lane");
-    CHECK(2906, heights.size() == 3, "(b) a tick height per lane");
+    CHECK(2905, colors.size() == 3, "(b) a colour per unit");
+    CHECK(2906, heights.size() == 3, "(b) a tick height per unit");
 
     // AC-M6-29-4 (d): the top lane has every snapshot that stays.
     const int kept = timeline_of(timeline).value(QStringLiteral("kept")).toInt();
@@ -286,8 +294,9 @@ int timeline_units_checks(QQuickWindow* w, const QString& lang, const QString& o
         heights.append(lane->property("tickHeight").toDouble());
         const bool by_period = data.value(i).toMap().value(QStringLiteral("by_period")).toBool();
         const QList<QQuickItem*> bands = descendants_named(lane, QStringLiteral("retentionTimelineBand"));
-        CHECK(2971, bands.size() == 1 && bands.at(0)->isVisible() && bands.at(0)->width() > 2,
-              qPrintable(QStringLiteral("(b) lane %1 has one band").arg(rules.value(i))));
+        CHECK(2971, bands.size() == 1, qPrintable(QStringLiteral("(b) lane %1 has one band").arg(rules.value(i))));
+        CHECK2(2988, bands.at(0)->isVisible(), bands.at(0)->width() > 2,
+               qPrintable(QStringLiteral("(b) the band of %1 shows").arg(rules.value(i))));
         CHECK_EQ(2972, bands.at(0)->property("outlined").toBool() ? QStringLiteral("outlined") : QStringLiteral("filled"),
                  by_period ? QStringLiteral("filled") : QStringLiteral("outlined"),
                  qPrintable(QStringLiteral("(b) the band of %1 shows its kind").arg(rules.value(i))));
@@ -297,8 +306,10 @@ int timeline_units_checks(QQuickWindow* w, const QString& lang, const QString& o
         const QList<QQuickItem*> fade = descendants_named(lane, QStringLiteral("retentionTimelineBandFade"));
         double right = fade.isEmpty() ? bands.at(0)->x() : fade.at(0)->x();
         for (QQuickItem* piece : fade) {
-            CHECK(2974, qAbs(piece->x() - right) < 0.5 && piece->property("outlined").toBool() != by_period,
-                  qPrintable(QStringLiteral("(b) the band of %1 fades out without gaps, in its kind").arg(rules.value(i))));
+            CHECK(2974, qAbs(piece->x() - right) < 0.5,
+                  qPrintable(QStringLiteral("(b) the band of %1 fades out without gaps").arg(rules.value(i))));
+            CHECK(2990, piece->property("outlined").toBool() != by_period,
+                  qPrintable(QStringLiteral("(b) the band of %1 fades out in its kind").arg(rules.value(i))));
             right = piece->x() + piece->width();
         }
         CHECK(2975, qAbs(bands.at(0)->x() - right) < 0.5,
@@ -315,6 +326,43 @@ int timeline_units_checks(QQuickWindow* w, const QString& lang, const QString& o
                       .arg(rules.value(i), rules.value(j)).arg(heights.at(i)).arg(heights.at(j))));
         }
     }
+
+    // Red means «would be removed» and grey «kept for another reason»: no unit takes them.
+    const QColor red = theme_color(chart, "negativeTextColor");
+    const QColor grey = theme_color(chart, "disabledTextColor");
+    CHECK2(2991, red.isValid(), grey.isValid(), "the theme colours could not be read");
+    for (int i = 0; i < colors.size(); ++i) {
+        CHECK(2992, colors.at(i) != red.rgba(), qPrintable(QStringLiteral("(b) %1 is not red").arg(rules.value(i))));
+        CHECK(2993, colors.at(i) != grey.rgba(), qPrintable(QStringLiteral("(b) %1 is not grey").arg(rules.value(i))));
+    }
+
+    // The top lane: a snapshot kept by several rules takes colour and tick height of its finest
+    // rule, the first of its lanes; the newest, kept by every rule, those of «Last 10».
+    const double room = chart->property("topTickRoom").toDouble();
+    QList<QQuickItem*> in_chart;
+    collect_visual_descendants(chart, in_chart);
+    int top_ticks = 0;
+    double newest_x = -1.0;
+    int newest_lane = -2;
+    for (QQuickItem* tick : std::as_const(in_chart)) {
+        if (!tick->property("dashed").isValid()) continue;
+        top_ticks += 1;
+        const QVariantMap m = tick->property("modelData").toMap();
+        const int lane = m.value(QStringLiteral("lane")).toInt();
+        CHECK(2994, lane >= 0 && lane < lanes.size(), "(b) every snapshot of the example has a lane");
+        CHECK(2995, tick->property("tickColor").value<QColor>().rgba() == colors.at(lane),
+              qPrintable(QStringLiteral("(b) a top tick of %1 has its colour").arg(rules.value(lane))));
+        const double expected = room * data.value(lane).toMap().value(QStringLiteral("tick_height")).toDouble();
+        CHECK(2996, qAbs(tick->property("fullHeight").toDouble() - expected) < 0.5,
+              qPrintable(QStringLiteral("(b) a top tick of %1 is %2 px high, not %3")
+                  .arg(rules.value(lane)).arg(tick->property("fullHeight").toDouble()).arg(expected)));
+        if (m.value(QStringLiteral("x")).toDouble() > newest_x) {
+            newest_x = m.value(QStringLiteral("x")).toDouble();
+            newest_lane = lane;
+        }
+    }
+    CHECK(2997, top_ticks > 0, "(d) the top lane has ticks");
+    CHECK(2998, newest_lane == 0, "(b) the newest snapshot takes the lane of its finest rule, «Last 10»");
 
     // The legend: a sample of the band before every lane name, none before «All snapshots».
     const QList<QQuickItem*> samples = descendants_named(chart, QStringLiteral("retentionTimelineLegendBand"));
@@ -385,6 +433,10 @@ int timeline_preview_checks(QQuickWindow* w, const QString&, const QString& out_
     for (QQuickItem* it : std::as_const(all)) {
         if (!it->property("dashed").isValid()) continue;
         (it->property("dashed").toBool() ? dashed : solid) += 1;
+        if (it->property("dashed").toBool()) {
+            CHECK(2941, qAbs(it->property("fullHeight").toDouble() - chart->property("topTickRoom").toDouble()) < 0.5,
+                  "(a) a removed snapshot is dashed over the whole lane");
+        }
     }
     CHECK_EQ(2957, QString::number(dashed), QString::number(removed), "(a) every removed snapshot is dashed");
     CHECK_EQ(2958, QString::number(solid), QString::number(data.value(QStringLiteral("kept")).toInt()),

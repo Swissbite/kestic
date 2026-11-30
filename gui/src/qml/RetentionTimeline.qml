@@ -120,6 +120,8 @@ ColumnLayout {
         readonly property bool showsDetail: root.current >= 0 && (hovering || activeFocus)
 
         readonly property real laneHeight: Math.round(Kirigami.Units.gridUnit * 1.5)
+        // The height of a tick of the top lane at a tick height of 1.
+        readonly property real topTickRoom: laneHeight - Kirigami.Units.smallSpacing
         readonly property real bandHeight: Math.max(6, Math.round(Kirigami.Units.smallSpacing * 1.5))
         // The sample of the band before each lane name.
         readonly property real sampleWidth: Math.round(Kirigami.Units.gridUnit * 0.75)
@@ -205,7 +207,8 @@ ColumnLayout {
                     height: chart.bandHeight
                     anchors.verticalCenter: parent.verticalCenter
                     bandColor: root.laneColor(labelRow.index - 1)
-                    outlined: labelRow.index > 0 && !root.lanes[labelRow.index - 1].by_period
+                    outlined: labelRow.index > 0 && labelRow.index <= root.lanes.length
+                        && !root.lanes[labelRow.index - 1].by_period
                 }
                 Controls.Label {
                     objectName: "retentionTimelineLaneLabel"
@@ -239,7 +242,7 @@ ColumnLayout {
                 required property var modelData
                 readonly property bool dashed: !modelData.keep
                 // A snapshot that goes is dashed over the whole lane, so the gaps show.
-                readonly property real fullHeight: (chart.laneHeight - Kirigami.Units.smallSpacing)
+                readonly property real fullHeight: chart.topTickRoom
                     * (dashed ? 1 : root.laneTickHeight(modelData.lane))
                 readonly property color tickColor: root.laneColor(modelData.lane)
                 x: chart.xOf(modelData.x) - 1
@@ -285,7 +288,8 @@ ColumnLayout {
                 // Filled by time period, outlined by count.
                 TimelineBand {
                     objectName: "retentionTimelineBand"
-                    x: laneRow.bandLeft + laneRow.fadeWidth
+                    // A band no wider than its fade still ends at the newest snapshot.
+                    x: Math.min(laneRow.bandLeft + laneRow.fadeWidth, laneRow.bandRight - 2)
                     width: Math.max(2, laneRow.bandRight - laneRow.bandLeft - laneRow.fadeWidth)
                     y: laneRow.height - 1 - chart.bandHeight
                     height: chart.bandHeight

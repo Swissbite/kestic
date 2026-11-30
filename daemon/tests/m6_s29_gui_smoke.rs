@@ -162,10 +162,10 @@ fn set_dark(root: &Path, dark: bool) {
 /// AC-M6-29-1 (b), AC-M6-29-4, AC-M6-29-5: the retention page of a backup with the standard
 /// rules shows the timeline of one backup a day over two years. The C++ scene
 /// `m6-timeline-example` checks (AC-4) the compressed axis with «now» at the right edge, a lane
-/// per rule with its own colour and tick height, the bands, the top lane with every snapshot and
-/// the details on keyboard focus and hover; (AC-5) the sentence below the chart, «Show as List…»
-/// and that the chart is no part of the accessibility tree; (AC-1 b) that switching rules on and
-/// off changes lanes and sentence. Screenshots in Breeze light and dark, English and German.
+/// per rule with the colour and tick height of its unit, the bands, the top lane with every
+/// snapshot and the details on keyboard focus and hover; (AC-5) the sentence below the chart,
+/// «Show as List…» and that the chart is no part of the accessibility tree; (AC-1 b) that
+/// switching rules on and off changes lanes and sentence. Screenshots in Breeze light and dark, English and German.
 #[test]
 fn ac_m6_29_4_timeline_example() {
     run_isolated_test(
