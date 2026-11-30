@@ -502,6 +502,8 @@ void show_on_page(QQuickWindow* w, const char* page_name, QQuickItem* item) {
     if (!content) {
         return;
     }
+    // A list or form still being laid out moves the item after it was scrolled into view.
+    wait_settled(w, item);
     wait_until([&] {
         if (item->height() <= 0.0) {
             return false;
