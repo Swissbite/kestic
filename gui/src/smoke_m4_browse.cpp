@@ -605,7 +605,8 @@ QList<QQuickItem*> shown_search_fields(QQuickWindow* w) {
 }
 
 /// AC-M4-01-4 (b), search field of the snapshot list: with more snapshots than fit, after the
-/// last row (a) Shift+Tab focuses the search field and it is in the visible area of the page,
+/// last row (a) Shift+Tab reaches the search field (through the actions beside it in the header)
+/// and it is in the visible area of the page,
 /// (b) the field is not part of the page's scrolling content.
 int scenario_search_field_fixed(const Ctx& c) {
     QQuickWindow* w = c.window;
@@ -626,9 +627,16 @@ int scenario_search_field_fixed(const Ctx& c) {
     }, 120), "End selects the last snapshot");
     CHECK(8015, wait_until([&] { return flick->property("contentY").toReal() > flick->height(); }, 120),
         "the page is scrolled down to the last snapshot");
-    press_backtab(w);
+    // The header row holds the search field and, after it, the page's actions: Shift+Tab walks
+    // back through the actions to the field without leaving the header.
+    auto* header = page->property("header").value<QQuickItem*>();
+    for (int i = 0; i < 4 && !field->hasActiveFocus(); ++i) {
+        press_backtab(w);
+        CHECK(8016, lies_in(w->activeFocusItem(), header),
+            qPrintable(QStringLiteral("(a) Shift+Tab from the list stays in the header of the page: ") + focus_name(w)));
+    }
     CHECK(8020, wait_until([&] { return field->hasActiveFocus(); }, 2000),
-        qPrintable(QStringLiteral("(a) Shift+Tab from the list focuses the search field: ") + focus_name(w)));
+        qPrintable(QStringLiteral("(a) Shift+Tab from the list reaches the search field: ") + focus_name(w)));
     QRectF r;
     CHECK(8021, wait_until([&] {
         r = field->mapRectToItem(page, QRectF(0, 0, field->width(), field->height()));

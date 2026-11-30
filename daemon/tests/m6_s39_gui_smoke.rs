@@ -38,7 +38,8 @@ fn start(root: &Path) -> Rig {
 }
 
 /// The daemon with the destination «NAS» and the backups «Home» (seven files, run once, so that
-/// History holds a run and «Restore» a snapshot) and «Photos».
+/// History holds a run and «Restore» a snapshot), «Photos» and one with a name longer than the
+/// breadcrumb row of the narrow window.
 fn backups_rig(root: &Path) -> Rig {
     let r = start(root);
     let dest = r.rig.add_destination("NAS", |_| {});
@@ -54,8 +55,13 @@ fn backups_rig(root: &Path) -> Rig {
     for i in 1..=6 {
         fs::write(src.join(format!("file-{i}.txt")), "kestic").expect("write source file");
     }
+    r.rig.add_backup_to(&dest, "Photos", |b| {
+        b.run_conditions = no_conditions.clone();
+    });
     r.rig
-        .add_backup_to(&dest, "Photos", |b| b.run_conditions = no_conditions);
+        .add_backup_to(&dest, "Documents of the whole family archive", |b| {
+            b.run_conditions = no_conditions;
+        });
     r.rig
         .daemon
         .client
@@ -121,10 +127,12 @@ fn ac_m6_39_1_actions_in_the_column_header() {
     );
 }
 
-/// AC-M6-39-2: in the narrow window, on Overview, the detail of «Home» and its snapshots,
-/// (a) the actions of the page are in the footer between the page and the tab bar, without a
-/// header bar; (b) ☰ sits at the right end of the breadcrumb row, in one row with the crumbs,
-/// and has no row of its own. English and German.
+/// AC-M6-39-2: in the narrow window, on Overview, the detail of «Home», its snapshots and the
+/// retention of the backup with the long name, (a) the actions of the page are in the footer at
+/// the bottom of the page, above the tab bar, not in its header; (b) from the second level on ☰
+/// sits at the right end of the breadcrumb row, in one row with the crumbs and inside the window
+/// also beside a long name, with no row of its own; on the Overview, which has no breadcrumb, it
+/// stands alone in the one row above the page. English and German.
 #[test]
 fn ac_m6_39_2_footer_and_menu_when_narrow() {
     run_isolated_test(
@@ -158,8 +166,8 @@ fn ac_m6_39_3_back_up_now_once_and_default_focus() {
 }
 
 /// AC-M6-39-4: in the narrow window, a snapshot of «Home» open in «Restore» with its files
-/// selected (the selection bar shows): (a) the file list reaches the bottom of its column and
-/// shows more than two whole rows.
+/// selected (the selection bar shows): (a) the file list takes the whole height between the
+/// header and the footer of its column and shows more than two whole rows. English and German.
 #[test]
 fn ac_m6_39_4_file_list_takes_the_free_height() {
     run_isolated_test(
@@ -167,7 +175,9 @@ fn ac_m6_39_4_file_list_takes_the_free_height() {
         "KESTIC_M6_39_4_INNER",
         |root| {
             let r = backups_rig(root);
-            smoke(root, "m6-header-browse", "narrow", "en");
+            for lang in ["en", "de"] {
+                smoke(root, "m6-header-browse", "narrow", lang);
+            }
             r.rig.daemon.stop();
         },
     );

@@ -425,8 +425,7 @@ QtObject {
         return findFirstTabFocusable(pageItem);
     }
 
-    // The shown, enabled button of `act` below `item`: a page's actions are drawn in the header
-    // of its column (wide) or in Kirigami's footer below the page (narrow), not in the page.
+    // The shown, enabled button of `act` below `item`, wherever the page's action bar draws it.
     function findActionButton(item, act) {
         if (!item || !item.visible) return null;
         if (item.action === act && isInteractiveTabLeaf(item)) {

@@ -5,6 +5,7 @@
 // and keyboard use of the lists.
 
 #include "src/smoke_m4_util.h"
+#include <QQmlListReference>
 
 namespace kestic::smoke {
 
@@ -1005,13 +1006,19 @@ int scenario_tab_order(const Ctx& c) {
     }
     CHECK(10535, tab_to(w, "restoreSnapshotListItem", 40) != nullptr, "Tab reaches the snapshot list");
     press_backtab(w);
-    QObject* refresh = lookup<QObject>(w, "restoreSnapshotsRefreshAction");
-    QObject* compare = lookup<QObject>(w, "restoreCompareAction");
-    CHECK2(10536, refresh != nullptr, compare != nullptr, "the actions of the snapshot list are missing");
     CHECK(10537, tab_region(w, w->activeFocusItem()) == QLatin1String("restoreSnapshotsPage header"),
         qPrintable(QStringLiteral("Shift+Tab from the snapshot list reaches the header of its column: ") + focus_name(w)));
+    QQuickItem* snapshots_page = visible_item(w, "restoreSnapshotsPage");
+    CHECK(10543, snapshots_page != nullptr, "restoreSnapshotsPage missing");
     QObject* reached = w->activeFocusItem()->property("action").value<QObject*>();
-    CHECK(10538, reached == refresh || reached == compare,
+    const QQmlListReference header_actions(snapshots_page, "actions");
+    bool is_action = false;
+    for (qsizetype i = 0; i < header_actions.count(); ++i) {
+        if (header_actions.at(i) == reached) {
+            is_action = true;
+        }
+    }
+    CHECK(10538, reached != nullptr && is_action,
         qPrintable(QStringLiteral("Shift+Tab from the snapshot list reaches an action of its header: ") + focus_name(w)));
 
     CHECK(10539, tab_to(w, "restoreBackupListItem", 40) != nullptr, "Tab reaches the backup list");

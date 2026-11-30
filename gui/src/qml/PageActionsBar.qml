@@ -10,7 +10,7 @@ import org.kde.kirigami as Kirigami
 // (right-aligned, text beside the icon, the rest behind ⋮) and as its footer in the narrow one
 // (centred, text under the icon). Each page declares both; only one shows, and none for a page
 // without visible actions. Controls given as children stand before the actions and show in
-// both widths.
+// both widths while `leadingShown` is set.
 Controls.ToolBar {
     id: bar
 
@@ -19,6 +19,8 @@ Controls.ToolBar {
     // The footer of the narrow window; otherwise the header of the wide one.
     property bool atBottom: false
     default property alias leading: leadingRow.data
+    // Whether the controls given as children show.
+    property bool leadingShown: false
 
     // Read in a binding, so it follows each action's `visible`.
     readonly property int visibleActionCount: {
@@ -32,10 +34,9 @@ Controls.ToolBar {
         return shown;
     }
     readonly property bool actionsShown: (atBottom ? narrow : !narrow) && visibleActionCount > 0
-    readonly property bool hasLeading: leadingRow.visibleChildren.length > 0
 
     objectName: atBottom ? "pageActionsFooter" : "pageActionsHeader"
-    visible: actionsShown || hasLeading
+    visible: actionsShown || leadingShown
     position: atBottom ? Controls.ToolBar.Footer : Controls.ToolBar.Header
     leftPadding: Kirigami.Units.largeSpacing
     rightPadding: Kirigami.Units.largeSpacing
@@ -45,15 +46,15 @@ Controls.ToolBar {
 
         RowLayout {
             id: leadingRow
-            visible: bar.hasLeading
+            visible: bar.leadingShown
             Layout.fillWidth: true
         }
 
         Kirigami.ActionToolBar {
             objectName: "pageActionsToolBar"
             visible: bar.actionsShown
-            Layout.fillWidth: !bar.hasLeading
-            Layout.preferredWidth: bar.hasLeading ? implicitWidth : -1
+            Layout.fillWidth: !bar.leadingShown
+            Layout.preferredWidth: bar.leadingShown ? implicitWidth : -1
             actions: bar.ownerPage ? bar.ownerPage.actions : []
             alignment: bar.atBottom ? Qt.AlignCenter : Qt.AlignRight
             display: bar.atBottom ? Controls.Button.TextUnderIcon : Controls.Button.TextBesideIcon

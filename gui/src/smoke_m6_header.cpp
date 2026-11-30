@@ -28,6 +28,9 @@ using m3::loc;
 // Tolerance of the geometry checks in pixels (layouts round to whole pixels).
 constexpr double kPx = 1.5;
 
+// The name of the third backup of the test, longer than the narrow breadcrumb row.
+constexpr const char* kLongName = "Documents of the whole family archive";
+
 QObject* page_stack(QQuickWindow* w) {
     return w->property("pageStack").value<QObject*>();
 }
@@ -52,8 +55,10 @@ void settle(QQuickWindow* w) {
         finish_incubation(w);
         return !pages_moving(w);
     }, 5000);
-    // One more round for the layouts of the bars that the new pages brought.
-    wait_ms(120);
+    // The bars that the new pages brought are laid out once the top page keeps its place.
+    if (QQuickItem* top = page_at(w, stack_depth(w) - 1)) {
+        wait_settled(w, top);
+    }
     finish_incubation(w);
 }
 
@@ -175,14 +180,19 @@ bool inside(const QRectF& inner, const QRectF& outer) {
         && inner.top() >= outer.top() - kPx && inner.bottom() <= outer.bottom() + kPx;
 }
 
-// The other screenshot of a step: `out_path` with `-<step>` before the extension.
-// The id of the backup «Home» of the test, or an empty string.
-QString home_id(QQuickWindow* w) {
-    wait_until([&] { return !backup_id_at(w, 1).isEmpty(); }, 30000);
+// The id of the backup called `name` of the test, or an empty string.
+QString backup_named(QQuickWindow* w, const QString& name) {
+    wait_until([&] { return !backup_id_at(w, 2).isEmpty(); }, 30000);
     QAbstractItemModel* backups = model_named(w, "backupsModel");
-    const int row = backups ? m3::row_by_name(backups, QStringLiteral("Home")) : -1;
+    const int row = backups ? m3::row_by_name(backups, name) : -1;
     return row >= 0 ? backup_id_at(w, row) : QString();
 }
+
+QString home_id(QQuickWindow* w) {
+    return backup_named(w, QStringLiteral("Home"));
+}
+
+// The other screenshot of a step: `out_path` with `-<step>` before the extension.
 
 QString step_shot(const QString& out_path, const QString& step) {
     QString path = out_path;
@@ -199,8 +209,7 @@ int wide_page_checks(QQuickWindow* w, QQuickItem* page, int& headers) {
     CHECK(1300, !shown(column_footer(page)) && !shown(actions_footer(page)),
         qPrintable(QStringLiteral("(b) %1 shows an action bar below its column").arg(name)));
     if (visible_action_count(page) == 0) {
-        // A bar that holds other controls (the search field of the snapshots) is no empty bar.
-        CHECK(1301, !shown(header) || header->property("hasLeading").toBool(),
+        CHECK(1301, !shown(header),
             qPrintable(QStringLiteral("(c) %1 has no visible action, yet shows a header bar").arg(name)));
         return 0;
     }
@@ -235,6 +244,14 @@ int wide_page_checks(QQuickWindow* w, QQuickItem* page, int& headers) {
     if (more) {
         right = std::max(right, scene_rect(more).right());
     }
+    // The title is the breadcrumb's, not the header's.
+    const QString title = page->property("title").toString();
+    QList<QQuickItem*> in_bar;
+    collect_visual_descendants(header, in_bar);
+    const auto titled = std::count_if(in_bar.cbegin(), in_bar.cend(), [&](QQuickItem* it) {
+        return shown(it) && !title.isEmpty() && it->property("text").toString() == title;
+    });
+    CHECK(1363, titled == 0, qPrintable(QStringLiteral("(a) the header of %1 shows its title «%2»").arg(name, title)));
     const double padding = header->property("rightPadding").toDouble();
     CHECK(1309, right >= bar.right() - padding - kPx,
         qPrintable(QStringLiteral("(a) the actions of %1 are not right-aligned: they end at %2, the bar at %3 (padding %4)")
@@ -330,24 +347,32 @@ int narrow_step(QQuickWindow* w, const QString& out_path, const QString& step) {
             qPrintable(QStringLiteral("(a) step %1: «%2» is not in the footer").arg(step, b->property("text").toString())));
     }
 
+    // (b) ☰ shares the one row above the page: with the crumbs from the second level on, alone
+    // on a top page, which has no breadcrumb.
     QQuickItem* menu = lookup(w, "mainMenuButton");
     QQuickItem* crumbs = lookup(w, "breadcrumbToolBar");
-    CHECK(1331, shown(menu) && shown(crumbs), "(b) ☰ and the breadcrumb row are shown");
-    CHECK(1332, !shown(lookup(w, "topNavBar")), "(b) no tab bar at the top");
-    bool in_row = false;
-    for (QQuickItem* p = menu->parentItem(); p; p = p->parentItem()) {
-        in_row = in_row || p == crumbs;
-    }
-    CHECK(1333, in_row, qPrintable(QStringLiteral("(b) step %1: ☰ is not in the breadcrumb row").arg(step)));
-    const QRectF row = scene_rect(crumbs);
-    const QRectF m = scene_rect(menu);
-    CHECK(1334, inside(m, row) && m.right() >= row.right() - m.width(),
-        qPrintable(QStringLiteral("(b) step %1: ☰ %2 is not at the right end of the breadcrumb row %3")
-            .arg(step, rect_text(m), rect_text(row))));
     QQuickItem* window_header = lookup(w, "mainHeaderArea");
-    CHECK(1335, window_header && std::abs(scene_rect(window_header).bottom() - row.bottom()) <= kPx,
-        qPrintable(QStringLiteral("(b) step %1: a row of its own below the breadcrumb row").arg(step)));
-    if (stack_depth(w) > 1) {
+    CHECK(1331, shown(menu) && window_header, "(b) ☰ is shown");
+    CHECK(1332, !shown(lookup(w, "topNavBar")), "(b) no tab bar at the top");
+    const bool has_crumbs = stack_depth(w) > 1;
+    CHECK(1364, shown(crumbs) == has_crumbs,
+        qPrintable(QStringLiteral("(b) step %1: breadcrumb row shown %2 at depth %3").arg(step).arg(shown(crumbs)).arg(stack_depth(w))));
+    QQuickItem* menu_row = nullptr;
+    for (QQuickItem* p = menu->parentItem(); p && !menu_row; p = p->parentItem()) {
+        menu_row = p->inherits("QQuickToolBar") ? p : nullptr;
+    }
+    CHECK(1333, menu_row != nullptr && (menu_row == crumbs) == has_crumbs,
+        qPrintable(QStringLiteral("(b) step %1: ☰ is in the breadcrumb row only when there is one").arg(step)));
+    const QRectF row = scene_rect(menu_row);
+    const QRectF m = scene_rect(menu);
+    CHECK(1334, inside(m, row) && m.right() >= row.right() - m.width() && m.right() <= w->width() + kPx,
+        qPrintable(QStringLiteral("(b) step %1: ☰ %2 is not at the right end of its row %3 in the window")
+            .arg(step, rect_text(m), rect_text(row))));
+    const QRectF area = scene_rect(window_header);
+    CHECK(1335, std::abs(area.bottom() - row.bottom()) <= kPx && std::abs(area.top() - row.top()) <= kPx,
+        qPrintable(QStringLiteral("(b) step %1: the row of ☰ %2 is not the only row above the page %3")
+            .arg(step, rect_text(row), rect_text(area))));
+    if (has_crumbs) {
         QQuickItem* current = find_visual_item(w, QStringLiteral("breadcrumbCurrentLabel"));
         CHECK(1336, shown(current), qPrintable(QStringLiteral("(b) step %1 shows no breadcrumb").arg(step)));
         CHECK(1337, std::abs(scene_rect(current).center().y() - m.center().y()) <= 2.0,
@@ -357,7 +382,8 @@ int narrow_step(QQuickWindow* w, const QString& out_path, const QString& step) {
     return shot(w, step_shot(out_path, step), 1338);
 }
 
-// AC-M6-39-2 (a), (b): the Overview, the detail of «Home» and the snapshots of «Home».
+// AC-M6-39-2 (a), (b): the Overview, the detail of «Home», the snapshots of «Home» and the
+// retention of the backup with the long name.
 int narrow_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_path) {
     const QString home = home_id(w);
     CHECK(1339, !home.isEmpty(), "the backup «Home» is listed");
@@ -372,6 +398,14 @@ int narrow_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_p
     QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
     CHECK(1341, snaps && wait_until([&] { return snaps->rowCount() > 0; }, 30000), "the snapshots of «Home» are listed");
     CHECK_RC(narrow_step(w, out_path, QStringLiteral("restore")));
+    // A long backup name in the trail does not push ☰ out of the window.
+    const QString long_name = backup_named(w, QString::fromUtf8(kLongName));
+    CHECK(1365, !long_name.isEmpty(), "the backup with the long name is listed");
+    switch_tab(w, 1);
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, long_name));
+    QMetaObject::invokeMethod(w, "openBackupRetentionPage", Q_ARG(QVariant, long_name));
+    CHECK(1366, wait_until([&] { return stack_depth(w) == 3; }, 5000), "the retention of the long-named backup opened");
+    CHECK_RC(narrow_step(w, out_path, QStringLiteral("long")));
     return shot(w, out_path, 1342);
 }
 
@@ -460,13 +494,17 @@ int browse_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_p
     CHECK(1362, wait_until([&] { return model->property("selection_count").toInt() > 0; }, 5000), "the files are selected");
     settle(w);
     CHECK(1353, w->property("narrowMode").toBool(), "the window is narrow");
-    // The free height: the page below its header, down to its selection bar when one shows.
+    // The free height: the page between its header (path and filter) and its footer (selection
+    // bar and, narrow, the actions).
     const QRectF column = scene_rect(page);
+    auto* header = page->property("header").value<QQuickItem*>();
     auto* footer = page->property("footer").value<QQuickItem*>();
-    const double bottom = shown(footer) ? scene_rect(footer).top() : column.bottom();
+    const double top_edge = shown(header) ? scene_rect(header).bottom() : column.top();
+    const double bottom_edge = shown(footer) ? scene_rect(footer).top() : column.bottom();
     const QRectF l = scene_rect(list);
-    CHECK(1354, l.bottom() >= bottom - kPx,
-        qPrintable(QStringLiteral("(a) the file list %1 ends above the bottom of its column at %2").arg(rect_text(l)).arg(bottom)));
+    CHECK(1354, l.height() >= bottom_edge - top_edge - kPx,
+        qPrintable(QStringLiteral("(a) the file list %1 is lower than the free height %2..%3 of its column")
+            .arg(rect_text(l)).arg(top_edge).arg(bottom_edge)));
     int whole_rows = 0;
     QList<QQuickItem*> items;
     collect_visual_descendants(list, items);

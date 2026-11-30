@@ -181,11 +181,11 @@ Kirigami.ScrollablePage {
         objectName: "snapshotSearchHeader"
         ownerPage: page
         narrow: page.rootWindow.narrowMode
+        leadingShown: page.group === ""
 
         Kirigami.SearchField {
             id: searchField
             objectName: "snapshotSearchField"
-            visible: page.group === ""
             Layout.fillWidth: true
             placeholderText: Texts.label("search_in_backup_snapshots")
             Accessible.name: Texts.label("search_in_backup_snapshots")

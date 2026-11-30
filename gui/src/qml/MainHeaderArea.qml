@@ -261,102 +261,110 @@ ColumnLayout {
             anchors.rightMargin: Kirigami.Units.smallSpacing
             spacing: Kirigami.Units.smallSpacing
 
-            Controls.ToolButton {
-                id: breadcrumbBackButton
-                objectName: "breadcrumbBackButton"
-                visible: headerArea.rootWindow.canNavigateBackInBreadcrumb(headerArea.rootWindow.breadcrumbRevision)
-                enabled: visible
-                activeFocusOnTab: visible
-                icon.name: "go-previous"
-                text: Texts.label("back")
-                display: Controls.AbstractButton.TextBesideIcon
-                Accessible.name: Texts.label("back")
-                onClicked: headerArea.rootWindow.handleGlobalEscape()
-
-                FocusRing {
-                    target: breadcrumbBackButton
-                    z: 0
-                }
-            }
-
-            Controls.ToolSeparator {
-                visible: breadcrumbBackButton.visible
-            }
-
-            // Not a list: the breadcrumb, a row of buttons.
-            Repeater {
-                model: headerArea.rootWindow.breadcrumbRevision >= 0 ? headerArea.pageStackRef.depth : 0
-
-                delegate: RowLayout {
-                    id: crumbDelegate
-                    required property int index
-                    spacing: Kirigami.Units.smallSpacing
-
-                    readonly property Item pageItem: (headerArea.rootWindow.breadcrumbRevision >= 0 && index >= 0 && index < headerArea.pageStackRef.depth)
-                        ? headerArea.pageStackRef.get(index)
-                        : null
-                    readonly property string crumbTitle: (pageItem && pageItem.title !== "")
-                        ? pageItem.title
-                        : headerArea.rootWindow.defaultTitleForDepth(index, headerArea.rootWindow.breadcrumbRevision)
-                    readonly property bool isCurrentCrumb: headerArea.rootWindow.breadcrumbRevision >= 0 && index === headerArea.pageStackRef.depth - 1
-
-                    // Only the current crumb may become narrower than its text (it elides then).
-                    Layout.fillWidth: isCurrentCrumb
-
-                    Kirigami.Icon {
-                        visible: crumbDelegate.index > 0
-                        source: "go-next-symbolic"
-                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                        opacity: 0.65
-                    }
-
-                    Controls.ToolButton {
-                        id: crumbButton
-                        objectName: "breadcrumbButton_" + crumbDelegate.index
-                        visible: !crumbDelegate.isCurrentCrumb
-                        enabled: visible
-                        activeFocusOnTab: visible
-                        flat: true
-                        text: crumbDelegate.crumbTitle
-                        Accessible.name: crumbDelegate.crumbTitle
-                        onClicked: headerArea.rootWindow.navigateToBreadcrumbIndex(crumbDelegate.index)
-
-                        FocusRing {
-                            target: crumbButton
-                            z: 0
-                        }
-                    }
-
-                    Controls.Label {
-                        id: currentCrumbLabel
-                        objectName: "breadcrumbCurrentLabel"
-                        visible: crumbDelegate.isCurrentCrumb
-                        text: crumbDelegate.crumbTitle
-                        font.bold: true
-                        // Elides only when the bar is too narrow for the whole trail. The width of
-                        // the whole text comes from TextMetrics: the label's implicit width
-                        // shrinks with the elided text.
-                        elide: Text.ElideRight
-                        leftPadding: Kirigami.Units.smallSpacing
-                        rightPadding: Kirigami.Units.smallSpacing
-                        readonly property real fullWidth: Math.ceil(currentCrumbText.advanceWidth) + leftPadding + rightPadding
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: Math.min(fullWidth, Kirigami.Units.gridUnit * 2)
-                        Layout.preferredWidth: fullWidth
-                        Layout.maximumWidth: fullWidth
-
-                        TextMetrics {
-                            id: currentCrumbText
-                            font: currentCrumbLabel.font
-                            text: currentCrumbLabel.text
-                        }
-                    }
-                }
-            }
-
-            Item {
+            // The crumbs; a trail wider than the row is cut at the right, ☰ beside it stays.
+            RowLayout {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                clip: true
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.ToolButton {
+                    id: breadcrumbBackButton
+                    objectName: "breadcrumbBackButton"
+                    visible: headerArea.rootWindow.canNavigateBackInBreadcrumb(headerArea.rootWindow.breadcrumbRevision)
+                    enabled: visible
+                    activeFocusOnTab: visible
+                    icon.name: "go-previous"
+                    text: Texts.label("back")
+                    display: Controls.AbstractButton.TextBesideIcon
+                    Accessible.name: Texts.label("back")
+                    onClicked: headerArea.rootWindow.handleGlobalEscape()
+
+                    FocusRing {
+                        target: breadcrumbBackButton
+                        z: 0
+                    }
+                }
+
+                Controls.ToolSeparator {
+                    visible: breadcrumbBackButton.visible
+                }
+
+                // Not a list: the breadcrumb, a row of buttons.
+                Repeater {
+                    model: headerArea.rootWindow.breadcrumbRevision >= 0 ? headerArea.pageStackRef.depth : 0
+
+                    delegate: RowLayout {
+                        id: crumbDelegate
+                        required property int index
+                        spacing: Kirigami.Units.smallSpacing
+
+                        readonly property Item pageItem: (headerArea.rootWindow.breadcrumbRevision >= 0 && index >= 0 && index < headerArea.pageStackRef.depth)
+                            ? headerArea.pageStackRef.get(index)
+                            : null
+                        readonly property string crumbTitle: (pageItem && pageItem.title !== "")
+                            ? pageItem.title
+                            : headerArea.rootWindow.defaultTitleForDepth(index, headerArea.rootWindow.breadcrumbRevision)
+                        readonly property bool isCurrentCrumb: headerArea.rootWindow.breadcrumbRevision >= 0 && index === headerArea.pageStackRef.depth - 1
+
+                        // Only the current crumb may become narrower than its text (it elides then).
+                        Layout.fillWidth: isCurrentCrumb
+
+                        Kirigami.Icon {
+                            visible: crumbDelegate.index > 0
+                            source: "go-next-symbolic"
+                            Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                            Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                            opacity: 0.65
+                        }
+
+                        Controls.ToolButton {
+                            id: crumbButton
+                            objectName: "breadcrumbButton_" + crumbDelegate.index
+                            visible: !crumbDelegate.isCurrentCrumb
+                            enabled: visible
+                            activeFocusOnTab: visible
+                            flat: true
+                            text: crumbDelegate.crumbTitle
+                            Accessible.name: crumbDelegate.crumbTitle
+                            onClicked: headerArea.rootWindow.navigateToBreadcrumbIndex(crumbDelegate.index)
+
+                            FocusRing {
+                                target: crumbButton
+                                z: 0
+                            }
+                        }
+
+                        Controls.Label {
+                            id: currentCrumbLabel
+                            objectName: "breadcrumbCurrentLabel"
+                            visible: crumbDelegate.isCurrentCrumb
+                            text: crumbDelegate.crumbTitle
+                            font.bold: true
+                            // Elides only when the bar is too narrow for the whole trail. The width of
+                            // the whole text comes from TextMetrics: the label's implicit width
+                            // shrinks with the elided text.
+                            elide: Text.ElideRight
+                            leftPadding: Kirigami.Units.smallSpacing
+                            rightPadding: Kirigami.Units.smallSpacing
+                            readonly property real fullWidth: Math.ceil(currentCrumbText.advanceWidth) + leftPadding + rightPadding
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: Math.min(fullWidth, Kirigami.Units.gridUnit * 2)
+                            Layout.preferredWidth: fullWidth
+                            Layout.maximumWidth: fullWidth
+
+                            TextMetrics {
+                                id: currentCrumbText
+                                font: currentCrumbLabel.font
+                                text: currentCrumbLabel.text
+                            }
+                        }
+                    }
+                }
+
+                Item {
+                    Layout.fillWidth: true
+                }
             }
 
             // Holds ☰ in the narrow window, apart from the crumbs that change with the pages.
