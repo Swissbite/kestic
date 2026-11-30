@@ -40,6 +40,30 @@ ColumnLayout {
         return Texts.label("rclone");
     }
 
+    // The field of the first error the form shows, in the order of the form; null without one.
+    function firstRefusedField(item) {
+        if (!item || !item.visible) return null;
+        if (item instanceof FieldError) {
+            return item.field && item.field.visible && item.field.enabled && item.text.length > 0 ? item.field : null;
+        }
+        for (var i = 0; i < item.children.length; ++i) {
+            var found = form.firstRefusedField(item.children[i]);
+            if (found) return found;
+        }
+        return null;
+    }
+
+    // Return in a field of a form with errors takes the focus to the first refused field, and
+    // «Next» or «Save» stays locked until the form is valid.
+    function focusFirstRefusedField() {
+        var field = form.firstRefusedField(form);
+        if (!field) return false;
+        field.forceActiveFocus(Qt.TabFocusReason);
+        return true;
+    }
+    Keys.onReturnPressed: function(event) { event.accepted = form.focusFirstRefusedField(); }
+    Keys.onEnterPressed: function(event) { event.accepted = form.focusFirstRefusedField(); }
+
     function locationEdited() {
         form.draft.connectionVerified = false;
     }
@@ -293,6 +317,7 @@ ColumnLayout {
         }
 
         Controls.TextField {
+            id: nameField
             objectName: form.namePrefix + "NameField"
             Kirigami.FormData.label: form.editing ? Texts.label("name_label") : Texts.label("required_name_label")
             text: form.draft.name
@@ -303,6 +328,7 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "NameError"
+            field: nameField
             visible: !form.draft.nameValid
             text: i18n("Name is required.")
         }
@@ -315,6 +341,7 @@ ColumnLayout {
             Layout.fillWidth: true
 
             Controls.TextField {
+                id: locationField
                 objectName: form.namePrefix + "LocationField"
                 text: form.draft.location
                 onTextChanged: {
@@ -337,6 +364,7 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "LocationError"
+            field: locationField
             visible: !form.draft.kindIsS3 && !form.draft.kindIsGeneric && !form.draft.kindIsSftp
                 && !form.draft.locationValid
             text: !form.draft.kindIsRest ? i18n("Path is required.")
@@ -346,6 +374,7 @@ ColumnLayout {
 
         // SFTP: server, port, user and path; the login uses an SSH key or the ssh-agent.
         Controls.TextField {
+            id: hostField
             objectName: form.namePrefix + "HostField"
             visible: form.draft.kindIsSftp
             Kirigami.FormData.label: form.editing ? i18n("Host:") : i18n("Host*:")
@@ -361,11 +390,13 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "HostError"
+            field: hostField
             visible: form.draft.kindIsSftp && !form.draft.hostValid
             text: i18n("Enter a host name or an IP address.")
         }
 
         Controls.TextField {
+            id: portField
             objectName: form.namePrefix + "PortField"
             visible: form.draft.kindIsSftp
             Kirigami.FormData.label: i18n("Port:")
@@ -380,11 +411,13 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "PortError"
+            field: portField
             visible: form.draft.kindIsSftp && !form.draft.portValid
             text: i18n("Enter a port from 1 to 65535.")
         }
 
         Controls.TextField {
+            id: sftpUserField
             objectName: form.namePrefix + "SftpUserField"
             visible: form.draft.kindIsSftp
             Kirigami.FormData.label: form.editing ? i18n("User:") : i18n("User*:")
@@ -399,11 +432,13 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "SftpUserError"
+            field: sftpUserField
             visible: form.draft.kindIsSftp && !form.draft.sftpUserValid
             text: i18n("Enter the user name on the server: only letters, digits, ‘.’, ‘_’ and ‘-’.")
         }
 
         Controls.TextField {
+            id: sftpPathField
             objectName: form.namePrefix + "SftpPathField"
             visible: form.draft.kindIsSftp
             Kirigami.FormData.label: form.editing ? i18n("Path:") : i18n("Path*:")
@@ -419,6 +454,7 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "SftpPathError"
+            field: sftpPathField
             visible: form.draft.kindIsSftp && !form.draft.sftpPathValid
             text: form.draft.sftpPathError !== "" ? form.draft.sftpPathError
                 : i18n("Enter an absolute path or one relative to the home folder, not starting with ‘~’.")
@@ -438,6 +474,7 @@ ColumnLayout {
 
         // Generic form: the repository URL, or for the rclone card only the remote after `rclone:`.
         Controls.TextField {
+            id: urlField
             objectName: form.namePrefix + "UrlField"
             visible: form.draft.kindIsGeneric
             Kirigami.FormData.label: form.draft.asksRcloneRemote
@@ -458,6 +495,7 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "GenericError"
+            field: urlField
             visible: form.draft.kindIsGeneric && form.draft.genericErrors.url !== ""
             text: form.draft.genericErrors.url
             Layout.preferredWidth: Kirigami.Units.gridUnit * 24
@@ -609,6 +647,7 @@ ColumnLayout {
         }
 
         Controls.TextField {
+            id: endpointField
             objectName: form.namePrefix + "EndpointField"
             visible: form.draft.kindIsS3
             Kirigami.FormData.label: form.editing ? i18n("Endpoint:") : i18n("Endpoint*:")
@@ -624,11 +663,13 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "EndpointError"
+            field: endpointField
             visible: form.draft.kindIsS3 && !form.draft.endpointValid
             text: i18n("Enter the address with http:// or https://, without a path.")
         }
 
         Controls.TextField {
+            id: bucketField
             objectName: form.namePrefix + "BucketField"
             visible: form.draft.kindIsS3
             Kirigami.FormData.label: form.editing ? i18n("Bucket:") : i18n("Bucket*:")
@@ -643,11 +684,13 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "BucketError"
+            field: bucketField
             visible: form.draft.kindIsS3 && !form.draft.bucketValid
             text: i18n("Use 3 to 63 lowercase letters, digits, dots or hyphens.")
         }
 
         Controls.TextField {
+            id: s3PathField
             objectName: form.namePrefix + "S3PathField"
             visible: form.draft.kindIsS3
             Kirigami.FormData.label: i18n("Path:")
@@ -662,11 +705,13 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "S3PathError"
+            field: s3PathField
             visible: form.draft.kindIsS3 && !form.draft.s3PathValid
             text: i18n("Use no spaces, quotes, #, ? or %, and no empty, . or .. parts.")
         }
 
         Controls.TextField {
+            id: regionField
             objectName: form.namePrefix + "RegionField"
             visible: form.draft.kindIsS3
             Kirigami.FormData.label: i18n("Region:")
@@ -681,11 +726,13 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "RegionError"
+            field: regionField
             visible: form.draft.kindIsS3 && !form.draft.regionValid
             text: i18n("Use no spaces in the region.")
         }
 
         Controls.TextField {
+            id: accessKeyField
             objectName: form.namePrefix + "AccessKeyField"
             visible: form.draft.kindIsS3
             Kirigami.FormData.label: form.editing ? i18n("Access key:") : i18n("Access key*:")
@@ -717,6 +764,7 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "KeysError"
+            field: accessKeyField
             visible: form.draft.kindIsS3 && !form.draft.keysValid
             text: i18n("Enter the access key and the secret key.")
         }

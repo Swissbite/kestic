@@ -22,7 +22,41 @@ Kirigami.ScrollablePage {
     property string discardObjectName: ""
     property alias footerButtons: footerRow.data
 
+    // The step the wizard shows; its first control takes the focus when the step appears.
+    property int shownStep: 0
+
     signal backClicked()
+
+    onShownStepChanged: stepFocusTimer.restart()
+    Component.onCompleted: stepFocusTimer.restart()
+
+    function firstControl(item) {
+        if (!item || !item.visible) return null;
+        if (item.enabled && item.activeFocusOnTab) return item;
+        for (var i = 0; i < item.children.length; ++i) {
+            var found = firstControl(item.children[i]);
+            if (found) return found;
+        }
+        return null;
+    }
+
+    // The wizard arrives in a layer and a step builds its fields after it changed, so the focus
+    // waits a few ticks for the first control of the step.
+    Timer {
+        id: stepFocusTimer
+        interval: 35
+        repeat: true
+        property int ticks: 0
+        onRunningChanged: if (running) ticks = 4
+        onTriggered: {
+            var first = wizard.firstControl(wizard.flickable.contentItem) || wizard.firstControl(wizard.footer);
+            if (first) {
+                first.forceActiveFocus(Qt.TabFocusReason);
+            }
+            ticks -= 1;
+            if (first || ticks <= 0) stop();
+        }
+    }
 
     onBackRequested: function(event) {
         if (hasInput) {
@@ -43,6 +77,8 @@ Kirigami.ScrollablePage {
     Kirigami.PromptDialog {
         id: discardDialog
         objectName: wizard.discardObjectName
+        // The prompt removes or discards something: «Cancel» takes the focus.
+        readonly property bool cancelTakesFocus: true
         title: wizard.discardTitle
         subtitle: Texts.label("nothing_created_yet")
         standardButtons: Kirigami.Dialog.Discard | Kirigami.Dialog.Cancel

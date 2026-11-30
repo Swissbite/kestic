@@ -190,23 +190,30 @@ EditorPage {
         }
     ]
 
-    DateAndTime.DatePopup {
-        id: startDatePickerPopup
-        objectName: "scheduleStartDatePopup"
-        parent: page.rootWindow ? page.rootWindow.overlay : page
-        onAccepted: {
-            var dt = value;
-            var yyyy = String(dt.getFullYear());
-            var mm = String(dt.getMonth() + 1).padStart(2, "0");
-            var dd = String(dt.getDate()).padStart(2, "0");
-            page.startDate = yyyy + "-" + mm + "-" + dd;
-            page.refreshPreview();
+    // The date picker exists from its first use on: built with the page, it creates its month
+    // views asynchronously and drops some of them while the page is still being laid out.
+    property QtObject startDatePickerPopup: null
+
+    Component {
+        id: startDatePickerComponent
+
+        DateAndTime.DatePopup {
+            objectName: "scheduleStartDatePopup"
+            parent: page.rootWindow ? page.rootWindow.overlay : page
+            onAccepted: {
+                var dt = value;
+                var yyyy = String(dt.getFullYear());
+                var mm = String(dt.getMonth() + 1).padStart(2, "0");
+                var dd = String(dt.getDate()).padStart(2, "0");
+                page.startDate = yyyy + "-" + mm + "-" + dd;
+                page.refreshPreview();
+            }
         }
     }
 
     unsavedObjectName: "unsavedScheduleDialog"
     unsavedSubtitle: i18n("You have unsaved changes to the backup schedule.")
-    extraDialogs: [startDatePickerPopup]
+    extraDialogs: startDatePickerPopup ? [startDatePickerPopup] : []
 
     onUnsavedSaveRequested: page.commitSave(true)
     onUnsavedDiscardRequested: {
@@ -292,7 +299,12 @@ EditorPage {
                                 checkable: true
                                 checked: page.selectedWeekdays.indexOf(modelData.key) >= 0
                                 Accessible.name: modelData.fullLabel
-                                onClicked: page.toggleWeekday(modelData.key)
+                                Accessible.description: page.weekdaysInvalid ? page.validationError : ""
+                                onClicked: {
+                                    page.toggleWeekday(modelData.key);
+                                    // A click toggles the button itself; the chosen days decide.
+                                    checked = Qt.binding(() => page.selectedWeekdays.indexOf(modelData.key) >= 0);
+                                }
                             }
                         }
                     }
@@ -325,6 +337,7 @@ EditorPage {
                         value: page.intervalDays
                         editable: true
                         Accessible.name: i18n("Interval in days")
+                        Accessible.description: page.intervalInvalid ? page.validationError : ""
                         onValueModified: {
                             if (!page.hydrating) {
                                 page.intervalDays = value;
@@ -364,7 +377,8 @@ EditorPage {
                     objectName: "scheduleStartDatePickerButton"
                     icon.name: "view-calendar"
                     text: page.startDate !== "" ? page.startDate : i18n("Choose date…")
-                    Accessible.name: i18n("Choose start date")
+                    Accessible.name: i18n("Start date: %1", text)
+                    Accessible.description: page.startDateInvalid ? page.validationError : i18n("Choose start date")
                     Controls.ToolTip.visible: hovered
                     Controls.ToolTip.text: i18n("Choose start date")
 
@@ -380,8 +394,11 @@ EditorPage {
 
                     onClicked: {
                         var day = page.formState.picker_date;
-                        startDatePickerPopup.value = new Date(day.year, day.month - 1, day.day);
-                        startDatePickerPopup.open();
+                        if (!page.startDatePickerPopup) {
+                            page.startDatePickerPopup = startDatePickerComponent.createObject(page);
+                        }
+                        page.startDatePickerPopup.value = new Date(day.year, day.month - 1, day.day);
+                        page.startDatePickerPopup.open();
                     }
                 }
             }
@@ -463,7 +480,6 @@ EditorPage {
                 Kirigami.FormData.label: i18n("Report overdue after:")
                 text: i18np("Use global default (%1 missed run)", "Use global default (%1 missed runs)", appBackend.default_overdue_threshold)
                 checked: page.useGlobalOverdue
-                Accessible.name: i18n("Use the global default for overdue")
                 onToggled: if (!page.hydrating) page.useGlobalOverdue = checked
             }
 

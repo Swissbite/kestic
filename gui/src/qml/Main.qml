@@ -375,7 +375,9 @@ Kirigami.ApplicationWindow {
         return true;
     }
 
-    function handleGlobalEscape() {
+    // Escape closes the popup on top (`topPopup`, found by the key filter) and nothing below it;
+    // without a popup it leaves the assistant or the page.
+    function handleGlobalEscape(topPopup) {
         var it = root.activeFocusItem;
         if (it && it.hasOwnProperty("popup") && it.popup && closeIfOpen(it.popup)) {
             return true;
@@ -383,6 +385,17 @@ Kirigami.ApplicationWindow {
         if (unsavedTabSwitchDialog.opened || unsavedTabSwitchDialog.visible) {
             unsavedTabSwitchDialog.close();
             root.cancelPendingNavigation();
+            return true;
+        }
+        if (topPopup) {
+            if (topPopup.closePolicy & Controls.Popup.CloseOnEscape) {
+                // Rejecting (not only closing) stops what a dialog runs, such as the restore preview.
+                if (typeof topPopup.reject === "function") {
+                    topPopup.reject();
+                } else {
+                    topPopup.close();
+                }
+            }
             return true;
         }
         if (hamburgerMenu.visible) {
@@ -808,6 +821,9 @@ Kirigami.ApplicationWindow {
         onPassiveNotification: function(message) {
             root.showPassiveNotification(message);
         }
+        onAnnouncementRequested: function(message, assertive) {
+            root.pageStack.Accessible.announce(message, assertive ? Accessible.Assertive : Accessible.Polite);
+        }
         onShowWindowRequested: {
             root.show();
             if (Qt.platform.pluginName !== "offscreen") {
@@ -1035,6 +1051,7 @@ Kirigami.ApplicationWindow {
             Layout.preferredWidth: bottomNavBar.buttonWidth
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Accessible.description: bottomTabEmblem.visible ? i18n("needs attention") : ""
 
             TextMetrics {
                 id: bottomNavTabText
@@ -1043,6 +1060,7 @@ Kirigami.ApplicationWindow {
             }
 
             Kirigami.Icon {
+                id: bottomTabEmblem
                 source: "emblem-important"
                 visible: (modelData.objectName === "backupsTabAction" && appBackend.backups_have_attention)
                       || (modelData.objectName === "destinationsTabAction" && appBackend.destinations_have_attention)

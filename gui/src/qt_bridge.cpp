@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // Qt helpers the product needs from Rust: clipboard, KI18n substitution, local UTC offset and
-// the global keyboard handling of the main and settings windows.
+// the global keyboard handling and the focus of dialogs in the main and settings windows.
 
 #include "src/qt_bridge.h"
 
@@ -11,11 +11,14 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QGuiApplication>
+#include <QHash>
 #include <QKeyEvent>
 #include <QLocale>
 #include <QMetaObject>
+#include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QTimer>
 #include <QVariant>
 
 namespace kestic::bridge {
@@ -48,14 +51,229 @@ void stack_pages_in_visible_order(QQuickItem* item) {
     }
 }
 
+// The item of `popup` that lies directly in the window's overlay, or nullptr.
+QQuickItem* overlay_child_of(QObject* popup) {
+    auto* item = popup->property("contentItem").value<QQuickItem*>();
+    while (item && item->parentItem() && !item->parentItem()->inherits("QQuickOverlay")) {
+        item = item->parentItem();
+    }
+    return item && item->parentItem() ? item : nullptr;
+}
+
+void collect_open_popups(QObject* root, QList<QObject*>& out) {
+    for (QObject* child : root->children()) {
+        if (child->inherits("QQuickPopup") && !child->inherits("QQuickToolTip")
+            && child->property("opened").toBool()) {
+            out << child;
+        }
+        collect_open_popups(child, out);
+    }
+}
+
+// The open popup drawn on top of all others in `win` (the overlay draws its children by z, then
+// in order), or nullptr.
+QObject* topmost_open_popup(QQuickWindow* win) {
+    QList<QObject*> open;
+    collect_open_popups(win, open);
+    QObject* top = nullptr;
+    QQuickItem* top_item = nullptr;
+    for (QObject* popup : std::as_const(open)) {
+        QQuickItem* item = overlay_child_of(popup);
+        if (!item) {
+            continue;
+        }
+        if (!top_item || item->z() > top_item->z()
+            || (item->z() == top_item->z()
+                && item->parentItem()->childItems().indexOf(item)
+                    > top_item->parentItem()->childItems().indexOf(top_item))) {
+            top = popup;
+            top_item = item;
+        }
+    }
+    return top;
+}
+
+// The popup of `win` whose item contains `item`, open or closing, or nullptr.
+QObject* popup_containing(QQuickItem* item) {
+    QQuickWindow* win = item ? item->window() : nullptr;
+    QQuickItem* top = item;
+    while (top && top->parentItem() && !top->parentItem()->inherits("QQuickOverlay")) {
+        top = top->parentItem();
+    }
+    if (!win || !top || !top->parentItem()) {
+        return nullptr;
+    }
+    QList<QObject*> popups = win->findChildren<QObject*>();
+    for (QObject* popup : std::as_const(popups)) {
+        if (!popup->inherits("QQuickPopup") || popup->inherits("QQuickToolTip")) {
+            continue;
+        }
+        QQuickItem* root = overlay_child_of(popup);
+        if (root && (root == item || root->isAncestorOf(item))) {
+            return popup;
+        }
+    }
+    return nullptr;
+}
+
+bool takes_tab_focus(const QQuickItem* item) {
+    return item->isVisible() && item->isEnabled() && item->activeFocusOnTab();
+}
+
+// The first control below `item` that Tab reaches, in the order of its children, or nullptr.
+QQuickItem* first_tab_stop(QQuickItem* item) {
+    if (!item || !item->isVisible()) {
+        return nullptr;
+    }
+    if (takes_tab_focus(item)) {
+        return item;
+    }
+    for (QQuickItem* child : item->childItems()) {
+        if (QQuickItem* found = first_tab_stop(child)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+// The button below `item` that rejects its dialog box («Cancel»), or nullptr.
+QQuickItem* reject_button(QQuickItem* item) {
+    if (!item) {
+        return nullptr;
+    }
+    constexpr int reject_role = 1;
+    for (QObject* child : item->children()) {
+        if (child->inherits("QQuickDialogButtonBoxAttached") && child->property("buttonRole").toInt() == reject_role
+            && takes_tab_focus(item)) {
+            return item;
+        }
+    }
+    for (QQuickItem* child : item->childItems()) {
+        if (QQuickItem* found = reject_button(child)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+// Where the focus goes when `dialog` opens: its `initialFocusItem`, «Cancel» when it sets
+// `cancelTakesFocus` (a prompt that removes or discards something), else its first control.
+QQuickItem* initial_focus_of(QObject* dialog) {
+    if (auto* own = dialog->property("initialFocusItem").value<QQuickItem*>(); own && takes_tab_focus(own)) {
+        return own;
+    }
+    auto* footer = dialog->property("footer").value<QQuickItem*>();
+    if (dialog->property("cancelTakesFocus").toBool()) {
+        if (QQuickItem* cancel = reject_button(footer)) {
+            return cancel;
+        }
+    }
+    if (QQuickItem* first = first_tab_stop(dialog->property("contentItem").value<QQuickItem*>())) {
+        return first;
+    }
+    return first_tab_stop(footer);
+}
+
+// Puts the focus into a dialog when it opens and back on the control that opened it when it
+// closes, so that a screen reader and the keyboard stay where the user works.
+class DialogFocus : public QObject {
+public:
+    explicit DialogFocus(QObject* parent) : QObject(parent) {}
+
+    void focus_in(QQuickItem* item) {
+        QObject* popup = popup_containing(item);
+        if (popup && popup->inherits("QQuickDialog") && !open_.contains(popup)) {
+            enter(popup);
+        }
+        last_ = item;
+    }
+
+private:
+    struct Opener {
+        QPointer<QQuickItem> item;
+        // The control that opened the menu `item` lies in; it takes the focus once the menu is gone.
+        QPointer<QQuickItem> menu_button;
+        QMetaObject::Connection closing;
+        QMetaObject::Connection gone;
+    };
+
+    void enter(QObject* dialog) {
+        Opener opener;
+        opener.item = last_;
+        if (auto* menu = last_ ? last_->property("menu").value<QObject*>() : nullptr) {
+            opener.menu_button = menu->property("parent").value<QQuickItem*>();
+        }
+        QPointer<QQuickItem> root(overlay_child_of(dialog));
+        QPointer<QObject> guard(dialog);
+        opener.closing = connect(root, &QQuickItem::visibleChanged, this, [this, guard, root] {
+            if (root && !root->isVisible()) {
+                // The popup hands the focus back to the window after it hid its item.
+                const Opener closed = open_.take(guard.data());
+                disconnect(closed.closing);
+                disconnect(closed.gone);
+                QTimer::singleShot(0, this, [closed, root] { leave(closed, root); });
+            }
+        });
+        opener.gone = connect(dialog, &QObject::destroyed, this, [this](QObject* gone) { open_.remove(gone); });
+        open_.insert(dialog, opener);
+        focus_inside(guard, root, 40);
+    }
+
+    // Focuses the initial control of `dialog` once it has opened (its footer is disabled while
+    // it opens), unless a control inside already has the focus; tries `tries` more times.
+    void focus_inside(const QPointer<QObject>& dialog, const QPointer<QQuickItem>& root, int tries) {
+        QTimer::singleShot(0, this, [this, dialog, root, tries] {
+            if (!dialog || !root || !root->isVisible()) {
+                return;
+            }
+            QQuickItem* now = root->window() ? root->window()->activeFocusItem() : nullptr;
+            if (now && now != root && root->isAncestorOf(now) && takes_tab_focus(now)) {
+                return;
+            }
+            QQuickItem* first = dialog->property("opened").toBool() ? initial_focus_of(dialog.data()) : nullptr;
+            if (first) {
+                first->forceActiveFocus(Qt::TabFocusReason);
+            } else if (tries > 0) {
+                QTimer::singleShot(25, this, [this, dialog, root, tries] { focus_inside(dialog, root, tries - 1); });
+            }
+        });
+    }
+
+    static void leave(const Opener& opener, const QPointer<QQuickItem>& root) {
+        if (!root) {
+            return;
+        }
+        QQuickItem* target = opener.item;
+        if (!target || !target->isVisible() || !target->isEnabled()) {
+            target = opener.menu_button;
+        }
+        QQuickWindow* win = root->window();
+        QQuickItem* now = win ? win->activeFocusItem() : nullptr;
+        // A control the user or the page focused after the dialog keeps the focus.
+        const bool moved_on = now && takes_tab_focus(now) && !root->isAncestorOf(now) && now != root;
+        if (target && target->isVisible() && target->isEnabled() && !moved_on) {
+            target->forceActiveFocus(Qt::OtherFocusReason);
+        }
+    }
+
+    QPointer<QQuickItem> last_;
+    QHash<QObject*, Opener> open_;
+};
+
 } // namespace
 
 class KesticKeyNavFilter : public QObject {
 public:
-    explicit KesticKeyNavFilter(QObject* parent = nullptr) : QObject(parent) {}
+    explicit KesticKeyNavFilter(QObject* parent = nullptr) : QObject(parent), dialog_focus_(new DialogFocus(this)) {}
 
     bool eventFilter(QObject* watched, QEvent* event) override {
         const QEvent::Type et = event->type();
+        if (et == QEvent::FocusIn) {
+            if (auto* item = qobject_cast<QQuickItem*>(watched)) {
+                dialog_focus_->focus_in(item);
+            }
+            return QObject::eventFilter(watched, event);
+        }
         if (et != QEvent::ShortcutOverride && et != QEvent::KeyPress) {
             return QObject::eventFilter(watched, event);
         }
@@ -141,7 +359,8 @@ public:
                     win,
                     "handleGlobalEscape",
                     Qt::DirectConnection,
-                    Q_RETURN_ARG(QVariant, handled)
+                    Q_RETURN_ARG(QVariant, handled),
+                    Q_ARG(QVariant, QVariant::fromValue(topmost_open_popup(win)))
                 );
             }
             if (handled.toBool()) {
@@ -170,6 +389,9 @@ public:
         }
         return false;
     }
+
+private:
+    DialogFocus* dialog_focus_;
 };
 
 void copy_to_clipboard(rust::Str text) {

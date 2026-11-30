@@ -9,6 +9,7 @@ use super::revisions::{
     CONFLICT_ANSWER, cached_backup_revision, is_conflict, record_own, sent_revision,
 };
 use super::{Finish, dbus_error_text, qobject};
+use crate::announcements::{Announcement, refused_start};
 use crate::daemon_events::request_refresh;
 use crate::dto_builders::{
     build_new_backup, clone_updated_backup_excludes, clone_updated_backup_retention,
@@ -63,7 +64,19 @@ impl qobject::KesticApp {
         if !is_blocked {
             let msg = dbus_error_text(err);
             self.as_mut().show_action_error(&msg);
-            self.as_mut().passive_notification(QString::from(&msg));
+            // The page keeps the refusal with the backup's name; a toast alone would vanish.
+            let name = {
+                let guard = shared_state().lock_unpoisoned();
+                guard
+                    .state
+                    .as_ref()
+                    .and_then(|s| lookup_backup_summary(s, b_id))
+                    .map_or_else(|| b_id.to_string(), |b| b.backup.name.clone())
+            };
+            let refused = refused_start(&name, &msg);
+            self.as_mut()
+                .set_manual_run_blocked_message(QString::from(&refused.message));
+            self.as_mut().announce(&refused);
             return;
         }
         {
@@ -122,6 +135,10 @@ impl qobject::KesticApp {
             let msg = localized_manual_block_message(&backup_name, reason_code);
             self.as_mut()
                 .set_manual_run_blocked_message(QString::from(&msg));
+            self.as_mut().announce(&Announcement {
+                message: msg,
+                assertive: true,
+            });
         }
     }
 

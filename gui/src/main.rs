@@ -3,6 +3,7 @@
 
 //! Kestic GUI and CLI entrypoint.
 
+mod announcements;
 mod backend;
 mod build_info;
 mod daemon_client;

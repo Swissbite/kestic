@@ -416,13 +416,26 @@ QtObject {
     // page names one and that button is shown and enabled, else its first control. With
     // `waitForAction`, null while the action is usable but its button is not laid out yet.
     function firstFocusFor(pageItem, waitForAction) {
+        var own = pageItem ? pageItem.defaultFocusItem : undefined;
+        if (own && isInteractiveTabLeaf(own)) {
+            return describedByPage(own, pageItem);
+        }
         var act = pageItem ? pageItem.defaultFocusAction : undefined;
         if (act) {
             var button = findActionButton(pageStack, act);
-            if (button) return button;
+            if (button) return describedByPage(button, pageItem);
             if (waitForAction && act.visible && act.enabled) return null;
         }
         return findFirstTabFocusable(pageItem);
+    }
+
+    // A screen reader announces the focused control, not the page: the control that takes the
+    // focus when a page opens carries the page's `focusDescription` (its status) as description.
+    function describedByPage(item, pageItem) {
+        if (typeof pageItem.focusDescription === "string" && item.Accessible.description === "") {
+            item.Accessible.description = Qt.binding(function() { return pageItem.focusDescription; });
+        }
+        return item;
     }
 
     // The shown, enabled button of `act` below `item`, wherever the page's action bar draws it.

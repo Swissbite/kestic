@@ -41,6 +41,8 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke_m6_retention.cpp",
     "src/smoke_m6_keys.cpp",
     "src/smoke_m6_header.cpp",
+    "src/smoke_m6_a11y.cpp",
+    "src/smoke_m6_a11y_dialogs.cpp",
 ];
 
 const SMOKE_HEADERS: &[&str] = &[
@@ -49,6 +51,7 @@ const SMOKE_HEADERS: &[&str] = &[
     "src/smoke_m3_util.h",
     "src/smoke_m4_util.h",
     "src/smoke_m6.h",
+    "src/smoke_m6_a11y.h",
 ];
 
 fn main() {

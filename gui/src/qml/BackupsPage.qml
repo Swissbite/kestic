@@ -150,6 +150,9 @@ Kirigami.ScrollablePage {
             focusPolicy: Qt.ClickFocus
             highlighted: page.selectedBackupId === backupId
             Accessible.name: name
+            Accessible.description: statusText
+            Accessible.selectable: true
+            Accessible.selected: highlighted
 
             onClicked: {
                 ListView.view.currentIndex = index;

@@ -14,6 +14,7 @@ WizardPage {
     title: wizardTitle
     hasInput: hasAnyDestInput
     canGoBack: stepIndex > 0
+    discardObjectName: "discardBackupDialog"
     discardTitle: i18n("Discard backup setup?")
     onBackClicked: stepIndex -= 1
 
@@ -38,6 +39,7 @@ WizardPage {
     }
     property int stepIndex: 0
     readonly property int displayStep: stepIndex + 1
+    shownStep: displayStep
     readonly property int totalSteps: stages.length
     readonly property string currentStage: stages[Math.min(stepIndex, stages.length - 1)]
 
@@ -294,7 +296,7 @@ WizardPage {
                             text: i18n("Choose Other Folder…")
                             icon.name: "folder-open"
                             objectName: "wizBackupChooseSourceButton"
-                            Accessible.name: Texts.label("choose_source_folder")
+                            Accessible.description: Texts.label("choose_source_folder")
                             onClicked: page.chooseSourceFolder()
                         }
                     }

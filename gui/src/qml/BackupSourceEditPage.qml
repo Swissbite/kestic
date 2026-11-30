@@ -210,10 +210,11 @@ EditorPage {
         Kirigami.FormLayout {
             Layout.fillWidth: true
 
-            Controls.Label {
+            FieldError {
+                objectName: "sourcePathError"
+                field: sourcePathField
                 visible: !page.valid
                 text: i18n("Source path must not be empty.")
-                color: Kirigami.Theme.negativeTextColor
                 Kirigami.FormData.label: ""
             }
 

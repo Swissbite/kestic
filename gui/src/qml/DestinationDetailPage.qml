@@ -17,6 +17,9 @@ Kirigami.ScrollablePage {
     required property string destinationId
 
     property var currentData: null
+    // The page opens with the focus on «Check Connection», which reads out the status.
+    readonly property var defaultFocusAction: destCheckConnectionAction
+    readonly property string focusDescription: currentData ? currentData.statusText : ""
 
     function refreshFromModel() {
         currentData = rootWindow.findDestinationData(destinationId);
@@ -47,6 +50,8 @@ Kirigami.ScrollablePage {
 
     actions: [
         Kirigami.Action {
+            id: destCheckConnectionAction
+            objectName: "destCheckConnectionAction"
             icon.name: "view-refresh"
             text: i18n("Check Connection")
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
@@ -229,7 +234,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: editMaintenanceRow
             objectName: "editMaintenanceRow"
-            accessibleName: i18n("Edit maintenance schedule")
+            effect: i18n("Edit maintenance schedule")
             iconSource: "tools-wizard"
             labelText: i18n("Edit maintenance schedule…")
             onClicked: {

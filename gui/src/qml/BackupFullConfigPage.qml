@@ -81,7 +81,8 @@ Kirigami.ScrollablePage {
         objectName: rowObjectName
         Layout.fillWidth: true
         activeFocusOnTab: true
-        Accessible.name: rowTitle + ": " + rowValue
+        // The row of the detail beside it shows the same text; this name tells the two apart.
+        Accessible.name: i18n("Change %1: %2", rowTitle, rowValue)
         onClicked: {
             rootWindow.nextTriggerItem = navRow;
             navigate();

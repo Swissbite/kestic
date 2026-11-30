@@ -88,7 +88,25 @@ Kirigami.Dialog {
         open();
     }
 
-    onOpened: (originalRadio.checked ? originalRadio : newFolderRadio).forceActiveFocus(Qt.TabFocusReason)
+    // The folder the files go to, and what restoring there does: the screen reader reads them
+    // as the description of the options and of the confirming button.
+    readonly property string targetFolder: dialog.model
+        ? (dialog.model.target_original ? dialog.model.original_dir : dialog.model.target_dir)
+        : ""
+    readonly property string consequence: {
+        if (!dialog.model || dialog.model.state !== "done") return "";
+        if (dialog.model.overwrites) return dialog.model.consequence_text;
+        if (dialog.model.preview_required) return dialog.model.summary_text;
+        return i18n("Everything is restored into this folder; nothing is overwritten.");
+    }
+    readonly property string restoreDescription: [targetFolder, consequence]
+        .filter(function(part) { return part.length > 0; }).join(" · ")
+
+    onOpened: {
+        var restoreButton = dialog.customFooterButton(restoreNowAction);
+        if (restoreButton) restoreButton.Accessible.description = Qt.binding(function() { return dialog.restoreDescription; });
+        (originalRadio.checked ? originalRadio : newFolderRadio).forceActiveFocus(Qt.TabFocusReason);
+    }
     // However the dialog closes (Cancel, Escape, a click outside), a running preview stops.
     onClosed: {
         model.cancel();
@@ -165,6 +183,9 @@ Kirigami.Dialog {
             objectName: "restoreNewFolderRadio"
             Layout.fillWidth: true
             text: i18n("Into a new folder")
+            Accessible.description: dialog.model
+                ? (dialog.model.target_original ? dialog.model.new_folder : dialog.model.target_dir)
+                : ""
             onClicked: {
                 dialog.networkFolderRefused = false;
                 dialog.model.chooseFolder("");
@@ -208,6 +229,10 @@ Kirigami.Dialog {
             Layout.fillWidth: true
             enabled: dialog.model !== null && dialog.model.original_available
             text: i18n("To the original location")
+            // Where the files go, or why they cannot go there.
+            Accessible.description: dialog.model
+                ? (dialog.model.original_available ? dialog.model.original_dir : dialog.model.original_note)
+                : ""
             onClicked: {
                 dialog.networkFolderRefused = false;
                 dialog.model.chooseOriginal();
@@ -412,6 +437,7 @@ Kirigami.Dialog {
             FilterField {
                 id: previewFilter
                 objectName: "restorePreviewFilter"
+                filterName: i18n("Filter preview")
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 10
                 visible: dialog.model !== null && !dialog.model.too_large
                 onFilterRequested: function(text) { dialog.model.setFilter(text); }
@@ -456,7 +482,13 @@ Kirigami.Dialog {
                 required property string outcomeText
                 required property string sizeText
                 width: ListView.view.width
-                Accessible.name: row.path + ", " + row.outcomeText
+                highlighted: ListView.isCurrentItem
+                Accessible.name: row.path
+                Accessible.description: row.sizeText.length > 0 ? row.outcomeText + ", " + row.sizeText : row.outcomeText
+
+                FocusRing {
+                    target: row
+                }
                 contentItem: RowLayout {
                     spacing: Kirigami.Units.mediumSpacing
                     Controls.Label {

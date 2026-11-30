@@ -366,6 +366,7 @@ Kirigami.ScrollablePage {
                     FilterField {
                         id: filterField
                         objectName: "browseFilterField"
+                        filterName: i18n("Filter files")
                         Layout.fillWidth: true
                         onFilterRequested: function(text) {
                             // A new filter: the hit is no longer looked for.
@@ -605,19 +606,30 @@ Kirigami.ScrollablePage {
         standardButtons: Kirigami.Dialog.Close
         preferredWidth: Kirigami.Units.gridUnit * 28
 
-        // Its rows are plain text; the arrow keys scroll it.
+        // One row per chosen path; the arrow keys move the current row.
         KeyboardList {
             objectName: "selectionListView"
             implicitHeight: Math.min(contentHeight, Kirigami.Units.gridUnit * 16)
             clip: true
             model: selectionDialog.visible ? snapshotBrowseModel.selectedPaths() : []
-            delegate: Controls.Label {
+            delegate: Controls.ItemDelegate {
+                id: selectedRow
                 required property string modelData
                 width: ListView.view.width
-                text: modelData
-                textFormat: Text.PlainText
-                elide: Text.ElideMiddle
-                padding: Kirigami.Units.smallSpacing
+                focusPolicy: Qt.ClickFocus
+                highlighted: ListView.isCurrentItem
+                Accessible.name: modelData
+
+                FocusRing {
+                    target: selectedRow
+                }
+
+                contentItem: Controls.Label {
+                    text: selectedRow.modelData
+                    textFormat: Text.PlainText
+                    elide: Text.ElideMiddle
+                    color: selectedRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                }
             }
         }
     }
