@@ -144,9 +144,10 @@ int scenario_browse_keyboard(const Ctx& c) {
     CHECK(5308, first->property("index").toInt() == 0, "newest snapshot first");
     send_key(w, Qt::Key_Return);
     CHECK(5309, wait_for_dir(w, top), "Return opens the snapshot in its folder");
-    // The page row scrolls to the new page with a C++ animation. If it ends while the folder
-    // list's poll timer (a QML animation job) starts, Qt stops its animation driver twice and
-    // warns «stopAnimationDriver: driver is not running»; the scene goes on once it stands.
+    // The page row scrolls to the new page with a C++ animation. If it ends just as opening a
+    // folder starts the folder list's poll timer (a QML animation job), Qt stops its animation
+    // driver twice and warns «stopAnimationDriver: driver is not running»; the scene opens
+    // folders only once the page row stands.
     CHECK(5339, wait_until([&] { return !pages_moving(w); }, 2000), "the page row settles on the browse page");
     finish_incubation(w);
     Browse b = browse_page(w);
