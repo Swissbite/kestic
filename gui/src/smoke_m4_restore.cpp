@@ -150,7 +150,7 @@ int scenario_restore_target_texts(const Ctx& c) {
     CHECK(6519, wait_for_preview(r.model), "the preview at the original location is done");
     CHECK(6520, notes->property("visible").toBool(), "AC-M4-05-16 (f) the note is shown");
     CHECK(6521, notes->property("text").toString().contains(loc(c.lang,
-                       "Existing folders at the target get the permissions and modification time from the snapshot.",
+                       "Existing folders at this location get the permissions and modification time from the snapshot.",
                        "Vorhandene Ordner am Ziel erhalten Zugriffsrechte und Änderungszeit aus dem Snapshot.")),
         qPrintable(QStringLiteral("AC-M4-05-16 (f) the folder note: ") + notes->property("text").toString()));
     repaint_fully(w);
@@ -284,6 +284,8 @@ int scenario_restore_dialog(const Ctx& c) {
     CHECK(6216, new_radio->property("checked").toBool(), "AC-M4-05-1 (a) a new folder is preselected");
     CHECK(6217, !original_radio->property("checked").toBool(), "AC-M4-05-1 (b) not the original location");
     CHECK(6218, wait_for_preview(r.model), "the preview of the new folder is done");
+    CHECK_EQ(14404, new_radio->property("text").toString(), loc(c.lang, "Into a new folder", "In neuen Ordner"),
+        "AC-M6-44-2 the suggested new folder is a new folder");
     CHECK_EQ(6219, r.dialog->property("title").toString(),
         loc(c.lang, "Restore 1 Item", "1 Element wiederherstellen"), "dialog title");
     CHECK(6220, restore_now->property("enabled").toBool(), "«Restore Now» enabled for a new folder");
@@ -364,8 +366,15 @@ int scenario_restore_dialog(const Ctx& c) {
         "the restore ends");
     QObject* banner = lookup<QObject>(w, "restoreRunBanner");
     CHECK(8318, banner && banner->property("visible").toBool(), "the result of the restore is shown");
-    CHECK_EQ(8319, r.model->property("run_text").toString(),
-        loc(c.lang, "1 file restored", "1 Datei wiederhergestellt"), "result line");
+    // AC-M6-44-1: the result line names the folder the file went to, shortened to 60 characters.
+    const QString run_text = r.model->property("run_text").toString();
+    const QString done_prefix = loc(c.lang, "1 file restored to ", "1 Datei wiederhergestellt nach ");
+    const QString run_folder = r.model->property("run_target").toString();
+    CHECK(8319, run_text.startsWith(done_prefix), qPrintable(QStringLiteral("AC-M6-44-1 (a) result line: ") + run_text));
+    CHECK(14401, run_text.endsWith(run_folder.section(QLatin1Char('/'), -1)),
+        qPrintable(QStringLiteral("AC-M6-44-1 (a) the result line ends with the folder ") + run_folder + QStringLiteral(": ") + run_text));
+    CHECK(14402, run_text.mid(done_prefix.size()).size() <= 60,
+        qPrintable(QStringLiteral("AC-M6-44-1 (b) the folder is at most 60 characters: ") + run_text));
     // The result message must not squeeze the folder list below one entry, also in the
     // narrow window at its minimum height.
     auto* list = lookup(w, "browseListView");
@@ -409,6 +418,8 @@ int scenario_restore_dialog(const Ctx& c) {
         && !restore_now->property("enabled").toBool(), "AC-M4-05-15 (e) disabled while its preview runs");
     CHECK(6270, wait_for_preview(r.model), "the preview of the folder with content is done");
     CHECK(6271, r.model->property("preview_required").toBool(), "AC-M4-05-15 (d) a folder with content needs the preview");
+    CHECK_EQ(14403, new_radio->property("text").toString(), loc(c.lang, "Into a folder", "In einen Ordner"),
+        "AC-M6-44-2 (a) a folder with content is not a new folder");
     CHECK(6272, restore_now->property("enabled").toBool(), "AC-M4-05-15 (e) enabled after its preview");
     // Closed without «Cancel» (Escape, a click outside), the dialog stops its running preview.
     QMetaObject::invokeMethod(r.model, "chooseOverwrite", Q_ARG(int, 1));

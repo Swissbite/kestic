@@ -96,7 +96,7 @@ gui_texts! {
     ExcludeTrash = "exclude_trash" => i18n_noop("Exclude trash folders"),
     ExcludeRulesSyntax = "exclude_rules_syntax" => i18n_noop("Exclude rules in restic syntax"),
     Filter = "filter" => i18n_noop("Filter"),
-    SearchInBackupSnapshots = "search_in_backup_snapshots" => i18n_noop("Search in the snapshots of this backup"),
+    SearchFileOrFolder = "search_file_or_folder" => i18n_noop("Search for a file or folder"),
 
     // Values
     All = "all" => i18n_noop("All"),

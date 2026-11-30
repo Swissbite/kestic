@@ -4308,6 +4308,15 @@ msgstr "Auswahl"
 msgid "Search in the snapshots of this backup"
 msgstr "In Snapshots dieses Backups suchen"
 
+msgid "Search for a file or folder"
+msgstr "Datei oder Ordner suchen"
+
+msgid "Restore %1…"
+msgstr "%1 wiederherstellen…"
+
+msgid "To find a deleted file, search for part of its name or for its folder. The newest snapshot comes first: its hit is the last version that was backed up."
+msgstr "Eine gelöschte Datei finden: nach einem Teil ihres Namens oder nach ihrem Ordner suchen. Der neueste Snapshot steht zuoberst; sein Treffer ist die zuletzt gesicherte Fassung."
+
 #: gui/src/models/snapshot_search_model.rs
 msgid "%1 hit for ‹%2›"
 msgid_plural "%1 hits for ‹%2›"
@@ -4479,11 +4488,11 @@ msgstr "Einige Dateien, die überschrieben werden, haben weitere Hardlinks; rest
 msgid "Nothing in the snapshot matches the selection."
 msgstr "Nichts im Snapshot passt zur Auswahl."
 
-msgid "The target contains symbolic links where the snapshot has files or folders; restic may replace such a link, but it never writes through it."
-msgstr "Im Zielordner liegen symbolische Links, wo der Snapshot Dateien oder Ordner hat; restic ersetzt einen solchen Link unter Umständen, schreibt aber nie hindurch."
+msgid "The chosen folder contains symbolic links where the snapshot has files or folders; restic may replace such a link, but it never writes through it."
+msgstr "Im gewählten Ordner liegen symbolische Links, wo der Snapshot Dateien oder Ordner hat; restic ersetzt einen solchen Link unter Umständen, schreibt aber nie hindurch."
 
-msgid "Existing folders at the target get the permissions and modification time from the snapshot. This also happens when no file is overwritten."
-msgstr "Vorhandene Ordner am Ziel erhalten Zugriffsrechte und Änderungszeit aus dem Snapshot. Das gilt auch, wenn keine Datei überschrieben wird."
+msgid "Existing folders at this location get the permissions and modification time from the snapshot. This also happens when no file is overwritten."
+msgstr "Vorhandene Ordner an diesem Ort erhalten Zugriffsrechte und Änderungszeit aus dem Snapshot. Das gilt auch, wenn keine Datei überschrieben wird."
 
 msgid "%1 already contains files"
 msgstr "%1 enthält bereits Dateien"
@@ -4561,11 +4570,14 @@ msgstr "Überschreiben und wiederherstellen"
 msgid "Restore Now"
 msgstr "Jetzt wiederherstellen"
 
-msgid "Choose Target Folder"
-msgstr "Zielordner wählen"
+msgid "Choose Folder to Restore Into"
+msgstr "Ordner zum Wiederherstellen wählen"
 
 msgid "Where to"
 msgstr "Wohin"
+
+msgid "Into a folder"
+msgstr "In einen Ordner"
 
 msgid "Into a new folder"
 msgstr "In neuen Ordner"
@@ -4641,10 +4653,10 @@ msgid_plural "%1 files will be overwritten. This cannot be undone."
 msgstr[0] "%1 Datei wird überschrieben. Das lässt sich nicht rückgängig machen."
 msgstr[1] "%1 Dateien werden überschrieben. Das lässt sich nicht rückgängig machen."
 
-msgid "%1 file restored"
-msgid_plural "%1 files restored"
-msgstr[0] "%1 Datei wiederhergestellt"
-msgstr[1] "%1 Dateien wiederhergestellt"
+msgid "%1 file restored to %2"
+msgid_plural "%1 files restored to %2"
+msgstr[0] "%1 Datei wiederhergestellt nach %2"
+msgstr[1] "%1 Dateien wiederhergestellt nach %2"
 
 
 

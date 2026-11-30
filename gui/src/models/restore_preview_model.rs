@@ -250,8 +250,37 @@ pub(crate) fn run_state_of(status: RunStatus) -> &'static str {
     }
 }
 
-/// The line shown when a restore run ended.
-pub(crate) fn run_end_text(detail: &RunDetailDto) -> String {
+/// The longest folder the end message of a restore shows in full, in characters.
+const DONE_FOLDER_MAX_CHARS: usize = 60;
+
+/// `text` shortened in the middle to at most `max` characters, so the start and the end of a
+/// path both stay visible.
+pub(crate) fn elide_middle(text: &str, max: usize) -> String {
+    let count = text.chars().count();
+    if count <= max || max < 2 {
+        return text.to_string();
+    }
+    let kept = max - 1;
+    let head = kept / 2;
+    let tail = kept - head;
+    let start: String = text.chars().take(head).collect();
+    let end: String = text.chars().skip(count - tail).collect();
+    format!("{start}…{end}")
+}
+
+/// The end message of a successful restore: how many files, and the folder they went to.
+pub(crate) fn restored_text(files: u64, folder: &str) -> String {
+    let folder = elide_middle(&tilde(folder), DONE_FOLDER_MAX_CHARS);
+    i18np(
+        "%1 file restored to %2",
+        "%1 files restored to %2",
+        files,
+        &[&folder],
+    )
+}
+
+/// The line shown when a restore run into `folder` ended.
+pub(crate) fn run_end_text(detail: &RunDetailDto, folder: &str) -> String {
     match detail.run.status {
         RunStatus::Ok => {
             let files = detail
@@ -259,7 +288,7 @@ pub(crate) fn run_end_text(detail: &RunDetailDto) -> String {
                 .restore
                 .as_ref()
                 .map_or(0, |r| r.files_new + r.files_overwritten);
-            i18np("%1 file restored", "%1 files restored", files, &[])
+            restored_text(files, folder)
         }
         RunStatus::Warning => tr(&nothing_restored_message()),
         RunStatus::Cancelled => i18n("Restore cancelled").to_string(),
@@ -680,8 +709,8 @@ impl qobject::RestorePreviewModel {
             }
             status => run_state_of(status),
         };
-        self.as_mut()
-            .set_run_text(QString::from(&run_end_text(detail)));
+        let text = run_end_text(detail, &self.run_target.to_string());
+        self.as_mut().set_run_text(QString::from(&text));
         self.as_mut().set_run_state(QString::from(state));
     }
 
@@ -905,21 +934,73 @@ mod tests {
     #[test]
     fn ended_restore_never_names_a_backup() {
         assert_eq!(
-            run_end_text(&ended_run(
-                RunStatus::Interrupted,
-                Some("Interrupted by system sleep")
-            )),
+            run_end_text(
+                &ended_run(RunStatus::Interrupted, Some("Interrupted by system sleep")),
+                "/media/disk"
+            ),
             "Interrupted by system sleep"
         );
         assert_eq!(
-            run_end_text(&ended_run(RunStatus::Interrupted, None)),
+            run_end_text(&ended_run(RunStatus::Interrupted, None), "/media/disk"),
             "Interrupted",
             "ended at daemon start: no cause is named"
         );
         assert_eq!(
-            run_end_text(&ended_run(RunStatus::Error, Some("restic failed"))),
+            run_end_text(
+                &ended_run(RunStatus::Error, Some("restic failed")),
+                "/media/disk"
+            ),
             "Restore failed"
         );
+    }
+
+    /// AC-M6-44-1: the end message of a successful restore (a) names the number of files, in
+    /// singular and plural, and the folder, with the home folder as `~`, and (b) shortens a long
+    /// folder in the middle, so its start and its end stay visible.
+    #[test]
+    fn ac_m6_44_1_restored_message_names_the_folder() {
+        assert_eq!(
+            restored_text(1, "/media/disk/Restored"),
+            "1 file restored to /media/disk/Restored",
+            "(a) singular"
+        );
+        assert_eq!(
+            restored_text(120, "/media/disk/Restored"),
+            "120 files restored to /media/disk/Restored",
+            "(a) plural"
+        );
+        let home = current_home_dir().expect("tests run with HOME set");
+        let in_home = format!("{}/Restored/Home 2026-11-15 12-00", home.display());
+        assert_eq!(
+            restored_text(2, &in_home),
+            "2 files restored to ~/Restored/Home 2026-11-15 12-00",
+            "(a) the home folder as ~"
+        );
+        let start = "/media/disk/Restored/";
+        let end = "/Home 2026-11-15 12-00";
+        let long = format!("{start}{}{end}", "deep/".repeat(20));
+        let text = restored_text(1, &long);
+        let folder = text
+            .strip_prefix("1 file restored to ")
+            .expect("(b) the message keeps its words");
+        assert_eq!(
+            folder.chars().count(),
+            DONE_FOLDER_MAX_CHARS,
+            "(b) the folder is shortened: {folder}"
+        );
+        assert!(folder.starts_with(start), "(b) the start stays: {folder}");
+        assert!(folder.ends_with(end), "(b) the end stays: {folder}");
+        assert!(folder.contains('…'), "(b) marked in the middle: {folder}");
+    }
+
+    /// AC-M6-44-1 (b): a short text stays as it is; a long one keeps its first and last
+    /// characters around «…».
+    #[test]
+    fn ac_m6_44_1_elide_middle_keeps_both_ends() {
+        assert_eq!(elide_middle("short", 10), "short");
+        assert_eq!(elide_middle("abcdefghij", 10), "abcdefghij");
+        assert_eq!(elide_middle("abcdefghijk", 6), "ab…ijk");
+        assert_eq!(elide_middle("äöüäöüäöü", 5), "äö…öü");
     }
 
     /// AC-M4-05-30 (banner part): the line of a running restore names (a) no speed before one

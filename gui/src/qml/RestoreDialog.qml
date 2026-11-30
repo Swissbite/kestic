@@ -162,7 +162,7 @@ Kirigami.Dialog {
 
     FolderDialog {
         id: folderDialog
-        title: i18n("Choose Target Folder")
+        title: i18n("Choose Folder to Restore Into")
         onAccepted: dialog.chooseFolderUrl(selectedFolder)
     }
 
@@ -182,7 +182,9 @@ Kirigami.Dialog {
             id: newFolderRadio
             objectName: "restoreNewFolderRadio"
             Layout.fillWidth: true
-            text: i18n("Into a new folder")
+            // A chosen folder that already holds files is not new.
+            text: dialog.model && !dialog.model.target_original && dialog.model.preview_required
+                ? i18n("Into a folder") : i18n("Into a new folder")
             Accessible.description: dialog.model
                 ? (dialog.model.target_original ? dialog.model.new_folder : dialog.model.target_dir)
                 : ""

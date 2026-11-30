@@ -187,8 +187,9 @@ Kirigami.ScrollablePage {
             id: searchField
             objectName: "snapshotSearchField"
             Layout.fillWidth: true
-            placeholderText: Texts.label("search_in_backup_snapshots")
-            Accessible.name: Texts.label("search_in_backup_snapshots")
+            placeholderText: Texts.label("search_file_or_folder")
+            Accessible.name: Texts.label("search_file_or_folder")
+            Accessible.description: i18n("Search in the snapshots of this backup")
             // Ctrl+F reaches it through the window (WindowShortcuts.qml); the filter fields of
             // the restore area have none. Searching runs restic over every snapshot, so it
             // starts on Return only.

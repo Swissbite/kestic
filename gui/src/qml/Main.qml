@@ -656,7 +656,11 @@ Kirigami.ApplicationWindow {
         pushSubPageAtDepth(restoreSearchComponent.createObject(pageStack, {
             destinationId: backup ? backup.destinationId : "",
             backupId: backupId,
-            searchText: text
+            searchText: text,
+            startDirOf: function(snapshotId) {
+                var snap = restoreSnapshotsModel.rowMap(snapshotId);
+                return snap ? snap.startDir : "";
+            }
         }), 2);
     }
 
@@ -1258,6 +1262,9 @@ Kirigami.ApplicationWindow {
             appBackend: root.backendRef
             onShowRequested: function(destinationId, snapshotId, folder, path, isDir, snapshotText) {
                 root.openSearchHit(destinationId, snapshotId, folder, path, isDir, snapshotText);
+            }
+            onRestoreRequested: function(destinationId, snapshotId, selection) {
+                restoreDialog.openFor(destinationId, snapshotId, selection, primaryList);
             }
         }
     }

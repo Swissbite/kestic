@@ -135,6 +135,25 @@ pub fn parent_dir(path: &str) -> &str {
     }
 }
 
+/// `path` as seen from the folder a snapshot opens in (`start_dir`): relative to it, the
+/// folder's own name for the folder itself, and unchanged when it lies outside or the folder is
+/// `/`.
+pub fn path_in_source(start_dir: &str, path: &str) -> String {
+    if start_dir.is_empty() || start_dir == "/" {
+        return path.to_string();
+    }
+    if path == start_dir {
+        return start_dir
+            .rsplit('/')
+            .next()
+            .unwrap_or(start_dir)
+            .to_string();
+    }
+    path.strip_prefix(start_dir)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .map_or_else(|| path.to_string(), str::to_string)
+}
+
 /// The deepest folder that contains or is each of `paths`, `/` without paths.
 pub(crate) fn common_dir<'a>(paths: impl IntoIterator<Item = &'a str>) -> String {
     let mut common: Option<Vec<&str>> = None;
@@ -297,6 +316,23 @@ pub fn execute_ls(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// AC-M6-44-4 (b): a search hit is named relative to the backed-up folder.
+    #[test]
+    fn ac_m6_44_4_b_hit_paths_are_relative_to_the_source() {
+        assert_eq!(
+            path_in_source("/home/u", "/home/u/Dokumente/bericht.pdf"),
+            "Dokumente/bericht.pdf"
+        );
+        assert_eq!(path_in_source("/home/u", "/home/u"), "u");
+        assert_eq!(
+            path_in_source("/home/u", "/home/user2/x.txt"),
+            "/home/user2/x.txt",
+            "a folder that only starts like the source is outside it"
+        );
+        assert_eq!(path_in_source("/", "/etc/fstab"), "/etc/fstab");
+        assert_eq!(path_in_source("", "/etc/fstab"), "/etc/fstab");
+    }
 
     #[test]
     fn snapshot_paths_are_normalised_or_refused() {

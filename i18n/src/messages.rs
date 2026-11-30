@@ -963,10 +963,10 @@ impl RestoreNoteCode {
                 i18n_noop("Nothing in the snapshot matches the selection.")
             }
             Self::SymlinkInTarget => i18n_noop(
-                "The target contains symbolic links where the snapshot has files or folders; restic may replace such a link, but it never writes through it.",
+                "The chosen folder contains symbolic links where the snapshot has files or folders; restic may replace such a link, but it never writes through it.",
             ),
             Self::FolderMetadataReset => i18n_noop(
-                "Existing folders at the target get the permissions and modification time from the snapshot. This also happens when no file is overwritten.",
+                "Existing folders at this location get the permissions and modification time from the snapshot. This also happens when no file is overwritten.",
             ),
         })
     }
