@@ -5,9 +5,9 @@ during a milestone; changes are level 3.
 
 | Prompt | When |
 | --- | --- |
-| `review-correctness-spec.md` | every story pull request |
+| `review-correctness-spec.md` | every story pull request, on `sonnet` |
 | `review-break-it.md` | every story pull request, on a different model than the author; in contract mode before the code of a maintainer-reviewed story |
-| `review-ui.md` | every story pull request that changes `gui/` or `po/`, and once over all smoke screenshots in the milestone review |
+| `review-ui.md` | every story pull request that changes what a screen shows, on `sonnet`; once over all smoke screenshots in the milestone review |
 | `review-milestone-quality.md` | once, over the whole milestone diff |
 | `auditor.md` | at the halt and at the closing |
 
