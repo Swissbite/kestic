@@ -894,7 +894,8 @@ QQuickItem* log_row(QQuickItem* list, int row) {
     QMetaObject::invokeMethod(list, "positionViewAtIndex", Q_ARG(int, row), Q_ARG(int, 0));
     QCoreApplication::processEvents();
     auto* content = qvariant_cast<QQuickItem*>(list->property("contentItem"));
-    for (QQuickItem* item : content ? content->childItems() : QList<QQuickItem*>()) {
+    const QList<QQuickItem*> items = content ? content->childItems() : QList<QQuickItem*>();
+    for (QQuickItem* item : items) {
         if (item->property("index").isValid() && item->property("index").toInt() == row
             && item->property("lineText").isValid()) {
             return item;
@@ -1097,7 +1098,8 @@ int clean_up_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
     table = lookup(w, "runCleanUpTable");
     CHECK(12855, table != nullptr && wait_until([&] { return table->isVisible(); }, 3000), "(a) no clean-up table");
     QStringList cells;
-    for (QObject* cell : objects_named(w, "runCleanUpCell")) {
+    const auto cell_objects = objects_named(w, "runCleanUpCell");
+    for (QObject* cell : cell_objects) {
         cells << cell->property("text").toString();
     }
     const QStringList expected = lang == QLatin1String("de")
