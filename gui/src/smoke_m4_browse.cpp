@@ -3,6 +3,9 @@
 
 // M4 GUI smoke scenarios of the «Restore» area: browsing a snapshot and searching it.
 
+#include <algorithm>
+#include <utility>
+
 #include "src/smoke_m4_util.h"
 
 namespace kestic::smoke {
@@ -415,6 +418,118 @@ int scenario_search(const Ctx& c) {
     return 0;
 }
 
+// The visible hit rows of the search page, top to bottom.
+QList<QQuickItem*> visible_hit_rows(QQuickItem* page) {
+    QList<QQuickItem*> all;
+    collect_visual_descendants(page, all);
+    QList<QQuickItem*> rows;
+    for (QQuickItem* it : std::as_const(all)) {
+        if (it->objectName() == QLatin1String("searchHitRow") && it->isVisible()) {
+            rows << it;
+        }
+    }
+    std::sort(rows.begin(), rows.end(), [](QQuickItem* a, QQuickItem* b) {
+        return a->property("index").toInt() < b->property("index").toInt();
+    });
+    return rows;
+}
+
+/// AC-M6-44-4: the search field reads (c) «Search for a file or folder»; each hit has (a)
+/// «Restore…» next to «Show», which opens the restore dialog for the hit (by keyboard through
+/// the hit's context menu), and (b) its path relative to the backed-up folder; (d) the column
+/// of the hits explains how to find a deleted file.
+int scenario_search_hit_restore(const Ctx& c) {
+    QQuickWindow* w = c.window;
+    if (int rc = open_restore_snapshots(c, 3)) {
+        return rc;
+    }
+    QObject* field = lookup<QObject>(w, "snapshotSearchField");
+    CHECK(14410, field != nullptr, "snapshotSearchField missing");
+    CHECK_EQ(14411, field->property("placeholderText").toString(),
+        loc(c.lang, "Search for a file or folder", "Datei oder Ordner suchen"), "(c) placeholder of the search field");
+    if (int rc = search_with_keyboard(c, QStringLiteral("bericht.pdf"))) {
+        return rc;
+    }
+    Search s = search_page(w);
+    CHECK(14412, s.model->rowCount() == 2, "two hits");
+    CHECK(14413, wait_until([&] { return !pages_moving(w); }, 2000), "page transition ends");
+    finish_incubation(w);
+    const QList<QQuickItem*> rows = visible_hit_rows(s.page);
+    CHECK(14414, rows.size() == 2, "both hits are shown");
+    const char* shown[] = { "Archiv/2026/bericht.pdf", "Dokumente/bericht.pdf" };
+    for (int i = 0; i < rows.size(); ++i) {
+        QObject* path_label = child_object(rows[i], "searchHitPathLabel");
+        QObject* show = child_object(rows[i], "searchShowButton");
+        QObject* restore = child_object(rows[i], "searchRestoreButton");
+        CHECK(14415, path_label && show && restore, "path, «Show» and «Restore…» in each hit");
+        CHECK_EQ(14416, path_label->property("text").toString(), QString::fromLatin1(shown[i]),
+            "(b) the path is relative to the backed-up folder");
+        CHECK(14417, restore->property("visible").toBool(), "(a) «Restore…» is shown");
+        CHECK_EQ(14418, restore->property("text").toString(), loc(c.lang, "Restore…", "Wiederherstellen…"),
+            "(a) the button reads «Restore…»");
+        auto* show_item = qobject_cast<QQuickItem*>(show);
+        auto* restore_item = qobject_cast<QQuickItem*>(restore);
+        CHECK(14419, show_item->parentItem() == restore_item->parentItem()
+            && restore_item->x() > show_item->x(), "(a) «Restore…» sits next to «Show»");
+    }
+    QObject* hint = lookup<QObject>(w, "searchDeletedFileHint");
+    CHECK(14420, hint && hint->property("visible").toBool(), "(d) the hint on deleted files is shown");
+    CHECK_EQ(14421, hint->property("text").toString(),
+        loc(c.lang,
+            "To find a deleted file, search for part of its name or for its folder. The newest snapshot comes first: its hit is the last version that was backed up.",
+            "Eine gelöschte Datei finden: nach einem Teil ihres Namens oder nach ihrem Ordner suchen. Der neueste Snapshot steht zuoberst; sein Treffer ist die zuletzt gesicherte Fassung."),
+        "(d) the hint explains how to find a deleted file");
+    repaint_fully(w);
+    CHECK(14422, save_screenshot(w, c.out_path), "screenshot failed");
+
+    // By keyboard: the context menu of the older hit (Menu key) offers «Restore…».
+    QQuickItem* row = tab_to(w, "searchHitRow", 40);
+    CHECK(14429, row != nullptr, "Tab reaches the hits");
+    for (int i = 0; i < 4 && focused_hit_index(w) != 1; ++i) {
+        const int at = focused_hit_index(w);
+        press_until(w, Qt::Key_Down, [&] { return focused_hit_index(w) != at; }, 80);
+    }
+    CHECK(14430, focused_hit_index(w) == 1, "the arrow keys reach the older hit");
+    QObject* menu = lookup<QObject>(w, "searchHitContextMenu");
+    CHECK(14431, menu != nullptr, "searchHitContextMenu missing");
+    send_key(w, Qt::Key_Menu);
+    CHECK(14432, wait_until([&] { return is_open(menu); }, 2000), "(a) the Menu key opens the context menu of a hit");
+    for (int i = 0; i < 4 && menu->property("currentIndex").toInt() != 1; ++i) {
+        const int at = menu->property("currentIndex").toInt();
+        press_until(w, Qt::Key_Down, [&] { return menu->property("currentIndex").toInt() != at; }, 60);
+    }
+    CHECK(14433, menu->property("currentIndex").toInt() == 1, "(a) the arrow keys reach «Restore…» in the menu");
+    send_key(w, Qt::Key_Return);
+    Restore by_key = restore_dialog(w);
+    CHECK(14434, by_key.dialog && wait_until([&] { return is_open(by_key.dialog); }, 3000),
+        "(a) «Restore…» in the context menu opens the restore dialog");
+    CHECK_EQ(14435, by_key.dialog->property("title").toString(),
+        loc(c.lang, "Restore 1 Item", "1 Element wiederherstellen"), "(a) the dialog restores the hit alone");
+    send_key(w, Qt::Key_Escape);
+    CHECK(14436, wait_until([&] { return is_closed(by_key.dialog); }, 3000), "Escape closes the restore dialog");
+
+    // «Restore…» on the older hit opens the restore dialog for that file of that snapshot.
+    const QString path = role_value(s.model, 1, "path").toString();
+    const QList<QQuickItem*> shown_rows = visible_hit_rows(s.page);
+    CHECK(14437, shown_rows.size() == 2, "both hits are still shown");
+    QObject* restore = child_object(shown_rows[1], "searchRestoreButton");
+    CHECK(14423, click_ui_item(w, qobject_cast<QQuickItem*>(restore), "Restore… of a hit"),
+        "«Restore…» could not be clicked");
+    Restore r = restore_dialog(w);
+    CHECK(14424, r.dialog && wait_until([&] { return is_open(r.dialog); }, 3000), "(a) the restore dialog opens");
+    CHECK_EQ(14425, r.dialog->property("title").toString(),
+        loc(c.lang, "Restore 1 Item", "1 Element wiederherstellen"), "(a) the dialog restores the hit alone");
+    QObject* original_dir = lookup<QObject>(w, "restoreOriginalDirLabel");
+    CHECK(14426, original_dir != nullptr, "restoreOriginalDirLabel missing");
+    CHECK(14427, wait_until([&] {
+        return original_dir->property("text").toString().endsWith(QLatin1String("/t1/src/Dokumente"));
+    }, 30000), qPrintable(QStringLiteral("(a) the original location is the folder of ") + path + QStringLiteral(": ")
+        + original_dir->property("text").toString()));
+    repaint_fully(w);
+    CHECK(14428, save_screenshot(w, screenshot_variant(c.out_path, "-dialog")), "screenshot failed");
+    return 0;
+}
+
 /// AC-M4-04-2 (smoke part): a search without hits shows (a) «No hits for ‹…›» and (b) no error.
 int scenario_search_none(const Ctx& c) {
     QQuickWindow* w = c.window;
@@ -775,6 +890,7 @@ const Scenario kScenarios[] = {
     {"m4-browse-leave", scenario_browse_leave},
     {"m4-browse-too-large", scenario_browse_too_large},
     {"m4-search", scenario_search},
+    {"m4-search-hit-restore", scenario_search_hit_restore},
     {"m4-search-none", scenario_search_none},
     {"m4-search-cancel", scenario_search_cancel},
     {"m4-browse-select-all", scenario_browse_select_all},

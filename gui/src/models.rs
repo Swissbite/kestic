@@ -734,6 +734,9 @@ pub mod qobject {
         fn set_filter(self: Pin<&mut SnapshotSearchModel>, text: &QString);
         #[qinvokable]
         fn cancel(self: Pin<&mut SnapshotSearchModel>);
+        #[qinvokable]
+        #[cxx_name = "sourcePath"]
+        fn source_path(self: &SnapshotSearchModel, start_dir: &QString, path: &QString) -> QString;
 
         // SnapshotDiffModel
         #[qinvokable]

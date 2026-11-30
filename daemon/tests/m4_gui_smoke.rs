@@ -435,6 +435,33 @@ fn ac_m4_04_1_search_hits_open_in_the_folder_list() {
     );
 }
 
+/// AC-M6-44-4: the search field reads (c) «Search for a file or folder»; each hit shows (a)
+/// «Restore…» next to «Show», which opens the restore dialog for the hit, and (b) its path
+/// relative to the backed-up folder; (d) the hits explain how to find a deleted file (scene
+/// `m4-search-hit-restore` in `smoke_m4_browse.cpp`).
+#[test]
+fn ac_m6_44_4_search_hits_restore_directly() {
+    run_isolated_test(
+        "ac_m6_44_4_search_hits_restore_directly",
+        "KESTIC_AC_M6_44_4_INNER",
+        |root| {
+            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "de")] {
+                let sub = root.join(format!("{layout}-{lang}"));
+                std::fs::create_dir_all(&sub).expect("mkdir scene root");
+                let (rig, _fakes) = search_env(&sub);
+                run_m4_gui_smoke(
+                    root,
+                    "m4-search-hit-restore",
+                    layout,
+                    lang,
+                    &smoke_artifact("restore-search-hit-restore", layout, lang),
+                );
+                rig.daemon.stop();
+            }
+        },
+    );
+}
+
 /// AC-M4-04-2 (smoke part): a search without hits shows (a) «No hits for ‹…›» and (b) no error.
 #[test]
 fn ac_m4_04_2_search_without_hits_shows_no_hits() {
