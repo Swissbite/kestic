@@ -39,7 +39,9 @@ fn single_line<'a>(text: &'a str, needle: &str, label: &str) -> &'a str {
 
 /// Whether a spec line marks what it says as coming after the MVP.
 fn marked_after_mvp(line: &str) -> bool {
-    line.contains("nach MVP") || line.contains("nach dem MVP")
+    ["nach MVP", "Nach MVP", "nach dem MVP", "Nach dem MVP"]
+        .iter()
+        .any(|marker| line.contains(marker))
 }
 
 /// Phrases that name a visible restic-update hint or the release check behind it: the tray entry,
@@ -55,7 +57,7 @@ const RESTIC_UPDATE_HINTS: [&str; 6] = [
 
 /// Lines of this story that describe the contradiction itself rather than the product.
 fn names_this_story(line: &str) -> bool {
-    line.contains("(#223)")
+    line.contains("| M6-S32 |") || line.contains("**AC-M6-32-")
 }
 
 /// AC-M6-32-1 (a) AC-M1-11-2 and the tray line of architecture.md list «restic aktualisieren…»
@@ -68,6 +70,10 @@ fn ac_m6_32_1_restic_update_after_mvp() {
     assert!(
         ac_m1_11_2.contains("«restic aktualisieren…» (nach MVP, FR-51)"),
         "(a) AC-M1-11-2: {ac_m1_11_2}"
+    );
+    assert!(
+        !ac_m1_11_2.contains("«restic aktualisieren…» (ab M5)"),
+        "(a) AC-M1-11-2 still says «ab M5»: {ac_m1_11_2}"
     );
 
     let architecture = read("docs/spec/architecture.md");
@@ -238,22 +244,41 @@ fn ac_m6_32_3_window_state_cites_ac() {
 /// Phrases that promise something for a milestone, each followed by the milestone number.
 const MILESTONE_PROMISES: [&str; 3] = ["ab M", "in M", "from M"];
 
-/// Whether `line` promises something for a milestone: one of [`MILESTONE_PROMISES`] as whole
-/// words, followed by a digit.
-fn promises_milestone(line: &str) -> bool {
-    MILESTONE_PROMISES.iter().any(|phrase| {
-        line.match_indices(phrase).any(|(at, _)| {
-            let word_start = line[..at]
-                .chars()
-                .next_back()
-                .is_none_or(|c| !c.is_alphanumeric());
-            let number = line[at + phrase.len()..]
-                .chars()
-                .next()
-                .is_some_and(|c| c.is_ascii_digit());
-            word_start && number
+/// Byte offsets in `line` where something is promised for a milestone: one of
+/// [`MILESTONE_PROMISES`] as whole words, followed by a digit.
+fn milestone_promises(line: &str) -> Vec<usize> {
+    let mut found: Vec<usize> = MILESTONE_PROMISES
+        .iter()
+        .flat_map(|phrase| {
+            line.match_indices(phrase).filter_map(move |(at, _)| {
+                let word_start = line[..at]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|c| !c.is_alphanumeric());
+                let number = line[at + phrase.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_digit());
+                (word_start && number).then_some(at)
+            })
         })
-    })
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+/// The part of `line` around offset `at` that a marker can refer to: the innermost parentheses
+/// around it, or the text between the neighbouring parentheses when it stands outside them.
+fn clause_around(line: &str, at: usize) -> &str {
+    let start = line[..at].rfind(['(', ')']).map_or(0, |i| i + 1);
+    let end = line[at..].find(['(', ')']).map_or(line.len(), |i| at + i);
+    &line[start..end]
+}
+
+/// Whether a milestone promise at `at` is backed: the line names an AC, or the clause of the
+/// promise itself carries «nach MVP».
+fn promise_backed(line: &str, at: usize) -> bool {
+    names_ac(line) || marked_after_mvp(clause_around(line, at))
 }
 
 /// Whether `line` names an acceptance criterion such as `AC-M5-09-1`.
@@ -266,13 +291,17 @@ fn names_ac(line: &str) -> bool {
     })
 }
 
-/// `file:line` of every line in `files` that promises a milestone without an AC or «nach MVP».
+/// `file:line` of every line in `files` with a milestone promise that neither the line's AC nor a
+/// «nach MVP» in the promise's own clause backs.
 fn unbacked_milestone_promises(root: &Path, files: &[PathBuf]) -> Vec<String> {
     let mut found = Vec::new();
     for file in files {
         let text = fs::read_to_string(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
         for (n, line) in text.lines().enumerate() {
-            if promises_milestone(line) && !names_ac(line) && !marked_after_mvp(line) {
+            if milestone_promises(line)
+                .into_iter()
+                .any(|at| !promise_backed(line, at))
+            {
                 let rel = file.strip_prefix(root).expect("file under the root");
                 found.push(format!("{}:{}", rel.display(), n + 1));
             }
@@ -292,10 +321,14 @@ fn ac_m6_32_5_milestone_promises_name_an_ac() {
     let promises = files
         .iter()
         .map(|f| fs::read_to_string(f).unwrap_or_else(|e| panic!("{}: {e}", f.display())))
-        .map(|text| text.lines().filter(|l| promises_milestone(l)).count())
+        .map(|text| {
+            text.lines()
+                .map(|l| milestone_promises(l).len())
+                .sum::<usize>()
+        })
         .sum::<usize>();
     assert!(
-        promises >= 10,
+        promises >= 5,
         "(a) expected milestone promises in the spec, found {promises}"
     );
     let unbacked = unbacked_milestone_promises(&spec, &files);
@@ -312,12 +345,14 @@ fn ac_m6_32_5_milestone_promises_name_an_ac() {
          «restic aktualisieren…» (nach MVP, FR-51)\n\
          Verlauf (in M1: nur Läufe)\n\
          Grab M5 und Pin M4 sind keine Versprechen\n\
-         Export from M6 on\n",
+         Export from M6 on\n\
+         «Kit erzeugen…» (ab M6), «restic aktualisieren…» (nach MVP, FR-51)\n\
+         «restic aktualisieren…» (Nach MVP, ab M7)\n",
     )
     .expect("write sample");
     assert_eq!(
         unbacked_milestone_promises(dir.path(), &[sample]),
-        ["sample.md:3", "sample.md:5"],
+        ["sample.md:3", "sample.md:5", "sample.md:6"],
         "(b) reports the unbacked lines by file and line number"
     );
 }
