@@ -570,14 +570,44 @@ fn is_location(word: &str) -> bool {
     word.contains("://") || word.contains('[') || has_port(word)
 }
 
-/// Replaces any known secret values in `text` with `***REDACTED***`.
+/// Replaces any known secret values in `text` with `***REDACTED***`, also where restic wrote
+/// them escaped inside a JSON message: the log view decodes those messages.
 pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
+    let mut forms: Vec<String> = Vec::with_capacity(secrets.len() * 2);
+    for secret in secrets.iter().filter(|s| !s.is_empty()) {
+        let escaped = go_json_escaped(secret);
+        if escaped != *secret {
+            forms.push(escaped);
+        }
+        forms.push((*secret).to_string());
+    }
     // Longest first: a secret that contains a shorter one must not be cut apart before its turn.
-    let mut ordered: Vec<&str> = secrets.iter().copied().filter(|s| !s.is_empty()).collect();
-    ordered.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    forms.sort_by_key(|s| std::cmp::Reverse(s.len()));
     let mut out = text.to_string();
-    for secret in ordered {
-        out = out.replace(secret, "***REDACTED***");
+    for form in forms {
+        out = out.replace(&form, "***REDACTED***");
+    }
+    out
+}
+
+/// `text` as Go's `encoding/json` writes it inside a JSON string (restic's `--json` output),
+/// without the quotes: besides quotes, backslashes and control characters it escapes `<`, `>`,
+/// `&`, U+2028 and U+2029.
+fn go_json_escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' => {
+                out.push_str(&format!("\\u{:04x}", u32::from(c)));
+            }
+            c if u32::from(c) < 0x20 => out.push_str(&format!("\\u{:04x}", u32::from(c))),
+            c => out.push(c),
+        }
     }
     out
 }

@@ -209,6 +209,102 @@ fn parse_prune_json_freed_bytes(lines: &[String]) -> Option<u64> {
     })
 }
 
+/// One row of the result table of `prune --json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PruneTableRowKind {
+    /// Blobs in packs that `prune` repacks (`repack`).
+    Repacked,
+    /// Blobs that repacking removes (`repack_remove`).
+    Removed,
+    /// Blobs in packs that `prune` deletes whole (`remove`).
+    Deleted,
+    /// Everything `prune` frees (`remove_total`).
+    TotalFreed,
+    /// What stays in the repository (`remaining`).
+    Remaining,
+    /// Unused space left after `prune` (`remaining_unused`; restic counts no blobs for it).
+    UnusedAfterPrune,
+}
+
+/// A row of [`PruneTable`]: the number of blobs, when restic counts them, and their size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PruneTableRow {
+    pub kind: PruneTableRowKind,
+    pub blobs: Option<u64>,
+    pub bytes: u64,
+}
+
+/// The result of a real `prune --json` (restic 0.20.0 and later) as a table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PruneTable {
+    pub rows: Vec<PruneTableRow>,
+}
+
+/// The result table of the `summary` message of `prune --json` in `lines`; `None` without one,
+/// in particular for restic versions that print `prune`'s result as text only.
+pub fn parse_prune_table(lines: &[String]) -> Option<PruneTable> {
+    let raw = lines.iter().rev().find_map(|line| {
+        let raw: RawPruneTable = serde_json::from_str(line.trim()).ok()?;
+        (raw.message_type == "summary" && raw.bytes.remove_total.is_some()).then_some(raw)
+    })?;
+    let (blobs, bytes) = (&raw.blobs, &raw.bytes);
+    let rows = [
+        (PruneTableRowKind::Repacked, blobs.repack, bytes.repack),
+        (
+            PruneTableRowKind::Removed,
+            blobs.repack_remove,
+            bytes.repack_remove,
+        ),
+        (PruneTableRowKind::Deleted, blobs.remove, bytes.remove),
+        (
+            PruneTableRowKind::TotalFreed,
+            blobs.remove_total,
+            bytes.remove_total,
+        ),
+        (
+            PruneTableRowKind::Remaining,
+            blobs.remaining,
+            bytes.remaining,
+        ),
+        (
+            PruneTableRowKind::UnusedAfterPrune,
+            None,
+            bytes.remaining_unused,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(kind, blobs, bytes)| {
+        Some(PruneTableRow {
+            kind,
+            blobs,
+            bytes: bytes?,
+        })
+    })
+    .collect();
+    Some(PruneTable { rows })
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawPruneTable {
+    message_type: String,
+    blobs: RawPruneCounts,
+    bytes: RawPruneCounts,
+}
+
+/// The counts of `blobs` or `bytes` in the `summary` of `prune --json`; unknown fields are
+/// ignored.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawPruneCounts {
+    repack: Option<u64>,
+    repack_remove: Option<u64>,
+    remove: Option<u64>,
+    remove_total: Option<u64>,
+    remaining: Option<u64>,
+    remaining_unused: Option<u64>,
+}
+
 fn parse_prune_text_freed_bytes(lines: &[String]) -> Option<u64> {
     let rest = lines
         .iter()
