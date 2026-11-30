@@ -98,7 +98,10 @@ fn ac_m6_32_1_restic_update_after_mvp() {
         }
     }
     // The tray menu, the notification events, the Overview message and the settings mention it.
-    assert!(hints >= 4, "(b) expected the restic-update hints in the spec, found {hints}");
+    assert!(
+        hints >= 4,
+        "(b) expected the restic-update hints in the spec, found {hints}"
+    );
     assert!(
         unmarked.is_empty(),
         "(b) restic-update hint without «nach MVP»: {unmarked:?}"
@@ -117,7 +120,10 @@ fn ac_m6_32_2_screenshot_themes_agree() {
 
     // (a) the automatic screenshots
     for (label, line) in [("test-strategy.md", screenshots), ("U16", u16)] {
-        assert!(line.contains("Breeze Dunkel"), "(a) {label}: dark theme: {line}");
+        assert!(
+            line.contains("Breeze Dunkel"),
+            "(a) {label}: dark theme: {line}"
+        );
         assert!(line.contains("DE"), "(a) {label}: German: {line}");
         assert!(line.contains("EN"), "(a) {label}: English: {line}");
     }
@@ -132,11 +138,17 @@ fn ac_m6_32_2_screenshot_themes_agree() {
 
     // (b) High Contrast and RTL by hand in M6-S09
     for (label, line) in [("test-strategy.md", screenshots), ("U16", u16)] {
-        assert!(line.contains("Hoher Kontrast"), "(b) {label}: High Contrast: {line}");
+        assert!(
+            line.contains("Hoher Kontrast"),
+            "(b) {label}: High Contrast: {line}"
+        );
         assert!(line.contains("RTL"), "(b) {label}: RTL: {line}");
         assert!(line.contains("Mensch"), "(b) {label}: by hand: {line}");
         assert!(line.contains("M6-S09"), "(b) {label}: M6-S09: {line}");
-        assert!(line.contains("AC-M6-09-7"), "(b) {label}: AC-M6-09-7: {line}");
+        assert!(
+            line.contains("AC-M6-09-7"),
+            "(b) {label}: AC-M6-09-7: {line}"
+        );
     }
 }
 
@@ -147,7 +159,10 @@ fn ac_m6_32_3_window_state_cites_ac() {
     let structure = read("docs/spec/ui/struktur.md");
     let window = single_line(&structure, "Die Fenstergrösse wird", "ui/struktur.md");
 
-    assert!(window.contains("(AC-M6-28-4)"), "(a) cites AC-M6-28-4: {window}");
+    assert!(
+        window.contains("(AC-M6-28-4)"),
+        "(a) cites AC-M6-28-4: {window}"
+    );
     assert!(
         window.contains("`~/.local/state/kestic/`"),
         "(a) names the storage: {window}"
@@ -156,5 +171,9 @@ fn ac_m6_32_3_window_state_cites_ac() {
         window.contains("F13 regelt dort nur die Ablage."),
         "(a) F13 only for the storage: {window}"
     );
-    assert_eq!(window.matches("F13").count(), 1, "(a) F13 cited once: {window}");
+    assert_eq!(
+        window.matches("F13").count(),
+        1,
+        "(a) F13 cited once: {window}"
+    );
 }
