@@ -4,7 +4,8 @@
 #![forbid(unsafe_code)]
 
 //! Unit tests for M6-S32: text checks that the specification no longer contradicts itself on the
-//! restic update, the screenshot themes and the stored window state.
+//! restic update, the screenshot themes and the stored window state, and that milestone promises
+//! in the UI spec and architecture.md name their acceptance criterion.
 
 use kestic_test_support::workspace::workspace_root;
 use std::fs;
@@ -231,5 +232,92 @@ fn ac_m6_32_3_window_state_cites_ac() {
         window.matches("F13").count(),
         1,
         "(a) F13 cited once: {window}"
+    );
+}
+
+/// Phrases that promise something for a milestone, each followed by the milestone number.
+const MILESTONE_PROMISES: [&str; 3] = ["ab M", "in M", "from M"];
+
+/// Whether `line` promises something for a milestone: one of [`MILESTONE_PROMISES`] as whole
+/// words, followed by a digit.
+fn promises_milestone(line: &str) -> bool {
+    MILESTONE_PROMISES.iter().any(|phrase| {
+        line.match_indices(phrase).any(|(at, _)| {
+            let word_start = line[..at]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_alphanumeric());
+            let number = line[at + phrase.len()..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_digit());
+            word_start && number
+        })
+    })
+}
+
+/// Whether `line` names an acceptance criterion such as `AC-M5-09-1`.
+fn names_ac(line: &str) -> bool {
+    line.match_indices("AC-M").any(|(at, _)| {
+        line[at + "AC-M".len()..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_digit())
+    })
+}
+
+/// `file:line` of every line in `files` that promises a milestone without an AC or «nach MVP».
+fn unbacked_milestone_promises(root: &Path, files: &[PathBuf]) -> Vec<String> {
+    let mut found = Vec::new();
+    for file in files {
+        let text = fs::read_to_string(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        for (n, line) in text.lines().enumerate() {
+            if promises_milestone(line) && !names_ac(line) && !marked_after_mvp(line) {
+                let rel = file.strip_prefix(root).expect("file under the root");
+                found.push(format!("{}:{}", rel.display(), n + 1));
+            }
+        }
+    }
+    found
+}
+
+/// AC-M6-32-5 (a) every line in `docs/spec/ui/` and architecture.md that promises something «ab
+/// M<n>», «in M<n>» or «from M<n>» names an AC or carries «nach MVP»; (b) the check reports a line
+/// without either by file and line number.
+#[test]
+fn ac_m6_32_5_milestone_promises_name_an_ac() {
+    let spec = workspace_root().join("docs/spec");
+    let mut files = markdown_files(&spec.join("ui"));
+    files.push(spec.join("architecture.md"));
+    let promises = files
+        .iter()
+        .map(|f| fs::read_to_string(f).unwrap_or_else(|e| panic!("{}: {e}", f.display())))
+        .map(|text| text.lines().filter(|l| promises_milestone(l)).count())
+        .sum::<usize>();
+    assert!(
+        promises >= 10,
+        "(a) expected milestone promises in the spec, found {promises}"
+    );
+    let unbacked = unbacked_milestone_promises(&spec, &files);
+    assert!(
+        unbacked.is_empty(),
+        "(a) milestone promise without an AC or «nach MVP»: {unbacked:?}"
+    );
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let sample = dir.path().join("sample.md");
+    fs::write(
+        &sample,
+        "«Pausieren» (ab M3, AC-M3-02-1)\n\
+         «restic aktualisieren…» (nach MVP, FR-51)\n\
+         Verlauf (in M1: nur Läufe)\n\
+         Grab M5 und Pin M4 sind keine Versprechen\n\
+         Export from M6 on\n",
+    )
+    .expect("write sample");
+    assert_eq!(
+        unbacked_milestone_promises(dir.path(), &[sample]),
+        ["sample.md:3", "sample.md:5"],
+        "(b) reports the unbacked lines by file and line number"
     );
 }
