@@ -358,6 +358,9 @@ Kirigami.ApplicationWindow {
             if (it && it.visible && it.enabled) {
                 it.forceActiveFocus(Qt.TabFocusReason);
             }
+        } else if (it.action) {
+            // Emitting `clicked` would not trigger the button's action.
+            it.action.trigger(it);
         } else if (typeof it.clicked === "function") {
             it.clicked();
         } else if (typeof it.animateClick === "function") {
@@ -861,6 +864,19 @@ Kirigami.ApplicationWindow {
         onVisibleChanged: if (!visible) root.requestActivate()
     }
 
+    // The key of the search (Ctrl+F), which the search fields show as their hint.
+    readonly property alias findShortcutText: windowShortcuts.findText
+
+    WindowShortcuts {
+        id: windowShortcuts
+        objectName: "windowShortcuts"
+        rootWindow: root
+        pageStack: root.pageStack
+        pageRows: [root.pageStack, wizardPageStack]
+        kirigamiWindows: [root, settingsWindow, aboutWindow]
+        appBackend: root.backendRef
+    }
+
     Shortcut {
         sequence: "Ctrl+N"
         context: Qt.ApplicationShortcut
@@ -881,9 +897,11 @@ Kirigami.ApplicationWindow {
             if (("" + p).indexOf("QQuickMenu") !== -1) {
                 return true;
             }
-            // The item of an open Menu popup (Qt names it after the popup type); a menu item
-            // with the focus (the pointer rests on it) lies below it.
-            if (("" + p).indexOf("QQuickPopupItem") !== -1 && p.objectName === "Menu") {
+            // The item of an open Menu popup (Qt names it after the popup type, Kirigami's ⋮
+            // menu is an ActionsMenu); a menu item with the focus (the pointer rests on it) lies
+            // below it.
+            if (("" + p).indexOf("QQuickPopupItem") !== -1
+                    && (p.objectName === "Menu" || p.objectName === "ActionsMenu")) {
                 return true;
             }
             p = p.parent;
@@ -894,6 +912,21 @@ Kirigami.ApplicationWindow {
     // Opens the main menu below `button`, right-aligned with it.
     function openMainMenu(button) {
         hamburgerMenu.popup(button, button.width - hamburgerMenu.width, button.height);
+    }
+
+    // Opens `menu` at `anchor` (a button, card or row): below it, or above it where the window
+    // ends; at the pointer without an anchor.
+    function popupMenuAt(menu, anchor) {
+        if (!anchor) {
+            menu.popup();
+            return;
+        }
+        var below = anchor.mapToItem(menu.parent, 0, anchor.height);
+        menu.popup(below.x, below.y);
+        // The open menu knows its height.
+        if (anchor.mapToItem(null, 0, anchor.height).y + menu.height > root.height) {
+            menu.y = anchor.mapToItem(menu.parent, 0, 0).y - menu.height;
+        }
     }
 
     // Opens the «About Kestic» window, or brings an open one to the front.

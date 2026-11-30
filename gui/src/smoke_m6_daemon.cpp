@@ -798,6 +798,9 @@ void run_m6_smoke_scenario(
         { "m6-sftp-parent", [](QQuickWindow* w, QObject*, const auto& warn, const QString& out, const QString& l, qint64) {
             run_sftp_parent_scene(w, warn, out, l);
         } },
+        { "m6-keys-close", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString&, qint64) {
+            run_close_keys_scene(w, b, warn, out);
+        } },
     };
     using PrefixFn = void (*)(QQuickWindow*, const QString&, const std::shared_ptr<QStringList>&, const QString&, const QString&);
     static const NamedScenario<PrefixFn> kM6Prefixes[] = {
@@ -819,6 +822,8 @@ void run_m6_smoke_scenario(
     };
     if (auto* fn = find_scenario(kM6Scenarios, scen)) {
         fn(window, backend, warnings, out_path, lang, since_load_ms);
+    } else if (scen.startsWith(QLatin1String("m6-keys-"))) {
+        run_keys_scene(window, backend, scen, warnings, out_path, lang);
     } else if (auto* fn = find_scenario_by_prefix(kM6Prefixes, scen)) {
         fn(window, scen, warnings, out_path, lang);
     } else {

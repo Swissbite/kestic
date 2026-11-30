@@ -49,6 +49,7 @@ gui_texts! {
     HideDetails = "hide_details" => i18n_noop("Hide Details"),
     Next = "next" => i18n_noop("Next"),
     PreviewEllipsis = "preview_ellipsis" => i18n_noop("Preview…"),
+    PreviewWhatWouldBeBackedUp = "preview_what_would_be_backed_up" => i18n_noop("Preview: What Would Be Backed Up?"),
     Remove = "remove" => i18n_noop("Remove"),
     RemoveFromKesticEllipsis = "remove_from_kestic_ellipsis" => i18n_noop("Remove from Kestic…"),
     RenameEllipsis = "rename_ellipsis" => i18n_noop("Rename…"),

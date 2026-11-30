@@ -133,6 +133,16 @@ int window_size_checks(QQuickWindow* w, const QString& lang, const QString& out_
 void run_layout_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
+// AC-M6-26-1: the scene `m6-keys-close` (in smoke_m6_keys.cpp).
+void run_close_keys_scene(QQuickWindow* window, QObject* backend, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path);
+
+// AC-M6-26-2 to -7: the scenes `m6-keys-nav`, `m6-keys-back`, `m6-keys-rename-detail`,
+// `m6-keys-rename-row`, `m6-keys-find` and `m6-keys-menus` of the keys and menus of the main
+// window (in smoke_m6_keys.cpp).
+void run_keys_scene(QQuickWindow* window, QObject* backend, const QString& scene,
+    const std::shared_ptr<QStringList>& warnings, const QString& out_path, const QString& lang);
+
 // Dispatches an `m6-*` smoke scenario.
 void run_m6_smoke_scenario(
     QQuickWindow* window,

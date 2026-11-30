@@ -325,7 +325,12 @@ EditorPage {
                 Controls.ToolButton {
                     objectName: "removeExcludeFolderButton"
                     icon.name: "edit-delete"
-                    Accessible.name: i18n("Remove excluded folder %1", modelData)
+                    text: i18n("Remove excluded folder %1", modelData)
+                    display: Controls.AbstractButton.IconOnly
+                    Accessible.name: text
+                    Controls.ToolTip.text: text
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                     onClicked: {
                         page.removeExcludeFolder(index);
                         addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason);

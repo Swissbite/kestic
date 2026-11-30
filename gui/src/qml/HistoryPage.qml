@@ -22,6 +22,8 @@ Kirigami.ScrollablePage {
 
     // The list whose selected row gets the focus when the page is shown again.
     readonly property var primaryList: runsListView
+    // The field that Ctrl+F focuses (WindowShortcuts.qml).
+    readonly property Item findField: historySearchField
 
     function applyFilter() {
         runsModel.setFilter(selectedBackupId, issuesChip.checked, historySearchField.text);
@@ -102,6 +104,10 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 placeholderText: i18n("Search history…")
                 Accessible.name: i18n("Search history")
+                // Ctrl+F reaches it through the window (WindowShortcuts.qml), which also gives its hint.
+                focusSequences: []
+                Controls.ToolTip.text: rootWindow.findShortcutText
+                Controls.ToolTip.visible: text.length === 0 && hovered
                 onTextChanged: page.applyFilter()
             }
         }

@@ -86,7 +86,13 @@ Kirigami.ScrollablePage {
             text: currentData && currentData.isPaused ? Texts.label("resume") : i18n("Pause…")
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
             tooltip: currentData && currentData.isPaused ? currentData.pausedLine : i18n("Temporarily pause this backup's schedule")
-            onTriggered: currentData && currentData.isPaused ? appBackend.resumeBackup(backupId) : backupPauseMenu.popup()
+            onTriggered: function(source) {
+                if (currentData && currentData.isPaused) {
+                    appBackend.resumeBackup(backupId);
+                } else {
+                    rootWindow.popupMenuAt(backupPauseMenu, source);
+                }
+            }
         },
         Kirigami.Action {
             objectName: "backupDetailBackUpAnywayAction"
@@ -101,7 +107,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             objectName: "backupDetailPreviewAction"
             icon.name: "document-preview"
-            text: i18n("Preview: What Would Be Backed Up?")
+            text: Texts.label("preview_what_would_be_backed_up")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: if (currentData) rootWindow.openBackupDryRunPreviewPage(backupId, "")
