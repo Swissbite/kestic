@@ -28,7 +28,8 @@ Kirigami.ScrollablePage {
         rowMenu.backupId = row.backupId;
         rowMenu.backup = rootWindow.findBackupData(row.backupId);
         if (x === undefined) {
-            rootWindow.popupMenuAt(rowMenu, row);
+            // At the row as drawn: the style insets its background in the delegate.
+            rootWindow.popupMenuAt(rowMenu, row.background ? row.background : row);
         } else {
             rowMenu.popup(row, x, y);
         }

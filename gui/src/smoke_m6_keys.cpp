@@ -402,7 +402,7 @@ bool rename_open_for(QQuickWindow* w, QObject* dialog, const QString& backup_id)
 }
 
 // AC-M6-26-4: F2 on the detail of «Photos» opens (a) the dialog of ⋮ «Rename…» for «Photos».
-int rename_detail_checks(QQuickWindow* w, QObject* dialog, const QString& photos) {
+int rename_detail_checks(QQuickWindow* w, QObject* dialog, const QString& photos, const QString& out_path) {
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, photos));
     settle(w);
     QQuickItem* detail = page_at(w, stack_depth(w) - 1);
@@ -412,6 +412,7 @@ int rename_detail_checks(QQuickWindow* w, QObject* dialog, const QString& photos
     CHECK(2631, holds_focus(w, detail), "the detail has no focus");
     send_key(w, Qt::Key_F2);
     CHECK(2632, rename_open_for(w, dialog, photos), "(a) F2 on the detail did not open «Rename…» for its backup");
+    CHECK_RC(shot(w, out_path, 2626));
     CHECK_EQ(2633, w->property("renameBackupCurrentName").toString(), QStringLiteral("Photos"), "(a) the dialog names the backup");
     CHECK(2634, close_menu(w, dialog), "Esc did not close «Rename…»");
     QObject* action = nullptr;
@@ -430,7 +431,8 @@ int rename_detail_checks(QQuickWindow* w, QObject* dialog, const QString& photos
 
 // AC-M6-26-7: with the focus on the row of «Photos» in «Backups» (the detail beside it shows
 // «Home» in the wide window), F2 opens (a) «Rename…» for «Photos».
-int rename_row_checks(QQuickWindow* w, QObject* dialog, const QString& home, const QString& photos) {
+int rename_row_checks(QQuickWindow* w, QObject* dialog, const QString& home, const QString& photos,
+    const QString& out_path) {
     switch_tab(w, 1);
     QQuickItem* list = lookup(w, "backupsListView");
     CHECK(2640, list && wait_until([&] { return holds_focus(w, list); }, 3000), "the backup list has no focus");
@@ -445,6 +447,7 @@ int rename_row_checks(QQuickWindow* w, QObject* dialog, const QString& home, con
     }
     send_key(w, Qt::Key_F2);
     CHECK(2643, rename_open_for(w, dialog, photos), "(a) F2 on the row did not open «Rename…» for «Photos»");
+    CHECK_RC(shot(w, out_path, 2628));
     CHECK(2644, close_menu(w, dialog), "Esc did not close «Rename…»");
     return 0;
 }
@@ -464,8 +467,8 @@ int rename_detail_scene(QQuickWindow* w, QObject* backend, const QString& out_pa
     QString photos;
     QObject* dialog = rename_setup(w, backend, &home, &photos);
     CHECK(2625, dialog != nullptr, "the backups or the rename dialog are missing");
-    CHECK_RC(rename_detail_checks(w, dialog, photos));
-    return shot(w, out_path, 2626);
+    // The screenshot shows the dialog that F2 opened.
+    return rename_detail_checks(w, dialog, photos, out_path);
 }
 
 int rename_row_scene(QQuickWindow* w, QObject* backend, const QString& out_path) {
@@ -473,8 +476,8 @@ int rename_row_scene(QQuickWindow* w, QObject* backend, const QString& out_path)
     QString photos;
     QObject* dialog = rename_setup(w, backend, &home, &photos);
     CHECK(2627, dialog != nullptr, "the backups or the rename dialog are missing");
-    CHECK_RC(rename_row_checks(w, dialog, home, photos));
-    return shot(w, out_path, 2628);
+    // The screenshot shows the dialog that F2 opened.
+    return rename_row_checks(w, dialog, home, photos, out_path);
 }
 
 // Presses Ctrl+F where `field_name` (or no field, for nullptr) should take it: (a) exactly one
