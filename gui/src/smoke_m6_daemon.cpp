@@ -957,9 +957,15 @@ int log_filter(QQuickWindow* w, QAbstractItemModel* logs) {
     QObject* combo = lookup<QObject>(w, "runLogFilterCombo");
     QObject* search = lookup<QObject>(w, "runLogSearchField");
     CHECK2(12810, combo != nullptr, search != nullptr, "filter or search field missing");
-    const qreal search_width = search->property("width").toReal();
-    CHECK(12845, search->property("visible").toBool() && search_width >= 150.0,
-          qPrintable(QStringLiteral("(2a) the search field is %1 px wide, too narrow to use").arg(search_width)));
+    // The detail pane of every smoke layout is too narrow for the search field next to the
+    // filter and the buttons: it gets a row of its own, as wide as the toolbar.
+    auto* search_item = qobject_cast<QQuickItem*>(search);
+    auto* combo_item = qobject_cast<QQuickItem*>(combo);
+    CHECK2(12845, search_item != nullptr, combo_item != nullptr, "search field or filter is no item");
+    CHECK(12846, search_item->isVisible() && search_item->width() >= 200.0,
+          qPrintable(QStringLiteral("(2a) the search field is %1 px wide, too narrow to use").arg(search_item->width())));
+    CHECK(12847, search_item->y() + search_item->height() <= combo_item->y(),
+          "(2a) the search field shares its row with the filter and the buttons");
     auto choose = [&](int index) {
         combo->setProperty("currentIndex", index);
         QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, index));
