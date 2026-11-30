@@ -2820,8 +2820,12 @@ msgid "Main Menu"
 msgstr "Hauptmenü"
 
 #: gui/src/qml/MainAboutPage.qml
-msgid "Source code %1"
-msgstr "Quellcode %1"
+msgid "Application source code %1"
+msgstr "Quellcode der Anwendung %1"
+
+#: gui/src/qml/MainAboutPage.qml
+msgid "Background service source code %1"
+msgstr "Quellcode des Hintergrunddiensts %1"
 
 #: gui/src/qml/AboutWindow.qml
 msgid ""
