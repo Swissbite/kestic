@@ -810,7 +810,11 @@ QString label_target_self_check(QQuickWindow* window) {
     if (!heading || !header) {
         return QStringLiteral("no label or mouse area");
     }
-    const QString failure = click_failure(window, heading, kSelfCheckWaitMs);
+    // The label must take part in the hit test, otherwise the check proves nothing.
+    if (!(heading->acceptedMouseButtons() & Qt::LeftButton)) {
+        return QStringLiteral("the label takes no left button");
+    }
+    const QString failure = click_failure(window, heading);
     if (!failure.isEmpty()) {
         return QStringLiteral("a click on a label over a mouse area failed: %1").arg(failure);
     }
