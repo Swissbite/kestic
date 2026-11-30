@@ -267,6 +267,7 @@ Kirigami.ScrollablePage {
                         showClickFeedback: true
                         activeFocusOnTab: true
                         Accessible.name: card.name
+                        Accessible.description: card.statusText
                         onClicked: rootWindow.openBackupDetailById(backupId)
                         Keys.onSpacePressed: function(event) {
                             event.accepted = true;

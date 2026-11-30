@@ -23,6 +23,9 @@ Kirigami.ScrollablePage {
     property bool pendingExcludeIsDir: false
     // The field that Ctrl+F focuses (WindowShortcuts.qml), shown on the tab «Log».
     readonly property Item findField: logSearchField
+    // The page opens with the focus on the tab «Result», which reads out the status of the run.
+    readonly property Item defaultFocusItem: resultTabButton
+    readonly property string focusDescription: appBackend.selected_run_status_line
 
     readonly property var unreadableFiles: rootWindow.parseJsonOr(appBackend.selected_run_unreadable_json, [])
     readonly property var commandsList: rootWindow.parseJsonOr(appBackend.selected_run_commands_json, [])

@@ -18,6 +18,10 @@ Kirigami.ScrollablePage {
 
     // The page opens with the focus on «Back Up Now» (or what replaces it).
     readonly property var defaultFocusAction: detailBackupNowAction
+    // The status of the backup, read out at the control that has the focus when the page opens.
+    readonly property string focusDescription: currentData
+        ? (currentData.statusText + (currentData.lastRunSummary !== "" ? " · " + currentData.lastRunSummary : ""))
+        : ""
     // Shortcut of «Back Up Now» for the backup shown here.
     readonly property string backUpNowShortcut: "Ctrl+Shift+B"
     property var currentData: null
@@ -297,7 +301,7 @@ Kirigami.ScrollablePage {
 
                     Controls.Label {
                         objectName: "backupDetailStatusLine"
-                        text: currentData ? (currentData.statusText + (currentData.lastRunSummary !== "" ? " · " + currentData.lastRunSummary : "")) : ""
+                        text: page.focusDescription
                         color: Kirigami.Theme.textColor
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
@@ -356,7 +360,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: showSnapshotsButton
             objectName: "showSnapshotsButton"
-            accessibleName: i18n("Show all snapshots")
+            effect: i18n("Show all snapshots")
             iconSource: "view-list-details"
             labelText: i18n("Show all snapshots")
             onClicked: {
@@ -373,7 +377,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: editSourceRow
             objectName: "editSourceRow"
-            accessibleName: i18n("Edit source folder")
+            effect: i18n("Edit source folder")
             iconSource: currentData && currentData.sourceKind === "drive" ? "drive-harddisk" : "folder"
             labelText: currentData
                 ? i18n("Source: %1 (%2)", currentData.sourcePath, currentData.sourceKindLabel)
@@ -387,7 +391,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: editExcludesRow
             objectName: "editExcludesRow"
-            accessibleName: i18n("Edit exclude rules")
+            effect: i18n("Edit exclude rules")
             iconSource: "filter-symbolic"
             labelText: currentData
                 ? i18n("Exclude rules: %1", currentData.excludeSummary)
@@ -401,7 +405,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: editRetentionRow
             objectName: "editRetentionRow"
-            accessibleName: i18n("Edit retention")
+            effect: i18n("Edit retention")
             iconSource: "chronometer"
             labelText: currentData
                 ? i18n("Retention: %1", currentData.retentionSummary)
@@ -415,7 +419,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: editScheduleRow
             objectName: "editScheduleRow"
-            accessibleName: i18n("Edit schedule")
+            effect: i18n("Edit schedule")
             iconSource: "view-calendar"
             labelText: currentData
                 ? i18n("Schedule: %1", currentData.scheduleSummary)
@@ -429,7 +433,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: editConditionsRow
             objectName: "editConditionsRow"
-            accessibleName: i18n("Edit run conditions")
+            effect: i18n("Edit run conditions")
             iconSource: "preferences-system-power"
             labelText: currentData
                 ? i18n("Run conditions: %1", currentData.conditionsSummary)
@@ -443,7 +447,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: editDestinationRow
             objectName: "editDestinationRow"
-            accessibleName: i18n("Assign destination")
+            effect: i18n("Assign destination")
             iconSource: "network-server"
             labelText: i18n("Destination: %1", currentData ? currentData.destinationName : "")
             onClicked: {
@@ -455,7 +459,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: viewFullConfigRow
             objectName: "viewFullConfigRow"
-            accessibleName: i18n("View full configuration")
+            effect: i18n("View full configuration")
             iconSource: "document-properties"
             labelText: i18n("View full configuration")
             onClicked: {

@@ -6,6 +6,7 @@
 
 use super::daemon_call::Lane;
 use super::qobject;
+use crate::announcements::Announcement;
 use crate::daemon_client::initialize_and_sync;
 use crate::daemon_events::{attach_gui_thread, request_refresh, start_daemon_in_background};
 use crate::i18n::{daemon_unavailable_text, i18n};
@@ -20,7 +21,7 @@ use crate::status_texts::{
 };
 use crate::summary_texts::format_pause_line;
 use crate::time_texts::daemon_now;
-use cxx_qt::Threading;
+use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 use kestic_core::model::ResticProvider;
 use kestic_core::sync::LockUnpoisoned;
@@ -157,6 +158,10 @@ impl qobject::KesticApp {
             let msg = localized_manual_block_message(&backup_name, reason);
             self.as_mut()
                 .set_manual_run_blocked_message(QString::from(&msg));
+            self.as_mut().announce(&Announcement {
+                message: msg,
+                assertive: true,
+            });
         }
     }
 
@@ -230,6 +235,11 @@ impl qobject::KesticApp {
             self.as_mut().set_overall_headline(QString::from(&headline));
             self.as_mut().set_overall_subtitle(QString::from(&subtitle));
         }
+    }
+
+    /// Hands `announcement` to the screen reader.
+    pub(super) fn announce(self: Pin<&mut Self>, announcement: &Announcement) {
+        self.announcement_requested(QString::from(&announcement.message), announcement.assertive);
     }
 
     pub(super) fn apply_cached_state(mut self: Pin<&mut Self>) {
@@ -309,6 +319,19 @@ impl qobject::KesticApp {
             .set_destinations_have_attention(state.overall.destinations_have_attention);
         self.as_mut()
             .set_backups_count(i32::try_from(state.backups.len()).unwrap_or(0));
+        let said = self
+            .as_mut()
+            .rust_mut()
+            .run_announcer
+            .observe(&state.backups);
+        let maintenance = self
+            .as_mut()
+            .rust_mut()
+            .run_announcer
+            .observe_maintenance(&state.destinations);
+        for announcement in said.into_iter().chain(maintenance) {
+            self.as_mut().announce(&announcement);
+        }
         let hint = back_up_all_hint(&state);
         self.as_mut().set_back_up_all_hint(QString::from(&hint));
 

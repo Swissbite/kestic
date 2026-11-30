@@ -354,7 +354,6 @@ EditorPage {
                 page.excludeCaches = checked;
                 excludeCachesCheckbox.forceActiveFocus(Qt.TabFocusReason);
             }
-            Accessible.name: i18n("Exclude cache folders with CACHEDIR.TAG")
         }
 
         Controls.CheckBox {

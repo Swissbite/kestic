@@ -93,6 +93,7 @@ Kirigami.ScrollablePage {
                 FilterField {
                     id: filterField
                     objectName: "compareFilterField"
+                    filterName: i18n("Filter changes")
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 12
                     Layout.fillWidth: countRow.columns === 1
                     visible: !snapshotDiffModel.too_large

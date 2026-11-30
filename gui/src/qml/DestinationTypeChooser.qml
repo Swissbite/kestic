@@ -193,7 +193,11 @@ ColumnLayout {
             highlighted: checked
             Accessible.name: text
             Accessible.description: subtitle
-            onClicked: chooser.choose(modelData.card)
+            onClicked: {
+                chooser.choose(modelData.card);
+                // A click toggles a checkable button; the card stays chosen like a radio button.
+                checked = Qt.binding(() => chooser.draft.typeCard === modelData.card);
+            }
         }
     }
 

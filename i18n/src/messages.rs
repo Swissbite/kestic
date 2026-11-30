@@ -26,6 +26,14 @@ pub const fn i18n_noop(msgid: &'static str) -> &'static str {
 /// languages («25%», «25 %»), so the catalog holds it, as in KDE's own catalogs.
 pub const PERCENT_PATTERN: &str = i18n_noop("%1%");
 
+/// A backup run that failed, with the name of the backup: the title of the notification and
+/// what a screen reader announces in the window.
+pub const BACKUP_FAILED: &str = i18n_noop("%1: Backup failed");
+
+/// A maintenance run that failed, with the name of the destination: the title of the
+/// notification and what a screen reader announces in the window.
+pub const MAINTENANCE_FAILED: &str = i18n_noop("%1: Maintenance failed");
+
 /// Refusal of a REST address with a user name or password in it: they would stand in the config
 /// and in restic's arguments, so they belong in the form's own fields.
 pub const REST_ADDRESS_WITH_LOGIN: &str = i18n_noop(

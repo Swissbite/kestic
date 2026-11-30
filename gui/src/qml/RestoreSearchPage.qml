@@ -90,6 +90,7 @@ Kirigami.ScrollablePage {
             FilterField {
                 id: filterField
                 objectName: "searchFilterField"
+                filterName: i18n("Filter results")
                 Layout.preferredWidth: Math.min(Kirigami.Units.gridUnit * 12, page.width / 2)
                 visible: !snapshotSearchModel.too_large
                 enabled: snapshotSearchModel.state === "done" && snapshotSearchModel.total > 0

@@ -11,6 +11,9 @@ Kirigami.PromptDialog {
     id: dialog
     title: Texts.label("save_changes_question")
     standardButtons: Kirigami.Dialog.NoButton
+    // «Discard» loses the changes: «Cancel» takes the focus.
+    readonly property bool cancelTakesFocus: true
+    readonly property var cancelAction: unsavedCancelAction
 
     signal saveRequested()
     signal discardRequested()
@@ -36,6 +39,7 @@ Kirigami.PromptDialog {
             }
         },
         Kirigami.Action {
+            id: unsavedCancelAction
             objectName: "unsavedCancelAction"
             icon.name: "dialog-cancel"
             text: Texts.label("cancel")

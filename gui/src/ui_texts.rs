@@ -48,6 +48,7 @@ gui_texts! {
     Details = "details" => i18n_noop("Details"),
     HideDetails = "hide_details" => i18n_noop("Hide Details"),
     Next = "next" => i18n_noop("Next"),
+    NeedsAttention = "needs_attention" => i18n_noop("needs attention"),
     PreviewEllipsis = "preview_ellipsis" => i18n_noop("Preview…"),
     PreviewWhatWouldBeBackedUp = "preview_what_would_be_backed_up" => i18n_noop("Preview: What Would Be Backed Up?"),
     Remove = "remove" => i18n_noop("Remove"),

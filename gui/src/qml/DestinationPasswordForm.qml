@@ -18,6 +18,15 @@ ColumnLayout {
 
     spacing: Kirigami.Units.mediumSpacing
 
+    // Return in a field while the passwords differ takes the focus to the repeated password.
+    function focusRefusedField() {
+        if (!confirmError.visible) return false;
+        confirmField.forceActiveFocus(Qt.TabFocusReason);
+        return true;
+    }
+    Keys.onReturnPressed: function(event) { event.accepted = form.focusRefusedField(); }
+    Keys.onEnterPressed: function(event) { event.accepted = form.focusRefusedField(); }
+
     Kirigami.Heading {
         level: 2
         text: i18n("Backup Encryption Password")
@@ -49,6 +58,7 @@ ColumnLayout {
         }
 
         Controls.TextField {
+            id: confirmField
             objectName: form.namePrefix + "PasswordConfirmField"
             visible: form.draft.setupMode === "init"
             Kirigami.FormData.label: i18n("Repeat password*:")
@@ -58,10 +68,12 @@ ColumnLayout {
             Accessible.name: i18n("Repeat backup password")
         }
 
-        Controls.Label {
+        FieldError {
+            id: confirmError
+            objectName: form.namePrefix + "PasswordConfirmError"
+            field: confirmField
             visible: form.draft.setupMode === "init" && form.draft.repoPasswordConfirm.length > 0 && form.draft.repoPassword !== form.draft.repoPasswordConfirm
             text: i18n("Passwords do not match.")
-            color: Kirigami.Theme.negativeTextColor
         }
     }
 }

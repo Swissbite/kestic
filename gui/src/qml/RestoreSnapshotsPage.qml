@@ -332,6 +332,7 @@ Kirigami.ScrollablePage {
                 required property string destinationId
                 required property string hint
                 required property string tags
+                required property string dateTime
 
                 readonly property bool chosen: page.compareIds.indexOf(snapshotId) >= 0
 
@@ -339,9 +340,9 @@ Kirigami.ScrollablePage {
                 focusPolicy: Qt.ClickFocus
                 highlighted: ListView.isCurrentItem
                 Accessible.name: title
-                Accessible.description: page.compareMode && chosen
+                Accessible.description: Texts.labelArgs("two_parts", [dateTime, page.compareMode && chosen
                     ? i18n("Chosen to compare")
-                    : (hint === "" ? subtitle : Texts.labelArgs("two_parts", [subtitle, hint]))
+                    : (hint === "" ? subtitle : Texts.labelArgs("two_parts", [subtitle, hint]))])
 
                 onClicked: {
                     ListView.view.currentIndex = index;

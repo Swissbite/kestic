@@ -131,6 +131,11 @@ pub mod qobject {
         #[cxx_name = "passiveNotification"]
         fn passive_notification(self: Pin<&mut KesticApp>, message: QString);
 
+        /// Text for a screen reader; `assertive` interrupts what it reads.
+        #[qsignal]
+        #[cxx_name = "announcementRequested"]
+        fn announcement_requested(self: Pin<&mut KesticApp>, message: QString, assertive: bool);
+
         #[qsignal]
         #[cxx_name = "showWindowRequested"]
         fn show_window_requested(self: Pin<&mut KesticApp>);
@@ -757,6 +762,8 @@ use std::pin::Pin;
 
 #[derive(Default)]
 pub struct KesticAppRust {
+    /// Runs of each backup in the last state, to announce what changed.
+    run_announcer: crate::announcements::RunAnnouncer,
     has_config_file: bool,
     expert_mode: bool,
     daemon_version: QString,

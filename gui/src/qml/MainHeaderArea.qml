@@ -194,8 +194,11 @@ ColumnLayout {
                 Layout.minimumWidth: topNavBar.buttonWidth
                 Layout.maximumWidth: topNavBar.buttonWidth
                 Layout.fillHeight: true
+                // The emblem says it in colour; a screen reader says it in words.
+                Accessible.description: topTabEmblem.visible ? Texts.label("needs_attention") : ""
 
                 Kirigami.Icon {
+                    id: topTabEmblem
                     source: "emblem-important"
                     visible: (modelData.objectName === "backupsTabAction" && headerArea.appBackend.backups_have_attention)
                           || (modelData.objectName === "destinationsTabAction" && headerArea.appBackend.destinations_have_attention)
@@ -328,7 +331,8 @@ ColumnLayout {
                             // A long name ends in «…», so the crumb of the page shown keeps its
                             // room; the whole name is in the tooltip and the accessible name.
                             text: crumbTitleText.elidedText
-                            Accessible.name: crumbDelegate.crumbTitle
+                            // The tab of the same name is a different control; this one goes back.
+                            Accessible.name: i18n("Back to %1", crumbDelegate.crumbTitle)
                             Controls.ToolTip.text: crumbDelegate.crumbTitle
                             Controls.ToolTip.visible: hovered && crumbTitleText.elidedText !== crumbDelegate.crumbTitle
                             Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
