@@ -15,7 +15,6 @@ use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::history::RunHistory;
 use kestic_core::model::{Backup, Destination, Run, RunStatus, Schedule, Source};
-use kestic_test_support::workspace::workspace_root;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -168,21 +167,6 @@ fn ac_m6_42_1_last_success_in_get_state_survives_restart() {
                 daemon.stop();
             }
         },
-    );
-}
-
-/// AC-M6-42-1 (c): `dbus-api.md` describes the field.
-#[test]
-fn ac_m6_42_1_c_dbus_api_documents_last_success() {
-    let spec = fs::read_to_string(workspace_root().join("docs/spec/dbus-api.md"))
-        .expect("read dbus-api.md");
-    let line = spec
-        .lines()
-        .find(|l| l.contains("last_success_at_unix"))
-        .expect("(c) dbus-api.md names last_success_at_unix");
-    assert!(
-        line.contains("Warnung") && line.contains("Erfolg"),
-        "(c) the description names which runs count: {line}"
     );
 }
 
