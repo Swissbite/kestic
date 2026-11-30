@@ -325,9 +325,22 @@ ColumnLayout {
                             enabled: visible
                             activeFocusOnTab: visible
                             flat: true
-                            text: crumbDelegate.crumbTitle
+                            // A long name ends in «…», so the crumb of the page shown keeps its
+                            // room; the whole name is in the tooltip and the accessible name.
+                            text: crumbTitleText.elidedText
                             Accessible.name: crumbDelegate.crumbTitle
+                            Controls.ToolTip.text: crumbDelegate.crumbTitle
+                            Controls.ToolTip.visible: hovered && crumbTitleText.elidedText !== crumbDelegate.crumbTitle
+                            Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                             onClicked: headerArea.rootWindow.navigateToBreadcrumbIndex(crumbDelegate.index)
+
+                            TextMetrics {
+                                id: crumbTitleText
+                                font: crumbButton.font
+                                text: crumbDelegate.crumbTitle
+                                elide: Text.ElideRight
+                                elideWidth: Kirigami.Units.gridUnit * (headerArea.rootWindow.narrowMode ? 6 : 16)
+                            }
 
                             FocusRing {
                                 target: crumbButton

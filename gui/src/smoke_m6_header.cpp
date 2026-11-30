@@ -378,6 +378,11 @@ int narrow_step(QQuickWindow* w, const QString& out_path, const QString& step) {
         CHECK(1337, std::abs(scene_rect(current).center().y() - m.center().y()) <= 2.0,
             qPrintable(QStringLiteral("(b) step %1: ☰ %2 and the breadcrumb %3 are not in one row")
                 .arg(step, rect_text(m), rect_text(scene_rect(current)))));
+        // The crumb of the page shown stays readable left of ☰, however long the trail.
+        const QRectF c = scene_rect(current);
+        CHECK(1367, c.right() <= m.left() + kPx && c.width() >= m.width(),
+            qPrintable(QStringLiteral("(b) step %1: the current crumb %2 is hidden or squeezed beside ☰ %3")
+                .arg(step, rect_text(c), rect_text(m))));
     }
     return shot(w, step_shot(out_path, step), 1338);
 }
@@ -406,6 +411,9 @@ int narrow_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_p
     QMetaObject::invokeMethod(w, "openBackupRetentionPage", Q_ARG(QVariant, long_name));
     CHECK(1366, wait_until([&] { return stack_depth(w) == 3; }, 5000), "the retention of the long-named backup opened");
     CHECK_RC(narrow_step(w, out_path, QStringLiteral("long")));
+    QQuickItem* long_crumb = find_visual_item(w, QStringLiteral("breadcrumbButton_1"));
+    CHECK(1368, long_crumb && long_crumb->property("text").toString().endsWith(QChar(0x2026)),
+        "(b) the long name is wider than its room in the breadcrumb row and ends in «…»");
     return shot(w, out_path, 1342);
 }
 
