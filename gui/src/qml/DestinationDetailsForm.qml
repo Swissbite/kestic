@@ -62,6 +62,31 @@ ColumnLayout {
         return true;
     }
     Keys.onReturnPressed: function(event) { event.accepted = form.focusFirstRefusedField(); }
+
+    // The name field of the variable that `core` refuses on its own, else the first name field;
+    // without a variable the button that adds one. `count` and `error` only make bindings follow.
+    function refusedEnvNameField(count, error) {
+        if (error === "") return null;
+        var checks = form.draft.envChecks();
+        for (var i = 0; i < count; ++i) {
+            var alone = JSON.parse(form.appBackend.genericFieldsErrors("", JSON.stringify([checks[i]])));
+            var row = envRepeater.itemAt(i);
+            if (alone.env !== "" && row) return row.nameField;
+        }
+        var first = count > 0 ? envRepeater.itemAt(0) : null;
+        return first ? first.nameField : envAddButton;
+    }
+
+    // The value field of the first secret variable without a value. `count` and `valid` only
+    // make bindings follow.
+    function emptySecretValueField(count, valid) {
+        if (valid) return null;
+        for (var i = 0; i < count; ++i) {
+            var row = envRepeater.itemAt(i);
+            if (row && row.secret && row.value === "") return row.valueField;
+        }
+        return null;
+    }
     Keys.onEnterPressed: function(event) { event.accepted = form.focusFirstRefusedField(); }
 
     function locationEdited() {
@@ -568,6 +593,7 @@ ColumnLayout {
 
             // Not a list: form rows of the environment variables
             Repeater {
+                id: envRepeater
                 model: form.draft.envModel
 
                 delegate: RowLayout {
@@ -579,28 +605,28 @@ ColumnLayout {
                     required property string value
 
                     objectName: form.namePrefix + "EnvRow_" + index
+                    readonly property Item nameField: envNameInput
+                    readonly property Item valueField: envValueInput
                     Layout.fillWidth: true
 
                     Controls.TextField {
+                        id: envNameInput
                         objectName: form.namePrefix + "EnvName_" + envRow.index
                         text: envRow.name
                         placeholderText: i18n("NAME")
                         Accessible.name: i18n("Variable name")
-                        // Why the list of variables is refused, read with each name.
-                        Accessible.description: form.draft.kindIsGeneric ? form.draft.genericErrors.env : ""
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 6
                         Layout.fillWidth: true
                         onTextChanged: if (text !== envRow.name) form.draft.editEnvVar(envRow.index, "name", text)
                     }
 
                     Controls.TextField {
+                        id: envValueInput
                         objectName: form.namePrefix + "EnvValue_" + envRow.index
                         text: envRow.value
                         echoMode: envRow.secret ? TextInput.Password : TextInput.Normal
                         placeholderText: form.editing && envRow.secret ? i18n("Leave empty to keep the saved value") : i18n("Value")
                         Accessible.name: i18n("Variable value")
-                        Accessible.description: envRow.secret && envRow.value === "" && !form.draft.keysValid
-                            ? i18n("Enter a value for every secret variable.") : placeholderText
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 6
                         Layout.fillWidth: true
                         onTextChanged: if (text !== envRow.value) form.draft.editEnvVar(envRow.index, "value", text)
@@ -630,12 +656,14 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "EnvError"
+            field: form.refusedEnvNameField(envRepeater.count, text)
             visible: form.draft.kindIsGeneric && form.draft.genericErrors.env !== ""
             text: form.draft.genericErrors.env
             Layout.preferredWidth: Kirigami.Units.gridUnit * 24
         }
 
         Controls.Button {
+            id: envAddButton
             objectName: form.namePrefix + "EnvAdd"
             visible: form.draft.kindIsGeneric
             icon.name: "list-add"
@@ -646,6 +674,7 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "EnvSecretsError"
+            field: form.emptySecretValueField(envRepeater.count, form.draft.keysValid)
             visible: form.draft.kindIsGeneric && !form.draft.keysValid
             text: i18n("Enter a value for every secret variable.")
         }

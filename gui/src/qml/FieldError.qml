@@ -21,7 +21,14 @@ Controls.Label {
     wrapMode: Text.Wrap
     Layout.fillWidth: true
 
+    // The field described last: when `field` moves on, it gets its placeholder back.
+    property Item describedField: null
+
     function describeField() {
+        if (error.describedField && error.describedField !== error.field) {
+            error.describedField.Accessible.description = error.describedField.placeholderText || "";
+        }
+        error.describedField = error.field;
         if (error.field) error.field.Accessible.description = error.fieldDescription;
     }
     onFieldDescriptionChanged: describeField()

@@ -639,6 +639,68 @@ QStringList field_errors_described(QQuickWindow* w, const QStringList& errors, c
     return found;
 }
 
+// Return in the URL field of the generic form while `error_name` shows: the focus must land on
+// `expected`, which also reads the error as its description.
+QStringList env_error_focus(QQuickWindow* w, const char* error_name, const char* expected) {
+    QStringList found;
+    QQuickItem* error = nullptr;
+    if (!wait_until([&] { return (error = lookup(w, error_name)) != nullptr && error->isVisible(); }, 2000)) {
+        return { QStringLiteral("variables: %1 is not shown").arg(QLatin1String(error_name)) };
+    }
+    QQuickItem* field = lookup(w, expected);
+    const QString text = error->property("text").toString();
+    if (!field || !description_of(field).contains(text)) {
+        found << QStringLiteral("variables: %1 is described \"%2\", not \"%3\"")
+                     .arg(QLatin1String(expected), field ? description_of(field) : QStringLiteral("(missing)"), text);
+    }
+    lookup(w, "wizDestUrlField")->forceActiveFocus(Qt::TabFocusReason);
+    send_key(w, Qt::Key_Return);
+    wait_until([&] { return field && focused(w) == field; }, 1000);
+    if (!field || focused(w) != field) {
+        found << QStringLiteral("variables: Enter moved the focus to %1, not to %2")
+                     .arg(describe(focused(w)), QLatin1String(expected));
+    }
+    return found;
+}
+
+// The variables of the generic form: a refused name, then a secret without a value. The
+// descriptions go to `described`; what Return does is returned.
+QStringList env_errors_focus(QQuickWindow* w, QObject* wizard, QStringList& described) {
+    QObject* draft = wizard->property("draft").value<QObject*>();
+    if (!draft) {
+        return { QStringLiteral("variables: the wizard has no draft") };
+    }
+    draft->setProperty("kind", QStringLiteral("generic"));
+    wizard->setProperty("step", 2);
+    if (!wait_until([&] { return m3::count_visible(w, "wizDestUrlField") == 1; }, 3000)) {
+        return { QStringLiteral("variables: the generic form is not shown") };
+    }
+    draft->setProperty("name", QStringLiteral("Box"));
+    draft->setProperty("location", QStringLiteral("b2:bucket:path"));
+    auto edit = [&](int row, const char* field, const QVariant& value) {
+        QMetaObject::invokeMethod(draft, "editEnvVar", Q_ARG(QVariant, row), Q_ARG(QVariant, QString::fromLatin1(field)),
+            Q_ARG(QVariant, value));
+    };
+    QMetaObject::invokeMethod(draft, "addEnvVar");
+    QMetaObject::invokeMethod(draft, "addEnvVar");
+    edit(0, "name", QStringLiteral("MY_VAR"));
+    edit(0, "value", QStringLiteral("x"));
+    edit(1, "name", QStringLiteral("PATH"));
+    settle(w);
+    QStringList first;
+    QStringList refused = env_error_focus(w, "wizDestEnvError", "wizDestEnvName_1");
+    edit(1, "name", QStringLiteral("MY_KEY"));
+    edit(1, "secret", true);
+    edit(1, "value", QString());
+    settle(w);
+    refused << env_error_focus(w, "wizDestEnvSecretsError", "wizDestEnvValue_1");
+    for (const QString& line : std::as_const(refused)) {
+        (line.contains(QLatin1String(" is described ")) || line.contains(QLatin1String(" is not shown")) ? described : first)
+            << line;
+    }
+    return first;
+}
+
 // AC-M6-41-9: the details of «Add Destination», the source and the schedule editor.
 int field_errors_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_path) {
     const QString home = backup_id(w, QStringLiteral("Home"));
@@ -689,6 +751,14 @@ int field_errors_scene(QQuickWindow* w, QObject*, const QString&, const QString&
     CHECK(1562, wait_until([&] { return m3::count_visible(w, "wizDestPasswordConfirmError") == 1; }, 2000),
         "the passwords differ");
     described << field_errors_described(w, { QStringLiteral("wizDestPasswordConfirmError") }, QStringLiteral("password"));
+    password->forceActiveFocus(Qt::TabFocusReason);
+    send_key(w, Qt::Key_Return);
+    wait_until([&] { return focused(w) == confirm; }, 1000);
+    if (focused(w) != confirm) {
+        first << QStringLiteral("password: Enter moved the focus to %1, not to the repeated password")
+                     .arg(describe(focused(w)));
+    }
+    first << env_errors_focus(w, wizard, described);
     call(w, "closeWizardLayer");
 
     call(w, "openBackupSourcePage", { home });
