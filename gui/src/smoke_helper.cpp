@@ -311,9 +311,9 @@ QQuickItem* overlay_of(QQuickWindow* window) {
 // children in reverse paint order, hidden and disabled items skipped, nothing outside an item
 // that clips. The overlay itself (Kirigami keeps it visible for its passive notifications), a
 // text or label (it takes only presses on links) and a list or flickable that does not scroll
-// by pointer let a press through; the items of open popups on the overlay do not. Null when no
-// item takes the button.
-QQuickItem* press_item_at(QQuickItem* item, QPointF at) {
+// by pointer let a press through; the items of open popups on the overlay do not. The clicked
+// `target` itself always counts, also when it is a label. Null when no item takes the button.
+QQuickItem* press_item_at(QQuickItem* item, QPointF at, const QQuickItem* target) {
     const QPointF local = item->mapFromScene(at);
     if (item->clip() && !item->contains(local)) {
         return nullptr;
@@ -324,12 +324,13 @@ QQuickItem* press_item_at(QQuickItem* item, QPointF at) {
         if (!(*it)->isVisible() || !(*it)->isEnabled()) {
             continue;
         }
-        if (QQuickItem* hit = press_item_at(*it, at)) {
+        if (QQuickItem* hit = press_item_at(*it, at, target)) {
             return hit;
         }
     }
-    const bool passes_press = item->inherits("QQuickOverlay") || item->inherits("QQuickText")
-        || (item->inherits("QQuickFlickable") && !item->property("interactive").toBool());
+    const bool passes_press = item != target
+        && (item->inherits("QQuickOverlay") || item->inherits("QQuickText")
+            || (item->inherits("QQuickFlickable") && !item->property("interactive").toBool()));
     if (!passes_press && (item->acceptedMouseButtons() & Qt::LeftButton) && item->contains(local)) {
         return item;
     }
@@ -419,7 +420,7 @@ QString not_clickable_reason(QQuickWindow* window, QQuickItem* item, QPointF sce
     if (QObject* modal = modal_popup_above(overlay, item)) {
         return QStringLiteral("covered by %1").arg(describe_popup(modal));
     }
-    QQuickItem* hit = press_item_at(window->contentItem(), scene);
+    QQuickItem* hit = press_item_at(window->contentItem(), scene, item);
     if (hit != item && !(hit && (item->isAncestorOf(hit) || hit->isAncestorOf(item)))) {
         return hit ? QStringLiteral("covered by %1").arg(describe_focus_item(hit))
                    : QStringLiteral("clipped: no item takes a press at (%1,%2)").arg(scene.x(), 0, 'f', 1).arg(scene.y(), 0, 'f', 1);
@@ -509,6 +510,9 @@ QString click_failure(QQuickWindow* window, QQuickItem* item, int timeout_ms) {
     clock.start();
     QPointer<QQuickItem> target(item);
     QPoint at;
+    if (!window || !item) {
+        return QStringLiteral("null item or window");
+    }
     // The pointer leaves the item clicked before: a tooltip it keeps open may cover the target.
     QTest::mouseMove(window, window_point(window, scene_rect(item).center()), 20);
     while (true) {
@@ -749,8 +753,8 @@ QString closing_popup_self_check(QQuickWindow* window) {
             "Item {\n"
             "  anchors.fill: parent; z: 100000\n"
             "  MouseArea { objectName: 'selfCheckUnder'; x: 20; y: 20; width: 80; height: 40\n"
-            "    property int clicks: 0; onClicked: clicks += 1\n"
-            "    Text { anchors.fill: parent; text: 'label over the target' } }\n"
+            "    property int clicks: 0; onClicked: clicks += 1 }\n"
+            "  Text { x: 20; y: 20; width: 80; height: 40; text: 'label over the target' }\n"
             "  Popup { objectName: 'selfCheckClosing'; modal: true; x: 300; y: 300; width: 40; height: 40\n"
             "    exit: Transition { NumberAnimation { property: 'opacity'; from: 1; to: 0; duration: 200 } } }\n"
             "}\n"
@@ -778,6 +782,40 @@ QString closing_popup_self_check(QQuickWindow* window) {
     if (under->property("clicks").toInt() != 1) {
         return QStringLiteral("the target under the label got %1 clicks once the popup closed")
             .arg(under->property("clicks").toInt());
+    }
+    return QString();
+}
+
+QString label_target_self_check(QQuickWindow* window) {
+    // A label as the target, over a mouse area beside it that gets the press.
+    QString error;
+    const auto overlay = self_check_overlay(
+        window,
+        QByteArrayLiteral(
+            "import QtQuick\n"
+            "Item {\n"
+            "  anchors.fill: parent; z: 100000\n"
+            "  MouseArea { objectName: 'selfCheckHeader'; x: 20; y: 100; width: 120; height: 30\n"
+            "    property int clicks: 0; onClicked: clicks += 1 }\n"
+            "  Text { objectName: 'selfCheckHeading'; x: 30; y: 105; width: 60; height: 20; text: 'Name' }\n"
+            "}\n"
+        ),
+        &error
+    );
+    if (!overlay) {
+        return error;
+    }
+    auto* heading = overlay->findChild<QQuickItem*>(QStringLiteral("selfCheckHeading"));
+    auto* header = overlay->findChild<QQuickItem*>(QStringLiteral("selfCheckHeader"));
+    if (!heading || !header) {
+        return QStringLiteral("no label or mouse area");
+    }
+    const QString failure = click_failure(window, heading, kSelfCheckWaitMs);
+    if (!failure.isEmpty()) {
+        return QStringLiteral("a click on a label over a mouse area failed: %1").arg(failure);
+    }
+    if (header->property("clicks").toInt() != 1) {
+        return QStringLiteral("the mouse area under the label got %1 clicks").arg(header->property("clicks").toInt());
     }
     return QString();
 }

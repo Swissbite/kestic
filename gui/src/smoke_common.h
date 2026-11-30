@@ -85,6 +85,9 @@ QString modal_popup_self_check(QQuickWindow* window);
 // and then lands once, also when a label lies over the target.
 QString closing_popup_self_check(QQuickWindow* window);
 
+// Checks that a click on a label lying over a mouse area beside it lands on that mouse area.
+QString label_target_self_check(QQuickWindow* window);
+
 bool click_ui_item(QQuickWindow* window, QQuickItem* item, const char* label);
 
 bool enter_text_field(
