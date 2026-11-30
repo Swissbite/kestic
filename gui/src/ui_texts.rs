@@ -72,6 +72,7 @@ gui_texts! {
     AboutKestic = "about_kestic" => i18n_noop("About Kestic"),
     Overview = "overview" => i18n_noop("Overview"),
     Restore = "restore" => i18n_noop("Restore"),
+    RestoreEllipsis = "restore_ellipsis" => i18n_noop("Restore…"),
     Backups = "backups" => i18n_noop("Backups"),
     Destinations = "destinations" => i18n_noop("Destinations"),
     History = "history" => i18n_noop("History"),

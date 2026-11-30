@@ -273,7 +273,7 @@ Kirigami.ScrollablePage {
                 }
                 Controls.Button {
                     objectName: "searchRestoreButton"
-                    text: i18n("Restore…")
+                    text: Texts.label("restore_ellipsis")
                     icon.name: "document-revert"
                     focusPolicy: Qt.NoFocus
                     Accessible.name: i18n("Restore %1…", hitRow.shownPath)
@@ -299,7 +299,7 @@ Kirigami.ScrollablePage {
         Controls.MenuItem {
             objectName: "searchRestoreMenuItem"
             icon.name: "document-revert"
-            text: i18n("Restore…")
+            text: Texts.label("restore_ellipsis")
             onTriggered: page.restoreHit(hitMenu.row)
         }
 

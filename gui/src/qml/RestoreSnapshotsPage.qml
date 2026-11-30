@@ -488,7 +488,7 @@ Kirigami.ScrollablePage {
         Controls.MenuItem {
             objectName: "restoreSnapshotMenuItem"
             icon.name: "document-revert"
-            text: i18n("Restore…")
+            text: Texts.label("restore_ellipsis")
             onTriggered: page.restoreRequested(snapshotMenu.destinationId, snapshotMenu.snapshotId)
         }
 
