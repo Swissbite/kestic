@@ -4,8 +4,11 @@
 name: Verify
 
 on:
+  # Pushes to an integration branch m<n> (story merges, syncs from main) save the
+  # build cache in that branch's scope, so every pull request into m<n> starts
+  # warm instead of building all dependencies anew.
   push:
-    branches: [main]
+    branches: [main, "m[0-9]", "m[0-9][0-9]"]
   pull_request:
     branches: [main, "m[0-9]", "m[0-9][0-9]"]
   workflow_dispatch:
@@ -18,7 +21,9 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # Only pull request runs give way to a newer commit; a push run on main or m<n>
+  # finishes, since it saves the cache that the pull requests restore.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
