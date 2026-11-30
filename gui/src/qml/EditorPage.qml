@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
+import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
 
 // Base of the editor pages with unsaved changes: reports `dirty` to the backend, asks
 // «Save changes?» before leaving and closes the open dialogs one by one on Escape. A page
@@ -62,14 +64,34 @@ Kirigami.ScrollablePage {
         }
     }
 
-    header: Kirigami.InlineMessage {
-        objectName: "editorChangedElsewhereMessage"
-        type: Kirigami.MessageType.Warning
-        position: Kirigami.InlineMessage.Position.Header
-        visible: editor.changedElsewhere
-        text: editor.revisionOf === "destination"
-            ? i18n("This destination was changed elsewhere in the meantime. The current version is loaded; your change was not saved.")
-            : i18n("This backup was changed elsewhere in the meantime. The current version is loaded; your change was not saved.")
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    header: ColumnLayout {
+        spacing: 0
+
+        PageActionsBar {
+            Layout.fillWidth: true
+            ownerPage: editor
+            narrow: editor.rootWindow.narrowMode
+        }
+
+        Kirigami.InlineMessage {
+            objectName: "editorChangedElsewhereMessage"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            position: Kirigami.InlineMessage.Position.Header
+            visible: editor.changedElsewhere
+            text: editor.revisionOf === "destination"
+                ? i18n("This destination was changed elsewhere in the meantime. The current version is loaded; your change was not saved.")
+                : i18n("This backup was changed elsewhere in the meantime. The current version is loaded; your change was not saved.")
+        }
+    }
+
+    footer: PageActionsBar {
+        ownerPage: editor
+        narrow: editor.rootWindow.narrowMode
+        atBottom: true
     }
 
     // Saves for the navigation guard; `done(ok)` runs with true once the page is clean. A page

@@ -1185,9 +1185,9 @@ fn ac_m4_01_7_every_list_is_one_tab_stop() {
     );
 }
 
-/// AC-M4-01-4 (b): the Tab order follows the visible order: navigation, the content, the action
-/// bar at the bottom of the page, then the navigation again (scene `m4-tab-order`, «Restore»
-/// and «Backups»).
+/// AC-M4-01-4 (b): the Tab order follows the visible order: navigation, then column by column
+/// the actions in the header of the column and its content, then the navigation again (scene
+/// `m4-tab-order`, «Restore» and «Backups»).
 #[test]
 fn ac_m4_01_4_b_tab_order_follows_the_visible_order() {
     run_isolated_test(
@@ -1239,7 +1239,8 @@ fn ac_m4_01_7_b_snapshot_list_keeps_the_current_row_in_view() {
 }
 
 /// AC-M4-01-4 (b), search field of the snapshot list: with 30 snapshots, after End in the list
-/// (a) Shift+Tab focuses the search field and it is in the visible area, (b) the field is not
+/// (a) Shift+Tab reaches the search field through the actions beside it in the header, and the
+/// field is in the visible area, (b) the field is not
 /// part of the page's scrolling content (scene `m4-search-field-fixed`).
 #[test]
 fn ac_m4_01_4_b_snapshot_search_field_stays_in_view() {

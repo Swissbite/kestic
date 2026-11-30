@@ -1251,6 +1251,8 @@ void run_m6_smoke_scenario(
         fn(window, backend, warnings, out_path, lang, since_load_ms);
     } else if (scen.startsWith(QLatin1String("m6-keys-"))) {
         run_keys_scene(window, backend, scen, warnings, out_path, lang);
+    } else if (scen.startsWith(QLatin1String("m6-header-"))) {
+        run_header_scene(window, backend, scen, warnings, out_path, lang);
     } else if (auto* fn = find_scenario_by_prefix(kM6Prefixes, scen)) {
         fn(window, scen, warnings, out_path, lang);
     } else {

@@ -171,56 +171,71 @@ Kirigami.ScrollablePage {
         }
     ]
 
-    // The search field stays in the page's header while the snapshots scroll below it; the
-    // header is as high as that of the search results beside it.
-    header: Controls.ToolBar {
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    // The search field stays in the page's header while the snapshots scroll below it, with the
+    // page's actions beside it in the wide window; the header is as high as that of the search
+    // results beside it.
+    header: PageActionsBar {
         objectName: "snapshotSearchHeader"
-        visible: page.group === ""
-        leftPadding: Kirigami.Units.largeSpacing
-        rightPadding: Kirigami.Units.largeSpacing
-        contentItem: RowLayout {
-            Kirigami.SearchField {
-                id: searchField
-                objectName: "snapshotSearchField"
-                Layout.fillWidth: true
-                placeholderText: Texts.label("search_in_backup_snapshots")
-                Accessible.name: Texts.label("search_in_backup_snapshots")
-                // Ctrl+F reaches it through the window (WindowShortcuts.qml); the filter fields of
-                // the restore area have none. Searching runs restic over every snapshot, so it
-                // starts on Return only.
-                focusSequences: []
-                Controls.ToolTip.text: rootWindow.findShortcutText
-                Controls.ToolTip.visible: text.length === 0 && hovered
-                autoAccept: false
-                onAccepted: {
-                    if (text.trim() !== "") page.searchRequested(page.backupId, text);
-                }
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+        leadingShown: page.group === ""
+
+        Kirigami.SearchField {
+            id: searchField
+            objectName: "snapshotSearchField"
+            Layout.fillWidth: true
+            placeholderText: Texts.label("search_in_backup_snapshots")
+            Accessible.name: Texts.label("search_in_backup_snapshots")
+            // Ctrl+F reaches it through the window (WindowShortcuts.qml); the filter fields of
+            // the restore area have none. Searching runs restic over every snapshot, so it
+            // starts on Return only.
+            focusSequences: []
+            Controls.ToolTip.text: rootWindow.findShortcutText
+            Controls.ToolTip.visible: text.length === 0 && hovered
+            autoAccept: false
+            onAccepted: {
+                if (text.trim() !== "") page.searchRequested(page.backupId, text);
             }
         }
     }
 
-    footer: Controls.ToolBar {
-        visible: page.compareMode
-        contentItem: RowLayout {
-            spacing: Kirigami.Units.mediumSpacing
-            Controls.Label {
-                objectName: "compareChosenLabel"
-                Layout.fillWidth: true
-                text: i18n("%1 of 2 chosen", page.compareIds.length)
-                elide: Text.ElideRight
+    footer: ColumnLayout {
+        spacing: 0
+
+        Controls.ToolBar {
+            Layout.fillWidth: true
+            visible: page.compareMode
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.mediumSpacing
+                Controls.Label {
+                    objectName: "compareChosenLabel"
+                    Layout.fillWidth: true
+                    text: i18n("%1 of 2 chosen", page.compareIds.length)
+                    elide: Text.ElideRight
+                }
+                Controls.Button {
+                    objectName: "showDifferencesButton"
+                    icon.name: "vcs-diff"
+                    text: i18n("Show Differences")
+                    enabled: page.compareIds.length === 2
+                    onClicked: page.showDifferences()
+                }
+                Controls.Button {
+                    objectName: "cancelCompareButton"
+                    text: Texts.label("cancel")
+                    onClicked: page.endCompare()
+                }
             }
-            Controls.Button {
-                objectName: "showDifferencesButton"
-                icon.name: "vcs-diff"
-                text: i18n("Show Differences")
-                enabled: page.compareIds.length === 2
-                onClicked: page.showDifferences()
-            }
-            Controls.Button {
-                objectName: "cancelCompareButton"
-                text: Texts.label("cancel")
-                onClicked: page.endCompare()
-            }
+        }
+
+        PageActionsBar {
+            Layout.fillWidth: true
+            ownerPage: page
+            narrow: page.rootWindow.narrowMode
+            atBottom: true
         }
     }
 

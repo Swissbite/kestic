@@ -35,7 +35,7 @@ QObject* dialog_action(QObject* dialog, const char* name) {
     return dialog ? dialog->findChild<QObject*>(QString::fromLatin1(name)) : nullptr;
 }
 
-/// The editors save and close through their page footer actions only.
+/// The editors save and close through their page actions only.
 /// Names each visible button Kirigami generates for an action `<x>Action` as `<x>ActionButton`,
 /// so the checks below can click it and test its keyboard reachability and accessible name.
 void name_action_buttons(QQuickWindow* w) {

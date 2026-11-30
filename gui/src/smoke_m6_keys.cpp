@@ -253,7 +253,7 @@ QQuickItem* button_of(QQuickWindow* w, const char* action_name) {
     return nullptr;
 }
 
-// The overflow button ⋮ of the toolbar of `page` (Kirigami draws it below the page's column).
+// The overflow button ⋮ of the actions of `page` (in the header of its column, or narrow in its footer).
 QQuickItem* overflow_button_of(QQuickWindow* w, QQuickItem* page) {
     const QRectF column = scene_rect(page);
     QList<QQuickItem*> items;

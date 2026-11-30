@@ -16,6 +16,8 @@ Kirigami.ScrollablePage {
     required property var appBackend
     required property string backupId
 
+    // The page opens with the focus on «Back Up Now» (or what replaces it).
+    readonly property var defaultFocusAction: detailBackupNowAction
     // Shortcut of «Back Up Now» for the backup shown here.
     readonly property string backUpNowShortcut: "Ctrl+Shift+B"
     property var currentData: null
@@ -42,6 +44,20 @@ Kirigami.ScrollablePage {
     }
 
     Component.onCompleted: refreshFromModel()
+
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    header: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+    }
+
+    footer: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+        atBottom: true
+    }
 
     actions: [
         Kirigami.Action {
@@ -321,50 +337,14 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
             }
 
-            RowLayout {
+            Controls.Label {
+                id: backupDetailUnavailableReason
+                objectName: "backupDetailUnavailableReason"
+                visible: currentData !== null && !currentData.isRunning && !currentData.available && currentData.availabilityReason !== ""
+                text: currentData ? currentData.availabilityReason : ""
+                opacity: 0.85
+                wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                spacing: Kirigami.Units.smallSpacing
-
-                Controls.Button {
-                    objectName: "backupDetailBackUpNowButton"
-                    visible: !(currentData !== null && !currentData.isRunning && currentData.hasError && currentData.errorAction === "update_stored_password")
-                    icon.name: currentData && currentData.isRunning ? "process-stop" : "media-playback-start"
-                    text: currentData && currentData.isRunning ? Texts.label("cancel") : Texts.label("back_up_now")
-                    enabled: currentData !== null && (currentData.isRunning || (currentData.available && appBackend.blocking_kind === ""))
-                    Accessible.name: text
-                    Controls.ToolTip.visible: hovered && !enabled
-                    Controls.ToolTip.text: currentData && !currentData.available
-                        ? currentData.availabilityReason
-                        : appBackend.blocking_message
-                    onClicked: {
-                        if (!currentData) return;
-                        if (currentData.isRunning) {
-                            appBackend.cancelRun(currentData.activeRunId);
-                        } else {
-                            appBackend.startBackup(backupId);
-                        }
-                    }
-                }
-
-                Controls.Button {
-                    objectName: "backupDetailUpdatePasswordButton"
-                    visible: currentData !== null && !currentData.isRunning && currentData.hasError && currentData.errorAction === "update_stored_password"
-                    icon.name: "dialog-password"
-                    text: appBackend.recoveryActionLabel("update_stored_password")
-                    enabled: appBackend.blocking_kind === ""
-                    Accessible.name: text
-                    onClicked: if (currentData) rootWindow.openUpdatePasswordDialog(currentData.destinationId, currentData.destinationName)
-                }
-
-                Controls.Label {
-                    id: backupDetailUnavailableReason
-                    objectName: "backupDetailUnavailableReason"
-                    visible: currentData !== null && !currentData.isRunning && !currentData.available && currentData.availabilityReason !== ""
-                    text: currentData ? currentData.availabilityReason : ""
-                    opacity: 0.85
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
             }
         }
 

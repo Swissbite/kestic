@@ -32,6 +32,10 @@ void collect_visual_descendants(QQuickItem* root, QList<QQuickItem*>& out);
 
 QQuickItem* find_visual_item(QQuickWindow* window, const QString& object_name);
 
+// The shown button that Kirigami made for the page action named `action_name` (in the header
+// of the page's column or, narrow, in the footer below the page), or nullptr.
+QQuickItem* action_button(QQuickWindow* window, const QString& action_name);
+
 void collect_all_qobjects(QObject* root, QList<QObject*>& out);
 
 bool verify_tab_bar_labels(
