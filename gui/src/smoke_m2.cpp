@@ -29,11 +29,13 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
     // two separate clicks, reaches an item centred on (0,0) and fails on a covered item.
     const QString input_check = input_self_check(window);
     SMOKE_CHECK("M2", 290, input_check.isEmpty(), "click helper: " + input_check);
-    // A click waits until its target has settled and is not covered by a modal popup.
+    // A click waits until its target has settled and no modal popup covers it any more.
     const QString moving_check = moving_target_self_check(window);
     SMOKE_CHECK("M2", 292, moving_check.isEmpty(), "click helper: " + moving_check);
     const QString modal_check = modal_popup_self_check(window);
     SMOKE_CHECK("M2", 293, modal_check.isEmpty(), "click helper: " + modal_check);
+    const QString closing_check = closing_popup_self_check(window);
+    SMOKE_CHECK("M2", 294, closing_check.isEmpty(), "click helper: " + closing_check);
     const QString bid = backup_id_at(window, 0);
     SMOKE_CHECK("M2", 201, !bid.isEmpty(), "no backup found in backupsModel");
     QMetaObject::invokeMethod(window, "openBackupDetailById", Q_ARG(QVariant, bid));

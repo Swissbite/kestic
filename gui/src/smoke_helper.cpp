@@ -309,9 +309,10 @@ QQuickItem* overlay_of(QQuickWindow* window) {
 
 // The item a press at scene point `at` goes to first, found the way Qt Quick delivers it:
 // children in reverse paint order, hidden and disabled items skipped, nothing outside an item
-// that clips. The overlay itself (Kirigami keeps it visible for its passive notifications) and a
-// list or flickable that does not scroll by pointer let a press through; the items of open
-// popups on the overlay do not. Null when no item takes the button.
+// that clips. The overlay itself (Kirigami keeps it visible for its passive notifications), a
+// text or label (it takes only presses on links) and a list or flickable that does not scroll
+// by pointer let a press through; the items of open popups on the overlay do not. Null when no
+// item takes the button.
 QQuickItem* press_item_at(QQuickItem* item, QPointF at) {
     const QPointF local = item->mapFromScene(at);
     if (item->clip() && !item->contains(local)) {
@@ -327,7 +328,7 @@ QQuickItem* press_item_at(QQuickItem* item, QPointF at) {
             return hit;
         }
     }
-    const bool passes_press = item->inherits("QQuickOverlay")
+    const bool passes_press = item->inherits("QQuickOverlay") || item->inherits("QQuickText")
         || (item->inherits("QQuickFlickable") && !item->property("interactive").toBool());
     if (!passes_press && (item->acceptedMouseButtons() & Qt::LeftButton) && item->contains(local)) {
         return item;
@@ -370,9 +371,28 @@ QObject* modal_popup_above(QQuickItem* overlay, QQuickItem* item) {
     return nullptr;
 }
 
+// A popup with its object name, title (Kirigami dialogs often have only that) and place.
 QString describe_popup(QObject* popup) {
-    return QStringLiteral("%1[obj='%2' modal popup]")
-        .arg(QString::fromLatin1(popup->metaObject()->className()), popup->objectName());
+    return QStringLiteral("%1[obj='%2' title='%3' modal=%4 rect=(%5,%6 %7x%8)]")
+        .arg(QString::fromLatin1(popup->metaObject()->className()), popup->objectName(),
+             popup->property("title").toString())
+        .arg(popup->property("modal").toBool() ? 1 : 0)
+        .arg(popup->property("x").toDouble(), 0, 'f', 0)
+        .arg(popup->property("y").toDouble(), 0, 'f', 0)
+        .arg(popup->property("width").toDouble(), 0, 'f', 0)
+        .arg(popup->property("height").toDouble(), 0, 'f', 0);
+}
+
+// The visible popups on `overlay`, for the message of a press that went elsewhere.
+QString visible_popups(QQuickItem* overlay) {
+    QStringList popups;
+    const QList<QQuickItem*> layers = overlay ? paint_order(overlay) : QList<QQuickItem*>();
+    for (QQuickItem* layer : layers) {
+        if (layer->inherits("QQuickPopupItem") && layer->isVisible() && layer->parent()) {
+            popups << describe_popup(layer->parent());
+        }
+    }
+    return popups.isEmpty() ? QStringLiteral("none") : popups.join(QStringLiteral(", "));
 }
 
 // Why a press at the middle of `item` would not reach it now, or an empty string. An item that
@@ -489,7 +509,12 @@ QString click_failure(QQuickWindow* window, QQuickItem* item, int timeout_ms) {
     clock.start();
     QPointer<QQuickItem> target(item);
     QPoint at;
+    // The pointer leaves the item clicked before: a tooltip it keeps open may cover the target.
+    QTest::mouseMove(window, window_point(window, scene_rect(item).center()), 20);
     while (true) {
+        if (!target) {
+            return QStringLiteral("item was destroyed by the hover");
+        }
         const QString not_ready = wait_click_ready(window, item, std::max(0, timeout_ms - static_cast<int>(clock.elapsed())));
         if (!not_ready.isEmpty()) {
             return not_ready;
@@ -511,7 +536,7 @@ QString click_failure(QQuickWindow* window, QQuickItem* item, int timeout_ms) {
         }
     }
     QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, at, 20);
-    QQuickItem* grabber = window->mouseGrabberItem();
+    const QPointer<QQuickItem> grabber(window->mouseGrabberItem());
     QCoreApplication::processEvents();
     const QVariant pressed_prop = target ? item->property("pressed") : QVariant();
     const bool hit_pressed = pressed_prop.isValid() && pressed_prop.toBool();
@@ -520,10 +545,11 @@ QString click_failure(QQuickWindow* window, QQuickItem* item, int timeout_ms) {
     QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, at);
     QCoreApplication::processEvents();
     if (pressed_prop.isValid() && !hit_pressed) {
-        return QStringLiteral("window press at (%1,%2) did not hit target item; it went to %3")
+        return QStringLiteral("window press at (%1,%2) did not hit target item; it went to %3; visible popups: %4")
             .arg(at.x())
             .arg(at.y())
-            .arg(describe_focus_item(grabber));
+            .arg(grabber ? describe_focus_item(grabber) : QStringLiteral("<no item or destroyed>"),
+                 visible_popups(overlay_of(window)));
     }
     return QString();
 }
@@ -708,6 +734,50 @@ QString modal_popup_self_check(QQuickWindow* window) {
     wait_until([&] { return is_closed(popup); }, 2000);
     if (!failure.contains(QStringLiteral("covered by")) || !failure.contains(QStringLiteral("selfCheckModal"))) {
         return QStringLiteral("a click outside an open modal popup did not fail naming it: %1").arg(failure);
+    }
+    return QString();
+}
+
+QString closing_popup_self_check(QQuickWindow* window) {
+    // A target under a label, outside a modal popup that fades out for 200 ms.
+    QString error;
+    const auto overlay = self_check_overlay(
+        window,
+        QByteArrayLiteral(
+            "import QtQuick\n"
+            "import QtQuick.Controls\n"
+            "Item {\n"
+            "  anchors.fill: parent; z: 100000\n"
+            "  MouseArea { objectName: 'selfCheckUnder'; x: 20; y: 20; width: 80; height: 40\n"
+            "    property int clicks: 0; onClicked: clicks += 1\n"
+            "    Text { anchors.fill: parent; text: 'label over the target' } }\n"
+            "  Popup { objectName: 'selfCheckClosing'; modal: true; x: 300; y: 300; width: 40; height: 40\n"
+            "    exit: Transition { NumberAnimation { property: 'opacity'; from: 1; to: 0; duration: 200 } } }\n"
+            "}\n"
+        ),
+        &error
+    );
+    if (!overlay) {
+        return error;
+    }
+    auto* under = overlay->findChild<QQuickItem*>(QStringLiteral("selfCheckUnder"));
+    QObject* popup = overlay->findChild<QObject*>(QStringLiteral("selfCheckClosing"));
+    if (!under || !popup) {
+        return QStringLiteral("no target or popup");
+    }
+    QMetaObject::invokeMethod(popup, "open");
+    wait_until([&] { return is_open(popup); }, 2000);
+    QMetaObject::invokeMethod(popup, "close");
+    if (!popup->property("visible").toBool()) {
+        return QStringLiteral("the popup closed without its exit transition");
+    }
+    const QString failure = click_failure(window, under);
+    if (!failure.isEmpty()) {
+        return QStringLiteral("a click while a modal popup closes failed: %1").arg(failure);
+    }
+    if (under->property("clicks").toInt() != 1) {
+        return QStringLiteral("the target under the label got %1 clicks once the popup closed")
+            .arg(under->property("clicks").toInt());
     }
     return QString();
 }

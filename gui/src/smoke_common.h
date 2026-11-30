@@ -81,6 +81,10 @@ QString moving_target_self_check(QQuickWindow* window);
 // Checks that a click on a target outside an open modal popup fails naming the popup.
 QString modal_popup_self_check(QQuickWindow* window);
 
+// Checks that a click on a target outside a modal popup that is closing waits until it is gone
+// and then lands once, also when a label lies over the target.
+QString closing_popup_self_check(QQuickWindow* window);
+
 bool click_ui_item(QQuickWindow* window, QQuickItem* item, const char* label);
 
 bool enter_text_field(
