@@ -33,7 +33,8 @@ readonly CI_GATED_JOBS="clippy build release test deb-check spec-tests"
 readonly CI_SPEC_TESTS="kestic-core m0_s03_cxx_qt_pin
 kestic-core m4_s00_code_structure
 kestic-core m6_s22_qt_requirement
-kestic-core m6_s32_spec_contradictions"
+kestic-core m6_s32_spec_contradictions
+kestic-daemon m6_s42_dbus_api_spec"
 
 # Scope of a run: `full`, `spec` or `docs`. $1 is the event name; the changed files come one per
 # line on stdin and count only for a pull request. An empty list counts as a full run.
