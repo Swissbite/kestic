@@ -211,6 +211,55 @@ fn ac_m6_29_4_timeline_example() {
     );
 }
 
+/// AC-M6-29-4 (b): the retention page with eight rules, among them «7 daily» and «daily within
+/// 14d». The C++ scene `m6-timeline-units` checks that the unit gives each lane its colour and
+/// tick height and the kind its band (filled by time period, outlined by count, without gaps),
+/// the order of the lanes, the sample of the band before every lane name and the help text.
+/// Screenshots in Breeze light and dark, wide and narrow, English and German.
+#[test]
+fn ac_m6_29_4_b_timeline_units() {
+    run_isolated_test(
+        "ac_m6_29_4_b_timeline_units",
+        "KESTIC_M6_29_4_B_INNER",
+        |root| {
+            let _fakes = StdFakes::start_with(FakeSetup::default());
+            let rig = rig(root);
+            let (dest, _) = common::m3::add_local_destination(
+                &rig.daemon.client,
+                &rig.variant.bin,
+                &root.join("repo"),
+                "Disk",
+                |_| {},
+            );
+            let backup = common::m3::add_folder_backup(
+                &rig.daemon.client,
+                &root.join("Documents"),
+                &dest.id,
+                "Documents",
+                |_| {},
+            );
+            for (dark, layout, lang) in [
+                (false, "wide", "en"),
+                (false, "wide", "de"),
+                (true, "wide", "en"),
+                (true, "wide", "de"),
+                (false, "narrow", "de"),
+                (true, "narrow", "en"),
+            ] {
+                set_dark(root, dark);
+                let shot = if dark {
+                    "m6-timeline-units-dark"
+                } else {
+                    "m6-timeline-units"
+                };
+                smoke(root, "m6-timeline-units", layout, lang, shot, &backup);
+            }
+            set_dark(root, false);
+            rig.daemon.stop();
+        },
+    );
+}
+
 /// AC-M6-29-3: a backup with backdated snapshots on its destination; the retention page switches
 /// weekly and monthly off and opens «Preview…». The C++ scene `m6-timeline-preview` checks (a)
 /// that the preview shows the same timeline from `forget --dry-run --json`: every removed

@@ -7,11 +7,14 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
 // The retention timeline: which snapshots stay and which rule keeps each one. A top lane with
-// every snapshot (one that goes is dashed), below it one lane per rule with its own colour and
-// tick height and a band showing how far back the rule reaches (solid by count, dotted by
-// period, fading out to the left where it reaches further). «now» is at the right edge. Hover
-// or the arrow keys show date and reasons. For screen readers the chart is decoration: the
-// sentence below it and «Show as List…» say the same.
+// every snapshot (one that goes is dashed), below it one lane per rule. The unit of a rule
+// (snapshots, hour, day, week, month, year) gives the colour and the tick height of its lane,
+// the kind gives its band: filled by time period, outlined by count, fading out to the left
+// where the rule reaches further. A sample of the band stands before each lane name. In the top
+// lane a snapshot kept by several rules takes colour and height of its finest rule, the first of
+// its lanes. «now» is at the right edge. Hover or the arrow keys show date and reasons. For
+// screen readers the chart is decoration: the sentence below it and «Show as List…» say the
+// same.
 ColumnLayout {
     id: root
     objectName: "retentionTimeline"
@@ -29,15 +32,65 @@ ColumnLayout {
 
     spacing: Kirigami.Units.smallSpacing
 
-    // The colours of the lanes; their tick heights differ as well, so no lane is told apart by
-    // colour alone.
+    // A band of a lane, or its sample: filled (about 70 %) for a rule by time period, for a rule
+    // by count a 1 px outline in full colour around a faint fill. `strength` dims it where it
+    // fades out; the edges go where the band ends.
+    component TimelineBand: Item {
+        id: band
+        property color bandColor: Kirigami.Theme.textColor
+        property bool outlined: false
+        property real strength: 1
+        property bool leftEdge: true
+        property bool rightEdge: true
+
+        Rectangle {
+            anchors.fill: parent
+            color: band.bandColor
+            opacity: (band.outlined ? 0.15 : 0.7) * band.strength
+        }
+        Rectangle {
+            visible: band.outlined
+            width: parent.width
+            height: 1
+            color: band.bandColor
+            opacity: band.strength
+        }
+        Rectangle {
+            visible: band.outlined
+            y: parent.height - 1
+            width: parent.width
+            height: 1
+            color: band.bandColor
+            opacity: band.strength
+        }
+        Rectangle {
+            visible: band.outlined && band.leftEdge
+            width: 1
+            height: parent.height
+            color: band.bandColor
+            opacity: band.strength
+        }
+        Rectangle {
+            visible: band.outlined && band.rightEdge
+            x: parent.width - 1
+            width: 1
+            height: parent.height
+            color: band.bandColor
+            opacity: band.strength
+        }
+    }
+
+    // The colours of the units: snapshots, hour, day, week, month, year. The tick heights of
+    // the units differ as well, so no unit is told apart by colour alone. Red is left out: it
+    // means «would be removed». The two blues go to hour and year, which stand far apart on the
+    // axis and in the order of the lanes.
     readonly property var laneColors: [
-        Kirigami.Theme.linkColor,
+        Kirigami.Theme.textColor,
+        Kirigami.Theme.activeTextColor,
         Kirigami.Theme.positiveTextColor,
-        Kirigami.Theme.neutralTextColor,
         Kirigami.Theme.visitedLinkColor,
-        Kirigami.Theme.negativeTextColor,
-        Kirigami.Theme.textColor
+        Kirigami.Theme.neutralTextColor,
+        Kirigami.Theme.linkColor
     ]
 
     function laneColor(lane) {
@@ -66,8 +119,11 @@ ColumnLayout {
         readonly property bool hovering: plotMouse.containsMouse
         readonly property bool showsDetail: root.current >= 0 && (hovering || activeFocus)
 
-        readonly property real laneHeight: Kirigami.Units.gridUnit
-        readonly property real bandHeight: Math.max(2, Math.round(Kirigami.Units.smallSpacing * 0.75))
+        readonly property real laneHeight: Math.round(Kirigami.Units.gridUnit * 1.5)
+        readonly property real bandHeight: Math.max(6, Math.round(Kirigami.Units.smallSpacing * 1.5))
+        // The sample of the band before each lane name.
+        readonly property real sampleWidth: Math.round(Kirigami.Units.gridUnit * 0.75)
+        readonly property real labelX: inset + sampleWidth + Kirigami.Units.smallSpacing
         readonly property real axisHeight: labelFont.height + Kirigami.Units.smallSpacing * 2
         readonly property var laneLabels: [i18n("All snapshots")].concat(root.lanes.map(l => l.label))
         readonly property real widestLabel: {
@@ -79,7 +135,8 @@ ColumnLayout {
         }
         // Room for the focus ring around the content.
         readonly property real inset: Kirigami.Units.smallSpacing
-        readonly property real plotX: inset + Math.min(widestLabel + Kirigami.Units.largeSpacing, width * 0.4)
+        // The names take at most half of the width, so they stay whole in the narrow mode.
+        readonly property real plotX: Math.min(labelX + widestLabel + Kirigami.Units.largeSpacing, inset + width * 0.5)
         readonly property real plotWidth: Math.max(1, width - plotX - inset * 2)
 
         function xOf(fraction) {
@@ -127,10 +184,12 @@ ColumnLayout {
             font: fontProbe.font
         }
 
-        // The rows: the top lane and one per rule, each with its name and a base line.
+        // The rows: the top lane and one per rule, each with its name and a base line; the rule
+        // lanes with a sample of their band before the name.
         Repeater {
             model: chart.laneLabels
             delegate: Item {
+                id: labelRow
                 required property string modelData
                 required property int index
                 x: 0
@@ -138,13 +197,23 @@ ColumnLayout {
                 width: chart.width
                 height: chart.laneHeight
 
+                TimelineBand {
+                    objectName: "retentionTimelineLegendBand"
+                    visible: labelRow.index > 0
+                    x: chart.inset
+                    width: chart.sampleWidth
+                    height: chart.bandHeight
+                    anchors.verticalCenter: parent.verticalCenter
+                    bandColor: root.laneColor(labelRow.index - 1)
+                    outlined: labelRow.index > 0 && !root.lanes[labelRow.index - 1].by_period
+                }
                 Controls.Label {
                     objectName: "retentionTimelineLaneLabel"
                     Accessible.ignored: true
                     text: modelData
                     font: Kirigami.Theme.smallFont
-                    x: chart.inset
-                    width: chart.plotX - chart.inset - Kirigami.Units.smallSpacing
+                    x: chart.labelX
+                    width: chart.plotX - chart.labelX - Kirigami.Units.smallSpacing
                     elide: Text.ElideRight
                     anchors.verticalCenter: parent.verticalCenter
                 }
@@ -213,43 +282,32 @@ ColumnLayout {
                 width: chart.width
                 height: chart.laneHeight
 
-                // Solid by count.
-                Rectangle {
+                // Filled by time period, outlined by count.
+                TimelineBand {
                     objectName: "retentionTimelineBand"
-                    visible: !laneRow.modelData.by_period
                     x: laneRow.bandLeft + laneRow.fadeWidth
                     width: Math.max(2, laneRow.bandRight - laneRow.bandLeft - laneRow.fadeWidth)
                     y: laneRow.height - 1 - chart.bandHeight
                     height: chart.bandHeight
-                    color: laneRow.laneColor
-                    opacity: 0.6
+                    bandColor: laneRow.laneColor
+                    outlined: !laneRow.modelData.by_period
+                    leftEdge: laneRow.fadeWidth <= 0
                 }
-                // Dotted by period.
-                Repeater {
-                    model: laneRow.modelData.by_period
-                        ? Math.max(1, Math.floor((laneRow.bandRight - laneRow.bandLeft - laneRow.fadeWidth) / (chart.bandHeight * 2)))
-                        : 0
-                    delegate: Rectangle {
-                        required property int index
-                        x: laneRow.bandRight - (index + 1) * chart.bandHeight * 2 + chart.bandHeight
-                        width: chart.bandHeight
-                        y: laneRow.height - 1 - chart.bandHeight
-                        height: chart.bandHeight
-                        color: laneRow.laneColor
-                        opacity: 0.8
-                    }
-                }
-                // Fading out to the left.
+                // Fading out to the left, in the same style.
                 Repeater {
                     model: laneRow.fadeWidth > 0 ? 3 : 0
-                    delegate: Rectangle {
+                    delegate: TimelineBand {
                         required property int index
+                        objectName: "retentionTimelineBandFade"
                         x: laneRow.bandLeft + index * laneRow.fadeWidth / 3
-                        width: laneRow.fadeWidth / 3 - 1
+                        width: laneRow.fadeWidth / 3
                         y: laneRow.height - 1 - chart.bandHeight
                         height: chart.bandHeight
-                        color: laneRow.laneColor
-                        opacity: 0.15 + index * 0.15
+                        bandColor: laneRow.laneColor
+                        outlined: !laneRow.modelData.by_period
+                        strength: (index + 1) / 4
+                        leftEdge: false
+                        rightEdge: false
                     }
                 }
                 Repeater {

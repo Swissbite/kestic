@@ -183,7 +183,9 @@ int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString&
     CHECK(2923, wait_until([&] { return is_closed(dialog); }, 3000), "Escape did not close the list");
 
     // AC-M6-29-4 (e): keyboard focus shows date and reasons of the newest snapshot; Left goes
-    // back to the next older one.
+    // back to the next older one. The pointer leaves the page first: hovering the chart would
+    // show the snapshot under it.
+    send_mouse(w, QPointF(1, 1), Qt::NoButton, QEvent::MouseMove, 20);
     show_on_page(w, "backupRetentionPage", chart);
     CHECK(2924, tab_until_object(w, QStringLiteral("retentionTimelineChart"), 60) != nullptr, "(e) Tab did not reach the chart");
     QObject* detail = lookup<QObject>(w, "retentionTimelineDetail");
@@ -236,6 +238,116 @@ int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString&
     // The details of the last hover have faded out.
     wait_until([&] { return is_closed(detail); }, 2000);
     return shot(w, other_shot(out_path, "m6-timeline-example", "m6-timeline-changed"), 2936);
+}
+
+// AC-M6-29-4 (b): eight rules, among them «7 daily» and «daily within 14d»: the unit gives a
+// lane its colour and tick height, the kind its band (filled by time period, outlined by count,
+// no gaps where it fades out), the lanes stand by unit from fine to coarse with the rule by
+// count first, a sample of the band stands before every lane name and the help text explains
+// the bands.
+int timeline_units_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    CHECK_RC(icon_theme_checks(2989));
+    QQuickItem* page = open_backup_editor(w, "editRetentionRow", "backupRetentionPage");
+    CHECK(2965, page != nullptr, "the retention page did not open");
+    QQuickItem* timeline = item(w, "retentionTimeline");
+    QQuickItem* chart = item(w, "retentionTimelineChart");
+    CHECK2(2966, timeline != nullptr, chart != nullptr, "the timeline is missing");
+    CHECK(2967, wait_until([&] { return chart->isVisible() && lane_count(timeline) == 3; }, 3000),
+          "three lanes for the standard rules");
+    // With their default amounts: 10 last, 24 hourly, daily within 14 days, monthly within a
+    // year, 5 yearly.
+    int lanes_now = 3;
+    for (const char* name : { "keepLastCheck", "keepHourlyCheck", "withinDailyCheck", "withinMonthlyCheck", "keepYearlyCheck" }) {
+        QQuickItem* check = item(w, name);
+        show_on_page(w, "backupRetentionPage", check);
+        lanes_now += 1;
+        CHECK(2968, check && click_ui_item(w, check, name)
+                  && wait_until([&] { return lane_count(timeline) == lanes_now; }, 3000),
+              qPrintable(QStringLiteral("switching %1 on adds a lane").arg(QLatin1String(name))));
+    }
+
+    const QVariantList data = timeline_of(timeline).value(QStringLiteral("lanes")).toList();
+    QStringList rules;
+    for (const QVariant& lane : data) rules.append(lane.toMap().value(QStringLiteral("rule")).toString());
+    CHECK_EQ(2969, rules.join(QLatin1Char(',')),
+             QStringLiteral("keep_last,keep_hourly,keep_daily,keep_within_daily,keep_weekly,keep_monthly,keep_within_monthly,keep_yearly"),
+             "(b) the lanes by unit from fine to coarse, count before period");
+    // The unit of each lane in that order: snapshots, hour, day, day, week, month, month, year.
+    const QList<int> units = { 0, 1, 2, 2, 3, 4, 4, 5 };
+
+    w->grabWindow();
+    const QList<QQuickItem*> lanes = descendants_named(chart, QStringLiteral("retentionTimelineLane"));
+    CHECK(2970, lanes.size() == 8, "(b) a lane item per rule");
+    QList<QRgb> colors;
+    QList<double> heights;
+    for (int i = 0; i < lanes.size(); ++i) {
+        QQuickItem* lane = lanes.at(i);
+        colors.append(lane->property("laneColor").value<QColor>().rgba());
+        heights.append(lane->property("tickHeight").toDouble());
+        const bool by_period = data.value(i).toMap().value(QStringLiteral("by_period")).toBool();
+        const QList<QQuickItem*> bands = descendants_named(lane, QStringLiteral("retentionTimelineBand"));
+        CHECK(2971, bands.size() == 1 && bands.at(0)->isVisible() && bands.at(0)->width() > 2,
+              qPrintable(QStringLiteral("(b) lane %1 has one band").arg(rules.value(i))));
+        CHECK_EQ(2972, bands.at(0)->property("outlined").toBool() ? QStringLiteral("outlined") : QStringLiteral("filled"),
+                 by_period ? QStringLiteral("filled") : QStringLiteral("outlined"),
+                 qPrintable(QStringLiteral("(b) the band of %1 shows its kind").arg(rules.value(i))));
+        CHECK(2973, bands.at(0)->height() >= 6.0,
+              qPrintable(QStringLiteral("(b) the band of %1 is %2 px high").arg(rules.value(i)).arg(bands.at(0)->height())));
+        // Where the band fades out, its pieces join without gaps: no dashed band.
+        const QList<QQuickItem*> fade = descendants_named(lane, QStringLiteral("retentionTimelineBandFade"));
+        double right = fade.isEmpty() ? bands.at(0)->x() : fade.at(0)->x();
+        for (QQuickItem* piece : fade) {
+            CHECK(2974, qAbs(piece->x() - right) < 0.5 && piece->property("outlined").toBool() != by_period,
+                  qPrintable(QStringLiteral("(b) the band of %1 fades out without gaps, in its kind").arg(rules.value(i))));
+            right = piece->x() + piece->width();
+        }
+        CHECK(2975, qAbs(bands.at(0)->x() - right) < 0.5,
+              qPrintable(QStringLiteral("(b) the band of %1 joins its fade").arg(rules.value(i))));
+    }
+    for (int i = 0; i < lanes.size(); ++i) {
+        for (int j = i + 1; j < lanes.size(); ++j) {
+            const bool same_unit = units.at(i) == units.at(j);
+            CHECK(2976, (colors.at(i) == colors.at(j)) == same_unit,
+                  qPrintable(QStringLiteral("(b) %1 and %2: the same colour exactly for the same unit")
+                      .arg(rules.value(i), rules.value(j))));
+            CHECK(2977, (qAbs(heights.at(i) - heights.at(j)) < 0.5) == same_unit,
+                  qPrintable(QStringLiteral("(b) %1 and %2: the same tick height exactly for the same unit (%3, %4)")
+                      .arg(rules.value(i), rules.value(j)).arg(heights.at(i)).arg(heights.at(j))));
+        }
+    }
+
+    // The legend: a sample of the band before every lane name, none before «All snapshots».
+    const QList<QQuickItem*> samples = descendants_named(chart, QStringLiteral("retentionTimelineLegendBand"));
+    CHECK(2978, samples.size() == 9, "(b) a place for a sample in every row");
+    CHECK(2979, !samples.at(0)->isVisible(), "(b) no sample before «All snapshots»");
+    const QList<QQuickItem*> labels = descendants_named(chart, QStringLiteral("retentionTimelineLaneLabel"));
+    CHECK(2980, labels.size() == 9, "(b) a name per row");
+    for (int i = 1; i < samples.size(); ++i) {
+        QQuickItem* sample = samples.at(i);
+        const bool by_period = data.value(i - 1).toMap().value(QStringLiteral("by_period")).toBool();
+        CHECK(2981, sample->isVisible() && sample->width() > 2 && sample->height() >= 6.0,
+              qPrintable(QStringLiteral("(b) the sample before %1 shows").arg(rules.value(i - 1))));
+        CHECK(2982, sample->property("outlined").toBool() != by_period,
+              qPrintable(QStringLiteral("(b) the sample before %1 shows its kind").arg(rules.value(i - 1))));
+        CHECK(2983, sample->property("bandColor").value<QColor>().rgba() == colors.at(i - 1),
+              qPrintable(QStringLiteral("(b) the sample before %1 has its colour").arg(rules.value(i - 1))));
+        CHECK(2984, scene_x(sample) + sample->width() <= scene_x(labels.at(i)) + 0.5,
+              qPrintable(QStringLiteral("(b) the sample stands before the name of %1").arg(rules.value(i - 1))));
+        CHECK(2985, labels.at(i)->property("truncated").toBool() == false,
+              qPrintable(QStringLiteral("(b) the name of %1 is not cut off: %2 px for %3 px")
+                  .arg(rules.value(i - 1)).arg(labels.at(i)->width()).arg(labels.at(i)->implicitWidth())
+));
+    }
+
+    // The help text explains the bands.
+    QQuickItem* help = item(w, "retentionSemanticsInfo");
+    const QString legend = lang == QLatin1String("de") ? QStringLiteral("gefüllt = Zeitraum, umrandet = Anzahl")
+                                                       : QStringLiteral("filled = time period, outlined = count");
+    CHECK(2986, help && help->property("text").toString().contains(legend), "(b) the help text explains the bands");
+
+    show_on_page(w, "backupRetentionPage", chart);
+    w->grabWindow();
+    return shot(w, out_path, 2987);
 }
 
 // AC-M6-29-3: «Preview…» with changed, unsaved rules shows the same timeline from the
@@ -306,6 +418,7 @@ void run_timeline_scene(QQuickWindow* window, const QString& scene, const std::s
     static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {
         { "m6-timeline-example", timeline_example_checks },
         { "m6-timeline-preview", timeline_preview_checks },
+        { "m6-timeline-units", timeline_units_checks },
     };
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {

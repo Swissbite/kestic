@@ -5,7 +5,7 @@
 //! each rule reaches, on a compressed time axis with «now» at the right edge (x = 1).
 
 use crate::backup::ForgetPreviewResult;
-use crate::retention::{ForgetReason, KeepCount, RetentionPolicy};
+use crate::retention::{ForgetReason, KeepCount, RetentionPeriod, RetentionPolicy};
 use crate::retention_sim::{RetentionRule, apply_policy, daily_backups};
 use crate::scheduler::TimezoneSpec;
 use jiff::{Span, Timestamp, ZonedDateTime};
@@ -15,13 +15,13 @@ use time::OffsetDateTime;
 /// of the axis; older snapshots widen it.
 pub const EXAMPLE_YEARS: i64 = 2;
 
-/// The number of lane colours; lanes beyond it repeat them, their tick heights still differ.
+/// The number of lane colours: one per unit (snapshots, hour, day, week, month, year).
 pub const LANE_COLORS: usize = 6;
 
 /// The age (seconds) at which the axis has given half of its compression: one day.
 const AXIS_SCALE_SECS: f64 = 86_400.0;
 
-/// The tick height of the lowest lane; the highest lane has 1.0.
+/// The tick height of the finest unit; the coarsest has 1.0.
 const LOWEST_TICK: f64 = 0.4;
 
 /// The unit of a mark of the time axis.
@@ -51,8 +51,8 @@ pub struct TimelineSnapshot {
     pub rules: Vec<RetentionRule>,
     /// The reasons as restic writes them.
     pub reasons: Vec<String>,
-    /// The lane of its finest rule; `None` for a snapshot that goes or one kept for a reason
-    /// Kestic does not know.
+    /// The lane of its finest rule, whose colour and tick height it takes in the top lane;
+    /// `None` for a snapshot that goes or one kept for a reason Kestic does not know.
     pub lane: Option<usize>,
 }
 
@@ -71,9 +71,10 @@ pub struct TimelineBand {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TimelineLane {
     pub rule: RetentionRule,
-    /// Index into the theme colours of the lanes, below [`LANE_COLORS`].
+    /// Index into the theme colours of the lanes, below [`LANE_COLORS`]: the unit of the rule
+    /// ([`unit_index`]), the same for its rule by count and by period.
     pub color: usize,
-    /// Height of its ticks as a share of the lane, different for every lane.
+    /// Height of its ticks as a share of the lane: one per unit, finer units shorter.
     pub tick_height: f64,
     pub band: TimelineBand,
     /// The snapshots (indexes into [`Timeline::snapshots`]) the rule keeps.
@@ -225,7 +226,6 @@ fn build(mut entries: Vec<Entry>, policy: &RetentionPolicy, now: &ZonedDateTime)
         .last()
         .map_or(min_span, |oldest| age_secs(now, &oldest.time).max(min_span));
     let rules = RetentionRule::active(policy);
-    let lane_count = rules.len();
 
     let snapshots: Vec<TimelineSnapshot> = entries
         .iter()
@@ -264,8 +264,8 @@ fn build(mut entries: Vec<Entry>, policy: &RetentionPolicy, now: &ZonedDateTime)
             let primary = snapshots.iter().filter(|s| s.lane == Some(i)).count();
             TimelineLane {
                 rule: *rule,
-                color: i % LANE_COLORS,
-                tick_height: tick_height(i, lane_count),
+                color: unit_index(*rule),
+                tick_height: tick_height(*rule),
                 band: band(*rule, policy, &kept, &snapshots, &axis),
                 snapshots: kept,
                 primary,
@@ -287,10 +287,23 @@ fn build(mut entries: Vec<Entry>, policy: &RetentionPolicy, now: &ZonedDateTime)
     }
 }
 
-/// The tick height of lane `i` of `n`: from [`LOWEST_TICK`] up to 1.0, a different one per
-/// lane.
-fn tick_height(i: usize, n: usize) -> f64 {
-    LOWEST_TICK + (1.0 - LOWEST_TICK) * (i as f64 + 1.0) / n.max(1) as f64
+/// The unit of `rule` from the finest to the coarsest: 0 for snapshots («last», «all within»),
+/// then hour, day, week, month and year.
+pub fn unit_index(rule: RetentionRule) -> usize {
+    match rule.period() {
+        None => 0,
+        Some(RetentionPeriod::Hourly) => 1,
+        Some(RetentionPeriod::Daily) => 2,
+        Some(RetentionPeriod::Weekly) => 3,
+        Some(RetentionPeriod::Monthly) => 4,
+        Some(RetentionPeriod::Yearly) => 5,
+    }
+}
+
+/// The tick height of the lanes of `rule`'s unit: from [`LOWEST_TICK`] for snapshots up to 1.0
+/// for years, so the height tells the unit apart where the colour does not.
+fn tick_height(rule: RetentionRule) -> f64 {
+    LOWEST_TICK + (1.0 - LOWEST_TICK) * unit_index(rule) as f64 / (LANE_COLORS - 1) as f64
 }
 
 fn band(
