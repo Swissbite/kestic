@@ -358,9 +358,10 @@ ColumnLayout {
                 required property int index
                 readonly property var place: chart.markPlaces[index] || ({ left: 0, shown: false })
                 visible: place.shown
+                // Below the axis, clear of the band of the last lane.
                 Rectangle {
                     x: chart.xOf(modelData.x)
-                    y: (root.lanes.length + 1) * chart.laneHeight - Kirigami.Units.smallSpacing
+                    y: (root.lanes.length + 1) * chart.laneHeight
                     width: 1
                     height: Kirigami.Units.smallSpacing
                     color: Kirigami.Theme.textColor
