@@ -151,7 +151,7 @@ int scenario_restore_target_texts(const Ctx& c) {
     CHECK(6520, notes->property("visible").toBool(), "AC-M4-05-16 (f) the note is shown");
     CHECK(6521, notes->property("text").toString().contains(loc(c.lang,
                        "Existing folders at this location get the permissions and modification time from the snapshot.",
-                       "Vorhandene Ordner am Ziel erhalten Zugriffsrechte und Änderungszeit aus dem Snapshot.")),
+                       "Vorhandene Ordner an diesem Ort erhalten Zugriffsrechte und Änderungszeit aus dem Snapshot.")),
         qPrintable(QStringLiteral("AC-M4-05-16 (f) the folder note: ") + notes->property("text").toString()));
     repaint_fully(w);
     CHECK(6522, save_screenshot(w, c.out_path), "screenshot failed");
