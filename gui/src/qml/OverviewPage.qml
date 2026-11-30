@@ -37,7 +37,13 @@ Kirigami.ScrollablePage {
             visible: appBackend.has_config_file && appBackend.backups_count > 0
             enabled: appBackend.blocking_kind !== "daemon_unreachable"
             tooltip: appBackend.global_paused ? appBackend.global_paused_line : i18n("Temporarily pause scheduled backups")
-            onTriggered: appBackend.global_paused ? appBackend.resumeGlobal() : globalPauseMenu.popup()
+            onTriggered: function(source) {
+                if (appBackend.global_paused) {
+                    appBackend.resumeGlobal();
+                } else {
+                    rootWindow.popupMenuAt(globalPauseMenu, source);
+                }
+            }
         }
     ]
 
@@ -252,6 +258,14 @@ Kirigami.ScrollablePage {
                             event.accepted = true;
                             rootWindow.openBackupDetailById(card.backupId);
                         }
+                        // The context menu of the card is its ⋮ menu, opened at the card.
+                        Keys.onPressed: function(event) {
+                            if (event.key === Qt.Key_Menu
+                                    || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                                event.accepted = true;
+                                rootWindow.popupMenuAt(cardMenu, card);
+                            }
+                        }
 
                         FocusRing {
                             target: card
@@ -397,12 +411,21 @@ Kirigami.ScrollablePage {
                                 Item { Layout.fillWidth: true }
 
                                 Controls.ToolButton {
+                                    id: cardMenuButton
+                                    objectName: "overviewCardMenuButton"
                                     icon.name: "overflow-menu"
-                                    Accessible.name: i18n("More actions for %1", card.name)
-                                    onClicked: cardMenu.popup()
+                                    text: i18n("More actions for %1", card.name)
+                                    display: Controls.AbstractButton.IconOnly
+                                    Accessible.name: text
+                                    Accessible.role: Accessible.ButtonMenu
+                                    Controls.ToolTip.text: text
+                                    Controls.ToolTip.visible: hovered && !cardMenu.visible
+                                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+                                    onClicked: rootWindow.popupMenuAt(cardMenu, cardMenuButton)
 
                                     Controls.Menu {
                                         id: cardMenu
+                                        objectName: "overviewCardMenu"
                                         Controls.MenuItem {
                                             objectName: "overviewCardBackUpMenuItem"
                                             text: (card.hasError && card.errorAction === "update_stored_password")

@@ -39,6 +39,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke_m6.cpp",
     "src/smoke_m6_daemon.cpp",
     "src/smoke_m6_retention.cpp",
+    "src/smoke_m6_keys.cpp",
 ];
 
 const SMOKE_HEADERS: &[&str] = &[
@@ -93,6 +94,7 @@ fn main() {
         "src/qml/MainAboutPage.qml",
         "src/qml/AboutWindow.qml",
         "src/qml/PageFocusManager.qml",
+        "src/qml/WindowShortcuts.qml",
         "src/qml/ShowCommandDialog.qml",
         "src/qml/UpdatePasswordDialog.qml",
         "src/qml/RenameBackupDialog.qml",

@@ -21,6 +21,8 @@ Kirigami.ScrollablePage {
     property string pendingExcludePath: ""
     property string pendingExcludeRuleLabel: ""
     property bool pendingExcludeIsDir: false
+    // The field that Ctrl+F focuses (WindowShortcuts.qml), shown on the tab «Log».
+    readonly property Item findField: logSearchField
 
     readonly property var unreadableFiles: rootWindow.parseJsonOr(appBackend.selected_run_unreadable_json, [])
     readonly property var commandsList: rootWindow.parseJsonOr(appBackend.selected_run_commands_json, [])
@@ -356,6 +358,8 @@ Kirigami.ScrollablePage {
                         Layout.fillWidth: true
                         placeholderText: i18n("Filter log lines…")
                         Accessible.name: i18n("Filter log lines")
+                        // Ctrl+F reaches it through the window (WindowShortcuts.qml).
+                        focusSequences: []
                         onTextChanged: runLogsModel.setFilter(page.logLevelFilter(), text)
                     }
 

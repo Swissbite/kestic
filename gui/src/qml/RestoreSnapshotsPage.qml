@@ -34,6 +34,8 @@ Kirigami.ScrollablePage {
 
     // The list whose selected row gets the focus when the page is shown again.
     readonly property var primaryList: restoreSnapshotsListView
+    // The field that Ctrl+F focuses (WindowShortcuts.qml).
+    readonly property Item findField: searchField
 
     signal browseRequested(var destinationId, var snapshotId)
     signal compareRequested(var destinationId, var fromSnapshotId, var toSnapshotId)
@@ -183,9 +185,10 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 placeholderText: Texts.label("search_in_backup_snapshots")
                 Accessible.name: Texts.label("search_in_backup_snapshots")
-                // Ctrl+F (the field's default) focuses this field; the other search and filter
-                // fields of the restore area have none, so the shortcut is never ambiguous.
-                // Searching runs restic over every snapshot, so it starts on Return only.
+                // Ctrl+F reaches it through the window (WindowShortcuts.qml); the filter fields of
+                // the restore area have none. Searching runs restic over every snapshot, so it
+                // starts on Return only.
+                focusSequences: []
                 autoAccept: false
                 onAccepted: {
                     if (text.trim() !== "") page.searchRequested(page.backupId, text);
