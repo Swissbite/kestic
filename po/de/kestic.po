@@ -3248,6 +3248,30 @@ msgstr "Läuft nicht"
 msgid "Closing the window does not quit Kestic; backups keep running. To quit, use the Kestic icon in the system tray."
 msgstr "Wenn Sie das Fenster schliessen, läuft Kestic weiter, auch die Backups. Zum Beenden verwenden Sie das Kestic-Symbol im Systemabschnitt."
 
+#: gui/src/qml/SettingsDialog.qml
+msgid "Notifications in System Settings…"
+msgstr "Systemeinstellungen für Benachrichtigungen…"
+
+#: gui/src/qml/SettingsDialog.qml
+msgid "Notifications in System Settings"
+msgstr "Systemeinstellungen für Benachrichtigungen"
+
+#: gui/src/qml/SettingsDialog.qml
+msgid "Kestic cannot open System Settings on this computer. Open System Settings yourself and search for ‘Notifications’."
+msgstr "Kestic kann die Systemeinstellungen auf diesem Computer nicht öffnen. Öffnen Sie die Systemeinstellungen selbst und suchen Sie nach «Benachrichtigungen»."
+
+#: gui/src/qml/SettingsDialog.qml
+msgid "Autostart in System Settings…"
+msgstr "Autostart in den Systemeinstellungen…"
+
+#: gui/src/qml/SettingsDialog.qml
+msgid "Autostart in System Settings"
+msgstr "Autostart in den Systemeinstellungen"
+
+#: gui/src/qml/SettingsDialog.qml
+msgid "Kestic cannot open System Settings on this computer. Open System Settings yourself and search for ‘Autostart’."
+msgstr "Kestic kann die Systemeinstellungen auf diesem Computer nicht öffnen. Öffnen Sie die Systemeinstellungen selbst und suchen Sie nach «Autostart»."
+
 #: gui/src/qml/SettingsDialog.qml:274
 msgid "restic"
 msgstr "restic"

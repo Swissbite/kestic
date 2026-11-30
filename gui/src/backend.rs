@@ -713,6 +713,17 @@ pub mod qobject {
             x: i32,
             y: i32,
         ) -> bool;
+
+        /// Whether a program that opens System Settings modules is installed.
+        #[qinvokable]
+        #[cxx_name = "systemSettingsAvailable"]
+        fn system_settings_available(self: &KesticApp) -> bool;
+
+        /// Opens the System Settings module `module` (`kcm_autostart` or `kcm_notifications`);
+        /// false when it could not be started.
+        #[qinvokable]
+        #[cxx_name = "openSystemSettings"]
+        fn open_system_settings(self: &KesticApp, module: &QString) -> bool;
     }
 
     // Background threads hand the daemon's news to the object on the Qt thread.
@@ -731,6 +742,7 @@ pub(crate) mod restore;
 mod revisions;
 mod schedules;
 mod state;
+mod system_settings;
 mod window;
 
 use crate::i18n::not_found_text;
