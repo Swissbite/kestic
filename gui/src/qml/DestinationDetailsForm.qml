@@ -627,6 +627,7 @@ ColumnLayout {
                         echoMode: envRow.secret ? TextInput.Password : TextInput.Normal
                         placeholderText: form.editing && envRow.secret ? i18n("Leave empty to keep the saved value") : i18n("Value")
                         Accessible.name: i18n("Variable value")
+                        Accessible.description: placeholderText
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 6
                         Layout.fillWidth: true
                         onTextChanged: if (text !== envRow.value) form.draft.editEnvVar(envRow.index, "value", text)
