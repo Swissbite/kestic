@@ -862,10 +862,6 @@ int settings_links_missing_checks(QQuickWindow* w, const QString& lang, const QS
     return shot(sw, out_path, 12739);
 }
 
-} // namespace
-
-// AC-M6-27-1, -2: the scenes `m6-settings-links` and `m6-settings-links-missing` of the buttons
-// that open System Settings.
 // Opens the run detail page of `run_id` on tab `tab` and waits until its detail arrived.
 QQuickItem* open_run_detail(QQuickWindow* w, const QString& run_id, int tab) {
     QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id));
@@ -990,6 +986,12 @@ int log_copy(QQuickWindow* w, const QString& lang) {
     QQuickItem* open = find_visible_item_by_text(w->contentItem(), { m3::loc(lang, "Open Log File", "Protokolldatei öffnen") });
     CHECK2(12816, copy != nullptr, open != nullptr, "«Copy Log» or «Open Log File» missing");
     CHECK(12817, open->isEnabled(), "(3b) «Open Log File» is disabled");
+    QObject* backend = child_object(w, "appBackend");
+    QFile raw_log(backend ? backend->property("selected_run_log_path").toString() : QString());
+    CHECK(12842, raw_log.open(QIODevice::ReadOnly), "(3b) the log file of «Open Log File» cannot be read");
+    const QString raw_text = QString::fromUtf8(raw_log.readAll());
+    CHECK(12843, raw_text.contains(QLatin1String("\"message_type\":\"error\"")),
+          "(3b) the log file does not hold restic's raw JSON lines");
     QGuiApplication::clipboard()->clear();
     CHECK(12818, click_ui_item(w, copy, "Copy Log"), "click on «Copy Log» failed");
     QString copied;
@@ -1003,8 +1005,9 @@ int log_copy(QQuickWindow* w, const QString& lang) {
     const QString error_line = lines.value(31);
     const QString error_suffix = m3::loc(lang, "  Error  open /home/anna/docs/locked.txt: permission denied",
                                          "  Fehler  open /home/anna/docs/locked.txt: permission denied");
-    CHECK(12821, error_line.endsWith(error_suffix) && read_at(error_line.chopped(error_suffix.size()), 33),
-          qPrintable(QStringLiteral("(3a) copied error line: %1").arg(error_line)));
+    CHECK(12821, error_line.endsWith(error_suffix), qPrintable(QStringLiteral("(3a) copied error line: %1").arg(error_line)));
+    CHECK(12844, read_at(error_line.chopped(error_suffix.size()), 33),
+          qPrintable(QStringLiteral("(3a) time of the copied error line: %1").arg(error_line)));
     CHECK(12822, copied.contains(QLatin1String("***REDACTED***")), "(3a) the redaction is copied");
     return 0;
 }
@@ -1115,6 +1118,7 @@ int clean_up_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
     return shot(w, out_path, 12861);
 }
 
+// AC-M6-12-1 to -6: the scenes `m6-log-view` and `m6-log-clean-up` of the run detail page.
 void run_log_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang) {
     static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {
@@ -1128,6 +1132,10 @@ void run_log_scene(QQuickWindow* window, const QString& scene, const std::shared
     exit_scenario("M6", scene, rc, 12899, *warnings);
 }
 
+} // namespace
+
+// AC-M6-27-1, -2: the scenes `m6-settings-links` and `m6-settings-links-missing` of the buttons
+// that open System Settings.
 void run_settings_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang) {
     static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {

@@ -27,20 +27,21 @@ use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::tools::write_executable;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::time::Instant;
 use tempfile::TempDir;
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-/// A clock that moves on by one second every time it is read, so every line read gets a time
-/// of its own.
-struct TickingClock(Mutex<OffsetDateTime>);
+/// A clock that starts at a fixed time and moves on with the real time, so the time of a line
+/// shows when it was read.
+struct ElapsedClock {
+    start: OffsetDateTime,
+    since: Instant,
+}
 
-impl Clock for TickingClock {
+impl Clock for ElapsedClock {
     fn now_utc(&self) -> OffsetDateTime {
-        let mut now = self.0.lock().expect("clock");
-        *now += time::Duration::seconds(1);
-        *now
+        self.start + self.since.elapsed()
     }
 }
 
@@ -482,7 +483,10 @@ fn ac_m6_12_5_a_each_line_keeps_the_time_it_was_read() {
         )
         .expect("password");
     let start = datetime!(2026-11-30 10:15:00 UTC);
-    let clock = TickingClock(Mutex::new(start));
+    let clock = ElapsedClock {
+        start,
+        since: Instant::now(),
+    };
     let spec = ResticCommandSpec::for_destination(
         &resolved.binary,
         dir.path().join("kestic"),
@@ -500,19 +504,23 @@ fn ac_m6_12_5_a_each_line_keeps_the_time_it_was_read() {
         res.log_lines.len(),
         "(a) a time for every line"
     );
+    // restic waits 0.3 s before each of the second and the third line.
+    let pause = time::Duration::milliseconds(250);
     assert!(
-        res.log_times[0] > start,
-        "(a) the first line has the time it was read: {:?}",
+        res.log_times[1] - res.log_times[0] >= pause,
+        "(a) the second line has the time it was read, not that of the first: {:?}",
         res.log_times
     );
     assert!(
-        res.log_times.windows(2).all(|w| w[0] < w[1]),
-        "(a) each line has the time it was read: {:?}",
+        res.log_times[2] - res.log_times[1] >= pause,
+        "(a) the third line has the time it was read, not that of the second: {:?}",
         res.log_times
     );
     let timed = res.timed_log_lines();
+    // The log file holds the time in whole seconds.
+    let whole = |at: OffsetDateTime| at.replace_nanosecond(0).expect("whole seconds");
     let stamp = |i: usize| {
-        res.log_times[i]
+        whole(res.log_times[i])
             .format(&time::format_description::well_known::Rfc3339)
             .expect("format")
     };
@@ -525,7 +533,10 @@ fn ac_m6_12_5_a_each_line_keeps_the_time_it_was_read() {
     let times: Vec<Option<OffsetDateTime>> = entries.iter().map(|e| e.at).collect();
     assert_eq!(
         times,
-        res.log_times.iter().copied().map(Some).collect::<Vec<_>>(),
+        res.log_times
+            .iter()
+            .map(|at| Some(whole(*at)))
+            .collect::<Vec<_>>(),
         "(a) the log view reads the time of each line"
     );
     assert_eq!(

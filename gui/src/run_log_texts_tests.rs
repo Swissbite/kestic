@@ -189,9 +189,9 @@ fn ac_m6_12_2_b_raw_json_is_not_searched() {
 }
 
 /// AC-M6-12-3 (a): «Copy Log» copies one readable line per row with time, severity and text;
-/// the raw line stays only on the row (for expert mode) and in the log file.
+/// (b) the raw line stays only on the row (for expert mode) and in the log file.
 #[test]
-fn ac_m6_12_3_a_copied_log_is_readable() {
+fn ac_m6_12_3_a_b_copied_log_is_readable_raw_line_kept() {
     let rows = log_rows(&backup_log());
     let copied = copy_text(&rows);
     let copied_lines: Vec<&str> = copied.lines().collect();
