@@ -57,7 +57,7 @@ Kirigami.ScrollablePage {
         font.family: Kirigami.Theme.defaultFont.family
         font.pointSize: Kirigami.Theme.defaultFont.pointSize
         font.bold: true
-        text: i18n("Size")
+        text: Texts.label("size")
     }
     TextMetrics {
         id: modifiedHeadingMetrics
@@ -463,7 +463,7 @@ Kirigami.ScrollablePage {
                 Controls.Label {
                     Layout.preferredWidth: page.sizeColumnWidth
                     horizontalAlignment: Text.AlignRight
-                    text: i18n("Size")
+                    text: Texts.label("size")
                     font.bold: true
                 }
                 Controls.Label {

@@ -3128,6 +3128,134 @@ msgstr "Protokolldatei öffnen"
 msgid "No log available for this run"
 msgstr "Für diesen Lauf ist kein Protokoll verfügbar"
 
+#: gui/src/qml/RunDetailPage.qml
+msgid "Blobs"
+msgstr "Blobs"
+
+#: gui/src/run_log_texts.rs
+msgid "Info"
+msgstr "Info"
+
+#: gui/src/run_log_texts.rs
+msgid "Error"
+msgstr "Fehler"
+
+#: gui/src/run_log_texts.rs
+msgid "Finished looking for files: %1 files, %2"
+msgstr "Suche nach Dateien beendet: %1 Dateien, %2"
+
+#: gui/src/run_log_texts.rs
+msgid "Backup finished: %1 new, %2 changed, %3 unchanged files, %4 added"
+msgstr "Backup beendet: %1 neue, %2 geänderte, %3 unveränderte Dateien, %4 hinzugefügt"
+
+#: gui/src/run_log_texts.rs
+msgid "Snapshot %1"
+msgstr "Snapshot %1"
+
+#: gui/src/run_log_texts.rs
+msgid "Restore finished: %1 of %2 files, %3"
+msgstr "Wiederherstellen beendet: %1 von %2 Dateien, %3"
+
+#: gui/src/run_log_texts.rs
+msgid "Clean up finished: %1 freed"
+msgstr "Aufräumen beendet: %1 freigegeben"
+
+#: gui/src/run_log_texts.rs
+msgid "Verify finished: no errors found"
+msgstr "Prüfen beendet: keine Fehler gefunden"
+
+#: gui/src/run_log_texts.rs
+msgid "Summary: %1"
+msgstr "Zusammenfassung: %1"
+
+#: gui/src/run_log_texts.rs
+msgid "Could not read %1"
+msgstr "%1 konnte nicht gelesen werden"
+
+#: gui/src/run_log_texts.rs
+msgid "restic ended with exit code %1: %2"
+msgstr "restic endete mit Code %1: %2"
+
+#: gui/src/run_log_texts.rs
+msgid "restic ended: %1"
+msgstr "restic endete: %1"
+
+#: gui/src/run_log_texts.rs
+msgid "Retention plan: keep %2, remove %1 snapshot"
+msgid_plural "Retention plan: keep %2, remove %1 snapshots"
+msgstr[0] "Aufbewahrungsplan: %2 behalten, %1 Snapshot entfernen"
+msgstr[1] "Aufbewahrungsplan: %2 behalten, %1 Snapshots entfernen"
+
+#: gui/src/run_log_texts.rs
+msgid "restic message %1: %2"
+msgstr "restic-Meldung %1: %2"
+
+#: gui/src/run_log_texts.rs
+msgid "restic output: %1"
+msgstr "restic-Ausgabe: %1"
+
+#: gui/src/run_log_texts.rs
+msgid "Looking for files: %1 files, %2"
+msgstr "Dateien werden gesucht: %1 Dateien, %2"
+
+#: gui/src/run_log_texts.rs
+msgid "Backing up: %1 · %2 of %3 files · %4 of %5"
+msgstr "Sichern: %1 · %2 von %3 Dateien · %4 von %5"
+
+#: gui/src/run_log_texts.rs
+msgid "Restoring: %1 · %2 of %3 files · %4 of %5"
+msgstr "Wiederherstellen: %1 · %2 von %3 Dateien · %4 von %5"
+
+#: gui/src/run_log_texts.rs
+msgid "New: %1"
+msgstr "Neu: %1"
+
+#: gui/src/run_log_texts.rs
+msgid "Changed: %1"
+msgstr "Geändert: %1"
+
+#: gui/src/run_log_texts.rs
+msgid "Unchanged: %1"
+msgstr "Unverändert: %1"
+
+#: gui/src/run_log_texts.rs
+msgid "Restored: %1"
+msgstr "Wiederhergestellt: %1"
+
+#: gui/src/run_log_texts.rs
+msgid "Updated: %1"
+msgstr "Aktualisiert: %1"
+
+#: gui/src/run_log_texts.rs
+msgid "Deleted: %1"
+msgstr "Gelöscht: %1"
+
+#: gui/src/run_log_texts.rs
+msgid "Repacked"
+msgstr "Umgepackt"
+
+#: gui/src/run_log_texts.rs
+msgid "Deleted"
+msgstr "Gelöscht"
+
+#: gui/src/run_log_texts.rs
+msgid "Total freed"
+msgstr "Insgesamt freigegeben"
+
+#: gui/src/run_log_texts.rs
+msgid "Remaining"
+msgstr "Verbleibend"
+
+#: gui/src/run_log_texts.rs
+msgid "Unused after clean up"
+msgstr "Unbenutzt nach dem Aufräumen"
+
+#: gui/src/run_log_texts.rs
+msgid "Verify finished: %1 error found"
+msgid_plural "Verify finished: %1 errors found"
+msgstr[0] "Prüfen beendet: %1 Fehler gefunden"
+msgstr[1] "Prüfen beendet: %1 Fehler gefunden"
+
 #: gui/src/qml/RunDetailPage.qml:460
 msgid "No commands recorded for this run"
 msgstr "Für diesen Lauf sind keine Befehle aufgezeichnet"

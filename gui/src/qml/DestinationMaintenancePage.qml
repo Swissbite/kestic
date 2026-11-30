@@ -275,7 +275,7 @@ EditorPage {
 
             Kirigami.Separator {
                 Kirigami.FormData.isSection: true
-                Kirigami.FormData.label: i18n("Clean up")
+                Kirigami.FormData.label: Texts.label("clean_up")
             }
 
             Controls.ComboBox {

@@ -57,7 +57,7 @@ pub(crate) fn change_text(change: SnapshotChange) -> String {
     match change {
         // The same word as for a file a restore adds.
         SnapshotChange::Added => tr(&RestoreOutcome::New.message()),
-        SnapshotChange::Removed => i18n("Removed").subs(&[]),
+        SnapshotChange::Removed => GuiText::Removed.text(),
         // restic reports metadata changes only with `--metadata`, which Kestic does not pass;
         // one that comes anyway reads as changed.
         SnapshotChange::Modified => i18n("Changed").subs(&[]),

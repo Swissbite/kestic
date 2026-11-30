@@ -75,6 +75,7 @@ pub mod qobject {
         #[qproperty(QString, selected_run_error_action)]
         #[qproperty(QString, selected_run_error_raw)]
         #[qproperty(QString, selected_run_unreadable_json)]
+        #[qproperty(QString, selected_run_clean_up_json)]
         #[qproperty(QString, selected_run_commands_json)]
         #[qproperty(QString, selected_run_transparent_command)]
         #[qproperty(QString, selected_run_log_path)]
@@ -831,6 +832,8 @@ pub struct KesticAppRust {
     selected_run_error_action: QString,
     selected_run_error_raw: QString,
     selected_run_unreadable_json: QString,
+    /// Rows of the clean-up table of a maintenance run (`prune --json`), as JSON.
+    selected_run_clean_up_json: QString,
     selected_run_commands_json: QString,
     selected_run_transparent_command: QString,
     selected_run_log_path: QString,

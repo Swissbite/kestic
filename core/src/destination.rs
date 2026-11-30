@@ -932,6 +932,7 @@ fn execute_probe_command(
         .flatten();
     let mut log_lines: Vec<String> = stdout_raw.lines().map(ToOwned::to_owned).collect();
     log_lines.extend(stderr_lines);
+    let log_times = vec![finished_at; log_lines.len()];
 
     let result = ResticExecutionResult {
         exit_code,
@@ -947,6 +948,7 @@ fn execute_probe_command(
             exit_code,
         },
         log_lines,
+        log_times,
         errors: Vec::new(),
         stdout_json_array: None,
     };

@@ -255,7 +255,7 @@ pub fn format_run_status(
             (tr(&completed_message()), "state-ok", "positive")
         }
         RunStatus::Ok => (i18n("Backed up").to_string(), "state-ok", "positive"),
-        RunStatus::Warning => (i18n("Warning").to_string(), "state-warning", "neutral"),
+        RunStatus::Warning => (GuiText::Warning.text(), "state-warning", "neutral"),
         RunStatus::Error => (i18n("Failed").to_string(), "state-error", "negative"),
         RunStatus::Running => (i18n("Running").to_string(), "state-sync", "highlight"),
         RunStatus::Pending => (i18n("Waiting").to_string(), "chronometer", "text"),

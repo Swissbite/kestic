@@ -53,6 +53,17 @@ pub fn format_time_short(ts: OffsetDateTime) -> String {
     format!("{:02}:{:02}", local.hour(), local.minute())
 }
 
+/// `ts` as local `HH:MM:SS`.
+pub fn format_time_seconds(ts: OffsetDateTime) -> String {
+    let local = to_local(ts);
+    format!(
+        "{:02}:{:02}:{:02}",
+        local.hour(),
+        local.minute(),
+        local.second()
+    )
+}
+
 pub fn format_datetime_display(ts: OffsetDateTime) -> String {
     let local = to_local(ts);
     format!(
