@@ -237,7 +237,8 @@ fn ac_m6_12_1_c_secrets_stay_redacted_after_decoding() {
 }
 
 /// AC-M6-12-2 (a): the severity comes from the structure of a line: an `error` message and an
-/// `exit_error` are errors, a text line beginning with `Fatal:` an error and one beginning with
+/// `exit_error` are errors (an `exit_error` with code 3, a snapshot with unreadable files, a
+/// warning), a text line beginning with `Fatal:` an error and one beginning with
 /// `Warning:` or `Ignoring` a warning, while (b) a file whose name contains «error» or
 /// «warning» stays information.
 #[test]
@@ -250,6 +251,7 @@ fn ac_m6_12_2_severity_from_the_structure_not_from_substrings() {
         r#"Ignoring "abc": failed to load snapshot"#,
         r#"{"message_type":"verbose_status","action":"new","item":"/home/u/error_warning.txt"}"#,
         "loading all snapshots...",
+        r#"{"message_type":"exit_error","code":3,"message":"Warning: at least one source file could not be read"}"#,
     ]));
     let severities: Vec<LogSeverity> = entries.iter().map(|e| e.severity).collect();
     assert_eq!(
@@ -264,9 +266,14 @@ fn ac_m6_12_2_severity_from_the_structure_not_from_substrings() {
         "(a) severity from message type and text prefix"
     );
     assert_eq!(
-        severities[5..],
+        severities[5..7],
         [LogSeverity::Info, LogSeverity::Info],
         "(b) a file name with «error» is no error"
+    );
+    assert_eq!(
+        severities[7],
+        LogSeverity::Warning,
+        "(a) exit code 3 is a warning, like the run"
     );
 }
 

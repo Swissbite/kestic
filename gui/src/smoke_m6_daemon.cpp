@@ -966,7 +966,7 @@ int log_filter(QQuickWindow* w, QAbstractItemModel* logs) {
         finish_incubation(w);
     };
     choose(2);
-    CHECK(12811, logs->rowCount() == 3, qPrintable(QStringLiteral("(2a) «Errors» shows %1 rows, not 3").arg(logs->rowCount())));
+    CHECK(12811, logs->rowCount() == 2, qPrintable(QStringLiteral("(2a) «Errors» shows %1 rows, not 2").arg(logs->rowCount())));
     choose(1);
     CHECK(12812, logs->rowCount() == 4, qPrintable(QStringLiteral("(2a) «Warnings» shows %1 rows, not 4").arg(logs->rowCount())));
     search->setProperty("text", QStringLiteral("permission"));

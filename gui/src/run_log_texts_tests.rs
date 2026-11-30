@@ -147,10 +147,7 @@ fn ac_m6_12_2_a_filter_by_severity_and_shown_text() {
     );
     assert_eq!(
         shown(LevelFilter::Errors, ""),
-        vec![
-            "open /home/u/docs/b.txt: permission denied",
-            "restic ended with exit code 3: Warning: at least one source file could not be read",
-        ],
+        vec!["open /home/u/docs/b.txt: permission denied"],
         "(a) errors"
     );
     assert_eq!(
@@ -264,7 +261,7 @@ fn ac_m6_12_5_rows_have_time_and_severity() {
             (at(3), "info", "Info"),
             (at(4), "info", "Info"),
             (at(5), "warning", "Warning"),
-            (at(6), "error", "Error"),
+            (at(6), "warning", "Warning"),
         ],
         "(a), (c) time, level and severity word"
     );

@@ -315,11 +315,13 @@ fn read_message(raw: &str, map: &JsonMap, scan_finished: &mut bool) -> LogEntry 
                 .and_then(Value::as_i64)
                 .and_then(|c| i32::try_from(c).ok());
             let message = text_field(map, "message").unwrap_or_default();
-            entry(
-                raw,
-                LogSeverity::Error,
-                LogMessage::ExitError { code, message },
-            )
+            // Exit code 3: the snapshot was made, some files could not be read.
+            let severity = if code == Some(3) {
+                LogSeverity::Warning
+            } else {
+                LogSeverity::Error
+            };
+            entry(raw, severity, LogMessage::ExitError { code, message })
         }
         _ => entry(
             raw,
