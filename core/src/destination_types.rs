@@ -89,16 +89,16 @@ pub fn required_program(kind: DestinationTypeCode) -> Option<RequiredProgram> {
 /// execute. Only absolute entries count: restic starts `ssh` and `rclone` the way Go does, and
 /// Go ignores programs found through a relative entry (or an empty one, the current directory).
 pub fn program_in_path(name: &str, search_path: Option<&OsStr>) -> bool {
-    let Some(search_path) = search_path else {
-        return false;
-    };
-    let absolute: Vec<PathBuf> = std::env::split_paths(search_path)
+    find_program_in_path(name, search_path).is_some()
+}
+
+/// The path of the program `name` that [`program_in_path`] finds, if any.
+pub fn find_program_in_path(name: &str, search_path: Option<&OsStr>) -> Option<PathBuf> {
+    let absolute: Vec<PathBuf> = std::env::split_paths(search_path?)
         .filter(|dir| dir.is_absolute())
         .collect();
-    let Ok(absolute) = std::env::join_paths(absolute) else {
-        return false;
-    };
-    which::which_in(name, Some(absolute), "/").is_ok()
+    let absolute = std::env::join_paths(absolute).ok()?;
+    which::which_in(name, Some(absolute), "/").ok()
 }
 
 /// All destination types in the order of the wizard's cards, each checked against

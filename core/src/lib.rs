@@ -54,5 +54,6 @@ pub mod snapshot_find;
 pub mod snapshot_list;
 pub mod snapshot_ls;
 pub mod sync;
+pub mod system_settings;
 pub mod transfer_speed;
 pub mod window_state;

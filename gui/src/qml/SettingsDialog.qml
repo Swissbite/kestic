@@ -21,6 +21,17 @@ Kirigami.ApplicationWindow {
 
     property string pendingProviderKind: "automatic"
     property string pendingCustomPath: ""
+    // Checked each time the window opens, so a program installed in the meantime counts.
+    property bool systemSettingsAvailable: false
+
+    onVisibleChanged: if (visible) systemSettingsAvailable = appBackend.systemSettingsAvailable()
+
+    // A program removed since the window opened: the buttons turn off and the hints show.
+    function openSystemSettings(module) {
+        if (!appBackend.openSystemSettings(module)) {
+            systemSettingsAvailable = appBackend.systemSettingsAvailable();
+        }
+    }
 
     // Applies the choice of the source dialog and closes it when the daemon accepted it or the
     // download of the restic managed by Kestic started.
@@ -270,6 +281,7 @@ Kirigami.ApplicationWindow {
     }
 
     pageStack.initialPage: Kirigami.ScrollablePage {
+        objectName: "settingsPage"
         title: i18n("Configure Kestic")
 
         Kirigami.FormLayout {
@@ -359,12 +371,33 @@ Kirigami.ApplicationWindow {
                 onToggled: settingsWindow.saveSettingsFromUi()
             }
 
+            Controls.Button {
+                objectName: "notificationSettingsButton"
+                text: i18n("Notifications in System Settings…")
+                enabled: settingsWindow.systemSettingsAvailable
+                Accessible.name: i18n("Notifications in System Settings")
+                Accessible.description: notificationSettingsHint.visible ? notificationSettingsHint.text : ""
+                onClicked: settingsWindow.openSystemSettings("kcm_notifications")
+            }
+
+            Controls.Label {
+                id: notificationSettingsHint
+                objectName: "notificationSettingsHint"
+                visible: !settingsWindow.systemSettingsAvailable
+                text: i18n("Kestic cannot open System Settings on this computer. Open System Settings yourself and search for ‘Notifications’.")
+                opacity: 0.75
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+            }
+
             Kirigami.Separator {
                 Kirigami.FormData.isSection: true
                 Kirigami.FormData.label: i18n("Background Service")
             }
 
             Controls.Label {
+                objectName: "backgroundServiceStatusLabel"
                 Kirigami.FormData.label: Texts.label("status_label")
                 text: appBackend.daemon_reachable
                     ? i18n("Running · starts when you log in")
@@ -376,6 +409,26 @@ Kirigami.ApplicationWindow {
 
             Controls.Label {
                 text: i18n("Closing the window does not quit Kestic; backups keep running. To quit, use the Kestic icon in the system tray.")
+                opacity: 0.75
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+            }
+
+            Controls.Button {
+                objectName: "autostartSettingsButton"
+                text: i18n("Autostart in System Settings…")
+                enabled: settingsWindow.systemSettingsAvailable
+                Accessible.name: i18n("Autostart in System Settings")
+                Accessible.description: autostartSettingsHint.visible ? autostartSettingsHint.text : ""
+                onClicked: settingsWindow.openSystemSettings("kcm_autostart")
+            }
+
+            Controls.Label {
+                id: autostartSettingsHint
+                objectName: "autostartSettingsHint"
+                visible: !settingsWindow.systemSettingsAvailable
+                text: i18n("Kestic cannot open System Settings on this computer. Open System Settings yourself and search for ‘Autostart’.")
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true

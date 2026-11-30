@@ -4,6 +4,7 @@
 #include "src/smoke_helper.h"
 #include "src/smoke_common.h"
 #include "src/smoke_m6.h"
+#include "src/smoke_m3_util.h"
 #include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
@@ -739,6 +740,142 @@ int window_size_checks(QQuickWindow* w, const QString&, const QString& out_path)
     return shot(w, out_path, 2888);
 }
 
+namespace {
+
+// The settings window, opened from the main window like the menu does, with its page laid out.
+QQuickWindow* open_settings(QQuickWindow* w) {
+    QMetaObject::invokeMethod(w, "openSettingsWindow");
+    auto* sw = w->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
+    if (!sw || !wait_until([&] { return sw->isVisible(); }, 3000)) {
+        return nullptr;
+    }
+    finish_incubation(sw);
+    wait_until([&] {
+        QQuickItem* button = lookup(sw, "autostartSettingsButton");
+        return button && button->height() > 0.0;
+    }, 2000);
+    return sw;
+}
+
+// What the fake `kcmshell6` or `systemsettings` wrote, one line per start (empty without a file).
+QString launch_log() {
+    QFile file(qEnvironmentVariable("KESTIC_SMOKE_LAUNCH_LOG"));
+    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+}
+
+// The top of `item` in the scene of the settings window.
+double top_of(QQuickItem* item) {
+    return item->mapToScene(QPointF(0, 0)).y();
+}
+
+// AC-M6-27-1 with the fake program `KESTIC_SMOKE_EXPECT_PROGRAM` on the `PATH`: the buttons
+// (a) «Autostart in System Settings…» in «Background Service» and (b) «Notifications in System
+// Settings…» below the notification switches are enabled, have an accessible name and start
+// that program with `kcm_autostart` and `kcm_notifications`.
+int settings_links_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString program = qEnvironmentVariable("KESTIC_SMOKE_EXPECT_PROGRAM");
+    CHECK2(12700, !program.isEmpty(), !qEnvironmentVariable("KESTIC_SMOKE_LAUNCH_LOG").isEmpty(), "KESTIC_SMOKE_* not set");
+    QQuickWindow* sw = open_settings(w);
+    CHECK(12701, sw != nullptr, "the settings window did not open");
+    QQuickItem* autostart = lookup(sw, "autostartSettingsButton");
+    QQuickItem* notifications = lookup(sw, "notificationSettingsButton");
+    QQuickItem* status = lookup(sw, "backgroundServiceStatusLabel");
+    QQuickItem* last_switch = lookup(sw, "notifMaintenanceSwitch");
+    QQuickItem* restic_source = lookup(sw, "resticSourceLabel");
+    CHECK2(12702, autostart != nullptr, notifications != nullptr, "a System Settings button is missing");
+    CHECK3(12703, status != nullptr, last_switch != nullptr, restic_source != nullptr, "a neighbour of the buttons is missing");
+
+    CHECK2(12704, autostart->isVisible(), autostart->isEnabled(), "(a) «Autostart in System Settings…» hidden or disabled");
+    CHECK_EQ(12705, autostart->property("text").toString(),
+             m3::loc(lang, "Autostart in System Settings…", "Autostart in den Systemeinstellungen…"), "(a) button text");
+    CHECK_EQ(12706, m3::accessible_name(autostart),
+             m3::loc(lang, "Autostart in System Settings", "Autostart in den Systemeinstellungen"), "(a) accessible name");
+    CHECK2(12707, top_of(autostart) > top_of(status), top_of(autostart) < top_of(restic_source),
+           "(a) the button is not in «Background Service»");
+
+    CHECK2(12708, notifications->isVisible(), notifications->isEnabled(), "(b) «Notifications in System Settings…» hidden or disabled");
+    CHECK_EQ(12709, notifications->property("text").toString(),
+             m3::loc(lang, "Notifications in System Settings…", "Systemeinstellungen für Benachrichtigungen…"), "(b) button text");
+    CHECK_EQ(12710, m3::accessible_name(notifications),
+             m3::loc(lang, "Notifications in System Settings", "Systemeinstellungen für Benachrichtigungen"), "(b) accessible name");
+    CHECK2(12711, top_of(notifications) > top_of(last_switch), top_of(notifications) < top_of(status),
+           "(b) the button is not below the notification switches");
+
+    CHECK2(12712, m3::count_visible(sw, "autostartSettingsHint") == 0, m3::count_visible(sw, "notificationSettingsHint") == 0,
+           "a hint for opening System Settings by hand is shown although a program is there");
+
+    show_on_page(sw, "settingsPage", notifications);
+    CHECK_RC(shot(sw, out_path, 12713));
+
+    CHECK(12714, launch_log().isEmpty(), "a program started before the first click");
+    CHECK(12715, click_ui_item(sw, autostart, "Autostart in System Settings"), "click on (a) failed");
+    const QString first = program + QStringLiteral(" kcm_autostart\n");
+    CHECK(12716, wait_until([&] { return launch_log() == first; }, 5000),
+          qPrintable(QStringLiteral("(a) started '%1', not '%2'").arg(launch_log(), first)));
+    CHECK(12717, click_ui_item(sw, notifications, "Notifications in System Settings"), "click on (b) failed");
+    const QString both = first + program + QStringLiteral(" kcm_notifications\n");
+    CHECK(12718, wait_until([&] { return launch_log() == both; }, 5000),
+          qPrintable(QStringLiteral("(b) started '%1', not '%2'").arg(launch_log(), both)));
+    if (qEnvironmentVariableIsEmpty("KESTIC_SMOKE_THEN_REMOVE")) {
+        return 0;
+    }
+    // AC-M6-27-2 (a), (b) for a program removed while the window is open: the next click finds
+    // nothing to start, so the buttons turn off and the hints show.
+    CHECK(12719, QFile::remove(qEnvironmentVariable("PATH") + QLatin1Char('/') + program), "removing the fake program failed");
+    CHECK(12720, click_ui_item(sw, autostart, "Autostart in System Settings"), "click on (a) after the removal failed");
+    CHECK2(12721, wait_until([&] { return !autostart->isEnabled() && !notifications->isEnabled(); }, 2000),
+           m3::count_visible(sw, "autostartSettingsHint") == 1, "(a), (b) the buttons stay on after the program was removed");
+    CHECK(12722, launch_log() == both, "a program started after the removal");
+    return 0;
+}
+
+// AC-M6-27-2 with neither `kcmshell6` nor `systemsettings` on the `PATH`: (a) both buttons are
+// disabled, and (b) a hint under each tells how to open the module in System Settings by hand.
+int settings_links_missing_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    QQuickWindow* sw = open_settings(w);
+    CHECK(12730, sw != nullptr, "the settings window did not open");
+    QQuickItem* autostart = lookup(sw, "autostartSettingsButton");
+    QQuickItem* notifications = lookup(sw, "notificationSettingsButton");
+    CHECK2(12731, autostart != nullptr, notifications != nullptr, "a System Settings button is missing");
+    CHECK2(12732, autostart->isVisible(), !autostart->isEnabled(), "(a) «Autostart in System Settings…» is not shown disabled");
+    CHECK2(12733, notifications->isVisible(), !notifications->isEnabled(), "(a) «Notifications in System Settings…» is not shown disabled");
+
+    QQuickItem* autostart_hint = lookup(sw, "autostartSettingsHint");
+    QQuickItem* notifications_hint = lookup(sw, "notificationSettingsHint");
+    CHECK2(12734, autostart_hint != nullptr, autostart_hint->isVisible(), "(b) no hint under the autostart button");
+    CHECK2(12735, notifications_hint != nullptr, notifications_hint->isVisible(), "(b) no hint under the notifications button");
+    CHECK_EQ(12736, autostart_hint->property("text").toString(),
+             m3::loc(lang, "Kestic cannot open System Settings on this computer. Open System Settings yourself and search for ‘Autostart’.",
+                 "Kestic kann die Systemeinstellungen auf diesem Computer nicht öffnen. Öffnen Sie die Systemeinstellungen selbst und suchen Sie nach «Autostart»."),
+             "(b) autostart hint");
+    CHECK_EQ(12737, notifications_hint->property("text").toString(),
+             m3::loc(lang, "Kestic cannot open System Settings on this computer. Open System Settings yourself and search for ‘Notifications’.",
+                 "Kestic kann die Systemeinstellungen auf diesem Computer nicht öffnen. Öffnen Sie die Systemeinstellungen selbst und suchen Sie nach «Benachrichtigungen»."),
+             "(b) notifications hint");
+    CHECK2(12738, top_of(autostart_hint) > top_of(autostart), top_of(notifications_hint) > top_of(notifications),
+           "(b) a hint is not under its button");
+
+    show_on_page(sw, "settingsPage", notifications);
+    return shot(sw, out_path, 12739);
+}
+
+} // namespace
+
+// AC-M6-27-1, -2: the scenes `m6-settings-links` and `m6-settings-links-missing` of the buttons
+// that open System Settings.
+void run_settings_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang) {
+    static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {
+        { "m6-settings-links", settings_links_checks },
+        { "m6-settings-links-missing", settings_links_missing_checks },
+    };
+    int rc = -1;
+    if (auto* fn = find_scenario(kScenarios, scene)) {
+        rc = fn(window, lang, out_path);
+    }
+    exit_scenario("M6", scene, rc, 12799, *warnings);
+}
+
 void run_m6_smoke_scenario(
     QQuickWindow* window,
     QObject* backend,
@@ -818,6 +955,9 @@ void run_m6_smoke_scenario(
         } },
         { "m6-timeline-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
             run_timeline_scene(w, s, warn, out, l);
+        } },
+        { "m6-settings-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
+            run_settings_scene(w, s, warn, out, l);
         } },
     };
     if (auto* fn = find_scenario(kM6Scenarios, scen)) {

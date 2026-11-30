@@ -143,6 +143,11 @@ void run_close_keys_scene(QQuickWindow* window, QObject* backend, const std::sha
 void run_keys_scene(QQuickWindow* window, QObject* backend, const QString& scene,
     const std::shared_ptr<QStringList>& warnings, const QString& out_path, const QString& lang);
 
+// AC-M6-27-1, -2: the scenes `m6-settings-links` and `m6-settings-links-missing` (in
+// smoke_m6_daemon.cpp).
+void run_settings_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang);
+
 // Dispatches an `m6-*` smoke scenario.
 void run_m6_smoke_scenario(
     QQuickWindow* window,
