@@ -57,7 +57,7 @@ fn ac_m6_12_1_a_rows_are_readable_sentences() {
             "Backing up: 50% · 2 of 4 files · 1 KB of 2 KB",
             "open /home/u/docs/b.txt: permission denied",
             "Backup finished: 1 new, 2 changed, 3 unchanged files, 4 KB added · Snapshot 1a2b3c4d",
-            "Retention plan: keep 2, remove 1 snapshots",
+            "Retention plan: keep 2, remove 1 snapshot",
             "Warning: at least one source file could not be read",
             "restic ended with exit code 3: Warning: at least one source file could not be read",
         ],

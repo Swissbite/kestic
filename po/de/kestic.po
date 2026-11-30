@@ -3181,8 +3181,10 @@ msgid "restic ended: %1"
 msgstr "restic endete: %1"
 
 #: gui/src/run_log_texts.rs
-msgid "Retention plan: keep %1, remove %2 snapshots"
-msgstr "Aufbewahrungsplan: %1 behalten, %2 Snapshots entfernen"
+msgid "Retention plan: keep %2, remove %1 snapshot"
+msgid_plural "Retention plan: keep %2, remove %1 snapshots"
+msgstr[0] "Aufbewahrungsplan: %2 behalten, %1 Snapshot entfernen"
+msgstr[1] "Aufbewahrungsplan: %2 behalten, %1 Snapshots entfernen"
 
 #: gui/src/run_log_texts.rs
 msgid "restic message %1: %2"

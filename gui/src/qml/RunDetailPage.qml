@@ -383,15 +383,25 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing
 
-                RowLayout {
+                // The search field keeps a usable width: when the other controls leave it too
+                // little, it takes a row of its own above them.
+                GridLayout {
                     id: logToolbar
+                    readonly property real searchMinimumWidth: Kirigami.Units.gridUnit * 12
+                    readonly property real controlsWidth: logFilterCombo.implicitWidth
+                        + copyLogButton.implicitWidth + openLogButton.implicitWidth + 3 * columnSpacing
+                    readonly property bool searchOnOwnRow: width < controlsWidth + searchMinimumWidth
                     Layout.fillWidth: true
-                    spacing: Kirigami.Units.smallSpacing
+                    columns: 4
+                    columnSpacing: Kirigami.Units.smallSpacing
+                    rowSpacing: Kirigami.Units.smallSpacing
 
                     Kirigami.SearchField {
                         id: logSearchField
                         objectName: "runLogSearchField"
                         Layout.fillWidth: true
+                        Layout.columnSpan: logToolbar.searchOnOwnRow ? 4 : 1
+                        Layout.minimumWidth: Math.min(logToolbar.searchMinimumWidth, logToolbar.width)
                         placeholderText: i18n("Filter log lines…")
                         Accessible.name: i18n("Filter log lines")
                         // Ctrl+F reaches it through the window (WindowShortcuts.qml), which also gives its hint.
@@ -410,6 +420,7 @@ Kirigami.ScrollablePage {
                     }
 
                     Controls.Button {
+                        id: copyLogButton
                         icon.name: "edit-copy"
                         text: i18n("Copy Log")
                         Accessible.name: i18n("Copy Log")
@@ -420,11 +431,18 @@ Kirigami.ScrollablePage {
                     }
 
                     Controls.Button {
+                        id: openLogButton
                         icon.name: "document-open"
                         text: i18n("Open Log File")
                         enabled: appBackend.selected_run_log_path !== ""
                         Accessible.name: i18n("Open Log File")
                         onClicked: Qt.openUrlExternally("file://" + appBackend.selected_run_log_path)
+                    }
+
+                    // Takes the rest of the second row, so the search field above spans the page.
+                    Item {
+                        visible: logToolbar.searchOnOwnRow
+                        Layout.fillWidth: true
                     }
                 }
 

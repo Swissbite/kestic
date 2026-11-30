@@ -34,8 +34,8 @@ fn fixture(name: &str) -> String {
 
 /// The log of a backup run with an `error` message: many file lines (so the list scrolls),
 /// progress of both phases, a read error, a warning, a message type Kestic does not know, a
-/// redacted secret, the summary, the retention plan and the exit error. Line `i` was read at
-/// 10:15:`i` UTC.
+/// redacted secret, the summary, the retention plan and the exit error. Line `i` was read
+/// `i` seconds after the run started.
 fn backup_log() -> Vec<String> {
     let mut lines: Vec<String> = (1..=30)
         .map(|i| {
@@ -60,7 +60,7 @@ fn backup_log() -> Vec<String> {
         ]
         .map(ToOwned::to_owned),
     );
-    let first = datetime!(2026-11-30 10:15:00 UTC);
+    let first = datetime!(2026-11-30 09:00:00 UTC);
     lines
         .iter()
         .zip(0..)

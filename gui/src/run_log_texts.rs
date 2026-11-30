@@ -237,10 +237,12 @@ pub fn message_text(message: &LogMessage) -> String {
             code: None,
             message,
         } => i18n("restic ended: %1").subs(&[message]),
-        LogMessage::Retention { kept, removed } => {
-            i18n("Retention plan: keep %1, remove %2 snapshots")
-                .subs(&[&count_of(*kept), &count_of(*removed)])
-        }
+        LogMessage::Retention { kept, removed } => i18np(
+            "Retention plan: keep %2, remove %1 snapshot",
+            "Retention plan: keep %2, remove %1 snapshots",
+            i64::try_from(*removed).unwrap_or(i64::MAX),
+            &[&count_of(*kept)],
+        ),
         LogMessage::Unknown {
             message_type: Some(kind),
             fields,

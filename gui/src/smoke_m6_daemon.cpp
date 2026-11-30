@@ -932,7 +932,7 @@ int log_texts(QAbstractItemModel* logs, const QString& lang) {
                  m3::loc(lang, "Backup finished: 30 new, 0 changed, 0 unchanged files", "Backup beendet: 30 neue, 0 geänderte, 0 unveränderte Dateien"),
                  "(1a) summary row");
     CHECK_EQ(12805, role_value(logs, 36, "lineText").toString(),
-             m3::loc(lang, "Retention plan: keep 2, remove 1 snapshots", "Aufbewahrungsplan: 2 behalten, 1 Snapshots entfernen"),
+             m3::loc(lang, "Retention plan: keep 2, remove 1 snapshot", "Aufbewahrungsplan: 2 behalten, 1 Snapshot entfernen"),
              "(1a) retention row");
     CHECK_EQ(12806, role_value(logs, 33, "lineText").toString(),
              m3::loc(lang, "restic message brand_new: count: 3", "restic-Meldung brand_new: count: 3"), "(1b) unknown type");
@@ -957,6 +957,9 @@ int log_filter(QQuickWindow* w, QAbstractItemModel* logs) {
     QObject* combo = lookup<QObject>(w, "runLogFilterCombo");
     QObject* search = lookup<QObject>(w, "runLogSearchField");
     CHECK2(12810, combo != nullptr, search != nullptr, "filter or search field missing");
+    const qreal search_width = search->property("width").toReal();
+    CHECK(12845, search->property("visible").toBool() && search_width >= 150.0,
+          qPrintable(QStringLiteral("(2a) the search field is %1 px wide, too narrow to use").arg(search_width)));
     auto choose = [&](int index) {
         combo->setProperty("currentIndex", index);
         QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, index));
