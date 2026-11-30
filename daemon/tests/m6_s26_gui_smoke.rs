@@ -101,9 +101,11 @@ fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, env: &[(&str, &str)
     );
 }
 
-/// AC-M6-26-1: Ctrl+Q and Ctrl+W in the main window (a) close the GUI: the scene presses the key
-/// and fails unless the GUI process ends by itself within 5 s (the smoke run must end with 0);
-/// (b) the daemon keeps running: its D-Bus name stays owned and it still answers.
+/// AC-M6-26-1: Ctrl+Q and Ctrl+W in the main window (a) close the GUI: exactly one enabled
+/// shortcut reacts to each key (also counting Kirigami's standard Quit and Close keys, which are
+/// Ctrl+Q and Ctrl+W on the desktop), and the scene presses the key and fails unless the GUI
+/// process ends by itself within 5 s (the smoke run must end with 0); (b) the daemon keeps
+/// running: its D-Bus name stays owned and it still answers.
 #[test]
 fn ac_m6_26_1_ctrl_q_and_ctrl_w_close_only_the_gui() {
     run_isolated_test(
@@ -188,13 +190,13 @@ fn ac_m6_26_4_f2_renames_on_the_backup_detail() {
 }
 
 /// AC-M6-26-5: (a) «Pause Schedules…», «Pause…», the page's ⋮, ☰ and the ⋮ of a card open their
-/// menu at the button (click and Enter), Menu key and Shift+F10 at the focused card or snapshot
-/// row; (b) the card's ⋮ has its name as text, an icon only, a tooltip under the pointer and with
-/// the keyboard focus, the role of a menu button; the page's ⋮ a name, the role and the tooltip
-/// with the keyboard focus; (c) Menu key and Shift+F10 open the menu of a focused card and
-/// snapshot row; (d) the remove buttons of the excluded folders name them as text, show an icon
-/// only and a tooltip, with the keyboard focus at the focused one. Wide and narrow, English and
-/// German.
+/// menu at the button (click and Enter), Menu key and Shift+F10 at the focused card or row;
+/// (b) the card's ⋮ has its name as text, an icon only, a tooltip under the pointer and with the
+/// keyboard focus, the role of a menu button; the page's ⋮ a name, the role and the tooltip with
+/// the keyboard focus; (c) Menu key and Shift+F10 open the menu of a focused card, snapshot row
+/// and row of «Backups» (the entries of ⋮ in the detail; its «Rename…» renames that backup);
+/// (d) the remove buttons of the excluded folders name them as text, show an icon only and a
+/// tooltip, with the keyboard focus at the focused one. Wide and narrow, English and German.
 #[test]
 fn ac_m6_26_5_menus_open_at_their_button() {
     run_isolated_test(
@@ -220,7 +222,7 @@ fn ac_m6_26_5_menus_open_at_their_button() {
 /// and in «Restore» (the backup list, the snapshots, a snapshot open for browsing), wide and
 /// narrow: (a) exactly one enabled shortcut reacts to Ctrl+F where a search field is shown, none
 /// elsewhere; (b) Ctrl+F focuses the search field of the page with the focus, else that of the
-/// frontmost column.
+/// frontmost column; the empty search field still shows Ctrl+F under the pointer.
 #[test]
 fn ac_m6_26_6_one_target_for_ctrl_f() {
     run_isolated_test(

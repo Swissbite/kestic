@@ -21,6 +21,67 @@ Kirigami.ScrollablePage {
     // The list whose selected row gets the focus when the page is shown again.
     readonly property var primaryList: backupsListView
 
+    // Opens the context menu of backup `row` (the entries of ⋮ in its detail): at the point `x`,
+    // `y` of the row (a click), or at the row without a point (the keyboard).
+    function openRowMenu(row, x, y) {
+        backupsListView.currentIndex = row.index;
+        rowMenu.backupId = row.backupId;
+        rowMenu.backup = rootWindow.findBackupData(row.backupId);
+        if (x === undefined) {
+            rootWindow.popupMenuAt(rowMenu, row);
+        } else {
+            rowMenu.popup(row, x, y);
+        }
+    }
+
+    // The entries of ⋮ in the detail of the backup.
+    Controls.Menu {
+        id: rowMenu
+        objectName: "backupRowMenu"
+
+        property string backupId: ""
+        property var backup: null
+        readonly property bool reachable: appBackend.blocking_kind !== "daemon_unreachable"
+
+        Controls.MenuItem {
+            objectName: "backupRowBackUpAnywayItem"
+            text: Texts.label("back_up_now_anyway")
+            visible: rowMenu.backup !== null && !rowMenu.backup.isRunning && rowMenu.backup.hasError
+                && rowMenu.backup.errorAction === "update_stored_password"
+            height: visible ? implicitHeight : 0
+            enabled: rowMenu.backup !== null && rowMenu.backup.available && appBackend.blocking_kind === ""
+            onTriggered: appBackend.startBackup(rowMenu.backupId)
+        }
+        Controls.MenuItem {
+            objectName: "backupRowPreviewItem"
+            text: i18n("Preview: What Would Be Backed Up?")
+            enabled: rowMenu.reachable
+            onTriggered: {
+                rootWindow.openBackupDetailById(rowMenu.backupId);
+                rootWindow.openBackupDryRunPreviewPage(rowMenu.backupId, "");
+            }
+        }
+        Controls.MenuItem {
+            objectName: "backupRowRenameItem"
+            text: Texts.label("rename_ellipsis")
+            enabled: rowMenu.reachable && rowMenu.backup !== null
+            onTriggered: rootWindow.openRenameBackupDialog(rowMenu.backupId, rowMenu.backup.name)
+        }
+        Controls.MenuItem {
+            objectName: "backupRowShowCommandItem"
+            text: Texts.label("show_command")
+            enabled: rowMenu.backup !== null
+            onTriggered: rootWindow.openShowCommandDialog(
+                appBackend.getBackupTransparentCommand(rowMenu.backupId), rowMenu.backup.name)
+        }
+        Controls.MenuItem {
+            objectName: "backupRowRemoveItem"
+            text: Texts.label("remove_from_kestic_ellipsis")
+            enabled: rowMenu.reachable && rowMenu.backup !== null
+            onTriggered: rootWindow.openRemoveBackupDialog(rowMenu.backupId, rowMenu.backup.name)
+        }
+    }
+
     header: Kirigami.InlineViewHeader {
         objectName: "backupsListHeader"
         width: parent.width
@@ -94,6 +155,23 @@ Kirigami.ScrollablePage {
                 page.selectedBackupId = backupId;
                 row.forceActiveFocus(Qt.TabFocusReason);
                 rootWindow.openBackupDetailById(backupId);
+            }
+
+            Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Menu
+                        || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                    page.openRowMenu(row);
+                    event.accepted = true;
+                }
+            }
+
+            // The menu opens on the press of the right button, at the pointer.
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.RightButton
+                onPressed: function(mouse) {
+                    page.openRowMenu(row, mouse.x, mouse.y);
+                }
             }
 
             FocusRing {

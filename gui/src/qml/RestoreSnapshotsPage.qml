@@ -189,6 +189,8 @@ Kirigami.ScrollablePage {
                 // the restore area have none. Searching runs restic over every snapshot, so it
                 // starts on Return only.
                 focusSequences: []
+                Controls.ToolTip.text: rootWindow.findShortcutText
+                Controls.ToolTip.visible: text.length === 0 && hovered
                 autoAccept: false
                 onAccepted: {
                     if (text.trim() !== "") page.searchRequested(page.backupId, text);

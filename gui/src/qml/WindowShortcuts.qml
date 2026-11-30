@@ -15,6 +15,9 @@ Item {
     required property var pageStack
     // Every page row of the window: the pages and the layer of the wizards.
     required property var pageRows
+    // Every Kirigami window of the GUI: each has a Quit shortcut of its own for the whole
+    // application.
+    required property var kirigamiWindows
     required property var appBackend
 
     // The search field that Ctrl+F focuses: the one of the page with the focus, else the one of
@@ -96,10 +99,13 @@ Item {
         }
     }
 
-    // Alt+Left does what «Back» in the breadcrumb does, only where «Back» is shown. The own Back
-    // shortcut of each page row (Alt+Left on the desktop) only scrolls to the column before and
-    // would make the key ambiguous, so it is off.
+    // Kirigami's own shortcuts for the same keys would make them ambiguous, so they are off: the
+    // Quit shortcut of each window (Ctrl+Q on the desktop, for the whole application) and the Back
+    // shortcut of each page row (Alt+Left on the desktop, which only scrolls to the column before).
     Component.onCompleted: {
+        for (const win of kirigamiWindows) {
+            win.quitAction.enabled = false;
+        }
         for (const row of pageRows) {
             for (const obj of row.data) {
                 if (String(obj).startsWith("QQuickShortcut") && obj.sequences.indexOf(StandardKey.Back) >= 0) {
@@ -109,6 +115,7 @@ Item {
         }
     }
 
+    // Alt+Left does what «Back» in the breadcrumb does, only where «Back» is shown.
     Shortcut {
         objectName: "backShortcut"
         sequence: "Alt+Left"
@@ -126,7 +133,11 @@ Item {
         }
     }
 
+    // The key of the search, for the hint of the search fields.
+    readonly property string findText: findShortcut.nativeText
+
     Shortcut {
+        id: findShortcut
         objectName: "findShortcut"
         sequences: [StandardKey.Find]
         enabled: keys.findTarget !== null

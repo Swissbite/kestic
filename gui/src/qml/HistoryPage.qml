@@ -104,8 +104,10 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 placeholderText: i18n("Search history…")
                 Accessible.name: i18n("Search history")
-                // Ctrl+F reaches it through the window (WindowShortcuts.qml).
+                // Ctrl+F reaches it through the window (WindowShortcuts.qml), which also gives its hint.
                 focusSequences: []
+                Controls.ToolTip.text: rootWindow.findShortcutText
+                Controls.ToolTip.visible: text.length === 0 && hovered
                 onTextChanged: page.applyFilter()
             }
         }

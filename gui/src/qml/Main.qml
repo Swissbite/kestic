@@ -864,11 +864,16 @@ Kirigami.ApplicationWindow {
         onVisibleChanged: if (!visible) root.requestActivate()
     }
 
+    // The key of the search (Ctrl+F), which the search fields show as their hint.
+    readonly property alias findShortcutText: windowShortcuts.findText
+
     WindowShortcuts {
+        id: windowShortcuts
         objectName: "windowShortcuts"
         rootWindow: root
         pageStack: root.pageStack
         pageRows: [root.pageStack, wizardPageStack]
+        kirigamiWindows: [root, settingsWindow, aboutWindow]
         appBackend: root.backendRef
     }
 

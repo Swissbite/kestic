@@ -10,6 +10,7 @@
 #include "src/smoke_m3_util.h"
 #include "src/smoke_m6.h"
 #include <QAccessible>
+#include <QGuiApplication>
 #include <QKeySequence>
 #include <QQmlListReference>
 #include <QQmlProperty>
@@ -70,7 +71,8 @@ bool holds_focus(QQuickWindow* w, const QQuickItem* item) {
 
 QQuickItem* visible_named(QQuickWindow* w, const char* name) {
     QQuickItem* found = nullptr;
-    for (QObject* o : objects_named(w, name)) {
+    const auto named = objects_named(w, name);
+    for (QObject* o : named) {
         auto* it = qobject_cast<QQuickItem*>(o);
         if (it && it->isVisible()) {
             found = it;
@@ -154,12 +156,25 @@ QQuickWindow* window_of(QObject* o) {
     return nullptr;
 }
 
-// Every enabled shortcut and action of the window that `key` (or the standard key `alias`)
-// triggers.
+// The names (or classes) of the first parents of `o`, for messages.
+QString owners_of(QObject* o) {
+    QStringList owners;
+    for (QObject* p = o->parent(); p && owners.size() < 4; p = p->parent()) {
+        owners.append(p->objectName().isEmpty() ? QLatin1String(p->metaObject()->className()) : p->objectName());
+    }
+    return owners.join(QLatin1Char('/'));
+}
+
+// Every enabled shortcut and action that `key` (or the standard key `alias`) triggers in the
+// window `w`: those of the window and those of any window that act in the whole application.
 QStringList enabled_shortcuts_for(QQuickWindow* w, const QKeySequence& key,
     QKeySequence::StandardKey alias = QKeySequence::UnknownKey) {
     QList<QObject*> all;
     collect_all_qobjects(w, all);
+    const auto windows = QGuiApplication::topLevelWindows();
+    for (QWindow* other : windows) {
+        collect_all_qobjects(other, all);
+    }
     QList<QQuickItem*> items;
     collect_visual_descendants(w->contentItem(), items);
     for (QQuickItem* it : std::as_const(items)) {
@@ -168,7 +183,8 @@ QStringList enabled_shortcuts_for(QQuickWindow* w, const QKeySequence& key,
     QSet<QObject*> seen;
     QStringList hits;
     for (QObject* o : std::as_const(all)) {
-        if (seen.contains(o) || !o->property("enabled").toBool() || window_of(o) != w) {
+        const bool app_wide = o->property("context").toInt() == Qt::ApplicationShortcut;
+        if (seen.contains(o) || !o->property("enabled").toBool() || (window_of(o) != w && !app_wide)) {
             continue;
         }
         seen.insert(o);
@@ -183,12 +199,8 @@ QStringList enabled_shortcuts_for(QQuickWindow* w, const QKeySequence& key,
             hit = entry_matches(o->property("shortcut"), key, alias);
         }
         if (hit) {
-            QStringList owners;
-            for (QObject* p = o->parent(); p && owners.size() < 4; p = p->parent()) {
-                owners.append(p->objectName().isEmpty() ? QLatin1String(p->metaObject()->className()) : p->objectName());
-            }
             hits.append(QStringLiteral("%1 '%2' in %3").arg(QLatin1String(o->metaObject()->className()),
-                o->objectName(), owners.join(QLatin1Char('/'))));
+                o->objectName(), owners_of(o)));
         }
     }
     return hits;
@@ -207,7 +219,8 @@ QAccessible::Role accessible_role(QObject* obj) {
 // The popup layer shows `text` (a tooltip) within `ms`.
 bool overlay_shows(QQuickWindow* w, const QString& text, int ms) {
     QQuickItem* overlay = nullptr;
-    for (QQuickItem* child : w->contentItem()->childItems()) {
+    const auto layers = w->contentItem()->childItems();
+    for (QQuickItem* child : layers) {
         if (child->inherits("QQuickOverlay")) {
             overlay = child;
         }
@@ -402,7 +415,8 @@ int rename_detail_checks(QQuickWindow* w, QObject* dialog, const QString& photos
     CHECK_EQ(2633, w->property("renameBackupCurrentName").toString(), QStringLiteral("Photos"), "(a) the dialog names the backup");
     CHECK(2634, close_menu(w, dialog), "Esc did not close «Rename…»");
     QObject* action = nullptr;
-    for (QObject* o : objects_named(w, "backupDetailRenameAction")) {
+    const auto actions = objects_named(w, "backupDetailRenameAction");
+    for (QObject* o : actions) {
         if (o->parent() == detail || detail->isAncestorOf(qobject_cast<QQuickItem*>(o->parent()))) {
             action = o;
         }
@@ -465,18 +479,25 @@ int rename_row_scene(QQuickWindow* w, QObject* backend, const QString& out_path)
 
 // Presses Ctrl+F where `field_name` (or no field, for nullptr) should take it: (a) exactly one
 // enabled shortcut reacts to Ctrl+F, none without a field; (b) Ctrl+F focuses that field.
-int expect_find(QQuickWindow* w, int code, const char* field_name, const char* where_text) {
+// The codes of `expect_find`: the count of shortcuts, the field shown, the field focused.
+struct FindCodes {
+    int count;
+    int shown;
+    int focused;
+};
+
+int expect_find(QQuickWindow* w, const FindCodes& codes, const char* field_name, const char* where_text) {
     const QStringList hits = enabled_shortcuts_for(w, QKeySequence(Qt::CTRL | Qt::Key_F));
-    CHECK(code, hits.size() == (field_name ? 1 : 0),
+    CHECK(codes.count, hits.size() == (field_name ? 1 : 0),
           qPrintable(QStringLiteral("(a) %1: %2 shortcuts react to Ctrl+F: %3")
               .arg(QLatin1String(where_text)).arg(hits.size()).arg(hits.join(QStringLiteral("; ")))));
     if (!field_name) {
         return 0;
     }
     QQuickItem* field = visible_named(w, field_name);
-    CHECK(code + 1, field != nullptr, qPrintable(QStringLiteral("%1: %2 is not shown").arg(QLatin1String(where_text), QLatin1String(field_name))));
+    CHECK(codes.shown, field != nullptr, qPrintable(QStringLiteral("%1: %2 is not shown").arg(QLatin1String(where_text), QLatin1String(field_name))));
     send_key(w, Qt::Key_F, Qt::ControlModifier);
-    CHECK(code + 2, wait_until([&] { return holds_focus(w, field); }, 2000),
+    CHECK(codes.focused, wait_until([&] { return holds_focus(w, field); }, 2000),
           qPrintable(QStringLiteral("(b) %1: Ctrl+F did not focus %2 (focus: %3)")
               .arg(QLatin1String(where_text), QLatin1String(field_name), describe_focus_item(w->activeFocusItem()))));
     return 0;
@@ -501,16 +522,23 @@ int find_history_checks(QQuickWindow* w) {
     switch_tab(w, 3);
     CHECK(2650, wait_until([&] { return !run_id_at(w, 0).isEmpty(); }, 10000), "the history shows no run");
     focus_page(w, page_at(w, 0));
-    CHECK_RC(expect_find(w, 2651, "historySearchField", "history list"));
+    CHECK_RC(expect_find(w, { 2651, 2652, 2653 }, "historySearchField", "history list"));
+    // The empty field under the pointer still names its key, as Kirigami's own hint did.
+    QQuickItem* field = visible_named(w, "historySearchField");
+    field->setProperty("hoverEnabled", true);
+    hover(w, field);
+    CHECK(2609, overlay_shows(w, QKeySequence(QKeySequence::Find).toString(QKeySequence::NativeText), 3000),
+          "the empty search field does not show Ctrl+F under the pointer");
+    unhover(w);
     if (narrow) {
         QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id_at(w, 0)));
         settle(w);
     }
     CHECK(2654, show_run_tab(w, 1), "the run detail does not show its log");
-    CHECK_RC(expect_find(w, 2655, "runLogSearchField", "run detail, log"));
+    CHECK_RC(expect_find(w, { 2655, 2656, 2657 }, "runLogSearchField", "run detail, log"));
     CHECK(2658, show_run_tab(w, 0), "the run detail does not show its result");
     // Wide, the frontmost column without a search field passes Ctrl+F to the list beside it.
-    CHECK_RC(expect_find(w, 2659, narrow ? nullptr : "historySearchField", "run detail, result"));
+    CHECK_RC(expect_find(w, { 2659, 2660, 2661 }, narrow ? nullptr : "historySearchField", "run detail, result"));
     return 0;
 }
 
@@ -520,7 +548,7 @@ int find_restore_checks(QQuickWindow* w, const QString& home) {
     const bool narrow = w->property("narrowMode").toBool();
     switch_tab(w, 4);
     if (narrow) {
-        CHECK_RC(expect_find(w, 2662, nullptr, "restore backup list"));
+        CHECK_RC(expect_find(w, { 2662, 2663, 2664 }, nullptr, "restore backup list"));
         QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, home));
         settle(w);
     } else {
@@ -528,7 +556,7 @@ int find_restore_checks(QQuickWindow* w, const QString& home) {
     }
     CHECK(2607, wait_until([&] { return !id_at(w, "restoreSnapshotsModel", "snapshotId", 0).isEmpty(); }, 15000),
           "the snapshots of «Home» never arrived");
-    CHECK_RC(expect_find(w, 2666, "snapshotSearchField", "snapshot list"));
+    CHECK_RC(expect_find(w, { 2666, 2667, 2668 }, "snapshotSearchField", "snapshot list"));
     const QString snapshot = id_at(w, "restoreSnapshotsModel", "snapshotId", 0);
     const QString destination = role_value(model_named(w, "restoreSnapshotsModel"), 0, "destinationId").toString();
     QMetaObject::invokeMethod(w, "openSnapshotBrowser", Q_ARG(QVariant, destination), Q_ARG(QVariant, snapshot));
@@ -536,7 +564,7 @@ int find_restore_checks(QQuickWindow* w, const QString& home) {
     QQuickItem* browse = visible_named(w, "restoreBrowsePage");
     CHECK(2608, browse != nullptr, "the snapshot did not open for browsing");
     focus_page(w, browse);
-    CHECK_RC(expect_find(w, 2693, narrow ? nullptr : "snapshotSearchField", "browsing a snapshot"));
+    CHECK_RC(expect_find(w, { 2693, 2694, 2695 }, narrow ? nullptr : "snapshotSearchField", "browsing a snapshot"));
     return 0;
 }
 
@@ -545,7 +573,7 @@ int find_restore_checks(QQuickWindow* w, const QString& home) {
 int find_checks(QQuickWindow* w, QObject* backend, const QString& out_path) {
     CHECK(2645, wait_ready(w, backend), "the backups never arrived");
     switch_tab(w, 0);
-    CHECK_RC(expect_find(w, 2646, nullptr, "overview"));
+    CHECK_RC(expect_find(w, { 2646, 2647, 2648 }, nullptr, "overview"));
     CHECK_RC(find_history_checks(w));
     CHECK_RC(find_restore_checks(w, backup_id_named(w, "Home")));
     return shot(w, out_path, 2649);
@@ -553,7 +581,8 @@ int find_checks(QQuickWindow* w, QObject* backend, const QString& out_path) {
 
 // The visible item called `name` whose property `key` is `value`.
 QQuickItem* visible_with(QQuickWindow* w, const char* name, const char* key, const QString& value) {
-    for (QObject* o : objects_named(w, name)) {
+    const auto named = objects_named(w, name);
+    for (QObject* o : named) {
         auto* it = qobject_cast<QQuickItem*>(o);
         if (it && it->isVisible() && it->property(key).toString() == value) {
             return it;
@@ -572,34 +601,40 @@ QObject* visible_menu(QQuickWindow* w, const char* name) {
     return menu_of(page_at(w, 0), name);
 }
 
+// The codes of `opens_menu_at`: menu and anchor found, the menu opened, at its anchor, its
+// screenshot, closed again.
+struct MenuCodes {
+    int found;
+    int opened;
+    int placed;
+    int shot;
+    int closed;
+};
+
 // `menu` opens at `anchor` after `open` and closes again with Esc; a screenshot of the open menu
 // goes to `shot_path` unless it is empty.
-int opens_menu_at(QQuickWindow* w, int code, QObject* menu, QQuickItem* anchor, const char* how,
+int opens_menu_at(QQuickWindow* w, const MenuCodes& codes, QObject* menu, QQuickItem* anchor, const char* how,
     const std::function<void()>& open, const QString& shot_path = QString()) {
-    CHECK(code, menu && anchor, qPrintable(QStringLiteral("%1: menu or anchor missing").arg(QLatin1String(how))));
+    CHECK(codes.found, menu && anchor, qPrintable(QStringLiteral("%1: menu or anchor missing").arg(QLatin1String(how))));
     open();
-    CHECK(code + 1, wait_until([&] { return is_open(menu); }, 2000),
+    // `opened` holds once the menu's opening transition is over and it stands at its place.
+    CHECK(codes.opened, wait_until([&] { return is_open(menu); }, 2000),
           qPrintable(QStringLiteral("%1 does not open the menu").arg(QLatin1String(how))));
-    // A menu opens with a transition; its place counts once it stands still.
-    wait_until([&] {
-        const QRectF before = popup_rect(menu);
-        wait_ms(50);
-        return popup_rect(menu) == before;
-    }, 2000);
-    CHECK(code + 2, opens_at(menu, anchor),
+    CHECK(codes.placed, opens_at(menu, anchor),
           qPrintable(QStringLiteral("(a) %1 opens the menu away from its button, card or row: %2").arg(QLatin1String(how), where(menu, anchor))));
     if (!shot_path.isEmpty()) {
-        CHECK_RC(shot(w, shot_path, code + 3));
+        CHECK_RC(shot(w, shot_path, codes.shot));
     }
-    CHECK(code + 4, close_menu(w, menu), "Esc did not close the menu");
+    CHECK(codes.closed, close_menu(w, menu), "Esc did not close the menu");
     return 0;
 }
 
-// The button opens `menu` at itself on a click and on Enter (screenshot to `shot_path`).
-int button_menu_checks(QQuickWindow* w, int code, QObject* menu, QQuickItem* button, const char* what,
-    const QString& shot_path = QString()) {
-    CHECK_RC(opens_menu_at(w, code, menu, button, what, [&] { click_ui_item(w, button, what); }));
-    CHECK_RC(opens_menu_at(w, code + 5, menu, button, what, [&] {
+// The button opens `menu` at itself on a click (`click`) and on Enter (`enter`, with a
+// screenshot to `shot_path`).
+int button_menu_checks(QQuickWindow* w, const MenuCodes& click, const MenuCodes& enter, QObject* menu,
+    QQuickItem* button, const char* what, const QString& shot_path = QString()) {
+    CHECK_RC(opens_menu_at(w, click, menu, button, what, [&] { click_ui_item(w, button, what); }));
+    CHECK_RC(opens_menu_at(w, enter, menu, button, what, [&] {
         button->forceActiveFocus(Qt::TabFocusReason);
         send_key(w, Qt::Key_Return);
     }, shot_path));
@@ -608,31 +643,45 @@ int button_menu_checks(QQuickWindow* w, int code, QObject* menu, QQuickItem* but
 }
 
 // The keyboard focus on `button` shows the tooltip `name` at the button.
-int focus_tooltip_checks(QQuickWindow* w, int code, QQuickItem* button, const QString& name) {
+struct TipCodes {
+    int shown;
+    int placed;
+};
+
+int focus_tooltip_checks(QQuickWindow* w, const TipCodes& codes, QQuickItem* button, const QString& name) {
     QObject* tip = lookup<QObject>(w, "keyboardFocusToolTip");
-    CHECK(code, tip && wait_until([&] { return is_open(tip) && tip->property("text").toString() == name; }, 3000),
+    CHECK(codes.shown, tip && wait_until([&] { return is_open(tip) && tip->property("text").toString() == name; }, 3000),
           qPrintable(QStringLiteral("(b) no tooltip «%1» with the keyboard focus").arg(name)));
     const QRectF t = popup_rect(tip);
     const QRectF b = scene_rect(button);
     const bool beside = t.left() < b.right() + b.width() && t.right() > b.left() - b.width();
     const bool near = std::abs(t.bottom() - b.top()) < b.height() || std::abs(t.top() - b.bottom()) < b.height();
-    CHECK(code + 1, beside && near, qPrintable(QStringLiteral("(b) the tooltip «%1» is not at its button: %2")
+    CHECK(codes.placed, beside && near, qPrintable(QStringLiteral("(b) the tooltip «%1» is not at its button: %2")
         .arg(name, where(tip, button))));
     return 0;
 }
 
 // The icon-only button `button` has (b) its name as `text` and as accessible name, shows it as a
 // tooltip under the pointer and with the keyboard focus.
-int icon_button_checks(QQuickWindow* w, int code, QQuickItem* button, const QString& name) {
-    CHECK(code, button != nullptr, qPrintable(QStringLiteral("no button «%1»").arg(name)));
-    CHECK_EQ(code + 1, accessible_text(button, QAccessible::Name), name, "(b) the accessible name");
+// The codes of `icon_button_checks`: button found, its name, the tooltip under the pointer, the
+// tooltip with the keyboard focus.
+struct IconCodes {
+    int found;
+    int name;
+    int hovered;
+    TipCodes focus;
+};
+
+int icon_button_checks(QQuickWindow* w, const IconCodes& codes, QQuickItem* button, const QString& name) {
+    CHECK(codes.found, button != nullptr, qPrintable(QStringLiteral("no button «%1»").arg(name)));
+    CHECK_EQ(codes.name, accessible_text(button, QAccessible::Name), name, "(b) the accessible name");
     // The offscreen platform has no hover effects; the desktop has.
     button->setProperty("hoverEnabled", true);
     hover(w, button);
-    CHECK(code + 2, overlay_shows(w, name, 3000), qPrintable(QStringLiteral("(b) no tooltip «%1» under the pointer").arg(name)));
+    CHECK(codes.hovered, overlay_shows(w, name, 3000), qPrintable(QStringLiteral("(b) no tooltip «%1» under the pointer").arg(name)));
     unhover(w);
     button->forceActiveFocus(Qt::TabFocusReason);
-    return focus_tooltip_checks(w, code + 3, button, name);
+    return focus_tooltip_checks(w, codes.focus, button, name);
 }
 
 // AC-M6-26-5 on the card of «Home» in «Overview»: (b) its ⋮; (a) the ⋮ opens the menu at itself
@@ -644,7 +693,8 @@ int card_menu_checks(QQuickWindow* w, const QString& lang, const QString& home, 
           "the card of «Home» is not shown");
     QQuickItem* button = card->findChild<QQuickItem*>(QStringLiteral("overviewCardMenuButton"));
     QObject* menu = nullptr;
-    for (QObject* o : objects_named(w, "overviewCardMenu")) {
+    const auto menus = objects_named(w, "overviewCardMenu");
+    for (QObject* o : menus) {
         if (o->parent() == button) {
             menu = o;
         }
@@ -654,13 +704,13 @@ int card_menu_checks(QQuickWindow* w, const QString& lang, const QString& home, 
     CHECK_EQ(2672, button->property("text").toString(), name, "(b) the text of ⋮");
     CHECK(2673, button->property("display").toInt() == 0, "(b) ⋮ shows more than its icon");
     CHECK(2674, accessible_role(button) == QAccessible::ButtonMenu, "(b) ⋮ is no menu button");
-    CHECK_RC(icon_button_checks(w, 2675, button, name));
-    CHECK_RC(button_menu_checks(w, 2680, menu, button, "the ⋮ of the card"));
+    CHECK_RC(icon_button_checks(w, { 2675, 2676, 2677, { 2678, 2679 } }, button, name));
+    CHECK_RC(button_menu_checks(w, { 2680, 2681, 2682, 2683, 2684 }, { 2685, 2686, 2687, 2688, 2689 }, menu, button, "the ⋮ of the card"));
     for (const auto& [key, mods, how] : { std::tuple { Qt::Key_Menu, Qt::KeyboardModifiers(Qt::NoModifier), "Menu key" },
                                           std::tuple { Qt::Key_F10, Qt::KeyboardModifiers(Qt::ShiftModifier), "Shift+F10" } }) {
         card->forceActiveFocus(Qt::TabFocusReason);
         CHECK(2785, card->hasActiveFocus(), "the card takes no focus");
-        CHECK_RC(opens_menu_at(w, 2786, menu, card, how, [&, key = key, mods = mods] { send_key(w, key, mods); },
+        CHECK_RC(opens_menu_at(w, { 2786, 2787, 2788, 2789, 2790 }, menu, card, how, [&, key = key, mods = mods] { send_key(w, key, mods); },
             key == Qt::Key_Menu ? other_shot(out_path, "m6-keys-menus", "m6-keys-card-menu") : QString()));
     }
     return 0;
@@ -670,10 +720,10 @@ int card_menu_checks(QQuickWindow* w, const QString& lang, const QString& home, 
 // main menu ☰; (b) the page's ⋮ has a name, a tooltip with the keyboard focus and the role of a
 // menu button.
 int toolbar_menu_checks(QQuickWindow* w, const QString& home, const QString& out_path) {
-    CHECK_RC(button_menu_checks(w, 2700, visible_menu(w, "globalPauseMenu"), button_of(w, "pauseSchedulesAction"),
+    CHECK_RC(button_menu_checks(w, { 2700, 2701, 2702, 2703, 2704 }, { 2705, 2706, 2707, 2708, 2709 }, visible_menu(w, "globalPauseMenu"), button_of(w, "pauseSchedulesAction"),
         "«Pause Schedules…»"));
     QQuickItem* main_menu = lookup(w, "mainMenuButton");
-    CHECK_RC(button_menu_checks(w, 2710, lookup<QObject>(w, "hamburgerMenu"), main_menu, "☰"));
+    CHECK_RC(button_menu_checks(w, { 2710, 2711, 2712, 2713, 2714 }, { 2715, 2716, 2717, 2718, 2719 }, lookup<QObject>(w, "hamburgerMenu"), main_menu, "☰"));
 
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, home));
     settle(w);
@@ -682,7 +732,7 @@ int toolbar_menu_checks(QQuickWindow* w, const QString& home, const QString& out
     // The page takes its default focus first, as before a user acts on it.
     wait_until([&] { return holds_focus(w, detail); }, 3000);
     QMetaObject::invokeMethod(w, "cancelFocusRestoreTimer");
-    CHECK_RC(button_menu_checks(w, 2721, menu_of(detail, "backupPauseMenu"), button_of(w, "backupDetailPauseAction"), "«Pause…»",
+    CHECK_RC(button_menu_checks(w, { 2721, 2722, 2723, 2724, 2725 }, { 2726, 2727, 2728, 2729, 2730 }, menu_of(detail, "backupPauseMenu"), button_of(w, "backupDetailPauseAction"), "«Pause…»",
         other_shot(out_path, "m6-keys-menus", "m6-keys-pause-menu")));
     QQuickItem* more = overflow_button_of(w, detail);
     CHECK(2731, more != nullptr, "the detail has no ⋮");
@@ -690,9 +740,9 @@ int toolbar_menu_checks(QQuickWindow* w, const QString& home, const QString& out
     CHECK(2732, !name.isEmpty(), "(b) the page's ⋮ has no name");
     CHECK(2733, accessible_role(more) == QAccessible::ButtonMenu, "(b) the page's ⋮ is no menu button");
     more->forceActiveFocus(Qt::TabFocusReason);
-    CHECK_RC(focus_tooltip_checks(w, 2734, more, name));
+    CHECK_RC(focus_tooltip_checks(w, { 2734, 2735 }, more, name));
     CHECK_RC(shot(w, other_shot(out_path, "m6-keys-menus", "m6-keys-page-more"), 2736));
-    CHECK_RC(button_menu_checks(w, 2737, more->property("menu").value<QObject*>(), more, "the page's ⋮"));
+    CHECK_RC(button_menu_checks(w, { 2737, 2738, 2739, 2740, 2741 }, { 2742, 2743, 2744, 2745, 2746 }, more->property("menu").value<QObject*>(), more, "the page's ⋮"));
     return 0;
 }
 
@@ -709,8 +759,36 @@ int snapshot_row_checks(QQuickWindow* w, const QString& home) {
     QQuickItem* row = tab_to(w, "restoreSnapshotListItem", 60);
     CHECK(2771, row != nullptr, "Tab does not reach the snapshot list");
     QObject* menu = lookup<QObject>(w, "snapshotContextMenu");
-    CHECK_RC(opens_menu_at(w, 2772, menu, row, "Menu key on a snapshot", [&] { send_key(w, Qt::Key_Menu); }));
-    CHECK_RC(opens_menu_at(w, 2777, menu, row, "Shift+F10 on a snapshot", [&] { send_key(w, Qt::Key_F10, Qt::ShiftModifier); }));
+    CHECK_RC(opens_menu_at(w, { 2772, 2773, 2774, 2775, 2776 }, menu, row, "Menu key on a snapshot", [&] { send_key(w, Qt::Key_Menu); }));
+    CHECK_RC(opens_menu_at(w, { 2777, 2778, 2779, 2780, 2781 }, menu, row, "Shift+F10 on a snapshot", [&] { send_key(w, Qt::Key_F10, Qt::ShiftModifier); }));
+    return 0;
+}
+
+// AC-M6-26-5 (c) Menu key and Shift+F10 open the context menu of the focused row of «Home» in
+// «Backups» (a) at the row, with the entries of ⋮ in the backup's detail; «Rename…» renames
+// «Home».
+int backup_row_checks(QQuickWindow* w, const QString& lang, const QString& home, const QString& out_path) {
+    switch_tab(w, 1);
+    QQuickItem* list = page_at(w, 0)->property("primaryList").value<QQuickItem*>();
+    CHECK(2696, list && wait_until([&] { return holds_focus(w, list); }, 3000), "the backup list has no focus");
+    QQuickItem* row = list->property("currentItem").value<QQuickItem*>();
+    CHECK(2697, row && row->property("backupId").toString() == home, "the focus is not on the row of «Home»");
+    // The page has taken its default focus, as before a user acts on it.
+    QMetaObject::invokeMethod(w, "cancelFocusRestoreTimer");
+    QObject* menu = menu_of(page_at(w, 0), "backupRowMenu");
+    CHECK_RC(opens_menu_at(w, { 2761, 2762, 2763, 2764, 2765 }, menu, row, "Menu key on a backup",
+        [&] { send_key(w, Qt::Key_Menu); }, other_shot(out_path, "m6-keys-menus", "m6-keys-row-menu")));
+    CHECK_RC(opens_menu_at(w, { 2766, 2767, 2768, 2769, 2747 }, menu, row, "Shift+F10 on a backup",
+        [&] { send_key(w, Qt::Key_F10, Qt::ShiftModifier); }));
+    send_key(w, Qt::Key_Menu);
+    CHECK(2748, wait_until([&] { return is_open(menu); }, 2000), "the Menu key does not open the menu again");
+    auto* rename = menu->findChild<QQuickItem*>(QStringLiteral("backupRowRenameItem"));
+    CHECK_EQ(2749, rename ? rename->property("text").toString() : QString(), loc(lang, "Rename…", "Umbenennen…"),
+             "(c) the menu of the row has «Rename…»");
+    click_ui_item(w, rename, "Rename…");
+    QObject* dialog = lookup<QObject>(w, "renameBackupDialog");
+    CHECK(2782, rename_open_for(w, dialog, home), "(c) «Rename…» of the row does not rename «Home»");
+    CHECK(2783, close_menu(w, dialog), "Esc did not close «Rename…»");
     return 0;
 }
 
@@ -722,7 +800,8 @@ int exclude_button_checks(QQuickWindow* w, const QString& home, const QStringLis
     QMetaObject::invokeMethod(w, "openBackupExcludesPage", Q_ARG(QVariant, home));
     settle(w);
     QList<QQuickItem*> buttons;
-    for (QObject* o : objects_named(w, "removeExcludeFolderButton")) {
+    const auto removers = objects_named(w, "removeExcludeFolderButton");
+    for (QObject* o : removers) {
         auto* it = qobject_cast<QQuickItem*>(o);
         if (it && it->isVisible()) {
             buttons.append(it);
@@ -737,10 +816,10 @@ int exclude_button_checks(QQuickWindow* w, const QString& home, const QStringLis
         CHECK(2751, name.contains(folders.at(i)), qPrintable(QStringLiteral("(d) the button's text '%1' does not name the folder").arg(name)));
         CHECK(2752, buttons.at(i)->property("display").toInt() == 0, "(d) the button shows more than its icon");
     }
-    CHECK_RC(icon_button_checks(w, 2753, buttons.at(0), buttons.at(0)->property("text").toString()));
+    CHECK_RC(icon_button_checks(w, { 2753, 2754, 2755, { 2756, 2757 } }, buttons.at(0), buttons.at(0)->property("text").toString()));
     press_tab(w);
     CHECK(2758, buttons.at(1)->hasActiveFocus(), "Tab does not move from the first remove button to the second");
-    return focus_tooltip_checks(w, 2759, buttons.at(1), buttons.at(1)->property("text").toString());
+    return focus_tooltip_checks(w, { 2759, 2760 }, buttons.at(1), buttons.at(1)->property("text").toString());
 }
 
 int menus_checks(QQuickWindow* w, QObject* backend, const QString& lang, const QString& out_path) {
@@ -749,6 +828,7 @@ int menus_checks(QQuickWindow* w, QObject* backend, const QString& lang, const Q
     CHECK_RC(card_menu_checks(w, lang, home, out_path));
     CHECK_RC(toolbar_menu_checks(w, home, out_path));
     CHECK_RC(snapshot_row_checks(w, home));
+    CHECK_RC(backup_row_checks(w, lang, home, out_path));
     CHECK_RC(exclude_button_checks(w, home, qEnvironmentVariable("KESTIC_SMOKE_EXCLUDED_FOLDERS").split(QLatin1Char('\n'))));
     return shot(w, out_path, 2796);
 }
@@ -766,33 +846,45 @@ void run_close_keys_scene(QQuickWindow* window, QObject* backend, const std::sha
                 smoke_finish("M6", warnings.get(), window, out_path);
                 return;
             }
+            // One shortcut each: two for the same key would make Qt trigger neither.
+            for (const auto& [seq, alias, code] : { std::tuple { QKeySequence(Qt::CTRL | Qt::Key_Q), QKeySequence::Quit, 2784 },
+                                                    std::tuple { QKeySequence(Qt::CTRL | Qt::Key_W), QKeySequence::Close, 2791 } }) {
+                const QStringList hits = enabled_shortcuts_for(window, seq, alias);
+                if (hits.size() != 1) {
+                    smoke_fail("M6", code, QStringLiteral("(a) %1 shortcuts react to %2: %3")
+                        .arg(hits.size()).arg(seq.toString(), hits.join(QStringLiteral("; "))));
+                    return;
+                }
+            }
             const QString key = qEnvironmentVariable("KESTIC_SMOKE_CLOSE_KEY");
             if (key != QLatin1String("q") && key != QLatin1String("w")) {
                 smoke_fail("M6", 2691, QStringLiteral("KESTIC_SMOKE_CLOSE_KEY is '%1'").arg(key));
                 return;
             }
             send_key(window, key == QLatin1String("q") ? Qt::Key_Q : Qt::Key_W, Qt::ControlModifier);
-            QTimer::singleShot(5000, window, [key]() {
-                smoke_fail("M6", 2692, QStringLiteral("(a) Ctrl+%1 did not close the GUI").arg(key.toUpper()));
-            });
+            // The GUI ends on its own once its window closed; this wait only fails, when it did not.
+            wait_then(window, 5000, 2692, QStringLiteral("(a) Ctrl+%1 did not close the GUI").arg(key.toUpper()),
+                []() { return false; }, []() {});
         });
 }
 
 void run_keys_scene(QQuickWindow* window, QObject* backend, const QString& scene,
     const std::shared_ptr<QStringList>& warnings, const QString& out_path, const QString& lang) {
+    static const NamedScenario<int (*)(QQuickWindow*, QObject*, const QString&, const QString&)> kScenarios[] = {
+        { "m6-keys-nav", [](QQuickWindow* w, QObject* b, const QString&, const QString& out) { return nav_checks(w, b, out); } },
+        { "m6-keys-back", [](QQuickWindow* w, QObject* b, const QString&, const QString& out) { return back_checks(w, b, out); } },
+        { "m6-keys-rename-detail", [](QQuickWindow* w, QObject* b, const QString&, const QString& out) {
+            return rename_detail_scene(w, b, out);
+        } },
+        { "m6-keys-rename-row", [](QQuickWindow* w, QObject* b, const QString&, const QString& out) {
+            return rename_row_scene(w, b, out);
+        } },
+        { "m6-keys-find", [](QQuickWindow* w, QObject* b, const QString&, const QString& out) { return find_checks(w, b, out); } },
+        { "m6-keys-menus", menus_checks },
+    };
     int rc = -1;
-    if (scene == QLatin1String("m6-keys-nav")) {
-        rc = nav_checks(window, backend, out_path);
-    } else if (scene == QLatin1String("m6-keys-back")) {
-        rc = back_checks(window, backend, out_path);
-    } else if (scene == QLatin1String("m6-keys-rename-detail")) {
-        rc = rename_detail_scene(window, backend, out_path);
-    } else if (scene == QLatin1String("m6-keys-rename-row")) {
-        rc = rename_row_scene(window, backend, out_path);
-    } else if (scene == QLatin1String("m6-keys-find")) {
-        rc = find_checks(window, backend, out_path);
-    } else if (scene == QLatin1String("m6-keys-menus")) {
-        rc = menus_checks(window, backend, lang, out_path);
+    if (auto* fn = find_scenario(kScenarios, scene)) {
+        rc = fn(window, backend, lang, out_path);
     }
     exit_scenario("M6", scene, rc, 2699, *warnings);
 }

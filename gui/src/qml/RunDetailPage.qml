@@ -358,8 +358,10 @@ Kirigami.ScrollablePage {
                         Layout.fillWidth: true
                         placeholderText: i18n("Filter log lines…")
                         Accessible.name: i18n("Filter log lines")
-                        // Ctrl+F reaches it through the window (WindowShortcuts.qml).
+                        // Ctrl+F reaches it through the window (WindowShortcuts.qml), which also gives its hint.
                         focusSequences: []
+                        Controls.ToolTip.text: rootWindow.findShortcutText
+                        Controls.ToolTip.visible: text.length === 0 && hovered
                         onTextChanged: runLogsModel.setFilter(page.logLevelFilter(), text)
                     }
 
