@@ -319,6 +319,10 @@ pub struct BackupSummaryDto {
     pub pending_retry_at_unix: Option<i64>,
     #[serde(default)]
     pub missed_slots_count: usize,
+    /// End of the newest backup run of this backup with status Ok or Warning (a warning still
+    /// made its snapshot); `None` without one. Read from the run history.
+    #[serde(default)]
+    pub last_success_at_unix: Option<i64>,
     #[serde(default)]
     pub has_unmet_run_condition: bool,
     /// Run conditions not met right now (`on_battery` | `no_network` | `metered` |

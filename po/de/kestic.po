@@ -5092,3 +5092,9 @@ msgstr "Treffer filtern"
 #: gui/src/qml/RestoreDialog.qml:440
 msgid "Filter preview"
 msgstr "Vorschau filtern"
+
+msgid "Last successful: %1"
+msgstr "Zuletzt erfolgreich: %1"
+
+msgid "Never backed up successfully"
+msgstr "Noch nie erfolgreich gesichert"

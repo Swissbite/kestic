@@ -22,6 +22,15 @@ pub const fn i18n_noop(msgid: &'static str) -> &'static str {
     msgid
 }
 
+/// Marks a singular and plural msgid pair for extraction (`xgettext --keyword=i18np_noop:1,2`)
+/// without translating it.
+pub const fn i18np_noop(
+    singular: &'static str,
+    plural: &'static str,
+) -> (&'static str, &'static str) {
+    (singular, plural)
+}
+
 /// Pattern of a percentage: the place of the number and the percent sign differ between
 /// languages («25%», «25 %»), so the catalog holds it, as in KDE's own catalogs.
 pub const PERCENT_PATTERN: &str = i18n_noop("%1%");
@@ -62,11 +71,22 @@ pub enum MessageArg {
     Percent(u8),
 }
 
+/// The plural side of a [`Message`] whose form depends on a count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PluralForm {
+    /// English plural msgid; [`Message::msgid`] holds the singular.
+    pub msgid_plural: &'static str,
+    /// The count that picks the form and fills `%1`.
+    pub n: u64,
+}
+
 /// Translatable text: English msgid with `%1`… placeholders and their arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
     pub msgid: &'static str,
     pub args: Vec<MessageArg>,
+    /// Set for a text with singular and plural: `%1` is the count, `args` fill `%2`….
+    pub plural: Option<PluralForm>,
 }
 
 impl Message {
@@ -75,6 +95,20 @@ impl Message {
         Self {
             msgid,
             args: Vec::new(),
+            plural: None,
+        }
+    }
+
+    /// Message in the singular or plural form of `forms` (from [`i18np_noop`]) for `n`; `%1` is
+    /// `n`.
+    pub fn plural(forms: (&'static str, &'static str), n: u64) -> Self {
+        Self {
+            msgid: forms.0,
+            args: Vec::new(),
+            plural: Some(PluralForm {
+                msgid_plural: forms.1,
+                n,
+            }),
         }
     }
 
@@ -86,6 +120,7 @@ impl Message {
                 .iter()
                 .map(|a| MessageArg::Text((*a).to_string()))
                 .collect(),
+            plural: None,
         }
     }
 
@@ -109,7 +144,16 @@ impl Message {
 
     /// Untranslated English text (msgid with substituted arguments), for logs and fallbacks.
     pub fn english(&self) -> String {
-        substitute_placeholders(self.msgid, &self.rendered_args(english_percent))
+        let args = self.rendered_args(english_percent);
+        match self.plural {
+            Some(PluralForm { msgid_plural, n }) => {
+                let template = if n == 1 { self.msgid } else { msgid_plural };
+                let mut all = vec![n.to_string()];
+                all.extend(args);
+                substitute_placeholders(template, &all)
+            }
+            None => substitute_placeholders(self.msgid, &args),
+        }
     }
 }
 
@@ -226,6 +270,32 @@ pub fn credentials_not_entered_message(variables: &str) -> Message {
         ),
         &[variables],
     )
+}
+
+/// How long ago something happened, `elapsed_secs` seconds before now: «just now», then whole
+/// minutes, hours and days.
+pub fn relative_time_message(elapsed_secs: i64) -> Message {
+    if elapsed_secs < 60 {
+        return Message::new(i18n_noop("just now"));
+    }
+    let minutes = elapsed_secs.unsigned_abs() / 60;
+    if minutes < 60 {
+        return Message::plural(i18np_noop("%1 minute ago", "%1 minutes ago"), minutes);
+    }
+    let hours = minutes / 60;
+    if hours < 24 {
+        return Message::plural(i18np_noop("%1 hour ago", "%1 hours ago"), hours);
+    }
+    Message::plural(i18np_noop("%1 day ago", "%1 days ago"), hours / 24)
+}
+
+/// The last successful backup of a backup, `ago` being its translated
+/// [`relative_time_message`]; without one, that it never succeeded.
+pub fn last_success_message(ago: Option<&str>) -> Message {
+    match ago {
+        Some(ago) => Message::with_args(i18n_noop("Last successful: %1"), &[ago]),
+        None => Message::new(i18n_noop("Never backed up successfully")),
+    }
 }
 
 /// «Completed»: a run that ended without error.

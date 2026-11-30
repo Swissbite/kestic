@@ -15,7 +15,7 @@ use kestic_core::model::{
 };
 use kestic_core::retention_sim::RetentionRule;
 use kestic_core::scheduler::{TimezoneSpec, format_local_slot_hint, next_backup_slots};
-use kestic_i18n::messages::pause_message;
+use kestic_i18n::messages::{last_success_message, pause_message, relative_time_message};
 use time::OffsetDateTime;
 
 fn format_keep_count_part(kc: KeepCount, unit_singular_plural: &str) -> String {
@@ -152,19 +152,16 @@ pub fn format_source_kind_label(source: &Source) -> String {
 }
 
 pub fn format_relative_time(ts: OffsetDateTime, now: OffsetDateTime) -> String {
-    let diff = (now - ts).whole_seconds();
-    if diff < 60 {
-        return i18n("just now").to_string();
-    }
-    let mins = diff / 60;
-    if mins < 60 {
-        return i18np("%1 minute ago", "%1 minutes ago", mins, &[]);
-    }
-    let hours = mins / 60;
-    if hours < 24 {
-        return i18np("%1 hour ago", "%1 hours ago", hours, &[]);
-    }
-    i18np("%1 day ago", "%1 days ago", hours / 24, &[])
+    tr(&relative_time_message((now - ts).whole_seconds()))
+}
+
+/// The last successful backup, ended at `last_success_unix`, relative to `now`; without one, that
+/// there never was one.
+pub fn format_last_success(last_success_unix: Option<i64>, now: OffsetDateTime) -> String {
+    let ago = last_success_unix
+        .and_then(|t| OffsetDateTime::from_unix_timestamp(t).ok())
+        .map(|t| format_relative_time(t, now));
+    tr(&last_success_message(ago.as_deref()))
 }
 
 pub fn format_duration_ms(ms: u64) -> String {

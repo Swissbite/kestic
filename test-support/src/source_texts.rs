@@ -30,6 +30,7 @@ const TRANSLATING_CALLS: &[(&str, usize)] = &[
     ("i18ncp", 1),
     ("ki18n", 0),
     ("i18n_noop", 0),
+    ("i18np_noop", 0),
 ];
 
 /// The `index`-th string argument of the call whose arguments start at `src[from..]`, if the

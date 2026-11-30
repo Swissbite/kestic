@@ -11,7 +11,7 @@ use super::maintenance::run_scheduled_maintenance_async;
 use super::run_errors::{destination_transport, error_run_kind, run_blocks_schedule};
 use super::state::DaemonCore;
 use crate::dbus_server::emit_status_changed;
-use crate::i18n::{i18n, i18np};
+use crate::i18n::{i18n, i18np, tr};
 use crate::notifications::{KesticEvent, send_configured_notification};
 use kestic_core::history::PauseState;
 use kestic_core::model::{
@@ -28,6 +28,7 @@ use kestic_core::scheduler::{
 };
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::ErrorKind;
+use kestic_i18n::messages::{last_success_message, relative_time_message};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -143,10 +144,35 @@ impl DaemonCore {
     }
 }
 
+/// An «overdue» notification to send: the backup's name, its missed slots and when it last
+/// succeeded, as of `now`.
+struct OverdueNotice {
+    name: String,
+    missed: usize,
+    last_success_at: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+}
+
+impl OverdueNotice {
+    /// Text of the notification: the missed slots, then the last success on its own line.
+    fn body(&self) -> String {
+        let missed = i18np(
+            "%1 scheduled backup missed",
+            "%1 scheduled backups missed",
+            self.missed,
+            &[],
+        );
+        let ago = self
+            .last_success_at
+            .map(|t| tr(&relative_time_message((self.now - t).whole_seconds())));
+        format!("{missed}\n{}", tr(&last_success_message(ago.as_deref())))
+    }
+}
+
 /// Planned outcome of one scheduler evaluation (computed under the `DaemonCore` lock).
 struct TickPlan {
     actions: Vec<DestinationTickAction>,
-    overdue_notices: Vec<(String, usize)>,
+    overdue_notices: Vec<OverdueNotice>,
     conn_opt: Option<zbus::Connection>,
     state_dto_opt: Option<crate::dbus_api::DaemonStateDto>,
     notif_settings: NotificationSettings,
@@ -174,14 +200,9 @@ pub fn tick_scheduler_async(shared: &Arc<Mutex<DaemonCore>>) {
         let notif_settings = plan.notif_settings.clone();
         let notices = plan.overdue_notices;
         thread::spawn(move || {
-            for (name, missed) in notices {
-                let summary = i18n("%1: Backup overdue").subs(&[&name]);
-                let body = i18np(
-                    "%1 scheduled backup missed",
-                    "%1 scheduled backups missed",
-                    missed,
-                    &[],
-                );
+            for notice in notices {
+                let summary = i18n("%1: Backup overdue").subs(&[&notice.name]);
+                let body = notice.body();
                 let _ = send_configured_notification(
                     &notif_settings,
                     KesticEvent::BackupOverdue,
@@ -230,7 +251,7 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
 
     let mut backup_dest_map = HashMap::new();
     let mut evaluations = Vec::with_capacity(backups_snapshot.len());
-    let mut overdue_notices: Vec<(String, usize)> = Vec::new();
+    let mut overdue_notices: Vec<OverdueNotice> = Vec::new();
 
     for backup in &backups_snapshot {
         // The start of this backup is already being dispatched on a worker thread.
@@ -337,7 +358,7 @@ fn evaluate_single_backup_tick(
     global_pause: Option<&PauseState>,
     busy_dests: &HashSet<DestinationId>,
     now: OffsetDateTime,
-    overdue_notices: &mut Vec<(String, usize)>,
+    overdue_notices: &mut Vec<OverdueNotice>,
 ) -> BackupScheduleEvaluation {
     let mut rs = guard.load_backup_runtime_state(&backup.id);
 
@@ -447,7 +468,12 @@ fn evaluate_single_backup_tick(
     if eval.is_overdue && rs.last_overdue_notified_at.is_none() {
         rs.last_overdue_notified_at = Some(now);
         let _ = guard.store_backup_runtime_state(&backup.id, &rs);
-        overdue_notices.push((backup.name.clone(), eval.missed_slots_for_overdue));
+        overdue_notices.push(OverdueNotice {
+            name: backup.name.clone(),
+            missed: eval.missed_slots_for_overdue,
+            last_success_at,
+            now,
+        });
     }
 
     if !eval.should_start_now

@@ -35,6 +35,12 @@ int scenario_status_rows(const Ctx& c) {
     CHECK_STARTS(3010, ok_status, loc(c.lang, "Backed up · ", "Gesichert · "), "ok row status");
     CHECK_EQ(3011, pending_status, loc(c.lang, "Waiting: AC power", "Wartet: Netzstrom"), "pending row status");
     CHECK_STARTS(3012, overdue_status, loc(c.lang, "Overdue (", "Überfällig ("), "overdue row status");
+    // AC-M6-42-2 (b): the overdue card names that the backup never succeeded.
+    CHECK(
+        3023,
+        overdue_status.endsWith(loc(c.lang, " · Never backed up successfully", " · Noch nie erfolgreich gesichert")),
+        "overdue row status must name the last success"
+    );
 
     // (b) reason: waiting row names its reason, ok row has none, overdue row names missed slots
     CHECK_EQ(

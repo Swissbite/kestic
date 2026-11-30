@@ -34,6 +34,11 @@ pub fn i18np(singular: &str, plural: &str, n: impl TryInto<i64>, args: &[&str]) 
 /// Translates a `kestic-i18n` [`Message`] (code → msgid mapping in `kestic_i18n::messages`)
 /// in the GUI language with KI18n.
 pub fn tr(message: &Message) -> String {
+    if let Some(plural) = message.plural {
+        let args = message.rendered_args(format_percent);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        return i18np(message.msgid, plural.msgid_plural, plural.n, &args);
+    }
     if message.args.is_empty() {
         i18n(message.msgid).to_string()
     } else {
