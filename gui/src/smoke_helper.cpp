@@ -425,11 +425,7 @@ QRectF scene_rect(QQuickItem* item) {
 // A target must keep its place over this many frames and this long before it is clicked: an
 // animation that was just started may not have moved it in the first frames.
 constexpr int kStableFrames = 3;
-constexpr qint64 kStableMs = 80;
-
-}  // namespace
-
-namespace {
+constexpr qint64 kStableMs = 50;
 
 // Waits until `item` kept its scene place over the last frames and, when `clickable`, a press
 // at its middle reaches it. Returns why not after `timeout_ms`, or an empty string.

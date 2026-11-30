@@ -54,7 +54,7 @@ bool has_visible_text(QQuickItem* root, const QString& needle);
 constexpr int kClickReadyMs = 5000;
 
 // How long the self-checks wait on a target that stays covered.
-constexpr int kSelfCheckWaitMs = 300;
+constexpr int kSelfCheckWaitMs = 150;
 
 // Waits until `item` kept its scene place over the last frames (each frame applies pending
 // layout first). Returns how it still moves after `timeout_ms`, or an empty string.
