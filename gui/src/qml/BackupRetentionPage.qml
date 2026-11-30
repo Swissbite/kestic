@@ -842,7 +842,7 @@ EditorPage {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Information
             visible: true
-            text: i18n("Count rules (‘last 7 daily’) skip days without a backup. Time rules (‘daily for the last 7 days’) count calendar days back from the newest snapshot.")
+            text: i18n("Count rules (‘last 7 daily’) skip days without a backup. Time rules (‘daily for the last 7 days’) count calendar days back from the newest snapshot. Timeline: filled = time period, outlined = count.")
             actions: [
                 Kirigami.Action {
                     icon.name: "help-contextual"

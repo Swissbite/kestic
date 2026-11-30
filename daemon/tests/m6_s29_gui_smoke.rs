@@ -162,10 +162,10 @@ fn set_dark(root: &Path, dark: bool) {
 /// AC-M6-29-1 (b), AC-M6-29-4, AC-M6-29-5: the retention page of a backup with the standard
 /// rules shows the timeline of one backup a day over two years. The C++ scene
 /// `m6-timeline-example` checks (AC-4) the compressed axis with «now» at the right edge, a lane
-/// per rule with its own colour and tick height, the bands, the top lane with every snapshot and
-/// the details on keyboard focus and hover; (AC-5) the sentence below the chart, «Show as List…»
-/// and that the chart is no part of the accessibility tree; (AC-1 b) that switching rules on and
-/// off changes lanes and sentence. Screenshots in Breeze light and dark, English and German.
+/// per rule with the colour and tick height of its unit, the bands, the top lane with every
+/// snapshot and the details on keyboard focus and hover; (AC-5) the sentence below the chart,
+/// «Show as List…» and that the chart is no part of the accessibility tree; (AC-1 b) that
+/// switching rules on and off changes lanes and sentence. Screenshots in Breeze light and dark, English and German.
 #[test]
 fn ac_m6_29_4_timeline_example() {
     run_isolated_test(
@@ -206,6 +206,55 @@ fn ac_m6_29_4_timeline_example() {
                 "m6-timeline-example",
                 &backup,
             );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-29-4 (b): the retention page with eight rules, among them «7 daily» and «daily within
+/// 14d». The C++ scene `m6-timeline-units` checks that the unit gives each lane its colour and
+/// tick height and the kind its band (filled by time period, outlined by count, without gaps),
+/// the order of the lanes, the sample of the band before every lane name and the help text.
+/// Screenshots in Breeze light and dark, wide and narrow, English and German.
+#[test]
+fn ac_m6_29_4_b_timeline_units() {
+    run_isolated_test(
+        "ac_m6_29_4_b_timeline_units",
+        "KESTIC_M6_29_4_B_INNER",
+        |root| {
+            let _fakes = StdFakes::start_with(FakeSetup::default());
+            let rig = rig(root);
+            let (dest, _) = common::m3::add_local_destination(
+                &rig.daemon.client,
+                &rig.variant.bin,
+                &root.join("repo"),
+                "Disk",
+                |_| {},
+            );
+            let backup = common::m3::add_folder_backup(
+                &rig.daemon.client,
+                &root.join("Documents"),
+                &dest.id,
+                "Documents",
+                |_| {},
+            );
+            for (dark, layout, lang) in [
+                (false, "wide", "en"),
+                (false, "wide", "de"),
+                (true, "wide", "en"),
+                (true, "wide", "de"),
+                (false, "narrow", "de"),
+                (true, "narrow", "en"),
+            ] {
+                set_dark(root, dark);
+                let shot = if dark {
+                    "m6-timeline-units-dark"
+                } else {
+                    "m6-timeline-units"
+                };
+                smoke(root, "m6-timeline-units", layout, lang, shot, &backup);
+            }
+            set_dark(root, false);
             rig.daemon.stop();
         },
     );

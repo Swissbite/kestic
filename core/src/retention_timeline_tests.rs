@@ -72,7 +72,7 @@ fn ac_m6_29_4_axis_is_compressed_with_now_right() {
     );
 }
 
-/// AC-M6-29-4 (b)–(e): one lane per rule with its own colour and tick height, a band per lane
+/// AC-M6-29-4 (b)–(e): one lane per rule with the colour and tick height of its unit, a band per lane
 /// from the newest snapshot back as far as the rule reaches (open when it reaches further), a
 /// top lane with every snapshot, and the newest snapshot in every lane.
 #[test]
@@ -95,14 +95,20 @@ fn ac_m6_29_4_lanes_bands_and_ticks() {
         ],
         "(b) one lane per active rule"
     );
-    let colors: std::collections::BTreeSet<usize> =
-        timeline.lanes.iter().map(|l| l.color).collect();
-    assert_eq!(colors.len(), 5, "(b) a colour per lane");
-    assert!(colors.iter().all(|c| *c < LANE_COLORS));
+    let colors: Vec<usize> = timeline.lanes.iter().map(|l| l.color).collect();
+    assert_eq!(
+        colors,
+        vec![2, 2, 3, 4, 5],
+        "(b) a colour per unit: «7 daily» and «daily within 14d» share it"
+    );
     let heights: Vec<f64> = timeline.lanes.iter().map(|l| l.tick_height).collect();
     assert!(
-        heights.windows(2).all(|w| w[1] > w[0] + 0.05),
-        "(b) a tick height per lane: {heights:?}"
+        (heights[0] - heights[1]).abs() < 1e-9,
+        "(b) one tick height per unit: {heights:?}"
+    );
+    assert!(
+        heights[1..].windows(2).all(|w| w[1] > w[0] + 0.05),
+        "(b) a tick height per unit: {heights:?}"
     );
     assert!(heights.iter().all(|h| *h > 0.0 && *h <= 1.0));
 
@@ -159,6 +165,169 @@ fn ac_m6_29_4_lanes_bands_and_ticks() {
             .windows(2)
             .all(|w| w[0].x > w[1].x && w[0].time > w[1].time),
         "the snapshots newest first, from right to left"
+    );
+}
+
+/// Every rule of restic on: count and period of every unit.
+fn all_rules() -> RetentionPolicy {
+    RetentionPolicy {
+        keep_last: Some(KeepCount::Count(3)),
+        keep_hourly: Some(KeepCount::Count(24)),
+        keep_daily: Some(KeepCount::Count(7)),
+        keep_weekly: Some(KeepCount::Count(4)),
+        keep_monthly: Some(KeepCount::Count(12)),
+        keep_yearly: Some(KeepCount::Unlimited),
+        keep_within: Some("2d".to_string()),
+        keep_within_hourly: Some("3d".to_string()),
+        keep_within_daily: Some("14d".to_string()),
+        keep_within_weekly: Some("2m".to_string()),
+        keep_within_monthly: Some("1y".to_string()),
+        keep_within_yearly: Some("5y".to_string()),
+    }
+}
+
+/// AC-M6-29-4 (b): the colour and the tick height of a lane come from the unit of its rule
+/// (snapshots, hour, day, week, month, year), the kind of rule only from its band: rules by
+/// count and by period of the same unit share colour and tick height; the six units have six
+/// colours and six tick heights, finer units shorter.
+#[test]
+fn ac_m6_29_4_b_colour_and_tick_height_by_unit() {
+    let timeline = example_timeline(&all_rules(), now(), &zurich());
+    assert_eq!(timeline.lanes.len(), 12, "a lane per rule");
+    let colors: Vec<usize> = timeline.lanes.iter().map(|l| l.color).collect();
+    assert_eq!(
+        colors,
+        vec![0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5],
+        "(b) the colour of the unit"
+    );
+    assert!(
+        colors.iter().all(|c| *c < LANE_COLORS),
+        "(b) one of the theme colours"
+    );
+    for pair in timeline.lanes.chunks(2) {
+        assert!(
+            (pair[0].tick_height - pair[1].tick_height).abs() < 1e-9,
+            "(b) {:?} and {:?} share the tick height of their unit",
+            pair[0].rule,
+            pair[1].rule
+        );
+        assert!(
+            !pair[0].band.by_period,
+            "(b) {:?}: a band by count",
+            pair[0].rule
+        );
+        assert!(
+            pair[1].band.by_period,
+            "(b) {:?}: a band by period",
+            pair[1].rule
+        );
+    }
+    let heights: Vec<f64> = timeline
+        .lanes
+        .iter()
+        .step_by(2)
+        .map(|l| l.tick_height)
+        .collect();
+    assert!(
+        heights.windows(2).all(|w| w[1] > w[0] + 0.05),
+        "(b) a tick height per unit, finer units shorter: {heights:?}"
+    );
+    assert!(
+        heights.iter().all(|h| *h > 0.0 && *h <= 1.0),
+        "(b) tick heights are shares of the lane: {heights:?}"
+    );
+    for rule in RetentionRule::ALL {
+        let lane = timeline
+            .lanes
+            .iter()
+            .find(|l| l.rule == rule)
+            .expect("a lane per rule");
+        assert_eq!(
+            lane.color,
+            unit_index(rule),
+            "(b) the colour of {rule:?} is the index of its unit"
+        );
+    }
+
+    let one_rule = RetentionPolicy {
+        keep_weekly: Some(KeepCount::Count(4)),
+        ..RetentionPolicy::empty()
+    };
+    let alone = example_timeline(&one_rule, now(), &zurich());
+    let weekly = timeline
+        .lanes
+        .iter()
+        .find(|l| l.rule == RetentionRule::KeepWeekly)
+        .expect("weekly lane");
+    assert_eq!(
+        alone.lanes[0].color, weekly.color,
+        "(b) the colour does not depend on the other rules"
+    );
+    assert!(
+        (alone.lanes[0].tick_height - weekly.tick_height).abs() < 1e-9,
+        "(b) the tick height does not depend on the other rules"
+    );
+
+    let newest = &timeline.snapshots[0];
+    assert_eq!(
+        newest.lane,
+        Some(0),
+        "(b) a snapshot kept by every rule takes the top lane in the colour of its finest rule"
+    );
+}
+
+/// AC-M6-29-4 (b): the lanes stand in a fixed order, by unit from fine to coarse and within a
+/// unit the rule by count before the rule by period, so lanes of the same colour sit next to
+/// each other.
+#[test]
+fn ac_m6_29_4_b_lane_order_by_unit_count_first() {
+    let timeline = example_timeline(&all_rules(), now(), &zurich());
+    let rules: Vec<RetentionRule> = timeline.lanes.iter().map(|l| l.rule).collect();
+    assert_eq!(
+        rules,
+        vec![
+            RetentionRule::KeepLast,
+            RetentionRule::KeepWithin,
+            RetentionRule::KeepHourly,
+            RetentionRule::KeepWithinHourly,
+            RetentionRule::KeepDaily,
+            RetentionRule::KeepWithinDaily,
+            RetentionRule::KeepWeekly,
+            RetentionRule::KeepWithinWeekly,
+            RetentionRule::KeepMonthly,
+            RetentionRule::KeepWithinMonthly,
+            RetentionRule::KeepYearly,
+            RetentionRule::KeepWithinYearly,
+        ],
+        "(b) fine to coarse, count before period"
+    );
+    let units: Vec<usize> = timeline.lanes.iter().map(|l| l.color).collect();
+    assert!(
+        units.windows(2).all(|w| w[0] <= w[1]),
+        "(b) lanes of the same colour sit next to each other: {units:?}"
+    );
+
+    let some_rules = RetentionPolicy {
+        keep_within_monthly: Some("1y".to_string()),
+        keep_daily: Some(KeepCount::Count(7)),
+        keep_within: Some("2d".to_string()),
+        keep_monthly: Some(KeepCount::Count(12)),
+        ..RetentionPolicy::empty()
+    };
+    let rules: Vec<RetentionRule> = example_timeline(&some_rules, now(), &zurich())
+        .lanes
+        .iter()
+        .map(|l| l.rule)
+        .collect();
+    assert_eq!(
+        rules,
+        vec![
+            RetentionRule::KeepWithin,
+            RetentionRule::KeepDaily,
+            RetentionRule::KeepMonthly,
+            RetentionRule::KeepWithinMonthly,
+        ],
+        "(b) the same order for a part of the rules"
     );
 }
 

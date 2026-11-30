@@ -154,3 +154,35 @@ fn ac_m6_29_4_top_lane_shares_ticks_on_one_spot() {
     );
     assert!(!view.top_ticks.is_empty(), "(d) the snapshots are drawn");
 }
+
+/// AC-M6-29-4 (b): the page gets per lane the colour and tick height of the unit and the kind
+/// of its band; «7 daily» and «daily within 14d» look alike but for the band. A tick of the top
+/// lane kept by several rules takes the lane of its finest rule.
+#[test]
+fn ac_m6_29_4_b_lane_view_unit_and_kind() {
+    let policy = RetentionPolicy {
+        keep_within_daily: Some("14d".to_string()),
+        ..RetentionPolicy::standard()
+    };
+    let view = example(&policy);
+    let colors: Vec<usize> = view.lanes.iter().map(|l| l.color).collect();
+    assert_eq!(colors, [2, 2, 3, 4], "(b) the colour of the unit");
+    assert!(
+        (view.lanes[0].tick_height - view.lanes[1].tick_height).abs() < 1e-9,
+        "(b) the tick height of the unit"
+    );
+    assert!(
+        view.lanes[2].tick_height > view.lanes[1].tick_height,
+        "(b) weekly ticks are taller than daily ones"
+    );
+    let kinds: Vec<bool> = view.lanes.iter().map(|l| l.by_period).collect();
+    assert_eq!(
+        kinds,
+        [false, true, false, false],
+        "(b) the band tells the kind"
+    );
+    assert_eq!(
+        view.top_ticks[0].lane, 0,
+        "(b) the newest, kept by every rule, takes the lane of «7 daily»"
+    );
+}

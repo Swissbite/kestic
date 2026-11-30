@@ -2245,8 +2245,8 @@ msgid "All backups:"
 msgstr "Alle Backups:"
 
 #: gui/src/qml/BackupRetentionPage.qml:828
-msgid "Count rules (‘last 7 daily’) skip days without a backup. Time rules (‘daily for the last 7 days’) count calendar days back from the newest snapshot."
-msgstr "Anzahlregeln («letzte 7 tägliche») überspringen Tage ohne Backup. Zeitraumregeln («täglich für die letzten 7 Tage») zählen Kalendertage ab dem neuesten Snapshot zurück."
+msgid "Count rules (‘last 7 daily’) skip days without a backup. Time rules (‘daily for the last 7 days’) count calendar days back from the newest snapshot. Timeline: filled = time period, outlined = count."
+msgstr "Anzahlregeln («letzte 7 tägliche») überspringen Tage ohne Backup. Zeitraumregeln («täglich für die letzten 7 Tage») zählen Kalendertage ab dem neuesten Snapshot zurück. Zeitachse: gefüllt = Zeitraum, umrandet = Anzahl."
 
 #: gui/src/qml/BackupRetentionPage.qml:832
 msgid "Show Example…"

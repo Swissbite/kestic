@@ -29,7 +29,8 @@ pub enum RetentionRule {
 }
 
 impl RetentionRule {
-    /// Every rule, from the finest to the coarsest.
+    /// Every rule by unit from the finest to the coarsest, within a unit the rule by count before
+    /// the rule by period.
     pub const ALL: [Self; 12] = [
         Self::KeepLast,
         Self::KeepWithin,
