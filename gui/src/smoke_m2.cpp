@@ -115,6 +115,9 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
         QQuickItem* lv1_page = child_item(window, "backupsListPage");
         QQuickItem* lv2_page = child_item(window, "backupDetailPage");
         QQuickItem* lv3_page = child_item(window, "backupExcludesEditPage");
+        // The focus lands before the row has slid to Lv2 + Lv3; ColumnView keeps Lv1 enabled
+        // until it has left the view, so the layout is checked once the row stands still.
+        wait_until([&] { return !pages_moving(window) && lv1_page && !lv1_page->isEnabled(); }, 2000);
         SMOKE_CHECK5("M2", 12041, lv1_page, !lv1_page->isEnabled(), lv2_page, lv2_page->isEnabled(), lv3_page,
             "wide mode at depth 3 must disable off-screen Lv1 and show Lv2 + Lv3 at 50% width each");
         SMOKE_CHECK3("M2", 12042, lv3_page->isEnabled(), lv2_page->width() >= (window->width() / 2.0 - 10.0), lv3_page->width() >= (window->width() / 2.0 - 10.0),
