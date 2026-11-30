@@ -5,7 +5,9 @@
 
 use crate::i18n::{format_percent, i18n, i18np, tr, tr_text};
 use crate::overall_text::localized_availability_reason;
-use crate::summary_texts::{format_pause_line, format_relative_time, format_slot_timestamp};
+use crate::summary_texts::{
+    format_last_success, format_pause_line, format_relative_time, format_slot_timestamp,
+};
 use crate::ui_texts::GuiText;
 use kestic_core::model::{Run, RunKind, RunStatus, Schedule};
 use kestic_daemon::dbus_api::{
@@ -105,11 +107,13 @@ pub fn format_backup_status(
     }
 
     if summary.is_overdue {
-        let text = if summary.missed_slots_count > 0 {
+        let overdue = if summary.missed_slots_count > 0 {
             i18n("Overdue (%1 missed)").subs(&[&summary.missed_slots_count.to_string()])
         } else {
             i18n("Overdue").to_string()
         };
+        let last_success = format_last_success(summary.last_success_at_unix, now);
+        let text = GuiText::TwoParts.with_args(&[&overdue, &last_success]);
         return (text, "alarm-symbolic".to_string(), "negative".to_string());
     }
 

@@ -418,6 +418,7 @@ impl DaemonCore {
             pending_reason_codes: pending.codes,
             pending_retry_at_unix: pending.retry_at_unix,
             missed_slots_count: eval.missed_slots_for_overdue,
+            last_success_at_unix: last_success_at.map(OffsetDateTime::unix_timestamp),
             has_unmet_run_condition: !pending.unmet_run_conditions.is_empty(),
             battery_percent: pending
                 .unmet_run_conditions
