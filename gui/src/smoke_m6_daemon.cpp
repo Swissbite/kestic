@@ -816,6 +816,16 @@ int settings_links_checks(QQuickWindow* w, const QString& lang, const QString& o
     const QString both = first + program + QStringLiteral(" kcm_notifications\n");
     CHECK(12718, wait_until([&] { return launch_log() == both; }, 5000),
           qPrintable(QStringLiteral("(b) started '%1', not '%2'").arg(launch_log(), both)));
+    if (qEnvironmentVariableIsEmpty("KESTIC_SMOKE_THEN_REMOVE")) {
+        return 0;
+    }
+    // AC-M6-27-2 (a), (b) for a program removed while the window is open: the next click finds
+    // nothing to start, so the buttons turn off and the hints show.
+    CHECK(12719, QFile::remove(qEnvironmentVariable("PATH") + QLatin1Char('/') + program), "removing the fake program failed");
+    CHECK(12720, click_ui_item(sw, autostart, "Autostart in System Settings"), "click on (a) after the removal failed");
+    CHECK2(12721, wait_until([&] { return !autostart->isEnabled() && !notifications->isEnabled(); }, 2000),
+           m3::count_visible(sw, "autostartSettingsHint") == 1, "(a), (b) the buttons stay on after the program was removed");
+    CHECK(12722, launch_log() == both, "a program started after the removal");
     return 0;
 }
 

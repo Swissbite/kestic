@@ -26,6 +26,13 @@ Kirigami.ApplicationWindow {
 
     onVisibleChanged: if (visible) systemSettingsAvailable = appBackend.systemSettingsAvailable()
 
+    // A program removed since the window opened: the buttons turn off and the hints show.
+    function openSystemSettings(module) {
+        if (!appBackend.openSystemSettings(module)) {
+            systemSettingsAvailable = appBackend.systemSettingsAvailable();
+        }
+    }
+
     // Applies the choice of the source dialog and closes it when the daemon accepted it or the
     // download of the restic managed by Kestic started.
     function applyResticSourceChoice() {
@@ -370,7 +377,7 @@ Kirigami.ApplicationWindow {
                 enabled: settingsWindow.systemSettingsAvailable
                 Accessible.name: i18n("Notifications in System Settings")
                 Accessible.description: notificationSettingsHint.visible ? notificationSettingsHint.text : ""
-                onClicked: appBackend.openSystemSettings("kcm_notifications")
+                onClicked: settingsWindow.openSystemSettings("kcm_notifications")
             }
 
             Controls.Label {
@@ -414,7 +421,7 @@ Kirigami.ApplicationWindow {
                 enabled: settingsWindow.systemSettingsAvailable
                 Accessible.name: i18n("Autostart in System Settings")
                 Accessible.description: autostartSettingsHint.visible ? autostartSettingsHint.text : ""
-                onClicked: appBackend.openSystemSettings("kcm_autostart")
+                onClicked: settingsWindow.openSystemSettings("kcm_autostart")
             }
 
             Controls.Label {

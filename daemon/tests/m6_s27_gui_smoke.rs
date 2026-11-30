@@ -69,8 +69,16 @@ fn smoke(root: &Path, scene: &str, shot: &str, lang: &str, bin: &Path, env: &[(&
     );
 }
 
-/// Runs the scene `m6-settings-links` with the fakes `programs` and returns what they recorded.
-fn launches(root: &Path, run: &str, programs: &[&str], expect: &str, lang: &str) -> String {
+/// Runs the scene `m6-settings-links` with the fakes `programs` and returns what they recorded;
+/// with `then_remove`, the scene removes the fake `expect` afterwards and clicks again.
+fn launches(
+    root: &Path,
+    run: &str,
+    programs: &[&str],
+    expect: &str,
+    lang: &str,
+    then_remove: bool,
+) -> String {
     let bin = fake_bin(root, &format!("bin-{run}-{lang}"), programs);
     let log = root.join(format!("launches-{run}-{lang}.log"));
     smoke(
@@ -82,6 +90,10 @@ fn launches(root: &Path, run: &str, programs: &[&str], expect: &str, lang: &str)
         &[
             ("KESTIC_SMOKE_LAUNCH_LOG", &log.to_string_lossy()),
             ("KESTIC_SMOKE_EXPECT_PROGRAM", expect),
+            (
+                "KESTIC_SMOKE_THEN_REMOVE",
+                if then_remove { "1" } else { "" },
+            ),
         ],
     );
     fs::read_to_string(&log).expect("read launch log")
@@ -107,7 +119,8 @@ fn ac_m6_27_1_buttons_start_the_settings_modules() {
                         "kcmshell6",
                         &["kcmshell6", "systemsettings"],
                         "kcmshell6",
-                        lang
+                        lang,
+                        false
                     ),
                     "kcmshell6 kcm_autostart\nkcmshell6 kcm_notifications\n",
                     "(a), (b) with kcmshell6 ({lang})"
@@ -119,7 +132,8 @@ fn ac_m6_27_1_buttons_start_the_settings_modules() {
                     "systemsettings",
                     &["systemsettings"],
                     "systemsettings",
-                    "en"
+                    "en",
+                    true
                 ),
                 "systemsettings kcm_autostart\nsystemsettings kcm_notifications\n",
                 "(a), (b) without kcmshell6"
@@ -131,7 +145,9 @@ fn ac_m6_27_1_buttons_start_the_settings_modules() {
 
 /// AC-M6-27-2: with neither `kcmshell6` nor `systemsettings` on the `PATH`, (a) both buttons
 /// are disabled and (b) a hint under each says how to find the module in System Settings by
-/// hand; screenshots in English and German.
+/// hand; screenshots in English and German. The `systemsettings` run of
+/// `ac_m6_27_1_buttons_start_the_settings_modules` also removes the program while the window is
+/// open and checks that the next click turns the buttons off.
 #[test]
 fn ac_m6_27_2_buttons_disabled_without_programs() {
     run_isolated_test(
