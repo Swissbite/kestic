@@ -82,16 +82,20 @@ and new visible texts that only name what the spec defines (a column header, an 
    issue, open questions, contract review (§5 stories), tests first. Then implement per
    `kestic-story-execution`. In the inner loop run only targeted checks: the tests of the
    changed crates and ACs, clippy, and the smoke scenes of the screens you changed.
+   Keep the context small, since every turn re-reads all of it: read large files by line range,
+   send long command output to a log file and read only the failing part (`tail`, `grep`), and do
+   not read again what is already in the context.
 3. **First full check, in parallel.** Commit, then start at the same time:
    - `just verify` in the background, output to a log file;
-   - the two reviews with the frozen prompts (`prompts/README.md`): **correctness and spec**, and
-     **break it** on a different model than the author (`sonnet` when the author runs on `opus`,
-     otherwise `opus`). Reviewers get the diff, the ACs and the spec files, not the author's
+   - the two reviews with the frozen prompts (`prompts/README.md`): **correctness and spec** on
+     `sonnet`, and **break it** on a different model than the author (`sonnet` when the author
+     runs on `opus`, otherwise `opus`). Reviewers get the diff, the ACs and the spec files, not the author's
      reasoning. They do not wait for `just verify`.
 
    When `just verify` is green, push and open the pull request into `m<n>` as a draft
-   (`gh pr create --draft`), so CI runs while the reviews finish. A story that changes anything
-   under `gui/` or `po/` then gets a third review, **UI** (`prompts/review-ui.md`), with the
+   (`gh pr create --draft`), so CI runs while the reviews finish. A story that changes what a
+   screen shows (QML, UI texts in `gui/` or `po/`) then gets a third review, **UI**
+   (`prompts/review-ui.md`, on `sonnet`), with the
    smoke screenshots that `just verify` produced of every screen the story adds or changes
    (`target/smoke-artifacts/`, German and English, wide and narrow) and no code diff. Its
    `must-fix` findings count like the others.
