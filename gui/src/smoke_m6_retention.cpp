@@ -8,6 +8,7 @@
 #include "src/smoke_m6.h"
 #include <QAccessible>
 #include <QColor>
+#include <QIcon>
 #include <QJsonDocument>
 #include <QSet>
 #include <QVariantList>
@@ -72,6 +73,16 @@ QSet<QObject*> accessible_objects(QQuickWindow* window) {
     return out;
 }
 
+// The dark runs (`KESTIC_SMOKE_ICON_THEME`) use the icons of Breeze Dark, as Plasma does with
+// that colour scheme: 0, or `code`.
+int icon_theme_checks(int code) {
+    const QString icon_theme = qEnvironmentVariable("KESTIC_SMOKE_ICON_THEME");
+    if (!icon_theme.isEmpty()) {
+        CHECK_EQ(code, QIcon::themeName(), icon_theme, "the icon theme of the colour scheme");
+    }
+    return 0;
+}
+
 // Clicks the check box `name` of the retention table and waits until the timeline has
 // `lanes` lanes and another sentence than `before`.
 bool toggle_rule(QQuickWindow* w, const char* name, QQuickItem* timeline, int lanes, const QString& before) {
@@ -84,6 +95,7 @@ bool toggle_rule(QQuickWindow* w, const char* name, QQuickItem* timeline, int la
 // chart, its lanes, bands and marks, the details on focus and hover, the sentence, «Show as
 // List…» and the chart hidden from screen readers; then it follows changes of the rules.
 int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    CHECK_RC(icon_theme_checks(2940));
     QQuickItem* page = open_backup_editor(w, "editRetentionRow", "backupRetentionPage");
     CHECK(2900, page != nullptr, "the retention page did not open");
     QQuickItem* timeline = item(w, "retentionTimeline");
@@ -230,6 +242,7 @@ int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString&
 // destination's snapshots: (a) what stays, what goes (dashed) and the reasons, (b) before
 // «Save».
 int timeline_preview_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    CHECK_RC(icon_theme_checks(2964));
     QQuickItem* page = open_backup_editor(w, "editRetentionRow", "backupRetentionPage");
     CHECK(2950, page != nullptr, "the retention page did not open");
     const QString saved = page->property("savedPolicyJson").toString();

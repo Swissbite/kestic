@@ -106,6 +106,9 @@ ForegroundVisited=155,89,182
 
 [General]
 ColorScheme=BreezeDark
+
+[Icons]
+Theme=breeze-dark
 ";
 
 fn rig(root: &Path) -> M3Rig {
@@ -120,6 +123,7 @@ fn rig(root: &Path) -> M3Rig {
 }
 
 fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, shot: &str, backup: &Backup) {
+    let dark = shot.contains("-dark");
     let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
     let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
     kestic_test_support::gui::SmokeContext {
@@ -133,7 +137,13 @@ fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, shot: &str, backup:
         lang,
         &format!("target/smoke-artifacts/{shot}-{layout}-{lang}.png"),
         &[],
-        &[("KESTIC_SMOKE_BACKUP_ID", backup.id.as_str())],
+        &[
+            ("KESTIC_SMOKE_BACKUP_ID", backup.id.as_str()),
+            (
+                "KESTIC_SMOKE_ICON_THEME",
+                if dark { "breeze-dark" } else { "" },
+            ),
+        ],
     );
 }
 
