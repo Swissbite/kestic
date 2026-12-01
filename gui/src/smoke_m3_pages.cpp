@@ -422,6 +422,10 @@ int scenario_singular_counts_and_remove_hint(const Ctx& c) {
     CHECK(4732, page != nullptr, "destinationDetailPage item missing");
     // AC-M6-43-4 (a): the reason why the action is disabled is also a line of text on the page.
     CHECK(4733, has_visible_text(page, hint), "(d) hint not shown in the page body");
+    // AC-M6-49-1: the destination offers «Show command».
+    QObject* show_command = lookup<QObject>(w, "destShowCommandAction");
+    CHECK(12908, show_command != nullptr && show_command->property("enabled").toBool(),
+          "destShowCommandAction missing or disabled");
     return shot(w, c.out_path, 4734);
 }
 

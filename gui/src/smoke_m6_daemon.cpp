@@ -102,8 +102,8 @@ void run_transparent_command_scene(
         QStringLiteral("the command names the configured restic: %1").arg(command));
     SMOKE_CHECK("M6", 12900, command.contains(QStringLiteral(" forget ")),
         QStringLiteral("(b) the backup's commands include the retention forget: %1").arg(command));
-    SMOKE_CHECK("M6", 12901, !command.contains(QStringLiteral("RESTIC_REST_PASSWORD=\"secret")),
-        QStringLiteral("(c) no secret value in the commands: %1").arg(command));
+    SMOKE_CHECK("M6", 12901, command.contains(QStringLiteral("RESTIC_PASSWORD_COMMAND='kestic secret get ")),
+        QStringLiteral("(c) the password comes from the helper, not from the text: %1").arg(command));
     const auto text_of = [&](const QString& kind, const QString& backup, const QString& dest) {
         QString text;
         QMetaObject::invokeMethod(backend, "getCommandText", Q_RETURN_ARG(QString, text),

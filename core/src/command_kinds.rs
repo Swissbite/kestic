@@ -267,10 +267,58 @@ pub fn command_spec(
     })
 }
 
+/// Shown instead of a value that could be a credential.
+pub const VALUE_PLACEHOLDER: &str = "<value>";
+/// Shown instead of the password of an address with a login.
+pub const PASSWORD_PLACEHOLDER: &str = "<password>";
+
+/// Environment variables that Kestic itself sets from a plain setting and whose value is no
+/// credential.
+const PLAIN_SETTINGS: [&str; 2] = ["RESTIC_REST_USERNAME", "AWS_DEFAULT_REGION"];
+
+/// `text` with the password of every `scheme://user:password@host` replaced.
+pub fn redact_url_passwords(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (head, tail) = rest.split_at(at + 3);
+        out.push_str(head);
+        let end = tail.find(['/', ',']).unwrap_or(tail.len());
+        let (authority, after) = tail.split_at(end);
+        match authority.rsplit_once('@') {
+            Some((userinfo, host)) => {
+                let user = userinfo.split_once(':').map_or(userinfo, |(user, _)| user);
+                let colon = if userinfo.contains(':') {
+                    format!(":{PASSWORD_PLACEHOLDER}")
+                } else {
+                    String::new()
+                };
+                out.push_str(&format!("{user}{colon}@{host}"));
+            }
+            None => out.push_str(authority),
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `spec` as it is shown: no password inside the repository address, and the value of a backend
+/// variable only where it is a plain setting of Kestic.
+fn for_display(mut spec: ResticCommandSpec) -> ResticCommandSpec {
+    spec.repository_uri = redact_url_passwords(&spec.repository_uri);
+    for (name, value) in &mut spec.backend_env {
+        if !PLAIN_SETTINGS.contains(&name.as_str()) {
+            *value = VALUE_PLACEHOLDER.to_string();
+        }
+    }
+    spec
+}
+
 /// The text «Befehl anzeigen» shows for `kind`: one line to paste into a shell.
 pub fn show_command(kind: CommandKind, ctx: &CommandContext<'_>) -> Result<String, BackupRunError> {
     Ok(match command_spec(kind, ctx)? {
-        Some(spec) => spec.to_transparent_shell_command(),
+        Some(spec) => for_display(spec).to_transparent_shell_command(),
         None => format!(
             "{} version --json",
             quote_shell(&ctx.resolved.binary.to_string_lossy())

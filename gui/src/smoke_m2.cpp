@@ -363,6 +363,21 @@ void scene_retention_editor_preview_confirm(const Scene& s) {
             .arg(window->width()));
     SMOKE_CHECK("M2", 12050, save_screenshot(window, out_path), "could not save the screenshot");
 
+    // AC-M6-49-1: the retention preview offers «Show command» for the policy under preview.
+    QObject* show_cmd = child_object(window, "showRetentionCommandAction");
+    SMOKE_CHECK("M2", 12905, show_cmd && show_cmd->property("visible").toBool() && show_cmd->property("enabled").toBool(),
+        "showRetentionCommandAction missing, hidden or disabled");
+    trigger(show_cmd);
+    const QString shown_cmd = window->property("cmdDialogText").toString();
+    SMOKE_CHECK("M2", 12906, shown_cmd.contains(QStringLiteral(" forget ")) && shown_cmd.contains(QStringLiteral("--dry-run")),
+        QStringLiteral("retention command missing the forget plan: '%1'").arg(shown_cmd));
+    SMOKE_CHECK("M2", 12907, shown_cmd.contains(QStringLiteral("kestic secret get ")) && shown_cmd.contains(QStringLiteral("<snapshot-id>")),
+        QStringLiteral("retention command missing the password helper or the removal: '%1'").arg(shown_cmd));
+    QObject* cmd_dialog = child_object(window, "showCommandDialog");
+    if (cmd_dialog) {
+        QMetaObject::invokeMethod(cmd_dialog, "close");
+    }
+
     // Go back to BackupRetentionPage and save -> must show confirmation dialog (AC-M2-06-3).
     press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupPreviewPage"); }, 1000);
     QObject* save_act = child_object(window, "saveRetentionAction");

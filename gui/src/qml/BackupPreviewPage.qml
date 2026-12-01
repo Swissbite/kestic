@@ -238,8 +238,7 @@ Kirigami.ScrollablePage {
             text: Texts.label("show_command")
             visible: page.mode === "retention"
             onTriggered: rootWindow.openShowCommandDialog(
-                appBackend.getCommandText("forget_plan", backupId, "")
-                    + "\n" + appBackend.getCommandText("forget_snapshots", backupId, ""),
+                appBackend.getRetentionCommandText(backupId, page.retentionJson),
                 i18n("Retention Preview")
             )
         },

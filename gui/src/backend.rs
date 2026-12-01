@@ -467,6 +467,14 @@ pub mod qobject {
         ) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "getRetentionCommandText"]
+        fn get_retention_command_text(
+            self: &KesticApp,
+            backup_id: &QString,
+            retention_json: &QString,
+        ) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "loadBackupSnapshots"]
         fn load_backup_snapshots(self: Pin<&mut KesticApp>, backup_id: &QString);
 

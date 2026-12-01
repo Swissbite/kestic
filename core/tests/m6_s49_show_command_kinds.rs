@@ -21,6 +21,9 @@ const REST_PASSWORD: &str = "rest-pw-Zq81xK";
 const S3_ACCESS: &str = "AKIAS49ACCESSKEY";
 const S3_SECRET: &str = "s3-secret-Vb27mQ";
 const GENERIC_SECRET: &str = "generic-secret-Lm93tR";
+const URL_PASSWORD: &str = "pw-Url77";
+const RCLONE_PASSWORD: &str = "pw-Rc88";
+const PLAIN_VALUE: &str = "plain-k3y";
 const REPO_PASSWORD: &str = "repo-pw-Hd55wN";
 
 struct Fixture {
@@ -60,6 +63,40 @@ fn destinations() -> Vec<Fixture> {
         },
     )
     .expect("generic");
+    // Addresses with a login and a variable whose «Geheim» switch is off are still accepted from
+    // an older config; their values must stay out of the text as well.
+    let mut rest_login = Destination::new(
+        "RestLogin",
+        DestinationKind::Rest {
+            url: "https://rest.example.org:8000/repo".into(),
+            username: None,
+        },
+    )
+    .expect("rest login");
+    rest_login.kind = DestinationKind::Rest {
+        url: format!("https://alice:{URL_PASSWORD}@rest.example.org:8000/repo"),
+        username: None,
+    };
+    let mut rclone = Destination::new(
+        "Rclone",
+        DestinationKind::Generic {
+            url: "b2:bucket:repo".into(),
+            env: vec![EnvVar {
+                name: "B2_ACCOUNT_KEY".into(),
+                secret: false,
+                value: Some(PLAIN_VALUE.into()),
+            }],
+        },
+    )
+    .expect("rclone");
+    rclone.kind = DestinationKind::Generic {
+        url: format!("rclone::webdav,url=https://u:{RCLONE_PASSWORD}@h.example.org:path"),
+        env: vec![EnvVar {
+            name: "B2_ACCOUNT_KEY".into(),
+            secret: false,
+            value: Some(PLAIN_VALUE.into()),
+        }],
+    };
     let generic_kind = kestic_core::generic::secret_kind("B2_ACCOUNT_KEY");
     let fixture =
         |dest: Destination, secrets: Vec<(&str, &str)>, names: Vec<&'static str>| Fixture {
@@ -71,6 +108,8 @@ fn destinations() -> Vec<Fixture> {
             names,
         };
     vec![
+        fixture(rest_login, vec![], vec![]),
+        fixture(rclone, vec![], vec![]),
         fixture(
             rest,
             vec![(SECRET_KIND_REST, REST_PASSWORD)],
@@ -143,6 +182,9 @@ fn ac_m6_49_3_no_kind_shows_a_secret() {
                 S3_ACCESS,
                 S3_SECRET,
                 GENERIC_SECRET,
+                URL_PASSWORD,
+                RCLONE_PASSWORD,
+                PLAIN_VALUE,
             ] {
                 assert!(!text.contains(secret), "(a) no secret value: {what}");
             }

@@ -22,10 +22,11 @@ use crate::status_texts::{
     localized_start_all_summary, localized_unmet_conditions,
 };
 use cxx_qt_lib::QString;
-use kestic_core::command_kinds::{CommandContext, CommandKind, show_command};
+use kestic_core::command_kinds::{CommandContext, CommandKind, redact_url_passwords, show_command};
 use kestic_core::config::AppConfig;
 use kestic_core::model::{Backup, BackupId, DestinationId, ExcludeRules, RetentionPolicy};
 use kestic_core::provider::resolved_from_report;
+use kestic_core::restic::quote_shell;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{KesticClient, KesticDbusError};
 use kestic_i18n::codes::{BlockedReason, ServiceErrorCode};
@@ -441,17 +442,17 @@ impl qobject::KesticApp {
             CommandKind::ForgetPlan,
             CommandKind::ForgetSnapshots,
         ];
-        let text = command_texts(&kinds, Some(backup_id), None);
+        let text = command_texts(&kinds, Some(backup_id), None, None);
         if !text.is_empty() {
             return QString::from(&text);
         }
         with_cached_backup(backup_id, |config, backup| {
             let dest = config.destination(&backup.destination_id)?;
             Some(format!(
-                "RESTIC_PASSWORD_COMMAND='kestic secret get {}' restic -r {} backup {}",
-                dest.id,
-                dest.kind.repository_uri(),
-                backup.source.path.display()
+                "RESTIC_PASSWORD_COMMAND={} restic -r {} backup {}",
+                quote_shell(&format!("kestic secret get {}", dest.id)),
+                quote_shell(&redact_url_passwords(&dest.kind.repository_uri())),
+                quote_shell(&backup.source.path.to_string_lossy())
             ))
         })
     }
@@ -469,7 +470,30 @@ impl qobject::KesticApp {
         };
         let backup = (!backup_id.is_empty()).then_some(backup_id);
         let destination = (!destination_id.is_empty()).then_some(destination_id);
-        QString::from(&command_texts(&[kind], backup, destination))
+        QString::from(&command_texts(&[kind], backup, destination, None))
+    }
+
+    /// The forget plan and the removal for the retention policy `retention_json`, which may
+    /// differ from the saved one; empty when the policy, the backup or restic is unknown.
+    pub fn get_retention_command_text(
+        &self,
+        backup_id: &QString,
+        retention_json: &QString,
+    ) -> QString {
+        let Ok(retention) = serde_json::from_str::<RetentionPolicy>(&retention_json.to_string())
+        else {
+            return QString::default();
+        };
+        if retention.validate().is_err() {
+            return QString::default();
+        }
+        let kinds = [CommandKind::ForgetPlan, CommandKind::ForgetSnapshots];
+        QString::from(&command_texts(
+            &kinds,
+            Some(backup_id),
+            None,
+            Some(retention),
+        ))
     }
 
     pub fn build_backup_config_toml_snippet(&self, backup_id: &QString) -> QString {
@@ -504,6 +528,7 @@ fn command_texts(
     kinds: &[CommandKind],
     backup_id: Option<&QString>,
     destination_id: Option<&QString>,
+    retention: Option<RetentionPolicy>,
 ) -> String {
     let guard = shared_state().lock_unpoisoned();
     let Some(state) = guard.state.as_ref() else {
@@ -520,6 +545,10 @@ fn command_texts(
     let backup = backup_id
         .and_then(|id| BackupId::parse(id.to_string()).ok())
         .and_then(|id| state.config.backup(&id));
+    let with_retention = backup.zip(retention).map(|(backup, retention)| Backup {
+        retention,
+        ..backup.clone()
+    });
     let destination = match (backup, destination_id) {
         (Some(backup), _) => state.config.destination(&backup.destination_id),
         (None, Some(id)) => DestinationId::parse(id.to_string())
@@ -535,14 +564,14 @@ fn command_texts(
     let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("kestic"));
     let ctx = CommandContext {
         destination,
-        backup,
+        backup: with_retention.as_ref().or(backup),
         resolved: &resolved,
         kestic_binary: &exe,
         state_dir: &state_dir,
     };
-    let texts: Option<Vec<String>> = kinds
+    kinds
         .iter()
-        .map(|kind| show_command(*kind, &ctx).ok())
-        .collect();
-    texts.map_or_else(String::new, |t| t.join("\n"))
+        .filter_map(|kind| show_command(*kind, &ctx).ok())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
