@@ -935,7 +935,7 @@ void run_close_hint_scene(QQuickWindow* window, QObject* backend, const std::sha
                 rc = close_guard_checks(window);
             } else if (how == QLatin1String("cross")) {
                 rc = close_explanation_checks(window);
-            } else if (how != QLatin1String("q") && how != QLatin1String("w")) {
+            } else if (how != QLatin1String("q") && how != QLatin1String("w") && how != QLatin1String("tray-quit")) {
                 smoke_fail("M6", 2570, QStringLiteral("KESTIC_SMOKE_CLOSE_HOW is '%1'").arg(how));
                 return;
             }
@@ -951,7 +951,16 @@ void run_close_hint_scene(QQuickWindow* window, QObject* backend, const std::sha
                 QCoreApplication::exit(0);
                 return;
             }
-            if (how == QLatin1String("cross")) {
+            if (how == QLatin1String("tray-quit")) {
+                QObject* dialog = lookup<QObject>(window, "quitConfirmDialog");
+                QObject* confirm = lookup<QObject>(window, "confirmQuitAction");
+                if (dialog == nullptr || confirm == nullptr) {
+                    smoke_fail("M6", 2572, QStringLiteral("the question before quitting or its «Quit Kestic» is missing"));
+                    return;
+                }
+                QMetaObject::invokeMethod(dialog, "open");
+                trigger(confirm);
+            } else if (how == QLatin1String("cross")) {
                 window->close();
             } else {
                 send_key(window, how == QLatin1String("q") ? Qt::Key_Q : Qt::Key_W, Qt::ControlModifier);

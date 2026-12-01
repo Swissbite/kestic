@@ -4,14 +4,15 @@
 #![forbid(unsafe_code)]
 
 //! M6-S25 offscreen GUI smoke test against an in-process daemon on an isolated session bus: the
-//! window tells the daemon when it really closes, which shows the hint that backups go on once
-//! (`AC-M6-25-1`).
+//! window tells the daemon when it really closes, not when Kestic quits, which shows the hint
+//! that backups go on once (`AC-M6-25-1`).
 
 mod common;
 
 use common::m3::{M3Rig, StdFakes, latest_variant, notifications_for, settle};
 use common::run_isolated_test;
 use kestic_daemon::dbus_api::{KESTIC_BUS_NAME, KESTIC_INTERFACE_V1};
+use kestic_daemon::service::DaemonOutcome;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use kestic_test_support::wait::wait_until_within;
 use std::path::Path;
@@ -102,7 +103,7 @@ fn assert_closed_calls(count: &Mutex<usize>, expected: usize, what: &str) {
 
 /// AC-M6-25-1 (U9, NFR-11): (a) the window calls `WindowClosed` once each time it really closes,
 /// by its × and by Ctrl+W and Ctrl+Q, and not when the question about unsaved changes keeps it
-/// open; the daemon shows exactly one hint; (b) later closes show none; (c) «Configure Kestic»
+/// open nor when «Quit Kestic» quits Kestic; the daemon shows exactly one hint; (b) later closes show none; (c) «Configure Kestic»
 /// still explains that closing the window does not quit Kestic, in German and English.
 #[test]
 fn ac_m6_25_1_every_real_close_reports_it_the_guard_does_not() {
@@ -152,7 +153,14 @@ fn ac_m6_25_1_every_real_close_reports_it_the_guard_does_not() {
                 1,
                 "(a)(b) exactly one hint over all closes"
             );
-            rig.daemon.stop();
+
+            close_window(root, "tray-quit", "en");
+            assert_eq!(
+                rig.daemon.wait_stopped(Duration::from_secs(10)),
+                Ok(DaemonOutcome::RanAndStopped),
+                "(a) «Quit Kestic» quits the daemon"
+            );
+            assert_closed_calls(&closed, 4, "(a) «Quit Kestic» reports no window close");
         },
     );
 }
