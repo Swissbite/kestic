@@ -27,6 +27,7 @@ const COMMA_REST_PASSWORD: &str = "pw,Cm42";
 const COMMA_RCLONE_PASSWORD: &str = "pw,Rq17";
 const QUOTE_REST_PASSWORD: &str = "pw'Qt31";
 const TWO_URLS_PASSWORD: &str = "pw-Tw55";
+const UNION_PASSWORD: &str = "pw-Un66";
 const PLAIN_VALUE: &str = "plain-k3y";
 const REPO_PASSWORD: &str = "repo-pw-Hd55wN";
 
@@ -34,6 +35,20 @@ struct Fixture {
     dest: Destination,
     secrets: Vec<(String, String)>,
     names: Vec<&'static str>,
+}
+
+/// A destination whose kind was accepted from an older config and would not pass `new` today.
+fn legacy(name: &str, kind: DestinationKind) -> Destination {
+    let mut dest = Destination::new(
+        name,
+        DestinationKind::Generic {
+            url: "b2:bucket:repo".into(),
+            env: vec![],
+        },
+    )
+    .expect("legacy destination");
+    dest.kind = kind;
+    dest
 }
 
 fn destinations() -> Vec<Fixture> {
@@ -101,58 +116,47 @@ fn destinations() -> Vec<Fixture> {
             value: Some(PLAIN_VALUE.into()),
         }],
     };
-    let mut comma_rest = Destination::new(
+    let comma_rest = legacy(
         "CommaRest",
         DestinationKind::Rest {
-            url: "https://rest.example.org:8000/repo".into(),
+            url: format!("https://alice:{COMMA_REST_PASSWORD}@rest.example.org:8000/repo"),
             username: None,
         },
-    )
-    .expect("comma rest");
-    comma_rest.kind = DestinationKind::Rest {
-        url: format!("https://alice:{COMMA_REST_PASSWORD}@rest.example.org:8000/repo"),
-        username: None,
-    };
-    let mut comma_rclone = Destination::new(
+    );
+    let comma_rclone = legacy(
         "CommaRclone",
         DestinationKind::Generic {
-            url: "b2:bucket:repo".into(),
+            url: format!(
+                "rclone::webdav,url='https://u:{COMMA_RCLONE_PASSWORD}@h.example.org/dav':path"
+            ),
             env: vec![],
         },
-    )
-    .expect("comma rclone");
-    comma_rclone.kind = DestinationKind::Generic {
-        url: format!(
-            "rclone::webdav,url='https://u:{COMMA_RCLONE_PASSWORD}@h.example.org/dav':path"
-        ),
-        env: vec![],
-    };
-    let mut quote_rest = Destination::new(
+    );
+    let quote_rest = legacy(
         "QuoteRest",
         DestinationKind::Rest {
-            url: "https://rest.example.org:8000/repo".into(),
+            url: format!("https://alice:{QUOTE_REST_PASSWORD}@rest.example.org:8000/repo"),
             username: None,
         },
-    )
-    .expect("quote rest");
-    quote_rest.kind = DestinationKind::Rest {
-        url: format!("https://alice:{QUOTE_REST_PASSWORD}@rest.example.org:8000/repo"),
-        username: None,
-    };
-    let mut two_urls = Destination::new(
+    );
+    let two_urls = legacy(
         "TwoUrls",
         DestinationKind::Generic {
-            url: "b2:bucket:repo".into(),
+            url: format!(
+                "rclone::webdav,url=https://h1,url2=https://b:{TWO_URLS_PASSWORD}@h2.example.org/x:path"
+            ),
             env: vec![],
         },
-    )
-    .expect("two urls");
-    two_urls.kind = DestinationKind::Generic {
-        url: format!(
-            "rclone::webdav,url=https://h1,url2=https://b:{TWO_URLS_PASSWORD}@h2.example.org/x:path"
-        ),
-        env: vec![],
-    };
+    );
+    let union = legacy(
+        "Union",
+        DestinationKind::Generic {
+            url: format!(
+                "rclone::union,upstreams='https://u1:pw1@h1 https://u2:{UNION_PASSWORD}@h2',user=me@example.com,x=https://u3:{UNION_PASSWORD}@h3/d:path"
+            ),
+            env: vec![],
+        },
+    );
     let generic_kind = kestic_core::generic::secret_kind("B2_ACCOUNT_KEY");
     let fixture =
         |dest: Destination, secrets: Vec<(&str, &str)>, names: Vec<&'static str>| Fixture {
@@ -169,6 +173,7 @@ fn destinations() -> Vec<Fixture> {
         fixture(comma_rest, vec![], vec![]),
         fixture(quote_rest, vec![], vec![]),
         fixture(two_urls, vec![], vec![]),
+        fixture(union, vec![], vec![]),
         fixture(comma_rclone, vec![], vec![]),
         fixture(
             rest,
@@ -249,6 +254,7 @@ fn ac_m6_49_3_no_kind_shows_a_secret() {
                 COMMA_RCLONE_PASSWORD,
                 "Qt31",
                 TWO_URLS_PASSWORD,
+                UNION_PASSWORD,
             ] {
                 assert!(!text.contains(secret), "(a) no secret value: {what}");
             }

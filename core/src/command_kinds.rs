@@ -287,7 +287,11 @@ pub fn redact_url_passwords(text: &str) -> String {
     while let Some(at) = rest.find("://") {
         let (head, tail) = rest.split_at(at + 3);
         out.push_str(head);
-        let end = tail.find('/').unwrap_or(tail.len());
+        let mut end = tail.find('/').unwrap_or(tail.len());
+        // A `/` that belongs to the next `://` must stay with it.
+        if tail[..end].ends_with(':') && tail[end..].starts_with("//") {
+            end -= 1;
+        }
         let (authority, after) = tail.split_at(end);
         let Some((userinfo, host)) = authority.rsplit_once('@') else {
             rest = tail;
