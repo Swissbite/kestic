@@ -482,7 +482,7 @@ Keine Spec-Änderung: FR-34, K2 und [ui/hauptbereiche.md](../ui/hauptbereiche.md
 ### M6-S50 Ergebnisse nennen Snapshots (#107, B17)
 Spec: [ui/hauptbereiche.md](../ui/hauptbereiche.md) §7.8, [ui/nebenseiten.md](../ui/nebenseiten.md) §8.12 und §8.14.
 - **AC-M6-50-1** (FR-18, #107, B17) – *Gegeben* ein Lauf mit Backup und Aufbewahrung, *wenn* das Lauf-Detail gezeigt wird, *dann* (a) nennt es den erstellten Snapshot (kurze ID), (b) nennt es die Snapshots, die `forget` entfernt hat, und (c) zeigt es die Startzeit je Befehl · Test: Integration + GUI-Smoke
-- **AC-M6-50-2** (FR-07, #107, B17) – *Gegeben* die Seite zum Durchsuchen eines Snapshots, *wenn* sie öffnet, *dann* (a) zeigt sie den Kopf aus §8.12 · Test: GUI-Smoke
+- **AC-M6-50-2** (FR-07, #107, B17) – *Gegeben* die Seite zum Durchsuchen eines Snapshots, *wenn* sie öffnet, *dann* (a) zeigt sie den Kopf aus §8.12 (Datum, Grösse, Host, im Expertenmodus zusätzlich Snapshot-ID und Tags), und (b) steht die Dauer zwischen Grösse und Host, sofern restic sie im Snapshot führt · Test: Unit + GUI-Smoke
 - **AC-M6-50-3** (FR-06, #107, B17) – *Gegeben* das Menü eines Snapshots, *wenn* «Snapshot-ID kopieren» gewählt wird, *dann* (a) steht die volle ID in der Zwischenablage · Test: GUI-Smoke
 - **AC-M6-50-4** (FR-49, #107, B17) – *Gegeben* eine Gruppe verwaister Snapshots, *wenn* ihre Überschrift gezeigt wird, *dann* (a) lautet sie «Tag kestic:…» statt «ID …» · Test: GUI-Smoke
 

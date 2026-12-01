@@ -120,8 +120,8 @@ Nur lesen. `FormLayout` mit Abschnitten Quelle, Ziel, Ausschluss-Regeln (alle, i
 
 ### 8.12 Snapshot-Liste und Snapshot-Detail (FR-06, FR-07, FR-10)
 
-- **Liste:** nach Datum gruppiert (Heute, Gestern, Diese Woche, Monat); Zeile: Uhrzeit, «n MB neu», Hinweis «bis auf n Dateien, die Kestic nicht lesen durfte» bzw. «Aufbewahrung nicht ausgeführt». Kontextmenü: «Durchsuchen», «Mit vorherigem vergleichen», P2: «Dauerhaft behalten» (FR-46). Abschnitt «Frühere Snapshots auf ‹Ziel›» nach einem Zielwechsel (§8.8).
-- **Detail = Durchsuchen** (§7.6): Kopf mit Datum, Grösse, Dauer, Host; im Expertenmodus zusätzlich Snapshot-ID und Tags.
+- **Liste:** nach Datum gruppiert (Heute, Gestern, Diese Woche, Monat); Zeile: Uhrzeit, «n MB neu», Hinweis «bis auf n Dateien, die Kestic nicht lesen durfte» bzw. «Aufbewahrung nicht ausgeführt». Kontextmenü: «Durchsuchen», «Mit vorherigem vergleichen» (deaktiviert beim ältesten Snapshot), «Wiederherstellen…», «Snapshot-ID kopieren» (volle ID, AC-M6-50-3), P2: «Dauerhaft behalten» (FR-46). Abschnitt «Frühere Snapshots auf ‹Ziel›» nach einem Zielwechsel (§8.8).
+- **Detail = Durchsuchen** (§7.6): Kopf mit Datum, Grösse, Dauer (nur wenn restic sie im Snapshot führt), Host; im Expertenmodus zusätzlich Snapshot-ID und Tags (AC-M6-50-2).
 - Zustände leer/lädt/offline/Fehler gemäss §6.5.
 
 ### 8.13 Log (Tab im Lauf-Detail, FR-18)
@@ -135,7 +135,7 @@ Monospace, Secrets bereits redacted (ab M6-S12 lesbar aufbereitete Log-Einträge
 Gruppen im Abschnitt «Weitere Snapshots» der Liste «Aus welchem Backup?» (§7.6), über alle Ziele: «Nicht zugeordnet», «Verwaist» und, sobald es welche gibt, «Hier nicht angelegte Backups». Jede Gruppe ist eine Zeile wie ein Backup (Symbol, Name, Anzahl, `›`). Ein Klick öffnet die Snapshot-Liste rechts wie bei einem Backup: Zeilen mit `›`, die zum Durchsuchen führen (gleiche Restore-Regeln wie §7.6), keine eigene Seite und keine Schaltfläche «Durchsuchen» je Zeile. Die Liste hat eine Überschrift je Ziel (nicht zugeordnet) bzw. je Backup-ID (verwaist, hier nicht angelegt); tragen zwei Ziele denselben Namen, nennt die Überschrift zusätzlich den Ort. Zeile: Datum, Host, Pfade, im Expertenmodus Tags, dazu der Hinweis «Von Kestic nicht verwaltet» bzw. «Backup hier nicht angelegt». Die Gruppen haben kein Suchfeld.
 
 - **Nicht zugeordnet:** Snapshots ohne eindeutigen Kestic-Tag (z. B. aus einem früheren Script). P2: «Einem Backup zuordnen…» (FR-44).
-- **Verwaist** ([glossary.md](../glossary.md)): Snapshots mit Tag `kestic:<id>`, deren Backup-ID weder in der Konfiguration noch in einem Metadaten-Snapshot des Ziels vorkommt. Überschrift je Backup: «Backup ohne Beschreibung auf «Ziel»», darunter «n Snapshots · zuletzt ‹Datum› von ‹Host› · ID ‹id›».
+- **Verwaist** ([glossary.md](../glossary.md)): Snapshots mit Tag `kestic:<id>`, deren Backup-ID weder in der Konfiguration noch in einem Metadaten-Snapshot des Ziels vorkommt. Überschrift je Backup: «Backup ohne Beschreibung auf «Ziel»», darunter «n Snapshots · zuletzt ‹Datum› von ‹Host› · Tag kestic:‹id›» (AC-M6-50-4).
 - Leer: «Keine nicht zugeordneten Snapshots» bzw. «Keine verwaisten Backups».
 
 ### 8.15 Formulare in M1 (M1-S13, AC-M1-13-1)
