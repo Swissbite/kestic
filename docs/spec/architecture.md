@@ -249,5 +249,5 @@ Gerüst; Ausarbeitung in M6-S08 (AC-M6-08-1, AC-M6-08-2).
   - Secrets nie in argv, Logs oder Config (NFR-02); neue Passwörter über `--new-password-file` (P37).
   - Heruntergeladenes restic → `SHA256SUMS` + PGP-Signatur über `gpgv` mit eingebettetem Schlüssel und Fingerprint, nur von GitHub, Updates auf demselben Weg (FR-33, «restic-Bereitstellung»).
   - Unbekannter oder geänderter SFTP-Server → Fingerprint bestätigen, geänderter Schlüssel ohne Übersteuern, `~/.ssh/known_hosts` bleibt unverändert («SFTP und Host-Schlüssel»).
-  - Umgebungsvariablen des generischen Formulars → Namen, die Kestics eigene Übergabe überschreiben (`RESTIC_PASSWORD*`, `RESTIC_REPOSITORY*`, `PATH`, `HOME`, `LD_*`), weist `core` ab (AC-M5-03-7).
+  - Umgebungsvariablen des generischen Formulars → Namen, die Kestics eigene Übergabe überschreiben (`RESTIC_PASSWORD*`, `RESTIC_REPOSITORY*`, `RESTIC_KEY_HINT`, `PATH`, `HOME`, `LD_*`), weist `core` ab (AC-M5-03-7).
 - **Offen (M6-S08):** Angreifermodell, Grenzen (Root, physischer Zugriff), Bewertung je Risiko.

@@ -95,10 +95,13 @@ fn read_all(pipe: Option<impl Read + Send + 'static>) -> Option<PipeReader> {
         thread::spawn(move || {
             let mut chunk = [0u8; 8192];
             // Whatever restic wrote before the pipe broke is kept; the exit code decides.
-            while let Ok(n) = out.read(&mut chunk) {
-                if n == 0 {
-                    break;
-                }
+            loop {
+                let n = match out.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => n,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                };
                 shared
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -164,8 +167,6 @@ pub(crate) fn run_step(
         }
     }
     apply_backend_env(&mut cmd, spec, backend).map_err(|e| std::io::Error::other(e.to_string()))?;
-    // Each step names its key itself; no destination variable may choose another one.
-    cmd.env_remove("RESTIC_KEY_HINT");
     // Own process group: the time limit also reaches processes the backend started below restic.
     cmd.process_group(0);
     let _lease = crate::restic_gate::ResticBinaryGate::global().read_for(&spec.restic_binary);
