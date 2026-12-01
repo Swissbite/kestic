@@ -152,6 +152,19 @@ QString form_problems(QQuickItem* page, int& message_count, bool require_form = 
     return problems.join(QStringLiteral("; "));
 }
 
+// The forms of `page` that show their labels above the fields although the window is wide.
+QString narrow_forms(QQuickItem* page) {
+    QList<QQuickItem*> items;
+    collect_visual_descendants(page, items);
+    QStringList narrow;
+    for (QQuickItem* it : std::as_const(items)) {
+        if (is_form(it) && it->isVisible() && it->width() > 0.0 && !it->property("wideMode").toBool()) {
+            narrow << QStringLiteral("«%1» is %2 px wide").arg(it->objectName()).arg(it->width());
+        }
+    }
+    return narrow.join(QStringLiteral(", "));
+}
+
 // What is wrong with the forms of `page`; an empty string when nothing is.
 QString page_problems(QQuickWindow* w, QQuickItem* page, const char* page_name, int& messages) {
     if (page == nullptr) {
@@ -245,6 +258,9 @@ int edit_pages_checks(QQuickWindow* w, const QString&, const QString& out_path) 
     const QString destination
         = function_page_problems(w, "openDestinationDetailById", destination_id_at(w, 0), "destinationDetailPage", messages);
     CHECK(14606, destination.isEmpty(), qPrintable(destination));
+    // (a) At the wide size both forms of the destination keep their labels left of the values.
+    const QString narrow = narrow_forms(lookup(w, "destinationDetailPage"));
+    CHECK(14610, w->width() >= 900 && narrow.isEmpty(), qPrintable(QStringLiteral("window %1 px, narrow forms: %2").arg(w->width()).arg(narrow)));
     const QString wizards = wizard_problems(w, messages);
     CHECK(14608, wizards.isEmpty(), qPrintable(wizards));
     const QString settings = settings_problems(w, messages);
