@@ -262,9 +262,7 @@ pub(super) fn test_edited_connection(
     match check_edited_connection(&check) {
         Ok(EditVerdict::Same { repository_id, .. }) => {
             // Same means: equal to the stored ID, or none was stored yet.
-            if stored_id.is_none() {
-                remember_repository_id(shared, saved, &repository_id);
-            }
+            remember_repository_id(shared, saved, &repository_id);
             test_ok()
         }
         Ok(EditVerdict::Other { found, expected }) => test_failure(
@@ -276,7 +274,8 @@ pub(super) fn test_edited_connection(
 }
 
 /// Stores the repository ID of `dest` when it is still configured with that connection and no
-/// ID is known yet; a known ID is replaced only by creating a new repository in place.
+/// ID is known yet; a known ID is replaced only by creating a new repository in place. For the
+/// same ID only the format version is brought up to date.
 pub(super) fn remember_repository_id(
     shared: &Arc<Mutex<DaemonCore>>,
     dest: &Destination,
@@ -287,8 +286,19 @@ pub(super) fn remember_repository_id(
         .config
         .destination(&dest.id)
         .is_some_and(|current| current.kind == dest.kind);
-    if configured && matches!(guard.history.repository_id(&dest.id), Ok(None)) {
-        store_repository_id(&guard, dest, id);
+    if !configured {
+        return;
+    }
+    match guard.history.repository_id(&dest.id) {
+        Ok(None) => store_repository_id(&guard, dest, id),
+        Ok(Some(known))
+            if known == *id
+                && id.format_version().is_some()
+                && known.format_version() != id.format_version() =>
+        {
+            store_repository_id(&guard, dest, id);
+        }
+        _ => {}
     }
 }
 

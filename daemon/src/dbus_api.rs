@@ -368,6 +368,13 @@ pub struct DestinationSummaryDto {
     /// Next maintenance retry while `maintenance_pending_reason` is `backoff`.
     #[serde(default)]
     pub maintenance_retry_at_unix: Option<i64>,
+    /// The ID of the repository at the destination, as last read; `None` until one was read.
+    #[serde(default)]
+    pub repository_id: Option<String>,
+    /// The format version of that repository (`restic cat config`), only while the destination
+    /// is reachable.
+    #[serde(default)]
+    pub repository_format_version: Option<u8>,
 }
 
 /// Full daemon state snapshot returned by `GetState`.

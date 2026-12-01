@@ -500,6 +500,30 @@ int copy_snapshot_id_checks(QQuickWindow* w, const QString& lang, const QString&
     return 0;
 }
 
+// AC-M6-51-1 (a), (b): the detail page of a destination names the repository ID, and the format
+// version only when the test passes one (a reachable destination).
+int destination_repository_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000);
+    QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, destination_id_at(w, 0)));
+    CHECK(14780, wait_until([&] { return lookup(w, "destinationDetailPage") != nullptr; }, 5000), "no destination detail");
+    settle(w);
+    QQuickItem* line = lookup(w, "destRepositoryLabel");
+    CHECK(14781, line != nullptr && line->isVisible(), "(a) no repository line");
+    const QString text = line->property("text").toString();
+    const QString id = qEnvironmentVariable("KESTIC_SMOKE_REPOSITORY_ID");
+    CHECK(14782, id.size() == 64 && text.contains(id), qPrintable(QStringLiteral("(a) the repository ID: %1").arg(text)));
+    CHECK(14783, text.startsWith(QStringLiteral("Repository ")), qPrintable(QStringLiteral("(a) the line starts with «Repository»: %1").arg(text)));
+    const QString version = qEnvironmentVariable("KESTIC_SMOKE_REPOSITORY_VERSION");
+    const QString marker = lang == QLatin1String("de") ? QStringLiteral("Format-Version") : QStringLiteral("Format version");
+    if (version.isEmpty()) {
+        CHECK(14784, !text.contains(marker), qPrintable(QStringLiteral("(b) a version while unreachable: %1").arg(text)));
+    } else {
+        CHECK(14785, text.endsWith(QStringLiteral("%1 %2").arg(marker, version)),
+              qPrintable(QStringLiteral("(b) the format version: %1").arg(text)));
+    }
+    return shot(w, out_path, 14786);
+}
+
 } // namespace
 
 QString form_problems_in(QQuickItem* root, int& message_count) {
@@ -515,6 +539,7 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
         { "m6-forms-run-detail-snapshots", run_detail_snapshots_checks },
         { "m6-forms-browse-header", browse_header_checks },
         { "m6-forms-copy-snapshot-id", copy_snapshot_id_checks },
+        { "m6-forms-destination-repository", destination_repository_checks },
     };
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {

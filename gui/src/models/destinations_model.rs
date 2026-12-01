@@ -43,6 +43,8 @@ model_row!(DestinationRow {
     last_prune_at_text: String => "lastPruneAtText",
     last_check_at_text: String => "lastCheckAtText",
     maintenance_status_text: String => "maintenanceStatusText",
+    repository_id: String => "repositoryId",
+    repository_format_version: i32 => "repositoryFormatVersion",
 });
 
 #[derive(Default)]
@@ -155,6 +157,8 @@ fn build_destination_row(
             d.maintenance_retry_at_unix,
             now,
         ),
+        repository_id: d.repository_id.clone().unwrap_or_default(),
+        repository_format_version: d.repository_format_version.map_or(0, i32::from),
     }
 }
 
