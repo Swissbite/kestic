@@ -738,13 +738,7 @@ pub fn walk_folder(
     cancel: Option<&CancelHandle>,
     limit_bytes: u64,
 ) -> Result<SnapshotTree, BackupRunError> {
-    let mut args = vec![
-        "ls".to_string(),
-        "--no-lock".to_string(),
-        "--recursive".to_string(),
-        plan.snapshot_id.clone(),
-    ];
-    args.extend(walk_paths(plan, selection));
+    let args = walk_args(plan, selection);
     let mut collector = SnapshotTree::collector(&plan.folder, limit_bytes);
     let res = run_streaming(access, args, cancel, &mut |line| collector.push_line(line))?;
     check_command_succeeded(&res)?;
@@ -753,6 +747,18 @@ pub fn walk_folder(
         tree.add_folders_above(crate::restore::selected_paths(plan, selection).as_deref());
     }
     Ok(tree)
+}
+
+/// The arguments of the `restic ls` that walks what the restore of `plan` writes.
+pub fn walk_args(plan: &RestorePlan, selection: &[String]) -> Vec<String> {
+    let mut args = vec![
+        "ls".to_string(),
+        "--no-lock".to_string(),
+        "--recursive".to_string(),
+        plan.snapshot_id.clone(),
+    ];
+    args.extend(walk_paths(plan, selection));
+    args
 }
 
 /// The paths `restic ls` lists for the walk of `plan`: the selected entries when the plan

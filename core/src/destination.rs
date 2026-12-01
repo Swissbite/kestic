@@ -548,16 +548,24 @@ pub fn remove_destination_secrets(
     BackendCredentials::delete_all(dest, secret_store)
 }
 
+/// The arguments of `restic init`.
+pub(crate) fn init_args() -> Vec<String> {
+    vec!["init".to_string()]
+}
+
+/// The arguments of `restic cat config`, which reads the repository without a lock.
+pub(crate) fn cat_config_args() -> Vec<String> {
+    vec![
+        "cat".to_string(),
+        "--no-lock".to_string(),
+        "config".to_string(),
+    ]
+}
+
 fn mode_subcommand(mode: DestinationSetupMode) -> Vec<String> {
     match mode {
-        DestinationSetupMode::InitNew => vec!["init".to_string()],
-        DestinationSetupMode::ConnectExisting => {
-            vec![
-                "cat".to_string(),
-                "--no-lock".to_string(),
-                "config".to_string(),
-            ]
-        }
+        DestinationSetupMode::InitNew => init_args(),
+        DestinationSetupMode::ConnectExisting => cat_config_args(),
     }
 }
 

@@ -484,6 +484,25 @@ pub fn is_local_pid_alive(pid: u32) -> bool {
     true
 }
 
+/// The arguments of `restic list locks`.
+pub(crate) fn list_locks_args() -> Vec<String> {
+    vec![
+        "list".to_string(),
+        "locks".to_string(),
+        "--no-lock".to_string(),
+    ]
+}
+
+/// The arguments of `restic cat lock <id>`.
+pub(crate) fn cat_lock_args(lock_id: &str) -> Vec<String> {
+    vec![
+        "cat".to_string(),
+        "lock".to_string(),
+        lock_id.to_string(),
+        "--no-lock".to_string(),
+    ]
+}
+
 /// Lists and reads all lock objects currently present in `destination` using `--no-lock`.
 pub fn list_and_inspect_locks(
     destination: &Destination,
@@ -495,11 +514,7 @@ pub fn list_and_inspect_locks(
         &runtime.resolved.binary,
         runtime.kestic_binary,
         destination,
-        vec![
-            "list".to_string(),
-            "locks".to_string(),
-            "--no-lock".to_string(),
-        ],
+        list_locks_args(),
     )
     .with_cache_dir(runtime.cache_dir);
     list_spec.json_output = false;
@@ -522,12 +537,7 @@ pub fn list_and_inspect_locks(
             &runtime.resolved.binary,
             runtime.kestic_binary,
             destination,
-            vec![
-                "cat".to_string(),
-                "lock".to_string(),
-                lock_id.clone(),
-                "--no-lock".to_string(),
-            ],
+            cat_lock_args(&lock_id),
         )
         .with_cache_dir(runtime.cache_dir);
         cat_spec.json_output = false;

@@ -212,6 +212,30 @@ pub fn build_backup_command_spec_with_home(
     ))
 }
 
+/// Builds the [`ResticCommandSpec`] of the test run (`backup --dry-run -vv`) with the
+/// exclude file of the backup, written like the one of a backup.
+pub fn build_backup_dry_run_command_spec(
+    backup: &Backup,
+    destination: &Destination,
+    state_dir: &Path,
+    resolved: &ResolvedRestic,
+    kestic_binary: &Path,
+) -> Result<ResticCommandSpec, BackupRunError> {
+    backup.excludes.validate()?;
+    let home = current_home_dir();
+    let exclude_path = write_exclude_file_with_home(state_dir, backup, home.as_deref())?;
+    let mut spec = build_backup_command_spec_for_exclude_path(
+        backup,
+        destination,
+        resolved,
+        kestic_binary,
+        &exclude_path,
+        true,
+    );
+    spec.low_priority = false;
+    Ok(spec)
+}
+
 /// Builds the [`ResticCommandSpec`] for running a backup.
 pub fn build_backup_command_spec(
     backup: &Backup,
@@ -559,15 +583,20 @@ pub fn build_forget_ids_command_spec(
     if let Some(bad) = ids.iter().find(|id| !is_full_snapshot_id(id)) {
         return Err(ModelError::InvalidBackup(format!("not a full snapshot ID: {bad:?}")).into());
     }
-    let args = std::iter::once("forget".to_string())
-        .chain(ids.iter().cloned())
-        .collect();
+    let args = forget_ids_args(ids);
     Ok(ResticCommandSpec::for_destination(
         &resolved.binary,
         kestic_binary,
         destination,
         args,
     ))
+}
+
+/// The arguments of `restic forget <id…>`.
+pub(crate) fn forget_ids_args(ids: &[String]) -> Vec<String> {
+    std::iter::once("forget".to_string())
+        .chain(ids.iter().cloned())
+        .collect()
 }
 
 /// A full restic snapshot ID: 64 lowercase hex digits.
@@ -933,6 +962,13 @@ fn spec_for(
     spec
 }
 
+/// The arguments of `restic snapshots` with the extra `filter` arguments.
+pub(crate) fn snapshots_args(filter: &[String]) -> Vec<String> {
+    let mut args = vec!["snapshots".to_string(), "--no-lock".to_string()];
+    args.extend(filter.iter().cloned());
+    args
+}
+
 /// A call cancelled before restic started (e.g. while the destination was checked) starts no
 /// process.
 fn refuse_if_cancelled(cancel: Option<&CancelHandle>) -> Result<(), BackupRunError> {
@@ -1040,9 +1076,7 @@ fn run_snapshots_listing(
         },
     )?;
 
-    let mut args = vec!["snapshots".to_string(), "--no-lock".to_string()];
-    args.extend(filter.iter().cloned());
-    let spec = spec_for(access, args, Priority::Normal);
+    let spec = spec_for(access, snapshots_args(filter), Priority::Normal);
 
     let res = run_restic(
         &spec,

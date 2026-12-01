@@ -1,0 +1,209 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! M6-S49a: the text «Befehl anzeigen» shows for every kind of restic call
+//! (`AC-M6-49-3`, and the sites built in S49a for `AC-M6-49-1`).
+
+mod common;
+
+use common::ResticRig;
+use kestic_core::backend_credentials::{
+    SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
+};
+use kestic_core::command_kinds::{CommandContext, CommandKind, show_command};
+use kestic_core::generic::EnvVar;
+use kestic_core::model::{Backup, Destination, DestinationKind, Source};
+use kestic_core::secrets::{SecretStore, SecretValue};
+use tempfile::TempDir;
+use time::macros::datetime;
+
+const REST_PASSWORD: &str = "rest-pw-Zq81xK";
+const S3_ACCESS: &str = "AKIAS49ACCESSKEY";
+const S3_SECRET: &str = "s3-secret-Vb27mQ";
+const GENERIC_SECRET: &str = "generic-secret-Lm93tR";
+const REPO_PASSWORD: &str = "repo-pw-Hd55wN";
+
+struct Fixture {
+    dest: Destination,
+    secrets: Vec<(String, String)>,
+    names: Vec<&'static str>,
+}
+
+fn destinations() -> Vec<Fixture> {
+    let rest = Destination::new(
+        "Rest",
+        DestinationKind::Rest {
+            url: "https://rest.example.org:8000/repo".into(),
+            username: Some("alice".into()),
+        },
+    )
+    .expect("rest");
+    let s3 = Destination::new(
+        "S3",
+        DestinationKind::S3 {
+            endpoint: "https://s3.example.org".into(),
+            bucket: "bucket".into(),
+            path: None,
+            region: None,
+        },
+    )
+    .expect("s3");
+    let generic = Destination::new(
+        "Generic",
+        DestinationKind::Generic {
+            url: "b2:bucket:repo".into(),
+            env: vec![EnvVar {
+                name: "B2_ACCOUNT_KEY".into(),
+                secret: true,
+                value: None,
+            }],
+        },
+    )
+    .expect("generic");
+    let generic_kind = kestic_core::generic::secret_kind("B2_ACCOUNT_KEY");
+    let fixture =
+        |dest: Destination, secrets: Vec<(&str, &str)>, names: Vec<&'static str>| Fixture {
+            dest,
+            secrets: secrets
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            names,
+        };
+    vec![
+        fixture(
+            rest,
+            vec![(SECRET_KIND_REST, REST_PASSWORD)],
+            vec!["RESTIC_REST_PASSWORD"],
+        ),
+        fixture(
+            s3,
+            vec![
+                (SECRET_KIND_S3_ACCESS_KEY, S3_ACCESS),
+                (SECRET_KIND_S3_SECRET_KEY, S3_SECRET),
+            ],
+            vec!["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"],
+        ),
+        fixture(
+            generic,
+            vec![(generic_kind.as_str(), GENERIC_SECRET)],
+            vec!["B2_ACCOUNT_KEY"],
+        ),
+    ]
+}
+
+/// AC-M6-49-3: no kind of call shows a password or a credential; the variables of a backend
+/// appear by name, and the repository password comes from `kestic secret get <id>`.
+#[test]
+fn ac_m6_49_3_no_kind_shows_a_secret() {
+    let (_label, restic_bin) = common::restic_test_binaries()
+        .into_iter()
+        .next()
+        .expect("restic binary");
+    let dir = TempDir::new().expect("tempdir");
+    let rig = ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 12:00:00 UTC));
+    let source = TempDir::new().expect("source");
+    for Fixture {
+        dest,
+        secrets,
+        names,
+    } in destinations()
+    {
+        rig.store
+            .set_secret(
+                dest.id.as_str(),
+                "repo",
+                &SecretValue::from_str_secret(REPO_PASSWORD),
+            )
+            .expect("repo password");
+        for (kind, value) in &secrets {
+            rig.store
+                .set_secret(
+                    dest.id.as_str(),
+                    kind.as_str(),
+                    &SecretValue::from_str_secret(value),
+                )
+                .expect("backend secret");
+        }
+        let backup =
+            Backup::new("S49", Source::folder(source.path()), dest.id.clone()).expect("backup");
+        let ctx = CommandContext {
+            destination: &dest,
+            backup: Some(&backup),
+            resolved: &rig.resolved,
+            kestic_binary: &rig.helper,
+            state_dir: &dir.path().join("state"),
+        };
+        for kind in CommandKind::ALL {
+            let text = show_command(kind, &ctx).expect("text");
+            let what = format!("{} / {}: {text}", dest.name, kind.name());
+            for secret in [
+                REPO_PASSWORD,
+                REST_PASSWORD,
+                S3_ACCESS,
+                S3_SECRET,
+                GENERIC_SECRET,
+            ] {
+                assert!(!text.contains(secret), "(a) no secret value: {what}");
+            }
+            if kind == CommandKind::Version {
+                continue;
+            }
+            assert!(
+                text.contains(&format!("kestic secret get {}", dest.id)),
+                "(b) password from the helper: {what}"
+            );
+            for name in &names {
+                assert!(
+                    text.contains(name),
+                    "(c) the variable {name} appears by name: {what}"
+                );
+                assert!(
+                    text.contains(&format!("{name}=\"$(")),
+                    "(d) the variable {name} gets its value from the helper: {what}"
+                );
+            }
+        }
+    }
+}
+
+/// AC-M6-49-1: the sites built in S49a show the call as it runs — the backup's forget plan and
+/// removal, and the check of a destination.
+#[test]
+fn ac_m6_49_1_retention_and_destination_sites_show_the_call() {
+    let (_label, restic_bin) = common::restic_test_binaries()
+        .into_iter()
+        .next()
+        .expect("restic binary");
+    let dir = TempDir::new().expect("tempdir");
+    let rig = ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 12:00:00 UTC));
+    let (dest, _pw) = rig.local_repo("Local", &dir.path().join("repo"));
+    let source = TempDir::new().expect("source");
+    let backup =
+        Backup::new("S49", Source::folder(source.path()), dest.id.clone()).expect("backup");
+    let ctx = CommandContext {
+        destination: &dest,
+        backup: Some(&backup),
+        resolved: &rig.resolved,
+        kestic_binary: &rig.helper,
+        state_dir: &dir.path().join("state"),
+    };
+    let plan = show_command(CommandKind::ForgetPlan, &ctx).expect("plan");
+    assert!(plan.contains(" forget "), "(a) forget plan: {plan}");
+    assert!(plan.contains("--dry-run"), "(b) plan is a dry run: {plan}");
+    let remove = show_command(CommandKind::ForgetSnapshots, &ctx).expect("remove");
+    assert!(remove.contains(" forget "), "(c) removal forgets: {remove}");
+    assert!(
+        remove.contains("<snapshot-id>"),
+        "(d) removal names the snapshots: {remove}"
+    );
+    assert!(
+        !remove.contains("--dry-run"),
+        "(e) removal is not a dry run: {remove}"
+    );
+    let check = show_command(CommandKind::CatConfig, &ctx).expect("cat config");
+    assert!(
+        check.contains(" cat --no-lock config"),
+        "(f) destination check: {check}"
+    );
+}

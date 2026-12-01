@@ -75,6 +75,17 @@ Kirigami.ScrollablePage {
             onTriggered: if (currentData) rootWindow.openUpdatePasswordDialog(destinationId, currentData.name)
         },
         Kirigami.Action {
+            objectName: "destShowCommandAction"
+            icon.name: "utilities-terminal"
+            text: Texts.label("show_command")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: currentData !== null
+            onTriggered: if (currentData) rootWindow.openShowCommandDialog(
+                appBackend.getCommandText("cat_config", "", destinationId),
+                currentData.name
+            )
+        },
+        Kirigami.Action {
             objectName: "destRemoveAction"
             icon.name: "list-remove"
             text: i18n("Remove Destination…")

@@ -100,6 +100,25 @@ void run_transparent_command_scene(
         QStringLiteral("(a) getBackupTransparentCommand took %1 ms in the main thread").arg(ms));
     SMOKE_CHECK("M6", 12170, command.contains(QStringLiteral("restic-wrapper.sh")),
         QStringLiteral("the command names the configured restic: %1").arg(command));
+    SMOKE_CHECK("M6", 12900, command.contains(QStringLiteral(" forget ")),
+        QStringLiteral("(b) the backup's commands include the retention forget: %1").arg(command));
+    SMOKE_CHECK("M6", 12901, !command.contains(QStringLiteral("RESTIC_REST_PASSWORD=\"secret")),
+        QStringLiteral("(c) no secret value in the commands: %1").arg(command));
+    const auto text_of = [&](const QString& kind, const QString& backup, const QString& dest) {
+        QString text;
+        QMetaObject::invokeMethod(backend, "getCommandText", Q_RETURN_ARG(QString, text),
+            Q_ARG(QString, kind), Q_ARG(QString, backup), Q_ARG(QString, dest));
+        return text;
+    };
+    const QString plan = text_of(QStringLiteral("forget_plan"), bid, QString());
+    SMOKE_CHECK("M6", 12902, plan.contains(QStringLiteral("--dry-run")),
+        QStringLiteral("(d) the retention preview shows the forget plan: %1").arg(plan));
+    const QString dest_id = destination_id_at(window, 0);
+    const QString check = text_of(QStringLiteral("cat_config"), QString(), dest_id);
+    SMOKE_CHECK("M6", 12903, check.contains(QStringLiteral(" cat --no-lock config")),
+        QStringLiteral("(e) the destination shows its check: %1").arg(check));
+    SMOKE_CHECK("M6", 12904, text_of(QStringLiteral("nonsense"), bid, QString()).isEmpty(),
+        "(f) an unknown kind shows nothing");
     smoke_finish("M6", warnings.get(), window, out_path);
 }
 
