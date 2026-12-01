@@ -14,7 +14,7 @@ use common::run_isolated_test;
 use kestic_core::model::{RunConditions, RunStatus};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use time::macros::datetime;
 
@@ -47,13 +47,14 @@ fn no_conditions() -> RunConditions {
 
 /// The destinations «NAS» and «Spare» (no backups, so it can be removed) and the backups «Home»
 /// (run once, so that History holds a run) and «Photos» on «NAS».
-fn rig_with_backups(root: &Path) -> Rig {
+fn rig_with_backups(root: &Path, one_file_system: bool) -> (Rig, PathBuf) {
     let r = start(root);
     let dest = r.rig.add_destination("NAS", |_| {});
     let home = r.rig.add_backup_to(&dest, "Home", |b| {
         b.run_conditions = no_conditions();
+        b.excludes.one_file_system = one_file_system;
     });
-    let src = root.join("src-Home");
+    let src = home.source.path.clone();
     for i in 1..=6 {
         fs::write(src.join(format!("file-{i}.txt")), "kestic").expect("write source file");
     }
@@ -79,10 +80,10 @@ fn rig_with_backups(root: &Path) -> Rig {
                     .is_some_and(|run| run.status == RunStatus::Ok)
         },
     );
-    r
+    (r, src)
 }
 
-fn smoke(root: &Path, scene: &str, layout: &str, lang: &str) {
+fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, env: &[(&str, &str)]) {
     let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
     let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
     kestic_test_support::gui::SmokeContext {
@@ -96,7 +97,7 @@ fn smoke(root: &Path, scene: &str, layout: &str, lang: &str) {
         lang,
         &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
         &[],
-        &[],
+        env,
     );
 }
 
@@ -104,9 +105,16 @@ const WIDE_EN_DE: &[(&str, &str)] = &[("wide", "en"), ("wide", "de")];
 
 /// Runs `scene` against [`rig_with_backups`] for every pair of `runs`.
 fn scene_with_backups(root: &Path, scene: &str, runs: &[(&str, &str)]) {
-    let r = rig_with_backups(root);
+    let (r, source) = rig_with_backups(root, true);
+    let source = source.to_string_lossy().into_owned();
     for (layout, lang) in runs {
-        smoke(root, scene, layout, lang);
+        smoke(
+            root,
+            scene,
+            layout,
+            lang,
+            &[("KESTIC_SMOKE_SOURCE", source.as_str())],
+        );
     }
     r.rig.daemon.stop();
 }
@@ -119,7 +127,7 @@ fn ac_m6_47_1_checkbox_and_path_test_notice() {
         "ac_m6_47_1_checkbox_and_path_test_notice",
         "KESTIC_M6_47_1_INNER",
         |root| {
-            let r = rig_with_backups(root);
+            let (r, _) = rig_with_backups(root, false);
             // The path test belongs to the expert part of the page.
             r.rig
                 .daemon
@@ -127,7 +135,7 @@ fn ac_m6_47_1_checkbox_and_path_test_notice() {
                 .set_expert_mode(true)
                 .expect("SetExpertMode");
             for (layout, lang) in WIDE_EN_DE {
-                smoke(root, "m6-forms-one-file-system", layout, lang);
+                smoke(root, "m6-forms-one-file-system", layout, lang, &[]);
             }
             r.rig.daemon.stop();
         },
