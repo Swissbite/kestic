@@ -25,6 +25,8 @@ const URL_PASSWORD: &str = "pw-Url77";
 const RCLONE_PASSWORD: &str = "pw-Rc88";
 const COMMA_REST_PASSWORD: &str = "pw,Cm42";
 const COMMA_RCLONE_PASSWORD: &str = "pw,Rq17";
+const QUOTE_REST_PASSWORD: &str = "pw'Qt31";
+const TWO_URLS_PASSWORD: &str = "pw-Tw55";
 const PLAIN_VALUE: &str = "plain-k3y";
 const REPO_PASSWORD: &str = "repo-pw-Hd55wN";
 
@@ -125,6 +127,32 @@ fn destinations() -> Vec<Fixture> {
         ),
         env: vec![],
     };
+    let mut quote_rest = Destination::new(
+        "QuoteRest",
+        DestinationKind::Rest {
+            url: "https://rest.example.org:8000/repo".into(),
+            username: None,
+        },
+    )
+    .expect("quote rest");
+    quote_rest.kind = DestinationKind::Rest {
+        url: format!("https://alice:{QUOTE_REST_PASSWORD}@rest.example.org:8000/repo"),
+        username: None,
+    };
+    let mut two_urls = Destination::new(
+        "TwoUrls",
+        DestinationKind::Generic {
+            url: "b2:bucket:repo".into(),
+            env: vec![],
+        },
+    )
+    .expect("two urls");
+    two_urls.kind = DestinationKind::Generic {
+        url: format!(
+            "rclone::webdav,url=https://h1,url2=https://b:{TWO_URLS_PASSWORD}@h2.example.org/x:path"
+        ),
+        env: vec![],
+    };
     let generic_kind = kestic_core::generic::secret_kind("B2_ACCOUNT_KEY");
     let fixture =
         |dest: Destination, secrets: Vec<(&str, &str)>, names: Vec<&'static str>| Fixture {
@@ -139,6 +167,8 @@ fn destinations() -> Vec<Fixture> {
         fixture(rest_login, vec![], vec![]),
         fixture(rclone, vec![], vec![]),
         fixture(comma_rest, vec![], vec![]),
+        fixture(quote_rest, vec![], vec![]),
+        fixture(two_urls, vec![], vec![]),
         fixture(comma_rclone, vec![], vec![]),
         fixture(
             rest,
@@ -217,6 +247,8 @@ fn ac_m6_49_3_no_kind_shows_a_secret() {
                 PLAIN_VALUE,
                 COMMA_REST_PASSWORD,
                 COMMA_RCLONE_PASSWORD,
+                "Qt31",
+                TWO_URLS_PASSWORD,
             ] {
                 assert!(!text.contains(secret), "(a) no secret value: {what}");
             }

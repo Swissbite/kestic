@@ -277,26 +277,29 @@ pub const PASSWORD_PLACEHOLDER: &str = "<password>";
 const PLAIN_SETTINGS: [&str; 2] = ["RESTIC_REST_USERNAME", "AWS_DEFAULT_REGION"];
 
 /// `text` with the password of every `scheme://user:password@host` replaced.
+///
+/// The part before the host runs to the next `/`, and the last `@` in it ends the user info: a
+/// password may hold `,`, quotes and further `@`. An address without a path followed by an option
+/// holding an `@` loses its host in the shown text; that errs on the safe side.
 pub fn redact_url_passwords(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find("://") {
         let (head, tail) = rest.split_at(at + 3);
         out.push_str(head);
-        let end = tail.find(['/', '\'', '"', ' ']).unwrap_or(tail.len());
+        let end = tail.find('/').unwrap_or(tail.len());
         let (authority, after) = tail.split_at(end);
-        match authority.rsplit_once('@') {
-            Some((userinfo, host)) => {
-                let user = userinfo.split_once(':').map_or(userinfo, |(user, _)| user);
-                let colon = if userinfo.contains(':') {
-                    format!(":{PASSWORD_PLACEHOLDER}")
-                } else {
-                    String::new()
-                };
-                out.push_str(&format!("{user}{colon}@{host}"));
-            }
-            None => out.push_str(authority),
+        let Some((userinfo, host)) = authority.rsplit_once('@') else {
+            rest = tail;
+            continue;
+        };
+        out.push_str(userinfo.split_once(':').map_or(userinfo, |(user, _)| user));
+        if userinfo.contains(':') {
+            out.push(':');
+            out.push_str(PASSWORD_PLACEHOLDER);
         }
+        out.push('@');
+        out.push_str(host);
         rest = after;
     }
     out.push_str(rest);
