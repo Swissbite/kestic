@@ -44,6 +44,11 @@ pub trait MountInspector: Send + Sync {
     }
 }
 
+/// Reads a mountinfo file; a mount point that is not UTF-8 does not make the whole file unreadable.
+pub fn read_mountinfo_lossy(path: &Path) -> std::io::Result<String> {
+    Ok(String::from_utf8_lossy(&fs::read(path)?).into_owned())
+}
+
 /// Whether `path` is a readable directory without entries.
 fn dir_is_empty(path: &Path) -> bool {
     path.is_dir() && fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
@@ -56,7 +61,7 @@ pub struct SystemMountInspector;
 
 impl MountInspector for SystemMountInspector {
     fn read_mountinfo(&self) -> std::io::Result<String> {
-        fs::read_to_string("/proc/self/mountinfo")
+        read_mountinfo_lossy(Path::new("/proc/self/mountinfo"))
     }
 
     fn fs_uuid_for_device(
@@ -275,7 +280,8 @@ pub fn mounts_below_source(
     mountinfo: &str,
     one_file_system: bool,
 ) -> Vec<SourceMount> {
-    let source = normalize_lexical_path(source);
+    // The kernel lists real paths, so a source behind a symlink is resolved first.
+    let source = fs::canonicalize(source).unwrap_or_else(|_| normalize_lexical_path(source));
     let mut points: Vec<PathBuf> = parse_mountinfo(mountinfo)
         .into_iter()
         .map(|entry| normalize_lexical_path(&entry.mount_point))

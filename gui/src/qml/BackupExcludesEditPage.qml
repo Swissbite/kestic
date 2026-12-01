@@ -152,7 +152,8 @@ EditorPage {
         var names = {
             marker_files: i18n("marker files"),
             exclude_caches: i18n("cache folders (CACHEDIR.TAG)"),
-            size_limit: i18n("the size limit")
+            size_limit: i18n("the size limit"),
+            other_file_systems: i18n("other file systems")
         };
         var list = (formState.unchecked_by_path_test || []).map(function(key) { return names[key]; });
         return list.length === 0 ? "" : i18n("Not checked by this test: %1.", list.join(", "));

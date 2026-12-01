@@ -306,8 +306,8 @@ int one_file_system_checks(QQuickWindow* w, const QString& lang, const QString& 
     wait_until([&] { return child_item(w, "testPathResultBanner") != nullptr && child_item(w, "testPathResultBanner")->isVisible(); }, 10000);
     QQuickItem* banner = child_item(w, "testPathResultBanner");
     CHECK(14710, banner != nullptr && banner->isVisible(), "(a) the path test shows no result");
-    CHECK(14711, text_has(banner, "Not checked by this test: cache folders (CACHEDIR.TAG).",
-                      "Dieser Test pr\u00fcft nicht: Cache-Ordner (CACHEDIR.TAG).", lang),
+    CHECK(14711, text_has(banner, "Not checked by this test: cache folders (CACHEDIR.TAG), other file systems.",
+                      "Dieser Test pr\u00fcft nicht: Cache-Ordner (CACHEDIR.TAG), andere Dateisysteme.", lang),
         qPrintable(QStringLiteral("the result does not name the cache folders: %1").arg(banner ? banner->property("text").toString() : QString())));
     // The notice is the last line of the page; scroll so that the screenshot shows it.
     QQuickItem* flick = banner;

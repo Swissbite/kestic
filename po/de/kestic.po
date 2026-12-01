@@ -5273,6 +5273,10 @@ msgid "the size limit"
 msgstr "die Grössenregel"
 
 #: gui/src/qml/BackupExcludesEditPage.qml
+msgid "other file systems"
+msgstr "andere Dateisysteme"
+
+#: gui/src/qml/BackupExcludesEditPage.qml
 msgid "Not checked by this test: %1."
 msgstr "Dieser Test prüft nicht: %1."
 

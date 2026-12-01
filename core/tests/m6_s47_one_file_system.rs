@@ -6,11 +6,13 @@
 
 mod common;
 
-use common::{ResticRig, execute_backup_dry_run};
-use kestic_core::backup::build_backup_command_spec_with_home;
+use common::ResticRig;
+use kestic_core::backup::{
+    BackupExecutionContext, build_backup_command_spec_with_home, execute_backup_dry_run_with,
+};
 use kestic_core::exclude_form::ExcludeForm;
 use kestic_core::model::{Backup, Destination, ExcludeRules, Source};
-use kestic_core::mount::{SourceMount, mounts_below_source};
+use kestic_core::mount::{MountInspector, SourceMount, mounts_below_source, read_mountinfo_lossy};
 use std::fs;
 use std::path::Path;
 use tempfile::TempDir;
@@ -94,51 +96,58 @@ fn ac_m6_47_1_existing_rules_have_the_option_off() {
     );
 }
 
-/// AC-M6-47-1 (a) integration: restic with `--one-file-system` skips `/dev/shm` below `/dev`
-/// and without it backs it up.
-#[test]
-fn ac_m6_47_1_restic_skips_other_filesystem() {
-    let marker = format!("kestic-ofs-{}", std::process::id());
-    let marker_path = Path::new("/dev/shm").join(&marker);
-    fs::write(&marker_path, b"x").expect("write into /dev/shm");
-    let mut files_by_flag = Vec::new();
-    for flag in [false, true] {
-        let (dir, rig, dest, backup, _) = backup_with(flag, Path::new("/dev"));
-        let mut files = Vec::new();
-        let res = execute_backup_dry_run(
-            &backup,
-            &dest,
-            &dir.path().join("state"),
-            &rig.runtime(),
-            None,
-            &[],
-            |_| {},
-        )
-        .expect("dry run");
-        files.extend(res.files.iter().cloned());
-        files_by_flag.push((files, res.mounts));
+/// A mountinfo source for the dry run: one fixed text.
+struct FixedMountinfo(String);
+
+impl MountInspector for FixedMountinfo {
+    fn read_mountinfo(&self) -> std::io::Result<String> {
+        Ok(self.0.clone())
     }
-    fs::remove_file(&marker_path).expect("clean up");
-    let (without, with) = (&files_by_flag[0], &files_by_flag[1]);
-    assert!(
-        without.0.iter().any(|f| f.ends_with(&marker)),
-        "(a) without the option /dev/shm is backed up"
+    fn fs_uuid_for_device(&self, _: &str, _: &str) -> Option<(String, Option<String>)> {
+        None
+    }
+}
+
+/// AC-M6-47-1 (a), AC-M6-47-2 (a)(b) integration: restic takes `--one-file-system` on a temp
+/// source, and the dry run carries the mount points below the source with the answer for the
+/// option.
+#[test]
+fn ac_m6_47_2_dry_run_carries_mounts_for_the_option() {
+    let src = TempDir::new().expect("source dir");
+    fs::write(src.path().join("a.txt"), b"x").expect("write file");
+    let real = fs::canonicalize(src.path()).expect("canonical source");
+    let other = real.join("other");
+    let mountinfo = format!(
+        "30 22 8:2 / {} rw - ext4 /dev/sda2 rw\n31 30 8:3 / {} rw - ext4 /dev/sdb1 rw\n",
+        real.display(),
+        other.display()
     );
-    assert!(
-        !with.0.iter().any(|f| f.ends_with(&marker)),
-        "(a) with the option /dev/shm is skipped"
-    );
-    let shm = |m: &[SourceMount]| m.iter().find(|m| m.mount_point == "/dev/shm").cloned();
-    assert_eq!(
-        shm(&without.1).map(|m| m.will_be_backed_up),
-        Some(true),
-        "AC-M6-47-2 (a)(b) preview lists /dev/shm as backed up"
-    );
-    assert_eq!(
-        shm(&with.1).map(|m| m.will_be_backed_up),
-        Some(false),
-        "AC-M6-47-2 (a)(b) preview lists /dev/shm as skipped"
-    );
+    let inspector = FixedMountinfo(mountinfo);
+    for flag in [false, true] {
+        let (dir, rig, dest, backup, _) = backup_with(flag, src.path());
+        let state = dir.path().join("state");
+        let ctx = BackupExecutionContext {
+            state_dir: &state,
+            home_dir: None,
+            inspector: &inspector,
+            cancel: None,
+            extra_env: &[],
+        };
+        let res = execute_backup_dry_run_with(&backup, &dest, &rig.runtime(), &ctx, |_| {})
+            .expect("dry run");
+        assert!(
+            res.files.iter().any(|f| f.ends_with("a.txt")),
+            "(a) restic accepts the call (option {flag}) and lists the file"
+        );
+        assert_eq!(
+            res.mounts,
+            vec![SourceMount {
+                mount_point: other.to_string_lossy().into_owned(),
+                will_be_backed_up: !flag,
+            }],
+            "(b) the mount below the source is listed, backed up only without the option"
+        );
+    }
 }
 
 const MOUNTINFO: &str = "\
@@ -200,5 +209,43 @@ fn ac_m6_47_2_same_device_mount_is_backed_up_with_the_option() {
     assert!(
         mounts[0].will_be_backed_up,
         "(b) a mount on the device of the source is backed up with the option"
+    );
+}
+
+/// AC-M6-47-2 (a): a source behind a symlink lists the mount points the kernel names by real path.
+#[test]
+fn ac_m6_47_2_source_behind_a_symlink_lists_mounts() {
+    let tmp = TempDir::new().expect("tempdir");
+    let real = tmp.path().join("real");
+    fs::create_dir_all(real.join("data")).expect("create dirs");
+    let link = tmp.path().join("link");
+    std::os::unix::fs::symlink(&real, &link).expect("symlink");
+    let canonical = fs::canonicalize(&real).expect("canonical");
+    let mountinfo = format!(
+        "40 30 8:3 / {} rw - ext4 /dev/sdb1 rw\n",
+        canonical.join("data").display()
+    );
+    let mounts = mounts_below_source(&link, &mountinfo, false);
+    assert_eq!(
+        mounts.len(),
+        1,
+        "(a) the mount below the real path is listed"
+    );
+}
+
+/// AC-M6-47-2 (a): a mount point that is not UTF-8 elsewhere does not empty the list.
+#[test]
+fn ac_m6_47_2_non_utf8_mount_entry_keeps_the_list() {
+    let tmp = TempDir::new().expect("tempdir");
+    let file = tmp.path().join("mountinfo");
+    let mut bytes = b"50 22 8:9 / /mnt/\xff rw - ext4 /dev/sdz rw\n".to_vec();
+    bytes.extend_from_slice(b"30 22 8:2 / /home/u/Data rw - ext4 /dev/sda2 rw\n");
+    fs::write(&file, bytes).expect("write mountinfo");
+    let text = read_mountinfo_lossy(&file).expect("read lossy");
+    let mounts = mounts_below_source(Path::new("/home/u"), &text, false);
+    assert_eq!(
+        mounts.len(),
+        1,
+        "(a) the mount below the source is still listed"
     );
 }

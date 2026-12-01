@@ -75,6 +75,7 @@ pub enum UncheckedOption {
     MarkerFiles,
     ExcludeCaches,
     SizeLimit,
+    OtherFileSystems,
 }
 
 /// The options set in `rules` that «Test path» does not evaluate: it matches the path against
@@ -93,6 +94,9 @@ pub fn options_not_checked_by_path_test(rules: &ExcludeRules) -> Vec<UncheckedOp
         .is_some_and(|size| !size.trim().is_empty())
     {
         options.push(UncheckedOption::SizeLimit);
+    }
+    if rules.one_file_system {
+        options.push(UncheckedOption::OtherFileSystems);
     }
     options
 }

@@ -162,6 +162,7 @@ fn ac_m6_47_3_path_test_names_unchecked_options() {
         exclude_if_present: vec![".nobackup".to_string()],
         exclude_caches: true,
         exclude_larger_than: Some("2G".to_string()),
+        one_file_system: true,
         ..ExcludeRules::default()
     };
     assert_eq!(
@@ -169,9 +170,10 @@ fn ac_m6_47_3_path_test_names_unchecked_options() {
         vec![
             UncheckedOption::MarkerFiles,
             UncheckedOption::ExcludeCaches,
-            UncheckedOption::SizeLimit
+            UncheckedOption::SizeLimit,
+            UncheckedOption::OtherFileSystems
         ],
-        "(a) marker files, caches and size rule"
+        "(a) marker files, caches, size rule and other file systems"
     );
     let only_caches = ExcludeRules {
         exclude_caches: true,
@@ -187,7 +189,7 @@ fn ac_m6_47_3_path_test_names_unchecked_options() {
         form.state(&ExcludeRules::default())
             .unchecked_by_path_test
             .len(),
-        3,
+        4,
         "(a) the editor state carries them"
     );
 }
