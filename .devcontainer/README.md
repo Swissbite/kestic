@@ -485,7 +485,7 @@ KESTIC_AGENT_NAME=kestic-agent-2 KESTIC_AGENT_BACKEND=antigravity \
   (blocking unrelated Google storage/consumer domains), `altScreenMode=never` for
   tmux scrollback, `artifactReviewPolicy=always-proceed`, and
   `PreInvocation`/`Stop` hooks for turn/idle tracking. Put runtime overrides
-  (`KESTIC_AGENT_BACKEND`, `KESTIC_AGENT_MODEL`, `KESTIC_AGENT_EFFORT`) into
+  (`KESTIC_AGENT_BACKEND`, `KESTIC_AGENT_MODEL`, `KESTIC_AGENT_EFFORT`, `KESTIC_AGENT_COMPACT_WINDOW`) into
   `~/.config/kestic-agent/watch-<name>.env` so watcher resumes keep them.
 - **Additional agents (e.g. Codex CLI):** add a new backend directory following
   [agents/README.md](agents/README.md).

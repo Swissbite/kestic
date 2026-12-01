@@ -33,7 +33,8 @@
 # instance. KESTIC_AGENT_BACKEND (default claude, or `backend=` in agent.conf)
 # selects the agent variation under KESTIC_AGENT_BACKENDS_DIR (default
 # .devcontainer/agents). Optional runtime overrides: KESTIC_AGENT_MODEL,
-# KESTIC_AGENT_EFFORT, KESTIC_AGENT_REMOTE_CONTROL (0 to disable).
+# KESTIC_AGENT_EFFORT, KESTIC_AGENT_COMPACT_WINDOW (context tokens before
+# compaction, Claude only), KESTIC_AGENT_REMOTE_CONTROL (0 to disable).
 #
 # Nothing from the host reaches the container except the image, a GitHub App
 # installation token (written through stdin, renewed every 40 minutes; the
@@ -132,6 +133,9 @@ exec_env_args() {
     fi
     if [[ -n "${KESTIC_AGENT_EFFORT:-}" ]]; then
         EXEC_ENV_ARGS+=(--env "KESTIC_AGENT_EFFORT=$KESTIC_AGENT_EFFORT")
+    fi
+    if [[ -n "${KESTIC_AGENT_COMPACT_WINDOW:-}" ]]; then
+        EXEC_ENV_ARGS+=(--env "KESTIC_AGENT_COMPACT_WINDOW=$KESTIC_AGENT_COMPACT_WINDOW")
     fi
     if [[ -n "${KESTIC_AGENT_REMOTE_CONTROL:-}" ]]; then
         EXEC_ENV_ARGS+=(--env "KESTIC_AGENT_REMOTE_CONTROL=$KESTIC_AGENT_REMOTE_CONTROL")
