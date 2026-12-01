@@ -792,7 +792,7 @@ impl Destination {
             }
             DestinationKind::Generic { url, env } => {
                 crate::generic::validate_url(url)?;
-                crate::generic::validate_env(env)?;
+                crate::generic::validate_saved_env(env)?;
             }
         }
         if self.secrets.repo_password_ref.trim().is_empty() {
@@ -805,7 +805,8 @@ impl Destination {
     }
 
     /// [`Self::validate`] plus the rules for a destination that is entered, added or changed: a
-    /// REST address without a user name or password and an SFTP path without `..` folders.
+    /// REST address without a user name or password, an SFTP path without `..` folders and no
+    /// reserved name among the variables of a generic destination.
     /// Loading a config checks only [`Self::validate`], so destinations saved before these rules
     /// keep loading.
     pub fn validate_input(&self) -> Result<(), ModelError> {
@@ -813,6 +814,7 @@ impl Destination {
         match &self.kind {
             DestinationKind::Rest { url, .. } => refuse_rest_login(url)?,
             DestinationKind::Sftp { path, .. } => crate::sftp::refuse_parent_segments(path)?,
+            DestinationKind::Generic { env, .. } => crate::generic::validate_env(env)?,
             _ => {}
         }
         Ok(())

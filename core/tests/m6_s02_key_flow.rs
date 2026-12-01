@@ -874,6 +874,47 @@ fn ac_m6_02_9_destination_key_hint_never_reaches_restic() {
     }
 }
 
+/// AC-M6-02-9: a generic destination saved with a `RESTIC_KEY_HINT` variable (a) still loads
+/// with the variable as saved, and (b) is refused when it is entered or changed again.
+#[test]
+fn ac_m6_02_9_saved_key_hint_variable_still_loads() {
+    let raw = r#"
+config_version = 4
+
+[[destinations]]
+id = "genhint2"
+name = "Generic"
+
+[destinations.kind]
+kind = "generic"
+url = "b2:bucket:laptop"
+
+[[destinations.kind.env]]
+name = "RESTIC_KEY_HINT"
+secret = false
+value = "0123"
+
+[destinations.secrets]
+repo_password_ref = "kestic:dest:genhint2:repo"
+"#;
+    let config = kestic_core::config::parse_config_str(raw).expect("(a) the config loads");
+    let dest = config
+        .destinations
+        .first()
+        .expect("(a) the destination is there");
+    let DestinationKind::Generic { env, .. } = &dest.kind else {
+        panic!("(a) generic: {:?}", dest.kind);
+    };
+    assert_eq!(env.len(), 1, "(a) variable kept as saved");
+    assert_eq!(
+        dest.validate_input(),
+        Err(kestic_core::model::ModelError::Generic(
+            GenericInputError::ReservedVariable("RESTIC_KEY_HINT".to_owned())
+        )),
+        "(b) refused on input"
+    );
+}
+
 /// AC-M6-02-9: a process restic started that keeps restic's output open (an ssh master
 /// connection, say) does not hold the step: (a) the step ends well before that process does, and
 /// (b) its result is restic's own.
@@ -987,6 +1028,39 @@ fn ac_m6_02_10_saved_key_that_does_not_open_stops_the_flow() {
     );
     assert_eq!(rig.count("key add"), 1, "(b) one key add");
     assert!(rig.record_exists(), "(c) record kept");
+    assert_eq!(
+        rig.record_new_id(),
+        Some(id(10)),
+        "(d) the record names the key restic reported"
+    );
+}
+
+/// AC-M6-02-10: the flow record cannot be written after `key add`: (a) the flow fails, (b) it
+/// still knows the key it added, and (c) withdraws it, so only the stored key stays.
+#[test]
+fn ac_m6_02_10_unwritable_record_still_takes_the_key_back() {
+    use std::os::unix::fs::PermissionsExt;
+    let rig = FakeRig::new(&[]);
+    let flows = rig.flows_dir();
+    rig.inject(
+        "key add",
+        json!({"lock": flows.to_string_lossy().into_owned()}),
+    );
+    let flow = rig.flow();
+    let failed = flow.create_recovery_key(&secret(NEW_KIT), true);
+    fs::set_permissions(&flows, fs::Permissions::from_mode(0o700)).expect("unlock");
+    assert!(
+        matches!(failed, Err(KeyFlowError::RuntimeDir(_))),
+        "(a) record not written: {failed:?}"
+    );
+    assert_eq!(
+        flow.added_key().map(|e| e.id),
+        Some(id(10)),
+        "(b) added key known"
+    );
+    flow.withdraw_added_key(&secret(NEW_KIT))
+        .expect("(c) withdrawn");
+    assert_eq!(rig.key_ids(), vec![id(1)], "(c) only the stored key stays");
 }
 
 /// AC-M6-02-9: restic tries at most 20 keys without a hint, so a flow names the key it means:

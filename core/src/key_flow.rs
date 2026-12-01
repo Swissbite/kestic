@@ -414,17 +414,27 @@ impl<'a> KeyFlow<'a> {
         let mut attempt = 0;
         loop {
             let saved_id = self.attempt_add(&new_path)?;
+            if let Some(id) = saved_id.as_deref() {
+                // The record names the key restic reported before any check can stop the flow.
+                // A failed write shows again at the write after the check, which returns it.
+                let _ = self
+                    .deps
+                    .runtime_dir
+                    .write_record(&self.record(kind, &before, Some(id)));
+            }
             match self.reconcile(new, &new_path, &before, saved_id.as_deref())? {
                 Some(added) => {
+                    // Known before the record is written, so a caller can take the keys back
+                    // even when that write fails.
+                    *self.added.borrow_mut() = std::iter::once(&added.entry)
+                        .chain(&added.duplicates)
+                        .cloned()
+                        .collect();
                     self.deps.runtime_dir.write_record(&self.record(
                         kind,
                         &before,
                         Some(&added.entry.id),
                     ))?;
-                    *self.added.borrow_mut() = std::iter::once(&added.entry)
-                        .chain(&added.duplicates)
-                        .cloned()
-                        .collect();
                     return Ok(added);
                 }
                 None if attempt < retries => {

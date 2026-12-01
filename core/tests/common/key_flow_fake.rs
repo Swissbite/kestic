@@ -124,6 +124,8 @@ if cmd == "key add":
         n += 1
     s["next"] = n
     save(s)
+    if inj and "lock" in inj:
+        os.chmod(inj["lock"], 0o500)
     if inj and "exit" in inj:
         finish(inj["exit"], "", "injected failure after storing\n")
     finish(0, "saved new key with ID %s\n" % kid)
@@ -327,6 +329,20 @@ impl FakeRig {
     pub fn password_files(&self) -> Vec<PathBuf> {
         fs::read_dir(self.runtime.join("kestic/pw"))
             .map_or_else(|_| Vec::new(), |d| d.flatten().map(|e| e.path()).collect())
+    }
+
+    /// The folder of the flow records.
+    pub fn flows_dir(&self) -> PathBuf {
+        self.runtime.join("kestic/key-flows")
+    }
+
+    /// The key the flow record of this destination names, if any.
+    pub fn record_new_id(&self) -> Option<String> {
+        let path = self
+            .flows_dir()
+            .join(format!("key-flow-{}.json", self.destination.id.as_str()));
+        let record: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+        record["new_id"].as_str().map(str::to_owned)
     }
 
     pub fn record_exists(&self) -> bool {
