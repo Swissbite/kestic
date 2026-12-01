@@ -10,9 +10,28 @@ use crate::model::DestinationKind;
 use std::fmt;
 use thiserror::Error;
 
-/// The ID of a restic repository (`restic cat config`, field `id`): 64 lowercase hex digits.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct RepositoryId(String);
+/// The ID of a restic repository (`restic cat config`, field `id`): 64 lowercase hex digits,
+/// with the format version that output named (`version`), when it named a usable one. Two IDs are
+/// equal when their digits are; the version does not take part in the comparison.
+#[derive(Debug, Clone)]
+pub struct RepositoryId {
+    digits: String,
+    format_version: Option<u8>,
+}
+
+impl PartialEq for RepositoryId {
+    fn eq(&self, other: &Self) -> bool {
+        self.digits == other.digits
+    }
+}
+
+impl Eq for RepositoryId {}
+
+impl std::hash::Hash for RepositoryId {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.digits.hash(state);
+    }
+}
 
 /// Why a text is no repository ID.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -32,7 +51,21 @@ impl RepositoryId {
         if trimmed.len() != 64 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(RepositoryIdError::Malformed(trimmed.to_string()));
         }
-        Ok(Self(trimmed.to_ascii_lowercase()))
+        Ok(Self {
+            digits: trimmed.to_ascii_lowercase(),
+            format_version: None,
+        })
+    }
+
+    /// The same ID with `format_version` (`None` when none is known).
+    pub fn with_format_version(mut self, format_version: Option<u8>) -> Self {
+        self.format_version = format_version;
+        self
+    }
+
+    /// The repository format version (1 or 2 for restic 0.18), if it is known.
+    pub fn format_version(&self) -> Option<u8> {
+        self.format_version
     }
 
     /// The ID from the output of `restic cat config` (a JSON object, possibly indented).
@@ -40,28 +73,37 @@ impl RepositoryId {
         // The whole output, the output from its first `{` (after a line that is no JSON) and, for
         // `init --json`, which may print more than one JSON line, every line.
         let from_brace = stdout.find('{').map_or("", |at| &stdout[at..]);
-        let id = [stdout.trim(), from_brace.trim()]
+        let (id, version) = [stdout.trim(), from_brace.trim()]
             .into_iter()
             .chain(stdout.lines().map(str::trim))
             .filter_map(|text| serde_json::from_str::<serde_json::Value>(text).ok())
-            .find_map(|value| value.get("id")?.as_str().map(ToOwned::to_owned))
+            .find_map(|value| {
+                let id = value.get("id")?.as_str()?.to_owned();
+                // A missing or odd `version` is no reason to refuse the repository.
+                let version = value
+                    .get("version")
+                    .and_then(serde_json::Value::as_u64)
+                    .and_then(|v| u8::try_from(v).ok())
+                    .filter(|v| *v >= 1);
+                Some((id, version))
+            })
             .ok_or_else(|| RepositoryIdError::NoConfig(first_line(stdout)))?;
-        Self::parse(&id)
+        Ok(Self::parse(&id)?.with_format_version(version))
     }
 
     pub fn as_str(&self) -> &str {
-        &self.0
+        &self.digits
     }
 
     /// The first eight digits, as snapshots are named.
     pub fn short(&self) -> &str {
-        &self.0[..8]
+        &self.digits[..8]
     }
 }
 
 impl fmt::Display for RepositoryId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.digits)
     }
 }
 

@@ -559,34 +559,45 @@ impl RunHistory {
         &self,
         destination_id: &DestinationId,
     ) -> Result<Option<RepositoryId>, HistoryError> {
-        let stored: Option<Option<String>> = self
+        let stored: Option<(Option<String>, rusqlite::types::Value)> = self
             .conn
             .query_row(
-                "SELECT repo_id FROM destination_state WHERE destination_id = ?1",
+                "SELECT repo_id, repo_version FROM destination_state WHERE destination_id = ?1",
                 params![destination_id.as_str()],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
-        stored
-            .flatten()
-            .map(|text| {
-                RepositoryId::parse(&text).map_err(|e| {
-                    HistoryError::Model(crate::model::ModelError::InvalidDestination(e.to_string()))
-                })
-            })
-            .transpose()
+        let Some((Some(text), version)) = stored else {
+            return Ok(None);
+        };
+        let id = RepositoryId::parse(&text).map_err(|e| {
+            HistoryError::Model(crate::model::ModelError::InvalidDestination(e.to_string()))
+        })?;
+        // A value that is no usable integer only means the version is not known.
+        let version = match version {
+            rusqlite::types::Value::Integer(v) => u8::try_from(v).ok().filter(|v| *v >= 1),
+            _ => None,
+        };
+        Ok(Some(id.with_format_version(version)))
     }
 
-    /// Stores the repository ID read at the saved connection of `destination_id`.
+    /// Stores the repository ID read at the saved connection of `destination_id`, with its
+    /// format version (none when restic named no usable one).
     pub fn set_repository_id(
         &self,
         destination_id: &DestinationId,
         id: &RepositoryId,
     ) -> Result<(), HistoryError> {
         self.conn.execute(
-            "INSERT INTO destination_state (destination_id, repo_id) VALUES (?1, ?2)
-             ON CONFLICT(destination_id) DO UPDATE SET repo_id = excluded.repo_id",
-            params![destination_id.as_str(), id.as_str()],
+            "INSERT INTO destination_state (destination_id, repo_id, repo_version)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(destination_id) DO UPDATE SET
+                 repo_id = excluded.repo_id, repo_version = excluded.repo_version",
+            params![
+                destination_id.as_str(),
+                id.as_str(),
+                id.format_version().map(i64::from)
+            ],
         )?;
         Ok(())
     }
@@ -595,7 +606,8 @@ impl RunHistory {
     /// Kestic could not read.
     pub fn forget_repository_id(&self, destination_id: &DestinationId) -> Result<(), HistoryError> {
         self.conn.execute(
-            "UPDATE destination_state SET repo_id = NULL WHERE destination_id = ?1",
+            "UPDATE destination_state SET repo_id = NULL, repo_version = NULL
+             WHERE destination_id = ?1",
             params![destination_id.as_str()],
         )?;
         Ok(())

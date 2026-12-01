@@ -557,6 +557,11 @@ impl DaemonCore {
         .then(|| ds.maintenance_backoff_until.map(|t| t.unix_timestamp()))
         .flatten();
 
+        let stored_repository = self.history.repository_id(&dest.id).ok().flatten();
+        let repository_format_version = stored_repository
+            .as_ref()
+            .and_then(|id| id.format_version())
+            .filter(|_| avail.reachable);
         DestinationSummaryDto {
             destination: dest.clone(),
             revision: revision_of(dest),
@@ -575,6 +580,8 @@ impl DaemonCore {
             stale_lock_count,
             maintenance_pending_reason,
             maintenance_retry_at_unix,
+            repository_id: stored_repository.map(|id| id.to_string()),
+            repository_format_version,
         }
     }
 

@@ -169,6 +169,20 @@ Kirigami.ScrollablePage {
             }
         }
 
+        // The repository ID is shown as last read, also while the destination is unreachable;
+        // the format version only while it is reachable.
+        Controls.Label {
+            objectName: "destRepositoryLabel"
+            Layout.fillWidth: true
+            visible: currentData !== null && currentData.repositoryId !== ""
+            text: !currentData || currentData.repositoryId === ""
+                ? ""
+                : currentData.repositoryFormatVersion > 0
+                    ? i18n("Repository %1 · Format version %2", currentData.repositoryId, currentData.repositoryFormatVersion)
+                    : i18n("Repository %1", currentData.repositoryId)
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+        }
+
         Kirigami.FormLayout {
             id: detailsForm
             Controls.Label {

@@ -5315,3 +5315,9 @@ msgstr "Wird nicht gesichert (nur dieses Dateisystem)"
 #: gui/src/summary_texts.rs
 msgid "this file system only"
 msgstr "nur dieses Dateisystem"
+
+msgid "Repository %1 · Format version %2"
+msgstr "Repository %1 · Format-Version %2"
+
+msgid "Repository %1"
+msgstr "Repository %1"
