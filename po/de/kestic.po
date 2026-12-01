@@ -5288,3 +5288,7 @@ msgstr "Wird gesichert"
 #: gui/src/qml/BackupPreviewPage.qml
 msgid "Not backed up (only this file system)"
 msgstr "Wird nicht gesichert (nur dieses Dateisystem)"
+
+#: gui/src/summary_texts.rs
+msgid "this file system only"
+msgstr "nur dieses Dateisystem"

@@ -135,6 +135,9 @@ pub fn format_exclude_summary(excludes: &ExcludeRules) -> String {
     if excludes.exclude_trash {
         parts.push(i18n("trash").to_string());
     }
+    if excludes.one_file_system {
+        parts.push(i18n("this file system only").to_string());
+    }
     if let Some(ref limit) = excludes.exclude_larger_than
         && !limit.trim().is_empty()
     {

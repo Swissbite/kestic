@@ -304,7 +304,7 @@ int one_file_system_checks(QQuickWindow* w, const QString& lang, const QString& 
     CHECK(14710, banner != nullptr && banner->isVisible(), "(a) the path test shows no result");
     CHECK(14711, text_has(banner, "Not checked by this test: cache folders (CACHEDIR.TAG).",
                       "Dieser Test pr\u00fcft nicht: Cache-Ordner (CACHEDIR.TAG).", lang),
-        qPrintable(QStringLiteral("(a) the result does not name the cache folders: %1").arg(banner ? banner->property("text").toString() : QString())));
+        qPrintable(QStringLiteral("the result does not name the cache folders: %1").arg(banner ? banner->property("text").toString() : QString())));
     return shot(w, out_path, 14712);
 }
 
@@ -342,9 +342,9 @@ int preview_mounts_checks(QQuickWindow* w, const QString& lang, const QString& o
     CHECK(14724, rows == 2, "(a) the preview does not show one row per mount point");
     const bool de = lang == QLatin1String("de");
     CHECK(14725, texts.contains(de ? QStringLiteral("Wird nicht gesichert (nur dieses Dateisystem)") : QStringLiteral("Not backed up (only this file system)")),
-        "(a) the excluded mount is not named as not backed up");
+        "(b) the excluded mount is not named as not backed up");
     CHECK(14726, texts.contains(de ? QStringLiteral("Wird gesichert") : QStringLiteral("Will be backed up")),
-        "(a) the included mount is not named as backed up");
+        "(b) the included mount is not named as backed up");
     return shot(w, out_path, 14727);
 }
 
