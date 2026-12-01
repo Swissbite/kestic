@@ -377,10 +377,135 @@ QObject* footer_box(QObject* dialog) {
 // What AC-M6-40-11 found: (a) a button without a role, (b) the order on a platform that puts
 // the confirming button first, (c) the order on one that puts it last.
 struct OrderFindings {
+    QStringList cancel_default;
     QStringList roles;
     QStringList confirm_first;
     QStringList confirm_last;
 };
+
+// AC-M6-40-11 (b): «Cancel» holds the focus of the question `dialog` that just opened.
+void check_cancel_focus(QQuickWindow* w, const QString& lang, QObject* dialog, const QString& label, QStringList& found) {
+    wait_until([&] { return in_tab_stop(focused(w), dialog); }, 1000);
+    if (name_of(focused(w)) != loc(lang, "Cancel", "Abbrechen")) {
+        found << QStringLiteral("%1: the focus is on %2").arg(label, describe(focused(w)));
+    }
+}
+
+// AC-M6-40-11 (b): a click on «Cancel» of the open question `dialog` rejects it once and closes it.
+void check_cancel_press(QQuickWindow* w, QObject* dialog, const QString& label, QStringList& found) {
+    const QMetaObject* meta = dialog->metaObject();
+    QSignalSpy rejected(dialog, meta->method(meta->indexOfSignal("rejected()")));
+    QQuickItem* cancel = footer_button(dialog, 1);
+    if (!cancel) {
+        found << QStringLiteral("%1: no «Cancel» is shown").arg(label);
+        return;
+    }
+    if (!click_ui_item(w, cancel, "cancel button") || !wait_until([&] { return is_closed(dialog); }, 3000)) {
+        found << QStringLiteral("%1: a click on «Cancel» left the dialog open").arg(label);
+        return;
+    }
+    if (rejected.count() != 1) {
+        found << QStringLiteral("%1: a click on «Cancel» rejected the dialog %2 times").arg(label).arg(rejected.count());
+    }
+}
+
+// A dialog that opens from the code of a page, not from a control.
+struct DirectCase {
+    QString label;
+    // Brings up the page of the dialog and returns the window it lies in (nullptr: not reachable).
+    std::function<QQuickWindow*()> go;
+    const char* dialog;
+    // The question removes or discards something, so «Cancel» is its default button.
+    bool destructive;
+    std::function<void()> done = [] {};
+};
+
+// The settings window opened like the menu does.
+QQuickWindow* settings_window(QQuickWindow* w) {
+    QMetaObject::invokeMethod(w, "openSettingsWindow");
+    auto* sw = w->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
+    if (!sw || !wait_until([&] { return sw->isVisible(); }, 3000)) {
+        return nullptr;
+    }
+    finish_incubation(sw);
+    settle(sw);
+    return sw;
+}
+
+// Opens the dialog of `c`, checks it with `check` and closes it again.
+void visit_direct(const DirectCase& c, const std::function<void(QQuickWindow*, QObject*)>& check, QStringList& missing) {
+    QQuickWindow* win = c.go();
+    QObject* dlg = win ? lookup<QObject>(win, c.dialog) : nullptr;
+    if (!dlg) {
+        missing << QStringLiteral("%1: %2 is not reachable").arg(c.label, QString::fromLatin1(c.dialog));
+        c.done();
+        return;
+    }
+    QMetaObject::invokeMethod(dlg, "open");
+    if (wait_open(win, c.dialog)) {
+        settle(win);
+        check(win, dlg);
+        QMetaObject::invokeMethod(dlg, "close");
+        wait_until([&] { return is_closed(dlg); }, 3000);
+    } else {
+        missing << QStringLiteral("%1: %2 did not open").arg(c.label, QString::fromLatin1(c.dialog));
+    }
+    c.done();
+}
+
+// The dialogs that open from the code of a page.
+QList<DirectCase> direct_cases(QQuickWindow* w, const Ids& ids) {
+    const auto main_window = [w] { return w; };
+    const auto close_layer = [w] { call(w, "closeWizardLayer"); };
+    return {
+        { QStringLiteral("run conditions"), main_window, "conditionOverrideDialog", true },
+        { QStringLiteral("unsaved tab"), main_window, "unsavedTabSwitchDialog", true },
+        { QStringLiteral("remove retention"),
+            [w, ids] {
+                call(w, "openBackupRetentionPage", { ids.home });
+                return w;
+            },
+            "confirmRetentionRemoveDialog", true },
+        { QStringLiteral("add exclude"),
+            [w] {
+                switch_tab(w, 3);
+                wait_until([&] { return lookup(w, "runDetailPage") != nullptr; }, 5000);
+                settle(w);
+                return w;
+            },
+            "addExcludePromptDialog", false },
+        { QStringLiteral("discard backup"),
+            [w] {
+                call(w, "openNewBackupWizard", { false });
+                settle(w);
+                return w;
+            },
+            "discardBackupDialog", true, close_layer },
+        { QStringLiteral("discard destination"),
+            [w] {
+                call(w, "openAddDestinationWizard", { QVariant(), QVariant() });
+                settle(w);
+                return w;
+            },
+            "discardDestDialog", true, close_layer },
+        { QStringLiteral("host key"),
+            [w] {
+                call(w, "openAddDestinationWizard", { QVariant(), QVariant() });
+                settle(w);
+                QQuickItem* card = lookup(w, "wizDestTypeCard_folder");
+                QQuickItem* next = lookup(w, "wizDestNextButton");
+                if (card && click_ui_item(w, card, "folder card") && wait_until([&] { return next && next->isEnabled(); }, 2000)) {
+                    next->forceActiveFocus(Qt::TabFocusReason);
+                    send_key(w, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+                    wait_until([&] { return m3::count_visible(w, "wizDestLocationField") == 1; }, 3000);
+                    settle(w);
+                }
+                return w;
+            },
+            "wizDestHostKeyDialog", false, close_layer },
+        { QStringLiteral("restic source"), [w] { return settings_window(w); }, "resticSourceDialog", false },
+    };
+}
 
 // The index of the button that rejects the dialog, or -1.
 int reject_index(const QList<FooterButton>& buttons) {
@@ -491,6 +616,28 @@ QStringList wizard_footer(QObject* wizard) {
     return names;
 }
 
+// The footer of the second step of «New Backup»: «Back», the next step and «Cancel» in this order;
+// empty when it is.
+QStringList new_backup_footer(QQuickWindow* w, const QString& lang) {
+    call(w, "openNewBackupWizard", { false });
+    settle(w);
+    QObject* wiz = lookup<QObject>(w, "newBackupWizard");
+    if (!wiz) {
+        return { QStringLiteral("newBackupWizard did not open") };
+    }
+    wiz->setProperty("stepIndex", 1);
+    settle(w);
+    const QStringList expected { loc(lang, "Back", "Zurück"), loc(lang, "Next", "Weiter"), loc(lang, "Cancel", "Abbrechen") };
+    const QStringList shown = wizard_footer(wiz);
+    QStringList found;
+    if (shown != expected) {
+        found << QStringLiteral("newBackupWizard: the footer shows «%1», not «%2»")
+                     .arg(shown.join(QStringLiteral("» «")), expected.join(QStringLiteral("» «")));
+    }
+    call(w, "closeWizardLayer");
+    return found;
+}
+
 // AC-M6-40-11: (a) every button of a dialog footer has a role, (b) where the platform puts the
 // confirming button first it lies left of «Cancel», (c) where it puts it last it lies right of
 // «Cancel», (d) in the assistants «Back», the next step and «Cancel» follow at the trailing edge.
@@ -506,15 +653,26 @@ int order_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& o
     const QList<DialogCase> order_cases = dialog_cases(w, ids);
     for (const DialogCase& c : order_cases) {
         visit_dialog(w, c, [&](QObject* dlg) {
+            if (c.destructive) {
+                check_cancel_focus(w, lang, dlg, c.label, f.cancel_default);
+            }
             check_dialog_order(w, dlg, c.label, f);
             if (c.label == QLatin1String("show command")) {
                 check_confirm_stays_open(w, dlg, clicks);
+            }
+            if (c.destructive) {
+                check_cancel_press(w, dlg, c.label, f.cancel_default);
             }
         }, missing);
     }
     QMetaObject::invokeMethod(quit, "open");
     wait_until([&] { return is_open(quit); }, 3000);
+    check_cancel_focus(w, lang, quit, QStringLiteral("quit"), f.cancel_default);
+    CHECK_RC(shot(w, out_path, 1615));
     check_dialog_order(w, quit, QStringLiteral("quit"), f);
+    check_cancel_press(w, quit, QStringLiteral("quit"), f.cancel_default);
+    QMetaObject::invokeMethod(quit, "open");
+    wait_until([&] { return is_open(quit); }, 3000);
     check_cancel_rejects_once(w, quit, clicks);
     QMetaObject::invokeMethod(quit, "close");
     wait_until([&] { return is_closed(quit); }, 3000);
@@ -539,6 +697,19 @@ int order_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& o
                        .arg(shown.join(QStringLiteral("» «")), expected.join(QStringLiteral("» «")));
     }
     call(w, "closeWizardLayer");
+    wizards << new_backup_footer(w, lang);
+    const QList<DirectCase> direct = direct_cases(w, ids);
+    for (const DirectCase& c : direct) {
+        visit_direct(c, [&](QQuickWindow* win, QObject* dlg) {
+            if (c.destructive) {
+                check_cancel_focus(win, lang, dlg, c.label, f.cancel_default);
+            }
+            check_dialog_order(win, dlg, c.label, f);
+            if (c.destructive) {
+                check_cancel_press(win, dlg, c.label, f.cancel_default);
+            }
+        }, missing);
+    }
 
     CHECK_RC(report(1610, "AC-M6-40-11 a dialog was not reached", missing));
     CHECK_RC(report(1611, "AC-M6-40-11 (a) a footer button has no role", f.roles));
@@ -546,7 +717,8 @@ int order_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& o
     CHECK_RC(report(1613, "AC-M6-40-11 (c) the confirming button does not lie right of «Cancel»", f.confirm_last));
     CHECK_RC(report(1616, "AC-M6-40-11 clicking the footer buttons", clicks));
     CHECK_RC(report(1614, "AC-M6-40-11 (d) the footer of the assistant has another order", wizards));
-    return shot(w, out_path, 1615);
+    CHECK_RC(report(1617, "AC-M6-40-11 (b) «Cancel» is not the default button", f.cancel_default));
+    return 0;
 }
 
 // AC-M6-41-4 (a) to (c) for each dialog, (a) and (d) for the steps of both assistants.
