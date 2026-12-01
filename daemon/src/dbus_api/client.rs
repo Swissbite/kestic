@@ -267,6 +267,10 @@ impl KesticClient {
         self.with_proxy(async |p| p.window_active(active, page).await)
     }
 
+    pub fn window_closed(&self) -> zbus::Result<()> {
+        self.with_proxy(async |p| p.window_closed().await)
+    }
+
     pub fn register_gui(&self) -> zbus::Result<()> {
         self.with_proxy(async |p| p.register_gui().await)
     }

@@ -62,3 +62,11 @@ Comment=A restore operation finished while the window was in the background
 Comment[de]=Eine Wiederherstellung wurde abgeschlossen, während das Fenster im Hintergrund war
 Action=Popup
 Urgency=Normal
+
+[Event/CloseHint]
+Name=Window closed for the first time
+Name[de]=Fenster zum ersten Mal geschlossen
+Comment=Kestic keeps backing up in the background after the window closes
+Comment[de]=Kestic sichert nach dem Schliessen des Fensters im Hintergrund weiter
+Action=Popup
+Urgency=Normal

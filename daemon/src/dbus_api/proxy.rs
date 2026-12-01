@@ -58,6 +58,7 @@ pub trait Kestic1 {
     fn cancel_run(&self, run_id: &str) -> zbus::Result<()>;
     fn check_availability(&self, force: bool) -> zbus::Result<String>;
     fn window_active(&self, active: bool, page: &str) -> zbus::Result<()>;
+    fn window_closed(&self) -> zbus::Result<()>;
     fn register_gui(&self) -> zbus::Result<()>;
     fn confirm_quit(&self) -> zbus::Result<()>;
     fn unlock_secret_store(&self) -> zbus::Result<bool>;

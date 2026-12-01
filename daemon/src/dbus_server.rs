@@ -19,7 +19,7 @@ use crate::service::{
     start_restic_install_async, start_restore_async, start_retention_preview_async,
     start_snapshot_query_async, test_destination_connection_unlocked,
     trigger_background_availability_probe, trust_host_key_unlocked, unlock_destination_async,
-    update_destination_password_unlocked, update_destination_unlocked,
+    update_destination_password_unlocked, update_destination_unlocked, window_closed,
 };
 use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
 
@@ -373,6 +373,12 @@ impl KesticDbusV1Service {
         if active {
             trigger_background_availability_probe(Arc::clone(&self.core));
         }
+        Ok(())
+    }
+
+    #[zbus(name = "WindowClosed")]
+    async fn window_closed(&self) -> Result<(), KesticDbusError> {
+        window_closed(&self.core);
         Ok(())
     }
 

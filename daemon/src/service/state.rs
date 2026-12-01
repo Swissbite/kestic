@@ -274,6 +274,8 @@ pub struct DaemonCore {
     pub(super) snapshot_queries: QueryStore<SharedResult>,
     pub(super) window_active: bool,
     pub(super) window_page: String,
+    /// The hint on the first close of the window is on its way to the notification server.
+    pub(super) close_hint_in_flight: bool,
     pub(crate) registered_gui_sender: Option<String>,
     pub(super) simulated_status: Option<SimulatedOverallStatus>,
     pub(super) icon_theme_path: String,
@@ -396,6 +398,7 @@ impl DaemonCore {
             snapshot_queries: QueryStore::new(run_config.query_limits),
             window_active: false,
             window_page: String::new(),
+            close_hint_in_flight: false,
             registered_gui_sender: None,
             simulated_status: run_config.simulated_status,
             icon_theme_path: run_config.tray_state.icon_theme_path.clone(),
