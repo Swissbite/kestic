@@ -277,6 +277,13 @@ fn ac_m6_50_1_b_result_names_the_removed_snapshots() {
         2,
         "(b) the plan alone removes nothing"
     );
+    let mut failed = backup_run_with_retention(&["forget", SNAP_B]);
+    failed.commands.last_mut().expect("forget").exit_code = 1;
+    assert_eq!(
+        backup_result_lines(&failed).len(),
+        2,
+        "(b) a forget that failed removed nothing"
+    );
 }
 
 /// AC-M6-50-1 (c): the command list carries the start time of each command.

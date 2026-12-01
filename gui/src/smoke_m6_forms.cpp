@@ -426,6 +426,8 @@ int run_detail_snapshots_checks(QQuickWindow* w, const QString& lang, const QStr
         const QString text = meta->property("text").toString();
         CHECK(14746, started.match(text).hasMatch(), qPrintable(QStringLiteral("(c) no start time: %1").arg(text)));
     }
+    lookup<QObject>(w, "runDetailTabBar")->setProperty("currentIndex", 0);
+    finish_incubation(w);
     return shot(w, out_path, 14747);
 }
 
@@ -440,7 +442,7 @@ QAbstractItemModel* open_snapshot_list(QQuickWindow* w) {
     return snaps;
 }
 
-// AC-M6-50-2 (a): the page to browse a snapshot opens with the header of the snapshot: date, size
+// AC-M6-50-2 (a), (b): the page to browse a snapshot opens with the header of the snapshot: date, size, duration
 // and host, and in expert mode its ID and tags.
 int browse_header_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     Q_UNUSED(lang)
@@ -454,8 +456,11 @@ int browse_header_checks(QQuickWindow* w, const QString& lang, const QString& ou
     QQuickItem* header = lookup(w, "browseSnapshotHeader");
     CHECK(14752, header != nullptr && header->isVisible(), "(a) no header");
     const QString expected = role_value(snaps, 0, "dateTime").toString() + QStringLiteral(" · ")
-        + role_value(snaps, 0, "subtitle").toString();
-    CHECK_EQ(14753, header->property("text").toString(), expected, "(a) date, size and host");
+        + role_value(snaps, 0, "headerSummary").toString();
+    CHECK_EQ(14753, header->property("text").toString(), expected, "(a) date, size, duration and host");
+    static const QRegularExpression with_duration(QStringLiteral(" · \\d+( min \\d+)? (s|min) · "));
+    CHECK(14758, with_duration.match(header->property("text").toString()).hasMatch(),
+          qPrintable(QStringLiteral("(b) no duration between size and host: %1").arg(header->property("text").toString())));
     QQuickItem* expert = lookup(w, "browseSnapshotExpertHeader");
     CHECK(14754, expert != nullptr && expert->isVisible(), "(a) expert mode shows no ID and tags");
     const QString expert_text = expert->property("text").toString();

@@ -13,7 +13,7 @@ use super::rows::{id_at, row_map, row_of};
 use crate::backend::restore::restore_cache;
 use crate::i18n::i18n;
 use crate::state_cache::shared_state;
-use crate::summary_texts::format_bytes;
+use crate::summary_texts::{format_bytes, format_duration_ms};
 use crate::time_texts::{
     cached_daemon_now, format_datetime_display, format_day_group, format_time_short, to_local,
 };
@@ -45,6 +45,8 @@ model_row!(RestoreSnapshotRow {
     hint: String => "hint",
     // The snapshot's tags, for expert mode.
     tags: String => "tags",
+    // Size, duration (when known) and host for the header of the snapshot browser.
+    header_summary: String => "headerSummary",
 });
 
 #[derive(Default)]
@@ -72,6 +74,19 @@ pub(crate) fn snapshot_subtitle(s: &SnapshotSummaryDto) -> String {
     } else {
         GuiText::TwoParts.with_args(&[&size, &s.hostname])
     }
+}
+
+/// Size, duration (when known) and host of a snapshot, for the header of the snapshot browser.
+pub(crate) fn snapshot_header_summary(s: &SnapshotSummaryDto) -> String {
+    let mut text = snapshot_size_text(s);
+    if let Some(secs) = s.duration_seconds {
+        text =
+            GuiText::TwoParts.with_args(&[&text, &format_duration_ms(secs.saturating_mul(1000))]);
+    }
+    if !s.hostname.is_empty() {
+        text = GuiText::TwoParts.with_args(&[&text, &s.hostname]);
+    }
+    text
 }
 
 fn weekday_text(day: time::Weekday) -> String {
@@ -164,6 +179,7 @@ fn push_rows(
             start_dir: start_dir(&s.paths),
             hint: part.hint.to_string(),
             tags: s.tags.join(", "),
+            header_summary: snapshot_header_summary(s),
         });
     }
 }

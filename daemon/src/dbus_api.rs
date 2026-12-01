@@ -22,7 +22,7 @@ pub use kestic_core::restore_preview::RestorePreviewEntry as RestorePreviewEntry
 pub use kestic_core::restore_target::OriginalLocation as RestoreOriginalDto;
 use kestic_core::scheduler::PauseDuration;
 use kestic_core::secrets::SecretValue;
-use kestic_core::snapshot::ResticSnapshot;
+use kestic_core::snapshot::{ResticSnapshot, SnapshotSummary};
 pub use kestic_core::snapshot_diff::DiffChange as DiffChangeDto;
 pub use kestic_core::snapshot_find::{FindHit as FindHitDto, FindScope};
 pub use kestic_core::snapshot_ls::LsEntry as LsEntryDto;
@@ -426,6 +426,9 @@ pub struct SnapshotSummaryDto {
     pub username: Option<String>,
     #[serde(default)]
     pub uid: Option<u32>,
+    /// Seconds the backup took; `null` without a usable `backup_start` and `backup_end`.
+    #[serde(default)]
+    pub duration_seconds: Option<u64>,
 }
 
 impl From<ResticSnapshot> for SnapshotSummaryDto {
@@ -436,6 +439,7 @@ impl From<ResticSnapshot> for SnapshotSummaryDto {
             total_bytes_processed: summary.and_then(|x| x.total_bytes_processed),
             total_files_processed: summary.and_then(|x| x.total_files_processed),
             data_added: summary.and_then(|x| x.data_added),
+            duration_seconds: summary.and_then(SnapshotSummary::duration_seconds),
             id: s.id,
             time: s.time,
             hostname: s.hostname.unwrap_or_default(),

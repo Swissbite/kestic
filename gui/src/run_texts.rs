@@ -91,7 +91,7 @@ fn short_snapshot_id(id: &str) -> String {
 fn removed_snapshot_ids(run: &Run) -> Vec<&str> {
     run.commands
         .iter()
-        .filter(|c| !c.args.iter().any(|a| a == "--dry-run"))
+        .filter(|c| c.exit_code == 0 && !c.args.iter().any(|a| a == "--dry-run"))
         .filter_map(|c| {
             let at = c.args.iter().position(|a| a == "forget")?;
             Some(c.args[at + 1..].iter())

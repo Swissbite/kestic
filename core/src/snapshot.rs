@@ -30,6 +30,23 @@ pub struct SnapshotSummary {
     /// Data newly written to the repository by this snapshot.
     #[serde(default)]
     pub data_added: Option<u64>,
+    /// When restic started reading the sources (RFC 3339).
+    #[serde(default)]
+    pub backup_start: Option<String>,
+    /// When restic finished the snapshot (RFC 3339).
+    #[serde(default)]
+    pub backup_end: Option<String>,
+}
+
+impl SnapshotSummary {
+    /// Seconds between `backup_start` and `backup_end`, rounded to whole seconds. `None` when a
+    /// time is missing or unparseable or the end lies before the start.
+    pub fn duration_seconds(&self) -> Option<u64> {
+        let start = OffsetDateTime::parse(self.backup_start.as_deref()?, &Rfc3339).ok()?;
+        let end = OffsetDateTime::parse(self.backup_end.as_deref()?, &Rfc3339).ok()?;
+        let nanos = u64::try_from((end - start).whole_nanoseconds()).ok()?;
+        Some(nanos.saturating_add(500_000_000) / 1_000_000_000)
+    }
 }
 
 /// Tolerant representation of a restic snapshot JSON entry.
@@ -161,5 +178,41 @@ mod tests {
             snapshots[0].summary.is_none(),
             "pre-0.17 fixture must not contain a summary field"
         );
+    }
+
+    fn snapshot_with(summary: &str) -> ResticSnapshot {
+        let raw = format!(r#"{{"id":"a","time":"2026-11-21T16:56:25+01:00","summary":{summary}}}"#);
+        serde_json::from_str(&raw).expect("snapshot JSON")
+    }
+
+    fn duration_of(summary: &str) -> Option<u64> {
+        snapshot_with(summary).summary?.duration_seconds()
+    }
+
+    /// AC-M6-50-2 (b): the duration comes from `backup_start` and `backup_end` of the summary.
+    #[test]
+    fn ac_m6_50_2_b_duration_is_the_time_between_start_and_end() {
+        let both = r#"{"backup_start":"2026-11-21T16:56:00+01:00","backup_end":"2026-11-21T16:57:05.4+01:00"}"#;
+        assert_eq!(duration_of(both), Some(65), "(b) rounded to seconds");
+        let sub_second = r#"{"backup_start":"2026-11-21T16:56:25.0+01:00","backup_end":"2026-11-21T16:56:25.6+01:00"}"#;
+        assert_eq!(duration_of(sub_second), Some(1), "(b) 0.6 s rounds up");
+        let zones =
+            r#"{"backup_start":"2026-11-21T16:56:00+01:00","backup_end":"2026-11-21T15:56:30Z"}"#;
+        assert_eq!(duration_of(zones), Some(30), "(b) across offsets");
+    }
+
+    /// AC-M6-50-2 (c): without both usable times there is no duration.
+    #[test]
+    fn ac_m6_50_2_c_no_duration_without_usable_times() {
+        let only_start = r#"{"backup_start":"2026-11-21T16:56:00+01:00"}"#;
+        assert_eq!(duration_of(only_start), None, "(c) end missing");
+        assert_eq!(duration_of("{}"), None, "(c) both missing");
+        let reversed = r#"{"backup_start":"2026-11-21T16:57:00+01:00","backup_end":"2026-11-21T16:56:00+01:00"}"#;
+        assert_eq!(duration_of(reversed), None, "(c) end before start");
+        let garbage = r#"{"backup_start":"yesterday","backup_end":"2026-11-21T16:56:00+01:00"}"#;
+        assert_eq!(duration_of(garbage), None, "(c) unparseable start");
+        let raw = include_str!("../tests/fixtures/snapshot_pre_0_17_no_summary.json");
+        let old: Vec<ResticSnapshot> = serde_json::from_str(raw).expect("fixture");
+        assert!(old[0].summary.is_none(), "(c) pre-0.17 has no summary");
     }
 }
