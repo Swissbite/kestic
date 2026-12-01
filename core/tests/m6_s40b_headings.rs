@@ -78,12 +78,13 @@ fn texts_of(value: &str, labels: &BTreeMap<String, String>) -> Vec<String> {
 
 /// The lines of the QML block that opens on line `start`.
 fn block(lines: &[&str], start: usize) -> Vec<String> {
-    let mut depth = 0i32;
+    let (mut opened, mut closed) = (0usize, 0usize);
     let mut out = Vec::new();
     for line in &lines[start..] {
-        depth += line.matches('{').count() as i32 - line.matches('}').count() as i32;
+        opened += line.matches('{').count();
+        closed += line.matches('}').count();
         out.push((*line).to_string());
-        if depth <= 0 {
+        if closed >= opened {
             break;
         }
     }
@@ -151,14 +152,14 @@ fn headings() -> Vec<(String, String)> {
 
 /// The lines of `block` at its own depth (without nested items).
 fn own_lines(block: &[String]) -> Vec<String> {
-    let mut depth = 0i32;
+    let (mut opened, mut closed) = (0usize, 0usize);
     let mut out = Vec::new();
     for line in block {
-        let before = depth;
-        depth += line.matches('{').count() as i32 - line.matches('}').count() as i32;
-        if before == 1 {
+        if opened == closed + 1 {
             out.push(line.clone());
         }
+        opened += line.matches('{').count();
+        closed += line.matches('}').count();
     }
     out
 }

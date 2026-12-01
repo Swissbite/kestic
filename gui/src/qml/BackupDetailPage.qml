@@ -215,7 +215,10 @@ Kirigami.ScrollablePage {
             actions: [
                 Kirigami.Action {
                     visible: currentData !== null && currentData.errorAction !== ""
-                    text: currentData ? appBackend.recoveryActionLabel(currentData.errorAction) : ""
+                    // The action opens the exclude rules, where the path is added.
+                    text: !currentData ? ""
+                        : currentData.errorAction === "add_to_excludes" ? i18n("Open Exclude Rules…")
+                        : appBackend.recoveryActionLabel(currentData.errorAction)
                     onTriggered: {
                         if (!currentData) return;
                         if (currentData.errorAction === "update_stored_password") {

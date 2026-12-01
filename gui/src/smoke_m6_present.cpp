@@ -8,8 +8,11 @@
 #include "src/smoke_helper.h"
 #include "src/smoke_m6.h"
 #include "src/smoke_m6_a11y.h"
+#include <cstdlib>
 #include <QColor>
 #include <QFont>
+#include <QImage>
+#include <QRect>
 #include <QMetaObject>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -17,6 +20,7 @@
 #include <QQuickItem>
 #include <QRectF>
 #include <QStringList>
+#include <qtestmouse.h>
 #include <QVariant>
 
 namespace kestic::smoke {
@@ -74,6 +78,34 @@ qreal large_spacing(QQuickWindow* w) {
     return eval(w, QStringLiteral("Kirigami.Units.largeSpacing")).toReal();
 }
 
+int distance(const QColor& a, const QColor& b) {
+    return std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue());
+}
+
+// The drawn colour of the icon `icon` on the background `background`: of its rendered pixels the
+// one that differs most from the background.
+QColor chevron_ink(QQuickItem* icon, const QColor& background) {
+    QQuickWindow* w = icon->window();
+    // Offscreen, a grab may return the last frame; a size change makes the window draw anew.
+    const QSize size = w->size();
+    w->resize(size.width(), size.height() + 1);
+    (void)w->grabWindow();
+    w->resize(size);
+    const QImage image = w->grabWindow();
+    const qreal ratio = image.width() / qreal(w->width());
+    const QRect area = QRectF(scene_rect(icon).topLeft() * ratio, scene_rect(icon).size() * ratio).toAlignedRect();
+    QColor ink = background;
+    for (int y = area.top(); y <= area.bottom(); ++y) {
+        for (int x = area.left(); x <= area.right(); ++x) {
+            const QColor pixel = image.pixelColor(x, y);
+            if (distance(pixel, background) > distance(ink, background)) {
+                ink = pixel;
+            }
+        }
+    }
+    return ink;
+}
+
 // AC-M6-40-2 on the highlighted row `row`: (a) the chevron `chevron` (if the row has one) in the
 // colour of highlighted text, (b) the icon `icon` (if any) without a backdrop and drawn selected,
 // (c) the title `title` in bold.
@@ -85,6 +117,10 @@ int row_checks(QQuickItem* row, const char* title, const char* chevron, const ch
         const QColor highlighted = eval(c, QStringLiteral("Kirigami.Theme.highlightedTextColor")).value<QColor>();
         CHECK_EQ(code + 1, c->property("color").value<QColor>().name(QColor::HexArgb), highlighted.name(QColor::HexArgb),
                  qPrintable(name + QStringLiteral(": (a) the chevron colour")));
+        const QColor text = eval(c, QStringLiteral("Kirigami.Theme.textColor")).value<QColor>();
+        const QColor ink = chevron_ink(c, eval(c, QStringLiteral("Kirigami.Theme.highlightColor")).value<QColor>());
+        CHECK(code + 1, distance(ink, highlighted) < distance(ink, text),
+              qPrintable(name + QStringLiteral(": (a) the chevron is drawn in %1, not in the colour of highlighted text").arg(ink.name())));
     }
     if (icon != nullptr) {
         QQuickItem* i = inside(row, icon);
@@ -312,9 +348,14 @@ int messages_checks(QQuickWindow* w, const QString&, const QString& out_path) {
         QQuickItem* help = lookup(w, h.help);
         CHECK(14972, help != nullptr, h.help);
         CHECK(14973, !inherits_name(help, "InlineMessage"), qPrintable(QStringLiteral("(a) %1 is a message").arg(QLatin1String(h.help))));
-        // The size of the small font depends on the platform theme (larger than the default one
-        // without Plasma), so the check is that the help is a plain label.
         CHECK(14974, inherits_name(help, "QQuickLabel"), qPrintable(QStringLiteral("(a) %1 is no label").arg(QLatin1String(h.help))));
+        // The theme's small font. Without Plasma its size is not settled (the label and the theme
+        // report different sizes), but its family differs from the default font's.
+        const QFont small = eval(help, QStringLiteral("Kirigami.Theme.smallFont")).value<QFont>();
+        const QFont fallback = eval(help, QStringLiteral("Kirigami.Theme.defaultFont")).value<QFont>();
+        CHECK(14968, small.family() != fallback.family(), "(a) the small font cannot be told from the default font");
+        CHECK_EQ(14969, help->property("font").value<QFont>().family(), small.family(),
+                 qPrintable(QStringLiteral("(a) %1 is not in the small font").arg(QLatin1String(h.help))));
         if (QLatin1String(h.help) == QLatin1String("retentionSemanticsInfo")) {
             QQuickItem* example = lookup(w, "retentionShowExampleButton");
             CHECK(14975, example != nullptr && example->isVisible() && inherits_name(example, "Button"),
@@ -452,6 +493,44 @@ int run_dialog_checks(QQuickWindow* w, const QString& lang) {
     return 0;
 }
 
+// Closes the open assistant; closing takes one call per layer of the assistant.
+bool close_wizard(QQuickWindow* w) {
+    const bool closed = wait_until([&] {
+        QMetaObject::invokeMethod(w, "closeWizardLayer");
+        return !w->property("inWizardLayer").toBool();
+    }, 5000);
+    settle(w);
+    return closed;
+}
+
+// Opens «Add Destination» anew and goes on to the form of a folder; `name`, `error` and `next`
+// are the name field, its error and «Next» of that form.
+int open_folder_form(QQuickWindow* w, QQuickItem*& name, QQuickItem*& error, QQuickItem*& next) {
+    QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
+    QQuickItem* wizard = nullptr;
+    QQuickItem* card = nullptr;
+    CHECK(15021, wait_until([&] {
+        finish_incubation(w);
+        wizard = eval(w, QStringLiteral("wizardPageStack.currentItem")).value<QQuickItem*>();
+        card = wizard != nullptr ? inside(wizard, "wizDestTypeCard_folder") : nullptr;
+        return !pages_moving(w) && card != nullptr && card->isVisible();
+    }, 5000), "the folder card is missing");
+    CHECK(15022, click_ui_item(w, card, "folder card"), "click on the folder card failed");
+    next = inside(wizard, "wizDestNextButton");
+    CHECK(15023, wait_until([&] { return next && next->isEnabled(); }, 2000), "«Next» not enabled");
+    CHECK(15024, click_ui_item(w, next, "Next"), "click on «Next» failed");
+    CHECK(15025, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* top = eval(w, QStringLiteral("wizardPageStack.currentItem")).value<QQuickItem*>();
+        name = top != nullptr ? inside(top, "wizDestNameField") : nullptr;
+        error = top != nullptr ? inside(top, "wizDestNameError") : nullptr;
+        return !pages_moving(w) && name != nullptr && name->isVisible() && error != nullptr;
+    }, 3000), "the folder form did not open");
+    name->setProperty("text", QString());
+    settle(w);
+    return 0;
+}
+
 // AC-M6-40-10 (a) in «Trust This Server?», (c) «Name is required.» only after an edit or a try to
 // go on.
 int name_and_host_key_checks(QQuickWindow* w) {
@@ -494,38 +573,26 @@ int name_and_host_key_checks(QQuickWindow* w) {
           qPrintable(QStringLiteral("(a) «Trust This Server?»: %1 px between title and content").arg(host_gap)));
     QMetaObject::invokeMethod(dialog, "close");
     wait_until([&] { return is_closed(dialog); }, 3000);
-    // Closing takes one call per layer of the assistant.
-    CHECK(15028, wait_until([&] {
-        QMetaObject::invokeMethod(w, "closeWizardLayer");
-        return !w->property("inWizardLayer").toBool();
-    }, 5000), "«Add Destination» did not close");
-    settle(w);
+    CHECK(15028, close_wizard(w), "«Add Destination» did not close");
 
-    // A try to go on with an empty name shows the error as well.
-    QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
-    QQuickItem* wizard = nullptr;
-    CHECK(15021, wait_until([&] {
-        finish_incubation(w);
-        wizard = eval(w, QStringLiteral("wizardPageStack.currentItem")).value<QQuickItem*>();
-        card = wizard != nullptr ? inside(wizard, "wizDestTypeCard_folder") : nullptr;
-        return !pages_moving(w) && card != nullptr && card->isVisible();
-    }, 5000), "the folder card is missing");
-    CHECK(15022, click_ui_item(w, card, "folder card"), "click on the folder card failed");
-    next = inside(wizard, "wizDestNextButton");
-    CHECK(15023, wait_until([&] { return next && next->isEnabled(); }, 2000), "«Next» not enabled");
-    CHECK(15024, click_ui_item(w, next, "Next"), "click on «Next» failed");
-    CHECK(15025, wait_until([&] {
-        finish_incubation(w);
-        QQuickItem* top = eval(w, QStringLiteral("wizardPageStack.currentItem")).value<QQuickItem*>();
-        name = top != nullptr ? inside(top, "wizDestNameField") : nullptr;
-        error = top != nullptr ? inside(top, "wizDestNameError") : nullptr;
-        return !pages_moving(w) && name != nullptr && name->isVisible();
-    }, 3000), "the folder form did not open");
-    CHECK(15026, error != nullptr && !error->isVisible(), "(c) «Name is required.» before the try");
-    name->forceActiveFocus(Qt::TabFocusReason);
-    send_key(w, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
-    settle(w);
-    CHECK(15027, error->isVisible(), "(c) no «Name is required.» after the try to go on");
+    // A try to go on with an empty name shows the error as well: Return in the field, or a click
+    // on the locked «Next».
+    for (const bool by_click : {false, true}) {
+        CHECK_RC(open_folder_form(w, name, error, next));
+        CHECK(15026, !error->isVisible(), "(c) «Name is required.» before the try");
+        if (by_click) {
+            CHECK(15029, !next->isEnabled(), "(c) «Next» is not locked with an empty name");
+            QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, scene_rect(next).center().toPoint());
+        } else {
+            name->forceActiveFocus(Qt::TabFocusReason);
+            send_key(w, Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
+        }
+        settle(w);
+        CHECK(15027, error->isVisible(),
+              by_click ? "(c) no «Name is required.» after a click on the locked «Next»"
+                       : "(c) no «Name is required.» after Return in the field");
+        CHECK(15028, close_wizard(w), "«Add Destination» did not close");
+    }
     return 0;
 }
 

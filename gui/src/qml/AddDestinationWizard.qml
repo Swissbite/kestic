@@ -16,6 +16,11 @@ WizardPage {
     discardTitle: i18n("Discard new destination?")
     discardObjectName: "discardDestDialog"
     onBackClicked: step -= 1
+    onLockedButtonClicked: {
+        if (step === 2) {
+            detailsForm.focusFirstRefusedField();
+        }
+    }
     shownStep: step
 
     required property var appBackend
@@ -100,6 +105,7 @@ WizardPage {
             }
 
             DestinationDetailsForm {
+                id: detailsForm
                 visible: page.step === 2
                 Layout.fillWidth: true
                 draft: destDraft

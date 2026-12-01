@@ -150,13 +150,9 @@ Kirigami.ScrollablePage {
                         }
                     }
 
-                    Kirigami.Icon {
+                    RowChevron {
                         objectName: "restoreBackupChevron"
-                        source: "go-next-symbolic"
-                        selected: row.highlighted
-                        color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                        onSelection: row.highlighted
                     }
                 }
             }
@@ -251,13 +247,9 @@ Kirigami.ScrollablePage {
                             }
                         }
 
-                        Kirigami.Icon {
+                        RowChevron {
                             objectName: "restoreGroupChevron"
-                            source: "go-next-symbolic"
-                            selected: groupRow.highlighted
-                            color: groupRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                            Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                            Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                            onSelection: groupRow.highlighted
                         }
                     }
                 }

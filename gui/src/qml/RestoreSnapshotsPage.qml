@@ -454,14 +454,10 @@ Kirigami.ScrollablePage {
                         }
                     }
 
-                    Kirigami.Icon {
+                    RowChevron {
                         visible: !page.compareMode
                         objectName: "restoreSnapshotChevron"
-                        source: "go-next-symbolic"
-                        selected: snapRow.highlighted
-                        color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                        onSelection: snapRow.highlighted
                     }
                 }
             }
