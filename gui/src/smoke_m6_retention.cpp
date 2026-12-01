@@ -256,7 +256,7 @@ int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString&
     return shot(w, other_shot(out_path, "m6-timeline-example", "m6-timeline-changed"), 2936);
 }
 
-// AC-M6-29-4 (b): eight rules, among them «7 daily» and «daily within 14d»: the unit gives a
+// AC-M6-29-4 (b): eight rules, among them «7 daily» and «daily within 14 days»: the unit gives a
 // lane its colour and tick height, the kind its band (filled by time period, outlined by count,
 // no gaps where it fades out), the lanes stand by unit from fine to coarse with the rule by
 // count first, a sample of the band stands before every lane name and the help text explains
@@ -393,6 +393,45 @@ int timeline_units_checks(QQuickWindow* w, const QString& lang, const QString& o
               qPrintable(QStringLiteral("(b) the name of %1 is not cut off: %2 px for %3 px")
                   .arg(rules.value(i - 1)).arg(labels.at(i)->width()).arg(labels.at(i)->implicitWidth())
 ));
+    }
+
+    // #322: the durations of «within» rules are words, not restic's «14d» and «1y».
+    const bool de = lang == QLatin1String("de");
+    QStringList lane_names;
+    for (const QVariant& lane : data) lane_names.append(lane.toMap().value(QStringLiteral("label")).toString());
+    const QString names = lane_names.join(QLatin1Char('\n'));
+    CHECK(4360, names.contains(de ? QStringLiteral("tägliche innerhalb von 14 Tagen") : QStringLiteral("daily within 14 days")),
+          qPrintable(QStringLiteral("#322: the lane names give 14d in words: %1").arg(names)));
+    CHECK(4362, names.contains(de ? QStringLiteral("monatliche innerhalb von 1 Jahr") : QStringLiteral("monthly within 1 year")),
+          qPrintable(QStringLiteral("#322: the lane names give 1y in words: %1").arg(names)));
+    CHECK(4361, !names.contains(QStringLiteral("14d")),
+          qPrintable(QStringLiteral("#322: no lane name shows 14d: %1").arg(names)));
+    CHECK(4363, !names.contains(QStringLiteral("1y")),
+          qPrintable(QStringLiteral("#322: no lane name shows 1y: %1").arg(names)));
+    // Every unit in the singular and the plural, as the editor's «daily within» row sets it.
+    struct DurationCase { int num; const char* unit; const char* de_text; const char* en_text; };
+    static const DurationCase cases[] = {
+        { 1, "y", "tägliche innerhalb von 1 Jahr", "daily within 1 year" },
+        { 2, "y", "tägliche innerhalb von 2 Jahren", "daily within 2 years" },
+        { 1, "m", "tägliche innerhalb von 1 Monat", "daily within 1 month" },
+        { 6, "m", "tägliche innerhalb von 6 Monaten", "daily within 6 months" },
+        { 1, "d", "tägliche innerhalb von 1 Tag", "daily within 1 day" },
+        { 1, "h", "tägliche innerhalb von 1 Stunde", "daily within 1 hour" },
+        { 48, "h", "tägliche innerhalb von 48 Stunden", "daily within 48 hours" },
+    };
+    for (const DurationCase& c : cases) {
+        const QString want = QString::fromUtf8(de ? c.de_text : c.en_text);
+        page->setProperty("withinDailyNum", c.num);
+        page->setProperty("withinDailyUnit", QString::fromLatin1(c.unit));
+        const auto has_label = [&] {
+            const QVariantList now = timeline_of(timeline).value(QStringLiteral("lanes")).toList();
+            for (const QVariant& lane : now) {
+                if (lane.toMap().value(QStringLiteral("label")).toString() == want) return true;
+            }
+            return false;
+        };
+        CHECK(4364, wait_until(has_label, 3000),
+              qPrintable(QStringLiteral("#322: %1%2 reads «%3»").arg(c.num).arg(QLatin1String(c.unit), want)));
     }
 
     // The help text explains the bands.

@@ -52,7 +52,7 @@ pub fn retention_rule_duration(rule: RetentionRule, policy: &RetentionPolicy) ->
     raw.as_deref().map(|d| d.trim().to_string())
 }
 
-/// One rule of `policy` with its value («Last 3», «7 daily», «all yearly», «daily within 14d»);
+/// One rule of `policy` with its value («Last 3», «7 daily», «all yearly», «daily within 14 days»);
 /// `None` when the rule is off.
 pub fn retention_rule_text(rule: RetentionRule, policy: &RetentionPolicy) -> Option<String> {
     if let Some(duration) = retention_rule_duration(rule, policy) {

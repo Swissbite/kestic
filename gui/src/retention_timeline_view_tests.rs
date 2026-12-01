@@ -37,7 +37,7 @@ fn ac_m6_29_5_sentence_per_rule() {
     };
     assert_eq!(
         example(&policy).sentence,
-        "With one backup a day, 10 snapshots are kept: 2 latest, 8 weekly within 2m.",
+        "With one backup a day, 10 snapshots are kept: 2 latest, 8 weekly within 2 months.",
         "(a) rules by count and by period"
     );
 }
@@ -108,13 +108,13 @@ fn ac_m6_29_4_marks_lanes_and_details() {
     let labels: Vec<&str> = view.lanes.iter().map(|l| l.label.as_str()).collect();
     assert_eq!(
         labels,
-        ["7 daily", "daily within 14d", "4 weekly", "12 monthly"],
+        ["7 daily", "daily within 14 days", "4 weekly", "12 monthly"],
         "(b) one lane per rule"
     );
     assert_eq!(view.snapshots[0].time_text.len(), "2026-11-29 12:00".len());
     assert_eq!(
         view.snapshots[0].detail,
-        "daily snapshot, weekly snapshot, monthly snapshot, daily within 14d",
+        "daily snapshot, weekly snapshot, monthly snapshot, daily within 14 days",
         "(e) the newest counts for every rule"
     );
     assert_eq!(
@@ -156,7 +156,7 @@ fn ac_m6_29_4_top_lane_shares_ticks_on_one_spot() {
 }
 
 /// AC-M6-29-4 (b): the page gets per lane the colour and tick height of the unit and the kind
-/// of its band; «7 daily» and «daily within 14d» look alike but for the band. A tick of the top
+/// of its band; «7 daily» and «daily within 14 days» look alike but for the band. A tick of the top
 /// lane kept by several rules takes the lane of its finest rule.
 #[test]
 fn ac_m6_29_4_b_lane_view_unit_and_kind() {
