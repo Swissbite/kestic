@@ -32,11 +32,26 @@ fn ac_m6_51_1_version_is_read_from_cat_config() {
 fn ac_m6_51_1_odd_version_is_none_not_an_error() {
     let cases = [
         (config("").replace("\"version\":2,", ""), "no field"),
-        (config("").replace("\"version\":2", "\"version\":\"2\""), "text"),
-        (config("").replace("\"version\":2", "\"version\":300"), "too large"),
-        (config("").replace("\"version\":2", "\"version\":-1"), "negative"),
-        (config("").replace("\"version\":2", "\"version\":null"), "null"),
-        (config("").replace("\"version\":2", "\"version\":2.5"), "fraction"),
+        (
+            config("").replace("\"version\":2", "\"version\":\"2\""),
+            "text",
+        ),
+        (
+            config("").replace("\"version\":2", "\"version\":300"),
+            "too large",
+        ),
+        (
+            config("").replace("\"version\":2", "\"version\":-1"),
+            "negative",
+        ),
+        (
+            config("").replace("\"version\":2", "\"version\":null"),
+            "null",
+        ),
+        (
+            config("").replace("\"version\":2", "\"version\":2.5"),
+            "fraction",
+        ),
     ];
     for (text, what) in cases {
         let id = RepositoryId::from_cat_config(&text).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -61,9 +76,16 @@ fn ac_m6_51_1_version_is_stored_with_the_id() {
     assert_eq!(stored, plain, "the version is no part of the comparison");
     history.set_repository_id(&dest, &plain).expect("store");
     let again = history.repository_id(&dest).expect("read").expect("stored");
-    assert_eq!(again.format_version(), None, "(b) a later ID without version clears it");
+    assert_eq!(
+        again.format_version(),
+        None,
+        "(b) a later ID without version clears it"
+    );
     history.forget_repository_id(&dest).expect("forget");
-    assert!(history.repository_id(&dest).expect("read").is_none(), "forgotten");
+    assert!(
+        history.repository_id(&dest).expect("read").is_none(),
+        "forgotten"
+    );
 }
 
 /// AC-M6-51-1: a database from before the column (schema version 5, a stored ID) is migrated:
@@ -101,7 +123,10 @@ fn ac_m6_51_1_old_database_gets_the_column() {
         .expect("rows")
         .map(|c| c.expect("name"))
         .collect();
-    assert!(columns.contains(&"repo_version".to_string()), "(a) column added: {columns:?}");
+    assert!(
+        columns.contains(&"repo_version".to_string()),
+        "(a) column added: {columns:?}"
+    );
     let (prune, version): (i64, Option<i64>) = conn
         .query_row(
             "SELECT last_prune_at_unix, repo_version FROM destination_state WHERE destination_id = ?1",
