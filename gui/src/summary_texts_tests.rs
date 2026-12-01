@@ -229,8 +229,9 @@ fn ac_m6_45_3_a_conditions_summary_names_only_conditions_of_the_destination_type
     );
 }
 
-/// AC-M6-45-5 (a): the glossary, K2, the question when switching on expert mode and the
-/// settings window name expert mode with the same definition.
+/// AC-M6-45-5 (a): the question when switching on expert mode and the settings window name
+/// expert mode with the same definition (the glossary and K2 are checked in
+/// `core/tests/m6_s45_expert_mode_definition.rs`).
 #[test]
 fn ac_m6_45_5_a_every_description_of_expert_mode_uses_one_definition() {
     let definition = crate::ui_texts::GuiText::ExpertModeDefinition.text();
@@ -242,9 +243,4 @@ fn ac_m6_45_5_a_every_description_of_expert_mode_uses_one_definition() {
     assert!(shows.contains(&definition), "settings window: {shows}");
     let ask = crate::ui_texts::GuiText::ExpertModeAsk.with_args(&[&definition]);
     assert!(ask.contains(&definition), "question: {ask}");
-    let german = "restic-Syntax, restic-Begriffe, IDs und Tags, Expertenoptionen";
-    let glossary = include_str!("../../docs/spec/glossary.md");
-    assert!(glossary.contains(german), "glossary");
-    let index = include_str!("../../docs/spec/ui/index.md");
-    assert!(index.contains(german), "ui/index.md K2");
 }
