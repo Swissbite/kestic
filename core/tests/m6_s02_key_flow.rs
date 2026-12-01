@@ -952,6 +952,43 @@ fn ac_m6_02_10_failed_kit_takes_its_key_back() {
     );
 }
 
+/// AC-M6-02-10: when `key add` lands twice and the flow fails before the duplicate is removed,
+/// (a) both keys stay known to the flow, the adopted one first, and (b) the withdrawal removes
+/// both, so only the stored key stays.
+#[test]
+fn ac_m6_02_10_failed_kit_takes_its_duplicates_back() {
+    let rig = FakeRig::new(&[]);
+    rig.inject("key add", json!({"copies": 2}));
+    rig.inject("snapshots", json!({"exit": 1}));
+    let flow = rig.flow();
+    assert!(
+        flow.create_recovery_key(&secret(NEW_KIT), true).is_err(),
+        "proof fails"
+    );
+    let known: Vec<String> = flow.added_keys().into_iter().map(|e| e.id).collect();
+    assert_eq!(known, vec![id(11), id(10)], "(a) adopted key and duplicate");
+    flow.withdraw_added_key(&secret(NEW_KIT))
+        .expect("(b) withdrawn");
+    assert_eq!(rig.key_ids(), vec![id(1)], "(b) only the stored key stays");
+    assert!(flow.added_keys().is_empty(), "(b) nothing left to withdraw");
+}
+
+/// AC-M6-02-10: restic reports a saved key, but no key opens with the new password: (a) the flow
+/// stops as unverifiable instead of trying again, (b) after exactly one `key add`, and (c) the
+/// record stays.
+#[test]
+fn ac_m6_02_10_saved_key_that_does_not_open_stops_the_flow() {
+    let rig = FakeRig::new(&[]);
+    rig.inject("key add", json!({"mangle": true}));
+    let failed = rig.flow().create_recovery_key(&secret(NEW_KIT), true);
+    assert!(
+        matches!(failed, Err(KeyFlowError::Unverifiable { .. })),
+        "(a) unverifiable: {failed:?}"
+    );
+    assert_eq!(rig.count("key add"), 1, "(b) one key add");
+    assert!(rig.record_exists(), "(c) record kept");
+}
+
 /// AC-M6-02-9: restic tries at most 20 keys without a hint, so a flow names the key it means:
 /// (a) once a listing showed the stored key, every later step with the stored password passes it
 /// with `--key-hint`, and (b) the check after `key add` names the key restic reported as saved.

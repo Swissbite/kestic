@@ -262,17 +262,19 @@ fn take_back(
     if flow.added_key().is_none() {
         return;
     }
-    let left = match flow.withdraw_added_key(passphrase) {
-        Ok(()) => None,
-        Err(e) => {
-            eprintln!(
-                "kestic-daemon: the key added for the recovery kit of destination {} could not be removed: {e}",
-                dest.id.as_str()
-            );
-            flow.added_key()
-        }
+    if let Err(e) = flow.withdraw_added_key(passphrase) {
+        eprintln!(
+            "kestic-daemon: the key added for the recovery kit of destination {} could not be removed: {e}",
+            dest.id.as_str()
+        );
+    }
+    let left = flow.added_keys();
+    let recorded = match left.as_slice() {
+        [] => true,
+        [entry] => record_pending_removal(shared, dest, entry),
+        _ => false,
     };
-    if left.is_some_and(|entry| !record_pending_removal(shared, dest, &entry)) {
+    if !recorded {
         eprintln!(
             "kestic-daemon: destination {} keeps an unrecorded key of a recovery kit that was not created",
             dest.id.as_str()

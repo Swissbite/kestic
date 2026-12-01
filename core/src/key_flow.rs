@@ -232,8 +232,9 @@ pub struct KeyFlow<'a> {
     destination: Destination,
     backend: BackendCredentials,
     flow: u64,
-    /// The key the last successful [`KeyFlow::add_key`] adopted, until it is withdrawn.
-    added: RefCell<Option<KeyEntry>>,
+    /// The keys the last successful [`KeyFlow::add_key`] found for the new password, the
+    /// adopted one first, each until it is removed.
+    added: RefCell<Vec<KeyEntry>>,
     /// The key of the stored password, once a listing showed it. Later listings name it with
     /// `--key-hint`, so restic tries it first even in a repository with many keys.
     stored_id: RefCell<Option<String>>,
@@ -261,7 +262,7 @@ impl<'a> KeyFlow<'a> {
             destination: destination.clone(),
             backend,
             flow: flow_nonce()?,
-            added: RefCell::new(None),
+            added: RefCell::new(Vec::new()),
             stored_id: RefCell::new(None),
         })
     }
@@ -420,7 +421,10 @@ impl<'a> KeyFlow<'a> {
                         &before,
                         Some(&added.entry.id),
                     ))?;
-                    *self.added.borrow_mut() = Some(added.entry.clone());
+                    *self.added.borrow_mut() = std::iter::once(&added.entry)
+                        .chain(&added.duplicates)
+                        .cloned()
+                        .collect();
                     return Ok(added);
                 }
                 None if attempt < retries => {
@@ -479,6 +483,12 @@ impl<'a> KeyFlow<'a> {
         saved_id: Option<&str>,
     ) -> Result<Option<KeyAdded>, KeyFlowError> {
         match self.list(StepAccess::File(new_path), saved_id, KeyStep::AddKey)? {
+            ListResult::WrongPassword if saved_id.is_some() => {
+                return Err(KeyFlowError::Unverifiable {
+                    step: KeyStep::AddKey,
+                    message: "restic saved a key, but none opens with the new password".to_owned(),
+                });
+            }
             ListResult::WrongPassword => return Ok(None),
             ListResult::Listed(_) => {}
         }
@@ -620,27 +630,41 @@ impl<'a> KeyFlow<'a> {
 
     /// The key [`Self::add_key`] adopted in this flow and not withdrawn since.
     pub fn added_key(&self) -> Option<KeyEntry> {
+        self.added.borrow().first().cloned()
+    }
+
+    /// Every key [`Self::add_key`] found for the new password and this flow has not removed
+    /// since, the adopted one first.
+    pub fn added_keys(&self) -> Vec<KeyEntry> {
         self.added.borrow().clone()
     }
 
-    /// Removes the key this flow added, when the flow cannot finish: the key must open with
+    fn forget_added(&self, id: &str) {
+        self.added.borrow_mut().retain(|entry| entry.id != id);
+    }
+
+    /// Removes the keys this flow added, when the flow cannot finish: each must open with
     /// `passphrase`, and the stored key stays and is proven first, under the rules of
-    /// [`Self::remove_key`]. Without such a key there is nothing to do.
+    /// [`Self::remove_key`]. Without such keys there is nothing to do; a key that cannot be
+    /// removed stops the withdrawal and stays in [`Self::added_keys`].
     pub fn withdraw_added_key(&self, passphrase: &SecretText) -> Result<(), KeyFlowError> {
-        let Some(entry) = self.added_key() else {
+        let keys = self.added_keys();
+        if keys.is_empty() {
             return Ok(());
-        };
+        }
         let stored = self.list_stored(KeyStep::RemoveKey)?.current().id.clone();
-        self.remove_checked(
-            &entry.id,
-            &ExpectedRole::DuplicateOf(passphrase),
-            &[Staying {
-                id: stored,
-                access: StayingAccess::Stored,
-            }],
-            &[],
-        )?;
-        *self.added.borrow_mut() = None;
+        for entry in keys.iter().rev() {
+            self.remove_checked(
+                &entry.id,
+                &ExpectedRole::DuplicateOf(passphrase),
+                &[Staying {
+                    id: stored.clone(),
+                    access: StayingAccess::Stored,
+                }],
+                &[],
+            )?;
+            self.forget_added(&entry.id);
+        }
         Ok(())
     }
 
@@ -759,6 +783,7 @@ impl<'a> KeyFlow<'a> {
                     }],
                     &[],
                 )?;
+                self.forget_added(&duplicate.id);
             }
         }
         // The stored Alltags key is untouched and still opens the repository.

@@ -114,7 +114,8 @@ if cmd == "key add":
     kid = None
     for _ in range(inj.get("copies", 1) if inj else 1):
         kid = ("%02d" % n) * 32
-        s["keys"].append({"id": kid, "password": newpw, "user": "kestic", "host": "box",
+        stored = "not the new password" if inj and inj.get("mangle") else newpw
+        s["keys"].append({"id": kid, "password": stored, "user": "kestic", "host": "box",
                           "created": "2026-11-27 12:%02d:00" % (n % 60)})
         n += 1
     if inj and inj.get("foreign"):
