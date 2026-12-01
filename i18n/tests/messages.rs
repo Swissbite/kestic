@@ -638,6 +638,10 @@ fn every_service_error_code_maps_to_its_msgid() {
         ),
         (S::NotWritable, Some("The folder is not writable.")),
         (
+            S::KeyFlowFailed,
+            Some("The keys of this destination could not be changed as planned."),
+        ),
+        (
             S::Internal,
             Some("Internal error in the background service."),
         ),
