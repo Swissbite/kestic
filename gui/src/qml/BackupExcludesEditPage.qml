@@ -242,7 +242,7 @@ EditorPage {
         id: enableExpertModeDialog
         objectName: "enableExpertModeDialog"
         title: i18n("Enable Expert Mode?")
-        subtitle: i18n("In Expert Mode you write exclude rules in restic syntax, including patterns and exceptions. You can turn it off at any time in Settings (menu at the top right).")
+        subtitle: Texts.labelArgs("expert_mode_ask", [Texts.label("expert_mode_definition")])
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
             Kirigami.Action {

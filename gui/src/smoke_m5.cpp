@@ -367,8 +367,8 @@ int scenario_cifs_note(const Ctx& c) {
     CHECK(5303, wait_until([&] { return note && note->isVisible(); }, 5000), "AC-M5-05-2 (a): no warning after the connection test");
     CHECK_EQ(5304, note->property("text").toString(),
              loc(c.lang,
-                 "This folder is on a CIFS/SMB network share. restic advises against repositories on such shares.",
-                 "Dieser Ordner liegt auf einer CIFS/SMB-Netzwerkfreigabe. restic rät von Repositorys auf solchen Freigaben ab."),
+                 "This folder is on a CIFS/SMB network share. restic advises against repositories on such shares. Use ‘NAS / Server via SSH’ instead.",
+                 "Dieser Ordner liegt auf einer CIFS/SMB-Netzwerkfreigabe. restic rät von Repositorys auf solchen Freigaben ab. Verwenden Sie stattdessen «NAS / Server per SSH»."),
              "AC-M5-05-2 (a): warning text");
     CHECK2(5305, confirm != nullptr, confirm->isVisible(), "AC-M5-05-2 (b): confirmation missing");
     CHECK(12094, !next->isEnabled(), "AC-M5-05-2: «Next» enabled before the confirmation");
@@ -465,6 +465,12 @@ int scenario_s3_form(const Ctx& c) {
         hint_shot.replace(QStringLiteral("wrong-key"), QStringLiteral("path-hint"));
         CHECK_RC(shot(w, hint_shot, 5399));
     }
+    // AC-M6-45-6 (a): the form says what the user needs.
+    QQuickItem* need = lookup(w, "wizDestWhatYouNeed");
+    CHECK(13101, need != nullptr && need->isVisible(), "AC-M6-45-6 (a): no «What you need» line");
+    CHECK_EQ(13102, need->property("text").toString(),
+                 loc(c.lang, "The access data of your provider. More in the manual.", "Die Zugangsdaten Ihres Anbieters. Mehr im Handbuch."),
+                 "AC-M6-45-6 (a): S3 needs the access data of the provider");
     lookup(w, "wizDestS3PathField")->setProperty("text", QString());
     CHECK(12108, wait_until([&] { return !path_error->isVisible(); }, 2000), "path hint stays for an empty path");
 
@@ -580,6 +586,12 @@ int scenario_sftp_form(const Ctx& c) {
         finish_incubation(w);
         return !pages_moving(w) && count_visible(w, "wizDestHostField") == 1;
     }, 2000), "SFTP form did not open");
+    // AC-M6-45-6 (a): SFTP needs an SSH key on the server.
+    QQuickItem* sftp_need = lookup(w, "wizDestWhatYouNeed");
+    CHECK(13105, sftp_need != nullptr && sftp_need->isVisible(), "AC-M6-45-6 (a): no «What you need» line");
+    CHECK_EQ(13106, sftp_need->property("text").toString(),
+                 loc(c.lang, "An SSH key on the server. More in the manual.", "Ein SSH-Schlüssel auf dem Server. Mehr im Handbuch."),
+                 "AC-M6-45-6 (a): SFTP needs an SSH key");
     struct FieldCode { const char* name; int code; };
     const FieldCode sftp_fields[] = {
         { "wizDestPortField", 5606 },
@@ -654,6 +666,13 @@ int scenario_sftp_form(const Ctx& c) {
     CHECK_EQ(5619, type->property("text").toString(), QStringLiteral("ssh-ed25519"), "AC-M5-01-4 (a): key type");
     CHECK_EQ(5620, print->property("text").toString(), fingerprint, "AC-M5-01-4 (a): SHA256 fingerprint");
     CHECK(5621, !next->isEnabled(), "«Next» enabled before the server is trusted");
+    // AC-M6-45-6 (c): the dialog says where to find the fingerprint.
+    QObject* where = lookup<QObject>(w, "wizDestHostKeyWhere");
+    CHECK(13103, where != nullptr, "AC-M6-45-6 (c): no hint where to find the fingerprint");
+    CHECK_EQ(13104, where->property("text").toString(),
+             loc(c.lang, "The operator of the server, or the NAS interface under SSH, shows the fingerprint.",
+                 "Den Fingerprint zeigt der Betreiber des Servers bzw. die Oberfläche des NAS unter SSH."),
+             "AC-M6-45-6 (c): fingerprint hint");
     // Cancelling keeps the shown key; the result line offers the dialog again.
     QMetaObject::invokeMethod(dialog, "close");
     CHECK(5628, wait_until([&] { return is_closed(dialog); }, 2000), "the dialog does not close");
@@ -875,9 +894,9 @@ int scenario_edit_other_repository(const Ctx& c) {
     scroll_into_view_in(w, "destinationEditPage", test);
     CHECK(5703, click_ui_item(w, test, "Test Connection"), "click on «Test Connection» failed");
     QQuickItem* banner = lookup(w, "destEditFeedbackBanner");
-    const QString message = loc(c.lang, "There is another backup destination at this address.",
-        "Unter dieser Adresse liegt ein anderes Backup-Ziel.");
-    CHECK(5704, wait_until([&] { return banner && banner->property("text").toString() == message; }, 15000),
+    const QString message = loc(c.lang, "There is a different repository at this address (ID ",
+        "Unter dieser Adresse liegt ein anderes Repository (ID ");
+    CHECK(5704, wait_until([&] { return banner && banner->property("text").toString().startsWith(message); }, 15000),
           "AC-M5-05-7 (b): no message «another backup destination»");
     QObject* save = lookup<QObject>(w, "saveDestinationAction");
     CHECK(5705, save != nullptr && !save->property("enabled").toBool(), "AC-M5-05-7 (a): «Save» enabled");

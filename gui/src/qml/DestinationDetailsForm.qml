@@ -188,6 +188,13 @@ ColumnLayout {
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
+
+            Controls.Label {
+                objectName: form.namePrefix + "HostKeyWhere"
+                text: Texts.label("host_key_where")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
         }
     }
 
@@ -339,6 +346,18 @@ ColumnLayout {
                 children[0].anchors.horizontalCenter = undefined;
                 children[0].anchors.left = detailsForm.left;
             }
+        }
+
+        Controls.Label {
+            objectName: form.namePrefix + "WhatYouNeed"
+            visible: !form.editing && !form.draft.kindIsLocal
+            Kirigami.FormData.label: Texts.label("what_you_need")
+            text: (form.draft.kindIsSftp ? Texts.label("need_sftp")
+                : form.draft.asksRcloneRemote ? Texts.label("need_rclone")
+                : Texts.label("need_provider")) + " " + Texts.label("see_manual")
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 18
         }
 
         Controls.TextField {

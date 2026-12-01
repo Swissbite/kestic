@@ -212,7 +212,7 @@ impl ErrorKind {
             Self::SourceUnavailable => i18n_noop("Source unavailable"),
             Self::AuthFailed => i18n_noop("Login to the destination failed"),
             Self::IncompleteSnapshot => {
-                i18n_noop("Snapshot incomplete: some files could not be read")
+                i18n_noop("Backed up – except some files that Kestic could not read.")
             }
             Self::RetentionPending => i18n_noop("Backed up, retention not applied yet"),
             Self::Cancelled => i18n_noop("Cancelled by user"),
@@ -258,6 +258,20 @@ impl ErrorKind {
             }
             _ => UiText::Message(self.message(None, false)),
         }
+    }
+}
+
+/// A different repository at the edited address; `detail` holds the short ID found and the short
+/// ID expected, separated by a space.
+pub fn other_repository_message(detail: &str) -> Message {
+    match detail.split_once(' ') {
+        Some((found, expected)) => Message::with_args(
+            i18n_noop("There is a different repository at this address (ID %1, expected %2)."),
+            &[found, expected],
+        ),
+        None => Message::new(i18n_noop(
+            "There is a different repository at this address.",
+        )),
     }
 }
 
@@ -624,9 +638,7 @@ impl ConnectionTestCode {
             Self::JumpHostUnsupported => Message::new(i18n_noop(
                 "Servers behind a jump host are not supported yet.",
             )),
-            Self::OtherRepository => Message::new(i18n_noop(
-                "There is another backup destination at this address.",
-            )),
+            Self::OtherRepository => other_repository_message(detail),
             Self::CredentialsRequired => Message::new(i18n_noop(
                 "Enter the access data again. Kestic uses saved access data only for the server they were entered for.",
             )),
@@ -668,7 +680,7 @@ impl ConnectionNoteCode {
     pub fn message(self, bucket: &str) -> Message {
         match self {
             Self::CifsShare => Message::new(i18n_noop(
-                "This folder is on a CIFS/SMB network share. restic advises against repositories on such shares.",
+                "This folder is on a CIFS/SMB network share. restic advises against repositories on such shares. Use ‘NAS / Server via SSH’ instead.",
             )),
             Self::BucketMissing => Message::with_args(
                 i18n_noop(

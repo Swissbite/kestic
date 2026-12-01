@@ -113,6 +113,14 @@ int timeline_example_checks(QQuickWindow* w, const QString& lang, const QString&
           "(b) three lanes for 7 daily, 4 weekly, 12 monthly");
     w->grabWindow();
 
+    // AC-M6-45-2 (a): the preset names how far back it reaches.
+    QQuickItem* preset_combo = item(w, "retentionPresetCombo");
+    CHECK(3191, preset_combo != nullptr, "the preset is missing");
+    const QString preset_text = preset_combo->property("currentText").toString();
+    const QString reach = lang == QLatin1String("de") ? QStringLiteral("reicht etwa 1 Jahr zurück")
+                                                       : QStringLiteral("reaches back about 1 year");
+    CHECK(3192, preset_text.contains(reach), "(a) the standard preset names its reach");
+
     // AC-M6-29-4 (b): the three standard rules are three units: a colour and a tick height each.
     const QList<QQuickItem*> lanes = descendants_named(chart, QStringLiteral("retentionTimelineLane"));
     CHECK(2903, lanes.size() == 3, "(b) one lane item per rule");

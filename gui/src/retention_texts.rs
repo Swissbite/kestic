@@ -8,6 +8,7 @@ use crate::time_texts::format_datetime_display;
 use crate::ui_texts::GuiText;
 use kestic_core::backup::ForgetPreviewResult;
 use kestic_core::model::{ForgetReason, RetentionPeriod};
+use kestic_core::retention::RetentionReach;
 use serde::Serialize;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -23,6 +24,49 @@ pub fn within_text(period: Option<RetentionPeriod>, duration: &str) -> String {
         Some(RetentionPeriod::Yearly) => i18n("yearly within %1"),
     };
     text.subs(&[duration])
+}
+
+/// How far back a policy reaches, rounded to the unit a person thinks in («reaches back about
+/// 1 year»). A span within 10 % of whole years counts in years, otherwise short spans count in
+/// days, weeks or months.
+pub fn reach_text(reach: RetentionReach) -> String {
+    let RetentionReach::Days(days) = reach else {
+        return i18n("reaches back without limit").to_string();
+    };
+    let n = days.saturating_add(182) / 365;
+    let nearest_years_days = n * 365;
+    if days >= 330 && days.abs_diff(nearest_years_days) * 10 <= 365 {
+        return i18np(
+            "reaches back about %1 year",
+            "reaches back about %1 years",
+            n,
+            &[],
+        );
+    }
+    if days < 14 {
+        return i18np(
+            "reaches back about %1 day",
+            "reaches back about %1 days",
+            days,
+            &[],
+        );
+    }
+    if days < 60 {
+        let n = days.div_ceil(7);
+        return i18np(
+            "reaches back about %1 week",
+            "reaches back about %1 weeks",
+            n,
+            &[],
+        );
+    }
+    let n = days.div_ceil(30);
+    i18np(
+        "reaches back about %1 month",
+        "reaches back about %1 months",
+        n,
+        &[],
+    )
 }
 
 fn period_reason_text(period: RetentionPeriod) -> String {

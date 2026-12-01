@@ -145,6 +145,12 @@ void scene_excludes_simple_expert_lint(const Scene& s) {
     wait_until([&] { return is_open(exp_dlg); }, 1000);
     QObject* confirm_exp = child_object(window, "confirmEnableExpertModeAction");
     SMOKE_CHECK3("M2", 210, exp_dlg, exp_dlg->property("visible").toBool(), confirm_exp, "enableExpertModeDialog did not open");
+    // AC-M6-45-5 (a): the question names the definition of expert mode.
+    SMOKE_CHECK("M2", 296, exp_dlg->property("subtitle").toString().contains(
+        s.lang == QLatin1String("de")
+            ? QStringLiteral("restic-Syntax, restic-Begriffe, IDs und Tags, Expertenoptionen")
+            : QStringLiteral("restic syntax, restic terms, IDs and tags, expert options")),
+        "enableExpertModeDialog does not name the definition of expert mode");
     trigger(confirm_exp);
     // Expert mode is on once the daemon has answered.
     wait_until([backend, expert_sec] { return backend->property("expert_mode").toBool() && expert_sec->isVisible(); }, 15000);
@@ -484,6 +490,11 @@ void scene_exit3_unreadable_and_add_exclude(const Scene& s) {
     QQuickItem* cause = find_visual_item(window, QStringLiteral("runDetailErrorMessage"));
     SMOKE_CHECK_VISIBLE("M2", 275, cause, "cause of the run missing on the Exit 3 RunDetailPage");
     SMOKE_CHECK("M2", 12052, cause->property("type").toInt() == 2, "cause of a run with a warning must be shown as a warning");
+    // AC-M6-45-1: the cause says what the snapshot lacks, never «Snapshot incomplete».
+    const QString cause_text = cause->property("text").toString();
+    const bool de_run = s.lang == QLatin1String("de");
+    SMOKE_CHECK("M2", 13091, cause_text.contains(de_run ? QStringLiteral("nicht lesen durfte") : QStringLiteral("could not read")), "cause of the run must say which files Kestic could not read");
+    SMOKE_CHECK("M2", 13092, !cause_text.contains(de_run ? QStringLiteral("unvollständig") : QStringLiteral("incomplete")), "cause of the run must not say the snapshot is incomplete");
 
     QQuickItem* add_btn = find_visual_item(window, QStringLiteral("addUnreadableExcludeButton"));
     SMOKE_CHECK_VISIBLE("M2", 271, add_btn, "addUnreadableExcludeButton missing or not visible on Exit 3 RunDetailPage");

@@ -22,6 +22,7 @@ use common::{isolated_secret_store, run_isolated_test};
 use kestic_core::backend_credentials::{SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY};
 use kestic_core::generic::{EnvVar, secret_kind};
 use kestic_core::model::{BackupId, Destination, DestinationKind, RunStatus};
+use kestic_core::repo_identity::RepositoryId;
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::secrets::SecretStore;
 use kestic_core::sftp::{KnownHostsPaths, set_test_ssh_config};
@@ -385,9 +386,23 @@ fn ac_m5_05_7_other_repository_is_refused() {
                     Some(ConnectionTestCode::OtherRepository),
                     "(b) {tested:?}"
                 );
+                // AC-M6-45-4 (a): the message names the short IDs found and expected.
+                let id_of = |repo: &Path| {
+                    let out = Command::new(&variant.bin)
+                        .args(["-r", &repo.to_string_lossy(), "--no-cache", "cat", "config"])
+                        .env("RESTIC_PASSWORD", &password)
+                        .output()
+                        .expect("restic cat config");
+                    RepositoryId::from_cat_config(&String::from_utf8_lossy(&out.stdout))
+                        .expect("repository ID")
+                };
                 assert_eq!(
                     english(&tested),
-                    "There is another backup destination at this address.",
+                    format!(
+                        "There is a different repository at this address (ID {}, expected {}).",
+                        id_of(&copied).short(),
+                        id_of(&repo).short()
+                    ),
                     "(b) message"
                 );
                 // (a)

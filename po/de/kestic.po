@@ -23,8 +23,8 @@ msgid "Cancelled by user"
 msgstr "Vom Benutzer abgebrochen"
 
 #: daemon/src/i18n.rs:150
-msgid "Snapshot incomplete: some files could not be read"
-msgstr "Snapshot unvollständig: Einige Dateien konnten nicht gelesen werden"
+msgid "Backed up – except some files that Kestic could not read."
+msgstr "Gesichert – bis auf einige Dateien, die Kestic nicht lesen durfte."
 
 #: daemon/src/i18n.rs:152 daemon/src/service/availability.rs:135
 #: daemon/src/service/backup_runner.rs:196
@@ -653,18 +653,6 @@ msgstr "Bitte alle Pflichtfelder ausfüllen."
 #: gui/src/state_cache.rs:586
 msgid "all %1"
 msgstr "alle %1"
-
-#: gui/src/state_cache.rs:594 gui/src/qml/BackupRetentionPage.qml:587
-msgid "Standard (7 daily, 4 weekly, 12 monthly)"
-msgstr "Standard (7 tägliche, 4 wöchentliche, 12 monatliche)"
-
-#: gui/src/state_cache.rs:597 gui/src/qml/BackupRetentionPage.qml:588
-msgid "Economical (7 daily, 4 weekly)"
-msgstr "Sparsam (7 tägliche, 4 wöchentliche)"
-
-#: gui/src/state_cache.rs:600 gui/src/qml/BackupRetentionPage.qml:589
-msgid "Long (7 daily, 4 weekly, 12 monthly, all yearly)"
-msgstr "Lang (7 tägliche, 4 wöchentliche, 12 monatliche, alle jährlichen)"
 
 #: gui/src/state_cache.rs:608
 msgid "all snapshots"
@@ -1711,9 +1699,9 @@ msgstr "Es gibt ungespeicherte Änderungen an den Ausschluss-Regeln."
 msgid "Enable Expert Mode?"
 msgstr "Expertenmodus aktivieren?"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:301
-msgid "In Expert Mode you write exclude rules in restic syntax, including patterns and exceptions. You can turn it off at any time in Settings (menu at the top right)."
-msgstr "Im Expertenmodus schreiben Sie Ausschluss-Regeln in restic-Syntax, auch mit Mustern und Ausnahmen. Sie können ihn jederzeit in den Einstellungen (Menü oben rechts) ausschalten."
+#: gui/src/ui_texts.rs
+msgid "Expert mode shows: %1. You can turn it off at any time in Settings (menu at the top right)."
+msgstr "Der Expertenmodus zeigt: %1. Sie können ihn jederzeit in den Einstellungen (Menü oben rechts) ausschalten."
 
 #: gui/src/qml/BackupExcludesEditPage.qml:308
 msgid "Enable Expert Mode"
@@ -3308,9 +3296,9 @@ msgstr "Expertenmodus:"
 msgid "Expert mode"
 msgstr "Expertenmodus"
 
-#: gui/src/qml/SettingsDialog.qml:173
-msgid "Shows technical identifiers, snapshot tags, and expert options."
-msgstr "Zeigt technische Kennungen, Snapshot-Tags und Expertenoptionen an."
+#: gui/src/ui_texts.rs
+msgid "Expert mode shows: %1."
+msgstr "Der Expertenmodus zeigt: %1."
 
 #: gui/src/qml/SettingsDialog.qml:182
 msgid "Monitoring & Notifications"
@@ -3604,10 +3592,10 @@ msgid_plural "Every %1 days from %2 at %3"
 msgstr[0] "Jeden Tag ab %2 um %3"
 msgstr[1] "Alle %1 Tage ab %2 um %3"
 
-msgid "Backed up, %1 file unreadable"
-msgid_plural "Backed up, %1 files unreadable"
-msgstr[0] "Gesichert, %1 Datei nicht lesbar"
-msgstr[1] "Gesichert, %1 Dateien nicht lesbar"
+msgid "Backed up – except %1 file that Kestic could not read."
+msgid_plural "Backed up – except %1 files that Kestic could not read."
+msgstr[0] "Gesichert – bis auf %1 Datei, die Kestic nicht lesen durfte."
+msgstr[1] "Gesichert – bis auf %1 Dateien, die Kestic nicht lesen durfte."
 
 msgid "%1 file · %2"
 msgid_plural "%1 files · %2"
@@ -3650,10 +3638,11 @@ msgstr ""
 #: i18n/src/messages.rs
 msgid ""
 "This folder is on a CIFS/SMB network share. restic advises against "
-"repositories on such shares."
+"repositories on such shares. Use ‘NAS / Server via SSH’ instead."
 msgstr ""
 "Dieser Ordner liegt auf einer CIFS/SMB-Netzwerkfreigabe. restic rät von "
-"Repositorys auf solchen Freigaben ab."
+"Repositorys auf solchen Freigaben ab. Verwenden Sie stattdessen «NAS / Server "
+"per SSH»."
 
 #: gui/src/ui_texts.rs
 msgid "S3-Compatible Storage"
@@ -3901,8 +3890,12 @@ msgid "Kestic does not pass the variable ‘%1’ to restic. Use only capital le
 msgstr "Kestic gibt die Variable «%1» nicht an restic weiter. Verwenden Sie nur Grossbuchstaben, Ziffern und Unterstriche. Namen, die mit RESTIC_PASSWORD, RESTIC_REPOSITORY, LD_ oder XDG_ beginnen, sind nicht erlaubt. Ebenso PATH, HOME, TMPDIR, GCONV_PATH und die Adresse des Sitzungsbusses."
 
 #: i18n/src/messages.rs
-msgid "There is another backup destination at this address."
-msgstr "Unter dieser Adresse liegt ein anderes Backup-Ziel."
+msgid "There is a different repository at this address (ID %1, expected %2)."
+msgstr "Unter dieser Adresse liegt ein anderes Repository (ID %1, erwartet %2)."
+
+#: i18n/src/messages.rs
+msgid "There is a different repository at this address."
+msgstr "Unter dieser Adresse liegt ein anderes Repository."
 
 #: i18n/src/messages.rs
 msgid "Enter one of these variables in this destination: %1. Kestic uses no other access data."
@@ -5180,3 +5173,77 @@ msgid ""
 msgstr ""
 "beim Ziel mit «Verbindung bearbeiten…» die Verbindung testen und dem Server "
 "vertrauen"
+
+msgid "Standard"
+msgstr "Standard"
+
+msgid "Economical"
+msgstr "Sparsam"
+
+msgid "Long"
+msgstr "Lang"
+
+msgid "%1 – %2 (%3)"
+msgstr "%1 – %2 (%3)"
+
+msgid "%1 (%2)"
+msgstr "%1 (%2)"
+
+msgid "reaches back without limit"
+msgstr "reicht unbegrenzt zurück"
+
+msgid "reaches back about %1 year"
+msgid_plural "reaches back about %1 years"
+msgstr[0] "reicht etwa %1 Jahr zurück"
+msgstr[1] "reicht etwa %1 Jahre zurück"
+
+msgid "reaches back about %1 day"
+msgid_plural "reaches back about %1 days"
+msgstr[0] "reicht etwa %1 Tag zurück"
+msgstr[1] "reicht etwa %1 Tage zurück"
+
+msgid "reaches back about %1 week"
+msgid_plural "reaches back about %1 weeks"
+msgstr[0] "reicht etwa %1 Woche zurück"
+msgstr[1] "reicht etwa %1 Wochen zurück"
+
+msgid "reaches back about %1 month"
+msgid_plural "reaches back about %1 months"
+msgstr[0] "reicht etwa %1 Monat zurück"
+msgstr[1] "reicht etwa %1 Monate zurück"
+
+#: gui/src/ui_texts.rs
+msgid "restic syntax, restic terms, IDs and tags, expert options"
+msgstr "restic-Syntax, restic-Begriffe, IDs und Tags, Expertenoptionen"
+
+#: gui/src/ui_texts.rs
+msgid "Clean up (prune)"
+msgstr "Aufräumen (prune)"
+
+#: gui/src/ui_texts.rs
+msgid "Verify (check)"
+msgstr "Prüfen (check)"
+
+#: gui/src/ui_texts.rs
+msgid "What you need:"
+msgstr "Was Sie brauchen:"
+
+#: gui/src/ui_texts.rs
+msgid "An SSH key on the server."
+msgstr "Ein SSH-Schlüssel auf dem Server."
+
+#: gui/src/ui_texts.rs
+msgid "A remote created in the terminal with ‘rclone config’."
+msgstr "Ein Remote, im Terminal mit «rclone config» angelegt."
+
+#: gui/src/ui_texts.rs
+msgid "The access data of your provider."
+msgstr "Die Zugangsdaten Ihres Anbieters."
+
+#: gui/src/ui_texts.rs
+msgid "More in the manual."
+msgstr "Mehr im Handbuch."
+
+#: gui/src/ui_texts.rs
+msgid "The operator of the server, or the NAS interface under SSH, shows the fingerprint."
+msgstr "Den Fingerprint zeigt der Betreiber des Servers bzw. die Oberfläche des NAS unter SSH."

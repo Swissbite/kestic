@@ -54,7 +54,7 @@ Regeln: Übernommene Backups behalten ihre IDs; die Quelle wird ggf. auf den Hei
 
 ### 8.7 SFTP: unbekannter Host-Schlüssel (P24)
 
-`PromptDialog` «Diesem Server vertrauen?»: Server, Schlüsseltyp, Fingerprint (SHA256, Monospace), «Vergleichen Sie den Fingerprint mit dem des Servers. Danach merkt sich Kestic den Server.» `[Abbrechen]` `[Server vertrauen]`. Kestic speichert den Schlüssel nur in seiner eigenen Datei (`~/.local/share/kestic/known_hosts`), nie in `~/.ssh/known_hosts`.
+`PromptDialog` «Diesem Server vertrauen?»: Server, Schlüsseltyp, Fingerprint (SHA256, Monospace), «Vergleichen Sie den Fingerprint mit dem des Servers. Danach merkt sich Kestic den Server.» «Den Fingerprint zeigt der Betreiber des Servers bzw. die Oberfläche des NAS unter SSH.» `[Abbrechen]` `[Server vertrauen]`. Kestic speichert den Schlüssel nur in seiner eigenen Datei (`~/.local/share/kestic/known_hosts`), nie in `~/.ssh/known_hosts`.
 
 Hat sich der Schlüssel eines bekannten Servers geändert: kein Dialog, sondern `InlineMessage` (Error) «Der Server meldet sich anders als bisher. Das kann ein Angriff sein. Fragen Sie den Betreiber des Servers.» mit der Datei, die den alten Eintrag enthält, als Detail. Kestic bietet kein Übernehmen an (AC-M5-01-7).
 
@@ -92,7 +92,7 @@ Das gespeicherte Repo-Passwort wird hier nicht geändert; ein abgelehntes Passwo
 
 - Prüfung: erreichbar, Zugangsdaten gültig, Repo-Passwort passt; danach Vergleich der Repo-ID (`restic cat config`, Feld `id`) mit der gespeicherten ID des Ziels (FR-56, P42, AC-M5-05-5, -05-7):
   1. **Gleiche Repo-ID** (neue URL, neuer Host oder Port, neuer Pfad, verschobenes oder kopiertes Verzeichnis): Speichern ohne Rückfrage, alles läuft weiter.
-  2. **Andere Repo-ID:** `InlineMessage` (Error) «Unter dieser Adresse liegt ein anderes Backup-Ziel.». `[Speichern]` bleibt gesperrt; Aktion `[Als neues Ziel hinzufügen…]` öffnet den Assistenten «Ziel hinzufügen» mit den eingegebenen Werten vorausgefüllt.
+  2. **Andere Repo-ID:** `InlineMessage` (Error) «Unter dieser Adresse liegt ein anderes Repository (ID …, erwartet …).» mit den beiden kurzen IDs (je acht Zeichen; ohne bekannte ID ohne den Zusatz). `[Speichern]` bleibt gesperrt; Aktion `[Als neues Ziel hinzufügen…]` öffnet den Assistenten «Ziel hinzufügen» mit den eingegebenen Werten vorausgefüllt.
 
   Ein Repo, in das die Snapshots per `restic copy` übertragen wurden, hat eine neue ID und gilt im MVP als anderes Backup-Ziel; das Übernehmen eines solchen Repos kommt nach dem MVP mit FR-14 ([nach-mvp.md](../milestones/nach-mvp.md)).
 - **Repo-Passwort passt am neuen Ort nicht:** Meldung «Das Repo-Passwort passt nicht.» Bei unveränderter Adresse dazu die Zeile «Zuerst gespeichertes Passwort aktualisieren» mit Link auf §8.4; bei geänderter Adresse ist es ein anderes Repo oder die falsche Adresse.
@@ -120,7 +120,7 @@ Nur lesen. `FormLayout` mit Abschnitten Quelle, Ziel, Ausschluss-Regeln (alle, i
 
 ### 8.12 Snapshot-Liste und Snapshot-Detail (FR-06, FR-07, FR-10)
 
-- **Liste:** nach Datum gruppiert (Heute, Gestern, Diese Woche, Monat); Zeile: Uhrzeit, «n MB neu», Hinweis «n Dateien nicht lesbar» bzw. «Aufbewahrung nicht ausgeführt». Kontextmenü: «Durchsuchen», «Mit vorherigem vergleichen», P2: «Dauerhaft behalten» (FR-46). Abschnitt «Frühere Snapshots auf ‹Ziel›» nach einem Zielwechsel (§8.8).
+- **Liste:** nach Datum gruppiert (Heute, Gestern, Diese Woche, Monat); Zeile: Uhrzeit, «n MB neu», Hinweis «bis auf n Dateien, die Kestic nicht lesen durfte» bzw. «Aufbewahrung nicht ausgeführt». Kontextmenü: «Durchsuchen», «Mit vorherigem vergleichen», P2: «Dauerhaft behalten» (FR-46). Abschnitt «Frühere Snapshots auf ‹Ziel›» nach einem Zielwechsel (§8.8).
 - **Detail = Durchsuchen** (§7.6): Kopf mit Datum, Grösse, Dauer, Host; im Expertenmodus zusätzlich Snapshot-ID und Tags.
 - Zustände leer/lädt/offline/Fehler gemäss §6.5.
 
