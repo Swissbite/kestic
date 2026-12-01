@@ -39,11 +39,18 @@ pub struct SnapshotSummary {
 }
 
 impl SnapshotSummary {
+    /// A time restic wrote, or `None` when it does not parse or is restic's zero time
+    /// (`0001-01-01T00:00:00Z`, which `rewrite --snapshot-summary` leaves in the summary).
+    fn recorded_time(text: &str) -> Option<OffsetDateTime> {
+        let time = OffsetDateTime::parse(text, &Rfc3339).ok()?;
+        (time.year() > 1).then_some(time)
+    }
+
     /// Seconds between `backup_start` and `backup_end`, rounded to whole seconds. `None` when a
     /// time is missing or unparseable or the end lies before the start.
     pub fn duration_seconds(&self) -> Option<u64> {
-        let start = OffsetDateTime::parse(self.backup_start.as_deref()?, &Rfc3339).ok()?;
-        let end = OffsetDateTime::parse(self.backup_end.as_deref()?, &Rfc3339).ok()?;
+        let start = Self::recorded_time(self.backup_start.as_deref()?)?;
+        let end = Self::recorded_time(self.backup_end.as_deref()?)?;
         let nanos = u64::try_from((end - start).whole_nanoseconds()).ok()?;
         Some(nanos.saturating_add(500_000_000) / 1_000_000_000)
     }
@@ -209,6 +216,8 @@ mod tests {
         assert_eq!(duration_of("{}"), None, "(c) both missing");
         let reversed = r#"{"backup_start":"2026-11-21T16:57:00+01:00","backup_end":"2026-11-21T16:56:00+01:00"}"#;
         assert_eq!(duration_of(reversed), None, "(c) end before start");
+        let zero = r#"{"backup_start":"0001-01-01T00:00:00Z","backup_end":"0001-01-01T00:00:00Z","total_files_processed":3}"#;
+        assert_eq!(duration_of(zero), None, "(c) restic's zero time is missing");
         let garbage = r#"{"backup_start":"yesterday","backup_end":"2026-11-21T16:56:00+01:00"}"#;
         assert_eq!(duration_of(garbage), None, "(c) unparseable start");
         let raw = include_str!("../tests/fixtures/snapshot_pre_0_17_no_summary.json");

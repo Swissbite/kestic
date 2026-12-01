@@ -462,6 +462,11 @@ int browse_header_checks(QQuickWindow* w, const QString& lang, const QString& ou
     CHECK(14758, with_duration.match(header->property("text").toString()).hasMatch(),
           qPrintable(QStringLiteral("(b) no duration between size and host: %1").arg(header->property("text").toString())));
     QQuickItem* expert = lookup(w, "browseSnapshotExpertHeader");
+    if (qEnvironmentVariableIsSet("KESTIC_SMOKE_EXPERT_OFF")) {
+        CHECK(14759, expert == nullptr || !expert->isVisible(), "(a) ID and tags show without expert mode");
+        CHECK(14770, !header->property("text").toString().contains(snapshot), "(a) the header names the full ID");
+        return shot(w, out_path, 14771);
+    }
     CHECK(14754, expert != nullptr && expert->isVisible(), "(a) expert mode shows no ID and tags");
     const QString expert_text = expert->property("text").toString();
     CHECK(14755, expert_text.contains(snapshot), qPrintable(QStringLiteral("(a) the full ID: %1").arg(expert_text)));

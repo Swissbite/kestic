@@ -132,7 +132,7 @@ fn ac_m6_50_1_run_detail_names_the_snapshots() {
                 .iter()
                 .filter(|c| !c.args.iter().any(|a| a == "--dry-run"))
                 .flat_map(|c| c.args.iter())
-                .filter(|a| a.len() == 64)
+                .filter(|a| a.len() == 64 && a.bytes().all(|b| b.is_ascii_hexdigit()))
                 .collect();
             assert_eq!(
                 forgot,
@@ -167,6 +167,12 @@ fn ac_m6_50_2_browse_page_shows_the_snapshot_header() {
         |root| {
             let r = start(root);
             two_runs(&r);
+            smoke(
+                root,
+                "m6-forms-browse-header",
+                "en",
+                &[("KESTIC_SMOKE_EXPERT_OFF", "1")],
+            );
             r.rig
                 .daemon
                 .client
