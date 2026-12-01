@@ -59,25 +59,35 @@ fn unusable(path: &Path, why: &str) -> KeyFilesError {
 /// directory (no symlink) of this user, narrowed to 0700.
 fn private_dir(path: &Path, uid: u32) -> Result<(), KeyFilesError> {
     match fs::symlink_metadata(path) {
-        Ok(meta) => {
-            if meta.file_type().is_symlink() || !meta.is_dir() {
-                return Err(unusable(path, "not a directory"));
-            }
-            if meta.uid() != uid {
-                return Err(unusable(path, "owned by another user"));
-            }
-            if meta.mode() & 0o777 != 0o700 {
-                fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-            }
-            Ok(())
-        }
+        Ok(meta) => existing_private_dir(path, &meta, uid),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            fs::DirBuilder::new().mode(0o700).create(path)?;
-            fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
-            Ok(())
+            match fs::DirBuilder::new().mode(0o700).create(path) {
+                Ok(()) => {
+                    fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+                    Ok(())
+                }
+                // Another caller created it in between: check it like any existing directory.
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    existing_private_dir(path, &fs::symlink_metadata(path)?, uid)
+                }
+                Err(e) => Err(e.into()),
+            }
         }
         Err(e) => Err(e.into()),
     }
+}
+
+fn existing_private_dir(path: &Path, meta: &fs::Metadata, uid: u32) -> Result<(), KeyFilesError> {
+    if meta.file_type().is_symlink() || !meta.is_dir() {
+        return Err(unusable(path, "not a directory"));
+    }
+    if meta.uid() != uid {
+        return Err(unusable(path, "owned by another user"));
+    }
+    if meta.mode() & 0o777 != 0o700 {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }
 
 impl KeyRuntimeDir {

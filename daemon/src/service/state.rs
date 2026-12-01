@@ -261,6 +261,9 @@ pub struct DaemonCore {
     pub(super) run_unreadable_cache: HashMap<RunId, Vec<String>>,
     pub(super) active_runs: HashMap<RunId, ActiveRunEntry>,
     pub(super) claiming_destinations: HashSet<DestinationId>,
+    /// Destinations whose repository keys a key flow is changing; they cannot be edited or
+    /// removed until the flow has ended.
+    pub(super) key_flow_destinations: HashSet<DestinationId>,
     pub(super) queued_backups: VecDeque<BackupId>,
     /// Restores waiting for maintenance of their destination to end.
     pub(super) pending_restores: Vec<PendingRestore>,
@@ -390,6 +393,7 @@ impl DaemonCore {
             run_unreadable_cache,
             active_runs: HashMap::new(),
             claiming_destinations: HashSet::new(),
+            key_flow_destinations: HashSet::new(),
             queued_backups: VecDeque::new(),
             pending_restores: Vec::new(),
             restore_claims: HashMap::new(),

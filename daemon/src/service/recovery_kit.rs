@@ -40,6 +40,44 @@ pub(super) fn key_flow_err(err: &KeyFlowError) -> KesticServiceErr {
     KesticServiceErr::KeyFlowFailed(code, err.to_string())
 }
 
+/// Marks a destination as held by a key flow until it drops, so the destination is neither
+/// edited nor removed while its keys change.
+struct KeyFlowMark {
+    shared: Arc<Mutex<DaemonCore>>,
+    dest_id: DestinationId,
+}
+
+impl KeyFlowMark {
+    fn new(core: &mut DaemonCore, shared: &Arc<Mutex<DaemonCore>>, id: &DestinationId) -> Self {
+        core.key_flow_destinations.insert(id.clone());
+        Self {
+            shared: Arc::clone(shared),
+            dest_id: id.clone(),
+        }
+    }
+}
+
+impl Drop for KeyFlowMark {
+    fn drop(&mut self) {
+        self.shared
+            .lock_unpoisoned()
+            .key_flow_destinations
+            .remove(&self.dest_id);
+    }
+}
+
+impl DaemonCore {
+    /// A destination whose keys a key flow changes stays as it is until the flow has ended.
+    pub(super) fn refuse_while_key_flow(&self, id: &DestinationId) -> Result<(), KesticServiceErr> {
+        if self.key_flow_destinations.contains(id) {
+            return Err(KesticServiceErr::AlreadyRunning(format!(
+                "the keys of destination {id} are being changed"
+            )));
+        }
+        Ok(())
+    }
+}
+
 /// Whether the key created for `original` may still be recorded: the destination exists and
 /// points at the same repository as when the flow started.
 pub(super) fn kit_still_applies(original: &Destination, current: Option<&Destination>) -> bool {
@@ -76,6 +114,7 @@ pub(crate) fn activate_recovery_kit_unlocked(
             .cloned()
             .ok_or_else(|| KesticServiceErr::NotFound(dest_id.to_owned()))?;
         let claim = guard.claim_destination(shared, &dest, false)?;
+        let claim = (claim, KeyFlowMark::new(&mut guard, shared, &id));
         (dest, guard.restic_deps(), claim)
     };
     let resolved =

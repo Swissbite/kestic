@@ -96,6 +96,35 @@ fn ac_m6_02_9_runtime_subdirectories() {
 
 /// AC-M6-02-9 (b), (c): the password file is 0600 even under umask 0, holds exactly the bytes
 /// without a newline, never replaces an existing file, and is gone when its guard is dropped.
+/// AC-M6-02-9: callers that open a fresh runtime directory at the same time (for example two
+/// connection checks) all succeed and get private subdirectories.
+#[test]
+fn ac_m6_02_9_concurrent_first_open() {
+    for _ in 0..20 {
+        let dir = runtime_dir();
+        let path = dir.path().to_path_buf();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
+        let opened: Vec<_> = (0..8)
+            .map(|_| {
+                let path = path.clone();
+                let barrier = std::sync::Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    KeyRuntimeDir::open(Some(path.as_os_str())).map(|_| ())
+                })
+            })
+            .collect();
+        for handle in opened {
+            assert_eq!(
+                handle.join().expect("thread"),
+                Ok(()),
+                "every caller opens it"
+            );
+        }
+        assert_eq!(mode(&path.join("kestic/pw")), 0o700, "pw/ stays private");
+    }
+}
+
 #[test]
 fn ac_m6_02_9_password_file() {
     let base = runtime_dir();

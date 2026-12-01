@@ -59,8 +59,8 @@ pub fn generate_passphrase() -> Result<SecretText, RandomUnavailable> {
 pub enum PasswordProblem {
     Empty,
     TooLong,
-    /// Blank characters at the start or end: restic would drop them, so the key would have
-    /// another password than the one the user wrote down.
+    /// Blank characters at the start or end, or a byte order mark at the start: restic would
+    /// drop them, so the key would have another password than the one the user wrote down.
     BlankAtEdge,
     /// A control character (C0, DEL or C1).
     ControlCharacter,
@@ -68,8 +68,8 @@ pub enum PasswordProblem {
 }
 
 /// Checks a password before it reaches restic: not empty, at most [`MAX_PASSWORD_BYTES`],
-/// valid UTF-8, no blank at either edge (Unicode white space, as restic trims it), no control
-/// character.
+/// valid UTF-8, no blank at either edge (Unicode white space, as restic trims it), no leading
+/// byte order mark (restic strips it from a password file), no control character.
 pub fn password_problem(password: &SecretText) -> Option<PasswordProblem> {
     let bytes = password.expose();
     if bytes.is_empty() {
@@ -84,7 +84,7 @@ pub fn password_problem(password: &SecretText) -> Option<PasswordProblem> {
     if text.chars().any(char::is_control) {
         return Some(PasswordProblem::ControlCharacter);
     }
-    if text.trim() != text {
+    if text.trim() != text || text.starts_with('\u{feff}') {
         return Some(PasswordProblem::BlankAtEdge);
     }
     None
@@ -202,6 +202,11 @@ mod tests {
         assert_eq!(
             password_problem(&text("x\u{3000}")),
             Some(PasswordProblem::BlankAtEdge)
+        );
+        assert_eq!(
+            password_problem(&text("\u{feff}abc def")),
+            Some(PasswordProblem::BlankAtEdge),
+            "restic strips a leading byte order mark from a password file"
         );
         assert_eq!(
             password_problem(&text("a\nb")),

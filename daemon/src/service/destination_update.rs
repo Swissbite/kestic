@@ -371,6 +371,7 @@ pub(crate) fn update_destination_unlocked(
             .ok_or_else(|| KesticServiceErr::NotFound(updated.id.as_str().to_string()))?;
         refuse_stale_revision(&saved, revision)?;
         guard.refuse_while_restoring(&updated.id)?;
+        guard.refuse_while_key_flow(&updated.id)?;
         guard.refuse_duplicate(&updated)?;
         let changed = connection_changed(&saved.kind, &updated.kind);
         // A new name alone needs no restic, so it can be saved while `ssh` or `rclone` is
@@ -631,6 +632,7 @@ fn save_update(
         updated.take_recovery_kit_from(current);
     }
     guard.refuse_while_restoring(&updated.id)?;
+    guard.refuse_while_key_flow(&updated.id)?;
     guard.refuse_duplicate(&updated)?;
     let store = Arc::clone(&guard.secret_store);
     let previous = accepted

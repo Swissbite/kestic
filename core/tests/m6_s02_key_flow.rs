@@ -455,6 +455,18 @@ fn ac_m6_02_13_key_list_checked_before_remove() {
     let flow = rig.flow();
     let grant = add_new_kit(&flow).expect("new kit");
     let new = secret(NEW_KIT);
+    let fresh_lists = || {
+        rig.calls()
+            .iter()
+            .filter(|c| c.cmd == "key list" && c.argv.contains(&id(10)))
+            .count()
+    };
+    let mut lists_before = fresh_lists();
+    let mut assert_fresh_list = |what: &str| {
+        let now = fresh_lists();
+        assert!(now > lists_before, "(a) a fresh key list before {what}");
+        lists_before = now;
+    };
     let missing = flow.remove_key(
         &grant,
         &id(7),
@@ -470,6 +482,7 @@ fn ac_m6_02_13_key_list_checked_before_remove() {
         Some(KeyFlowError::RemovalRefused(RemovalRefusal::NotListed)),
         "(b) ID not in the list"
     );
+    assert_fresh_list("the unknown ID");
     let current = flow.remove_key(
         &grant,
         &id(1),
@@ -485,6 +498,7 @@ fn ac_m6_02_13_key_list_checked_before_remove() {
         Some(KeyFlowError::RemovalRefused(RemovalRefusal::CurrentKey)),
         "(c) the key of the stored password is not removed"
     );
+    assert_fresh_list("the current key");
     let prefix = flow.remove_key(
         &grant,
         &id(2)[..12],
@@ -500,16 +514,12 @@ fn ac_m6_02_13_key_list_checked_before_remove() {
         Some(KeyFlowError::RemovalRefused(RemovalRefusal::NotListed)),
         "(b) an ID prefix never reaches restic"
     );
-    assert_eq!(rig.count("key remove"), 0, "no key remove");
-    let lists_with_new_key = rig
-        .calls()
-        .iter()
-        .filter(|c| c.cmd == "key list" && c.argv.contains(&id(10)))
-        .count();
-    assert!(
-        lists_with_new_key >= 3,
-        "(a) a fresh key list per removal attempt"
+    assert_eq!(
+        fresh_lists(),
+        lists_before,
+        "(b) the ID prefix is refused before any key list"
     );
+    assert_eq!(rig.count("key remove"), 0, "no key remove");
 }
 
 /// AC-M6-02-13 (c): the key the repository is opened with is refused before restic.
@@ -610,13 +620,10 @@ fn ac_m6_02_14_a_proven_key_stays() {
 
     rig.inject("key remove", json!({"also_remove": id(10)}));
     let lost = remove_old_kit(&flow, &grant);
-    assert!(
-        matches!(
-            lost,
-            Err(KeyFlowError::StayingKeyLost | KeyFlowError::ProofFailed)
-        ),
-        "staying key lost: {:?}",
-        lost.err()
+    assert_eq!(
+        lost.err(),
+        Some(KeyFlowError::StayingKeyLost),
+        "staying key lost"
     );
 }
 

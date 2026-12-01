@@ -12,13 +12,19 @@ mod common;
 use common::m3::{
     M3DaemonOpts, add_local_destination, assert_dbus_error_name, restic_variants, spawn_m3_daemon,
 };
+use common::revision::UpdateNow;
 use common::run_isolated_test;
 use kestic_core::key_list::KeyList;
+use kestic_core::restic::quote_shell;
+use kestic_daemon::dbus_api::BackendSecrets;
+use kestic_i18n::codes::DestinationUpdateOutcome;
 use kestic_test_support::config::load_config;
+use kestic_test_support::tools::write_executable;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 const KIT: &str = "kit passphrase for tests";
 
@@ -82,6 +88,7 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                     "line\nbreak".to_owned(),
                     "tab\tinside".to_owned(),
                     "c1\u{85}control".to_owned(),
+                    "\u{feff}leading byte order mark".to_owned(),
                     "x".repeat(1025),
                 ] {
                     let err = client
@@ -192,6 +199,83 @@ fn ac_m6_02_10_daemon_start_reads_records_and_cleans_password_files() {
             assert!(!orphaned.exists(), "orphaned password file removed");
             assert!(running.exists(), "file of a running process stays");
             assert!(torn.exists(), "torn record kept");
+            daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-02-10: while `ActivateRecoveryKit` holds a destination (here: restic waits in
+/// `key add`), `RemoveDestination` (a) and `UpdateDestination` (b) are refused as busy and leave
+/// the destination as it is; after the flow (c) the destination can be changed again.
+#[test]
+fn ac_m6_02_10_destination_held_by_key_flow_is_refused() {
+    run_isolated_test(
+        "ac_m6_02_10_destination_held_by_key_flow_is_refused",
+        "KESTIC_M6_02_HELD_INNER",
+        |root| {
+            let variant = restic_variants().remove(0);
+            let sub = variant.sub("M6K4");
+            let bus = variant.bus_name("M6K4");
+            let work = root.join(&sub);
+            fs::create_dir_all(&work).expect("work dir");
+            let hold = work.join("hold");
+            let in_add = work.join("in-add");
+            let wrapper = work.join("held-restic");
+            write_executable(
+                &wrapper,
+                &format!(
+                    "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = add ]; then\n    : > {in_add}\n    while [ -f {hold} ]; do sleep 0.05; done\n  fi\ndone\nexec {bin} \"$@\"\n",
+                    in_add = quote_shell(&in_add.to_string_lossy()),
+                    hold = quote_shell(&hold.to_string_lossy()),
+                    bin = quote_shell(&variant.bin.to_string_lossy()),
+                ),
+            );
+            fs::write(&hold, b"").expect("hold");
+            let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &wrapper));
+            let client = &daemon.client;
+            let repo = work.join("repo");
+            let (dest, _password) =
+                add_local_destination(client, &variant.bin, &repo, "Repo", |_| {});
+
+            let flow_client = client.clone();
+            let flow_id = dest.id.as_str().to_owned();
+            let flow =
+                std::thread::spawn(move || flow_client.activate_recovery_kit(&flow_id, KIT, true));
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while !in_add.exists() {
+                assert!(Instant::now() < deadline, "restic reached key add");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+
+            let removed = client
+                .remove_destination(dest.id.as_str())
+                .expect_err("(a) remove refused");
+            assert_dbus_error_name(&removed, "net.daester.Kestic.Error.AlreadyRunning");
+            let mut renamed = dest.clone();
+            renamed.name = "Renamed".to_owned();
+            let updated = client
+                .update_destination_now(&renamed, "connect", "", &BackendSecrets::default(), false)
+                .expect_err("(b) update refused");
+            assert_dbus_error_name(&updated, "net.daester.Kestic.Error.AlreadyRunning");
+            let held = load_config(&daemon.config_path).expect("config");
+            assert_eq!(
+                held.destination(&dest.id).map(|d| d.name.as_str()),
+                Some("Repo"),
+                "(a, b) the destination stays as it is"
+            );
+
+            fs::remove_file(&hold).expect("release key add");
+            flow.join()
+                .expect("flow thread")
+                .expect("ActivateRecoveryKit");
+            let after = client
+                .update_destination_now(&renamed, "connect", "", &BackendSecrets::default(), false)
+                .expect("(c) update after the flow");
+            assert_eq!(
+                after.outcome,
+                DestinationUpdateOutcome::Saved,
+                "(c) update after the flow saved"
+            );
             daemon.stop();
         },
     );
