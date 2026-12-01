@@ -260,7 +260,8 @@ int edit_pages_checks(QQuickWindow* w, const QString&, const QString& out_path) 
     CHECK(14606, destination.isEmpty(), qPrintable(destination));
     // (a) At the wide size both forms of the destination keep their labels left of the values.
     const QString narrow = narrow_forms(lookup(w, "destinationDetailPage"));
-    CHECK(14610, w->width() >= 900 && narrow.isEmpty(), qPrintable(QStringLiteral("window %1 px, narrow forms: %2").arg(w->width()).arg(narrow)));
+    CHECK(14611, w->width() >= 900, "the window is not at the wide size");
+    CHECK(14610, narrow.isEmpty(), qPrintable(QStringLiteral("narrow forms: %1").arg(narrow)));
     const QString wizards = wizard_problems(w, messages);
     CHECK(14608, wizards.isEmpty(), qPrintable(wizards));
     const QString settings = settings_problems(w, messages);
