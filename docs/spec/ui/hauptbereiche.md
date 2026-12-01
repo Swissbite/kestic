@@ -161,6 +161,7 @@ Aufbau Liste: `InlineViewHeader` «3 Ziele» `[+ Ziel hinzufügen…]`; je Ziel 
 
 Aufbau Detail, Titel «NAS», Aktionen `[Verbindung prüfen]` `⋮`:
 - Statuszeile «Erreichbar · REST-Server · rest:https://…».
+- Zeile «Repository ‹ID› · Format-Version 2»: die ID steht auch, wenn das Ziel nicht erreichbar ist; die Format-Version nur bei erreichbarem Ziel (AC-M6-51-1).
 - **Backups auf diesem Ziel:** «Persönlicher Ordner · Gesichert ›».
 - **Wartung:** «Aufräumen · sonntags 12:00 · zuletzt heute 12:30 ›», «Prüfen · am ersten Sonntag im Monat · zuletzt 01.11. ›» (im Expertenmodus «Aufräumen (prune)» und «Prüfen (check)») (§8.1), `[Wartung jetzt ausführen…]`.
 - **Sicherheit:** «Wiederherstellungs-Kit · erzeugt am 01.11.2026 ›» (§8.2).
@@ -182,7 +183,7 @@ Aufbau Detail, Titel «Lauf vom 14.11.2026, 12:00», Aktionen `⋮`:
 - Feste Tabs (`QQC2.TabBar`, vom Benutzer nicht schliess- oder verschiebbar, «immutable tabs» der HIG):
   - **Ergebnis:** «1 248 neu · 312 geändert · …»; «Nicht lesbare Dateien» mit `[Zu Ausschluss-Regeln hinzufügen…]` je Datei (`~/.local/share/…/lock`, `~/VM/disk.qcow2`).
   - **Log** (§8.13).
-  - **Befehle** (FR-34, für alle): Aufruf, z. B. `nice -n 10 ionice -c 3 /usr/bin/restic backup …`, «Exit 3 · 4 Minuten 12 Sekunden», `[Kopieren]`.
+  - **Befehle** (FR-34, für alle): Aufruf, z. B. `nice -n 10 ionice -c 3 /usr/bin/restic backup …`, «14.11.2026, 12:00 · Beendet mit Code 3 · 4 Minuten 12 Sekunden» (Startzeit · Exit-Code · Dauer, AC-M6-50-1), `[Kopieren]`.
 
 Lauf-Arten ([glossary.md](../glossary.md)), gleiche Seite mit festen Tabs Ergebnis · Log · Befehle:
 
