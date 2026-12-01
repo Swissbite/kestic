@@ -10,6 +10,7 @@
 #include "src/smoke_m3_util.h"
 #include "src/smoke_m6.h"
 #include <QAccessible>
+#include <QFile>
 #include <QGuiApplication>
 #include <QKeySequence>
 #include <QQmlListReference>
@@ -968,6 +969,142 @@ void run_close_hint_scene(QQuickWindow* window, QObject* backend, const std::sha
             // The GUI ends on its own once its window closed; this wait only fails, when it did not.
             wait_then(window, 5000, 2571, QStringLiteral("(a) closing with '%1' did not end the GUI").arg(how),
                 []() { return false; }, []() {});
+        });
+}
+
+namespace {
+
+// The item that has to hold the focus after «Details» of a notification: the button of the
+// recovery action of the run («fix»), or the line with the run status («status»).
+QQuickItem* notification_focus_target(QQuickWindow* w, const QString& expect) {
+    return expect == QLatin1String("fix") ? action_button(w, QStringLiteral("runFixAction"))
+                                          : lookup(w, "runStatusLineLabel");
+}
+
+bool focus_within(QQuickWindow* w, QQuickItem* target) {
+    QQuickItem* focus = w->activeFocusItem();
+    return target != nullptr && focus != nullptr && (focus == target || target->isAncestorOf(focus));
+}
+
+// Waits until the run detail of `run_id` shows its status, then checks where the focus is.
+void check_notification_focus(QQuickWindow* window, QObject* backend, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& run_id, const QString& expect) {
+    wait_then(window, 30000, 14801, QStringLiteral("the run detail of %1 never opened").arg(run_id),
+        [=]() {
+            return backend->property("selected_run_id").toString() == run_id
+                && !backend->property("selected_run_status_line").toString().isEmpty()
+                && lookup(window, "runDetailPage") != nullptr && !pages_moving(window);
+        },
+        [=]() {
+            if (expect == QLatin1String("dialog")) {
+                wait_then(window, 10000, 14809, QStringLiteral("(--fix) the dialog to update the saved password never opened"),
+                    [=]() { return is_open(lookup<QObject>(window, "updatePasswordDialog")); },
+                    [=]() { smoke_finish("M6", warnings.get(), window, out_path); });
+                return;
+            }
+            wait_until([=]() { return focus_within(window, notification_focus_target(window, expect)); }, 5000);
+            QQuickItem* target = notification_focus_target(window, expect);
+            if (target == nullptr) {
+                smoke_fail("M6", 14802, QStringLiteral("the expected focus target '%1' is missing").arg(expect));
+                return;
+            }
+            if (!focus_within(window, target)) {
+                smoke_fail("M6", 14803, QStringLiteral("the focus is on %1, not on '%2' (%3)")
+                    .arg(describe_focus_item(window->activeFocusItem()), expect, describe_focus_item(target)));
+                return;
+            }
+            // The error message shows with an animation; the focus has to stay once it ended.
+            wait_until([=]() {
+                QQuickItem* message = lookup(window, "runDetailErrorMessage");
+                return message != nullptr && message->opacity() >= 1.0
+                    && message->height() >= message->implicitHeight() && !pages_moving(window);
+            }, 5000);
+            // quiet window: the focus has to stay where it is, there is no event to wait for.
+            wait_ms(300);
+            if (!focus_within(window, notification_focus_target(window, expect))) {
+                smoke_fail("M6", 14807, QStringLiteral("the focus moved on to %1")
+                    .arg(describe_focus_item(window->activeFocusItem())));
+                return;
+            }
+            smoke_finish("M6", warnings.get(), window, out_path);
+        });
+}
+
+// Waits until the backup detail of `backup_id` is the page on top.
+void check_backup_detail(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings, const QString& out_path,
+    const QString& backup_id) {
+    wait_then(window, 30000, 14808, QStringLiteral("the backup detail of %1 never opened").arg(backup_id),
+        [=]() {
+            QQuickItem* page = lookup(window, "backupDetailPage");
+            return page != nullptr && page->property("backupId").toString() == backup_id && !pages_moving(window);
+        },
+        [=]() { smoke_finish("M6", warnings.get(), window, out_path); });
+}
+
+} // namespace
+
+// AC-M6-25-3 and AC-M6-25-5: «Details» of a notification opens the run detail of
+// `KESTIC_SMOKE_RUN_ID` with the focus on its recovery action (`KESTIC_SMOKE_EXPECT_FOCUS=fix`)
+// or on the run status (`status`), or, with `--fix`, with the dialog of that action open
+// (`dialog`), or the backup detail of `KESTIC_SMOKE_BACKUP_ID`. `KESTIC_SMOKE_OPEN_FIRST` names a
+// run whose detail is open before. Without
+// `KESTIC_SMOKE_NOTIFY_MARKER` the GUI was started with `--show-run` or `--show-backup`; with it,
+// the GUI writes that marker once it shows the overview and waits until the daemon asks it to
+// show the detail.
+void run_notify_details_scene(QQuickWindow* window, QObject* backend, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path) {
+    const QString expect = qEnvironmentVariable("KESTIC_SMOKE_EXPECT_FOCUS");
+    const QString run_id = qEnvironmentVariable("KESTIC_SMOKE_RUN_ID");
+    const QString backup_id = qEnvironmentVariable("KESTIC_SMOKE_BACKUP_ID");
+    const QString marker = qEnvironmentVariable("KESTIC_SMOKE_NOTIFY_MARKER");
+    const QString open_first = qEnvironmentVariable("KESTIC_SMOKE_OPEN_FIRST");
+    const bool run_case = (expect == QLatin1String("fix") || expect == QLatin1String("status")
+                              || expect == QLatin1String("dialog"))
+        && !run_id.isEmpty();
+    if (run_case == !backup_id.isEmpty()) {
+        smoke_fail("M6", 14800, QStringLiteral("KESTIC_SMOKE_EXPECT_FOCUS '%1', KESTIC_SMOKE_RUN_ID '%2', KESTIC_SMOKE_BACKUP_ID '%3'")
+            .arg(expect, run_id, backup_id));
+        return;
+    }
+    const std::function<void()> check = [=]() {
+        if (run_case) {
+            check_notification_focus(window, backend, warnings, out_path, run_id, expect);
+        } else {
+            check_backup_detail(window, warnings, out_path, backup_id);
+        }
+    };
+    if (marker.isEmpty()) {
+        check();
+        return;
+    }
+    wait_then(window, 30000, 14804, QStringLiteral("the overview never showed a backup"),
+        [=]() { return backend->property("daemon_reachable").toBool() && !backup_id_at(window, 0).isEmpty(); },
+        [=]() {
+            if (lookup(window, "runDetailPage") != nullptr || lookup(window, "backupDetailPage") != nullptr) {
+                smoke_fail("M6", 14805, QStringLiteral("a detail is open before the daemon asked for it"));
+                return;
+            }
+            const auto write_marker = [=]() {
+                QFile file(marker);
+                if (!file.open(QIODevice::WriteOnly)) {
+                    smoke_fail("M6", 14806, QStringLiteral("the marker %1 could not be written").arg(marker));
+                    return;
+                }
+                file.close();
+                check();
+            };
+            if (open_first.isEmpty()) {
+                write_marker();
+                return;
+            }
+            // Another run's detail is open when the daemon asks for this one.
+            QMetaObject::invokeMethod(window, "openRunDetailById", Q_ARG(QVariant, open_first));
+            wait_then(window, 30000, 14810, QStringLiteral("the run detail of %1 never opened").arg(open_first),
+                [=]() {
+                    return backend->property("selected_run_id").toString() == open_first
+                        && !backend->property("selected_run_status_line").toString().isEmpty() && !pages_moving(window);
+                },
+                write_marker);
         });
 }
 

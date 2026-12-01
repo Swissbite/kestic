@@ -17,7 +17,6 @@ use crate::summary_texts::{
     format_duration_ms, format_maintenance_summary, preview_next_schedule_slots,
 };
 use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
-use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use kestic_core::model::{
@@ -26,6 +25,7 @@ use kestic_core::model::{
 };
 use kestic_core::scheduler::PauseDuration;
 use kestic_core::sync::LockUnpoisoned;
+use kestic_i18n::messages::Label;
 use std::env;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -444,7 +444,7 @@ impl qobject::KesticApp {
     pub fn recovery_action_label(&self, action_code: &QString) -> QString {
         let label = match kestic_core::restic::RecoveryAction::parse(&action_code.to_string()) {
             Some(action) => crate::i18n::tr(&action.label_message()),
-            None => GuiText::Retry.text(),
+            None => crate::i18n::tr(&Label::Retry.message()),
         };
         QString::from(&label)
     }

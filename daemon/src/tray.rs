@@ -48,10 +48,18 @@ impl From<TrayStatus> for ksni::Status {
     }
 }
 
-/// Action triggered by clicking the tray icon or a tray menu item.
+/// Action triggered by clicking the tray icon, a tray menu item or a notification button.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayAction {
     StartBackup(String),
+    /// Opens the run detail of a run; with `fix` the run detail carries out the action that
+    /// fixes the run's error.
+    OpenRun {
+        run_id: String,
+        fix: bool,
+    },
+    /// Opens the backup detail of a backup.
+    OpenBackup(String),
     StartAllBackups,
     CancelRun(String),
     PauseGlobal(PauseDuration),

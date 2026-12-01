@@ -307,6 +307,10 @@ pub struct CapturedNotification {
     pub expire_timeout: i32,
     /// Action keys and labels, alternating as on the wire.
     pub actions: Vec<String>,
+    /// The id the fake returned for this notification.
+    pub id: u32,
+    /// Unique bus name of the connection that sent it.
+    pub sender: String,
 }
 
 /// Thread-safe store of captured `Notify` calls.
@@ -332,7 +336,8 @@ struct FakeNotificationsServer {
 
 #[interface(name = "org.freedesktop.Notifications")]
 impl FakeNotificationsServer {
-    #[allow(clippy::too_many_arguments)]
+    // The zbus interface macro passes the message header by value.
+    #[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
     fn notify(
         &self,
         app_name: &str,
@@ -343,7 +348,12 @@ impl FakeNotificationsServer {
         actions: Vec<String>,
         hints: &HashMap<String, OwnedVariant>,
         expire_timeout: i32,
+        #[zbus(header)] header: zbus::message::Header<'_>,
     ) -> u32 {
+        let sender = header
+            .sender()
+            .map_or_else(String::new, ToString::to_string);
+        let id = self.capture.counter.fetch_add(1, Ordering::SeqCst) + 1;
         let desktop_entry = hints
             .get("desktop-entry")
             .and_then(|v| <&str>::try_from(v).ok())
@@ -369,8 +379,10 @@ impl FakeNotificationsServer {
                 resident,
                 expire_timeout,
                 actions,
+                id,
+                sender,
             });
-        self.capture.counter.fetch_add(1, Ordering::SeqCst) + 1
+        id
     }
 
     fn get_capabilities(&self) -> Vec<String> {
@@ -385,6 +397,23 @@ impl FakeNotificationsServer {
             "1.2".to_string(),
         )
     }
+}
+
+/// Sends `ActionInvoked(id, key)` for `notification` from `conn` to the connection that sent it,
+/// as Plasma does when the button `key` is clicked.
+pub fn invoke_notification_action(
+    conn: &Connection,
+    notification: &CapturedNotification,
+    key: &str,
+) {
+    block_on(conn.emit_signal(
+        Some(notification.sender.as_str()),
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+        "ActionInvoked",
+        &(notification.id, key),
+    ))
+    .expect("emit ActionInvoked");
 }
 
 /// Starts `org.freedesktop.Notifications` fake on the current session bus.
@@ -747,6 +776,11 @@ pub enum CapturedKesticSignal {
     ShowWindowRequested,
     ShowAboutRequested,
     ShowRestoreRequested,
+    ShowRunRequested {
+        run_id: String,
+        fix: bool,
+    },
+    ShowBackupRequested(String),
     QuitConfirmationRequested {
         has_running_run: bool,
         running_backup_name: String,
@@ -845,6 +879,20 @@ impl KesticSignalCollector {
                         "ShowWindowRequested" => Some(CapturedKesticSignal::ShowWindowRequested),
                         "ShowAboutRequested" => Some(CapturedKesticSignal::ShowAboutRequested),
                         "ShowRestoreRequested" => Some(CapturedKesticSignal::ShowRestoreRequested),
+                        "ShowRunRequested" => {
+                            msg.body()
+                                .deserialize::<(String, bool)>()
+                                .ok()
+                                .map(|(run_id, fix)| CapturedKesticSignal::ShowRunRequested {
+                                    run_id,
+                                    fix,
+                                })
+                        }
+                        "ShowBackupRequested" => msg
+                            .body()
+                            .deserialize::<String>()
+                            .ok()
+                            .map(CapturedKesticSignal::ShowBackupRequested),
                         "QuitConfirmationRequested" => {
                             msg.body().deserialize::<(bool, String)>().ok().map(
                                 |(has_running_run, running_backup_name)| {

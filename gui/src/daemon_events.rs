@@ -10,7 +10,7 @@ use crate::daemon_client::{
     drop_gui_connection, ensure_daemon_and_refresh, gui_connection, refresh_state_now,
 };
 use crate::i18n::daemon_unavailable_text;
-use crate::state_cache::shared_state;
+use crate::state_cache::{DetailRequest, shared_state};
 use cxx_qt::CxxQtThread;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{ActiveRunProgressDto, KESTIC_INTERFACE_V1, KesticClient};
@@ -255,7 +255,8 @@ async fn note_owner_change(client: &KesticClient, msg: &zbus::Message) -> bool {
 fn note_signal(msg: zbus::Message) {
     use kestic_daemon::dbus_api::proxy::{
         ManualRunBlocked, QuitConfirmationRequested, RunProgress, RunUpdated, ShowAboutRequested,
-        ShowRestoreRequested, ShowWindowRequested, StatusChanged,
+        ShowBackupRequested, ShowRestoreRequested, ShowRunRequested, ShowWindowRequested,
+        StatusChanged,
     };
     if StatusChanged::from_message(msg.clone()).is_some()
         || RunUpdated::from_message(msg.clone()).is_some()
@@ -286,6 +287,18 @@ fn note_signal(msg: zbus::Message) {
         shared_state().lock_unpoisoned().pending_show_about = true;
     } else if ShowRestoreRequested::from_message(msg.clone()).is_some() {
         shared_state().lock_unpoisoned().pending_show_restore = true;
+    } else if let Some(signal) = ShowRunRequested::from_message(msg.clone()) {
+        if let Ok(args) = signal.args() {
+            shared_state().lock_unpoisoned().pending_show_detail = Some(DetailRequest::Run {
+                run_id: args.run_id.to_string(),
+                fix: args.fix,
+            });
+        }
+    } else if let Some(signal) = ShowBackupRequested::from_message(msg.clone()) {
+        if let Ok(args) = signal.args() {
+            shared_state().lock_unpoisoned().pending_show_detail =
+                Some(DetailRequest::Backup(args.backup_id.to_string()));
+        }
     } else if let Some(signal) = QuitConfirmationRequested::from_message(msg)
         && let Ok(args) = signal.args()
     {

@@ -24,7 +24,7 @@ use crate::dbus_api::{DestinationAvailabilityDto, SkippedBackupDto, StartAllResu
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, tr, tr_text};
 use crate::monitors::LogindSleepInhibitor;
-use crate::notifications::{KesticEvent, send_configured_notification};
+use crate::notifications::{KesticEvent, maintenance_actions, send_configured_notification};
 use kestic_core::backup::{BackupRunError, execute_retention, is_forget_lock_failure};
 use kestic_core::clock::Clock;
 use kestic_core::destination::{DestinationError, preflight_check_with_restic};
@@ -627,6 +627,7 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
             KesticEvent::MaintenanceFailed,
             &summary,
             &body,
+            &maintenance_actions(run_id.as_str()),
         );
     }
 

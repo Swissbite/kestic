@@ -14,6 +14,17 @@ use kestic_i18n::codes::BlockedReason;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+/// A detail the window opens for a click on a button of a notification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DetailRequest {
+    /// The run detail; `fix` also runs the run's recovery action.
+    Run {
+        run_id: String,
+        fix: bool,
+    },
+    Backup(String),
+}
+
 /// Runtime options passed from `main.rs` CLI parsing.
 #[derive(Debug, Clone)]
 pub struct GuiLaunchConfig {
@@ -24,6 +35,8 @@ pub struct GuiLaunchConfig {
     pub show_about_on_start: bool,
     /// Open the window on the tab «Restore» (`--show-restore`, tray «Restore Files…»).
     pub show_restore_on_start: bool,
+    /// Open this detail (`--show-run <id> [--fix]`, `--show-backup <id>`).
+    pub show_detail_on_start: Option<DetailRequest>,
     /// Read the window size of the last start and keep the current one
     /// (`$XDG_STATE_HOME/kestic/window.toml`).
     pub remember_window_geometry: bool,
@@ -38,6 +51,7 @@ impl Default for GuiLaunchConfig {
             show_quit_dialog_on_start: false,
             show_about_on_start: false,
             show_restore_on_start: false,
+            show_detail_on_start: None,
             remember_window_geometry: true,
         }
     }
@@ -68,6 +82,7 @@ pub struct SharedGuiState {
     pub pending_show_window: bool,
     pub pending_show_about: bool,
     pub pending_show_restore: bool,
+    pub pending_show_detail: Option<DetailRequest>,
     pub pending_quit: Option<(bool, String)>,
     pub maintenance_preview: Option<(String, Result<String, String>)>,
     /// The signal listener receives the daemon's signals (and has registered the GUI).
@@ -94,6 +109,7 @@ impl SharedGuiState {
             pending_show_window: false,
             pending_show_about: false,
             pending_show_restore: false,
+            pending_show_detail: None,
             pending_quit: None,
             maintenance_preview: None,
             listening: false,
