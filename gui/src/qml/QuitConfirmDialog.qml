@@ -19,7 +19,7 @@ Kirigami.Dialog {
     required property var appBackend
 
     customFooterActions: [
-        Kirigami.Action {
+        DialogAction {
             id: confirmQuitAction
             objectName: "confirmQuitAction"
             icon.name: "application-exit"
@@ -31,6 +31,7 @@ Kirigami.Dialog {
             }
         }
     ]
+    footer: DialogFooter { dialog: dialog }
 
     ColumnLayout {
         implicitWidth: Kirigami.Units.gridUnit * 24

@@ -3105,12 +3105,12 @@ msgid "All"
 msgstr "Alle"
 
 #: gui/src/qml/RunDetailPage.qml:364
-msgid "Warnings"
-msgstr "Warnungen"
+msgid "Warnings only"
+msgstr "Nur Warnungen"
 
 #: gui/src/qml/RunDetailPage.qml:364
-msgid "Errors"
-msgstr "Fehler"
+msgid "Errors only"
+msgstr "Nur Fehler"
 
 #: gui/src/qml/RunDetailPage.qml:365
 msgid "Filter log severity"
@@ -3318,7 +3318,7 @@ msgstr "Überwachung & Benachrichtigungen"
 
 #: gui/src/qml/SettingsDialog.qml:188
 msgid "Mark overdue after missed runs:"
-msgstr "Als überfällig markieren nach verpassten Terminen:"
+msgstr "Überfällig nach verpassten Terminen:"
 
 #: gui/src/qml/SettingsDialog.qml:192
 msgid "Mark overdue after missed runs"
@@ -3329,32 +3329,36 @@ msgid "A scheduled backup counts as overdue when this many scheduled runs in a r
 msgstr "Ein geplantes Backup gilt als überfällig, wenn so viele geplante Läufe hintereinander nicht stattgefunden haben."
 
 #: gui/src/qml/SettingsDialog.qml:207
-msgid "Notify on backup errors:"
-msgstr "Bei Backup-Fehlern benachrichtigen:"
+msgid "Notify on:"
+msgstr "Benachrichtigen bei:"
+
+#: gui/src/qml/SettingsDialog.qml:365
+msgid "Errors"
+msgstr "Fehlern"
 
 #: gui/src/qml/SettingsDialog.qml:209
 msgid "Notify on backup errors"
 msgstr "Bei Backup-Fehlern benachrichtigen"
 
 #: gui/src/qml/SettingsDialog.qml:216
-msgid "Notify on warnings:"
-msgstr "Bei Warnungen benachrichtigen:"
+msgid "Warnings"
+msgstr "Warnungen"
 
 #: gui/src/qml/SettingsDialog.qml:218
 msgid "Notify on warnings"
 msgstr "Bei Warnungen benachrichtigen"
 
 #: gui/src/qml/SettingsDialog.qml:225
-msgid "Notify when backup is overdue:"
-msgstr "Bei Überfälligkeit benachrichtigen:"
+msgid "Overdue backups"
+msgstr "Überfälligen Backups"
 
 #: gui/src/qml/SettingsDialog.qml:227
 msgid "Notify when backup is overdue"
 msgstr "Bei Überfälligkeit benachrichtigen"
 
 #: gui/src/qml/SettingsDialog.qml:234
-msgid "Notify on maintenance failures:"
-msgstr "Bei Wartungsfehlern benachrichtigen:"
+msgid "Failed maintenance"
+msgstr "Fehlgeschlagener Wartung"
 
 #: gui/src/qml/SettingsDialog.qml:236
 msgid "Notify on maintenance failures"
@@ -4573,8 +4577,8 @@ msgstr "Jetzt wiederherstellen"
 msgid "Choose Folder to Restore Into"
 msgstr "Ordner zum Wiederherstellen wählen"
 
-msgid "Where to"
-msgstr "Wohin"
+msgid "Where to:"
+msgstr "Wohin:"
 
 msgid "Into a folder"
 msgstr "In einen Ordner"

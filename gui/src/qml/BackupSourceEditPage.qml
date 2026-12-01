@@ -154,7 +154,7 @@ EditorPage {
         subtitle: i18n("Your snapshots stay. The next backup reads the new folder completely. Please check exclude rules that use full paths.")
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
-            Kirigami.Action {
+            DialogAction {
                 id: confirmSourceChangeAction
                 objectName: "confirmSourceChangeAction"
                 icon.name: "document-save"
@@ -165,6 +165,7 @@ EditorPage {
                 }
             }
         ]
+        footer: DialogFooter { dialog: confirmChangeDialog }
     }
 
     unsavedObjectName: "unsavedSourceDialog"

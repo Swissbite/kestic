@@ -155,6 +155,10 @@ void run_header_scene(QQuickWindow* window, QObject* backend, const QString& sce
 void run_settings_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
+// AC-M6-40-1: the scene `m6-forms-edit-pages` (in smoke_m6_forms.cpp).
+void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang);
+
 // Dispatches an `m6-*` smoke scenario.
 void run_m6_smoke_scenario(
     QQuickWindow* window,

@@ -208,11 +208,8 @@ struct Ids {
     QString spare;
 };
 
-// AC-M6-41-4 (a) to (c) for each dialog, (a) and (d) for the steps of both assistants.
-int dialogs_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
-    const Ids ids { backup_id(w, QStringLiteral("Home")), destination_id(w, QStringLiteral("NAS")),
-        destination_id(w, QStringLiteral("Spare")) };
-    CHECK2(1500, !ids.home.isEmpty(), !ids.nas.isEmpty() && !ids.spare.isEmpty(), "«Home», «NAS» and «Spare» are listed");
+// The dialogs of AC-M6-41-4 with the way to each; `ids` names «Home», «NAS» and «Spare».
+QList<DialogCase> dialog_cases(QQuickWindow* w, const Ids& ids) {
     const auto spare_detail = [w, ids] { call(w, "openDestinationDetailById", { ids.spare }); };
     const auto backup_detail = [w, ids] { call(w, "openBackupDetailById", { ids.home }); };
     const auto dest_detail = [w, ids] { call(w, "openDestinationDetailById", { ids.nas }); };
@@ -239,7 +236,7 @@ int dialogs_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
         }
         settle(w);
     };
-    const QList<DialogCase> cases = {
+    return {
         { QStringLiteral("rename"), backup_detail, more(), "renameBackupDialog", false, "backupDetailRenameAction" },
         { QStringLiteral("show command"), backup_detail, more(), "showCommandDialog", false,
             "backupDetailShowCommandAction" },
@@ -285,6 +282,219 @@ int dialogs_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
         { QStringLiteral("unsaved source"), [] {}, action("closeSourceAction"), "unsavedSourceDialog", true, nullptr,
             source_back },
     };
+}
+
+// A shown button of the footer of a dialog: its text, role in the button box and left edge.
+struct FooterButton {
+    QString text;
+    int role;
+    qreal left;
+};
+
+// The shown buttons of the footer of `dialog` that have a role, left to right.
+QList<FooterButton> footer_buttons(QQuickWindow* w, QObject* dialog) {
+    QList<FooterButton> found;
+    auto* footer = dialog->property("footer").value<QQuickItem*>();
+    QList<QQuickItem*> items;
+    if (footer) {
+        collect_visual_descendants(footer, items);
+    }
+    for (QQuickItem* it : std::as_const(items)) {
+        if (!it->isVisible() || !it->inherits("QQuickAbstractButton")) {
+            continue;
+        }
+        for (QObject* child : it->children()) {
+            if (child->inherits("QQuickDialogButtonBoxAttached")) {
+                found.append({ it->property("text").toString(), child->property("buttonRole").toInt(),
+                    it->mapToScene(QPointF(0, 0)).x() });
+            }
+        }
+    }
+    Q_UNUSED(w);
+    std::sort(found.begin(), found.end(), [](const FooterButton& a, const FooterButton& b) { return a.left < b.left; });
+    return found;
+}
+
+// The button box of the footer of `dialog`, or nullptr.
+QObject* footer_box(QObject* dialog) {
+    auto* footer = dialog->property("footer").value<QQuickItem*>();
+    return footer && footer->inherits("QQuickDialogButtonBox") ? footer : nullptr;
+}
+
+// What AC-M6-40-11 found: (a) a button without a role, (b) the order on a platform that puts
+// the confirming button first, (c) the order on one that puts it last.
+struct OrderFindings {
+    QStringList roles;
+    QStringList confirm_first;
+    QStringList confirm_last;
+};
+
+// The index of the button that rejects the dialog, or -1.
+int reject_index(const QList<FooterButton>& buttons) {
+    constexpr int reject_role = 1;
+    for (int i = 0; i < buttons.size(); ++i) {
+        if (buttons[i].role == reject_role) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// Checks the order of the buttons of the open `dialog` under the layout `layout` (a value of
+// `DialogButtonBox.buttonLayout`); `confirm_first` says whether the confirming buttons must lie left
+// of «Cancel».
+void check_order(QQuickWindow* w, QObject* dialog, const QString& label, int layout, bool confirm_first,
+    QStringList& found) {
+    QObject* box = footer_box(dialog);
+    if (!box) {
+        found << QStringLiteral("%1: the footer is no button box").arg(label);
+        return;
+    }
+    box->setProperty("buttonLayout", layout);
+    settle(w);
+    const QList<FooterButton> buttons = footer_buttons(w, dialog);
+    const int cancel = reject_index(buttons);
+    if (cancel < 0) {
+        found << QStringLiteral("%1: no button rejects").arg(label);
+        return;
+    }
+    for (int i = 0; i < buttons.size(); ++i) {
+        // A discarding button keeps its own place (macOS: at the leading edge).
+        constexpr int destructive_role = 2;
+        if (i != cancel && (confirm_first || buttons[i].role != destructive_role) && (i < cancel) != confirm_first) {
+            found << QStringLiteral("%1: «%2» lies %3 of «%4»")
+                         .arg(label, buttons[i].text, i < cancel ? QStringLiteral("left") : QStringLiteral("right"),
+                             buttons[cancel].text);
+        }
+    }
+}
+
+// AC-M6-40-11 for the open `dialog`.
+void check_dialog_order(QQuickWindow* w, QObject* dialog, const QString& label, OrderFindings& f) {
+    constexpr int kde_layout = 2;
+    constexpr int mac_layout = 1;
+    const QList<FooterButton> buttons = footer_buttons(w, dialog);
+    for (const FooterButton& b : buttons) {
+        if (b.role < 0) {
+            f.roles << QStringLiteral("%1: «%2» has no role").arg(label, b.text);
+        }
+    }
+    if (buttons.size() < 2) {
+        return;
+    }
+    check_order(w, dialog, label, kde_layout, true, f.confirm_first);
+    check_order(w, dialog, label, mac_layout, false, f.confirm_last);
+    if (QObject* box = footer_box(dialog)) {
+        box->setProperty("buttonLayout", kde_layout);
+    }
+}
+
+// The dialog `name` opened by `c`, checked by `check`, and closed again.
+void visit_dialog(QQuickWindow* w, const DialogCase& c, const std::function<void(QObject*)>& check, QStringList& missing) {
+    c.go();
+    QQuickItem* opener = c.opener();
+    if (!opener || !opener->isVisible() || !opener->isEnabled()) {
+        missing << QStringLiteral("%1: no enabled control opens %2").arg(c.label, QString::fromLatin1(c.dialog));
+        c.done();
+        return;
+    }
+    press_on(w, opener);
+    if (c.menu_action && !choose_in_menu(w, opener, c.menu_action)) {
+        missing << QStringLiteral("%1: the menu offers no %2").arg(c.label, QString::fromLatin1(c.menu_action));
+        c.done();
+        return;
+    }
+    if (QObject* dlg = wait_open(w, c.dialog)) {
+        settle(w);
+        check(dlg);
+        send_key(w, Qt::Key_Escape);
+        if (!wait_until([&] { return is_closed(dlg); }, 3000)) {
+            QMetaObject::invokeMethod(dlg, "close");
+        }
+    } else {
+        missing << QStringLiteral("%1: %2 did not open").arg(c.label, QString::fromLatin1(c.dialog));
+    }
+    c.done();
+}
+
+// The shown buttons of the footer of the assistant `wizard`, left to right.
+QStringList wizard_footer(QQuickWindow* w, QObject* wizard) {
+    QQuickItem* footer = wizard->property("footer").value<QQuickItem*>();
+    QList<QQuickItem*> items;
+    if (footer) {
+        collect_visual_descendants(footer, items);
+    }
+    QList<QPair<qreal, QString>> shown;
+    for (QQuickItem* it : std::as_const(items)) {
+        if (it->isVisible() && it->inherits("QQuickAbstractButton")) {
+            shown.append({ it->mapToScene(QPointF(0, 0)).x(), it->property("text").toString() });
+        }
+    }
+    Q_UNUSED(w);
+    std::sort(shown.begin(), shown.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    QStringList names;
+    for (const auto& s : shown) {
+        names << s.second;
+    }
+    return names;
+}
+
+// AC-M6-40-11: (a) every button of a dialog footer has a role, (b) where the platform puts the
+// confirming button first it lies left of «Cancel», (c) where it puts it last it lies right of
+// «Cancel», (d) in the assistants «Back», the next step and «Cancel» follow at the trailing edge.
+int order_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
+    const Ids ids { backup_id(w, QStringLiteral("Home")), destination_id(w, QStringLiteral("NAS")),
+        destination_id(w, QStringLiteral("Spare")) };
+    CHECK2(1600, !ids.home.isEmpty(), !ids.nas.isEmpty() && !ids.spare.isEmpty(), "«Home», «NAS» and «Spare» are listed");
+    OrderFindings f;
+    QStringList missing;
+    const QList<DialogCase> order_cases = dialog_cases(w, ids);
+    for (const DialogCase& c : order_cases) {
+        visit_dialog(w, c, [&](QObject* dlg) { check_dialog_order(w, dlg, c.label, f); }, missing);
+    }
+    QObject* quit = lookup<QObject>(w, "quitConfirmDialog");
+    CHECK(1601, quit != nullptr, "the question before quitting exists");
+    QMetaObject::invokeMethod(quit, "open");
+    wait_until([&] { return is_open(quit); }, 3000);
+    check_dialog_order(w, quit, QStringLiteral("quit"), f);
+    QMetaObject::invokeMethod(quit, "close");
+    wait_until([&] { return is_closed(quit); }, 3000);
+
+    QStringList wizards;
+    call(w, "openAddDestinationWizard", { QVariant(), QVariant() });
+    settle(w);
+    QObject* wiz = lookup<QObject>(w, "addDestinationWizard");
+    QQuickItem* card = lookup(w, "wizDestTypeCard_folder");
+    CHECK(1602, wiz && card && click_ui_item(w, card, "folder card"), "the card «Folder» is chosen");
+    QQuickItem* next = lookup(w, "wizDestNextButton");
+    CHECK(1603, wait_until([&] { return next && next->isEnabled(); }, 2000), "«Next» is enabled");
+    next->forceActiveFocus(Qt::TabFocusReason);
+    send_key(w, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+    CHECK(1604, wait_until([&] { return m3::count_visible(w, "wizDestLocationField") == 1; }, 3000),
+        "step 2 of «Add Destination» opened");
+    settle(w);
+    const QStringList expected { loc(lang, "Back", "Zurück"), loc(lang, "Next", "Weiter"), loc(lang, "Cancel", "Abbrechen") };
+    const QStringList shown = wizard_footer(w, wiz);
+    if (shown != expected) {
+        wizards << QStringLiteral("addDestinationWizard: the footer shows «%1», not «%2»")
+                       .arg(shown.join(QStringLiteral("» «")), expected.join(QStringLiteral("» «")));
+    }
+    call(w, "closeWizardLayer");
+
+    CHECK_RC(report(1610, "AC-M6-40-11 a dialog was not reached", missing));
+    CHECK_RC(report(1611, "AC-M6-40-11 (a) a footer button has no role", f.roles));
+    CHECK_RC(report(1612, "AC-M6-40-11 (b) the confirming button does not lie left of «Cancel»", f.confirm_first));
+    CHECK_RC(report(1613, "AC-M6-40-11 (c) the confirming button does not lie right of «Cancel»", f.confirm_last));
+    CHECK_RC(report(1614, "AC-M6-40-11 (d) the footer of the assistant has another order", wizards));
+    return shot(w, out_path, 1615);
+}
+
+// AC-M6-41-4 (a) to (c) for each dialog, (a) and (d) for the steps of both assistants.
+int dialogs_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
+    const Ids ids { backup_id(w, QStringLiteral("Home")), destination_id(w, QStringLiteral("NAS")),
+        destination_id(w, QStringLiteral("Spare")) };
+    CHECK2(1500, !ids.home.isEmpty(), !ids.nas.isEmpty() && !ids.spare.isEmpty(), "«Home», «NAS» and «Spare» are listed");
+    const QList<DialogCase> cases = dialog_cases(w, ids);
     DialogFindings f;
     for (const DialogCase& c : cases) {
         check_dialog(w, lang, c, f);
@@ -809,14 +1019,55 @@ int field_errors_scene(QQuickWindow* w, QObject*, const QString&, const QString&
     return shot(w, out_path, 1559);
 }
 
+// The visible label with the text `text` that stands left of `item`, in the row of `item`.
+bool label_beside(QQuickWindow* w, QQuickItem* item, const QString& text) {
+    QList<QQuickItem*> items;
+    collect_visual_descendants(w->contentItem(), items);
+    const QPointF at = item->mapToScene(QPointF(0, item->height() / 2));
+    for (QQuickItem* it : std::as_const(items)) {
+        if (!it->isVisible() || it->property("text").toString() != text) {
+            continue;
+        }
+        const QPointF end = it->mapToScene(QPointF(it->width(), it->height() / 2));
+        if (end.x() <= at.x() && qAbs(end.y() - at.y()) < item->height() / 2) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// AC-M6-40-1 (d): the restore dialog labels the options «Where to:» next to the first option
+// and «Existing files:» next to the choice of how to treat them.
+int restore_form_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
+    const QString home = backup_id(w, QStringLiteral("Home"));
+    CHECK(1620, !home.isEmpty(), "«Home» is listed");
+    QObject* dlg = open_restore_dialog(w, home);
+    CHECK2(1621, dlg != nullptr, preview_done(dlg), "the restore dialog did not open with its preview");
+    QQuickItem* original = lookup(w, "restoreOriginalRadio");
+    CHECK(1622, original != nullptr && click_ui_item(w, original, "original location"), "the original location cannot be chosen");
+    preview_done(dlg);
+    CHECK(1623, wait_until([&] { return m3::count_visible(w, "restoreOverwriteBox") == 1; }, 5000), "no choice for existing files");
+    (void)w->grabWindow();
+    QQuickItem* first = lookup(w, "restoreNewFolderRadio");
+    QQuickItem* box = lookup(w, "restoreOverwriteBox");
+    CHECK(1624, first != nullptr && box != nullptr, "the options exist");
+    CHECK(1625, wait_until([&] { return label_beside(w, first, m3::loc(lang, "Where to:", "Wohin:")); }, 3000),
+          "(d) no label «Where to:» next to the first option");
+    CHECK(1626, wait_until([&] { return label_beside(w, box, m3::loc(lang, "Existing files:", "Vorhandene Dateien:")); }, 3000),
+          "(d) no label «Existing files:» next to the choice");
+    return shot(w, out_path, 1627);
+}
+
 } // namespace
 
 int run_a11y_dialog_scene(QQuickWindow* window, QObject* backend, const QString& scene, const QString& out_path,
     const QString& lang) {
     static const NamedScenario<int (*)(QQuickWindow*, QObject*, const QString&, const QString&)> kScenes[] = {
         { "m6-a11y-dialogs", dialogs_scene },
+        { "m6-a11y-dialog-order", order_scene },
         { "m6-a11y-escape", escape_scene },
         { "m6-a11y-restore", restore_scene },
+        { "m6-a11y-restore-form", restore_form_scene },
         { "m6-a11y-field-errors", field_errors_scene },
     };
     if (auto* fn = find_scenario(kScenes, scene)) {

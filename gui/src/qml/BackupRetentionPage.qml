@@ -358,7 +358,7 @@ EditorPage {
             : i18np("If you save these rules, the next run removes %1 existing snapshot.", "If you save these rules, the next run removes %1 existing snapshots.", page.pendingRemoveCount)
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
-            Kirigami.Action {
+            DialogAction {
                 id: confirmRetentionSaveAction
                 objectName: "confirmRetentionSaveAction"
                 icon.name: "document-save"
@@ -369,6 +369,7 @@ EditorPage {
                 }
             }
         ]
+        footer: DialogFooter { dialog: confirmRemoveDialog }
     }
 
     // The rows of the rule table: the unit and the page properties of its count rule and its

@@ -245,7 +245,7 @@ EditorPage {
         subtitle: i18n("In Expert Mode you write exclude rules in restic syntax, including patterns and exceptions. You can turn it off at any time in Settings (menu at the top right).")
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
-            Kirigami.Action {
+            DialogAction {
                 id: confirmEnableExpertModeAction
                 objectName: "confirmEnableExpertModeAction"
                 icon.name: "configure"
@@ -256,6 +256,7 @@ EditorPage {
                 }
             }
         ]
+        footer: DialogFooter { dialog: enableExpertModeDialog }
     }
 
     ColumnLayout {

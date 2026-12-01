@@ -24,7 +24,7 @@ Kirigami.Dialog {
     property bool busy: false
 
     customFooterActions: [
-        Kirigami.Action {
+        DialogAction {
             icon.name: "list-remove"
             text: i18n("Remove Destination")
             enabled: !dialog.busy
@@ -41,6 +41,7 @@ Kirigami.Dialog {
             }
         }
     ]
+    footer: DialogFooter { dialog: dialog }
 
     ColumnLayout {
         implicitWidth: Kirigami.Units.gridUnit * 22

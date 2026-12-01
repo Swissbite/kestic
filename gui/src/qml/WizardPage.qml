@@ -8,7 +8,7 @@ import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
 
 // Base of the wizard pages: asks before leaving when something is entered, and has the
-// footer with Cancel and Back. A wizard sets `hasInput`, `canGoBack`, the discard dialog
+// footer with Back, its own buttons and Cancel at the trailing edge. A wizard sets `hasInput`, `canGoBack`, the discard dialog
 // texts and puts its own buttons into `footerButtons`.
 Kirigami.ScrollablePage {
     id: wizard
@@ -20,7 +20,7 @@ Kirigami.ScrollablePage {
     property bool canGoBack: false
     property string discardTitle: ""
     property string discardObjectName: ""
-    property alias footerButtons: footerRow.data
+    property alias footerButtons: stepButtons.data
 
     // The step the wizard shows; its first control takes the focus when the step appears.
     property int shownStep: 0
@@ -90,6 +90,20 @@ Kirigami.ScrollablePage {
             id: footerRow
             spacing: Kirigami.Units.smallSpacing
 
+            Item { Layout.fillWidth: true }
+
+            Controls.Button {
+                text: Texts.label("back")
+                visible: wizard.canGoBack
+                Accessible.name: text
+                onClicked: wizard.backClicked()
+            }
+
+            RowLayout {
+                id: stepButtons
+                spacing: Kirigami.Units.smallSpacing
+            }
+
             Controls.Button {
                 text: Texts.label("cancel")
                 Accessible.name: text
@@ -100,15 +114,6 @@ Kirigami.ScrollablePage {
                         wizard.rootWindow.closeWizardLayer();
                     }
                 }
-            }
-
-            Item { Layout.fillWidth: true }
-
-            Controls.Button {
-                text: Texts.label("back")
-                visible: wizard.canGoBack
-                Accessible.name: text
-                onClicked: wizard.backClicked()
             }
         }
     }

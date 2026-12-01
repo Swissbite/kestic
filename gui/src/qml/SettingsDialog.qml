@@ -162,7 +162,7 @@ Kirigami.ApplicationWindow {
         padding: Kirigami.Units.largeSpacing
 
         customFooterActions: [
-            Kirigami.Action {
+            DialogAction {
                 id: applyResticSourceAction
                 objectName: "applyResticSourceAction"
                 icon.name: "dialog-ok-apply"
@@ -172,6 +172,7 @@ Kirigami.ApplicationWindow {
                 onTriggered: settingsWindow.applyResticSourceChoice()
             }
         ]
+        footer: DialogFooter { dialog: resticSourceDialog }
 
         ColumnLayout {
             id: resticSourceOptions
@@ -180,7 +181,7 @@ Kirigami.ApplicationWindow {
             readonly property real optionTextIndent: resticSourceAutomaticRadio.leftPadding + resticSourceAutomaticRadio.contentItem.leftPadding
 
             spacing: Kirigami.Units.mediumSpacing
-            implicitWidth: Kirigami.Units.gridUnit * 24
+            implicitWidth: Kirigami.Units.gridUnit * 22
 
             Controls.ButtonGroup {
                 id: resticSourceGroup
@@ -304,7 +305,7 @@ Kirigami.ApplicationWindow {
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
             }
 
             Kirigami.Separator {
@@ -332,7 +333,7 @@ Kirigami.ApplicationWindow {
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
             }
 
             Controls.SpinBox {
@@ -353,42 +354,43 @@ Kirigami.ApplicationWindow {
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
             }
 
             Controls.Switch {
                 id: notifErrorSwitch
                 objectName: "notifErrorSwitch"
-                Kirigami.FormData.label: i18n("Notify on backup errors:")
+                Kirigami.FormData.label: i18n("Notify on:")
                 checked: appBackend.notif_on_error
-                Accessible.name: i18n("Notify on backup errors")
+                text: i18n("Errors")
+                Accessible.description: i18n("Notify on backup errors")
                 onToggled: settingsWindow.saveSettingsFromUi()
             }
 
             Controls.Switch {
                 id: notifWarningSwitch
                 objectName: "notifWarningSwitch"
-                Kirigami.FormData.label: i18n("Notify on warnings:")
                 checked: appBackend.notif_on_warning
-                Accessible.name: i18n("Notify on warnings")
+                text: i18n("Warnings")
+                Accessible.description: i18n("Notify on warnings")
                 onToggled: settingsWindow.saveSettingsFromUi()
             }
 
             Controls.Switch {
                 id: notifOverdueSwitch
                 objectName: "notifOverdueSwitch"
-                Kirigami.FormData.label: i18n("Notify when backup is overdue:")
                 checked: appBackend.notif_on_overdue
-                Accessible.name: i18n("Notify when backup is overdue")
+                text: i18n("Overdue backups")
+                Accessible.description: i18n("Notify when backup is overdue")
                 onToggled: settingsWindow.saveSettingsFromUi()
             }
 
             Controls.Switch {
                 id: notifMaintenanceSwitch
                 objectName: "notifMaintenanceSwitch"
-                Kirigami.FormData.label: i18n("Notify on maintenance failures:")
                 checked: appBackend.notif_on_maintenance_failed
-                Accessible.name: i18n("Notify on maintenance failures")
+                text: i18n("Failed maintenance")
+                Accessible.description: i18n("Notify on maintenance failures")
                 onToggled: settingsWindow.saveSettingsFromUi()
             }
 
@@ -409,7 +411,7 @@ Kirigami.ApplicationWindow {
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
             }
 
             Kirigami.Separator {
@@ -425,7 +427,7 @@ Kirigami.ApplicationWindow {
                     : i18n("Not running")
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
             }
 
             Controls.Label {
@@ -433,7 +435,7 @@ Kirigami.ApplicationWindow {
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
             }
 
             Controls.Button {
@@ -453,7 +455,7 @@ Kirigami.ApplicationWindow {
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
             }
 
             Kirigami.Separator {
@@ -468,7 +470,7 @@ Kirigami.ApplicationWindow {
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
             }
 
             Controls.Label {
@@ -479,7 +481,7 @@ Kirigami.ApplicationWindow {
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
             }
 
             // A path of the file system: plain text, broken anywhere so a long one stays inside.
@@ -491,7 +493,7 @@ Kirigami.ApplicationWindow {
                 textFormat: Text.PlainText
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
             }
 
             Controls.Label {
@@ -502,7 +504,7 @@ Kirigami.ApplicationWindow {
                 textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
             }
 
             // Why restic cannot be used, with the raw reason under «Details».
@@ -511,7 +513,7 @@ Kirigami.ApplicationWindow {
                 spacing: Kirigami.Units.smallSpacing
                 visible: appBackend.restic_problem_text !== ""
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
 
                 property bool detailsExpanded: false
 
@@ -572,7 +574,7 @@ Kirigami.ApplicationWindow {
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
             }
 
             Kirigami.InlineMessage {
@@ -581,7 +583,7 @@ Kirigami.ApplicationWindow {
                 visible: appBackend.restic_offer_switch
                 text: i18n("System restic is now recent enough – switch?")
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
                 actions: [
                     Kirigami.Action {
                         objectName: "switchResticToAutomaticAction"
@@ -601,7 +603,7 @@ Kirigami.ApplicationWindow {
                 visible: appBackend.restic_offer_remove
                 text: i18n("The restic managed by Kestic is no longer used.")
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
                 actions: [
                     Kirigami.Action {
                         objectName: "removeAppManagedResticAction"
@@ -624,7 +626,7 @@ Kirigami.ApplicationWindow {
                 color: Kirigami.Theme.negativeTextColor
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
             }
 
             RowLayout {
@@ -673,7 +675,7 @@ Kirigami.ApplicationWindow {
                 objectName: "resticInstallPanel"
                 spacing: Kirigami.Units.smallSpacing
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 22
 
                 readonly property string installState: appBackend.restic_install_state
                 readonly property bool running: installState === "running"

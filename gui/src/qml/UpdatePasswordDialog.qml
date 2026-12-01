@@ -40,13 +40,14 @@ Kirigami.Dialog {
     }
 
     customFooterActions: [
-        Kirigami.Action {
+        DialogAction {
             icon.name: "dialog-ok-apply"
             text: i18n("Verify and Save")
             enabled: updatePasswordField.text.length > 0 && dialog.pendingRequest === 0
             onTriggered: dialog.save(updatePasswordField.text)
         }
     ]
+    footer: DialogFooter { dialog: dialog }
 
     ColumnLayout {
         implicitWidth: Kirigami.Units.gridUnit * 24

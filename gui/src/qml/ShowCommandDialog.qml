@@ -20,7 +20,7 @@ Kirigami.Dialog {
     property string cmdTitle: ""
 
     customFooterActions: [
-        Kirigami.Action {
+        DialogAction {
             icon.name: "edit-copy"
             text: Texts.label("copy")
             onTriggered: {
@@ -29,6 +29,7 @@ Kirigami.Dialog {
             }
         }
     ]
+    footer: DialogFooter { dialog: dialog }
 
     ColumnLayout {
         implicitWidth: Kirigami.Units.gridUnit * 28

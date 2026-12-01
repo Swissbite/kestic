@@ -16,7 +16,7 @@ Kirigami.Dialog {
     required property var appBackend
 
     customFooterActions: [
-        Kirigami.Action {
+        DialogAction {
             id: confirmConditionOverrideAction
             objectName: "confirmConditionOverrideAction"
             icon.name: "media-playback-start"
@@ -27,6 +27,7 @@ Kirigami.Dialog {
             }
         }
     ]
+    footer: DialogFooter { dialog: dialog }
 
     ColumnLayout {
         implicitWidth: Kirigami.Units.gridUnit * 24

@@ -76,7 +76,7 @@ Kirigami.ScrollablePage {
             : ""
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
-            Kirigami.Action {
+            DialogAction {
                 text: i18n("Switch Destination")
                 icon.name: "document-swap"
                 enabled: !page.switching
@@ -93,6 +93,7 @@ Kirigami.ScrollablePage {
                 }
             }
         ]
+        footer: DialogFooter { dialog: confirmReassignDialog }
     }
 
     ColumnLayout {

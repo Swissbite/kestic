@@ -43,6 +43,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke_m6_header.cpp",
     "src/smoke_m6_a11y.cpp",
     "src/smoke_m6_a11y_dialogs.cpp",
+    "src/smoke_m6_forms.cpp",
 ];
 
 const SMOKE_HEADERS: &[&str] = &[
@@ -139,6 +140,8 @@ fn main() {
         "src/qml/DestinationPasswordForm.qml",
         "src/qml/WizardPage.qml",
         "src/qml/EditorPage.qml",
+        "src/qml/DialogAction.qml",
+        "src/qml/DialogFooter.qml",
         "src/qml/FocusRing.qml",
         "src/qml/PageActionsBar.qml",
         "src/qml/KeyboardList.qml",
