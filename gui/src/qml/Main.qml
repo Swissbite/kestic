@@ -738,6 +738,7 @@ Kirigami.ApplicationWindow {
     // A notification button opens the run detail: its focus goes to the recovery action or the
     // status of the run, and `fix` also runs that action.
     function openRunDetailFromNotification(runId, fix) {
+        if (guardDirtyNavigation(function() { openRunDetailFromNotification(runId, fix); })) return;
         openRunDetailById(runId);
         var detail = pageStack.depth === 2 ? pageStack.get(1) : null;
         if (detail && detail.objectName === "runDetailPage" && detail.runId === runId) {

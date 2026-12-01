@@ -323,13 +323,6 @@ async fn sent_by_notification_server(conn: &Connection, msg: &zbus::Message) -> 
         .is_ok_and(|owner| owner.as_str() == sender.as_str())
 }
 
-async fn session_connection() -> zbus::Result<Connection> {
-    match current_router() {
-        Some(router) => Ok(router.conn.clone()),
-        None => Connection::session().await,
-    }
-}
-
 async fn notification_service_available(conn: &Connection) -> bool {
     let Ok(proxy) = DBusProxy::new(conn).await else {
         return false;
@@ -393,11 +386,18 @@ pub fn send_notification(
     body: &str,
     actions: &[NotificationAction],
 ) -> zbus::Result<u32> {
+    // Without the router nobody would hear the clicks, so the notification has no buttons.
+    let router = current_router();
+    let actions = if router.is_some() { actions } else { &[] };
     let n = event_notification(event, summary, body, actions);
     let mut hints: HashMap<&str, Variant<'_>> = n.hints.iter().map(Into::into).collect();
+    // notify-rust does not pass the custom hint on under its own name.
     hints.insert("x-kde-eventId", Variant::from(event.as_str()));
     let reply = block_on(async {
-        let conn = session_connection().await?;
+        let conn = match &router {
+            Some(router) => router.conn.clone(),
+            None => Connection::session().await?,
+        };
         if !notification_service_available(&conn).await {
             return Ok(None);
         }
@@ -424,8 +424,8 @@ pub fn send_notification(
         return Ok(0);
     };
     let id: u32 = reply.body().deserialize()?;
-    if !actions.is_empty()
-        && let Some(router) = current_router()
+    if let Some(router) = router
+        && !actions.is_empty()
     {
         router.remember(id, actions);
     }

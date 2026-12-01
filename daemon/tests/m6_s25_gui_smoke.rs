@@ -249,6 +249,19 @@ fn failed_run(rig: &M3Rig, fx: &LocalBackupFixture) -> String {
         .to_string()
 }
 
+/// A backup whose saved password does not open its repository, and its failed run.
+fn wrong_password_run(rig: &M3Rig) -> String {
+    let wrong_pw = add_manual(rig, "WrongPw");
+    common::isolated_secret_store()
+        .set_secret(
+            wrong_pw.dest.id.as_str(),
+            SECRET_KIND_REPO,
+            &SecretValue::from_str_secret(strong_password()),
+        )
+        .expect("wrong password");
+    failed_run(rig, &wrong_pw)
+}
+
 /// Runs the scene `m6-notify-details` for `run_id`, expecting the focus on `expect`.
 fn notify_details(root: &Path, case: &str, args: &[&str], env: &[(&str, &str)]) {
     let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
@@ -268,11 +281,11 @@ fn notify_details(root: &Path, case: &str, args: &[&str], env: &[(&str, &str)]) 
 }
 
 /// Runs the scene `m6-notify-details` in a GUI that already runs: once it registered and shows
-/// the overview, the notification server reports a click on «Details» of `notification`.
-fn click_details_when_ready(
+/// the overview, the notification server reports a click on the button `key` of `notification`.
+fn click_when_ready(
     root: &Path,
     fakes: &StdFakes,
-    notification: &CapturedNotification,
+    (notification, key): (&CapturedNotification, &str),
     case: &str,
     env: &[(&str, &str)],
 ) {
@@ -291,7 +304,7 @@ fn click_details_when_ready(
                 waiting_for.exists().then_some(())
             })
             .expect("the GUI shows the overview");
-            invoke_notification_action(conn, notification, "details");
+            invoke_notification_action(conn, notification, key);
         });
         notify_details(root, case, &[], &env);
         click.join().expect("click thread");
@@ -299,9 +312,9 @@ fn click_details_when_ready(
 }
 
 /// AC-M6-25-5 (U7, NFR-09): the run detail opened by «Details» of an error notification puts
-/// the focus (a) on the recovery action of the run, here «Update Saved Password…» in a GUI the
-/// daemon starts with `--show-run`, and (b) on the run status when the run has no recovery
-/// action, here in a GUI that already runs and receives `ShowRunRequested`.
+/// the focus (a) on the recovery action of the run, here «Update Saved Password…», in a GUI the
+/// daemon starts with `--show-run` and in a GUI that already runs and shows the detail of
+/// another run, or on the run status when the run has no recovery action.
 #[test]
 fn ac_m6_25_5_details_focuses_the_recovery_action_or_the_status() {
     run_isolated_test(
@@ -318,15 +331,13 @@ fn ac_m6_25_5_details_focuses_the_recovery_action_or_the_status() {
                 |o| o.enable_scheduler = false,
             );
 
-            let wrong_pw = add_manual(&rig, "WrongPw");
-            common::isolated_secret_store()
-                .set_secret(
-                    wrong_pw.dest.id.as_str(),
-                    SECRET_KIND_REPO,
-                    &SecretValue::from_str_secret(strong_password()),
-                )
-                .expect("wrong password");
-            let fix_run = failed_run(&rig, &wrong_pw);
+            let fix_run = wrong_password_run(&rig);
+            let fix_notification =
+                wait_for_notifications(&fakes.notif, "BackupFailed", 1, Duration::from_secs(10));
+            let fix_notification = fix_notification
+                .first()
+                .expect("the error notification")
+                .clone();
             notify_details(
                 root,
                 "fix",
@@ -345,14 +356,25 @@ fn ac_m6_25_5_details_focuses_the_recovery_action_or_the_status() {
             let failed =
                 wait_for_notifications(&fakes.notif, "BackupFailed", 1, Duration::from_secs(10));
             let failed = failed.first().expect("the error notification");
-            click_details_when_ready(
+            click_when_ready(
                 root,
                 &fakes,
-                failed,
+                (failed, "details"),
                 "status",
                 &[
                     ("KESTIC_SMOKE_EXPECT_FOCUS", "status"),
                     ("KESTIC_SMOKE_RUN_ID", &status_run),
+                ],
+            );
+            click_when_ready(
+                root,
+                &fakes,
+                (&fix_notification, "details"),
+                "fix-running",
+                &[
+                    ("KESTIC_SMOKE_EXPECT_FOCUS", "fix"),
+                    ("KESTIC_SMOKE_RUN_ID", &fix_run),
+                    ("KESTIC_SMOKE_OPEN_FIRST", &status_run),
                 ],
             );
             rig.daemon.stop();
@@ -403,13 +425,46 @@ fn ac_m6_25_3_details_opens_the_backup_detail() {
                 &["--show-backup", &late_id],
                 &[("KESTIC_SMOKE_BACKUP_ID", &late_id)],
             );
-            click_details_when_ready(
+            click_when_ready(
                 root,
                 &fakes,
-                overdue,
+                (overdue, "details"),
                 "backup-running",
                 &[("KESTIC_SMOKE_BACKUP_ID", &late_id)],
             );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-25-3 (c) in the GUI: the FR-37 button of the notification about a wrong saved password
+/// opens the dialog to update it, in a GUI the daemon starts with `--show-run <id> --fix` and in a
+/// GUI that already runs and receives `ShowRunRequested` with `fix`.
+#[test]
+fn ac_m6_25_3_fix_opens_the_dialog_of_the_recovery_action() {
+    run_isolated_test(
+        "ac_m6_25_3_fix_opens_the_dialog_of_the_recovery_action",
+        "KESTIC_M6_25_3_FIX_GUI_INNER",
+        |root| {
+            let fakes = StdFakes::start();
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-01 10:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let run_id = wrong_password_run(&rig);
+            let failed =
+                wait_for_notifications(&fakes.notif, "BackupFailed", 1, Duration::from_secs(10));
+            let failed = failed.first().expect("the error notification");
+            let env = [
+                ("KESTIC_SMOKE_EXPECT_FOCUS", "dialog"),
+                ("KESTIC_SMOKE_RUN_ID", run_id.as_str()),
+            ];
+            notify_details(root, "fix-start", &["--show-run", &run_id, "--fix"], &env);
+            click_when_ready(root, &fakes, (failed, "fix"), "fix-click", &env);
             rig.daemon.stop();
         },
     );

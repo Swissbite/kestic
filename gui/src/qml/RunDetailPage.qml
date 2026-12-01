@@ -29,6 +29,7 @@ Kirigami.ScrollablePage {
 
     // Opened from a notification: "focus" or "fix" until the detail has loaded.
     property string notificationFocus: ""
+    property int notificationFocusTries: 0
 
     readonly property var unreadableFiles: rootWindow.parseJsonOr(appBackend.selected_run_unreadable_json, [])
     readonly property var commandsList: rootWindow.parseJsonOr(appBackend.selected_run_commands_json, [])
@@ -61,7 +62,9 @@ Kirigami.ScrollablePage {
     function refreshDetail() {
         rootWindow.afterDaemonCall(appBackend.loadRunDetail(runId), function(ok) {
             runLogsModel.setFilter(logLevelFilter(), logSearchField.text);
-            if (page.notificationFocus !== "") {
+            // Only the answer that filled in this run's detail decides the focus; an answer
+            // superseded by a later load has not.
+            if (ok && page.notificationFocus !== "" && appBackend.selected_run_id === page.runId) {
                 Qt.callLater(page.applyNotificationFocus);
             }
         });
@@ -75,18 +78,25 @@ Kirigami.ScrollablePage {
     }
 
     function applyNotificationFocus() {
+        detailTabBar.currentIndex = 0;
+        var hasAction = appBackend.selected_run_error_action !== "";
+        var button = hasAction ? rootWindow.findActionButton(runDetailErrorMessage, runFixAction) : null;
+        // The error message builds its buttons only once it shows; until then, try again.
+        if (hasAction && !button && notificationFocusTries < 40) {
+            notificationFocusTries += 1;
+            notificationFocusRetry.restart();
+            return;
+        }
         var fix = notificationFocus === "fix";
         notificationFocus = "";
-        detailTabBar.currentIndex = 0;
-        var button = appBackend.selected_run_error_action !== ""
-            ? rootWindow.findActionButton(runDetailErrorMessage, runFixAction) : null;
+        notificationFocusTries = 0;
         rootWindow.focusItemInPageStack(button ? button : runStatusLineLabel);
         if (fix && button) {
             runFixAction.trigger();
         }
     }
 
-    // The recovery action of the run's error (FR-37).
+    // Runs the action that fixes the run's error or warning, as the error message offers it.
     function runRecoveryAction() {
         var action = appBackend.selected_run_error_action;
         var backup = rootWindow.findBackupData(appBackend.selected_run_backup_id);
@@ -96,6 +106,9 @@ Kirigami.ScrollablePage {
             rootWindow.openSettingsWindow();
         } else if (action === "update_stored_password" && backup) {
             rootWindow.openUpdatePasswordDialog(backup.destinationId, backup.destinationName);
+        } else if (action === "unlock_repository" && backup) {
+            // The destination detail offers to remove the lock.
+            rootWindow.openDestinationDetailById(backup.destinationId);
         } else {
             detailTabBar.currentIndex = 1;
         }
@@ -118,6 +131,12 @@ Kirigami.ScrollablePage {
     }
 
     Component.onCompleted: refreshDetail()
+
+    Timer {
+        id: notificationFocusRetry
+        interval: 50
+        onTriggered: page.applyNotificationFocus()
+    }
 
     Connections {
         target: appBackend
