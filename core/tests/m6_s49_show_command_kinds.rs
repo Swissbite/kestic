@@ -23,6 +23,8 @@ const S3_SECRET: &str = "s3-secret-Vb27mQ";
 const GENERIC_SECRET: &str = "generic-secret-Lm93tR";
 const URL_PASSWORD: &str = "pw-Url77";
 const RCLONE_PASSWORD: &str = "pw-Rc88";
+const COMMA_REST_PASSWORD: &str = "pw,Cm42";
+const COMMA_RCLONE_PASSWORD: &str = "pw,Rq17";
 const PLAIN_VALUE: &str = "plain-k3y";
 const REPO_PASSWORD: &str = "repo-pw-Hd55wN";
 
@@ -97,6 +99,32 @@ fn destinations() -> Vec<Fixture> {
             value: Some(PLAIN_VALUE.into()),
         }],
     };
+    let mut comma_rest = Destination::new(
+        "CommaRest",
+        DestinationKind::Rest {
+            url: "https://rest.example.org:8000/repo".into(),
+            username: None,
+        },
+    )
+    .expect("comma rest");
+    comma_rest.kind = DestinationKind::Rest {
+        url: format!("https://alice:{COMMA_REST_PASSWORD}@rest.example.org:8000/repo"),
+        username: None,
+    };
+    let mut comma_rclone = Destination::new(
+        "CommaRclone",
+        DestinationKind::Generic {
+            url: "b2:bucket:repo".into(),
+            env: vec![],
+        },
+    )
+    .expect("comma rclone");
+    comma_rclone.kind = DestinationKind::Generic {
+        url: format!(
+            "rclone::webdav,url='https://u:{COMMA_RCLONE_PASSWORD}@h.example.org/dav':path"
+        ),
+        env: vec![],
+    };
     let generic_kind = kestic_core::generic::secret_kind("B2_ACCOUNT_KEY");
     let fixture =
         |dest: Destination, secrets: Vec<(&str, &str)>, names: Vec<&'static str>| Fixture {
@@ -110,6 +138,8 @@ fn destinations() -> Vec<Fixture> {
     vec![
         fixture(rest_login, vec![], vec![]),
         fixture(rclone, vec![], vec![]),
+        fixture(comma_rest, vec![], vec![]),
+        fixture(comma_rclone, vec![], vec![]),
         fixture(
             rest,
             vec![(SECRET_KIND_REST, REST_PASSWORD)],
@@ -185,6 +215,8 @@ fn ac_m6_49_3_no_kind_shows_a_secret() {
                 URL_PASSWORD,
                 RCLONE_PASSWORD,
                 PLAIN_VALUE,
+                COMMA_REST_PASSWORD,
+                COMMA_RCLONE_PASSWORD,
             ] {
                 assert!(!text.contains(secret), "(a) no secret value: {what}");
             }
