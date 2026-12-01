@@ -162,7 +162,7 @@ Aufbau Liste: `InlineViewHeader` «3 Ziele» `[+ Ziel hinzufügen…]`; je Ziel 
 Aufbau Detail, Titel «NAS», Aktionen `[Verbindung prüfen]` `⋮`:
 - Statuszeile «Erreichbar · REST-Server · rest:https://…».
 - **Backups auf diesem Ziel:** «Persönlicher Ordner · Gesichert ›».
-- **Wartung:** «Aufräumen · sonntags 12:00 · zuletzt heute 12:30 ›», «Prüfen · am ersten Sonntag im Monat · zuletzt 01.11. ›» (§8.1), `[Wartung jetzt ausführen…]`.
+- **Wartung:** «Aufräumen · sonntags 12:00 · zuletzt heute 12:30 ›», «Prüfen · am ersten Sonntag im Monat · zuletzt 01.11. ›» (im Expertenmodus «Aufräumen (prune)» und «Prüfen (check)») (§8.1), `[Wartung jetzt ausführen…]`.
 - **Sicherheit:** «Wiederherstellungs-Kit · erzeugt am 01.11.2026 ›» (§8.2).
 - **Weitere:** «Backups von diesem Ziel übernehmen ›» (§8.3).
 
@@ -175,10 +175,10 @@ Regeln:
 
 ![history light](assets/kestic-history-light.png)
 
-Aufbau Liste: Filter `[Alle Backups ▾]` + checkable `Kirigami.Chip`s «Probleme», «Wartung»; Suchfeld; Läufe nach Tag gruppiert, Zeile = Status-Icon · Uhrzeit · Backup bzw. «Wartung ‹Ziel›» · zweite Zeile Dauer oder Kurzstatus (Heute: 12:30 Wartung NAS · 18 Minuten; 12:00 Persönlicher Ordner · 3 Minuten. Gestern: 12:00 Persönlicher Ordner · 2 Dateien nicht lesbar. Freitag, 13.11.: 20:05 Projekte · Passwort abgelehnt).
+Aufbau Liste: Filter `[Alle Backups ▾]` + checkable `Kirigami.Chip`s «Probleme», «Wartung»; Suchfeld; Läufe nach Tag gruppiert, Zeile = Status-Icon · Uhrzeit · Backup bzw. «Wartung ‹Ziel›» · zweite Zeile Dauer oder Kurzstatus (Heute: 12:30 Wartung NAS · 18 Minuten; 12:00 Persönlicher Ordner · 3 Minuten. Gestern: 12:00 Persönlicher Ordner · Gesichert – bis auf 2 Dateien, die Kestic nicht lesen durfte. Freitag, 13.11.: 20:05 Projekte · Passwort abgelehnt).
 
 Aufbau Detail, Titel «Lauf vom 14.11.2026, 12:00», Aktionen `⋮`:
-- Statuszeile «Gesichert, 2 Dateien nicht lesbar · 4 Minuten 12 Sekunden»; darunter «Persönlicher Ordner · 45 MB hinzugefügt». Keine zweite Zusammenfassung.
+- Statuszeile «Gesichert – bis auf 2 Dateien, die Kestic nicht lesen durfte. · 4 Minuten 12 Sekunden»; darunter «Persönlicher Ordner · 45 MB hinzugefügt». Keine zweite Zusammenfassung.
 - Feste Tabs (`QQC2.TabBar`, vom Benutzer nicht schliess- oder verschiebbar, «immutable tabs» der HIG):
   - **Ergebnis:** «1 248 neu · 312 geändert · …»; «Nicht lesbare Dateien» mit `[Zu Ausschluss-Regeln hinzufügen…]` je Datei (`~/.local/share/…/lock`, `~/VM/disk.qcow2`).
   - **Log** (§8.13).

@@ -220,3 +220,50 @@ fn ac_m6_43_3_start_all_summary_names_reason_and_fix() {
         "password store locked: fix: {text}"
     );
 }
+
+/// A summary whose newest run finished with a warning and left `unreadable` files out.
+fn warning_summary(unreadable: &[&str]) -> BackupSummaryDto {
+    let backup = sample_backup();
+    let clock = kestic_core::clock::FakeClock::new(NOW - time::Duration::minutes(5));
+    let mut run = Run::new_backup(&clock, &backup).expect("run");
+    run.status = RunStatus::Warning;
+    let mut summary = overdue_summary(&backup, Some(&run), Some(NOW - time::Duration::days(1)));
+    summary.is_overdue = false;
+    summary.missed_slots_count = 0;
+    summary.unreadable_files = unreadable.iter().map(ToString::to_string).collect();
+    summary
+}
+
+/// AC-M6-45-1 (a): the card says what is missing from the snapshot, with the number and the
+/// plural, not «Snapshot incomplete» or «n files unreadable».
+#[test]
+fn ac_m6_45_1_a_warning_card_names_what_kestic_could_not_read() {
+    let (one, icon, _) = format_backup_status(&warning_summary(&["/a"]), None, NOW, 7);
+    assert_eq!(
+        one, "Backed up – except 1 file that Kestic could not read.",
+        "(a) singular"
+    );
+    assert_eq!(icon, "state-warning", "(a) icon");
+    let (two, _, _) = format_backup_status(&warning_summary(&["/a", "/b"]), None, NOW, 7);
+    assert_eq!(
+        two, "Backed up – except 2 files that Kestic could not read.",
+        "(a) plural"
+    );
+}
+
+/// AC-M6-45-1 (a): the run detail uses the same sentence; without a list of files the generic
+/// message of the error kind carries the same wording.
+#[test]
+fn ac_m6_45_1_a_run_detail_uses_the_same_sentence() {
+    assert_eq!(
+        unreadable_files_text(3),
+        "Backed up – except 3 files that Kestic could not read.",
+        "(a) run detail text"
+    );
+    let generic = tr(&kestic_i18n::codes::ErrorKind::IncompleteSnapshot.message(Some(3), true));
+    assert_eq!(
+        generic, "Backed up – except some files that Kestic could not read.",
+        "(a) message without a list"
+    );
+    assert!(!generic.contains("Snapshot incomplete"), "(a) old wording");
+}

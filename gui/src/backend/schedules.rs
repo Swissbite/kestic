@@ -377,6 +377,11 @@ impl qobject::KesticApp {
         self.as_mut()
             .set_selected_run_result_summary(QString::from(&result_summary));
         let error_summary = detail.error_kind.map_or_default(|kind| {
+            if kind == kestic_i18n::codes::ErrorKind::IncompleteSnapshot
+                && !detail.unreadable_files.is_empty()
+            {
+                return crate::status_texts::unreadable_files_text(detail.unreadable_files.len());
+            }
             crate::i18n::tr(&kind.message(
                 detail.error_exit_code,
                 detail.run.status == kestic_core::model::RunStatus::Warning,

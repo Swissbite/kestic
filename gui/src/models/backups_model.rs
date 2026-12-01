@@ -18,7 +18,7 @@ use crate::summary_texts::{
 use crate::time_texts::daemon_now;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use kestic_core::model::{RetentionPreset, Run, SourceKind};
+use kestic_core::model::{DestinationKind, RetentionPreset, Run, SourceKind};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{ActiveRunProgressDto, BackupSummaryDto, RunProgressPhase};
 use time::OffsetDateTime;
@@ -119,6 +119,7 @@ fn format_last_run_summary(last_run: Option<&Run>) -> String {
 fn build_backup_row(
     b: &BackupSummaryDto,
     active_progress: Option<&ActiveRunProgressDto>,
+    destination_kind: Option<&DestinationKind>,
     now: OffsetDateTime,
     manual_only_hint_days: u32,
 ) -> BackupRow {
@@ -177,7 +178,7 @@ fn build_backup_row(
         error_action: b.error_action.map_or_default(|a| a.as_str().to_string()),
         schedule_summary: format_schedule_summary(&b.backup.schedule),
         retention_summary: format_retention_summary(&b.backup.retention),
-        conditions_summary: format_conditions_summary(&b.backup.run_conditions),
+        conditions_summary: format_conditions_summary(&b.backup.run_conditions, destination_kind),
         excludes_json: json_or(&b.backup.excludes, "{}"),
         exclude_summary: format_exclude_summary(&b.backup.excludes),
         exclude_file_path: backup_exclude_file_path_str(&b.backup.id),
@@ -230,7 +231,18 @@ impl BackupsModelRust {
                     .active_run
                     .as_ref()
                     .and_then(|r| guard.active_progress.get(r.id.as_str()));
-                build_backup_row(b, active_progress, now, state.config.manual_only_hint_days)
+                let destination_kind = state
+                    .destinations
+                    .iter()
+                    .find(|d| d.destination.id == b.backup.destination_id)
+                    .map(|d| &d.destination.kind);
+                build_backup_row(
+                    b,
+                    active_progress,
+                    destination_kind,
+                    now,
+                    state.config.manual_only_hint_days,
+                )
             })
             .collect()
     }

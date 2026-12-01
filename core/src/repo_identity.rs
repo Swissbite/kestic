@@ -52,6 +52,11 @@ impl RepositoryId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// The first eight digits, as snapshots are named.
+    pub fn short(&self) -> &str {
+        &self.0[..8]
+    }
 }
 
 impl fmt::Display for RepositoryId {

@@ -169,12 +169,7 @@ pub fn format_backup_status(
             RunStatus::Warning => {
                 let count = summary.unreadable_files.len();
                 let text = if count > 0 {
-                    i18np(
-                        "Backed up, %1 file unreadable",
-                        "Backed up, %1 files unreadable",
-                        count,
-                        &[],
-                    )
+                    unreadable_files_text(count)
                 } else if summary.pending_forget {
                     tr(&ErrorKind::RetentionPending.message(None, false))
                 } else {
@@ -269,6 +264,16 @@ pub fn format_overall_visual(kind: OverallStatusKind) -> (&'static str, &'static
         }
         OverallStatusKind::Ok => ("state-ok", "positive"),
     }
+}
+
+/// Warning of a run that could not read `count` files: what is in the snapshot, and what is not.
+pub fn unreadable_files_text(count: usize) -> String {
+    i18np(
+        "Backed up – except %1 file that Kestic could not read.",
+        "Backed up – except %1 files that Kestic could not read.",
+        count,
+        &[],
+    )
 }
 
 pub fn format_run_status(

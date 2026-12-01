@@ -53,6 +53,7 @@ QtObject {
     // The last connection test met a server whose host key no `known_hosts` file has.
     signal hostKeyOffered()
 
+    readonly property bool kindIsLocal: kind === "local"
     readonly property bool kindIsRest: kind === "rest"
     readonly property bool kindIsS3: kind === "s3"
     readonly property bool kindIsSftp: kind === "sftp"

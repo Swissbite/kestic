@@ -13,6 +13,26 @@ use kestic_i18n::messages::{
     connection_test_text, overall_headline, overall_subtitle, rounded_percent,
 };
 
+/// AC-M6-45-4 (a): the text names both short IDs, the found one first.
+#[test]
+fn ac_m6_45_4_a_other_repository_names_both_short_ids() {
+    let text = kestic_i18n::messages::other_repository_message("1a2b3c4d 5e6f7a8b");
+    assert_eq!(
+        text.english(),
+        "There is a different repository at this address (ID 1a2b3c4d, expected 5e6f7a8b)."
+    );
+}
+
+/// AC-M6-45-4 (b): without a known ID the text stays free of the ID clause.
+#[test]
+fn ac_m6_45_4_b_other_repository_without_ids_has_no_id_clause() {
+    let text = kestic_i18n::messages::other_repository_message("");
+    assert_eq!(
+        text.english(),
+        "There is a different repository at this address."
+    );
+}
+
 /// `unknown` depends on exit code and warning; all other kinds ignore both
 /// (see `every_error_kind_maps_to_its_msgid`).
 #[test]
@@ -240,7 +260,7 @@ fn every_error_kind_maps_to_its_msgid() {
         (E::AuthFailed, Some("Login to the destination failed")),
         (
             E::IncompleteSnapshot,
-            Some("Snapshot incomplete: some files could not be read"),
+            Some("Backed up – except some files that Kestic could not read."),
         ),
         (
             E::RetentionPending,
@@ -493,7 +513,7 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
         ),
         (
             C::OtherRepository,
-            Some("There is another backup destination at this address."),
+            Some("There is a different repository at this address."),
         ),
         (
             C::CredentialsRequired,
@@ -544,7 +564,7 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
         (
             ConnectionNoteCode::CifsShare,
             Some(
-                "This folder is on a CIFS/SMB network share. restic advises against repositories on such shares.",
+                "This folder is on a CIFS/SMB network share. restic advises against repositories on such shares. Use ‘NAS / Server via SSH’ instead.",
             ),
         ),
         (
