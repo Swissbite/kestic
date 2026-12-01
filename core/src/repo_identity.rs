@@ -83,7 +83,8 @@ impl RepositoryId {
                 let version = value
                     .get("version")
                     .and_then(serde_json::Value::as_u64)
-                    .and_then(|v| u8::try_from(v).ok());
+                    .and_then(|v| u8::try_from(v).ok())
+                    .filter(|v| *v >= 1);
                 Some((id, version))
             })
             .ok_or_else(|| RepositoryIdError::NoConfig(first_line(stdout)))?;

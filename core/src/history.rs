@@ -559,7 +559,7 @@ impl RunHistory {
         &self,
         destination_id: &DestinationId,
     ) -> Result<Option<RepositoryId>, HistoryError> {
-        let stored: Option<(Option<String>, Option<i64>)> = self
+        let stored: Option<(Option<String>, rusqlite::types::Value)> = self
             .conn
             .query_row(
                 "SELECT repo_id, repo_version FROM destination_state WHERE destination_id = ?1",
@@ -573,9 +573,12 @@ impl RunHistory {
         let id = RepositoryId::parse(&text).map_err(|e| {
             HistoryError::Model(crate::model::ModelError::InvalidDestination(e.to_string()))
         })?;
-        Ok(Some(id.with_format_version(
-            version.and_then(|v| u8::try_from(v).ok()),
-        )))
+        // A value that is no usable integer only means the version is not known.
+        let version = match version {
+            rusqlite::types::Value::Integer(v) => u8::try_from(v).ok().filter(|v| *v >= 1),
+            _ => None,
+        };
+        Ok(Some(id.with_format_version(version)))
     }
 
     /// Stores the repository ID read at the saved connection of `destination_id`, with its

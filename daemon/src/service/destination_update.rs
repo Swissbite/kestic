@@ -261,8 +261,11 @@ pub(super) fn test_edited_connection(
     };
     match check_edited_connection(&check) {
         Ok(EditVerdict::Same { repository_id, .. }) => {
-            // Same means: equal to the stored ID, or none was stored yet.
-            remember_repository_id(shared, saved, &repository_id);
+            // Same means: equal to the stored ID, or none was stored yet. The version read at
+            // an address that is not the saved one says nothing about the saved repository.
+            if stored_id.is_none() || !connection_changed(&saved.kind, &edited.kind) {
+                remember_repository_id(shared, saved, &repository_id);
+            }
             test_ok()
         }
         Ok(EditVerdict::Other { found, expected }) => test_failure(

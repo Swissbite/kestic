@@ -422,10 +422,46 @@ pub fn prepare_repository(
         }
         return Err(map_execution_failure(dest, &out.result));
     }
+    let repository_id = match (mode, out.repository_id) {
+        // `init --json` names the ID but not the format version.
+        (DestinationSetupMode::InitNew, Some(id)) => Some(with_version_from_config(
+            dest,
+            repo_password,
+            backend,
+            runtime,
+            id,
+        )),
+        (_, id) => id,
+    };
     Ok(PreparedRepository {
         execution: out.result,
-        repository_id: out.repository_id,
+        repository_id,
     })
+}
+
+/// `id` with the format version `restic cat config` names for the new repository; unchanged when
+/// that read fails.
+fn with_version_from_config(
+    dest: &Destination,
+    repo_password: &SecretValue,
+    backend: &BackendCredentials,
+    runtime: &ResticRuntime<'_>,
+    id: RepositoryId,
+) -> RepositoryId {
+    let read = run_with_temp_repo_password_file(
+        dest,
+        mode_subcommand(DestinationSetupMode::ConnectExisting),
+        repo_password,
+        backend,
+        ProbeRuntime::setup(DestinationSetupMode::ConnectExisting, runtime),
+    );
+    match read {
+        Ok(out) if out.result.exit_code == 0 => {
+            let version = out.repository_id.and_then(|read| read.format_version());
+            id.with_format_version(version)
+        }
+        _ => id,
+    }
 }
 
 /// Sets up a destination (either `init` or `connect`) and persists secrets ONLY on success; when

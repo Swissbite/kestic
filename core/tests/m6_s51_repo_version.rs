@@ -4,11 +4,18 @@
 //! M6-S51 in `core`: the repository format version read from `restic cat config`, stored next to
 //! the repository ID in `history.db`, and the migration that adds it.
 
+mod common;
+
+use kestic_core::backend_credentials::BackendCredentials;
+use kestic_core::destination::{DestinationSetupMode, prepare_repository};
 use kestic_core::history::RunHistory;
 use kestic_core::migrations::{history_migrations, run_migrations};
-use kestic_core::model::DestinationId;
+use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::repo_identity::RepositoryId;
+use kestic_core::secrets::SecretValue;
+use kestic_test_support::password::strong_password;
 use rusqlite::Connection;
+use time::macros::datetime;
 
 const ID: &str = "f9af3b260d9f251571b1074e58c999b6da2de7fa3ab782d66ce1cce5340361d3";
 
@@ -52,6 +59,7 @@ fn ac_m6_51_1_odd_version_is_none_not_an_error() {
             config("").replace("\"version\":2", "\"version\":2.5"),
             "fraction",
         ),
+        (config("").replace("\"version\":2", "\"version\":0"), "zero"),
     ];
     for (text, what) in cases {
         let id = RepositoryId::from_cat_config(&text).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -142,4 +150,55 @@ fn ac_m6_51_1_old_database_gets_the_column() {
         .expect("ID kept");
     assert_eq!(id.as_str(), ID, "(b) the ID stays");
     assert_eq!(id.format_version(), None, "(c) read back without version");
+}
+
+/// AC-M6-51-1 (a): a `repo_version` that is no usable integer does not hide the stored ID.
+#[test]
+fn ac_m6_51_1_odd_stored_version_keeps_the_id() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let history = RunHistory::open(dir.path()).expect("history");
+    let dest = DestinationId::parse("abcd2345").expect("id");
+    let id = RepositoryId::parse(ID).expect("id");
+    history.set_repository_id(&dest, &id).expect("store");
+    let conn = Connection::open(dir.path().join("history.db")).expect("open");
+    for odd in ["'abc'", "2.5", "0", "-3", "300"] {
+        conn.execute(
+            &format!("UPDATE destination_state SET repo_version = {odd}"),
+            [],
+        )
+        .expect("odd value");
+        let stored = history
+            .repository_id(&dest)
+            .unwrap_or_else(|e| panic!("{odd}: {e}"))
+            .unwrap_or_else(|| panic!("{odd}: the ID is kept"));
+        assert_eq!(stored.as_str(), ID, "(a) {odd}: ID kept");
+        assert_eq!(stored.format_version(), None, "(b) {odd}: no version");
+    }
+}
+
+/// AC-M6-51-1 (b): a repository created by `init` has its format version read right after, as
+/// `init --json` does not name it.
+#[test]
+fn ac_m6_51_1_init_reads_the_version() {
+    for (label, restic_bin) in common::restic_test_binaries() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo_dir = dir.path().join("repo");
+        std::fs::create_dir_all(&repo_dir).expect("mkdir");
+        let rig =
+            common::ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 10:00:00 UTC));
+        let dest =
+            Destination::new("Local", DestinationKind::Local { path: repo_dir }).expect("dest");
+        let pw = SecretValue::from_str_secret(strong_password());
+        let prepared = prepare_repository(
+            &dest,
+            DestinationSetupMode::InitNew,
+            &pw,
+            &BackendCredentials::none(),
+            &rig.runtime(),
+        )
+        .unwrap_or_else(|e| panic!("{label}: init failed: {e}"));
+        let id = prepared.repository_id.expect("ID from init");
+        assert_eq!(id.as_str().len(), 64, "{label}: (a) ID");
+        assert_eq!(id.format_version(), Some(2), "{label}: (b) version");
+    }
 }
