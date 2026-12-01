@@ -21,7 +21,12 @@ bool is_form(const QQuickItem* item) {
 }
 
 bool is_message(const QQuickItem* item) {
-    return QLatin1String(item->metaObject()->className()).contains(QLatin1String("InlineMessage"));
+    for (const QMetaObject* meta = item->metaObject(); meta != nullptr; meta = meta->superClass()) {
+        if (QLatin1String(meta->className()).contains(QLatin1String("InlineMessage"))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool is_field(const QQuickItem* item) {
@@ -44,21 +49,27 @@ double left_of(const QQuickItem* item) {
 
 // What the forms of `page` look like: the messages above and as wide as the first form (b),
 // every field of a form inside a `FormLayout` (a), and the fields of all forms at one left edge (a, c).
-// Returns what is wrong, or an empty string.
-QString form_problems(QQuickItem* page) {
+// A message counts whether it is shown or not: where it sits does not depend on its state.
+// `message_count` receives how many messages the page holds. Returns what is wrong, or an empty
+// string.
+QString form_problems(QQuickItem* page, int& message_count) {
     QList<QQuickItem*> items;
     collect_visual_descendants(page, items);
     QList<QQuickItem*> forms;
     QList<QQuickItem*> messages;
     QList<QQuickItem*> fields;
+    QList<QQuickItem*> hidden_messages;
     for (QQuickItem* it : std::as_const(items)) {
+        if (is_message(it)) {
+            ++message_count;
+            (it->isVisible() && it->width() > 0.0 ? messages : hidden_messages) << it;
+            continue;
+        }
         if (!it->isVisible() || it->width() <= 0.0) {
             continue;
         }
         if (is_form(it)) {
             forms << it;
-        } else if (is_message(it)) {
-            messages << it;
         } else if (is_field(it)) {
             fields << it;
         }
@@ -70,6 +81,11 @@ QString form_problems(QQuickItem* page) {
     for (QQuickItem* field : std::as_const(fields)) {
         if (form_above(field) == nullptr) {
             problems << QStringLiteral("(a) the field «%1» is outside a form").arg(field->objectName());
+        }
+    }
+    for (QQuickItem* message : std::as_const(hidden_messages)) {
+        if (form_above(message) != nullptr) {
+            problems << QStringLiteral("(b) the message «%1» is inside a form").arg(message->objectName());
         }
     }
     const double first_top = forms.first()->mapToScene(QPointF(0, 0)).y();
@@ -102,34 +118,62 @@ QString form_problems(QQuickItem* page) {
     return problems.join(QStringLiteral("; "));
 }
 
-// Opens the editor behind `row` and returns what is wrong with its forms; an empty string when
-// nothing is, "not opened" when the page did not open.
-QString opened_form_problems(QQuickWindow* w, const char* row, const char* page_name) {
-    QQuickItem* page = open_backup_editor(w, row, page_name);
+// What is wrong with the forms of `page`; an empty string when nothing is.
+QString page_problems(QQuickWindow* w, QQuickItem* page, const char* page_name, int& messages) {
     if (page == nullptr) {
         return QStringLiteral("%1 did not open").arg(QLatin1String(page_name));
     }
     (void)w->grabWindow();
-    const QString problems = form_problems(page);
+    const QString problems = form_problems(page, messages);
     finish_incubation(w);
     return problems.isEmpty() ? QString() : QStringLiteral("%1: %2").arg(QLatin1String(page_name), problems);
 }
 
-// AC-M6-40-1 (a) to (c) on the edit pages of a backup that are forms: source, schedule and
-// conditions.
+QString opened_form_problems(QQuickWindow* w, const char* row, const char* page_name, int& messages) {
+    return page_problems(w, open_backup_editor(w, row, page_name), page_name, messages);
+}
+
+// A page that is opened by a function of the window instead of a row.
+QString function_page_problems(QQuickWindow* w, const char* function, const QString& id, const char* page_name, int& messages) {
+    finish_incubation(w);
+    QMetaObject::invokeMethod(w, function, Q_ARG(QVariant, id));
+    QQuickItem* page = nullptr;
+    wait_until([&] {
+        finish_incubation(w);
+        page = lookup(w, page_name);
+        return page != nullptr && page->isVisible() && !pages_moving(w);
+    }, 5000);
+    return page_problems(w, page, page_name, messages);
+}
+
+// AC-M6-40-1 (a) to (c) on the pages that are forms: the edit pages of a backup (source,
+// schedule, conditions), the full configuration and the destination, whose two blocks share one
+// column for the labels.
 int edit_pages_checks(QQuickWindow* w, const QString&, const QString& out_path) {
     wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
-    qputenv("KESTIC_SMOKE_BACKUP_ID", backup_id_at(w, 0).toUtf8());
-    const QString source = opened_form_problems(w, "editSourceRow", "backupSourceEditPage");
+    const QString backup = backup_id_at(w, 0);
+    qputenv("KESTIC_SMOKE_BACKUP_ID", backup.toUtf8());
+    int messages = 0;
+    const QString source = opened_form_problems(w, "editSourceRow", "backupSourceEditPage", messages);
     CHECK(14601, source.isEmpty(), qPrintable(source));
-    const QString schedule = opened_form_problems(w, "editScheduleRow", "backupScheduleEditPage");
+    const QString schedule = opened_form_problems(w, "editScheduleRow", "backupScheduleEditPage", messages);
     CHECK(14602, schedule.isEmpty(), qPrintable(schedule));
-    const QString conditions = opened_form_problems(w, "editConditionsRow", "backupConditionsEditPage");
+    const QString conditions = opened_form_problems(w, "editConditionsRow", "backupConditionsEditPage", messages);
     CHECK(14603, conditions.isEmpty(), qPrintable(conditions));
+    const QString config = function_page_problems(w, "openBackupFullConfigPage", backup, "backupFullConfigPage", messages);
+    CHECK(14605, config.isEmpty(), qPrintable(config));
+    const QString destination
+        = function_page_problems(w, "openDestinationDetailById", destination_id_at(w, 0), "destinationDetailPage", messages);
+    CHECK(14606, destination.isEmpty(), qPrintable(destination));
+    CHECK(14607, messages > 0, "(b) no page holds a message, so its place was not checked");
     return shot(w, out_path, 14604);
 }
 
 } // namespace
+
+QString form_problems_in(QQuickItem* root, int& message_count) {
+    return form_problems(root, message_count);
+}
 
 void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang) {

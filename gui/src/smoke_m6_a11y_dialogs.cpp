@@ -8,11 +8,13 @@
 
 #include "src/smoke_m6_a11y.h"
 #include "src/smoke_m3_util.h"
+#include "src/smoke_m6.h"
 #include <QAbstractItemModel>
 #include <QDir>
 #include <QPointer>
 #include <QQmlProperty>
 #include <QVariantList>
+#include <qsignalspy.h>
 #include <cstdio>
 #include <functional>
 
@@ -289,10 +291,11 @@ struct FooterButton {
     QString text;
     int role;
     qreal left;
+    QQuickItem* item;
 };
 
 // The shown buttons of the footer of `dialog` that have a role, left to right.
-QList<FooterButton> footer_buttons(QQuickWindow* w, QObject* dialog) {
+QList<FooterButton> footer_buttons(QObject* dialog) {
     QList<FooterButton> found;
     auto* footer = dialog->property("footer").value<QQuickItem*>();
     QList<QQuickItem*> items;
@@ -306,19 +309,69 @@ QList<FooterButton> footer_buttons(QQuickWindow* w, QObject* dialog) {
         for (QObject* child : it->children()) {
             if (child->inherits("QQuickDialogButtonBoxAttached")) {
                 found.append({ it->property("text").toString(), child->property("buttonRole").toInt(),
-                    it->mapToScene(QPointF(0, 0)).x() });
+                    it->mapToScene(QPointF(0, 0)).x(), it });
             }
         }
     }
-    Q_UNUSED(w);
     std::sort(found.begin(), found.end(), [](const FooterButton& a, const FooterButton& b) { return a.left < b.left; });
     return found;
+}
+
+// The first shown footer button of `dialog` with `role`, or nullptr.
+QQuickItem* footer_button(QObject* dialog, int role) {
+    const QList<FooterButton> buttons = footer_buttons(dialog);
+    for (const FooterButton& b : buttons) {
+        if (b.role == role) {
+            return b.item;
+        }
+    }
+    return nullptr;
+}
+
+// (a) A click on a confirming button leaves the
+// dialog open for its action.
+void check_confirm_stays_open(QQuickWindow* w, QObject* shown_command, QStringList& found) {
+    constexpr int accept_role = 0;
+    QQuickItem* confirm = footer_button(shown_command, accept_role);
+    if (confirm == nullptr || !click_ui_item(w, confirm, "confirming button")) {
+        found << QStringLiteral("the dialog showing a command has no confirming button to click");
+    } else {
+        settle(w);
+        if (!is_open(shown_command)) {
+            found << QStringLiteral("(a) a click on a confirming button closed the dialog");
+        }
+    }
+}
+
+// (b) A click on «Cancel» in the open question `quit` rejects it once.
+void check_cancel_rejects_once(QQuickWindow* w, QObject* quit, QStringList& found) {
+    constexpr int reject_role = 1;
+    const QMetaObject* quit_meta = quit->metaObject();
+    QSignalSpy rejections(quit, quit_meta->method(quit_meta->indexOfSignal("rejected()")));
+    QQuickItem* cancel = footer_button(quit, reject_role);
+    if (cancel == nullptr || !click_ui_item(w, cancel, "cancel button")) {
+        found << QStringLiteral("the question before quitting has no «Cancel» to click");
+    } else {
+        wait_until([&] { return is_closed(quit); }, 3000);
+        if (rejections.count() != 1) {
+            found << QStringLiteral("(b) «Cancel» rejected the dialog %1 times").arg(rejections.count());
+        }
+    }
 }
 
 // The button box of the footer of `dialog`, or nullptr.
 QObject* footer_box(QObject* dialog) {
     auto* footer = dialog->property("footer").value<QQuickItem*>();
-    return footer && footer->inherits("QQuickDialogButtonBox") ? footer : nullptr;
+    QList<QQuickItem*> items;
+    if (footer) {
+        collect_visual_descendants(footer, items);
+    }
+    for (QQuickItem* it : std::as_const(items)) {
+        if (it->inherits("QQuickDialogButtonBox")) {
+            return it;
+        }
+    }
+    return nullptr;
 }
 
 // What AC-M6-40-11 found: (a) a button without a role, (b) the order on a platform that puts
@@ -352,7 +405,7 @@ void check_order(QQuickWindow* w, QObject* dialog, const QString& label, int lay
     }
     box->setProperty("buttonLayout", layout);
     settle(w);
-    const QList<FooterButton> buttons = footer_buttons(w, dialog);
+    const QList<FooterButton> buttons = footer_buttons(dialog);
     const int cancel = reject_index(buttons);
     if (cancel < 0) {
         found << QStringLiteral("%1: no button rejects").arg(label);
@@ -373,7 +426,7 @@ void check_order(QQuickWindow* w, QObject* dialog, const QString& label, int lay
 void check_dialog_order(QQuickWindow* w, QObject* dialog, const QString& label, OrderFindings& f) {
     constexpr int kde_layout = 2;
     constexpr int mac_layout = 1;
-    const QList<FooterButton> buttons = footer_buttons(w, dialog);
+    const QList<FooterButton> buttons = footer_buttons(dialog);
     for (const FooterButton& b : buttons) {
         if (b.role < 0) {
             f.roles << QStringLiteral("%1: «%2» has no role").arg(label, b.text);
@@ -418,7 +471,7 @@ void visit_dialog(QQuickWindow* w, const DialogCase& c, const std::function<void
 }
 
 // The shown buttons of the footer of the assistant `wizard`, left to right.
-QStringList wizard_footer(QQuickWindow* w, QObject* wizard) {
+QStringList wizard_footer(QObject* wizard) {
     QQuickItem* footer = wizard->property("footer").value<QQuickItem*>();
     QList<QQuickItem*> items;
     if (footer) {
@@ -430,7 +483,6 @@ QStringList wizard_footer(QQuickWindow* w, QObject* wizard) {
             shown.append({ it->mapToScene(QPointF(0, 0)).x(), it->property("text").toString() });
         }
     }
-    Q_UNUSED(w);
     std::sort(shown.begin(), shown.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     QStringList names;
     for (const auto& s : shown) {
@@ -448,15 +500,22 @@ int order_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& o
     CHECK2(1600, !ids.home.isEmpty(), !ids.nas.isEmpty() && !ids.spare.isEmpty(), "«Home», «NAS» and «Spare» are listed");
     OrderFindings f;
     QStringList missing;
-    const QList<DialogCase> order_cases = dialog_cases(w, ids);
-    for (const DialogCase& c : order_cases) {
-        visit_dialog(w, c, [&](QObject* dlg) { check_dialog_order(w, dlg, c.label, f); }, missing);
-    }
+    QStringList clicks;
     QObject* quit = lookup<QObject>(w, "quitConfirmDialog");
     CHECK(1601, quit != nullptr, "the question before quitting exists");
+    const QList<DialogCase> order_cases = dialog_cases(w, ids);
+    for (const DialogCase& c : order_cases) {
+        visit_dialog(w, c, [&](QObject* dlg) {
+            check_dialog_order(w, dlg, c.label, f);
+            if (c.label == QLatin1String("show command")) {
+                check_confirm_stays_open(w, dlg, clicks);
+            }
+        }, missing);
+    }
     QMetaObject::invokeMethod(quit, "open");
     wait_until([&] { return is_open(quit); }, 3000);
     check_dialog_order(w, quit, QStringLiteral("quit"), f);
+    check_cancel_rejects_once(w, quit, clicks);
     QMetaObject::invokeMethod(quit, "close");
     wait_until([&] { return is_closed(quit); }, 3000);
 
@@ -474,7 +533,7 @@ int order_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& o
         "step 2 of «Add Destination» opened");
     settle(w);
     const QStringList expected { loc(lang, "Back", "Zurück"), loc(lang, "Next", "Weiter"), loc(lang, "Cancel", "Abbrechen") };
-    const QStringList shown = wizard_footer(w, wiz);
+    const QStringList shown = wizard_footer(wiz);
     if (shown != expected) {
         wizards << QStringLiteral("addDestinationWizard: the footer shows «%1», not «%2»")
                        .arg(shown.join(QStringLiteral("» «")), expected.join(QStringLiteral("» «")));
@@ -485,6 +544,7 @@ int order_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& o
     CHECK_RC(report(1611, "AC-M6-40-11 (a) a footer button has no role", f.roles));
     CHECK_RC(report(1612, "AC-M6-40-11 (b) the confirming button does not lie left of «Cancel»", f.confirm_first));
     CHECK_RC(report(1613, "AC-M6-40-11 (c) the confirming button does not lie right of «Cancel»", f.confirm_last));
+    CHECK_RC(report(1616, "AC-M6-40-11 clicking the footer buttons", clicks));
     CHECK_RC(report(1614, "AC-M6-40-11 (d) the footer of the assistant has another order", wizards));
     return shot(w, out_path, 1615);
 }
@@ -1055,6 +1115,10 @@ int restore_form_scene(QQuickWindow* w, QObject*, const QString& lang, const QSt
           "(d) no label «Where to:» next to the first option");
     CHECK(1626, wait_until([&] { return label_beside(w, box, m3::loc(lang, "Existing files:", "Vorhandene Dateien:")); }, 3000),
           "(d) no label «Existing files:» next to the choice");
+    int messages = 0;
+    const QString problems = form_problems_in(dlg->property("contentItem").value<QQuickItem*>(), messages);
+    CHECK(1628, problems.isEmpty(), qPrintable(problems));
+    CHECK(1629, messages > 0, "(b) the restore dialog holds no message, so its place was not checked");
     return shot(w, out_path, 1627);
 }
 

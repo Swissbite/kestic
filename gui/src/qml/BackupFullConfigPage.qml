@@ -123,6 +123,7 @@ Kirigami.ScrollablePage {
         visible: backupData !== null
 
         Kirigami.FormLayout {
+            id: configurationForm
             Layout.fillWidth: true
 
             Controls.Label {
@@ -227,6 +228,8 @@ Kirigami.ScrollablePage {
         }
 
         Kirigami.FormLayout {
+            // Both blocks share one column for the labels.
+            twinFormLayouts: [configurationForm]
             Layout.fillWidth: true
 
             Controls.Label {

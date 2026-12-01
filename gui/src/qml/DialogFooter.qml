@@ -7,32 +7,17 @@ import org.kde.kirigami as Kirigami
 
 // The footer of a dialog: its standard buttons and the buttons of its `customFooterActions`
 // (`DialogAction`s) in one `DialogButtonBox`. Each button has the role of its action, so the
-// platform orders confirm and cancel (KDE: confirm left of cancel). A confirming button does not
-// accept the dialog: its action decides when the dialog closes.
-Controls.DialogButtonBox {
-    id: box
+// platform orders confirm and cancel (KDE: confirm left of cancel). A dialog connects a button
+// box that is its footer by itself and would close for every `AcceptRole` button, so the box sits
+// in an item: a confirming button then leaves the closing to its action, and the box forwards the
+// other buttons to the dialog itself.
+Item {
+    id: root
 
     required property var dialog
 
-    standardButtons: dialog.standardButtons
-    position: Controls.DialogButtonBox.Footer
-    padding: Kirigami.Units.largeSpacing
-
-    onRejected: dialog.reject()
-    onApplied: dialog.applied()
-    onDiscarded: dialog.discarded()
-    onHelpRequested: dialog.helpRequested()
-    onReset: dialog.reset()
-
-    background: Item {
-        Kirigami.Separator {
-            anchors {
-                left: parent.left
-                right: parent.right
-                top: parent.top
-            }
-        }
-    }
+    implicitWidth: box.implicitWidth
+    implicitHeight: box.implicitHeight
 
     // The button that triggers `action`, or null.
     function buttonFor(action) {
@@ -43,14 +28,40 @@ Controls.DialogButtonBox {
         return null;
     }
 
-    Repeater {
-        id: buttons
-        model: box.dialog.customFooterActions
-        delegate: Controls.Button {
-            required property var modelData
-            action: modelData
-            Controls.DialogButtonBox.buttonRole: modelData.buttonRole !== undefined
-                ? modelData.buttonRole : Controls.DialogButtonBox.AcceptRole
+    Controls.DialogButtonBox {
+        id: box
+
+        anchors.fill: parent
+        standardButtons: root.dialog.standardButtons
+        position: Controls.DialogButtonBox.Footer
+        padding: Kirigami.Units.largeSpacing
+
+        onRejected: root.dialog.reject()
+        onApplied: root.dialog.applied()
+        onDiscarded: root.dialog.discarded()
+        onHelpRequested: root.dialog.helpRequested()
+        onReset: root.dialog.reset()
+
+        background: Item {
+            Kirigami.Separator {
+                anchors {
+                    left: parent.left
+                    right: parent.right
+                    top: parent.top
+                }
+            }
+        }
+
+        // Not a list: the buttons of a dialog footer, one per action.
+        Repeater {
+            id: buttons
+            model: root.dialog.customFooterActions
+            delegate: Controls.Button {
+                required property var modelData
+                action: modelData
+                Controls.DialogButtonBox.buttonRole: modelData.buttonRole !== undefined
+                    ? modelData.buttonRole : Controls.DialogButtonBox.AcceptRole
+            }
         }
     }
 }

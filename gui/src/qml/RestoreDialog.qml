@@ -189,6 +189,57 @@ Kirigami.Dialog {
             plainText: dialog.model ? dialog.model.check_text : ""
         }
 
+        // A refused original location stays refused: the error offers the new folder instead.
+        LiteralMessage {
+            objectName: "restorePreviewError"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Error
+            visible: dialog.model !== null && dialog.model.state === "error"
+            plainText: dialog.model ? dialog.model.error_text : ""
+            actions: [
+                Kirigami.Action {
+                    objectName: "restoreFolderInsteadAction"
+                    icon.name: "folder"
+                    text: i18n("Restore Folder")
+                    visible: dialog.model !== null && dialog.model.folder_instead.length > 0
+                    onTriggered: dialog.model.restoreFolderInstead()
+                },
+                Kirigami.Action {
+                    objectName: "restoreNewFolderInsteadAction"
+                    icon.name: "folder-new"
+                    text: i18n("Into a New Folder")
+                    visible: dialog.model !== null && dialog.model.target_original
+                        && dialog.model.folder_instead.length === 0
+                    onTriggered: dialog.model.chooseFolder("")
+                },
+                Kirigami.Action {
+                    objectName: "restoreRetryAction"
+                    icon.name: "view-refresh"
+                    text: Texts.label("retry")
+                    // A refused target is refused again: only the new folder helps then.
+                    visible: dialog.model !== null && dialog.model.folder_instead.length === 0
+                        && !dialog.model.target_refused
+                    onTriggered: dialog.model.retry()
+                }
+            ]
+        }
+
+        Kirigami.InlineMessage {
+            objectName: "restoreConsequenceMessage"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            visible: dialog.model !== null && dialog.model.state === "done" && dialog.model.overwrites
+            text: dialog.model ? dialog.model.consequence_text : ""
+        }
+
+        Kirigami.InlineMessage {
+            objectName: "restoreNotesMessage"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Information
+            visible: dialog.model !== null && dialog.model.state === "done" && dialog.model.notes_text.length > 0
+            text: dialog.model ? dialog.model.notes_text : ""
+        }
+
         Kirigami.FormLayout {
             Layout.fillWidth: true
             // The width of the dialog: a layout computes its own implicit width from its children,
@@ -366,41 +417,6 @@ Kirigami.Dialog {
             }
         }
 
-        // A refused original location stays refused: the error offers the new folder instead.
-        LiteralMessage {
-            objectName: "restorePreviewError"
-            Layout.fillWidth: true
-            type: Kirigami.MessageType.Error
-            visible: dialog.model !== null && dialog.model.state === "error"
-            plainText: dialog.model ? dialog.model.error_text : ""
-            actions: [
-                Kirigami.Action {
-                    objectName: "restoreFolderInsteadAction"
-                    icon.name: "folder"
-                    text: i18n("Restore Folder")
-                    visible: dialog.model !== null && dialog.model.folder_instead.length > 0
-                    onTriggered: dialog.model.restoreFolderInstead()
-                },
-                Kirigami.Action {
-                    objectName: "restoreNewFolderInsteadAction"
-                    icon.name: "folder-new"
-                    text: i18n("Into a New Folder")
-                    visible: dialog.model !== null && dialog.model.target_original
-                        && dialog.model.folder_instead.length === 0
-                    onTriggered: dialog.model.chooseFolder("")
-                },
-                Kirigami.Action {
-                    objectName: "restoreRetryAction"
-                    icon.name: "view-refresh"
-                    text: Texts.label("retry")
-                    // A refused target is refused again: only the new folder helps then.
-                    visible: dialog.model !== null && dialog.model.folder_instead.length === 0
-                        && !dialog.model.target_refused
-                    onTriggered: dialog.model.retry()
-                }
-            ]
-        }
-
         Controls.Label {
             objectName: "restoreDefaultTargetLabel"
             Layout.fillWidth: true
@@ -432,22 +448,6 @@ Kirigami.Dialog {
                 checked: dialog.listShown
                 onToggled: dialog.listShown = checked
             }
-        }
-
-        Kirigami.InlineMessage {
-            objectName: "restoreConsequenceMessage"
-            Layout.fillWidth: true
-            type: Kirigami.MessageType.Warning
-            visible: dialog.model !== null && dialog.model.state === "done" && dialog.model.overwrites
-            text: dialog.model ? dialog.model.consequence_text : ""
-        }
-
-        Kirigami.InlineMessage {
-            objectName: "restoreNotesMessage"
-            Layout.fillWidth: true
-            type: Kirigami.MessageType.Information
-            visible: dialog.model !== null && dialog.model.state === "done" && dialog.model.notes_text.length > 0
-            text: dialog.model ? dialog.model.notes_text : ""
         }
 
         RowLayout {
