@@ -16,6 +16,7 @@ use kestic_core::key_flow::{
 };
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
+use kestic_test_support::wait::wait_until_within;
 use serde_json::json;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -865,14 +866,19 @@ fn ac_m6_02_9_time_limit_kills_group_and_reaps() {
         Some(KeyFlowError::NotAdded),
         "nothing stored, verified"
     );
-    for file in [&pidfile, &childfile] {
-        let pid = fs::read_to_string(file).expect("pid");
-        assert!(
-            !std::path::Path::new(&format!("/proc/{}", pid.trim())).exists(),
-            "process {} still alive",
-            pid.trim()
-        );
-    }
+    let restic_pid = fs::read_to_string(&pidfile).expect("pid");
+    assert!(
+        !std::path::Path::new(&format!("/proc/{}", restic_pid.trim())).exists(),
+        "restic {} killed and reaped",
+        restic_pid.trim()
+    );
+    // The child of restic is not ours to reap: once killed it may stay a zombie of init.
+    let child_pid = fs::read_to_string(&childfile).expect("child pid");
+    wait_until_within(
+        Duration::from_secs(5),
+        "the child of restic is killed",
+        || !runs(child_pid.trim()),
+    );
     let calls = rig.calls();
     let add = calls.iter().position(|c| c.cmd == "key add").expect("add");
     assert!(
@@ -880,4 +886,13 @@ fn ac_m6_02_9_time_limit_kills_group_and_reaps() {
         "reconciliation after the kill"
     );
     assert!(rig.password_files().is_empty(), "password file gone");
+}
+
+/// Whether process `pid` exists and is not a zombie.
+fn runs(pid: &str) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+        stat.rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().next())
+            .is_some_and(|state| state != "Z")
+    })
 }
