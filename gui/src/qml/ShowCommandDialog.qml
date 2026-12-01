@@ -42,18 +42,24 @@ Kirigami.Dialog {
             Layout.fillWidth: true
         }
 
-        TabNavTextArea {
-            id: commandTextArea
-            objectName: "showCommandTextArea"
-            readOnly: true
-            font: Kirigami.Theme.fixedWidthFont
-            text: dialog.cmdText
-            wrapMode: TextEdit.Wrap
+        // A fixed height keeps the dialog height independent of the length of the text; the
+        // text scrolls inside.
+        Controls.ScrollView {
             Layout.fillWidth: true
+            Layout.preferredHeight: Kirigami.Units.gridUnit * 10
 
-            FocusRing {
-                target: commandTextArea
-                z: 0
+            TabNavTextArea {
+                id: commandTextArea
+                objectName: "showCommandTextArea"
+                readOnly: true
+                font: Kirigami.Theme.fixedWidthFont
+                text: dialog.cmdText
+                wrapMode: TextEdit.Wrap
+
+                FocusRing {
+                    target: commandTextArea
+                    z: 0
+                }
             }
         }
     }

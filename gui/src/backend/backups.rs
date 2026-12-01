@@ -22,10 +22,11 @@ use crate::status_texts::{
     localized_start_all_summary, localized_unmet_conditions,
 };
 use cxx_qt_lib::QString;
-use kestic_core::backup::build_backup_command_spec;
+use kestic_core::command_kinds::{CommandContext, CommandKind, redact_url_passwords, show_command};
 use kestic_core::config::AppConfig;
-use kestic_core::model::{Backup, BackupId, ExcludeRules, RetentionPolicy};
+use kestic_core::model::{Backup, BackupId, DestinationId, ExcludeRules, RetentionPolicy};
 use kestic_core::provider::resolved_from_report;
+use kestic_core::restic::quote_shell;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{KesticClient, KesticDbusError};
 use kestic_i18n::codes::{BlockedReason, ServiceErrorCode};
@@ -433,38 +434,66 @@ impl qobject::KesticApp {
         )
     }
 
+    /// The commands of a backup run: the backup, then the retention that follows it — the plan
+    /// and the removal of the snapshots it names.
     pub fn get_backup_transparent_command(&self, backup_id: &QString) -> QString {
-        // The restic the daemon checked last: running `restic version` here would block the
-        // window for as long as restic takes.
-        let restic = {
-            let guard = shared_state().lock_unpoisoned();
-            guard
-                .state
-                .as_ref()
-                .map(|s| &s.restic_status)
-                .filter(|status| status.valid)
-                .and_then(|status| {
-                    resolved_from_report(status.binary_path.as_deref()?, status.version.as_deref()?)
-                })
-        };
+        let kinds = [
+            CommandKind::Backup,
+            CommandKind::ForgetPlan,
+            CommandKind::ForgetSnapshots,
+        ];
+        let text = command_texts(&kinds, Some(backup_id), None, None);
+        if !text.is_empty() {
+            return QString::from(&text);
+        }
         with_cached_backup(backup_id, |config, backup| {
             let dest = config.destination(&backup.destination_id)?;
-            let state_dir = kestic_core::backup::default_state_dir()
-                .unwrap_or_else(|_| std::path::PathBuf::from("~/.local/state/kestic"));
-            let exe = env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("kestic"));
-            if let Some(resolved) = restic.as_ref()
-                && let Ok(spec) =
-                    build_backup_command_spec(backup, dest, &state_dir, resolved, &exe)
-            {
-                return Some(spec.to_transparent_shell_command());
-            }
             Some(format!(
-                "RESTIC_PASSWORD_COMMAND='kestic secret get {}' restic -r {} backup {}",
-                dest.id,
-                dest.kind.repository_uri(),
-                backup.source.path.display()
+                "RESTIC_PASSWORD_COMMAND={} restic -r {} backup {}",
+                quote_shell(&format!("kestic secret get {}", dest.id)),
+                quote_shell(&redact_url_passwords(&dest.kind.repository_uri())),
+                quote_shell(&backup.source.path.to_string_lossy())
             ))
         })
+    }
+
+    /// The command of `kind` (a [`CommandKind::name`]) for a backup or a destination; empty
+    /// when the kind, the backup or the destination is unknown.
+    pub fn get_command_text(
+        &self,
+        kind: &QString,
+        backup_id: &QString,
+        destination_id: &QString,
+    ) -> QString {
+        let Some(kind) = CommandKind::from_name(&kind.to_string()) else {
+            return QString::default();
+        };
+        let backup = (!backup_id.is_empty()).then_some(backup_id);
+        let destination = (!destination_id.is_empty()).then_some(destination_id);
+        QString::from(&command_texts(&[kind], backup, destination, None))
+    }
+
+    /// The forget plan and the removal for the retention policy `retention_json`, which may
+    /// differ from the saved one; empty when the policy, the backup or restic is unknown.
+    pub fn get_retention_command_text(
+        &self,
+        backup_id: &QString,
+        retention_json: &QString,
+    ) -> QString {
+        let Ok(retention) = serde_json::from_str::<RetentionPolicy>(&retention_json.to_string())
+        else {
+            return QString::default();
+        };
+        if retention.validate().is_err() {
+            return QString::default();
+        }
+        let kinds = [CommandKind::ForgetPlan, CommandKind::ForgetSnapshots];
+        QString::from(&command_texts(
+            &kinds,
+            Some(backup_id),
+            None,
+            Some(retention),
+        ))
     }
 
     pub fn build_backup_config_toml_snippet(&self, backup_id: &QString) -> QString {
@@ -488,4 +517,61 @@ fn with_cached_backup(
         text(&state.config, backup)
     });
     QString::from(&found.unwrap_or_default())
+}
+
+/// The commands of `kinds` for the cached backup `backup_id` or the destination
+/// `destination_id`, one per line; empty when restic, the backup or the destination is unknown.
+///
+/// The restic is the one the daemon checked last: running `restic version` here would block the
+/// window for as long as restic takes.
+fn command_texts(
+    kinds: &[CommandKind],
+    backup_id: Option<&QString>,
+    destination_id: Option<&QString>,
+    retention: Option<RetentionPolicy>,
+) -> String {
+    let guard = shared_state().lock_unpoisoned();
+    let Some(state) = guard.state.as_ref() else {
+        return String::new();
+    };
+    let Some(resolved) = Some(&state.restic_status)
+        .filter(|status| status.valid)
+        .and_then(|status| {
+            resolved_from_report(status.binary_path.as_deref()?, status.version.as_deref()?)
+        })
+    else {
+        return String::new();
+    };
+    let backup = backup_id
+        .and_then(|id| BackupId::parse(id.to_string()).ok())
+        .and_then(|id| state.config.backup(&id));
+    let with_retention = backup.zip(retention).map(|(backup, retention)| Backup {
+        retention,
+        ..backup.clone()
+    });
+    let destination = match (backup, destination_id) {
+        (Some(backup), _) => state.config.destination(&backup.destination_id),
+        (None, Some(id)) => DestinationId::parse(id.to_string())
+            .ok()
+            .and_then(|id| state.config.destination(&id)),
+        (None, None) => None,
+    };
+    let Some(destination) = destination else {
+        return String::new();
+    };
+    let state_dir = kestic_core::backup::default_state_dir()
+        .unwrap_or_else(|_| PathBuf::from("~/.local/state/kestic"));
+    let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("kestic"));
+    let ctx = CommandContext {
+        destination,
+        backup: with_retention.as_ref().or(backup),
+        resolved: &resolved,
+        kestic_binary: &exe,
+        state_dir: &state_dir,
+    };
+    kinds
+        .iter()
+        .filter_map(|kind| show_command(*kind, &ctx).ok())
+        .collect::<Vec<_>>()
+        .join("\n")
 }

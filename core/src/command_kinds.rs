@@ -1,0 +1,334 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Every kind of restic call `core` makes, and the text «Befehl anzeigen» shows for it: the
+//! call as Kestic starts it, built from the same argument functions and the same
+//! [`ResticCommandSpec`] as the run, with a placeholder where the call needs a value that only
+//! the moment of the run knows (a snapshot ID, a folder). Secrets never appear: the repository
+//! password comes through `kestic secret get`, backend credentials by variable name.
+
+use crate::backup::{
+    BackupRunError, build_backup_command_spec, build_backup_dry_run_command_spec,
+    build_forget_plan_command_spec, forget_ids_args, snapshots_args,
+};
+use crate::destination::{cat_config_args, init_args};
+use crate::maintenance::{
+    build_check_command_spec, build_prune_command_spec, cat_lock_args, list_locks_args,
+};
+use crate::model::{Backup, Destination, ModelError};
+use crate::provider::ResolvedRestic;
+use crate::restic::{ResticCommandSpec, quote_shell};
+use crate::restore::{RestoreCall, RestorePlan, restore_args};
+use crate::restore_preview::walk_args;
+use crate::snapshot_diff::diff_args;
+use crate::snapshot_find::find_args;
+use crate::snapshot_ls::ls_args;
+use kestic_i18n::codes::RestoreOverwrite;
+use std::path::Path;
+
+/// Shown where the call needs the ID of a snapshot.
+pub const SNAPSHOT_ID_PLACEHOLDER: &str = "<snapshot-id>";
+/// Shown where the call needs a folder of a snapshot.
+pub const FOLDER_PLACEHOLDER: &str = "<folder>";
+/// Shown where a restore needs its target folder.
+pub const TARGET_PLACEHOLDER: &str = "<target-folder>";
+/// Shown where the call needs the ID of a lock.
+pub const LOCK_ID_PLACEHOLDER: &str = "<lock-id>";
+/// Shown where a search needs its pattern.
+pub const PATTERN_PLACEHOLDER: &str = "<pattern>";
+
+/// A kind of restic call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CommandKind {
+    /// `restic backup`.
+    Backup,
+    /// `restic backup --dry-run -vv`, the test run.
+    BackupDryRun,
+    /// `restic forget --tag … --dry-run`, the plan of a retention run and its preview.
+    ForgetPlan,
+    /// `restic forget <id…>`, the removal of the snapshots the plan names.
+    ForgetSnapshots,
+    /// `restic prune`.
+    Prune,
+    /// `restic prune --dry-run --no-lock`, the preview of the maintenance.
+    PruneDryRun,
+    /// `restic check`.
+    Check,
+    /// `restic unlock`.
+    Unlock,
+    /// `restic list locks`.
+    ListLocks,
+    /// `restic cat lock <id>`.
+    CatLock,
+    /// `restic init`.
+    Init,
+    /// `restic cat config`, which the check of a destination runs.
+    CatConfig,
+    /// `restic restore`.
+    Restore,
+    /// `restic restore --dry-run`, the preview of a restore.
+    RestoreDryRun,
+    /// `restic snapshots`.
+    Snapshots,
+    /// `restic ls` for one folder.
+    Ls,
+    /// `restic ls --recursive`, the walk of what a restore writes.
+    LsRecursive,
+    /// `restic find`.
+    Find,
+    /// `restic diff`.
+    Diff,
+    /// `restic version`, which the check of the restic binary runs.
+    Version,
+}
+
+impl CommandKind {
+    /// Every kind, in the order of the list above.
+    pub const ALL: [Self; 20] = [
+        Self::Backup,
+        Self::BackupDryRun,
+        Self::ForgetPlan,
+        Self::ForgetSnapshots,
+        Self::Prune,
+        Self::PruneDryRun,
+        Self::Check,
+        Self::Unlock,
+        Self::ListLocks,
+        Self::CatLock,
+        Self::Init,
+        Self::CatConfig,
+        Self::Restore,
+        Self::RestoreDryRun,
+        Self::Snapshots,
+        Self::Ls,
+        Self::LsRecursive,
+        Self::Find,
+        Self::Diff,
+        Self::Version,
+    ];
+
+    /// The name used across the GUI bridge.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Backup => "backup",
+            Self::BackupDryRun => "backup_dry_run",
+            Self::ForgetPlan => "forget_plan",
+            Self::ForgetSnapshots => "forget_snapshots",
+            Self::Prune => "prune",
+            Self::PruneDryRun => "prune_dry_run",
+            Self::Check => "check",
+            Self::Unlock => "unlock",
+            Self::ListLocks => "list_locks",
+            Self::CatLock => "cat_lock",
+            Self::Init => "init",
+            Self::CatConfig => "cat_config",
+            Self::Restore => "restore",
+            Self::RestoreDryRun => "restore_dry_run",
+            Self::Snapshots => "snapshots",
+            Self::Ls => "ls",
+            Self::LsRecursive => "ls_recursive",
+            Self::Find => "find",
+            Self::Diff => "diff",
+            Self::Version => "version",
+        }
+    }
+
+    /// The kind called `name`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.name() == name)
+    }
+}
+
+/// What the text of a call is built from.
+pub struct CommandContext<'a> {
+    pub destination: &'a Destination,
+    /// The backup of the call; the calls of one backup need it.
+    pub backup: Option<&'a Backup>,
+    pub resolved: &'a ResolvedRestic,
+    pub kestic_binary: &'a Path,
+    /// The state folder, where the exclude file of a backup lies.
+    pub state_dir: &'a Path,
+}
+
+fn needs_backup(kind: CommandKind) -> BackupRunError {
+    ModelError::InvalidBackup(format!("`{}` needs a backup", kind.name())).into()
+}
+
+/// The specification of the call of `kind`; `None` for [`CommandKind::Version`], which names no
+/// destination.
+pub fn command_spec(
+    kind: CommandKind,
+    ctx: &CommandContext<'_>,
+) -> Result<Option<ResticCommandSpec>, BackupRunError> {
+    let CommandContext {
+        destination,
+        backup,
+        resolved,
+        kestic_binary,
+        state_dir,
+    } = *ctx;
+    let plain = |args: Vec<String>, low_priority: bool, json_output: bool| {
+        let mut spec =
+            ResticCommandSpec::for_destination(&resolved.binary, kestic_binary, destination, args);
+        spec.low_priority = low_priority;
+        spec.json_output = json_output;
+        Some(spec)
+    };
+    let one_id = [SNAPSHOT_ID_PLACEHOLDER.to_string()];
+    let plan = RestorePlan {
+        snapshot_id: SNAPSHOT_ID_PLACEHOLDER.to_string(),
+        folder: FOLDER_PLACEHOLDER.to_string(),
+        includes: Vec::new(),
+    };
+    Ok(match kind {
+        CommandKind::Backup => Some(build_backup_command_spec(
+            backup.ok_or_else(|| needs_backup(kind))?,
+            destination,
+            state_dir,
+            resolved,
+            kestic_binary,
+        )?),
+        CommandKind::BackupDryRun => Some(build_backup_dry_run_command_spec(
+            backup.ok_or_else(|| needs_backup(kind))?,
+            destination,
+            state_dir,
+            resolved,
+            kestic_binary,
+        )?),
+        CommandKind::ForgetPlan => Some(build_forget_plan_command_spec(
+            backup.ok_or_else(|| needs_backup(kind))?,
+            destination,
+            resolved,
+            kestic_binary,
+        )?),
+        CommandKind::ForgetSnapshots => plain(forget_ids_args(&one_id), true, true),
+        CommandKind::Prune => Some(build_prune_command_spec(
+            destination,
+            false,
+            false,
+            resolved,
+            kestic_binary,
+        )),
+        CommandKind::PruneDryRun => Some(build_prune_command_spec(
+            destination,
+            true,
+            true,
+            resolved,
+            kestic_binary,
+        )),
+        CommandKind::Check => Some(build_check_command_spec(
+            destination,
+            resolved,
+            kestic_binary,
+        )),
+        CommandKind::Unlock => Some(ResticCommandSpec::unlock(
+            &resolved.binary,
+            kestic_binary,
+            destination,
+        )),
+        CommandKind::ListLocks => plain(list_locks_args(), false, false),
+        CommandKind::CatLock => plain(cat_lock_args(LOCK_ID_PLACEHOLDER), false, false),
+        CommandKind::Init => plain(init_args(), false, true),
+        CommandKind::CatConfig => plain(cat_config_args(), false, true),
+        CommandKind::Restore => plain(
+            restore_args(
+                &plan,
+                Path::new(TARGET_PLACEHOLDER),
+                RestoreOverwrite::Never,
+                RestoreCall::Run,
+            ),
+            true,
+            true,
+        ),
+        CommandKind::RestoreDryRun => plain(
+            restore_args(
+                &plan,
+                Path::new(TARGET_PLACEHOLDER),
+                RestoreOverwrite::Never,
+                RestoreCall::DryRun,
+            ),
+            false,
+            true,
+        ),
+        CommandKind::Snapshots => plain(snapshots_args(&[]), false, true),
+        CommandKind::Ls => plain(
+            ls_args(SNAPSHOT_ID_PLACEHOLDER, FOLDER_PLACEHOLDER),
+            false,
+            true,
+        ),
+        CommandKind::LsRecursive => plain(walk_args(&plan, &[]), false, true),
+        CommandKind::Find => plain(
+            find_args(&[SNAPSHOT_ID_PLACEHOLDER], PATTERN_PLACEHOLDER),
+            false,
+            true,
+        ),
+        CommandKind::Diff => plain(diff_args("<snapshot-id-1>", "<snapshot-id-2>"), false, true),
+        CommandKind::Version => None,
+    })
+}
+
+/// Shown instead of a value that could be a credential.
+pub const VALUE_PLACEHOLDER: &str = "<value>";
+/// Shown instead of the password of an address with a login.
+pub const PASSWORD_PLACEHOLDER: &str = "<password>";
+
+/// Environment variables that Kestic itself sets from a plain setting and whose value is no
+/// credential.
+const PLAIN_SETTINGS: [&str; 2] = ["RESTIC_REST_USERNAME", "AWS_DEFAULT_REGION"];
+
+/// `text` with the password of every `scheme://user:password@host` replaced.
+///
+/// The part before the host runs to the next `/`, and the last `@` in it ends the user info: a
+/// password may hold `,`, quotes and further `@`. An address without a path followed by an option
+/// holding an `@` loses its host in the shown text; that errs on the safe side.
+pub fn redact_url_passwords(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (head, tail) = rest.split_at(at + 3);
+        out.push_str(head);
+        let mut end = tail.find('/').unwrap_or(tail.len());
+        // A `/` that belongs to the next `://` must stay with it.
+        if tail[..end].ends_with(':') && tail[end..].starts_with("//") {
+            end -= 1;
+        }
+        let (authority, after) = tail.split_at(end);
+        let Some((userinfo, host)) = authority.rsplit_once('@') else {
+            rest = tail;
+            continue;
+        };
+        out.push_str(userinfo.split_once(':').map_or(userinfo, |(user, _)| user));
+        if userinfo.contains(':') {
+            out.push(':');
+            out.push_str(PASSWORD_PLACEHOLDER);
+        }
+        out.push('@');
+        out.push_str(host);
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `spec` as it is shown: no password inside the repository address, and the value of a backend
+/// variable only where it is a plain setting of Kestic.
+fn for_display(mut spec: ResticCommandSpec) -> ResticCommandSpec {
+    spec.repository_uri = redact_url_passwords(&spec.repository_uri);
+    for (name, value) in &mut spec.backend_env {
+        if !PLAIN_SETTINGS.contains(&name.as_str()) {
+            *value = VALUE_PLACEHOLDER.to_string();
+        }
+    }
+    spec
+}
+
+/// The text «Befehl anzeigen» shows for `kind`: one line to paste into a shell.
+pub fn show_command(kind: CommandKind, ctx: &CommandContext<'_>) -> Result<String, BackupRunError> {
+    Ok(match command_spec(kind, ctx)? {
+        Some(spec) => for_display(spec).to_transparent_shell_command(),
+        None => format!(
+            "{} version --json",
+            quote_shell(&ctx.resolved.binary.to_string_lossy())
+        ),
+    })
+}

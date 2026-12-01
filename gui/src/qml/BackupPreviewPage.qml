@@ -233,6 +233,16 @@ Kirigami.ScrollablePage {
             )
         },
         Kirigami.Action {
+            objectName: "showRetentionCommandAction"
+            icon.name: "utilities-terminal"
+            text: Texts.label("show_command")
+            visible: page.mode === "retention"
+            onTriggered: rootWindow.openShowCommandDialog(
+                appBackend.getRetentionCommandText(backupId, page.retentionJson),
+                i18n("Retention Preview")
+            )
+        },
+        Kirigami.Action {
             id: closePreviewAction
             objectName: "closePreviewAction"
             icon.name: "window-close"
