@@ -14,7 +14,7 @@ use crate::overall_text::{
     back_up_all_hint, localized_blocking_message, overall_headline, overall_subtitle,
 };
 use crate::restic_section_view::restic_section_view;
-use crate::state_cache::{lookup_backup_summary, shared_state};
+use crate::state_cache::{DetailRequest, lookup_backup_summary, shared_state};
 use crate::status_texts::{
     format_overall_visual, localized_condition_override_message, localized_manual_block_message,
     localized_unmet_conditions,
@@ -38,16 +38,28 @@ impl qobject::KesticApp {
         attach_gui_thread(self.qt_thread());
         initialize_and_sync();
         self.as_mut().apply_cached_state();
-        let (show_quit, show_about, show_restore) = {
+        let (show_quit, show_about, show_restore, show_detail) = {
             let guard = shared_state().lock_unpoisoned();
             (
                 guard.launch.show_quit_dialog_on_start,
                 guard.launch.show_about_on_start,
                 guard.launch.show_restore_on_start,
+                guard.launch.show_detail_on_start.clone(),
             )
         };
         self.as_mut().set_show_about_on_start(show_about);
         self.as_mut().set_show_restore_on_start(show_restore);
+        match show_detail {
+            Some(DetailRequest::Run { run_id, fix }) => {
+                self.as_mut().set_show_run_on_start(QString::from(&run_id));
+                self.as_mut().set_show_run_fix_on_start(fix);
+            }
+            Some(DetailRequest::Backup(backup_id)) => {
+                self.as_mut()
+                    .set_show_backup_on_start(QString::from(&backup_id));
+            }
+            None => {}
+        }
         if show_quit {
             let (has_running, running_name) = {
                 let mut guard = shared_state().lock_unpoisoned();
@@ -101,6 +113,19 @@ impl qobject::KesticApp {
 
         if show_restore {
             self.as_mut().restore_tab_requested();
+        }
+
+        let show_detail = shared_state().lock_unpoisoned().pending_show_detail.take();
+        match show_detail {
+            Some(DetailRequest::Run { run_id, fix }) => {
+                self.as_mut()
+                    .run_detail_requested(QString::from(&run_id), fix);
+            }
+            Some(DetailRequest::Backup(backup_id)) => {
+                self.as_mut()
+                    .backup_detail_requested(QString::from(&backup_id));
+            }
+            None => {}
         }
 
         if let Some((has_running, name)) = quit_req {

@@ -144,6 +144,9 @@ void run_close_hint_scene(QQuickWindow* window, QObject* backend, const std::sha
 // AC-M6-26-2 to -7: the scenes `m6-keys-nav`, `m6-keys-back`, `m6-keys-rename-detail`,
 // `m6-keys-rename-row`, `m6-keys-find` and `m6-keys-menus` of the keys and menus of the main
 // window (in smoke_m6_keys.cpp).
+void run_notify_details_scene(QQuickWindow* window, QObject* backend, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path);
+
 void run_keys_scene(QQuickWindow* window, QObject* backend, const QString& scene,
     const std::shared_ptr<QStringList>& warnings, const QString& out_path, const QString& lang);
 

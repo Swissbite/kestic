@@ -83,6 +83,9 @@ pub mod qobject {
         #[qproperty(QString, last_action_error)]
         #[qproperty(bool, show_about_on_start)]
         #[qproperty(bool, show_restore_on_start)]
+        #[qproperty(QString, show_run_on_start)]
+        #[qproperty(bool, show_run_fix_on_start)]
+        #[qproperty(QString, show_backup_on_start)]
         #[qproperty(bool, quit_has_running_run)]
         #[qproperty(QString, quit_running_backup_name)]
         #[qproperty(QString, dry_run_error)]
@@ -148,6 +151,15 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "restoreTabRequested"]
         fn restore_tab_requested(self: Pin<&mut KesticApp>);
+
+        /// A notification button asks for the run detail; `fix` also runs its recovery action.
+        #[qsignal]
+        #[cxx_name = "runDetailRequested"]
+        fn run_detail_requested(self: Pin<&mut KesticApp>, run_id: QString, fix: bool);
+
+        #[qsignal]
+        #[cxx_name = "backupDetailRequested"]
+        fn backup_detail_requested(self: Pin<&mut KesticApp>, backup_id: QString);
 
         #[qsignal]
         #[cxx_name = "quitConfirmationRequested"]
@@ -870,6 +882,9 @@ pub struct KesticAppRust {
     last_action_error: QString,
     show_about_on_start: bool,
     show_restore_on_start: bool,
+    show_run_on_start: QString,
+    show_run_fix_on_start: bool,
+    show_backup_on_start: QString,
     quit_has_running_run: bool,
     quit_running_backup_name: QString,
     dry_run_error: QString,

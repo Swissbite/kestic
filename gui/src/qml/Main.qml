@@ -158,6 +158,7 @@ Kirigami.ApplicationWindow {
     function navigateToBreadcrumbIndex(targetIdx) { focusManager.navigateToBreadcrumbIndex(targetIdx); }
     function cancelFocusRestoreTimer() { focusManager.cancelFocusRestoreTimer(); }
     function focusItemInPageStack(targetItem) { return focusManager.focusItemInPageStack(targetItem); }
+    function findActionButton(item, act) { return focusManager.findActionButton(item, act); }
     function focusPageContent(pageItem, preferSelection) { focusManager.focusPageContent(pageItem, preferSelection); }
     function pushSubPageAtDepth(pageObj, targetDepth) { focusManager.pushSubPageAtDepth(pageObj, targetDepth); }
     function popSubPage() { focusManager.popSubPage(); }
@@ -734,6 +735,16 @@ Kirigami.ApplicationWindow {
         });
     }
 
+    // A notification button opens the run detail: its focus goes to the recovery action or the
+    // status of the run, and `fix` also runs that action.
+    function openRunDetailFromNotification(runId, fix) {
+        openRunDetailById(runId);
+        var detail = pageStack.depth === 2 ? pageStack.get(1) : null;
+        if (detail && detail.objectName === "runDetailPage" && detail.runId === runId) {
+            detail.focusAfterNotification(fix);
+        }
+    }
+
     function closeWizardLayer() {
         if (wizardPageStack.depth > 1) {
             wizardPageStack.pop();
@@ -846,6 +857,8 @@ Kirigami.ApplicationWindow {
         }
         onAboutRequested: root.openAboutPage()
         onRestoreTabRequested: root.switchTab(4)
+        onRunDetailRequested: function(runId, fix) { root.openRunDetailFromNotification(runId, fix); }
+        onBackupDetailRequested: function(backupId) { root.openBackupDetailById(backupId); }
         onQuitConfirmationRequested: function() {
             root.show();
             if (Qt.platform.pluginName !== "offscreen") {
@@ -1152,6 +1165,11 @@ Kirigami.ApplicationWindow {
         }
         if (appBackend.show_restore_on_start) {
             Qt.callLater(switchTab, 4);
+        }
+        if (appBackend.show_run_on_start !== "") {
+            Qt.callLater(openRunDetailFromNotification, appBackend.show_run_on_start, appBackend.show_run_fix_on_start);
+        } else if (appBackend.show_backup_on_start !== "") {
+            Qt.callLater(openBackupDetailById, appBackend.show_backup_on_start);
         }
     }
 

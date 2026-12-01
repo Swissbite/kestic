@@ -27,6 +27,9 @@ Kirigami.ScrollablePage {
     readonly property Item defaultFocusItem: resultTabButton
     readonly property string focusDescription: appBackend.selected_run_status_line
 
+    // Opened from a notification: "focus" or "fix" until the detail has loaded.
+    property string notificationFocus: ""
+
     readonly property var unreadableFiles: rootWindow.parseJsonOr(appBackend.selected_run_unreadable_json, [])
     readonly property var commandsList: rootWindow.parseJsonOr(appBackend.selected_run_commands_json, [])
     readonly property var cleanUpRows: rootWindow.parseJsonOr(appBackend.selected_run_clean_up_json, [])
@@ -58,7 +61,44 @@ Kirigami.ScrollablePage {
     function refreshDetail() {
         rootWindow.afterDaemonCall(appBackend.loadRunDetail(runId), function(ok) {
             runLogsModel.setFilter(logLevelFilter(), logSearchField.text);
+            if (page.notificationFocus !== "") {
+                Qt.callLater(page.applyNotificationFocus);
+            }
         });
+    }
+
+    // Once the detail has loaded, focuses the run's recovery action or, without one, its status;
+    // `fix` also runs the action.
+    function focusAfterNotification(fix) {
+        notificationFocus = fix ? "fix" : "focus";
+        refreshDetail();
+    }
+
+    function applyNotificationFocus() {
+        var fix = notificationFocus === "fix";
+        notificationFocus = "";
+        detailTabBar.currentIndex = 0;
+        var button = appBackend.selected_run_error_action !== ""
+            ? rootWindow.findActionButton(runDetailErrorMessage, runFixAction) : null;
+        rootWindow.focusItemInPageStack(button ? button : runStatusLineLabel);
+        if (fix && button) {
+            runFixAction.trigger();
+        }
+    }
+
+    // The recovery action of the run's error (FR-37).
+    function runRecoveryAction() {
+        var action = appBackend.selected_run_error_action;
+        var backup = rootWindow.findBackupData(appBackend.selected_run_backup_id);
+        if (action === "add_to_excludes" && appBackend.selected_run_backup_id !== "") {
+            rootWindow.openBackupExcludesPage(appBackend.selected_run_backup_id);
+        } else if (action === "check_restic_source") {
+            rootWindow.openSettingsWindow();
+        } else if (action === "update_stored_password" && backup) {
+            rootWindow.openUpdatePasswordDialog(backup.destinationId, backup.destinationName);
+        } else {
+            detailTabBar.currentIndex = 1;
+        }
     }
 
     function logLevelFilter() {
@@ -167,6 +207,15 @@ Kirigami.ScrollablePage {
                     font.bold: true
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
+                    // Takes the focus only when the run opens from a notification and has no
+                    // recovery action: the screen reader then reads the status.
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
+                    Accessible.focusable: true
+
+                    FocusRing {
+                        target: runStatusLineLabel
+                    }
                 }
 
                 Controls.Label {
@@ -292,6 +341,7 @@ Kirigami.ScrollablePage {
                 }
 
                 Kirigami.InlineMessage {
+                    id: runDetailErrorMessage
                     objectName: "runDetailErrorMessage"
                     Layout.fillWidth: true
                     // A run that ended with a warning shows its cause as a warning, not as an error.
@@ -302,17 +352,11 @@ Kirigami.ScrollablePage {
                     text: appBackend.selected_run_error_summary
                     actions: [
                         Kirigami.Action {
+                            id: runFixAction
+                            objectName: "runFixAction"
                             visible: appBackend.selected_run_error_action !== ""
                             text: appBackend.recoveryActionLabel(appBackend.selected_run_error_action)
-                            onTriggered: {
-                                if (appBackend.selected_run_error_action === "add_to_excludes" && appBackend.selected_run_backup_id !== "") {
-                                    rootWindow.openBackupExcludesPage(appBackend.selected_run_backup_id);
-                                } else if (appBackend.selected_run_error_action === "check_restic_source") {
-                                    rootWindow.openSettingsWindow();
-                                } else {
-                                    detailTabBar.currentIndex = 1;
-                                }
-                            }
+                            onTriggered: page.runRecoveryAction()
                         },
                         Kirigami.Action {
                             visible: appBackend.selected_run_error_raw !== ""
