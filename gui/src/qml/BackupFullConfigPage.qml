@@ -178,6 +178,7 @@ Kirigami.ScrollablePage {
                 if (f.length > 0) lines.push(i18n("Folders:") + " " + f.join(", "));
                 if (page.excludesObj.exclude_caches) lines.push(i18n("Exclude cache folders (CACHEDIR.TAG)"));
                 if (page.excludesObj.exclude_trash) lines.push(Texts.label("exclude_trash"));
+                if (page.excludesObj.one_file_system) lines.push(i18n("Only this file system"));
                 if (page.excludesObj.exclude_larger_than) lines.push(i18n("Files larger than %1", page.excludesObj.exclude_larger_than));
                 if (page.excludesObj.ignore_case) lines.push(i18n("Case-insensitive (--iexclude)"));
                 if (page.excludesObj.exclude_if_present && page.excludesObj.exclude_if_present.length > 0) {

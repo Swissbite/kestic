@@ -126,6 +126,8 @@ pub struct ExcludeRules {
     /// Passed via repeatable `--exclude-if-present <entry>` (e.g. `".nobackup"`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub exclude_if_present: Vec<String>,
+    /// Passed to `--one-file-system`: other drives and mounts below the source are skipped.
+    pub one_file_system: bool,
 }
 
 /// Validates restic `--exclude-larger-than` size literal (digits + optional `k/K/m/M/g/G/t/T`).
@@ -194,6 +196,7 @@ impl ExcludeRules {
             exclude_larger_than: None,
             ignore_case: false,
             exclude_if_present: Vec::new(),
+            one_file_system: false,
         }
     }
 

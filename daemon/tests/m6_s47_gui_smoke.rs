@@ -1,0 +1,146 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#![forbid(unsafe_code)]
+
+//! M6-S47 offscreen GUI smoke tests against an in-process daemon on an isolated session bus:
+//! the checkbox «Only this file system», the notice of the path test and the mount points in the
+//! preview. English and German.
+
+mod common;
+
+use common::m3::{M3Rig, StdFakes, backup_summary, latest_variant, wait_for_state};
+use common::run_isolated_test;
+use kestic_core::model::{RunConditions, RunStatus};
+use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
+use std::fs;
+use std::path::Path;
+use std::time::Duration;
+use time::macros::datetime;
+
+/// The daemon of a test.
+struct Rig {
+    rig: M3Rig,
+    _fakes: StdFakes,
+}
+
+fn start(root: &Path) -> Rig {
+    let fakes = StdFakes::start();
+    let rig = M3Rig::start_on(
+        root,
+        &latest_variant(),
+        "",
+        KESTIC_BUS_NAME,
+        datetime!(2026-12-01 10:00:00 UTC),
+        |o| o.enable_scheduler = false,
+    );
+    Rig { rig, _fakes: fakes }
+}
+
+fn no_conditions() -> RunConditions {
+    RunConditions {
+        require_ac_power: false,
+        require_network: false,
+        ..RunConditions::default()
+    }
+}
+
+/// The destinations «NAS» and «Spare» (no backups, so it can be removed) and the backups «Home»
+/// (run once, so that History holds a run) and «Photos» on «NAS».
+fn rig_with_backups(root: &Path) -> Rig {
+    let r = start(root);
+    let dest = r.rig.add_destination("NAS", |_| {});
+    let home = r.rig.add_backup_to(&dest, "Home", |b| {
+        b.run_conditions = no_conditions();
+    });
+    let src = root.join("src-Home");
+    for i in 1..=6 {
+        fs::write(src.join(format!("file-{i}.txt")), "kestic").expect("write source file");
+    }
+    r.rig.add_backup_to(&dest, "Photos", |b| {
+        b.run_conditions = no_conditions();
+    });
+    r.rig.add_destination("Spare", |_| {});
+    r.rig
+        .daemon
+        .client
+        .start_backup(home.id.as_str())
+        .expect("start Home");
+    wait_for_state(
+        &r.rig.daemon.client,
+        Duration::from_secs(30),
+        "Home ran",
+        |s| {
+            let summary = backup_summary(s, &home.id);
+            summary.active_run.is_none()
+                && summary
+                    .last_run
+                    .as_ref()
+                    .is_some_and(|run| run.status == RunStatus::Ok)
+        },
+    );
+    r
+}
+
+fn smoke(root: &Path, scene: &str, layout: &str, lang: &str) {
+    let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+    let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+    kestic_test_support::gui::SmokeContext {
+        kestic_bin: &common::find_kestic_binary(),
+        iso: &iso,
+        dbus_addr: &dbus_addr,
+    }
+    .run_with_env(
+        scene,
+        layout,
+        lang,
+        &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
+        &[],
+        &[],
+    );
+}
+
+const WIDE_EN_DE: &[(&str, &str)] = &[("wide", "en"), ("wide", "de")];
+
+/// Runs `scene` against [`rig_with_backups`] for every pair of `runs`.
+fn scene_with_backups(root: &Path, scene: &str, runs: &[(&str, &str)]) {
+    let r = rig_with_backups(root);
+    for (layout, lang) in runs {
+        smoke(root, scene, layout, lang);
+    }
+    r.rig.daemon.stop();
+}
+
+/// AC-M6-47-1 (a), AC-M6-47-3 (a): the excludes page shows «Only this file system» with its help
+/// line, and a path test names the options it does not look at. English and German.
+#[test]
+fn ac_m6_47_1_checkbox_and_path_test_notice() {
+    run_isolated_test(
+        "ac_m6_47_1_checkbox_and_path_test_notice",
+        "KESTIC_M6_47_1_INNER",
+        |root| {
+            let r = rig_with_backups(root);
+            // The path test belongs to the expert part of the page.
+            r.rig
+                .daemon
+                .client
+                .set_expert_mode(true)
+                .expect("SetExpertMode");
+            for (layout, lang) in WIDE_EN_DE {
+                smoke(root, "m6-forms-one-file-system", layout, lang);
+            }
+            r.rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-47-2 (a): the preview lists the mount points below the source and whether each is
+/// backed up. English and German.
+#[test]
+fn ac_m6_47_2_preview_lists_mount_points() {
+    run_isolated_test(
+        "ac_m6_47_2_preview_lists_mount_points",
+        "KESTIC_M6_47_2_INNER",
+        |root| scene_with_backups(root, "m6-forms-preview-mounts", WIDE_EN_DE),
+    );
+}

@@ -10,6 +10,7 @@
 #include "src/smoke_m6_a11y.h"
 #include <QStringList>
 #include <QList>
+#include <QJSValue>
 #include <QMetaObject>
 #include <QQuickItem>
 
@@ -270,6 +271,83 @@ int edit_pages_checks(QQuickWindow* w, const QString&, const QString& out_path) 
     return shot(w, out_path, 14604);
 }
 
+
+bool text_has(const QQuickItem* item, const QString& en, const QString& de, const QString& lang) {
+    return item != nullptr && item->property("text").toString().contains(lang == QLatin1String("de") ? de : en);
+}
+
+// AC-M6-47-1 (a), AC-M6-47-3 (a): the page of the excludes names «Only this file system» with
+// its help line, and a path test lists the options it does not look at.
+int one_file_system_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
+    const QString backup = backup_id_at(w, 0);
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
+    QMetaObject::invokeMethod(w, "openBackupExcludesPage", Q_ARG(QVariant, backup));
+    wait_until([&] { return child_item(w, "oneFileSystemCheckbox") != nullptr; }, 5000);
+    QQuickItem* page = child_item(w, "backupExcludesEditPage");
+    QQuickItem* box = child_item(w, "oneFileSystemCheckbox");
+    QQuickItem* help = child_item(w, "oneFileSystemHelp");
+    CHECK(14701, box != nullptr && box->isVisible(), "(a) the checkbox is not shown");
+    CHECK(14702, text_has(box, "Only this file system", "Nur dieses Dateisystem", lang), "(a) the checkbox has a wrong label");
+    CHECK(14703, help != nullptr && help->isVisible(), "(a) the help line is not shown");
+    CHECK(14704, text_has(help, "Other drives and mounts", "Andere Laufwerke und Einh", lang), "(a) the help line has a wrong text");
+    CHECK(14705, !box->property("checked").toBool(), "(a) the checkbox starts checked");
+    CHECK(14706, click_ui_item(w, box, "oneFileSystemCheckbox"), "click on " "oneFileSystemCheckbox" " failed");
+    CHECK(14707, page->property("oneFileSystem").toBool() && box->property("checked").toBool(), "(a) the click did not check the box");
+    // The path test names the options it does not look at.
+    CHECK(14708, click_ui_item(w, child_item(w, "excludeCachesCheckbox"), "excludeCachesCheckbox"), "click on excludeCachesCheckbox failed");
+    child_item(w, "testExcludePathField")->setProperty("text", QStringLiteral("some/file.txt"));
+    QQuickItem* test_btn = child_item(w, "testExcludePathButton");
+    CHECK(14709, click_ui_item(w, test_btn, "testExcludePathButton"), "click on " "testExcludePathButton" " failed");
+    wait_until([&] { return child_item(w, "testPathResultBanner") != nullptr && child_item(w, "testPathResultBanner")->isVisible(); }, 10000);
+    QQuickItem* banner = child_item(w, "testPathResultBanner");
+    CHECK(14710, banner != nullptr && banner->isVisible(), "(a) the path test shows no result");
+    CHECK(14711, text_has(banner, "Not checked by this test: cache folders (CACHEDIR.TAG).",
+                      "Dieser Test pr\u00fcft nicht: Cache-Ordner (CACHEDIR.TAG).", lang),
+        qPrintable(QStringLiteral("(a) the result does not name the cache folders: %1").arg(banner ? banner->property("text").toString() : QString())));
+    return shot(w, out_path, 14712);
+}
+
+// AC-M6-47-2 (a): the preview lists the mount points below the source and whether each is backed up.
+int preview_mounts_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
+    const QString backup = backup_id_at(w, 0);
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
+    QMetaObject::invokeMethod(w, "openBackupDryRunPreviewPage", Q_ARG(QVariant, backup), Q_ARG(QVariant, QString()));
+    wait_until([&] { return child_item(w, "backupPreviewPage") != nullptr; }, 5000);
+    QQuickItem* page = child_item(w, "backupPreviewPage");
+    CHECK(14721, page != nullptr, "the preview did not open");
+    wait_until([&] { return page->property("dryRunState").toString() == QLatin1String("done"); }, 15000);
+    QVariantMap result = page->property("dryRunResult").value<QJSValue>().toVariant().toMap();
+    QVariantList mounts;
+    mounts << QVariantMap { { "mount_point", "/data/usb" }, { "will_be_backed_up", false } }
+           << QVariantMap { { "mount_point", "/data/nas" }, { "will_be_backed_up", true } };
+    result.insert(QStringLiteral("mounts"), mounts);
+    page->setProperty("dryRunResult", result);
+    wait_until([&] { return child_item(w, "dryRunMountsHeading") != nullptr && child_item(w, "dryRunMountsHeading")->isVisible(); }, 3000);
+    QQuickItem* heading = child_item(w, "dryRunMountsHeading");
+    CHECK(14722, heading != nullptr && heading->isVisible(), "(a) the mount heading is not shown");
+    CHECK(14723, text_has(heading, "Mount points below the source", "Einh\u00e4ngepunkte unterhalb der Quelle", lang), "(a) the heading has a wrong text");
+    QList<QQuickItem*> items;
+    collect_visual_descendants(page, items);
+    int rows = 0;
+    QStringList texts;
+    for (const QQuickItem* item : items) {
+        if (item->objectName() == QLatin1String("dryRunMountRow")) {
+            ++rows;
+        } else if (item->objectName() == QLatin1String("dryRunMountState")) {
+            texts << item->property("text").toString();
+        }
+    }
+    CHECK(14724, rows == 2, "(a) the preview does not show one row per mount point");
+    const bool de = lang == QLatin1String("de");
+    CHECK(14725, texts.contains(de ? QStringLiteral("Wird nicht gesichert (nur dieses Dateisystem)") : QStringLiteral("Not backed up (only this file system)")),
+        "(a) the excluded mount is not named as not backed up");
+    CHECK(14726, texts.contains(de ? QStringLiteral("Wird gesichert") : QStringLiteral("Will be backed up")),
+        "(a) the included mount is not named as backed up");
+    return shot(w, out_path, 14727);
+}
+
 } // namespace
 
 QString form_problems_in(QQuickItem* root, int& message_count) {
@@ -280,6 +358,8 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
     const QString& out_path, const QString& lang) {
     static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {
         { "m6-forms-edit-pages", edit_pages_checks },
+        { "m6-forms-one-file-system", one_file_system_checks },
+        { "m6-forms-preview-mounts", preview_mounts_checks },
     };
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {

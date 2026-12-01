@@ -58,15 +58,15 @@ Regeln:
 
 Aufbau, Breadcrumb «Backups › Persönlicher Ordner › Ausschluss-Regeln», Aktionen `[Vorschau…]` `[Speichern]`:
 - `InlineViewHeader` «Diese Ordner nicht sichern» `[+ Ordner hinzufügen…]`; Liste mit `[🗑]` je Zeile: `~/Downloads`, `~/.cache`, `~/Videos/Rohmaterial`.
-- Abschnitt **Vorlagen:** `[✓]` Cache-Ordner ausschliessen (mit CACHEDIR.TAG) · `[✓]` Papierkorb ausschliessen · `[ ]` Dateien ausschliessen, grösser als `[2]` `[GB ▾]`.
+- Abschnitt **Vorlagen:** `[✓]` Cache-Ordner ausschliessen (mit CACHEDIR.TAG) · `[✓]` Papierkorb ausschliessen · `[ ]` Nur dieses Dateisystem (`--one-file-system`; Hilfezeile «Andere Laufwerke und Einhängepunkte unterhalb der Quelle werden nicht gesichert.») · `[ ]` Dateien ausschliessen, grösser als `[2]` `[GB ▾]`. Die Vorlagen stehen auch im einfachen Modus.
 - Einfacher Modus: Zeile «ⓘ 3 weitere Regeln in restic-Syntax. Zum Bearbeiten Expertenmodus einschalten…».
 - **Expertenmodus** (zusätzlicher Abschnitt derselben Seite, K2): «Regeln in restic-Syntax (Globs, `**`, `!`Ausnahme, `$VAR`; kein Regex)» ⓘ; Code-Eingabe mit Zeilennummern, Beispiel: 1 `$HOME/.var` · 2 `!$HOME/.var/app/org.darktable.Darktable` · 3 `.git`; Hinweis «⚠ Zeile 2: Diese Ausnahme wirkt nicht, weil ‹$HOME/.var› ganz ausgeschlossen ist» (M2-S03); `[✓]` Gross-/Kleinschreibung ignorieren (`--iexclude`); `[✓]` Ordner mit Datei ‹.nobackup› ausschliessen (`--exclude-if-present`); `[Pfad testen…]`.
 
 Regeln:
 - Hinweise als `InlineMessage` (Warning) mit Zeilennummer; nur Hinweis, Speichern bleibt möglich (P9). Linter FR-27 (P2) nutzt dieselbe Stelle.
 - «Expertenmodus einschalten…» → `PromptDialog` (K2), danach erscheint der Abschnitt.
-- «Vorschau…» = Dry-Run (FR-17) als Unterseite: Dateianzahl, Grösse, grösste ausgeschlossene Ordner; abbrechbar.
-- «Pfad testen…»: Pfad eingeben → «wird gesichert» / «ausgeschlossen durch Zeile n».
+- «Vorschau…» = Dry-Run (FR-17) als Unterseite: Dateianzahl, Grösse, grösste ausgeschlossene Ordner; abbrechbar. Liegen Einhängepunkte unterhalb der Quelle, steht darunter die Liste «Einhängepunkte unterhalb der Quelle» mit «Wird gesichert» bzw. «Wird nicht gesichert (nur dieses Dateisystem)» je Zeile (AC-M6-47-2).
+- «Pfad testen…»: Pfad eingeben → «wird gesichert» / «ausgeschlossen durch Zeile n». Der Test prüft nur die Regeln; sind Marker-Dateien, Cache-Ordner oder die Grössenregel gesetzt, nennt das Ergebnis sie in einem Satz «Dieser Test prüft nicht: …» (AC-M6-47-3).
 - Ordner-Regeln werden als absolute, verankerte Pfade geschrieben (P8).
 - **Explizites Speichern** (U18): Editoren für Backups haben `[Speichern]`; der Zwischenstand lebt nur in der GUI; Speichern = D-Bus-Aufruf `UpdateBackup` (F14), Validierung in `core`. Verlassen mit ungespeicherten Änderungen → `PromptDialog` «Änderungen speichern?» `[Speichern]` `[Verwerfen]` `[Abbrechen]`. `[Speichern]` und `[Schliessen]` stehen nur in den Seitenaktionen (breit in der Kopfzeile der Spalte, schmal in der Fusszeile, [struktur.md](struktur.md) §4.1), nicht zusätzlich im Formular (Entscheid 2026-11-20).
 

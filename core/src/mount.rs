@@ -260,6 +260,37 @@ pub fn parse_mountinfo(content: &str) -> Vec<MountEntry> {
     entries
 }
 
+/// A mount point below a backup's source and whether the backup includes it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SourceMount {
+    pub mount_point: String,
+    pub will_be_backed_up: bool,
+}
+
+/// The mount points strictly below `source` in `mountinfo`, sorted, once each. They are
+/// backed up unless `one_file_system` (`--one-file-system`) skips them.
+pub fn mounts_below_source(
+    source: &Path,
+    mountinfo: &str,
+    one_file_system: bool,
+) -> Vec<SourceMount> {
+    let source = normalize_lexical_path(source);
+    let mut points: Vec<PathBuf> = parse_mountinfo(mountinfo)
+        .into_iter()
+        .map(|entry| normalize_lexical_path(&entry.mount_point))
+        .filter(|point| *point != source && point.starts_with(&source))
+        .collect();
+    points.sort();
+    points.dedup();
+    points
+        .into_iter()
+        .map(|point| SourceMount {
+            mount_point: point.to_string_lossy().into_owned(),
+            will_be_backed_up: !one_file_system,
+        })
+        .collect()
+}
+
 /// Normalizes a path lexically by resolving `.` and `..` without touching disk symlinks.
 pub fn normalize_lexical_path(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
