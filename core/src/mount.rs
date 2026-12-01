@@ -267,8 +267,9 @@ pub struct SourceMount {
     pub will_be_backed_up: bool,
 }
 
-/// The mount points strictly below `source` in `mountinfo`, sorted, once each. They are
-/// backed up unless `one_file_system` (`--one-file-system`) skips them.
+/// The mount points strictly below `source` in `mountinfo`, sorted, once each. With
+/// `one_file_system` (`--one-file-system`) a mount point is skipped unless it is on the device of
+/// `source` (a bind mount), as restic compares devices.
 pub fn mounts_below_source(
     source: &Path,
     mountinfo: &str,
@@ -285,10 +286,19 @@ pub fn mounts_below_source(
     points
         .into_iter()
         .map(|point| SourceMount {
+            will_be_backed_up: !one_file_system || same_device(&source, &point),
             mount_point: point.to_string_lossy().into_owned(),
-            will_be_backed_up: !one_file_system,
         })
         .collect()
+}
+
+/// Whether `a` and `b` are on one device; `false` if either cannot be read.
+fn same_device(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (fs::metadata(a), fs::metadata(b)) {
+        (Ok(a), Ok(b)) => a.dev() == b.dev(),
+        _ => false,
+    }
 }
 
 /// Normalizes a path lexically by resolving `.` and `..` without touching disk symlinks.

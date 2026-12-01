@@ -181,3 +181,24 @@ fn ac_m6_47_2_each_mount_says_whether_it_is_backed_up() {
         "(b) option on: none backed up"
     );
 }
+
+/// AC-M6-47-2 (b): restic decides by device, so a mount point on the same device as the source
+/// (a bind mount) is backed up although the option is set.
+#[test]
+fn ac_m6_47_2_same_device_mount_is_backed_up_with_the_option() {
+    let tmp = TempDir::new().expect("tempdir");
+    let source = tmp.path().join("src");
+    let bind = source.join("bind");
+    fs::create_dir_all(&bind).expect("create bind dir");
+    let mountinfo = format!(
+        "30 22 8:2 / {src} rw - ext4 /dev/sda2 rw\n40 30 8:2 /other {bind} rw - ext4 /dev/sda2 rw\n",
+        src = source.display(),
+        bind = bind.display()
+    );
+    let mounts = mounts_below_source(&source, &mountinfo, true);
+    assert_eq!(mounts.len(), 1, "(b) the bind mount is listed");
+    assert!(
+        mounts[0].will_be_backed_up,
+        "(b) a mount on the device of the source is backed up with the option"
+    );
+}
