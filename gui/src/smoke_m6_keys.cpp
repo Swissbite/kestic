@@ -879,6 +879,98 @@ void run_close_keys_scene(QQuickWindow* window, QObject* backend, const std::sha
         });
 }
 
+namespace {
+
+// AC-M6-25-1 (c): «Configure Kestic», section «Background Service», still explains that closing
+// the window does not quit Kestic (the text the test expects in `KESTIC_SMOKE_EXPLANATION`).
+int close_explanation_checks(QQuickWindow* w) {
+    QMetaObject::invokeMethod(w, "openSettingsWindow");
+    auto* sw = w->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
+    CHECK(2560, sw && wait_until([&] { return sw->isVisible(); }, 3000), "the settings window did not open");
+    finish_incubation(sw);
+    QQuickItem* label = lookup(sw, "closeWindowExplanation");
+    CHECK(2561, label && label->isVisible(), "(c) the settings show no explanation of closing the window");
+    const QString text = label->property("text").toString();
+    const QString expected = qEnvironmentVariable("KESTIC_SMOKE_EXPLANATION");
+    CHECK(2562, !expected.isEmpty() && text == expected,
+          qPrintable(QStringLiteral("(c) the explanation reads '%1', not '%2'").arg(text, expected)));
+    sw->close();
+    CHECK(2563, wait_until([&] { return !sw->isVisible(); }, 3000), "the settings window did not close");
+    return 0;
+}
+
+// AC-M6-25-1 (a): with unsaved exclude rules, closing the window asks first and keeps it open.
+int close_guard_checks(QQuickWindow* w) {
+    const QString bid = backup_id_at(w, 0);
+    CHECK(2564, !bid.isEmpty(), "no backup found");
+    QMetaObject::invokeMethod(w, "openBackupExcludesPage", Q_ARG(QVariant, bid));
+    CHECK(2565, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "backupExcludesEditPage") != nullptr;
+    }, 5000), "the exclude rules page did not open");
+    QQuickItem* page = lookup(w, "backupExcludesEditPage");
+    page->setProperty("excludeCaches", !page->property("excludeCaches").toBool());
+    CHECK(2566, wait_until([&] { return page->property("dirty").toBool(); }, 2000), "the exclude rules did not change");
+    w->close();
+    QObject* dialog = lookup<QObject>(w, "unsavedTabSwitchDialog");
+    CHECK(2567, wait_until([&] { return is_open(dialog); }, 3000), "(a) closing with unsaved changes did not ask");
+    CHECK(2568, w->isVisible(), "(a) the window closed although it asks about unsaved changes");
+    return 0;
+}
+
+} // namespace
+
+// AC-M6-25-1: `KESTIC_SMOKE_CLOSE_HOW` says how the window closes: «cross» (its ×, after checking
+// the explanation in the settings), «q» or «w» (Ctrl+Q or Ctrl+W); the scene fails when the GUI
+// still runs 5 s later. «guard» closes with unsaved changes: the window asks and stays, and the
+// scene ends the GUI without closing the window. The test watches the calls of `WindowClosed`.
+void run_close_hint_scene(QQuickWindow* window, QObject* backend, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path) {
+    wait_then(window, 30000, 2569, QStringLiteral("the state never arrived"),
+        [=]() { return backend->property("daemon_reachable").toBool() && !backup_id_at(window, 0).isEmpty(); },
+        [=]() {
+            const QString how = qEnvironmentVariable("KESTIC_SMOKE_CLOSE_HOW");
+            int rc = 0;
+            if (how == QLatin1String("guard")) {
+                rc = close_guard_checks(window);
+            } else if (how == QLatin1String("cross")) {
+                rc = close_explanation_checks(window);
+            } else if (how != QLatin1String("q") && how != QLatin1String("w") && how != QLatin1String("tray-quit")) {
+                smoke_fail("M6", 2570, QStringLiteral("KESTIC_SMOKE_CLOSE_HOW is '%1'").arg(how));
+                return;
+            }
+            if (rc != 0) {
+                QCoreApplication::exit(rc);
+                return;
+            }
+            if (!warnings->isEmpty() || !save_screenshot(window, out_path)) {
+                smoke_finish("M6", warnings.get(), window, out_path);
+                return;
+            }
+            if (how == QLatin1String("guard")) {
+                QCoreApplication::exit(0);
+                return;
+            }
+            if (how == QLatin1String("tray-quit")) {
+                QObject* dialog = lookup<QObject>(window, "quitConfirmDialog");
+                QObject* confirm = lookup<QObject>(window, "confirmQuitAction");
+                if (dialog == nullptr || confirm == nullptr) {
+                    smoke_fail("M6", 2572, QStringLiteral("the question before quitting or its «Quit Kestic» is missing"));
+                    return;
+                }
+                QMetaObject::invokeMethod(dialog, "open");
+                trigger(confirm);
+            } else if (how == QLatin1String("cross")) {
+                window->close();
+            } else {
+                send_key(window, how == QLatin1String("q") ? Qt::Key_Q : Qt::Key_W, Qt::ControlModifier);
+            }
+            // The GUI ends on its own once its window closed; this wait only fails, when it did not.
+            wait_then(window, 5000, 2571, QStringLiteral("(a) closing with '%1' did not end the GUI").arg(how),
+                []() { return false; }, []() {});
+        });
+}
+
 void run_keys_scene(QQuickWindow* window, QObject* backend, const QString& scene,
     const std::shared_ptr<QStringList>& warnings, const QString& out_path, const QString& lang) {
     static const NamedScenario<int (*)(QQuickWindow*, QObject*, const QString&, const QString&)> kScenarios[] = {

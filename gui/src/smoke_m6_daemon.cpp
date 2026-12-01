@@ -1310,6 +1310,9 @@ void run_m6_smoke_scenario(
         { "m6-keys-close", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString&, qint64) {
             run_close_keys_scene(w, b, warn, out);
         } },
+        { "m6-close-hint", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString&, qint64) {
+            run_close_hint_scene(w, b, warn, out);
+        } },
     };
     using PrefixFn = void (*)(QQuickWindow*, const QString&, const std::shared_ptr<QStringList>&, const QString&, const QString&);
     static const NamedScenario<PrefixFn> kM6Prefixes[] = {

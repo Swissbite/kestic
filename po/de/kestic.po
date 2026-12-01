@@ -103,6 +103,10 @@ msgstr "Ziel nicht erreichbar · nächster Versuch um %1"
 msgid "Destination unreachable · waiting for next scheduled run"
 msgstr "Ziel nicht erreichbar · wartet auf nächsten geplanten Lauf"
 
+#: daemon/src/service/close_hint.rs
+msgid "Kestic keeps backing up in the background."
+msgstr "Kestic sichert weiter im Hintergrund."
+
 #: daemon/src/service/backup_runner.rs:256
 #: daemon/src/service/backup_runner.rs:287
 msgid "%1: Backup cannot start"

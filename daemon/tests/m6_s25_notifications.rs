@@ -1,22 +1,26 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! M6-S25 notifications: errors and "überfällig" stay until the user closes them, and a refused
-//! manual start notifies whether or not the window is active (`AC-M6-25-2`, `AC-M6-25-4`).
+//! M6-S25 notifications: the hint on the first close of the window comes once (`AC-M6-25-1`),
+//! errors and "überfällig" stay until the user closes them (`AC-M6-25-2`), and a refused manual
+//! start notifies whether or not the window is active (`AC-M6-25-4`).
 
 mod common;
 
 use common::m3::{
-    LocalBackupFixture, M3Rig, StdFakes, backup_summary, latest_variant, notifications_for, settle,
-    wait_for_notifications, wait_for_state,
+    LocalBackupFixture, M3DaemonOpts, M3Rig, StdFakes, backup_summary, latest_variant,
+    notifications_for, settle, spawn_m3_daemon, wait_for_notifications, wait_for_state,
 };
 use common::{CapturedNotification, run_isolated_test};
+use kestic_core::clock::FakeClock;
 use kestic_core::model::{RunStatus, Schedule};
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::secrets::{SecretStore, SecretValue};
 use kestic_test_support::password::strong_password;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 use time::OffsetDateTime;
 use time::macros::datetime;
@@ -231,5 +235,81 @@ fn ac_m6_25_4_b_manual_run_blocked_send_path_does_not_read_window_active() {
     assert!(
         !body.contains("window_active"),
         "(b) no WindowActive check in the send path: {body}"
+    );
+}
+
+/// Event id of the hint on the first close of the window.
+const CLOSE_HINT: &str = "CloseHint";
+
+/// AC-M6-25-1 (U9, NFR-11): `WindowClosed` (a) sends exactly one notification «Kestic keeps
+/// backing up in the background.» without actions, also when two windows close at once; (b) a
+/// later close sends none, also after the daemon restarted.
+#[test]
+fn ac_m6_25_1_a_b_close_hint_once_also_after_a_restart() {
+    run_isolated_test(
+        "ac_m6_25_1_a_b_close_hint_once_also_after_a_restart",
+        "KESTIC_M6_25_1_INNER",
+        |root| {
+            let fakes = StdFakes::start_with_power(false, 90.0);
+            let notif = &fakes.notif;
+            let variant = latest_variant();
+            let sub = variant.sub("M6S25C");
+            let bus = variant.bus_name("M6S25C");
+            let start = || {
+                spawn_m3_daemon(
+                    root,
+                    M3DaemonOpts::new(
+                        &sub,
+                        &bus,
+                        &variant.bin,
+                        Arc::new(FakeClock::new(BEFORE_SLOT)) as _,
+                    ),
+                )
+            };
+            let daemon = start();
+            let first = daemon.client.clone();
+            let second = daemon.client.clone();
+            let at_once = [
+                thread::spawn(move || first.window_closed()),
+                thread::spawn(move || second.window_closed()),
+            ];
+            for call in at_once {
+                call.join().expect("caller").expect("WindowClosed");
+            }
+            let hint = only(notif, CLOSE_HINT);
+            assert_eq!(
+                hint.summary, "Kestic keeps backing up in the background.",
+                "(a) the hint's text: {hint:?}"
+            );
+            assert!(hint.actions.is_empty(), "(a) no actions: {hint:?}");
+            settle();
+            assert_eq!(
+                notifications_for(notif, CLOSE_HINT).len(),
+                1,
+                "(a) two windows closing at once get one hint"
+            );
+
+            daemon.client.window_closed().expect("second WindowClosed");
+            settle();
+            assert_eq!(
+                notifications_for(notif, CLOSE_HINT).len(),
+                1,
+                "(b) no hint on the second close"
+            );
+            daemon.stop();
+
+            let daemon = start();
+            daemon
+                .client
+                .window_closed()
+                .expect("WindowClosed after a restart");
+            settle();
+            assert_eq!(
+                notifications_for(notif, CLOSE_HINT).len(),
+                1,
+                "(b) no hint after a restart"
+            );
+            daemon.stop();
+        },
     );
 }
