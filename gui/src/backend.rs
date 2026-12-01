@@ -14,9 +14,7 @@ pub mod qobject {
     extern "RustQt" {
         #[qobject]
         #[qml_element]
-        #[qproperty(bool, initialized)]
         #[qproperty(bool, has_config_file)]
-        #[qproperty(QString, config_load_error)]
         #[qproperty(bool, expert_mode)]
         #[qproperty(QString, daemon_version)]
         #[qproperty(QString, daemon_build_commit)]
@@ -56,12 +54,8 @@ pub mod qobject {
         #[qproperty(bool, backups_have_attention)]
         #[qproperty(bool, destinations_have_attention)]
         #[qproperty(i32, backups_count)]
-        #[qproperty(i32, startable_backups_count)]
         #[qproperty(QString, back_up_all_hint)]
-        #[qproperty(i32, destinations_count)]
-        #[qproperty(i32, runs_count)]
         #[qproperty(QString, manual_run_blocked_message)]
-        #[qproperty(QString, manual_run_blocked_backup_id)]
         #[qproperty(bool, connection_test_ok)]
         #[qproperty(QString, connection_test_message)]
         #[qproperty(QString, connection_test_error_kind)]
@@ -70,7 +64,6 @@ pub mod qobject {
         #[qproperty(bool, snapshots_loading)]
         #[qproperty(QString, snapshots_backup_id)]
         #[qproperty(QString, snapshots_error)]
-        #[qproperty(bool, snapshots_has_previous)]
         #[qproperty(QString, selected_run_id)]
         #[qproperty(QString, selected_run_title)]
         #[qproperty(QString, selected_run_status_line)]
@@ -82,28 +75,22 @@ pub mod qobject {
         #[qproperty(QString, selected_run_error_action)]
         #[qproperty(QString, selected_run_error_raw)]
         #[qproperty(QString, selected_run_unreadable_json)]
+        #[qproperty(QString, selected_run_clean_up_json)]
         #[qproperty(QString, selected_run_commands_json)]
         #[qproperty(QString, selected_run_transparent_command)]
         #[qproperty(QString, selected_run_log_path)]
         #[qproperty(QString, selected_run_backup_id)]
-        #[qproperty(bool, has_unsaved_changes)]
         #[qproperty(QString, last_action_error)]
-        #[qproperty(bool, show_quit_dialog_on_start)]
         #[qproperty(bool, show_about_on_start)]
         #[qproperty(bool, show_restore_on_start)]
         #[qproperty(bool, quit_has_running_run)]
         #[qproperty(QString, quit_running_backup_name)]
-        #[qproperty(QString, dry_run_preview_id)]
-        #[qproperty(QString, dry_run_state)]
-        #[qproperty(QString, dry_run_result_json)]
         #[qproperty(QString, dry_run_error)]
-        #[qproperty(QString, retention_preview_id)]
-        #[qproperty(QString, retention_preview_state)]
-        #[qproperty(QString, retention_preview_result_json)]
         #[qproperty(QString, retention_preview_error)]
         #[qproperty(bool, global_paused)]
         #[qproperty(QString, global_paused_line)]
         #[qproperty(i32, default_overdue_threshold)]
+        #[qproperty(i32, manual_only_hint_days)]
         #[qproperty(bool, notif_on_error)]
         #[qproperty(bool, notif_on_warning)]
         #[qproperty(bool, notif_on_overdue)]
@@ -144,6 +131,11 @@ pub mod qobject {
         #[qsignal]
         #[cxx_name = "passiveNotification"]
         fn passive_notification(self: Pin<&mut KesticApp>, message: QString);
+
+        /// Text for a screen reader; `assertive` interrupts what it reads.
+        #[qsignal]
+        #[cxx_name = "announcementRequested"]
+        fn announcement_requested(self: Pin<&mut KesticApp>, message: QString, assertive: bool);
 
         #[qsignal]
         #[cxx_name = "showWindowRequested"]
@@ -235,8 +227,16 @@ pub mod qobject {
         fn local_folder_from_url(self: &KesticApp, url: &QString) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "folderDialogStart"]
+        fn folder_dialog_start(self: &KesticApp, current: &QString) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "genericFieldsErrors"]
         fn generic_fields_errors(self: &KesticApp, url: &QString, env_json: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "restUrlError"]
+        fn rest_url_error(self: &KesticApp, url: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "envVarSecretByDefault"]
@@ -254,7 +254,7 @@ pub mod qobject {
             mode: &QString,
             repo_pw: &QString,
             backend_secrets_json: &QString,
-        ) -> bool;
+        ) -> i32;
 
         #[qinvokable]
         #[cxx_name = "addDestination"]
@@ -277,6 +277,17 @@ pub mod qobject {
             backend_secrets_json: &QString,
             verify_connection: bool,
         ) -> i32;
+
+        /// The revision of the backup in the window's state; an editor page keeps it from its
+        /// opening and sends it when it saves.
+        #[qinvokable]
+        #[cxx_name = "backupRevision"]
+        fn backup_revision(self: &KesticApp, backup_id: &QString) -> QString;
+
+        /// The revision of the destination in the window's state.
+        #[qinvokable]
+        #[cxx_name = "destinationRevision"]
+        fn destination_revision(self: &KesticApp, dest_id: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "updateDestinationPassword"]
@@ -310,6 +321,7 @@ pub mod qobject {
             self: Pin<&mut KesticApp>,
             backup_id: &QString,
             excludes_json: &QString,
+            revision: &QString,
         ) -> i32;
 
         #[qinvokable]
@@ -318,6 +330,7 @@ pub mod qobject {
             self: Pin<&mut KesticApp>,
             backup_id: &QString,
             retention_json: &QString,
+            revision: &QString,
         ) -> i32;
 
         #[qinvokable]
@@ -326,6 +339,7 @@ pub mod qobject {
             self: Pin<&mut KesticApp>,
             backup_id: &QString,
             source_path: &QString,
+            revision: &QString,
         ) -> i32;
 
         #[qinvokable]
@@ -359,20 +373,20 @@ pub mod qobject {
 
         #[qinvokable]
         #[cxx_name = "formatExcludeRuleForItem"]
-        fn format_exclude_rule_for_item(self: &KesticApp, item_path: &QString) -> QString;
+        fn format_exclude_rule_for_item(self: Pin<&mut KesticApp>, item_path: &QString) -> i32;
 
         #[qinvokable]
         #[cxx_name = "lintExcludes"]
-        fn lint_excludes(self: &KesticApp, excludes_json: &QString) -> QString;
+        fn lint_excludes(self: Pin<&mut KesticApp>, excludes_json: &QString) -> i32;
 
         #[qinvokable]
         #[cxx_name = "testExcludePath"]
         fn test_exclude_path(
-            self: &KesticApp,
+            self: Pin<&mut KesticApp>,
             backup_id: &QString,
             excludes_json: &QString,
             test_path: &QString,
-        ) -> QString;
+        ) -> i32;
 
         #[qinvokable]
         #[cxx_name = "normalizeExcludeFolder"]
@@ -384,11 +398,11 @@ pub mod qobject {
             self: Pin<&mut KesticApp>,
             backup_id: &QString,
             excludes_json: &QString,
-        ) -> QString;
+        ) -> i32;
 
         #[qinvokable]
         #[cxx_name = "pollBackupDryRun"]
-        fn poll_backup_dry_run(self: Pin<&mut KesticApp>, preview_id: &QString) -> QString;
+        fn poll_backup_dry_run(self: Pin<&mut KesticApp>, preview_id: &QString) -> i32;
 
         #[qinvokable]
         #[cxx_name = "cancelBackupDryRun"]
@@ -404,28 +418,32 @@ pub mod qobject {
             self: Pin<&mut KesticApp>,
             backup_id: &QString,
             retention_json: &QString,
-        ) -> QString;
+        ) -> i32;
 
         #[qinvokable]
         #[cxx_name = "pollRetentionPreview"]
-        fn poll_retention_preview(self: Pin<&mut KesticApp>, preview_id: &QString) -> QString;
+        fn poll_retention_preview(self: Pin<&mut KesticApp>, preview_id: &QString) -> i32;
 
         #[qinvokable]
         #[cxx_name = "cancelRetentionPreview"]
         fn cancel_retention_preview(self: Pin<&mut KesticApp>, preview_id: &QString);
 
         #[qinvokable]
+        #[cxx_name = "forgetDaemonCall"]
+        fn forget_daemon_call(self: &KesticApp, request: i32);
+
+        #[qinvokable]
         #[cxx_name = "detectSource"]
-        fn detect_source(self: &KesticApp, path: &QString) -> QString;
+        fn detect_source(self: Pin<&mut KesticApp>, path: &QString) -> i32;
 
         #[qinvokable]
         #[cxx_name = "checkNestedSources"]
         fn check_nested_sources(
-            self: &KesticApp,
+            self: Pin<&mut KesticApp>,
             candidate_id: &QString,
             candidate_path: &QString,
             destination_id: &QString,
-        ) -> QString;
+        ) -> i32;
 
         #[qinvokable]
         #[cxx_name = "runDestinationMaintenance"]
@@ -438,6 +456,23 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "getBackupTransparentCommand"]
         fn get_backup_transparent_command(self: &KesticApp, backup_id: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "getCommandText"]
+        fn get_command_text(
+            self: &KesticApp,
+            kind: &QString,
+            backup_id: &QString,
+            destination_id: &QString,
+        ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "getRetentionCommandText"]
+        fn get_retention_command_text(
+            self: &KesticApp,
+            backup_id: &QString,
+            retention_json: &QString,
+        ) -> QString;
 
         #[qinvokable]
         #[cxx_name = "loadBackupSnapshots"]
@@ -461,19 +496,19 @@ pub mod qobject {
             self: Pin<&mut KesticApp>,
             kind: &QString,
             custom_path: &QString,
-        ) -> bool;
+        ) -> i32;
 
         #[qinvokable]
         #[cxx_name = "switchResticToAutomatic"]
-        fn switch_restic_to_automatic(self: Pin<&mut KesticApp>) -> bool;
+        fn switch_restic_to_automatic(self: Pin<&mut KesticApp>);
 
         #[qinvokable]
         #[cxx_name = "removeAppManagedRestic"]
-        fn remove_app_managed_restic(self: Pin<&mut KesticApp>) -> bool;
+        fn remove_app_managed_restic(self: Pin<&mut KesticApp>);
 
         #[qinvokable]
         #[cxx_name = "startResticInstall"]
-        fn start_restic_install(self: Pin<&mut KesticApp>) -> bool;
+        fn start_restic_install(self: Pin<&mut KesticApp>);
 
         #[qinvokable]
         #[cxx_name = "pollResticInstall"]
@@ -554,6 +589,7 @@ pub mod qobject {
             backup_id: &QString,
             schedule_json: &QString,
             overdue_threshold: i32,
+            revision: &QString,
         ) -> i32;
 
         #[qinvokable]
@@ -562,6 +598,7 @@ pub mod qobject {
             self: Pin<&mut KesticApp>,
             backup_id: &QString,
             conditions_json: &QString,
+            revision: &QString,
         ) -> i32;
 
         #[qinvokable]
@@ -569,11 +606,11 @@ pub mod qobject {
         fn update_settings(
             self: Pin<&mut KesticApp>,
             default_overdue_threshold: i32,
+            manual_only_hint_days: i32,
             on_error: bool,
             on_warning: bool,
             on_overdue: bool,
             on_maintenance_failed: bool,
-            on_restic_update: bool,
         ) -> i32;
 
         #[qinvokable]
@@ -596,6 +633,121 @@ pub mod qobject {
         #[cxx_name = "formatMaintenanceSummaryJson"]
         fn format_maintenance_summary_json(self: &KesticApp, maintenance_json: &QString)
         -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "retentionFormJson"]
+        fn retention_form_json(self: &KesticApp, policy_json: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "retentionTimelineExample"]
+        fn retention_timeline_example(self: &KesticApp, policy_json: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "retentionTimelinePreview"]
+        fn retention_timeline_preview(
+            self: &KesticApp,
+            snapshots_json: &QString,
+            policy_json: &QString,
+        ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "retentionFormState"]
+        fn retention_form_state(
+            self: &KesticApp,
+            form_json: &QString,
+            saved_json: &QString,
+        ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "scheduleFormJson"]
+        fn schedule_form_json(
+            self: &KesticApp,
+            schedule_json: &QString,
+            overdue_threshold: i32,
+            form_json: &QString,
+        ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "scheduleFormState"]
+        fn schedule_form_state(
+            self: &KesticApp,
+            form_json: &QString,
+            saved_json: &QString,
+            saved_overdue_threshold: i32,
+        ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "excludeFormJson"]
+        fn exclude_form_json(self: &KesticApp, excludes_json: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "excludeFormState"]
+        fn exclude_form_state(
+            self: &KesticApp,
+            form_json: &QString,
+            saved_json: &QString,
+        ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "excludeLintFix"]
+        fn exclude_lint_fix(
+            self: &KesticApp,
+            lines_text: &QString,
+            parent_rule: &QString,
+            suggested_fix: &QString,
+        ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "maintenanceFormJson"]
+        fn maintenance_form_json(self: &KesticApp, maintenance_json: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "maintenanceFormState"]
+        fn maintenance_form_state(
+            self: &KesticApp,
+            form_json: &QString,
+            saved_json: &QString,
+        ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "maintenancePreviewText"]
+        fn maintenance_preview_text(self: &KesticApp, summary_json: &QString) -> QString;
+
+        /// The geometry the main window starts with on the Qt platform `platform`, as JSON
+        /// (`width`, `height` and, where the window may place itself, `x`, `y`).
+        #[qinvokable]
+        #[cxx_name = "startupWindowGeometry"]
+        fn startup_window_geometry(
+            self: &KesticApp,
+            platform: &QString,
+            minimum_width: i32,
+            minimum_height: i32,
+            default_width: i32,
+            default_height: i32,
+        ) -> QString;
+
+        /// Keeps the current geometry of the main window for the next start.
+        #[qinvokable]
+        #[cxx_name = "saveWindowGeometry"]
+        fn save_window_geometry(
+            self: &KesticApp,
+            platform: &QString,
+            width: i32,
+            height: i32,
+            x: i32,
+            y: i32,
+        ) -> bool;
+
+        /// Whether a program that opens System Settings modules is installed.
+        #[qinvokable]
+        #[cxx_name = "systemSettingsAvailable"]
+        fn system_settings_available(self: &KesticApp) -> bool;
+
+        /// Opens the System Settings module `module` (`kcm_autostart` or `kcm_notifications`);
+        /// false when it could not be started.
+        #[qinvokable]
+        #[cxx_name = "openSystemSettings"]
+        fn open_system_settings(self: &KesticApp, module: &QString) -> bool;
     }
 
     // Background threads hand the daemon's news to the object on the Qt thread.
@@ -605,14 +757,20 @@ pub mod qobject {
 mod backups;
 mod daemon_call;
 pub use daemon_call::finish_pending_calls;
+pub(crate) use daemon_call::{Lane, call_daemon_on, send_to_daemon};
 mod destinations;
+mod forms;
 mod previews;
 mod restic_install;
 pub(crate) mod restore;
+mod revisions;
 mod schedules;
 mod state;
+mod system_settings;
+mod window;
 
-use crate::state_cache::{lookup_backup_summary, not_found_text, refresh_state_now, shared_state};
+use crate::i18n::not_found_text;
+use crate::state_cache::{lookup_backup_summary, shared_state};
 use cxx_qt_lib::QString;
 use kestic_core::model::Backup;
 use kestic_core::sync::LockUnpoisoned;
@@ -622,9 +780,9 @@ use std::pin::Pin;
 
 #[derive(Default)]
 pub struct KesticAppRust {
-    initialized: bool,
+    /// Runs of each backup in the last state, to announce what changed.
+    run_announcer: crate::announcements::RunAnnouncer,
     has_config_file: bool,
-    config_load_error: QString,
     expert_mode: bool,
     daemon_version: QString,
     daemon_build_commit: QString,
@@ -663,6 +821,10 @@ pub struct KesticAppRust {
     /// The switch to «Managed by Kestic» that waits for the installation the source dialog
     /// started.
     restic_switch_after_install: crate::restic_section_view::PendingSwitch,
+    /// An installation was asked for and its id has not arrived yet.
+    restic_install_starting: bool,
+    /// A status of the installation was asked for and has not arrived yet.
+    restic_install_polling: bool,
     blocking_kind: QString,
     blocking_message: QString,
     overall_headline: QString,
@@ -672,12 +834,8 @@ pub struct KesticAppRust {
     backups_have_attention: bool,
     destinations_have_attention: bool,
     backups_count: i32,
-    startable_backups_count: i32,
     back_up_all_hint: QString,
-    destinations_count: i32,
-    runs_count: i32,
     manual_run_blocked_message: QString,
-    manual_run_blocked_backup_id: QString,
     connection_test_ok: bool,
     connection_test_message: QString,
     connection_test_error_kind: QString,
@@ -688,7 +846,6 @@ pub struct KesticAppRust {
     snapshots_loading: bool,
     snapshots_backup_id: QString,
     snapshots_error: QString,
-    snapshots_has_previous: bool,
     selected_run_id: QString,
     selected_run_title: QString,
     selected_run_status_line: QString,
@@ -700,28 +857,23 @@ pub struct KesticAppRust {
     selected_run_error_action: QString,
     selected_run_error_raw: QString,
     selected_run_unreadable_json: QString,
+    /// Rows of the clean-up table of a maintenance run (`prune --json`), as JSON.
+    selected_run_clean_up_json: QString,
     selected_run_commands_json: QString,
     selected_run_transparent_command: QString,
     selected_run_log_path: QString,
     selected_run_backup_id: QString,
-    has_unsaved_changes: bool,
     last_action_error: QString,
-    show_quit_dialog_on_start: bool,
     show_about_on_start: bool,
     show_restore_on_start: bool,
     quit_has_running_run: bool,
     quit_running_backup_name: QString,
-    dry_run_preview_id: QString,
-    dry_run_state: QString,
-    dry_run_result_json: QString,
     dry_run_error: QString,
-    retention_preview_id: QString,
-    retention_preview_state: QString,
-    retention_preview_result_json: QString,
     retention_preview_error: QString,
     global_paused: bool,
     global_paused_line: QString,
     default_overdue_threshold: i32,
+    manual_only_hint_days: i32,
     notif_on_error: bool,
     notif_on_warning: bool,
     notif_on_overdue: bool,
@@ -737,15 +889,13 @@ pub struct KesticAppRust {
     restore_snapshots_error: QString,
 }
 
-pub(super) use crate::state_cache::dbus_error_text;
+pub(super) use crate::i18n::dbus_error_text;
 
 /// What a finished daemon call from QML does besides refreshing the state.
 #[derive(Clone, Copy, PartialEq)]
 enum Finish {
     /// Only clear or show the error line.
     Plain,
-    /// The call saved an editor page: it has no unsaved changes any more.
-    Saved,
     /// A failure is also shown as a passive notification.
     NotifyOnError,
 }
@@ -776,33 +926,6 @@ impl qobject::KesticApp {
             Ok(value) => Some(value),
             Err(err) => {
                 self.as_mut().show_action_error(&dbus_error_text(&err));
-                None
-            }
-        }
-    }
-
-    /// Ends a daemon call from QML: on success clears the error line and refreshes the state,
-    /// on failure shows the daemon's error text.
-    fn finish_action<T, E>(mut self: Pin<&mut Self>, result: Result<T, E>, how: Finish) -> Option<T>
-    where
-        E: Clone + Into<KesticDbusError>,
-    {
-        match result {
-            Ok(value) => {
-                if how == Finish::Saved {
-                    self.as_mut().set_has_unsaved_changes(false);
-                }
-                self.as_mut().show_action_error("");
-                refresh_state_now();
-                self.as_mut().apply_cached_state();
-                Some(value)
-            }
-            Err(err) => {
-                let msg = dbus_error_text(&err);
-                self.as_mut().show_action_error(&msg);
-                if how == Finish::NotifyOnError {
-                    self.as_mut().passive_notification(QString::from(&msg));
-                }
                 None
             }
         }

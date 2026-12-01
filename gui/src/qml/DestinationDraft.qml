@@ -53,6 +53,7 @@ QtObject {
     // The last connection test met a server whose host key no `known_hosts` file has.
     signal hostKeyOffered()
 
+    readonly property bool kindIsLocal: kind === "local"
     readonly property bool kindIsRest: kind === "rest"
     readonly property bool kindIsS3: kind === "s3"
     readonly property bool kindIsSftp: kind === "sftp"
@@ -64,6 +65,8 @@ QtObject {
     readonly property var genericErrors: kindIsGeneric
         ? JSON.parse(appBackend.genericFieldsErrors(location, JSON.stringify(envChecks())))
         : ({ url: "", env: "" })
+    // Why `core` refuses the REST address as entered (a user name or password in it), else empty.
+    readonly property string restUrlError: kindIsRest ? appBackend.restUrlError(location) : ""
     readonly property bool nameValid: name.trim().length > 0
     readonly property bool locationValid: kindIsS3
         ? endpointValid && bucketValid && s3PathValid && regionValid
@@ -71,7 +74,7 @@ QtObject {
         : kindIsGeneric
             ? genericErrors.url === "" && genericErrors.env === ""
             : kindIsRest
-                ? /^https?:\/\//i.test(location.trim())
+                ? /^https?:\/\//i.test(location.trim()) && restUrlError === ""
                 : location.trim().length > 0
     // Which S3 and SFTP fields `core` accepts.
     readonly property var fieldChecks: JSON.parse(appBackend.destinationFieldChecks(JSON.stringify({
@@ -86,6 +89,8 @@ QtObject {
     readonly property bool portValid: fieldChecks.port
     readonly property bool sftpUserValid: fieldChecks.username
     readonly property bool sftpPathValid: fieldChecks.sftpPath
+    // Why `core` refuses the SFTP path as entered (a `..` folder in it), else empty.
+    readonly property string sftpPathError: fieldChecks.sftpPathError
     // A new S3 destination needs both keys; when editing, empty keys keep the saved ones.
     readonly property bool keysValid: kindIsGeneric
         ? destinationId !== "" || envList().every(function(v) { return !v.secret || v.value.length > 0; })
@@ -343,9 +348,40 @@ QtObject {
         hostKey = null;
         if (!detailsValid) {
             showError(Texts.label("fill_required_fields"));
-            return false;
+            return;
         }
-        var ok = appBackend.testDestination(fieldsJson(), setupMode, repoPassword, backendSecretsJson());
+        connectionVerified = false;
+        testFeedbackOk = false;
+        testFeedback = "";
+        testedInput = testInput();
+        testAnswer.track(appBackend.testDestination(fieldsJson(), setupMode, repoPassword, backendSecretsJson()));
+    }
+
+    // What the connection test checks; an answer for other input than the form holds now is
+    // not shown.
+    property string testedInput: ""
+
+    function testInput() {
+        return JSON.stringify([connectionKey(), setupMode, repoPassword, backendSecretsJson()]);
+    }
+
+    // The connection test of the input the form holds is on its way; after an edit the form
+    // can be tested again at once (the older answer is not shown).
+    readonly property bool testing: testAnswer.waiting && testInput() === testedInput
+
+    property DaemonAnswer testAnswer: DaemonAnswer {
+        backend: draft.appBackend
+        onAnswered: function(ok, result) {
+            draft.showTestResult(ok);
+        }
+    }
+
+    // Shows the result of the connection test the backend published, unless the form changed
+    // since the test was asked for.
+    function showTestResult(ok) {
+        if (testInput() !== testedInput) {
+            return;
+        }
         testNote = ok ? appBackend.connection_test_note : "";
         connectionVerified = ok;
         testFeedbackOk = ok;
@@ -354,6 +390,5 @@ QtObject {
             hostKey = JSON.parse(appBackend.connection_test_host_key);
             hostKeyOffered();
         }
-        return ok;
     }
 }

@@ -40,6 +40,7 @@ pub trait Kestic1 {
         repo_password: &str,
         backend_secrets_json: &str,
         verify_connection: bool,
+        revision: &str,
     ) -> zbus::Result<String>;
     fn update_destination_password(&self, dest_id: &str, new_password: &str) -> zbus::Result<()>;
     fn activate_recovery_kit(
@@ -51,7 +52,7 @@ pub trait Kestic1 {
     fn trust_host_key(&self, host_key_id: &str) -> zbus::Result<()>;
     fn remove_destination(&self, dest_id: &str) -> zbus::Result<()>;
     fn add_backup(&self, backup_json: &str) -> zbus::Result<String>;
-    fn update_backup(&self, backup_json: &str) -> zbus::Result<()>;
+    fn update_backup(&self, backup_json: &str, revision: &str) -> zbus::Result<String>;
     fn rename_backup(&self, backup_id: &str, new_name: &str) -> zbus::Result<()>;
     fn reassign_backup(&self, backup_id: &str, new_dest_id: &str) -> zbus::Result<()>;
     fn remove_backup(&self, backup_id: &str) -> zbus::Result<()>;
@@ -112,6 +113,7 @@ pub trait Kestic1 {
         &self,
         default_overdue_threshold: u32,
         notifications_json: &str,
+        manual_only_hint_days: u32,
     ) -> zbus::Result<()>;
     fn list_known_networks(&self) -> zbus::Result<String>;
     fn list_destination_types(&self) -> zbus::Result<String>;

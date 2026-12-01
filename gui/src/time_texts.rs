@@ -4,7 +4,8 @@
 //! Dates and times as the GUI shows them: in the local time zone, relative to the daemon's
 //! clock where one is known.
 
-use crate::state_cache::{i18n, shared_state};
+use crate::i18n::i18n;
+use crate::state_cache::shared_state;
 use kestic_core::clock::{Clock, SystemClock};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::DaemonStateDto;
@@ -47,9 +48,34 @@ pub fn format_day_group(ts: OffsetDateTime, now: OffsetDateTime) -> String {
     iso_date(date)
 }
 
+/// «today 12:00», «yesterday 12:00» or the date with the time, all local.
+pub fn format_day_time(ts: OffsetDateTime, now: OffsetDateTime) -> String {
+    let date = to_local(ts).date();
+    let today = to_local(now).date();
+    let time = format_time_short(ts);
+    if date == today {
+        return i18n("today %1").subs(&[&time]);
+    }
+    if today.previous_day() == Some(date) {
+        return i18n("yesterday %1").subs(&[&time]);
+    }
+    format_datetime_display(ts)
+}
+
 pub fn format_time_short(ts: OffsetDateTime) -> String {
     let local = to_local(ts);
     format!("{:02}:{:02}", local.hour(), local.minute())
+}
+
+/// `ts` as local `HH:MM:SS`.
+pub fn format_time_seconds(ts: OffsetDateTime) -> String {
+    let local = to_local(ts);
+    format!(
+        "{:02}:{:02}:{:02}",
+        local.hour(),
+        local.minute(),
+        local.second()
+    )
 }
 
 pub fn format_datetime_display(ts: OffsetDateTime) -> String {

@@ -22,9 +22,46 @@ pub const fn i18n_noop(msgid: &'static str) -> &'static str {
     msgid
 }
 
+/// Marks a singular and plural msgid pair for extraction (`xgettext --keyword=i18np_noop:1,2`)
+/// without translating it.
+pub const fn i18np_noop(
+    singular: &'static str,
+    plural: &'static str,
+) -> (&'static str, &'static str) {
+    (singular, plural)
+}
+
 /// Pattern of a percentage: the place of the number and the percent sign differ between
 /// languages («25%», «25 %»), so the catalog holds it, as in KDE's own catalogs.
 pub const PERCENT_PATTERN: &str = i18n_noop("%1%");
+
+/// A backup run that failed, with the name of the backup: the title of the notification and
+/// what a screen reader announces in the window.
+pub const BACKUP_FAILED: &str = i18n_noop("%1: Backup failed");
+
+/// A maintenance run that failed, with the name of the destination: the title of the
+/// notification and what a screen reader announces in the window.
+pub const MAINTENANCE_FAILED: &str = i18n_noop("%1: Maintenance failed");
+
+/// Refusal of a REST address with a user name or password in it: they would stand in the config
+/// and in restic's arguments, so they belong in the form's own fields.
+pub const REST_ADDRESS_WITH_LOGIN: &str = i18n_noop(
+    "The address must not contain a user name or password. Enter them in the ‘Username’ and ‘Server password’ fields.",
+);
+
+/// Refusal of an SFTP path with a `..` folder in it: with symbolic links on the server it may
+/// lead elsewhere than it reads, so two destinations could share one repository unnoticed.
+pub const SFTP_PATH_WITH_PARENT: &str = i18n_noop(
+    "The path must not contain ‘..’ as a folder name. Enter the path to the repository without it.",
+);
+
+/// Message shown when an SFTP destination path is not writable, hinting that SFTP servers such as
+/// Synology expose shared folders rather than volume paths.
+pub fn sftp_not_writable_message() -> Message {
+    Message::new(i18n_noop(
+        "The folder on the server is not writable. SFTP servers such as Synology show only shared folders (/<share>/… instead of /volume1/…).",
+    ))
+}
 
 /// An argument of a [`Message`]: text as it is, or a percentage that each side formats for its
 /// own language with [`PERCENT_PATTERN`].
@@ -34,11 +71,22 @@ pub enum MessageArg {
     Percent(u8),
 }
 
+/// The plural side of a [`Message`] whose form depends on a count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PluralForm {
+    /// English plural msgid; [`Message::msgid`] holds the singular.
+    pub msgid_plural: &'static str,
+    /// The count that picks the form and fills `%1`.
+    pub n: u64,
+}
+
 /// Translatable text: English msgid with `%1`… placeholders and their arguments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
     pub msgid: &'static str,
     pub args: Vec<MessageArg>,
+    /// Set for a text with singular and plural: `%1` is the count, `args` fill `%2`….
+    pub plural: Option<PluralForm>,
 }
 
 impl Message {
@@ -47,6 +95,20 @@ impl Message {
         Self {
             msgid,
             args: Vec::new(),
+            plural: None,
+        }
+    }
+
+    /// Message in the singular or plural form of `forms` (from [`i18np_noop`]) for `n`; `%1` is
+    /// `n`.
+    pub fn plural(forms: (&'static str, &'static str), n: u64) -> Self {
+        Self {
+            msgid: forms.0,
+            args: Vec::new(),
+            plural: Some(PluralForm {
+                msgid_plural: forms.1,
+                n,
+            }),
         }
     }
 
@@ -58,6 +120,7 @@ impl Message {
                 .iter()
                 .map(|a| MessageArg::Text((*a).to_string()))
                 .collect(),
+            plural: None,
         }
     }
 
@@ -81,7 +144,16 @@ impl Message {
 
     /// Untranslated English text (msgid with substituted arguments), for logs and fallbacks.
     pub fn english(&self) -> String {
-        substitute_placeholders(self.msgid, &self.rendered_args(english_percent))
+        let args = self.rendered_args(english_percent);
+        match self.plural {
+            Some(PluralForm { msgid_plural, n }) => {
+                let template = if n == 1 { self.msgid } else { msgid_plural };
+                let mut all = vec![n.to_string()];
+                all.extend(args);
+                substitute_placeholders(template, &all)
+            }
+            None => substitute_placeholders(self.msgid, &args),
+        }
     }
 }
 
@@ -140,7 +212,7 @@ impl ErrorKind {
             Self::SourceUnavailable => i18n_noop("Source unavailable"),
             Self::AuthFailed => i18n_noop("Login to the destination failed"),
             Self::IncompleteSnapshot => {
-                i18n_noop("Snapshot incomplete: some files could not be read")
+                i18n_noop("Backed up – except some files that Kestic could not read.")
             }
             Self::RetentionPending => i18n_noop("Backed up, retention not applied yet"),
             Self::Cancelled => i18n_noop("Cancelled by user"),
@@ -180,12 +252,26 @@ impl ErrorKind {
             }
             Some(path) if self == Self::InvalidTarget && !path.trim().is_empty() => {
                 UiText::Message(Message::with_args(
-                    i18n_noop("Cannot safely restore to %1. Choose 'Into a new folder' instead."),
+                    i18n_noop("Cannot safely restore to %1. Choose ‘Into a new folder’ instead."),
                     &[path],
                 ))
             }
             _ => UiText::Message(self.message(None, false)),
         }
+    }
+}
+
+/// A different repository at the edited address; `detail` holds the short ID found and the short
+/// ID expected, separated by a space.
+pub fn other_repository_message(detail: &str) -> Message {
+    match detail.split_once(' ') {
+        Some((found, expected)) => Message::with_args(
+            i18n_noop("There is a different repository at this address (ID %1, expected %2)."),
+            &[found, expected],
+        ),
+        None => Message::new(i18n_noop(
+            "There is a different repository at this address.",
+        )),
     }
 }
 
@@ -198,6 +284,32 @@ pub fn credentials_not_entered_message(variables: &str) -> Message {
         ),
         &[variables],
     )
+}
+
+/// How long ago something happened, `elapsed_secs` seconds before now: «just now», then whole
+/// minutes, hours and days.
+pub fn relative_time_message(elapsed_secs: i64) -> Message {
+    if elapsed_secs < 60 {
+        return Message::new(i18n_noop("just now"));
+    }
+    let minutes = elapsed_secs.unsigned_abs() / 60;
+    if minutes < 60 {
+        return Message::plural(i18np_noop("%1 minute ago", "%1 minutes ago"), minutes);
+    }
+    let hours = minutes / 60;
+    if hours < 24 {
+        return Message::plural(i18np_noop("%1 hour ago", "%1 hours ago"), hours);
+    }
+    Message::plural(i18np_noop("%1 day ago", "%1 days ago"), hours / 24)
+}
+
+/// The last successful backup of a backup, `ago` being its translated
+/// [`relative_time_message`]; without one, that it never succeeded.
+pub fn last_success_message(ago: Option<&str>) -> Message {
+    match ago {
+        Some(ago) => Message::with_args(i18n_noop("Last successful: %1"), &[ago]),
+        None => Message::new(i18n_noop("Never backed up successfully")),
+    }
 }
 
 /// «Completed»: a run that ended without error.
@@ -319,10 +431,10 @@ impl BlockedReason {
     /// Message after a blocked manual start (`ManualRunBlocked`).
     pub fn manual_block_message(self, backup_name: &str) -> Message {
         let msgid = match self {
-            Self::SourceUnavailable => i18n_noop("Cannot back up '%1': source is unavailable."),
-            Self::ConditionNotMet => i18n_noop("Cannot back up '%1': run conditions are not met."),
+            Self::SourceUnavailable => i18n_noop("Cannot back up ‘%1’: source is unavailable."),
+            Self::ConditionNotMet => i18n_noop("Cannot back up ‘%1’: run conditions are not met."),
             Self::DestinationUnreachable => {
-                i18n_noop("Cannot back up '%1': destination is unreachable.")
+                i18n_noop("Cannot back up ‘%1’: destination is unreachable.")
             }
         };
         Message::with_args(msgid, &[backup_name])
@@ -345,6 +457,42 @@ impl SkipReason {
             Self::Error => return error_kind.unwrap_or(ErrorKind::Unknown).text(detail),
         };
         UiText::Message(Message::new(msgid))
+    }
+
+    /// The action that lets a backup skipped by «Back Up All Now» run again; for `error`,
+    /// `error_kind` picks it.
+    pub fn fix_message(self, error_kind: Option<ErrorKind>) -> Message {
+        let cause = match self {
+            Self::SourceUnavailable => Some(ErrorKind::SourceUnavailable),
+            Self::DestinationUnreachable => Some(ErrorKind::DestinationUnreachable),
+            Self::ConditionNotMet => {
+                return Message::new(i18n_noop("start it with ‘Back Up Now’ on its card"));
+            }
+            Self::PermanentError | Self::Error => error_kind,
+        };
+        let msgid = match cause {
+            Some(ErrorKind::SourceUnavailable) => i18n_noop("connect the source"),
+            Some(ErrorKind::DestinationUnreachable) => {
+                i18n_noop("connect the destination or check the network")
+            }
+            Some(ErrorKind::WrongPassword) => {
+                i18n_noop("choose ‘Update Saved Password…’ on its card")
+            }
+            Some(ErrorKind::SecretStoreLocked) => i18n_noop("choose ‘Unlock…’"),
+            Some(ErrorKind::ResticUnavailable) => i18n_noop("choose ‘Configure restic Source…’"),
+            Some(ErrorKind::Locked) => i18n_noop("choose ‘Unlock…’ on the destination"),
+            Some(ErrorKind::RepoMissing) => {
+                i18n_noop("check the path with ‘Edit Connection…’ on the destination")
+            }
+            Some(ErrorKind::AuthFailed) => {
+                i18n_noop("check the login with ‘Edit Connection…’ on the destination")
+            }
+            Some(ErrorKind::HostKeyUnknown | ErrorKind::HostKeyChanged) => i18n_noop(
+                "test the connection with ‘Edit Connection…’ on the destination and trust the server",
+            ),
+            _ => i18n_noop("open the backup and look at its last run"),
+        };
+        Message::new(msgid)
     }
 }
 
@@ -430,11 +578,11 @@ impl ConnectionTestCode {
     pub fn text(self, detail: &str) -> UiText {
         let message = match self {
             Self::DuplicateLocation => Message::with_args(
-                i18n_noop("This location is already used by destination '%1'."),
+                i18n_noop("This location is already used by destination ‘%1’."),
                 &[detail],
             ),
             Self::RepositoryExists => Message::new(i18n_noop(
-                "This folder already contains a restic repository. Choose 'Connect existing repository' instead.",
+                "This folder already contains a restic repository. Choose ‘Connect existing repository’ instead.",
             )),
             Self::NotWritable => Message::with_args(
                 i18n_noop("Kestic cannot write to the folder: %1"),
@@ -453,7 +601,7 @@ impl ConnectionTestCode {
             Self::RepositoryMissing => ErrorKind::RepoMissing.message(None, false),
             Self::NotALocalPath => Message::with_args(
                 i18n_noop(
-                    "'%1' is a network address, not a folder on this computer. restic cannot use it; choose a local or mounted folder.",
+                    "‘%1’ is a network address, not a folder on this computer. restic cannot use it; choose a local or mounted folder.",
                 ),
                 &[detail],
             ),
@@ -465,13 +613,13 @@ impl ConnectionTestCode {
             )),
             Self::ReservedVariable => Message::with_args(
                 i18n_noop(
-                    "Kestic does not pass the variable '%1' to restic. Use only capital letters, digits and underscores. Names starting with RESTIC_PASSWORD, RESTIC_REPOSITORY, LD_ or XDG_ are not allowed. Neither are PATH, HOME, TMPDIR, GCONV_PATH and the address of the session bus.",
+                    "Kestic does not pass the variable ‘%1’ to restic. Use only capital letters, digits and underscores. Names starting with RESTIC_PASSWORD, RESTIC_REPOSITORY, LD_ or XDG_ are not allowed. Neither are PATH, HOME, TMPDIR, GCONV_PATH and the address of the session bus.",
                 ),
                 &[detail],
             ),
             Self::ProgramMissing => Message::with_args(
                 i18n_noop(
-                    "This destination needs the program '%1', which is not installed. Install it with 'sudo apt install %1' and test again.",
+                    "This destination needs the program ‘%1’, which is not installed. Install it with ‘sudo apt install %1’ and test again.",
                 ),
                 &[detail],
             ),
@@ -490,19 +638,35 @@ impl ConnectionTestCode {
             Self::JumpHostUnsupported => Message::new(i18n_noop(
                 "Servers behind a jump host are not supported yet.",
             )),
-            Self::OtherRepository => Message::new(i18n_noop(
-                "There is another backup destination at this address.",
-            )),
+            Self::OtherRepository => other_repository_message(detail),
             Self::CredentialsRequired => Message::new(i18n_noop(
                 "Enter the access data again. Kestic uses saved access data only for the server they were entered for.",
             )),
             Self::SecretInUrl => Message::with_args(
                 i18n_noop(
-                    "The repository URL contains the secret parameter '%1'. Enter it as a secret variable instead.",
+                    "The repository URL contains the secret parameter ‘%1’. Enter it as a secret variable instead.",
                 ),
                 &[detail],
             ),
             Self::CredentialsNotEntered => credentials_not_entered_message(detail),
+            Self::UnusableSshName => Message::with_args(
+                i18n_noop(
+                    "The ssh configuration gives this server the name ‘%1’, which Kestic cannot enter in known_hosts. Check HostName and HostKeyAlias in the ssh configuration.",
+                ),
+                &[detail],
+            ),
+            Self::UnquotablePath => Message::with_args(
+                i18n_noop(
+                    "Kestic cannot pass the path ‘%1’ to ssh: it contains a quote, backslash, percent sign, dollar sign or control character. SFTP destinations do not work while HOME or XDG_DATA_HOME points to such a folder.",
+                ),
+                &[detail],
+            ),
+            Self::SshConfigTimeout => Message::new(i18n_noop(
+                "ssh did not finish reading its configuration in time. Check the commands the ssh configuration runs (Match exec) and test again.",
+            )),
+            Self::SftpUnavailable => Message::new(i18n_noop(
+                "The server accepts the login but does not offer SFTP. Turn on SFTP on the server (in sshd_config: Subsystem sftp) and test again.",
+            )),
             Self::InvalidInput | Self::Internal | Self::CommandFailed | Self::DaemonUnreachable => {
                 return UiText::Raw(detail.to_string());
             }
@@ -516,11 +680,11 @@ impl ConnectionNoteCode {
     pub fn message(self, bucket: &str) -> Message {
         match self {
             Self::CifsShare => Message::new(i18n_noop(
-                "This folder is on a CIFS/SMB network share. restic advises against repositories on such shares.",
+                "This folder is on a CIFS/SMB network share. restic advises against repositories on such shares. Use ‘NAS / Server via SSH’ instead.",
             )),
             Self::BucketMissing => Message::with_args(
                 i18n_noop(
-                    "Bucket '%1' does not exist yet. Kestic creates it when the destination is added.",
+                    "Bucket ‘%1’ does not exist yet. Kestic creates it when the destination is added.",
                 ),
                 &[bucket],
             ),
@@ -577,6 +741,8 @@ impl ServiceErrorCode {
             Self::RestoreRunning => {
                 i18n_noop("A restore from this destination is running or waiting.")
             }
+            Self::Conflict => i18n_noop("Changed elsewhere in the meantime; nothing was saved."),
+            Self::NotWritable => i18n_noop("The folder is not writable."),
             Self::Internal => i18n_noop("Internal error in the background service."),
             Self::DaemonUnreachable => i18n_noop("Background service unavailable."),
         };
@@ -696,6 +862,11 @@ pub fn deleted_destination_message() -> Message {
 /// A run stopped because the computer went to sleep (run history, backup card).
 pub fn interrupted_by_sleep_message() -> Message {
     Message::new(i18n_noop("Interrupted by system sleep"))
+}
+
+/// Summary of a run the daemon stopped because it was ended itself (logout, shutdown).
+pub fn interrupted_by_stop_message() -> Message {
+    Message::new(i18n_noop("Interrupted because Kestic was stopped"))
 }
 
 /// Pause line: `since` and `until` are already formatted times.
@@ -913,10 +1084,10 @@ impl RestoreNoteCode {
                 i18n_noop("Nothing in the snapshot matches the selection.")
             }
             Self::SymlinkInTarget => i18n_noop(
-                "The target contains symbolic links where the snapshot has files or folders; restic may replace such a link, but it never writes through it.",
+                "The chosen folder contains symbolic links where the snapshot has files or folders; restic may replace such a link, but it never writes through it.",
             ),
             Self::FolderMetadataReset => i18n_noop(
-                "Existing folders at the target get the permissions and modification time from the snapshot. This also happens when no file is overwritten.",
+                "Existing folders at this location get the permissions and modification time from the snapshot. This also happens when no file is overwritten.",
             ),
         })
     }

@@ -3,11 +3,12 @@
 
 //! Texts of retention rules and of the retention preview (`forget --dry-run`).
 
-use crate::state_cache::{i18n, i18np};
+use crate::i18n::{i18n, i18np};
 use crate::time_texts::format_datetime_display;
 use crate::ui_texts::GuiText;
 use kestic_core::backup::ForgetPreviewResult;
 use kestic_core::model::{ForgetReason, RetentionPeriod};
+use kestic_core::retention::RetentionReach;
 use serde::Serialize;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -22,7 +23,101 @@ pub fn within_text(period: Option<RetentionPeriod>, duration: &str) -> String {
         Some(RetentionPeriod::Monthly) => i18n("monthly within %1"),
         Some(RetentionPeriod::Yearly) => i18n("yearly within %1"),
     };
-    text.subs(&[duration])
+    text.subs(&[&duration_words(duration)])
+}
+
+/// A restic duration (`14d`, `1y6m`, `36h`) in words and in the GUI language, with the plural
+/// of each unit («2 years 6 months»), for the phrase «within …» (German takes the dative). Units stand in the order years, months, days, hours;
+/// text that is not a restic duration stays as it is.
+pub fn duration_words(raw: &str) -> String {
+    let Some(amounts) = parse_duration_amounts(raw) else {
+        return raw.trim().to_string();
+    };
+    let [years, months, days, hours] = amounts;
+    let parts = [
+        (years, i18np("%1 year", "%1 years", years, &[])),
+        (months, i18np("%1 month", "%1 months", months, &[])),
+        (days, i18np("%1 day", "%1 days", days, &[])),
+        (hours, i18np("%1 hour", "%1 hours", hours, &[])),
+    ];
+    parts
+        .into_iter()
+        .filter(|(amount, _)| *amount > 0)
+        .map(|(_, text)| text)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The years, months, days and hours of a restic duration; `None` unless it is only
+/// `<number><y|m|d|h>` chunks, each unit at most once, and not zero altogether.
+fn parse_duration_amounts(raw: &str) -> Option<[u64; 4]> {
+    let mut amounts = [0u64; 4];
+    let mut number: Option<u64> = None;
+    for c in raw.trim().chars() {
+        if let Some(digit) = c.to_digit(10) {
+            let n = number.unwrap_or(0);
+            number = Some(n.checked_mul(10)?.checked_add(u64::from(digit))?);
+            continue;
+        }
+        let slot = match c {
+            'y' => 0,
+            'm' => 1,
+            'd' => 2,
+            'h' => 3,
+            _ => return None,
+        };
+        if amounts[slot] != 0 {
+            return None;
+        }
+        amounts[slot] = number.take()?;
+    }
+    if number.is_some() || amounts.iter().all(|a| *a == 0) {
+        return None;
+    }
+    Some(amounts)
+}
+
+/// How far back a policy reaches, rounded to the unit a person thinks in («reaches back about
+/// 1 year»). A span within 10 % of whole years counts in years, otherwise short spans count in
+/// days, weeks or months.
+pub fn reach_text(reach: RetentionReach) -> String {
+    let RetentionReach::Days(days) = reach else {
+        return i18n("reaches back without limit").to_string();
+    };
+    let n = days.saturating_add(182) / 365;
+    let nearest_years_days = n * 365;
+    if days >= 330 && days.abs_diff(nearest_years_days) * 10 <= 365 {
+        return i18np(
+            "reaches back about %1 year",
+            "reaches back about %1 years",
+            n,
+            &[],
+        );
+    }
+    if days < 14 {
+        return i18np(
+            "reaches back about %1 day",
+            "reaches back about %1 days",
+            days,
+            &[],
+        );
+    }
+    if days < 60 {
+        let n = days.div_ceil(7);
+        return i18np(
+            "reaches back about %1 week",
+            "reaches back about %1 weeks",
+            n,
+            &[],
+        );
+    }
+    let n = days.div_ceil(30);
+    i18np(
+        "reaches back about %1 month",
+        "reaches back about %1 months",
+        n,
+        &[],
+    )
 }
 
 fn period_reason_text(period: RetentionPeriod) -> String {
@@ -73,6 +168,9 @@ pub struct RetentionPreviewRow {
     pub time_text: String,
     /// The reasons for keeping it, separated by commas; empty for a snapshot to remove.
     pub reasons_text: String,
+    /// The time and the reasons as restic writes them, for the timeline.
+    pub time: String,
+    pub reasons: Vec<String>,
 }
 
 /// The retention preview as the page shows it.
@@ -116,6 +214,8 @@ pub fn retention_preview_view(result: &ForgetPreviewResult) -> RetentionPreviewV
                 .map(|r| forget_reason_text(r))
                 .collect::<Vec<_>>()
                 .join(", "),
+            time: s.time.clone(),
+            reasons: s.reasons.clone(),
         })
         .collect();
     RetentionPreviewView {

@@ -29,26 +29,47 @@ EditorPage {
         if (trimmed === "") {
             detectedKindLabel = Texts.label("folder");
             nestedWarnings = [];
+            detectAnswer.pending = 0;
+            nestedAnswer.pending = 0;
             return;
         }
-        var det = rootWindow.detectSource(trimmed);
-        if (det) {
-            if (det.kind === "drive") {
-                detectedKindLabel = det.drive_label && det.drive_label !== ""
-                    ? Texts.labelArgs("drive_with_label", [det.drive_label])
-                    : Texts.label("drive");
-            } else {
-                detectedKindLabel = Texts.label("folder");
-            }
-        }
+        detectAnswer.track(appBackend.detectSource(trimmed));
         if (initialData) {
-            nestedWarnings = rootWindow.nestedSourceWarnings(backupId, trimmed, initialData.destinationId);
+            nestedAnswer.track(appBackend.checkNestedSources(backupId, trimmed, initialData.destinationId));
         }
     }
 
-    Component.onCompleted: {
+    // What the daemon finds at the path asked for last: the kind of source and the backups
+    // whose sources nest with it.
+    DaemonAnswer {
+        id: detectAnswer
+        backend: page.appBackend
+        onAnswered: function(ok, result) {
+            var det = ok ? page.rootWindow.parseJsonOr(result, null) : null;
+            if (!det) return;
+            if (det.kind === "drive") {
+                page.detectedKindLabel = det.drive_label && det.drive_label !== ""
+                    ? Texts.labelArgs("drive_with_label", [det.drive_label])
+                    : Texts.label("drive");
+            } else {
+                page.detectedKindLabel = Texts.label("folder");
+            }
+        }
+    }
+
+    DaemonAnswer {
+        id: nestedAnswer
+        backend: page.appBackend
+        onAnswered: function(ok, result) {
+            page.nestedWarnings = page.rootWindow.parseJsonOr(result, []);
+        }
+    }
+
+    // Shows the backup as the daemon has it now, with its revision.
+    function reloadFromDaemon() {
         hydrating = true;
         initialData = rootWindow.findBackupData(backupId);
+        revision = appBackend.backupRevision(backupId);
         if (initialData) {
             sourcePath = initialData.sourcePath;
             detectedKindLabel = initialData.sourceKindLabel;
@@ -57,6 +78,8 @@ EditorPage {
         refreshSourceMetadata();
     }
 
+    Component.onCompleted: reloadFromDaemon()
+
     // Saves; `done(ok)` runs once the daemon has answered.
     function commitSave(done) {
         if (!initialData || !valid || saving) {
@@ -64,8 +87,9 @@ EditorPage {
             return;
         }
         saving = true;
-        rootWindow.afterDaemonCall(appBackend.updateBackupSource(backupId, sourcePath.trim()), function(ok) {
+        rootWindow.afterDaemonCall(appBackend.updateBackupSource(backupId, sourcePath.trim(), page.revision), function(ok, answer) {
             saving = false;
+            page.afterSave(ok, answer, page.reloadFromDaemon);
             if (ok) {
                 initialData = rootWindow.findBackupData(backupId);
                 refreshSourceMetadata();
@@ -97,15 +121,29 @@ EditorPage {
         }
     ]
 
-    FolderDialog {
+    // Opens a new folder dialog at the source folder, else in the home folder; a dialog of its
+    // own each time, as a dialog that was open once ignores a new `currentFolder`.
+    function chooseSourceFolder() {
+        folderDialog.createObject(page, {
+            currentFolder: appBackend.folderDialogStart(page.sourcePath)
+        }).open();
+    }
+
+    Component {
         id: folderDialog
-        title: Texts.label("choose_source_folder_title")
-        onAccepted: {
-            var local = selectedFolder.toString().replace(/^file:\/\//, "");
-            if (local.length > 0) {
-                page.sourcePath = local;
-                page.refreshSourceMetadata();
+
+        FolderDialog {
+            objectName: "sourceFolderDialog"
+            title: Texts.label("choose_source_folder_title")
+            onAccepted: {
+                var local = selectedFolder.toString().replace(/^file:\/\//, "");
+                if (local.length > 0) {
+                    page.sourcePath = local;
+                    page.refreshSourceMetadata();
+                }
+                destroy();
             }
+            onRejected: destroy()
         }
     }
 
@@ -116,7 +154,7 @@ EditorPage {
         subtitle: i18n("Your snapshots stay. The next backup reads the new folder completely. Please check exclude rules that use full paths.")
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
-            Kirigami.Action {
+            DialogAction {
                 id: confirmSourceChangeAction
                 objectName: "confirmSourceChangeAction"
                 icon.name: "document-save"
@@ -127,6 +165,7 @@ EditorPage {
                 }
             }
         ]
+        footer: DialogFooter { dialog: confirmChangeDialog }
     }
 
     unsavedObjectName: "unsavedSourceDialog"
@@ -172,10 +211,11 @@ EditorPage {
         Kirigami.FormLayout {
             Layout.fillWidth: true
 
-            Controls.Label {
+            FieldError {
+                objectName: "sourcePathError"
+                field: sourcePathField
                 visible: !page.valid
                 text: i18n("Source path must not be empty.")
-                color: Kirigami.Theme.negativeTextColor
                 Kirigami.FormData.label: ""
             }
 
@@ -201,8 +241,9 @@ EditorPage {
 
                 Controls.Button {
                     text: Texts.label("choose")
+                    objectName: "chooseSourceFolderButton"
                     Accessible.name: Texts.label("choose_source_folder")
-                    onClicked: folderDialog.open()
+                    onClicked: page.chooseSourceFolder()
                 }
             }
 

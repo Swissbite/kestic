@@ -15,6 +15,7 @@ use kestic_core::restic::{
     ErrorPresentation, RecoveryAction, ResticFailureKind, ResticStreamEvent, Transport,
     classify_exit_for, parse_json_line,
 };
+use kestic_core::run_log::split_timed_line;
 use kestic_i18n::codes::ErrorKind;
 
 /// Error details of the last finished run of a backup.
@@ -77,13 +78,14 @@ pub(crate) fn error_run_kind(run: &Run, transport: Transport) -> ErrorKind {
     }
 }
 
-/// Collects the unreadable items (`message_type: error` with `item`) from restic JSON log lines.
+/// Collects the unreadable items (`message_type: error` with `item`) from restic JSON log lines,
+/// with or without the times they were read.
 pub(crate) fn unreadable_items_from_lines<'a>(
     lines: impl IntoIterator<Item = &'a str>,
 ) -> Vec<String> {
     lines
         .into_iter()
-        .filter_map(|line| match parse_json_line(line) {
+        .filter_map(|line| match parse_json_line(split_timed_line(line).1) {
             Ok(ResticStreamEvent::Error(err)) => err.item,
             _ => None,
         })

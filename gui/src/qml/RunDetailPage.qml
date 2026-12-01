@@ -21,21 +21,37 @@ Kirigami.ScrollablePage {
     property string pendingExcludePath: ""
     property string pendingExcludeRuleLabel: ""
     property bool pendingExcludeIsDir: false
+    // The field that Ctrl+F focuses (WindowShortcuts.qml), shown on the tab «Log».
+    readonly property Item findField: logSearchField
+    // The page opens with the focus on the tab «Result», which reads out the status of the run.
+    readonly property Item defaultFocusItem: resultTabButton
+    readonly property string focusDescription: appBackend.selected_run_status_line
 
     readonly property var unreadableFiles: rootWindow.parseJsonOr(appBackend.selected_run_unreadable_json, [])
     readonly property var commandsList: rootWindow.parseJsonOr(appBackend.selected_run_commands_json, [])
+    readonly property var cleanUpRows: rootWindow.parseJsonOr(appBackend.selected_run_clean_up_json, [])
 
     // Asks whether the unreadable file `path` goes into the exclude rules of the run's backup.
     function askToExclude(path) {
         page.pendingExcludePath = path;
         page.pendingExcludeRuleLabel = path;
         page.pendingExcludeIsDir = false;
-        var dto = rootWindow.parseJsonOr(appBackend.formatExcludeRuleForItem(path), null);
-        if (dto) {
-            page.pendingExcludeRuleLabel = dto.rule || path;
-            page.pendingExcludeIsDir = Boolean(dto.is_dir);
+        // The dialog opens once the daemon has said how the rule reads; without an answer it
+        // offers the path itself.
+        excludeRuleAnswer.track(appBackend.formatExcludeRuleForItem(path));
+    }
+
+    DaemonAnswer {
+        id: excludeRuleAnswer
+        backend: page.appBackend
+        onAnswered: function(ok, result) {
+            var dto = ok ? page.rootWindow.parseJsonOr(result, null) : null;
+            if (dto) {
+                page.pendingExcludeRuleLabel = dto.rule || page.pendingExcludePath;
+                page.pendingExcludeIsDir = Boolean(dto.is_dir);
+            }
+            addExcludeDialog.open();
         }
-        addExcludeDialog.open();
     }
 
     // Loads the run's detail; the log filter applies once it has arrived.
@@ -53,18 +69,6 @@ Kirigami.ScrollablePage {
         }
     }
 
-    function collectLogText() {
-        var lines = [];
-        var count = runLogsModel.rowCount(runLogsModel.index(-1, -1));
-        for (var i = 0; i < count; ++i) {
-            var line = runLogsModel.data(runLogsModel.index(i, 0), 0);
-            if (line !== undefined && line !== null) {
-                lines.push(line);
-            }
-        }
-        return lines.join("\n");
-    }
-
     function handleEscape() {
         if (addExcludeDialog.opened || addExcludeDialog.visible) {
             addExcludeDialog.close();
@@ -80,6 +84,20 @@ Kirigami.ScrollablePage {
         function onModelsUpdated() {
             runLogsModel.sync();
         }
+    }
+
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    header: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+    }
+
+    footer: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+        atBottom: true
     }
 
     // Show Command is ALWAYS present in ⋮ regardless of expert_mode
@@ -106,7 +124,7 @@ Kirigami.ScrollablePage {
                        page.pendingExcludeRuleLabel !== "" ? page.pendingExcludeRuleLabel : page.pendingExcludePath)
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
-            Kirigami.Action {
+            DialogAction {
                 id: confirmAddExcludeAction
                 objectName: "confirmAddExcludeAction"
                 icon.name: "list-add"
@@ -121,6 +139,7 @@ Kirigami.ScrollablePage {
                 }
             }
         ]
+        footer: DialogFooter { dialog: addExcludeDialog }
     }
 
     ColumnLayout {
@@ -211,6 +230,7 @@ Kirigami.ScrollablePage {
         }
 
         StackLayout {
+            id: detailStack
             Layout.fillWidth: true
             currentIndex: detailTabBar.currentIndex
 
@@ -224,6 +244,51 @@ Kirigami.ScrollablePage {
                     text: appBackend.selected_run_result_summary
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
+                }
+
+                // The result of `prune --json` (restic 0.20.0 and later) as a table.
+                Kirigami.Heading {
+                    level: 4
+                    visible: page.cleanUpRows.length > 0
+                    text: Texts.label("clean_up")
+                }
+
+                GridLayout {
+                    objectName: "runCleanUpTable"
+                    visible: page.cleanUpRows.length > 0
+                    Layout.fillWidth: true
+                    columns: 3
+                    columnSpacing: Kirigami.Units.largeSpacing
+                    rowSpacing: Kirigami.Units.smallSpacing
+
+                    Item { Layout.fillWidth: true; implicitHeight: 1 }
+                    Controls.Label {
+                        objectName: "runCleanUpBlobsHeader"
+                        text: i18n("Blobs")
+                        font.bold: true
+                        Layout.alignment: Qt.AlignRight
+                    }
+                    Controls.Label {
+                        objectName: "runCleanUpSizeHeader"
+                        text: Texts.label("size")
+                        font.bold: true
+                        Layout.alignment: Qt.AlignRight
+                    }
+
+                    // Three cells per row: label, blobs, size.
+                    Repeater {
+                        model: page.cleanUpRows.length * 3
+                        delegate: Controls.Label {
+                            required property int index
+                            readonly property var row: page.cleanUpRows[Math.floor(index / 3)]
+                            readonly property int column: index % 3
+                            objectName: "runCleanUpCell"
+                            text: column === 0 ? row.label : (column === 1 ? row.blobs : row.size)
+                            Layout.fillWidth: column === 0
+                            Layout.alignment: column === 0 ? Qt.AlignLeft : Qt.AlignRight
+                            elide: Text.ElideRight
+                        }
+                    }
                 }
 
                 Kirigami.InlineMessage {
@@ -336,43 +401,66 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing
 
-                RowLayout {
+                // The search field keeps a usable width: when the other controls leave it too
+                // little, it takes a row of its own above them.
+                GridLayout {
+                    id: logToolbar
+                    readonly property real searchMinimumWidth: Kirigami.Units.gridUnit * 12
+                    readonly property real controlsWidth: logFilterCombo.implicitWidth
+                        + copyLogButton.implicitWidth + openLogButton.implicitWidth + 3 * columnSpacing
+                    readonly property bool searchOnOwnRow: width < controlsWidth + searchMinimumWidth
                     Layout.fillWidth: true
-                    spacing: Kirigami.Units.smallSpacing
+                    columns: 4
+                    columnSpacing: Kirigami.Units.smallSpacing
+                    rowSpacing: Kirigami.Units.smallSpacing
 
                     Kirigami.SearchField {
                         id: logSearchField
                         objectName: "runLogSearchField"
                         Layout.fillWidth: true
+                        Layout.columnSpan: logToolbar.searchOnOwnRow ? 4 : 1
+                        Layout.minimumWidth: Math.min(logToolbar.searchMinimumWidth, logToolbar.width)
                         placeholderText: i18n("Filter log lines…")
                         Accessible.name: i18n("Filter log lines")
+                        // Ctrl+F reaches it through the window (WindowShortcuts.qml), which also gives its hint.
+                        focusSequences: []
+                        Controls.ToolTip.text: rootWindow.findShortcutText
+                        Controls.ToolTip.visible: text.length === 0 && (hovered || activeFocus)
                         onTextChanged: runLogsModel.setFilter(page.logLevelFilter(), text)
                     }
 
                     Controls.ComboBox {
                         id: logFilterCombo
                         objectName: "runLogFilterCombo"
-                        model: [i18n("All"), i18n("Warnings"), i18n("Errors")]
+                        model: [Texts.label("all"), i18n("Warnings only"), i18n("Errors only")]
                         Accessible.name: i18n("Filter log severity")
                         onActivated: runLogsModel.setFilter(page.logLevelFilter(), logSearchField.text)
                     }
 
                     Controls.Button {
+                        id: copyLogButton
                         icon.name: "edit-copy"
                         text: i18n("Copy Log")
                         Accessible.name: i18n("Copy Log")
                         onClicked: {
-                            appBackend.copyToClipboard(page.collectLogText());
+                            appBackend.copyToClipboard(runLogsModel.copyText());
                             rootWindow.showPassiveNotification(i18n("Log copied to clipboard"));
                         }
                     }
 
                     Controls.Button {
+                        id: openLogButton
                         icon.name: "document-open"
                         text: i18n("Open Log File")
                         enabled: appBackend.selected_run_log_path !== ""
                         Accessible.name: i18n("Open Log File")
                         onClicked: Qt.openUrlExternally("file://" + appBackend.selected_run_log_path)
+                    }
+
+                    // Takes the rest of the second row, so the search field above spans the page.
+                    Item {
+                        visible: logToolbar.searchOnOwnRow
+                        Layout.fillWidth: true
                     }
                 }
 
@@ -383,11 +471,28 @@ Kirigami.ScrollablePage {
                     text: i18n("No log available for this run")
                 }
 
+                // Width of the severity column: the longest severity word in bold.
+                TextMetrics {
+                    id: severityMetrics
+                    font.bold: true
+                    text: runLogsModel.longestSeverityText()
+                }
+
+                TextMetrics {
+                    id: timeMetrics
+                    font: Kirigami.Theme.fixedWidthFont
+                    text: "00:00:00"
+                }
+
                 KeyboardList {
                     id: runLogsListView
                     objectName: "runLogsListView"
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Kirigami.Units.gridUnit * 16
+                    // Fills the page below the toolbar, so the page itself does not scroll and
+                    // the bottom row is not hidden below its edge.
+                    Layout.preferredHeight: Math.max(Kirigami.Units.gridUnit * 4,
+                        page.flickable.height - page.topPadding - page.bottomPadding
+                            - detailStack.y - logToolbar.height - Kirigami.Units.smallSpacing)
                     visible: count > 0
                     keyNavigationEnabled: true
                     clip: true
@@ -399,12 +504,24 @@ Kirigami.ScrollablePage {
                         }
                     }
 
+                    // One row per message: time, severity (icon and word for warnings and
+                    // errors) and text.
                     delegate: Controls.ItemDelegate {
                         id: logRow
                         focusPolicy: Qt.ClickFocus
                         required property int index
                         required property string lineText
                         required property string level
+                        required property string timeText
+                        required property string severityText
+                        required property string rawLine
+                        required property string accessibleText
+
+                        readonly property color rowColor: logRow.highlighted
+                            ? Kirigami.Theme.highlightedTextColor
+                            : (logRow.level === "error"
+                                ? Kirigami.Theme.negativeTextColor
+                                : (logRow.level === "warning" ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor))
 
                         width: ListView.view.width
                         leftPadding: Kirigami.Units.smallSpacing
@@ -412,23 +529,63 @@ Kirigami.ScrollablePage {
                         topPadding: 2
                         bottomPadding: 2
                         highlighted: ListView.isCurrentItem && runLogsListView.activeFocus
-                        Accessible.name: lineText
+                        Accessible.name: accessibleText
                         onClicked: ListView.view.currentIndex = index
+
+                        // In expert mode the raw line of the log file shows as tooltip.
+                        Controls.ToolTip.visible: appBackend.expert_mode && rawLine !== lineText
+                            && (hovered || (ListView.isCurrentItem && runLogsListView.activeFocus))
+                        Controls.ToolTip.text: rawLine
+                        Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
 
                         FocusRing {
                             target: logRow
                             focused: (logRow.activeFocus || logRow.visualFocus || (logRow.ListView.isCurrentItem && runLogsListView.activeFocus))
                         }
 
-                        contentItem: Controls.Label {
-                            text: logRow.lineText
-                            font: Kirigami.Theme.fixedWidthFont
-                            wrapMode: Text.WrapAnywhere
-                            color: logRow.highlighted
-                                ? Kirigami.Theme.highlightedTextColor
-                                : (logRow.level === "error"
-                                    ? Kirigami.Theme.negativeTextColor
-                                    : (logRow.level === "warning" ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor))
+                        contentItem: RowLayout {
+                            spacing: Kirigami.Units.smallSpacing
+
+                            Controls.Label {
+                                objectName: "runLogTimeLabel"
+                                text: logRow.timeText
+                                font: Kirigami.Theme.fixedWidthFont
+                                color: logRow.rowColor
+                                horizontalAlignment: Text.AlignRight
+                                Layout.preferredWidth: Math.ceil(timeMetrics.advanceWidth)
+                                Layout.alignment: Qt.AlignTop
+                            }
+
+                            // Information rows keep the place of the icon empty, so the
+                            // columns line up.
+                            Kirigami.Icon {
+                                objectName: "runLogSeverityIcon"
+                                source: logRow.level === "error" ? "dialog-error"
+                                    : (logRow.level === "warning" ? "dialog-warning" : "")
+                                Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                                Layout.alignment: Qt.AlignTop
+                            }
+
+                            Controls.Label {
+                                objectName: "runLogSeverityLabel"
+                                text: logRow.severityText
+                                font.bold: logRow.level !== "info"
+                                color: logRow.rowColor
+                                Layout.preferredWidth: severityMetrics.advanceWidth + Kirigami.Units.smallSpacing
+                                Layout.alignment: Qt.AlignTop
+                            }
+
+                            Controls.Label {
+                                objectName: "runLogTextLabel"
+                                text: logRow.lineText
+                                // File names in a snapshot are not trusted: never read them as markup.
+                                textFormat: Text.PlainText
+                                font: Kirigami.Theme.fixedWidthFont
+                                wrapMode: Text.Wrap
+                                color: logRow.rowColor
+                                Layout.fillWidth: true
+                            }
                         }
                     }
                 }
@@ -474,6 +631,7 @@ Kirigami.ScrollablePage {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Controls.Label {
+                                    objectName: "runCommandMeta"
                                     text: modelData.meta || ""
                                     opacity: 0.75
                                     Layout.fillWidth: true

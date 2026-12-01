@@ -8,6 +8,7 @@ import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
 
 Kirigami.ScrollablePage {
+    id: page
     objectName: "backupSnapshotsPage"
     title: i18n("Snapshots · %1", backupName)
 
@@ -27,6 +28,20 @@ Kirigami.ScrollablePage {
         function onSnapshotsUpdated() {
             snapshotsModel.sync();
         }
+    }
+
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    header: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+    }
+
+    footer: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+        atBottom: true
     }
 
     actions: [

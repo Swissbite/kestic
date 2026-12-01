@@ -29,19 +29,33 @@ Kirigami.ScrollablePage {
     property var retentionPreviewData: null
     property string retentionPreviewError: ""
 
+    // The requests the page waits for (0: none); answers arrive through `daemonCallDone`.
+    property int dryRunStartRequest: 0
+    property int dryRunPollRequest: 0
+    property int retentionStartRequest: 0
+    property int retentionPollRequest: 0
+
     function startDryRunIfNeeded() {
         if (mode !== "dry_run") return;
         retentionPollTimer.stop();
         dryRunState = "running";
         dryRunResult = null;
         dryRunError = "";
-        previewId = appBackend.startBackupDryRun(backupId, excludesJson);
-        if (previewId === "") {
+        previewId = "";
+        dryRunStartRequest = appBackend.startBackupDryRun(backupId, excludesJson);
+        if (dryRunStartRequest === 0) {
+            dryRunStarted(false, "");
+        }
+    }
+
+    function dryRunStarted(ok, id) {
+        if (!ok || id === "") {
             dryRunState = "error";
             dryRunError = appBackend.dry_run_error || appBackend.last_action_error || i18n("Preview could not be started.");
-        } else {
-            pollTimer.start();
+            return;
         }
+        previewId = id;
+        pollTimer.start();
     }
 
     function startRetentionPreviewIfNeeded() {
@@ -50,12 +64,62 @@ Kirigami.ScrollablePage {
         retentionPreviewState = "running";
         retentionPreviewData = null;
         retentionPreviewError = "";
-        retentionPreviewId = appBackend.startRetentionPreview(backupId, retentionJson);
-        if (retentionPreviewId === "") {
+        retentionPreviewId = "";
+        retentionStartRequest = appBackend.startRetentionPreview(backupId, retentionJson);
+        if (retentionStartRequest === 0) {
+            retentionPreviewStarted(false, "");
+        }
+    }
+
+    function retentionPreviewStarted(ok, id) {
+        if (!ok || id === "") {
             retentionPreviewState = "error";
             retentionPreviewError = appBackend.retention_preview_error || appBackend.last_action_error || i18n("Preview could not be started.");
-        } else {
-            retentionPollTimer.start();
+            return;
+        }
+        retentionPreviewId = id;
+        retentionPollTimer.start();
+    }
+
+    // Cancels the dry run; one still starting is cancelled once the daemon has started it.
+    function cancelDryRun() {
+        if (previewId !== "") {
+            appBackend.cancelBackupDryRun(previewId);
+            return;
+        }
+        appBackend.forgetDaemonCall(dryRunStartRequest);
+        dryRunStartRequest = 0;
+        dryRunState = "cancelled";
+    }
+
+    function cancelRetentionPreview() {
+        if (retentionPreviewId !== "") {
+            appBackend.cancelRetentionPreview(retentionPreviewId);
+            return;
+        }
+        appBackend.forgetDaemonCall(retentionStartRequest);
+        retentionStartRequest = 0;
+        retentionPreviewState = "cancelled";
+    }
+
+    Connections {
+        target: appBackend
+        function onDaemonCallDone(request, ok, result) {
+            if (request === page.dryRunStartRequest) {
+                page.dryRunStartRequest = 0;
+                page.dryRunStarted(ok, result);
+            } else if (request === page.retentionStartRequest) {
+                page.retentionStartRequest = 0;
+                page.retentionPreviewStarted(ok, result);
+            } else if (request === page.dryRunPollRequest) {
+                page.dryRunPollRequest = 0;
+                page.handlePollAnswer(pollTimer, ok ? result : "",
+                                      appBackend.dry_run_error, page.applyDryRunAnswer);
+            } else if (request === page.retentionPollRequest) {
+                page.retentionPollRequest = 0;
+                page.handlePollAnswer(retentionPollTimer, ok ? result : "",
+                                      appBackend.retention_preview_error, page.applyRetentionAnswer);
+            }
         }
     }
 
@@ -67,6 +131,9 @@ Kirigami.ScrollablePage {
     Component.onDestruction: {
         pollTimer.stop();
         retentionPollTimer.stop();
+        // A preview still starting is cancelled once the daemon has started it.
+        appBackend.forgetDaemonCall(dryRunStartRequest);
+        appBackend.forgetDaemonCall(retentionStartRequest);
         if (mode === "dry_run" && dryRunState === "running" && previewId !== "") {
             appBackend.cancelBackupDryRun(previewId);
         }
@@ -108,6 +175,7 @@ Kirigami.ScrollablePage {
         if (error !== null) retentionPreviewError = error;
     }
 
+    // Asks for the status while no answer is on its way.
     Timer {
         id: pollTimer
         interval: 150
@@ -117,8 +185,9 @@ Kirigami.ScrollablePage {
                 stop();
                 return;
             }
-            page.handlePollAnswer(pollTimer, appBackend.pollBackupDryRun(page.previewId),
-                                  appBackend.dry_run_error, page.applyDryRunAnswer);
+            if (page.dryRunPollRequest === 0) {
+                page.dryRunPollRequest = appBackend.pollBackupDryRun(page.previewId);
+            }
         }
     }
 
@@ -131,9 +200,24 @@ Kirigami.ScrollablePage {
                 stop();
                 return;
             }
-            page.handlePollAnswer(retentionPollTimer, appBackend.pollRetentionPreview(page.retentionPreviewId),
-                                  appBackend.retention_preview_error, page.applyRetentionAnswer);
+            if (page.retentionPollRequest === 0) {
+                page.retentionPollRequest = appBackend.pollRetentionPreview(page.retentionPreviewId);
+            }
         }
+    }
+
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    header: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+    }
+
+    footer: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+        atBottom: true
     }
 
     actions: [
@@ -146,6 +230,16 @@ Kirigami.ScrollablePage {
             onTriggered: rootWindow.openShowCommandDialog(
                 page.dryRunResult.transparent_command,
                 i18n("Test Run Preview")
+            )
+        },
+        Kirigami.Action {
+            objectName: "showRetentionCommandAction"
+            icon.name: "utilities-terminal"
+            text: Texts.label("show_command")
+            visible: page.mode === "retention"
+            onTriggered: rootWindow.openShowCommandDialog(
+                appBackend.getRetentionCommandText(backupId, page.retentionJson),
+                i18n("Retention Preview")
             )
         },
         Kirigami.Action {
@@ -191,7 +285,7 @@ Kirigami.ScrollablePage {
                     icon.name: "process-stop"
                     text: Texts.label("cancel")
                     Accessible.name: i18n("Cancel backup preview")
-                    onClicked: appBackend.cancelBackupDryRun(page.previewId)
+                    onClicked: page.cancelDryRun()
                 }
             }
 
@@ -278,6 +372,35 @@ Kirigami.ScrollablePage {
                 }
 
                 Kirigami.Heading {
+                    objectName: "dryRunMountsHeading"
+                    level: 4
+                    visible: page.dryRunResult !== null && page.dryRunResult.mounts && page.dryRunResult.mounts.length > 0
+                    text: i18n("Mount points below the source")
+                }
+
+                Repeater {
+                    model: page.dryRunResult && page.dryRunResult.mounts ? page.dryRunResult.mounts : []
+                    delegate: RowLayout {
+                        required property var modelData
+                        objectName: "dryRunMountRow"
+                        Layout.fillWidth: true
+                        Controls.Label {
+                            text: modelData.mount_point
+                            font: Kirigami.Theme.fixedWidthFont
+                            elide: Text.ElideMiddle
+                            Layout.fillWidth: true
+                        }
+                        Controls.Label {
+                            objectName: "dryRunMountState"
+                            text: modelData.will_be_backed_up
+                                ? i18n("Will be backed up")
+                                : i18n("Not backed up (only this file system)")
+                            opacity: 0.8
+                        }
+                    }
+                }
+
+                Kirigami.Heading {
                     level: 4
                     visible: page.dryRunResult !== null && page.dryRunResult.files && page.dryRunResult.files.length > 0
                     text: i18n("Files (%1)", page.dryRunResult && page.dryRunResult.files ? page.dryRunResult.files.length : 0)
@@ -333,7 +456,7 @@ Kirigami.ScrollablePage {
                     icon.name: "process-stop"
                     text: Texts.label("cancel")
                     Accessible.name: i18n("Cancel retention preview")
-                    onClicked: appBackend.cancelRetentionPreview(page.retentionPreviewId)
+                    onClicked: page.cancelRetentionPreview()
                 }
             }
 
@@ -362,6 +485,21 @@ Kirigami.ScrollablePage {
                     ? Kirigami.MessageType.Warning
                     : Kirigami.MessageType.Information
                 text: page.retentionPreviewData ? page.retentionPreviewData.summary : ""
+            }
+
+            // The same timeline as on the retention page, from the destination's snapshots:
+            // what stays, what goes (dashed) and why.
+            RetentionTimeline {
+                id: retentionPreviewTimeline
+                objectName: "retentionPreviewTimeline"
+                Layout.fillWidth: true
+                readonly property var rows: page.retentionPreviewState === "done"
+                    && page.retentionPreviewData && page.retentionPreviewData.snapshots
+                    ? page.retentionPreviewData.snapshots : []
+                visible: rows.length > 0
+                timeline: rows.length > 0
+                    ? page.rootWindow.parseJsonOr(page.appBackend.retentionTimelinePreview(JSON.stringify(rows), page.retentionJson), ({}))
+                    : ({})
             }
 
             Kirigami.PlaceholderMessage {

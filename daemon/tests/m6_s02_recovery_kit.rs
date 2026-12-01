@@ -12,8 +12,9 @@ mod common;
 use common::m3::{
     M3DaemonOpts, add_local_destination, assert_dbus_error_name, restic_variants, spawn_m3_daemon,
 };
-use common::{load_config, run_isolated_test};
+use common::run_isolated_test;
 use kestic_core::key_list::KeyList;
+use kestic_test_support::config::load_config;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;

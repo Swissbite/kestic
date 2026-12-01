@@ -12,11 +12,12 @@ use super::snapshot_query::{
     QueryFailure, QueryList, QueryListModel, QueryListView, count_text, format_count, to_i32,
     too_large_text,
 };
-use crate::state_cache::{
-    dbus_error_text, format_bytes, i18n, i18np, make_client, shared_state, tr,
-};
+use crate::backend::{Lane, call_daemon_on, send_to_daemon};
+use crate::i18n::{daemon_unavailable_text, dbus_error_text, i18n, i18np, tr};
+use crate::state_cache::shared_state;
+use crate::summary_texts::format_bytes;
 use crate::ui_texts::GuiText;
-use cxx_qt::CxxQtType;
+use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
 use kestic_core::model::RunStatus;
 use kestic_core::mount::current_home_dir;
@@ -96,6 +97,8 @@ pub struct RestorePreviewModelRust {
     choice: Choice,
     result: Option<RestorePreviewResultDto>,
     run_id: Option<String>,
+    /// A check of the run was asked for and has not arrived yet.
+    run_polling: bool,
 }
 
 /// The overwrite mode at `index` of the dialog's list, which lists the modes in the order of
@@ -136,13 +139,13 @@ pub(crate) fn title_text(selected: usize) -> String {
 
 /// Why the selection is too large for one restore, and which folder can be restored instead.
 pub(crate) fn too_many_text(folder: &str) -> String {
-    i18n("Too many entries are selected for one restore. Restore their folder '%1' instead.")
+    i18n("Too many entries are selected for one restore. Restore their folder ‘%1’ instead.")
         .subs(&[folder])
 }
 
 /// Why a selected name cannot be restored on its own, and which folder can.
 pub(crate) fn unmatchable_text(path: &str, folder: &str) -> String {
-    i18n("'%1' cannot be restored on its own: its name contains characters that are not valid UTF-8. Restore its folder '%2' instead.")
+    i18n("‘%1’ cannot be restored on its own: its name contains characters that are not valid UTF-8. Restore its folder ‘%2’ instead.")
         .subs(&[path, folder])
 }
 
@@ -231,7 +234,7 @@ pub(crate) fn restore_progress_text(progress: &str, speed_bps: u64) -> String {
     if speed_bps == 0 {
         return progress.to_string();
     }
-    let speed = i18n("%1/s").subs(&[&format_bytes(speed_bps)]).to_string();
+    let speed = i18n("%1/s").subs(&[&format_bytes(speed_bps)]);
     GuiText::TwoParts.with_args(&[progress, &speed])
 }
 
@@ -247,8 +250,37 @@ pub(crate) fn run_state_of(status: RunStatus) -> &'static str {
     }
 }
 
-/// The line shown when a restore run ended.
-pub(crate) fn run_end_text(detail: &RunDetailDto) -> String {
+/// The longest folder the end message of a restore shows in full, in characters.
+const DONE_FOLDER_MAX_CHARS: usize = 60;
+
+/// `text` shortened in the middle to at most `max` characters, so the start and the end of a
+/// path both stay visible.
+pub(crate) fn elide_middle(text: &str, max: usize) -> String {
+    let count = text.chars().count();
+    if count <= max || max < 2 {
+        return text.to_string();
+    }
+    let kept = max - 1;
+    let head = kept / 2;
+    let tail = kept - head;
+    let start: String = text.chars().take(head).collect();
+    let end: String = text.chars().skip(count - tail).collect();
+    format!("{start}…{end}")
+}
+
+/// The end message of a successful restore: how many files, and the folder they went to.
+pub(crate) fn restored_text(files: u64, folder: &str) -> String {
+    let folder = elide_middle(&tilde(folder), DONE_FOLDER_MAX_CHARS);
+    i18np(
+        "%1 file restored to %2",
+        "%1 files restored to %2",
+        files,
+        &[&folder],
+    )
+}
+
+/// The line shown when a restore run into `folder` ended.
+pub(crate) fn run_end_text(detail: &RunDetailDto, folder: &str) -> String {
     match detail.run.status {
         RunStatus::Ok => {
             let files = detail
@@ -256,7 +288,7 @@ pub(crate) fn run_end_text(detail: &RunDetailDto) -> String {
                 .restore
                 .as_ref()
                 .map_or(0, |r| r.files_new + r.files_overwritten);
-            i18np("%1 file restored", "%1 files restored", files, &[])
+            restored_text(files, folder)
         }
         RunStatus::Warning => tr(&nothing_restored_message()),
         RunStatus::Cancelled => i18n("Restore cancelled").to_string(),
@@ -594,39 +626,68 @@ impl qobject::RestorePreviewModel {
             overwrite: mode_of(self.overwrite),
             preview_id: self.list.run.id().map(str::to_string),
         };
-        let started = make_client().and_then(|client| {
-            client
-                .start_restore(&request)
-                .map_err(|e| dbus_error_text(&e))
-        });
-        match started {
-            Ok(run_id) => {
-                // One run per preview: a second click must not start another restore.
-                self.as_mut().set_can_restore(false);
-                self.as_mut().rust_mut().run_id = Some(run_id);
-                self.as_mut()
-                    .set_run_target(QString::from(&result.target.check.detail));
-                self.as_mut()
-                    .set_run_text(QString::from(&i18n("Restoring files…").to_string()));
-                self.as_mut().set_run_state(QString::from("running"));
-            }
-            Err(text) => {
-                self.as_mut().set_run_text(QString::from(&text));
-                self.as_mut().set_run_state(QString::from("error"));
-            }
-        }
+        // One run per preview: a second click must not start another restore.
+        self.as_mut().set_can_restore(false);
+        let target = result.target.check.detail;
+        call_daemon_on(
+            &self.qt_thread(),
+            Lane::slow("restore"),
+            move |client| {
+                client
+                    .start_restore(&request)
+                    .map_err(|e| dbus_error_text(&e))
+            },
+            |_| false,
+            move |mut model: Pin<&mut Self>, started| match started
+                .unwrap_or_else(|_| Err(daemon_unavailable_text()))
+            {
+                Ok(run_id) => {
+                    model.as_mut().rust_mut().run_id = Some(run_id);
+                    model.as_mut().set_run_target(QString::from(&target));
+                    model
+                        .as_mut()
+                        .set_run_text(QString::from(&i18n("Restoring files…").to_string()));
+                    model.as_mut().set_run_state(QString::from("running"));
+                }
+                Err(text) => {
+                    model.as_mut().set_run_text(QString::from(&text));
+                    model.as_mut().set_run_state(QString::from("error"));
+                }
+            },
+        );
     }
 
-    /// Checks the running restore (called by a timer while `run_state` is `running`).
+    /// Checks the running restore (called by a timer while `run_state` is `running`), unless
+    /// the answer to the last check is still on its way.
     pub fn poll_run(mut self: Pin<&mut Self>) {
         let Some(run_id) = self.run_id.clone() else {
             return;
         };
-        let Ok(detail) =
-            make_client().and_then(|c| c.get_run_detail(&run_id).map_err(|e| dbus_error_text(&e)))
-        else {
+        if self.run_polling {
             return;
-        };
+        }
+        self.as_mut().rust_mut().run_polling = true;
+        call_daemon_on(
+            &self.qt_thread(),
+            Lane::Alone,
+            move |client| client.get_run_detail(&run_id),
+            |_| false,
+            |mut model: Pin<&mut Self>, detail| {
+                model.as_mut().rust_mut().run_polling = false;
+                if let Ok(Ok(detail)) = detail {
+                    model.show_run(&detail);
+                }
+            },
+        );
+    }
+
+    /// Shows the state of the restore as `detail` has it.
+    fn show_run(mut self: Pin<&mut Self>, detail: &RunDetailDto) {
+        // A dismissed restore shows nothing any more.
+        if self.run_id.as_deref() != Some(detail.run.id.as_str()) {
+            return;
+        }
+        let run_id = detail.run.id.as_str().to_string();
         let state = match detail.run.status {
             RunStatus::Pending => {
                 let waiting = tr(&kestic_i18n::codes::PendingReasonCode::Queue.waiting_message(""));
@@ -648,16 +709,18 @@ impl qobject::RestorePreviewModel {
             }
             status => run_state_of(status),
         };
-        self.as_mut()
-            .set_run_text(QString::from(&run_end_text(&detail)));
+        let text = run_end_text(detail, &self.run_target.to_string());
+        self.as_mut().set_run_text(QString::from(&text));
         self.as_mut().set_run_state(QString::from(state));
     }
 
     /// Cancels the running restore; files written so far stay.
     pub fn cancel_run(self: Pin<&mut Self>) {
-        if let (Some(run_id), Ok(client)) = (self.run_id.as_deref(), make_client()) {
-            // A run that ended meanwhile needs no cancel.
-            let _ = client.cancel_run(run_id);
+        if let Some(run_id) = self.run_id.clone() {
+            send_to_daemon(Lane::Alone, move |client| {
+                // A run that ended meanwhile needs no cancel.
+                let _ = client.cancel_run(&run_id);
+            });
         }
     }
 
@@ -871,21 +934,66 @@ mod tests {
     #[test]
     fn ended_restore_never_names_a_backup() {
         assert_eq!(
-            run_end_text(&ended_run(
-                RunStatus::Interrupted,
-                Some("Interrupted by system sleep")
-            )),
+            run_end_text(
+                &ended_run(RunStatus::Interrupted, Some("Interrupted by system sleep")),
+                "/media/disk"
+            ),
             "Interrupted by system sleep"
         );
         assert_eq!(
-            run_end_text(&ended_run(RunStatus::Interrupted, None)),
+            run_end_text(&ended_run(RunStatus::Interrupted, None), "/media/disk"),
             "Interrupted",
             "ended at daemon start: no cause is named"
         );
         assert_eq!(
-            run_end_text(&ended_run(RunStatus::Error, Some("restic failed"))),
+            run_end_text(
+                &ended_run(RunStatus::Error, Some("restic failed")),
+                "/media/disk"
+            ),
             "Restore failed"
         );
+    }
+
+    /// AC-M6-44-1: the end message of a successful restore (a) names the number of files, in
+    /// singular and plural, and the folder, and (b) shortens a long
+    /// folder in the middle, so its start and its end stay visible.
+    #[test]
+    fn ac_m6_44_1_restored_message_names_the_folder() {
+        assert_eq!(
+            restored_text(1, "/media/disk/Restored"),
+            "1 file restored to /media/disk/Restored",
+            "(a) singular"
+        );
+        assert_eq!(
+            restored_text(120, "/media/disk/Restored"),
+            "120 files restored to /media/disk/Restored",
+            "(a) plural"
+        );
+        let start = "/media/disk/Restored/";
+        let end = "/Home 2026-11-15 12-00";
+        let long = format!("{start}{}{end}", "deep/".repeat(20));
+        let text = restored_text(1, &long);
+        let folder = text
+            .strip_prefix("1 file restored to ")
+            .expect("(b) the message keeps its words");
+        assert_eq!(
+            folder.chars().count(),
+            DONE_FOLDER_MAX_CHARS,
+            "(b) the folder is shortened: {folder}"
+        );
+        assert!(folder.starts_with(start), "(b) the start stays: {folder}");
+        assert!(folder.ends_with(end), "(b) the end stays: {folder}");
+        assert!(folder.contains('…'), "(b) marked in the middle: {folder}");
+    }
+
+    /// AC-M6-44-1 (b): a short text stays as it is; a long one keeps its first and last
+    /// characters around «…».
+    #[test]
+    fn ac_m6_44_1_elide_middle_keeps_both_ends() {
+        assert_eq!(elide_middle("short", 10), "short");
+        assert_eq!(elide_middle("abcdefghij", 10), "abcdefghij");
+        assert_eq!(elide_middle("abcdefghijk", 6), "ab…ijk");
+        assert_eq!(elide_middle("äöüäöüäöü", 5), "äö…öü");
     }
 
     /// AC-M4-05-30 (banner part): the line of a running restore names (a) no speed before one

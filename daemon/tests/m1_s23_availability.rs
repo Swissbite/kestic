@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::m3::{connect_rest_repo, wait_until_within};
+use common::m3::connect_rest_repo;
 use common::{
     fetch_dbusmenu_items, restic_test_binaries, run_isolated_test, sandbox_run_config,
     start_fake_notifications, start_fake_sni_watcher, wait_for_file, wait_for_sni_service,
@@ -14,6 +14,7 @@ use kestic_core::model::{Backup, Destination, DestinationKind, ResticProvider, S
 use kestic_daemon::service::{DaemonCore, DaemonRunConfig, run_daemon};
 use kestic_i18n::codes::BlockedReason;
 use kestic_test_support::tools::RestServerGuard;
+use kestic_test_support::wait::wait_until_within;
 use std::fs;
 use std::sync::Arc;
 use std::thread;
@@ -138,7 +139,7 @@ fn ac_m1_23_1_23_2_23_3_23_4_dbus_and_tray_availability_updates_with_rest_server
                 ..sandbox_run_config(root)
             };
 
-            let handle = thread::spawn(move || run_daemon(run_cfg));
+            let handle = thread::spawn(move || run_daemon(&run_cfg));
             wait_for_file(&ready_file, common::DAEMON_READY_TIMEOUT);
             let sni_svc = wait_for_sni_service(&watcher_conn, Duration::from_secs(5));
 
@@ -159,8 +160,8 @@ fn ac_m1_23_1_23_2_23_3_23_4_dbus_and_tray_availability_updates_with_rest_server
             .expect("dest");
             connect_rest_repo(&client, &restic_bin, &server, &dest);
 
-            let backup = Backup::new("REST Backup", Source::folder(&src_dir), dest.id.clone())
-                .expect("backup");
+            let backup =
+                Backup::new("REST Backup", Source::folder(&src_dir), dest.id).expect("backup");
             let backup_id = client.add_backup(&backup).expect("AddBackup");
 
             // Initially reachable & enabled in tray menu.

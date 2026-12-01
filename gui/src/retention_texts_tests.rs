@@ -37,10 +37,10 @@ fn ac_m2_06_2_forget_reasons_are_translated() {
     );
     assert_eq!(
         forget_reason_text("monthly within 1y"),
-        "monthly within 1y",
+        "monthly within 1 year",
         "(c)"
     );
-    assert_eq!(forget_reason_text("within 3d"), "all within 3d", "(d)");
+    assert_eq!(forget_reason_text("within 3d"), "all within 3 days", "(d)");
     assert_eq!(
         forget_reason_text("oldest yearly snapshot"),
         "yearly snapshot (oldest)",
@@ -126,4 +126,45 @@ fn ac_m2_06_2_retention_preview_times_with_offsets_and_unreadable_times() {
         "same moment, other offset"
     );
     assert_eq!(view.snapshots[2].time_text, "garbage", "unreadable time");
+}
+
+/// #322: a restic duration is written in words with the plural of each unit: (a) every unit
+/// `y`, `m`, `d`, `h` in the singular and (b) in the plural, (c) combinations in the order
+/// years, months, days, hours, (d) the same unit twice is not a restic duration, (e) a rule text and (f) the
+/// sentence of a reason use the words; (g) other text stays as it is.
+#[test]
+fn m6_322_durations_are_written_in_words() {
+    assert_eq!(duration_words("1y"), "1 year", "(a) y");
+    assert_eq!(duration_words("1m"), "1 month", "(a) m");
+    assert_eq!(duration_words("1d"), "1 day", "(a) d");
+    assert_eq!(duration_words("1h"), "1 hour", "(a) h");
+    assert_eq!(duration_words("2y"), "2 years", "(b) y");
+    assert_eq!(duration_words("6m"), "6 months", "(b) m");
+    assert_eq!(duration_words("14d"), "14 days", "(b) d");
+    assert_eq!(duration_words("48h"), "48 hours", "(b) h");
+    assert_eq!(duration_words("2y6m"), "2 years 6 months", "(c) y m");
+    assert_eq!(
+        duration_words("1y2m3d4h"),
+        "1 year 2 months 3 days 4 hours",
+        "(c) all"
+    );
+    assert_eq!(duration_words("1d1y"), "1 year 1 day", "(c) order");
+    assert_eq!(
+        duration_words("1d2d"),
+        "1d2d",
+        "(d) a unit twice stays as it is"
+    );
+    assert_eq!(
+        within_text(Some(RetentionPeriod::Daily), "14d"),
+        "daily within 14 days",
+        "(e)"
+    );
+    assert_eq!(
+        forget_reason_text("within 1y6m"),
+        "all within 1 year 6 months",
+        "(f)"
+    );
+    assert_eq!(duration_words("soon"), "soon", "(g) text");
+    assert_eq!(duration_words("14"), "14", "(g) no unit");
+    assert_eq!(duration_words("0d"), "0d", "(g) zero");
 }

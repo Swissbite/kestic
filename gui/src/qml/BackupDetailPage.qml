@@ -16,6 +16,12 @@ Kirigami.ScrollablePage {
     required property var appBackend
     required property string backupId
 
+    // The page opens with the focus on «Back Up Now» (or what replaces it).
+    readonly property var defaultFocusAction: detailBackupNowAction
+    // The status of the backup, read out at the control that has the focus when the page opens.
+    readonly property string focusDescription: currentData
+        ? (currentData.statusText + (currentData.lastRunSummary !== "" ? " · " + currentData.lastRunSummary : ""))
+        : ""
     // Shortcut of «Back Up Now» for the backup shown here.
     readonly property string backUpNowShortcut: "Ctrl+Shift+B"
     property var currentData: null
@@ -42,6 +48,20 @@ Kirigami.ScrollablePage {
     }
 
     Component.onCompleted: refreshFromModel()
+
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    header: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+    }
+
+    footer: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+        atBottom: true
+    }
 
     actions: [
         Kirigami.Action {
@@ -86,7 +106,13 @@ Kirigami.ScrollablePage {
             text: currentData && currentData.isPaused ? Texts.label("resume") : i18n("Pause…")
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
             tooltip: currentData && currentData.isPaused ? currentData.pausedLine : i18n("Temporarily pause this backup's schedule")
-            onTriggered: currentData && currentData.isPaused ? appBackend.resumeBackup(backupId) : backupPauseMenu.popup()
+            onTriggered: function(source) {
+                if (currentData && currentData.isPaused) {
+                    appBackend.resumeBackup(backupId);
+                } else {
+                    rootWindow.popupMenuAt(backupPauseMenu, source);
+                }
+            }
         },
         Kirigami.Action {
             objectName: "backupDetailBackUpAnywayAction"
@@ -101,7 +127,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             objectName: "backupDetailPreviewAction"
             icon.name: "document-preview"
-            text: i18n("Preview: What Would Be Backed Up?")
+            text: Texts.label("preview_what_would_be_backed_up")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: if (currentData) rootWindow.openBackupDryRunPreviewPage(backupId, "")
@@ -235,7 +261,7 @@ Kirigami.ScrollablePage {
                 type: Kirigami.MessageType.Warning
                 visible: page.lintWarnings.length > 0
                 text: page.lintWarnings.length > 0
-                    ? i18n("Exclude rule warning on line %1: '%2' has no effect with '%3'.",
+                    ? i18n("Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’.",
                            page.lintWarnings[0].line_number,
                            page.lintWarnings[0].rule,
                            page.lintWarnings[0].parent_rule)
@@ -258,41 +284,39 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
 
-            Item {
+            RowLayout {
+                id: detailStatusRow
                 Layout.fillWidth: true
-                implicitHeight: detailStatusRow.implicitHeight
+                spacing: Kirigami.Units.smallSpacing
 
-                RowLayout {
-                    id: detailStatusRow
-                    anchors.fill: parent
-                    spacing: Kirigami.Units.smallSpacing
-
-                    Kirigami.Icon {
-                        source: currentData ? currentData.statusIcon : "state-information"
-                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                    }
-
-                    Controls.Label {
-                        objectName: "backupDetailStatusLine"
-                        text: currentData ? (currentData.statusText + (currentData.lastRunSummary !== "" ? " · " + currentData.lastRunSummary : "")) : ""
-                        color: Kirigami.Theme.textColor
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
+                Kirigami.Icon {
+                    source: currentData ? currentData.statusIcon : "state-information"
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 }
 
-                MouseArea {
-                    id: detailStatusHoverArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    acceptedButtons: Qt.NoButton
+                Controls.Label {
+                    objectName: "backupDetailStatusLine"
+                    text: page.focusDescription
+                    color: Kirigami.Theme.textColor
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
                 }
+            }
 
-                Controls.ToolTip.visible: detailStatusHoverArea.containsMouse
-                    && currentData !== null
-                    && currentData.pendingReasonsTooltip !== ""
-                Controls.ToolTip.text: currentData ? currentData.pendingReasonsTooltip : ""
+            // The further reasons why the backup waits, below the first one in the status line.
+            Controls.Label {
+                objectName: "backupDetailMorePendingReasonsLabel"
+                readonly property string reasons: currentData
+                    ? currentData.pendingReasonsText.split("\n")
+                        .filter(function(line) { return line !== "" && line !== currentData.statusText; })
+                        .join("\n")
+                    : ""
+                visible: currentData !== null && !currentData.isRunning && reasons !== ""
+                text: reasons
+                opacity: 0.8
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
             }
 
             Controls.Label {
@@ -315,50 +339,14 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
             }
 
-            RowLayout {
+            Controls.Label {
+                id: backupDetailUnavailableReason
+                objectName: "backupDetailUnavailableReason"
+                visible: currentData !== null && !currentData.isRunning && !currentData.available && currentData.availabilityReason !== ""
+                text: currentData ? currentData.availabilityReason : ""
+                opacity: 0.85
+                wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                spacing: Kirigami.Units.smallSpacing
-
-                Controls.Button {
-                    objectName: "backupDetailBackUpNowButton"
-                    visible: !(currentData !== null && !currentData.isRunning && currentData.hasError && currentData.errorAction === "update_stored_password")
-                    icon.name: currentData && currentData.isRunning ? "process-stop" : "media-playback-start"
-                    text: currentData && currentData.isRunning ? Texts.label("cancel") : Texts.label("back_up_now")
-                    enabled: currentData !== null && (currentData.isRunning || (currentData.available && appBackend.blocking_kind === ""))
-                    Accessible.name: text
-                    Controls.ToolTip.visible: hovered && !enabled
-                    Controls.ToolTip.text: currentData && !currentData.available
-                        ? currentData.availabilityReason
-                        : appBackend.blocking_message
-                    onClicked: {
-                        if (!currentData) return;
-                        if (currentData.isRunning) {
-                            appBackend.cancelRun(currentData.activeRunId);
-                        } else {
-                            appBackend.startBackup(backupId);
-                        }
-                    }
-                }
-
-                Controls.Button {
-                    objectName: "backupDetailUpdatePasswordButton"
-                    visible: currentData !== null && !currentData.isRunning && currentData.hasError && currentData.errorAction === "update_stored_password"
-                    icon.name: "dialog-password"
-                    text: appBackend.recoveryActionLabel("update_stored_password")
-                    enabled: appBackend.blocking_kind === ""
-                    Accessible.name: text
-                    onClicked: if (currentData) rootWindow.openUpdatePasswordDialog(currentData.destinationId, currentData.destinationName)
-                }
-
-                Controls.Label {
-                    id: backupDetailUnavailableReason
-                    objectName: "backupDetailUnavailableReason"
-                    visible: currentData !== null && !currentData.isRunning && !currentData.available && currentData.availabilityReason !== ""
-                    text: currentData ? currentData.availabilityReason : ""
-                    opacity: 0.85
-                    wrapMode: Text.WordWrap
-                    Layout.fillWidth: true
-                }
             }
         }
 
@@ -370,7 +358,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: showSnapshotsButton
             objectName: "showSnapshotsButton"
-            accessibleName: i18n("Show all snapshots")
+            effect: i18n("Show all snapshots")
             iconSource: "view-list-details"
             labelText: i18n("Show all snapshots")
             onClicked: {
@@ -387,7 +375,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: editSourceRow
             objectName: "editSourceRow"
-            accessibleName: i18n("Edit source folder")
+            effect: i18n("Edit source folder")
             iconSource: currentData && currentData.sourceKind === "drive" ? "drive-harddisk" : "folder"
             labelText: currentData
                 ? i18n("Source: %1 (%2)", currentData.sourcePath, currentData.sourceKindLabel)
@@ -401,7 +389,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: editExcludesRow
             objectName: "editExcludesRow"
-            accessibleName: i18n("Edit exclude rules")
+            effect: i18n("Edit exclude rules")
             iconSource: "filter-symbolic"
             labelText: currentData
                 ? i18n("Exclude rules: %1", currentData.excludeSummary)
@@ -415,7 +403,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: editRetentionRow
             objectName: "editRetentionRow"
-            accessibleName: i18n("Edit retention")
+            effect: i18n("Edit retention")
             iconSource: "chronometer"
             labelText: currentData
                 ? i18n("Retention: %1", currentData.retentionSummary)
@@ -429,7 +417,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: editScheduleRow
             objectName: "editScheduleRow"
-            accessibleName: i18n("Edit schedule")
+            effect: i18n("Edit schedule")
             iconSource: "view-calendar"
             labelText: currentData
                 ? i18n("Schedule: %1", currentData.scheduleSummary)
@@ -443,7 +431,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: editConditionsRow
             objectName: "editConditionsRow"
-            accessibleName: i18n("Edit run conditions")
+            effect: i18n("Edit run conditions")
             iconSource: "preferences-system-power"
             labelText: currentData
                 ? i18n("Run conditions: %1", currentData.conditionsSummary)
@@ -457,7 +445,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: editDestinationRow
             objectName: "editDestinationRow"
-            accessibleName: i18n("Assign destination")
+            effect: i18n("Assign destination")
             iconSource: "network-server"
             labelText: i18n("Destination: %1", currentData ? currentData.destinationName : "")
             onClicked: {
@@ -469,7 +457,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: viewFullConfigRow
             objectName: "viewFullConfigRow"
-            accessibleName: i18n("View full configuration")
+            effect: i18n("View full configuration")
             iconSource: "document-properties"
             labelText: i18n("View full configuration")
             onClicked: {

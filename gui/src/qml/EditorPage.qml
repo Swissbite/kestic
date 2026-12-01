@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
+import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
 
 // Base of the editor pages with unsaved changes: reports `dirty` to the backend, asks
 // «Save changes?» before leaving and closes the open dialogs one by one on Escape. A page
@@ -23,11 +25,16 @@ Kirigami.ScrollablePage {
     property string unsavedSubtitle: ""
     // Dialogs of the page that Escape closes before the «Save changes?» prompt.
     property var extraDialogs: []
+    // The revision of the backup or destination from the page's opening (not bound to the
+    // state: a change made elsewhere must not slip into it); the save sends it.
+    property string revision: ""
+    // «backup» or «destination»: what the message after a refused save names.
+    property string revisionOf: "backup"
+    // The last save was refused because the backup or destination changed meanwhile.
+    property bool changedElsewhere: false
 
     signal unsavedSaveRequested()
     signal unsavedDiscardRequested()
-
-    onDirtyChanged: appBackend.has_unsaved_changes = dirty
 
     onBackRequested: function(event) {
         if (dirty) {
@@ -43,6 +50,48 @@ Kirigami.ScrollablePage {
         } else {
             rootWindow.popSubPage();
         }
+    }
+
+    // Takes the answer of a save: the new revision, or after a `Conflict` the current state
+    // through `reload` (which also takes the current revision) with a message.
+    function afterSave(ok, answer, reload) {
+        if (ok) {
+            revision = answer;
+            changedElsewhere = false;
+        } else if (answer === "conflict") {
+            reload();
+            changedElsewhere = true;
+        }
+    }
+
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    header: ColumnLayout {
+        spacing: 0
+
+        PageActionsBar {
+            Layout.fillWidth: true
+            ownerPage: editor
+            narrow: editor.rootWindow.narrowMode
+        }
+
+        Kirigami.InlineMessage {
+            objectName: "editorChangedElsewhereMessage"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            position: Kirigami.InlineMessage.Position.Header
+            visible: editor.changedElsewhere
+            text: editor.revisionOf === "destination"
+                ? i18n("This destination was changed elsewhere in the meantime. The current version is loaded; your change was not saved.")
+                : i18n("This backup was changed elsewhere in the meantime. The current version is loaded; your change was not saved.")
+        }
+    }
+
+    footer: PageActionsBar {
+        ownerPage: editor
+        narrow: editor.rootWindow.narrowMode
+        atBottom: true
     }
 
     // Saves for the navigation guard; `done(ok)` runs with true once the page is clean. A page
@@ -67,9 +116,6 @@ Kirigami.ScrollablePage {
         objectName: editor.unsavedObjectName
         subtitle: editor.unsavedSubtitle
         onSaveRequested: editor.unsavedSaveRequested()
-        onDiscardRequested: {
-            editor.appBackend.has_unsaved_changes = false;
-            editor.unsavedDiscardRequested();
-        }
+        onDiscardRequested: editor.unsavedDiscardRequested()
     }
 }

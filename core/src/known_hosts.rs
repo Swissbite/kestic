@@ -97,8 +97,20 @@ pub enum HostKeyError {
     /// The program got no answer in time (a server that stops answering).
     #[error("{program} got no answer within {secs} s")]
     NoAnswer { program: String, secs: u64 },
+    /// `ssh -G` did not end in time: a command of the ssh configuration (`Match exec`) hangs.
+    #[error("ssh did not finish reading its configuration within {secs} s")]
+    ConfigNoAnswer { secs: u64 },
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+}
+
+impl HostKeyError {
+    /// Whether a program got no answer in time: from the server, or from a command of the ssh
+    /// configuration that may wait for the network. Before a run both count as an unreachable
+    /// server, not as a host key problem.
+    pub fn is_no_answer(&self) -> bool {
+        matches!(self, Self::NoAnswer { .. } | Self::ConfigNoAnswer { .. })
+    }
 }
 
 /// One `known_hosts` entry for a server: its marker (`@revoked`, if any), type and key.
@@ -164,7 +176,10 @@ fn resolve_target_within(
         "--".to_string(),
         host.clone(),
     ]);
-    let out = run_tool_within("ssh", &args, None, limit)?;
+    let out = run_tool_within("ssh", &args, None, limit).map_err(|err| match err {
+        HostKeyError::NoAnswer { secs, .. } => HostKeyError::ConfigNoAnswer { secs },
+        other => other,
+    })?;
     if !out.status.success() {
         return Err(HostKeyError::Tool {
             program: "ssh -G".to_string(),
@@ -940,6 +955,7 @@ mod tests {
     #[test]
     fn m5_01_name_resolution_stays_within_the_time_limit() {
         fn hanging(_: &str, _: u16) -> Vec<std::net::IpAddr> {
+            // quiet window: a resolver that does not answer within the limit
             std::thread::sleep(Duration::from_secs(30));
             Vec::new()
         }
@@ -985,7 +1001,7 @@ mod tests {
         let elapsed = started.elapsed();
         crate::sftp::set_test_ssh_config(None);
         assert!(
-            matches!(checked, Err(HostKeyError::NoAnswer { .. })),
+            matches!(checked, Err(HostKeyError::ConfigNoAnswer { .. })),
             "{checked:?}"
         );
         assert!(elapsed < Duration::from_secs(3), "waited {elapsed:?}");
@@ -1010,19 +1026,24 @@ mod tests {
         let elapsed = started.elapsed();
         crate::sftp::set_test_ssh_config(None);
         assert!(
-            matches!(checked, Err(HostKeyError::NoAnswer { .. })),
+            matches!(checked, Err(HostKeyError::ConfigNoAnswer { .. })),
             "{checked:?}"
         );
         assert!(elapsed < Duration::from_secs(3), "waited {elapsed:?}");
-        // The command of the configuration ended with ssh.
-        std::thread::sleep(Duration::from_millis(300));
-        let left: Vec<String> = fs::read_dir("/proc")
-            .expect("/proc")
-            .filter_map(|entry| fs::read(entry.ok()?.path().join("cmdline")).ok())
-            .map(|cmdline| String::from_utf8_lossy(&cmdline).replace('\0', " "))
-            .filter(|cmdline| cmdline.contains(&marker))
-            .collect();
-        assert!(left.is_empty(), "left running: {left:?}");
+        // The command of the configuration ends with ssh.
+        kestic_test_support::wait::wait_for_value(
+            Duration::from_secs(5),
+            "no command of the configuration left running",
+            || {
+                fs::read_dir("/proc")
+                    .expect("/proc")
+                    .filter_map(|entry| fs::read(entry.ok()?.path().join("cmdline")).ok())
+                    .map(|cmdline| String::from_utf8_lossy(&cmdline).replace('\0', " "))
+                    .filter(|cmdline| cmdline.contains(&marker))
+                    .collect::<Vec<String>>()
+            },
+            Vec::is_empty,
+        );
     }
 
     #[test]

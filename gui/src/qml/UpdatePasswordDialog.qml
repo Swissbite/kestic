@@ -40,20 +40,21 @@ Kirigami.Dialog {
     }
 
     customFooterActions: [
-        Kirigami.Action {
+        DialogAction {
             icon.name: "dialog-ok-apply"
             text: i18n("Verify and Save")
             enabled: updatePasswordField.text.length > 0 && dialog.pendingRequest === 0
             onTriggered: dialog.save(updatePasswordField.text)
         }
     ]
+    footer: DialogFooter { dialog: dialog }
 
     ColumnLayout {
         implicitWidth: Kirigami.Units.gridUnit * 24
         spacing: Kirigami.Units.smallSpacing
 
         Controls.Label {
-            text: i18n("The saved password for '%1' does not match. Here you only change the saved password, not the password of the destination.", dialog.destName)
+            text: i18n("The saved password for ‘%1’ does not match. Here you only change the saved password, not the password of the destination.", dialog.destName)
             wrapMode: Text.WordWrap
             Layout.fillWidth: true
         }
@@ -69,12 +70,11 @@ Kirigami.Dialog {
             }
         }
 
-        Controls.Label {
+        FieldError {
+            objectName: "updatePasswordError"
+            field: updatePasswordField
             visible: dialog.appBackend.last_action_error !== ""
             text: dialog.appBackend.last_action_error
-            color: Kirigami.Theme.negativeTextColor
-            wrapMode: Text.WordWrap
-            Layout.fillWidth: true
         }
     }
 }

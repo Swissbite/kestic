@@ -16,6 +16,41 @@ Kirigami.ScrollablePage {
     required property var appBackend
     required property var backupsModel
 
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    // Why «Back Up All Now» cannot start every backup stands beside the action, in the bar
+    // that shows it.
+    header: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+        leadingShown: !narrow && backUpAllAction.visible && appBackend.back_up_all_hint !== ""
+
+        Controls.Label {
+            objectName: "backUpAllHintLabel"
+            text: appBackend.back_up_all_hint
+            horizontalAlignment: Text.AlignRight
+            opacity: 0.8
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
+    }
+
+    footer: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+        atBottom: true
+        leadingShown: narrow && backUpAllAction.visible && appBackend.back_up_all_hint !== ""
+
+        Controls.Label {
+            objectName: "backUpAllHintLabelNarrow"
+            text: appBackend.back_up_all_hint
+            opacity: 0.8
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
+    }
+
     actions: [
         Kirigami.Action {
             id: backUpAllAction
@@ -37,7 +72,13 @@ Kirigami.ScrollablePage {
             visible: appBackend.has_config_file && appBackend.backups_count > 0
             enabled: appBackend.blocking_kind !== "daemon_unreachable"
             tooltip: appBackend.global_paused ? appBackend.global_paused_line : i18n("Temporarily pause scheduled backups")
-            onTriggered: appBackend.global_paused ? appBackend.resumeGlobal() : globalPauseMenu.popup()
+            onTriggered: function(source) {
+                if (appBackend.global_paused) {
+                    appBackend.resumeGlobal();
+                } else {
+                    rootWindow.popupMenuAt(globalPauseMenu, source);
+                }
+            }
         }
     ]
 
@@ -187,16 +228,6 @@ Kirigami.ScrollablePage {
                     }
 
                     Controls.Label {
-                        objectName: "backUpAllHintLabel"
-                        visible: appBackend.back_up_all_hint !== ""
-                        text: appBackend.back_up_all_hint
-                        color: Kirigami.Theme.textColor
-                        opacity: 0.8
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
-
-                    Controls.Label {
                         visible: appBackend.overall_subtitle !== ""
                         text: appBackend.overall_subtitle
                         color: Kirigami.Theme.textColor
@@ -237,7 +268,7 @@ Kirigami.ScrollablePage {
                         required property bool activeScanning
                         required property string errorAction
                         required property string nextScheduledAtText
-                        required property string pendingReasonsTooltip
+                        required property string pendingReasonsText
 
                         // Without banner and actions: Kirigami's empty banner has a negative height
                         // and pulled the content onto the top border, its empty action bar added
@@ -247,10 +278,19 @@ Kirigami.ScrollablePage {
                         showClickFeedback: true
                         activeFocusOnTab: true
                         Accessible.name: card.name
+                        Accessible.description: card.statusText
                         onClicked: rootWindow.openBackupDetailById(backupId)
                         Keys.onSpacePressed: function(event) {
                             event.accepted = true;
                             rootWindow.openBackupDetailById(card.backupId);
+                        }
+                        // The context menu of the card is its ⋮ menu, opened at the card.
+                        Keys.onPressed: function(event) {
+                            if (event.key === Qt.Key_Menu
+                                    || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                                event.accepted = true;
+                                rootWindow.popupMenuAt(cardMenu, card);
+                            }
                         }
 
                         FocusRing {
@@ -290,39 +330,51 @@ Kirigami.ScrollablePage {
                                 }
                             }
 
-                            Item {
+                            RowLayout {
+                                id: cardStatusRow
                                 Layout.fillWidth: true
-                                implicitHeight: cardStatusRow.implicitHeight
+                                spacing: Kirigami.Units.smallSpacing
 
-                                RowLayout {
-                                    id: cardStatusRow
-                                    anchors.fill: parent
-                                    spacing: Kirigami.Units.smallSpacing
-
-                                    Kirigami.Icon {
-                                        source: card.statusIcon
-                                        color: rootWindow.iconColorFor(card.statusColorKind, page.Kirigami.Theme)
-                                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                                    }
-
-                                    Controls.Label {
-                                        text: card.statusText
-                                        color: Kirigami.Theme.textColor
-                                        wrapMode: Text.WordWrap
-                                        Layout.fillWidth: true
-                                    }
+                                Kirigami.Icon {
+                                    source: card.statusIcon
+                                    color: rootWindow.iconColorFor(card.statusColorKind, page.Kirigami.Theme)
+                                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
                                 }
 
-                                MouseArea {
-                                    id: statusHoverArea
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    acceptedButtons: Qt.NoButton
+                                Controls.Label {
+                                    text: card.statusText
+                                    color: Kirigami.Theme.textColor
+                                    wrapMode: Text.WordWrap
+                                    Layout.fillWidth: true
                                 }
+                            }
 
-                                Controls.ToolTip.visible: statusHoverArea.containsMouse && card.pendingReasonsTooltip !== ""
-                                Controls.ToolTip.text: card.pendingReasonsTooltip
+                            // The further reasons why the backup waits, below the first one in
+                            // the status line.
+                            Controls.Label {
+                                objectName: "cardMorePendingReasonsLabel"
+                                readonly property string reasons: card.pendingReasonsText.split("\n")
+                                    .filter(function(line) { return line !== "" && line !== card.statusText; })
+                                    .join("\n")
+                                visible: !card.isRunning && reasons !== ""
+                                text: reasons
+                                opacity: 0.8
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
+                            }
+
+                            // Why «Back Up Now» is disabled, unless the status line or the reasons
+                            // to wait say so already.
+                            Controls.Label {
+                                objectName: "cardBackUpNowReasonLabel"
+                                visible: !card.isRunning && !card.available && card.availabilityReason !== ""
+                                    && (card.statusText + "\n" + card.pendingReasonsText).toLowerCase()
+                                        .indexOf(card.availabilityReason.toLowerCase()) < 0
+                                text: card.availabilityReason
+                                opacity: 0.8
+                                wrapMode: Text.WordWrap
+                                Layout.fillWidth: true
                             }
 
                             Controls.Label {
@@ -369,10 +421,9 @@ Kirigami.ScrollablePage {
                                     text: Texts.label("back_up_now")
                                     enabled: card.available && appBackend.blocking_kind === ""
                                     Accessible.name: i18n("Back Up Now: %1", card.name)
-                                    Controls.ToolTip.visible: hovered && !enabled
-                                    Controls.ToolTip.text: appBackend.blocking_kind !== ""
+                                    Accessible.description: enabled ? "" : (appBackend.blocking_kind !== ""
                                         ? appBackend.blocking_message
-                                        : card.availabilityReason
+                                        : card.availabilityReason)
                                     onClicked: appBackend.startBackup(card.backupId)
                                 }
 
@@ -397,12 +448,21 @@ Kirigami.ScrollablePage {
                                 Item { Layout.fillWidth: true }
 
                                 Controls.ToolButton {
+                                    id: cardMenuButton
+                                    objectName: "overviewCardMenuButton"
                                     icon.name: "overflow-menu"
-                                    Accessible.name: i18n("More actions for %1", card.name)
-                                    onClicked: cardMenu.popup()
+                                    text: i18n("More actions for %1", card.name)
+                                    display: Controls.AbstractButton.IconOnly
+                                    Accessible.name: text
+                                    Accessible.role: Accessible.ButtonMenu
+                                    Controls.ToolTip.text: text
+                                    Controls.ToolTip.visible: hovered && !cardMenu.visible
+                                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+                                    onClicked: rootWindow.popupMenuAt(cardMenu, cardMenuButton)
 
                                     Controls.Menu {
                                         id: cardMenu
+                                        objectName: "overviewCardMenu"
                                         Controls.MenuItem {
                                             objectName: "overviewCardBackUpMenuItem"
                                             text: (card.hasError && card.errorAction === "update_stored_password")

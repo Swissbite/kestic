@@ -16,6 +16,7 @@ WizardPage {
     discardTitle: i18n("Discard new destination?")
     discardObjectName: "discardDestDialog"
     onBackClicked: step -= 1
+    shownStep: step
 
     required property var appBackend
     property var destinationCreatedCallback: null

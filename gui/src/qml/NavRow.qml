@@ -7,17 +7,19 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
 // A row of a detail page that opens a subpage: icon, one line of text and the «go next»
-// arrow. The caller sets `objectName`, `onClicked` and the three properties below.
+// arrow. The caller sets `objectName`, `onClicked` and the three properties below. A screen reader
+// reads the visible text as name and `effect` (what activating the row does) as description.
 Controls.ItemDelegate {
     id: navRow
 
-    required property string accessibleName
+    required property string effect
     required property string iconSource
     required property string labelText
 
     Layout.fillWidth: true
     activeFocusOnTab: true
-    Accessible.name: accessibleName
+    Accessible.name: labelText
+    Accessible.description: effect
 
     FocusRing {
         target: navRow

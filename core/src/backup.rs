@@ -12,7 +12,10 @@ use crate::destination::{
 use crate::model::{
     Backup, BackupId, Destination, ModelError, RunId, RunStatus, evaluate_exclude_path,
 };
-use crate::mount::{MountInspector, SourceCheckResult, check_source_status_with, current_home_dir};
+use crate::mount::{
+    MountInspector, SourceCheckResult, SourceMount, check_source_status_with, current_home_dir,
+    mounts_below_source,
+};
 use crate::provider::ResolvedRestic;
 use crate::restic::{
     CancelHandle, ResticCommandSpec, ResticExecutionResult, ResticFailureKind, ResticRunError,
@@ -160,6 +163,9 @@ fn build_backup_command_spec_for_exclude_path(
     if backup.excludes.exclude_caches {
         args.push("--exclude-caches".to_string());
     }
+    if backup.excludes.one_file_system {
+        args.push("--one-file-system".to_string());
+    }
     if let Some(ref larger) = backup.excludes.exclude_larger_than {
         let trimmed = larger.trim();
         if !trimmed.is_empty() {
@@ -204,6 +210,30 @@ pub fn build_backup_command_spec_with_home(
         &exclude_path,
         false,
     ))
+}
+
+/// Builds the [`ResticCommandSpec`] of the test run (`backup --dry-run -vv`) with the
+/// exclude file of the backup, written like the one of a backup.
+pub fn build_backup_dry_run_command_spec(
+    backup: &Backup,
+    destination: &Destination,
+    state_dir: &Path,
+    resolved: &ResolvedRestic,
+    kestic_binary: &Path,
+) -> Result<ResticCommandSpec, BackupRunError> {
+    backup.excludes.validate()?;
+    let home = current_home_dir();
+    let exclude_path = write_exclude_file_with_home(state_dir, backup, home.as_deref())?;
+    let mut spec = build_backup_command_spec_for_exclude_path(
+        backup,
+        destination,
+        resolved,
+        kestic_binary,
+        &exclude_path,
+        true,
+    );
+    spec.low_priority = false;
+    Ok(spec)
 }
 
 /// Builds the [`ResticCommandSpec`] for running a backup.
@@ -306,6 +336,9 @@ pub struct BackupDryRunResult {
     pub data_added: u64,
     pub files: Vec<String>,
     pub largest_excluded_folders: Vec<ExcludedFolderEstimate>,
+    /// The mount points below the source and whether the backup includes each.
+    #[serde(default)]
+    pub mounts: Vec<SourceMount>,
     pub cancelled: bool,
     pub transparent_command: String,
 }
@@ -486,6 +519,10 @@ where
         };
 
     let largest_excluded_folders = compute_largest_excluded_folders(backup, ctx.home_dir, 10);
+    let mounts = ctx.inspector.read_mountinfo().map_or_else(
+        |_| Vec::new(),
+        |info| mounts_below_source(&backup.source.path, &info, backup.excludes.one_file_system),
+    );
 
     Ok(BackupDryRunResult {
         total_files,
@@ -496,6 +533,7 @@ where
         data_added,
         files,
         largest_excluded_folders,
+        mounts,
         cancelled: false,
         transparent_command,
     })
@@ -545,15 +583,20 @@ pub fn build_forget_ids_command_spec(
     if let Some(bad) = ids.iter().find(|id| !is_full_snapshot_id(id)) {
         return Err(ModelError::InvalidBackup(format!("not a full snapshot ID: {bad:?}")).into());
     }
-    let args = std::iter::once("forget".to_string())
-        .chain(ids.iter().cloned())
-        .collect();
+    let args = forget_ids_args(ids);
     Ok(ResticCommandSpec::for_destination(
         &resolved.binary,
         kestic_binary,
         destination,
         args,
     ))
+}
+
+/// The arguments of `restic forget <id…>`.
+pub(crate) fn forget_ids_args(ids: &[String]) -> Vec<String> {
+    std::iter::once("forget".to_string())
+        .chain(ids.iter().cloned())
+        .collect()
 }
 
 /// A full restic snapshot ID: 64 lowercase hex digits.
@@ -919,6 +962,13 @@ fn spec_for(
     spec
 }
 
+/// The arguments of `restic snapshots` with the extra `filter` arguments.
+pub(crate) fn snapshots_args(filter: &[String]) -> Vec<String> {
+    let mut args = vec!["snapshots".to_string(), "--no-lock".to_string()];
+    args.extend(filter.iter().cloned());
+    args
+}
+
 /// A call cancelled before restic started (e.g. while the destination was checked) starts no
 /// process.
 fn refuse_if_cancelled(cancel: Option<&CancelHandle>) -> Result<(), BackupRunError> {
@@ -1026,9 +1076,7 @@ fn run_snapshots_listing(
         },
     )?;
 
-    let mut args = vec!["snapshots".to_string(), "--no-lock".to_string()];
-    args.extend(filter.iter().cloned());
-    let spec = spec_for(access, args, Priority::Normal);
+    let spec = spec_for(access, snapshots_args(filter), Priority::Normal);
 
     let res = run_restic(
         &spec,

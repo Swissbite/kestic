@@ -3,7 +3,8 @@
 
 mod common;
 
-use common::{execute_backup, load_config};
+use common::execute_backup;
+use kestic_test_support::config::load_config;
 
 use kestic_test_support::tools::assert_has_flag_pair;
 
@@ -764,6 +765,7 @@ fn exclude_options_validation_and_command_flags() {
         exclude_larger_than: Some("10M".to_string()),
         ignore_case: true,
         exclude_if_present: vec![".nobackup".to_string(), ".kestic-ignore".to_string()],
+        ..ExcludeRules::default()
     };
 
     let spec = build_backup_command_spec_with_home(
@@ -830,6 +832,7 @@ fn exclude_options_integration_size_trash_ignore_case_and_if_present() {
             exclude_larger_than: Some("1k".to_string()),
             ignore_case: true,
             exclude_if_present: vec![".nobackup".to_string()],
+            ..ExcludeRules::default()
         };
 
         let home_str = fake_home.to_string_lossy().into_owned();
@@ -907,7 +910,7 @@ fn dry_run_preview_uses_isolated_temp_exclude_file_and_cleans_up() {
         let saved_before = fs::read_to_string(&saved_excl_path).expect("read saved excl");
         assert_eq!(saved_before, "*.tmp\n");
 
-        let mut preview_backup = saved_backup.clone();
+        let mut preview_backup = saved_backup;
         preview_backup.excludes.lines = vec!["*.log".to_string()];
 
         let dry_res = execute_backup_dry_run_with(
@@ -1026,6 +1029,7 @@ fn differential_evaluate_exclude_path_matches_restic_dry_run() {
                 exclude_larger_than: None,
                 ignore_case,
                 exclude_if_present: Vec::new(),
+                ..ExcludeRules::default()
             };
 
             let dry = execute_backup_dry_run_with(

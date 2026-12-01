@@ -3,88 +3,205 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Base from "../layouts/Base.astro";
-import RetentionTimeline from "../components/RetentionTimeline.astro";
+import FeatureGroup, { type Feature } from "../components/FeatureGroup.astro";
+import ExternalLink from "../components/ExternalLink.astro";
 import Lightbox from "../components/Lightbox.astro";
+import PageNav, { type PageNavItem } from "../components/PageNav.astro";
+import RetentionTimeline from "../components/RetentionTimeline.astro";
 import ThemeToggle from "../components/ThemeToggle.astro";
 import WindowFrame from "../components/WindowFrame.astro";
 import appIcon from "../../../packaging/icons/hicolor/scalable/apps/kestic.svg";
-import { heroShot, galleryShots } from "../screenshots.ts";
+import {
+  automateShots,
+  chooseShots,
+  commandShot,
+  heroShot,
+  restoreShots,
+  storeShots,
+  type FeatureShots,
+} from "../screenshots.ts";
 import { buildShaShort, commitUrl, release, repoUrl, screenshotsVersion } from "../build-info.ts";
 
-const features = [
+const why = [
   {
-    term: "Exclude rules",
-    text: "Pick folders to skip, or switch to expert mode for raw restic patterns. A linter flags exceptions that can never match.",
+    title: "Simple by default",
+    text: "A new backup runs daily at 12:00, only on AC power and with a network, and keeps 7 daily, 4 weekly, and 12 monthly snapshots. Change any of it later.",
   },
   {
-    term: "Backup preview",
-    text: "A dry run lists the files a backup would include and how much data it would add, before anything is written.",
+    title: "restic's options when you need them",
+    text: "Expert mode takes exclude rules in restic syntax. Retention offers every restic rule. Destinations range from a local drive to SFTP, S3, or any rclone remote.",
   },
   {
-    term: "Retention",
-    text: "Keep the last few snapshots per hour, day, week, month, or year, or everything from a recent period. A preview shows which snapshots would go before anything is removed.",
-  },
-  {
-    term: "Schedule",
-    text: "Daily, on chosen weekdays, weekly, or every few days. Runs missed during sleep or shutdown are caught up, an unreachable destination is tried again later, and overdue backups are flagged.",
-  },
-  {
-    term: "Source checks",
-    text: "A backup of an external drive waits until that drive is plugged in. Sources that overlap on the same destination are flagged.",
-  },
-  {
-    term: "Run conditions",
-    text: "Only on AC power, only with a network, never on a metered connection, only on the Wi-Fi networks you allow.",
-  },
-  {
-    term: "Maintenance",
-    text: "Clean up frees the space of removed snapshots, Verify checks the repository for damage. Both run per destination on a calendar you set, wait for running backups, and start only on AC power and an unmetered network.",
-  },
-  {
-    term: "Pause",
-    text: "Hold all schedules for an hour, until tomorrow, or until you resume. Manual backups still run.",
-  },
-  {
-    term: "Restore",
-    text: "Browse a snapshot folder by folder, or search all snapshots of a backup for a file name, and mark what you want back. It goes into a new folder by default, so nothing is overwritten. At the original location, a home folder saved under another user name maps to yours.",
-  },
-  {
-    term: "Restore preview",
-    text: "Restoring to the original location or into a folder with files in it needs a preview first. It lists which files would be new, overwritten, not overwritten, or unchanged. Existing files stay as they are unless you pick an overwrite mode.",
-  },
-  {
-    term: "Compare",
-    text: "See what changed between two snapshots: new, changed, and removed files, filtered by kind.",
-  },
-  {
-    term: "Unassigned snapshots",
-    text: "Snapshots made with plain restic show up as unassigned, those of backups no longer known as orphaned. You can browse and restore them; Kestic only reads them.",
-  },
-  {
-    term: "Destinations",
-    text: "A local folder, an external drive (plugged-in drives are listed), a REST server, an SSH server (SFTP), S3-compatible storage, and Backblaze B2, Azure, Google Cloud, Swift, or any rclone remote. Types that need a program you have not installed name the package to install.",
-  },
-  {
-    term: "SSH servers",
-    text: "Kestic logs in with your SSH key or ssh-agent. It shows an unknown server's key fingerprint and keeps the key only after you trust it, and stops if a known server shows another key.",
-  },
-  {
-    term: "Edit a connection",
-    text: "Move a destination to another address or path, or change its credentials. Kestic checks that it is the same repository before it saves; another repository can be added as a new destination.",
-  },
-  {
-    term: "Access data",
-    text: "A destination uses only the access data entered for it, never cloud credentials, certificates, or logins found in the environment. Azure and Google Cloud need their own key or token, or an Azure CLI login you choose explicitly.",
-  },
-  {
-    term: "restic source",
-    text: "Automatic uses the system restic if it is 0.18.0 or newer, otherwise one managed by Kestic: the official release, downloaded only when you ask, checked against restic's signature, and never replaced while a run uses it. You can also pick the system restic or a path of your own.",
-  },
-  {
-    term: "Native on Plasma",
-    text: "A tray entry with Restore Files…, notifications, and progress in Plasma's notification area. Passwords stay in KWallet or another Secret Service password store. Sizes and percentages follow your locale.",
+    title: "Nothing hidden",
+    text: "Every backup, clean up, and restore is an ordinary restic command. Copy it and run it yourself.",
   },
 ] as const;
+
+interface Group {
+  readonly id: string;
+  readonly short: string;
+  readonly title: string;
+  readonly lede: string;
+  readonly essentials: readonly Feature[];
+  readonly details: readonly Feature[];
+  readonly shots: FeatureShots;
+}
+
+const choose: Group = {
+  id: "choose",
+  short: "Choose",
+  title: "Choose what and where",
+  lede: "A backup takes a folder to a destination. Before anything is written, you see what would be saved.",
+  essentials: [
+    {
+      term: "Exclude rules",
+      text: "Pick folders to skip, or tick templates for caches and trash. Expert mode takes raw restic patterns, and a linter flags exceptions that can never match.",
+    },
+    {
+      term: "Backup preview",
+      text: "A dry run lists the files a backup would include and how much data it would add, before anything is written.",
+    },
+    {
+      term: "Source checks",
+      text: "A backup of an external drive waits until that drive is plugged in. Sources that overlap on the same destination are flagged.",
+    },
+  ],
+  details: [
+    {
+      term: "Full configuration",
+      text: "All settings of a backup on one page, with warnings such as overlapping sources.",
+    },
+  ],
+  shots: chooseShots,
+};
+
+const automate: Group = {
+  id: "automate",
+  short: "Automate",
+  title: "It runs by itself",
+  lede: "The background service starts with your Plasma session and runs backups on schedule, also with the window closed.",
+  essentials: [
+    {
+      term: "Schedule",
+      text: "Daily, on chosen weekdays, weekly, or every few days. Runs missed during sleep or shutdown are caught up, and overdue backups are flagged.",
+    },
+    {
+      term: "Run conditions",
+      text: "Only on AC power, only with a network, never on a metered connection, only on the Wi-Fi networks you allow.",
+    },
+    {
+      term: "Retention",
+      text: "Keep the last few snapshots per hour, day, week, month, or year, or everything from a recent period. A preview shows which snapshots would go before anything is removed.",
+    },
+    {
+      term: "Notifications",
+      text: "The progress view appears in Plasma's notification area. Errors, warnings, and overdue backups get a notification.",
+    },
+  ],
+  details: [
+    {
+      term: "Maintenance",
+      text: "Clean up frees the space of removed snapshots, Verify checks the repository for damage. Both run per destination on a calendar you set, wait for running backups, and start only on AC power and an unmetered network.",
+    },
+    {
+      term: "Pause",
+      text: "Hold all schedules for an hour, until tomorrow, or until you resume. Manual backups still run.",
+    },
+    {
+      term: "Retries",
+      text: "An unreachable destination is tried again later.",
+    },
+    {
+      term: "System Tray",
+      text: "Kestic has an entry in the System Tray while the background service runs.",
+    },
+    {
+      term: "Locale",
+      text: "Sizes and percentages follow your locale.",
+    },
+  ],
+  shots: automateShots,
+};
+
+const restore: Group = {
+  id: "restore",
+  short: "Restore",
+  title: "Get files back",
+  lede: "Find a file in any snapshot and restore it. Nothing on your disk is overwritten unless you ask for it.",
+  essentials: [
+    {
+      term: "Browse and search",
+      text: "Browse a snapshot folder by folder, or search all snapshots of a backup for a file name, and mark what you want back.",
+    },
+    {
+      term: "Into a new folder",
+      text: "Restored files go into a new folder by default, so nothing is overwritten.",
+    },
+    {
+      term: "Restore preview",
+      text: "Restoring to the original location or into a folder with files in it needs a preview first. The preview lists which files would be new, overwritten, not overwritten, or unchanged. Existing files stay as they are unless you pick an overwrite mode.",
+    },
+    {
+      term: "Compare",
+      text: "See what changed between two snapshots: new, changed, and removed files, filtered by kind.",
+    },
+  ],
+  details: [
+    {
+      term: "Unassigned snapshots",
+      text: "Snapshots made with plain restic show up as unassigned, those of backups no longer known as orphaned. You can browse and restore them; Kestic only reads them.",
+    },
+    {
+      term: "Other user names",
+      text: "At the original location, a home folder saved under another user name maps to yours.",
+    },
+    {
+      term: "Restore Files…",
+      text: "Starts a restore right from the tray entry.",
+    },
+  ],
+  shots: restoreShots,
+};
+
+const store: Group = {
+  id: "store",
+  short: "Store",
+  title: "Where backups go and how they stay safe",
+  lede: "A drive, your own server, or cloud storage. Passwords stay in your password store.",
+  essentials: [
+    {
+      term: "Destinations",
+      text: "A local folder, an external drive (plugged-in drives are listed), a REST server, an SSH server (SFTP), S3-compatible storage, and Backblaze B2, Azure, Google Cloud, Swift, or any rclone remote.",
+    },
+    {
+      term: "SSH servers",
+      text: "Kestic logs in with your SSH key or ssh-agent. It shows an unknown server's key fingerprint and keeps the key only after you trust it, and stops if a known server shows another key.",
+    },
+    {
+      term: "Passwords",
+      text: "Passwords stay in KWallet or another Secret Service password store, never in a config file or on the command line.",
+    },
+    {
+      term: "Access data",
+      text: "A destination uses only the access data entered for it, never cloud credentials, certificates, or logins found in the environment. Azure and Google Cloud need their own key or token, or an Azure CLI login you choose explicitly.",
+    },
+  ],
+  details: [
+    {
+      term: "Edit a connection",
+      text: "Move a destination to another address or path, or change its credentials. Kestic checks that it is the same repository before it saves; another repository can be added as a new destination.",
+    },
+    {
+      term: "restic source",
+      text: "Automatic uses the system restic if it is 0.18.0 or newer, otherwise one managed by Kestic: the official release, downloaded only when you ask, checked against restic's signature, and never replaced while a run uses it. You can also pick the system restic or a path of your own.",
+    },
+    {
+      term: "Missing programs",
+      text: "Destination types that need a program you have not installed name the package to install.",
+    },
+  ],
+  shots: storeShots,
+};
 
 const milestones = [
   {
@@ -134,271 +251,273 @@ const milestones = [
 const doneCount = milestones.filter((m) => m.done).length;
 const nextMilestone = milestones.find((m) => !m.done);
 const buildFromSource = `${repoUrl}#building--testing`;
-const requirements =
-  "Needs a Debian- or Ubuntu-based amd64 system with Plasma 6, KDE Frameworks 6.24 or newer, and Qt 6.10 or newer. Tested on TUXEDO OS 24.04.";
+const resticUrl = "https://restic.net";
+
+const navItems: readonly PageNavItem[] = [
+  { id: "intro", label: "Kestic" },
+  { id: "why", label: "Why Kestic" },
+  {
+    id: "features",
+    label: "What it does",
+    children: [choose, automate, restore, store].map((g) => ({ id: g.id, label: g.short })),
+  },
+  { id: "how", label: "How it works" },
+  { id: "install", label: "Install" },
+  { id: "status", label: "Status" },
+];
 ---
 
 <Base
   title="Kestic: restic backups for KDE Plasma"
-  description="A native KDE Plasma backup manager powered by restic. Pick what and where. Kestic does the rest and shows you the restic command behind every run."
+  description="A KDE Plasma app for people who want restic's backups but not its terminal. Choose what to back up and where to; Kestic runs it on a schedule and shows you the restic command behind every run."
 >
-  <div class="preview-bar mono">
-    <div class="wrap">
-      Development preview · {screenshotsVersion ?? "main"} @ <a href={commitUrl}>{buildShaShort}</a>{
-        release ? (
-          <span class="release-note">
-            · latest release <a href={release.url}>{release.tag}</a>
-          </span>
-        ) : (
-          <span class="release-note">· no release yet</span>
-        )
-      }
-    </div>
-  </div>
-
   <header class="site-header">
-    <div class="wrap header-inner">
+    <div class="wrap wide header-inner">
       <a class="wordmark" href={import.meta.env.BASE_URL} aria-label="Kestic home">
         <img src={appIcon.src} alt="" width="28" height="28" />
         <span>kestic</span>
       </a>
       <nav aria-label="Sections" class="mono">
-        <a href="#features">Features</a>
-        <a href="#screens">Screens</a>
-        <a href="#roadmap">Roadmap</a>
-        <a href="#try">Try it</a>
-        <a href={repoUrl}>GitHub&nbsp;↗</a>
+        <a href="#features">What it does</a>
+        <a href="#how">How it works</a>
+        <a href="#install">Install</a>
+        <ExternalLink href={repoUrl}>GitHub</ExternalLink>
       </nav>
       <ThemeToggle />
     </div>
   </header>
 
-  <Lightbox>
-    <main id="main">
-      <section class="hero wrap">
-        <p class="mono accent eyebrow">
-          <a href="#roadmap">{doneCount} of {milestones.length} milestones done</a>
-        </p>
-        <h1>
-          <span>Backups that run themselves.</span>
-          <span class="second">On Plasma. With restic.</span>
-        </h1>
-        <p class="lede">
-          Pick what and where. Kestic does the rest and shows you the restic command behind every
-          run.
-        </p>
-        <div class="actions">
-          {
-            release ? (
-              <>
-                <a class="button primary" href={release.debUrl}>Download {release.tag} (.deb, amd64)</a>
-                <a class="button" href="#try">Try it</a>
-              </>
-            ) : (
-              <a class="button primary" href="#try">Try it</a>
-            )
-          }
-          <a class="button" href={repoUrl}>View on GitHub</a>
-        </div>
-        <dl class="mono facts">
-          <dt>Today</dt>
-          <dd>Back up to a local folder or drive, a REST or SSH server, S3 or another restic backend, and restore from your snapshots.</dd>
-          <dt>Not yet</dt>
-          <dd>Guided first-run setup and a recovery kit.</dd>
-          <dt>Runs on</dt>
-          <dd>
-            Debian- and Ubuntu-based amd64 systems with Plasma 6, KDE Frameworks 6.24 or newer,
-            and Qt 6.10 or newer. Tested on TUXEDO OS 24.04. Uses restic 0.18.0 or newer from the system,
-            or downloads it for you.
-          </dd>
-        </dl>
-      </section>
+  <div class="wrap wide page">
+    <PageNav items={navItems} />
+    <Lightbox>
+      <main id="main">
+        <section class="hero" id="intro" aria-labelledby="intro-title">
+          <div class="hero-text">
+            <h1 id="intro-title">Back up with restic, without the command line.</h1>
+            <p class="lede">
+              Kestic is a KDE Plasma app for people who want restic's backups but not its terminal.
+              Choose what to back up and where to. Kestic runs it on a schedule, removes old snapshots
+              by your retention rules, and helps you get files back. Every run is a plain restic
+              command you can see and copy.
+            </p>
+            <div class="actions">
+              {
+                release ? (
+                  <ExternalLink class="button primary" href={release.debUrl}>Download {release.tag} (.deb, amd64)</ExternalLink>
+                ) : (
+                  <a class="button primary" href="#install">Install</a>
+                )
+              }
+              <ExternalLink class="button" href={repoUrl}>Source on GitHub</ExternalLink>
+            </div>
+          </div>
+          <div class="hero-shot">
+            <WindowFrame shot={heroShot} eager />
+          </div>
+        </section>
 
-      <div class="wrap hero-shot">
-        <WindowFrame shot={heroShot} number={1} eager />
-        <p class="mono mute provenance">
-          Rendered by the test suite at {screenshotsVersion ? `${screenshotsVersion} @ ` : ""}<a
-            href={commitUrl}>{buildShaShort}</a>, like every screenshot on this page.
-        </p>
-      </div>
-
-      <figure class="wrap timeline-hero">
-        <RetentionTimeline />
-        <figcaption class="mono mute">
-          Retention as Kestic keeps it by default: the last 7 daily, 4 weekly, and 12 monthly
-          snapshots.
-        </figcaption>
-      </figure>
-
-      <section id="features" class="section wrap">
-        <div class="section-head">
-          <h2>What it does</h2>
-          <p>
-            All of this works today. Still missing: a guided first-run setup and a recovery kit.
-          </p>
-        </div>
-        <ol class="features">
-          {
-            features.map((f, i) => (
-              <li>
-                <span class="num mono accent">{String(i + 1).padStart(2, "0")}</span>
-                <span class="term">{f.term}</span>
-                <span class="text">{f.text}</span>
-              </li>
-            ))
-          }
-        </ol>
-      </section>
-
-      <section id="screens" class="section wrap">
-        <div class="section-head">
-          <h2>Screens</h2>
-          <p>
-            Real screenshots, taken by the project's automated GUI tests, so you see their test data.
-            Select a picture to see the whole window.
-          </p>
-        </div>
-        <div class="gallery">
-          {galleryShots.map((shot, i) => <WindowFrame shot={shot} number={i + 2} />)}
-        </div>
-      </section>
-
-      <section id="roadmap" class="section wrap">
-        <div class="section-head">
-          <h2>Roadmap</h2>
-          <p>
-            {doneCount} of {milestones.length} milestones done.{" "}
-            {nextMilestone ? `Next up: ${nextMilestone.id} ${nextMilestone.name}.` : "All milestones done."}{" "}
-            Every story and acceptance criterion lives in the repository.
-          </p>
-        </div>
-        <ol class="milestones">
-          {
-            milestones.map((m) => {
-              const state = m.done ? "done" : m === nextMilestone ? "next" : "planned";
-              return (
-                <li class={state}>
-                  <span class="id">{m.id}</span>
-                  <span class="bar" aria-hidden="true" />
-                  <span class="what">
-                    <span class="name">{m.name}</span>
-                    <span class="scope">{m.scope}</span>
-                  </span>
-                  <span class="mono state">{state}</span>
+        <section id="why" class="section" aria-labelledby="why-title">
+          <div class="section-head">
+            <h2 id="why-title">Why Kestic</h2>
+            <p>
+              <ExternalLink href={resticUrl}>restic</ExternalLink> is an encrypted backup program, but it only runs in a terminal. Schedules,
+              retention, checks, and restores turn into commands and scripts you keep up yourself.
+              Simple desktop backup apps take that work off you, often with fewer options. Kestic aims
+              to be as easy to use as those apps and keep what restic can do.
+            </p>
+          </div>
+          <ul class="why">
+            {
+              why.map((point) => (
+                <li>
+                  <h3>{point.title}</h3>
+                  <p>{point.text}</p>
                 </li>
-              );
-            })
-          }
-        </ol>
-      </section>
+              ))
+            }
+          </ul>
+        </section>
 
-      <div class="wrap section-divider" aria-hidden="true">
-        <RetentionTimeline />
-      </div>
+        <section id="features" class="section" aria-labelledby="features-title">
+          <div class="section-head">
+            <h2 id="features-title">What it does</h2>
+            <p>All of this works today, in English and German.</p>
+          </div>
+          <FeatureGroup {...choose} />
+          <FeatureGroup {...automate}>
+            <figure class="retention">
+              <RetentionTimeline />
+              <figcaption class="mono mute">
+                The default: the last 7 daily, 4 weekly, and 12 monthly snapshots.
+              </figcaption>
+            </figure>
+          </FeatureGroup>
+          <FeatureGroup {...restore} />
+          <FeatureGroup {...store} />
+        </section>
 
-      <section id="how" class="section wrap">
-        <div class="section-head">
-          <h2>Plain restic underneath</h2>
-          <p>
-            Every backup, maintenance run, and restore is an ordinary restic command. Kestic shows
-            it in the history of every run, and next to each backup.
-          </p>
-        </div>
-        <pre class="command mono" aria-label="Example restic command run by Kestic"><code><span class="comment"># What "Back Up Now" runs, as "Show Command" shows it (wrapped here)</span>
+        <section id="how" class="section" aria-labelledby="how-title">
+          <div class="section-head">
+            <h2 id="how-title">Plain restic underneath</h2>
+            <p>
+              Every backup, maintenance run, and restore is an ordinary restic command. Kestic shows
+              it in the history of every run, and next to each backup.
+            </p>
+          </div>
+          <div class="how">
+            <div class="how-text">
+              <pre class="command mono" aria-label="Example restic command run by Kestic"><code><span class="comment"># What "Back Up Now" runs, as "Show Command" shows it (wrapped here)</span>
 RESTIC_PASSWORD_COMMAND='kestic secret get k3n8x2qd' \
   ionice -c 3 nice -n 10 /usr/bin/restic -r rest:https://nas.example/kestic \
   --json backup --tag kestic:va757a3y --group-by tags \
   --exclude-file /home/you/.local/state/kestic/excludes/va757a3y.txt \
-  --exclude-caches -- /home/you<span class="cursor" aria-hidden="true"></span></code></pre>
-        <p class="note">
-          Passwords never appear on the command line or in a config file. restic asks for them
-          through <code class="mono">RESTIC_PASSWORD_COMMAND</code>, and Kestic reads them from the
-          password store.
-        </p>
-
-        <ol class="flow" aria-label="How the parts work together">
-          <li>
-            <span class="mono accent">App</span>
-            <strong>Kestic</strong>
-            <span>Kirigami window for setup, status, history, and restore.</span>
-          </li>
-          <li>
-            <span class="mono accent">D-Bus</span>
-            <strong>Background service</strong>
-            <span>Starts with your Plasma session and runs every backup, also with the window closed. No root rights, no systemd timers.</span>
-          </li>
-          <li>
-            <span class="mono accent">Process</span>
-            <strong>restic</strong>
-            <span>restic 0.18.0 or newer does the actual work: the system one, or the one Kestic downloaded and checked.</span>
-          </li>
-          <li>
-            <span class="mono accent">Repository</span>
-            <strong>Destination</strong>
-            <span>A local folder or drive, a REST or SSH server, S3-compatible storage, or another restic backend.</span>
-          </li>
-        </ol>
-      </section>
-
-      <section id="try" class="section wrap">
-        {
-          release ? (
-            <>
-              <div class="section-head">
-                <h2>Try it</h2>
-                <p>
-                  Download the package of <a href={release.url}>{release.tag}</a> and install it
-                  with apt. {requirements} Kestic uses restic 0.18.0 or newer; without one on the
-                  system, it offers to download it.
-                </p>
-              </div>
-              <pre class="command mono" aria-label="Commands to download and install Kestic"><code>wget {release.debUrl}
-sudo apt install ./{release.debFile}</code></pre>
+  --exclude-caches -- /home/you</code></pre>
               <p class="note">
-                Then open Kestic from the application menu. From now on its background service
-                starts with your Plasma session. To build the package yourself instead, see{" "}
-                <a href={buildFromSource}>Building and testing</a>.
+                Passwords never appear on the command line or in a config file. restic asks for them
+                through <code class="mono">RESTIC_PASSWORD_COMMAND</code>, and Kestic reads them from
+                the password store.
               </p>
-            </>
-          ) : (
-            <>
-              <div class="section-head">
-                <h2>Try it</h2>
-                <p>
-                  There is no release yet, so you build the package yourself. The bootstrap script
-                  installs the Rust toolchain, the Qt and KDE development packages, and cargo-deb.
-                  {requirements}
-                </p>
-              </div>
-              <pre class="command mono" aria-label="Commands to build and install Kestic"><code>git clone {repoUrl}.git && cd kestic
+            </div>
+            <WindowFrame shot={commandShot} />
+          </div>
+
+          <ol class="flow" aria-label="How the parts work together">
+            <li>
+              <span class="mono accent">App</span>
+              <strong>Kestic</strong>
+              <span>Kirigami window for backups, status, history, and restore.</span>
+            </li>
+            <li>
+              <span class="mono accent">D-Bus</span>
+              <strong>Background service</strong>
+              <span>Starts with your Plasma session and runs every backup, also with the window closed. No root rights, no systemd timers.</span>
+            </li>
+            <li>
+              <span class="mono accent">Process</span>
+              <strong>restic</strong>
+              <span>restic 0.18.0 or newer does the actual work: the system one, or the one Kestic downloaded and checked.</span>
+            </li>
+            <li>
+              <span class="mono accent">Repository</span>
+              <strong>Destination</strong>
+              <span>A local folder or drive, a REST or SSH server, S3-compatible storage, or another restic backend.</span>
+            </li>
+          </ol>
+        </section>
+
+        <section id="install" class="section" aria-labelledby="install-title">
+          <div class="section-head">
+            <h2 id="install-title">Install</h2>
+            <p>
+              {
+                release ? (
+                  <>Download the package of <ExternalLink href={release.url}>{release.tag}</ExternalLink> and install it with apt.</>
+                ) : (
+                  <>There is no release yet, so you build the package yourself. The bootstrap script installs the Rust toolchain, the Qt and KDE development packages, and cargo-deb.</>
+                )
+              }
+            </p>
+          </div>
+          <div class="install">
+            <dl class="requirements">
+              <dt class="mono">System</dt>
+              <dd>Debian- or Ubuntu-based, amd64. Tested on TUXEDO OS 24.04.</dd>
+              <dt class="mono">Desktop</dt>
+              <dd>Plasma 6 with KDE Frameworks 6.24 or newer and Qt 6.10 or newer.</dd>
+              <dt class="mono">restic</dt>
+              <dd>0.18.0 or newer from the system. Without one, Kestic offers to download it.</dd>
+            </dl>
+            <div class="install-steps">
+              {
+                release ? (
+                  <pre class="command mono" aria-label="Commands to download and install Kestic"><code>wget {release.debUrl}
+sudo apt install ./{release.debFile}</code></pre>
+                ) : (
+                  <pre class="command mono" aria-label="Commands to build and install Kestic"><code>git clone {repoUrl}.git && cd kestic
 ./scripts/bootstrap.sh
 just deb
 sudo apt install ./target/debian/kestic_*.deb</code></pre>
+                )
+              }
               <p class="note">
-                Then open Kestic from the application menu. From now on its background service
-                starts with your Plasma session. <a href={buildFromSource}>Building and testing in detail</a>
+                Then open Kestic from the application menu. From now on its background service starts
+                with your Plasma session.{" "}
+                {
+                  release ? (
+                    <>To build the package yourself instead, see <ExternalLink href={buildFromSource}>Building and testing</ExternalLink>.</>
+                  ) : (
+                    <ExternalLink href={buildFromSource}>Building and testing in detail</ExternalLink>
+                  )
+                }
               </p>
-            </>
-          )
-        }
-      </section>
-    </main>
-  </Lightbox>
+            </div>
+          </div>
+        </section>
+
+        <section id="status" class="section" aria-labelledby="status-title">
+          <div class="section-head">
+            <h2 id="status-title">Status</h2>
+            <p>
+              {doneCount} of {milestones.length} milestones done.{" "}
+              {nextMilestone ? `Next up: ${nextMilestone.name}. ${nextMilestone.scope}` : "All milestones done."}{" "}
+              Every story and acceptance criterion lives in the repository.
+            </p>
+          </div>
+          <ol class="strip" aria-label={`Milestones: ${doneCount} of ${milestones.length} done`}>
+            {
+              milestones.map((m) => {
+                const state = m.done ? "done" : m === nextMilestone ? "next" : "planned";
+                return (
+                  <li class={state}>
+                    <span class="bar" aria-hidden="true" />
+                    <span class="mono">
+                      {m.id}
+                      <span class="visually-hidden"> {m.name}: {state}</span>
+                    </span>
+                  </li>
+                );
+              })
+            }
+          </ol>
+          <details class="milestones">
+            <summary class="mono">All milestones</summary>
+            <ol>
+              {
+                milestones.map((m) => {
+                  const state = m.done ? "done" : m === nextMilestone ? "next" : "planned";
+                  return (
+                    <li class={state}>
+                      <span class="id">{m.id}</span>
+                      <span class="what">
+                        <span class="name">{m.name}</span>
+                        <span class="scope">{m.scope}</span>
+                      </span>
+                      <span class="mono state">{state}</span>
+                    </li>
+                  );
+                })
+              }
+            </ol>
+          </details>
+        </section>
+      </main>
+    </Lightbox>
+  </div>
 
   <footer class="site-footer mono">
-    <div class="wrap footer-inner">
-      <span>Kestic · GPL-3.0-or-later · <a href={repoUrl}>Source on GitHub</a></span>
+    <div class="wrap wide footer-inner">
+      <span>Kestic · GPL-3.0-or-later · <ExternalLink href={repoUrl}>Source on GitHub</ExternalLink></span>
+      <span class="mute">
+        Built from {screenshotsVersion ?? "main"} @ <ExternalLink href={commitUrl}>{buildShaShort}</ExternalLink>; the screenshots are rendered by the
+        GUI tests at that commit.
+      </span>
+      <span class="mute">The name combines KDE and restic. Kestic is an independent project, not affiliated with KDE e.V. or the <ExternalLink href={resticUrl}>restic project</ExternalLink>.</span>
       <span class="mute">Set in Schibsted Grotesk and IBM Plex Mono, both under the SIL Open Font License 1.1.</span>
     </div>
   </footer>
 </Base>
 
 <style>
-  .preview-bar {
-    border-bottom: 1px solid var(--rule);
-    font-size: 13px;
-    padding: 8px 0;
-  }
   .site-header {
     border-bottom: 1px solid var(--rule);
   }
@@ -433,48 +552,40 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
   .site-header nav a:last-child {
     color: var(--ink);
   }
+  .page {
+    display: grid;
+    grid-template-columns: var(--nav-column) minmax(0, 1fr);
+    gap: 0 var(--nav-gap);
+  }
+  .page > :global(kestic-lightbox) {
+    min-width: 0;
+  }
   .hero {
-    padding-top: clamp(48px, 9vw, 120px);
-  }
-  .eyebrow {
-    margin: 0 0 20px;
-  }
-  .eyebrow a {
-    text-underline-offset: 4px;
-  }
-  .eyebrow::before {
-    content: "";
-    display: inline-block;
-    width: 8px;
-    height: 8px;
-    margin-right: 10px;
-    background: currentColor;
-    vertical-align: 1px;
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 40px;
+    align-items: center;
+    padding-top: var(--hero-top);
   }
   h1 {
     margin: 0;
-    font-size: clamp(44px, 9vw, 112px);
-    line-height: 0.94;
+    font-size: clamp(34px, 3.8vw, 54px);
+    line-height: 1.04;
     font-weight: 800;
-    letter-spacing: -0.045em;
-  }
-  h1 span {
-    display: block;
+    letter-spacing: -0.035em;
     text-wrap: balance;
   }
-  h1 .second {
-    color: var(--second);
-  }
   .lede {
-    max-width: 30em;
-    margin: 32px 0 32px;
-    font-size: clamp(18px, 2vw, 21px);
+    max-width: 32em;
+    margin: 20px 0 0;
+    font-size: clamp(17px, 1.6vw, 19px);
     color: var(--body);
   }
   .actions {
     display: flex;
     flex-wrap: wrap;
     gap: 12px;
+    margin-top: 28px;
   }
   .button {
     display: inline-block;
@@ -496,93 +607,62 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
     background: var(--accent);
     color: var(--paper);
   }
-  .facts {
-    display: grid;
-    grid-template-columns: 88px minmax(0, 1fr);
-    gap: 6px 16px;
-    max-width: 48em;
-    margin: 32px 0 0;
-    padding-top: 16px;
-    border-top: 1px solid var(--rule);
-    font-size: 13px;
-    line-height: 1.6;
-  }
-  .facts dt {
-    color: var(--mute);
-  }
-  .facts dd {
-    margin: 0;
-    color: var(--body);
-  }
-  .facts code {
-    color: var(--ink);
-  }
-  .hero-shot {
-    padding-top: clamp(40px, 6vw, 64px);
-  }
-  .provenance {
-    margin: 6px 0 0;
-    font-size: 13px;
-  }
-  .timeline-hero {
-    margin-top: clamp(48px, 7vw, 80px);
-    margin-bottom: 0;
-  }
-  .timeline-hero figcaption {
-    margin-top: 8px;
-    font-size: 13px;
-  }
-  .features {
+  .why {
     list-style: none;
     margin: 0;
     padding: 0;
-    border-bottom: 1px solid var(--rule);
-  }
-  .features li {
     display: grid;
-    grid-template-columns: 56px minmax(0, 220px) minmax(0, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
-    padding: 20px 0;
-    border-top: 1px solid var(--rule);
-    align-items: baseline;
   }
-  .features .term {
-    font-weight: 500;
+  .why li {
+    padding: 22px;
+    background: var(--panel);
+    border-radius: 3px;
+  }
+  .why h3 {
+    margin: 0;
     font-size: 19px;
+    font-weight: 700;
+    line-height: 1.25;
   }
-  .features .text {
+  .why p {
+    margin: 8px 0 0;
     color: var(--body);
-    max-width: 38em;
+    font-size: 16px;
   }
-  .gallery {
+  #features .section-head {
+    margin-bottom: 8px;
+  }
+  .retention {
+    margin: 20px 0 0;
+  }
+  .retention figcaption {
+    margin-top: 6px;
+    font-size: 12px;
+  }
+  .how {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 48px 32px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 32px;
+    align-items: start;
   }
-  .section-divider {
-    padding-top: clamp(56px, 9vw, 112px);
+  .how-text {
+    min-width: 0;
   }
   .command {
     margin: 0;
-    padding: 24px 26px;
+    padding: 22px 24px;
     background: var(--block-bg);
     color: var(--block-text);
     border: 1px solid var(--rule);
     border-radius: 2px;
-    font-size: 14px;
-    line-height: 1.75;
+    font-size: 13px;
+    line-height: 1.7;
     overflow-x: auto;
   }
   .command .comment {
     color: var(--block-mute);
-  }
-  .cursor {
-    display: inline-block;
-    width: 0.6em;
-    height: 1.1em;
-    margin-left: 4px;
-    vertical-align: -0.15em;
-    background: #ee9164;
   }
   .note {
     max-width: 38em;
@@ -605,7 +685,6 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
     gap: 6px;
     align-content: start;
     padding: 18px 20px 0 0;
-    position: relative;
   }
   .flow li + li {
     padding-left: 20px;
@@ -619,61 +698,111 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
     color: var(--body);
     font-size: 15px;
   }
-  .milestones {
+  .install {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    gap: 32px;
+    align-items: start;
+  }
+  .install-steps {
+    min-width: 0;
+  }
+  .requirements {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 10px 18px;
+    margin: 0;
+  }
+  .requirements dt {
+    color: var(--mute);
+    padding-top: 2px;
+  }
+  .requirements dd {
+    margin: 0;
+    color: var(--body);
+  }
+  .strip {
     list-style: none;
     margin: 0;
     padding: 0;
-    border-bottom: 1px solid var(--rule);
-  }
-  .milestones li {
     display: grid;
-    grid-template-columns: 88px 120px minmax(0, 1fr) 56px;
-    gap: 24px;
-    align-items: center;
-    padding: 18px 0;
-    border-top: 1px solid var(--rule);
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 4px;
   }
-  .milestones .id {
-    font-size: clamp(28px, 3.4vw, 40px);
-    font-weight: 800;
-    letter-spacing: -0.03em;
-    line-height: 1;
+  .strip li {
+    display: grid;
+    gap: 6px;
   }
-  .milestones .bar {
-    height: 16px;
+  .strip .bar {
+    height: 10px;
     border: 1.5px solid var(--ink);
   }
-  .milestones .done .bar {
+  .strip .done .bar {
     background: var(--ink);
   }
-  .milestones .next .bar {
+  .strip .next .bar {
     border-color: var(--accent);
     border-width: 2px;
   }
-  .milestones .next .id,
-  .milestones .next .state {
+  .strip .mono {
+    color: var(--mute);
+  }
+  .strip .next .mono {
     color: var(--accent);
+  }
+  .milestones {
+    margin-top: 24px;
+    border-top: 1px solid var(--rule);
+    padding-top: 12px;
+  }
+  .milestones summary {
+    cursor: pointer;
+    padding: 6px 0;
+  }
+  .milestones summary:hover {
+    color: var(--accent);
+  }
+  .milestones ol {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+  }
+  .milestones li {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr) 56px;
+    gap: 16px;
+    align-items: baseline;
+    padding: 12px 0;
+    border-top: 1px solid var(--rule);
+  }
+  .milestones .id {
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
   }
   .milestones .what {
     display: grid;
     gap: 2px;
   }
   .milestones .name {
-    font-size: 19px;
     font-weight: 500;
   }
   .milestones .scope {
     color: var(--body);
+    font-size: 15px;
+  }
+  .milestones .state {
+    color: var(--mute);
+    text-align: right;
+  }
+  .milestones .next .id,
+  .milestones .next .state {
+    color: var(--accent);
   }
   .milestones .planned .id,
   .milestones .planned .name,
-  .milestones .planned .scope,
-  .milestones .state {
+  .milestones .planned .scope {
     color: var(--mute);
-  }
-  .milestones .state {
-    font-size: 13px;
-    text-align: right;
   }
   .site-footer {
     margin-top: clamp(64px, 10vw, 128px);
@@ -685,32 +814,26 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
     display: grid;
     gap: 6px;
   }
-  @media (max-width: 480px) {
-    .site-header nav a:last-child,
-    .preview-bar .release-note {
-      display: none;
-    }
-    .facts {
+  @media (max-width: 1179px) {
+    .page {
       grid-template-columns: minmax(0, 1fr);
-      gap: 2px;
+      max-width: var(--measure);
     }
-    .facts dd + dt {
-      margin-top: 10px;
+  }
+  @media (max-width: 960px) {
+    .hero,
+    .how,
+    .install {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .why {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
   @media (max-width: 860px) {
     .site-header nav {
       order: 3;
       flex-basis: 100%;
-    }
-    .features li {
-      grid-template-columns: 40px minmax(0, 1fr);
-    }
-    .features .text {
-      grid-column: 2;
-    }
-    .gallery {
-      grid-template-columns: minmax(0, 1fr);
     }
     .flow {
       grid-template-columns: minmax(0, 1fr);
@@ -722,27 +845,20 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
       padding: 0 0 22px 18px;
       border-left: 0;
     }
-    .milestones li {
-      grid-template-columns: 52px minmax(0, 1fr) auto;
-      grid-template-areas:
-        "id bar state"
-        "id what what";
-      gap: 8px 14px;
-      align-items: start;
+  }
+  @media (max-width: 480px) {
+    .site-header nav a:last-child {
+      display: none;
     }
-    .milestones .id {
-      grid-area: id;
+    .requirements {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
     }
-    .milestones .bar {
-      grid-area: bar;
-      align-self: center;
-      height: 12px;
+    .requirements dd + dt {
+      margin-top: 10px;
     }
-    .milestones .what {
-      grid-area: what;
-    }
-    .milestones .state {
-      grid-area: state;
+    .strip .mono {
+      font-size: 11px;
     }
   }
 </style>

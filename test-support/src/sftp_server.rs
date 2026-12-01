@@ -5,11 +5,12 @@
 //! host key and one authorised user key, plus an ssh configuration for the tests that offers only
 //! that key and never reads the real `~/.ssh`.
 
+use crate::process::KillOnDrop;
 use crate::tools::free_loopback_port;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 /// The `sshd` binary (`KESTIC_SSHD` overrides `/usr/sbin/sshd`); sshd needs an absolute path.
@@ -62,12 +63,24 @@ pub struct SftpServerGuard {
     /// `<type> <key>` of the server's host key.
     pub host_key: String,
     dir: PathBuf,
-    child: Option<Child>,
+    /// Whether the server offers SFTP (`Subsystem sftp`).
+    sftp: bool,
+    child: Option<KillOnDrop>,
 }
 
 impl SftpServerGuard {
     /// Starts the server on a free port; `dir` holds its keys, configuration and log.
     pub fn start(dir: &Path) -> Self {
+        Self::start_with(dir, true)
+    }
+
+    /// [`Self::start`] for a server that accepts the login but offers no SFTP (no
+    /// `Subsystem sftp`).
+    pub fn start_without_sftp(dir: &Path) -> Self {
+        Self::start_with(dir, false)
+    }
+
+    fn start_with(dir: &Path, sftp: bool) -> Self {
         fs::create_dir_all(dir).expect("mkdir sftp server dir");
         let host_key = dir.join("host_key");
         let user_key = dir.join("user_key");
@@ -103,6 +116,7 @@ impl SftpServerGuard {
             ssh_config_unknown_key,
             host_key: public_key(&host_key),
             dir: dir.to_path_buf(),
+            sftp,
             child: None,
         };
         guard.spawn();
@@ -119,9 +133,14 @@ impl SftpServerGuard {
             "Port {port}\nListenAddress 127.0.0.1\nHostKey \"{dir}/host_key\"\n\
              AuthorizedKeysFile \"{dir}/authorized_keys\"\nPidFile \"{dir}/sshd.pid\"\n\
              UsePAM no\nStrictModes no\nPasswordAuthentication no\n\
-             KbdInteractiveAuthentication no\nSubsystem sftp internal-sftp\n",
+             KbdInteractiveAuthentication no\n{subsystem}",
             port = self.port,
-            dir = self.dir.display()
+            dir = self.dir.display(),
+            subsystem = if self.sftp {
+                "Subsystem sftp internal-sftp\n"
+            } else {
+                ""
+            },
         );
         let with_penalties = format!("{base}PerSourcePenalties no\n");
         fs::write(&config, &with_penalties).expect("write sshd_config");
@@ -137,14 +156,15 @@ impl SftpServerGuard {
             fs::write(&config, &base).expect("write sshd_config");
         }
         let log = fs::File::create(self.dir.join("sshd.log")).expect("create sshd log");
-        let child = Command::new(sshd_binary())
-            .args(["-D", "-e", "-f"])
-            .arg(&config)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .expect("spawn sshd");
+        let child = KillOnDrop::spawn(
+            Command::new(sshd_binary())
+                .args(["-D", "-e", "-f"])
+                .arg(&config)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(log),
+            "sshd",
+        );
         self.child = Some(child);
         self.wait_ready();
     }
@@ -152,7 +172,7 @@ impl SftpServerGuard {
     fn wait_ready(&mut self) {
         let log = self.dir.join("sshd.log");
         crate::tools::wait_listening(
-            self.child.as_mut(),
+            self.child.as_deref_mut(),
             self.port,
             Duration::from_secs(10),
             "sshd",
@@ -181,15 +201,6 @@ impl SftpServerGuard {
 
     /// Stops the server immediately.
     pub fn stop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-    }
-}
-
-impl Drop for SftpServerGuard {
-    fn drop(&mut self) {
-        self.stop();
+        self.child = None;
     }
 }

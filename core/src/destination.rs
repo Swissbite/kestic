@@ -59,6 +59,9 @@ pub enum DestinationError {
         message: String,
         kind: ResticFailureKind,
     },
+    /// SFTP or local destination folder is not writable (`permission denied` / read-only).
+    #[error("destination folder is not writable: {0}")]
+    NotWritable(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
     /// `restic cat config` succeeded but printed no repository ID; its first output line.
@@ -85,12 +88,21 @@ impl DestinationError {
         matches!(self, Self::HostKeyUnknown(_) | Self::HostKeyChanged(_))
     }
 
+    /// ssh's line when an SFTP server accepted the login but refused the SFTP subsystem: the
+    /// server is reached, but offers no SFTP.
+    pub fn sftp_unavailable_detail(&self) -> Option<String> {
+        match self {
+            Self::Unreachable(detail) => crate::sftp::sftp_subsystem_refused(detail),
+            _ => None,
+        }
+    }
+
     /// Whether the server answered but restic must not connect: an unknown or changed host key,
     /// or a host key that could not be checked for another reason than a missing answer (a jump
     /// host in the ssh configuration, a failing tool). The run stops at the key and says why.
     pub fn stops_at_host_key(&self) -> bool {
         match self {
-            Self::HostKeyCheck(HostKeyError::NoAnswer { .. }) => false,
+            Self::HostKeyCheck(err) if err.is_no_answer() => false,
             Self::HostKeyCheck(_) => true,
             other => other.is_host_key_problem(),
         }
@@ -269,6 +281,66 @@ pub fn probe_repository(
     probe_repository_with(dest, backend, ProbeRuntime::connection_test(runtime))
 }
 
+/// Checks whether a new repository can be created at `dest`: verifies no repository exists yet
+/// and, for SFTP destinations, checks writability in the target path without leaving files behind.
+pub fn probe_new_repository(
+    dest: &Destination,
+    backend: &BackendCredentials,
+    runtime: &ResticRuntime<'_>,
+) -> Result<RepositoryProbe, DestinationError> {
+    let probe = match probe_repository(dest, backend, runtime) {
+        Ok(probe) => probe,
+        Err(
+            DestinationError::CommandFailed { message, .. }
+            | DestinationError::AuthFailed(message)
+            | DestinationError::Unreachable(message),
+        ) if matches!(dest.kind, DestinationKind::Sftp { .. })
+            && is_permission_denied_error(&message) =>
+        {
+            return Err(DestinationError::NotWritable(message));
+        }
+        Err(err) => return Err(err),
+    };
+    if probe == RepositoryProbe::Missing
+        && let DestinationKind::Sftp {
+            host,
+            port,
+            user,
+            path,
+        } = &dest.kind
+    {
+        crate::sftp_probe::probe_sftp_writable(host, *port, user, path, CONNECTION_TEST_TIMEOUT)?;
+    }
+    Ok(probe)
+}
+
+/// Whether restic's raw error message indicates a filesystem permission or read-only refusal
+/// rather than an SSH login rejection.
+pub(crate) fn is_permission_denied_error(detail: &str) -> bool {
+    if detail
+        .lines()
+        .any(|line| line.trim_start().starts_with("subprocess ssh:"))
+    {
+        return false;
+    }
+    detail.lines().any(|line| {
+        let Some((_, tail)) = line.trim().rsplit_once(": ") else {
+            return false;
+        };
+        let reason = tail.trim().trim_end_matches('.').to_ascii_lowercase();
+        let sftp_reason = reason
+            .strip_suffix(" (ssh_fx_permission_denied)")
+            .or_else(|| reason.strip_suffix(" (ssh_fx_failure)"))
+            .unwrap_or(&reason)
+            .trim()
+            .trim_matches('"');
+        matches!(
+            sftp_reason,
+            "permission denied" | "read-only file system" | "read only file system"
+        ) || reason.ends_with("(ssh_fx_permission_denied)")
+    })
+}
+
 fn probe_repository_with(
     dest: &Destination,
     backend: &BackendCredentials,
@@ -331,12 +403,64 @@ pub fn prepare_repository(
     )?;
 
     if out.result.exit_code != 0 {
+        if mode == DestinationSetupMode::InitNew
+            && out.result.exit_code == 1
+            && matches!(
+                dest.kind,
+                DestinationKind::Sftp { .. } | DestinationKind::Local { .. }
+            )
+            && !matches!(
+                out.result.presentation.kind,
+                ResticFailureKind::HostKeyUnknown | ResticFailureKind::HostKeyChanged
+            )
+        {
+            let detail = out.result.presentation.detail_or_summary();
+            if is_permission_denied_error(&detail) {
+                return Err(DestinationError::NotWritable(detail));
+            }
+        }
         return Err(map_execution_failure(dest, &out.result));
     }
+    let repository_id = match (mode, out.repository_id) {
+        // `init --json` names the ID but not the format version.
+        (DestinationSetupMode::InitNew, Some(id)) => Some(with_version_from_config(
+            dest,
+            repo_password,
+            backend,
+            runtime,
+            id,
+        )),
+        (_, id) => id,
+    };
     Ok(PreparedRepository {
         execution: out.result,
-        repository_id: out.repository_id,
+        repository_id,
     })
+}
+
+/// `id` with the format version `restic cat config` names for the new repository; unchanged when
+/// that read fails.
+fn with_version_from_config(
+    dest: &Destination,
+    repo_password: &SecretValue,
+    backend: &BackendCredentials,
+    runtime: &ResticRuntime<'_>,
+    id: RepositoryId,
+) -> RepositoryId {
+    let read = run_with_temp_repo_password_file(
+        dest,
+        mode_subcommand(DestinationSetupMode::ConnectExisting),
+        repo_password,
+        backend,
+        ProbeRuntime::setup(DestinationSetupMode::ConnectExisting, runtime),
+    );
+    match read {
+        Ok(out) if out.result.exit_code == 0 => {
+            let version = out.repository_id.and_then(|read| read.format_version());
+            id.with_format_version(version)
+        }
+        _ => id,
+    }
 }
 
 /// Sets up a destination (either `init` or `connect`) and persists secrets ONLY on success; when
@@ -459,16 +583,24 @@ pub fn remove_destination_secrets(
     BackendCredentials::delete_all(dest, secret_store)
 }
 
+/// The arguments of `restic init`.
+pub(crate) fn init_args() -> Vec<String> {
+    vec!["init".to_string()]
+}
+
+/// The arguments of `restic cat config`, which reads the repository without a lock.
+pub(crate) fn cat_config_args() -> Vec<String> {
+    vec![
+        "cat".to_string(),
+        "--no-lock".to_string(),
+        "config".to_string(),
+    ]
+}
+
 fn mode_subcommand(mode: DestinationSetupMode) -> Vec<String> {
     match mode {
-        DestinationSetupMode::InitNew => vec!["init".to_string()],
-        DestinationSetupMode::ConnectExisting => {
-            vec![
-                "cat".to_string(),
-                "--no-lock".to_string(),
-                "config".to_string(),
-            ]
-        }
+        DestinationSetupMode::InitNew => init_args(),
+        DestinationSetupMode::ConnectExisting => cat_config_args(),
     }
 }
 
@@ -495,6 +627,7 @@ fn map_execution_failure(dest: &Destination, res: &ResticExecutionResult) -> Des
     }
 }
 
+#[derive(Clone, Copy)]
 struct ProbeRuntime<'a> {
     resolved: &'a ResolvedRestic,
     kestic_binary: &'a Path,
@@ -586,7 +719,7 @@ fn run_with_temp_repo_password_file(
         verify_sftp_host_key(dest)?;
     }
     let tmp_dir = create_private_temp_dir()?;
-    let res = (|| -> Result<ProbeOutput, DestinationError> {
+    let mut res = (|| -> Result<ProbeOutput, DestinationError> {
         let pw_file = write_private_password_file(&tmp_dir, repo_password)?;
 
         let mut args = subcommand_args;
@@ -628,8 +761,8 @@ fn run_with_temp_repo_password_file(
     {
         verify_sftp_host_key(dest)?;
     }
-    // A refused key is no unreachable server, also in the check before a run.
-    if let Ok(ProbeOutput { result, .. }) = &res
+    // A refused key or missing SFTP subsystem is recovered from ssh when restic exited first.
+    if let Ok(ProbeOutput { result, .. }) = &mut res
         && let Some(failure) = sftp_session_failure(dest, result)
     {
         match failure {
@@ -641,6 +774,10 @@ fn run_with_temp_repo_password_file(
                 if check_host_key_here =>
             {
                 verify_sftp_host_key(dest)?;
+            }
+            crate::sftp::SshFailure::SubsystemRefused(line) => {
+                result.presentation.kind = ResticFailureKind::DestinationUnreachable;
+                result.presentation.raw_detail = Some(line);
             }
             _ => {}
         }
@@ -723,7 +860,7 @@ fn execute_probe_command(
     // Held until restic has ended, so the app-managed binary is not replaced meanwhile; an
     // early return stops restic before the lease ends.
     let _lease = crate::restic_gate::ResticBinaryGate::global().read_for(&spec.restic_binary);
-    let mut guard = ChildGuard::new(cmd.spawn()?);
+    let mut guard = ChildGuard::spawn(&mut cmd)?;
     let (stdout, stderr) = {
         let mut started = guard.lock();
         (started.stdout.take(), started.stderr.take())
@@ -838,6 +975,7 @@ fn execute_probe_command(
         .flatten();
     let mut log_lines: Vec<String> = stdout_raw.lines().map(ToOwned::to_owned).collect();
     log_lines.extend(stderr_lines);
+    let log_times = vec![finished_at; log_lines.len()];
 
     let result = ResticExecutionResult {
         exit_code,
@@ -853,6 +991,7 @@ fn execute_probe_command(
             exit_code,
         },
         log_lines,
+        log_times,
         errors: Vec::new(),
         stdout_json_array: None,
     };

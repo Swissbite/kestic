@@ -175,7 +175,7 @@ fn ac_m5_07_5_switch_hint_and_remove_offer() {
     };
     let automatic = ResticStatusDto {
         system: chosen.system.clone(),
-        app_managed: chosen.app_managed.clone(),
+        app_managed: chosen.app_managed,
         ..automatic
     };
     let view = restic_section_view(&automatic);
@@ -291,7 +291,7 @@ fn remove_failure_texts() {
     );
     assert_eq!(
         remove_failure_text(ServiceErrorCode::Internal),
-        crate::state_cache::tr(&ServiceErrorCode::Internal.message())
+        crate::i18n::tr(&ServiceErrorCode::Internal.message())
     );
 }
 
@@ -337,4 +337,21 @@ fn ac_m5_07_5_no_remove_offer_for_a_linked_system_restic() {
     std::fs::remove_dir_all(&dir).expect("clean up");
     assert!(!view.offer_remove, "{view:?}");
     assert!(view.uses_app_managed);
+}
+
+/// AC-M6-20-1 (b): a delete of the app-managed restic that the file system refused
+/// (`NotWritable`) shows its own text, which names the restic and is not the text of `Internal`
+/// (its German translation: `i18n/tests/m6_s20_codes.rs`).
+#[test]
+fn ac_m6_20_1_gui_text_of_refused_delete() {
+    let text = remove_failure_text(ServiceErrorCode::NotWritable);
+    assert_eq!(
+        text, "Kestic cannot delete the restic it manages: its folder is not writable.",
+        "(b) its own text"
+    );
+    assert_ne!(
+        text,
+        remove_failure_text(ServiceErrorCode::Internal),
+        "(b) not «Internal error in the background service.»"
+    );
 }

@@ -19,8 +19,11 @@ Kirigami.SearchField {
         text = "";
     }
 
+    // What the field filters, as a screen reader names it («Filter files»).
+    required property string filterName
+
     placeholderText: Texts.label("filter")
-    Accessible.name: Texts.label("filter")
+    Accessible.name: filterName
     focusSequences: []
     onTextChanged: delay.restart()
 

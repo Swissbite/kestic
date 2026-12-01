@@ -34,11 +34,12 @@ allow = [
 ]
 
 [[licenses.clarify]]
+# The crate's manifest has no license field. Its sources carry SPDX MPL-2.0; the license text lies
+# in the repository's LICENSES/ folder, which is outside the crate's folder since upstream moved
+# the crate into cxx-kde-frameworks/, so no license file is named here.
 name = "cxx-kde-frameworks"
 expression = "MPL-2.0"
-license-files = [
-    { path = "LICENSES/MPL-2.0.txt", hash = 0x00000000 },
-]
+license-files = []
 
 [bans]
 multiple-versions = "warn"

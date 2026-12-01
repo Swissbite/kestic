@@ -46,6 +46,7 @@ fn nfr_06_m1_all_rust_and_qml_i18n_strings_extracted_and_translated() {
             "--language=C",
             "--keyword=i18n:1",
             "--keyword=i18n_noop:1",
+            "--keyword=i18np_noop:1,2",
             "--keyword=i18np:1,2",
             "-o",
         ])

@@ -17,6 +17,10 @@ Kirigami.ScrollablePage {
     required property string destinationId
 
     property var currentData: null
+    // The page opens with the focus on «Check Connection», which reads out the status.
+    readonly property var defaultFocusAction: destCheckConnectionAction
+    readonly property string focusDescription: currentData ? currentData.statusText : ""
+    readonly property string removeBlockedText: Texts.label("remove_backups_first")
 
     function refreshFromModel() {
         currentData = rootWindow.findDestinationData(destinationId);
@@ -31,8 +35,24 @@ Kirigami.ScrollablePage {
 
     Component.onCompleted: refreshFromModel()
 
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    header: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+    }
+
+    footer: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+        atBottom: true
+    }
+
     actions: [
         Kirigami.Action {
+            id: destCheckConnectionAction
+            objectName: "destCheckConnectionAction"
             icon.name: "view-refresh"
             text: i18n("Check Connection")
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
@@ -55,13 +75,24 @@ Kirigami.ScrollablePage {
             onTriggered: if (currentData) rootWindow.openUpdatePasswordDialog(destinationId, currentData.name)
         },
         Kirigami.Action {
+            objectName: "destShowCommandAction"
+            icon.name: "utilities-terminal"
+            text: Texts.label("show_command")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: currentData !== null
+            onTriggered: if (currentData) rootWindow.openShowCommandDialog(
+                appBackend.getCommandText("cat_config", "", destinationId),
+                currentData.name
+            )
+        },
+        Kirigami.Action {
             objectName: "destRemoveAction"
             icon.name: "list-remove"
             text: i18n("Remove Destination…")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null && currentData.backupCount === 0 && appBackend.blocking_kind !== "daemon_unreachable"
             tooltip: currentData && currentData.backupCount > 0
-                ? Texts.label("remove_backups_first")
+                ? page.removeBlockedText
                 : i18n("Remove destination from Kestic")
             onTriggered: if (currentData) rootWindow.openRemoveDestinationDialog(destinationId, currentData.name)
         }
@@ -138,7 +169,22 @@ Kirigami.ScrollablePage {
             }
         }
 
+        // The repository ID is shown as last read, also while the destination is unreachable;
+        // the format version only while it is reachable.
+        Controls.Label {
+            objectName: "destRepositoryLabel"
+            Layout.fillWidth: true
+            visible: currentData !== null && currentData.repositoryId !== ""
+            text: !currentData || currentData.repositoryId === ""
+                ? ""
+                : currentData.repositoryFormatVersion > 0
+                    ? i18n("Repository %1 · Format version %2", currentData.repositoryId, currentData.repositoryFormatVersion)
+                    : i18n("Repository %1", currentData.repositoryId)
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+        }
+
         Kirigami.FormLayout {
+            id: detailsForm
             Controls.Label {
                 Kirigami.FormData.label: i18n("Type:")
                 text: currentData ? currentData.kindLabel : ""
@@ -159,6 +205,16 @@ Kirigami.ScrollablePage {
                 Kirigami.FormData.label: i18n("Backups:")
                 text: currentData ? i18np("%1 configured backup", "%1 configured backups", currentData.backupCount) : ""
             }
+            // Why «Remove Destination…» in the ⋮ menu is disabled.
+            Controls.Label {
+                objectName: "destRemoveReasonLabel"
+                visible: currentData !== null && currentData.backupCount > 0
+                text: page.removeBlockedText
+                opacity: 0.75
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+            }
         }
 
         Kirigami.Heading {
@@ -167,6 +223,8 @@ Kirigami.ScrollablePage {
         }
 
         Kirigami.FormLayout {
+            // Both blocks share one column for the labels.
+            twinFormLayouts: [detailsForm]
             Layout.fillWidth: true
 
             Controls.Label {
@@ -215,7 +273,7 @@ Kirigami.ScrollablePage {
         NavRow {
             id: editMaintenanceRow
             objectName: "editMaintenanceRow"
-            accessibleName: i18n("Edit maintenance schedule")
+            effect: i18n("Edit maintenance schedule")
             iconSource: "tools-wizard"
             labelText: i18n("Edit maintenance schedule…")
             onClicked: {

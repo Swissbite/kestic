@@ -1,0 +1,472 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! M6-S35 (part 2): C++ smoke hygiene — condition waits instead of fixed sleeps, file-size
+//! limits and `smoke_m4` split, globally unique error codes without runtime arithmetic, and
+//! shared `CHECK` macros + `NamedScenario` dispatch tables.
+
+use kestic_test_support::workspace::{files_with_ext, workspace_root};
+use std::collections::{BTreeMap, HashMap};
+use std::fs;
+use std::path::Path;
+
+struct SmokeFile {
+    rel: String,
+    text: String,
+}
+
+fn smoke_sources() -> Vec<SmokeFile> {
+    let root = workspace_root();
+    let gui_src = root.join("gui").join("src");
+    let mut files = files_with_ext(&gui_src, "cpp");
+    files.extend(files_with_ext(&gui_src, "h"));
+    files.sort();
+    files
+        .into_iter()
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("smoke_"))
+        })
+        .map(|p| {
+            let rel = p
+                .strip_prefix(&root)
+                .unwrap_or(&p)
+                .to_string_lossy()
+                .into_owned();
+            let text = fs::read_to_string(&p).expect("read smoke source");
+            SmokeFile { rel, text }
+        })
+        .collect()
+}
+
+fn scan_wait_violations(files: &[SmokeFile]) -> Vec<String> {
+    let mut violations = Vec::new();
+    for f in files {
+        let lines: Vec<&str> = f.text.lines().collect();
+        for (idx, line) in lines.iter().enumerate() {
+            let line_no = idx + 1;
+            let trimmed = line.trim();
+            if trimmed.starts_with("//") {
+                continue;
+            }
+            if trimmed.contains("QThread::msleep")
+                || trimmed.contains("sleep_for")
+                || trimmed.contains("usleep(")
+            {
+                violations.push(format!(
+                    "{}:{}: forbidden sleep: {}",
+                    f.rel, line_no, trimmed
+                ));
+            }
+            if f.rel != "gui/src/smoke_helper.cpp"
+                && let Some(pos) = trimmed.find("QTimer::singleShot(")
+            {
+                let after = &trimmed[pos + "QTimer::singleShot(".len()..];
+                let arg = after.split(',').next().unwrap_or("").trim();
+                if arg != "0" {
+                    violations.push(format!(
+                        "{}:{}: non-zero QTimer::singleShot({arg}): {}",
+                        f.rel, line_no, trimmed
+                    ));
+                }
+            }
+            if trimmed.contains("wait_ms(")
+                && f.rel != "gui/src/smoke_common.h"
+                && !trimmed.starts_with("void wait_ms(")
+            {
+                let has_quiet = trimmed.contains("// quiet window:")
+                    || (idx > 0 && lines[idx - 1].trim().contains("// quiet window:"));
+                if !has_quiet && f.rel != "gui/src/smoke_helper.cpp" {
+                    violations.push(format!(
+                        "{}:{}: wait_ms without `// quiet window:` justification: {}",
+                        f.rel, line_no, trimmed
+                    ));
+                }
+            }
+        }
+        if f.rel == "gui/src/smoke_helper.cpp"
+            && let Some(start) = f.text.find("void send_key(")
+        {
+            let end = f.text[start..]
+                .find("\n}")
+                .map_or(f.text.len(), |off| start + off);
+            if f.text[start..end].contains("wait_ms(") {
+                violations.push(
+                    "gui/src/smoke_helper.cpp: send_key must not contain wait_ms".to_string(),
+                );
+            }
+        }
+    }
+    violations
+}
+
+fn extract_call_args(call: &str) -> Vec<&str> {
+    let mut args = Vec::new();
+    let mut depth = 0usize;
+    let mut in_str = false;
+    let mut esc = false;
+    let mut start = 0usize;
+    for (i, ch) in call.char_indices() {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_str = true,
+            '(' | '{' => depth += 1,
+            ')' | '}' => {
+                if depth == 0 {
+                    args.push(call[start..i].trim());
+                    return args;
+                }
+                depth -= 1;
+            }
+            ',' if depth == 0 => {
+                args.push(call[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    let tail = call[start..].trim();
+    if !tail.is_empty() {
+        args.push(tail);
+    }
+    args
+}
+
+struct CodeAudit {
+    codes: HashMap<u64, Vec<String>>,
+    arithmetic: Vec<String>,
+}
+
+fn audit_error_codes(files: &[SmokeFile]) -> CodeAudit {
+    const FIRST_ARG_FNS: &[&str] = &[
+        "CHECK(",
+        "CHECK2(",
+        "CHECK3(",
+        "CHECK4(",
+        "CHECK_EQ(",
+        "CHECK_STARTS(",
+        "requests_at_once(",
+        "returns_at_once(",
+    ];
+    const SECOND_ARG_FNS: &[&str] = &[
+        "SMOKE_CHECK(",
+        "SMOKE_CHECK2(",
+        "SMOKE_CHECK3(",
+        "SMOKE_CHECK4(",
+        "SMOKE_CHECK5(",
+        "SMOKE_CHECK_VISIBLE(",
+        "SMOKE_CHECK_ENABLED(",
+        "SMOKE_CHECK_DISABLED(",
+        "SMOKE_CHECK_OPENED(",
+        "SMOKE_CHECK_CLOSED(",
+        "SMOKE_ENTER_TEXT(",
+        "SMOKE_CLICK(",
+        "SMOKE_FAIL(",
+        "smoke_fail(",
+    ];
+    const THIRD_ARG_FNS: &[&str] = &["wait_then("];
+    const FOURTH_ARG_FNS: &[&str] = &["exit_scenario("];
+
+    let mut codes: HashMap<u64, Vec<String>> = HashMap::new();
+    let mut arithmetic = Vec::new();
+
+    for f in files {
+        let mut line_no = 1usize;
+        let bytes = f.text.as_bytes();
+        let mut i = 0usize;
+        let mut in_str = false;
+        let mut esc = false;
+        while i < bytes.len() {
+            if bytes[i] == b'\n' {
+                line_no += 1;
+                in_str = false;
+                esc = false;
+                i += 1;
+                continue;
+            }
+            if in_str {
+                if esc {
+                    esc = false;
+                } else if bytes[i] == b'\\' {
+                    esc = true;
+                } else if bytes[i] == b'"' {
+                    in_str = false;
+                }
+                i += f.text[i..].chars().next().map_or(1, char::len_utf8);
+                continue;
+            }
+            let rest = &f.text[i..];
+            if rest.starts_with("//") || rest.starts_with("#define ") {
+                let end = rest.find('\n').unwrap_or(rest.len());
+                i += end;
+                continue;
+            }
+            if bytes[i] == b'"' {
+                in_str = true;
+                i += 1;
+                continue;
+            }
+            let matched = FIRST_ARG_FNS
+                .iter()
+                .map(|p| (*p, 0usize))
+                .chain(SECOND_ARG_FNS.iter().map(|p| (*p, 1usize)))
+                .chain(THIRD_ARG_FNS.iter().map(|p| (*p, 2usize)))
+                .chain(FOURTH_ARG_FNS.iter().map(|p| (*p, 3usize)))
+                .find(|(pat, _)| {
+                    rest.starts_with(pat)
+                        && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_')
+                });
+            if let Some((pat, arg_idx)) = matched {
+                let after = &rest[pat.len()..];
+                let args = extract_call_args(after);
+                if let Some(&arg) = args.get(arg_idx) {
+                    if let Ok(code) = arg.parse::<u64>() {
+                        codes.entry(code).or_default().push(format!(
+                            "{}:{} ({})",
+                            f.rel,
+                            line_no,
+                            pat.trim_end_matches('(')
+                        ));
+                    } else if arg.contains('+') || arg.contains('-') {
+                        arithmetic.push(format!("{}:{}: {} arg={}", f.rel, line_no, pat, arg));
+                    }
+                }
+                i += pat.len();
+                continue;
+            }
+            // Check shot(..., code) — last argument.
+            if rest.starts_with("shot(")
+                && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_')
+            {
+                let after = &rest["shot(".len()..];
+                let args = extract_call_args(after);
+                if let Some(&last) = args.last() {
+                    if let Ok(code) = last.parse::<u64>() {
+                        codes
+                            .entry(code)
+                            .or_default()
+                            .push(format!("{}:{} (shot)", f.rel, line_no));
+                    } else if last.contains('+') || last.contains('-') {
+                        arithmetic.push(format!("{}:{}: shot arg={}", f.rel, line_no, last));
+                    }
+                }
+                i += "shot(".len();
+                continue;
+            }
+            // Check helper functions with multiple literal code parameters.
+            for (pat, start_idx, count) in [
+                ("check_unsaved_dialog_open(", 2usize, 4usize),
+                ("cancel_unsaved_dialog(", 1usize, 2usize),
+                ("check_kirigami_texts_translated(", 2usize, 2usize),
+                ("poll_backup_run(", 2usize, 2usize),
+            ] {
+                if rest.starts_with(pat)
+                    && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric() && bytes[i - 1] != b'_')
+                {
+                    let after = &rest[pat.len()..];
+                    let args = extract_call_args(after);
+                    for &arg in args.iter().skip(start_idx).take(count) {
+                        if let Ok(code) = arg.parse::<u64>() {
+                            codes.entry(code).or_default().push(format!(
+                                "{}:{} ({})",
+                                f.rel,
+                                line_no,
+                                pat.trim_end_matches('(')
+                            ));
+                        } else if arg.contains('+') || arg.contains('-') {
+                            arithmetic.push(format!("{}:{}: {} arg={}", f.rel, line_no, pat, arg));
+                        }
+                    }
+                    break;
+                }
+            }
+            i += rest.chars().next().map_or(1, char::len_utf8);
+        }
+    }
+
+    CodeAudit { codes, arithmetic }
+}
+
+/// AC-M6-35-4 (a): C++ smoke files use condition waits (`wait_until`/`press_until`) instead of
+/// fixed `wait_ms` delays or positive `QTimer::singleShot` delays; any remaining `wait_ms` is a
+/// genuine quiet window documented with `// quiet window:`.
+#[test]
+fn ac_m6_35_4_smoke_no_fixed_waits() {
+    let files = smoke_sources();
+    assert!(!files.is_empty(), "smoke sources must exist");
+    let violations = scan_wait_violations(&files);
+    assert!(
+        violations.is_empty(),
+        "AC-M6-35-4 (a): fixed waits found in smoke sources:\n{}",
+        violations.join("\n")
+    );
+}
+
+/// AC-M6-35-5 (a)-(c): `.cpp` files under `src/` obey the 1500-line limit, `smoke_m4` is split
+/// into modular files, and every smoke error code is globally unique without runtime arithmetic.
+#[test]
+fn ac_m6_35_5_smoke_file_sizes_and_unique_error_codes() {
+    let root = workspace_root();
+
+    // (a) 1500-line limit for all .cpp/.rs/.qml files under */src/.
+    let mut oversized = Vec::new();
+    for krate in [
+        "build-stamp",
+        "core",
+        "daemon",
+        "gui",
+        "i18n",
+        "test-support",
+    ] {
+        let src_dir = root.join(krate).join("src");
+        for ext in ["rs", "qml", "cpp"] {
+            for p in files_with_ext(&src_dir, ext) {
+                let text = fs::read_to_string(&p).expect("read src file");
+                let count = text.lines().count();
+                if count > 1500 {
+                    oversized.push(format!("{}: {} lines", p.display(), count));
+                }
+            }
+        }
+    }
+    assert!(
+        oversized.is_empty(),
+        "AC-M6-35-5 (a): files exceed 1500 lines:\n{}",
+        oversized.join("\n")
+    );
+
+    // (b) smoke_m4 split files exist and smoke_m4.cpp is a small dispatcher.
+    let gui_src = root.join("gui").join("src");
+    for name in [
+        "smoke_m4.cpp",
+        "smoke_m4_util.h",
+        "smoke_m4_lists.cpp",
+        "smoke_m4_browse.cpp",
+        "smoke_m4_restore.cpp",
+    ] {
+        assert!(
+            Path::new(&gui_src.join(name)).is_file(),
+            "AC-M6-35-5 (b): missing {name}"
+        );
+    }
+    let m4_lines = fs::read_to_string(gui_src.join("smoke_m4.cpp"))
+        .expect("read smoke_m4.cpp")
+        .lines()
+        .count();
+    assert!(
+        m4_lines <= 60,
+        "AC-M6-35-5 (b): smoke_m4.cpp should be a small dispatcher, got {m4_lines} lines"
+    );
+
+    // (c) Every error code is globally unique and has no runtime arithmetic.
+    let files = smoke_sources();
+    let audit = audit_error_codes(&files);
+    assert!(
+        audit.arithmetic.is_empty(),
+        "AC-M6-35-5 (c): runtime error code arithmetic found:\n{}",
+        audit.arithmetic.join("\n")
+    );
+    let duplicates: BTreeMap<u64, Vec<String>> = audit
+        .codes
+        .into_iter()
+        .filter(|(_, locs)| locs.len() > 1)
+        .collect();
+    assert!(
+        duplicates.is_empty(),
+        "AC-M6-35-5 (c): duplicate error codes found:\n{}",
+        duplicates
+            .iter()
+            .map(|(code, locs)| format!("  code {code}: {}", locs.join(", ")))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+
+    // Counterexamples: verify the auditor catches duplicates, runtime arithmetic, and parameter collisions.
+    let bad = vec![SmokeFile {
+        rel: "counterexample.cpp".to_string(),
+        text: r#"
+            CHECK(100, a, "a");
+            CHECK(code + 1, b, "b");
+            cancel_unsaved_dialog(dlg, 100, 101);
+        "#
+        .to_string(),
+    }];
+    let bad_audit = audit_error_codes(&bad);
+    assert!(
+        bad_audit.codes.get(&100).is_some_and(|v| v.len() == 2),
+        "auditor must catch parameter-list collision with CHECK(100)"
+    );
+    assert_eq!(
+        bad_audit.arithmetic.len(),
+        1,
+        "auditor must catch runtime arithmetic `code + 1`"
+    );
+}
+
+/// AC-M6-35-6 (a): smoke sources use the shared `CHECK` macro family, `shot`, `lookup`, and
+/// `NamedScenario` dispatch tables instead of `M3_CHECK`/`M4_CHECK` or `if (scen == ...)` chains.
+#[test]
+fn ac_m6_35_6_smoke_shared_macros_and_tables() {
+    let files = smoke_sources();
+    let common = files
+        .iter()
+        .find(|f| f.rel == "gui/src/smoke_common.h")
+        .expect("smoke_common.h");
+    for sym in [
+        "#define CHECK(",
+        "#define CHECK2(",
+        "#define CHECK3(",
+        "#define CHECK4(",
+        "#define CHECK_RC(",
+        "#define CHECK_EQ(",
+        "#define CHECK_STARTS(",
+        "struct NamedScenario",
+        "find_scenario(",
+        "find_scenario_by_prefix(",
+        "lookup(",
+        "shot(",
+    ] {
+        assert!(
+            common.text.contains(sym),
+            "AC-M6-35-6 (a): smoke_common.h missing shared helper `{sym}`"
+        );
+    }
+
+    let mut legacy = Vec::new();
+    for f in &files {
+        for (idx, line) in f.text.lines().enumerate() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("//") {
+                continue;
+            }
+            if trimmed.contains("M3_CHECK") || trimmed.contains("M4_CHECK") {
+                legacy.push(format!("{}:{}: legacy macro: {}", f.rel, idx + 1, trimmed));
+            }
+            if f.rel != "gui/src/smoke_common.h"
+                && (trimmed.contains("if (scen ==") || trimmed.contains("else if (scen =="))
+            {
+                legacy.push(format!(
+                    "{}:{}: legacy scenario chain: {}",
+                    f.rel,
+                    idx + 1,
+                    trimmed
+                ));
+            }
+        }
+    }
+    assert!(
+        legacy.is_empty(),
+        "AC-M6-35-6 (a): legacy macros or scenario chains remain:\n{}",
+        legacy.join("\n")
+    );
+}

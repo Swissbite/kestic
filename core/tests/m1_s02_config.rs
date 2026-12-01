@@ -3,7 +3,7 @@
 
 mod common;
 
-use common::load_config;
+use kestic_test_support::config::load_config;
 
 use kestic_core::config::{
     AppConfig, CURRENT_CONFIG_VERSION, ConfigError, default_config_path, save_config,
@@ -50,7 +50,7 @@ fn ac_m1_02_1_and_02_2_config_toml_roundtrip_contains_no_secrets() {
         DestinationSetupMode::ConnectExisting,
         &SecretValue::from_str_secret(&repo.password),
         &kestic_core::backend_credentials::BackendCredentials::rest(Some(
-            SecretValue::from_str_secret(server.password()).clone(),
+            SecretValue::from_str_secret(server.password()),
         )),
         &rig.runtime(),
     )

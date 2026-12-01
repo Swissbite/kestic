@@ -3,13 +3,17 @@
 
 //! Fields of the destination form: the destination they make and its connection test.
 
-use crate::state_cache::{dbus_error_text, i18n, make_client, tr_text};
+use crate::i18n::{dbus_error_text, i18n, tr, tr_text};
 use crate::ui_texts::GuiText;
 use kestic_core::generic::{EnteredSecret, EnvVar, GenericInputError};
 use kestic_core::local_path::NotALocalPath;
 use kestic_core::model::{Destination, DestinationId, DestinationKind, ModelError};
-use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto};
-use kestic_i18n::codes::ConnectionTestCode;
+use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto, KesticDbusError};
+use kestic_i18n::codes::{ConnectionTestCode, ServiceErrorCode};
+use kestic_i18n::messages::{
+    Message, REST_ADDRESS_WITH_LOGIN, SFTP_PATH_WITH_PARENT, connection_test_text,
+    sftp_not_writable_message,
+};
 use std::path::PathBuf;
 
 #[derive(serde::Deserialize)]
@@ -99,6 +103,12 @@ fn input_error(err: ModelError) -> DestinationInputError {
             DestinationInputError::Coded(ConnectionTestCode::NotALocalPath, address)
         }
         ModelError::Generic(generic) => generic_error(generic),
+        ModelError::LoginInRestAddress => {
+            DestinationInputError::Invalid(tr(&Message::new(REST_ADDRESS_WITH_LOGIN)))
+        }
+        ModelError::ParentSegmentInSftpPath => {
+            DestinationInputError::Invalid(tr(&Message::new(SFTP_PATH_WITH_PARENT)))
+        }
         other => DestinationInputError::Invalid(other.to_string()),
     }
 }
@@ -121,13 +131,13 @@ fn generic_error(err: GenericInputError) -> DestinationInputError {
             i18n("Enter the address of the storage after the scheme.").to_string(),
         ),
         GenericInputError::OptionLikeAddress(_) => DestinationInputError::Invalid(
-            i18n("The address after the scheme must not start with '-'.").to_string(),
+            i18n("The address after the scheme must not start with ‘-’.").to_string(),
         ),
         GenericInputError::DuplicateVariable(name) => {
-            DestinationInputError::Invalid(i18n("The variable '%1' is given twice.").subs(&[&name]))
+            DestinationInputError::Invalid(i18n("The variable ‘%1’ is given twice.").subs(&[&name]))
         }
         GenericInputError::NulInValue(name) => DestinationInputError::Invalid(
-            i18n("The value of '%1' contains a character that cannot be passed on.").subs(&[&name]),
+            i18n("The value of ‘%1’ contains a character that cannot be passed on.").subs(&[&name]),
         ),
         other @ GenericInputError::SecretValueStored(_) => {
             DestinationInputError::Invalid(other.to_string())
@@ -142,6 +152,15 @@ pub fn generic_url_error(url: &str) -> Option<DestinationInputError> {
     kestic_core::generic::validate_url(url)
         .err()
         .map(generic_error)
+}
+
+/// Why `core` refuses the address of the REST form as entered: a user name or password in it;
+/// `None` when it has none. The form keeps «Test Connection», and so adding or saving the
+/// destination, locked while there is one.
+pub fn rest_url_error(url: &str) -> Option<DestinationInputError> {
+    kestic_core::model::refuse_rest_login(url)
+        .err()
+        .map(input_error)
 }
 
 /// Why `core` refuses the variables of the generic form (`env_json`: the `env` list of
@@ -190,16 +209,16 @@ pub fn generic_credentials_error(url: &str, env_json: &str) -> Option<Destinatio
     })
 }
 
-pub fn test_destination_connection(
+/// The destination and its backend credentials from the form, or the result of a test that
+/// the form's input already fails.
+pub fn connection_test_input(
     fields_json: &str,
-    mode: &str,
-    repo_pw: &str,
     backend_secrets_json: &str,
-) -> ConnectionTestResultDto {
+) -> Result<(Destination, BackendSecrets), ConnectionTestResultDto> {
     let dest = match destination_from_fields(None, fields_json) {
         Ok(d) => d,
         Err(DestinationInputError::Coded(code, detail)) => {
-            return failed_test(code, detail);
+            return Err(failed_test(code, detail));
         }
         Err(DestinationInputError::Invalid(err)) => {
             let detail = if err.is_empty() {
@@ -207,22 +226,43 @@ pub fn test_destination_connection(
             } else {
                 err
             };
-            return failed_test(ConnectionTestCode::InvalidInput, detail);
+            return Err(failed_test(ConnectionTestCode::InvalidInput, detail));
         }
     };
-    let backend = match BackendSecrets::parse(backend_secrets_json) {
-        Ok(b) => b,
-        Err(err) => return failed_test(ConnectionTestCode::InvalidInput, err),
-    };
-    let client = match make_client() {
-        Ok(c) => c,
-        Err(err) => return failed_test(ConnectionTestCode::DaemonUnreachable, err),
-    };
-    match client.test_destination_connection(&dest, mode, repo_pw, &backend) {
-        Ok(res) => res,
+    let backend = BackendSecrets::parse(backend_secrets_json)
+        .map_err(|err| failed_test(ConnectionTestCode::InvalidInput, err))?;
+    Ok((dest, backend))
+}
+
+/// The result of the daemon's connection test as the form shows it: `Err` from the bus (no
+/// connection) or from the daemon becomes a failed test.
+pub fn connection_test_outcome(
+    answer: Result<Result<ConnectionTestResultDto, KesticDbusError>, String>,
+) -> ConnectionTestResultDto {
+    match answer {
+        Ok(Ok(res)) => res,
         // Already translated: the text of the D-Bus error name.
-        Err(err) => failed_test(ConnectionTestCode::Internal, dbus_error_text(&err)),
+        Ok(Err(err)) => failed_test(ConnectionTestCode::Internal, dbus_error_text(&err)),
+        Err(err) => failed_test(ConnectionTestCode::DaemonUnreachable, err),
     }
+}
+
+/// Text shown for a connection test result in the GUI language; SFTP `not_writable` failures show
+/// the Synology shared-folder hint.
+pub fn connection_test_message_text(res: &ConnectionTestResultDto, is_sftp: bool) -> String {
+    if !res.ok && is_sftp && res.error_kind == Some(ConnectionTestCode::NotWritable) {
+        return tr(&sftp_not_writable_message());
+    }
+    tr_text(&connection_test_text(res.ok, res.error_kind, &res.detail))
+}
+
+/// Text shown for a failed destination save/update call in the GUI language; SFTP `NotWritable`
+/// shows the Synology shared-folder hint.
+pub fn destination_action_error_text(err: &KesticDbusError, is_sftp: bool) -> String {
+    if is_sftp && err.code() == ServiceErrorCode::NotWritable {
+        return tr(&sftp_not_writable_message());
+    }
+    dbus_error_text(err)
 }
 
 fn non_empty(raw: &str) -> Option<String> {
@@ -246,11 +286,15 @@ struct FieldsToCheck {
 }
 
 /// Which S3 and SFTP fields `core` accepts, each as a boolean of the same name, for the form's
-/// messages next to the fields; unreadable input accepts nothing.
+/// messages next to the fields; unreadable input accepts nothing. `sftpPathError` holds the
+/// message for a `..` folder in the SFTP path in the GUI language, else is empty.
 pub fn field_checks(fields_json: &str) -> serde_json::Value {
     use kestic_core::{s3, sftp};
     let f: FieldsToCheck = serde_json::from_str(fields_json).unwrap_or_default();
     let s3_path = f.s3_path.trim();
+    let sftp_path_error = sftp::refuse_parent_segments(&f.sftp_path)
+        .err()
+        .map(|err| input_error(err).text());
     serde_json::json!({
         "endpoint": s3::normalized_endpoint(&f.endpoint).is_ok(),
         "bucket": s3::is_valid_bucket_name(f.bucket.trim()),
@@ -259,8 +303,19 @@ pub fn field_checks(fields_json: &str) -> serde_json::Value {
         "host": sftp::is_valid_host(&f.host),
         "port": sftp::parse_port(&f.port).is_some(),
         "username": sftp::is_valid_user(&f.username),
-        "sftpPath": sftp::check_path(&f.sftp_path).is_ok(),
+        "sftpPath": sftp::check_path(&f.sftp_path).is_ok() && sftp_path_error.is_none(),
+        "sftpPathError": sftp_path_error.unwrap_or_default(),
     })
+}
+
+/// The `revision` an edit page adds to the form fields (empty without one).
+pub fn revision_of_fields(fields_json: &str) -> String {
+    #[derive(serde::Deserialize)]
+    struct WithRevision {
+        #[serde(default)]
+        revision: String,
+    }
+    serde_json::from_str::<WithRevision>(fields_json).map_or_else(|_| String::new(), |f| f.revision)
 }
 
 /// [`destination_from_fields`] with the error as text in the GUI language.
@@ -320,6 +375,7 @@ pub fn destination_from_fields(
     } else {
         Destination::new(trimmed_name, dest_kind).map_err(input_error)?
     };
+    dest.validate_input().map_err(input_error)?;
     Ok(dest)
 }
 
@@ -353,6 +409,26 @@ mod tests {
         }
         assert_eq!(field_checks(r#"{"s3Path":""}"#)["s3Path"], true, "no path");
         assert_eq!(field_checks("not json")["port"], false, "unreadable");
+    }
+
+    /// AC-M6-19-2: (a) a whole `..` folder in the SFTP path gives the path field its message and
+    /// (b) marks the path as refused, which keeps «Test Connection», and so «Next» and «Save»,
+    /// locked; a name such as `a..b` stays allowed.
+    #[test]
+    fn ac_m6_19_2_parent_segment_locks_the_sftp_path() {
+        let fields = |path: &str| serde_json::json!({ "sftpPath": path }).to_string();
+        let refused = field_checks(&fields("/srv/x/../repo"));
+        assert_eq!(
+            refused["sftpPathError"],
+            kestic_i18n::messages::SFTP_PATH_WITH_PARENT,
+            "(a) message"
+        );
+        assert_eq!(refused["sftpPath"], false, "(b) path refused");
+        for path in ["/srv/a..b/repo", "backups/..x"] {
+            let allowed = field_checks(&fields(path));
+            assert_eq!(allowed["sftpPathError"], "", "(a) no message: {path}");
+            assert_eq!(allowed["sftpPath"], true, "(b) accepted: {path}");
+        }
     }
 
     /// AC-M5-03-1 (c): the form check behind «Test Connection» (and so «Anlegen») refuses an
@@ -436,6 +512,35 @@ mod tests {
         assert!(
             generic_env_error(ok).is_none(),
             "(b) a valid secret variable"
+        );
+    }
+
+    /// AC-M6-21-1 (b): SFTP `NotWritable` uses the SFTP message with the Synology hint, while
+    /// local `NotWritable` keeps the local message.
+    #[test]
+    fn ac_m6_21_1_sftp_not_writable_gui_text() {
+        let sftp_res = failed_test(ConnectionTestCode::NotWritable, "permission denied".into());
+        let sftp_msg = connection_test_message_text(&sftp_res, true);
+        assert!(
+            sftp_msg.contains("Synology") && sftp_msg.to_lowercase().contains("not writable"),
+            "SFTP test message: {sftp_msg}"
+        );
+        let local_msg = connection_test_message_text(&sftp_res, false);
+        assert!(
+            !local_msg.contains("Synology"),
+            "Local test message: {local_msg}"
+        );
+
+        let err = KesticDbusError::NotWritable("permission denied".into());
+        let action_sftp = destination_action_error_text(&err, true);
+        assert!(
+            action_sftp.contains("Synology") && action_sftp.to_lowercase().contains("not writable"),
+            "SFTP action message: {action_sftp}"
+        );
+        let action_local = destination_action_error_text(&err, false);
+        assert!(
+            !action_local.contains("Synology"),
+            "Local action message: {action_local}"
         );
     }
 }

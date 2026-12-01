@@ -8,6 +8,8 @@
 
 mod common;
 
+use common::revision::UpdateNow;
+
 use common::m3::{ResticVariant, restic_variants};
 use common::m4::{big_page, small_tree};
 use common::m4_restore::{RestoreFixture, for_each_variant, set_mtime, tree_contents};
@@ -207,7 +209,7 @@ fn assert_refusal_text(detail: Option<&str>, folder: &str, case: &str) {
     );
     assert_eq!(
         english,
-        format!("Cannot safely restore to {folder}. Choose 'Into a new folder' instead."),
+        format!("Cannot safely restore to {folder}. Choose ‘Into a new folder’ instead."),
         "(c) {case}: English"
     );
 }
@@ -575,12 +577,7 @@ fn ac_m4_05_15_default_target_needs_no_dry_run_and_targets_are_checked() {
                     v.label
                 );
                 let run_id = fx
-                    .start_restore(
-                        &["a.txt"],
-                        p.target.target.clone(),
-                        RestoreOverwrite::Never,
-                        None,
-                    )
+                    .start_restore(&["a.txt"], p.target.target, RestoreOverwrite::Never, None)
                     .expect("(b) StartRestore without preview");
                 assert_eq!(
                     fx.wait_run(&run_id).run.status,
@@ -1269,7 +1266,7 @@ fn scheduled_fixture(root: &Path, variant: &ResticVariant, base: &str) -> Restor
         o.enable_scheduler = true
     });
     // Maintenance becomes due only for slots after the baseline of the new destination.
-    common::m3::wait_until("maintenance baseline recorded", || {
+    kestic_test_support::wait::wait_until("maintenance baseline recorded", || {
         kestic_core::history::RunHistory::open(&fx.rig.daemon.state_dir)
             .expect("open history")
             .get_destination_maintenance_state(&fx.dest.id)
@@ -1496,7 +1493,7 @@ fn ac_m4_05_12_restore_run_carries_its_backup_from_the_start() {
                 let run_id = fx
                     .start_restore(
                         &["a.txt"],
-                        p.target.target.clone(),
+                        p.target.target,
                         RestoreOverwrite::Never,
                         Some(&id),
                     )
@@ -1805,7 +1802,7 @@ fn m4_s05_failed_restore_leaves_the_backup_status_alone() {
             let restore_run = fx
                 .start_restore(
                     &["a.txt"],
-                    p.target.target.clone(),
+                    p.target.target,
                     RestoreOverwrite::Never,
                     Some(&preview_id),
                 )
@@ -2614,7 +2611,7 @@ fn real_restores(fx: &RestoreFixture) -> usize {
 
 /// Waits until a `restic version` call is held: started, but not ended.
 fn wait_for_held_version(fx: &RestoreFixture, ended_before: usize) {
-    common::m3::wait_until("a held restic version call", || {
+    kestic_test_support::wait::wait_until("a held restic version call", || {
         fx.rig.wrapper.of('S', "version").len() > fx.rig.wrapper.of('E', "version").len()
             && fx.rig.wrapper.of('E', "version").len() == ended_before
     });
@@ -2672,8 +2669,7 @@ fn m4_s05_second_restore_into_the_same_target_is_refused() {
             fx.rig
                 .wrapper
                 .wait_for('S', "restore", 1, std::time::Duration::from_secs(30));
-            let running =
-                fx.start_restore(&["b.bin"], target.clone(), RestoreOverwrite::Never, None);
+            let running = fx.start_restore(&["b.bin"], target, RestoreOverwrite::Never, None);
             assert!(
                 matches!(running, Err(KesticDbusError::AlreadyRunning(_))),
                 "(b) refused while the first runs: {running:?}"
@@ -2937,7 +2933,7 @@ fn m4_s05_destination_of_a_running_restore_cannot_change() {
                 .rig
                 .daemon
                 .client
-                .update_destination(&renamed, "connect", "", &BackendSecrets::default(), false)
+                .update_destination_now(&renamed, "connect", "", &BackendSecrets::default(), false)
                 .expect_err("(b) UpdateDestination refused");
             common::m3::assert_dbus_error_name(&updated, "net.daester.Kestic.Error.RestoreRunning");
             fx.rig.wrapper.release("restore");
@@ -3252,12 +3248,12 @@ fn m4_s05_destination_of_a_waiting_restore_cannot_change() {
                 .expect_err("(a) RemoveDestination refused");
             common::m3::assert_dbus_error_name(&removed, "net.daester.Kestic.Error.RestoreRunning");
             let updated = client
-                .update_destination(&fx.dest, "connect", "", &BackendSecrets::default(), false)
+                .update_destination_now(&fx.dest, "connect", "", &BackendSecrets::default(), false)
                 .expect_err("(b) UpdateDestination refused");
             common::m3::assert_dbus_error_name(&updated, "net.daester.Kestic.Error.RestoreRunning");
             client.cancel_run(&run_id).expect("CancelRun");
             assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Cancelled);
-            let renamed = client.update_destination(
+            let renamed = client.update_destination_now(
                 &fx.dest,
                 "connect",
                 "",
@@ -3296,7 +3292,7 @@ fn m4_s05_update_racing_a_restore_keeps_the_stored_password() {
             fx.rig.wrapper.hold("cat");
             let updated = std::thread::scope(|s| {
                 let call = s.spawn(|| {
-                    fx.rig.daemon.client.update_destination(
+                    fx.rig.daemon.client.update_destination_now(
                         &fx.dest,
                         "connect",
                         "second key",

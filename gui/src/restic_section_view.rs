@@ -4,7 +4,7 @@
 //! What the restic section of the settings shows about the restic source and the programs
 //! Kestic found (`ResticStatusDto`).
 
-use crate::state_cache::{i18n, tr};
+use crate::i18n::{i18n, tr};
 use crate::ui_texts::GuiText;
 use kestic_core::provider::{
     MIN_RESTIC_VERSION, TESTED_RESTIC_VERSION, is_outdated_text, same_binary,
@@ -189,12 +189,16 @@ impl PendingSwitch {
     }
 }
 
-/// Why `RemoveAppManagedRestic` failed: the restic is in use, or the daemon's text for `code`
-/// (its general «in use» text is about destinations).
+/// Why `RemoveAppManagedRestic` failed: the restic is in use, its folder is not writable, or the
+/// daemon's text for `code` (its general «in use» and «not writable» texts name no restic).
 pub fn remove_failure_text(code: ServiceErrorCode) -> String {
     match code {
         ServiceErrorCode::InUse => {
             i18n("The restic managed by Kestic is still in use and cannot be deleted now.")
+                .to_string()
+        }
+        ServiceErrorCode::NotWritable => {
+            i18n("Kestic cannot delete the restic it manages: its folder is not writable.")
                 .to_string()
         }
         other => tr(&other.message()),

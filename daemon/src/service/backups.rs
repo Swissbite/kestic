@@ -8,9 +8,9 @@ use super::error::{KesticServiceErr, map_config_err};
 use super::restore_runner::restore_error_kind;
 use super::run_errors::{error_run_kind, unreadable_items_from_lines};
 use super::state::DaemonCore;
-use crate::dbus_api::{DaemonStateDto, ExcludeRulePreviewDto, RunDetailDto};
+use super::state_summary::StatePublication;
+use crate::dbus_api::{ExcludeRulePreviewDto, RunDetailDto};
 use crate::i18n::tr;
-use crate::tray::KesticTrayState;
 use kestic_core::backup::{exclude_file_path, write_exclude_file};
 use kestic_core::config::ConfigError;
 use kestic_core::model::{
@@ -24,13 +24,13 @@ use kestic_core::provider::resolve_and_check;
 use kestic_core::restic::{
     ResticCommandSpec, Transport, classify_exit_for, parse_recorded_invocation,
 };
+use kestic_core::revision::revision_of;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::ErrorKind;
 use kestic_i18n::messages::deleted_destination_message;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use zbus::Connection;
 
 impl DaemonCore {
     pub fn add_backup(&mut self, backup_json: &str) -> Result<String, KesticServiceErr> {
@@ -75,7 +75,14 @@ impl DaemonCore {
         Ok(new_id)
     }
 
-    pub fn update_backup(&mut self, backup_json: &str) -> Result<(), KesticServiceErr> {
+    /// Saves `backup_json` when `revision` is the one of the saved backup; returns the new
+    /// revision. Another revision (also an empty one) means the backup changed since the caller
+    /// read it: `Conflict`, nothing saved.
+    pub fn update_backup(
+        &mut self,
+        backup_json: &str,
+        revision: &str,
+    ) -> Result<String, KesticServiceErr> {
         let mut updated: Backup = serde_json::from_str(backup_json)
             .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid backup JSON: {e}")))?;
         let home = current_home_dir();
@@ -89,6 +96,12 @@ impl DaemonCore {
             .ok_or_else(|| KesticServiceErr::NotFound(updated.id.as_str().to_string()))?;
 
         let existing = &self.config.backups[idx];
+        if revision_of(existing) != revision {
+            return Err(KesticServiceErr::Conflict(format!(
+                "backup {} was changed meanwhile",
+                updated.id
+            )));
+        }
         let old_schedule = existing.schedule.clone();
         let detected = detect_source_with(
             &updated.source.path,
@@ -132,7 +145,7 @@ impl DaemonCore {
             }
             let _ = self.store_backup_runtime_state(&updated_for_file.id, &rs);
         }
-        Ok(())
+        Ok(revision_of(&self.config.backups[idx]))
     }
 
     pub fn rename_backup(
@@ -371,20 +384,11 @@ pub(crate) fn add_exclude_rule_for_item_unlocked(
     shared: &Arc<Mutex<DaemonCore>>,
     backup_id: &str,
     item_path: &str,
-) -> Result<
-    (
-        ExcludeRulePreviewDto,
-        Option<Connection>,
-        DaemonStateDto,
-        KesticTrayState,
-    ),
-    KesticServiceErr,
-> {
+) -> Result<(ExcludeRulePreviewDto, StatePublication), KesticServiceErr> {
     let preview = format_exclude_rule_for_item(item_path)?;
     let mut guard = shared.lock_unpoisoned();
     guard.add_exclude_rule(backup_id, &preview)?;
-    let (state_dto, tray_state) = guard.build_state_and_tray();
-    Ok((preview, guard.conn.clone(), state_dto, tray_state))
+    Ok((preview, guard.state_publication()))
 }
 
 /// Run detail inputs captured under the `DaemonCore` lock.

@@ -8,7 +8,7 @@ import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
 
 // Base of the wizard pages: asks before leaving when something is entered, and has the
-// footer with Cancel and Back. A wizard sets `hasInput`, `canGoBack`, the discard dialog
+// footer with Back, its own buttons and Cancel at the trailing edge. A wizard sets `hasInput`, `canGoBack`, the discard dialog
 // texts and puts its own buttons into `footerButtons`.
 Kirigami.ScrollablePage {
     id: wizard
@@ -20,9 +20,43 @@ Kirigami.ScrollablePage {
     property bool canGoBack: false
     property string discardTitle: ""
     property string discardObjectName: ""
-    property alias footerButtons: footerRow.data
+    property alias footerButtons: stepButtons.data
+
+    // The step the wizard shows; its first control takes the focus when the step appears.
+    property int shownStep: 0
 
     signal backClicked()
+
+    onShownStepChanged: stepFocusTimer.restart()
+    Component.onCompleted: stepFocusTimer.restart()
+
+    function firstControl(item) {
+        if (!item || !item.visible) return null;
+        if (item.enabled && item.activeFocusOnTab) return item;
+        for (var i = 0; i < item.children.length; ++i) {
+            var found = firstControl(item.children[i]);
+            if (found) return found;
+        }
+        return null;
+    }
+
+    // The wizard arrives in a layer and a step builds its fields after it changed, so the focus
+    // waits a few ticks for the first control of the step.
+    Timer {
+        id: stepFocusTimer
+        interval: 35
+        repeat: true
+        property int ticks: 0
+        onRunningChanged: if (running) ticks = 4
+        onTriggered: {
+            var first = wizard.firstControl(wizard.flickable.contentItem) || wizard.firstControl(wizard.footer);
+            if (first) {
+                first.forceActiveFocus(Qt.TabFocusReason);
+            }
+            ticks -= 1;
+            if (first || ticks <= 0) stop();
+        }
+    }
 
     onBackRequested: function(event) {
         if (hasInput) {
@@ -43,6 +77,8 @@ Kirigami.ScrollablePage {
     Kirigami.PromptDialog {
         id: discardDialog
         objectName: wizard.discardObjectName
+        // The prompt removes or discards something: «Cancel» takes the focus.
+        readonly property bool cancelTakesFocus: true
         title: wizard.discardTitle
         subtitle: Texts.label("nothing_created_yet")
         standardButtons: Kirigami.Dialog.Discard | Kirigami.Dialog.Cancel
@@ -54,6 +90,20 @@ Kirigami.ScrollablePage {
             id: footerRow
             spacing: Kirigami.Units.smallSpacing
 
+            Item { Layout.fillWidth: true }
+
+            Controls.Button {
+                text: Texts.label("back")
+                visible: wizard.canGoBack
+                Accessible.name: text
+                onClicked: wizard.backClicked()
+            }
+
+            RowLayout {
+                id: stepButtons
+                spacing: Kirigami.Units.smallSpacing
+            }
+
             Controls.Button {
                 text: Texts.label("cancel")
                 Accessible.name: text
@@ -64,15 +114,6 @@ Kirigami.ScrollablePage {
                         wizard.rootWindow.closeWizardLayer();
                     }
                 }
-            }
-
-            Item { Layout.fillWidth: true }
-
-            Controls.Button {
-                text: Texts.label("back")
-                visible: wizard.canGoBack
-                Accessible.name: text
-                onClicked: wizard.backClicked()
             }
         }
     }

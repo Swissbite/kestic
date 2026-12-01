@@ -40,26 +40,90 @@ ColumnLayout {
         return Texts.label("rclone");
     }
 
+    // The field of the first error the form shows, in the order of the form; null without one.
+    function firstRefusedField(item) {
+        if (!item || !item.visible) return null;
+        if (item instanceof FieldError) {
+            return item.field && item.field.visible && item.field.enabled && item.text.length > 0 ? item.field : null;
+        }
+        for (var i = 0; i < item.children.length; ++i) {
+            var found = form.firstRefusedField(item.children[i]);
+            if (found) return found;
+        }
+        return null;
+    }
+
+    // Return in a field of a form with errors takes the focus to the first refused field, and
+    // «Next» or «Save» stays locked until the form is valid.
+    function focusFirstRefusedField() {
+        var field = form.firstRefusedField(form);
+        if (!field) return false;
+        field.forceActiveFocus(Qt.TabFocusReason);
+        return true;
+    }
+    Keys.onReturnPressed: function(event) { event.accepted = form.focusFirstRefusedField(); }
+
+    // The name field of the variable that `core` refuses on its own, else the first name field;
+    // without a variable the button that adds one. `count` and `error` only make bindings follow.
+    function refusedEnvNameField(count, error) {
+        if (error === "") return null;
+        var checks = form.draft.envChecks();
+        for (var i = 0; i < count; ++i) {
+            var alone = JSON.parse(form.appBackend.genericFieldsErrors("", JSON.stringify([checks[i]])));
+            var row = envRepeater.itemAt(i);
+            if (alone.env !== "" && row) return row.nameField;
+        }
+        var first = count > 0 ? envRepeater.itemAt(0) : null;
+        return first ? first.nameField : envAddButton;
+    }
+
+    // The value field of the first secret variable without a value. `count` and `valid` only
+    // make bindings follow.
+    function emptySecretValueField(count, valid) {
+        if (valid) return null;
+        for (var i = 0; i < count; ++i) {
+            var row = envRepeater.itemAt(i);
+            if (row && row.secret && row.value === "") return row.valueField;
+        }
+        return null;
+    }
+    Keys.onEnterPressed: function(event) { event.accepted = form.focusFirstRefusedField(); }
+
     function locationEdited() {
         form.draft.connectionVerified = false;
     }
 
-    FolderDialog {
-        id: folderDialog
-        title: i18n("Choose Repository Folder")
-        onAccepted: {
-            var reply = {};
-            try {
-                reply = JSON.parse(form.appBackend.localFolderFromUrl(selectedFolder.toString()));
-            } catch (e) {
-                reply = {};
+    // Opens a new folder dialog at the path in the field, else in the home folder. A dialog
+    // that was open once keeps its folder and ignores a new `currentFolder`, so each click
+    // gets a dialog of its own.
+    function chooseFolder() {
+        folderDialogComponent.createObject(form, {
+            currentFolder: form.appBackend.folderDialogStart(form.draft.location)
+        }).open();
+    }
+
+    Component {
+        id: folderDialogComponent
+
+        FolderDialog {
+            objectName: form.namePrefix + "FolderDialog"
+            title: i18n("Choose Repository Folder")
+            onAccepted: {
+                var reply = {};
+                try {
+                    reply = JSON.parse(form.appBackend.localFolderFromUrl(selectedFolder.toString()));
+                } catch (e) {
+                    reply = {};
+                }
+                if (reply.error) {
+                    form.draft.showError(reply.error);
+                } else if (reply.path) {
+                    form.draft.location = reply.path;
+                    form.locationEdited();
+                }
+                destroy();
             }
-            if (reply.error) {
-                form.draft.showError(reply.error);
-            } else if (reply.path) {
-                form.draft.location = reply.path;
-                form.locationEdited();
-            }
+            onRejected: destroy()
         }
     }
 
@@ -69,7 +133,7 @@ ColumnLayout {
         title: i18n("Trust This Server?")
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
-            Kirigami.Action {
+            DialogAction {
                 objectName: form.namePrefix + "TrustHostKeyAction"
                 icon.name: "security-high"
                 text: i18n("Trust Server")
@@ -79,6 +143,7 @@ ColumnLayout {
                 }
             }
         ]
+        footer: DialogFooter { dialog: hostKeyDialog }
 
         ColumnLayout {
             implicitWidth: Kirigami.Units.gridUnit * 24
@@ -99,19 +164,35 @@ ColumnLayout {
                     text: form.draft.hostKey ? form.draft.hostKey.key_type : ""
                 }
 
-                Controls.Label {
+                TabNavTextArea {
+                    id: fingerprintArea
                     objectName: form.namePrefix + "HostKeyFingerprint"
                     Kirigami.FormData.label: i18n("Fingerprint:")
+                    readOnly: true
                     text: form.draft.hostKey ? form.draft.hostKey.fingerprint_sha256 : ""
                     font: Kirigami.Theme.fixedWidthFont
-                    textFormat: Text.PlainText
-                    wrapMode: Text.WrapAnywhere
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.WrapAnywhere
+                    Accessible.name: i18n("Fingerprint:") + " " + text
                     Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+
+                    FocusRing {
+                        target: fingerprintArea
+                        z: 0
+                    }
                 }
             }
 
             Controls.Label {
                 text: i18n("Compare the fingerprint with the server's. Kestic then remembers the server.")
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+
+            Controls.Label {
+                objectName: form.namePrefix + "HostKeyWhere"
+                text: Texts.label("host_key_where")
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }
@@ -134,80 +215,6 @@ ColumnLayout {
             : form.draft.asksRcloneRemote ? i18n("Which rclone remote should be used?")
             : form.draft.kindIsGeneric ? i18n("Where on %1 is the repository?", form.serviceLabel())
             : form.draft.kindIsRest ? i18n("Where is the REST server located?") : i18n("Where should the local repository be stored?")
-    }
-
-    Kirigami.InlineMessage {
-        objectName: form.namePrefix + "FeedbackBanner"
-        Layout.fillWidth: true
-        // An unknown server is a question, not an error; a changed host key stays an error.
-        type: form.draft.testFeedbackOk ? Kirigami.MessageType.Positive
-            : form.draft.hostKey !== null ? Kirigami.MessageType.Information
-            : Kirigami.MessageType.Error
-        visible: form.draft.testFeedback !== ""
-        text: form.draft.testFeedback
-        // «Reachable» has its fixed icon; the other results keep the icon of their type.
-        icon.name: form.draft.testFeedbackOk ? "network-connect" : ""
-        actions: [
-            Kirigami.Action {
-                objectName: form.namePrefix + "ShowHostKeyAction"
-                icon.name: "security-high"
-                text: i18n("Trust Server…")
-                visible: !form.draft.testFeedbackOk && form.draft.hostKey !== null
-                onTriggered: hostKeyDialog.open()
-            },
-            Kirigami.Action {
-                objectName: form.namePrefix + "SwitchToInitAction"
-                icon.name: "folder-new"
-                text: i18n("Create New Repository")
-                visible: form.editing && !form.draft.testFeedbackOk && form.draft.setupMode === "connect"
-                    && form.appBackend.connection_test_error_kind === "repository_missing"
-                onTriggered: {
-                    form.draft.setupMode = "init";
-                    form.locationEdited();
-                    form.draft.runConnectionTest();
-                }
-            },
-            Kirigami.Action {
-                objectName: form.namePrefix + "CheckKeysAction"
-                icon.name: "dialog-password"
-                text: i18n("Check Keys")
-                visible: form.draft.kindIsS3 && !form.draft.testFeedbackOk
-                    && form.appBackend.connection_test_error_kind === "auth_failed"
-                onTriggered: {
-                    secretKeyField.forceActiveFocus();
-                    secretKeyField.selectAll();
-                }
-            }
-        ]
-    }
-
-    // Below the message rather than inside it: next to the message the long label leaves the text
-    // no room.
-    Controls.Button {
-        objectName: form.namePrefix + "AddAsNewButton"
-        icon.name: "list-add"
-        text: i18n("Add as New Destination…")
-        visible: form.editing && form.draft.testFeedback !== "" && !form.draft.testFeedbackOk
-            && form.appBackend.connection_test_error_kind === "other_repository"
-        Accessible.name: text
-        onClicked: form.addAsNewRequested()
-    }
-
-    Kirigami.InlineMessage {
-        objectName: form.namePrefix + "NoteBanner"
-        Layout.fillWidth: true
-        type: Kirigami.MessageType.Warning
-        visible: form.draft.connectionVerified && form.draft.testNote !== ""
-        text: form.draft.testNote
-    }
-
-    Controls.CheckBox {
-        objectName: form.namePrefix + "NoteConfirmCheck"
-        visible: form.draft.connectionVerified && form.draft.testNote !== ""
-        text: i18n("Use this folder anyway")
-        checked: form.draft.testNoteConfirmed
-        Accessible.name: text
-        onToggled: form.draft.testNoteConfirmed = checked
     }
 
     // Destination type «External Drive / USB»: the mounted removable drives; choosing one puts
@@ -324,9 +331,38 @@ ColumnLayout {
     }
 
     Kirigami.FormLayout {
+        id: detailsForm
+
+        // The labels start at the left edge like the messages; Kirigami's FormLayout centres
+        // its internal GridLayout (`children[0]`), so anchor it to the left edge instead.
         Layout.fillWidth: true
+        Binding {
+            when: form.editing
+            target: detailsForm
+            property: "wideMode"
+            value: false
+        }
+        Component.onCompleted: {
+            if (children.length > 0) {
+                children[0].anchors.horizontalCenter = undefined;
+                children[0].anchors.left = detailsForm.left;
+            }
+        }
+
+        Controls.Label {
+            objectName: form.namePrefix + "WhatYouNeed"
+            visible: !form.editing && !form.draft.kindIsLocal
+            Kirigami.FormData.label: Texts.label("what_you_need")
+            text: (form.draft.kindIsSftp ? Texts.label("need_sftp")
+                : form.draft.asksRcloneRemote ? Texts.label("need_rclone")
+                : Texts.label("need_provider")) + " " + Texts.label("see_manual")
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+        }
 
         Controls.TextField {
+            id: nameField
             objectName: form.namePrefix + "NameField"
             Kirigami.FormData.label: form.editing ? Texts.label("name_label") : Texts.label("required_name_label")
             text: form.draft.name
@@ -337,6 +373,7 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "NameError"
+            field: nameField
             visible: !form.draft.nameValid
             text: i18n("Name is required.")
         }
@@ -349,6 +386,7 @@ ColumnLayout {
             Layout.fillWidth: true
 
             Controls.TextField {
+                id: locationField
                 objectName: form.namePrefix + "LocationField"
                 text: form.draft.location
                 onTextChanged: {
@@ -363,22 +401,25 @@ ColumnLayout {
             Controls.Button {
                 visible: !form.draft.kindIsRest
                 text: Texts.label("choose")
+                objectName: form.namePrefix + "ChooseFolderButton"
                 Accessible.name: i18n("Choose repository folder")
-                onClicked: folderDialog.open()
+                onClicked: form.chooseFolder()
             }
         }
 
         FieldError {
             objectName: form.namePrefix + "LocationError"
+            field: locationField
             visible: !form.draft.kindIsS3 && !form.draft.kindIsGeneric && !form.draft.kindIsSftp
                 && !form.draft.locationValid
-            text: form.draft.kindIsRest
-                ? i18n("Enter a valid http:// or https:// address.")
-                : i18n("Path is required.")
+            text: !form.draft.kindIsRest ? i18n("Path is required.")
+                : form.draft.restUrlError !== "" ? form.draft.restUrlError
+                : i18n("Enter a valid http:// or https:// address.")
         }
 
         // SFTP: server, port, user and path; the login uses an SSH key or the ssh-agent.
         Controls.TextField {
+            id: hostField
             objectName: form.namePrefix + "HostField"
             visible: form.draft.kindIsSftp
             Kirigami.FormData.label: form.editing ? i18n("Host:") : i18n("Host*:")
@@ -394,11 +435,13 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "HostError"
+            field: hostField
             visible: form.draft.kindIsSftp && !form.draft.hostValid
             text: i18n("Enter a host name or an IP address.")
         }
 
         Controls.TextField {
+            id: portField
             objectName: form.namePrefix + "PortField"
             visible: form.draft.kindIsSftp
             Kirigami.FormData.label: i18n("Port:")
@@ -413,11 +456,13 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "PortError"
+            field: portField
             visible: form.draft.kindIsSftp && !form.draft.portValid
             text: i18n("Enter a port from 1 to 65535.")
         }
 
         Controls.TextField {
+            id: sftpUserField
             objectName: form.namePrefix + "SftpUserField"
             visible: form.draft.kindIsSftp
             Kirigami.FormData.label: form.editing ? i18n("User:") : i18n("User*:")
@@ -432,11 +477,13 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "SftpUserError"
+            field: sftpUserField
             visible: form.draft.kindIsSftp && !form.draft.sftpUserValid
-            text: i18n("Enter the user name on the server: only letters, digits, '.', '_' and '-'.")
+            text: i18n("Enter the user name on the server: only letters, digits, ‘.’, ‘_’ and ‘-’.")
         }
 
         Controls.TextField {
+            id: sftpPathField
             objectName: form.namePrefix + "SftpPathField"
             visible: form.draft.kindIsSftp
             Kirigami.FormData.label: form.editing ? i18n("Path:") : i18n("Path*:")
@@ -452,8 +499,10 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "SftpPathError"
+            field: sftpPathField
             visible: form.draft.kindIsSftp && !form.draft.sftpPathValid
-            text: i18n("Enter an absolute path or one relative to the home folder, not starting with '~'.")
+            text: form.draft.sftpPathError !== "" ? form.draft.sftpPathError
+                : i18n("Enter an absolute path or one relative to the home folder, not starting with ‘~’.")
             Layout.preferredWidth: Kirigami.Units.gridUnit * 24
         }
 
@@ -470,6 +519,7 @@ ColumnLayout {
 
         // Generic form: the repository URL, or for the rclone card only the remote after `rclone:`.
         Controls.TextField {
+            id: urlField
             objectName: form.namePrefix + "UrlField"
             visible: form.draft.kindIsGeneric
             Kirigami.FormData.label: form.draft.asksRcloneRemote
@@ -490,6 +540,7 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "GenericError"
+            field: urlField
             visible: form.draft.kindIsGeneric && form.draft.genericErrors.url !== ""
             text: form.draft.genericErrors.url
             Layout.preferredWidth: Kirigami.Units.gridUnit * 24
@@ -515,9 +566,26 @@ ColumnLayout {
             visible: form.draft.kindIsGeneric && form.draft.envModel.count > 0
             Layout.fillWidth: true
 
-            // Column labels; the switch and the button stand in invisibly so the labels sit over
-            // their fields.
+            spacing: Kirigami.Units.smallSpacing
+
+            // Sizes of the switch and the button of a row, so the stand-ins below take the
+            // width of the real ones and no height.
+            Controls.Switch {
+                id: switchProbe
+                visible: false
+                text: i18n("Secret")
+            }
+
+            Controls.ToolButton {
+                id: removeProbe
+                visible: false
+                icon.name: "list-remove"
+                display: Controls.AbstractButton.IconOnly
+            }
+
+            // Column labels over their fields.
             RowLayout {
+                Layout.fillWidth: true
                 Controls.Label {
                     text: Texts.label("name")
                     font: Kirigami.Theme.smallFont
@@ -532,26 +600,20 @@ ColumnLayout {
                     Layout.fillWidth: true
                 }
 
-                Controls.Switch {
-                    text: i18n("Secret")
-                    opacity: 0
-                    enabled: false
-                    activeFocusOnTab: false
-                    Accessible.ignored: true
+                Item {
+                    implicitWidth: switchProbe.implicitWidth
+                    implicitHeight: 0
                 }
 
-                Controls.ToolButton {
-                    icon.name: "list-remove"
-                    display: Controls.AbstractButton.IconOnly
-                    opacity: 0
-                    enabled: false
-                    activeFocusOnTab: false
-                    Accessible.ignored: true
+                Item {
+                    implicitWidth: removeProbe.implicitWidth
+                    implicitHeight: 0
                 }
             }
 
             // Not a list: form rows of the environment variables
             Repeater {
+                id: envRepeater
                 model: form.draft.envModel
 
                 delegate: RowLayout {
@@ -563,9 +625,12 @@ ColumnLayout {
                     required property string value
 
                     objectName: form.namePrefix + "EnvRow_" + index
+                    readonly property Item nameField: envNameInput
+                    readonly property Item valueField: envValueInput
                     Layout.fillWidth: true
 
                     Controls.TextField {
+                        id: envNameInput
                         objectName: form.namePrefix + "EnvName_" + envRow.index
                         text: envRow.name
                         placeholderText: i18n("NAME")
@@ -576,11 +641,13 @@ ColumnLayout {
                     }
 
                     Controls.TextField {
+                        id: envValueInput
                         objectName: form.namePrefix + "EnvValue_" + envRow.index
                         text: envRow.value
                         echoMode: envRow.secret ? TextInput.Password : TextInput.Normal
                         placeholderText: form.editing && envRow.secret ? i18n("Leave empty to keep the saved value") : i18n("Value")
                         Accessible.name: i18n("Variable value")
+                        Accessible.description: placeholderText
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 6
                         Layout.fillWidth: true
                         onTextChanged: if (text !== envRow.value) form.draft.editEnvVar(envRow.index, "value", text)
@@ -610,12 +677,14 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "EnvError"
+            field: form.refusedEnvNameField(envRepeater.count, text)
             visible: form.draft.kindIsGeneric && form.draft.genericErrors.env !== ""
             text: form.draft.genericErrors.env
             Layout.preferredWidth: Kirigami.Units.gridUnit * 24
         }
 
         Controls.Button {
+            id: envAddButton
             objectName: form.namePrefix + "EnvAdd"
             visible: form.draft.kindIsGeneric
             icon.name: "list-add"
@@ -626,11 +695,13 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "EnvSecretsError"
+            field: form.emptySecretValueField(envRepeater.count, form.draft.keysValid)
             visible: form.draft.kindIsGeneric && !form.draft.keysValid
             text: i18n("Enter a value for every secret variable.")
         }
 
         Controls.TextField {
+            id: endpointField
             objectName: form.namePrefix + "EndpointField"
             visible: form.draft.kindIsS3
             Kirigami.FormData.label: form.editing ? i18n("Endpoint:") : i18n("Endpoint*:")
@@ -646,11 +717,13 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "EndpointError"
+            field: endpointField
             visible: form.draft.kindIsS3 && !form.draft.endpointValid
             text: i18n("Enter the address with http:// or https://, without a path.")
         }
 
         Controls.TextField {
+            id: bucketField
             objectName: form.namePrefix + "BucketField"
             visible: form.draft.kindIsS3
             Kirigami.FormData.label: form.editing ? i18n("Bucket:") : i18n("Bucket*:")
@@ -665,11 +738,13 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "BucketError"
+            field: bucketField
             visible: form.draft.kindIsS3 && !form.draft.bucketValid
             text: i18n("Use 3 to 63 lowercase letters, digits, dots or hyphens.")
         }
 
         Controls.TextField {
+            id: s3PathField
             objectName: form.namePrefix + "S3PathField"
             visible: form.draft.kindIsS3
             Kirigami.FormData.label: i18n("Path:")
@@ -684,11 +759,13 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "S3PathError"
+            field: s3PathField
             visible: form.draft.kindIsS3 && !form.draft.s3PathValid
             text: i18n("Use no spaces, quotes, #, ? or %, and no empty, . or .. parts.")
         }
 
         Controls.TextField {
+            id: regionField
             objectName: form.namePrefix + "RegionField"
             visible: form.draft.kindIsS3
             Kirigami.FormData.label: i18n("Region:")
@@ -703,11 +780,13 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "RegionError"
+            field: regionField
             visible: form.draft.kindIsS3 && !form.draft.regionValid
             text: i18n("Use no spaces in the region.")
         }
 
         Controls.TextField {
+            id: accessKeyField
             objectName: form.namePrefix + "AccessKeyField"
             visible: form.draft.kindIsS3
             Kirigami.FormData.label: form.editing ? i18n("Access key:") : i18n("Access key*:")
@@ -739,6 +818,7 @@ ColumnLayout {
 
         FieldError {
             objectName: form.namePrefix + "KeysError"
+            field: accessKeyField
             visible: form.draft.kindIsS3 && !form.draft.keysValid
             text: i18n("Enter the access key and the secret key.")
         }
@@ -804,9 +884,93 @@ ColumnLayout {
             objectName: form.namePrefix + "TestButton"
             icon.name: "network-connect"
             text: i18n("Test Connection")
-            enabled: form.draft.detailsValid && form.appBackend.blocking_kind === ""
+            enabled: form.draft.detailsValid && !form.draft.testing && form.appBackend.blocking_kind === ""
             Accessible.name: text
             onClicked: form.draft.runConnectionTest()
         }
+    }
+
+    // Right below «Test Connection»: the result belongs to the button.
+    // The connection test is on its way; its result replaces this line.
+    Kirigami.InlineMessage {
+        objectName: form.namePrefix + "TestingMessage"
+        Layout.fillWidth: true
+        type: Kirigami.MessageType.Information
+        visible: form.draft.testing
+        text: i18n("Testing the connection…")
+    }
+
+    Kirigami.InlineMessage {
+        objectName: form.namePrefix + "FeedbackBanner"
+        Layout.fillWidth: true
+        // An unknown server is a question, not an error; a changed host key stays an error.
+        type: form.draft.testFeedbackOk ? Kirigami.MessageType.Positive
+            : form.draft.hostKey !== null ? Kirigami.MessageType.Information
+            : Kirigami.MessageType.Error
+        visible: form.draft.testFeedback !== ""
+        text: form.draft.testFeedback
+        // «Reachable» has its fixed icon; the other results keep the icon of their type.
+        icon.name: form.draft.testFeedbackOk ? "network-connect" : ""
+        actions: [
+            Kirigami.Action {
+                objectName: form.namePrefix + "ShowHostKeyAction"
+                icon.name: "security-high"
+                text: i18n("Trust Server…")
+                visible: !form.draft.testFeedbackOk && form.draft.hostKey !== null
+                onTriggered: hostKeyDialog.open()
+            },
+            Kirigami.Action {
+                objectName: form.namePrefix + "SwitchToInitAction"
+                icon.name: "folder-new"
+                text: i18n("Create New Repository")
+                visible: form.editing && !form.draft.testFeedbackOk && form.draft.setupMode === "connect"
+                    && form.appBackend.connection_test_error_kind === "repository_missing"
+                onTriggered: {
+                    form.draft.setupMode = "init";
+                    form.locationEdited();
+                    form.draft.runConnectionTest();
+                }
+            },
+            Kirigami.Action {
+                objectName: form.namePrefix + "CheckKeysAction"
+                icon.name: "dialog-password"
+                text: i18n("Check Keys")
+                visible: form.draft.kindIsS3 && !form.draft.testFeedbackOk
+                    && form.appBackend.connection_test_error_kind === "auth_failed"
+                onTriggered: {
+                    secretKeyField.forceActiveFocus();
+                    secretKeyField.selectAll();
+                }
+            }
+        ]
+    }
+
+    // Below the message rather than inside it: next to the message the long label leaves the text
+    // no room.
+    Controls.Button {
+        objectName: form.namePrefix + "AddAsNewButton"
+        icon.name: "list-add"
+        text: i18n("Add as New Destination…")
+        visible: form.editing && form.draft.testFeedback !== "" && !form.draft.testFeedbackOk
+            && form.appBackend.connection_test_error_kind === "other_repository"
+        Accessible.name: text
+        onClicked: form.addAsNewRequested()
+    }
+
+    Kirigami.InlineMessage {
+        objectName: form.namePrefix + "NoteBanner"
+        Layout.fillWidth: true
+        type: Kirigami.MessageType.Warning
+        visible: form.draft.connectionVerified && form.draft.testNote !== ""
+        text: form.draft.testNote
+    }
+
+    Controls.CheckBox {
+        objectName: form.namePrefix + "NoteConfirmCheck"
+        visible: form.draft.connectionVerified && form.draft.testNote !== ""
+        text: i18n("Use this folder anyway")
+        checked: form.draft.testNoteConfirmed
+        Accessible.name: text
+        onToggled: form.draft.testNoteConfirmed = checked
     }
 }

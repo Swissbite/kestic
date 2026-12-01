@@ -22,43 +22,51 @@ verify:
     just _smoke-run
     just _nextest
 
-# Checks that build nothing: formatting, file sizes, licenses and advisories, REUSE, the merge
-# rule, the watcher and the GitHub token of the agent container, the release version arithmetic,
-# the release asset names and flags, the job selection of the Verify workflow and the screenshot source of
-# the Pages site
+# Checks that build nothing: formatting, file sizes, the clazy and clang-tidy scripts, licenses
+# and advisories, REUSE, hidden Unicode characters in tracked files, the merge rule, the watcher,
+# the GitHub token and the GitHub text rules of the agent container, the Leitstand watch loop, the
+# release version arithmetic, the release asset names, screenshots and flags, the job selection of
+# the Verify workflow and the screenshot source of the Pages site
 _static-checks:
     cargo fmt --all -- --check
     just _check-file-sizes
+    scripts/test-check-file-sizes.sh
+    scripts/test-clazy.sh
+    scripts/test-clang-tidy.sh
     cargo deny check
     reuse lint
+    .github/scripts/check-hidden-unicode.sh
+    .github/scripts/test-check-hidden-unicode.sh
     .devcontainer/test-gh-wrapper.sh
     .devcontainer/test-kestic-agent-watch.sh
     .devcontainer/test-kestic-agent-token.sh
+    .devcontainer/test-kestic-agent-backends.sh
+    .devcontainer/test-github-thread.sh
+    .agents/skills/leitstand/test-watch.sh .devcontainer/github-trust.jq
     .github/scripts/test-release-version.sh
     .github/scripts/test-release-assets.sh
+    .github/scripts/test-release-screenshots.sh
     .github/scripts/test-release-flags.sh
     .github/scripts/test-ci-scope.sh
     .github/scripts/test-pages-screenshots.sh
 
-# clippy without and with the test harness
+# clippy without and with the test harness, then clazy over the C++ code of gui/src/ and
+# clang-tidy over qt_bridge.cpp with the compile commands of the test-harness build
+# (scripts/clazy.sh, scripts/clang-tidy.sh)
 _clippy:
-    cargo clippy --workspace --all-targets -- -D warnings
-    cargo clippy --workspace --all-targets --features kestic-gui/test-harness -- -D warnings
-
-_check-file-sizes:
     #!/usr/bin/env bash
     set -euo pipefail
-    oversized=0
-    while IFS= read -r -d '' f; do
-        lines=$(wc -l < "$f")
-        if [ "$lines" -gt 1500 ]; then
-            echo "ERROR: $f has $lines lines (limit 1500, NFR-12)" >&2
-            oversized=1
-        fi
-    done < <(find build-stamp/src core/src i18n/src daemon/src gui/src test-support/src -type f \( -name '*.rs' -o -name '*.qml' \) -print0 | sort -z)
-    if [ "$oversized" -ne 0 ]; then
-        exit 1
-    fi
+    cargo clippy --workspace --all-targets -- -D warnings
+    messages="$(mktemp)"
+    trap 'rm -f "$messages"' EXIT
+    {
+        cargo clippy --workspace --all-targets --features kestic-gui/test-harness --message-format=json-render-diagnostics -- -D warnings
+    } > "$messages"
+    scripts/clazy.sh - < "$messages"
+    scripts/clang-tidy.sh - < "$messages"
+
+_check-file-sizes:
+    scripts/check-file-sizes.sh
 
 # Format all Rust code in the workspace
 fmt:
@@ -69,7 +77,11 @@ fmt:
 # C/C++ code are remapped to fixed prefixes, so the package neither leaks them nor depends on them.
 # A plain `cargo deb` skips this remapping. Flags from RUSTFLAGS are kept. The package version
 # comes from the Git tags or KESTIC_VERSION, the same one the binary shows
-# (build-stamp/src/version.rs), with Debian revision 1.
+# (build-stamp/src/version.rs), with Debian revision 1. The AppStream metainfo gets the
+# screenshots of packaging/screenshots.tsv as assets of that version's release and its release
+# entry (build-stamp/src/screenshots.rs, metainfo.rs), then the German texts of the catalog, and
+# must pass `appstreamcli validate` without warnings; cargo-deb takes it from the release profile
+# directory like the binary.
 deb:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -90,6 +102,16 @@ deb:
         rust_flags+=("--remap-path-prefix=$map")
         c_flags+=("-ffile-prefix-map=$map")
     done
+    metainfo_tmp="$(mktemp -d)"
+    trap 'rm -rf "$metainfo_tmp"' EXIT
+    metainfo="$target/release/net.daester.Kestic.metainfo.xml"
+    mkdir -p "$target/release"
+    KESTIC_VERSION="$version" cargo run --quiet -p kestic-build-stamp -- metainfo \
+        packaging/net.daester.Kestic.metainfo.xml packaging/screenshots.tsv \
+        "$metainfo_tmp/net.daester.Kestic.metainfo.xml"
+    msgfmt --xml -l de --template "$metainfo_tmp/net.daester.Kestic.metainfo.xml" \
+        -o "$metainfo" po/de/kestic.po
+    appstreamcli validate --no-net --explain "$metainfo"
     KESTIC_VERSION="$version" \
     CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${rust_flags[*]}")" \
     CFLAGS="${CFLAGS:-} ${c_flags[*]}" \

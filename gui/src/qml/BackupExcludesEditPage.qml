@@ -24,8 +24,9 @@ EditorPage {
     property string excludesText: ""
     property bool excludeCaches: false
     property bool excludeTrash: false
+    property bool oneFileSystem: false
     property bool sizeLimitEnabled: false
-    property int sizeLimitNumber: 100
+    property int sizeLimitNumber: 0
     property string sizeLimitUnit: "M"
     property bool ignoreCase: false
     property string excludeIfPresentText: ""
@@ -38,93 +39,84 @@ EditorPage {
     readonly property var sizeUnitLabels: ["KB", "MB", "GB", "TB"]
     readonly property var sizeUnitSuffixes: ["K", "M", "G", "T"]
 
-    function parseSizeLimit(raw) {
-        if (!raw || typeof raw !== "string") {
-            return { enabled: false, num: 100, unit: "M" };
-        }
-        var m = /^\s*(\d+)\s*([KkMmGgTt])[Bb]?\s*$/.exec(raw);
-        if (!m) {
-            return { enabled: false, num: 100, unit: "M" };
-        }
-        var unit = m[2].toUpperCase();
-        return { enabled: true, num: Math.max(1, parseInt(m[1], 10)), unit: unit };
+    // The fields as core reads them.
+    function currentForm() {
+        return {
+            folders: folders,
+            lines_text: excludesText,
+            exclude_caches: excludeCaches,
+            exclude_trash: excludeTrash,
+            one_file_system: oneFileSystem,
+            size_limit_enabled: sizeLimitEnabled,
+            size_limit_num: sizeLimitNumber,
+            size_limit_unit: sizeLimitUnit,
+            ignore_case: ignoreCase,
+            markers_text: excludeIfPresentText
+        };
     }
+
+    // What core makes of the fields: the rules, whether they differ from the saved ones, and
+    // how many expert rules the simple mode does not show.
+    readonly property var formState: rootWindow.parseJsonOr(
+        appBackend.excludeFormState(JSON.stringify(currentForm()), savedExcludesJson), ({}))
 
     function loadFromExcludesJson(jsonStr) {
         hydrating = true;
-        var obj = rootWindow.parseJsonOr(jsonStr, {});
-        folders = Array.isArray(obj.folders) ? obj.folders.slice() : [];
-        excludesText = Array.isArray(obj.lines) ? obj.lines.join("\n") : "";
-        excludeCaches = Boolean(obj.exclude_caches);
-        excludeTrash = Boolean(obj.exclude_trash);
-        var sl = parseSizeLimit(obj.exclude_larger_than);
-        sizeLimitEnabled = sl.enabled;
-        sizeLimitNumber = sl.num;
-        sizeLimitUnit = sl.unit;
-        ignoreCase = Boolean(obj.ignore_case);
-        excludeIfPresentText = Array.isArray(obj.exclude_if_present)
-            ? obj.exclude_if_present.join(", ")
-            : "";
+        var form = rootWindow.parseJsonOr(appBackend.excludeFormJson(jsonStr), {});
+        folders = form.folders;
+        excludesText = form.lines_text;
+        excludeCaches = form.exclude_caches;
+        excludeTrash = form.exclude_trash;
+        oneFileSystem = form.one_file_system;
+        sizeLimitEnabled = form.size_limit_enabled;
+        sizeLimitNumber = form.size_limit_num;
+        sizeLimitUnit = form.size_limit_unit;
+        ignoreCase = form.ignore_case;
+        excludeIfPresentText = form.markers_text;
         hydrating = false;
         refreshLint();
     }
 
-    function splitNonEmptyLines(raw) {
-        return raw === "" ? [] : (raw || "").split(/\r?\n/);
-    }
-
-    function splitMarkers(raw) {
-        return (raw || "").split(",").map(s => s.trim()).filter(Boolean);
-    }
-
-    function currentExcludesObj() {
-        var obj = {
-            folders: folders.slice(),
-            lines: splitNonEmptyLines(excludesText),
-            exclude_caches: excludeCaches,
-            exclude_trash: excludeTrash,
-            ignore_case: ignoreCase,
-            exclude_if_present: splitMarkers(excludeIfPresentText)
-        };
-        if (sizeLimitEnabled) {
-            obj.exclude_larger_than = Math.max(1, sizeLimitNumber) + sizeLimitUnit;
-        }
-        return obj;
-    }
-
     function currentExcludesJson() {
-        return JSON.stringify(currentExcludesObj());
+        return JSON.stringify(formState.rules || {});
     }
 
-    function canonicalExcludes(jsonStr) {
-        var obj = rootWindow.parseJsonOr(jsonStr, {});
-        return JSON.stringify({
-            folders: Array.isArray(obj.folders) ? obj.folders : [],
-            lines: Array.isArray(obj.lines) ? obj.lines : [],
-            exclude_caches: Boolean(obj.exclude_caches),
-            exclude_trash: Boolean(obj.exclude_trash),
-            exclude_larger_than: obj.exclude_larger_than || null,
-            ignore_case: Boolean(obj.ignore_case),
-            exclude_if_present: Array.isArray(obj.exclude_if_present) ? obj.exclude_if_present : []
-        });
-    }
+    readonly property int expertRuleCount: formState.expert_rule_count || 0
 
-    readonly property int expertRuleCount: splitNonEmptyLines(excludesText)
-        .filter(l => { var t = l.trim(); return t !== "" && !t.startsWith("#"); }).length
+    dirty: initialData !== null && formState.dirty === true
 
-    dirty: initialData !== null && canonicalExcludes(currentExcludesJson()) !== canonicalExcludes(savedExcludesJson)
-
-    Component.onCompleted: {
+    // Shows the backup as the daemon has it now, with its revision.
+    function reloadFromDaemon() {
+        initialData = rootWindow.findBackupData(backupId);
+        revision = appBackend.backupRevision(backupId);
         if (initialData) {
             savedExcludesJson = initialData.excludesJson;
             loadFromExcludesJson(savedExcludesJson);
         }
     }
 
+    Component.onCompleted: reloadFromDaemon()
+
+    // The lint and the path test asked for last; an older answer is not shown.
+    DaemonAnswer {
+        id: lintAnswer
+        backend: page.appBackend
+        onAnswered: function(ok, result) {
+            page.lintWarnings = page.rootWindow.parseJsonOr(result, []);
+        }
+    }
+
+    DaemonAnswer {
+        id: testPathAnswer
+        backend: page.appBackend
+        onAnswered: function(ok, result) {
+            page.showTestPathResult(ok ? page.rootWindow.parseJsonOr(result, null) : null);
+        }
+    }
+
     function refreshLint() {
         if (hydrating) return;
-        var raw = appBackend.lintExcludes(currentExcludesJson());
-        lintWarnings = rootWindow.parseJsonOr(raw, []);
+        lintAnswer.track(appBackend.lintExcludes(currentExcludesJson()));
     }
 
     function addExcludeFolder(rawPath) {
@@ -144,22 +136,30 @@ EditorPage {
 
     function applyLintSuggestion(warningItem) {
         if (!warningItem) return;
-        var replaced = false;
-        excludesText = splitNonEmptyLines(excludesText).map(line => {
-            if (!replaced && line.trim() === warningItem.parent_rule) {
-                replaced = true;
-                return warningItem.suggested_fix;
-            }
-            return line;
-        }).join("\n");
+        excludesText = appBackend.excludeLintFix(
+            excludesText, warningItem.parent_rule, warningItem.suggested_fix);
         refreshLint();
     }
 
     function runTestPath() {
         var tp = testExcludePathField.text.trim();
         if (tp === "") return;
-        var raw = appBackend.testExcludePath(backupId, currentExcludesJson(), tp);
-        var res = rootWindow.parseJsonOr(raw, null);
+        testPathAnswer.track(appBackend.testExcludePath(backupId, currentExcludesJson(), tp));
+    }
+
+    // The options «Test path» does not look at, as a sentence; empty when none is set.
+    function uncheckedOptionsText() {
+        var names = {
+            marker_files: i18n("marker files"),
+            exclude_caches: i18n("cache folders (CACHEDIR.TAG)"),
+            size_limit: i18n("the size limit"),
+            other_file_systems: i18n("other file systems")
+        };
+        var list = (formState.unchecked_by_path_test || []).map(function(key) { return names[key]; });
+        return list.length === 0 ? "" : i18n("Not checked by this test: %1.", list.join(", "));
+    }
+
+    function showTestPathResult(res) {
         if (!res) return;
         testPathIncluded = Boolean(res.included);
         hasTestPathResult = true;
@@ -183,8 +183,9 @@ EditorPage {
         }
         saveErrorText = "";
         saving = true;
-        rootWindow.afterDaemonCall(appBackend.updateBackupExcludes(backupId, currentExcludesJson()), function(ok) {
+        rootWindow.afterDaemonCall(appBackend.updateBackupExcludes(backupId, currentExcludesJson(), page.revision), function(ok, answer) {
             saving = false;
+            page.afterSave(ok, answer, page.reloadFromDaemon);
             if (ok) {
                 initialData = rootWindow.findBackupData(backupId);
                 if (initialData) {
@@ -192,7 +193,7 @@ EditorPage {
                     loadFromExcludesJson(savedExcludesJson);
                 }
                 rootWindow.showPassiveNotification(i18n("Exclude rules saved"));
-            } else {
+            } else if (answer !== "conflict") {
                 saveErrorText = appBackend.last_action_error;
             }
             if (done) done(ok);
@@ -256,10 +257,10 @@ EditorPage {
         id: enableExpertModeDialog
         objectName: "enableExpertModeDialog"
         title: i18n("Enable Expert Mode?")
-        subtitle: i18n("In Expert Mode you write exclude rules in restic syntax, including patterns and exceptions. You can turn it off at any time in Settings (menu at the top right).")
+        subtitle: Texts.labelArgs("expert_mode_ask", [Texts.label("expert_mode_definition")])
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
-            Kirigami.Action {
+            DialogAction {
                 id: confirmEnableExpertModeAction
                 objectName: "confirmEnableExpertModeAction"
                 icon.name: "configure"
@@ -270,6 +271,7 @@ EditorPage {
                 }
             }
         ]
+        footer: DialogFooter { dialog: enableExpertModeDialog }
     }
 
     ColumnLayout {
@@ -339,7 +341,12 @@ EditorPage {
                 Controls.ToolButton {
                     objectName: "removeExcludeFolderButton"
                     icon.name: "edit-delete"
-                    Accessible.name: i18n("Remove excluded folder %1", modelData)
+                    text: i18n("Remove excluded folder %1", modelData)
+                    display: Controls.AbstractButton.IconOnly
+                    Accessible.name: text
+                    Controls.ToolTip.text: text
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                     onClicked: {
                         page.removeExcludeFolder(index);
                         addExcludeFolderButton.forceActiveFocus(Qt.TabFocusReason);
@@ -363,7 +370,27 @@ EditorPage {
                 page.excludeCaches = checked;
                 excludeCachesCheckbox.forceActiveFocus(Qt.TabFocusReason);
             }
-            Accessible.name: i18n("Exclude cache folders with CACHEDIR.TAG")
+        }
+
+        Controls.CheckBox {
+            id: oneFileSystemCheckbox
+            objectName: "oneFileSystemCheckbox"
+            text: Texts.label("only_this_file_system")
+            checked: page.oneFileSystem
+            onToggled: {
+                page.oneFileSystem = checked;
+                oneFileSystemCheckbox.forceActiveFocus(Qt.TabFocusReason);
+            }
+            Accessible.name: Texts.label("only_this_file_system")
+        }
+
+        Controls.Label {
+            objectName: "oneFileSystemHelp"
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.gridUnit * 2
+            wrapMode: Text.WordWrap
+            opacity: 0.8
+            text: i18n("Other drives and mounts below the source are not backed up.")
         }
 
         Controls.CheckBox {
@@ -513,7 +540,7 @@ EditorPage {
                     visible: activeWarn !== null
                     type: Kirigami.MessageType.Warning
                     text: activeWarn
-                        ? i18n("Line %1: '%2' has no effect because '%3' excludes the folder itself. Use '%4' instead.",
+                        ? i18n("Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use ‘%4’ instead.",
                                activeWarn.line_number,
                                activeWarn.rule,
                                activeWarn.parent_rule,
@@ -525,7 +552,7 @@ EditorPage {
                     id: applyLintSuggestionAction
                     objectName: "applyLintSuggestionAction"
                     Layout.alignment: Qt.AlignRight
-                    text: i18n("Use '%1'", excludeLintWarningMessage.activeWarn ? excludeLintWarningMessage.activeWarn.suggested_fix : "/*")
+                    text: i18n("Use ‘%1’", excludeLintWarningMessage.activeWarn ? excludeLintWarningMessage.activeWarn.suggested_fix : "/*")
                     Accessible.name: text
                     function trigger() {
                         if (excludeLintWarningMessage.activeWarn) {
@@ -596,6 +623,7 @@ EditorPage {
                 visible: page.hasTestPathResult
                 type: page.testPathIncluded ? Kirigami.MessageType.Positive : Kirigami.MessageType.Information
                 text: page.testPathResultText
+                    + (page.uncheckedOptionsText() === "" ? "" : "\n" + page.uncheckedOptionsText())
             }
         }
     }

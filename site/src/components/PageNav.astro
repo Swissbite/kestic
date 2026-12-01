@@ -1,0 +1,295 @@
+---
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// «On this page»: the sections of the page as a list that stays in view while
+// scrolling. Wide screens show it as a column beside the content, narrow ones
+// as a bar at the top that opens the list. The section in view is marked with
+// aria-current. Without JavaScript the links still jump to their sections.
+
+export interface PageNavItem {
+  readonly id: string;
+  readonly label: string;
+  readonly children?: readonly PageNavItem[];
+}
+
+interface Props {
+  items: readonly PageNavItem[];
+}
+
+const { items } = Astro.props;
+const flat = items.flatMap((item) => [
+  { id: item.id, label: item.label, parent: null as string | null },
+  ...(item.children ?? []).map((child) => ({ id: child.id, label: child.label, parent: item.id })),
+]);
+const first = items[0]?.label ?? "";
+---
+
+<kestic-page-nav>
+  <nav class="column" aria-label="On this page">
+    <p class="title">On this page</p>
+    <ol>
+      {
+        items.map((item) => (
+          <li>
+            <a href={`#${item.id}`} data-section={item.id}>
+              {item.label}
+            </a>
+            {item.children !== undefined && item.children.length > 0 && (
+              <ol>
+                {item.children.map((child) => (
+                  <li>
+                    <a href={`#${child.id}`} data-section={child.id} data-parent={item.id}>
+                      {child.label}
+                    </a>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </li>
+        ))
+      }
+    </ol>
+  </nav>
+  <details class="bar">
+    <summary>
+      <span class="title">On this page</span>
+      <span class="current" data-current>{first}</span>
+    </summary>
+    <nav aria-label="On this page">
+      <ol>
+        {
+          flat.map((item) => (
+            <li class={item.parent === null ? undefined : "sub"}>
+              <a href={`#${item.id}`} data-section={item.id}>
+                {item.label}
+              </a>
+            </li>
+          ))
+        }
+      </ol>
+    </nav>
+  </details>
+</kestic-page-nav>
+
+<script>
+  // A section counts as in view once its top has passed this share of the
+  // window height.
+  const READING_LINE = 0.3;
+
+  class KesticPageNav extends HTMLElement {
+    private links: HTMLAnchorElement[] = [];
+    private sections: HTMLElement[] = [];
+    private current: HTMLElement | null = null;
+    private bar: HTMLDetailsElement | null = null;
+    private queued = false;
+
+    private readonly onScroll = (): void => {
+      if (this.queued) {
+        return;
+      }
+      this.queued = true;
+      requestAnimationFrame(() => {
+        this.queued = false;
+        this.update();
+      });
+    };
+
+    // Closing the bar hides the link that has focus; focus goes back to its
+    // summary so keyboard users keep their place.
+    private close(): void {
+      if (this.bar === null || !this.bar.open) {
+        return;
+      }
+      this.bar.open = false;
+      this.bar.querySelector("summary")?.focus({ preventScroll: true });
+    }
+
+    private readonly onBarClick = (event: Event): void => {
+      if (event.target instanceof Element && event.target.closest("a") !== null) {
+        this.close();
+      }
+    };
+
+    private readonly onBarKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        this.close();
+      }
+    };
+
+    connectedCallback(): void {
+      this.links = Array.from(this.querySelectorAll<HTMLAnchorElement>("a[data-section]"));
+      const ids = [...new Set(this.links.map((link) => link.dataset["section"] ?? ""))];
+      this.sections = ids
+        .map((id) => document.getElementById(id))
+        .filter((section): section is HTMLElement => section !== null);
+      this.current = this.querySelector<HTMLElement>("[data-current]");
+      this.bar = this.querySelector<HTMLDetailsElement>("details.bar");
+      window.addEventListener("scroll", this.onScroll, { passive: true });
+      window.addEventListener("resize", this.onScroll);
+      this.bar?.addEventListener("click", this.onBarClick);
+      this.bar?.addEventListener("keydown", this.onBarKey);
+      this.update();
+    }
+
+    disconnectedCallback(): void {
+      window.removeEventListener("scroll", this.onScroll);
+      window.removeEventListener("resize", this.onScroll);
+      this.bar?.removeEventListener("click", this.onBarClick);
+      this.bar?.removeEventListener("keydown", this.onBarKey);
+    }
+
+    private activeSection(): string {
+      const root = document.documentElement;
+      // The last sections are too short to reach the reading line, so at the
+      // end of the page the last one counts as in view.
+      if (window.scrollY + window.innerHeight >= root.scrollHeight - 2) {
+        return this.sections.at(-1)?.id ?? "";
+      }
+      const line = window.innerHeight * READING_LINE;
+      let active = this.sections[0]?.id ?? "";
+      for (const section of this.sections) {
+        if (section.getBoundingClientRect().top <= line) {
+          active = section.id;
+        }
+      }
+      return active;
+    }
+
+    private update(): void {
+      const active = this.activeSection();
+      let parent: string | undefined;
+      let label: string | null = null;
+      for (const link of this.links) {
+        if (link.dataset["section"] === active) {
+          link.setAttribute("aria-current", "true");
+          parent ??= link.dataset["parent"];
+          label ??= link.textContent;
+        } else {
+          link.removeAttribute("aria-current");
+        }
+      }
+      for (const link of this.links) {
+        link.classList.toggle("in-path", parent !== undefined && link.dataset["section"] === parent);
+      }
+      if (this.current !== null && label !== null) {
+        this.current.textContent = label.trim();
+      }
+    }
+  }
+
+  if (customElements.get("kestic-page-nav") === undefined) {
+    customElements.define("kestic-page-nav", KesticPageNav);
+  }
+</script>
+
+<style>
+  kestic-page-nav {
+    display: block;
+  }
+  .title {
+    margin: 0;
+    color: var(--mute);
+    font-size: 13px;
+  }
+  ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .column {
+    position: sticky;
+    top: 24px;
+    padding-top: var(--hero-top);
+  }
+  .column > ol {
+    margin-top: 12px;
+    border-left: 1px solid var(--rule);
+  }
+  .column ol ol {
+    margin: 2px 0 4px;
+  }
+  .column a {
+    display: block;
+    margin-left: -1px;
+    padding: 5px 0 5px 14px;
+    border-left: 2px solid transparent;
+    color: var(--mute);
+    font-size: 15px;
+    line-height: 1.3;
+    text-decoration: none;
+  }
+  .column ol ol a {
+    padding-left: 26px;
+    font-size: 14px;
+  }
+  .column a:hover,
+  .column a.in-path {
+    color: var(--ink);
+  }
+  .column a[aria-current="true"] {
+    color: var(--ink);
+    font-weight: 700;
+    border-left-color: var(--accent);
+  }
+  .bar {
+    display: none;
+  }
+  @media (max-width: 1179px) {
+    kestic-page-nav {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+    }
+    .column {
+      display: none;
+    }
+    .bar {
+      display: block;
+      margin: 0 calc(-1 * var(--gutter));
+      padding: 10px var(--gutter);
+      background: var(--paper);
+      border-bottom: 1px solid var(--rule);
+    }
+    summary {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      list-style: none;
+      cursor: pointer;
+    }
+    summary::-webkit-details-marker {
+      display: none;
+    }
+    summary::after {
+      content: "▾" / "";
+      margin-left: auto;
+      color: var(--mute);
+    }
+    .bar[open] summary::after {
+      content: "▴" / "";
+    }
+    .current {
+      font-weight: 700;
+      font-size: 15px;
+    }
+    .bar nav {
+      max-height: calc(100vh - 64px);
+      overflow-y: auto;
+    }
+    .bar ol {
+      display: grid;
+      gap: 2px;
+      margin: 10px 0 4px;
+    }
+    .bar a {
+      display: block;
+      padding: 6px 0;
+      text-decoration: none;
+    }
+    .bar .sub a {
+      padding-left: 16px;
+      color: var(--mute);
+    }
+  }
+</style>

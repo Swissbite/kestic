@@ -12,16 +12,16 @@ use super::error::{
     service_error_kind,
 };
 use super::restore_preview::{RestoreContext, RestoreParams, check_params, fingerprint};
+use super::run_progress::publish_run_progress;
 use super::snapshot_queries::QueryResult;
-use super::state::{DaemonCore, ResticDeps, probe_for_run};
+use super::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_for_run};
 use super::state_summary::{ActivatedRun, NewActiveRun};
 use super::supervision::{RunSupervision, SupervisionConfig};
 use crate::dbus_api::{ActiveRunProgressDto, RestoreRequest};
-use crate::dbus_server::{emit_run_progress, emit_run_updated, emit_status_changed};
+use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, i18np, tr, tr_text};
 use crate::job_view::{JobProgress, JobViewHandle};
 use crate::notifications::{KesticEvent, send_event_notification};
-use crate::tray::TrayHandle;
 use kestic_core::backup::{BackupRunError, SnapshotListAccess};
 use kestic_core::model::{
     BackupId, DestinationId, PendingReason, RestoreStats, Run, RunId, RunKind, RunStatus,
@@ -38,14 +38,14 @@ use kestic_core::restore_target::{
     PREVIEW_MAX_AGE, TargetCheck, check_target, create_restore_folder, lies_inside,
     preview_required, remove_empty_folders,
 };
+use kestic_core::run_log::{kestic_error_line, split_timed_line};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::transfer_speed::TransferSpeed;
 use kestic_i18n::codes::{
     ErrorKind, RestoreTargetCode, RunKindCode, RunProgressPhase, ServiceErrorCode,
 };
 use kestic_i18n::messages::{
-    ActiveRunInfo, active_run_message, interrupted_by_sleep_message, nothing_restored_message,
-    rounded_percent,
+    ActiveRunInfo, active_run_message, nothing_restored_message, rounded_percent,
 };
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -344,9 +344,7 @@ pub fn start_restore_async(
     if guard.stopping() {
         remove_created_if_empty(&setup);
         guard.release_restore(&run.id);
-        return Err(KesticServiceErr::Internal(
-            "the daemon is stopping".to_string(),
-        ));
+        return Err(KesticServiceErr::Internal(STOPPING.to_string()));
     }
     // A preview shows what one restore would do; a second restore with it could overwrite
     // what the user changed after the first.
@@ -399,11 +397,7 @@ fn launch(
         guard.release_restore(&run.id);
         return Err(KesticServiceErr::Internal(err.to_string()));
     }
-    let ActivatedRun {
-        cancel,
-        conn_opt,
-        tray_opt,
-    } = guard.activate_run(
+    let ActivatedRun { cancel, conn_opt } = guard.activate_run(
         NewActiveRun {
             run: &run,
             backup_id: None,
@@ -423,7 +417,6 @@ fn launch(
             resolved,
             cancel,
             conn: conn_opt,
-            tray: tray_opt,
             speed: TransferSpeed::new(),
         });
     });
@@ -685,7 +678,16 @@ fn localized_start_failure(err: &KesticServiceErr) -> (String, ErrorKind) {
 fn notify_restore_finished(destination_name: &str, run: &Run) {
     let title = i18n("Restore from %1 finished").subs(&[destination_name]);
     let body = run.summary_message.clone().unwrap_or_default();
-    let _ = send_event_notification(KesticEvent::RestoreFinished, &title, &body);
+    let _ = send_event_notification(restore_finished_event(run.status), &title, &body);
+}
+
+/// The notification event of a restore that ended with `status`: an error stays on screen.
+fn restore_finished_event(status: RunStatus) -> KesticEvent {
+    if status == RunStatus::Error {
+        KesticEvent::RestoreFailed
+    } else {
+        KesticEvent::RestoreFinished
+    }
 }
 
 struct RestoreWorker {
@@ -697,7 +699,6 @@ struct RestoreWorker {
     resolved: ResolvedRestic,
     cancel: CancelHandle,
     conn: Option<Connection>,
-    tray: Option<Arc<TrayHandle>>,
     /// The speed from the growth of the bytes restored between status lines.
     speed: TransferSpeed,
 }
@@ -746,34 +747,23 @@ impl RestoreWorker {
         let speed = self
             .speed
             .update(self.deps.clock.now_utc(), status.bytes_done.unwrap_or(0));
-        let mut guard = self.shared.lock_unpoisoned();
-        let mut progress = None;
-        if let Some(entry) = guard.active_runs.get_mut(&self.run.id) {
+        let progress = publish_run_progress(&self.shared, &self.run.id, self.conn.as_ref(), |p| {
             let total = status.total_bytes.unwrap_or(0);
-            entry.progress.phase = if total > 0 {
+            p.phase = if total > 0 {
                 RunProgressPhase::ScanFinished
             } else {
                 RunProgressPhase::Scanning
             };
             let percent = (status.percent_done * 100.0).clamp(0.0, 100.0);
-            entry.progress.percent_done = entry.progress.percent_done.max(percent);
-            entry.progress.bytes_done = status.bytes_done.unwrap_or(0);
-            entry.progress.total_bytes = total;
-            entry.progress.files_done = status.files_done.unwrap_or(0);
-            entry.progress.seconds_remaining = status.seconds_remaining.unwrap_or(0);
-            entry.progress.speed_bps = speed.unwrap_or(0);
-            progress = Some(entry.progress.clone());
-        }
-        let (_, tray_state) = guard.build_state_and_tray();
-        drop(guard);
+            p.percent_done = p.percent_done.max(percent);
+            p.bytes_done = status.bytes_done.unwrap_or(0);
+            p.total_bytes = total;
+            p.files_done = status.files_done.unwrap_or(0);
+            p.seconds_remaining = status.seconds_remaining.unwrap_or(0);
+            p.speed_bps = speed.unwrap_or(0);
+        });
         if let (Some(jv), Some(p)) = (job_view, &progress) {
             update_job_view(jv, p, status);
-        }
-        if let Some(tray) = &self.tray {
-            tray.set_full_state(tray_state);
-        }
-        if let (Some(conn), Some(progress)) = (&self.conn, progress) {
-            emit_run_progress(conn, &progress);
         }
     }
 
@@ -929,9 +919,10 @@ fn record_outcome(
             stats.files_overwritten = result.files_overwritten;
             stats.bytes_restored = result.bytes_restored;
             run.exit_code = Some(execution.exit_code);
+            let log_lines = execution.timed_log_lines();
             run.commands = vec![execution.command_record];
             let Some(err) = failure else {
-                run.log_path = write_log(shared, &run.id, &execution.log_lines, secrets);
+                run.log_path = write_log(shared, &run.id, &log_lines, secrets);
                 run.restore = Some(stats);
                 return if result.nothing_matched {
                     run.summary_message = Some(tr(&nothing_restored_message()));
@@ -943,15 +934,20 @@ fn record_outcome(
                     RunStatus::Ok
                 };
             };
-            (err, execution.log_lines)
+            (err, log_lines)
         }
         Err(err) => (err, Vec::new()),
     };
     let had_plan = outcome.plan.is_some();
+    let interruption = shared.lock_unpoisoned().run_interruption(&run.id);
     match failure {
-        // Stopped because the system goes to sleep: interrupted, not cancelled by the user.
-        BackupRunError::Cancelled if shared.lock_unpoisoned().run_sleep_interrupted(&run.id) => {
-            run.summary_message = Some(tr(&interrupted_by_sleep_message()));
+        // Stopped because the system goes to sleep or the daemon ends: interrupted, not
+        // cancelled by the user.
+        // Sleep turns only the cancel into it; the stop also a restic it no longer starts.
+        _ if interruption == Some(Interruption::Stop)
+            || (interruption.is_some() && matches!(failure, BackupRunError::Cancelled)) =>
+        {
+            run.summary_message = interruption.map(Interruption::summary);
             run.restore = had_plan.then_some(stats);
             RunStatus::Interrupted
         }
@@ -974,7 +970,11 @@ fn record_outcome(
             stats.error_kind = Some(backup_run_error_kind(&err));
             run.restore = Some(stats);
             run.summary_message = Some(redact_secrets(&text, secrets));
-            let mut lines = vec![redact_secrets(&err.to_string(), secrets)];
+            let now = shared.lock_unpoisoned().clock.now_utc();
+            let mut lines = vec![kestic_error_line(
+                now,
+                &redact_secrets(&err.to_string(), secrets),
+            )];
             lines.extend(restic_lines);
             if let BackupRunError::Destination(
                 kestic_core::destination::DestinationError::CommandFailed { exit_code, .. },
@@ -1015,7 +1015,7 @@ pub(crate) fn restore_error_kind(run: &Run, log_lines: &[String]) -> Option<Erro
     let kind = run.restore.as_ref().and_then(|s| s.error_kind).or_else(|| {
         log_lines
             .iter()
-            .find_map(|l| l.strip_prefix(ERROR_KIND_LINE))
+            .find_map(|l| split_timed_line(l).1.strip_prefix(ERROR_KIND_LINE))
             .and_then(ErrorKind::parse)
     });
     Some(kind.unwrap_or(ErrorKind::Unknown))
@@ -1031,11 +1031,7 @@ fn finalize(worker: &RestoreWorker, run: &Run, secrets: &[&str]) {
         if let Err(err) = guard.upsert_run_cached(run, secrets) {
             eprintln!("kestic-daemon: failed to record finished restore {run_id}: {err}");
         }
-        let (state_dto, tray_state) = guard.build_state_and_tray();
-        if let Some(tray) = &worker.tray {
-            tray.set_full_state(tray_state);
-        }
-        (state_dto, guard.window_active)
+        (guard.push_tray_state(), guard.window_active)
     };
     if let Some(conn) = &worker.conn {
         emit_run_updated(conn, run);
@@ -1058,6 +1054,24 @@ mod tests {
         run.status = RunStatus::Error;
         run.restore = serde_json::from_str(stats_json).expect("stats");
         run
+    }
+
+    /// AC-M6-25-2: a restore that ends with an error sends the event that stays on screen; any
+    /// other end sends the one that expires.
+    #[test]
+    fn ac_m6_25_2_failed_restore_notifies_with_the_persistent_event() {
+        assert_eq!(
+            restore_finished_event(RunStatus::Error),
+            KesticEvent::RestoreFailed
+        );
+        assert_eq!(
+            restore_finished_event(RunStatus::Ok),
+            KesticEvent::RestoreFinished
+        );
+        assert_eq!(
+            restore_finished_event(RunStatus::Warning),
+            KesticEvent::RestoreFinished
+        );
     }
 
     /// The error code of a failed restore comes from its stats; a row stored before the stats

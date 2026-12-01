@@ -5,11 +5,12 @@
 
 use super::qobject;
 use super::rows::{id_at, row_map, row_of};
+use crate::dto_builders::json_or;
+use crate::i18n::i18n;
 use crate::overall_text::maintenance_status_line;
-use crate::state_cache::{
-    format_destination_status, format_maintenance_entry, format_slot_timestamp, i18n, json_or,
-    shared_state,
-};
+use crate::state_cache::shared_state;
+use crate::status_texts::format_destination_status;
+use crate::summary_texts::{format_maintenance_entry, format_slot_timestamp};
 use crate::time_texts::{daemon_now, format_datetime_display};
 use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
@@ -42,6 +43,8 @@ model_row!(DestinationRow {
     last_prune_at_text: String => "lastPruneAtText",
     last_check_at_text: String => "lastCheckAtText",
     maintenance_status_text: String => "maintenanceStatusText",
+    repository_id: String => "repositoryId",
+    repository_format_version: i32 => "repositoryFormatVersion",
 });
 
 #[derive(Default)]
@@ -154,6 +157,8 @@ fn build_destination_row(
             d.maintenance_retry_at_unix,
             now,
         ),
+        repository_id: d.repository_id.clone().unwrap_or_default(),
+        repository_format_version: d.repository_format_version.map_or(0, i32::from),
     }
 }
 

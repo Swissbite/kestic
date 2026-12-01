@@ -9,6 +9,8 @@ import org.kde.kirigami as Kirigami
 Kirigami.Dialog {
     id: dialog
     objectName: "quitConfirmDialog"
+    // Quitting cancels a running backup: «Cancel» takes the focus.
+    readonly property bool cancelTakesFocus: true
     title: i18n("Quit Kestic?")
     y: parent ? Math.round((parent.height - height) / 2) : 0
     standardButtons: Kirigami.Dialog.Cancel
@@ -17,7 +19,7 @@ Kirigami.Dialog {
     required property var appBackend
 
     customFooterActions: [
-        Kirigami.Action {
+        DialogAction {
             id: confirmQuitAction
             objectName: "confirmQuitAction"
             icon.name: "application-exit"
@@ -29,12 +31,13 @@ Kirigami.Dialog {
             }
         }
     ]
+    footer: DialogFooter { dialog: dialog }
 
     ColumnLayout {
         implicitWidth: Kirigami.Units.gridUnit * 24
         Controls.Label {
             text: dialog.appBackend.quit_has_running_run
-                ? i18n("Scheduled backups will not run again until Kestic is started. The running backup '%1' will be cancelled.", dialog.appBackend.quit_running_backup_name)
+                ? i18n("Scheduled backups will not run again until Kestic is started. The running backup ‘%1’ will be cancelled.", dialog.appBackend.quit_running_backup_name)
                 : i18n("Scheduled backups will not run again until Kestic is started.")
             wrapMode: Text.WordWrap
             Layout.fillWidth: true

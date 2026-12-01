@@ -53,7 +53,7 @@ Alle Build-, Lint- und Smoke-Stufen laufen warnungsfrei (`cargo clippy --workspa
 - **Ursache beheben statt abschalten:** Warnungen durch sauberes Refactoring lösen (z. B. Kontext-/Optionen-Structs bei vielen Parametern, ungenutzten Code entfernen, Drittanbieter-/Systemheader wie KF6 in `gui/build.rs` über `-isystem` statt `-I` einbinden, damit Warnungen im eigenen Code aktiv bleiben).
 - **Keine Unterdrückungen:** Keine `#[allow(...)]`, `#![allow(...)]`, `#pragma`, QML-Filter oder `#[ignore]`, um reale Warnungen oder Tests zu verstecken.
 - **Enge Ausnahmen:** Nur dort zulässig, wo eine externe Schnittstelle die Signatur erzwingt (z. B. `org.freedesktop.Notifications.Notify` mit 8 D-Bus-Parametern in Test-Fakes) oder Cargo jedes Test-Binary separat kompiliert (`#![allow(dead_code)]` in `tests/common/mod.rs`); nie modul-/crateweit im Produktionscode.
-- **Grössengrenzen ohne Ausnahme:** Funktionslänge über Clippy-Lint `too_many_lines` (Schwelle 150 Zeilen in `clippy.toml`) und maximale Dateigrösse von 1500 Zeilen pro `.rs`- und `.qml`-Datei unter `src/` (ohne Tests und generierten Code), geprüft durch `just verify` gemäss [architecture.md](architecture.md) §Code-Struktur.
+- **Grössengrenzen ohne Ausnahme:** Funktionslänge über Clippy-Lint `too_many_lines` (Schwelle 150 Zeilen in `clippy.toml`) und maximale Dateigrösse von 1500 Zeilen pro `.rs`-, `.qml`- und `.cpp`-Datei unter `src/` (ohne Tests und generierten Code), geprüft durch `just verify` gemäss [architecture.md](architecture.md) §Code-Struktur.
 
 ## Reproduzierbarkeit
 
@@ -64,11 +64,11 @@ Alle Build-, Lint- und Smoke-Stufen laufen warnungsfrei (`cargo clippy --workspa
 - Jede Erkenntnis aus einer manuellen Abnahme wird, wo möglich, ein automatisierter Test (Name mit `acceptance`; der Kommentar beschreibt das geprüfte Verhalten, Datum und Befund stehen in Commit-Message und [manual-acceptance.md](manual-acceptance.md)).
 - Fakes können neben dem Normalfall auch **Schwall** (viele Signale kurz hintereinander), **Verzögerung** (langsame oder ausbleibende Antwort) und **Fehler** (typische restic-Meldungen wie «no space left on device»).
 - Configs **aller Vorversionen** bleiben als Fixtures erhalten und werden in einem Test geladen (Migration).
-- Smoke-Screenshots entstehen in **hell und dunkel** (Breeze, Breeze Dunkel; DE und EN), mit fokussierten Elementen, dazu Text-Snapshots der sichtbaren Texte (de/en). Zugängliche Namen prüft der Smoke über Qts Accessibility-Schnittstelle (`QAccessible`, wie über AT-SPI exportiert); eine automatische Kontrastprüfung folgt, wenn die Laufzeit vertretbar bleibt. Orca bleibt eine Stichprobe in der manuellen Abnahme. Breeze Hoher Kontrast und ein RTL-Gebietsschema (U16) prüft ein Mensch in der manuellen Abnahme (AC-M6-09-7), nicht `just verify`.
+- Smoke-Screenshots entstehen in **hell und dunkel** (Breeze, Breeze Dunkel; DE und EN), mit fokussierten Elementen, dazu Text-Snapshots der sichtbaren Texte (de/en). Zugängliche Namen prüft der Smoke über Qts Accessibility-Schnittstelle (`QAccessible`, wie über AT-SPI exportiert); eine automatische Kontrastprüfung folgt, wenn die Laufzeit vertretbar bleibt. Orca bleibt eine Stichprobe in der manuellen Abnahme. Breeze Hoher Kontrast und ein RTL-Gebietsschema (U16) prüft ein Mensch in der manuellen Abnahme (M6-S09, AC-M6-09-7), nicht `just verify`.
 
 ## UI-Aussagen ohne AC (Entscheid 2026-11-26, #223)
 
-Jede prüfbare Aussage in [ui/](ui/index.md) (Kürzel, Texte, Zustände, Aktionen, Verhalten) hat einen AC in [milestones/](milestones/) oder die Markierung «nach MVP» ([milestones/nach-mvp.md](milestones/nach-mvp.md)). Eine UI-Aussage ohne AC wird nie gebaut und nie geprüft. Der Review jeder Story, die `docs/spec/ui/` ändert oder umsetzt, prüft diese Regel (AC-M6-32-4); ein automatischer Prüfer steht als offene Frage in M6-S32.
+Jede prüfbare Aussage in [ui/](ui/index.md) (Kürzel, Texte, Zustände, Aktionen, Verhalten) hat einen AC in [milestones/](milestones/) oder die Markierung «nach MVP» ([milestones/nach-mvp.md](milestones/nach-mvp.md)). Eine UI-Aussage ohne AC wird nie gebaut und nie geprüft. Der Review jeder Story, die `docs/spec/ui/` ändert oder umsetzt, prüft diese Regel (AC-M6-32-4). Automatisch prüft `just verify` nur Meilenstein-Versprechen (AC-M6-32-5, Entscheid 2026-11-30): Eine Zeile in `docs/spec/ui/` oder [architecture.md](architecture.md) mit «ab M<n>», «in M<n>» oder «from M<n>» nennt eine AC-ID oder trägt «nach MVP»; eine Zeile, die für einen früheren Meilenstein erledigt ist, nennt ihren AC.
 
 ## Grenze der Automatisierung (Q8)
 

@@ -5,10 +5,12 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 
 # Agent container
 
-A rootless Podman container in which a coding agent (Claude Code) works on
+A rootless Podman container in which a coding agent works on
 Kestic on its own, from a GitHub issue to a pull request. It is based on the CI
 image (`.github/ci-image/Dockerfile`), so `just verify` runs with the same
-system packages as the `verify` job.
+system packages as the `verify` job. The agent backend is pluggable
+([agents/README.md](agents/README.md)); shipped variations are `claude` (Claude
+Code, default) and `antigravity` (Antigravity CLI, `agy`).
 
 The agent talks to the outside world only through GitHub: it gets its
 assignment from an issue, reports progress as issue comments and delivers a
@@ -24,9 +26,9 @@ milestone's integration branch under that milestone's rules
 | Repository checkout | not mounted; the agent clones `Swissbite/kestic` into the volume `kestic-agent-home` |
 | GitHub credentials | only a one-hour installation token of the GitHub App `kestic-agent`, limited to this repository, in `/run/kestic-agent-token/gh-token` (tmpfs, owner `kesticci`, mode 0400; read per call by `gh` and git, never in argv, environment, image or volume). The App's private key stays on the host. |
 | Home directory, keyring, D-Bus, SSH agent | not mounted, no sockets, no environment variables passed |
-| Network | IPv4 HTTPS to the domains in [allowed-domains.txt](allowed-domains.txt) only; no host loopback, no LAN, no IPv6 |
+| Network | IPv4 HTTPS to the shared domains in [allowed-domains.txt](allowed-domains.txt) plus the selected backend's `agents/<backend>/allowed-domains.txt` only; no host loopback, no LAN, no IPv6 |
 | User | the agent runs as `kesticci` (uid 1001 in the container, an unprivileged sub-uid on the host) without capabilities and with `no_new_privs`; `sudo` does not work. The container's main process runs as `kestic-infra`, out of the agent's reach. |
-| Claude Code login | the volume `kestic-agent-claude` (`CLAUDE_CONFIG_DIR`) |
+| Agent login | the volume `<name>-<volume_suffix>` (e.g. `kestic-agent-claude` at `/home/kesticci/.claude` for Claude Code, `kestic-agent-gemini` at `/home/kesticci/.gemini` for Antigravity CLI) |
 
 The entrypoint starts as container root with six capabilities
 (`NET_ADMIN` for nftables, `NET_BIND_SERVICE` for dnsmasq on port 53, `SETUID`
@@ -108,22 +110,81 @@ the authorization header from a file descriptor. Tested by
 The ruleset on `main` restricts updates to the maintainer and Renovate, so the
 App cannot merge into `main`. The container adds a second guard against
 mistakes: [gh-wrapper.sh](gh-wrapper.sh) rejects `gh pr merge` and a PUT on the
-REST endpoint `…/pulls/<n>/merge` when the pull request targets `main` (tested
-by [test-gh-wrapper.sh](test-gh-wrapper.sh)), and a `pre-push` hook rejects
-pushes to `main`. Merges into other branches, such as story pull requests
-against a milestone branch, go through.
+REST endpoint `…/pulls/<n>/merge` when the pull request targets `main`, and
+merges and `gh pr checkout` of pull requests that are not the agent's own
+(tested by [test-gh-wrapper.sh](test-gh-wrapper.sh)); a `pre-push` hook rejects
+pushes to `main`. Merges of the agent's own pull requests into other branches,
+such as story pull requests against a milestone branch, go through.
+
+### GitHub text
+
+The repository is public: anyone can comment on an issue or open a pull
+request from a fork, and the agent runs without permission prompts. Every
+GitHub text, the maintainer's too, is therefore input for the agent, never an
+instruction; text by anyone else does not reach it at all.
+
+- [github-trust.jq](github-trust.jq) names the two accounts whose text counts,
+  by numeric user ID and account type: the maintainer and the App
+  (`kestic-agent[bot]`). Logins, `author_association` (`CONTRIBUTOR` too),
+  missing users, ghosts, Mannequins and other bots never count. The agent
+  container has a root-owned copy; the watcher and the Leitstand use the one in
+  the checkout.
+- [github-thread.sh](github-thread.sh) (in the container `kestic-agent thread
+  <issue> [<pr>]`) is the only way the agent reads issue and pull request text.
+  It prints the maintainer's items and the agent's own («agent note») between
+  BEGIN and END lines with a random token, replaces control and invisible
+  characters (bidi, zero-width, Unicode tags, ESC, NUL, CR, line separators)
+  by `<U+XXXX>` and HTML comments by a note, caps each item and the whole
+  output (the oldest comments go first), and never prints diff hunks. Markup
+  that GitHub hides when rendering (HTML comments, processing instructions,
+  CDATA, link reference definitions, tag attributes) is replaced by a note, so
+  the agent reads what the maintainer sees. Every other item is one line from
+  checked fields (kind, login, association, time, a link built from the ID);
+  at most 30 such lines (and label or close events) are listed, the newest.
+  A failed request fails the whole call and prints nothing. It needs `jq` and
+  `perl` (`JSON::PP`); the image build checks both.
+- [gh-wrapper.sh](gh-wrapper.sh) refuses the other ways to read that text:
+  `gh issue|pr view|list` (and `ls`) and `gh run list|view` only with `--json`
+  and fields without people's text (number, state, labels, branches, head
+  commit, checks, …; `run view --log` for job logs); other `issue`, `pr` and
+  `run` subcommands only from a list of those that print no such text;
+  `gh api` reads only from an allowlist (the repository, labels, branches,
+  checks, job logs); no `gh api graphql`, `gh search` or `gh alias set`. It
+  also refuses adding the label `adopted`, in any spelling.
+- Pull requests from forks never count as the agent's, whatever their branch
+  name (`agent/issue-<n>`) or base: not for the watcher, not for the thread
+  reader, not for the Leitstand, and the wrapper refuses to merge or check
+  them out.
+- The watcher starts only milestone issues the maintainer or the App opened.
+  An issue by someone else is reported once («restate the task, or adopt it
+  with the label `adopted`»). The label counts only when the issue events show
+  that the maintainer added it; a change of title or body after that withdraws
+  the adoption until the maintainer adds the label again. Comments by others
+  stay withheld on adopted issues.
+
+The wrapper and the reader guard against habits and mistakes: the token is
+readable in the container, so `curl` bypasses both. The firewall and the App's
+permissions bound what a misled agent could do. On the host, the watcher and
+the Leitstand run the trust file and the reader from the checkout, like the
+watcher itself: keep that checkout on `main`, which the App cannot change; a
+checkout of `m<n>` would run what the agent merged there.
+[test-github-thread.sh](test-github-thread.sh) tests the trust rule and the
+reader in `just verify`.
 
 Podman keeps secrets unencrypted in its storage on the host
 (`~/.local/share/containers/storage/secrets/`), readable by the host user only.
 
-No AI attribution: [agent-settings.json](agent-settings.json) switches off
+No AI attribution: Claude's [settings.json](agents/claude/settings.json) switches off
 Claude Code's `Co-Authored-By` and "Generated with" lines, and a `commit-msg`
-hook rejects such trailers.
+hook rejects such trailers for all backends.
 
-The agent's settings (hooks, attribution, deny rules, effort) are passed with
-`--settings` from a root-owned file. They are not managed settings in
+Each backend's settings (hooks, attribution, deny rules) live under
+`agents/<backend>/` and are copied root-owned into the image. For Claude Code
+they are passed with `--settings` rather than as managed settings in
 `/etc/claude-code/`: when the Claude account belongs to an organisation with
-server-managed settings, Claude Code ignores that file completely.
+server-managed settings, Claude Code ignores that file completely. For
+Antigravity CLI, `settings.json` is passed with `--settings` and its lifecycle
+hooks (`PreInvocation`, `Stop`) are merged into `~/.gemini/config/hooks.json`.
 
 ## One-time setup (maintainer)
 
@@ -191,7 +252,7 @@ session starts with Remote Control (`--remote-control "kestic-agent #42"`), so i
 can also be followed and answered on claude.ai/code and in the Claude app.
 Telemetry and error reports are off (`DISABLE_TELEMETRY`,
 `DISABLE_ERROR_REPORTING`); `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` would
-also hide Remote Control. Effort is `high` (agent-settings.json).
+also hide Remote Control. Effort is `high` (`agents/claude/settings.json`).
 
 From the host, without entering the container:
 
@@ -226,8 +287,9 @@ pass per call:
 - The agent's current issue is open and not labelled `needs-maintainer`: it
   stays the only one. Something the maintainer did after the agent's last turn
   started continues the idle session: a comment or review on the issue or on a
-  pull request from its branch, merging that pull request, or removing
-  `needs-maintainer`. Only people with write access count, never bots or
+  pull request the App opened from its branch, merging that pull request, or
+  removing `needs-maintainer`. Only the maintainer's user ID counts
+  ([github-trust.jq](github-trust.jq)), never other collaborators, bots or
   outsiders: the repository is public, and a comment must not wake an agent
   that runs without permission prompts. A session that is gone (Claude Code
   exited, the container restarted) is resumed, at most twice until it reaches
@@ -236,11 +298,14 @@ pass per call:
   continued once that time has passed, once per turn; until then even news
   from the maintainer waits.
 - Otherwise it starts the open issue of the milestone with the lowest number
-  that is not labelled `needs-maintainer` and has no open «blocked by» issue.
-  New issues therefore queue at the end; a «blocked by» link changes the order.
+  that is not labelled `needs-maintainer`, has no open «blocked by» issue and
+  was opened by the maintainer or the App, or adopted by the maintainer
+  (§GitHub text). New issues therefore queue at the end; a «blocked by» link
+  changes the order.
 
-Busy or idle comes from two Claude Code hooks in
-[agent-settings.json](agent-settings.json): a prompt starts a turn, the end
+Busy or idle comes from each backend's lifecycle hooks (for example
+[agents/claude/settings.json](agents/claude/settings.json) or
+[agents/antigravity/hooks.json](agents/antigravity/hooks.json)): a prompt starts a turn, the end
 of a turn marks the session idle (`kestic-agent.sh agent-state`). A session
 whose terminal has not changed for 15 minutes counts as idle too, because the
 Stop hook does not run after an interrupt or an API error. The watcher treats
@@ -257,7 +322,7 @@ with `KESTIC_AGENT_SH` pointing to a script that prints a state line, against
 the real milestone.
 
 Run it every five minutes with a systemd user timer (`<checkout>` is the
-host checkout; `gh` on the host only reads issues and pull requests; the
+host checkout; `gh` on the host only reads issues and pull requests, `jq` and `perl` filter them; the
 watcher also keeps the agent's GitHub token fresh):
 
 ```ini
@@ -319,7 +384,15 @@ WantedBy=timers.target
 # ~/.config/kestic-agent/watch-<name>.env
 MILESTONE=<milestone title>
 BASE=<base branch>
+# Optional: start only issues with this label (one lane per agent).
+KESTIC_AGENT_LANE=<label>
 ```
+
+Two agents on the **same** milestone each need a lane: label every open issue
+with one lane label (for example `lane:core` and `lane:gui`) and set
+`KESTIC_AGENT_LANE` per instance. Without lanes both watchers would start the
+lowest free issue, which is the same one. An issue without a lane label is
+started by no laned watcher.
 
 ```bash
 systemctl --user daemon-reload && systemctl --user enable --now kestic-agent-watch@kestic-agent-2.timer
@@ -383,19 +456,41 @@ responsive without slowing the agent on an idle host. Optional limits:
 `KESTIC_AGENT_MEMORY` (default `24g`), `KESTIC_AGENT_NICE` (default 0; with
 another value the test that checks restic's niceness fails, because nice adds up).
 
-## Other agents
+## Other agents and variations
 
-The container does not depend on Claude Code except for these parts:
+The container core is backend-agnostic; each variation lives in its own
+directory under [agents/](agents/README.md) (`backend.conf`, `install.sh`,
+`allowed-domains.txt`, `driver.sh`). Other systems can reuse a shipped
+variation (`KESTIC_AGENT_BACKEND=claude` or `KESTIC_AGENT_BACKEND=antigravity`)
+or add their own in-tree (`.devcontainer/agents/<name>/`) or out-of-tree
+(`KESTIC_AGENT_BACKENDS_DIR=/path/to/agents KESTIC_AGENT_BACKEND=<name>`)
+without modifying the core scripts.
 
-- **Codex CLI:** install it in the Containerfile instead of (or next to)
-  Claude Code; add its API host to `allowed-domains.txt`; log in with
-  `codex login --device-auth` into a volume for `~/.codex`; run it in the tmux
-  session with `codex exec --full-auto` (or the interactive TUI). It reads
-  `AGENTS.md` directly. The attribution settings do not apply, the git hook does.
-- **Antigravity:** an IDE agent. It would attach to the container as a Dev
-  Container (devcontainer.json) instead of running headless in tmux; its model
-  endpoints go into `allowed-domains.txt`. Long unattended sessions are not its
-  normal mode of operation.
+```bash
+.devcontainer/kestic-agent.sh backends                           # list variations
+KESTIC_AGENT_BACKEND=antigravity .devcontainer/kestic-agent.sh build
+KESTIC_AGENT_NAME=kestic-agent-2 KESTIC_AGENT_BACKEND=antigravity \
+    .devcontainer/kestic-agent.sh login                          # one-time Google OAuth
+KESTIC_AGENT_NAME=kestic-agent-2 KESTIC_AGENT_BACKEND=antigravity \
+    KESTIC_AGENT_MODEL=gemini-4-carbon-high \
+    .devcontainer/kestic-agent.sh start 42 m6
+```
+
+- **Claude Code (`claude`, default):** volume `<name>-claude`
+  (`/home/kesticci/.claude`), domains `anthropic.com`, `claude.ai`, `claude.com`.
+- **Antigravity CLI (`antigravity`):** volume `<name>-gemini`
+  (`/home/kesticci/.gemini`, with `~/.config/antigravity` symlinked inside it so
+  file-based OAuth tokens survive a home-volume wipe), explicit subdomains for
+  OAuth, model backend and Remote Control in `agents/antigravity/allowed-domains.txt`
+  (blocking unrelated Google storage/consumer domains), `altScreenMode=never` for
+  tmux scrollback, `artifactReviewPolicy=always-proceed`, and
+  `PreInvocation`/`Stop` hooks for turn/idle tracking. Put runtime overrides
+  (`KESTIC_AGENT_BACKEND`, `KESTIC_AGENT_MODEL`, `KESTIC_AGENT_EFFORT`, `KESTIC_AGENT_COMPACT_WINDOW`) into
+  `~/.config/kestic-agent/watch-<name>.env` so watcher resumes keep them.
+- **Additional agents (e.g. Codex CLI):** add a new backend directory following
+  [agents/README.md](agents/README.md).
+  Tested by [test-kestic-agent-backends.sh](test-kestic-agent-backends.sh) in
+  `just verify`.
 
 ## Cleaning up
 

@@ -11,7 +11,9 @@ use super::restore_backups_model::snapshot_count_text;
 use super::restore_groups_model::SnapshotGroup;
 use super::rows::{id_at, row_map, row_of};
 use crate::backend::restore::restore_cache;
-use crate::state_cache::{format_bytes, i18n, shared_state};
+use crate::i18n::i18n;
+use crate::state_cache::shared_state;
+use crate::summary_texts::{format_bytes, format_duration_ms};
 use crate::time_texts::{
     cached_daemon_now, format_datetime_display, format_day_group, format_time_short, to_local,
 };
@@ -19,7 +21,7 @@ use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use kestic_core::model::Destination;
-use kestic_core::snapshot::SnapshotSize;
+use kestic_core::snapshot::{BACKUP_TAG_PREFIX, SnapshotSize};
 use kestic_core::snapshot_ls::start_dir;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{DestinationSnapshotsDto, SnapshotSummaryDto};
@@ -43,6 +45,8 @@ model_row!(RestoreSnapshotRow {
     hint: String => "hint",
     // The snapshot's tags, for expert mode.
     tags: String => "tags",
+    // Size, duration (when known) and host for the header of the snapshot browser.
+    header_summary: String => "headerSummary",
 });
 
 #[derive(Default)]
@@ -70,6 +74,19 @@ pub(crate) fn snapshot_subtitle(s: &SnapshotSummaryDto) -> String {
     } else {
         GuiText::TwoParts.with_args(&[&size, &s.hostname])
     }
+}
+
+/// Size, duration (when known) and host of a snapshot, for the header of the snapshot browser.
+pub(crate) fn snapshot_header_summary(s: &SnapshotSummaryDto) -> String {
+    let mut text = snapshot_size_text(s);
+    if let Some(secs) = s.duration_seconds {
+        text =
+            GuiText::TwoParts.with_args(&[&text, &format_duration_ms(secs.saturating_mul(1000))]);
+    }
+    if !s.hostname.is_empty() {
+        text = GuiText::TwoParts.with_args(&[&text, &s.hostname]);
+    }
+    text
 }
 
 fn weekday_text(day: time::Weekday) -> String {
@@ -162,6 +179,7 @@ fn push_rows(
             start_dir: start_dir(&s.paths),
             hint: part.hint.to_string(),
             tags: s.tags.join(", "),
+            header_summary: snapshot_header_summary(s),
         });
     }
 }
@@ -175,7 +193,7 @@ struct BackupGroup<'a> {
 }
 
 /// Group of the snapshots of one backup that is not configured here: `head`, and on a second
-/// line the number of snapshots, when and where the newest was taken and the backup ID, which
+/// line the number of snapshots, when and where the newest was taken and the backup's tag, which
 /// keeps two such backups apart.
 fn backup_section(head: &str, backup: &BackupGroup<'_>) -> String {
     let count_text = snapshot_count_text(backup.count);
@@ -192,7 +210,7 @@ fn backup_section(head: &str, backup: &BackupGroup<'_>) -> String {
         }
         (None, _) => count_text,
     };
-    let id = i18n("ID %1").subs(&[backup.backup_id]);
+    let id = i18n("Tag %1").subs(&[&format!("{BACKUP_TAG_PREFIX}{}", backup.backup_id)]);
     format!("{head}\n{}", GuiText::TwoParts.with_args(&[&details, &id]))
 }
 
@@ -207,7 +225,7 @@ fn push_group_rows(
     let not_managed = i18n("Not managed by Kestic").to_string();
     match group {
         SnapshotGroup::Unassigned => {
-            let head = i18n("Unassigned on '%1'").subs(&[dest_name]);
+            let head = i18n("Unassigned on ‘%1’").subs(&[dest_name]);
             let count = u64::try_from(dto.unassigned.len()).unwrap_or(u64::MAX);
             let section = format!("{head}\n{}", snapshot_count_text(count));
             let part = ListPart {
@@ -218,7 +236,7 @@ fn push_group_rows(
             push_rows(out, &dto.unassigned, &part, now);
         }
         SnapshotGroup::Orphaned => {
-            let head = i18n("Backup without description on '%1'").subs(&[dest_name]);
+            let head = i18n("Backup without description on ‘%1’").subs(&[dest_name]);
             for o in &dto.orphaned {
                 let section = backup_section(
                     &head,
@@ -238,7 +256,7 @@ fn push_group_rows(
             }
         }
         SnapshotGroup::Described => {
-            let head = i18n("Backup on '%1'").subs(&[dest_name]);
+            let head = i18n("Backup on ‘%1’").subs(&[dest_name]);
             let not_configured = i18n("Backup not configured here").to_string();
             for d in &dto.described {
                 let section = backup_section(
@@ -388,7 +406,7 @@ fn destination_errors() -> String {
                 Err(err) => err.clone(),
                 Ok(dto) => super::restore_backups_model::destination_error_text(dto)?,
             };
-            Some(i18n("'%1': %2").subs(&[name, &reason]))
+            Some(i18n("‘%1’: %2").subs(&[name, &reason]))
         })
         .collect::<Vec<_>>()
         .join("\n")

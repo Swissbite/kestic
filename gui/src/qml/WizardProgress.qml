@@ -24,6 +24,8 @@ RowLayout {
     }
 
     Controls.ProgressBar {
+        objectName: "wizardProgressBar"
+        Accessible.name: i18n("Step %1 of %2", progress.step, progress.totalSteps)
         // Fusion leaves the bar 0 px high and draws nothing; 6 px is the bar of Breeze.
         Layout.minimumHeight: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
         from: 0

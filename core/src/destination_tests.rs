@@ -820,3 +820,93 @@ fn host_key_errors_that_stop_at_the_key() {
         "unreachable"
     );
 }
+
+/// AC-M6-20-3: a login banner containing `subsystem request failed on channel` before a
+/// mid-session connection drop is not misclassified as `sftp_unavailable`, whereas ssh's last
+/// line when the SFTP session failed to start is kept as `raw_detail`.
+#[test]
+fn ac_m6_20_3_banner_before_network_drop_is_not_sftp_unavailable() {
+    let dropped = classify_probe(
+        crate::restic::Transport::Sftp,
+        1,
+        Some("connection reset by peer"),
+        "subprocess ssh: subsystem request failed on channel 0\nFatal: connection reset by peer",
+    );
+    assert_eq!(dropped.kind, ResticFailureKind::DestinationUnreachable);
+    assert_eq!(
+        crate::sftp::sftp_subsystem_refused(dropped.raw_detail.as_deref().unwrap_or_default()),
+        None,
+        "banner before mid-session drop must not become sftp_unavailable"
+    );
+
+    let refused = classify_probe(
+        crate::restic::Transport::Sftp,
+        1,
+        None,
+        "subprocess ssh: subsystem request failed on channel 0\n\
+         Fatal: unable to open repository: unable to start the sftp session",
+    );
+    assert_eq!(refused.kind, ResticFailureKind::DestinationUnreachable);
+    assert_eq!(
+        refused.raw_detail.as_deref(),
+        Some("subprocess ssh: subsystem request failed on channel 0")
+    );
+}
+
+/// AC-M6-20-3: when restic exits on `unable to start the sftp session` before forwarding ssh's
+/// stderr, `login_failure` against a server without `Subsystem sftp` recovers `SubsystemRefused`.
+#[test]
+fn ac_m6_20_3_login_failure_recovers_refused_subsystem() {
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let server = kestic_test_support::sftp_server::SftpServerGuard::start_without_sftp(
+        &dir.path().join("sshd"),
+    );
+    let known_hosts = dir.path().join("known_hosts");
+    fs::write(&known_hosts, format!("{}\n", server.known_hosts_line())).expect("write known_hosts");
+    let paths = crate::sftp::KnownHostsPaths {
+        kestic: known_hosts,
+        user: dir.path().join("user_known_hosts"),
+        system: dir.path().join("missing_sys_known_hosts"),
+    };
+    crate::sftp::set_test_ssh_config(Some(server.ssh_config.clone()));
+    let failure = crate::known_hosts::login_failure("127.0.0.1", server.port, &server.user, &paths);
+    crate::sftp::set_test_ssh_config(None);
+    assert!(
+        matches!(
+            failure,
+            Some(crate::sftp::SshFailure::SubsystemRefused(ref line))
+                if line.contains("subsystem request failed on channel")
+        ),
+        "expected SubsystemRefused, got {failure:?}"
+    );
+}
+
+/// AC-M6-21-1: restic's filesystem permission-denied / read-only messages are recognised, while
+/// SSH authentication lines and filenames containing the phrase are not.
+#[test]
+fn is_permission_denied_error_distinguishes_fs_refusals() {
+    assert!(is_permission_denied_error(
+        "Fatal: create repository at sftp://u@nas:22//volume1/NetBackup/test-ssh-backup failed: MkdirAll /volume1/NetBackup/test-ssh-backup/snapshots: permission denied"
+    ));
+    assert!(is_permission_denied_error(
+        "Fatal: create repository failed: mkdir /mnt/ro/repo: read-only file system"
+    ));
+    assert!(is_permission_denied_error(
+        "Fatal: create repository at sftp://u@h:22/rw/repo failed: MkdirAll rw/repo/keys: sftp: \"Read only file system\" (SSH_FX_FAILURE)"
+    ));
+    assert!(is_permission_denied_error(
+        "Fatal: create repository at sftp://u@h:22/rw/repo failed: MkdirAll rw/repo/keys: sftp: \"Permission denied\" (SSH_FX_PERMISSION_DENIED)"
+    ));
+    assert!(is_permission_denied_error(
+        "Fatal: unable to open config file: Lstat /srv/blocked/config: permission denied\nIs there a repository at the following location?\nsftp://u@h:22//srv/blocked"
+    ));
+    assert!(!is_permission_denied_error(
+        "Fatal: create repository at sftp://u@h:22/rw/repo failed: MkdirAll rw/repo/keys: sftp: \"Failure\" (SSH_FX_FAILURE)"
+    ));
+    assert!(!is_permission_denied_error(
+        "subprocess ssh: u@h: Permission denied (publickey)."
+    ));
+    assert!(!is_permission_denied_error(
+        "Fatal: open /srv/permission denied/config: no such file or directory"
+    ));
+}

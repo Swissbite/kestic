@@ -88,7 +88,25 @@ Kirigami.Dialog {
         open();
     }
 
-    onOpened: (originalRadio.checked ? originalRadio : newFolderRadio).forceActiveFocus(Qt.TabFocusReason)
+    // The folder the files go to, and what restoring there does: the screen reader reads them
+    // as the description of the options and of the confirming button.
+    readonly property string targetFolder: dialog.model
+        ? (dialog.model.target_original ? dialog.model.original_dir : dialog.model.target_dir)
+        : ""
+    readonly property string consequence: {
+        if (!dialog.model || dialog.model.state !== "done") return "";
+        if (dialog.model.overwrites) return dialog.model.consequence_text;
+        if (dialog.model.preview_required) return dialog.model.summary_text;
+        return i18n("Everything is restored into this folder; nothing is overwritten.");
+    }
+    readonly property string restoreDescription: [targetFolder, consequence]
+        .filter(function(part) { return part.length > 0; }).join(" · ")
+
+    onOpened: {
+        var restoreButton = restoreFooter.buttonFor(restoreNowAction);
+        if (restoreButton) restoreButton.Accessible.description = Qt.binding(function() { return dialog.restoreDescription; });
+        (originalRadio.checked ? originalRadio : newFolderRadio).forceActiveFocus(Qt.TabFocusReason);
+    }
     // However the dialog closes (Cancel, Escape, a click outside), a running preview stops.
     onClosed: {
         model.cancel();
@@ -105,7 +123,7 @@ Kirigami.Dialog {
     // steps through it.
     readonly property bool overwrites: dialog.model !== null && dialog.model.overwrites
     onOverwritesChanged: {
-        var cancel = dialog.customFooterButton(cancelAction);
+        var cancel = restoreFooter.buttonFor(cancelAction);
         if (cancel) {
             cancel.Accessible.defaultButton = overwrites;
             if (overwrites && !overwriteBox.activeFocus) cancel.forceActiveFocus(Qt.TabFocusReason);
@@ -113,14 +131,14 @@ Kirigami.Dialog {
     }
 
     customFooterActions: [
-        Kirigami.Action {
+        DialogAction {
             id: cancelAction
             objectName: "restoreCancelAction"
             icon.name: "dialog-cancel"
             text: Texts.label("cancel")
-            onTriggered: dialog.reject()
+            buttonRole: Controls.DialogButtonBox.RejectRole
         },
-        Kirigami.Action {
+        DialogAction {
             id: restoreNowAction
             objectName: "restoreNowAction"
             icon.name: dialog.overwrites ? "document-replace" : "document-revert"
@@ -134,6 +152,10 @@ Kirigami.Dialog {
             }
         }
     ]
+    footer: DialogFooter {
+        id: restoreFooter
+        dialog: dialog
+    }
 
     Timer {
         interval: 150
@@ -144,138 +166,12 @@ Kirigami.Dialog {
 
     FolderDialog {
         id: folderDialog
-        title: i18n("Choose Target Folder")
+        title: i18n("Choose Folder to Restore Into")
         onAccepted: dialog.chooseFolderUrl(selectedFolder)
     }
 
     ColumnLayout {
         spacing: Kirigami.Units.mediumSpacing
-
-        // The width of the dialog: a layout computes its own implicit width from its children,
-        // so the heading carries it, also when only a short message follows.
-        Kirigami.Heading {
-            Layout.preferredWidth: Math.min(Kirigami.Units.gridUnit * 30,
-                dialog.absoluteMaximumWidth - dialog.leftPadding - dialog.rightPadding - Kirigami.Units.gridUnit)
-            level: 4
-            text: i18n("Where to")
-        }
-
-        Controls.RadioButton {
-            id: newFolderRadio
-            objectName: "restoreNewFolderRadio"
-            Layout.fillWidth: true
-            text: i18n("Into a new folder")
-            onClicked: {
-                dialog.networkFolderRefused = false;
-                dialog.model.chooseFolder("");
-            }
-        }
-        // A click must not break the link to the model: the dialog opens again with its state.
-        Binding {
-            target: newFolderRadio
-            property: "checked"
-            value: dialog.model !== null && !dialog.model.target_original
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.gridUnit
-            spacing: Kirigami.Units.smallSpacing
-            // Without a preview there is no folder to show: the selection has to change first.
-            visible: dialog.model !== null && dialog.model.folder_instead.length === 0
-
-            Controls.Label {
-                objectName: "restoreTargetDirLabel"
-                Layout.fillWidth: true
-                text: dialog.model
-                    ? (dialog.model.target_original ? dialog.model.new_folder : dialog.model.target_dir)
-                    : ""
-                textFormat: Text.PlainText
-                elide: Text.ElideMiddle
-                enabled: newFolderRadio.checked
-            }
-            Controls.Button {
-                objectName: "restoreChooseFolderButton"
-                text: Texts.label("choose")
-                icon.name: "folder-open"
-                onClicked: folderDialog.open()
-            }
-        }
-
-        Controls.RadioButton {
-            id: originalRadio
-            objectName: "restoreOriginalRadio"
-            Layout.fillWidth: true
-            enabled: dialog.model !== null && dialog.model.original_available
-            text: i18n("To the original location")
-            onClicked: {
-                dialog.networkFolderRefused = false;
-                dialog.model.chooseOriginal();
-            }
-        }
-        Binding {
-            target: originalRadio
-            property: "checked"
-            value: dialog.model !== null && dialog.model.target_original
-        }
-
-        Controls.Label {
-            objectName: "restoreOriginalDirLabel"
-            Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.gridUnit
-            visible: dialog.model !== null && dialog.model.original_dir.length > 0
-            text: dialog.model ? dialog.model.original_dir : ""
-            textFormat: Text.PlainText
-            elide: Text.ElideMiddle
-            enabled: originalRadio.checked
-        }
-
-        Controls.Label {
-            objectName: "restoreMappingLabel"
-            Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.gridUnit
-            visible: dialog.model !== null && dialog.model.mapping_text.length > 0
-            text: dialog.model ? dialog.model.mapping_text : ""
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            opacity: 0.75
-        }
-
-        Controls.Label {
-            objectName: "restoreOriginalNote"
-            Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.gridUnit
-            visible: dialog.model !== null && dialog.model.state === "done" && !dialog.model.original_available
-            text: dialog.model ? dialog.model.original_note : ""
-            textFormat: Text.PlainText
-            wrapMode: Text.WordWrap
-            opacity: 0.75
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: Kirigami.Units.gridUnit
-            visible: dialog.model !== null && dialog.model.preview_required
-            spacing: Kirigami.Units.smallSpacing
-
-            Controls.Label {
-                text: i18n("Existing files:")
-            }
-            Controls.ComboBox {
-                id: overwriteBox
-                objectName: "restoreOverwriteBox"
-                model: [i18n("Never overwrite"), i18n("If older"), i18n("If changed"), i18n("Always")]
-                Accessible.name: i18n("Existing files:")
-                onActivated: function(index) { dialog.model.chooseOverwrite(index); }
-            }
-            // Choosing a mode must not break the link to the model: the dialog opens again
-            // with «Never».
-            Binding {
-                target: overwriteBox
-                property: "currentIndex"
-                value: dialog.model ? dialog.model.overwrite : 0
-            }
-        }
 
         LiteralMessage {
             objectName: "restoreNetworkFolderMessage"
@@ -291,25 +187,6 @@ Kirigami.Dialog {
             type: Kirigami.MessageType.Error
             visible: dialog.model !== null && dialog.model.check_text.length > 0
             plainText: dialog.model ? dialog.model.check_text : ""
-        }
-
-        Kirigami.Separator {
-            Layout.fillWidth: true
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            visible: dialog.model !== null && dialog.model.state === "running"
-            Controls.BusyIndicator {
-                running: parent.visible
-                Layout.preferredHeight: Kirigami.Units.iconSizes.medium
-                Layout.preferredWidth: Kirigami.Units.iconSizes.medium
-            }
-            Controls.Label {
-                Layout.fillWidth: true
-                text: i18n("Checking what the restore would change…")
-                wrapMode: Text.WordWrap
-            }
         }
 
         // A refused original location stays refused: the error offers the new folder instead.
@@ -347,6 +224,199 @@ Kirigami.Dialog {
             ]
         }
 
+        Kirigami.InlineMessage {
+            objectName: "restoreConsequenceMessage"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            visible: dialog.model !== null && dialog.model.state === "done" && dialog.model.overwrites
+            text: dialog.model ? dialog.model.consequence_text : ""
+        }
+
+        Kirigami.InlineMessage {
+            objectName: "restoreNotesMessage"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Information
+            visible: dialog.model !== null && dialog.model.state === "done" && dialog.model.notes_text.length > 0
+            text: dialog.model ? dialog.model.notes_text : ""
+        }
+
+        Kirigami.FormLayout {
+            Layout.fillWidth: true
+            // The width of the dialog: a layout computes its own implicit width from its children,
+            // so the form carries it, also when only a short message follows.
+            Layout.preferredWidth: Math.min(Kirigami.Units.gridUnit * 30,
+                dialog.absoluteMaximumWidth - dialog.leftPadding - dialog.rightPadding - Kirigami.Units.gridUnit)
+
+            Controls.RadioButton {
+                id: newFolderRadio
+                Kirigami.FormData.label: i18n("Where to:")
+                objectName: "restoreNewFolderRadio"
+                Layout.fillWidth: true
+                // A chosen folder that already holds files is not new.
+                text: dialog.model && !dialog.model.target_original && dialog.model.preview_required
+                    ? i18n("Into a folder") : i18n("Into a new folder")
+                Accessible.description: dialog.model
+                    ? (dialog.model.target_original ? dialog.model.new_folder : dialog.model.target_dir)
+                    : ""
+                onClicked: {
+                    dialog.networkFolderRefused = false;
+                    dialog.model.chooseFolder("");
+                }
+            }
+            // A click must not break the link to the model: the dialog opens again with its state.
+            Binding {
+                target: newFolderRadio
+                property: "checked"
+                value: dialog.model !== null && !dialog.model.target_original
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.gridUnit
+                spacing: Kirigami.Units.smallSpacing
+                // Without a preview there is no folder to show: the selection has to change first.
+                visible: dialog.model !== null && dialog.model.folder_instead.length === 0
+
+                // The path takes the width of the form instead of widening it.
+                Item {
+                    Layout.fillWidth: true
+                    implicitWidth: 0
+                    implicitHeight: targetDirLabel.implicitHeight
+
+                    Controls.Label {
+                        id: targetDirLabel
+                        objectName: "restoreTargetDirLabel"
+                        width: parent.width
+                        text: dialog.model
+                            ? (dialog.model.target_original ? dialog.model.new_folder : dialog.model.target_dir)
+                            : ""
+                        textFormat: Text.PlainText
+                        elide: Text.ElideMiddle
+                        enabled: newFolderRadio.checked
+                    }
+                }
+                Controls.Button {
+                    objectName: "restoreChooseFolderButton"
+                    text: Texts.label("choose")
+                    icon.name: "folder-open"
+                    onClicked: folderDialog.open()
+                }
+            }
+
+            Controls.RadioButton {
+                id: originalRadio
+                objectName: "restoreOriginalRadio"
+                Layout.fillWidth: true
+                enabled: dialog.model !== null && dialog.model.original_available
+                text: i18n("To the original location")
+                // Where the files go, or why they cannot go there.
+                Accessible.description: dialog.model
+                    ? (dialog.model.original_available ? dialog.model.original_dir : dialog.model.original_note)
+                    : ""
+                onClicked: {
+                    dialog.networkFolderRefused = false;
+                    dialog.model.chooseOriginal();
+                }
+            }
+            Binding {
+                target: originalRadio
+                property: "checked"
+                value: dialog.model !== null && dialog.model.target_original
+            }
+
+            // The path takes the width of the form instead of widening it.
+            Item {
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.gridUnit
+                visible: dialog.model !== null && dialog.model.original_dir.length > 0
+                implicitWidth: 0
+                implicitHeight: originalDirLabel.implicitHeight
+
+                Controls.Label {
+                    id: originalDirLabel
+                    objectName: "restoreOriginalDirLabel"
+                    width: parent.width
+                    text: dialog.model ? dialog.model.original_dir : ""
+                    textFormat: Text.PlainText
+                    elide: Text.ElideMiddle
+                    enabled: originalRadio.checked
+                }
+            }
+
+            Item {
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.gridUnit
+                visible: dialog.model !== null && dialog.model.mapping_text.length > 0
+                implicitWidth: 0
+                implicitHeight: mappingLabel.implicitHeight
+
+                Controls.Label {
+                    id: mappingLabel
+                    objectName: "restoreMappingLabel"
+                    width: parent.width
+                    text: dialog.model ? dialog.model.mapping_text : ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    opacity: 0.75
+                }
+            }
+
+            Item {
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.gridUnit
+                visible: dialog.model !== null && dialog.model.state === "done" && !dialog.model.original_available
+                implicitWidth: 0
+                implicitHeight: originalNoteLabel.implicitHeight
+
+                Controls.Label {
+                    id: originalNoteLabel
+                    objectName: "restoreOriginalNote"
+                    width: parent.width
+                    text: dialog.model ? dialog.model.original_note : ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    opacity: 0.75
+                }
+            }
+
+            Controls.ComboBox {
+                id: overwriteBox
+                objectName: "restoreOverwriteBox"
+                Kirigami.FormData.label: i18n("Existing files:")
+                visible: dialog.model !== null && dialog.model.preview_required
+                model: [i18n("Never overwrite"), i18n("If older"), i18n("If changed"), i18n("Always")]
+                Accessible.name: i18n("Existing files:")
+                onActivated: function(index) { dialog.model.chooseOverwrite(index); }
+            }
+            // Choosing a mode must not break the link to the model: the dialog opens again
+            // with «Never».
+            Binding {
+                target: overwriteBox
+                property: "currentIndex"
+                value: dialog.model ? dialog.model.overwrite : 0
+            }
+
+            Kirigami.Separator {
+                Layout.fillWidth: true
+            }
+
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            visible: dialog.model !== null && dialog.model.state === "running"
+            Controls.BusyIndicator {
+                running: parent.visible
+                Layout.preferredHeight: Kirigami.Units.iconSizes.medium
+                Layout.preferredWidth: Kirigami.Units.iconSizes.medium
+            }
+            Controls.Label {
+                Layout.fillWidth: true
+                text: i18n("Checking what the restore would change…")
+                wrapMode: Text.WordWrap
+            }
+        }
+
         Controls.Label {
             objectName: "restoreDefaultTargetLabel"
             Layout.fillWidth: true
@@ -380,22 +450,6 @@ Kirigami.Dialog {
             }
         }
 
-        Kirigami.InlineMessage {
-            objectName: "restoreConsequenceMessage"
-            Layout.fillWidth: true
-            type: Kirigami.MessageType.Warning
-            visible: dialog.model !== null && dialog.model.state === "done" && dialog.model.overwrites
-            text: dialog.model ? dialog.model.consequence_text : ""
-        }
-
-        Kirigami.InlineMessage {
-            objectName: "restoreNotesMessage"
-            Layout.fillWidth: true
-            type: Kirigami.MessageType.Information
-            visible: dialog.model !== null && dialog.model.state === "done" && dialog.model.notes_text.length > 0
-            text: dialog.model ? dialog.model.notes_text : ""
-        }
-
         RowLayout {
             Layout.fillWidth: true
             visible: dialog.listShown && dialog.model !== null && dialog.model.state === "done"
@@ -412,6 +466,7 @@ Kirigami.Dialog {
             FilterField {
                 id: previewFilter
                 objectName: "restorePreviewFilter"
+                filterName: i18n("Filter preview")
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 10
                 visible: dialog.model !== null && !dialog.model.too_large
                 onFilterRequested: function(text) { dialog.model.setFilter(text); }
@@ -456,7 +511,13 @@ Kirigami.Dialog {
                 required property string outcomeText
                 required property string sizeText
                 width: ListView.view.width
-                Accessible.name: row.path + ", " + row.outcomeText
+                highlighted: ListView.isCurrentItem
+                Accessible.name: row.path
+                Accessible.description: row.sizeText.length > 0 ? row.outcomeText + ", " + row.sizeText : row.outcomeText
+
+                FocusRing {
+                    target: row
+                }
                 contentItem: RowLayout {
                     spacing: Kirigami.Units.mediumSpacing
                     Controls.Label {

@@ -3,20 +3,28 @@
 
 //! Kestic GUI and CLI entrypoint.
 
+mod announcements;
 mod backend;
 mod build_info;
+mod daemon_client;
 mod daemon_events;
 mod destination_input;
+mod dto_builders;
+mod i18n;
 mod models;
 mod overall_text;
 mod qt_bridge;
 mod restic_install_view;
 mod restic_section_view;
 mod retention_texts;
+mod retention_timeline_view;
+mod run_log_texts;
 mod run_texts;
 #[cfg(feature = "test-harness")]
 mod smoke;
 mod state_cache;
+mod status_texts;
+mod summary_texts;
 mod time_texts;
 mod ui_texts;
 
@@ -227,6 +235,10 @@ fn install_daemon_ki18n() {
 }
 
 fn run_daemon_subcommand(args: &[String]) -> ExitCode {
+    // First, so a `SIGTERM` during the start ends the daemon cleanly instead of killing it.
+    let stop_signal = kestic_daemon::service::install_stop_signal()
+        .inspect_err(|err| eprintln!("daemon: cannot handle SIGTERM: {err}"))
+        .ok();
     let autostart = args.iter().any(|a| a == "--autostart");
     let config_path = flag_value(args, "--config-path").map(PathBuf::from);
     if autostart && !has_kestic_config(config_path.as_ref()) {
@@ -283,10 +295,11 @@ fn run_daemon_subcommand(args: &[String]) -> ExitCode {
         enable_scheduler: !args.iter().any(|a| a == "--no-scheduler"),
         enable_binary_watch: !args.iter().any(|a| a == "--no-binary-watch"),
         simulated_status,
+        stop_signal,
         ..Default::default()
     };
 
-    match kestic_daemon::service::run_daemon(config) {
+    match kestic_daemon::service::run_daemon(&config) {
         Ok(kestic_daemon::service::DaemonOutcome::AlreadyRunning) => {
             println!("Kestic daemon is already running; exiting.");
             ExitCode::SUCCESS
@@ -352,6 +365,15 @@ fn main() -> ExitCode {
     #[cfg(feature = "test-harness")]
     let smoke_opts = parse_smoke_args();
     let launch_cfg = parse_gui_launch_config(&raw_args);
+    // Smoke scenes start at the default size, whatever an earlier scene of the same test left;
+    // only the scene about the window size reads and writes it.
+    #[cfg(feature = "test-harness")]
+    let launch_cfg = state_cache::GuiLaunchConfig {
+        remember_window_geometry: smoke_opts
+            .as_ref()
+            .is_none_or(|opts| opts.scenario == "m6-window-size"),
+        ..launch_cfg
+    };
     state_cache::set_launch_config(launch_cfg);
     configure_dev_locale_search_path();
 

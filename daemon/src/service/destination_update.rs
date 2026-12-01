@@ -12,26 +12,24 @@ use super::error::{
 };
 use super::host_keys::SftpSetupGuard;
 use super::state::{DaemonCore, ResticDeps};
-use crate::dbus_api::{
-    BackendSecrets, ConnectionTestResultDto, DaemonStateDto, DestinationUpdateResultDto,
-};
-use crate::tray::KesticTrayState;
+use super::state_summary::StatePublication;
+use crate::dbus_api::{BackendSecrets, ConnectionTestResultDto, DestinationUpdateResultDto};
 use kestic_core::backend_credentials::BackendCredentials;
 use kestic_core::destination::{
     DestinationError, DestinationSetupMode, check_existing_repository, prepare_repository,
 };
-use kestic_core::model::{Destination, DestinationKind};
+use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::provider::{ResticProviderError, resolve_and_check};
 use kestic_core::repo_identity::{
     RepositoryId, RepositoryMatch, connection_changed, decide, same_server,
 };
 use kestic_core::restic::{ResticRuntime, SECRET_KIND_REPO};
 use kestic_core::restic_gate::ResticBinaryGate;
+use kestic_core::revision::revision_of;
 use kestic_core::secrets::{InMemorySecretStore, SecretError, SecretValue};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{ConnectionTestCode, DestinationUpdateOutcome};
 use std::sync::{Arc, Mutex};
-use zbus::Connection;
 
 /// Why an edited connection could not be checked.
 pub(super) enum EditError {
@@ -74,11 +72,9 @@ impl EditError {
             Self::MissingRepoPassword => {
                 KesticServiceErr::InvalidInput("missing stored repository password".to_string())
             }
-            Self::NotWritable(detail) => {
-                KesticServiceErr::InvalidInput(format!("the folder is not writable: {detail}"))
-            }
+            Self::NotWritable(detail) => KesticServiceErr::NotWritable(detail),
             Self::Secret(err) => map_secret_err(err),
-            Self::Restic(err) => map_provider_err(err),
+            Self::Restic(err) => map_provider_err(&err),
             Self::Destination(err) => map_destination_err(err),
         }
     }
@@ -113,8 +109,12 @@ pub(super) enum EditVerdict {
         credentials: BackendCredentials,
         repository_id: RepositoryId,
     },
-    /// Another repository, or none Kestic could compare with.
-    Other,
+    /// Another repository, or none Kestic could compare with: the ID found at the edited
+    /// connection and the one Kestic knows, when it knows one.
+    Other {
+        found: RepositoryId,
+        expected: Option<RepositoryId>,
+    },
 }
 
 /// The credentials for the edited connection: the entered ones, completed with the saved ones
@@ -187,7 +187,10 @@ pub(super) fn check_edited_connection(check: &EditCheck<'_>) -> Result<EditVerdi
         // destination's own; only creating a new repository in place replaces the known ID.
         let repository_id = read_edited()?;
         return Ok(match &check.stored_id {
-            Some(stored) if *stored != repository_id => EditVerdict::Other,
+            Some(stored) if *stored != repository_id => EditVerdict::Other {
+                found: repository_id,
+                expected: Some(stored.clone()),
+            },
             _ => EditVerdict::Same {
                 credentials,
                 repository_id,
@@ -227,7 +230,10 @@ pub(super) fn check_edited_connection(check: &EditCheck<'_>) -> Result<EditVerdi
             credentials,
             repository_id: found,
         },
-        RepositoryMatch::Other => EditVerdict::Other,
+        RepositoryMatch::Other => EditVerdict::Other {
+            found,
+            expected: known,
+        },
     })
 }
 
@@ -255,19 +261,24 @@ pub(super) fn test_edited_connection(
     };
     match check_edited_connection(&check) {
         Ok(EditVerdict::Same { repository_id, .. }) => {
-            // Same means: equal to the stored ID, or none was stored yet.
-            if stored_id.is_none() {
+            // Same means: equal to the stored ID, or none was stored yet. The version read at
+            // an address that is not the saved one says nothing about the saved repository.
+            if stored_id.is_none() || !connection_changed(&saved.kind, &edited.kind) {
                 remember_repository_id(shared, saved, &repository_id);
             }
             test_ok()
         }
-        Ok(EditVerdict::Other) => test_failure(ConnectionTestCode::OtherRepository, String::new()),
+        Ok(EditVerdict::Other { found, expected }) => test_failure(
+            ConnectionTestCode::OtherRepository,
+            other_repository_detail(&found, expected.as_ref()),
+        ),
         Err(err) => err.into_test_result(deps.clock.as_ref()),
     }
 }
 
 /// Stores the repository ID of `dest` when it is still configured with that connection and no
-/// ID is known yet; a known ID is replaced only by creating a new repository in place.
+/// ID is known yet; a known ID is replaced only by creating a new repository in place. For the
+/// same ID only the format version is brought up to date.
 pub(super) fn remember_repository_id(
     shared: &Arc<Mutex<DaemonCore>>,
     dest: &Destination,
@@ -278,8 +289,19 @@ pub(super) fn remember_repository_id(
         .config
         .destination(&dest.id)
         .is_some_and(|current| current.kind == dest.kind);
-    if configured && matches!(guard.history.repository_id(&dest.id), Ok(None)) {
-        store_repository_id(&guard, dest, id);
+    if !configured {
+        return;
+    }
+    match guard.history.repository_id(&dest.id) {
+        Ok(None) => store_repository_id(&guard, dest, id),
+        Ok(Some(known))
+            if known == *id
+                && id.format_version().is_some()
+                && known.format_version() != id.format_version() =>
+        {
+            store_repository_id(&guard, dest, id);
+        }
+        _ => {}
     }
 }
 
@@ -295,20 +317,12 @@ fn store_repository_id(guard: &DaemonCore, dest: &Destination, id: &RepositoryId
     }
 }
 
-type UpdateReply = (
-    DestinationUpdateResultDto,
-    Option<Connection>,
-    DaemonStateDto,
-    KesticTrayState,
-);
+type UpdateReply = (DestinationUpdateResultDto, StatePublication);
 
-fn reply(guard: &DaemonCore, outcome: DestinationUpdateOutcome) -> UpdateReply {
-    let (state_dto, tray_state) = guard.build_state_and_tray();
+fn reply(guard: &DaemonCore, outcome: DestinationUpdateOutcome, revision: String) -> UpdateReply {
     (
-        DestinationUpdateResultDto { outcome },
-        guard.conn.clone(),
-        state_dto,
-        tray_state,
+        DestinationUpdateResultDto { outcome, revision },
+        guard.state_publication(),
     )
 }
 
@@ -320,9 +334,10 @@ struct Accepted {
     new_repository: bool,
 }
 
-/// `UpdateDestination`: checks every change of the connection or of the credentials (whatever
-/// `verify_connection` says; it only decides about checking an otherwise unchanged connection),
-/// then saves the secrets and `config.toml` together under the daemon lock.
+/// `UpdateDestination`: checks `revision` against the saved destination before any restic call,
+/// checks every change of the connection or of the credentials (whatever `verify_connection`
+/// says; it only decides about checking an otherwise unchanged connection), then checks the
+/// revision again and saves the secrets and `config.toml` together under the daemon lock.
 pub(crate) fn update_destination_unlocked(
     shared: &Arc<Mutex<DaemonCore>>,
     dest_json: &str,
@@ -330,6 +345,7 @@ pub(crate) fn update_destination_unlocked(
     repo_password: &str,
     backend_secrets_json: &str,
     verify_connection: bool,
+    revision: &str,
 ) -> Result<UpdateReply, KesticServiceErr> {
     // Held for the whole call, so the app-managed restic is not replaced between its restic
     // processes.
@@ -340,7 +356,7 @@ pub(crate) fn update_destination_unlocked(
         .map_err(KesticServiceErr::InvalidInput)?
         .credentials();
     updated
-        .validate()
+        .validate_input()
         .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
     let setup_mode = parse_setup_mode(mode)?;
 
@@ -351,6 +367,7 @@ pub(crate) fn update_destination_unlocked(
             .destination(&updated.id)
             .cloned()
             .ok_or_else(|| KesticServiceErr::NotFound(updated.id.as_str().to_string()))?;
+        refuse_stale_revision(&saved, revision)?;
         guard.refuse_while_restoring(&updated.id)?;
         guard.refuse_duplicate(&updated)?;
         let changed = connection_changed(&saved.kind, &updated.kind);
@@ -387,8 +404,7 @@ pub(crate) fn update_destination_unlocked(
     let accepted = if setup_mode == DestinationSetupMode::InitNew {
         if changed {
             // A new repository has a new ID: at another address it is another destination.
-            let guard = shared.lock_unpoisoned();
-            return Ok(reply(&guard, DestinationUpdateOutcome::OtherRepository));
+            return other_repository(shared, &updated.id, revision);
         }
         init_in_place(&updated, repo_password, &entered, &deps)?
     } else if changed || !entered.is_empty() || verify_connection {
@@ -408,10 +424,7 @@ pub(crate) fn update_destination_unlocked(
                 repository_id: Some(repository_id),
                 new_repository: false,
             },
-            EditVerdict::Other => {
-                let guard = shared.lock_unpoisoned();
-                return Ok(reply(&guard, DestinationUpdateOutcome::OtherRepository));
-            }
+            EditVerdict::Other { .. } => return other_repository(shared, &updated.id, revision),
         }
     } else {
         Accepted {
@@ -421,14 +434,102 @@ pub(crate) fn update_destination_unlocked(
         }
     };
 
-    save_update(&mut shared.lock_unpoisoned(), &saved, updated, accepted)?;
+    let new_repository_id = accepted
+        .new_repository
+        .then(|| accepted.repository_id.clone());
+    // Bound first: the lock taken for the save ends with this statement, before the error arm
+    // takes it again.
+    let save_result = save_update(
+        &mut shared.lock_unpoisoned(),
+        &saved,
+        updated,
+        accepted,
+        revision,
+    );
+    let saved_revision = match save_result {
+        Ok(saved_revision) => saved_revision,
+        Err(err) => {
+            if let Some(id) = new_repository_id {
+                keep_new_repository_id(&shared.lock_unpoisoned(), &saved, id.as_ref());
+            }
+            return Err(err);
+        }
+    };
     // An SFTP destination moved to another server leaves the old server's lines in Kestic's
     // `known_hosts` only while another destination uses it.
     if changed {
         super::host_keys::forget_unused_host(shared, &saved);
     }
     let guard = shared.lock_unpoisoned();
-    Ok(reply(&guard, DestinationUpdateOutcome::Saved))
+    Ok(reply(
+        &guard,
+        DestinationUpdateOutcome::Saved,
+        saved_revision,
+    ))
+}
+
+/// The `detail` of `OtherRepository`: the short ID found, then the short ID expected, when
+/// Kestic knows one.
+fn other_repository_detail(found: &RepositoryId, expected: Option<&RepositoryId>) -> String {
+    match expected {
+        Some(expected) => format!("{} {}", found.short(), expected.short()),
+        None => found.short().to_string(),
+    }
+}
+
+/// `OtherRepository`: nothing is saved. Also here a destination changed or removed meanwhile is
+/// `Conflict` or `NotFound`, so the answer never names a state the caller did not see.
+fn other_repository(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest_id: &DestinationId,
+    revision: &str,
+) -> Result<UpdateReply, KesticServiceErr> {
+    let guard = shared.lock_unpoisoned();
+    let current = guard
+        .config
+        .destination(dest_id)
+        .ok_or_else(|| KesticServiceErr::NotFound(dest_id.as_str().to_string()))?;
+    refuse_stale_revision(current, revision)?;
+    let current_revision = revision_of(current);
+    Ok(reply(
+        &guard,
+        DestinationUpdateOutcome::OtherRepository,
+        current_revision,
+    ))
+}
+
+/// After a refused save, the repository `init` already created at the unchanged address keeps
+/// its ID in the history (its password is stored already), so the next save recognises it.
+fn keep_new_repository_id(guard: &DaemonCore, saved: &Destination, id: Option<&RepositoryId>) {
+    let Some(current) = guard.config.destination(&saved.id) else {
+        return;
+    };
+    if current.kind != saved.kind {
+        return;
+    }
+    match id {
+        Some(id) => store_repository_id(guard, current, id),
+        None => {
+            if let Err(err) = guard.history.forget_repository_id(&current.id) {
+                eprintln!(
+                    "kestic-daemon: failed to forget the repository ID of destination {}: {err}",
+                    current.id
+                );
+            }
+        }
+    }
+}
+
+/// `Conflict` unless `revision` is the one of `saved` (also when it is empty or unknown).
+fn refuse_stale_revision(saved: &Destination, revision: &str) -> Result<(), KesticServiceErr> {
+    if revision_of(saved) == revision {
+        Ok(())
+    } else {
+        Err(KesticServiceErr::Conflict(format!(
+            "destination {} was changed meanwhile",
+            saved.id
+        )))
+    }
 }
 
 impl DaemonCore {
@@ -474,7 +575,7 @@ fn init_in_place(
             "missing backend credential `{kind}`"
         )));
     }
-    let resolved = resolve_and_check(&deps.provider).map_err(map_provider_err)?;
+    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
     let prepared = prepare_repository(
         dest,
         DestinationSetupMode::InitNew,
@@ -496,27 +597,26 @@ fn init_in_place(
     })
 }
 
-/// Saves an accepted edit under the daemon lock: checks again that the destination exists with
-/// the connection that was checked and that its location is free, writes the secrets, then
+/// Saves an accepted edit under the daemon lock: checks again that the destination exists
+/// unchanged since `revision` was read and that its location is free, writes the secrets, then
 /// `config.toml`; when the config cannot be written the secrets get their previous values back.
+/// The password of a repository `init` created in this call is already stored, so that
+/// repository stays readable also when this check fails.
 fn save_update(
     guard: &mut DaemonCore,
     saved: &Destination,
     updated: Destination,
     accepted: Accepted,
-) -> Result<(), KesticServiceErr> {
+    revision: &str,
+) -> Result<String, KesticServiceErr> {
     let idx = guard
         .config
         .destinations
         .iter()
         .position(|d| d.id == updated.id)
         .ok_or_else(|| KesticServiceErr::NotFound(updated.id.as_str().to_string()))?;
-    // The check was made against the connection saved then; another save in between voids it.
-    if guard.config.destinations[idx].kind != saved.kind {
-        return Err(KesticServiceErr::InvalidInput(
-            "the destination was changed meanwhile; check the connection again".to_string(),
-        ));
-    }
+    // The check was made against the destination saved then; any change in between voids it.
+    refuse_stale_revision(&guard.config.destinations[idx], revision)?;
     // This call changes the name and the connection; the maintenance schedule has a call of its
     // own and keeps its saved value. The recovery kit belongs to the repository: it is kept for
     // the same repository at a new address and dropped for one created anew.
@@ -564,5 +664,8 @@ fn save_update(
         }
         None => {}
     }
-    Ok(())
+    Ok(guard
+        .config
+        .destination(&updated.id)
+        .map_or_else(String::new, revision_of))
 }

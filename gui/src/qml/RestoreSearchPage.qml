@@ -9,7 +9,9 @@ import net.daester.kestic 1.0
 
 // Restore area: the hits of a search in the snapshots of one backup, each with its path and the
 // date of its snapshot. «Show», a click or Return on a hit opens the hit in the folder list of its
-// snapshot. The daemon searches once; the hits load page by page while scrolling.
+// snapshot; «Restore…» opens the restore dialog for the hit alone. The context menu of a hit
+// (Menu key, Shift+F10 or right click) offers both. The daemon searches once; the hits load page
+// by page while scrolling.
 Kirigami.ScrollablePage {
     id: page
     objectName: "restoreSearchPage"
@@ -20,12 +22,15 @@ Kirigami.ScrollablePage {
     property string destinationId: ""
     property string backupId: ""
     property string searchText: ""
+    // The folder snapshot `snapshotId` opens in; hit paths are shown relative to it.
+    property var startDirOf: function(snapshotId) { return ""; }
 
     // The list whose selected row gets the focus when the page is shown again.
     readonly property var primaryList: searchListView
     readonly property alias searchModel: snapshotSearchModel
 
     signal showRequested(var destinationId, var snapshotId, var folder, var path, var isDir, var snapshotText)
+    signal restoreRequested(var destinationId, var snapshotId, var selection)
 
     // The user cancelled the search; a hidden page that comes back does not start it again.
     property bool cancelledByUser: false
@@ -45,6 +50,24 @@ Kirigami.ScrollablePage {
             snapshotSearchModel.data(hit, 0),
             snapshotSearchModel.data(hit, 4),
             snapshotSearchModel.data(hit, 2));
+    }
+
+    function restoreHit(row) {
+        var hit = snapshotSearchModel.index(row, 0);
+        page.restoreRequested(page.destinationId, snapshotSearchModel.data(hit, 1),
+            [snapshotSearchModel.data(hit, 0)]);
+    }
+
+    // Opens the context menu of hit `row`: at the point `x`, `y` of the row (a click), or below
+    // the row without a point (the keyboard).
+    function openHitMenu(row, x, y) {
+        searchListView.currentIndex = row.index;
+        hitMenu.row = row.index;
+        if (x === undefined) {
+            hitMenu.popup(row, 0, row.height);
+        } else {
+            hitMenu.popup(row, x, y);
+        }
     }
 
     Component.onCompleted: runSearch(searchText)
@@ -90,12 +113,26 @@ Kirigami.ScrollablePage {
             FilterField {
                 id: filterField
                 objectName: "searchFilterField"
+                filterName: i18n("Filter results")
                 Layout.preferredWidth: Math.min(Kirigami.Units.gridUnit * 12, page.width / 2)
                 visible: !snapshotSearchModel.too_large
                 enabled: snapshotSearchModel.state === "done" && snapshotSearchModel.total > 0
                 onFilterRequested: function(text) { snapshotSearchModel.setFilter(text); }
             }
         }
+    }
+
+    // How to find a file that is gone: it is still in the snapshots made before it was deleted.
+    footer: Controls.Label {
+        objectName: "searchDeletedFileHint"
+        visible: snapshotSearchModel.search_text !== ""
+        leftPadding: Kirigami.Units.largeSpacing
+        rightPadding: Kirigami.Units.largeSpacing
+        topPadding: Kirigami.Units.smallSpacing
+        bottomPadding: Kirigami.Units.smallSpacing
+        text: i18n("To find a deleted file, search for part of its name or for its folder. The newest snapshot comes first: its hit is the last version that was backed up.")
+        wrapMode: Text.Wrap
+        opacity: 0.75
     }
 
     KeyboardList {
@@ -158,19 +195,39 @@ Kirigami.ScrollablePage {
             objectName: "searchHitRow"
             required property int index
             required property string path
+            required property string snapshotId
             required property string iconName
+            readonly property string shownPath: snapshotSearchModel.sourcePath(page.startDirOf(snapshotId), path)
             required property string subtitle
 
             width: ListView.view.width
             focusPolicy: Qt.ClickFocus
             highlighted: ListView.isCurrentItem
-            Accessible.name: path
+            Accessible.name: shownPath
             Accessible.description: subtitle
 
             // Return activates the focused row like a click (Main.qml).
             onClicked: {
                 ListView.view.currentIndex = index;
                 page.showHit(index);
+            }
+
+            Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Menu
+                        || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                    page.openHitMenu(hitRow);
+                    event.accepted = true;
+                }
+            }
+
+            // The menu opens on the press of the right button, at the pointer, like KDE's
+            // context menus.
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.RightButton
+                onPressed: function(mouse) {
+                    page.openHitMenu(hitRow, mouse.x, mouse.y);
+                }
             }
 
             FocusRing {
@@ -191,7 +248,8 @@ Kirigami.ScrollablePage {
                     // Paths from the snapshot are shown literally, never as rich text.
                     Controls.Label {
                         Layout.fillWidth: true
-                        text: hitRow.path
+                        objectName: "searchHitPathLabel"
+                        text: hitRow.shownPath
                         textFormat: Text.PlainText
                         elide: Text.ElideMiddle
                         color: hitRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
@@ -210,10 +268,44 @@ Kirigami.ScrollablePage {
                     text: i18n("Show")
                     icon.name: "go-next-symbolic"
                     focusPolicy: Qt.NoFocus
-                    Accessible.name: i18n("Show %1", hitRow.path)
+                    Accessible.name: i18n("Show %1", hitRow.shownPath)
                     onClicked: page.showHit(hitRow.index)
                 }
+                Controls.Button {
+                    objectName: "searchRestoreButton"
+                    text: Texts.label("restore_ellipsis")
+                    icon.name: "document-revert"
+                    focusPolicy: Qt.NoFocus
+                    Accessible.name: i18n("Restore %1…", hitRow.shownPath)
+                    Accessible.description: hitRow.subtitle
+                    onClicked: page.restoreHit(hitRow.index)
+                }
             }
+        }
+    }
+
+    Controls.Menu {
+        id: hitMenu
+        objectName: "searchHitContextMenu"
+
+        property int row: -1
+
+        Controls.MenuItem {
+            objectName: "searchShowMenuItem"
+            icon.name: "go-next-symbolic"
+            text: i18n("Show")
+            onTriggered: page.showHit(hitMenu.row)
+        }
+        Controls.MenuItem {
+            objectName: "searchRestoreMenuItem"
+            icon.name: "document-revert"
+            text: Texts.label("restore_ellipsis")
+            onTriggered: page.restoreHit(hitMenu.row)
+        }
+
+        onClosed: {
+            var item = searchListView.itemAtIndex(searchListView.currentIndex);
+            if (item) item.forceActiveFocus(Qt.TabFocusReason);
         }
     }
 }

@@ -22,7 +22,7 @@ pub use kestic_core::restore_preview::RestorePreviewEntry as RestorePreviewEntry
 pub use kestic_core::restore_target::OriginalLocation as RestoreOriginalDto;
 use kestic_core::scheduler::PauseDuration;
 use kestic_core::secrets::SecretValue;
-use kestic_core::snapshot::ResticSnapshot;
+use kestic_core::snapshot::{ResticSnapshot, SnapshotSummary};
 pub use kestic_core::snapshot_diff::DiffChange as DiffChangeDto;
 pub use kestic_core::snapshot_find::{FindHit as FindHitDto, FindScope};
 pub use kestic_core::snapshot_ls::LsEntry as LsEntryDto;
@@ -80,6 +80,8 @@ pub enum KesticDbusError {
     PreviewRequired(String),
     RestoreRunning(String),
     KeyFlowFailed(String),
+    Conflict(String),
+    NotWritable(String),
     Internal(String),
 }
 
@@ -105,6 +107,8 @@ impl KesticDbusError {
             Self::PreviewRequired(_) => ServiceErrorCode::PreviewRequired,
             Self::RestoreRunning(_) => ServiceErrorCode::RestoreRunning,
             Self::KeyFlowFailed(_) => ServiceErrorCode::KeyFlowFailed,
+            Self::Conflict(_) => ServiceErrorCode::Conflict,
+            Self::NotWritable(_) => ServiceErrorCode::NotWritable,
             Self::Internal(_) => ServiceErrorCode::Internal,
         }
     }
@@ -274,6 +278,8 @@ pub struct OverallStatusDto {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BackupSummaryDto {
     pub backup: Backup,
+    /// Check value over the saved backup (`dbus-api.md` §Revision); `UpdateBackup` takes it.
+    pub revision: String,
     pub destination_name: String,
     pub last_run: Option<Run>,
     pub active_run: Option<Run>,
@@ -315,6 +321,10 @@ pub struct BackupSummaryDto {
     pub pending_retry_at_unix: Option<i64>,
     #[serde(default)]
     pub missed_slots_count: usize,
+    /// End of the newest backup run of this backup with status Ok or Warning (a warning still
+    /// made its snapshot); `None` without one. Read from the run history.
+    #[serde(default)]
+    pub last_success_at_unix: Option<i64>,
     #[serde(default)]
     pub has_unmet_run_condition: bool,
     /// Run conditions not met right now (`on_battery` | `no_network` | `metered` |
@@ -330,6 +340,8 @@ pub struct BackupSummaryDto {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DestinationSummaryDto {
     pub destination: Destination,
+    /// Check value over the saved destination; `UpdateDestination` takes it.
+    pub revision: String,
     pub backup_count: usize,
     pub availability: DestinationAvailabilityDto,
     pub password_rejected: bool,
@@ -358,6 +370,13 @@ pub struct DestinationSummaryDto {
     /// Next maintenance retry while `maintenance_pending_reason` is `backoff`.
     #[serde(default)]
     pub maintenance_retry_at_unix: Option<i64>,
+    /// The ID of the repository at the destination, as last read; `None` until one was read.
+    #[serde(default)]
+    pub repository_id: Option<String>,
+    /// The format version of that repository (`restic cat config`), only while the destination
+    /// is reachable.
+    #[serde(default)]
+    pub repository_format_version: Option<u8>,
 }
 
 /// Full daemon state snapshot returned by `GetState`.
@@ -416,6 +435,9 @@ pub struct SnapshotSummaryDto {
     pub username: Option<String>,
     #[serde(default)]
     pub uid: Option<u32>,
+    /// Seconds the backup took; `null` without a usable `backup_start` and `backup_end`.
+    #[serde(default)]
+    pub duration_seconds: Option<u64>,
 }
 
 impl From<ResticSnapshot> for SnapshotSummaryDto {
@@ -426,6 +448,7 @@ impl From<ResticSnapshot> for SnapshotSummaryDto {
             total_bytes_processed: summary.and_then(|x| x.total_bytes_processed),
             total_files_processed: summary.and_then(|x| x.total_files_processed),
             data_added: summary.and_then(|x| x.data_added),
+            duration_seconds: summary.and_then(SnapshotSummary::duration_seconds),
             id: s.id,
             time: s.time,
             hostname: s.hostname.unwrap_or_default(),
@@ -744,10 +767,12 @@ pub struct ConnectionTestResultDto {
     pub host_key: Option<Box<HostKeyDto>>,
 }
 
-/// Result of `UpdateDestination`: saved, or another repository at the edited connection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Result of `UpdateDestination`: saved, or another repository at the edited connection, with
+/// the destination's revision afterwards (the new one when saved).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DestinationUpdateResultDto {
     pub outcome: DestinationUpdateOutcome,
+    pub revision: String,
 }
 
 /// Host key of an SFTP server that no `known_hosts` file knows yet (`unknown_host_key`);

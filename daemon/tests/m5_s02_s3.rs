@@ -145,8 +145,8 @@ fn ac_m5_02_1_s3_destination_is_initialised_and_backup_creates_snapshot_in_bucke
                 let src = root.join(&rig.sub).join("src");
                 fs::create_dir_all(&src).expect("mkdir src");
                 fs::write(src.join("file.txt"), b"hello s3").expect("write source");
-                let backup = Backup::new("Documents", Source::folder(&src), dest.id.clone())
-                    .expect("valid backup");
+                let backup =
+                    Backup::new("Documents", Source::folder(&src), dest.id).expect("valid backup");
                 let backup_id =
                     BackupId::parse(client.add_backup(&backup).expect("AddBackup")).expect("id");
                 client
@@ -554,7 +554,7 @@ fn m5_02_missing_bucket_is_named_before_adding_creates_it() {
                     ConnectionNoteCode::BucketMissing
                         .message(new_bucket)
                         .english(),
-                    "Bucket 'kestic-new-bucket' does not exist yet. Kestic creates it when the destination is added.",
+                    "Bucket ‘kestic-new-bucket’ does not exist yet. Kestic creates it when the destination is added.",
                     "the text names the bucket"
                 );
                 assert!(

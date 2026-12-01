@@ -30,6 +30,20 @@ Kirigami.ScrollablePage {
         }
     }
 
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    header: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+    }
+
+    footer: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+        atBottom: true
+    }
+
     actions: [
         Kirigami.Action {
             icon.name: "utilities-terminal"
@@ -67,7 +81,8 @@ Kirigami.ScrollablePage {
         objectName: rowObjectName
         Layout.fillWidth: true
         activeFocusOnTab: true
-        Accessible.name: rowTitle + ": " + rowValue
+        // The row of the detail beside it shows the same text; this name tells the two apart.
+        Accessible.name: i18n("Change %1: %2", rowTitle, rowValue)
         onClicked: {
             rootWindow.nextTriggerItem = navRow;
             navigate();
@@ -108,6 +123,7 @@ Kirigami.ScrollablePage {
         visible: backupData !== null
 
         Kirigami.FormLayout {
+            id: configurationForm
             Layout.fillWidth: true
 
             Controls.Label {
@@ -162,6 +178,7 @@ Kirigami.ScrollablePage {
                 if (f.length > 0) lines.push(i18n("Folders:") + " " + f.join(", "));
                 if (page.excludesObj.exclude_caches) lines.push(i18n("Exclude cache folders (CACHEDIR.TAG)"));
                 if (page.excludesObj.exclude_trash) lines.push(Texts.label("exclude_trash"));
+                if (page.excludesObj.one_file_system) lines.push(Texts.label("only_this_file_system"));
                 if (page.excludesObj.exclude_larger_than) lines.push(i18n("Files larger than %1", page.excludesObj.exclude_larger_than));
                 if (page.excludesObj.ignore_case) lines.push(i18n("Case-insensitive (--iexclude)"));
                 if (page.excludesObj.exclude_if_present && page.excludesObj.exclude_if_present.length > 0) {
@@ -212,6 +229,8 @@ Kirigami.ScrollablePage {
         }
 
         Kirigami.FormLayout {
+            // Both blocks share one column for the labels.
+            twinFormLayouts: [configurationForm]
             Layout.fillWidth: true
 
             Controls.Label {

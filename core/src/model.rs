@@ -39,6 +39,12 @@ pub enum ModelError {
     /// The repository URL or a variable of a generic destination is refused.
     #[error("invalid destination configuration: {0}")]
     Generic(#[from] crate::generic::GenericInputError),
+    /// A REST address with a user name or password in it.
+    #[error("{}", kestic_i18n::messages::REST_ADDRESS_WITH_LOGIN)]
+    LoginInRestAddress,
+    /// An SFTP path with a `..` folder in it.
+    #[error("{}", kestic_i18n::messages::SFTP_PATH_WITH_PARENT)]
+    ParentSegmentInSftpPath,
 }
 
 fn is_valid_base32_id(raw: &str) -> bool {
@@ -379,6 +385,19 @@ pub fn normalize_rest_url_to_ascii(raw: &str) -> Result<String, ModelError> {
         formatted.pop();
     }
     Ok(formatted)
+}
+
+/// Refuses a REST address with a user name or password in it: both would stand in `config.toml`
+/// and in restic's arguments. An address that does not parse passes here;
+/// [`Destination::validate`] refuses it.
+pub fn refuse_rest_login(url: &str) -> Result<(), ModelError> {
+    let cleaned = strip_invisible_url_chars(url);
+    match url::Url::parse(cleaned.trim()) {
+        Ok(parsed) if !parsed.username().is_empty() || parsed.password().is_some() => {
+            Err(ModelError::LoginInRestAddress)
+        }
+        _ => Ok(()),
+    }
 }
 
 fn normalize_rest_url(raw: &str) -> String {
@@ -736,7 +755,7 @@ impl Destination {
                 // restic gets the path as text: another path would be written to.
                 let Some(text) = path.to_str().filter(|t| !t.contains('\0')) else {
                     return Err(ModelError::InvalidDestination(format!(
-                        "local destination path must be valid UTF-8 without NUL characters: '{}'",
+                        "local destination path must be valid UTF-8 without NUL characters: ‘{}’",
                         path.display()
                     )));
                 };
@@ -748,7 +767,7 @@ impl Destination {
                 }
                 if !path.is_absolute() {
                     return Err(ModelError::InvalidDestination(format!(
-                        "local destination path must be absolute: '{}'",
+                        "local destination path must be absolute: ‘{}’",
                         path.display()
                     )));
                 }
@@ -782,6 +801,20 @@ impl Destination {
             ));
         }
         self.maintenance.validate()?;
+        Ok(())
+    }
+
+    /// [`Self::validate`] plus the rules for a destination that is entered, added or changed: a
+    /// REST address without a user name or password and an SFTP path without `..` folders.
+    /// Loading a config checks only [`Self::validate`], so destinations saved before these rules
+    /// keep loading.
+    pub fn validate_input(&self) -> Result<(), ModelError> {
+        self.validate()?;
+        match &self.kind {
+            DestinationKind::Rest { url, .. } => refuse_rest_login(url)?,
+            DestinationKind::Sftp { path, .. } => crate::sftp::refuse_parent_segments(path)?,
+            _ => {}
+        }
         Ok(())
     }
 }

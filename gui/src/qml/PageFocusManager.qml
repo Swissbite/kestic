@@ -16,6 +16,8 @@ QtObject {
     property Item pendingRestoreFocusItem: null
     property Item nextTriggerItem: null
     property int breadcrumbRevision: 0
+    // The controls that already carry the status of their page as description.
+    property var describedItems: []
 
     property Timer focusRestoreTimer: Timer {
         interval: 35
@@ -39,7 +41,7 @@ QtObject {
                 }
             }
             if (!targetItem && targetPage) {
-                targetItem = manager.findFirstTabFocusable(targetPage);
+                targetItem = manager.firstFocusFor(targetPage, remainingTicks > 1);
             }
             if (!targetItem || !targetItem.visible || !targetItem.enabled) {
                 remainingTicks -= 1;
@@ -51,7 +53,7 @@ QtObject {
                     && (manager.isInteractiveTabLeaf(cur) || manager.isRowOfTabStopList(cur))) {
                 // Only override cur if cur is the default PageRow/Kirigami auto-forwarded first child of targetPage
                 // when we are explicitly restoring a saved trigger item (such as editExcludesRow after pop).
-                var curFirstInPage = targetPage ? manager.findFirstTabFocusable(targetPage) : null;
+                var curFirstInPage = targetPage ? manager.firstFocusFor(targetPage) : null;
                 if (cur !== curFirstInPage) {
                     stop();
                     return;
@@ -412,6 +414,55 @@ QtObject {
         return null;
     }
 
+    // The control a page focuses when it opens: the button of its `defaultFocusAction` when the
+    // page names one and that button is shown and enabled, else its first control. With
+    // `waitForAction`, null while the action is usable but its button is not laid out yet.
+    function firstFocusFor(pageItem, waitForAction) {
+        var own = pageItem ? pageItem.defaultFocusItem : undefined;
+        if (own && isInteractiveTabLeaf(own)) {
+            return describedByPage(own, pageItem);
+        }
+        var act = pageItem ? pageItem.defaultFocusAction : undefined;
+        if (act) {
+            var button = findActionButton(pageStack, act);
+            if (button) return describedByPage(button, pageItem);
+            if (waitForAction && act.visible && act.enabled) return null;
+        }
+        var first = findFirstTabFocusable(pageItem);
+        return first ? describedByPage(first, pageItem) : null;
+    }
+
+    // A screen reader announces the focused control, not the page: the control that takes the
+    // focus when a page opens carries the page's `focusDescription` (its status) as description.
+    function describedByPage(item, pageItem) {
+        if (typeof pageItem.focusDescription !== "string" || describedItems.indexOf(item) >= 0) {
+            return item;
+        }
+        // Controls of closed pages drop out as null.
+        describedItems = describedItems.filter(function(i) { return i; }).concat([item]);
+        // A control with a description of its own keeps it after the status.
+        var own = item.Accessible.description;
+        item.Accessible.description = Qt.binding(function() {
+            return own === "" ? pageItem.focusDescription
+                              : (pageItem.focusDescription === "" ? own : pageItem.focusDescription + " · " + own);
+        });
+        return item;
+    }
+
+    // The shown, enabled button of `act` below `item`, wherever the page's action bar draws it.
+    function findActionButton(item, act) {
+        if (!item || !item.visible) return null;
+        if (item.action === act && isInteractiveTabLeaf(item)) {
+            return item;
+        }
+        var children = item.children ? item.children : [];
+        for (var i = 0; i < children.length; ++i) {
+            var found = findActionButton(children[i], act);
+            if (found) return found;
+        }
+        return null;
+    }
+
     // Focuses the first control of `pageItem`; with `preferSelection` the highlighted row of its
     // primary list instead, when it has one (a list page may hold other rows above or below it).
     function focusPageContent(pageItem, preferSelection) {
@@ -439,10 +490,10 @@ QtObject {
                 // Selected once: the ticks after it only focus the list.
                 focusRestoreTimer.preferSelection = false;
             }
-            var first = selected || findFirstTabFocusable(pageItem);
+            var first = selected || firstFocusFor(pageItem, true);
             if (first) {
                 focusItemInPageStack(first);
-            } else {
+            } else if (!pageItem.defaultFocusAction) {
                 focusItemInPageStack(pageItem);
             }
         });

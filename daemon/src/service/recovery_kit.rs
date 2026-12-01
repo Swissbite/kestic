@@ -6,8 +6,7 @@
 
 use super::error::KesticServiceErr;
 use super::state::DaemonCore;
-use crate::dbus_api::DaemonStateDto;
-use crate::tray::KesticTrayState;
+use super::state_summary::StatePublication;
 use kestic_core::key_files::KeyRuntimeDir;
 use kestic_core::key_flow::{KeyFlow, KeyFlowDeps, KeyFlowError, KeyFlowLimits};
 use kestic_core::model::{Destination, DestinationId};
@@ -18,7 +17,6 @@ use kestic_core::secret_text::SecretText;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::KeyFlowCode;
 use std::sync::{Arc, Mutex};
-use zbus::Connection;
 
 /// The code and detail of a failed key flow, for the D-Bus error.
 pub(super) fn key_flow_err(err: KeyFlowError) -> KesticServiceErr {
@@ -55,7 +53,7 @@ pub(crate) fn activate_recovery_kit_unlocked(
     dest_id: &str,
     passphrase: SecretText,
     stored_safely: bool,
-) -> Result<(Option<Connection>, DaemonStateDto, KesticTrayState), KesticServiceErr> {
+) -> Result<StatePublication, KesticServiceErr> {
     let id =
         DestinationId::parse(dest_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
     if !stored_safely {
@@ -80,7 +78,8 @@ pub(crate) fn activate_recovery_kit_unlocked(
         let claim = guard.claim_destination(shared, &dest, false)?;
         (dest, guard.restic_deps(), claim)
     };
-    let resolved = resolve_and_check(&deps.provider).map_err(super::error::map_provider_err)?;
+    let resolved =
+        resolve_and_check(&deps.provider).map_err(|e| super::error::map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
     let runtime_dir = KeyRuntimeDir::from_env().map_err(|e| key_flow_err(e.into()))?;
     let flow = KeyFlow::new(
@@ -131,9 +130,7 @@ pub(crate) fn activate_recovery_kit_unlocked(
     if let Err(e) = flow.finish() {
         eprintln!("kestic-daemon: could not remove the key flow record: {e}");
     }
-    let guard = shared.lock_unpoisoned();
-    let (state_dto, tray_state) = guard.build_state_and_tray();
-    Ok((guard.conn.clone(), state_dto, tray_state))
+    Ok(shared.lock_unpoisoned().state_publication())
 }
 
 /// At start: reads the records of key flows a previous daemon did not finish, then removes the

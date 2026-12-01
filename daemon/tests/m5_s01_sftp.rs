@@ -26,6 +26,7 @@ use kestic_test_support::password::strong_password;
 use kestic_test_support::repo_template::copy_template_repo;
 use kestic_test_support::sftp_server::SftpServerGuard;
 use kestic_test_support::tools::write_executable;
+use kestic_test_support::wait::wait_for_value;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -168,7 +169,8 @@ impl SftpRig {
     }
 
     fn configured_destinations(&self) -> usize {
-        common::load_config(&self.daemon.config_path).map_or(0, |config| config.destinations.len())
+        kestic_test_support::config::load_config(&self.daemon.config_path)
+            .map_or(0, |config| config.destinations.len())
     }
 }
 
@@ -436,7 +438,7 @@ fn ac_m5_01_4_unknown_host_key_is_trusted_only_into_kestics_file() {
                     Some(ConnectionTestCode::UnknownHostKey),
                     "(a) {tested:?}"
                 );
-                let key = tested.host_key.clone().expect("(a) host key to confirm");
+                let key = tested.host_key.expect("(a) host key to confirm");
                 assert_eq!(key.key_type, "ssh-ed25519", "(a) key type");
                 let fingerprint = Command::new("ssh-keygen")
                     .args(["-l", "-E", "sha256", "-f"])
@@ -776,11 +778,7 @@ fn ac_m5_01_8_host_line_goes_with_the_last_destination_on_the_server() {
                     .remove_destination(first.id.as_str())
                     .expect("RemoveDestination first");
                 // (a)
-                assert_eq!(
-                    kestic_lines(),
-                    vec![line.clone()],
-                    "(a) line removed too early"
-                );
+                assert_eq!(kestic_lines(), vec![line], "(a) line removed too early");
                 assert_eq!(read(&p.user), user_before, "(a) ~/.ssh/known_hosts changed");
 
                 rig.daemon
@@ -826,9 +824,8 @@ fn ac_m5_01_8_line_stays_for_a_destination_added_meanwhile() {
             let inits_before = rig.wrapper.of('S', "init").len();
             rig.wrapper.hold("init");
             let client = rig.daemon.client.clone();
-            let adding = std::thread::spawn({
-                let second = second.clone();
-                move || client.add_destination(&second, "init", &strong_password(), &no_secrets())
+            let adding = std::thread::spawn(move || {
+                client.add_destination(&second, "init", &strong_password(), &no_secrets())
             });
             // The host key of the second destination was checked; restic now creates its
             // repository.
@@ -847,7 +844,7 @@ fn ac_m5_01_8_line_stays_for_a_destination_added_meanwhile() {
             // (a)
             assert_eq!(
                 kestic_lines(),
-                vec![line.clone()],
+                vec![line],
                 "(a) line removed while the second destination was being added"
             );
             rig.daemon.stop();
@@ -1057,8 +1054,8 @@ fn m5_01_rejected_key_in_a_run_is_a_login_error() {
             let src = rig.dir.join("src");
             fs::create_dir_all(&src).expect("mkdir src");
             fs::write(src.join("file.txt"), b"hello sftp").expect("write source");
-            let backup = Backup::new("Documents", Source::folder(&src), dest.id.clone())
-                .expect("valid backup");
+            let backup =
+                Backup::new("Documents", Source::folder(&src), dest.id).expect("valid backup");
             let backup_id =
                 BackupId::parse(rig.daemon.client.add_backup(&backup).expect("AddBackup"))
                     .expect("backup id");
@@ -1158,21 +1155,12 @@ fn m5_01_scheduled_maintenance_with_a_changed_key_is_a_permanent_error() {
                     variant.label,
                     rig.wrapper.entries()
                 );
-                let alerted = Instant::now();
-                while !fakes
-                    .notif
-                    .snapshot()
-                    .iter()
-                    .any(|n| n.summary.contains("Maintenance failed"))
-                {
-                    assert!(
-                        alerted.elapsed() < Duration::from_secs(10),
-                        "{}: no alert: {:?}",
-                        variant.label,
-                        fakes.notif.snapshot()
-                    );
-                    std::thread::sleep(Duration::from_millis(50));
-                }
+                wait_for_value(
+                    Duration::from_secs(10),
+                    &format!("{}: the alert «Maintenance failed»", variant.label),
+                    || fakes.notif.snapshot(),
+                    |all| all.iter().any(|n| n.summary.contains("Maintenance failed")),
+                );
 
                 // The longest backoff is 60 minutes: two hours later it would have retried.
                 rig.clock.set(SUNDAY_1200 + time::Duration::hours(2));

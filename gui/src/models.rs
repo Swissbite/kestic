@@ -165,6 +165,12 @@ pub mod qobject {
         type Texts = super::TextsRust;
     }
 
+    // The query lists and the restore dialog get the daemon's answers on the Qt thread.
+    impl cxx_qt::Threading for SnapshotBrowseModel {}
+    impl cxx_qt::Threading for SnapshotSearchModel {}
+    impl cxx_qt::Threading for SnapshotDiffModel {}
+    impl cxx_qt::Threading for RestorePreviewModel {}
+
     unsafe extern "RustQt" {
         #[cxx_name = "beginResetModel"]
         #[inherit]
@@ -545,6 +551,12 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setFilter"]
         fn set_filter(self: Pin<&mut RunLogsModel>, level_filter: &QString, query: &QString);
+        #[qinvokable]
+        #[cxx_name = "copyText"]
+        fn copy_text(self: &RunLogsModel) -> QString;
+        #[qinvokable]
+        #[cxx_name = "longestSeverityText"]
+        fn longest_severity_text(self: &RunLogsModel) -> QString;
 
         // RestoreBackupsModel
         #[qinvokable]
@@ -686,7 +698,7 @@ pub mod qobject {
         fn segment_paths(self: &SnapshotBrowseModel, dir: &QString) -> QStringList;
         #[qinvokable]
         #[cxx_name = "rowOfPath"]
-        fn row_of_path(self: Pin<&mut SnapshotBrowseModel>, path: &QString) -> i32;
+        fn row_of_path(self: &SnapshotBrowseModel, path: &QString) -> i32;
 
         // SnapshotSearchModel
         #[qinvokable]
@@ -722,6 +734,9 @@ pub mod qobject {
         fn set_filter(self: Pin<&mut SnapshotSearchModel>, text: &QString);
         #[qinvokable]
         fn cancel(self: Pin<&mut SnapshotSearchModel>);
+        #[qinvokable]
+        #[cxx_name = "sourcePath"]
+        fn source_path(self: &SnapshotSearchModel, start_dir: &QString, path: &QString) -> QString;
 
         // SnapshotDiffModel
         #[qinvokable]
@@ -878,8 +893,10 @@ impl qobject::Texts {
         let code = code.to_string();
         let args: Vec<String> = args.iter().map(ToString::to_string).collect();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let text = if let Some(label) = kestic_i18n::messages::Label::parse(&code) {
-            crate::state_cache::tr(&label.message())
+        let text = if let Some(preset) = crate::summary_texts::preset_from_code(&code) {
+            crate::summary_texts::preset_label(preset).unwrap_or_default()
+        } else if let Some(label) = kestic_i18n::messages::Label::parse(&code) {
+            crate::i18n::tr(&label.message())
         } else if let Some(text) = crate::ui_texts::GuiText::parse(&code) {
             text.with_args(&args)
         } else {

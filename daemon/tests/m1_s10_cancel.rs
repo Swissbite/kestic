@@ -13,11 +13,13 @@ use kestic_core::history::RunHistory;
 use kestic_core::model::{Backup, Destination, DestinationKind, Run, RunStatus, Source};
 use kestic_daemon::dbus_api::{KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH};
 use kestic_daemon::service::{DaemonCore, DaemonRunConfig, run_daemon};
+use kestic_test_support::bus::test_bus_name;
+use kestic_test_support::wait::try_poll_every;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn run_cancel_check_for_restic(root: &Path, label: &str, restic_bin: &Path) {
     let sub = root.join(label);
@@ -27,10 +29,7 @@ fn run_cancel_check_for_restic(root: &Path, label: &str, restic_bin: &Path) {
     fs::create_dir_all(&repo_dir).expect("mkdir repo");
     write_incompressible_dataset(&src_dir, 96, 4 * 1024 * 1024);
 
-    let bus_name = format!(
-        "net.daester.Kestic.CancelTest_{}",
-        label.replace(['.', '-'], "_")
-    );
+    let bus_name = test_bus_name("CancelTest_", label);
     let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(label, &bus_name, restic_bin));
     let client = &daemon.client;
 
@@ -46,7 +45,7 @@ fn run_cancel_check_for_restic(root: &Path, label: &str, restic_bin: &Path) {
     let backup = Backup::new(
         format!("Large Dataset ({label})"),
         Source::folder(&src_dir),
-        dest.id.clone(),
+        dest.id,
     )
     .expect("valid backup");
     let backup_id = client.add_backup(&backup).expect("add backup");
@@ -55,18 +54,19 @@ fn run_cancel_check_for_restic(root: &Path, label: &str, restic_bin: &Path) {
 
     let run_id = client.start_backup(&backup_id).expect("StartBackup");
 
-    // Wait briefly for restic progress (or at most 250ms so we catch it mid-flight on fast NVMe).
-    let wait_deadline = Instant::now() + Duration::from_millis(250);
-    while Instant::now() < wait_deadline {
-        if signals
-            .snapshot()
-            .iter()
-            .any(|s| matches!(s, CapturedKesticSignal::RunProgress(p) if p.run_id == run_id))
-        {
-            break;
-        }
-        thread::sleep(Duration::from_millis(15));
-    }
+    // Waits briefly for restic progress (at most 250ms, so the cancel catches it mid-flight on
+    // fast NVMe); the cancel follows either way.
+    try_poll_every(
+        Duration::from_millis(250),
+        Duration::from_millis(15),
+        || {
+            signals
+                .snapshot()
+                .iter()
+                .any(|s| matches!(s, CapturedKesticSignal::RunProgress(p) if p.run_id == run_id))
+                .then_some(())
+        },
+    );
 
     // AC-M1-10-1: CancelRun sends SIGTERM and run finishes as Cancelled.
     client.cancel_run(&run_id).expect("CancelRun");
@@ -170,12 +170,8 @@ fn ac_m1_10_2_preseeded_running_run_transitions_to_interrupted_on_daemon_startup
                 },
             )
             .expect("dest");
-            let backup = Backup::new(
-                "Crash Backup",
-                Source::folder(root.join("src")),
-                dest.id.clone(),
-            )
-            .expect("backup");
+            let backup = Backup::new("Crash Backup", Source::folder(root.join("src")), dest.id)
+                .expect("backup");
             let clock = SystemClock;
             let stale_run = Run::new_backup(&clock, &backup).expect("new running run");
             assert_eq!(stale_run.status, RunStatus::Running);
@@ -213,7 +209,7 @@ fn ac_m1_10_2_preseeded_running_run_transitions_to_interrupted_on_daemon_startup
             let ready_file = root.join("daemon.ready");
             let mut daemon_cfg = run_cfg;
             daemon_cfg.ready_file = Some(ready_file.clone());
-            let handle = thread::spawn(move || run_daemon(daemon_cfg));
+            let handle = thread::spawn(move || run_daemon(&daemon_cfg));
             wait_for_file(&ready_file, common::DAEMON_READY_TIMEOUT);
 
             let client = common::connect_default_client().expect("connect client");

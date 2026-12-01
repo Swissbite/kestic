@@ -36,6 +36,8 @@ Kirigami.AboutPage {
 
         property string version
         property string commit
+        // The screen reader name of the commit link; it names the process the commit is of.
+        property string linkName
         readonly property bool known: version !== ""
         readonly property string shownCommit: BuildInfo.shownCommit(commit)
         readonly property string commitUrl: BuildInfo.commitUrl(commit)
@@ -55,7 +57,7 @@ Kirigami.AboutPage {
             visible: buildRow.known && buildRow.commitUrl !== ""
             url: buildRow.commitUrl
             text: buildRow.shownCommit
-            Accessible.name: i18n("Source code %1", buildRow.shownCommit)
+            Accessible.name: buildRow.linkName
         }
         Controls.Label {
             objectName: buildRow.objectName + "CommitText"
@@ -91,6 +93,7 @@ Kirigami.AboutPage {
         Kirigami.FormData.label: i18n("Application:")
         version: BuildInfo.appVersion()
         commit: BuildInfo.appCommit()
+        linkName: i18n("Application source code %1", shownCommit)
     }
 
     BuildRow {
@@ -98,5 +101,6 @@ Kirigami.AboutPage {
         Kirigami.FormData.label: i18n("Background service:")
         version: page.appBackend.daemon_version
         commit: page.appBackend.daemon_build_commit
+        linkName: i18n("Background service source code %1", shownCommit)
     }
 }

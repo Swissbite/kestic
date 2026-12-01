@@ -22,6 +22,8 @@ Kirigami.ScrollablePage {
 
     // The list whose selected row gets the focus when the page is shown again.
     readonly property var primaryList: runsListView
+    // The field that Ctrl+F focuses (WindowShortcuts.qml).
+    readonly property Item findField: historySearchField
 
     function applyFilter() {
         runsModel.setFilter(selectedBackupId, issuesChip.checked, historySearchField.text);
@@ -101,7 +103,11 @@ Kirigami.ScrollablePage {
                 objectName: "historySearchField"
                 Layout.fillWidth: true
                 placeholderText: i18n("Search history…")
-                Accessible.name: i18n("Search history")
+                Accessible.name: i18n("Filter runs")
+                // Ctrl+F reaches it through the window (WindowShortcuts.qml), which also gives its hint.
+                focusSequences: []
+                Controls.ToolTip.text: rootWindow.findShortcutText
+                Controls.ToolTip.visible: text.length === 0 && (hovered || activeFocus)
                 onTextChanged: page.applyFilter()
             }
         }
@@ -147,6 +153,7 @@ Kirigami.ScrollablePage {
             required property string statusText
             required property string statusIcon
             required property string statusColorKind
+            required property string dayGroup
             required property string timeShort
             required property string durationText
             required property string summaryText
@@ -155,6 +162,10 @@ Kirigami.ScrollablePage {
             focusPolicy: Qt.ClickFocus
             highlighted: page.selectedRunId === runId
             Accessible.name: title
+            // The day stands in the section header above the row, which a screen reader skips.
+            Accessible.description: Texts.labelArgs("two_parts", [statusText, dayGroup + " " + timeShort])
+            Accessible.selectable: true
+            Accessible.selected: highlighted
             // Exposed for the smoke test: selected rows must use the selection text colour.
             readonly property color selectedTextColor: Kirigami.Theme.highlightedTextColor
 

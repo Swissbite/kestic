@@ -17,6 +17,55 @@ Kirigami.ApplicationWindow {
     minimumHeight: Math.round(Kirigami.Units.gridUnit * 24)
     visible: true
 
+    // The geometry of the last start, applied before the window shows; afterwards the window
+    // keeps whatever size the user gives it.
+    readonly property var startGeometry: parseJsonOr(appBackend.startupWindowGeometry(
+        Qt.platform.pluginName, minimumWidth, minimumHeight, 1180, 740), ({}))
+    property bool startGeometryApplied: false
+    Binding on width {
+        when: !root.startGeometryApplied && root.startGeometry.width !== undefined
+        value: root.startGeometry.width
+        restoreMode: Binding.RestoreNone
+    }
+    Binding on height {
+        when: !root.startGeometryApplied && root.startGeometry.height !== undefined
+        value: root.startGeometry.height
+        restoreMode: Binding.RestoreNone
+    }
+    Binding on x {
+        when: !root.startGeometryApplied && root.startGeometry.x !== undefined
+        value: root.startGeometry.x
+        restoreMode: Binding.RestoreNone
+    }
+    Binding on y {
+        when: !root.startGeometryApplied && root.startGeometry.y !== undefined
+        value: root.startGeometry.y
+        restoreMode: Binding.RestoreNone
+    }
+
+    // Keeps the size (and, where the platform allows it, the position) for the next start, only
+    // of a normal window: a maximized or full-screen one keeps the size it had before, and a
+    // hidden one (after closing) has nothing new to keep.
+    function saveWindowGeometry() {
+        if (!startGeometryApplied || visibility !== Window.Windowed) {
+            return;
+        }
+        appBackend.saveWindowGeometry(Qt.platform.pluginName, width, height, x, y);
+    }
+    Timer {
+        id: saveGeometryTimer
+        interval: 500
+        onTriggered: root.saveWindowGeometry()
+    }
+    onWidthChanged: if (startGeometryApplied) saveGeometryTimer.restart()
+    onHeightChanged: if (startGeometryApplied) saveGeometryTimer.restart()
+    onXChanged: if (startGeometryApplied) saveGeometryTimer.restart()
+    onYChanged: if (startGeometryApplied) saveGeometryTimer.restart()
+    Connections {
+        target: Qt.application
+        function onAboutToQuit() { root.saveWindowGeometry(); }
+    }
+
     // Primary tabs: Overview (0), Restore (4), Backups (1), Destinations (2), History (3); the
     // number is the tab's `tabIndex`, not its position in the tab bar.
     property int activeTab: 0
@@ -45,6 +94,8 @@ Kirigami.ApplicationWindow {
             close.accepted = false;
             return;
         }
+        saveGeometryTimer.stop();
+        saveWindowGeometry();
         appBackend.windowActive(false, "");
         aboutWindow.visible = false;
     }
@@ -145,16 +196,6 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // The detected source of `path` (`kind`, `drive_label`), or null if it is unknown.
-    function detectSource(path) {
-        return parseJsonOr(appBackend.detectSource(path), null);
-    }
-
-    // Warnings about backups whose sources nest with `path` for `destinationId`.
-    function nestedSourceWarnings(candidateId, path, destinationId) {
-        return parseJsonOr(appBackend.checkNestedSources(candidateId, path, destinationId), []);
-    }
-
     // Colour of a status icon for a colour kind; `theme` is the `Kirigami.Theme` of the page.
     function iconColorFor(kind, theme) {
         switch (kind) {
@@ -238,7 +279,6 @@ Kirigami.ApplicationWindow {
     }
 
     function performSwitchTab(idx) {
-        appBackend.has_unsaved_changes = false;
         while (wizardPageStack.depth > 0) {
             closeWizardLayer();
         }
@@ -318,6 +358,9 @@ Kirigami.ApplicationWindow {
             if (it && it.visible && it.enabled) {
                 it.forceActiveFocus(Qt.TabFocusReason);
             }
+        } else if (it.action) {
+            // Emitting `clicked` would not trigger the button's action.
+            it.action.trigger(it);
         } else if (typeof it.clicked === "function") {
             it.clicked();
         } else if (typeof it.animateClick === "function") {
@@ -332,14 +375,31 @@ Kirigami.ApplicationWindow {
         return true;
     }
 
-    function handleGlobalEscape() {
+    // Escape closes the popup on top (`topPopup`, found by the key filter) and nothing below it;
+    // without a popup it leaves the assistant or the page.
+    function handleGlobalEscape(topPopup) {
         var it = root.activeFocusItem;
-        if (it && it.hasOwnProperty("popup") && it.popup && closeIfOpen(it.popup)) {
+        // A field's own popup (a combo box list, a date picker) closes first, unless a popup
+        // above it holds the keys.
+        if (it && it.hasOwnProperty("popup") && it.popup && (!topPopup || topPopup === it.popup)
+                && closeIfOpen(it.popup)) {
             return true;
         }
-        if (unsavedTabSwitchDialog.opened || unsavedTabSwitchDialog.visible) {
+        if (topPopup === unsavedTabSwitchDialog
+                || (!topPopup && (unsavedTabSwitchDialog.opened || unsavedTabSwitchDialog.visible))) {
             unsavedTabSwitchDialog.close();
             root.cancelPendingNavigation();
+            return true;
+        }
+        if (topPopup) {
+            if (topPopup.closePolicy & Controls.Popup.CloseOnEscape) {
+                // Rejecting (not only closing) stops what a dialog runs, such as the restore preview.
+                if (typeof topPopup.reject === "function") {
+                    topPopup.reject();
+                } else {
+                    topPopup.close();
+                }
+            }
             return true;
         }
         if (hamburgerMenu.visible) {
@@ -572,7 +632,9 @@ Kirigami.ApplicationWindow {
             snapshotId: snapshotId,
             startDir: snap ? snap.startDir : "/",
             topDir: snap ? snap.startDir : "",
-            snapshotTitle: snap ? snap.dateTime : ""
+            snapshotTitle: snap ? snap.dateTime : "",
+            snapshotSummary: snap ? snap.headerSummary : "",
+            snapshotTags: snap ? snap.tags : ""
         }), 2);
     }
 
@@ -596,7 +658,11 @@ Kirigami.ApplicationWindow {
         pushSubPageAtDepth(restoreSearchComponent.createObject(pageStack, {
             destinationId: backup ? backup.destinationId : "",
             backupId: backupId,
-            searchText: text
+            searchText: text,
+            startDirOf: function(snapshotId) {
+                var snap = restoreSnapshotsModel.rowMap(snapshotId);
+                return snap ? snap.startDir : "";
+            }
         }), 2);
     }
 
@@ -612,7 +678,9 @@ Kirigami.ApplicationWindow {
             topDir: snap ? snap.startDir : "",
             focusPath: path,
             focusIsDir: isDir,
-            snapshotTitle: snapshotText
+            snapshotTitle: snapshotText,
+            snapshotSummary: snap ? snap.headerSummary : "",
+            snapshotTags: snap ? snap.tags : ""
         }), 3);
     }
 
@@ -765,6 +833,9 @@ Kirigami.ApplicationWindow {
         onPassiveNotification: function(message) {
             root.showPassiveNotification(message);
         }
+        onAnnouncementRequested: function(message, assertive) {
+            root.pageStack.Accessible.announce(message, assertive ? Accessible.Assertive : Accessible.Polite);
+        }
         onShowWindowRequested: {
             root.show();
             if (Qt.platform.pluginName !== "offscreen") {
@@ -821,6 +892,19 @@ Kirigami.ApplicationWindow {
         onVisibleChanged: if (!visible) root.requestActivate()
     }
 
+    // The key of the search (Ctrl+F), which the search fields show as their hint.
+    readonly property alias findShortcutText: windowShortcuts.findText
+
+    WindowShortcuts {
+        id: windowShortcuts
+        objectName: "windowShortcuts"
+        rootWindow: root
+        pageStack: root.pageStack
+        pageRows: [root.pageStack, wizardPageStack]
+        kirigamiWindows: [root, settingsWindow, aboutWindow]
+        appBackend: root.backendRef
+    }
+
     Shortcut {
         sequence: "Ctrl+N"
         context: Qt.ApplicationShortcut
@@ -841,9 +925,11 @@ Kirigami.ApplicationWindow {
             if (("" + p).indexOf("QQuickMenu") !== -1) {
                 return true;
             }
-            // The item of an open Menu popup (Qt names it after the popup type); a menu item
-            // with the focus (the pointer rests on it) lies below it.
-            if (("" + p).indexOf("QQuickPopupItem") !== -1 && p.objectName === "Menu") {
+            // The item of an open Menu popup (Qt names it after the popup type, Kirigami's ⋮
+            // menu is an ActionsMenu); a menu item with the focus (the pointer rests on it) lies
+            // below it.
+            if (("" + p).indexOf("QQuickPopupItem") !== -1
+                    && (p.objectName === "Menu" || p.objectName === "ActionsMenu")) {
                 return true;
             }
             p = p.parent;
@@ -854,6 +940,21 @@ Kirigami.ApplicationWindow {
     // Opens the main menu below `button`, right-aligned with it.
     function openMainMenu(button) {
         hamburgerMenu.popup(button, button.width - hamburgerMenu.width, button.height);
+    }
+
+    // Opens `menu` at `anchor` (a button, card or row): below it, or above it where the window
+    // ends; at the pointer without an anchor.
+    function popupMenuAt(menu, anchor) {
+        if (!anchor) {
+            menu.popup();
+            return;
+        }
+        var below = anchor.mapToItem(menu.parent, 0, anchor.height);
+        menu.popup(below.x, below.y);
+        // The open menu knows its height.
+        if (anchor.mapToItem(null, 0, anchor.height).y + menu.height > root.height) {
+            menu.y = anchor.mapToItem(menu.parent, 0, 0).y - menu.height;
+        }
     }
 
     // Opens the «About Kestic» window, or brings an open one to the front.
@@ -962,6 +1063,7 @@ Kirigami.ApplicationWindow {
             Layout.preferredWidth: bottomNavBar.buttonWidth
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Accessible.description: bottomTabEmblem.visible ? Texts.label("needs_attention") : ""
 
             TextMetrics {
                 id: bottomNavTabText
@@ -970,6 +1072,7 @@ Kirigami.ApplicationWindow {
             }
 
             Kirigami.Icon {
+                id: bottomTabEmblem
                 source: "emblem-important"
                 visible: (modelData.objectName === "backupsTabAction" && appBackend.backups_have_attention)
                       || (modelData.objectName === "destinationsTabAction" && appBackend.destinations_have_attention)
@@ -1037,6 +1140,7 @@ Kirigami.ApplicationWindow {
     }
 
     Component.onCompleted: {
+        startGeometryApplied = true;
         appBackend.initialize();
         pageStack.push(overviewPageComponent.createObject(pageStack, {}));
         appBackend.windowActive(true, "overview");
@@ -1162,6 +1266,9 @@ Kirigami.ApplicationWindow {
             appBackend: root.backendRef
             onShowRequested: function(destinationId, snapshotId, folder, path, isDir, snapshotText) {
                 root.openSearchHit(destinationId, snapshotId, folder, path, isDir, snapshotText);
+            }
+            onRestoreRequested: function(destinationId, snapshotId, selection) {
+                restoreDialog.openFor(destinationId, snapshotId, selection, primaryList);
             }
         }
     }

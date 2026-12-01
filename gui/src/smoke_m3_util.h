@@ -28,58 +28,8 @@ struct Ctx {
     QString lang;
 };
 
-#define M3_CHECK(code, cond, msg)                                                      \
-    do {                                                                               \
-        if (!(cond)) {                                                                 \
-            std::fprintf(stderr, "M3 check failed (%d): %s [%s]\n", (code), (msg), #cond); \
-            return (code);                                                             \
-        }                                                                              \
-    } while (0)
-
-// N independent checks that share one message; each condition is checked (and named) on its own.
-#define M3_CHECK2(code, c1, c2, msg) \
-    M3_CHECK(code, c1, msg);         \
-    M3_CHECK(code, c2, msg)
-#define M3_CHECK3(code, c1, c2, c3, msg) \
-    M3_CHECK2(code, c1, c2, msg);        \
-    M3_CHECK(code, c3, msg)
-#define M3_CHECK4(code, c1, c2, c3, c4, msg) \
-    M3_CHECK3(code, c1, c2, c3, msg);        \
-    M3_CHECK(code, c4, msg)
-
-#define M3_CHECK_EQ(code, actual, expected, what)                                      \
-    do {                                                                               \
-        const QString a_ = (actual);                                                   \
-        const QString e_ = (expected);                                                 \
-        if (a_ != e_) {                                                                \
-            std::fprintf(                                                              \
-                stderr,                                                                \
-                "M3 check failed (%d): %s: expected '%s' got '%s'\n",                  \
-                (code),                                                                \
-                (what),                                                                \
-                qPrintable(e_),                                                        \
-                qPrintable(a_)                                                         \
-            );                                                                         \
-            return (code);                                                             \
-        }                                                                              \
-    } while (0)
-
-#define M3_CHECK_STARTS(code, actual, prefix, what)                                    \
-    do {                                                                               \
-        const QString a_ = (actual);                                                   \
-        const QString e_ = (prefix);                                                   \
-        if (!a_.startsWith(e_)) {                                                      \
-            std::fprintf(                                                              \
-                stderr,                                                                \
-                "M3 check failed (%d): %s: expected prefix '%s' got '%s'\n",           \
-                (code),                                                                \
-                (what),                                                                \
-                qPrintable(e_),                                                        \
-                qPrintable(a_)                                                         \
-            );                                                                         \
-            return (code);                                                             \
-        }                                                                              \
-    } while (0)
+using ScenarioFn = int (*)(const Ctx&);
+using Scenario = ::kestic::smoke::NamedScenario<ScenarioFn>;
 
 /// English or German text depending on the smoke language.
 inline QString loc(const QString& lang, const char* en, const char* de) {
@@ -123,33 +73,7 @@ inline QString accessible_name(QObject* obj) {
     return QString();
 }
 
-/// Every object called `name` below `window`: the QObject tree plus the visual item tree
-/// (Repeater delegates and menus are only reachable through one of them).
-inline QList<QObject*> objects_named(QQuickWindow* window, const char* name) {
-    const QString n = QString::fromLatin1(name);
-    QSet<QObject*> seen;
-    QList<QObject*> out;
-    auto add = [&](QObject* o) {
-        if (!seen.contains(o)) {
-            seen.insert(o);
-            out.append(o);
-        }
-    };
-    for (QObject* o : window->findChildren<QObject*>(n)) {
-        add(o);
-    }
-    QList<QQuickItem*> visual;
-    collect_visual_descendants(window->contentItem(), visual);
-    for (QQuickItem* it : visual) {
-        if (it->objectName() == n) {
-            add(it);
-        }
-        for (QObject* o : it->findChildren<QObject*>(n)) {
-            add(o);
-        }
-    }
-    return out;
-}
+using ::kestic::smoke::objects_named;
 
 inline QObject* object_named(QQuickWindow* window, const char* name) {
     const QList<QObject*> all = objects_named(window, name);
@@ -157,7 +81,8 @@ inline QObject* object_named(QQuickWindow* window, const char* name) {
 }
 
 inline QQuickItem* item_named(QQuickWindow* window, const char* name) {
-    for (QObject* o : objects_named(window, name)) {
+    const QList<QObject*> objects = objects_named(window, name);
+    for (QObject* o : objects) {
         if (auto* it = qobject_cast<QQuickItem*>(o)) {
             return it;
         }
@@ -167,7 +92,8 @@ inline QQuickItem* item_named(QQuickWindow* window, const char* name) {
 
 inline int count_visible(QQuickWindow* window, const char* name) {
     int n = 0;
-    for (QObject* o : objects_named(window, name)) {
+    const QList<QObject*> objects = objects_named(window, name);
+    for (QObject* o : objects) {
         auto* it = qobject_cast<QQuickItem*>(o);
         if (it && it->isVisible()) {
             ++n;
@@ -199,12 +125,15 @@ inline QString combo_text(QObject* combo, int index) {
     return text;
 }
 
-/// Opens the detail page of backup `bid` and gives it time to settle.
+/// Opens the detail page of backup `bid` and waits until its controls and transition are ready.
 [[nodiscard]] inline bool open_backup_detail(QQuickWindow* window, const QString& bid) {
     QMetaObject::invokeMethod(window, "openBackupDetailById", Q_ARG(QVariant, bid));
-    const bool opened = wait_until([&] { return item_named(window, "backupDetailPage") != nullptr; }, 3000);
-    wait_ms(250);
-    return opened;
+    return wait_until([&] {
+        finish_incubation(window);
+        return !pages_moving(window)
+            && lookup(window, "backupDetailPage") != nullptr
+            && action_button(window, QStringLiteral("detailBackupNowAction")) != nullptr;
+    }, 3000);
 }
 
 inline QString config_path() {

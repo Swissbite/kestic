@@ -14,18 +14,16 @@ use super::error::{
 };
 use super::restore_runner::start_pending_restores;
 use super::run_errors::{run_blocks_schedule, unreadable_items_from_lines};
-use super::state::{DaemonCore, ResticDeps, probe_before_run};
+use super::run_progress::publish_run_progress;
+use super::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_before_run};
 use super::state_summary::{ActivatedRun, NewActiveRun};
 use super::supervision::{RunSupervision, SupervisionConfig};
 use crate::dbus_api::DestinationAvailabilityDto;
-use crate::dbus_server::{
-    emit_manual_run_blocked, emit_run_progress, emit_run_updated, emit_status_changed,
-};
+use crate::dbus_server::{emit_manual_run_blocked, emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, tr};
 use crate::job_view::{JobProgress, JobViewHandle};
 use crate::monitors::LogindSleepInhibitor;
 use crate::notifications::{KesticEvent, send_configured_notification, send_event_notification};
-use crate::tray::TrayHandle;
 use kestic_core::backup::{
     BackupExecutionContext, BackupRunError, RetentionRun, execute_backup_with_inspector,
     execute_retention, is_forget_lock_failure,
@@ -45,6 +43,7 @@ use kestic_core::restic::{
     ResticStreamEvent, SECRET_KIND_REPO, Transport, redact_secrets,
 };
 use kestic_core::restic_gate::ResticBinaryGate;
+use kestic_core::run_log::kestic_error_line;
 use kestic_core::scheduler::{
     SystemEnvironment, UnmetPrecondition, evaluate_run_conditions, format_local_slot_hint,
     mark_backup_slot_handled, record_backup_backoff_failure,
@@ -52,7 +51,7 @@ use kestic_core::scheduler::{
 use kestic_core::secrets::{SecretStore, SecretValue};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{BlockedReason, ErrorKind, RunKindCode, RunProgressPhase};
-use kestic_i18n::messages::{ActiveRunInfo, active_run_message, interrupted_by_sleep_message};
+use kestic_i18n::messages::{ActiveRunInfo, active_run_message};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -203,8 +202,10 @@ fn handle_backup_precheck_failure(
     notify_manual_run_blocked(guard, claim_guard, backup, &dest.id, reason, &source_body)
 }
 
-/// Ends the claim of a refused manual start, tells the GUI with `ManualRunBlocked` and, when no
-/// window is open, shows a notification with `body`. Returns the error for the caller.
+/// Ends the claim of a refused manual start, tells the GUI with `ManualRunBlocked` and shows a
+/// notification with `body`, also while the window is active. The notification goes out on a
+/// worker thread, so a slow notification server does not hold the daemon lock. Returns the error
+/// for the caller.
 fn notify_manual_run_blocked(
     guard: &mut DaemonCore,
     claim_guard: &mut DestinationClaimGuard,
@@ -214,17 +215,17 @@ fn notify_manual_run_blocked(
     body: &str,
 ) -> KesticServiceErr {
     guard.release_claim(dest_id, claim_guard);
-    let window_active = guard.window_active;
     let conn_opt = guard.conn.clone();
     let state_dto = guard.push_tray_state();
     if let Some(conn) = &conn_opt {
         emit_manual_run_blocked(conn, &backup.id, reason);
         emit_status_changed(conn, &state_dto);
     }
-    if !window_active {
-        let title = i18n("%1: Backup cannot start").subs(&[&backup.name]);
-        let _ = send_event_notification(KesticEvent::ManualRunBlocked, &title, body);
-    }
+    let title = i18n("%1: Backup cannot start").subs(&[&backup.name]);
+    let body = body.to_owned();
+    thread::spawn(move || {
+        let _ = send_event_notification(KesticEvent::ManualRunBlocked, &title, &body);
+    });
     KesticServiceErr::ManualRunBlocked(reason)
 }
 
@@ -251,7 +252,6 @@ struct LaunchedBackupRun {
     run: Run,
     cancel: CancelHandle,
     conn_opt: Option<Connection>,
-    tray_opt: Option<Arc<TrayHandle>>,
 }
 
 fn launch_backup_run_record(
@@ -260,6 +260,11 @@ fn launch_backup_run_record(
     backup: &Backup,
     dest: &Destination,
 ) -> Result<LaunchedBackupRun, KesticServiceErr> {
+    // The checks before the start may take seconds; the daemon may have begun to stop meanwhile.
+    if guard.stopping() {
+        guard.release_claim(&dest.id, claim_guard);
+        return Err(KesticServiceErr::Internal(STOPPING.to_string()));
+    }
     let _ = guard.delete_pending_runs_cached(&backup.id);
     guard.sleep_interrupted_backups.remove(&backup.id);
     guard.queued_backups.retain(|id| id != &backup.id);
@@ -282,11 +287,7 @@ fn launch_backup_run_record(
         .upsert_run_cached(&run, &[])
         .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
 
-    let ActivatedRun {
-        cancel,
-        conn_opt,
-        tray_opt,
-    } = guard.activate_run(
+    let ActivatedRun { cancel, conn_opt } = guard.activate_run(
         NewActiveRun {
             run: &run,
             backup_id: Some(&backup.id),
@@ -300,7 +301,6 @@ fn launch_backup_run_record(
         run,
         cancel,
         conn_opt,
-        tray_opt,
     })
 }
 
@@ -405,7 +405,6 @@ fn start_backup_internal(
             cancel: launched.cancel,
             is_scheduled,
             conn_opt: launched.conn_opt,
-            tray_opt: launched.tray_opt,
         });
     });
 
@@ -421,7 +420,6 @@ struct BackupWorkerArgs {
     cancel: CancelHandle,
     is_scheduled: bool,
     conn_opt: Option<Connection>,
-    tray_opt: Option<Arc<TrayHandle>>,
 }
 
 struct BackupProgressReporter<'a> {
@@ -431,7 +429,6 @@ struct BackupProgressReporter<'a> {
     job_view: Option<&'a JobViewHandle>,
     shared_worker: &'a Arc<Mutex<DaemonCore>>,
     run_id: &'a RunId,
-    tray_opt: Option<&'a Arc<TrayHandle>>,
     conn_opt: Option<&'a Connection>,
     /// Phase and highest percentage shown so far (no jumping percentage).
     tracker: BackupProgressTracker,
@@ -465,27 +462,15 @@ impl BackupProgressReporter<'_> {
             });
         }
 
-        let mut guard = self.shared_worker.lock_unpoisoned();
-        let mut progress = None;
-        if let Some(entry) = guard.active_runs.get_mut(self.run_id) {
-            entry.progress.phase = p.phase;
-            entry.progress.percent_done = p.percent_done;
-            entry.progress.bytes_done = p.bytes_done;
-            entry.progress.total_bytes = p.total_bytes;
-            entry.progress.files_done = p.files_done;
-            entry.progress.speed_bps = p.speed_bps;
-            entry.progress.seconds_remaining = p.seconds_remaining.unwrap_or(0);
-            progress = Some(entry.progress.clone());
-        }
-        let (_, tray_state) = guard.build_state_and_tray();
-        if let Some(tray) = self.tray_opt {
-            tray.set_full_state(tray_state);
-        }
-        drop(guard);
-
-        if let (Some(conn), Some(progress)) = (self.conn_opt, progress) {
-            emit_run_progress(conn, &progress);
-        }
+        publish_run_progress(self.shared_worker, self.run_id, self.conn_opt, |progress| {
+            progress.phase = p.phase;
+            progress.percent_done = p.percent_done;
+            progress.bytes_done = p.bytes_done;
+            progress.total_bytes = p.total_bytes;
+            progress.files_done = p.files_done;
+            progress.speed_bps = p.speed_bps;
+            progress.seconds_remaining = p.seconds_remaining.unwrap_or(0);
+        });
     }
 }
 
@@ -513,7 +498,6 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         cancel,
         is_scheduled,
         conn_opt,
-        tray_opt,
     } = args;
 
     let mut supervision = RunSupervision::start(
@@ -541,7 +525,6 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         job_view: supervision.job_view.as_ref(),
         shared_worker: &shared_worker,
         run_id: &run_id,
-        tray_opt: tray_opt.as_ref(),
         conn_opt: conn_opt.as_ref(),
         tracker: BackupProgressTracker::new(),
     };
@@ -553,14 +536,12 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         });
     supervision.stop_cancel_watcher();
 
-    let sleep_interrupted = shared_worker
-        .lock_unpoisoned()
-        .run_sleep_interrupted(&run_id);
+    let interruption = shared_worker.lock_unpoisoned().run_interruption(&run_id);
 
     let secrets_owned = load_dest_secrets(&ctx.dest, ctx.deps.secret_store.as_ref());
     let secret_strs = secret_strs(&secrets_owned);
 
-    let outcome = process_backup_exec_result(
+    let mut outcome = process_backup_exec_result(
         BackupExecContext {
             shared_worker: &shared_worker,
             backup: &ctx.backup,
@@ -568,13 +549,22 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
             runtime: &runtime,
             pending_other_backups: &pending_other_backups,
             cancel: &cancel,
-            sleep_interrupted,
+            interruption,
             is_scheduled,
             secret_strs: &secret_strs,
         },
         &mut run,
         exec_res,
     );
+    // The daemon may have been stopped during the backup's `forget`, after the check above. A
+    // backup that finished with its `forget` keeps its result.
+    let stopped =
+        shared_worker.lock_unpoisoned().run_interruption(&run_id) == Some(Interruption::Stop);
+    let completed = matches!(outcome.final_status, RunStatus::Ok | RunStatus::Warning)
+        && outcome.primary_forget_state == Some(false);
+    if stopped && !completed {
+        mark_stopped(&mut outcome, &mut run);
+    }
 
     run.finish(
         ctx.deps.clock.as_ref(),
@@ -588,11 +578,11 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
     finalize_backup_run_state(
         &shared_worker,
         &ctx,
-        run,
+        &run,
         outcome,
         &secret_strs,
         supervision.logind.as_mut(),
-        (conn_opt.as_ref(), tray_opt.as_ref()),
+        conn_opt.as_ref(),
     );
 }
 
@@ -626,14 +616,32 @@ fn process_backup_exec_result(
         Ok(res) => process_backup_success_result(ctx, run, res),
         Err(err) => process_backup_error_result(
             run,
-            err,
-            ctx.sleep_interrupted,
+            &err,
+            ctx.interruption,
             ctx.is_scheduled,
             ctx.secret_strs,
         ),
     }
 }
 
+/// A backup the daemon stopped on `SIGTERM` ends as interrupted: no backoff and no handled
+/// slot, so it runs again after the next start; a snapshot it already wrote keeps its `forget`
+/// pending for the next maintenance.
+fn mark_stopped(outcome: &mut BackupPostExecOutcome, run: &mut Run) {
+    let summary = Interruption::Stop.summary();
+    outcome.final_status = RunStatus::Interrupted;
+    outcome.transient_backoff_kind = None;
+    outcome.raw_detail = Some(summary.clone());
+    outcome.jv_code = 1;
+    outcome.jv_msg.clone_from(&summary);
+    if matches!(outcome.exit_code, Some(0 | 3)) && outcome.primary_forget_state != Some(false) {
+        outcome.primary_forget_state = Some(true);
+    }
+    run.pending_reason = None;
+    run.summary_message = Some(summary);
+}
+
+#[derive(Clone, Copy)]
 struct BackupExecContext<'a> {
     shared_worker: &'a Arc<Mutex<DaemonCore>>,
     backup: &'a Backup,
@@ -641,7 +649,7 @@ struct BackupExecContext<'a> {
     runtime: &'a ResticRuntime<'a>,
     pending_other_backups: &'a [Backup],
     cancel: &'a CancelHandle,
-    sleep_interrupted: bool,
+    interruption: Option<Interruption>,
     is_scheduled: bool,
     secret_strs: &'a [&'a str],
 }
@@ -658,10 +666,11 @@ fn process_backup_success_result(
         runtime,
         pending_other_backups,
         cancel,
-        sleep_interrupted,
+        interruption,
         is_scheduled,
         secret_strs,
     } = ctx;
+    let sleep_interrupted = interruption.is_some();
     let mut primary_forget_state: Option<bool> = None;
     let mut cleared_other_pending: Vec<BackupId> = Vec::new();
     let mut detected_stale_locks: Option<usize> = None;
@@ -673,12 +682,12 @@ fn process_backup_success_result(
         res.presentation.status
     };
     let backup_exit = res.exit_code;
-    let mut combined_logs = res.log_lines;
+    let mut combined_logs = res.timed_log_lines();
     run.commands = vec![res.command_record];
     run.stats = res.stats;
 
-    let mut summary = if sleep_interrupted {
-        Some(tr(&interrupted_by_sleep_message()))
+    let mut summary = if let Some(cause) = interruption {
+        Some(cause.summary())
     } else if matches!(status, RunStatus::Error | RunStatus::Warning) {
         let base = localized_failure_summary(&res.presentation.kind);
         let raw = res
@@ -798,31 +807,27 @@ fn process_backup_success_result(
 
 fn process_backup_error_result(
     run: &mut Run,
-    err: BackupRunError,
-    sleep_interrupted: bool,
+    err: &BackupRunError,
+    interruption: Option<Interruption>,
     is_scheduled: bool,
     secret_strs: &[&str],
 ) -> BackupPostExecOutcome {
     let mut transient_backoff_kind: Option<BackoffKind> = None;
-    let (status, exit_code, msg) = if sleep_interrupted {
-        (
-            RunStatus::Interrupted,
-            None,
-            tr(&interrupted_by_sleep_message()),
-        )
+    let (status, exit_code, msg) = if let Some(cause) = interruption {
+        (RunStatus::Interrupted, None, cause.summary())
     } else if is_scheduled
         && matches!(
             err,
             BackupRunError::Destination(DestinationError::Unreachable(_))
         )
     {
-        let localized = localized_backup_run_error(&err);
+        let localized = localized_backup_run_error(err);
         let msg = redact_secrets(&localized, secret_strs);
         transient_backoff_kind = Some(BackoffKind::Network);
         run.pending_reason = Some(PendingReason::DestinationUnreachable);
         (RunStatus::Pending, None, msg)
     } else {
-        let localized = localized_backup_run_error(&err);
+        let localized = localized_backup_run_error(err);
         let msg = redact_secrets(&localized, secret_strs);
         // Pre-start availability failures keep `exit_code = None` (transient);
         // other destination errors carry their restic exit code so permanent errors (Exit 12,
@@ -841,7 +846,7 @@ fn process_backup_error_result(
             BackupRunError::Destination(DestinationError::WrongPassword) => Some(12),
             BackupRunError::Destination(DestinationError::RepositoryMissing(_)) => Some(10),
             BackupRunError::Destination(DestinationError::CommandFailed { exit_code, .. }) => {
-                Some(exit_code)
+                Some(*exit_code)
             }
             _ => Some(1),
         };
@@ -884,7 +889,8 @@ fn run_post_backup_forget(
         Ok(retention) => {
             record_retention(&retention, run, combined_logs);
             if let Some(err) = &retention.error {
-                combined_logs.push(redact_secrets(&err.to_string(), secret_strs));
+                let msg = redact_secrets(&err.to_string(), secret_strs);
+                combined_logs.push(kestic_error_line(runtime.clock.now_utc(), &msg));
             }
             if retention.succeeded() {
                 *out.primary_forget_state = Some(false);
@@ -925,7 +931,8 @@ fn run_post_backup_forget(
             if backup_exit == 0 {
                 *out.summary = Some(tr(&ErrorKind::RetentionPending.message(None, false)));
             }
-            combined_logs.push(redact_secrets(&f_err.to_string(), secret_strs));
+            let msg = redact_secrets(&f_err.to_string(), secret_strs);
+            combined_logs.push(kestic_error_line(runtime.clock.now_utc(), &msg));
         }
     }
 }
@@ -939,20 +946,19 @@ pub(super) fn record_retention(
 ) {
     for res in retention.results() {
         run.commands.push(res.command_record.clone());
-        combined_logs.extend(res.log_lines.iter().cloned());
+        combined_logs.extend(res.timed_log_lines());
     }
 }
 
 fn finalize_backup_run_state(
     shared_worker: &Arc<Mutex<DaemonCore>>,
     ctx: &BackupClaimContext,
-    run: Run,
+    run: &Run,
     outcome: BackupPostExecOutcome,
     secret_strs: &[&str],
     logind_sleep_guard: Option<&mut LogindSleepInhibitor>,
-    handles: (Option<&Connection>, Option<&Arc<TrayHandle>>),
+    conn_opt: Option<&Connection>,
 ) {
-    let (conn_opt, tray_opt) = handles;
     let run_id = run.id.clone();
     let (state_dto, notif_settings) = {
         let mut guard = shared_worker.lock_unpoisoned();
@@ -1000,7 +1006,7 @@ fn finalize_backup_run_state(
             let _ = guard.store_backup_runtime_state(&ctx.backup.id, &rs);
         } else if (outcome.final_status == RunStatus::Error
             && outcome.exit_code.is_some()
-            && !run_blocks_schedule(&run, Transport::of(&ctx.dest.kind)))
+            && !run_blocks_schedule(run, Transport::of(&ctx.dest.kind)))
             || (outcome.final_status == RunStatus::Cancelled
                 && !guard.shutdown_flag.load(Ordering::SeqCst))
         {
@@ -1016,7 +1022,7 @@ fn finalize_backup_run_state(
         guard
             .run_unreadable_cache
             .insert(run_id.clone(), outcome.unreadable_items.clone());
-        if let Err(err) = guard.upsert_run_cached(&run, secret_strs) {
+        if let Err(err) = guard.upsert_run_cached(run, secret_strs) {
             eprintln!("kestic-daemon: failed to record finished run {run_id} in history: {err}");
         }
         if let Err(err) = guard
@@ -1028,11 +1034,7 @@ fn finalize_backup_run_state(
                 ctx.backup.id
             );
         }
-        let (state_dto, tray_state) = guard.build_state_and_tray();
-        if let Some(tray) = tray_opt {
-            tray.set_full_state(tray_state);
-        }
-        (state_dto, guard.config.notifications.clone())
+        (guard.push_tray_state(), guard.config.notifications.clone())
     };
 
     if let Some(inh) = logind_sleep_guard {
@@ -1041,7 +1043,7 @@ fn finalize_backup_run_state(
 
     match outcome.final_status {
         RunStatus::Error => {
-            let summary = i18n("%1: Backup failed").subs(&[&ctx.backup.name]);
+            let summary = i18n(kestic_i18n::messages::BACKUP_FAILED).subs(&[&ctx.backup.name]);
             let body = outcome
                 .raw_detail
                 .unwrap_or_else(|| localized_failure_summary(&ResticFailureKind::GenericFailure));
@@ -1070,7 +1072,7 @@ fn finalize_backup_run_state(
     }
 
     if let Some(conn) = conn_opt {
-        emit_run_updated(conn, &run);
+        emit_run_updated(conn, run);
         emit_status_changed(conn, &state_dto);
     }
 

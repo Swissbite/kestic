@@ -137,7 +137,7 @@ pub(crate) fn run_step(
     // Own process group: the time limit also reaches processes the backend started below restic.
     cmd.process_group(0);
     let _lease = crate::restic_gate::ResticBinaryGate::global().read_for(&spec.restic_binary);
-    let mut guard = ChildGuard::new(cmd.spawn()?);
+    let mut guard = ChildGuard::spawn(&mut cmd)?;
     let (stdout, stderr, pid) = {
         let mut started = guard.lock();
         (started.stdout.take(), started.stderr.take(), started.id())

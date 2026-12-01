@@ -10,6 +10,8 @@ import net.daester.kestic 1.0
 Kirigami.Dialog {
     id: dialog
     objectName: "removeDestinationDialog"
+    // The prompt removes or discards something: «Cancel» takes the focus.
+    readonly property bool cancelTakesFocus: true
     title: Texts.labelArgs("remove_from_kestic_question", [dialog.destName])
     standardButtons: Kirigami.Dialog.Cancel
     padding: Kirigami.Units.largeSpacing
@@ -22,7 +24,7 @@ Kirigami.Dialog {
     property bool busy: false
 
     customFooterActions: [
-        Kirigami.Action {
+        DialogAction {
             icon.name: "list-remove"
             text: i18n("Remove Destination")
             enabled: !dialog.busy
@@ -39,6 +41,7 @@ Kirigami.Dialog {
             }
         }
     ]
+    footer: DialogFooter { dialog: dialog }
 
     ColumnLayout {
         implicitWidth: Kirigami.Units.gridUnit * 22

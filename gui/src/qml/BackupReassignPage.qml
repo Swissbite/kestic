@@ -33,6 +33,20 @@ Kirigami.ScrollablePage {
         return false;
     }
 
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    header: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+    }
+
+    footer: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+        atBottom: true
+    }
+
     actions: [
         Kirigami.Action {
             id: switchDestinationAction
@@ -55,14 +69,14 @@ Kirigami.ScrollablePage {
         id: confirmReassignDialog
         objectName: "confirmReassignDialog"
         title: backupData
-            ? i18n("Back up '%1' to '%2'?", backupData.name, page.selectedDestName)
+            ? i18n("Back up ‘%1’ to ‘%2’?", backupData.name, page.selectedDestName)
             : i18n("Switch Destination?")
         subtitle: backupData
-            ? i18n("On '%1' the snapshots start fresh, so the next backup reads all files again. The old snapshots stay on '%2', and you can still restore them there.", page.selectedDestName, backupData.destinationName)
+            ? i18n("On ‘%1’ the snapshots start fresh, so the next backup reads all files again. The old snapshots stay on ‘%2’, and you can still restore them there.", page.selectedDestName, backupData.destinationName)
             : ""
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
-            Kirigami.Action {
+            DialogAction {
                 text: i18n("Switch Destination")
                 icon.name: "document-swap"
                 enabled: !page.switching
@@ -79,6 +93,7 @@ Kirigami.ScrollablePage {
                 }
             }
         ]
+        footer: DialogFooter { dialog: confirmReassignDialog }
     }
 
     ColumnLayout {

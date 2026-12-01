@@ -1,0 +1,269 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Unit tests of `status_texts` (kept in their own file, NFR-12 file size).
+
+use super::*;
+use kestic_core::model::*;
+use time::macros::datetime;
+
+fn sample_backup() -> Backup {
+    let dest = Destination::new(
+        "Vault",
+        DestinationKind::Local {
+            path: "/srv/vault".into(),
+        },
+    )
+    .expect("dest");
+    Backup::new("Documents", Source::folder("/home/u/docs"), dest.id).expect("backup")
+}
+
+/// A run of a deleted backup is titled as deleted, not with an internal ID (`dcde624u`).
+#[test]
+fn m3_acceptance_run_of_deleted_backup_is_titled_as_deleted() {
+    let clock = kestic_core::clock::FakeClock::new(datetime!(2026-11-19 12:00:00 UTC));
+    let run = Run::new_backup(&clock, &sample_backup()).expect("run");
+
+    assert_eq!(
+        format_run_kind_name(&run, None, "dcde624u"),
+        "Deleted backup"
+    );
+    assert_eq!(
+        format_run_kind_name(&run, Some("Documents"), "Vault"),
+        "Documents"
+    );
+}
+
+fn unreachable_destination() -> BackupAvailabilityDto {
+    BackupAvailabilityDto {
+        backup_id: "b1".to_string(),
+        source_available: true,
+        destination_available: false,
+        available: false,
+        blocked_reason: Some(BlockedReason::DestinationUnreachable),
+        source_status: None,
+    }
+}
+
+/// A manual-only backup with an unreachable destination never «waits» (it is never due); a
+/// scheduled one does.
+#[test]
+fn m3_acceptance_manual_backup_with_unreachable_destination_does_not_wait() {
+    let (manual, manual_icon, _) =
+        unavailable_status(&Schedule::ManualOnly, &unreachable_destination());
+    let (scheduled, _, _) = unavailable_status(
+        &Schedule::Daily {
+            hour: 12,
+            minute: 0,
+        },
+        &unreachable_destination(),
+    );
+
+    assert_eq!(manual, "Manual only · Destination unreachable");
+    assert_ne!(manual_icon, "chronometer");
+    assert_eq!(scheduled, "Waiting: destination unreachable");
+}
+
+/// A successful maintenance run is shown as completed, not as «Backed up», because it backs
+/// nothing up.
+#[test]
+fn m3_acceptance_successful_maintenance_is_completed_not_backed_up() {
+    let clock = kestic_core::clock::FakeClock::new(datetime!(2026-11-19 12:00:00 UTC));
+    let maint = Run::new_maintenance(&clock, sample_backup().destination_id).expect("run");
+    let backup = Run::new_backup(&clock, &sample_backup()).expect("run");
+
+    assert_eq!(format_run_status(&maint.kind, RunStatus::Ok).0, "Completed");
+    assert_eq!(
+        format_run_status(&backup.kind, RunStatus::Ok).0,
+        "Backed up"
+    );
+}
+
+/// A summary of `backup` that is overdue after 3 missed slots, last successful at
+/// `last_success`, with `last_run` as its newest run.
+fn overdue_summary(
+    backup: &Backup,
+    last_run: Option<&Run>,
+    last_success: Option<OffsetDateTime>,
+) -> BackupSummaryDto {
+    serde_json::from_value(serde_json::json!({
+        "backup": backup,
+        "revision": "r",
+        "destination_name": "Vault",
+        "last_run": last_run,
+        "active_run": null,
+        "availability": {
+            "backup_id": backup.id.as_str(),
+            "source_available": true,
+            "destination_available": true,
+            "available": true,
+            "blocked_reason": null,
+        },
+        "has_error": last_run.is_some_and(|r| r.status == RunStatus::Error),
+        "error_kind": null,
+        "is_overdue": true,
+        "missed_slots_count": 3,
+        "last_success_at_unix": last_success.map(OffsetDateTime::unix_timestamp),
+        "error_action": null,
+        "unreadable_files": [],
+    }))
+    .expect("summary")
+}
+
+const NOW: OffsetDateTime = datetime!(2026-12-01 13:00:00 UTC);
+
+/// AC-M6-42-2 (a): the overdue card names the last success 3 days ago.
+#[test]
+fn ac_m6_42_2_a_overdue_card_names_last_success() {
+    let summary = overdue_summary(&sample_backup(), None, Some(NOW - time::Duration::days(3)));
+    let (text, icon, _) = format_backup_status(&summary, None, NOW, 7);
+    assert_eq!(text, "Overdue (3 missed) · Last successful: 3 days ago");
+    assert_eq!(icon, "alarm-symbolic");
+}
+
+/// AC-M6-42-2 (b): without a successful run the overdue card says so.
+#[test]
+fn ac_m6_42_2_b_overdue_card_without_success() {
+    let summary = overdue_summary(&sample_backup(), None, None);
+    let (text, _, _) = format_backup_status(&summary, None, NOW, 7);
+    assert_eq!(text, "Overdue (3 missed) · Never backed up successfully");
+}
+
+/// AC-M6-42-2: a card that failed keeps its «Failed» line also when overdue, as the error comes
+/// first.
+#[test]
+fn ac_m6_42_2_failed_overdue_card_keeps_the_failed_line() {
+    let backup = sample_backup();
+    let clock = kestic_core::clock::FakeClock::new(NOW - time::Duration::days(1));
+    let mut failed = Run::new_backup(&clock, &backup).expect("run");
+    failed.status = RunStatus::Error;
+    let summary = overdue_summary(&backup, Some(&failed), Some(NOW - time::Duration::days(3)));
+    let (text, icon, _) = format_backup_status(&summary, None, NOW, 7);
+    assert!(text.starts_with("Failed: "), "{text}");
+    assert_eq!(icon, "state-error");
+}
+
+/// A manual-only `backup` whose newest run succeeded `days_ago` days before [`NOW`].
+fn manual_only_summary(days_ago: i64) -> BackupSummaryDto {
+    let mut backup = sample_backup();
+    backup.schedule = Schedule::ManualOnly;
+    let finished = NOW - time::Duration::days(days_ago);
+    let clock = kestic_core::clock::FakeClock::new(finished - time::Duration::minutes(1));
+    let mut run = Run::new_backup(&clock, &backup).expect("run");
+    run.status = RunStatus::Ok;
+    run.finished_at = Some(finished);
+    let mut summary = overdue_summary(&backup, Some(&run), Some(finished));
+    summary.is_overdue = false;
+    summary.missed_slots_count = 0;
+    summary
+}
+
+/// AC-M6-43-2 (a): a manual-only backup last backed up 10 days ago reads «Not backed up for 10
+/// days», neutral, once the threshold of 7 days has passed; below it the card keeps its line.
+#[test]
+fn ac_m6_43_2_manual_only_hint_after_threshold() {
+    let (text, icon, color) = format_backup_status(&manual_only_summary(10), None, NOW, 7);
+    assert_eq!(text, "Not backed up for 10 days", "(a) text");
+    assert_eq!(icon, "state-information", "(a) neutral icon");
+    assert_eq!(color, "text", "(a) neutral colour, not negative");
+    let (one_day, _, _) = format_backup_status(&manual_only_summary(1), None, NOW, 1);
+    assert_eq!(one_day, "Not backed up for 1 day", "(a) singular");
+    let (recent, _, _) = format_backup_status(&manual_only_summary(6), None, NOW, 7);
+    assert_eq!(
+        recent, "Backed up · 6 days ago",
+        "below the threshold the card keeps its line"
+    );
+}
+
+/// AC-M6-43-5 (c): the card uses the configured threshold: 3 days hint after 3 days.
+#[test]
+fn ac_m6_43_5_card_uses_threshold() {
+    let (text, _, _) = format_backup_status(&manual_only_summary(3), None, NOW, 3);
+    assert_eq!(text, "Not backed up for 3 days", "(c) threshold 3");
+    let (text, _, _) = format_backup_status(&manual_only_summary(3), None, NOW, 7);
+    assert_eq!(text, "Backed up · 3 days ago", "(c) threshold 7");
+}
+
+/// AC-M6-43-3 (b): the summary of «Back Up All Now» names each skipped backup with its reason
+/// and the action that fixes it.
+#[test]
+fn ac_m6_43_3_start_all_summary_names_reason_and_fix() {
+    use kestic_daemon::dbus_api::{SkippedBackupDto, StartAllResultDto};
+    use kestic_i18n::codes::SkipReason;
+    let res = StartAllResultDto {
+        started_run_ids: Vec::new(),
+        skipped: vec![
+            SkippedBackupDto {
+                backup_id: "b1".to_string(),
+                backup_name: "Photos".to_string(),
+                reason: SkipReason::SourceUnavailable,
+                error_kind: None,
+                error_detail: None,
+            },
+            SkippedBackupDto {
+                backup_id: "b2".to_string(),
+                backup_name: "Mail".to_string(),
+                reason: SkipReason::Error,
+                error_kind: Some(ErrorKind::SecretStoreLocked),
+                error_detail: None,
+            },
+        ],
+        queued_backup_ids: Vec::new(),
+    };
+    let text = localized_start_all_summary(&res).expect("summary");
+    assert!(
+        text.contains("Photos (Source unavailable; connect the source)"),
+        "source unavailable: reason and fix: {text}"
+    );
+    assert!(
+        text.contains("; choose ‘Unlock…’)"),
+        "password store locked: fix: {text}"
+    );
+}
+
+/// A summary whose newest run finished with a warning and left `unreadable` files out.
+fn warning_summary(unreadable: &[&str]) -> BackupSummaryDto {
+    let backup = sample_backup();
+    let clock = kestic_core::clock::FakeClock::new(NOW - time::Duration::minutes(5));
+    let mut run = Run::new_backup(&clock, &backup).expect("run");
+    run.status = RunStatus::Warning;
+    let mut summary = overdue_summary(&backup, Some(&run), Some(NOW - time::Duration::days(1)));
+    summary.is_overdue = false;
+    summary.missed_slots_count = 0;
+    summary.unreadable_files = unreadable.iter().map(ToString::to_string).collect();
+    summary
+}
+
+/// AC-M6-45-1 (a): the card says what is missing from the snapshot, with the number and the
+/// plural, not «Snapshot incomplete» or «n files unreadable».
+#[test]
+fn ac_m6_45_1_a_warning_card_names_what_kestic_could_not_read() {
+    let (one, icon, _) = format_backup_status(&warning_summary(&["/a"]), None, NOW, 7);
+    assert_eq!(
+        one, "Backed up – except 1 file that Kestic could not read.",
+        "(a) singular"
+    );
+    assert_eq!(icon, "state-warning", "(a) icon");
+    let (two, _, _) = format_backup_status(&warning_summary(&["/a", "/b"]), None, NOW, 7);
+    assert_eq!(
+        two, "Backed up – except 2 files that Kestic could not read.",
+        "(a) plural"
+    );
+}
+
+/// AC-M6-45-1 (a): the run detail uses the same sentence; without a list of files the generic
+/// message of the error kind carries the same wording.
+#[test]
+fn ac_m6_45_1_a_run_detail_uses_the_same_sentence() {
+    assert_eq!(
+        unreadable_files_text(3),
+        "Backed up – except 3 files that Kestic could not read.",
+        "(a) run detail text"
+    );
+    let generic = tr(&kestic_i18n::codes::ErrorKind::IncompleteSnapshot.message(Some(3), true));
+    assert_eq!(
+        generic, "Backed up – except some files that Kestic could not read.",
+        "(a) message without a list"
+    );
+    assert!(!generic.contains("Snapshot incomplete"), "(a) old wording");
+}

@@ -3,7 +3,8 @@
 
 mod common;
 
-use common::load_config;
+use common::revision::UpdateNow;
+
 use common::m3::{
     M3Daemon, M3DaemonOpts, ResticWrapper, assert_dbus_error_name, connect_local_repo,
     connect_rest_repo, spawn_m3_daemon,
@@ -23,15 +24,19 @@ use kestic_daemon::dbus_api::{
     KESTIC_BUS_NAME, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, KesticClient,
 };
 use kestic_i18n::codes::BlockedReason;
+use kestic_test_support::bus::test_bus_name;
+use kestic_test_support::config::load_config;
+use kestic_test_support::process::KillOnDrop;
 use kestic_test_support::tools::{
     RestServerGuard, assert_has_flag_pair, find_lock_file, install_args_spy, install_marker_spy,
 };
+use kestic_test_support::wait::{wait_for_value, wait_until_within};
 use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{ChildStdin, Command, Stdio};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -81,12 +86,14 @@ fn update_backup_explicit(
     backup: &Backup,
 ) -> Result<(), zbus::Error> {
     let json = backup_to_explicit_json(backup);
+    let revision = common::revision::backup_revision(client, backup);
     let conn = client.connection().clone();
     let bus = bus_name.to_string();
     block_on(async move {
         let proxy =
             zbus::Proxy::new(&conn, bus.as_str(), KESTIC_OBJECT_PATH, KESTIC_INTERFACE_V1).await?;
-        proxy.call("UpdateBackup", &(json,)).await
+        let _new_revision: String = proxy.call("UpdateBackup", &(json, revision)).await?;
+        Ok(())
     })
 }
 
@@ -94,7 +101,7 @@ fn spawn_daemon_on_bus(
     root: &Path,
     sub_dir: &Path,
     bus_name: &str,
-    restic_path: PathBuf,
+    restic_path: &Path,
     mount_inspector: Option<Arc<dyn kestic_core::mount::MountInspector>>,
     assume_sni_available: bool,
 ) -> M3Daemon {
@@ -105,7 +112,7 @@ fn spawn_daemon_on_bus(
         M3DaemonOpts {
             mount_inspector,
             assume_sni_available,
-            ..M3DaemonOpts::on_request(&sub, bus_name, &restic_path)
+            ..M3DaemonOpts::on_request(&sub, bus_name, restic_path)
         },
     )
 }
@@ -137,15 +144,17 @@ fn wait_for_run_finished(signals: &KesticSignalCollector, run_id: &str, timeout:
         .expect("finished RunUpdated signal")
 }
 
+/// A `restic backup --stdin` holding a non-exclusive lock; its stdin closes before the process
+/// is killed (fields drop in declaration order).
 struct NonExclusiveLockHolder {
-    child: Child,
     stdin: Option<ChildStdin>,
+    child: KillOnDrop,
 }
 
 impl NonExclusiveLockHolder {
     fn start(restic_bin: &Path, repo_dir: &Path, password: &str) -> Self {
         let cache_dir = repo_dir.parent().unwrap_or(repo_dir).join("restic-cache");
-        let mut child = Command::new(restic_bin)
+        let child = Command::new(restic_bin)
             .args([
                 "-r",
                 &repo_dir.to_string_lossy(),
@@ -161,6 +170,7 @@ impl NonExclusiveLockHolder {
             .stderr(Stdio::null())
             .spawn()
             .expect("spawn restic backup --stdin");
+        let mut child = KillOnDrop::new(child);
 
         let mut stdin = child.stdin.take().expect("piped stdin");
         stdin
@@ -169,27 +179,22 @@ impl NonExclusiveLockHolder {
         stdin.flush().expect("flush stdin");
 
         let locks_dir = repo_dir.join("locks");
-        let deadline = Instant::now() + Duration::from_secs(10);
-        loop {
-            if find_lock_file(&locks_dir).is_some() {
-                // Give restic a brief moment to finish flushing the lock file.
-                thread::sleep(Duration::from_millis(30));
-                break;
-            }
-            if let Some(status) = child.try_wait().expect("try_wait lock holder") {
-                panic!("restic backup --stdin exited prematurely with {status}");
-            }
-            assert!(
-                Instant::now() < deadline,
-                "timed out waiting for non-exclusive lock in {}",
-                locks_dir.display()
-            );
-            thread::sleep(Duration::from_millis(10));
-        }
+        wait_until_within(
+            Duration::from_secs(10),
+            &format!("non-exclusive lock in {}", locks_dir.display()),
+            || {
+                if let Some(status) = child.try_wait().expect("try_wait lock holder") {
+                    panic!("restic backup --stdin exited prematurely with {status}");
+                }
+                find_lock_file(&locks_dir).is_some()
+            },
+        );
+        // Gives restic a brief moment to finish flushing the lock file.
+        thread::sleep(Duration::from_millis(30));
 
         Self {
-            child,
             stdin: Some(stdin),
+            child,
         }
     }
 
@@ -199,24 +204,11 @@ impl NonExclusiveLockHolder {
         assert!(status.success(), "lock holder exited with {status}");
 
         let locks_dir = repo_dir.join("locks");
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while find_lock_file(&locks_dir).is_some() {
-            assert!(
-                Instant::now() < deadline,
-                "lock file remained after lock holder exited"
-            );
-            thread::sleep(Duration::from_millis(10));
-        }
-    }
-}
-
-impl Drop for NonExclusiveLockHolder {
-    fn drop(&mut self) {
-        drop(self.stdin.take());
-        if let Ok(None) = self.child.try_wait() {
-            let _ = self.child.kill();
-            let _ = self.child.wait();
-        }
+        wait_until_within(
+            Duration::from_secs(5),
+            "the lock file to go after the lock holder exited",
+            || find_lock_file(&locks_dir).is_none(),
+        );
     }
 }
 
@@ -246,8 +238,7 @@ fn ac_m2_02_5_and_02_6_update_backup_validates_writes_config_and_regenerates_exc
         "KESTIC_M2_S02_EXCLUDES",
         |root| {
             let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
-            let daemon =
-                spawn_daemon_on_bus(root, root, KESTIC_BUS_NAME, restic_bin.clone(), None, true);
+            let daemon = spawn_daemon_on_bus(root, root, KESTIC_BUS_NAME, &restic_bin, None, true);
             let client = &daemon.client;
 
             let cfg_path = root.join("cfg").join("kestic").join("config.toml");
@@ -263,15 +254,13 @@ fn ac_m2_02_5_and_02_6_update_backup_validates_writes_config_and_regenerates_exc
 
             let dest = Destination::new(
                 "Local Excludes Repo",
-                DestinationKind::Local {
-                    path: repo_dir.clone(),
-                },
+                DestinationKind::Local { path: repo_dir },
             )
             .expect("dest");
             connect_local_repo(client, &restic_bin, &dest);
 
-            let mut backup = Backup::new("Docs", Source::folder(&src_dir), dest.id.clone())
-                .expect("valid backup");
+            let mut backup =
+                Backup::new("Docs", Source::folder(&src_dir), dest.id).expect("valid backup");
             backup.excludes = ExcludeRules::from_text("*.log");
             let backup_id_str = client.add_backup(&backup).expect("AddBackup");
             let backup_id = kestic_core::model::BackupId::parse(&backup_id_str).expect("backup id");
@@ -283,7 +272,7 @@ fn ac_m2_02_5_and_02_6_update_backup_validates_writes_config_and_regenerates_exc
             );
 
             // AC-M2-02-5: Valid UpdateBackup writes config.toml and regenerates `<state>/excludes/<backup-id>.txt`.
-            let mut updated = backup.clone();
+            let mut updated = backup;
             updated.excludes = ExcludeRules {
                 folders: vec![
                     home_sub_excl.to_string_lossy().into_owned(),
@@ -295,9 +284,10 @@ fn ac_m2_02_5_and_02_6_update_backup_validates_writes_config_and_regenerates_exc
                 exclude_larger_than: Some("250M".to_string()),
                 ignore_case: false,
                 exclude_if_present: vec![".nobackup".to_string()],
+                ..ExcludeRules::default()
             };
             client
-                .update_backup(&updated)
+                .update_backup_now(&updated)
                 .expect("UpdateBackup valid excludes");
 
             let persisted = load_config(&cfg_path).expect("reload config.toml");
@@ -356,7 +346,7 @@ fn ac_m2_02_5_and_02_6_update_backup_validates_writes_config_and_regenerates_exc
             let mut invalid_size = updated.clone();
             invalid_size.excludes.exclude_larger_than = Some("0M".to_string());
             let err1 = client
-                .update_backup(&invalid_size)
+                .update_backup_now(&invalid_size)
                 .expect_err("zero exclude_larger_than must fail");
             assert_dbus_error_name(&err1, "net.daester.Kestic.Error.InvalidInput");
             assert_eq!(fs::read(&cfg_path).expect("cfg unchanged"), cfg_before);
@@ -365,7 +355,7 @@ fn ac_m2_02_5_and_02_6_update_backup_validates_writes_config_and_regenerates_exc
             let mut invalid_marker = updated.clone();
             invalid_marker.excludes.exclude_if_present = vec!["   ".to_string()];
             let err2 = client
-                .update_backup(&invalid_marker)
+                .update_backup_now(&invalid_marker)
                 .expect_err("blank exclude_if_present must fail");
             assert_dbus_error_name(&err2, "net.daester.Kestic.Error.InvalidInput");
             assert_eq!(fs::read(&cfg_path).expect("cfg unchanged"), cfg_before);
@@ -374,7 +364,7 @@ fn ac_m2_02_5_and_02_6_update_backup_validates_writes_config_and_regenerates_exc
             let mut invalid_newline_folder = updated;
             invalid_newline_folder.excludes.folders = vec!["bad\nfolder".to_string()];
             let err3 = client
-                .update_backup(&invalid_newline_folder)
+                .update_backup_now(&invalid_newline_folder)
                 .expect_err("newline in folder rule must fail");
             assert_dbus_error_name(&err3, "net.daester.Kestic.Error.InvalidInput");
             assert_eq!(fs::read(&cfg_path).expect("cfg unchanged"), cfg_before);
@@ -390,20 +380,16 @@ fn verify_dry_run_with_excludes(client: &KesticClient, backup_id: &str, label: &
     let preview_id = client
         .start_backup_dry_run(backup_id, None)
         .expect("StartBackupDryRun");
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let status = loop {
-        let st = client
-            .get_backup_dry_run_status(&preview_id)
-            .expect("GetBackupDryRunStatus");
-        if st.state != "running" {
-            break st;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "[{label}] timed out waiting for dry-run"
-        );
-        thread::sleep(Duration::from_millis(25));
-    };
+    let status = wait_for_value(
+        Duration::from_secs(20),
+        &format!("[{label}] dry-run"),
+        || {
+            client
+                .get_backup_dry_run_status(&preview_id)
+                .expect("GetBackupDryRunStatus")
+        },
+        |st| st.state != "running",
+    );
     assert_eq!(status.state, "done", "[{label}] dry-run failed: {status:?}");
     let res = status.result.expect("dry-run result");
     assert!(!res.cancelled, "[{label}]");
@@ -430,17 +416,16 @@ fn verify_dry_run_with_excludes(client: &KesticClient, backup_id: &str, label: &
     let draft_preview_id = client
         .start_backup_dry_run(backup_id, Some(&draft_excludes))
         .expect("StartBackupDryRun with draft excludes");
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let draft_status = loop {
-        let st = client
-            .get_backup_dry_run_status(&draft_preview_id)
-            .expect("GetBackupDryRunStatus draft");
-        if st.state != "running" {
-            break st;
-        }
-        assert!(Instant::now() < deadline);
-        thread::sleep(Duration::from_millis(25));
-    };
+    let draft_status = wait_for_value(
+        Duration::from_secs(20),
+        &format!("[{label}] draft dry-run"),
+        || {
+            client
+                .get_backup_dry_run_status(&draft_preview_id)
+                .expect("GetBackupDryRunStatus draft")
+        },
+        |st| st.state != "running",
+    );
     assert_eq!(draft_status.state, "done", "[{label}] {draft_status:?}");
     let draft_res = draft_status.result.expect("draft dry-run result");
     assert_eq!(draft_res.total_files, 1, "[{label}] {draft_res:?}");
@@ -476,20 +461,16 @@ fn verify_stopped_rest_server_preflight(
     let fail_preview_id = client
         .start_backup_dry_run(backup_id, None)
         .expect("StartBackupDryRun against stopped server");
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let fail_status = loop {
-        let st = client
-            .get_backup_dry_run_status(&fail_preview_id)
-            .expect("GetBackupDryRunStatus stopped");
-        if st.state != "running" {
-            break st;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "[{label}] stopped rest-server preflight exceeded 15s"
-        );
-        thread::sleep(Duration::from_millis(25));
-    };
+    let fail_status = wait_for_value(
+        Duration::from_secs(15),
+        &format!("[{label}] stopped rest-server preflight within 15s"),
+        || {
+            client
+                .get_backup_dry_run_status(&fail_preview_id)
+                .expect("GetBackupDryRunStatus stopped")
+        },
+        |st| st.state != "running",
+    );
     let elapsed = start.elapsed();
     assert!(
         elapsed <= Duration::from_secs(15),
@@ -521,11 +502,8 @@ fn run_dry_run_and_stopped_server_case(root: &Path, label: &str, restic_bin: &Pa
     fs::write(src_dir.join("skip.tmp"), b"should be excluded\n").expect("write tmp");
 
     let mut server = RestServerGuard::start_with_auth(&rest_data);
-    let bus_name = format!(
-        "net.daester.Kestic.M2DryRun_{}",
-        label.replace(['.', '-'], "_")
-    );
-    let daemon = spawn_daemon_on_bus(root, &sub, &bus_name, restic_bin.to_path_buf(), None, true);
+    let bus_name = test_bus_name("M2DryRun_", label);
+    let daemon = spawn_daemon_on_bus(root, &sub, &bus_name, restic_bin, None, true);
     let client = &daemon.client;
 
     let dest = Destination::new(
@@ -541,7 +519,7 @@ fn run_dry_run_and_stopped_server_case(root: &Path, label: &str, restic_bin: &Pa
     let mut backup = Backup::new(
         format!("DryRun Docs ({label})"),
         Source::folder(&src_dir),
-        dest.id.clone(),
+        dest.id,
     )
     .expect("backup");
     backup.excludes = ExcludeRules::from_text("*.tmp");
@@ -591,20 +569,16 @@ fn verify_retention_preview_under_lock(
     let preview_id = client
         .start_retention_preview(backup_id, &candidate_policy)
         .expect("StartRetentionPreview");
-    let deadline = Instant::now() + Duration::from_secs(15);
-    let dto = loop {
-        let st = client
-            .get_retention_preview_status(&preview_id)
-            .expect("GetRetentionPreviewStatus");
-        if st.state != "running" {
-            break st;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "[{label}] retention preview timed out"
-        );
-        thread::sleep(Duration::from_millis(25));
-    };
+    let dto = wait_for_value(
+        Duration::from_secs(15),
+        &format!("[{label}] retention preview"),
+        || {
+            client
+                .get_retention_preview_status(&preview_id)
+                .expect("GetRetentionPreviewStatus")
+        },
+        |st| st.state != "running",
+    );
     assert_eq!(dto.state, "done", "[{label}] {dto:?}");
     let preview = dto.result.expect("retention preview result");
     assert_eq!(preview.keep_count, 1, "[{label}] {preview:?}");
@@ -684,11 +658,8 @@ fn run_retention_preview_and_update_case(root: &Path, label: &str, restic_bin: &
     fs::create_dir_all(&src_dir).expect("mkdir src");
     fs::write(src_dir.join("file1.txt"), b"snapshot 1\n").expect("write file1");
 
-    let bus_name = format!(
-        "net.daester.Kestic.M2Retention_{}",
-        label.replace(['.', '-'], "_")
-    );
-    let daemon = spawn_daemon_on_bus(root, &sub, &bus_name, restic_bin.to_path_buf(), None, true);
+    let bus_name = test_bus_name("M2Retention_", label);
+    let daemon = spawn_daemon_on_bus(root, &sub, &bus_name, restic_bin, None, true);
     let client = &daemon.client;
     let signals = KesticSignalCollector::start(&bus_name, KESTIC_OBJECT_PATH, KESTIC_INTERFACE_V1);
 
@@ -702,7 +673,7 @@ fn run_retention_preview_and_update_case(root: &Path, label: &str, restic_bin: &
     let mut backup = Backup::new(
         format!("Retention Docs ({label})"),
         Source::folder(&src_dir),
-        dest.id.clone(),
+        dest.id,
     )
     .expect("backup");
     backup.retention = RetentionPolicy::standard();
@@ -763,12 +734,8 @@ fn ac_m2_07_1_backup_exit_0_runs_automatic_forget_and_prunes_dual_restic() {
                 fs::create_dir_all(&repo_dir).expect("mkdir repo");
                 fs::create_dir_all(&src_dir).expect("mkdir src");
 
-                let bus_name = format!(
-                    "net.daester.Kestic.M2ForgetOk_{}",
-                    label.replace(['.', '-'], "_")
-                );
-                let daemon =
-                    spawn_daemon_on_bus(root, &sub, &bus_name, restic_bin.clone(), None, true);
+                let bus_name = test_bus_name("M2ForgetOk_", label);
+                let daemon = spawn_daemon_on_bus(root, &sub, &bus_name, &restic_bin, None, true);
                 let client = &daemon.client;
                 let signals = KesticSignalCollector::start(
                     &bus_name,
@@ -778,9 +745,7 @@ fn ac_m2_07_1_backup_exit_0_runs_automatic_forget_and_prunes_dual_restic() {
 
                 let dest = Destination::new(
                     format!("Forget Ok Repo ({label})"),
-                    DestinationKind::Local {
-                        path: repo_dir.clone(),
-                    },
+                    DestinationKind::Local { path: repo_dir },
                 )
                 .expect("dest");
                 connect_local_repo(client, &restic_bin, &dest);
@@ -788,7 +753,7 @@ fn ac_m2_07_1_backup_exit_0_runs_automatic_forget_and_prunes_dual_restic() {
                 let mut backup = Backup::new(
                     format!("Pruned Docs ({label})"),
                     Source::folder(&src_dir),
-                    dest.id.clone(),
+                    dest.id,
                 )
                 .expect("backup");
                 backup.retention = RetentionPolicy {
@@ -1032,11 +997,8 @@ fn run_exit_3_case(
     fs::create_dir_all(&src_dir).expect("mkdir src");
     fs::write(src_dir.join("readable.txt"), b"readable content\n").expect("write readable");
 
-    let bus_name = format!(
-        "net.daester.Kestic.M2Exit3_{}",
-        label.replace(['.', '-'], "_")
-    );
-    let daemon = spawn_daemon_on_bus(root, &sub, &bus_name, restic_bin.to_path_buf(), None, true);
+    let bus_name = test_bus_name("M2Exit3_", label);
+    let daemon = spawn_daemon_on_bus(root, &sub, &bus_name, restic_bin, None, true);
     let client = &daemon.client;
     let signals = KesticSignalCollector::start(&bus_name, KESTIC_OBJECT_PATH, KESTIC_INTERFACE_V1);
 
@@ -1050,7 +1012,7 @@ fn run_exit_3_case(
     let mut backup = Backup::new(
         format!("Exit3 Docs ({label})"),
         Source::folder(&src_dir),
-        dest.id.clone(),
+        dest.id,
     )
     .expect("backup");
     backup.retention = RetentionPolicy {
@@ -1279,11 +1241,8 @@ fn run_lock11_case(root: &Path, label: &str, restic_bin: &Path) {
     fs::create_dir_all(&src_dir).expect("mkdir src");
     fs::write(src_dir.join("one.txt"), b"first\n").expect("write one");
 
-    let bus_name = format!(
-        "net.daester.Kestic.M2Lock11_{}",
-        label.replace(['.', '-'], "_")
-    );
-    let daemon = spawn_daemon_on_bus(root, &sub, &bus_name, restic_bin.to_path_buf(), None, true);
+    let bus_name = test_bus_name("M2Lock11_", label);
+    let daemon = spawn_daemon_on_bus(root, &sub, &bus_name, restic_bin, None, true);
     let client = &daemon.client;
     let signals = KesticSignalCollector::start(&bus_name, KESTIC_OBJECT_PATH, KESTIC_INTERFACE_V1);
 
@@ -1298,7 +1257,7 @@ fn run_lock11_case(root: &Path, label: &str, restic_bin: &Path) {
     let mut backup = Backup::new(
         format!("Lock11 Docs ({label})"),
         Source::folder(&src_dir),
-        dest.id.clone(),
+        dest.id,
     )
     .expect("backup");
     backup.retention = RetentionPolicy {
@@ -1359,13 +1318,9 @@ fn ac_m2_07_5_backup_exit_1_does_not_run_forget_and_ends_error_dual_restic() {
                 fs::create_dir_all(&src_dir).expect("mkdir src");
                 fs::write(src_dir.join("data.txt"), b"hello\n").expect("write data");
 
-                let bus_name = format!(
-                    "net.daester.Kestic.M2Exit1_{}",
-                    label.replace(['.', '-'], "_")
-                );
+                let bus_name = test_bus_name("M2Exit1_", label);
                 let wrapper = ResticWrapper::create(&sub.join("wrapper"), &restic_bin);
-                let daemon =
-                    spawn_daemon_on_bus(root, &sub, &bus_name, wrapper.path.clone(), None, true);
+                let daemon = spawn_daemon_on_bus(root, &sub, &bus_name, &wrapper.path, None, true);
                 let client = &daemon.client;
                 let signals = KesticSignalCollector::start(
                     &bus_name,
@@ -1375,9 +1330,7 @@ fn ac_m2_07_5_backup_exit_1_does_not_run_forget_and_ends_error_dual_restic() {
 
                 let dest = Destination::new(
                     format!("Exit1 Repo ({label})"),
-                    DestinationKind::Local {
-                        path: repo_dir.clone(),
-                    },
+                    DestinationKind::Local { path: repo_dir },
                 )
                 .expect("dest");
                 connect_local_repo(client, &restic_bin, &dest);
@@ -1385,7 +1338,7 @@ fn ac_m2_07_5_backup_exit_1_does_not_run_forget_and_ends_error_dual_restic() {
                 let mut backup = Backup::new(
                     format!("Exit1 Docs ({label})"),
                     Source::folder(&src_dir),
-                    dest.id.clone(),
+                    dest.id,
                 )
                 .expect("backup");
                 backup.retention = RetentionPolicy {
@@ -1677,7 +1630,7 @@ fn ac_m2_09_1_and_09_2_drive_source_availability_and_manual_run_blocked() {
                 root,
                 root,
                 KESTIC_BUS_NAME,
-                real_restic.clone(),
+                &real_restic,
                 Some(fake_inspector.clone()),
                 false,
             );
@@ -1709,8 +1662,7 @@ fn ac_m2_09_1_and_09_2_drive_source_availability_and_manual_run_blocked() {
             );
             assert_eq!(detected.drive_label.as_deref(), Some("MyUSB"));
 
-            let backup =
-                Backup::new("USB Photos", detected, dest.id.clone()).expect("drive backup");
+            let backup = Backup::new("USB Photos", detected, dest.id).expect("drive backup");
             let backup_id = client.add_backup(&backup).expect("AddBackup");
 
             // Install restic spy AFTER the destination setup so any blocked StartBackup guarantees 0 restic invocations.

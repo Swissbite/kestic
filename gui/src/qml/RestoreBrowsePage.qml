@@ -22,6 +22,9 @@ Kirigami.ScrollablePage {
     property string startDir: "/"
     // Date and time of the snapshot, shown in the breadcrumb.
     property string snapshotTitle: ""
+    // Size and host of the snapshot, and its tags (expert mode), for the header.
+    property string snapshotSummary: ""
+    property string snapshotTags: ""
     // An entry of `startDir` to show selected once it is listed (a search hit).
     property string focusPath: ""
     // Whether `focusPath` is a folder.
@@ -57,7 +60,7 @@ Kirigami.ScrollablePage {
         font.family: Kirigami.Theme.defaultFont.family
         font.pointSize: Kirigami.Theme.defaultFont.pointSize
         font.bold: true
-        text: i18n("Size")
+        text: Texts.label("size")
     }
     TextMetrics {
         id: modifiedHeadingMetrics
@@ -72,8 +75,36 @@ Kirigami.ScrollablePage {
     // Lists `dir`; the filter starts empty in every folder, the selection stays.
     function openDir(dir) {
         filterField.resetFilter();
+        page.appliedFilter = "";
+        page.settingRow = true;
         browseListView.currentIndex = -1;
+        page.settingRow = false;
         snapshotBrowseModel.open(destinationId, snapshotId, dir);
+    }
+
+    // The filter the list shows; opening a folder clears it.
+    property string appliedFilter: ""
+
+    // The page sets the current row itself; a key that moves it (or a click on a row) means the
+    // user moved on, so the hit is no longer looked for.
+    property bool settingRow: false
+    Connections {
+        target: browseListView
+        function onCurrentIndexChanged() {
+            if (browseListView.userMove && !page.settingRow) page.dropFocusPath();
+        }
+    }
+
+    // Opens the folder `dir` the user chose; the search hit is no longer looked for.
+    function goToDir(dir) {
+        page.dropFocusPath();
+        openDir(dir);
+    }
+
+    // Stops looking for the search hit (the user moved on).
+    function dropFocusPath() {
+        page.focusPath = "";
+        page.focusPages = 0;
     }
 
     // Opens the folder at `row`, or marks the file there.
@@ -81,7 +112,7 @@ Kirigami.ScrollablePage {
         var path = snapshotBrowseModel.data(snapshotBrowseModel.index(row, 0), 0);
         var isDir = snapshotBrowseModel.data(snapshotBrowseModel.index(row, 0), 2);
         if (isDir) {
-            openDir(path);
+            goToDir(path);
         } else {
             snapshotBrowseModel.toggleSelected(row);
         }
@@ -126,14 +157,41 @@ Kirigami.ScrollablePage {
                 if (snapshotBrowseModel.top_dir === page.startDir) snapshotBrowseModel.top_dir = "/";
                 page.openDir("/");
             } else if (page.focusPath !== "") {
-                var row = snapshotBrowseModel.rowOfPath(page.focusPath);
-                page.focusPath = "";
-                if (row >= 0) {
-                    browseListView.currentIndex = row;
-                    browseListView.positionViewAtIndex(row, ListView.Center);
-                }
+                page.focusPages = 0;
+                page.focusOnPath();
             }
         }
+        // A page asked for to find the entry to focus has arrived; the list takes in the new rows
+        // first, so the row it is told to show is the hit.
+        function onRowsInserted() {
+            if (page.focusPath !== "" && page.focusPages > 0) Qt.callLater(page.focusOnPath);
+        }
+    }
+
+    // Further pages the page loads at most to find the entry to focus.
+    readonly property int maxFocusPages: 10
+    property int focusPages: 0
+
+    // Makes the entry at `focusPath` the current row once it is loaded, loading further pages
+    // (at most `maxFocusPages`) until it is; gives up when the folder does not list it.
+    function focusOnPath() {
+        if (page.focusPath === "" || snapshotBrowseModel.dir !== page.startDir) return;
+        var row = snapshotBrowseModel.rowOfPath(page.focusPath);
+        if (row < 0) {
+            var root = snapshotBrowseModel.index(-1, 0);
+            if (page.focusPages < page.maxFocusPages && snapshotBrowseModel.canFetchMore(root)) {
+                page.focusPages += 1;
+                snapshotBrowseModel.fetchMore(root);
+                return;
+            }
+            page.focusPath = "";
+            return;
+        }
+        page.focusPath = "";
+        page.settingRow = true;
+        browseListView.currentIndex = row;
+        page.settingRow = false;
+        browseListView.positionViewAtIndex(row, ListView.Center);
     }
     Component.onDestruction: snapshotBrowseModel.cancel()
     // A page taken off the stack is hidden, not destroyed: stop listing there, too.
@@ -170,170 +228,223 @@ Kirigami.ScrollablePage {
         onActivated: snapshotBrowseModel.selectAll()
     }
 
-    header: Controls.ToolBar {
-        leftPadding: Kirigami.Units.largeSpacing
-        rightPadding: Kirigami.Units.largeSpacing
-        contentItem: ColumnLayout {
-            spacing: Kirigami.Units.smallSpacing
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
 
-            // One line, like Dolphin's location bar: a path longer than the page scrolls
-            // sideways and shows its end, the open folder, so the list keeps its height.
-            Flickable {
-                id: pathFlick
-                objectName: "browsePathFlick"
-                Layout.fillWidth: true
-                Layout.preferredHeight: pathRow.implicitHeight
-                contentWidth: pathRow.implicitWidth
-                contentHeight: pathRow.implicitHeight
-                flickableDirection: Flickable.HorizontalFlick
-                boundsBehavior: Flickable.StopAtBounds
-                clip: true
+    header: ColumnLayout {
+        spacing: 0
 
-                // Scrolls to the open folder and starts the row with a whole folder (its «›»
-                // first) rather than a cut one. The space this leaves after the open folder
-                // becomes a right margin, so the position stays within the bounds and the
-                // Flickable does not pull it back into a folder name.
-                function showEnd() {
-                    rightMargin = 0;
-                    const end = Math.max(0, contentWidth - width);
-                    let x = end;
-                    if (end > 0) {
-                        for (let i = 0; i < pathRow.children.length; ++i) {
-                            const crumb = pathRow.children[i];
-                            if (crumb.width > 0 && crumb.x >= end) {
-                                x = crumb.x;
-                                break;
-                            }
-                        }
-                    }
-                    rightMargin = x - end;
-                    contentX = x;
-                }
-                function ensureVisible(item) {
-                    const x = item.mapToItem(pathRow, 0, 0).x;
-                    if (x < contentX) {
-                        contentX = x;
-                    } else if (x + item.width > contentX + width) {
-                        contentX = Math.min(Math.max(0, contentWidth + rightMargin - width),
-                            x + item.width - width);
-                    }
-                }
-                onContentWidthChanged: showEnd()
-                onWidthChanged: showEnd()
+        PageActionsBar {
+            Layout.fillWidth: true
+            ownerPage: page
+            narrow: page.rootWindow.narrowMode
+        }
 
-                Row {
-                    id: pathRow
-                    objectName: "browsePathRow"
-                    spacing: Kirigami.Units.smallSpacing
+        Controls.ToolBar {
+            Layout.fillWidth: true
+            leftPadding: Kirigami.Units.largeSpacing
+            rightPadding: Kirigami.Units.largeSpacing
+            contentItem: ColumnLayout {
+                spacing: Kirigami.Units.smallSpacing
 
-                    // Not a list: the path row, a row of buttons.
-                    Repeater {
-                        model: snapshotBrowseModel.segmentPaths(snapshotBrowseModel.dir)
-                        delegate: Row {
-                            id: crumb
-                            required property int index
-                            required property string modelData
-                            readonly property string crumbName:
-                                snapshotBrowseModel.segmentNames(snapshotBrowseModel.dir)[index]
-                            readonly property bool isCurrent: modelData === snapshotBrowseModel.dir
-                            spacing: Kirigami.Units.smallSpacing
-
-                            Controls.Label {
-                                visible: crumb.index > 0
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: "›"
-                                opacity: 0.7
-                            }
-                            Controls.ToolButton {
-                                id: crumbButton
-                                objectName: "browsePathButton_" + crumb.index
-                                readonly property string path: crumb.modelData
-                                readonly property string label: crumb.index === 0 ? i18n("Top folder") : crumb.crumbName
-                                // The button's own text and icon stay empty: the desktop style paints
-                                // them in its background, beneath the content item below, so every
-                                // folder would be drawn twice. The content item draws the folder.
-                                padding: Kirigami.Units.smallSpacing
-                                checkable: false
-                                font.bold: crumb.isCurrent
-                                activeFocusOnTab: true
-                                Accessible.name: label
-                                Controls.ToolTip.visible: crumb.index === 0 && hovered
-                                Controls.ToolTip.text: label
-                                // Folder names from the snapshot are shown literally, never as rich text.
-                                contentItem: RowLayout {
-                                    spacing: 0
-                                    Kirigami.Icon {
-                                        visible: crumb.index === 0
-                                        source: "drive-harddisk-root"
-                                        Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
-                                        Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
-                                    }
-                                    Controls.Label {
-                                        visible: crumb.index > 0
-                                        Layout.fillWidth: true
-                                        // As tall as the top folder icon, so all folders share one line.
-                                        Layout.minimumHeight: Kirigami.Units.iconSizes.smallMedium
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                        text: crumbButton.label
-                                        textFormat: Text.PlainText
-                                        font: crumbButton.font
-                                    }
-                                }
-                                onClicked: {
-                                    if (!crumb.isCurrent) page.openDir(crumb.modelData);
-                                }
-                                onActiveFocusChanged: if (activeFocus) pathFlick.ensureVisible(crumb)
-                                FocusRing { target: crumbButton }
-                            }
-                        }
-                    }
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Kirigami.Units.mediumSpacing
-
-                FilterField {
-                    id: filterField
-                    objectName: "browseFilterField"
-                    Layout.fillWidth: true
-                    onFilterRequested: function(text) { snapshotBrowseModel.setFilter(text); }
-                }
                 Controls.Label {
-                    objectName: "browseCountLabel"
-                    visible: snapshotBrowseModel.state === "done" && snapshotBrowseModel.dir_exists
-                    text: snapshotBrowseModel.count_text
-                    opacity: 0.8
+                    objectName: "browseSnapshotHeader"
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    elide: Text.ElideRight
+                    text: page.snapshotTitle === "" ? page.snapshotSummary
+                        : page.snapshotSummary === "" ? page.snapshotTitle
+                        : Texts.labelArgs("two_parts", [page.snapshotTitle, page.snapshotSummary])
+                }
+
+                Controls.Label {
+                    objectName: "browseSnapshotExpertHeader"
+                    Layout.fillWidth: true
+                    visible: page.appBackend.expert_mode
+                    elide: Text.ElideMiddle
+                    color: Kirigami.Theme.disabledTextColor
+                    text: page.snapshotTags === ""
+                        ? i18n("ID %1", page.snapshotId)
+                        : i18n("ID %1 · Tags %2", page.snapshotId, page.snapshotTags)
+                }
+
+                // One line, like Dolphin's location bar: a path longer than the page scrolls
+                // sideways and shows its end, the open folder, so the list keeps its height.
+                Flickable {
+                    id: pathFlick
+                    objectName: "browsePathFlick"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: pathRow.implicitHeight
+                    contentWidth: pathRow.implicitWidth
+                    contentHeight: pathRow.implicitHeight
+                    flickableDirection: Flickable.HorizontalFlick
+                    boundsBehavior: Flickable.StopAtBounds
+                    clip: true
+
+                    // Scrolls to the open folder and starts the row with a whole folder (its «›»
+                    // first) rather than a cut one. The space this leaves after the open folder
+                    // becomes a right margin, so the position stays within the bounds and the
+                    // Flickable does not pull it back into a folder name.
+                    function showEnd() {
+                        rightMargin = 0;
+                        const end = Math.max(0, contentWidth - width);
+                        let x = end;
+                        if (end > 0) {
+                            for (let i = 0; i < pathRow.children.length; ++i) {
+                                const crumb = pathRow.children[i];
+                                if (crumb.width > 0 && crumb.x >= end) {
+                                    x = crumb.x;
+                                    break;
+                                }
+                            }
+                        }
+                        rightMargin = x - end;
+                        contentX = x;
+                    }
+                    function ensureVisible(item) {
+                        const x = item.mapToItem(pathRow, 0, 0).x;
+                        if (x < contentX) {
+                            contentX = x;
+                        } else if (x + item.width > contentX + width) {
+                            contentX = Math.min(Math.max(0, contentWidth + rightMargin - width),
+                                x + item.width - width);
+                        }
+                    }
+                    onContentWidthChanged: showEnd()
+                    onWidthChanged: showEnd()
+
+                    Row {
+                        id: pathRow
+                        objectName: "browsePathRow"
+                        spacing: Kirigami.Units.smallSpacing
+
+                        // Not a list: the path row, a row of buttons.
+                        Repeater {
+                            model: snapshotBrowseModel.segmentPaths(snapshotBrowseModel.dir)
+                            delegate: Row {
+                                id: crumb
+                                required property int index
+                                required property string modelData
+                                readonly property string crumbName:
+                                    snapshotBrowseModel.segmentNames(snapshotBrowseModel.dir)[index]
+                                readonly property bool isCurrent: modelData === snapshotBrowseModel.dir
+                                spacing: Kirigami.Units.smallSpacing
+
+                                Controls.Label {
+                                    visible: crumb.index > 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "›"
+                                    opacity: 0.7
+                                }
+                                Controls.ToolButton {
+                                    id: crumbButton
+                                    objectName: "browsePathButton_" + crumb.index
+                                    readonly property string path: crumb.modelData
+                                    readonly property string label: crumb.index === 0 ? i18n("Top folder") : crumb.crumbName
+                                    // The button's own text and icon stay empty: the desktop style paints
+                                    // them in its background, beneath the content item below, so every
+                                    // folder would be drawn twice. The content item draws the folder.
+                                    padding: Kirigami.Units.smallSpacing
+                                    checkable: false
+                                    font.bold: crumb.isCurrent
+                                    activeFocusOnTab: true
+                                    Accessible.name: label
+                                    Controls.ToolTip.visible: crumb.index === 0 && (hovered || visualFocus)
+                                    Controls.ToolTip.text: label
+                                    // Folder names from the snapshot are shown literally, never as rich text.
+                                    contentItem: RowLayout {
+                                        spacing: 0
+                                        Kirigami.Icon {
+                                            visible: crumb.index === 0
+                                            source: "drive-harddisk-root"
+                                            Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                                            Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                                        }
+                                        Controls.Label {
+                                            visible: crumb.index > 0
+                                            Layout.fillWidth: true
+                                            // As tall as the top folder icon, so all folders share one line.
+                                            Layout.minimumHeight: Kirigami.Units.iconSizes.smallMedium
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                            text: crumbButton.label
+                                            textFormat: Text.PlainText
+                                            font: crumbButton.font
+                                        }
+                                    }
+                                    onClicked: {
+                                        if (!crumb.isCurrent) page.goToDir(crumb.modelData);
+                                    }
+                                    onActiveFocusChanged: if (activeFocus) pathFlick.ensureVisible(crumb)
+                                    FocusRing { target: crumbButton }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.mediumSpacing
+
+                    FilterField {
+                        id: filterField
+                        objectName: "browseFilterField"
+                        filterName: i18n("Filter files")
+                        Layout.fillWidth: true
+                        onFilterRequested: function(text) {
+                            // A new filter: the hit is no longer looked for.
+                            if (text !== page.appliedFilter) page.dropFocusPath();
+                            page.appliedFilter = text;
+                            snapshotBrowseModel.setFilter(text);
+                        }
+                    }
+                    Controls.Label {
+                        objectName: "browseCountLabel"
+                        visible: snapshotBrowseModel.state === "done" && snapshotBrowseModel.dir_exists
+                        text: snapshotBrowseModel.count_text
+                        opacity: 0.8
+                    }
                 }
             }
         }
     }
 
-    footer: Controls.ToolBar {
-        visible: snapshotBrowseModel.selection_count > 0
-        leftPadding: Kirigami.Units.largeSpacing
-        rightPadding: Kirigami.Units.largeSpacing
-        contentItem: RowLayout {
-            spacing: Kirigami.Units.mediumSpacing
-            Controls.Label {
-                objectName: "browseSelectionLabel"
-                Layout.fillWidth: true
-                text: snapshotBrowseModel.selection_text
-                textFormat: Text.PlainText
-                elide: Text.ElideRight
+    footer: ColumnLayout {
+        spacing: 0
+
+        Controls.ToolBar {
+            Layout.fillWidth: true
+            visible: snapshotBrowseModel.selection_count > 0
+            leftPadding: Kirigami.Units.largeSpacing
+            rightPadding: Kirigami.Units.largeSpacing
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.mediumSpacing
+                Controls.Label {
+                    objectName: "browseSelectionLabel"
+                    Layout.fillWidth: true
+                    text: snapshotBrowseModel.selection_text
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                }
+                Controls.Button {
+                    objectName: "showSelectionButton"
+                    text: i18n("Show Selection")
+                    onClicked: selectionDialog.open()
+                }
+                Controls.Button {
+                    objectName: "clearSelectionButton"
+                    text: i18n("Clear Selection")
+                    onClicked: snapshotBrowseModel.clearSelection()
+                }
             }
-            Controls.Button {
-                objectName: "showSelectionButton"
-                text: i18n("Show Selection")
-                onClicked: selectionDialog.open()
-            }
-            Controls.Button {
-                objectName: "clearSelectionButton"
-                text: i18n("Clear Selection")
-                onClicked: snapshotBrowseModel.clearSelection()
-            }
+        }
+
+        PageActionsBar {
+            Layout.fillWidth: true
+            ownerPage: page
+            narrow: page.rootWindow.narrowMode
+            atBottom: true
         }
     }
 
@@ -384,7 +495,7 @@ Kirigami.ScrollablePage {
                         && browseListView.count > 0
                     checkState: snapshotBrowseModel.header_check_state
                     Accessible.name: i18n("Select All")
-                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.visible: hovered || visualFocus
                     Controls.ToolTip.text: i18n("Select All")
                     onClicked: {
                         snapshotBrowseModel.toggleAll();
@@ -403,7 +514,7 @@ Kirigami.ScrollablePage {
                 Controls.Label {
                     Layout.preferredWidth: page.sizeColumnWidth
                     horizontalAlignment: Text.AlignRight
-                    text: i18n("Size")
+                    text: Texts.label("size")
                     font.bold: true
                 }
                 Controls.Label {
@@ -454,6 +565,7 @@ Kirigami.ScrollablePage {
             Accessible.description: selected ? i18n("Marked for restore") : ""
 
             onClicked: {
+                page.dropFocusPath();
                 ListView.view.currentIndex = index;
                 page.activateRow(index);
             }
@@ -463,7 +575,7 @@ Kirigami.ScrollablePage {
                     snapshotBrowseModel.toggleSelected(entryRow.index);
                     event.accepted = true;
                 } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                    if (entryRow.isDir) page.openDir(entryRow.path);
+                    if (entryRow.isDir) page.goToDir(entryRow.path);
                     event.accepted = true;
                 }
             }
@@ -518,19 +630,30 @@ Kirigami.ScrollablePage {
         standardButtons: Kirigami.Dialog.Close
         preferredWidth: Kirigami.Units.gridUnit * 28
 
-        // Its rows are plain text; the arrow keys scroll it.
+        // One row per chosen path; the arrow keys move the current row.
         KeyboardList {
             objectName: "selectionListView"
             implicitHeight: Math.min(contentHeight, Kirigami.Units.gridUnit * 16)
             clip: true
             model: selectionDialog.visible ? snapshotBrowseModel.selectedPaths() : []
-            delegate: Controls.Label {
+            delegate: Controls.ItemDelegate {
+                id: selectedRow
                 required property string modelData
                 width: ListView.view.width
-                text: modelData
-                textFormat: Text.PlainText
-                elide: Text.ElideMiddle
-                padding: Kirigami.Units.smallSpacing
+                focusPolicy: Qt.ClickFocus
+                highlighted: ListView.isCurrentItem
+                Accessible.name: modelData
+
+                FocusRing {
+                    target: selectedRow
+                }
+
+                contentItem: Controls.Label {
+                    text: selectedRow.modelData
+                    textFormat: Text.PlainText
+                    elide: Text.ElideMiddle
+                    color: selectedRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                }
             }
         }
     }

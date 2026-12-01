@@ -6,20 +6,23 @@
 
 use super::daemon_call::Lane;
 use super::{Finish, qobject};
+use crate::dto_builders::{
+    build_provider, clone_updated_backup_conditions, clone_updated_backup_schedule, json_or,
+};
+use crate::i18n::{daemon_unavailable_text, i18n};
 use crate::qt_bridge;
 use crate::run_texts::{run_detail_subtitle, run_detail_title, run_result_summary, run_status};
-use crate::state_cache::{
-    build_provider, cached_destination_kind, clone_updated_backup_conditions,
-    clone_updated_backup_schedule, daemon_unavailable_text, format_duration_ms,
-    format_maintenance_summary, i18n, json_or, make_client, preview_next_schedule_slots,
-    shared_state,
+use crate::state_cache::{cached_destination_kind, shared_state};
+use crate::summary_texts::{
+    format_duration_ms, format_maintenance_summary, preview_next_schedule_slots,
 };
 use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
 use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use kestic_core::model::{
-    BackupId, MaintenanceSchedule, NotificationSettings, RunConditions, Schedule,
+    BackupId, EVERY_N_DAYS_RANGE, MaintenanceSchedule, NotificationSettings, RunConditions,
+    Schedule,
 };
 use kestic_core::scheduler::PauseDuration;
 use kestic_core::sync::LockUnpoisoned;
@@ -83,7 +86,7 @@ impl qobject::KesticApp {
             move |client| client.update_destination_maintenance(&dest_id, &maint),
             |app, result| {
                 (
-                    app.finish_daemon_action(result, Finish::Saved).is_some(),
+                    app.finish_daemon_action(result, Finish::Plain).is_some(),
                     String::new(),
                 )
             },
@@ -95,6 +98,7 @@ impl qobject::KesticApp {
         backup_id: &QString,
         schedule_json: &QString,
         overdue_threshold: i32,
+        revision: &QString,
     ) -> i32 {
         let Some(existing) = self.as_mut().existing_backup_or_err(&backup_id.to_string()) else {
             return 0;
@@ -103,9 +107,8 @@ impl qobject::KesticApp {
             return 0;
         };
         let threshold_opt = u32::try_from(overdue_threshold).ok().filter(|&t| t > 0);
-        self.save_backup_edit(existing.id, move |backup, _| {
+        self.save_backup_edit(existing.id, revision.to_string(), move |backup, _| {
             clone_updated_backup_schedule(backup, schedule, threshold_opt)
-                .map_err(|err| err.to_string())
         })
     }
 
@@ -113,6 +116,7 @@ impl qobject::KesticApp {
         mut self: Pin<&mut Self>,
         backup_id: &QString,
         conditions_json: &QString,
+        revision: &QString,
     ) -> i32 {
         let Some(existing) = self.as_mut().existing_backup_or_err(&backup_id.to_string()) else {
             return 0;
@@ -123,34 +127,35 @@ impl qobject::KesticApp {
         else {
             return 0;
         };
-        self.save_backup_edit(existing.id, move |backup, _| {
+        self.save_backup_edit(existing.id, revision.to_string(), move |backup, _| {
             // The destination as it is now: an earlier reassign on the same lane is in effect.
             let dest_kind = cached_destination_kind(backup.destination_id.as_str());
             clone_updated_backup_conditions(backup, conditions, dest_kind.as_ref())
-                .map_err(|err| err.to_string())
         })
     }
 
     pub fn update_settings(
         self: Pin<&mut Self>,
         default_overdue_threshold: i32,
+        manual_only_hint_days: i32,
         on_error: bool,
         on_warning: bool,
         on_overdue: bool,
         on_maintenance_failed: bool,
-        on_restic_update: bool,
     ) -> i32 {
         let threshold = u32::try_from(default_overdue_threshold).unwrap_or(0).max(1);
+        let hint_days = u32::try_from(manual_only_hint_days).unwrap_or(0).max(1);
         let notifications = NotificationSettings {
             on_error,
             on_warning,
             on_overdue,
             on_maintenance_failed,
-            on_restic_update,
+            // No control in the settings changes it, so it keeps its stored value.
+            on_restic_update: *self.notif_on_restic_update(),
         };
         self.request_daemon(
             Lane::settings(),
-            move |client| client.update_settings(threshold, &notifications),
+            move |client| client.update_settings(threshold, hint_days, &notifications),
             |app, result| {
                 (
                     app.finish_daemon_action(result, Finish::Plain).is_some(),
@@ -160,11 +165,12 @@ impl qobject::KesticApp {
         )
     }
 
+    /// Sets the source of restic; the request succeeds once the daemon took it.
     pub fn set_restic_provider(
         mut self: Pin<&mut Self>,
         kind: &QString,
         custom_path: &QString,
-    ) -> bool {
+    ) -> i32 {
         // A source chosen now wins over a switch that waits for a download.
         self.as_mut()
             .rust_mut()
@@ -175,13 +181,18 @@ impl qobject::KesticApp {
             .as_mut()
             .ok_or_show(build_provider(&kind.to_string(), &custom_path.to_string()))
         else {
-            return false;
+            return 0;
         };
-        let Ok(client) = make_client() else {
-            return false;
-        };
-        self.finish_action(client.set_restic_provider(&provider), Finish::Plain)
-            .is_some()
+        self.request_daemon(
+            Lane::slow("restic-source"),
+            move |client| client.set_restic_provider(&provider),
+            |app, result| {
+                (
+                    app.finish_daemon_action(result, Finish::Plain).is_some(),
+                    String::new(),
+                )
+            },
+        )
     }
 
     pub fn update_expert_mode(self: Pin<&mut Self>, enabled: bool) {
@@ -288,6 +299,8 @@ impl qobject::KesticApp {
         self.as_mut()
             .set_selected_run_unreadable_json(QString::from("[]"));
         self.as_mut()
+            .set_selected_run_clean_up_json(QString::from("[]"));
+        self.as_mut()
             .set_selected_run_commands_json(QString::from("[]"));
         self.as_mut()
             .set_selected_run_transparent_command(empty.clone());
@@ -320,10 +333,11 @@ impl qobject::KesticApp {
             .iter()
             .enumerate()
             .map(|(idx, cmd)| {
-                let meta = detail.run.commands.get(idx).map_or_default(|c| {
-                    i18n("Exit code %1 · %2")
-                        .subs(&[&c.exit_code.to_string(), &format_duration_ms(c.duration_ms)])
-                });
+                let meta = detail
+                    .run
+                    .commands
+                    .get(idx)
+                    .map_or_default(crate::run_texts::command_meta);
                 CmdDisplay {
                     command: cmd.clone(),
                     meta,
@@ -333,6 +347,13 @@ impl qobject::KesticApp {
         let transparent_joined = detail.transparent_commands.join("\n");
         let commands_json = json_or(&cmds, "[]");
         let unreadable_json = json_or(&detail.unreadable_files, "[]");
+        let clean_up_rows = match detail.run.kind {
+            kestic_core::model::RunKind::Maintenance => {
+                crate::run_log_texts::prune_rows(&detail.log_lines)
+            }
+            _ => Vec::new(),
+        };
+        let clean_up_json = json_or(&clean_up_rows, "[]");
         let log_path_str = detail
             .run
             .log_path
@@ -357,7 +378,12 @@ impl qobject::KesticApp {
         self.as_mut()
             .set_selected_run_result_summary(QString::from(&result_summary));
         let error_summary = detail.error_kind.map_or_default(|kind| {
-            crate::state_cache::tr(&kind.message(
+            if kind == kestic_i18n::codes::ErrorKind::IncompleteSnapshot
+                && !detail.unreadable_files.is_empty()
+            {
+                return crate::status_texts::unreadable_files_text(detail.unreadable_files.len());
+            }
+            crate::i18n::tr(&kind.message(
                 detail.error_exit_code,
                 detail.run.status == kestic_core::model::RunStatus::Warning,
             ))
@@ -372,6 +398,8 @@ impl qobject::KesticApp {
         ));
         self.as_mut()
             .set_selected_run_unreadable_json(QString::from(&unreadable_json));
+        self.as_mut()
+            .set_selected_run_clean_up_json(QString::from(&clean_up_json));
         self.as_mut()
             .set_selected_run_commands_json(QString::from(&commands_json));
         self.as_mut()
@@ -415,7 +443,7 @@ impl qobject::KesticApp {
 
     pub fn recovery_action_label(&self, action_code: &QString) -> QString {
         let label = match kestic_core::restic::RecoveryAction::parse(&action_code.to_string()) {
-            Some(action) => crate::state_cache::tr(&action.label_message()),
+            Some(action) => crate::i18n::tr(&action.label_message()),
             None => GuiText::Retry.text(),
         };
         QString::from(&label)
@@ -449,11 +477,14 @@ impl qobject::KesticApp {
                         ("weekdays", i18n("Select at least one weekday.").to_string())
                     }
                     Schedule::EveryNDays { interval_days, .. }
-                        if !(2..=365).contains(interval_days) =>
+                        if !EVERY_N_DAYS_RANGE.contains(interval_days) =>
                     {
                         (
                             "interval",
-                            i18n("Interval must be between 2 and 365 days.").to_string(),
+                            i18n("Interval must be between %1 and %2 days.").subs(&[
+                                &EVERY_N_DAYS_RANGE.start().to_string(),
+                                &EVERY_N_DAYS_RANGE.end().to_string(),
+                            ]),
                         )
                     }
                     Schedule::EveryNDays { .. } => (

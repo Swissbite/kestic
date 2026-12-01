@@ -9,10 +9,11 @@ use super::restic_status::restic_status_with;
 use super::restore_runner::{PendingRestore, RestoreClaim};
 use super::run_errors::unreadable_items_from_lines;
 use super::snapshot_queries::SharedResult;
+use super::state_summary::StatePublication;
 use super::supervision::SupervisionConfig;
 use crate::dbus_api::{
-    ActiveRunProgressDto, BlockingStateDto, DaemonStateDto, DestinationAvailabilityDto,
-    KESTIC_BUS_NAME, ResticStatusDto, SecretStoreStatusDto,
+    ActiveRunProgressDto, BlockingStateDto, DestinationAvailabilityDto, KESTIC_BUS_NAME,
+    ResticStatusDto, SecretStoreStatusDto,
 };
 use crate::i18n::tr;
 use crate::job_view::DEFAULT_JOB_VIEW_DEST;
@@ -39,6 +40,7 @@ use kestic_core::scheduler::{
 use kestic_core::secrets::{SecretError, SecretStore};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{BlockingKind, PendingReasonCode};
+use kestic_i18n::messages::{interrupted_by_sleep_message, interrupted_by_stop_message};
 use kestic_i18n::messages::{pause_message, unmet_conditions_message};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::env;
@@ -127,6 +129,9 @@ pub struct DaemonRunConfig {
     pub program_search_path: Option<OsString>,
     /// Memory limits for the lists of snapshot queries.
     pub query_limits: QueryLimits,
+    /// Set on `SIGTERM` ([`super::install_stop_signal`]); the daemon then stops its runs and
+    /// ends. `None` without a handler.
+    pub stop_signal: Option<Arc<AtomicBool>>,
 }
 
 impl Default for DaemonRunConfig {
@@ -159,6 +164,7 @@ impl Default for DaemonRunConfig {
             binary_watch_args: None,
             program_search_path: None,
             query_limits: QueryLimits::default(),
+            stop_signal: None,
         }
     }
 }
@@ -172,13 +178,36 @@ pub enum DaemonOutcome {
     RanAndStopped,
 }
 
+/// The detail of a request refused because the daemon is stopping.
+pub(super) const STOPPING: &str = "the daemon is stopping";
+
+/// Why the daemon stopped a run: it ends as `Interrupted`, not as cancelled by the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Interruption {
+    /// The system goes to sleep.
+    Sleep,
+    /// The daemon got `SIGTERM` (logout, shutdown).
+    Stop,
+}
+
+impl Interruption {
+    /// The run's summary, in the daemon's language.
+    pub(super) fn summary(self) -> String {
+        match self {
+            Self::Sleep => tr(&interrupted_by_sleep_message()),
+            Self::Stop => tr(&interrupted_by_stop_message()),
+        }
+    }
+}
+
 pub(super) struct ActiveRunEntry {
     pub(super) run: Run,
     pub(super) backup_id: Option<BackupId>,
     pub(super) backup_name: String,
     pub(super) progress: ActiveRunProgressDto,
     pub(super) cancel: CancelHandle,
-    pub(super) sleep_interrupted: bool,
+    /// Why the run was stopped by the daemon, not the user (it ends as `Interrupted`).
+    pub(super) interruption: Option<Interruption>,
     /// The run holds the exclusive repository lock (a backup's `forget`).
     pub(super) exclusive: bool,
 }
@@ -262,6 +291,8 @@ pub struct DaemonCore {
     pub(crate) conn: Option<Connection>,
     pub(crate) tray: Option<Arc<TrayHandle>>,
     pub(super) shutdown_flag: Arc<AtomicBool>,
+    /// The flag of the `SIGTERM` handler, if one is installed.
+    pub(super) stop_signal: Option<Arc<AtomicBool>>,
     pub(super) quit_tx: Option<mpsc::Sender<()>>,
 }
 
@@ -382,6 +413,7 @@ impl DaemonCore {
             conn: None,
             tray: None,
             shutdown_flag: Arc::new(AtomicBool::new(false)),
+            stop_signal: run_config.stop_signal.clone(),
             quit_tx: None,
         };
         core.load_state_caches();
@@ -675,9 +707,17 @@ impl DaemonCore {
         any
     }
 
-    /// Whether the daemon is stopping: nothing new starts.
+    /// Whether the daemon is stopping: nothing new starts. Also true from the moment `SIGTERM`
+    /// arrives, before the event loop notices it.
     pub(super) fn stopping(&self) -> bool {
-        self.shutdown_flag.load(Ordering::SeqCst)
+        self.shutdown_flag.load(Ordering::SeqCst) || self.signal_received()
+    }
+
+    /// Whether `SIGTERM` has arrived.
+    pub(super) fn signal_received(&self) -> bool {
+        self.stop_signal
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::SeqCst))
     }
 
     pub fn request_shutdown(&self) {
@@ -806,7 +846,7 @@ pub(super) fn probe_for_run(
     let (probe, resolved) = probe_restic_and_secrets_resolved(provider, secret_store);
     let result = match resolved {
         Ok(resolved) if probe.1.available => Ok(resolved),
-        Err(err) if probe.1.available => Err(map_provider_err(err)),
+        Err(err) if probe.1.available => Err(map_provider_err(&err)),
         _ => Err(secret_store_locked(probe.1.detail.clone())),
     };
     (probe, result)
@@ -861,15 +901,7 @@ pub(crate) fn refresh_probe_unlocked(shared: &Arc<Mutex<DaemonCore>>) {
 pub(crate) fn set_restic_provider_unlocked(
     shared: &Arc<Mutex<DaemonCore>>,
     provider_json: &str,
-) -> Result<
-    (
-        ResticStatusDto,
-        Option<Connection>,
-        DaemonStateDto,
-        KesticTrayState,
-    ),
-    KesticServiceErr,
-> {
+) -> Result<(ResticStatusDto, StatePublication), KesticServiceErr> {
     let provider: ResticProvider = serde_json::from_str(provider_json)
         .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid provider JSON: {e}")))?;
     let secret_store = {
@@ -887,7 +919,7 @@ pub(crate) fn set_restic_provider_unlocked(
         Err(_) if provider == ResticProvider::AppManaged && probe.0.app_managed.is_none() => {
             return Err(not_installed());
         }
-        Err(err) => return Err(map_provider_err(err)),
+        Err(err) => return Err(map_provider_err(&err)),
     };
     let mut restic_status = probe.0.clone();
 
@@ -906,6 +938,5 @@ pub(crate) fn set_restic_provider_unlocked(
     guard.persist_config(next)?;
     guard.record_probe(probe);
     restic_status.install_id = guard.running_restic_install();
-    let (state_dto, tray_state) = guard.build_state_and_tray();
-    Ok((restic_status, guard.conn.clone(), state_dto, tray_state))
+    Ok((restic_status, guard.state_publication()))
 }

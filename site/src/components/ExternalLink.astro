@@ -1,0 +1,15 @@
+---
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// A link to another site. It opens in a new tab, shows ↗ for that, and tells
+// screen readers so. Other attributes, such as class, pass through.
+
+import type { HTMLAttributes } from "astro/types";
+
+type Props = Omit<HTMLAttributes<"a">, "target" | "rel"> & { href: string };
+
+const { href, ...rest } = Astro.props;
+---
+
+<a href={href} target="_blank" rel="noopener" {...rest}><slot /><span aria-hidden="true">&nbsp;↗</span><span class="visually-hidden"> (opens in a new tab)</span></a>

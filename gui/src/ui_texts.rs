@@ -48,7 +48,10 @@ gui_texts! {
     Details = "details" => i18n_noop("Details"),
     HideDetails = "hide_details" => i18n_noop("Hide Details"),
     Next = "next" => i18n_noop("Next"),
+    OnlyThisFileSystem = "only_this_file_system" => i18n_noop("Only this file system"),
+    NeedsAttention = "needs_attention" => i18n_noop("needs attention"),
     PreviewEllipsis = "preview_ellipsis" => i18n_noop("Preview…"),
+    PreviewWhatWouldBeBackedUp = "preview_what_would_be_backed_up" => i18n_noop("Preview: What Would Be Backed Up?"),
     Remove = "remove" => i18n_noop("Remove"),
     RemoveFromKesticEllipsis = "remove_from_kestic_ellipsis" => i18n_noop("Remove from Kestic…"),
     RenameEllipsis = "rename_ellipsis" => i18n_noop("Rename…"),
@@ -70,6 +73,7 @@ gui_texts! {
     AboutKestic = "about_kestic" => i18n_noop("About Kestic"),
     Overview = "overview" => i18n_noop("Overview"),
     Restore = "restore" => i18n_noop("Restore"),
+    RestoreEllipsis = "restore_ellipsis" => i18n_noop("Restore…"),
     Backups = "backups" => i18n_noop("Backups"),
     Destinations = "destinations" => i18n_noop("Destinations"),
     History = "history" => i18n_noop("History"),
@@ -94,9 +98,10 @@ gui_texts! {
     ExcludeTrash = "exclude_trash" => i18n_noop("Exclude trash folders"),
     ExcludeRulesSyntax = "exclude_rules_syntax" => i18n_noop("Exclude rules in restic syntax"),
     Filter = "filter" => i18n_noop("Filter"),
-    SearchInBackupSnapshots = "search_in_backup_snapshots" => i18n_noop("Search in the snapshots of this backup"),
+    SearchFileOrFolder = "search_file_or_folder" => i18n_noop("Search for a file or folder"),
 
     // Values
+    All = "all" => i18n_noop("All"),
     None = "none" => i18n_noop("None"),
     Folder = "folder" => i18n_noop("Folder"),
     Drive = "drive" => i18n_noop("Drive"),
@@ -113,9 +118,9 @@ gui_texts! {
     DeletedBackup = "deleted_backup" => i18n_noop("Deleted backup"),
     Interrupted = "interrupted" => i18n_noop("Interrupted"),
     Daily = "daily" => i18n_noop("Daily"),
-    PresetStandard = "preset_standard" => i18n_noop("Standard (7 daily, 4 weekly, 12 monthly)"),
-    PresetEconomical = "preset_economical" => i18n_noop("Economical (7 daily, 4 weekly)"),
-    PresetLong = "preset_long" => i18n_noop("Long (7 daily, 4 weekly, 12 monthly, all yearly)"),
+    PresetStandard = "preset_standard" => i18n_noop("Standard"),
+    PresetEconomical = "preset_economical" => i18n_noop("Economical"),
+    PresetLong = "preset_long" => i18n_noop("Long"),
     Monday = "monday" => i18n_noop("Monday"),
     Tuesday = "tuesday" => i18n_noop("Tuesday"),
     Wednesday = "wednesday" => i18n_noop("Wednesday"),
@@ -131,12 +136,27 @@ gui_texts! {
     Sat = "sat" => i18n_noop("Sat"),
     Sun = "sun" => i18n_noop("Sun"),
     TwoParts = "two_parts" => i18n_noop("%1 · %2"),
+    Warning = "warning" => i18n_noop("Warning"),
+    Removed = "removed" => i18n_noop("Removed"),
+    Size = "size" => i18n_noop("Size"),
+    CleanUp = "clean_up" => i18n_noop("Clean up"),
+    WhatYouNeed = "what_you_need" => i18n_noop("What you need:"),
+    NeedSftp = "need_sftp" => i18n_noop("An SSH key on the server."),
+    NeedRclone = "need_rclone" => i18n_noop("A remote created in the terminal with ‘rclone config’."),
+    NeedProvider = "need_provider" => i18n_noop("The access data of your provider."),
+    SeeManual = "see_manual" => i18n_noop("More in the manual."),
+    HostKeyWhere = "host_key_where" => i18n_noop("The operator of the server, or the NAS interface under SSH, shows the fingerprint."),
+    CleanUpExpert = "clean_up_expert" => i18n_noop("Clean up (prune)"),
+    VerifyExpert = "verify_expert" => i18n_noop("Verify (check)"),
+    ExpertModeDefinition = "expert_mode_definition" => i18n_noop("restic syntax, restic terms, IDs and tags, expert options"),
+    ExpertModeShows = "expert_mode_shows" => i18n_noop("Expert mode shows: %1."),
+    ExpertModeAsk = "expert_mode_ask" => i18n_noop("Expert mode shows: %1. You can turn it off at any time in Settings (menu at the top right)."),
     SourceLabel = "source_label" => i18n_noop("Source:"),
     ResticAutomatic = "restic_automatic" => i18n_noop("Automatic"),
     ResticSystem = "restic_system" => i18n_noop("System"),
     ResticAppManaged = "restic_app_managed" => i18n_noop("Managed by Kestic"),
     ResticCustom = "restic_custom" => i18n_noop("Custom path"),
-    EarlierSnapshotsOn = "earlier_snapshots_on" => i18n_noop("Earlier snapshots on '%1'"),
+    EarlierSnapshotsOn = "earlier_snapshots_on" => i18n_noop("Earlier snapshots on ‘%1’"),
     Loading = "loading" => i18n_noop("Loading…"),
     LoadingSnapshots = "loading_snapshots" => i18n_noop("Loading snapshots…"),
     NoEntriesMatchFilter = "no_entries_match_filter" => i18n_noop("No entries match the filter."),
@@ -148,8 +168,8 @@ gui_texts! {
     DestinationSaved = "destination_saved" => i18n_noop("Destination saved"),
     CommandCopied = "command_copied" => i18n_noop("Command copied to clipboard"),
     NothingCreatedYet = "nothing_created_yet" => i18n_noop("No repository or configuration has been created yet."),
-    RemoveFromKesticQuestion = "remove_from_kestic_question" => i18n_noop("Remove '%1' from Kestic?"),
-    SourceOverlap = "source_overlap" => i18n_noop("This source overlaps with backup '%1' (%2) on the same destination. Some files may be saved twice or with other exclude rules."),
+    RemoveFromKesticQuestion = "remove_from_kestic_question" => i18n_noop("Remove ‘%1’ from Kestic?"),
+    SourceOverlap = "source_overlap" => i18n_noop("This source overlaps with backup ‘%1’ (%2) on the same destination. Some files may be saved twice or with other exclude rules."),
 }
 
 impl GuiText {
@@ -165,6 +185,6 @@ impl GuiText {
 
     /// The text in the GUI language with `%1`, `%2`, … filled from `args`.
     pub fn with_args(self, args: &[&str]) -> String {
-        crate::state_cache::tr(&Message::with_args(self.msgid(), args))
+        crate::i18n::tr(&Message::with_args(self.msgid(), args))
     }
 }

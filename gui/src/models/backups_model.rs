@@ -5,17 +5,20 @@
 
 use super::qobject;
 use super::rows::{id_at, row_map, row_of};
+use crate::dto_builders::{backup_exclude_file_path_str, json_or};
+use crate::i18n::{format_percent, i18n, i18np};
 use crate::overall_text::localized_availability_reason;
-use crate::state_cache::{
-    backup_exclude_file_path_str, format_backup_status, format_bytes, format_conditions_summary,
-    format_duration_ms, format_exclude_summary, format_next_scheduled_line, format_pause_line,
-    format_percent, format_retention_summary, format_schedule_summary, format_source_kind_label,
-    i18n, i18np, json_or, localized_last_error, pending_reason_line, shared_state,
+use crate::state_cache::shared_state;
+use crate::status_texts::{format_backup_status, localized_last_error, pending_reason_line};
+use crate::summary_texts::{
+    format_bytes, format_conditions_summary, format_duration_ms, format_exclude_summary,
+    format_next_scheduled_line, format_pause_line, format_retention_summary,
+    format_schedule_summary, format_source_kind_label,
 };
 use crate::time_texts::daemon_now;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use kestic_core::model::{RetentionPreset, Run, SourceKind};
+use kestic_core::model::{DestinationKind, RetentionPreset, Run, SourceKind};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{ActiveRunProgressDto, BackupSummaryDto, RunProgressPhase};
 use time::OffsetDateTime;
@@ -62,7 +65,7 @@ model_row!(BackupRow {
     paused_line: String => "pausedLine",
     pending_primary_code: String => "pendingPrimaryCode",
     pending_primary_reason: String => "pendingPrimaryReason",
-    pending_reasons_tooltip: String => "pendingReasonsTooltip",
+    pending_reasons_text: String => "pendingReasonsText",
     overdue_threshold: i32 => "overdueThreshold",
 });
 
@@ -116,10 +119,12 @@ fn format_last_run_summary(last_run: Option<&Run>) -> String {
 fn build_backup_row(
     b: &BackupSummaryDto,
     active_progress: Option<&ActiveRunProgressDto>,
+    destination_kind: Option<&DestinationKind>,
     now: OffsetDateTime,
+    manual_only_hint_days: u32,
 ) -> BackupRow {
     let (status_text, status_icon, status_color_kind) =
-        format_backup_status(b, active_progress, now);
+        format_backup_status(b, active_progress, now, manual_only_hint_days);
     let active_percent = active_progress.map_or(0.0, |p| p.percent_done.clamp(0.0, 100.0));
     let active_progress_text = format_active_progress_text(active_progress);
     let last_run_summary = format_last_run_summary(b.last_run.as_ref());
@@ -173,7 +178,7 @@ fn build_backup_row(
         error_action: b.error_action.map_or_default(|a| a.as_str().to_string()),
         schedule_summary: format_schedule_summary(&b.backup.schedule),
         retention_summary: format_retention_summary(&b.backup.retention),
-        conditions_summary: format_conditions_summary(&b.backup.run_conditions),
+        conditions_summary: format_conditions_summary(&b.backup.run_conditions, destination_kind),
         excludes_json: json_or(&b.backup.excludes, "{}"),
         exclude_summary: format_exclude_summary(&b.backup.excludes),
         exclude_file_path: backup_exclude_file_path_str(&b.backup.id),
@@ -198,7 +203,7 @@ fn build_backup_row(
         pending_primary_reason: b
             .pending_primary_code
             .map_or_default(|code| pending_reason_line(code, b.pending_retry_at_unix, now)),
-        pending_reasons_tooltip: b
+        pending_reasons_text: b
             .pending_reason_codes
             .iter()
             .map(|code| pending_reason_line(*code, b.pending_retry_at_unix, now))
@@ -226,7 +231,18 @@ impl BackupsModelRust {
                     .active_run
                     .as_ref()
                     .and_then(|r| guard.active_progress.get(r.id.as_str()));
-                build_backup_row(b, active_progress, now)
+                let destination_kind = state
+                    .destinations
+                    .iter()
+                    .find(|d| d.destination.id == b.backup.destination_id)
+                    .map(|d| &d.destination.kind);
+                build_backup_row(
+                    b,
+                    active_progress,
+                    destination_kind,
+                    now,
+                    state.config.manual_only_hint_days,
+                )
             })
             .collect()
     }

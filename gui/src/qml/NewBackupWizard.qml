@@ -14,6 +14,7 @@ WizardPage {
     title: wizardTitle
     hasInput: hasAnyDestInput
     canGoBack: stepIndex > 0
+    discardObjectName: "discardBackupDialog"
     discardTitle: i18n("Discard backup setup?")
     onBackClicked: stepIndex -= 1
 
@@ -38,6 +39,7 @@ WizardPage {
     }
     property int stepIndex: 0
     readonly property int displayStep: stepIndex + 1
+    shownStep: displayStep
     readonly property int totalSteps: stages.length
     readonly property string currentStage: stages[Math.min(stepIndex, stages.length - 1)]
 
@@ -59,17 +61,37 @@ WizardPage {
             detectedSourceKind = "folder";
             detectedDriveLabel = "";
             nestedWarnings = [];
+            detectAnswer.pending = 0;
+            nestedAnswer.pending = 0;
             return;
         }
-        var det = rootWindow.detectSource(trimmed);
-        if (det) {
-            detectedSourceKind = det.kind || "folder";
-            detectedDriveLabel = det.drive_label || "";
-        }
+        detectAnswer.track(appBackend.detectSource(trimmed));
         if (!integratedDestFlow && selectedDestId !== "") {
-            nestedWarnings = rootWindow.nestedSourceWarnings("", trimmed, selectedDestId);
+            nestedAnswer.track(appBackend.checkNestedSources("", trimmed, selectedDestId));
         } else {
+            nestedAnswer.pending = 0;
             nestedWarnings = [];
+        }
+    }
+
+    // What the daemon finds at the path asked for last: the kind of source and the backups
+    // whose sources nest with it.
+    DaemonAnswer {
+        id: detectAnswer
+        backend: page.appBackend
+        onAnswered: function(ok, result) {
+            var det = ok ? page.rootWindow.parseJsonOr(result, null) : null;
+            if (!det) return;
+            page.detectedSourceKind = det.kind || "folder";
+            page.detectedDriveLabel = det.drive_label || "";
+        }
+    }
+
+    DaemonAnswer {
+        id: nestedAnswer
+        backend: page.appBackend
+        onAnswered: function(ok, result) {
+            page.nestedWarnings = page.rootWindow.parseJsonOr(result, []);
         }
     }
 
@@ -195,17 +217,31 @@ WizardPage {
         }
     }
 
-    FolderDialog {
+    // Opens a new folder dialog at the source folder, else in the home folder; a dialog of its
+    // own each time, as a dialog that was open once ignores a new `currentFolder`.
+    function chooseSourceFolder() {
+        sourcePickDialog.createObject(page, {
+            currentFolder: appBackend.folderDialogStart(page.sourcePath)
+        }).open();
+    }
+
+    Component {
         id: sourcePickDialog
-        title: Texts.label("choose_source_folder_title")
-        onAccepted: {
-            var local = selectedFolder.toString().replace(/^file:\/\//, "");
-            if (local.length > 0) {
-                page.sourcePath = local;
-                if (!page.nameManuallyEdited) {
-                    page.backupName = page.deriveDefaultName(local);
+
+        FolderDialog {
+            objectName: "wizBackupSourceDialog"
+            title: Texts.label("choose_source_folder_title")
+            onAccepted: {
+                var local = selectedFolder.toString().replace(/^file:\/\//, "");
+                if (local.length > 0) {
+                    page.sourcePath = local;
+                    if (!page.nameManuallyEdited) {
+                        page.backupName = page.deriveDefaultName(local);
+                    }
                 }
+                destroy();
             }
+            onRejected: destroy()
         }
     }
 
@@ -259,8 +295,9 @@ WizardPage {
                         Controls.Button {
                             text: i18n("Choose Other Folder…")
                             icon.name: "folder-open"
-                            Accessible.name: Texts.label("choose_source_folder")
-                            onClicked: sourcePickDialog.open()
+                            objectName: "wizBackupChooseSourceButton"
+                            Accessible.description: Texts.label("choose_source_folder")
+                            onClicked: page.chooseSourceFolder()
                         }
                     }
                 }
@@ -272,7 +309,7 @@ WizardPage {
                     type: Kirigami.MessageType.Information
                     visible: page.detectedSourceKind === "drive"
                     text: page.detectedDriveLabel !== ""
-                        ? i18n("External drive '%1' detected — backed up only when plugged in.", page.detectedDriveLabel)
+                        ? i18n("External drive ‘%1’ detected — backed up only when plugged in.", page.detectedDriveLabel)
                         : i18n("External drive detected — backed up only when plugged in.")
                 }
             }
@@ -412,7 +449,7 @@ WizardPage {
                     type: Kirigami.MessageType.Warning
                     visible: page.nestedWarnings.length > 0
                     text: page.nestedWarnings.length > 0
-                        ? i18n("This source overlaps with backup '%1' (%2) on the same destination. You can still create the backup, but check the exclude rules.",
+                        ? i18n("This source overlaps with backup ‘%1’ (%2) on the same destination. You can still create the backup, but check the exclude rules.",
                                page.nestedWarnings[0].other_backup_name,
                                page.nestedWarnings[0].other_source_path)
                         : ""

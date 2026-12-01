@@ -22,13 +22,15 @@ use kestic_daemon::dbus_api::{
 use kestic_daemon::notifications::KESTIC_DESKTOP_ENTRY;
 use kestic_daemon::service::{DaemonRunConfig, run_daemon};
 use kestic_daemon::tray::{KesticTrayState, TrayHandle, TrayStatus};
+use kestic_test_support::process::KillOnDrop;
 use kestic_test_support::tools::write_executable;
+use kestic_test_support::wait::wait_for_value;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use zbus::{Connection, block_on};
 
 fn assert_sni_matches(
@@ -38,24 +40,22 @@ fn assert_sni_matches(
     expected_overlay: &str,
     label: &str,
 ) {
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        let status = read_sni_string_prop(client_conn, sni_service, "Status");
-        let overlay = read_sni_string_prop(client_conn, sni_service, "OverlayIconName");
-        if status == expected_status && overlay == expected_overlay {
-            let (title, desc) = read_sni_tooltip(client_conn, sni_service);
-            assert_eq!(title, "Kestic", "[{label}] ToolTip title");
-            assert!(!desc.is_empty(), "[{label}] ToolTip description empty");
-            return;
-        }
-        if Instant::now() >= deadline {
-            panic!(
-                "[{label}] SNI mismatch: expected (status={expected_status:?}, overlay={expected_overlay:?}), \
-                 got (status={status:?}, overlay={overlay:?})"
-            );
-        }
-        thread::sleep(Duration::from_millis(25));
-    }
+    let (status, overlay) = wait_for_value(
+        Duration::from_secs(3),
+        &format!("[{label}] SNI (status={expected_status:?}, overlay={expected_overlay:?})"),
+        || {
+            (
+                read_sni_string_prop(client_conn, sni_service, "Status"),
+                read_sni_string_prop(client_conn, sni_service, "OverlayIconName"),
+            )
+        },
+        |(status, overlay)| status == expected_status && overlay == expected_overlay,
+    );
+    assert_eq!(status, expected_status, "[{label}] SNI Status");
+    assert_eq!(overlay, expected_overlay, "[{label}] SNI OverlayIconName");
+    let (title, desc) = read_sni_tooltip(client_conn, sni_service);
+    assert_eq!(title, "Kestic", "[{label}] ToolTip title");
+    assert!(!desc.is_empty(), "[{label}] ToolTip description empty");
 }
 
 struct SniTestCtx<'a> {
@@ -70,7 +70,7 @@ struct SniTestCtx<'a> {
 fn assert_real_daemon_sni_state(
     ctx: &mut SniTestCtx<'_>,
     sub_name: &str,
-    cfg: AppConfig,
+    cfg: &AppConfig,
     seeded_status: Option<(RunStatus, Option<i32>)>,
     expected_status: &str,
     expected_overlay: &str,
@@ -81,7 +81,7 @@ fn assert_real_daemon_sni_state(
     let ready_file = sub.join("daemon.ready");
     fs::create_dir_all(&state_dir).expect("mkdir state");
 
-    save_config(&cfg_path, &cfg).expect("save config");
+    save_config(&cfg_path, cfg).expect("save config");
     if let Some((st, exit_code)) = seeded_status {
         let clock = SystemClock;
         let mut run = Run::new_backup(&clock, &cfg.backups[0]).expect("new run");
@@ -100,7 +100,7 @@ fn assert_real_daemon_sni_state(
         ..sandbox_run_config(ctx.root)
     };
 
-    let handle = thread::spawn(move || run_daemon(run_cfg));
+    let handle = thread::spawn(move || run_daemon(&run_cfg));
     wait_for_file(&ready_file, common::DAEMON_READY_TIMEOUT);
     let sni_svc = wait_for_sni_service_at(ctx.watcher_conn, ctx.sni_idx, Duration::from_secs(5));
     ctx.sni_idx += 1;
@@ -136,7 +136,7 @@ fn assert_running_backup_sni_state(ctx: &mut SniTestCtx<'_>) {
         kestic_binary: Some(ctx.kestic_bin.to_path_buf()),
         ..sandbox_run_config(ctx.root)
     };
-    let handle = thread::spawn(move || run_daemon(run_cfg));
+    let handle = thread::spawn(move || run_daemon(&run_cfg));
     wait_for_file(&ready_file, common::DAEMON_READY_TIMEOUT);
     let sni_svc = wait_for_sni_service_at(ctx.watcher_conn, ctx.sni_idx, Duration::from_secs(5));
     ctx.sni_idx += 1;
@@ -200,26 +200,27 @@ fn assert_simulated_sni_matrix(ctx: &mut SniTestCtx<'_>) {
         )
         .expect("save sim config");
 
-        let child = Command::new(ctx.kestic_bin)
-            .args([
-                "daemon",
-                "--require-sni",
-                "--no-job-view",
-                "--no-portal-inhibit",
-                "--suppress-ui-spawn",
-                "--simulate-status",
-                sim_arg,
-                "--config-path",
-            ])
-            .arg(&cfg_path)
-            .args(["--state-dir"])
-            .arg(&state_dir)
-            .args(["--ready-file"])
-            .arg(&ready_file)
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("spawn simulated kestic daemon");
+        let mut child = KillOnDrop::spawn(
+            Command::new(ctx.kestic_bin)
+                .args([
+                    "daemon",
+                    "--require-sni",
+                    "--no-job-view",
+                    "--no-portal-inhibit",
+                    "--suppress-ui-spawn",
+                    "--simulate-status",
+                    sim_arg,
+                    "--config-path",
+                ])
+                .arg(&cfg_path)
+                .args(["--state-dir"])
+                .arg(&state_dir)
+                .args(["--ready-file"])
+                .arg(&ready_file)
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped()),
+            "simulated kestic daemon",
+        );
 
         wait_for_file(&ready_file, common::DAEMON_READY_TIMEOUT);
         let sni_svc =
@@ -236,11 +237,10 @@ fn assert_simulated_sni_matrix(ctx: &mut SniTestCtx<'_>) {
 
         let client = common::connect_default_client().expect("connect client");
         client.confirm_quit().expect("confirm quit");
-        let out = child.wait_with_output().expect("wait simulated daemon");
+        let (status, stderr) = child.wait_with_stderr();
         assert!(
-            out.status.success(),
-            "simulated daemon ({sim_arg}) failed: {}",
-            String::from_utf8_lossy(&out.stderr)
+            status.success(),
+            "simulated daemon ({sim_arg}) failed: {stderr}"
         );
         wait_for_bus_name_released(ctx.client_conn, KESTIC_BUS_NAME, Duration::from_secs(3));
     }
@@ -271,13 +271,8 @@ fn ac_m1_11_1_full_section_10_1_sni_matrix_including_simulated_statuses() {
             fs::create_dir_all(&repo_dir).expect("mkdir repo");
             fs::create_dir_all(&src_dir).expect("mkdir src");
 
-            let dest = Destination::new(
-                "Local Matrix",
-                DestinationKind::Local {
-                    path: repo_dir.clone(),
-                },
-            )
-            .expect("dest");
+            let dest = Destination::new("Local Matrix", DestinationKind::Local { path: repo_dir })
+                .expect("dest");
 
             let mut hourly_backup =
                 Backup::new("Hourly Docs", Source::folder(&src_dir), dest.id.clone())
@@ -350,7 +345,7 @@ fn ac_m1_11_1_full_section_10_1_sni_matrix_including_simulated_statuses() {
                 assert_real_daemon_sni_state(
                     &mut ctx,
                     name,
-                    AppConfig {
+                    &AppConfig {
                         restic_provider: provider,
                         destinations: vec![dest.clone()],
                         backups: vec![backup],
@@ -392,7 +387,7 @@ fn ac_m1_11_2_11_3_11_5_dbusmenu_items_quit_confirmation_and_active_progress() {
                 ..sandbox_run_config(root)
             };
 
-            let handle = thread::spawn(move || run_daemon(run_cfg));
+            let handle = thread::spawn(move || run_daemon(&run_cfg));
             wait_for_file(&ready_file, common::DAEMON_READY_TIMEOUT);
             let sni_svc = wait_for_sni_service(&watcher_conn, Duration::from_secs(5));
 
@@ -526,7 +521,7 @@ fn ac_m1_11_4_notifications_only_on_error_and_warning_with_desktop_entry() {
             let ready_file = root.join("daemon.ready");
             let run_cfg = sandbox_run_config(root);
 
-            let handle = thread::spawn(move || run_daemon(run_cfg));
+            let handle = thread::spawn(move || run_daemon(&run_cfg));
             wait_for_file(&ready_file, common::DAEMON_READY_TIMEOUT);
 
             let client = common::connect_default_client().expect("connect client");
@@ -694,19 +689,18 @@ fn fake_gui_logging_starts(root: &Path) -> (PathBuf, PathBuf) {
 
 /// The lines of the start log of [`fake_gui_logging_starts`] once it has at least `expected`.
 fn wait_for_gui_starts(log: &Path, expected: usize) -> Vec<String> {
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        let content = fs::read_to_string(log).unwrap_or_default();
-        let lines: Vec<String> = content.lines().map(ToOwned::to_owned).collect();
-        if lines.len() >= expected {
-            return lines;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for {expected} fake GUI spawn(s), saw {lines:?}"
-        );
-        thread::sleep(Duration::from_millis(20));
-    }
+    wait_for_value(
+        Duration::from_secs(3),
+        &format!("{expected} fake GUI spawn(s)"),
+        || {
+            fs::read_to_string(log)
+                .unwrap_or_default()
+                .lines()
+                .map(ToOwned::to_owned)
+                .collect::<Vec<String>>()
+        },
+        |lines| lines.len() >= expected,
+    )
 }
 
 #[test]
@@ -730,7 +724,7 @@ fn tray_open_and_quit_respect_live_gui_registration_and_recover_from_stale_windo
                 ..sandbox_run_config(root)
             };
 
-            let handle = thread::spawn(move || run_daemon(run_cfg));
+            let handle = thread::spawn(move || run_daemon(&run_cfg));
             wait_for_file(&ready_file, common::DAEMON_READY_TIMEOUT);
             let sni_svc = wait_for_sni_service(&watcher_conn, Duration::from_secs(5));
 
@@ -845,7 +839,7 @@ fn ac_m1_11_6_tray_version_line_opens_about_kestic() {
                 suppress_ui_spawn: false,
                 ..sandbox_run_config(root)
             };
-            let handle = thread::spawn(move || run_daemon(run_cfg));
+            let handle = thread::spawn(move || run_daemon(&run_cfg));
             wait_for_file(&ready_file, common::DAEMON_READY_TIMEOUT);
             let sni_svc = wait_for_sni_service(&watcher_conn, Duration::from_secs(5));
             let client = common::connect_default_client().expect("connect client");

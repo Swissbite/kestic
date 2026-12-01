@@ -9,12 +9,14 @@ use super::qobject;
 use super::snapshot_query::{
     QueryList, QueryListModel, QueryListView, count_text, to_i32, too_large_text,
 };
-use crate::state_cache::{format_bytes, i18n, i18np};
+use crate::i18n::{i18n, i18np};
+use crate::summary_texts::format_bytes;
 use crate::time_texts::format_datetime_display;
 use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use kestic_core::query_list::QueryState;
+use kestic_core::snapshot_ls::path_in_source;
 use kestic_daemon::dbus_api::{
     FindHitDto, FindResultDto, FindScope, SnapshotQueryRequest, SnapshotQueryResultDto,
 };
@@ -188,6 +190,11 @@ impl qobject::SnapshotSearchModel {
         };
         let request = SnapshotQueryRequest::find(&destination_id.to_string(), scope, &text);
         self.as_mut().start_query(request);
+    }
+
+    /// `path` of a hit as the user knows it: relative to the folder its snapshot opens in.
+    pub fn source_path(&self, start_dir: &QString, path: &QString) -> QString {
+        QString::from(&path_in_source(&start_dir.to_string(), &path.to_string()))
     }
 }
 

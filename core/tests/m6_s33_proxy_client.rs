@@ -107,7 +107,7 @@ fn ac_m6_33_2b_daemon_calls_go_through_generated_proxy() {
         .collect();
     assert_eq!(
         session_opens,
-        vec!["gui/src/state_cache.rs".to_string()],
+        vec!["gui/src/daemon_client.rs".to_string()],
         "(a) the GUI opens its session-bus connection in one place"
     );
 
@@ -134,28 +134,16 @@ const BLOCKING_DAEMON_CALLS: [&str; 5] = [
     "block_on(",
 ];
 
-/// The modules that call the daemon off the Qt thread: the state cache and its background
+/// The modules that call the daemon off the Qt thread: the daemon client and its background
 /// threads, and the worker for the window's actions.
 const DAEMON_MODULES: [&str; 3] = [
-    "gui/src/state_cache.rs",
+    "gui/src/daemon_client.rs",
     "gui/src/daemon_events.rs",
     "gui/src/backend/daemon_call.rs",
 ];
 
-/// Daemon calls whose result QML uses at once; they still run on the Qt thread. Per file.
-const NOT_YET_OFF_THE_QT_THREAD: [(&str, usize); 8] = [
-    ("gui/src/backend.rs", 1),
-    ("gui/src/backend/previews.rs", 10),
-    ("gui/src/backend/restic_install.rs", 8),
-    ("gui/src/backend/restore.rs", 2),
-    ("gui/src/backend/schedules.rs", 1),
-    ("gui/src/destination_input.rs", 1),
-    ("gui/src/models/restore_preview_model.rs", 3),
-    ("gui/src/models/snapshot_query.rs", 2),
-];
-
 /// AC-M6-33-1 (a), source side: outside the daemon modules, no GUI code reaches the daemon
-/// synchronously, apart from the listed calls whose result QML uses at once.
+/// synchronously.
 #[test]
 fn ac_m6_33_1_gui_reaches_the_daemon_only_off_the_qt_thread() {
     let root = workspace_root();
@@ -196,12 +184,9 @@ fn ac_m6_33_1_gui_reaches_the_daemon_only_off_the_qt_thread() {
         }
     }
     found.sort();
-    let expected: Vec<(String, usize)> = NOT_YET_OFF_THE_QT_THREAD
-        .iter()
-        .map(|(file, count)| ((*file).to_string(), *count))
-        .collect();
     assert_eq!(
-        found, expected,
+        found,
+        Vec::<(String, usize)>::new(),
         "(a) GUI code outside the daemon modules that reaches the daemon synchronously"
     );
 }

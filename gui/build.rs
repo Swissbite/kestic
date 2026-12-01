@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: BSD-2-Clause
 
+use cc::compile_commands::{CompileCommandCollector, json_compilation_database};
 use cxx_qt_build::{CxxQtBuilder, QmlModule};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
 fn compile_mo(po_file: &Path, locale_root: &Path) {
     let out_dir = locale_root.join("de/LC_MESSAGES");
@@ -20,6 +22,38 @@ fn compile_mo(po_file: &Path, locale_root: &Path) {
         .expect("run msgfmt to compile po/de/kestic.po");
     assert!(status.success(), "msgfmt failed on {}", po_file.display());
 }
+
+const SMOKE_CPP_FILES: &[&str] = &[
+    "src/smoke_helper.cpp",
+    "src/smoke_m1.cpp",
+    "src/smoke_m2.cpp",
+    "src/smoke_m3.cpp",
+    "src/smoke_m3_editors.cpp",
+    "src/smoke_m3_pages.cpp",
+    "src/smoke_m4.cpp",
+    "src/smoke_m4_browse.cpp",
+    "src/smoke_m4_lists.cpp",
+    "src/smoke_m4_restore.cpp",
+    "src/smoke_main_menu.cpp",
+    "src/smoke_m5.cpp",
+    "src/smoke_m6.cpp",
+    "src/smoke_m6_daemon.cpp",
+    "src/smoke_m6_retention.cpp",
+    "src/smoke_m6_keys.cpp",
+    "src/smoke_m6_header.cpp",
+    "src/smoke_m6_a11y.cpp",
+    "src/smoke_m6_a11y_dialogs.cpp",
+    "src/smoke_m6_forms.cpp",
+];
+
+const SMOKE_HEADERS: &[&str] = &[
+    "src/smoke_common.h",
+    "src/smoke_helper.h",
+    "src/smoke_m3_util.h",
+    "src/smoke_m4_util.h",
+    "src/smoke_m6.h",
+    "src/smoke_m6_a11y.h",
+];
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
@@ -60,10 +94,12 @@ fn main() {
 
     let qml_files = [
         "src/qml/Main.qml",
+        "src/qml/DaemonAnswer.qml",
         "src/qml/MainHeaderArea.qml",
         "src/qml/MainAboutPage.qml",
         "src/qml/AboutWindow.qml",
         "src/qml/PageFocusManager.qml",
+        "src/qml/WindowShortcuts.qml",
         "src/qml/ShowCommandDialog.qml",
         "src/qml/UpdatePasswordDialog.qml",
         "src/qml/RenameBackupDialog.qml",
@@ -79,6 +115,7 @@ fn main() {
         "src/qml/BackupSourceEditPage.qml",
         "src/qml/BackupExcludesEditPage.qml",
         "src/qml/BackupRetentionPage.qml",
+        "src/qml/RetentionTimeline.qml",
         "src/qml/BackupPreviewPage.qml",
         "src/qml/BackupReassignPage.qml",
         "src/qml/BackupSnapshotsPage.qml",
@@ -103,7 +140,10 @@ fn main() {
         "src/qml/DestinationPasswordForm.qml",
         "src/qml/WizardPage.qml",
         "src/qml/EditorPage.qml",
+        "src/qml/DialogAction.qml",
+        "src/qml/DialogFooter.qml",
         "src/qml/FocusRing.qml",
+        "src/qml/PageActionsBar.qml",
         "src/qml/KeyboardList.qml",
         "src/qml/RowIcon.qml",
         "src/qml/FieldError.qml",
@@ -122,22 +162,11 @@ fn main() {
     for qml in qml_files {
         println!("cargo:rerun-if-changed={qml}");
     }
-    for cpp in [
-        "src/qt_bridge.h",
-        "src/qt_bridge.cpp",
-        "src/smoke_common.h",
-        "src/smoke_helper.h",
-        "src/smoke_helper.cpp",
-        "src/smoke_m1.cpp",
-        "src/smoke_m2.cpp",
-        "src/smoke_m3.cpp",
-        "src/smoke_m3_editors.cpp",
-        "src/smoke_m3_pages.cpp",
-        "src/smoke_m4.cpp",
-        "src/smoke_main_menu.cpp",
-        "src/smoke_m5.cpp",
-        "src/smoke_m3_util.h",
-    ] {
+    for cpp in ["src/qt_bridge.h", "src/qt_bridge.cpp"]
+        .into_iter()
+        .chain(SMOKE_HEADERS.iter().copied())
+        .chain(SMOKE_CPP_FILES.iter().copied())
+    {
         println!("cargo:rerun-if-changed={cpp}");
     }
 
@@ -154,27 +183,31 @@ fn main() {
             .qt_module("Widgets")
             .qt_module("Quick");
     if env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some() {
-        builder = builder
-            .file("src/smoke.rs")
-            .cpp_file("src/smoke_helper.cpp")
-            .cpp_file("src/smoke_m1.cpp")
-            .cpp_file("src/smoke_m2.cpp")
-            .cpp_file("src/smoke_m3.cpp")
-            .cpp_file("src/smoke_m3_editors.cpp")
-            .cpp_file("src/smoke_m3_pages.cpp")
-            .cpp_file("src/smoke_m4.cpp")
-            .cpp_file("src/smoke_main_menu.cpp")
-            .cpp_file("src/smoke_m5.cpp");
+        // Qt Test sends the smoke's input events; the shipped binary does not link it.
+        builder = builder.qt_module("Test").file("src/smoke.rs");
+        for cpp in SMOKE_CPP_FILES {
+            builder = builder.cpp_file(cpp);
+        }
     }
 
-    // SAFETY: Configures an additional C++ include path during build-script compilation.
+    // Records the command of every C++ file compiled for the crate, for scripts/clazy.sh.
+    let (collector, compile_commands) = CompileCommandCollector::new();
+    let collector = Arc::new(collector);
+    // SAFETY: Configures an additional C++ include path, warnings as errors and the logger of the
+    // compile commands during build-script compilation.
     let builder = unsafe {
         builder.cc_builder(|cc| {
             cc.flag("-isystem/usr/include/KF6/KI18n");
             cc.warnings_into_errors(true);
+            cc.message_logger(Some(collector.clone()));
         })
     };
     builder.build();
+    fs::write(
+        out_dir.join("compile_commands.json"),
+        json_compilation_database(compile_commands).to_string(),
+    )
+    .expect("write compile_commands.json");
 }
 
 /// Makes cxx-qt-build compile the QML module to bytecode only, without the C++ that

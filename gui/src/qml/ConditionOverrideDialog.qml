@@ -12,11 +12,13 @@ Kirigami.Dialog {
     title: i18n("Run Conditions Not Met")
     standardButtons: Kirigami.Dialog.Cancel
     padding: Kirigami.Units.largeSpacing
+    // Running anyway skips the conditions the user set: «Cancel» takes the focus.
+    readonly property bool cancelTakesFocus: true
 
     required property var appBackend
 
     customFooterActions: [
-        Kirigami.Action {
+        DialogAction {
             id: confirmConditionOverrideAction
             objectName: "confirmConditionOverrideAction"
             icon.name: "media-playback-start"
@@ -27,6 +29,7 @@ Kirigami.Dialog {
             }
         }
     ]
+    footer: DialogFooter { dialog: dialog }
 
     ColumnLayout {
         implicitWidth: Kirigami.Units.gridUnit * 24

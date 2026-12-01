@@ -87,6 +87,24 @@ impl InstallError {
             Self::Cancelled => return None,
         })
     }
+
+    /// The raw text behind this error, without the English sentence around it: the GUI shows it
+    /// under its own translated sentence for [`InstallError::code`].
+    pub fn detail(&self) -> String {
+        match self {
+            Self::Network(text)
+            | Self::HostNotAllowed(text)
+            | Self::AssetMissing(text)
+            | Self::UnsupportedArchitecture(text)
+            | Self::SignatureInvalid(text)
+            | Self::ChecksumMismatch(text)
+            | Self::WriteFailed(text) => text.clone(),
+            Self::GpgvMissing | Self::Cancelled => String::new(),
+            Self::VersionMismatch { expected, found } => format!("{found} ≠ {expected}"),
+            Self::TooOld { found, min } => format!("{found} < {min}"),
+            Self::OlderThanInstalled { release, installed } => format!("{release} < {installed}"),
+        }
+    }
 }
 
 /// Processor architecture of a restic Linux build.

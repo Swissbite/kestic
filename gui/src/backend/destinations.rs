@@ -5,25 +5,51 @@
 //! for [`super::qobject::KesticApp`].
 
 use super::daemon_call::Lane;
+use super::revisions::{
+    CONFLICT_ANSWER, cached_destination_revision, is_conflict_reply, record_own, sent_revision,
+};
 use super::{Finish, dbus_error_text, qobject};
 use crate::destination_input::{
-    build_destination, generic_credentials_error, generic_env_error, generic_url_error,
-    test_destination_connection,
+    build_destination, connection_test_input, connection_test_message_text,
+    connection_test_outcome, destination_action_error_text, generic_credentials_error,
+    generic_env_error, generic_url_error, rest_url_error, revision_of_fields,
 };
-use crate::state_cache::{daemon_unavailable_text, i18n, i18np, shared_state, tr, tr_text};
+use crate::i18n::{daemon_unavailable_text, i18n, i18np, tr, tr_text};
+use crate::state_cache::shared_state;
 use cxx_qt_lib::QString;
 use kestic_core::destination_types::cards_ready_first;
-use kestic_core::local_path::{NotALocalPath, local_path_from_dialog_url};
+use kestic_core::local_path::{NotALocalPath, folder_dialog_start, local_path_from_dialog_url};
 use kestic_core::model::DestinationKind;
+use kestic_core::mount::current_home_dir;
 use kestic_core::sync::LockUnpoisoned;
-use kestic_daemon::dbus_api::BackendSecrets;
-use kestic_i18n::codes::{ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome};
-use kestic_i18n::messages::connection_test_text;
+use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto, KesticDbusError};
+use kestic_i18n::codes::{
+    ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ServiceErrorCode,
+};
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// How many snapshot lists the window has asked for; a list answers the latest one only.
 static SNAPSHOTS_ASKED: AtomicU64 = AtomicU64::new(0);
+
+fn sftp_not_writable_override<T, E>(
+    result: &Result<Result<T, E>, String>,
+    is_sftp: bool,
+) -> Option<String>
+where
+    E: Clone + Into<KesticDbusError>,
+{
+    if !is_sftp {
+        return None;
+    }
+    let Ok(Err(err)) = result else {
+        return None;
+    };
+    let dbus_err: KesticDbusError = err.clone().into();
+    (dbus_err.code() == ServiceErrorCode::NotWritable)
+        .then(|| destination_action_error_text(&dbus_err, true))
+}
 
 impl qobject::KesticApp {
     /// Cards of the wizard step «destination type», ready ones first, as
@@ -83,6 +109,13 @@ impl qobject::KesticApp {
         QString::from(&reply.to_string())
     }
 
+    /// The folder a folder dialog opens at, as a `file://` URL: the folder in `current` (the
+    /// value of the field the dialog fills) or its nearest existing parent, else the home folder.
+    pub fn folder_dialog_start(&self, current: &QString) -> QString {
+        let home = current_home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        QString::from(&folder_dialog_start(&current.to_string(), &home))
+    }
+
     /// Why the repository URL and the variables of the generic form are refused, in the GUI
     /// language, as `{"url": "<text or empty>", "env": "<text or empty>"}`; `env_json` holds the
     /// variables with the typed values of the secret ones, for the check of the credential
@@ -101,6 +134,12 @@ impl qobject::KesticApp {
         QString::from(&reply.to_string())
     }
 
+    /// Why the address of the REST form is refused, in the GUI language; empty when it is
+    /// accepted.
+    pub fn rest_url_error(&self, url: &QString) -> QString {
+        QString::from(&rest_url_error(&url.to_string()).map_or_else(String::new, |e| e.text()))
+    }
+
     /// Which S3 and SFTP fields of `fields_json` `core` accepts (JSON object of booleans).
     pub fn destination_field_checks(&self, fields_json: &QString) -> QString {
         QString::from(&crate::destination_input::field_checks(&fields_json.to_string()).to_string())
@@ -111,32 +150,54 @@ impl qobject::KesticApp {
         kestic_core::generic::secret_by_default(&name.to_string())
     }
 
+    /// Tests the connection of the form's destination; the request succeeds when the
+    /// destination is reachable, and the `connection_test_*` properties hold the result. Input
+    /// the form already fails answers at once (request 0).
     pub fn test_destination(
         mut self: Pin<&mut Self>,
         fields_json: &QString,
         mode: &QString,
         repo_pw: &QString,
         backend_secrets_json: &QString,
-    ) -> bool {
-        let res = test_destination_connection(
-            &fields_json.to_string(),
-            &mode.to_string(),
-            &repo_pw.to_string(),
-            &backend_secrets_json.to_string(),
-        );
+    ) -> i32 {
+        let fields = fields_json.to_string();
+        let (dest, backend) =
+            match connection_test_input(&fields, &backend_secrets_json.to_string()) {
+                Ok(input) => input,
+                Err(failed) => {
+                    self.as_mut().show_connection_test(&failed, &fields);
+                    return 0;
+                }
+            };
+        let (mode, repo_pw) = (mode.to_string(), repo_pw.to_string());
+        self.request_daemon_with(
+            Lane::slow("connection-test"),
+            move |client| client.test_destination_connection(&dest, &mode, &repo_pw, &backend),
+            |_| false,
+            move |app, answer| {
+                let res = connection_test_outcome(answer);
+                app.show_connection_test(&res, &fields);
+                (res.ok, String::new())
+            },
+        )
+    }
+
+    /// Publishes the result `res` of the connection test of the form's `fields_json`.
+    fn show_connection_test(
+        mut self: Pin<&mut Self>,
+        res: &ConnectionTestResultDto,
+        fields_json: &str,
+    ) {
         self.as_mut().set_connection_test_ok(res.ok);
-        let bucket = match build_destination(None, &fields_json.to_string()).map(|d| d.kind) {
-            Ok(DestinationKind::S3 { bucket, .. }) => bucket,
-            _ => String::new(),
+        let (bucket, is_sftp) = match build_destination(None, fields_json).map(|d| d.kind) {
+            Ok(DestinationKind::S3 { bucket, .. }) => (bucket, false),
+            Ok(DestinationKind::Sftp { .. }) => (String::new(), true),
+            _ => (String::new(), false),
         };
         // Notes without confirmation belong to the result line; the others need a confirmation.
         let (to_confirm, informational): (Vec<ConnectionNoteCode>, Vec<ConnectionNoteCode>) =
             res.notes.iter().partition(|n| n.needs_confirmation());
-        let mut lines = vec![tr_text(&connection_test_text(
-            res.ok,
-            res.error_kind,
-            &res.detail,
-        ))];
+        let mut lines = vec![connection_test_message_text(res, is_sftp)];
         lines.extend(informational.iter().map(|n| tr(&n.message(&bucket))));
         self.as_mut()
             .set_connection_test_message(QString::from(&lines.join("\n")));
@@ -156,7 +217,6 @@ impl qobject::KesticApp {
             .unwrap_or_default();
         self.as_mut()
             .set_connection_test_host_key(QString::from(&host_key));
-        res.ok
     }
 
     /// Trusts the SFTP host key the last connection test showed (`TrustHostKey`).
@@ -194,13 +254,18 @@ impl qobject::KesticApp {
             return 0;
         };
         let (mode, repo_pw) = (mode.to_string(), repo_pw.to_string());
+        let is_sftp = matches!(dest.kind, DestinationKind::Sftp { .. });
         // The state is fetched before the answer: it holds the new destination (a backup added
         // next needs its kind) or shows a locked password store.
         self.request_daemon(
             Lane::slow("add-destination"),
             move |client| client.add_destination(&dest, &mode, &repo_pw, &backend),
-            |mut app, result| {
+            move |mut app, result| {
+                let sftp_err = sftp_not_writable_override(&result, is_sftp);
                 let id = app.as_mut().finish_daemon_action(result, Finish::Plain);
+                if let Some(msg) = sftp_err {
+                    app.as_mut().show_action_error(&msg);
+                }
                 app.as_mut().apply_cached_state();
                 (id.is_some(), id.unwrap_or_default())
             },
@@ -216,6 +281,8 @@ impl qobject::KesticApp {
         backend_secrets_json: &QString,
         verify_connection: bool,
     ) -> i32 {
+        // The page adds the revision of its opening to the fields.
+        let revision = revision_of_fields(&fields_json.to_string());
         let Some(dest) = self.as_mut().ok_or_show(build_destination(
             Some(&id.to_string()),
             &fields_json.to_string(),
@@ -229,20 +296,49 @@ impl qobject::KesticApp {
             return 0;
         };
         let (mode, repo_pw) = (mode.to_string(), repo_pw.to_string());
+        let is_sftp = matches!(dest.kind, DestinationKind::Sftp { .. });
         self.request_daemon(
             Lane::slow(&format!("update-destination:{}", dest.id)),
             move |client| {
-                client.update_destination(&dest, &mode, &repo_pw, &backend, verify_connection)
+                let current = client
+                    .get_state()
+                    .ok()
+                    .and_then(|s| {
+                        s.destinations
+                            .into_iter()
+                            .find(|d| d.destination.id == dest.id)
+                            .map(|d| d.revision)
+                    })
+                    .unwrap_or_default();
+                let sent = sent_revision(&revision, &current);
+                let saved = client.update_destination(
+                    &dest,
+                    &mode,
+                    &repo_pw,
+                    &backend,
+                    verify_connection,
+                    &sent,
+                );
+                if let Ok(result) = &saved
+                    && update_refusal(result.outcome).is_none()
+                {
+                    record_own(&sent, &result.revision);
+                }
+                saved
             },
-            |mut app, result| {
+            move |mut app, result| {
+                if is_conflict_reply(&result) {
+                    return (false, CONFLICT_ANSWER.to_string());
+                }
+                let sftp_err = sftp_not_writable_override(&result, is_sftp);
                 let Some(result) = app.as_mut().finish_daemon_action(result, Finish::Plain) else {
+                    if let Some(msg) = sftp_err {
+                        app.as_mut().show_action_error(&msg);
+                    }
                     return (false, String::new());
                 };
                 match update_refusal(result.outcome) {
-                    None => {
-                        app.as_mut().set_has_unsaved_changes(false);
-                        (true, String::new())
-                    }
+                    None => (true, result.revision),
                     Some(code) => {
                         // The edit page shows it like the connection test, with its action.
                         app.as_mut().show_action_error(&tr_text(&code.text("")));
@@ -253,6 +349,10 @@ impl qobject::KesticApp {
                 }
             },
         )
+    }
+
+    pub fn destination_revision(&self, dest_id: &QString) -> QString {
+        QString::from(&cached_destination_revision(&dest_id.to_string()))
     }
 
     pub fn update_destination_password(
@@ -347,13 +447,9 @@ impl qobject::KesticApp {
                     Ok(Err(err)) => (None, dbus_error_text(&err)),
                     Err(_) => (None, daemon_unavailable_text()),
                 };
-                let has_prev = dto
-                    .as_ref()
-                    .is_some_and(|d| !d.previous_destinations.is_empty());
                 shared_state().lock_unpoisoned().snapshots = dto;
                 app.as_mut().set_snapshots_loading(false);
                 app.as_mut().set_snapshots_error(QString::from(&error));
-                app.as_mut().set_snapshots_has_previous(has_prev);
                 app.as_mut().set_snapshots_backup_id(QString::from(&wanted));
                 app.as_mut().snapshots_updated();
             },

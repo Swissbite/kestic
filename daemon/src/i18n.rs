@@ -154,11 +154,14 @@ pub fn tr(message: &Message) -> String {
     let guard = translator_lock()
         .read()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if message.args.is_empty() {
-        return guard.translate(message.msgid);
-    }
     let args = message.rendered_args(|p| percent_text(guard.as_ref(), p));
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if let Some(plural) = message.plural {
+        return guard.translate_plural(message.msgid, plural.msgid_plural, plural.n, &args);
+    }
+    if args.is_empty() {
+        return guard.translate(message.msgid);
+    }
     guard.translate_subs(message.msgid, &args)
 }
 
