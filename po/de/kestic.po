@@ -5348,6 +5348,6 @@ msgstr "Repository %1 · Format-Version %2"
 msgid "Repository %1"
 msgstr "Repository %1"
 
-#: gui/src/qml/RunDetailPage.qml:392
+#: gui/src/ui_texts.rs:50
 msgid "Open Exclude Rules…"
 msgstr "Ausschluss-Regeln öffnen…"

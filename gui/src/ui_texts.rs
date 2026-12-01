@@ -47,6 +47,7 @@ gui_texts! {
     Copy = "copy" => i18n_noop("Copy"),
     HideDetails = "hide_details" => i18n_noop("Hide Details"),
     Next = "next" => i18n_noop("Next"),
+    OpenExcludeRules = "open_exclude_rules" => i18n_noop("Open Exclude Rules…"),
     OnlyThisFileSystem = "only_this_file_system" => i18n_noop("Only this file system"),
     NeedsAttention = "needs_attention" => i18n_noop("needs attention"),
     PreviewEllipsis = "preview_ellipsis" => i18n_noop("Preview…"),

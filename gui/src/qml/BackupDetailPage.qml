@@ -217,7 +217,7 @@ Kirigami.ScrollablePage {
                     visible: currentData !== null && currentData.errorAction !== ""
                     // The action opens the exclude rules, where the path is added.
                     text: !currentData ? ""
-                        : currentData.errorAction === "add_to_excludes" ? i18n("Open Exclude Rules…")
+                        : currentData.errorAction === "add_to_excludes" ? Texts.label("open_exclude_rules")
                         : appBackend.recoveryActionLabel(currentData.errorAction)
                     onTriggered: {
                         if (!currentData) return;

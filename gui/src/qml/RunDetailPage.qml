@@ -392,7 +392,7 @@ Kirigami.ScrollablePage {
                             // The action opens the exclude rules; adding one path is the button
                             // in the list of unreadable files.
                             text: appBackend.selected_run_error_action === "add_to_excludes"
-                                ? i18n("Open Exclude Rules…")
+                                ? Texts.label("open_exclude_rules")
                                 : appBackend.recoveryActionLabel(appBackend.selected_run_error_action)
                             onTriggered: page.runRecoveryAction()
                         },

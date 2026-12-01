@@ -51,7 +51,8 @@ QList<QQuickItem*> descendants(QQuickItem* root) {
 }
 
 QQuickItem* inside(QQuickItem* root, const char* name) {
-    for (QQuickItem* item : descendants(root)) {
+    const auto item_list = descendants(root);
+    for (QQuickItem* item : item_list) {
         if (item->objectName() == QLatin1String(name)) {
             return item;
         }
@@ -61,7 +62,8 @@ QQuickItem* inside(QQuickItem* root, const char* name) {
 
 // The shown row called `name` that is highlighted, or nullptr.
 QQuickItem* highlighted_row(QQuickWindow* w, const char* name) {
-    for (QObject* o : objects_named(w, name)) {
+    const auto o_list = objects_named(w, name);
+    for (QObject* o : o_list) {
         auto* item = qobject_cast<QQuickItem*>(o);
         if (item != nullptr && item->isVisible() && item->property("highlighted").toBool()) {
             return item;
@@ -138,7 +140,8 @@ QStringList row_problems(QQuickItem* row, const char* title, const char* chevron
             problems << name + QStringLiteral("no icon");
         } else {
             bool backdrop = false;
-            for (QQuickItem* d : descendants(i)) {
+            const auto d_list = descendants(i);
+            for (QQuickItem* d : d_list) {
                 backdrop = backdrop || (d->isVisible() && inherits_name(d, "QQuickRectangle"));
             }
             if (backdrop) {
@@ -224,7 +227,8 @@ QStringList heading_problems(QQuickWindow* w, const char* page_name, int& seen) 
     }
     QStringList out;
     const qreal gap = large_spacing(w);
-    for (QQuickItem* item : descendants(page)) {
+    const auto item_list = descendants(page);
+    for (QQuickItem* item : item_list) {
         if (!item->isVisible() || !inherits_name(item, "Heading")) {
             continue;
         }
@@ -287,7 +291,8 @@ int headings_checks(QQuickWindow* w, const QString&, const QString& out_path) {
     int nav_rows = 0;
     const auto nav_problems = [&](const char* page_name) {
         QStringList out;
-        for (QQuickItem* item : descendants(lookup(w, page_name))) {
+        const auto item_list = descendants(lookup(w, page_name));
+        for (QQuickItem* item : item_list) {
             if (!item->isVisible() || !item->metaObject()->className()
                 || !QLatin1String(item->metaObject()->className()).startsWith(QLatin1String("NavRow"))) {
                 continue;
@@ -295,7 +300,8 @@ int headings_checks(QQuickWindow* w, const QString&, const QString& out_path) {
             ++nav_rows;
             const QString label = item->property("labelText").toString();
             bool chevron = false;
-            for (QQuickItem* d : descendants(item)) {
+            const auto d_list = descendants(item);
+            for (QQuickItem* d : d_list) {
                 chevron = chevron || (d->isVisible() && d->property("source").toString() == QLatin1String("go-next"));
             }
             if (label.endsWith(QChar(0x2026))) {
@@ -474,7 +480,8 @@ int messages_checks(QQuickWindow* w, const QString&, const QString& out_path) {
 
 // The gap between the title of the open dialog `dialog_title` and its content `content`.
 qreal title_gap(QQuickWindow* w, const QString& dialog_title, QQuickItem* content) {
-    for (QQuickItem* item : descendants(w->contentItem())) {
+    const auto item_list = descendants(w->contentItem());
+    for (QQuickItem* item : item_list) {
         if (item->isVisible() && inherits_name(item, "Heading") && item->property("text").toString() == dialog_title) {
             return scene_rect(content).top() - scene_rect(item).bottom();
         }
@@ -499,7 +506,8 @@ int run_dialog_checks(QQuickWindow* w, const QString& lang) {
     CHECK_EQ(15003, text_of_named(w, "runFixAction"), open_rules, "(d) the banner's action");
     const QString add = eval(w, QStringLiteral("appBackend.recoveryActionLabel('add_to_excludes')")).toString();
     int adds = 0;
-    for (QQuickItem* item : descendants(lookup(w, "runDetailPage"))) {
+    const auto item_list = descendants(lookup(w, "runDetailPage"));
+    for (QQuickItem* item : item_list) {
         adds += item->isVisible() && inherits_name(item, "AbstractButton") && item->property("text").toString() == add ? 1 : 0;
     }
     CHECK_EQ(15004, QString::number(adds), QStringLiteral("1"), "(d) «Add to Exclude Rules…» on the run detail");
@@ -667,7 +675,8 @@ int toast_checks(QQuickWindow* w) {
     a11y::switch_tab(w, 0);
     settle(w);
     QQuickItem* footer = nullptr;
-    for (QObject* o : objects_named(w, "pageActionsFooter")) {
+    const auto o_list = objects_named(w, "pageActionsFooter");
+    for (QObject* o : o_list) {
         auto* item = qobject_cast<QQuickItem*>(o);
         footer = item != nullptr && item->isVisible() ? item : footer;
     }
