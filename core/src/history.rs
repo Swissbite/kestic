@@ -663,6 +663,29 @@ impl RunHistory {
         Ok(())
     }
 
+    /// Whether the one-time hint on the first close of the window was shown.
+    pub fn close_hint_shown(&self) -> Result<bool, HistoryError> {
+        let shown: Option<bool> = self
+            .conn
+            .query_row(
+                "SELECT close_hint_shown FROM app_state WHERE id = 1",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(shown.unwrap_or(false))
+    }
+
+    /// Notes that the one-time hint on the first close of the window was shown.
+    pub fn set_close_hint_shown(&self) -> Result<(), HistoryError> {
+        self.conn.execute(
+            "INSERT INTO app_state (id, close_hint_shown) VALUES (1, 1)
+             ON CONFLICT(id) DO UPDATE SET close_hint_shown = 1",
+            [],
+        )?;
+        Ok(())
+    }
+
     /// Deletes any leftover `Pending` rows for `backup_id` (e.g., when transitioning to `Running` or manual-only).
     pub fn delete_pending_runs_for_backup(&self, backup_id: &BackupId) -> Result<(), HistoryError> {
         self.conn.execute(

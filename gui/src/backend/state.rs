@@ -407,6 +407,16 @@ impl qobject::KesticApp {
         );
     }
 
+    /// The window really closed: the daemon shows the hint that backups go on, the first time.
+    /// The call is sent at once, ahead of calls still on their way, before the process ends.
+    pub fn window_closed(self: Pin<&mut Self>) {
+        self.call_daemon(
+            Lane::Alone,
+            |client| client.window_closed().is_ok(),
+            |_, _| {},
+        );
+    }
+
     pub fn check_availability(self: Pin<&mut Self>, force: bool) {
         // The result of the check arrives with the state. A forced check probes every
         // destination and may take a while; other actions do not wait for it.

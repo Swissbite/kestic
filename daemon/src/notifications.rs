@@ -21,6 +21,8 @@ pub enum KesticEvent {
     RestoreFinished,
     /// A restore that ended with an error; same notifyrc event as [`Self::RestoreFinished`].
     RestoreFailed,
+    /// The one-time hint on the first close of the window that backups go on.
+    CloseHint,
 }
 
 /// How long a notification stays on screen.
@@ -43,6 +45,7 @@ impl KesticEvent {
             Self::ResticUpdateAvailable => "ResticUpdateAvailable",
             Self::ManualRunBlocked => "ManualRunBlocked",
             Self::RestoreFinished | Self::RestoreFailed => "RestoreFinished",
+            Self::CloseHint => "CloseHint",
         }
     }
 
@@ -56,7 +59,8 @@ impl KesticEvent {
             Self::BackupWarning
             | Self::ResticUpdateAvailable
             | Self::ManualRunBlocked
-            | Self::RestoreFinished => Lifetime::Transient,
+            | Self::RestoreFinished
+            | Self::CloseHint => Lifetime::Transient,
         }
     }
 }
@@ -96,7 +100,8 @@ pub fn is_event_enabled(
         KesticEvent::ResticUpdateAvailable => settings.on_restic_update,
         KesticEvent::ManualRunBlocked
         | KesticEvent::RestoreFinished
-        | KesticEvent::RestoreFailed => true,
+        | KesticEvent::RestoreFailed
+        | KesticEvent::CloseHint => true,
     }
 }
 
@@ -195,6 +200,7 @@ mod tests {
             (KesticEvent::ResticUpdateAvailable, Lifetime::Transient),
             (KesticEvent::ManualRunBlocked, Lifetime::Transient),
             (KesticEvent::RestoreFinished, Lifetime::Transient),
+            (KesticEvent::CloseHint, Lifetime::Transient),
         ];
         for (event, lifetime) in expected {
             assert_eq!(event.lifetime(), lifetime, "{event:?}");

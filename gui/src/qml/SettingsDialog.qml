@@ -500,6 +500,7 @@ Kirigami.ApplicationWindow {
                 }
 
                 Controls.Label {
+                    objectName: "closeWindowExplanation"
                     text: i18n("Closing the window does not quit Kestic; backups keep running. To quit, use the Kestic icon in the system tray.")
                     opacity: 0.75
                     wrapMode: Text.WordWrap

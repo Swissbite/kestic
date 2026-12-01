@@ -195,6 +195,10 @@ pub mod qobject {
         fn window_active(self: Pin<&mut KesticApp>, active: bool, page: &QString);
 
         #[qinvokable]
+        #[cxx_name = "windowClosed"]
+        fn window_closed(self: Pin<&mut KesticApp>);
+
+        #[qinvokable]
         #[cxx_name = "checkAvailability"]
         fn check_availability(self: Pin<&mut KesticApp>, force: bool);
 

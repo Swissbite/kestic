@@ -8,6 +8,7 @@
 mod availability;
 mod backup_runner;
 mod backups;
+mod close_hint;
 mod destination_update;
 mod destinations;
 mod error;
@@ -41,6 +42,7 @@ pub(crate) use backups::{
     add_exclude_rule_for_item_unlocked, detect_source_unlocked, format_exclude_rule_for_item,
     get_run_detail_unlocked,
 };
+pub(crate) use close_hint::window_closed;
 pub(crate) use destination_update::update_destination_unlocked;
 pub(crate) use destinations::{
     add_destination_unlocked, remove_destination_unlocked, test_destination_connection_unlocked,

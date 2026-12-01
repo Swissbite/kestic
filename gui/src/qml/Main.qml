@@ -97,6 +97,7 @@ Kirigami.ApplicationWindow {
         saveGeometryTimer.stop();
         saveWindowGeometry();
         appBackend.windowActive(false, "");
+        appBackend.windowClosed();
         aboutWindow.visible = false;
     }
 

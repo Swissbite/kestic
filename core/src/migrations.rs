@@ -135,6 +135,11 @@ const HISTORY_MIGRATIONS: &[Migration] = &[
         name: "destination_repository_format_version",
         apply: apply_v6_destination_repository_format_version,
     },
+    Migration {
+        version: 7,
+        name: "close_hint_shown",
+        apply: apply_v7_close_hint_shown,
+    },
 ];
 
 fn apply_v1_base_schema(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
@@ -259,6 +264,15 @@ fn apply_v6_destination_repository_format_version(
     tx: &Transaction<'_>,
 ) -> Result<(), rusqlite::Error> {
     add_column_if_missing(tx, "destination_state", "repo_version", "INTEGER")
+}
+
+fn apply_v7_close_hint_shown(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    add_column_if_missing(
+        tx,
+        "app_state",
+        "close_hint_shown",
+        "INTEGER NOT NULL DEFAULT 0",
+    )
 }
 
 /// Guard for upgrading pre-versioned databases that still had `user_version = 0`.
