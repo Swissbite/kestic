@@ -155,6 +155,14 @@ void run_header_scene(QQuickWindow* window, QObject* backend, const QString& sce
 void run_settings_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
+// What is wrong with the forms and messages below `root` (AC-M6-40-1 (a) to (c)); empty when
+// nothing is. `message_count` receives how many messages `root` holds.
+QString form_problems_in(QQuickItem* root, int& message_count);
+
+// AC-M6-40-1: the scene `m6-forms-edit-pages` (in smoke_m6_forms.cpp).
+void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang);
+
 // Dispatches an `m6-*` smoke scenario.
 void run_m6_smoke_scenario(
     QQuickWindow* window,

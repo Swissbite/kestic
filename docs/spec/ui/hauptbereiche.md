@@ -49,7 +49,7 @@ Regeln:
 - Fehler → `InlineMessage` (Error) mit Text aus FR-37 und Handlung, z. B. «Gespeichertes Passwort aktualisieren…» (§8.4), «Erneut versuchen», «Sperre aufheben…» (§8.5).
 - Verschachtelte Quellen (FR-31) → `InlineMessage` (Warning) in beiden Backups, nur Hinweis (P9).
 - **Pausieren ▾:** «1 Stunde», «3 Stunden», «Bis morgen», «Bis ich fortsetze» (FR-13a). Pausiert → `[▶ Fortsetzen]`, Status «Pausiert seit … (bis …)».
-- **«Jetzt sichern» bei nicht erfüllten Laufbedingungen** (FR-13b): `PromptDialog` «Trotzdem jetzt sichern?» – «Bedingung nicht erfüllt: am Strom (Akku 34 %).» `[Abbrechen]` `[Trotzdem sichern]`.
+- **«Jetzt sichern» bei nicht erfüllten Laufbedingungen** (FR-13b): `PromptDialog` «Trotzdem jetzt sichern?» – «Bedingung nicht erfüllt: am Strom (Akku 34 %).» `[Trotzdem sichern]` `[Abbrechen]`.
 - **Quelle oder Ziel nicht verfügbar** (FR-30, FR-29 verweist darauf): «Jetzt sichern» ist überall (Karte, Detail, Tray) **deaktiviert**; der Grund steht sichtbar in der Statuszeile («Wartet: Quelle nicht verfügbar») und zusätzlich im Tooltip (HIG: nie nur Tooltip). Ändert sich der Zustand zwischen Anzeige und Klick, meldet Kestic sofort (Ereignis `ManualRunBlocked`). Grundlage ist der Verfügbarkeitsstatus im Daemon: Quelle über Mount- und UDisks2-Ereignisse, Ziel über den letzten Vorab-Check; erneuert bei Netzwerkwechsel und beim Öffnen von Fenster oder Tray-Menü, höchstens alle 60 Sekunden (AC-M3-04-11).
 
 ### 7.3 Ausschluss-Regeln (FR-02, F12, M2)
@@ -140,7 +140,7 @@ Aufbau, Breadcrumb «Backups › Persönlicher Ordner › Aufbewahrung», Aktion
 **Dialog «3 Elemente wiederherstellen»** (`Kirigami.Dialog`, eine Ebene; Vorschau inline, kein weiterer Dialog):
 - «Wohin»: `(•)` In neuen Ordner `[~/Wiederhergestellt/Persönlicher Ordner 2026-11-15 12-00]` `[Wählen…]` (ist der gewählte Ordner nicht leer: «In einen Ordner») · `( )` An ursprünglichen Ort (`/home/user/…`) mit «Vorhandene Dateien: `[Nie überschreiben ▾]`» (Nie · Wenn älter · Wenn verändert · Immer).
 - Vorschau (läuft automatisch, Pflicht bei Originalort oder nicht leerem Ordner): z. B. «117 Dateien neu · 3 vorhandene Dateien werden nicht überschrieben» `[Liste ▾]`.
-- Fuss: `[Abbrechen]` `[Jetzt wiederherstellen]`; im Kopf der Schliessen-Knopf ✕ des Dialogs (Kirigami-Standard; Abbrechen, ✕ und Esc schliessen). Tab-Reihenfolge wie auf dem Bildschirm, der Schliessen-Knopf zuletzt nach «Jetzt wiederherstellen» (AC-M4-05-27).
+- Fuss: `[Jetzt wiederherstellen]` `[Abbrechen]`; im Kopf der Schliessen-Knopf ✕ des Dialogs (Kirigami-Standard; Abbrechen, ✕ und Esc schliessen). Tab-Reihenfolge wie auf dem Bildschirm, der Schliessen-Knopf zuletzt nach «Jetzt wiederherstellen» (AC-M4-05-27).
 
 Regeln:
 - Default neuer Ordner (F5); dort kein Probelauf, weil nichts überschrieben wird (die Vorschau liefert nur Zielvorschlag und Prüfung). Bei «An ursprünglichen Ort» oder einem nicht leeren gewählten Ordner läuft die Vorschau (`--dry-run`) **immer** (AC-M4-05-4); der Daemon erzwingt sie (AC-M4-05-14); der Knopf ist erst nach der Vorschau aktiv. Vorschautext passt zum Modus: «werden nicht überschrieben» bei «Nie» (Begriff wie AC-M4-05-3), «werden überschrieben» sonst; bei Überschreiben heisst der Knopf «Überschreiben und wiederherstellen» (negativer Stil, Abbrechen ist Default, Hinweis «nicht rückgängig»).
@@ -194,4 +194,4 @@ Lauf-Arten ([glossary.md](../glossary.md)), gleiche Seite mit festen Tabs Ergebn
 | Metadaten | «Backup-Beschreibung gespeichert» / «Beschreibung vom …» | «Gespeichert» bzw. «ausstehend» (FR-49) | betroffenes Backup und Ziel |
 
 Regeln:
-- **«Zu Ausschluss-Regeln hinzufügen…»** (F4) → `PromptDialog`: zeigt die Regel, die entsteht (Ordner → Ordner-Regel; Datei → Expertenregel mit absolutem Pfad, auch ohne Expertenmodus sichtbar als «weitere Regel»), Folge «Wird ab dem nächsten Backup nicht mehr gesichert. Bestehende Snapshots bleiben unverändert.» `[Abbrechen]` `[Hinzufügen und speichern]` (speichert sofort = `UpdateBackup`).
+- **«Zu Ausschluss-Regeln hinzufügen…»** (F4) → `PromptDialog`: zeigt die Regel, die entsteht (Ordner → Ordner-Regel; Datei → Expertenregel mit absolutem Pfad, auch ohne Expertenmodus sichtbar als «weitere Regel»), Folge «Wird ab dem nächsten Backup nicht mehr gesichert. Bestehende Snapshots bleiben unverändert.» `[Hinzufügen und speichern]` `[Abbrechen]` (speichert sofort = `UpdateBackup`).

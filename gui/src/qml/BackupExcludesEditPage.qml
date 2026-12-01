@@ -245,7 +245,7 @@ EditorPage {
         subtitle: Texts.labelArgs("expert_mode_ask", [Texts.label("expert_mode_definition")])
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
-            Kirigami.Action {
+            DialogAction {
                 id: confirmEnableExpertModeAction
                 objectName: "confirmEnableExpertModeAction"
                 icon.name: "configure"
@@ -256,6 +256,7 @@ EditorPage {
                 }
             }
         ]
+        footer: DialogFooter { dialog: enableExpertModeDialog }
     }
 
     ColumnLayout {

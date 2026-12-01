@@ -162,7 +162,7 @@ Kirigami.ApplicationWindow {
         padding: Kirigami.Units.largeSpacing
 
         customFooterActions: [
-            Kirigami.Action {
+            DialogAction {
                 id: applyResticSourceAction
                 objectName: "applyResticSourceAction"
                 icon.name: "dialog-ok-apply"
@@ -172,6 +172,7 @@ Kirigami.ApplicationWindow {
                 onTriggered: settingsWindow.applyResticSourceChoice()
             }
         ]
+        footer: DialogFooter { dialog: resticSourceDialog }
 
         ColumnLayout {
             id: resticSourceOptions
@@ -180,7 +181,7 @@ Kirigami.ApplicationWindow {
             readonly property real optionTextIndent: resticSourceAutomaticRadio.leftPadding + resticSourceAutomaticRadio.contentItem.leftPadding
 
             spacing: Kirigami.Units.mediumSpacing
-            implicitWidth: Kirigami.Units.gridUnit * 24
+            implicitWidth: Kirigami.Units.gridUnit * 22
 
             Controls.ButtonGroup {
                 id: resticSourceGroup
@@ -284,304 +285,16 @@ Kirigami.ApplicationWindow {
         objectName: "settingsPage"
         title: i18n("Configure Kestic")
 
-        Kirigami.FormLayout {
-            Kirigami.Separator {
-                Kirigami.FormData.isSection: true
-                Kirigami.FormData.label: i18n("Appearance")
-            }
+        ColumnLayout {
+            spacing: Kirigami.Units.largeSpacing
 
-            Controls.Switch {
-                id: expertModeSwitch
-                objectName: "expertModeSwitch"
-                Kirigami.FormData.label: i18n("Expert mode:")
-                checked: appBackend.expert_mode
-                Accessible.name: i18n("Expert mode")
-                onToggled: appBackend.updateExpertMode(checked)
-            }
-
-            Controls.Label {
-                text: Texts.labelArgs("expert_mode_shows", [Texts.label("expert_mode_definition")])
-                opacity: 0.75
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
-            }
-
-            Kirigami.Separator {
-                Kirigami.FormData.isSection: true
-                Kirigami.FormData.label: i18n("Monitoring & Notifications")
-            }
-
-            Controls.SpinBox {
-                id: defaultOverdueSpinBox
-                objectName: "defaultOverdueSpinBox"
-                // The digits are centred in the whole box: Fusion makes the box lower than the
-                // padding of the style allows and would cut them.
-                topPadding: 0
-                bottomPadding: 0
-                Kirigami.FormData.label: i18n("Mark overdue after missed runs:")
-                from: 1
-                to: 99
-                value: appBackend.default_overdue_threshold
-                Accessible.name: i18n("Mark overdue after missed runs")
-                onValueModified: settingsWindow.saveSettingsFromUi()
-            }
-
-            Controls.Label {
-                text: i18n("A scheduled backup counts as overdue when this many scheduled runs in a row did not happen.")
-                opacity: 0.75
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
-            }
-
-            Controls.SpinBox {
-                id: manualOnlyHintSpinBox
-                objectName: "manualOnlyHintSpinBox"
-                topPadding: 0
-                bottomPadding: 0
-                Kirigami.FormData.label: i18n("Manual only: hint after days:")
-                from: 1
-                to: 365
-                value: appBackend.manual_only_hint_days
-                Accessible.name: i18n("Manual only: hint after days")
-                onValueModified: settingsWindow.saveSettingsFromUi()
-            }
-
-            Controls.Label {
-                text: i18n("A backup that only runs manually gets a hint on its card after this many days without a backup. It never counts as overdue.")
-                opacity: 0.75
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
-            }
-
-            Controls.Switch {
-                id: notifErrorSwitch
-                objectName: "notifErrorSwitch"
-                Kirigami.FormData.label: i18n("Notify on backup errors:")
-                checked: appBackend.notif_on_error
-                Accessible.name: i18n("Notify on backup errors")
-                onToggled: settingsWindow.saveSettingsFromUi()
-            }
-
-            Controls.Switch {
-                id: notifWarningSwitch
-                objectName: "notifWarningSwitch"
-                Kirigami.FormData.label: i18n("Notify on warnings:")
-                checked: appBackend.notif_on_warning
-                Accessible.name: i18n("Notify on warnings")
-                onToggled: settingsWindow.saveSettingsFromUi()
-            }
-
-            Controls.Switch {
-                id: notifOverdueSwitch
-                objectName: "notifOverdueSwitch"
-                Kirigami.FormData.label: i18n("Notify when backup is overdue:")
-                checked: appBackend.notif_on_overdue
-                Accessible.name: i18n("Notify when backup is overdue")
-                onToggled: settingsWindow.saveSettingsFromUi()
-            }
-
-            Controls.Switch {
-                id: notifMaintenanceSwitch
-                objectName: "notifMaintenanceSwitch"
-                Kirigami.FormData.label: i18n("Notify on maintenance failures:")
-                checked: appBackend.notif_on_maintenance_failed
-                Accessible.name: i18n("Notify on maintenance failures")
-                onToggled: settingsWindow.saveSettingsFromUi()
-            }
-
-            Controls.Button {
-                objectName: "notificationSettingsButton"
-                text: i18n("Notifications in System Settings…")
-                enabled: settingsWindow.systemSettingsAvailable
-                Accessible.name: i18n("Notifications in System Settings")
-                Accessible.description: notificationSettingsHint.visible ? notificationSettingsHint.text : ""
-                onClicked: settingsWindow.openSystemSettings("kcm_notifications")
-            }
-
-            Controls.Label {
-                id: notificationSettingsHint
-                objectName: "notificationSettingsHint"
-                visible: !settingsWindow.systemSettingsAvailable
-                text: i18n("Kestic cannot open System Settings on this computer. Open System Settings yourself and search for ‘Notifications’.")
-                opacity: 0.75
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
-            }
-
-            Kirigami.Separator {
-                Kirigami.FormData.isSection: true
-                Kirigami.FormData.label: i18n("Background Service")
-            }
-
-            Controls.Label {
-                objectName: "backgroundServiceStatusLabel"
-                Kirigami.FormData.label: Texts.label("status_label")
-                text: appBackend.daemon_reachable
-                    ? i18n("Running · starts when you log in")
-                    : i18n("Not running")
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
-            }
-
-            Controls.Label {
-                text: i18n("Closing the window does not quit Kestic; backups keep running. To quit, use the Kestic icon in the system tray.")
-                opacity: 0.75
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
-            }
-
-            Controls.Button {
-                objectName: "autostartSettingsButton"
-                text: i18n("Autostart in System Settings…")
-                enabled: settingsWindow.systemSettingsAvailable
-                Accessible.name: i18n("Autostart in System Settings")
-                Accessible.description: autostartSettingsHint.visible ? autostartSettingsHint.text : ""
-                onClicked: settingsWindow.openSystemSettings("kcm_autostart")
-            }
-
-            Controls.Label {
-                id: autostartSettingsHint
-                objectName: "autostartSettingsHint"
-                visible: !settingsWindow.systemSettingsAvailable
-                text: i18n("Kestic cannot open System Settings on this computer. Open System Settings yourself and search for ‘Autostart’.")
-                opacity: 0.75
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
-            }
-
-            Kirigami.Separator {
-                Kirigami.FormData.isSection: true
-                Kirigami.FormData.label: i18n("restic")
-            }
-
-            Controls.Label {
-                objectName: "resticSourceLabel"
-                Kirigami.FormData.label: Texts.label("source_label")
-                text: appBackend.restic_source_text
-                textFormat: Text.PlainText
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
-            }
-
-            Controls.Label {
-                objectName: "resticVersionLabel"
-                Kirigami.FormData.label: i18n("Version:")
-                visible: appBackend.restic_version_text !== ""
-                text: appBackend.restic_version_text
-                textFormat: Text.PlainText
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
-            }
-
-            // A path of the file system: plain text, broken anywhere so a long one stays inside.
-            Controls.Label {
-                objectName: "resticProgramLabel"
-                Kirigami.FormData.label: i18n("Program:")
-                visible: appBackend.restic_program_text !== ""
-                text: appBackend.restic_program_text
-                textFormat: Text.PlainText
-                wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
-            }
-
-            Controls.Label {
-                objectName: "resticAvailableLabel"
-                Kirigami.FormData.label: i18n("Available:")
-                visible: appBackend.restic_available_text !== ""
-                text: appBackend.restic_available_text
-                textFormat: Text.PlainText
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
-            }
-
-            // Why restic cannot be used, with the raw reason under «Details».
-            ColumnLayout {
-                id: resticProblemPanel
-                spacing: Kirigami.Units.smallSpacing
-                visible: appBackend.restic_problem_text !== ""
-                Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
-
-                property bool detailsExpanded: false
-
-                // The reason names the path the user entered: plain text, never markup.
-                RowLayout {
-                    id: resticProblemRow
-                    spacing: Kirigami.Units.smallSpacing
-                    Layout.fillWidth: true
-
-                    Kirigami.Icon {
-                        id: resticProblemIcon
-                        source: "dialog-error"
-                        implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                        implicitHeight: Kirigami.Units.iconSizes.smallMedium
-                        Layout.alignment: Qt.AlignTop
-                    }
-
-                    Controls.Label {
-                        objectName: "resticProblemMessage"
-                        text: appBackend.restic_problem_text
-                        textFormat: Text.PlainText
-                        color: Kirigami.Theme.negativeTextColor
-                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                        Layout.fillWidth: true
-                    }
-
-                }
-
-                // Below the message, so a long message keeps the width of the section.
-                Controls.Button {
-                    objectName: "resticProblemDetailsButton"
-                    visible: appBackend.restic_problem_detail !== ""
-                    flat: true
-                    icon.name: resticProblemPanel.detailsExpanded ? "go-up" : "go-down"
-                    text: resticProblemPanel.detailsExpanded ? Texts.label("hide_details") : Texts.label("details")
-                    Accessible.name: text
-                    Layout.leftMargin: resticProblemIcon.width + resticProblemRow.spacing
-                    onClicked: resticProblemPanel.detailsExpanded = !resticProblemPanel.detailsExpanded
-                }
-
-                // Raw text of the operating system: shown as plain text, never as markup.
-                Controls.Label {
-                    objectName: "resticProblemDetail"
-                    visible: resticProblemPanel.detailsExpanded && appBackend.restic_problem_detail !== ""
-                    text: appBackend.restic_problem_detail
-                    textFormat: Text.PlainText
-                    font: Kirigami.Theme.fixedWidthFont
-                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                    Layout.fillWidth: true
-                    Layout.leftMargin: resticProblemIcon.width + resticProblemRow.spacing
-                }
-            }
-
-            Controls.Label {
-                objectName: "resticMinimumLabel"
-                visible: appBackend.restic_explain_minimum
-                text: i18n("Kestic needs restic %1 or newer: older versions do not report errors and check results in a form Kestic can read.", appBackend.resticMinimumVersion())
-                opacity: 0.75
-                wrapMode: Text.WordWrap
-                Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
-            }
-
+            // Messages stand above the form.
             Kirigami.InlineMessage {
                 objectName: "resticSwitchMessage"
                 type: Kirigami.MessageType.Information
                 visible: appBackend.restic_offer_switch
                 text: i18n("System restic is now recent enough – switch?")
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
                 actions: [
                     Kirigami.Action {
                         objectName: "switchResticToAutomaticAction"
@@ -601,7 +314,6 @@ Kirigami.ApplicationWindow {
                 visible: appBackend.restic_offer_remove
                 text: i18n("The restic managed by Kestic is no longer used.")
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
                 actions: [
                     Kirigami.Action {
                         objectName: "removeAppManagedResticAction"
@@ -616,143 +328,437 @@ Kirigami.ApplicationWindow {
                 ]
             }
 
-            Controls.Label {
-                objectName: "resticActionError"
-                visible: appBackend.restic_action_error !== ""
-                text: appBackend.restic_action_error
-                textFormat: Text.PlainText
-                color: Kirigami.Theme.negativeTextColor
-                wrapMode: Text.WordWrap
+            Kirigami.InlineMessage {
+                objectName: "resticInstallResultMessage"
+                type: Kirigami.MessageType.Positive
+                visible: resticInstallPanel.installState === "done"
+                text: appBackend.restic_install_result
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
             }
 
-            RowLayout {
-                spacing: Kirigami.Units.smallSpacing
-
-                Controls.Button {
-                    id: changeResticSourceButton
-                    objectName: "changeResticSourceButton"
-                    text: i18n("Change restic Source…")
-                    Accessible.name: i18n("Change restic Source")
-                    onClicked: {
-                        settingsWindow.pendingProviderKind = appBackend.restic_provider_kind !== ""
-                            ? appBackend.restic_provider_kind : "automatic";
-                        settingsWindow.pendingCustomPath = appBackend.restic_provider_kind === "custom"
-                            ? appBackend.restic_binary_path : "";
-                        resticSourceDialog.open();
+            Kirigami.InlineMessage {
+                objectName: "resticInstallErrorMessage"
+                type: Kirigami.MessageType.Error
+                visible: resticInstallPanel.installState === "error"
+                text: appBackend.restic_install_error
+                Layout.fillWidth: true
+                actions: [
+                    Kirigami.Action {
+                        objectName: "resticInstallDetailsAction"
+                        visible: appBackend.restic_install_error_detail !== ""
+                        icon.name: resticInstallPanel.detailsExpanded ? "go-up" : "go-down"
+                        text: resticInstallPanel.detailsExpanded ? Texts.label("hide_details") : Texts.label("details")
+                        onTriggered: resticInstallPanel.detailsExpanded = !resticInstallPanel.detailsExpanded
                     }
-                }
-
-                Controls.Button {
-                    id: downloadResticButton
-                    objectName: "downloadResticButton"
-                    visible: appBackend.restic_offer_download
-                    enabled: appBackend.restic_offer_enabled
-                    icon.name: "download"
-                    text: i18n("Download restic")
-                    Accessible.name: text
-                    onClicked: appBackend.startResticInstall()
-                }
-
-                Controls.Button {
-                    id: updateResticButton
-                    objectName: "updateResticButton"
-                    visible: appBackend.restic_offer_update
-                    enabled: appBackend.restic_offer_enabled
-                    icon.name: "system-software-update"
-                    text: i18n("Update Now")
-                    Accessible.name: i18n("Update restic now")
-                    onClicked: appBackend.startResticInstall()
-                }
+                ]
             }
 
-            // Progress, result or error of the last installation of the restic managed by Kestic.
-            ColumnLayout {
-                id: resticInstallPanel
-                objectName: "resticInstallPanel"
-                spacing: Kirigami.Units.smallSpacing
+            Kirigami.FormLayout {
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Kirigami.Separator {
+                    Kirigami.FormData.isSection: true
+                    Kirigami.FormData.label: i18n("Appearance")
+                }
 
-                readonly property string installState: appBackend.restic_install_state
-                readonly property bool running: installState === "running"
-                property bool detailsExpanded: false
-
-                visible: installState === "running" || installState === "done" || installState === "error"
-
-                onInstallStateChanged: detailsExpanded = false
+                Controls.Switch {
+                    id: expertModeSwitch
+                    objectName: "expertModeSwitch"
+                    Kirigami.FormData.label: i18n("Expert mode:")
+                    checked: appBackend.expert_mode
+                    Accessible.name: i18n("Expert mode")
+                    onToggled: appBackend.updateExpertMode(checked)
+                }
 
                 Controls.Label {
-                    objectName: "resticInstallPhaseLabel"
-                    visible: resticInstallPanel.running
-                    text: appBackend.restic_install_phase_text
+                    text: Texts.labelArgs("expert_mode_shows", [Texts.label("expert_mode_definition")])
+                    opacity: 0.75
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+                }
+
+                Kirigami.Separator {
+                    Kirigami.FormData.isSection: true
+                    Kirigami.FormData.label: i18n("Monitoring & Notifications")
+                }
+
+                Controls.SpinBox {
+                    id: defaultOverdueSpinBox
+                    objectName: "defaultOverdueSpinBox"
+                    // The digits are centred in the whole box: Fusion makes the box lower than the
+                    // padding of the style allows and would cut them.
+                    topPadding: 0
+                    bottomPadding: 0
+                    Kirigami.FormData.label: i18n("Mark overdue after missed runs:")
+                    from: 1
+                    to: 99
+                    value: appBackend.default_overdue_threshold
+                    Accessible.name: i18n("Mark overdue after missed runs")
+                    onValueModified: settingsWindow.saveSettingsFromUi()
+                }
+
+                Controls.Label {
+                    text: i18n("A scheduled backup counts as overdue when this many scheduled runs in a row did not happen.")
+                    opacity: 0.75
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+                }
+
+                Controls.SpinBox {
+                    id: manualOnlyHintSpinBox
+                    objectName: "manualOnlyHintSpinBox"
+                    topPadding: 0
+                    bottomPadding: 0
+                    Kirigami.FormData.label: i18n("Manual only: hint after days:")
+                    from: 1
+                    to: 365
+                    value: appBackend.manual_only_hint_days
+                    Accessible.name: i18n("Manual only: hint after days")
+                    onValueModified: settingsWindow.saveSettingsFromUi()
+                }
+
+                Controls.Label {
+                    text: i18n("A backup that only runs manually gets a hint on its card after this many days without a backup. It never counts as overdue.")
+                    opacity: 0.75
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+                }
+
+                Controls.Switch {
+                    id: notifErrorSwitch
+                    objectName: "notifErrorSwitch"
+                    Kirigami.FormData.label: i18n("Notify on:")
+                    checked: appBackend.notif_on_error
+                    text: i18n("Errors")
+                    Accessible.description: i18n("Notify on backup errors")
+                    onToggled: settingsWindow.saveSettingsFromUi()
+                }
+
+                Controls.Switch {
+                    id: notifWarningSwitch
+                    objectName: "notifWarningSwitch"
+                    checked: appBackend.notif_on_warning
+                    text: i18n("Warnings")
+                    Accessible.description: i18n("Notify on warnings")
+                    onToggled: settingsWindow.saveSettingsFromUi()
+                }
+
+                Controls.Switch {
+                    id: notifOverdueSwitch
+                    objectName: "notifOverdueSwitch"
+                    checked: appBackend.notif_on_overdue
+                    text: i18n("Overdue backups")
+                    Accessible.description: i18n("Notify when backup is overdue")
+                    onToggled: settingsWindow.saveSettingsFromUi()
+                }
+
+                Controls.Switch {
+                    id: notifMaintenanceSwitch
+                    objectName: "notifMaintenanceSwitch"
+                    checked: appBackend.notif_on_maintenance_failed
+                    text: i18n("Failed maintenance")
+                    Accessible.description: i18n("Notify on maintenance failures")
+                    onToggled: settingsWindow.saveSettingsFromUi()
+                }
+
+                Controls.Button {
+                    objectName: "notificationSettingsButton"
+                    text: i18n("Notifications in System Settings…")
+                    enabled: settingsWindow.systemSettingsAvailable
+                    Accessible.name: i18n("Notifications in System Settings")
+                    Accessible.description: notificationSettingsHint.visible ? notificationSettingsHint.text : ""
+                    onClicked: settingsWindow.openSystemSettings("kcm_notifications")
+                }
+
+                Controls.Label {
+                    id: notificationSettingsHint
+                    objectName: "notificationSettingsHint"
+                    visible: !settingsWindow.systemSettingsAvailable
+                    text: i18n("Kestic cannot open System Settings on this computer. Open System Settings yourself and search for ‘Notifications’.")
+                    opacity: 0.75
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+                }
+
+                Kirigami.Separator {
+                    Kirigami.FormData.isSection: true
+                    Kirigami.FormData.label: i18n("Background Service")
+                }
+
+                Controls.Label {
+                    objectName: "backgroundServiceStatusLabel"
+                    Kirigami.FormData.label: Texts.label("status_label")
+                    text: appBackend.daemon_reachable
+                        ? i18n("Running · starts when you log in")
+                        : i18n("Not running")
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+                }
+
+                Controls.Label {
+                    text: i18n("Closing the window does not quit Kestic; backups keep running. To quit, use the Kestic icon in the system tray.")
+                    opacity: 0.75
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+                }
+
+                Controls.Button {
+                    objectName: "autostartSettingsButton"
+                    text: i18n("Autostart in System Settings…")
+                    enabled: settingsWindow.systemSettingsAvailable
+                    Accessible.name: i18n("Autostart in System Settings")
+                    Accessible.description: autostartSettingsHint.visible ? autostartSettingsHint.text : ""
+                    onClicked: settingsWindow.openSystemSettings("kcm_autostart")
+                }
+
+                Controls.Label {
+                    id: autostartSettingsHint
+                    objectName: "autostartSettingsHint"
+                    visible: !settingsWindow.systemSettingsAvailable
+                    text: i18n("Kestic cannot open System Settings on this computer. Open System Settings yourself and search for ‘Autostart’.")
+                    opacity: 0.75
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+                }
+
+                Kirigami.Separator {
+                    Kirigami.FormData.isSection: true
+                    Kirigami.FormData.label: i18n("restic")
+                }
+
+                Controls.Label {
+                    objectName: "resticSourceLabel"
+                    Kirigami.FormData.label: Texts.label("source_label")
+                    text: appBackend.restic_source_text
                     textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+                }
+
+                Controls.Label {
+                    objectName: "resticVersionLabel"
+                    Kirigami.FormData.label: i18n("Version:")
+                    visible: appBackend.restic_version_text !== ""
+                    text: appBackend.restic_version_text
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+                }
+
+                // A path of the file system: plain text, broken anywhere so a long one stays inside.
+                Controls.Label {
+                    objectName: "resticProgramLabel"
+                    Kirigami.FormData.label: i18n("Program:")
+                    visible: appBackend.restic_program_text !== ""
+                    text: appBackend.restic_program_text
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+                }
+
+                Controls.Label {
+                    objectName: "resticAvailableLabel"
+                    Kirigami.FormData.label: i18n("Available:")
+                    visible: appBackend.restic_available_text !== ""
+                    text: appBackend.restic_available_text
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+                }
+
+                // Why restic cannot be used, with the raw reason under «Details».
+                ColumnLayout {
+                    id: resticProblemPanel
+                    spacing: Kirigami.Units.smallSpacing
+                    visible: appBackend.restic_problem_text !== ""
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+
+                    property bool detailsExpanded: false
+
+                    // The reason names the path the user entered: plain text, never markup.
+                    RowLayout {
+                        id: resticProblemRow
+                        spacing: Kirigami.Units.smallSpacing
+                        Layout.fillWidth: true
+
+                        Kirigami.Icon {
+                            id: resticProblemIcon
+                            source: "dialog-error"
+                            implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                            implicitHeight: Kirigami.Units.iconSizes.smallMedium
+                            Layout.alignment: Qt.AlignTop
+                        }
+
+                        Controls.Label {
+                            objectName: "resticProblemMessage"
+                            text: appBackend.restic_problem_text
+                            textFormat: Text.PlainText
+                            color: Kirigami.Theme.negativeTextColor
+                            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                            Layout.fillWidth: true
+                        }
+
+                    }
+
+                    // Below the message, so a long message keeps the width of the section.
+                    Controls.Button {
+                        objectName: "resticProblemDetailsButton"
+                        visible: appBackend.restic_problem_detail !== ""
+                        flat: true
+                        icon.name: resticProblemPanel.detailsExpanded ? "go-up" : "go-down"
+                        text: resticProblemPanel.detailsExpanded ? Texts.label("hide_details") : Texts.label("details")
+                        Accessible.name: text
+                        Layout.leftMargin: resticProblemIcon.width + resticProblemRow.spacing
+                        onClicked: resticProblemPanel.detailsExpanded = !resticProblemPanel.detailsExpanded
+                    }
+
+                    // Raw text of the operating system: shown as plain text, never as markup.
+                    Controls.Label {
+                        objectName: "resticProblemDetail"
+                        visible: resticProblemPanel.detailsExpanded && appBackend.restic_problem_detail !== ""
+                        text: appBackend.restic_problem_detail
+                        textFormat: Text.PlainText
+                        font: Kirigami.Theme.fixedWidthFont
+                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                        Layout.fillWidth: true
+                        Layout.leftMargin: resticProblemIcon.width + resticProblemRow.spacing
+                    }
+                }
+
+                Controls.Label {
+                    objectName: "resticMinimumLabel"
+                    visible: appBackend.restic_explain_minimum
+                    text: i18n("Kestic needs restic %1 or newer: older versions do not report errors and check results in a form Kestic can read.", appBackend.resticMinimumVersion())
+                    opacity: 0.75
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+                }
+
+                Controls.Label {
+                    objectName: "resticActionError"
+                    visible: appBackend.restic_action_error !== ""
+                    text: appBackend.restic_action_error
+                    textFormat: Text.PlainText
+                    color: Kirigami.Theme.negativeTextColor
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
                 }
 
                 RowLayout {
-                    visible: resticInstallPanel.running
                     spacing: Kirigami.Units.smallSpacing
-                    Layout.fillWidth: true
 
-                    Controls.ProgressBar {
-                        objectName: "resticInstallProgressBar"
-                        Layout.minimumHeight: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
-                        from: 0
-                        to: 1
-                        indeterminate: appBackend.restic_install_progress < 0
-                        value: Math.max(0, appBackend.restic_install_progress)
-                        Accessible.name: appBackend.restic_install_phase_text
-                        Layout.fillWidth: true
+                    Controls.Button {
+                        id: changeResticSourceButton
+                        objectName: "changeResticSourceButton"
+                        text: i18n("Change restic Source…")
+                        Accessible.name: i18n("Change restic Source")
+                        onClicked: {
+                            settingsWindow.pendingProviderKind = appBackend.restic_provider_kind !== ""
+                                ? appBackend.restic_provider_kind : "automatic";
+                            settingsWindow.pendingCustomPath = appBackend.restic_provider_kind === "custom"
+                                ? appBackend.restic_binary_path : "";
+                            resticSourceDialog.open();
+                        }
                     }
 
                     Controls.Button {
-                        objectName: "cancelResticInstallButton"
-                        icon.name: "process-stop"
-                        text: Texts.label("cancel")
-                        enabled: appBackend.restic_install_cancellable
+                        id: downloadResticButton
+                        objectName: "downloadResticButton"
+                        visible: appBackend.restic_offer_download
+                        enabled: appBackend.restic_offer_enabled
+                        icon.name: "download"
+                        text: i18n("Download restic")
                         Accessible.name: text
-                        onClicked: appBackend.cancelResticInstall()
+                        onClicked: appBackend.startResticInstall()
+                    }
+
+                    Controls.Button {
+                        id: updateResticButton
+                        objectName: "updateResticButton"
+                        visible: appBackend.restic_offer_update
+                        enabled: appBackend.restic_offer_enabled
+                        icon.name: "system-software-update"
+                        text: i18n("Update Now")
+                        Accessible.name: i18n("Update restic now")
+                        onClicked: appBackend.startResticInstall()
                     }
                 }
 
-                Kirigami.InlineMessage {
-                    objectName: "resticInstallResultMessage"
-                    type: Kirigami.MessageType.Positive
-                    visible: resticInstallPanel.installState === "done"
-                    text: appBackend.restic_install_result
+                // Progress, result or error of the last installation of the restic managed by Kestic.
+                ColumnLayout {
+                    id: resticInstallPanel
+                    objectName: "resticInstallPanel"
+                    spacing: Kirigami.Units.smallSpacing
                     Layout.fillWidth: true
-                }
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 22
 
-                Kirigami.InlineMessage {
-                    objectName: "resticInstallErrorMessage"
-                    type: Kirigami.MessageType.Error
-                    visible: resticInstallPanel.installState === "error"
-                    text: appBackend.restic_install_error
-                    Layout.fillWidth: true
-                    actions: [
-                        Kirigami.Action {
-                            objectName: "resticInstallDetailsAction"
-                            visible: appBackend.restic_install_error_detail !== ""
-                            icon.name: resticInstallPanel.detailsExpanded ? "go-up" : "go-down"
-                            text: resticInstallPanel.detailsExpanded ? Texts.label("hide_details") : Texts.label("details")
-                            onTriggered: resticInstallPanel.detailsExpanded = !resticInstallPanel.detailsExpanded
+                    readonly property string installState: appBackend.restic_install_state
+                    readonly property bool running: installState === "running"
+                    property bool detailsExpanded: false
+
+                    visible: installState === "running" || installState === "done" || installState === "error"
+
+                    onInstallStateChanged: detailsExpanded = false
+
+                    Controls.Label {
+                        objectName: "resticInstallPhaseLabel"
+                        visible: resticInstallPanel.running
+                        text: appBackend.restic_install_phase_text
+                        textFormat: Text.PlainText
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+
+                    RowLayout {
+                        visible: resticInstallPanel.running
+                        spacing: Kirigami.Units.smallSpacing
+                        Layout.fillWidth: true
+
+                        Controls.ProgressBar {
+                            objectName: "resticInstallProgressBar"
+                            Layout.minimumHeight: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
+                            from: 0
+                            to: 1
+                            indeterminate: appBackend.restic_install_progress < 0
+                            value: Math.max(0, appBackend.restic_install_progress)
+                            Accessible.name: appBackend.restic_install_phase_text
+                            Layout.fillWidth: true
                         }
-                    ]
-                }
 
-                // Raw text from the network or from gpgv: shown as plain text, never as markup.
-                Controls.Label {
-                    objectName: "resticInstallErrorDetail"
-                    visible: resticInstallPanel.installState === "error" && resticInstallPanel.detailsExpanded
-                        && appBackend.restic_install_error_detail !== ""
-                    text: appBackend.restic_install_error_detail
-                    textFormat: Text.PlainText
-                    font: Kirigami.Theme.fixedWidthFont
-                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                    Layout.fillWidth: true
+                        Controls.Button {
+                            objectName: "cancelResticInstallButton"
+                            icon.name: "process-stop"
+                            text: Texts.label("cancel")
+                            enabled: appBackend.restic_install_cancellable
+                            Accessible.name: text
+                            onClicked: appBackend.cancelResticInstall()
+                        }
+                    }
+
+                    // Raw text from the network or from gpgv: shown as plain text, never as markup.
+                    Controls.Label {
+                        objectName: "resticInstallErrorDetail"
+                        visible: resticInstallPanel.installState === "error" && resticInstallPanel.detailsExpanded
+                            && appBackend.restic_install_error_detail !== ""
+                        text: appBackend.restic_install_error_detail
+                        textFormat: Text.PlainText
+                        font: Kirigami.Theme.fixedWidthFont
+                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                        Layout.fillWidth: true
+                    }
                 }
             }
         }

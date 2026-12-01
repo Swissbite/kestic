@@ -1,0 +1,291 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// M6-S40a smoke scenes: the forms of the edit pages share one column for their labels and fields,
+// and messages stand above the form in its full width.
+
+#include "src/smoke_common.h"
+#include "src/smoke_helper.h"
+#include "src/smoke_m6.h"
+#include "src/smoke_m6_a11y.h"
+#include <QStringList>
+#include <QList>
+#include <QMetaObject>
+#include <QQuickItem>
+
+namespace kestic::smoke {
+
+namespace {
+
+using a11y::settle;
+
+bool is_form(const QQuickItem* item) {
+    return QLatin1String(item->metaObject()->className()).contains(QLatin1String("FormLayout"));
+}
+
+bool is_message(const QQuickItem* item) {
+    for (const QMetaObject* meta = item->metaObject(); meta != nullptr; meta = meta->superClass()) {
+        if (QLatin1String(meta->className()).contains(QLatin1String("InlineMessage"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool is_field(const QQuickItem* item) {
+    return item->inherits("QQuickTextField") || item->inherits("QQuickComboBox") || item->inherits("QQuickSpinBox")
+        || item->inherits("QQuickCheckBox") || item->inherits("QQuickSwitch") || item->inherits("QQuickRadioButton");
+}
+
+QQuickItem* form_above(QQuickItem* item) {
+    for (QQuickItem* p = item->parentItem(); p != nullptr; p = p->parentItem()) {
+        if (is_form(p)) {
+            return p;
+        }
+    }
+    return nullptr;
+}
+
+// The attached `Kirigami.FormData` of `item`, or nullptr.
+QObject* form_data_of(const QQuickItem* item) {
+    for (QObject* child : item->children()) {
+        if (QLatin1String(child->metaObject()->className()).contains(QLatin1String("FormLayoutAttached"))) {
+            return child;
+        }
+    }
+    return nullptr;
+}
+
+double left_of(const QQuickItem* item) {
+    return item->mapToScene(QPointF(0, 0)).x();
+}
+
+// What the forms of `page` look like: the messages above and as wide as the first form (b),
+// every field of a form inside a `FormLayout` (a), and the fields of all forms at one left edge (a, c).
+// A message counts whether it is shown or not: where it sits does not depend on its state.
+// `message_count` receives how many messages the page holds. Returns what is wrong, or an empty
+// string. A page without a field needs no form unless `require_form`.
+QString form_problems(QQuickItem* page, int& message_count, bool require_form = true) {
+    QList<QQuickItem*> items;
+    collect_visual_descendants(page, items);
+    QList<QQuickItem*> forms;
+    QList<QQuickItem*> messages;
+    QList<QQuickItem*> fields;
+    QList<QQuickItem*> hidden_messages;
+    QList<QQuickItem*> sections;
+    QList<QQuickItem*> helps;
+    for (QQuickItem* it : std::as_const(items)) {
+        if (is_message(it)) {
+            ++message_count;
+            (it->isVisible() && it->width() > 0.0 ? messages : hidden_messages) << it;
+            continue;
+        }
+        if (!it->isVisible() || it->width() <= 0.0) {
+            continue;
+        }
+        if (is_form(it)) {
+            forms << it;
+        } else if (is_field(it)) {
+            fields << it;
+        }
+        if (QObject* data = form_data_of(it)) {
+            if (data->property("isSection").toBool()) {
+                sections << it;
+            } else if (data->property("label").toString().isEmpty()) {
+                helps << it;
+            }
+        }
+    }
+    if (forms.isEmpty()) {
+        return fields.isEmpty() && !require_form ? QString() : QStringLiteral("no form");
+    }
+    QStringList problems;
+    for (QQuickItem* section : std::as_const(sections)) {
+        if (form_above(section) == nullptr) {
+            problems << QStringLiteral("(a) the section title «%1» is outside a form").arg(section->objectName());
+        }
+    }
+    for (QQuickItem* field : std::as_const(fields)) {
+        if (form_above(field) == nullptr) {
+            problems << QStringLiteral("(a) the field «%1» is outside a form").arg(field->objectName());
+        }
+    }
+    for (QQuickItem* message : std::as_const(hidden_messages)) {
+        if (form_above(message) != nullptr) {
+            problems << QStringLiteral("(b) the message «%1» is inside a form").arg(message->objectName());
+        }
+    }
+    const double first_top = forms.first()->mapToScene(QPointF(0, 0)).y();
+    for (QQuickItem* message : std::as_const(messages)) {
+        if (form_above(message) != nullptr) {
+            problems << QStringLiteral("(b) the message «%1» is inside a form").arg(message->objectName());
+        } else if (message->mapToScene(QPointF(0, message->height())).y() > first_top + 0.5) {
+            problems << QStringLiteral("(b) the message «%1» is not above the form").arg(message->objectName());
+        } else if (message->width() < forms.first()->width() - 1.0) {
+            problems << QStringLiteral("(b) the message «%1» is narrower than the form").arg(message->objectName());
+        }
+    }
+    double edge = -1.0;
+    for (QQuickItem* field : std::as_const(fields)) {
+        QQuickItem* form = form_above(field);
+        if (form == nullptr) {
+            continue;
+        }
+        // The item of the form that holds the field: its left edge is the column.
+        QQuickItem* top = field;
+        while (top->parentItem() != nullptr && form_above(top->parentItem()) == form) {
+            top = top->parentItem();
+        }
+        if (edge < 0.0) {
+            edge = left_of(top);
+        } else if (qAbs(left_of(top) - edge) > 1.0) {
+            problems << QStringLiteral("(a) the field «%1» starts at %2, not at %3").arg(field->objectName()).arg(left_of(top)).arg(edge);
+        }
+    }
+    for (QQuickItem* help : std::as_const(helps)) {
+        if (form_above(help) == nullptr) {
+            problems << QStringLiteral("(a) the help text «%1» is outside a form").arg(help->objectName());
+        } else if (edge >= 0.0 && qAbs(left_of(help) - edge) > 1.0) {
+            problems << QStringLiteral("(a) the help text «%1» starts at %2, not at %3").arg(help->objectName()).arg(left_of(help)).arg(edge);
+        }
+    }
+    return problems.join(QStringLiteral("; "));
+}
+
+// The forms of `page` that show their labels above the fields although the window is wide.
+QString narrow_forms(QQuickItem* page) {
+    QList<QQuickItem*> items;
+    collect_visual_descendants(page, items);
+    QStringList narrow;
+    for (QQuickItem* it : std::as_const(items)) {
+        if (is_form(it) && it->isVisible() && it->width() > 0.0 && !it->property("wideMode").toBool()) {
+            narrow << QStringLiteral("«%1» is %2 px wide").arg(it->objectName()).arg(it->width());
+        }
+    }
+    return narrow.join(QStringLiteral(", "));
+}
+
+// What is wrong with the forms of `page`; an empty string when nothing is.
+QString page_problems(QQuickWindow* w, QQuickItem* page, const char* page_name, int& messages) {
+    if (page == nullptr) {
+        return QStringLiteral("%1 did not open").arg(QLatin1String(page_name));
+    }
+    (void)w->grabWindow();
+    const QString problems = form_problems(page, messages);
+    finish_incubation(w);
+    return problems.isEmpty() ? QString() : QStringLiteral("%1: %2").arg(QLatin1String(page_name), problems);
+}
+
+QString opened_form_problems(QQuickWindow* w, const char* row, const char* page_name, int& messages) {
+    return page_problems(w, open_backup_editor(w, row, page_name), page_name, messages);
+}
+
+// A page that is opened by a function of the window instead of a row.
+QString function_page_problems(QQuickWindow* w, const char* function, const QString& id, const char* page_name, int& messages) {
+    finish_incubation(w);
+    QMetaObject::invokeMethod(w, function, Q_ARG(QVariant, id));
+    QQuickItem* page = nullptr;
+    wait_until([&] {
+        finish_incubation(w);
+        page = lookup(w, page_name);
+        return page != nullptr && page->isVisible() && !pages_moving(w);
+    }, 5000);
+    return page_problems(w, page, page_name, messages);
+}
+
+// The form of the step `step` of the assistant `wizard` (set through `property`), or what is wrong.
+QString step_problems(QQuickWindow* w, const char* wizard, const char* property, int step, int& messages) {
+    QQuickItem* page = lookup(w, wizard);
+    if (page == nullptr) {
+        return QStringLiteral("%1 did not open").arg(QLatin1String(wizard));
+    }
+    page->setProperty(property, step);
+    settle(w);
+    const QString problems = form_problems(page, messages, false);
+    return problems.isEmpty() ? QString() : QStringLiteral("%1 step %2: %3").arg(QLatin1String(wizard)).arg(step + 1).arg(problems);
+}
+
+// The steps of both assistants: the three of «New Backup» and the three of «Add Destination».
+QString wizard_problems(QQuickWindow* w, int& messages) {
+    QStringList problems;
+    QMetaObject::invokeMethod(w, "openNewBackupWizard", Q_ARG(QVariant, false));
+    settle(w);
+    for (int step = 0; step < 3; ++step) {
+        problems << step_problems(w, "newBackupWizard", "stepIndex", step, messages);
+    }
+    QMetaObject::invokeMethod(w, "closeWizardLayer");
+    settle(w);
+    QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
+    settle(w);
+    for (int step = 1; step <= 3; ++step) {
+        problems << step_problems(w, "addDestinationWizard", "step", step, messages);
+    }
+    QMetaObject::invokeMethod(w, "closeWizardLayer");
+    settle(w);
+    problems.removeAll(QString());
+    return problems.join(QStringLiteral("; "));
+}
+
+// The form of «Configure Kestic».
+QString settings_problems(QQuickWindow* w, int& messages) {
+    QMetaObject::invokeMethod(w, "openSettingsWindow");
+    auto* sw = w->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
+    if (sw == nullptr || !wait_until([&] { return sw->isVisible(); }, 3000)) {
+        return QStringLiteral("the settings window did not open");
+    }
+    finish_incubation(sw);
+    settle(sw);
+    const QString problems = form_problems(sw->contentItem(), messages);
+    return problems.isEmpty() ? QString() : QStringLiteral("settings: %1").arg(problems);
+}
+
+// AC-M6-40-1 (a) to (c) on the pages that are forms: the edit pages of a backup (source,
+// schedule, conditions), the full configuration and the destination, whose two blocks share one
+// column for the labels.
+int edit_pages_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
+    const QString backup = backup_id_at(w, 0);
+    qputenv("KESTIC_SMOKE_BACKUP_ID", backup.toUtf8());
+    int messages = 0;
+    const QString source = opened_form_problems(w, "editSourceRow", "backupSourceEditPage", messages);
+    CHECK(14601, source.isEmpty(), qPrintable(source));
+    const QString schedule = opened_form_problems(w, "editScheduleRow", "backupScheduleEditPage", messages);
+    CHECK(14602, schedule.isEmpty(), qPrintable(schedule));
+    const QString conditions = opened_form_problems(w, "editConditionsRow", "backupConditionsEditPage", messages);
+    CHECK(14603, conditions.isEmpty(), qPrintable(conditions));
+    const QString config = function_page_problems(w, "openBackupFullConfigPage", backup, "backupFullConfigPage", messages);
+    CHECK(14605, config.isEmpty(), qPrintable(config));
+    const QString destination
+        = function_page_problems(w, "openDestinationDetailById", destination_id_at(w, 0), "destinationDetailPage", messages);
+    CHECK(14606, destination.isEmpty(), qPrintable(destination));
+    // (a) At the wide size both forms of the destination keep their labels left of the values.
+    const QString narrow = narrow_forms(lookup(w, "destinationDetailPage"));
+    CHECK(14611, w->width() >= 900, "the window is not at the wide size");
+    CHECK(14610, narrow.isEmpty(), qPrintable(QStringLiteral("narrow forms: %1").arg(narrow)));
+    const QString wizards = wizard_problems(w, messages);
+    CHECK(14608, wizards.isEmpty(), qPrintable(wizards));
+    const QString settings = settings_problems(w, messages);
+    CHECK(14609, settings.isEmpty(), qPrintable(settings));
+    CHECK(14607, messages > 0, "(b) no page holds a message, so its place was not checked");
+    return shot(w, out_path, 14604);
+}
+
+} // namespace
+
+QString form_problems_in(QQuickItem* root, int& message_count) {
+    return form_problems(root, message_count);
+}
+
+void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang) {
+    static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {
+        { "m6-forms-edit-pages", edit_pages_checks },
+    };
+    int rc = -1;
+    if (auto* fn = find_scenario(kScenarios, scene)) {
+        rc = fn(window, lang, out_path);
+    }
+    exit_scenario("M6", scene, rc, 14699, *warnings);
+}
+
+} // namespace kestic::smoke

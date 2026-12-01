@@ -24,7 +24,7 @@ Kirigami.Dialog {
     property bool busy: false
 
     customFooterActions: [
-        Kirigami.Action {
+        DialogAction {
             id: confirmRemoveBackupAction
             objectName: "confirmRemoveBackupAction"
             icon.name: "list-remove"
@@ -43,6 +43,7 @@ Kirigami.Dialog {
             }
         }
     ]
+    footer: DialogFooter { dialog: dialog }
 
     ColumnLayout {
         implicitWidth: Kirigami.Units.gridUnit * 22

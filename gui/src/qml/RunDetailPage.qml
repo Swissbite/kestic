@@ -124,7 +124,7 @@ Kirigami.ScrollablePage {
                        page.pendingExcludeRuleLabel !== "" ? page.pendingExcludeRuleLabel : page.pendingExcludePath)
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
-            Kirigami.Action {
+            DialogAction {
                 id: confirmAddExcludeAction
                 objectName: "confirmAddExcludeAction"
                 icon.name: "list-add"
@@ -139,6 +139,7 @@ Kirigami.ScrollablePage {
                 }
             }
         ]
+        footer: DialogFooter { dialog: addExcludeDialog }
     }
 
     ColumnLayout {
@@ -431,7 +432,7 @@ Kirigami.ScrollablePage {
                     Controls.ComboBox {
                         id: logFilterCombo
                         objectName: "runLogFilterCombo"
-                        model: [Texts.label("all"), i18n("Warnings"), i18n("Errors")]
+                        model: [Texts.label("all"), i18n("Warnings only"), i18n("Errors only")]
                         Accessible.name: i18n("Filter log severity")
                         onActivated: runLogsModel.setFilter(page.logLevelFilter(), logSearchField.text)
                     }

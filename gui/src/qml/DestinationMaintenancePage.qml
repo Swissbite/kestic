@@ -199,7 +199,7 @@ EditorPage {
         padding: Kirigami.Units.largeSpacing
 
         customFooterActions: [
-            Kirigami.Action {
+            DialogAction {
                 id: confirmPruneSaveAction
                 objectName: "confirmPruneSaveAction"
                 icon.name: "document-save"
@@ -212,6 +212,7 @@ EditorPage {
                 }
             }
         ]
+        footer: DialogFooter { dialog: pruneConfirmDialog }
 
         ColumnLayout {
             implicitWidth: Kirigami.Units.gridUnit * 26

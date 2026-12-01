@@ -863,6 +863,73 @@ int settings_links_missing_checks(QQuickWindow* w, const QString& lang, const QS
     return shot(sw, out_path, 12739);
 }
 
+// The visible item below `root` with the text `text` whose middle is nearest to scene row `y`,
+// or nullptr.
+QQuickItem* visible_text_item_near(QQuickItem* root, const QString& text, double y) {
+    QList<QQuickItem*> items;
+    collect_visual_descendants(root, items);
+    QQuickItem* best = nullptr;
+    for (QQuickItem* it : std::as_const(items)) {
+        if (!it->isVisible() || it->property("text").toString() != text) {
+            continue;
+        }
+        if (best == nullptr || qAbs(top_of(it) + it->height() / 2 - y) < qAbs(top_of(best) + best->height() / 2 - y)) {
+            best = it;
+        }
+    }
+    return best;
+}
+
+// AC-M6-40-12: in «Configure Kestic», the section for notifications shows (a) the switches
+// «Errors», «Warnings», «Overdue backups» and «Failed maintenance» under one label «Notify on:»
+// and (b) in the default window size a form of two columns: the label left, the switches in one
+// column right of it.
+int settings_notifications_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    QQuickWindow* sw = open_settings(w);
+    CHECK(12740, sw != nullptr, "the settings window did not open");
+    const char* names[] = { "notifErrorSwitch", "notifWarningSwitch", "notifOverdueSwitch", "notifMaintenanceSwitch" };
+    const QStringList texts = lang == QLatin1String("de")
+        ? QStringList { "Fehlern", "Warnungen", "Überfälligen Backups", "Fehlgeschlagener Wartung" }
+        : QStringList { "Errors", "Warnings", "Overdue backups", "Failed maintenance" };
+    QList<QQuickItem*> switches;
+    for (const char* name : names) {
+        QQuickItem* sw_item = lookup(sw, name);
+        CHECK(12741, sw_item != nullptr, name);
+        switches << sw_item;
+    }
+    show_on_page(sw, "settingsPage", switches.last());
+    CHECK(12752, wait_settled(sw, switches[0]).isEmpty(), "(a) the first switch does not settle");
+    QStringList shown;
+    for (QQuickItem* sw_item : std::as_const(switches)) {
+        shown << sw_item->property("text").toString();
+    }
+    CHECK_EQ(12743, shown.join(QLatin1Char('|')), texts.join(QLatin1Char('|')), "(a) the texts of the switches");
+    // The form decides between one and two columns in a rendered frame.
+    const QString label_text = m3::loc(lang, "Notify on:", "Benachrichtigen bei:");
+    QQuickItem* label = nullptr;
+    (void)sw->grabWindow();
+    wait_until([&] {
+        const double y = top_of(switches[0]) + switches[0]->height() / 2;
+        label = visible_text_item_near(sw->contentItem(), label_text, y);
+        return label != nullptr && qAbs(top_of(label) + label->height() / 2 - y) < switches[0]->height() / 2;
+    }, 2000);
+    CHECK(12742, label != nullptr, "(a) no label «Notify on:»");
+    CHECK(12755, wait_settled(sw, label).isEmpty(), "(a) the label does not settle");
+    const double label_middle = top_of(label) + label->height() / 2;
+    CHECK2(12747, label_middle > top_of(switches[0]), label_middle < top_of(switches[0]) + switches[0]->height(),
+           "(a) the label is not beside the first switch");
+    const double left = switches[0]->mapToScene(QPointF(0, 0)).x();
+    for (QQuickItem* item : std::as_const(switches)) {
+        CHECK(12748, qAbs(item->mapToScene(QPointF(0, 0)).x() - left) < 1.0, "(b) the switches do not share a column");
+    }
+    const double label_right = label->mapToScene(QPointF(label->width(), 0)).x();
+    CHECK(12749, label_right <= left, "(b) the label is not left of the switches");
+    for (int i = 1; i < switches.size(); ++i) {
+        CHECK(12750, top_of(switches[i]) > top_of(switches[i - 1]), "(b) the switches are not in rows below each other");
+    }
+    return shot(sw, out_path, 12751);
+}
+
 // Opens the run detail page of `run_id` on tab `tab` and waits until its detail arrived.
 QQuickItem* open_run_detail(QQuickWindow* w, const QString& run_id, int tab) {
     QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id));
@@ -1153,6 +1220,7 @@ void run_settings_scene(QQuickWindow* window, const QString& scene, const std::s
     static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {
         { "m6-settings-links", settings_links_checks },
         { "m6-settings-links-missing", settings_links_missing_checks },
+        { "m6-settings-notifications", settings_notifications_checks },
     };
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {
@@ -1243,6 +1311,9 @@ void run_m6_smoke_scenario(
         } },
         { "m6-settings-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
             run_settings_scene(w, s, warn, out, l);
+        } },
+        { "m6-forms-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
+            run_forms_scene(w, s, warn, out, l);
         } },
         { "m6-log-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
             run_log_scene(w, s, warn, out, l);

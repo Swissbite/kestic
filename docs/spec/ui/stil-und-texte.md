@@ -94,13 +94,14 @@ Undo nur, wo es wirklich alles zurückholt; alles andere mit Vorschau und Bestä
 | Aktion | Muster |
 | --- | --- |
 | Ordner aus Ausschluss-Liste entfernen, Filter, Regel im Editor | im Editor bis zum Speichern umkehrbar; kein Dialog |
-| **Backup aus Kestic entfernen** (FR-56; Konfiguration weg, Snapshots und Metadaten bleiben im Ziel) | `PromptDialog` «‹Fotos› aus Kestic entfernen?» – «Die Konfiguration wird entfernt, die 12 Snapshots bleiben auf ‹USB-Disk›. Das Backup lässt sich über ‹Backups von diesem Ziel übernehmen› zurückholen.» `[Abbrechen]` `[Aus Kestic entfernen]` (AC-M1-19-2). Kein Undo |
-| **Ziel entfernen** | kein Undo: `PromptDialog` «Ziel ‹Alte-Disk› entfernen?» – «Das gespeicherte Passwort wird aus dem Passwortspeicher gelöscht. Die Daten bleiben auf dem Ziel und sind danach nur mit Passwort oder Wiederherstellungs-Kit lesbar.» `[Abbrechen]` `[Ziel entfernen]` |
+| **Backup aus Kestic entfernen** (FR-56; Konfiguration weg, Snapshots und Metadaten bleiben im Ziel) | `PromptDialog` «‹Fotos› aus Kestic entfernen?» – «Die Konfiguration wird entfernt, die 12 Snapshots bleiben auf ‹USB-Disk›. Das Backup lässt sich über ‹Backups von diesem Ziel übernehmen› zurückholen.» `[Aus Kestic entfernen]` `[Abbrechen]` (AC-M1-19-2). Kein Undo |
+| **Ziel entfernen** | kein Undo: `PromptDialog` «Ziel ‹Alte-Disk› entfernen?» – «Das gespeicherte Passwort wird aus dem Passwortspeicher gelöscht. Die Daten bleiben auf dem Ziel und sind danach nur mit Passwort oder Wiederherstellungs-Kit lesbar.» `[Ziel entfernen]` `[Abbrechen]` |
 | Aufbewahrung speichern, die Snapshots entfernt (P10); Aufräum-Zeitplan aktivieren/ändern; «Wartung jetzt ausführen» | `PromptDialog` mit Vorschau (Anzahl je Backup, Liste aufklappbar) |
 | Restore mit Überschreiben | Pflicht-Vorschau im Dialog, Knopf «Überschreiben und wiederherstellen» |
 | Kit erneuern, Key entfernen (F7) | `PromptDialog` mit Folge («Das bisherige Kit wird ungültig.») |
 | Gefahrenbereich: Backup komplett löschen (FR-48, P3) | nur im abgesetzten Abschnitt am Seitenende; Vorschau der Snapshots; Bestätigung durch Eintippen des Backup-Namens |
 
+- **Reihenfolge nach Plattform:** Dialoge mit Abbrechen und einer bestätigenden Schaltfläche geben der bestätigenden Schaltfläche eine Rolle der `DialogButtonBox` (Qt `AcceptRole`, Abbrechen `RejectRole`); die Plattform ordnet sie (KDE: Bestätigen links von Abbrechen). Die Spec schreibt `[Bestätigen]` `[Abbrechen]` in der Reihenfolge von KDE; unter anderen Plattformen kehrt sie sich um. Assistenten stehen für sich: `[Zurück]` `[Weiter]` `[Abbrechen]` am hinteren Rand. Abbrechen bleibt bei jeder destruktiven Frage der Default-Knopf.
 - Für alle `PromptDialog`s: Folge im Text, Knopf mit konkretem Verb in negativem Stil, Icon `edit-delete` wo Daten verschwinden, **Abbrechen ist Default** (Enter/Escape bricht ab). Undo-Frist für `showPassiveNotification` (harmlose Fälle): 10 Sekunden.
 - **Begriffe:** «entfernen» betrifft nur die Konfiguration in Kestic (Backup, Ziel, Regel; Snapshots bzw. Repo bleiben, FR-56); «komplett löschen» entfernt Daten im Ziel und kommt nur im Gefahrenbereich vor (FR-48). Entfernen hat einen Bestätigungsdialog mit klarer Folge, ohne Vorschau und ohne Rückgängig.
 

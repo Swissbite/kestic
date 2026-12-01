@@ -133,7 +133,7 @@ ColumnLayout {
         title: i18n("Trust This Server?")
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
-            Kirigami.Action {
+            DialogAction {
                 objectName: form.namePrefix + "TrustHostKeyAction"
                 icon.name: "security-high"
                 text: i18n("Trust Server")
@@ -143,6 +143,7 @@ ColumnLayout {
                 }
             }
         ]
+        footer: DialogFooter { dialog: hostKeyDialog }
 
         ColumnLayout {
             implicitWidth: Kirigami.Units.gridUnit * 24

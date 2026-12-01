@@ -159,6 +159,7 @@ Kirigami.ScrollablePage {
         }
 
         Kirigami.FormLayout {
+            id: detailsForm
             Controls.Label {
                 Kirigami.FormData.label: i18n("Type:")
                 text: currentData ? currentData.kindLabel : ""
@@ -187,7 +188,7 @@ Kirigami.ScrollablePage {
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
             }
         }
 
@@ -197,6 +198,8 @@ Kirigami.ScrollablePage {
         }
 
         Kirigami.FormLayout {
+            // Both blocks share one column for the labels.
+            twinFormLayouts: [detailsForm]
             Layout.fillWidth: true
 
             Controls.Label {

@@ -46,7 +46,7 @@ Regeln: Übernommene Backups behalten ihre IDs; die Quelle wird ggf. auf den Hei
 
 ### 8.5 Sperre aufheben (FR-19, P16)
 
-`PromptDialog` «Sperre aufheben?»: «Ein unterbrochener Lauf (z. B. Absturz oder Ausschalten) hat das Ziel ‹NAS› gesperrt (von diesem Rechner, der Lauf ist beendet). Solange die Sperre besteht, sind keine Backups möglich.» `[Abbrechen]` `[Sperre aufheben]`.
+`PromptDialog` «Sperre aufheben?»: «Ein unterbrochener Lauf (z. B. Absturz oder Ausschalten) hat das Ziel ‹NAS› gesperrt (von diesem Rechner, der Lauf ist beendet). Solange die Sperre besteht, sind keine Backups möglich.» `[Sperre aufheben]` `[Abbrechen]`.
 
 ### 8.6 Export als Script (FR-24, F16, P30)
 
@@ -54,7 +54,7 @@ Regeln: Übernommene Backups behalten ihre IDs; die Quelle wird ggf. auf den Hei
 
 ### 8.7 SFTP: unbekannter Host-Schlüssel (P24)
 
-`PromptDialog` «Diesem Server vertrauen?»: Server, Schlüsseltyp, Fingerprint (SHA256, Monospace), «Vergleichen Sie den Fingerprint mit dem des Servers. Danach merkt sich Kestic den Server.» «Den Fingerprint zeigt der Betreiber des Servers bzw. die Oberfläche des NAS unter SSH.» `[Abbrechen]` `[Server vertrauen]`. Kestic speichert den Schlüssel nur in seiner eigenen Datei (`~/.local/share/kestic/known_hosts`), nie in `~/.ssh/known_hosts`.
+`PromptDialog` «Diesem Server vertrauen?»: Server, Schlüsseltyp, Fingerprint (SHA256, Monospace), «Vergleichen Sie den Fingerprint mit dem des Servers. Danach merkt sich Kestic den Server.» «Den Fingerprint zeigt der Betreiber des Servers bzw. die Oberfläche des NAS unter SSH.» `[Server vertrauen]` `[Abbrechen]`. Kestic speichert den Schlüssel nur in seiner eigenen Datei (`~/.local/share/kestic/known_hosts`), nie in `~/.ssh/known_hosts`.
 
 Hat sich der Schlüssel eines bekannten Servers geändert: kein Dialog, sondern `InlineMessage` (Error) «Der Server meldet sich anders als bisher. Das kann ein Angriff sein. Fragen Sie den Betreiber des Servers.» mit der Datei, die den alten Eintrag enthält, als Detail. Kestic bietet kein Übernehmen an (AC-M5-01-7).
 
@@ -111,7 +111,7 @@ Unterseite «Backups › ‹Backup› › Quelle», Speichern per `UpdateBackup`
 | Ordner | Pfad + `[Wählen…]` (Ordnerdialog, nur lokale Pfade) | existiert, lesbar; Hinweis bei Verschachtelung mit einer anderen Quelle auf demselben Ziel (FR-31, nur Hinweis) |
 | Art | «Ordner» oder «Laufwerk ‹Bezeichnung›» – automatisch erkannt (F10), nur Anzeige | – |
 
-- Quelle ändern → `PromptDialog` «Quelle ändern?»: «Die Snapshot-Reihe bleibt erhalten; das nächste Backup liest den neuen Ordner vollständig ein. Ausschluss-Regeln mit absoluten Pfaden prüfen.» `[Abbrechen]` `[Quelle ändern]`.
+- Quelle ändern → `PromptDialog` «Quelle ändern?»: «Die Snapshot-Reihe bleibt erhalten; das nächste Backup liest den neuen Ordner vollständig ein. Ausschluss-Regeln mit absoluten Pfaden prüfen.» `[Quelle ändern]` `[Abbrechen]`.
 - Laufwerk nicht eingesteckt: Anzeige bleibt, `InlineMessage` (Information) «Laufwerk ‹…› ist nicht eingesteckt; das Backup wartet».
 
 ### 8.11 Gesamte Konfiguration anzeigen (FR-04)
