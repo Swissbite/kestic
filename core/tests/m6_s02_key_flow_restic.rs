@@ -18,6 +18,7 @@ use kestic_core::key_flow::{
 use kestic_core::key_list::{KeyList, created_plausible};
 use kestic_core::model::Destination;
 use kestic_core::secret_text::SecretText;
+use kestic_test_support::password::strong_password;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -119,17 +120,18 @@ fn kit(text: &str) -> SecretText {
 fn ac_m6_02_7_passphrase_survives_key_passwd() {
     for (label, restic) in common::restic_test_binaries() {
         let r = repo(&restic);
-        let passphrase = kit("first kit passphrase");
+        let first_text = strong_password();
+        let passphrase = kit(&first_text);
         let flow = r.flow();
         let kit = flow
             .create_recovery_key(&passphrase, true)
             .unwrap_or_else(|e| panic!("{label}: kit: {e}"))
             .entry;
         flow.finish().expect("finish");
-        let p = b"first kit passphrase".as_slice();
+        let p = first_text.as_bytes();
 
         let new_daily = r.dir.join("new-daily.pw");
-        fs::write(&new_daily, b"changed alltags password").expect("write");
+        fs::write(&new_daily, strong_password()).expect("write");
         let passwd = r.restic(
             r.password.as_bytes(),
             &[
@@ -166,14 +168,15 @@ fn ac_m6_02_7_passphrase_survives_key_passwd() {
 fn ac_m6_02_13_current_marker_in_both_versions() {
     for (label, restic) in common::restic_test_binaries() {
         let r = repo(&restic);
-        let passphrase = kit("marker kit passphrase");
+        let marker_text = strong_password();
+        let passphrase = kit(&marker_text);
         let kit = r
             .flow()
             .create_recovery_key(&passphrase, true)
             .unwrap_or_else(|e| panic!("{label}: kit: {e}"))
             .entry;
         let by_daily = r.list(r.password.as_bytes(), None);
-        let by_kit = r.list(b"marker kit passphrase", None);
+        let by_kit = r.list(marker_text.as_bytes(), None);
         assert_ne!(
             by_daily.current().id,
             kit.id,
@@ -199,7 +202,8 @@ fn ac_m6_02_13_current_marker_in_both_versions() {
 fn ac_m6_02_14_real_restic_remove_leaves_proven_key() {
     for (label, restic) in common::restic_test_binaries() {
         let r = repo(&restic);
-        let old = kit("old kit passphrase");
+        let old_text = strong_password();
+        let old = kit(&old_text);
         let old_kit = r
             .flow()
             .create_recovery_key(&old, true)
@@ -208,7 +212,8 @@ fn ac_m6_02_14_real_restic_remove_leaves_proven_key() {
         let daily_id = r.list(r.password.as_bytes(), None).current().id.clone();
 
         let flow = r.flow();
-        let new = kit("new kit passphrase");
+        let new_text = strong_password();
+        let new = kit(&new_text);
         let added = flow
             .add_key(&new, FlowKind::CreateRecoveryKit, 1)
             .expect("added");
@@ -248,12 +253,12 @@ fn ac_m6_02_14_real_restic_remove_leaves_proven_key() {
             "{label}: (a) Alltags key opens"
         );
         assert_eq!(
-            r.opens(b"old kit passphrase"),
+            r.opens(old_text.as_bytes()),
             Some(12),
             "{label}: old passphrase exit 12"
         );
         assert_eq!(
-            r.opens(b"new kit passphrase"),
+            r.opens(new_text.as_bytes()),
             Some(0),
             "{label}: new passphrase opens"
         );
@@ -268,7 +273,8 @@ fn ac_m6_02_14_real_restic_remove_leaves_proven_key() {
 fn ac_m6_02_14_staying_proof_is_bound_to_key_identity() {
     for (label, restic) in common::restic_test_binaries() {
         let r = repo(&restic);
-        let old = kit("old kit passphrase");
+        let old_text = strong_password();
+        let old = kit(&old_text);
         let old_kit = r
             .flow()
             .create_recovery_key(&old, true)
@@ -296,7 +302,8 @@ fn ac_m6_02_14_staying_proof_is_bound_to_key_identity() {
             .expect("twin key");
 
         let flow = r.flow();
-        let new = kit("new kit passphrase");
+        let new_text = strong_password();
+        let new = kit(&new_text);
         let added = flow
             .add_key(&new, FlowKind::CreateRecoveryKit, 1)
             .expect("added");

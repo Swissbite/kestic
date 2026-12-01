@@ -4,7 +4,7 @@
 //! Unit tests of `destination`: connection test time limits, early stops and probe output.
 
 use super::*;
-use kestic_test_support::password::strong_password;
+use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -777,11 +777,10 @@ fn ac_m6_02_9_probe_password_file_in_runtime_dir() {
         "password file content differs"
     );
     // (d) the password is not in restic's arguments
-    assert!(
-        !fs::read_to_string(rec.join("argv"))
-            .expect("argv")
-            .contains(&password),
-        "password in argv"
+    assert_no_secret(
+        &fs::read_to_string(rec.join("argv")).expect("argv"),
+        &password,
+        "(d) restic's arguments",
     );
     // (e) the file is gone after the probe
     assert!(!path.exists(), "password file left behind");
@@ -799,7 +798,12 @@ fn ac_m6_02_9_probe_killed_at_limit_leaves_no_password_file() {
         marker.display()
     );
 
-    let res = probe_with_script(work.path(), &script, Some(runtime.path()), "pw");
+    let res = probe_with_script(
+        work.path(),
+        &script,
+        Some(runtime.path()),
+        &strong_password(),
+    );
 
     assert!(
         matches!(res, Err(DestinationError::NotResponding(_))),
@@ -829,7 +833,7 @@ fn ac_m6_02_9_probe_without_runtime_dir_runs_no_restic() {
         ("others can enter", Some(open.path())),
     ];
     for (label, runtime_dir) in cases {
-        let res = probe_with_script(work.path(), &script, runtime_dir, "pw");
+        let res = probe_with_script(work.path(), &script, runtime_dir, &strong_password());
         assert!(
             matches!(res, Err(DestinationError::PasswordFile(_))),
             "{label}: defined error"

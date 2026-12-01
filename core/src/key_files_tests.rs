@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
+use kestic_test_support::password::strong_password;
 use std::os::unix::fs::symlink;
 
 /// A fresh directory standing in for `$XDG_RUNTIME_DIR` (mode 0700).
@@ -130,12 +131,13 @@ fn ac_m6_02_9_password_file() {
     let base = runtime_dir();
     let dir = KeyRuntimeDir::open(Some(base.path().as_os_str())).expect("dir");
     let previous = rustix::process::umask(rustix::fs::Mode::empty());
-    let file = dir.write_password(&secret("new pass")).expect("file");
+    let new = strong_password();
+    let file = dir.write_password(&secret(&new)).expect("file");
     rustix::process::umask(previous);
     assert_eq!(mode(file.path()), 0o600, "(b) mode 0600");
     assert_eq!(
         fs::read(file.path()).expect("read"),
-        b"new pass",
+        new.as_bytes(),
         "(b) exact bytes"
     );
     let name = file
@@ -153,7 +155,7 @@ fn ac_m6_02_9_password_file() {
     assert!(!path.exists(), "(c) deleted with its guard");
 
     let under_umask = rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o277));
-    let narrow = dir.write_password(&secret("x"));
+    let narrow = dir.write_password(&secret(&strong_password()));
     rustix::process::umask(under_umask);
     let narrow = narrow.expect("file under umask 0277");
     assert_eq!(mode(narrow.path()), 0o600, "0600 also under umask 0277");
@@ -165,7 +167,9 @@ fn ac_m6_02_9_password_file() {
 fn ac_m6_02_9_cleanup_touches_only_orphaned_files() {
     let base = runtime_dir();
     let dir = KeyRuntimeDir::open(Some(base.path().as_os_str())).expect("dir");
-    let own = dir.write_password(&secret("own")).expect("own file");
+    let own = dir
+        .write_password(&secret(&strong_password()))
+        .expect("own file");
     let pw = dir.password_dir().to_path_buf();
     let other_running = pw.join("pw-1-AAAAAAAA");
     let orphaned = pw.join("pw-4294967294-BBBBBBBB");
@@ -208,7 +212,9 @@ fn ac_m6_02_10_flow_records() {
     let base = runtime_dir();
     let dir = KeyRuntimeDir::open(Some(base.path().as_os_str())).expect("dir");
     let destination = DestinationId::parse("abcdefgh").expect("id");
-    let file = dir.write_password(&secret("pw")).expect("pw file");
+    let file = dir
+        .write_password(&secret(&strong_password()))
+        .expect("pw file");
     dir.write_record(&record("abcdefgh")).expect("record");
     let path = base.path().join("kestic/key-flows/key-flow-abcdefgh.json");
     assert_eq!(mode(&path), 0o600, "record mode");

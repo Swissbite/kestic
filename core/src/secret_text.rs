@@ -79,10 +79,11 @@ mod tests {
 
     #[test]
     fn compares_bytes_exactly() {
-        let a = SecretText::from_string("pass word".to_owned());
-        assert!(a.same_as(&SecretText::from_string("pass word".to_owned())));
-        assert!(!a.same_as(&SecretText::from_string("pass word\n".to_owned())));
-        assert!(a.matches_stored(&SecretValue::from_str_secret("pass word")));
-        assert!(!a.matches_stored(&SecretValue::from_str_secret("pass word ")));
+        let word = kestic_test_support::password::strong_password();
+        let a = SecretText::from_string(word.clone());
+        assert!(a.same_as(&SecretText::from_string(word.clone())));
+        assert!(!a.same_as(&SecretText::from_string(format!("{word}\n"))));
+        assert!(a.matches_stored(&SecretValue::from_str_secret(word.as_str())));
+        assert!(!a.matches_stored(&SecretValue::from_str_secret(format!("{word} "))));
     }
 }

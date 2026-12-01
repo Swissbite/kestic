@@ -12,25 +12,26 @@ use common::key_flow_fake::{FakeRig, STORED, id, secret};
 use kestic_core::generic::{EnvVar, GenericInputError, validate_variable_name};
 use kestic_core::key_files::FlowKind;
 use kestic_core::key_flow::{
-    ExpectedRole, KEY_CHANGE_LIMIT, KEY_CHECK_LIMIT, KeyFlow, KeyFlowError, KeyFlowLimits,
+    ExpectedRole, KEY_CHANGE_LIMIT, KEY_CHECK_LIMIT, KeyFlow, KeyFlowError, KeyFlowLimits, KeyStep,
     RemovalGrant, RemovalRefusal, Staying, StayingAccess,
 };
 use kestic_core::model::DestinationKind;
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
+use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::wait::wait_until_within;
 use serde_json::json;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
-const OLD_KIT: &str = "old kit passphrase";
-const NEW_KIT: &str = "new kit passphrase";
+static OLD_KIT: LazyLock<String> = LazyLock::new(strong_password);
+static NEW_KIT: LazyLock<String> = LazyLock::new(strong_password);
 
 /// A rig with the Alltags key `id(1)` and an old recovery key `id(2)`.
 fn rig_with_old_kit() -> FakeRig {
-    FakeRig::new(&[(&id(2), OLD_KIT, "kestic", "box", "2026-11-01 10:00:00")])
+    FakeRig::new(&[(&id(2), &OLD_KIT, "kestic", "box", "2026-11-01 10:00:00")])
 }
 
 fn old_kit_role() -> ExpectedRole<'static> {
@@ -43,7 +44,7 @@ fn old_kit_role() -> ExpectedRole<'static> {
 
 /// Renews the kit on the engine: add the new key, prove it, confirm it, and return the grant.
 fn add_new_kit(flow: &KeyFlow<'_>) -> Result<RemovalGrant, KeyFlowError> {
-    let new = secret(NEW_KIT);
+    let new = secret(&NEW_KIT);
     let added = flow.add_key(&new, FlowKind::CreateRecoveryKit, 0)?;
     let proven = flow.prove(&added, &new)?;
     let secured = flow.confirm_recovery_kit(&added, true)?;
@@ -51,7 +52,7 @@ fn add_new_kit(flow: &KeyFlow<'_>) -> Result<RemovalGrant, KeyFlowError> {
 }
 
 fn remove_old_kit(flow: &KeyFlow<'_>, grant: &RemovalGrant) -> Result<(), KeyFlowError> {
-    let new = secret(NEW_KIT);
+    let new = secret(&NEW_KIT);
     flow.remove_key(
         grant,
         &id(2),
@@ -91,7 +92,7 @@ fn ac_m6_02_10_add_before_remove() {
     rig.inject("key add", json!({"exit": 1}));
     let result = rig
         .flow()
-        .add_key(&secret(NEW_KIT), FlowKind::CreateRecoveryKit, 0);
+        .add_key(&secret(&NEW_KIT), FlowKind::CreateRecoveryKit, 0);
     assert_eq!(result.err(), Some(KeyFlowError::NotAdded), "(b) not added");
     assert_eq!(rig.count("key remove"), 0, "(b) no key remove");
     assert_eq!(rig.key_ids(), vec![id(1), id(2)], "(b) old keys unchanged");
@@ -100,7 +101,7 @@ fn ac_m6_02_10_add_before_remove() {
     rig.inject("key add", json!({"exit": 1, "store": true}));
     let added = rig
         .flow()
-        .add_key(&secret(NEW_KIT), FlowKind::CreateRecoveryKit, 1)
+        .add_key(&secret(&NEW_KIT), FlowKind::CreateRecoveryKit, 1)
         .expect("found by reconciliation");
     assert_eq!(added.entry().id, id(10), "(b) stored key adopted");
     assert_eq!(rig.count("key add"), 1, "(b) no second key add");
@@ -125,7 +126,7 @@ fn ac_m6_02_10_only_exit_12_means_absent() {
         rig.inject("key list", item);
         let result = rig
             .flow()
-            .add_key(&secret(NEW_KIT), FlowKind::CreateRecoveryKit, 1);
+            .add_key(&secret(&NEW_KIT), FlowKind::CreateRecoveryKit, 1);
         assert!(
             matches!(result, Err(KeyFlowError::Unverifiable { .. })),
             "{injected}: {:?}",
@@ -145,7 +146,7 @@ fn ac_m6_02_10_foreign_key_is_never_removed() {
     rig.inject("key add", json!({"foreign": true}));
     let created = rig
         .flow()
-        .create_recovery_key(&secret(NEW_KIT), true)
+        .create_recovery_key(&secret(&NEW_KIT), true)
         .expect("kit");
     assert_eq!(created.entry.id, id(10), "own key adopted");
     assert!(rig.key_ids().contains(&id(11)), "foreign key stays");
@@ -155,7 +156,7 @@ fn ac_m6_02_10_foreign_key_is_never_removed() {
     rig.inject("key add", json!({"copies": 2}));
     let created = rig
         .flow()
-        .create_recovery_key(&secret(NEW_KIT), true)
+        .create_recovery_key(&secret(&NEW_KIT), true)
         .expect("kit");
     assert_eq!(
         created.entry.id,
@@ -181,7 +182,7 @@ fn ac_m6_02_10_foreign_key_is_never_removed() {
     let rig = FakeRig::new(&[]);
     let result = rig
         .flow()
-        .add_key(&secret(STORED), FlowKind::CreateRecoveryKit, 1);
+        .add_key(&secret(&STORED), FlowKind::CreateRecoveryKit, 1);
     assert_eq!(
         result.err(),
         Some(KeyFlowError::PasswordInUse),
@@ -313,7 +314,8 @@ impl SecretStore for OddStore {
 /// back — and a missing confirmation secures nothing either.
 #[test]
 fn ac_m6_02_12_new_secret_secured_before_remove() {
-    let new_daily = secret("new alltags password");
+    let new_daily_text = strong_password();
+    let new_daily = secret(&new_daily_text);
     for mode in [
         "ignores_set",
         "returns_none",
@@ -360,7 +362,7 @@ fn ac_m6_02_12_new_secret_secured_before_remove() {
         .expect("value");
     assert_eq!(
         stored.as_bytes(),
-        b"new alltags password",
+        new_daily_text.as_bytes(),
         "(a) exact value stored"
     );
 }
@@ -371,7 +373,7 @@ fn ac_m6_02_12_new_secret_secured_before_remove() {
 fn ac_m6_02_12_recovery_removal_needs_confirmation_of_this_flow() {
     let rig = rig_with_old_kit();
     let flow = rig.flow();
-    let new = secret(NEW_KIT);
+    let new = secret(&NEW_KIT);
     let added = flow
         .add_key(&new, FlowKind::CreateRecoveryKit, 0)
         .expect("added");
@@ -383,7 +385,7 @@ fn ac_m6_02_12_recovery_removal_needs_confirmation_of_this_flow() {
     let proven = flow.prove(&added, &new).expect("proven");
 
     let other = rig.flow();
-    let other_new = secret("another passphrase");
+    let other_new = secret(&strong_password());
     let other_added = other
         .add_key(&other_new, FlowKind::CreateRecoveryKit, 0)
         .expect("added");
@@ -435,7 +437,7 @@ fn ac_m6_02_13_key_list_checked_before_remove() {
         let rig = rig_with_old_kit();
         let flow = rig.flow();
         let grant = add_new_kit(&flow).expect("new kit");
-        let new = secret(NEW_KIT);
+        let new = secret(&NEW_KIT);
         let result = flow.remove_key(
             &grant,
             &id(2),
@@ -457,7 +459,7 @@ fn ac_m6_02_13_key_list_checked_before_remove() {
     let rig = rig_with_old_kit();
     let flow = rig.flow();
     let grant = add_new_kit(&flow).expect("new kit");
-    let new = secret(NEW_KIT);
+    let new = secret(&NEW_KIT);
     let fresh_lists = || {
         rig.calls()
             .iter()
@@ -531,7 +533,7 @@ fn ac_m6_02_13_current_key_is_refused() {
     let rig = rig_with_old_kit();
     let flow = rig.flow();
     let grant = add_new_kit(&flow).expect("new kit");
-    let new = secret(NEW_KIT);
+    let new = secret(&NEW_KIT);
     // The main staying key is the new kit, so its own list marks it current.
     let result = flow.remove_key(
         &grant,
@@ -580,7 +582,7 @@ fn ac_m6_02_14_a_proven_key_stays() {
     let rig = rig_with_old_kit();
     let flow = rig.flow();
     let grant = add_new_kit(&flow).expect("new kit");
-    let new = secret(NEW_KIT);
+    let new = secret(&NEW_KIT);
     let none = flow.remove_key(&grant, &id(2), &old_kit_role(), &[], &[&id(1)]);
     assert_eq!(
         none.err(),
@@ -637,7 +639,7 @@ fn ac_m6_02_10_grant_of_another_destination_is_refused() {
     let other = rig_with_old_kit();
     let grant = add_new_kit(&rig.flow()).expect("new kit");
     let before = other.calls().len();
-    let new = secret(NEW_KIT);
+    let new = secret(&NEW_KIT);
     let result = other.flow().remove_key(
         &grant,
         &id(2),
@@ -709,7 +711,8 @@ fn ac_m6_02_9_new_password_only_through_a_private_file() {
         "key add",
         json!({"hang": 2, "pidfile": pidfile.to_string_lossy()}),
     );
-    let new = "brand new passphrase";
+    let new = strong_password();
+    let new = new.as_str();
     let observed = std::thread::scope(|scope| {
         let watcher = scope.spawn(|| {
             for _ in 0..200 {
@@ -832,7 +835,7 @@ fn ac_m6_02_9_child_environment() {
             .chain(call.env.values().filter_map(|v| v.as_str()))
         {
             assert!(
-                !value.contains(NEW_KIT),
+                !value.contains(NEW_KIT.as_str()),
                 "{}: new password exposed",
                 call.cmd
             );
@@ -939,14 +942,14 @@ fn ac_m6_02_10_failed_kit_takes_its_key_back() {
     let rig = FakeRig::new(&[]);
     rig.inject("snapshots", json!({"exit": 1}));
     let flow = rig.flow();
-    let failed = flow.create_recovery_key(&secret(NEW_KIT), true);
+    let failed = flow.create_recovery_key(&secret(&NEW_KIT), true);
     assert!(
         matches!(failed, Err(KeyFlowError::Unverifiable { .. })),
         "proof fails"
     );
     let added = flow.added_key().expect("(a) added key known");
     assert_eq!(added.id, id(10), "(a) the flow's key");
-    flow.withdraw_added_key(&secret(NEW_KIT))
+    flow.withdraw_added_key(&secret(&NEW_KIT))
         .expect("(b) withdrawn");
     assert_eq!(rig.key_ids(), vec![id(1)], "(b) only the stored key stays");
     let calls = rig.calls();
@@ -966,10 +969,10 @@ fn ac_m6_02_10_failed_kit_takes_its_key_back() {
     rig.inject("key add", json!({"exit": 1, "times": 2}));
     let flow = rig.flow();
     assert!(
-        flow.create_recovery_key(&secret(NEW_KIT), true).is_err(),
+        flow.create_recovery_key(&secret(&NEW_KIT), true).is_err(),
         "key add fails"
     );
-    flow.withdraw_added_key(&secret(NEW_KIT))
+    flow.withdraw_added_key(&secret(&NEW_KIT))
         .expect("(d) nothing to withdraw");
     assert_eq!(rig.count("key remove"), 0, "(d) no key remove");
 
@@ -977,12 +980,12 @@ fn ac_m6_02_10_failed_kit_takes_its_key_back() {
     rig.inject("snapshots", json!({"exit": 1}));
     let flow = rig.flow();
     assert!(
-        flow.create_recovery_key(&secret(NEW_KIT), true).is_err(),
+        flow.create_recovery_key(&secret(&NEW_KIT), true).is_err(),
         "proof fails"
     );
     fs::remove_file(rig.dir.path().join("secrets.hex")).expect("lock the store");
     assert!(
-        flow.withdraw_added_key(&secret(NEW_KIT)).is_err(),
+        flow.withdraw_added_key(&secret(&NEW_KIT)).is_err(),
         "(e) no withdrawal without the stored key"
     );
     assert_eq!(rig.count("key remove"), 0, "(e) no key remove");
@@ -1003,12 +1006,12 @@ fn ac_m6_02_10_failed_kit_takes_its_duplicates_back() {
     rig.inject("snapshots", json!({"exit": 1}));
     let flow = rig.flow();
     assert!(
-        flow.create_recovery_key(&secret(NEW_KIT), true).is_err(),
+        flow.create_recovery_key(&secret(&NEW_KIT), true).is_err(),
         "proof fails"
     );
     let known: Vec<String> = flow.added_keys().into_iter().map(|e| e.id).collect();
     assert_eq!(known, vec![id(11), id(10)], "(a) adopted key and duplicate");
-    flow.withdraw_added_key(&secret(NEW_KIT))
+    flow.withdraw_added_key(&secret(&NEW_KIT))
         .expect("(b) withdrawn");
     assert_eq!(rig.key_ids(), vec![id(1)], "(b) only the stored key stays");
     assert!(flow.added_keys().is_empty(), "(b) nothing left to withdraw");
@@ -1021,7 +1024,7 @@ fn ac_m6_02_10_failed_kit_takes_its_duplicates_back() {
 fn ac_m6_02_10_saved_key_that_does_not_open_stops_the_flow() {
     let rig = FakeRig::new(&[]);
     rig.inject("key add", json!({"mangle": true}));
-    let failed = rig.flow().create_recovery_key(&secret(NEW_KIT), true);
+    let failed = rig.flow().create_recovery_key(&secret(&NEW_KIT), true);
     assert!(
         matches!(failed, Err(KeyFlowError::Unverifiable { .. })),
         "(a) unverifiable: {failed:?}"
@@ -1047,7 +1050,7 @@ fn ac_m6_02_10_unwritable_record_still_takes_the_key_back() {
         json!({"lock": flows.to_string_lossy().into_owned()}),
     );
     let flow = rig.flow();
-    let failed = flow.create_recovery_key(&secret(NEW_KIT), true);
+    let failed = flow.create_recovery_key(&secret(&NEW_KIT), true);
     fs::set_permissions(&flows, fs::Permissions::from_mode(0o700)).expect("unlock");
     assert!(
         matches!(failed, Err(KeyFlowError::RuntimeDir(_))),
@@ -1058,7 +1061,7 @@ fn ac_m6_02_10_unwritable_record_still_takes_the_key_back() {
         Some(id(10)),
         "(b) added key known"
     );
-    flow.withdraw_added_key(&secret(NEW_KIT))
+    flow.withdraw_added_key(&secret(&NEW_KIT))
         .expect("(c) withdrawn");
     assert_eq!(rig.key_ids(), vec![id(1)], "(c) only the stored key stays");
 }
@@ -1070,7 +1073,7 @@ fn ac_m6_02_10_unwritable_record_still_takes_the_key_back() {
 fn ac_m6_02_9_steps_name_their_key() {
     let rig = FakeRig::new(&[]);
     rig.flow()
-        .create_recovery_key(&secret(NEW_KIT), true)
+        .create_recovery_key(&secret(&NEW_KIT), true)
         .expect("kit");
     let hint = |c: &common::key_flow_fake::Call| {
         c.argv
@@ -1118,56 +1121,144 @@ fn files_below(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     found
 }
 
-/// AC-M6-02-9 (NFR-02): a planted passphrase appears in no argv, no environment of a restic
-/// call, no file the flow leaves behind and no error text, after (a) a kit that was created,
-/// (b) a kit whose proof failed and whose key was taken back, and (c) a kit whose `key add`
-/// failed. The fake repository's own state file, which plays restic's key store, is skipped.
+/// Scans what a flow leaves for `planted`: (1) the error texts given, (2) every file below the
+/// rig (the call log of the fake with the argv and the `RESTIC_*` environment of every restic
+/// call, the flow record and any password file), except the fake's key store.
+fn assert_planted_nowhere(label: &str, rig: &FakeRig, planted: &str, errors: &[String]) {
+    for (i, text) in errors.iter().enumerate() {
+        assert_no_secret(text, planted, &format!("{label}: error text {i}"));
+    }
+    for path in files_below(rig.dir.path()) {
+        if path == rig.state {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&fs::read(&path).expect("read file")).into_owned();
+        assert_no_secret(&text, planted, &format!("{label}: {}", path.display()));
+    }
+}
+
+/// The Display and Debug text of a flow error.
+fn texts(err: &KeyFlowError) -> Vec<String> {
+    vec![err.to_string(), format!("{err:?}")]
+}
+
+/// AC-M6-02-9 (NFR-02): a planted passphrase appears in no error text (Display and Debug), no
+/// argv and no environment of a restic call, no flow record and no other file the flow leaves,
+/// when each step of the flow fails in turn: (a) none fails, (b) `key add`, (c) the proof,
+/// (d) the `key list` after `key add`, (e) `key remove` of a duplicate, (f) the record write.
+/// (g) The fake's key store holds the passphrase, so restic did receive it.
 #[test]
 fn ac_m6_02_9_planted_passphrase_leaks_nowhere() {
-    const PLANTED: &str = "planted-zq7x-passphrase";
-    let hex: String = PLANTED.bytes().map(|b| format!("{b:02x}")).collect();
-    let scan = |label: &str, rig: &FakeRig, errors: &[String]| {
-        for text in errors {
-            assert!(!text.contains(PLANTED), "{label}: error text {text}");
-        }
-        for path in files_below(rig.dir.path()) {
-            if path == rig.state {
-                continue;
-            }
-            let bytes = fs::read(&path).expect("read file");
-            let text = String::from_utf8_lossy(&bytes);
-            assert!(
-                !text.contains(PLANTED) && !text.contains(&hex),
-                "{label}: {} holds the passphrase",
-                path.display()
-            );
-        }
-    };
-
     let rig = FakeRig::new(&[]);
-    let flow = rig.flow();
-    flow.create_recovery_key(&secret(PLANTED), true)
+    let planted = strong_password();
+    rig.flow()
+        .create_recovery_key(&secret(&planted), true)
         .expect("(a) kit");
-    flow.finish().expect("(a) record removed");
-    scan("(a)", &rig, &[]);
+    assert_planted_nowhere("(a)", &rig, &planted, &[]);
+    let lists_before_add = rig
+        .calls()
+        .iter()
+        .take_while(|c| c.cmd != "key add")
+        .filter(|c| c.cmd == "key list")
+        .count();
+    let state: serde_json::Value =
+        serde_json::from_slice(&fs::read(&rig.state).expect("key store")).expect("json");
+    assert!(
+        state["keys"]
+            .as_array()
+            .expect("keys")
+            .iter()
+            .any(|k| k["password"].as_str() == Some(planted.as_str())),
+        "(g) the key store of the fake holds the passphrase"
+    );
 
     let rig = FakeRig::new(&[]);
-    rig.inject("snapshots", json!({"exit": 1}));
-    let flow = rig.flow();
-    let failed = flow
-        .create_recovery_key(&secret(PLANTED), true)
-        .expect_err("(b) proof fails");
-    flow.withdraw_added_key(&secret(PLANTED))
-        .expect("(b) withdrawn");
-    scan("(b)", &rig, &[failed.to_string(), format!("{failed:?}")]);
-
-    let rig = FakeRig::new(&[]);
+    let planted = strong_password();
     rig.inject("key add", json!({"exit": 1, "times": 2}));
     let failed = rig
         .flow()
-        .create_recovery_key(&secret(PLANTED), true)
-        .expect_err("(c) key add fails");
-    scan("(c)", &rig, &[failed.to_string(), format!("{failed:?}")]);
+        .create_recovery_key(&secret(&planted), true)
+        .expect_err("(b) key add fails");
+    assert_eq!(failed, KeyFlowError::NotAdded, "(b) key add failed");
+    assert_planted_nowhere("(b)", &rig, &planted, &texts(&failed));
+
+    let rig = FakeRig::new(&[]);
+    let planted = strong_password();
+    rig.inject("snapshots", json!({"exit": 1}));
+    let flow = rig.flow();
+    let failed = flow
+        .create_recovery_key(&secret(&planted), true)
+        .expect_err("(c) proof fails");
+    assert!(
+        matches!(
+            failed,
+            KeyFlowError::Unverifiable {
+                step: KeyStep::ProveKey,
+                ..
+            }
+        ),
+        "(c) the proof failed: {failed:?}"
+    );
+    flow.withdraw_added_key(&secret(&planted))
+        .expect("(c) withdrawn");
+    assert_planted_nowhere("(c)", &rig, &planted, &texts(&failed));
+
+    let rig = FakeRig::new(&[]);
+    let planted = strong_password();
+    rig.inject(
+        "key list",
+        json!({"exit": 1, "times": 9, "skip": lists_before_add}),
+    );
+    let failed = rig
+        .flow()
+        .create_recovery_key(&secret(&planted), true)
+        .expect_err("(d) key list after key add fails");
+    assert!(
+        matches!(
+            failed,
+            KeyFlowError::Unverifiable {
+                step: KeyStep::AddKey,
+                ..
+            }
+        ),
+        "(d) the list after key add failed: {failed:?}"
+    );
+    assert_planted_nowhere("(d)", &rig, &planted, &texts(&failed));
+
+    let rig = FakeRig::new(&[]);
+    let planted = strong_password();
+    rig.inject("key add", json!({"copies": 2}));
+    rig.inject("key remove", json!({"exit": 1}));
+    let flow = rig.flow();
+    let failed = flow
+        .create_recovery_key(&secret(&planted), true)
+        .expect_err("(e) key remove fails");
+    assert_eq!(failed, KeyFlowError::NotRemoved, "(e) key remove failed");
+    let withdrawn = flow.withdraw_added_key(&secret(&planted));
+    let mut errors = texts(&failed);
+    if let Err(e) = &withdrawn {
+        errors.extend(texts(e));
+    }
+    assert_planted_nowhere("(e)", &rig, &planted, &errors);
+
+    let rig = FakeRig::new(&[]);
+    let planted = strong_password();
+    let flows = rig.flows_dir();
+    rig.inject(
+        "key add",
+        json!({"lock": flows.to_string_lossy().into_owned()}),
+    );
+    let flow = rig.flow();
+    let failed = flow.create_recovery_key(&secret(&planted), true);
+    fs::set_permissions(&flows, fs::Permissions::from_mode(0o700)).expect("unlock");
+    let failed = failed.expect_err("(f) record write fails");
+    assert!(
+        matches!(failed, KeyFlowError::RuntimeDir(_)),
+        "(f) the record write failed: {failed:?}"
+    );
+    flow.withdraw_added_key(&secret(&planted))
+        .expect("(f) withdrawn");
+    assert_planted_nowhere("(f)", &rig, &planted, &texts(&failed));
 }
 
 /// AC-M6-02-9: the time limits are 300 s for changes and 120 s for checks; a step at its limit
@@ -1192,7 +1283,7 @@ fn ac_m6_02_9_time_limit_kills_group_and_reaps() {
         ..KeyFlowLimits::default()
     };
     let flow = KeyFlow::new(rig.deps(limits), &rig.destination).expect("flow");
-    let result = flow.add_key(&secret(NEW_KIT), FlowKind::CreateRecoveryKit, 0);
+    let result = flow.add_key(&secret(&NEW_KIT), FlowKind::CreateRecoveryKit, 0);
     assert_eq!(
         result.err(),
         Some(KeyFlowError::NotAdded),

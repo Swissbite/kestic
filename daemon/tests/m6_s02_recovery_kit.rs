@@ -13,12 +13,13 @@ use common::m3::{
     M3DaemonOpts, add_local_destination, assert_dbus_error_name, restic_variants, spawn_m3_daemon,
 };
 use common::revision::UpdateNow;
-use common::run_isolated_test;
+use common::{run_isolated_test, run_isolated_test_planted};
 use kestic_core::key_list::KeyList;
 use kestic_core::restic::quote_shell;
 use kestic_daemon::dbus_api::BackendSecrets;
 use kestic_i18n::codes::DestinationUpdateOutcome;
 use kestic_test_support::config::load_config;
+use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::tools::write_executable;
 use kestic_test_support::wait::wait_until_within;
 use std::fs;
@@ -26,9 +27,13 @@ use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::LazyLock;
 use std::time::Duration;
 
-const KIT: &str = "kit passphrase for tests";
+/// The kit passphrase of these tests, new for every test process.
+static KIT: LazyLock<String> = LazyLock::new(strong_password);
+/// A second kit passphrase, new for every test process.
+static OTHER_KIT: LazyLock<String> = LazyLock::new(strong_password);
 
 fn restic(
     bin: &Path,
@@ -80,7 +85,7 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                 };
 
                 let err = client
-                    .activate_recovery_kit(dest.id.as_str(), KIT, false)
+                    .activate_recovery_kit(dest.id.as_str(), &KIT, false)
                     .expect_err("unconfirmed");
                 assert_dbus_error_name(&err, "net.daester.Kestic.Error.InvalidInput");
                 for unusable in [
@@ -101,7 +106,7 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                 assert_eq!(keys(&password).entries().len(), 1, "{label}: no key added");
 
                 client
-                    .activate_recovery_kit(dest.id.as_str(), KIT, true)
+                    .activate_recovery_kit(dest.id.as_str(), &KIT, true)
                     .unwrap_or_else(|e| panic!("{label}: ActivateRecoveryKit: {e}"));
                 let config = load_config(&daemon.config_path).expect("config");
                 let saved = config.destination(&dest.id).expect("destination");
@@ -119,18 +124,16 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                     Some(entry.user_host().as_str()),
                     "{label}: user@host recorded"
                 );
-                let opened = restic(&variant.bin, &repo, KIT, &["snapshots", "--json"], &work);
+                let opened = restic(&variant.bin, &repo, &KIT, &["snapshots", "--json"], &work);
                 assert!(opened.status.success(), "{label}: passphrase opens");
-                assert!(
-                    fs::read_to_string(&daemon.config_path)
-                        .expect("config text")
-                        .find(KIT)
-                        .is_none(),
-                    "{label}: passphrase not in the config"
+                assert_no_secret(
+                    &fs::read_to_string(&daemon.config_path).expect("config text"),
+                    &KIT,
+                    "the configuration",
                 );
 
                 let err = client
-                    .activate_recovery_kit(dest.id.as_str(), "another kit passphrase", true)
+                    .activate_recovery_kit(dest.id.as_str(), &OTHER_KIT, true)
                     .expect_err("second kit");
                 assert_dbus_error_name(&err, "net.daester.Kestic.Error.KeyFlowFailed");
                 assert_eq!(keys(&password).entries().len(), 2, "{label}: no third key");
@@ -255,7 +258,7 @@ fn ac_m6_02_10_destination_held_by_key_flow_is_refused() {
             let flow_client = client.clone();
             let flow_id = dest.id.as_str().to_owned();
             let flow =
-                std::thread::spawn(move || flow_client.activate_recovery_kit(&flow_id, KIT, true));
+                std::thread::spawn(move || flow_client.activate_recovery_kit(&flow_id, &KIT, true));
             wait_until_within(Duration::from_secs(60), "restic reached key add", || {
                 in_add.exists()
             });
@@ -271,7 +274,7 @@ fn ac_m6_02_10_destination_held_by_key_flow_is_refused() {
                 .expect_err("(b) update refused");
             assert_dbus_error_name(&updated, "net.daester.Kestic.Error.AlreadyRunning");
             let password = client
-                .update_destination_password(dest.id.as_str(), "another stored password")
+                .update_destination_password(dest.id.as_str(), &strong_password())
                 .expect_err("(d) password update refused");
             assert_dbus_error_name(&password, "net.daester.Kestic.Error.AlreadyRunning");
             let held = load_config(&daemon.config_path).expect("config");
@@ -340,7 +343,7 @@ fn ac_m6_02_10_kit_that_cannot_be_recorded_is_taken_back() {
             let flow_client = client.clone();
             let flow_id = dest.id.as_str().to_owned();
             let flow = std::thread::spawn(move || {
-                flow_client.activate_recovery_kit(&flow_id, "first kit passphrase", true)
+                flow_client.activate_recovery_kit(&flow_id, &OTHER_KIT, true)
             });
             wait_until_within(Duration::from_secs(60), "restic reached key add", || {
                 in_add.exists()
@@ -355,7 +358,7 @@ fn ac_m6_02_10_kit_that_cannot_be_recorded_is_taken_back() {
             let first = restic(
                 &variant.bin,
                 &repo,
-                "first kit passphrase",
+                &OTHER_KIT,
                 &["key", "list", "--json"],
                 &work,
             );
@@ -367,18 +370,12 @@ fn ac_m6_02_10_kit_that_cannot_be_recorded_is_taken_back() {
             let config = load_config(&daemon.config_path).expect("config");
             let saved = config.destination(&dest.id).expect("destination");
             assert_eq!(saved.recovery_kit_key_id, None, "(c) no kit recorded");
-            assert!(
-                !failed.to_string().contains("first kit passphrase"),
-                "(e) not in the D-Bus error"
-            );
+            assert_no_secret(&failed.to_string(), &OTHER_KIT, "(e) the D-Bus error");
             let config_text = fs::read_to_string(&daemon.config_path).expect("config text");
-            assert!(
-                !config_text.contains("first kit passphrase"),
-                "(e) not in the configuration"
-            );
+            assert_no_secret(&config_text, &OTHER_KIT, "(e) the configuration");
 
             client
-                .activate_recovery_kit(dest.id.as_str(), KIT, true)
+                .activate_recovery_kit(dest.id.as_str(), &KIT, true)
                 .expect("(d) second attempt");
             assert_eq!(key_count(), before + 1, "(d) one key more");
             daemon.stop();
@@ -424,7 +421,7 @@ fn ac_m6_02_10_failed_kit_leaves_a_trace() {
                 let out = restic(
                     &variant.bin,
                     &repo,
-                    "first kit passphrase",
+                    &OTHER_KIT,
                     &["key", "list", "--json"],
                     &work,
                 );
@@ -437,7 +434,7 @@ fn ac_m6_02_10_failed_kit_leaves_a_trace() {
 
             fs::write(&fail_snapshots, b"").expect("fail snapshots");
             let failed = client
-                .activate_recovery_kit(dest.id.as_str(), "first kit passphrase", true)
+                .activate_recovery_kit(dest.id.as_str(), &OTHER_KIT, true)
                 .expect_err("proof fails");
             assert_dbus_error_name(&failed, "net.daester.Kestic.Error.KeyFlowFailed");
             fs::remove_file(&fail_snapshots).expect("snapshots work again");
@@ -452,7 +449,7 @@ fn ac_m6_02_10_failed_kit_leaves_a_trace() {
             assert_eq!(pending("(a)"), k1, "(a) key of the failed kit recorded");
 
             client
-                .activate_recovery_kit(dest.id.as_str(), KIT, true)
+                .activate_recovery_kit(dest.id.as_str(), &KIT, true)
                 .expect("(b) later kit");
             assert_eq!(pending("(b)"), k1, "(b) record kept by the later kit");
 
@@ -461,7 +458,7 @@ fn ac_m6_02_10_failed_kit_leaves_a_trace() {
             fs::remove_file(&added).expect("reset marker");
             fs::write(&fail_list, b"").expect("fail the check after key add");
             let unknown = client
-                .activate_recovery_kit(other.id.as_str(), "third kit passphrase", true)
+                .activate_recovery_kit(other.id.as_str(), &OTHER_KIT, true)
                 .expect_err("(c) check fails");
             assert_dbus_error_name(&unknown, "net.daester.Kestic.Error.KeyFlowFailed");
             let records = Path::new(&std::env::var_os("XDG_RUNTIME_DIR").expect("runtime dir"))
@@ -511,7 +508,7 @@ fn ac_m6_02_10_no_key_flow_during_password_update() {
                 in_cat.exists()
             });
             let refused = client
-                .activate_recovery_kit(dest.id.as_str(), KIT, true)
+                .activate_recovery_kit(dest.id.as_str(), &KIT, true)
                 .expect_err("(a) kit refused");
             assert_dbus_error_name(&refused, "net.daester.Kestic.Error.AlreadyRunning");
             fs::remove_file(&hold).expect("release cat");
@@ -520,8 +517,178 @@ fn ac_m6_02_10_no_key_flow_during_password_update() {
                 .expect("update thread")
                 .expect("UpdateDestinationPassword");
             client
-                .activate_recovery_kit(dest.id.as_str(), KIT, true)
+                .activate_recovery_kit(dest.id.as_str(), &KIT, true)
                 .expect("(b) kit after the update");
+            daemon.stop();
+        },
+    );
+}
+
+/// Every file below `dir`, recursively; none when `dir` does not exist.
+fn files_below(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(files_below(&path));
+        } else {
+            found.push(path);
+        }
+    }
+    found
+}
+
+/// A restic wrapper that logs the argv and the environment of every call to `<work>/calls.log`
+/// and fails a step while its marker exists in `<work>`: `fail-add` (`key add`, before restic
+/// runs), `fail-proof` (`snapshots` with a password file, so the check of the new key fails but
+/// the stored key still opens), `fail-remove` (`key remove`), `fail-list` (`key list` after a
+/// `key add`). After a `key add`, the folder named in `lock` becomes read-only.
+fn failing_restic(work: &Path, bin: &Path) -> PathBuf {
+    let wrapper = work.join("leaking-restic");
+    let marker = |name: &str| quote_shell(&work.join(name).to_string_lossy());
+    write_executable(
+        &wrapper,
+        &format!(
+            "#!/bin/sh\n\
+             printf '%s\\n' \"$*\" >> {log}\n\
+             env >> {log}\n\
+             case \" $* \" in\n\
+             \x20 *\" snapshots \"*\" --password-file \"*|*\" --password-file \"*\" snapshots \"*) [ -f {proof} ] && exit 1 ;;\n\
+             \x20 *\" key remove \"*) [ -f {remove} ] && exit 1 ;;\n\
+             \x20 *\" key list \"*) [ -f {list} ] && [ -f {added} ] && exit 1 ;;\n\
+             \x20 *\" key add \"*) [ -f {add} ] && {{ echo 'injected failure' >&2; exit 1; }}\n\
+             \x20   {bin} \"$@\"; rc=$?; : > {added}\n\
+             \x20   [ -f {lock} ] && chmod 0500 \"$(cat {lock})\"\n\
+             \x20   exit $rc ;;\n\
+             esac\n\
+             exec {bin} \"$@\"\n",
+            log = marker("calls.log"),
+            proof = marker("fail-proof"),
+            remove = marker("fail-remove"),
+            list = marker("fail-list"),
+            add = marker("fail-add"),
+            added = marker("added"),
+            lock = marker("lock"),
+            bin = quote_shell(&bin.to_string_lossy()),
+        ),
+    );
+    wrapper
+}
+
+/// AC-M6-02-9 (NFR-02): each step of a recovery kit fails in turn, each with its own planted
+/// passphrase: (a) `key add`, (b) the proof of the new key, (c) the `key list` after `key add`,
+/// (d) `key remove` while the key is taken back, (e) the configuration write, (f) the flow record
+/// write. Every call fails with `KeyFlowFailed` and the code of its step; the passphrase is in none of: (1) the D-Bus
+/// error reply, (2) the configuration and the state folder, (3) the runtime folder with the flow
+/// records and password files, (4) the argv and the environment of every restic call; (5) the
+/// daemon log is scanned by the test process. (g) The key of (d) opens with its passphrase, so
+/// restic did receive it.
+#[test]
+fn ac_m6_02_9_failing_steps_leak_no_passphrase() {
+    run_isolated_test_planted(
+        "ac_m6_02_9_failing_steps_leak_no_passphrase",
+        "KESTIC_M6_02_LEAK_INNER",
+        6,
+        |root, planted| {
+            let variant = restic_variants().remove(0);
+            let sub = variant.sub("M6K8");
+            let bus = variant.bus_name("M6K8");
+            let work = root.join(&sub);
+            fs::create_dir_all(&work).expect("work dir");
+            let wrapper = failing_restic(&work, &variant.bin);
+            let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &wrapper));
+            let client = &daemon.client;
+            let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("runtime dir"))
+                .join("kestic");
+            let config_dir = daemon.config_path.parent().expect("config dir").to_owned();
+            let set = |name: &str| fs::write(work.join(name), b"").expect("marker");
+            let clear = |name: &str| {
+                for n in [name, "added"] {
+                    if work.join(n).exists() {
+                        fs::remove_file(work.join(n)).expect("clear marker");
+                    }
+                }
+            };
+            let lock = |dir: &Path| {
+                fs::write(work.join("lock"), dir.to_string_lossy().as_bytes()).expect("lock")
+            };
+            let mut replies = Vec::new();
+            let mut remove_failed = None;
+            let flows = runtime.join("key-flows");
+            let steps: [(&str, &[&str], Option<&Path>, &str); 6] = [
+                ("(a)", &["fail-add"], None, "not_added"),
+                ("(b)", &["fail-proof"], None, "unverifiable"),
+                ("(c)", &["fail-list"], None, "unverifiable"),
+                ("(d)", &["fail-proof", "fail-remove"], None, "unverifiable"),
+                ("(e)", &[], Some(&config_dir), "failed"),
+                ("(f)", &[], Some(&flows), "runtime_dir_unusable"),
+            ];
+            for (i, (label, markers, locked, code)) in steps.into_iter().enumerate() {
+                let repo = work.join(format!("repo{i}"));
+                let (dest, _) = add_local_destination(client, &variant.bin, &repo, label, |_| {});
+                for m in markers {
+                    set(m);
+                }
+                if let Some(dir) = locked {
+                    lock(dir);
+                }
+                let failed = client
+                    .activate_recovery_kit(dest.id.as_str(), &planted[i], true)
+                    .expect_err("the kit fails");
+                if let Some(dir) = locked {
+                    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+                        .expect("writable again");
+                    fs::remove_file(work.join("lock")).expect("unlock");
+                }
+                for m in markers {
+                    clear(m);
+                }
+                clear("added");
+                assert_dbus_error_name(&failed, "net.daester.Kestic.Error.KeyFlowFailed");
+                assert!(
+                    failed.to_string().ends_with(&format!(": {code}")),
+                    "{label} failed at its step: {failed}"
+                );
+                replies.push((label, failed.to_string(), format!("{failed:?}")));
+                if label == "(d)" {
+                    remove_failed = Some(repo);
+                }
+            }
+
+            for (label, (step, display, debug)) in replies.iter().enumerate() {
+                assert_no_secret(display, &planted[label], &format!("(1) {step} D-Bus error"));
+                assert_no_secret(debug, &planted[label], &format!("(1) {step} D-Bus error"));
+            }
+            let files = [
+                ("(2) configuration", files_below(&config_dir)),
+                ("(2) state folder", files_below(&daemon.state_dir)),
+                ("(3) runtime folder", files_below(&runtime)),
+                (
+                    "(4) restic argv and environment",
+                    vec![work.join("calls.log")],
+                ),
+            ];
+            for (what, paths) in &files {
+                for path in paths {
+                    let text =
+                        String::from_utf8_lossy(&fs::read(path).expect("read file")).into_owned();
+                    for secret in planted {
+                        assert_no_secret(&text, secret, &format!("{what}: {}", path.display()));
+                    }
+                }
+            }
+            let kept = remove_failed.expect("step (d) ran");
+            let opened = restic(
+                &variant.bin,
+                &kept,
+                &planted[3],
+                &["snapshots", "--json"],
+                &work,
+            );
+            assert!(
+                opened.status.success(),
+                "(g) restic received the passphrase"
+            );
             daemon.stop();
         },
     );

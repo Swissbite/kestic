@@ -20,7 +20,9 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-pub const STORED: &str = "alltags-password";
+/// The password of the Alltags key, new for every test process.
+pub static STORED: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(kestic_test_support::password::strong_password);
 /// The Alltags key of every rig.
 pub fn id(n: u32) -> String {
     format!("{n:02}").repeat(32)
@@ -208,11 +210,13 @@ impl FakeRig {
             .set_secret(
                 destination.id.as_str(),
                 SECRET_KIND_REPO,
-                &SecretValue::from_str_secret(STORED),
+                &SecretValue::from_str_secret(STORED.as_str()),
             )
             .expect("store password");
-        let mut keys = vec![json!({"id": id(1), "password": STORED, "user": "kestic",
-            "host": "box", "created": "2026-11-01 10:00:00"})];
+        let mut keys = vec![
+            json!({"id": id(1), "password": STORED.as_str(), "user": "kestic",
+            "host": "box", "created": "2026-11-01 10:00:00"}),
+        ];
         for (key_id, password, user, host, created) in extra {
             keys.push(
                 json!({"id": key_id, "password": password, "user": user, "host": host,
