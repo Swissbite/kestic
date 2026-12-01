@@ -212,6 +212,15 @@ fi
     printf '%s\n' "${AGENT_CMD[@]}" | grep -qx -- '--remote-control' || fail "claude driver: missing --remote-control"
     printf '%s\n' "${AGENT_CMD[@]}" | grep -qx 'test-box #42' || fail "claude driver: missing remote-control label"
     printf '%s\n' "${AGENT_CMD[@]}" | grep -qx 'opus' || fail "claude driver: missing model"
+    [[ "${AGENT_CMD[3]}" == "$AGENT_DIR/settings.json" ]] || fail "claude driver: image settings not used by default"
+    KESTIC_AGENT_COMPACT_WINDOW=300000 agent_launch_cmd start 42 "hello"
+    [[ "$(jq -r .autoCompactWindow "${AGENT_CMD[3]}")" == 300000 ]] \
+        || fail "claude driver: KESTIC_AGENT_COMPACT_WINDOW not applied"
+    [[ "$(jq -r .effortLevel "${AGENT_CMD[3]}")" == "$(jq -r .effortLevel "$AGENT_DIR/settings.json")" ]] \
+        || fail "claude driver: compact window override lost the other settings"
+    if KESTIC_AGENT_COMPACT_WINDOW='1;x' agent_launch_cmd start 42 "hello" 2>/dev/null; then
+        fail "claude driver: accepted a non-numeric compact window"
+    fi
     KESTIC_AGENT_REMOTE_CONTROL=0 agent_launch_cmd resume 42 "again"
     printf '%s\n' "${AGENT_CMD[@]}" | grep -qx -- '--continue' || fail "claude driver: resume missing --continue"
     ! printf '%s\n' "${AGENT_CMD[@]}" | grep -qx -- '--remote-control' || fail "claude driver: REMOTE_CONTROL=0 ignored"

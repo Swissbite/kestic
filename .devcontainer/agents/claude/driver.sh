@@ -31,7 +31,16 @@ agent_launch_cmd() {
     local mode="$1" issue="$2" prompt="$3"
     # The settings come by flag, not as managed settings in /etc/claude-code:
     # an organisation's server-managed settings replace that file completely.
-    AGENT_CMD=(claude --dangerously-skip-permissions --settings "$AGENT_DIR/settings.json")
+    local settings="$AGENT_DIR/settings.json"
+    if [[ -n "${KESTIC_AGENT_COMPACT_WINDOW:-}" ]]; then
+        [[ "$KESTIC_AGENT_COMPACT_WINDOW" =~ ^[1-9][0-9]{4,6}$ ]] \
+            || { echo "KESTIC_AGENT_COMPACT_WINDOW must be a token count" >&2; return 1; }
+        # The image's settings stay as they are; the override is a merged copy.
+        settings="$CLAUDE_CONFIG_DIR/kestic-agent-settings.json"
+        jq --argjson w "$KESTIC_AGENT_COMPACT_WINDOW" '.autoCompactWindow = $w' \
+            "$AGENT_DIR/settings.json" > "$settings"
+    fi
+    AGENT_CMD=(claude --dangerously-skip-permissions --settings "$settings")
     if [[ "${KESTIC_AGENT_REMOTE_CONTROL:-1}" != 0 ]]; then
         AGENT_CMD+=(--remote-control "$HOSTNAME #$issue")
     fi
