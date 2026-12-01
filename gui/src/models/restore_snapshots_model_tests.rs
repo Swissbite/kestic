@@ -183,3 +183,57 @@ fn m4_s07_destinations_with_the_same_name_get_their_own_heading() {
         "each destination has its own heading"
     );
 }
+
+fn dto_with_duration(duration_seconds: Option<u64>, hostname: &str) -> SnapshotSummaryDto {
+    let mut dto = fixture_dtos(include_str!(
+        "../../../core/tests/fixtures/snapshot_pre_0_17_no_summary.json"
+    ))
+    .remove(0);
+    dto.duration_seconds = duration_seconds;
+    dto.hostname = hostname.to_string();
+    dto
+}
+
+/// AC-M6-50-2 (b): the header text puts the duration between size and host.
+#[test]
+fn ac_m6_50_2_b_header_summary_names_the_duration_between_size_and_host() {
+    assert_eq!(
+        snapshot_header_summary(&dto_with_duration(Some(65), "tuxedo")),
+        "Size unknown · 1 min 5 s · tuxedo",
+        "(b) size, duration, host"
+    );
+    assert_eq!(
+        snapshot_header_summary(&dto_with_duration(Some(0), "")),
+        "Size unknown · 0 s",
+        "(b) a duration of zero is still a duration"
+    );
+}
+
+/// AC-M6-50-2 (c): without a known duration the header shows no placeholder for it.
+#[test]
+fn ac_m6_50_2_c_header_summary_leaves_out_an_unknown_duration() {
+    assert_eq!(
+        snapshot_header_summary(&dto_with_duration(None, "tuxedo")),
+        "Size unknown · tuxedo",
+        "(c) no placeholder"
+    );
+}
+
+/// AC-M6-50-2 (b): the duration reaches the DTO from the summary times, and a DTO without the
+/// field still deserializes.
+#[test]
+fn ac_m6_50_2_b_dto_carries_the_duration_and_defaults_to_none() {
+    let raw = r#"[{"id":"a","time":"2026-11-21T16:56:25+01:00","summary":{
+        "backup_start":"2026-11-21T16:56:25+01:00","backup_end":"2026-11-21T16:57:10+01:00"}}]"#;
+    assert_eq!(
+        fixture_dtos(raw)[0].duration_seconds,
+        Some(45),
+        "(b) duration from the summary"
+    );
+    let mut json = serde_json::to_value(&fixture_dtos(raw)[0]).expect("DTO as JSON");
+    json.as_object_mut()
+        .expect("object")
+        .remove("duration_seconds");
+    let old: SnapshotSummaryDto = serde_json::from_value(json).expect("DTO without the field");
+    assert_eq!(old.duration_seconds, None, "(b) the field defaults to none");
+}

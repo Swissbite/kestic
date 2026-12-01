@@ -247,6 +247,31 @@ int scenario_foreign(const Ctx& c) {
     return 0;
 }
 
+/// AC-M6-50-4: the heading of a group of orphaned snapshots names the backup by its tag
+/// («Tag kestic:x9»), not by «ID x9».
+int scenario_foreign_tag(const Ctx& c) {
+    QQuickWindow* w = c.window;
+    QObject* tab = lookup<QObject>(w, "restoreTabAction");
+    CHECK(14730, tab != nullptr, "restoreTabAction missing");
+    trigger(tab);
+    CHECK(14731, wait_until([&] {
+        return w->property("activeTab").toInt() == 4
+            && !c.backend->property("restore_overview_loading").toBool()
+            && model_rows(w, "restoreGroupsModel") == 3;
+    }, 20000), "the restore area lists three further groups");
+    finish_incubation(w);
+    const QString orphaned = loc(c.lang, "Orphaned", "Verwaist");
+    CHECK(14732, QMetaObject::invokeMethod(w, "openRestoreGroup",
+        Q_ARG(QVariant, QStringLiteral("orphaned")), Q_ARG(QVariant, orphaned)), "open the orphaned group");
+    CHECK(14733, wait_for_group(w, c.backend, orphaned, 1), "the orphaned snapshots are listed");
+    QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
+    const QString heading = role_value(snaps, 0, "sectionName").toString();
+    CHECK(14734, heading.split(QLatin1Char('\n')).value(1).endsWith(QStringLiteral("Tag kestic:x9")),
+        qPrintable(QStringLiteral("(a) the heading names the tag: %1").arg(heading)));
+    CHECK(14735, !heading.contains(QStringLiteral("ID x9")), qPrintable(QStringLiteral("(a) the ID is gone: %1").arg(heading)));
+    return shot(c, 14736);
+}
+
 // The compare page and its model.
 struct Compare {
     QQuickItem* page = nullptr;
@@ -1184,6 +1209,7 @@ const Scenario kScenarios[] = {
     {"m4-compare-identical", scenario_compare_identical},
     {"m4-restic-recommended", scenario_restic_recommended},
     {"m4-foreign", scenario_foreign},
+    {"m4-foreign-tag", scenario_foreign_tag},
     {"m4-show-restore", scenario_show_restore},
     {"m4-list-tab-stop", scenario_list_tab_stop},
     {"m4-snapshot-right-click", scenario_snapshot_right_click},

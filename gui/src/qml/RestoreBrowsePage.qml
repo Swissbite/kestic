@@ -22,6 +22,9 @@ Kirigami.ScrollablePage {
     property string startDir: "/"
     // Date and time of the snapshot, shown in the breadcrumb.
     property string snapshotTitle: ""
+    // Size and host of the snapshot, and its tags (expert mode), for the header.
+    property string snapshotSummary: ""
+    property string snapshotTags: ""
     // An entry of `startDir` to show selected once it is listed (a search hit).
     property string focusPath: ""
     // Whether `focusPath` is a folder.
@@ -243,6 +246,27 @@ Kirigami.ScrollablePage {
             rightPadding: Kirigami.Units.largeSpacing
             contentItem: ColumnLayout {
                 spacing: Kirigami.Units.smallSpacing
+
+                Controls.Label {
+                    objectName: "browseSnapshotHeader"
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    elide: Text.ElideRight
+                    text: page.snapshotTitle === "" ? page.snapshotSummary
+                        : page.snapshotSummary === "" ? page.snapshotTitle
+                        : Texts.labelArgs("two_parts", [page.snapshotTitle, page.snapshotSummary])
+                }
+
+                Controls.Label {
+                    objectName: "browseSnapshotExpertHeader"
+                    Layout.fillWidth: true
+                    visible: page.appBackend.expert_mode
+                    elide: Text.ElideMiddle
+                    color: Kirigami.Theme.disabledTextColor
+                    text: page.snapshotTags === ""
+                        ? i18n("ID %1", page.snapshotId)
+                        : i18n("ID %1 · Tags %2", page.snapshotId, page.snapshotTags)
+                }
 
                 // One line, like Dolphin's location bar: a path longer than the page scrolls
                 // sideways and shows its end, the open folder, so the list keeps its height.

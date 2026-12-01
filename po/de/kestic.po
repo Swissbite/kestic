@@ -552,8 +552,8 @@ msgid "No file statistics available for this run."
 msgstr "Keine Dateistatistiken für diesen Lauf verfügbar."
 
 #: gui/src/backend/schedules.rs:431
-msgid "Exit code %1 · %2"
-msgstr "Beendet mit Code %1 · %2"
+msgid "%1 · Exit code %2 · %3"
+msgstr "%1 · Beendet mit Code %2 · %3"
 
 #: gui/src/backend/schedules.rs:526 gui/src/qml/BackupSnapshotsPage.qml:64
 #: gui/src/qml/MainHeaderArea.qml:35 gui/src/qml/MainHeaderArea.qml:49
@@ -4772,6 +4772,26 @@ msgstr "Keine verwaisten Backups"
 #: gui/src/models/restore_snapshots_model.rs
 msgid "ID %1"
 msgstr "ID %1"
+
+msgid "Tag %1"
+msgstr "Tag %1"
+
+msgid "ID %1 · Tags %2"
+msgstr "ID %1 · Tags %2"
+
+msgid "Copy Snapshot ID"
+msgstr "Snapshot-ID kopieren"
+
+msgid "Snapshot ID copied to clipboard"
+msgstr "Snapshot-ID in die Zwischenablage kopiert"
+
+msgid "Snapshot created: %1"
+msgstr "Snapshot erstellt: %1"
+
+msgid "%1 snapshot removed: %2"
+msgid_plural "%1 snapshots removed: %2"
+msgstr[0] "%1 Snapshot entfernt: %2"
+msgstr[1] "%1 Snapshots entfernt: %2"
 
 msgid "System"
 msgstr "System"

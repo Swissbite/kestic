@@ -1118,6 +1118,29 @@ fn ac_m4_07_8_foreign_and_orphaned_snapshots_say_not_managed_by_kestic() {
     );
 }
 
+/// AC-M6-50-4: the heading of the group of orphaned snapshots (a) reads «Tag kestic:…» instead
+/// of «ID …».
+#[test]
+fn ac_m6_50_4_orphaned_group_heading_names_the_tag() {
+    run_isolated_test(
+        "ac_m6_50_4_orphaned_group_heading_names_the_tag",
+        "KESTIC_AC_M6_50_4_INNER",
+        |root| {
+            let (rig, _fakes) = foreign_env(root);
+            for lang in ["en", "de"] {
+                run_m4_gui_smoke(
+                    root,
+                    "m4-foreign-tag",
+                    "wide",
+                    lang,
+                    &smoke_artifact("restore-orphaned-tag", "wide", lang),
+                );
+            }
+            rig.daemon.stop();
+        },
+    );
+}
+
 /// A daemon with one destination «NAS», the backup «Home» without snapshots and, written with the
 /// restic CLI, a snapshot without a Kestic tag of a small folder ([`small_tree`]) whose `a.txt`
 /// differs locally afterwards.

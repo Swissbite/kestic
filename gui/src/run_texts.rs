@@ -5,10 +5,13 @@
 
 use crate::i18n::{i18n, i18np, tr};
 use crate::status_texts::{format_run_kind_name, format_run_status};
-use crate::summary_texts::format_bytes;
+use crate::summary_texts::{format_bytes, format_duration_ms};
 use crate::time_texts::format_datetime_display;
 use crate::ui_texts::GuiText;
-use kestic_core::model::{BackupId, MaintenanceOutcome, MaintenanceStats, Run, RunKind, RunStatus};
+use kestic_core::model::{
+    BackupId, CommandRecord, MaintenanceOutcome, MaintenanceStats, Run, RunKind, RunStats,
+    RunStatus,
+};
 use kestic_i18n::messages::completed_message;
 
 /// Page title: «Lauf vom …» for backups, «Wartung vom …» for maintenance runs.
@@ -64,14 +67,69 @@ pub fn run_result_summary(run: &Run, backup_name: &dyn Fn(&BackupId) -> Option<S
         );
     }
     match &run.stats {
-        Some(s) => i18n("%1 new · %2 changed · %3 unchanged · %4 processed").subs(&[
+        Some(s) => backup_result(run, s),
+        None => i18n("No file statistics available for this run.").to_string(),
+    }
+}
+
+/// Meta line of a command card: start time, exit code and duration.
+pub fn command_meta(record: &CommandRecord) -> String {
+    i18n("%1 · Exit code %2 · %3").subs(&[
+        &format_datetime_display(record.started_at),
+        &record.exit_code.to_string(),
+        &format_duration_ms(record.duration_ms),
+    ])
+}
+
+/// First eight characters of a snapshot ID, the short ID restic shows.
+fn short_snapshot_id(id: &str) -> String {
+    id.chars().take(8).collect()
+}
+
+/// The snapshots a `forget <id…>` of the run removed (full IDs); the plan with `--dry-run` and
+/// any other command removes none.
+fn removed_snapshot_ids(run: &Run) -> Vec<&str> {
+    run.commands
+        .iter()
+        .filter(|c| c.exit_code == 0 && !c.args.iter().any(|a| a == "--dry-run"))
+        .filter_map(|c| {
+            let at = c.args.iter().position(|a| a == "forget")?;
+            Some(c.args[at + 1..].iter())
+        })
+        .flatten()
+        .map(String::as_str)
+        .filter(|a| a.len() == 64 && a.bytes().all(|b| b.is_ascii_hexdigit()))
+        .collect()
+}
+
+/// Result lines of a backup run: the statistics, the created snapshot and the removed ones.
+fn backup_result(run: &Run, s: &RunStats) -> String {
+    let mut lines = vec![
+        i18n("%1 new · %2 changed · %3 unchanged · %4 processed").subs(&[
             &s.files_new.to_string(),
             &s.files_changed.to_string(),
             &s.files_unmodified.to_string(),
             &format_bytes(s.total_bytes_processed),
         ]),
-        None => i18n("No file statistics available for this run.").to_string(),
+    ];
+    if let Some(id) = &s.snapshot_id {
+        lines.push(i18n("Snapshot created: %1").subs(&[&short_snapshot_id(id)]));
     }
+    let removed = removed_snapshot_ids(run);
+    if !removed.is_empty() {
+        let ids = removed
+            .iter()
+            .map(|id| short_snapshot_id(id))
+            .collect::<Vec<_>>()
+            .join(", ");
+        lines.push(i18np(
+            "%1 snapshot removed: %2",
+            "%1 snapshots removed: %2",
+            removed.len(),
+            &[&ids],
+        ));
+    }
+    lines.join("\n")
 }
 
 /// Removed snapshots per backup, the space `prune` freed, then the result of the check, one line
