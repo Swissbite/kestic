@@ -5,7 +5,7 @@
 //! language (lane names, axis marks, details per snapshot and the sentence below the chart).
 
 use crate::i18n::{i18n, i18np};
-use crate::retention_texts::forget_reason_text;
+use crate::retention_texts::{duration_words, forget_reason_text};
 use crate::summary_texts::{retention_rule_duration, retention_rule_text};
 use crate::time_texts::format_datetime_display;
 use kestic_core::backup::{ForgetPreviewResult, ForgetPreviewSnapshot};
@@ -34,7 +34,7 @@ pub struct MarkView {
 pub struct LaneView {
     /// The rule as the policy names it (`keep_daily`).
     pub rule: RetentionRule,
-    /// «7 daily», «daily within 14d».
+    /// «7 daily», «daily within 14 days».
     pub label: String,
     pub color: usize,
     pub tick_height: f64,
@@ -98,10 +98,11 @@ fn mark_text(mark: &AxisMark) -> String {
     }
 }
 
-/// «7 daily», «3 weekly within 6m»: `n` snapshots whose finest rule is `rule`.
+/// «7 daily», «3 weekly within 6 months»: `n` snapshots whose finest rule is `rule`.
 fn rule_count_text(rule: RetentionRule, n: usize, policy: &RetentionPolicy) -> String {
     let duration = retention_rule_duration(rule, policy).unwrap_or_default();
-    let d = duration.as_str();
+    let words = duration_words(&duration);
+    let d = words.as_str();
     match rule {
         RetentionRule::KeepLast => i18np("%1 latest", "%1 latest", n, &[]),
         RetentionRule::KeepWithin => i18np("%1 within %2", "%1 within %2", n, &[d]),

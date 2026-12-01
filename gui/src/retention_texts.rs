@@ -23,7 +23,58 @@ pub fn within_text(period: Option<RetentionPeriod>, duration: &str) -> String {
         Some(RetentionPeriod::Monthly) => i18n("monthly within %1"),
         Some(RetentionPeriod::Yearly) => i18n("yearly within %1"),
     };
-    text.subs(&[duration])
+    text.subs(&[&duration_words(duration)])
+}
+
+/// A restic duration (`14d`, `1y6m`, `36h`) in words and in the GUI language, with the plural
+/// of each unit («2 years 6 months»), for the phrase «within …» (German takes the dative). Units stand in the order years, months, days, hours;
+/// text that is not a restic duration stays as it is.
+pub fn duration_words(raw: &str) -> String {
+    let Some(amounts) = parse_duration_amounts(raw) else {
+        return raw.trim().to_string();
+    };
+    let [years, months, days, hours] = amounts;
+    let parts = [
+        (years, i18np("%1 year", "%1 years", years, &[])),
+        (months, i18np("%1 month", "%1 months", months, &[])),
+        (days, i18np("%1 day", "%1 days", days, &[])),
+        (hours, i18np("%1 hour", "%1 hours", hours, &[])),
+    ];
+    parts
+        .into_iter()
+        .filter(|(amount, _)| *amount > 0)
+        .map(|(_, text)| text)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The years, months, days and hours of a restic duration; `None` unless it is only
+/// `<number><y|m|d|h>` chunks, each unit at most once, and not zero altogether.
+fn parse_duration_amounts(raw: &str) -> Option<[u64; 4]> {
+    let mut amounts = [0u64; 4];
+    let mut number: Option<u64> = None;
+    for c in raw.trim().chars() {
+        if let Some(digit) = c.to_digit(10) {
+            let n = number.unwrap_or(0);
+            number = Some(n.checked_mul(10)?.checked_add(u64::from(digit))?);
+            continue;
+        }
+        let slot = match c {
+            'y' => 0,
+            'm' => 1,
+            'd' => 2,
+            'h' => 3,
+            _ => return None,
+        };
+        if amounts[slot] != 0 {
+            return None;
+        }
+        amounts[slot] = number.take()?;
+    }
+    if number.is_some() || amounts.iter().all(|a| *a == 0) {
+        return None;
+    }
+    Some(amounts)
 }
 
 /// How far back a policy reaches, rounded to the unit a person thinks in («reaches back about

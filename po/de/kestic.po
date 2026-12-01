@@ -706,6 +706,30 @@ msgstr "monatliche innerhalb von %1"
 msgid "yearly within %1"
 msgstr "jährliche innerhalb von %1"
 
+#: gui/src/retention_texts.rs
+msgid "%1 year"
+msgid_plural "%1 years"
+msgstr[0] "%1 Jahr"
+msgstr[1] "%1 Jahren"
+
+#: gui/src/retention_texts.rs
+msgid "%1 month"
+msgid_plural "%1 months"
+msgstr[0] "%1 Monat"
+msgstr[1] "%1 Monaten"
+
+#: gui/src/retention_texts.rs
+msgid "%1 day"
+msgid_plural "%1 days"
+msgstr[0] "%1 Tag"
+msgstr[1] "%1 Tagen"
+
+#: gui/src/retention_texts.rs
+msgid "%1 hour"
+msgid_plural "%1 hours"
+msgstr[0] "%1 Stunde"
+msgstr[1] "%1 Stunden"
+
 #: gui/src/state_cache.rs:646
 msgid "No rules configured"
 msgstr "Keine Regeln festgelegt"

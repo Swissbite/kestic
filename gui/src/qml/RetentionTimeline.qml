@@ -137,8 +137,8 @@ ColumnLayout {
         }
         // Room for the focus ring around the content.
         readonly property real inset: Kirigami.Units.smallSpacing
-        // The names take at most half of the width, so they stay whole in the narrow mode.
-        readonly property real plotX: Math.min(labelX + widestLabel + Kirigami.Units.largeSpacing, inset + width * 0.5)
+        // The names take at most 60 % of the width, so they stay whole in the narrow mode.
+        readonly property real plotX: Math.min(labelX + widestLabel + Kirigami.Units.largeSpacing, inset + width * 0.6)
         readonly property real plotWidth: Math.max(1, width - plotX - inset * 2)
 
         function xOf(fraction) {
