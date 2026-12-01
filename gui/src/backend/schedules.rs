@@ -333,10 +333,11 @@ impl qobject::KesticApp {
             .iter()
             .enumerate()
             .map(|(idx, cmd)| {
-                let meta = detail.run.commands.get(idx).map_or_default(|c| {
-                    i18n("Exit code %1 · %2")
-                        .subs(&[&c.exit_code.to_string(), &format_duration_ms(c.duration_ms)])
-                });
+                let meta = detail
+                    .run
+                    .commands
+                    .get(idx)
+                    .map_or_default(crate::run_texts::command_meta);
                 CmdDisplay {
                     command: cmd.clone(),
                     meta,

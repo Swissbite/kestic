@@ -192,3 +192,99 @@ fn finding1_maintenance_result_claims_nothing_unknown() {
         "(d)"
     );
 }
+
+const SNAP_A: &str = "aaaaaaaa11111111111111111111111111111111111111111111111111111111";
+const SNAP_B: &str = "bbbbbbbb22222222222222222222222222222222222222222222222222222222";
+const SNAP_C: &str = "cccccccc33333333333333333333333333333333333333333333333333333333";
+
+fn record(args: &[&str], started_at: time::OffsetDateTime) -> kestic_core::model::CommandRecord {
+    kestic_core::model::CommandRecord {
+        executable: "restic".into(),
+        args: args.iter().map(|a| (*a).to_string()).collect(),
+        env_keys: Vec::new(),
+        started_at,
+        duration_ms: 1000,
+        exit_code: 0,
+    }
+}
+
+fn backup_run_with_retention(forget_args: &[&str]) -> Run {
+    let backup = sample_backup();
+    let clock = FakeClock::new(datetime!(2026-11-21 15:25:00 UTC));
+    let mut run = Run::new_backup(&clock, &backup).expect("run");
+    run.stats = Some(kestic_core::model::RunStats {
+        files_new: 3,
+        snapshot_id: Some(SNAP_A.to_string()),
+        ..Default::default()
+    });
+    run.commands = vec![
+        record(&["backup", "--json"], run.started_at),
+        record(
+            &["forget", "--tag", "kestic:x", "--dry-run", "--no-lock"],
+            run.started_at,
+        ),
+        record(forget_args, run.started_at),
+    ];
+    run
+}
+
+fn backup_result_lines(run: &Run) -> Vec<String> {
+    run_result_summary(run, &|_| None)
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// AC-M6-50-1 (a): the result of a backup run names the snapshot it created by its short ID.
+#[test]
+fn ac_m6_50_1_a_result_names_the_created_snapshot() {
+    let run = backup_run_with_retention(&["forget", SNAP_B]);
+    let lines = backup_result_lines(&run);
+    assert_eq!(
+        lines.get(1).map(String::as_str),
+        Some("Snapshot created: aaaaaaaa"),
+        "(a) {lines:?}"
+    );
+    let mut without = run;
+    without.stats.as_mut().expect("stats").snapshot_id = None;
+    assert!(
+        !run_result_summary(&without, &|_| None).contains("Snapshot created"),
+        "(a) no ID, no claim"
+    );
+}
+
+/// AC-M6-50-1 (b): the result names the snapshots `forget` removed (count and short IDs); a run
+/// whose `forget` did not run, or only previewed, removes none and says nothing.
+#[test]
+fn ac_m6_50_1_b_result_names_the_removed_snapshots() {
+    let run = backup_run_with_retention(&["forget", SNAP_B, SNAP_C]);
+    let lines = backup_result_lines(&run);
+    assert_eq!(
+        lines.get(2).map(String::as_str),
+        Some("2 snapshots removed: bbbbbbbb, cccccccc"),
+        "(b) {lines:?}"
+    );
+    let single = backup_run_with_retention(&["forget", SNAP_B]);
+    assert_eq!(
+        backup_result_lines(&single).get(2).map(String::as_str),
+        Some("1 snapshot removed: bbbbbbbb"),
+        "(b) singular"
+    );
+    let mut preview_only = backup_run_with_retention(&["forget", SNAP_B]);
+    preview_only.commands.pop();
+    assert_eq!(
+        backup_result_lines(&preview_only).len(),
+        2,
+        "(b) the plan alone removes nothing"
+    );
+}
+
+/// AC-M6-50-1 (c): the command list carries the start time of each command.
+#[test]
+fn ac_m6_50_1_c_command_meta_shows_the_start_time() {
+    let rec = record(&["backup"], datetime!(2026-11-21 15:25:07 UTC));
+    let meta = command_meta(&rec);
+    let started = crate::time_texts::format_datetime_display(rec.started_at);
+    assert!(meta.contains(&started), "(c) {meta}");
+    assert!(meta.contains("Exit code 0"), "(c) exit code stays: {meta}");
+}

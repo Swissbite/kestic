@@ -21,7 +21,7 @@ use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use kestic_core::model::Destination;
-use kestic_core::snapshot::SnapshotSize;
+use kestic_core::snapshot::{BACKUP_TAG_PREFIX, SnapshotSize};
 use kestic_core::snapshot_ls::start_dir;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{DestinationSnapshotsDto, SnapshotSummaryDto};
@@ -177,7 +177,7 @@ struct BackupGroup<'a> {
 }
 
 /// Group of the snapshots of one backup that is not configured here: `head`, and on a second
-/// line the number of snapshots, when and where the newest was taken and the backup ID, which
+/// line the number of snapshots, when and where the newest was taken and the backup's tag, which
 /// keeps two such backups apart.
 fn backup_section(head: &str, backup: &BackupGroup<'_>) -> String {
     let count_text = snapshot_count_text(backup.count);
@@ -194,7 +194,7 @@ fn backup_section(head: &str, backup: &BackupGroup<'_>) -> String {
         }
         (None, _) => count_text,
     };
-    let id = i18n("ID %1").subs(&[backup.backup_id]);
+    let id = i18n("Tag %1").subs(&[&format!("{BACKUP_TAG_PREFIX}{}", backup.backup_id)]);
     format!("{head}\n{}", GuiText::TwoParts.with_args(&[&details, &id]))
 }
 

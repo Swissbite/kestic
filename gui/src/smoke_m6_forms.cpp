@@ -2,13 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // M6-S40a smoke scenes: the forms of the edit pages share one column for their labels and fields,
-// and messages stand above the form in its full width.
+// and messages stand above the form in its full width. M6-S47 and M6-S50 scenes: the options of the
+// excludes, and the snapshots a run, the list and the browse page name.
 
 #include "src/smoke_common.h"
 #include "src/smoke_helper.h"
 #include "src/smoke_m6.h"
 #include "src/smoke_m6_a11y.h"
+#include <QAbstractItemModel>
+#include <QClipboard>
 #include <QCoreApplication>
+#include <QGuiApplication>
+#include <QRegularExpression>
 #include <QPointF>
 #include <QStringList>
 #include <QList>
@@ -386,6 +391,105 @@ int preview_mounts_checks(QQuickWindow* w, const QString& lang, const QString& o
     return shot(w, out_path, 14727);
 }
 
+
+// AC-M6-50-1 (a) to (c): the run detail of a backup run with retention names the created snapshot,
+// the removed one and the start time of every command.
+int run_detail_snapshots_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString run_id = qEnvironmentVariable("KESTIC_SMOKE_RUN_ID");
+    const QString created = qEnvironmentVariable("KESTIC_SMOKE_SNAPSHOT_ID").left(8);
+    const QString removed = qEnvironmentVariable("KESTIC_SMOKE_REMOVED_ID").left(8);
+    CHECK(14740, !run_id.isEmpty() && created.size() == 8 && removed.size() == 8, "the smoke environment is incomplete");
+    QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id));
+    QObject* backend = child_object(w, "appBackend");
+    CHECK(14741, wait_until([&] {
+        finish_incubation(w);
+        return backend != nullptr && lookup(w, "runDetailPage") != nullptr
+            && backend->property("selected_run_id").toString() == run_id
+            && !backend->property("selected_run_result_summary").toString().isEmpty();
+    }, 10000), "the run detail did not load");
+    QObject* result = lookup<QObject>(w, "runResultSummaryLabel");
+    CHECK(14742, result != nullptr, "runResultSummaryLabel missing");
+    const QStringList lines = result->property("text").toString().split(QLatin1Char('\n'));
+    const bool de = lang == QLatin1String("de");
+    CHECK_EQ(14743, lines.value(1), (de ? QStringLiteral("Snapshot erstellt: ") : QStringLiteral("Snapshot created: ")) + created,
+             "(a) the created snapshot");
+    CHECK_EQ(14744, lines.value(2),
+             (de ? QStringLiteral("1 Snapshot entfernt: ") : QStringLiteral("1 snapshot removed: ")) + removed,
+             "(b) the removed snapshot");
+    lookup<QObject>(w, "runDetailTabBar")->setProperty("currentIndex", 2);
+    finish_incubation(w);
+    CHECK(14745, wait_until([&] { return objects_named(w, "runCommandMeta").size() >= 3; }, 5000),
+          "the commands tab lists fewer than three commands");
+    static const QRegularExpression started(QStringLiteral("^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} · "));
+    const auto metas = objects_named(w, "runCommandMeta");
+    for (QObject* meta : metas) {
+        const QString text = meta->property("text").toString();
+        CHECK(14746, started.match(text).hasMatch(), qPrintable(QStringLiteral("(c) no start time: %1").arg(text)));
+    }
+    return shot(w, out_path, 14747);
+}
+
+// Opens the snapshot list of the first backup in the wide layout and waits for its rows.
+QAbstractItemModel* open_snapshot_list(QQuickWindow* w) {
+    a11y::switch_tab(w, 4);
+    QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
+    if (snaps == nullptr || !wait_until([&] { return snaps->rowCount() > 0; }, 30000)) {
+        return nullptr;
+    }
+    settle(w);
+    return snaps;
+}
+
+// AC-M6-50-2 (a): the page to browse a snapshot opens with the header of the snapshot: date, size
+// and host, and in expert mode its ID and tags.
+int browse_header_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    Q_UNUSED(lang)
+    QAbstractItemModel* snaps = open_snapshot_list(w);
+    CHECK(14750, snaps != nullptr, "the snapshots were not listed");
+    const QString snapshot = role_value(snaps, 0, "snapshotId").toString();
+    QMetaObject::invokeMethod(w, "openSnapshotBrowser", Q_ARG(QVariant, role_value(snaps, 0, "destinationId")),
+        Q_ARG(QVariant, snapshot));
+    CHECK(14751, wait_until([&] { return lookup(w, "restoreBrowsePage") != nullptr; }, 5000), "the snapshot did not open");
+    settle(w);
+    QQuickItem* header = lookup(w, "browseSnapshotHeader");
+    CHECK(14752, header != nullptr && header->isVisible(), "(a) no header");
+    const QString expected = role_value(snaps, 0, "dateTime").toString() + QStringLiteral(" · ")
+        + role_value(snaps, 0, "subtitle").toString();
+    CHECK_EQ(14753, header->property("text").toString(), expected, "(a) date, size and host");
+    QQuickItem* expert = lookup(w, "browseSnapshotExpertHeader");
+    CHECK(14754, expert != nullptr && expert->isVisible(), "(a) expert mode shows no ID and tags");
+    const QString expert_text = expert->property("text").toString();
+    CHECK(14755, expert_text.contains(snapshot), qPrintable(QStringLiteral("(a) the full ID: %1").arg(expert_text)));
+    CHECK(14756, expert_text.contains(role_value(snaps, 0, "tags").toString()) && expert_text.contains(QStringLiteral("kestic:")),
+          qPrintable(QStringLiteral("(a) the tags: %1").arg(expert_text)));
+    return shot(w, out_path, 14757);
+}
+
+// AC-M6-50-3 (a): «Copy Snapshot ID» in the menu of a snapshot puts its full ID on the clipboard.
+int copy_snapshot_id_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    QAbstractItemModel* snaps = open_snapshot_list(w);
+    CHECK(14760, snaps != nullptr, "the snapshots were not listed");
+    QQuickItem* row = tab_to(w, "restoreSnapshotListItem", 60);
+    CHECK(14761, row != nullptr, "Tab does not reach the snapshot list");
+    QObject* menu = lookup<QObject>(w, "snapshotContextMenu");
+    CHECK(14762, menu != nullptr, "snapshotContextMenu missing");
+    send_key(w, Qt::Key_Menu);
+    CHECK(14763, wait_until([&] { return is_open(menu); }, 2000), "the Menu key does not open the menu");
+    QQuickItem* item = lookup(w, "copySnapshotIdMenuItem");
+    CHECK(14764, item != nullptr && item->isVisible(), "the menu has no «Copy Snapshot ID»");
+    CHECK(14765, text_has(item, "Copy Snapshot ID", "Snapshot-ID kopieren", lang), "the entry has a wrong text");
+    if (shot(w, out_path, 14766) != 0) {
+        return 1;
+    }
+    const QString expected = menu->property("snapshotId").toString();
+    CHECK(14767, expected.size() == 64, "the menu does not know the full ID");
+    QGuiApplication::clipboard()->clear();
+    CHECK(14768, click_ui_item(w, item, "Copy Snapshot ID"), "click on «Copy Snapshot ID» failed");
+    CHECK(14769, wait_until([&] { return QGuiApplication::clipboard()->text() == expected; }, 2000),
+          qPrintable(QStringLiteral("(a) the clipboard holds «%1», not the full ID").arg(QGuiApplication::clipboard()->text())));
+    return 0;
+}
+
 } // namespace
 
 QString form_problems_in(QQuickItem* root, int& message_count) {
@@ -398,6 +502,9 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
         { "m6-forms-edit-pages", edit_pages_checks },
         { "m6-forms-one-file-system", one_file_system_checks },
         { "m6-forms-preview-mounts", preview_mounts_checks },
+        { "m6-forms-run-detail-snapshots", run_detail_snapshots_checks },
+        { "m6-forms-browse-header", browse_header_checks },
+        { "m6-forms-copy-snapshot-id", copy_snapshot_id_checks },
     };
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {

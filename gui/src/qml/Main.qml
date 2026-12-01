@@ -632,7 +632,9 @@ Kirigami.ApplicationWindow {
             snapshotId: snapshotId,
             startDir: snap ? snap.startDir : "/",
             topDir: snap ? snap.startDir : "",
-            snapshotTitle: snap ? snap.dateTime : ""
+            snapshotTitle: snap ? snap.dateTime : "",
+            snapshotSummary: snap ? snap.subtitle : "",
+            snapshotTags: snap ? snap.tags : ""
         }), 2);
     }
 
@@ -676,7 +678,9 @@ Kirigami.ApplicationWindow {
             topDir: snap ? snap.startDir : "",
             focusPath: path,
             focusIsDir: isDir,
-            snapshotTitle: snapshotText
+            snapshotTitle: snapshotText,
+            snapshotSummary: snap ? snap.subtitle : "",
+            snapshotTags: snap ? snap.tags : ""
         }), 3);
     }
 

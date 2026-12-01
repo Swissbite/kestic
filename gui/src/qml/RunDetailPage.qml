@@ -631,6 +631,7 @@ Kirigami.ScrollablePage {
                             RowLayout {
                                 Layout.fillWidth: true
                                 Controls.Label {
+                                    objectName: "runCommandMeta"
                                     text: modelData.meta || ""
                                     opacity: 0.75
                                     Layout.fillWidth: true

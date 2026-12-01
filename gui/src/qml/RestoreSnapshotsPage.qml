@@ -491,6 +491,15 @@ Kirigami.ScrollablePage {
             text: Texts.label("restore_ellipsis")
             onTriggered: page.restoreRequested(snapshotMenu.destinationId, snapshotMenu.snapshotId)
         }
+        Controls.MenuItem {
+            objectName: "copySnapshotIdMenuItem"
+            icon.name: "edit-copy"
+            text: i18n("Copy Snapshot ID")
+            onTriggered: {
+                page.appBackend.copyToClipboard(snapshotMenu.snapshotId);
+                page.rootWindow.showPassiveNotification(i18n("Snapshot ID copied to clipboard"));
+            }
+        }
 
         onClosed: {
             var item = restoreSnapshotsListView.itemAtIndex(restoreSnapshotsListView.currentIndex);
