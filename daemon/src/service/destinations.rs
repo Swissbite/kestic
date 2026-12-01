@@ -656,15 +656,17 @@ pub(crate) fn update_destination_password_unlocked(
             "password must not be empty".to_string(),
         ));
     }
-    let (dest, deps) = {
-        let guard = shared.lock_unpoisoned();
+    // Held until the new password is stored, so no key flow starts while it changes.
+    let (dest, deps, _mark) = {
+        let mut guard = shared.lock_unpoisoned();
         let dest = guard
             .config
             .destination(&id)
             .cloned()
             .ok_or_else(|| KesticServiceErr::NotFound(dest_id.to_string()))?;
         guard.refuse_while_key_flow(&id)?;
-        (dest, guard.restic_deps())
+        let mark = super::recovery_kit::KeyFlowMark::new(&mut guard, shared, &id);
+        (dest, guard.restic_deps(), mark)
     };
     let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);

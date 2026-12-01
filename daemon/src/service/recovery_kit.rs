@@ -41,15 +41,19 @@ pub(super) fn key_flow_err(err: &KeyFlowError) -> KesticServiceErr {
     KesticServiceErr::KeyFlowFailed(code, err.to_string())
 }
 
-/// Marks a destination as held by a key flow until it drops, so the destination is neither
-/// edited nor removed while its keys change.
-struct KeyFlowMark {
+/// Marks a destination as held by a key flow or a change of its stored password until it drops,
+/// so the destination is neither edited nor removed and no other such change starts meanwhile.
+pub(super) struct KeyFlowMark {
     shared: Arc<Mutex<DaemonCore>>,
     dest_id: DestinationId,
 }
 
 impl KeyFlowMark {
-    fn new(core: &mut DaemonCore, shared: &Arc<Mutex<DaemonCore>>, id: &DestinationId) -> Self {
+    pub(super) fn new(
+        core: &mut DaemonCore,
+        shared: &Arc<Mutex<DaemonCore>>,
+        id: &DestinationId,
+    ) -> Self {
         core.key_flow_destinations.insert(id.clone());
         Self {
             shared: Arc::clone(shared),
@@ -109,6 +113,7 @@ pub(crate) fn activate_recovery_kit_unlocked(
     let (dest, deps, _claim) = {
         let mut guard = shared.lock_unpoisoned();
         guard.refuse_while_restoring(&id)?;
+        guard.refuse_while_key_flow(&id)?;
         let dest = guard
             .config
             .destination(&id)
@@ -196,7 +201,6 @@ fn record_kit(
         target.recovery_kit_key_id = Some(entry.id.clone());
         target.recovery_kit_created = Some(entry.created.clone());
         target.recovery_kit_user_host = Some(entry.user_host());
-        target.recovery_kit_pending_removal = None;
     }
     guard.persist_config(next).map_err(|e| {
         KesticServiceErr::KeyFlowFailed(
@@ -247,13 +251,17 @@ fn record_pending_removal(
 }
 
 /// After a kit that could not be created: removes the key the flow added, or records it for a
-/// later removal. The flow record stays only when neither worked, so the next attempt finds it.
+/// later removal. The flow record stays when neither worked, so the next attempt finds it, and
+/// when no key is known: a `key add` whose result could not be checked may still have stored one.
 fn take_back(
     shared: &Arc<Mutex<DaemonCore>>,
     flow: &KeyFlow<'_>,
     dest: &Destination,
     passphrase: &SecretText,
 ) {
+    if flow.added_key().is_none() {
+        return;
+    }
     let left = match flow.withdraw_added_key(passphrase) {
         Ok(()) => None,
         Err(e) => {
