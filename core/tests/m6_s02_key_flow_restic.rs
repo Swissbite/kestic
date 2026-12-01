@@ -260,6 +260,101 @@ fn ac_m6_02_14_real_restic_remove_leaves_proven_key() {
     }
 }
 
+/// AC-M6-02-14 (b): a staying key is proven by its identity, not by its password: with two keys
+/// sharing the Alltags password, (a) a staying key named with a password that opens other keys
+/// but not it refuses the removal and leaves the old kit, and (b) the twin key named with that
+/// password is proven, so the old kit goes and the twin stays.
+#[test]
+fn ac_m6_02_14_staying_proof_is_bound_to_key_identity() {
+    for (label, restic) in common::restic_test_binaries() {
+        let r = repo(&restic);
+        let old = kit("old kit passphrase");
+        let old_kit = r
+            .flow()
+            .create_recovery_key(&old, true)
+            .unwrap_or_else(|e| panic!("{label}: first kit: {e}"))
+            .entry;
+        let before = r.list(r.password.as_bytes(), None);
+        let twin_file = r.dir.join("twin.pw");
+        fs::write(&twin_file, &r.password).expect("twin password");
+        let out = r.restic(
+            r.password.as_bytes(),
+            &[
+                "key",
+                "add",
+                "--new-password-file",
+                &twin_file.to_string_lossy(),
+            ],
+        );
+        fs::remove_file(&twin_file).expect("remove twin password");
+        assert!(out.status.success(), "{label}: twin key added");
+        let twin = r
+            .list(r.password.as_bytes(), None)
+            .new_since(&before)
+            .first()
+            .map(|e| e.id.clone())
+            .expect("twin key");
+
+        let flow = r.flow();
+        let new = kit("new kit passphrase");
+        let added = flow
+            .add_key(&new, FlowKind::CreateRecoveryKit, 1)
+            .expect("added");
+        let proven = flow.prove(&added, &new).expect("proven");
+        let secured = flow.confirm_recovery_kit(&added, true).expect("confirmed");
+        let grant = RemovalGrant::new(&added, &proven, &secured).expect("grant");
+        let role = ExpectedRole::RecoveryKey {
+            user_name: &old_kit.user_name,
+            host_name: &old_kit.host_name,
+            created: &old_kit.created,
+        };
+        let daily = SecretText::from_string(r.password.clone());
+        let refused = flow.remove_key(
+            &grant,
+            &old_kit.id,
+            &role,
+            &[Staying {
+                id: added.entry().id.clone(),
+                access: StayingAccess::Secret(&daily),
+            }],
+            &[],
+        );
+        assert_eq!(
+            refused.err(),
+            Some(KeyFlowError::ProofFailed),
+            "{label}: (a) proof of another key refused"
+        );
+        assert!(
+            r.list(r.password.as_bytes(), None)
+                .get(&old_kit.id)
+                .is_some(),
+            "{label}: (a) old kit stays"
+        );
+
+        flow.remove_key(
+            &grant,
+            &old_kit.id,
+            &role,
+            &[Staying {
+                id: twin.clone(),
+                access: StayingAccess::Secret(&daily),
+            }],
+            &[],
+        )
+        .unwrap_or_else(|e| panic!("{label}: (b) removal with the twin: {e}"));
+        let after = r.list(r.password.as_bytes(), Some(&twin));
+        assert!(
+            after.get(&old_kit.id).is_none(),
+            "{label}: (b) old kit gone"
+        );
+        assert_eq!(
+            after.current().id,
+            twin,
+            "{label}: (b) twin stays and opens"
+        );
+    }
+}
+
 /// AC-M6-02-10: with real restic, a password another key already has is refused before
 /// `key add` (keys sharing a password would make `current` ambiguous across versions).
 #[test]

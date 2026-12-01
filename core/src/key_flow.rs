@@ -31,6 +31,7 @@ use crate::recovery_kit::{PasswordProblem, password_problem};
 use crate::restic::{ResticCommandSpec, SECRET_KIND_REPO};
 use crate::secret_text::SecretText;
 use crate::secrets::SecretStore;
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -231,6 +232,11 @@ pub struct KeyFlow<'a> {
     destination: Destination,
     backend: BackendCredentials,
     flow: u64,
+    /// The key the last successful [`KeyFlow::add_key`] adopted, until it is withdrawn.
+    added: RefCell<Option<KeyEntry>>,
+    /// The key of the stored password, once a listing showed it. Later listings name it with
+    /// `--key-hint`, so restic tries it first even in a repository with many keys.
+    stored_id: RefCell<Option<String>>,
 }
 
 fn flow_nonce() -> Result<u64, KeyFlowError> {
@@ -255,6 +261,8 @@ impl<'a> KeyFlow<'a> {
             destination: destination.clone(),
             backend,
             flow: flow_nonce()?,
+            added: RefCell::new(None),
+            stored_id: RefCell::new(None),
         })
     }
 
@@ -328,8 +336,12 @@ impl<'a> KeyFlow<'a> {
 
     /// The key list as the stored password sees it.
     fn list_stored(&self, step: KeyStep) -> Result<KeyList, KeyFlowError> {
-        match self.list(StepAccess::Stored, None, step)? {
-            ListResult::Listed(list) => Ok(list),
+        let hint = self.stored_id.borrow().clone();
+        match self.list(StepAccess::Stored, hint.as_deref(), step)? {
+            ListResult::Listed(list) => {
+                *self.stored_id.borrow_mut() = Some(list.current().id.clone());
+                Ok(list)
+            }
             ListResult::WrongPassword => Err(KeyFlowError::StoredPasswordWrong),
         }
     }
@@ -408,6 +420,7 @@ impl<'a> KeyFlow<'a> {
                         &before,
                         Some(&added.entry.id),
                     ))?;
+                    *self.added.borrow_mut() = Some(added.entry.clone());
                     return Ok(added);
                 }
                 None if attempt < retries => {
@@ -433,12 +446,15 @@ impl<'a> KeyFlow<'a> {
     /// One `key add`; returns the ID of restic's line `saved new key with ID <id>`, if any. Its
     /// exit code does not decide anything: the reconciliation does.
     fn attempt_add(&self, new_path: &Path) -> Result<Option<String>, KeyFlowError> {
-        let args = vec![
+        let mut args = vec![
             "key".to_owned(),
             "add".to_owned(),
             "--new-password-file".to_owned(),
             new_path.to_string_lossy().into_owned(),
         ];
+        if let Some(id) = self.stored_id.borrow().as_deref() {
+            args.extend(["--key-hint".to_owned(), id.to_owned()]);
+        }
         let out = self.step(
             KeyStep::AddKey,
             args,
@@ -462,7 +478,7 @@ impl<'a> KeyFlow<'a> {
         before: &KeyList,
         saved_id: Option<&str>,
     ) -> Result<Option<KeyAdded>, KeyFlowError> {
-        match self.list(StepAccess::File(new_path), None, KeyStep::AddKey)? {
+        match self.list(StepAccess::File(new_path), saved_id, KeyStep::AddKey)? {
             ListResult::WrongPassword => return Ok(None),
             ListResult::Listed(_) => {}
         }
@@ -594,10 +610,48 @@ impl<'a> KeyFlow<'a> {
         staying: &[Staying<'_>],
         present: &[&str],
     ) -> Result<(), KeyFlowError> {
-        let refuse = |r| Err(KeyFlowError::RemovalRefused(r));
         if grant.destination != self.destination.id || grant.flow != self.flow {
-            return refuse(RemovalRefusal::OtherDestination);
+            return Err(KeyFlowError::RemovalRefused(
+                RemovalRefusal::OtherDestination,
+            ));
         }
+        self.remove_checked(target, role, staying, present)
+    }
+
+    /// The key [`Self::add_key`] adopted in this flow and not withdrawn since.
+    pub fn added_key(&self) -> Option<KeyEntry> {
+        self.added.borrow().clone()
+    }
+
+    /// Removes the key this flow added, when the flow cannot finish: the key must open with
+    /// `passphrase`, and the stored key stays and is proven first, under the rules of
+    /// [`Self::remove_key`]. Without such a key there is nothing to do.
+    pub fn withdraw_added_key(&self, passphrase: &SecretText) -> Result<(), KeyFlowError> {
+        let Some(entry) = self.added_key() else {
+            return Ok(());
+        };
+        let stored = self.list_stored(KeyStep::RemoveKey)?.current().id.clone();
+        self.remove_checked(
+            &entry.id,
+            &ExpectedRole::DuplicateOf(passphrase),
+            &[Staying {
+                id: stored,
+                access: StayingAccess::Stored,
+            }],
+            &[],
+        )?;
+        *self.added.borrow_mut() = None;
+        Ok(())
+    }
+
+    fn remove_checked(
+        &self,
+        target: &str,
+        role: &ExpectedRole<'_>,
+        staying: &[Staying<'_>],
+        present: &[&str],
+    ) -> Result<(), KeyFlowError> {
+        let refuse = |r| Err(KeyFlowError::RemovalRefused(r));
         if staying.is_empty() || staying.iter().any(|s| s.id == target) {
             return refuse(RemovalRefusal::NoStayingKey);
         }
@@ -677,7 +731,8 @@ impl<'a> KeyFlow<'a> {
 
     /// A new recovery key with `passphrase`, confirmed as stored safely: add (one retry when
     /// nothing was stored), prove, and remove duplicates of this flow. The flow record stays
-    /// until the caller has recorded the key and calls [`Self::finish`].
+    /// until the caller has recorded the key and calls [`Self::finish`]; a caller that cannot
+    /// record it takes it back with [`Self::withdraw_added_key`].
     pub fn create_recovery_key(
         &self,
         passphrase: &SecretText,

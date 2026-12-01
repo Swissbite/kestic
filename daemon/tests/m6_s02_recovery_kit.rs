@@ -23,7 +23,8 @@ use kestic_test_support::tools::write_executable;
 use kestic_test_support::wait::wait_until_within;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -205,9 +206,29 @@ fn ac_m6_02_10_daemon_start_reads_records_and_cleans_password_files() {
     );
 }
 
+/// A restic stand-in that waits in `key add` while the returned hold file exists; it creates the
+/// returned marker file when it gets there. Returns (stand-in, hold file, marker file).
+fn held_restic(work: &Path, bin: &Path) -> (PathBuf, PathBuf, PathBuf) {
+    let hold = work.join("hold");
+    let in_add = work.join("in-add");
+    let wrapper = work.join("held-restic");
+    write_executable(
+        &wrapper,
+        &format!(
+            "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = add ]; then\n    : > {in_add}\n    while [ -f {hold} ]; do sleep 0.05; done\n  fi\ndone\nexec {bin} \"$@\"\n",
+            in_add = quote_shell(&in_add.to_string_lossy()),
+            hold = quote_shell(&hold.to_string_lossy()),
+            bin = quote_shell(&bin.to_string_lossy()),
+        ),
+    );
+    fs::write(&hold, b"").expect("hold");
+    (wrapper, hold, in_add)
+}
+
 /// AC-M6-02-10: while `ActivateRecoveryKit` holds a destination (here: restic waits in
-/// `key add`), `RemoveDestination` (a) and `UpdateDestination` (b) are refused as busy and leave
-/// the destination as it is; after the flow (c) the destination can be changed again.
+/// `key add`), `RemoveDestination` (a), `UpdateDestination` (b) and `UpdateDestinationPassword`
+/// (d) are refused as busy and leave the destination as it is; after the flow (c) the
+/// destination can be changed again.
 #[test]
 fn ac_m6_02_10_destination_held_by_key_flow_is_refused() {
     run_isolated_test(
@@ -219,19 +240,7 @@ fn ac_m6_02_10_destination_held_by_key_flow_is_refused() {
             let bus = variant.bus_name("M6K4");
             let work = root.join(&sub);
             fs::create_dir_all(&work).expect("work dir");
-            let hold = work.join("hold");
-            let in_add = work.join("in-add");
-            let wrapper = work.join("held-restic");
-            write_executable(
-                &wrapper,
-                &format!(
-                    "#!/bin/sh\nfor a in \"$@\"; do\n  if [ \"$a\" = add ]; then\n    : > {in_add}\n    while [ -f {hold} ]; do sleep 0.05; done\n  fi\ndone\nexec {bin} \"$@\"\n",
-                    in_add = quote_shell(&in_add.to_string_lossy()),
-                    hold = quote_shell(&hold.to_string_lossy()),
-                    bin = quote_shell(&variant.bin.to_string_lossy()),
-                ),
-            );
-            fs::write(&hold, b"").expect("hold");
+            let (wrapper, hold, in_add) = held_restic(&work, &variant.bin);
             let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &wrapper));
             let client = &daemon.client;
             let repo = work.join("repo");
@@ -256,6 +265,10 @@ fn ac_m6_02_10_destination_held_by_key_flow_is_refused() {
                 .update_destination_now(&renamed, "connect", "", &BackendSecrets::default(), false)
                 .expect_err("(b) update refused");
             assert_dbus_error_name(&updated, "net.daester.Kestic.Error.AlreadyRunning");
+            let password = client
+                .update_destination_password(dest.id.as_str(), "another stored password")
+                .expect_err("(d) password update refused");
+            assert_dbus_error_name(&password, "net.daester.Kestic.Error.AlreadyRunning");
             let held = load_config(&daemon.config_path).expect("config");
             assert_eq!(
                 held.destination(&dest.id).map(|d| d.name.as_str()),
@@ -275,6 +288,94 @@ fn ac_m6_02_10_destination_held_by_key_flow_is_refused() {
                 DestinationUpdateOutcome::Saved,
                 "(c) update after the flow saved"
             );
+            daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-02-10: a kit whose key was added but cannot be recorded (the configuration cannot be
+/// written) leaves no key behind: (a) the call fails with `KeyFlowFailed`, (b) the passphrase of
+/// that attempt no longer opens the repository, (c) the destination records no kit, and (d) the
+/// next attempt creates the kit with one key more than before the first; (e) the passphrase is
+/// in neither the D-Bus error nor the configuration.
+#[test]
+fn ac_m6_02_10_kit_that_cannot_be_recorded_is_taken_back() {
+    run_isolated_test(
+        "ac_m6_02_10_kit_that_cannot_be_recorded_is_taken_back",
+        "KESTIC_M6_02_TAKE_BACK_INNER",
+        |root| {
+            let variant = restic_variants().remove(0);
+            let sub = variant.sub("M6K5");
+            let bus = variant.bus_name("M6K5");
+            let work = root.join(&sub);
+            fs::create_dir_all(&work).expect("work dir");
+            let (wrapper, hold, in_add) = held_restic(&work, &variant.bin);
+            let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &wrapper));
+            let client = &daemon.client;
+            let repo = work.join("repo");
+            let (dest, password) =
+                add_local_destination(client, &variant.bin, &repo, "Repo", |_| {});
+            let key_count = || {
+                let out = restic(
+                    &variant.bin,
+                    &repo,
+                    &password,
+                    &["key", "list", "--json"],
+                    &work,
+                );
+                KeyList::parse(&String::from_utf8_lossy(&out.stdout))
+                    .expect("key list")
+                    .entries()
+                    .len()
+            };
+            let before = key_count();
+            let config_dir = daemon.config_path.parent().expect("config dir").to_owned();
+            let mode = fs::metadata(&config_dir).expect("config dir").permissions();
+
+            let flow_client = client.clone();
+            let flow_id = dest.id.as_str().to_owned();
+            let flow = std::thread::spawn(move || {
+                flow_client.activate_recovery_kit(&flow_id, "first kit passphrase", true)
+            });
+            wait_until_within(Duration::from_secs(60), "restic reached key add", || {
+                in_add.exists()
+            });
+            fs::set_permissions(&config_dir, fs::Permissions::from_mode(0o500))
+                .expect("config dir read-only");
+            fs::remove_file(&hold).expect("release key add");
+            let failed = flow.join().expect("flow thread");
+            fs::set_permissions(&config_dir, mode).expect("config dir writable");
+            let failed = failed.expect_err("(a) kit not recorded");
+            assert_dbus_error_name(&failed, "net.daester.Kestic.Error.KeyFlowFailed");
+            let first = restic(
+                &variant.bin,
+                &repo,
+                "first kit passphrase",
+                &["key", "list", "--json"],
+                &work,
+            );
+            assert_eq!(
+                first.status.code(),
+                Some(12),
+                "(b) first passphrase refused"
+            );
+            let config = load_config(&daemon.config_path).expect("config");
+            let saved = config.destination(&dest.id).expect("destination");
+            assert_eq!(saved.recovery_kit_key_id, None, "(c) no kit recorded");
+            assert!(
+                !failed.to_string().contains("first kit passphrase"),
+                "(e) not in the D-Bus error"
+            );
+            let config_text = fs::read_to_string(&daemon.config_path).expect("config text");
+            assert!(
+                !config_text.contains("first kit passphrase"),
+                "(e) not in the configuration"
+            );
+
+            client
+                .activate_recovery_kit(dest.id.as_str(), KIT, true)
+                .expect("(d) second attempt");
+            assert_eq!(key_count(), before + 1, "(d) one key more");
             daemon.stop();
         },
     );

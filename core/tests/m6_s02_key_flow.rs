@@ -9,11 +9,13 @@
 mod common;
 
 use common::key_flow_fake::{FakeRig, STORED, id, secret};
+use kestic_core::generic::{EnvVar, GenericInputError, validate_variable_name};
 use kestic_core::key_files::FlowKind;
 use kestic_core::key_flow::{
     ExpectedRole, KEY_CHANGE_LIMIT, KEY_CHECK_LIMIT, KeyFlow, KeyFlowError, KeyFlowLimits,
     RemovalGrant, RemovalRefusal, Staying, StayingAccess,
 };
+use kestic_core::model::DestinationKind;
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
 use kestic_test_support::wait::wait_until_within;
@@ -836,6 +838,225 @@ fn ac_m6_02_9_child_environment() {
             );
         }
     }
+}
+
+/// AC-M6-02-9: a generic destination cannot bring its own `RESTIC_KEY_HINT`: (a) the name is
+/// refused, and (b) from a configuration that skipped the check it reaches no step of a flow.
+#[test]
+fn ac_m6_02_9_destination_key_hint_never_reaches_restic() {
+    assert_eq!(
+        validate_variable_name("RESTIC_KEY_HINT"),
+        Err(GenericInputError::ReservedVariable(
+            "RESTIC_KEY_HINT".to_owned()
+        )),
+        "(a) name refused"
+    );
+    let mut rig = rig_with_old_kit();
+    rig.destination.kind = DestinationKind::Generic {
+        url: rig.dir.path().join("repo").to_string_lossy().into_owned(),
+        env: vec![EnvVar {
+            name: "RESTIC_KEY_HINT".to_owned(),
+            secret: false,
+            value: Some(id(2)),
+        }],
+    };
+    let flow = rig.flow();
+    let grant = add_new_kit(&flow).expect("new kit");
+    remove_old_kit(&flow, &grant).expect("removed");
+    let calls = rig.calls();
+    assert!(calls.len() >= 4, "(b) the flow ran its steps");
+    for call in calls {
+        assert!(
+            !call.env.contains_key("RESTIC_KEY_HINT"),
+            "(b) {} got the destination's key hint",
+            call.cmd
+        );
+    }
+}
+
+/// AC-M6-02-9: a process restic started that keeps restic's output open (an ssh master
+/// connection, say) does not hold the step: (a) the step ends well before that process does, and
+/// (b) its result is restic's own.
+#[test]
+fn ac_m6_02_9_lingering_helper_does_not_hold_the_step() {
+    let rig = FakeRig::new(&[]);
+    rig.inject("key list", json!({"linger": 45}));
+    let started = std::time::Instant::now();
+    let keys = rig.flow().stored_keys();
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(30), "(a) step took {took:?}");
+    let keys = keys.expect("(b) key list read");
+    assert_eq!(keys.current().id, id(1), "(b) restic's own list");
+}
+
+/// AC-M6-02-10: a kit that fails after `key add` can take its key back: (a) the added key is
+/// known, (b) withdrawing removes only that key and keeps the stored key, (c) the stored key was
+/// proven before the removal; (d) a flow that added nothing withdraws nothing; (e) with the store
+/// locked between the steps nothing is removed and the key stays known to the caller.
+#[test]
+fn ac_m6_02_10_failed_kit_takes_its_key_back() {
+    let rig = FakeRig::new(&[]);
+    rig.inject("snapshots", json!({"exit": 1}));
+    let flow = rig.flow();
+    let failed = flow.create_recovery_key(&secret(NEW_KIT), true);
+    assert!(
+        matches!(failed, Err(KeyFlowError::Unverifiable { .. })),
+        "proof fails"
+    );
+    let added = flow.added_key().expect("(a) added key known");
+    assert_eq!(added.id, id(10), "(a) the flow's key");
+    flow.withdraw_added_key(&secret(NEW_KIT))
+        .expect("(b) withdrawn");
+    assert_eq!(rig.key_ids(), vec![id(1)], "(b) only the stored key stays");
+    let calls = rig.calls();
+    let remove = calls
+        .iter()
+        .position(|c| c.cmd == "key remove")
+        .expect("(b) key remove");
+    assert!(
+        calls[..remove]
+            .iter()
+            .any(|c| c.cmd == "snapshots" && c.env.contains_key("RESTIC_PASSWORD_COMMAND")),
+        "(c) stored key proven before the removal"
+    );
+    assert_eq!(flow.added_key(), None, "(b) nothing left to withdraw");
+
+    let rig = FakeRig::new(&[]);
+    rig.inject("key add", json!({"exit": 1, "times": 2}));
+    let flow = rig.flow();
+    assert!(
+        flow.create_recovery_key(&secret(NEW_KIT), true).is_err(),
+        "key add fails"
+    );
+    flow.withdraw_added_key(&secret(NEW_KIT))
+        .expect("(d) nothing to withdraw");
+    assert_eq!(rig.count("key remove"), 0, "(d) no key remove");
+
+    let rig = FakeRig::new(&[]);
+    rig.inject("snapshots", json!({"exit": 1}));
+    let flow = rig.flow();
+    assert!(
+        flow.create_recovery_key(&secret(NEW_KIT), true).is_err(),
+        "proof fails"
+    );
+    fs::remove_file(rig.dir.path().join("secrets.hex")).expect("lock the store");
+    assert!(
+        flow.withdraw_added_key(&secret(NEW_KIT)).is_err(),
+        "(e) no withdrawal without the stored key"
+    );
+    assert_eq!(rig.count("key remove"), 0, "(e) no key remove");
+    assert_eq!(
+        flow.added_key().map(|e| e.id),
+        Some(id(10)),
+        "(e) the key stays known for a later removal"
+    );
+}
+
+/// AC-M6-02-9: restic tries at most 20 keys without a hint, so a flow names the key it means:
+/// (a) once a listing showed the stored key, every later step with the stored password passes it
+/// with `--key-hint`, and (b) the check after `key add` names the key restic reported as saved.
+#[test]
+fn ac_m6_02_9_steps_name_their_key() {
+    let rig = FakeRig::new(&[]);
+    rig.flow()
+        .create_recovery_key(&secret(NEW_KIT), true)
+        .expect("kit");
+    let hint = |c: &common::key_flow_fake::Call| {
+        c.argv
+            .iter()
+            .position(|a| a == "--key-hint")
+            .and_then(|i| c.argv.get(i + 1))
+            .cloned()
+    };
+    let calls = rig.calls();
+    let stored: Vec<_> = calls
+        .iter()
+        .filter(|c| c.env.contains_key("RESTIC_PASSWORD_COMMAND"))
+        .collect();
+    assert!(stored.len() > 2, "(a) several stored-password steps");
+    for call in &stored[1..] {
+        assert_eq!(
+            hint(call),
+            Some(id(1)),
+            "(a) {} names the stored key",
+            call.cmd
+        );
+    }
+    let add = calls
+        .iter()
+        .position(|c| c.cmd == "key add")
+        .expect("key add");
+    let check = calls[add + 1..]
+        .iter()
+        .find(|c| c.cmd == "key list" && c.argv.iter().any(|a| a == "--password-file"))
+        .expect("(b) check with the new password");
+    assert_eq!(hint(check), Some(id(10)), "(b) names the saved key");
+}
+
+/// Every file below `dir`, recursively.
+fn files_below(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).expect("read dir").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(files_below(&path));
+        } else {
+            found.push(path);
+        }
+    }
+    found
+}
+
+/// AC-M6-02-9 (NFR-02): a planted passphrase appears in no argv, no environment of a restic
+/// call, no file the flow leaves behind and no error text, after (a) a kit that was created,
+/// (b) a kit whose proof failed and whose key was taken back, and (c) a kit whose `key add`
+/// failed. The fake repository's own state file, which plays restic's key store, is skipped.
+#[test]
+fn ac_m6_02_9_planted_passphrase_leaks_nowhere() {
+    const PLANTED: &str = "planted-zq7x-passphrase";
+    let hex: String = PLANTED.bytes().map(|b| format!("{b:02x}")).collect();
+    let scan = |label: &str, rig: &FakeRig, errors: &[String]| {
+        for text in errors {
+            assert!(!text.contains(PLANTED), "{label}: error text {text}");
+        }
+        for path in files_below(rig.dir.path()) {
+            if path == rig.state {
+                continue;
+            }
+            let bytes = fs::read(&path).expect("read file");
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(
+                !text.contains(PLANTED) && !text.contains(&hex),
+                "{label}: {} holds the passphrase",
+                path.display()
+            );
+        }
+    };
+
+    let rig = FakeRig::new(&[]);
+    let flow = rig.flow();
+    flow.create_recovery_key(&secret(PLANTED), true)
+        .expect("(a) kit");
+    flow.finish().expect("(a) record removed");
+    scan("(a)", &rig, &[]);
+
+    let rig = FakeRig::new(&[]);
+    rig.inject("snapshots", json!({"exit": 1}));
+    let flow = rig.flow();
+    let failed = flow
+        .create_recovery_key(&secret(PLANTED), true)
+        .expect_err("(b) proof fails");
+    flow.withdraw_added_key(&secret(PLANTED))
+        .expect("(b) withdrawn");
+    scan("(b)", &rig, &[failed.to_string(), format!("{failed:?}")]);
+
+    let rig = FakeRig::new(&[]);
+    rig.inject("key add", json!({"exit": 1, "times": 2}));
+    let failed = rig
+        .flow()
+        .create_recovery_key(&secret(PLANTED), true)
+        .expect_err("(c) key add fails");
+    scan("(c)", &rig, &[failed.to_string(), format!("{failed:?}")]);
 }
 
 /// AC-M6-02-9: the time limits are 300 s for changes and 120 s for checks; a step at its limit

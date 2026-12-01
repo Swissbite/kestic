@@ -39,8 +39,8 @@ pub enum GenericInputError {
     /// The variable name would override Kestic's own environment or is no valid name.
     #[error(
         "environment variable ‘{0}’ is not allowed: names are A-Z, 0-9 and _, and must not \
-         override RESTIC_PASSWORD*, RESTIC_REPOSITORY*, PATH, HOME, LD_*, XDG_*, \
-         DBUS_SESSION_BUS_ADDRESS, GCONV_PATH or TMPDIR"
+         override RESTIC_PASSWORD*, RESTIC_REPOSITORY*, RESTIC_KEY_HINT, PATH, HOME, LD_*, \
+         XDG_*, DBUS_SESSION_BUS_ADDRESS, GCONV_PATH or TMPDIR"
     )]
     ReservedVariable(String),
     /// The variable name is given more than once.
@@ -90,7 +90,7 @@ pub fn validate_url(url: &str) -> Result<(), GenericInputError> {
 }
 
 /// Checks a variable name: `[A-Z_][A-Z0-9_]*` and none of the names Kestic sets itself
-/// (`RESTIC_PASSWORD*`, `RESTIC_REPOSITORY*`) or that redirect the process or the password
+/// (`RESTIC_PASSWORD*`, `RESTIC_REPOSITORY*`, `RESTIC_KEY_HINT`) or that redirect the process or the password
 /// command it starts (`PATH`, `HOME`, `LD_*`, `XDG_*`, `DBUS_SESSION_BUS_ADDRESS`, `GCONV_PATH`,
 /// `TMPDIR`).
 pub fn validate_variable_name(name: &str) -> Result<(), GenericInputError> {
@@ -104,6 +104,7 @@ pub fn validate_variable_name(name: &str) -> Result<(), GenericInputError> {
         || name.starts_with("LD_")
         || name.starts_with("XDG_")
         || [
+            "RESTIC_KEY_HINT",
             "PATH",
             "HOME",
             "DBUS_SESSION_BUS_ADDRESS",

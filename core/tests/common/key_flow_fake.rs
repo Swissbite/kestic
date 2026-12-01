@@ -69,6 +69,9 @@ def finish(code, out="", err=""):
     with open(s["log"], "a") as f:
         f.write(json.dumps({"cmd": cmd, "pid": os.getpid(), "t": time.time(), "event": "end", "exit": code}) + "\n")
     sys.exit(code)
+if inj and inj.get("linger"):
+    # A helper in its own session that keeps restic's stdout and stderr open after restic ends.
+    subprocess.Popen(["sleep", str(inj["linger"])], start_new_session=True)
 if inj and inj.get("hang"):
     if inj.get("ignore_term"):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)

@@ -9,7 +9,8 @@ use super::state::DaemonCore;
 use super::state_summary::StatePublication;
 use kestic_core::key_files::KeyRuntimeDir;
 use kestic_core::key_flow::{KeyFlow, KeyFlowDeps, KeyFlowError, KeyFlowLimits};
-use kestic_core::model::{Destination, DestinationId};
+use kestic_core::key_list::KeyEntry;
+use kestic_core::model::{Destination, DestinationId, PendingKeyRemoval};
 use kestic_core::provider::resolve_and_check;
 use kestic_core::recovery_kit::password_problem;
 use kestic_core::restic_gate::ResticBinaryGate;
@@ -123,6 +124,7 @@ pub(crate) fn activate_recovery_kit_unlocked(
     let runtime_dir =
         KeyRuntimeDir::open(deps.runtime_dir.as_deref().map(std::path::Path::as_os_str))
             .map_err(|e| key_flow_err(&e.into()))?;
+    let left_over = left_over_key(&runtime_dir, &dest);
     let flow = KeyFlow::new(
         KeyFlowDeps {
             resolved: &resolved,
@@ -136,42 +138,142 @@ pub(crate) fn activate_recovery_kit_unlocked(
         &dest,
     )
     .map_err(|e| key_flow_err(&e))?;
-    if let Some(kit) = &dest.recovery_kit_key_id {
-        let keys = flow.stored_keys().map_err(|e| key_flow_err(&e))?;
-        if keys.get(kit).is_some() {
-            return Err(KesticServiceErr::KeyFlowFailed(
-                KeyFlowCode::KitExists,
-                "the destination already has a recovery kit".to_owned(),
-            ));
-        }
-    }
-    let created = flow
-        .create_recovery_key(&passphrase, stored_safely)
-        .map_err(|e| key_flow_err(&e))?;
-    drop(passphrase);
+    let keys = flow.stored_keys().map_err(|e| key_flow_err(&e))?;
+    if let Some(entry) = left_over.as_deref().and_then(|left| keys.get(left))
+        && !record_pending_removal(shared, &dest, entry)
     {
-        let mut guard = shared.lock_unpoisoned();
-        if !kit_still_applies(&dest, guard.config.destination(&id)) {
-            return Err(KesticServiceErr::KeyFlowFailed(
-                KeyFlowCode::DestinationChanged,
-                "the destination was changed while the kit was created".to_owned(),
-            ));
-        }
-        let mut next = guard.config.clone();
-        if let Some(target) = next.destinations.iter_mut().find(|d| d.id == id) {
-            target.recovery_kit_key_id = Some(created.entry.id.clone());
-            target.recovery_kit_created = Some(created.entry.created.clone());
-            target.recovery_kit_user_host = Some(created.entry.user_host());
-            target.recovery_kit_pending_removal = None;
-        }
-        guard.persist_config(next)?;
+        return Err(KesticServiceErr::KeyFlowFailed(
+            KeyFlowCode::Failed,
+            format!(
+                "an earlier attempt left key {} in the repository and it could not be recorded",
+                entry.id
+            ),
+        ));
     }
+    if let Some(kit) = &dest.recovery_kit_key_id
+        && keys.get(kit).is_some()
+    {
+        return Err(KesticServiceErr::KeyFlowFailed(
+            KeyFlowCode::KitExists,
+            "the destination already has a recovery kit".to_owned(),
+        ));
+    }
+    let created = match flow.create_recovery_key(&passphrase, stored_safely) {
+        Ok(created) => created,
+        Err(e) => {
+            take_back(shared, &flow, &dest, &passphrase);
+            return Err(key_flow_err(&e));
+        }
+    };
+    if let Err(e) = record_kit(shared, &dest, &created.entry) {
+        take_back(shared, &flow, &dest, &passphrase);
+        return Err(e);
+    }
+    drop(passphrase);
     // The key is recorded; a failure to delete the record only leaves a notice for the next
     // start, which drops records whose key is the recorded kit.
     if let Err(e) = flow.finish() {
         eprintln!("kestic-daemon: could not remove the key flow record: {e}");
     }
     Ok(shared.lock_unpoisoned().state_publication())
+}
+
+/// Records `entry` as the recovery kit of `dest`, if `dest` still points at the same repository.
+fn record_kit(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest: &Destination,
+    entry: &KeyEntry,
+) -> Result<(), KesticServiceErr> {
+    let mut guard = shared.lock_unpoisoned();
+    if !kit_still_applies(dest, guard.config.destination(&dest.id)) {
+        return Err(KesticServiceErr::KeyFlowFailed(
+            KeyFlowCode::DestinationChanged,
+            "the destination was changed while the kit was created".to_owned(),
+        ));
+    }
+    let mut next = guard.config.clone();
+    if let Some(target) = next.destinations.iter_mut().find(|d| d.id == dest.id) {
+        target.recovery_kit_key_id = Some(entry.id.clone());
+        target.recovery_kit_created = Some(entry.created.clone());
+        target.recovery_kit_user_host = Some(entry.user_host());
+        target.recovery_kit_pending_removal = None;
+    }
+    guard.persist_config(next).map_err(|e| {
+        KesticServiceErr::KeyFlowFailed(
+            KeyFlowCode::Failed,
+            format!("the recovery kit could not be recorded: {e}"),
+        )
+    })
+}
+
+/// The key an earlier, unfinished flow of this daemon added to `dest` and did not record.
+fn left_over_key(dir: &KeyRuntimeDir, dest: &Destination) -> Option<String> {
+    dir.read_records()
+        .into_iter()
+        .find(|found| found.destination == dest.id)
+        .and_then(|found| found.record)
+        .filter(|record| !record.owner_runs())
+        .and_then(|record| record.new_id)
+        .filter(|new_id| Some(new_id.as_str()) != dest.recovery_kit_key_id.as_deref())
+}
+
+/// Records `entry`, a key a flow added but could not record as the kit, as an old recovery key
+/// still to remove. False when the destination changed, already has such a key, or the
+/// configuration cannot be written.
+fn record_pending_removal(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest: &Destination,
+    entry: &KeyEntry,
+) -> bool {
+    let mut guard = shared.lock_unpoisoned();
+    let Some(current) = guard.config.destination(&dest.id) else {
+        return false;
+    };
+    match &current.recovery_kit_pending_removal {
+        Some(pending) if pending.key_id == entry.id => return true,
+        Some(_) => return false,
+        None if !kit_still_applies(dest, Some(current)) => return false,
+        None => {}
+    }
+    let mut next = guard.config.clone();
+    if let Some(target) = next.destinations.iter_mut().find(|d| d.id == dest.id) {
+        target.recovery_kit_pending_removal = Some(PendingKeyRemoval {
+            key_id: entry.id.clone(),
+            user_host: entry.user_host(),
+            created: entry.created.clone(),
+        });
+    }
+    guard.persist_config(next).is_ok()
+}
+
+/// After a kit that could not be created: removes the key the flow added, or records it for a
+/// later removal. The flow record stays only when neither worked, so the next attempt finds it.
+fn take_back(
+    shared: &Arc<Mutex<DaemonCore>>,
+    flow: &KeyFlow<'_>,
+    dest: &Destination,
+    passphrase: &SecretText,
+) {
+    let left = match flow.withdraw_added_key(passphrase) {
+        Ok(()) => None,
+        Err(e) => {
+            eprintln!(
+                "kestic-daemon: the key added for the recovery kit of destination {} could not be removed: {e}",
+                dest.id.as_str()
+            );
+            flow.added_key()
+        }
+    };
+    if left.is_some_and(|entry| !record_pending_removal(shared, dest, &entry)) {
+        eprintln!(
+            "kestic-daemon: destination {} keeps an unrecorded key of a recovery kit that was not created",
+            dest.id.as_str()
+        );
+        return;
+    }
+    if let Err(e) = flow.finish() {
+        eprintln!("kestic-daemon: could not remove the key flow record: {e}");
+    }
 }
 
 /// At start: reads the records of key flows a previous daemon did not finish, then removes the

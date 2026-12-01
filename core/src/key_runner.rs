@@ -16,9 +16,9 @@ use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Variables restic would read a password, key hint or second repository from. Kestic's own
 /// destination settings are applied after they are removed.
@@ -76,23 +76,53 @@ impl StepOutput {
     }
 }
 
-fn read_all(pipe: Option<impl Read + Send + 'static>) -> Option<thread::JoinHandle<Vec<u8>>> {
+/// How long the output of a finished restic may still take to reach its end. A process restic
+/// started may hold the pipes open longer (an ssh master connection, an rclone helper); its
+/// output is not waited for beyond this.
+const OUTPUT_DRAIN: Duration = Duration::from_secs(5);
+
+/// The output of one pipe, read on its own thread.
+struct PipeReader {
+    buf: Arc<Mutex<Vec<u8>>>,
+    done: mpsc::Receiver<()>,
+}
+
+fn read_all(pipe: Option<impl Read + Send + 'static>) -> Option<PipeReader> {
     pipe.map(|mut out| {
+        let buf = Arc::new(Mutex::new(Vec::new()));
+        let (tx, done) = mpsc::channel();
+        let shared = Arc::clone(&buf);
         thread::spawn(move || {
-            let mut buf = Vec::new();
+            let mut chunk = [0u8; 8192];
             // Whatever restic wrote before the pipe broke is kept; the exit code decides.
-            let _ = out.read_to_end(&mut buf);
-            buf
-        })
+            while let Ok(n) = out.read(&mut chunk) {
+                if n == 0 {
+                    break;
+                }
+                shared
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .extend_from_slice(&chunk[..n]);
+            }
+            // The receiver may be gone after the drain limit; nothing waits for this any more.
+            let _ = tx.send(());
+        });
+        PipeReader { buf, done }
     })
 }
 
-fn joined(handle: Option<thread::JoinHandle<Vec<u8>>>) -> String {
-    handle
-        .and_then(|h| h.join().ok())
-        .map_or_else(String::new, |bytes| {
-            String::from_utf8_lossy(&bytes).into_owned()
-        })
+/// Waits until the pipe ends or `deadline` passes and returns what was read so far.
+fn drained(reader: Option<PipeReader>, deadline: Instant) -> String {
+    reader.map_or_else(String::new, |r| {
+        let _ = r
+            .done
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()));
+        let bytes = r
+            .buf
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        String::from_utf8_lossy(&bytes).into_owned()
+    })
 }
 
 /// Runs `spec` (its `subcommand_args` hold the whole subcommand) with `access`.
@@ -134,6 +164,8 @@ pub(crate) fn run_step(
         }
     }
     apply_backend_env(&mut cmd, spec, backend).map_err(|e| std::io::Error::other(e.to_string()))?;
+    // Each step names its key itself; no destination variable may choose another one.
+    cmd.env_remove("RESTIC_KEY_HINT");
     // Own process group: the time limit also reaches processes the backend started below restic.
     cmd.process_group(0);
     let _lease = crate::restic_gate::ResticBinaryGate::global().read_for(&spec.restic_binary);
@@ -158,10 +190,11 @@ pub(crate) fn run_step(
             let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
         }
     }
+    let deadline = Instant::now() + OUTPUT_DRAIN;
     Ok(StepOutput {
         exit_code: status.code(),
         timed_out,
-        stdout: joined(out),
-        stderr: joined(err),
+        stdout: drained(out, deadline),
+        stderr: drained(err, deadline),
     })
 }
