@@ -129,6 +129,10 @@ pub trait Kestic1 {
     #[zbus(signal)]
     fn show_restore_requested(&self) -> zbus::Result<()>;
     #[zbus(signal)]
+    fn show_run_requested(&self, run_id: &str, fix: bool) -> zbus::Result<()>;
+    #[zbus(signal)]
+    fn show_backup_requested(&self, backup_id: &str) -> zbus::Result<()>;
+    #[zbus(signal)]
     fn quit_confirmation_requested(
         &self,
         has_running_run: bool,

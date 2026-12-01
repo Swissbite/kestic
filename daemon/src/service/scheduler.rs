@@ -12,7 +12,7 @@ use super::run_errors::{destination_transport, error_run_kind, run_blocks_schedu
 use super::state::DaemonCore;
 use crate::dbus_server::emit_status_changed;
 use crate::i18n::{i18n, i18np, tr};
-use crate::notifications::{KesticEvent, send_configured_notification};
+use crate::notifications::{KesticEvent, overdue_actions, send_configured_notification};
 use kestic_core::history::PauseState;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, NotificationSettings, RunKind, RunStatus,
@@ -154,6 +154,7 @@ impl DaemonCore {
 /// An «overdue» notification to send: the backup's name, its missed slots and when it last
 /// succeeded, as of `now`.
 struct OverdueNotice {
+    backup_id: String,
     name: String,
     missed: usize,
     last_success_at: Option<OffsetDateTime>,
@@ -215,6 +216,7 @@ pub fn tick_scheduler_async(shared: &Arc<Mutex<DaemonCore>>) {
                     KesticEvent::BackupOverdue,
                     &summary,
                     &body,
+                    &overdue_actions(&notice.backup_id),
                 );
             }
         });
@@ -476,6 +478,7 @@ fn evaluate_single_backup_tick(
         rs.last_overdue_notified_at = Some(now);
         let _ = guard.store_backup_runtime_state(&backup.id, &rs);
         overdue_notices.push(OverdueNotice {
+            backup_id: backup.id.as_str().to_string(),
             name: backup.name.clone(),
             missed: eval.missed_slots_for_overdue,
             last_success_at,

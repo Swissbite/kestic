@@ -112,6 +112,8 @@ pub struct M3DaemonOpts<'a> {
     pub query_limits: QueryLimits,
     /// The flag a `SIGTERM` handler of the test process sets (`install_stop_signal`).
     pub stop_signal: Option<Arc<AtomicBool>>,
+    /// The program the daemon starts as GUI; `None` uses `kestic` and starts no GUI at all.
+    pub gui_binary: Option<PathBuf>,
 }
 
 impl<'a> M3DaemonOpts<'a> {
@@ -139,6 +141,7 @@ impl<'a> M3DaemonOpts<'a> {
             set_restic_provider: true,
             query_limits: QueryLimits::default(),
             stop_signal: None,
+            gui_binary: None,
         }
     }
 
@@ -158,7 +161,7 @@ pub struct M3Daemon {
     pub client: KesticClient,
     pub state_dir: PathBuf,
     pub config_path: PathBuf,
-    bus_name: String,
+    pub bus_name: String,
     handle: Option<thread::JoinHandle<Result<DaemonOutcome, String>>>,
 }
 
@@ -207,14 +210,14 @@ pub fn spawn_m3_daemon(root: &Path, opts: M3DaemonOpts<'_>) -> M3Daemon {
         ready_file: Some(ready_file.clone()),
         config_path: Some(config_path.clone()),
         state_dir: Some(state_dir.clone()),
-        kestic_binary: Some(find_kestic_binary()),
+        suppress_ui_spawn: opts.gui_binary.is_none(),
+        kestic_binary: Some(opts.gui_binary.unwrap_or_else(find_kestic_binary)),
         clock: opts.clock,
         secret_store: Some(
             opts.secret_store
                 .unwrap_or_else(|| Arc::new(super::isolated_secret_store())),
         ),
         mount_inspector: opts.mount_inspector,
-        suppress_ui_spawn: true,
         enable_job_view: opts.enable_job_view,
         enable_portal_inhibit: opts.enable_portal_inhibit,
         timezone: opts.timezone,
@@ -567,7 +570,8 @@ impl SecretStore for LockableSecretStore {
 pub struct DesktopFakes {
     pub notif: Arc<NotificationCapture>,
     pub sni_conn: zbus::Connection,
-    _notif_conn: zbus::Connection,
+    /// Connection of the notification server fake, which sends its signals.
+    pub notif_conn: zbus::Connection,
 }
 
 impl DesktopFakes {
@@ -576,7 +580,7 @@ impl DesktopFakes {
         Self {
             notif,
             sni_conn: super::start_fake_sni_watcher(),
-            _notif_conn: notif_conn,
+            notif_conn,
         }
     }
 }
@@ -613,7 +617,8 @@ pub struct StdFakes {
     pub nm: FakeNetworkManagerHandle,
     pub notif: Arc<NotificationCapture>,
     pub sni_conn: zbus::Connection,
-    _notif_conn: zbus::Connection,
+    /// Connection of the notification server fake, which sends its signals.
+    pub notif_conn: zbus::Connection,
 }
 
 impl StdFakes {
@@ -642,7 +647,7 @@ impl StdFakes {
             ),
             notif: desktop.notif,
             sni_conn: desktop.sni_conn,
-            _notif_conn: desktop._notif_conn,
+            notif_conn: desktop.notif_conn,
         }
     }
 }

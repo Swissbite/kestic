@@ -4,7 +4,20 @@
 //! Desktop notifications over `org.freedesktop.Notifications` via `notify-rust`
 //! with `desktop-entry` and `kestic.notifyrc` event hints.
 
+use crate::i18n::{i18n, tr};
+use crate::monitors::StopSignal;
+use crate::tray::TrayAction;
+use kestic_core::restic::RecoveryAction;
+use kestic_core::sync::LockUnpoisoned;
 use notify_rust::{Hint, Notification, Timeout, Urgency};
+use std::collections::{HashMap, VecDeque};
+use std::num::NonZeroUsize;
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::thread;
+use zbus::export::ordered_stream::OrderedStreamExt;
+use zbus::fdo::DBusProxy;
+use zbus::names::BusName;
+use zbus::{Connection, MessageStream, Variant, block_on};
 
 /// Application desktop-entry identifier matching `net.daester.Kestic.desktop`.
 pub const KESTIC_DESKTOP_ENTRY: &str = "net.daester.Kestic";
@@ -65,26 +78,272 @@ impl KesticEvent {
     }
 }
 
-fn notification_service_available() -> bool {
-    zbus::block_on(async {
-        let Ok(conn) = zbus::Connection::session().await else {
-            return false;
-        };
-        let Ok(proxy) = zbus::fdo::DBusProxy::new(&conn).await else {
-            return false;
-        };
-        let Ok(bus_name) = zbus::names::BusName::try_from("org.freedesktop.Notifications") else {
-            return false;
-        };
-        if proxy.name_has_owner(bus_name).await.unwrap_or(false) {
-            return true;
+const NOTIFICATIONS_NAME: &str = "org.freedesktop.Notifications";
+const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
+
+/// A button on a notification and what a click on it does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotificationAction {
+    /// «Details» of a run: opens its run detail.
+    ShowRun(String),
+    /// The action from the error table that fixes the run's error, carried out in its run detail.
+    FixRun {
+        run_id: String,
+        action: RecoveryAction,
+    },
+    /// «Details» of a backup: opens its backup detail.
+    ShowBackup(String),
+    /// «Retry»: starts the backup.
+    RetryBackup(String),
+}
+
+impl NotificationAction {
+    /// The action key on the wire, which `ActionInvoked` names.
+    pub fn key(&self) -> &'static str {
+        match self {
+            Self::ShowRun(_) | Self::ShowBackup(_) => "details",
+            Self::FixRun { .. } => "fix",
+            Self::RetryBackup(_) => "retry",
         }
-        proxy.list_activatable_names().await.is_ok_and(|names| {
-            names
-                .iter()
-                .any(|n| n.as_str() == "org.freedesktop.Notifications")
-        })
-    })
+    }
+
+    /// The button text in the daemon language.
+    pub fn label(&self) -> String {
+        match self {
+            Self::ShowRun(_) | Self::ShowBackup(_) => i18n("Details").to_string(),
+            Self::FixRun { action, .. } => tr(&action.label_message()),
+            Self::RetryBackup(_) => i18n("Retry").to_string(),
+        }
+    }
+
+    /// What the daemon does when the button is clicked.
+    pub fn tray_action(&self) -> TrayAction {
+        match self {
+            Self::ShowRun(run_id) => TrayAction::OpenRun {
+                run_id: run_id.clone(),
+                fix: false,
+            },
+            Self::FixRun { run_id, .. } => TrayAction::OpenRun {
+                run_id: run_id.clone(),
+                fix: true,
+            },
+            Self::ShowBackup(backup_id) => TrayAction::OpenBackup(backup_id.clone()),
+            Self::RetryBackup(backup_id) => TrayAction::StartBackup(backup_id.clone()),
+        }
+    }
+}
+
+/// Buttons of a failed backup run: «Details» and the action that fixes the error, else «Retry».
+pub fn failed_backup_actions(
+    run_id: &str,
+    backup_id: &str,
+    fix: Option<RecoveryAction>,
+) -> Vec<NotificationAction> {
+    let second = match fix {
+        Some(action) => NotificationAction::FixRun {
+            run_id: run_id.to_string(),
+            action,
+        },
+        None => NotificationAction::RetryBackup(backup_id.to_string()),
+    };
+    vec![NotificationAction::ShowRun(run_id.to_string()), second]
+}
+
+/// Buttons of a backup run with a warning: «Details» and, when the run offers one, the action
+/// from the error table.
+pub fn warning_actions(run_id: &str, fix: Option<RecoveryAction>) -> Vec<NotificationAction> {
+    let mut actions = vec![NotificationAction::ShowRun(run_id.to_string())];
+    if let Some(action) = fix {
+        actions.push(NotificationAction::FixRun {
+            run_id: run_id.to_string(),
+            action,
+        });
+    }
+    actions
+}
+
+/// Buttons of an overdue backup: «Details» (backup detail) and «Retry».
+pub fn overdue_actions(backup_id: &str) -> Vec<NotificationAction> {
+    vec![
+        NotificationAction::ShowBackup(backup_id.to_string()),
+        NotificationAction::RetryBackup(backup_id.to_string()),
+    ]
+}
+
+/// Buttons of a failed maintenance run: «Details» only.
+pub fn maintenance_actions(run_id: &str) -> Vec<NotificationAction> {
+    vec![NotificationAction::ShowRun(run_id.to_string())]
+}
+
+/// Notifications that are still open, so a later click can be routed.
+const MAX_OPEN_NOTIFICATIONS: usize = 64;
+
+/// Sends notifications over one session connection and turns clicks on their buttons
+/// (`ActionInvoked`, which a notification server may send only to the connection that sent the
+/// notification) into [`TrayAction`]s for the daemon's event loop.
+struct ActionRouter {
+    conn: Connection,
+    /// Notification id and its buttons, oldest first.
+    open: Mutex<VecDeque<(u32, Vec<NotificationAction>)>>,
+    actions: Mutex<Option<mpsc::Sender<TrayAction>>>,
+    listening: StopSignal,
+}
+
+impl ActionRouter {
+    fn remember(&self, id: u32, actions: &[NotificationAction]) {
+        let mut open = self.open.lock_unpoisoned();
+        open.retain(|(known, _)| *known != id);
+        if open.len() >= MAX_OPEN_NOTIFICATIONS {
+            open.pop_front();
+        }
+        open.push_back((id, actions.to_vec()));
+    }
+
+    fn closed(&self, id: u32) {
+        self.open
+            .lock_unpoisoned()
+            .retain(|(known, _)| *known != id);
+    }
+
+    /// The button `key` of notification `id` was clicked; a resident notification stays open,
+    /// so the same button can be clicked again.
+    fn invoked(&self, id: u32, key: &str) {
+        let action = self
+            .open
+            .lock_unpoisoned()
+            .iter()
+            .find(|(known, _)| *known == id)
+            .and_then(|(_, actions)| actions.iter().find(|a| a.key() == key).cloned());
+        if let Some(action) = action
+            && let Some(tx) = self.actions.lock_unpoisoned().as_ref()
+        {
+            let _ = tx.send(action.tray_action());
+        }
+    }
+
+    fn stop(&self) {
+        self.listening.stop();
+        self.actions.lock_unpoisoned().take();
+        self.open.lock_unpoisoned().clear();
+    }
+}
+
+fn router_slot() -> &'static Mutex<Option<Arc<ActionRouter>>> {
+    static ROUTER: OnceLock<Mutex<Option<Arc<ActionRouter>>>> = OnceLock::new();
+    ROUTER.get_or_init(|| Mutex::new(None))
+}
+
+fn current_router() -> Option<Arc<ActionRouter>> {
+    router_slot().lock_unpoisoned().clone()
+}
+
+/// Routes clicks on notification buttons to `actions` from now on; without a session bus the
+/// notifications have no buttons.
+pub fn install_action_router(actions: mpsc::Sender<TrayAction>) {
+    let subscribed = block_on(async {
+        let conn = Connection::session().await?;
+        let messages = notification_signals(&conn).await?;
+        Ok::<_, zbus::Error>((conn, messages))
+    });
+    let (conn, messages) = match subscribed {
+        Ok(subscribed) => subscribed,
+        Err(err) => {
+            eprintln!("kestic-daemon: notification buttons unavailable: {err}");
+            return;
+        }
+    };
+    let router = Arc::new(ActionRouter {
+        conn,
+        open: Mutex::new(VecDeque::new()),
+        actions: Mutex::new(Some(actions)),
+        listening: StopSignal::default(),
+    });
+    let listener = Arc::clone(&router);
+    thread::spawn(move || block_on(listen_for_clicks(&listener, messages)));
+    if let Some(old) = router_slot().lock_unpoisoned().replace(router) {
+        old.stop();
+    }
+}
+
+/// Stops routing clicks: the daemon's event loop is gone.
+pub fn uninstall_action_router() {
+    if let Some(old) = router_slot().lock_unpoisoned().take() {
+        old.stop();
+    }
+}
+
+async fn notification_signals(conn: &Connection) -> zbus::Result<MessageStream> {
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface(NOTIFICATIONS_NAME)
+        .path(NOTIFICATIONS_PATH)
+        .build()?;
+    MessageStream::for_match_rule(rule, conn, NonZeroUsize::new(MAX_OPEN_NOTIFICATIONS)).await
+}
+
+async fn listen_for_clicks(router: &ActionRouter, mut messages: MessageStream) {
+    while let Some(Some(msg)) = router.listening.until_stopped(messages.next()).await {
+        let Ok(msg) = msg else { continue };
+        // Only the notification server may report clicks; anyone on the bus can send a signal
+        // that looks like one.
+        if !sent_by_notification_server(&router.conn, &msg).await {
+            continue;
+        }
+        let header = msg.header();
+        match header.member().map(|m| m.as_str()) {
+            Some("ActionInvoked") => {
+                if let Ok((id, key)) = msg.body().deserialize::<(u32, String)>() {
+                    router.invoked(id, &key);
+                }
+            }
+            Some("NotificationClosed") => {
+                if let Ok((id, _reason)) = msg.body().deserialize::<(u32, u32)>() {
+                    router.closed(id);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+async fn sent_by_notification_server(conn: &Connection, msg: &zbus::Message) -> bool {
+    let header = msg.header();
+    let Some(sender) = header.sender() else {
+        return false;
+    };
+    let Ok(proxy) = DBusProxy::new(conn).await else {
+        return false;
+    };
+    let Ok(name) = BusName::try_from(NOTIFICATIONS_NAME) else {
+        return false;
+    };
+    proxy
+        .get_name_owner(name)
+        .await
+        .is_ok_and(|owner| owner.as_str() == sender.as_str())
+}
+
+async fn session_connection() -> zbus::Result<Connection> {
+    match current_router() {
+        Some(router) => Ok(router.conn.clone()),
+        None => Connection::session().await,
+    }
+}
+
+async fn notification_service_available(conn: &Connection) -> bool {
+    let Ok(proxy) = DBusProxy::new(conn).await else {
+        return false;
+    };
+    let Ok(bus_name) = BusName::try_from(NOTIFICATIONS_NAME) else {
+        return false;
+    };
+    if proxy.name_has_owner(bus_name).await.unwrap_or(false) {
+        return true;
+    }
+    proxy
+        .list_activatable_names()
+        .await
+        .is_ok_and(|names| names.iter().any(|n| n.as_str() == NOTIFICATIONS_NAME))
 }
 
 /// Checks whether desktop notifications for `event` are enabled in [`NotificationSettings`].
@@ -105,34 +364,80 @@ pub fn is_event_enabled(
     }
 }
 
-/// Sends a notification only when enabled in [`NotificationSettings`].
+/// Sends a notification with the buttons `actions` only when enabled in
+/// [`NotificationSettings`].
 pub fn send_configured_notification(
     settings: &kestic_core::model::NotificationSettings,
     event: KesticEvent,
     summary: &str,
     body: &str,
-) -> notify_rust::error::Result<u32> {
+    actions: &[NotificationAction],
+) -> zbus::Result<u32> {
     if !is_event_enabled(settings, event) {
         return Ok(0);
     }
-    send_event_notification(event, summary, body)
+    send_notification(event, summary, body, actions)
 }
 
-/// Sends a notification via `org.freedesktop.Notifications` using `notify-rust`
-/// with `desktop-entry`, `x-kde-eventId`, `Urgency::Normal` and the event's [`Lifetime`].
-pub fn send_event_notification(
+/// Sends a notification without buttons; see [`send_notification`].
+pub fn send_event_notification(event: KesticEvent, summary: &str, body: &str) -> zbus::Result<u32> {
+    send_notification(event, summary, body, &[])
+}
+
+/// Sends a notification via `org.freedesktop.Notifications` with `desktop-entry`,
+/// `x-kde-eventId`, `Urgency::Normal`, the event's [`Lifetime`] and the buttons `actions`; returns
+/// its id, 0 without a notification server.
+pub fn send_notification(
     event: KesticEvent,
     summary: &str,
     body: &str,
-) -> notify_rust::error::Result<u32> {
-    if !notification_service_available() {
+    actions: &[NotificationAction],
+) -> zbus::Result<u32> {
+    let n = event_notification(event, summary, body, actions);
+    let mut hints: HashMap<&str, Variant<'_>> = n.hints.iter().map(Into::into).collect();
+    hints.insert("x-kde-eventId", Variant::from(event.as_str()));
+    let reply = block_on(async {
+        let conn = session_connection().await?;
+        if !notification_service_available(&conn).await {
+            return Ok(None);
+        }
+        conn.call_method(
+            Some(NOTIFICATIONS_NAME),
+            NOTIFICATIONS_PATH,
+            Some(NOTIFICATIONS_NAME),
+            "Notify",
+            &(
+                &n.appname,
+                0u32,
+                &n.icon,
+                &n.summary,
+                &n.body,
+                &n.actions,
+                hints,
+                i32::from(n.timeout),
+            ),
+        )
+        .await
+        .map(Some)
+    })?;
+    let Some(reply) = reply else {
         return Ok(0);
+    };
+    let id: u32 = reply.body().deserialize()?;
+    if !actions.is_empty()
+        && let Some(router) = current_router()
+    {
+        router.remember(id, actions);
     }
-    let handle = event_notification(event, summary, body).show()?;
-    Ok(handle.id())
+    Ok(id)
 }
 
-fn event_notification(event: KesticEvent, summary: &str, body: &str) -> Notification {
+fn event_notification(
+    event: KesticEvent,
+    summary: &str,
+    body: &str,
+    actions: &[NotificationAction],
+) -> Notification {
     let mut notification = Notification::new();
     notification
         .appname("Kestic")
@@ -151,6 +456,9 @@ fn event_notification(event: KesticEvent, summary: &str, body: &str) -> Notifica
             .timeout(Timeout::Never),
         Lifetime::Transient => notification.timeout(Timeout::Default),
     };
+    for action in actions {
+        notification.action(action.key(), &action.label());
+    }
     notification
 }
 
@@ -167,7 +475,7 @@ mod tests {
     #[test]
     fn ac_m6_25_2_maintenance_and_restore_errors_stay_finished_restore_expires() {
         for event in [KesticEvent::MaintenanceFailed, KesticEvent::RestoreFailed] {
-            let n = event_notification(event, "s", "b");
+            let n = event_notification(event, "s", "b", &[]);
             assert!(
                 n.hints.contains(&Hint::Urgency(Urgency::Normal)),
                 "(a) {event:?}: urgency Normal"
@@ -175,7 +483,7 @@ mod tests {
             assert!(is_resident(&n), "(b) {event:?}: resident");
             assert_eq!(n.timeout, Timeout::Never, "(b) {event:?}: no expiry");
         }
-        let finished = event_notification(KesticEvent::RestoreFinished, "s", "b");
+        let finished = event_notification(KesticEvent::RestoreFinished, "s", "b", &[]);
         assert!(
             !is_resident(&finished),
             "(c) finished restore: not resident"
@@ -211,5 +519,120 @@ mod tests {
     #[test]
     fn restore_failed_uses_the_restore_finished_event() {
         assert_eq!(KesticEvent::RestoreFailed.as_str(), "RestoreFinished");
+    }
+
+    /// AC-M6-25-3 (a) at most two buttons on every notification; (c) the second one is the action
+    /// from the error table when the run offers one, else «Retry» (failed backup, overdue);
+    /// failed maintenance offers «Details» only, a warning «Details» plus its action.
+    #[test]
+    fn ac_m6_25_3_a_c_buttons_per_event() {
+        let fix = RecoveryAction::UpdateStoredPassword;
+        let cases = [
+            (
+                "failed backup with an action",
+                failed_backup_actions("r1", "b1", Some(fix)),
+                vec![
+                    NotificationAction::ShowRun("r1".into()),
+                    NotificationAction::FixRun {
+                        run_id: "r1".into(),
+                        action: fix,
+                    },
+                ],
+            ),
+            (
+                "failed backup without an action",
+                failed_backup_actions("r1", "b1", None),
+                vec![
+                    NotificationAction::ShowRun("r1".into()),
+                    NotificationAction::RetryBackup("b1".into()),
+                ],
+            ),
+            (
+                "overdue backup",
+                overdue_actions("b1"),
+                vec![
+                    NotificationAction::ShowBackup("b1".into()),
+                    NotificationAction::RetryBackup("b1".into()),
+                ],
+            ),
+            (
+                "failed maintenance",
+                maintenance_actions("r2"),
+                vec![NotificationAction::ShowRun("r2".into())],
+            ),
+            (
+                "warning with an action",
+                warning_actions("r3", Some(RecoveryAction::AddToExcludes)),
+                vec![
+                    NotificationAction::ShowRun("r3".into()),
+                    NotificationAction::FixRun {
+                        run_id: "r3".into(),
+                        action: RecoveryAction::AddToExcludes,
+                    },
+                ],
+            ),
+            (
+                "warning without an action",
+                warning_actions("r3", None),
+                vec![NotificationAction::ShowRun("r3".into())],
+            ),
+        ];
+        for (what, actions, expected) in cases {
+            assert!(actions.len() <= 2, "(a) {what}: at most two: {actions:?}");
+            assert_eq!(actions, expected, "(c) {what}");
+        }
+    }
+
+    /// AC-M6-25-3 (b) «Details» opens the run detail (error) or the backup detail (overdue);
+    /// (c) «Retry» starts the backup, the action from the error table opens the run detail that
+    /// carries it out.
+    #[test]
+    fn ac_m6_25_3_b_c_buttons_lead_to_daemon_actions() {
+        assert_eq!(
+            NotificationAction::ShowRun("r1".into()).tray_action(),
+            TrayAction::OpenRun {
+                run_id: "r1".into(),
+                fix: false
+            },
+            "(b) run detail"
+        );
+        assert_eq!(
+            NotificationAction::ShowBackup("b1".into()).tray_action(),
+            TrayAction::OpenBackup("b1".into()),
+            "(b) backup detail"
+        );
+        assert_eq!(
+            NotificationAction::RetryBackup("b1".into()).tray_action(),
+            TrayAction::StartBackup("b1".into()),
+            "(c) retry starts the backup"
+        );
+        assert_eq!(
+            NotificationAction::FixRun {
+                run_id: "r1".into(),
+                action: RecoveryAction::UpdateStoredPassword
+            }
+            .tray_action(),
+            TrayAction::OpenRun {
+                run_id: "r1".into(),
+                fix: true
+            },
+            "(c) the action from the error table"
+        );
+    }
+
+    /// AC-M6-25-3: the buttons go on the wire as key and label pairs.
+    #[test]
+    fn ac_m6_25_3_buttons_are_sent_as_key_and_label() {
+        let n = event_notification(
+            KesticEvent::BackupFailed,
+            "s",
+            "b",
+            &failed_backup_actions("r1", "b1", None),
+        );
+        assert_eq!(
+            n.actions,
+            vec!["details", "Details", "retry", "Retry"],
+            "keys and labels alternate"
+        );
     }
 }
