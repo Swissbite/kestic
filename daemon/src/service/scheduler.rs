@@ -124,10 +124,16 @@ impl DaemonCore {
         &mut self,
         default_overdue_threshold: u32,
         notifications_json: &str,
+        manual_only_hint_days: u32,
     ) -> Result<(), KesticServiceErr> {
         if default_overdue_threshold == 0 {
             return Err(KesticServiceErr::InvalidInput(
                 "default_overdue_threshold must be >= 1".to_string(),
+            ));
+        }
+        if manual_only_hint_days == 0 {
+            return Err(KesticServiceErr::InvalidInput(
+                "manual_only_hint_days must be >= 1".to_string(),
             ));
         }
         let notifications: NotificationSettings = serde_json::from_str(notifications_json)
@@ -136,6 +142,7 @@ impl DaemonCore {
             })?;
         let mut next = self.config.clone();
         next.default_overdue_threshold = default_overdue_threshold;
+        next.manual_only_hint_days = manual_only_hint_days;
         next.notifications = notifications;
         next.validate()
             .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;

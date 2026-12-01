@@ -192,6 +192,7 @@ fn m3_start_all_queues_same_destination_and_notifies_when_warning_disabled() {
             client
                 .update_settings(
                     2,
+                    7,
                     &NotificationSettings {
                         on_warning: false,
                         ..Default::default()

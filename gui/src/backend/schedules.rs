@@ -137,23 +137,25 @@ impl qobject::KesticApp {
     pub fn update_settings(
         self: Pin<&mut Self>,
         default_overdue_threshold: i32,
+        manual_only_hint_days: i32,
         on_error: bool,
         on_warning: bool,
         on_overdue: bool,
         on_maintenance_failed: bool,
-        on_restic_update: bool,
     ) -> i32 {
         let threshold = u32::try_from(default_overdue_threshold).unwrap_or(0).max(1);
+        let hint_days = u32::try_from(manual_only_hint_days).unwrap_or(0).max(1);
         let notifications = NotificationSettings {
             on_error,
             on_warning,
             on_overdue,
             on_maintenance_failed,
-            on_restic_update,
+            // No control in the settings changes it, so it keeps its stored value.
+            on_restic_update: *self.notif_on_restic_update(),
         };
         self.request_daemon(
             Lane::settings(),
-            move |client| client.update_settings(threshold, &notifications),
+            move |client| client.update_settings(threshold, hint_days, &notifications),
             |app, result| {
                 (
                     app.finish_daemon_action(result, Finish::Plain).is_some(),

@@ -144,7 +144,9 @@ void run_keys_scene(QQuickWindow* window, QObject* backend, const QString& scene
     const std::shared_ptr<QStringList>& warnings, const QString& out_path, const QString& lang);
 
 // AC-M6-39-1 to -4: the scenes `m6-header-wide`, `m6-header-empty`, `m6-header-narrow`,
-// `m6-header-backup-now` and `m6-header-browse` of the page actions (in smoke_m6_header.cpp).
+// `m6-header-backup-now` and `m6-header-browse` of the page actions; AC-M6-43-1 to -5: the scenes
+// `m6-overview-last-safe`, `m6-overview-manual-hint`, `m6-overview-reasons` and
+// `m6-overview-start-all` of the Overview (in smoke_m6_header.cpp).
 void run_header_scene(QQuickWindow* window, QObject* backend, const QString& scene,
     const std::shared_ptr<QStringList>& warnings, const QString& out_path, const QString& lang);
 

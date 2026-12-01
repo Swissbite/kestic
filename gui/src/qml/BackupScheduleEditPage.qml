@@ -379,7 +379,7 @@ EditorPage {
                     text: page.startDate !== "" ? page.startDate : i18n("Choose date…")
                     Accessible.name: i18n("Start date: %1", text)
                     Accessible.description: page.startDateInvalid ? page.validationError : i18n("Choose start date")
-                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.visible: hovered || visualFocus
                     Controls.ToolTip.text: i18n("Choose start date")
 
                     Rectangle {

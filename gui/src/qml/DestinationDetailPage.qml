@@ -20,6 +20,7 @@ Kirigami.ScrollablePage {
     // The page opens with the focus on «Check Connection», which reads out the status.
     readonly property var defaultFocusAction: destCheckConnectionAction
     readonly property string focusDescription: currentData ? currentData.statusText : ""
+    readonly property string removeBlockedText: Texts.label("remove_backups_first")
 
     function refreshFromModel() {
         currentData = rootWindow.findDestinationData(destinationId);
@@ -80,7 +81,7 @@ Kirigami.ScrollablePage {
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null && currentData.backupCount === 0 && appBackend.blocking_kind !== "daemon_unreachable"
             tooltip: currentData && currentData.backupCount > 0
-                ? Texts.label("remove_backups_first")
+                ? page.removeBlockedText
                 : i18n("Remove destination from Kestic")
             onTriggered: if (currentData) rootWindow.openRemoveDestinationDialog(destinationId, currentData.name)
         }
@@ -177,6 +178,16 @@ Kirigami.ScrollablePage {
             Controls.Label {
                 Kirigami.FormData.label: i18n("Backups:")
                 text: currentData ? i18np("%1 configured backup", "%1 configured backups", currentData.backupCount) : ""
+            }
+            // Why «Remove Destination…» in the ⋮ menu is disabled.
+            Controls.Label {
+                objectName: "destRemoveReasonLabel"
+                visible: currentData !== null && currentData.backupCount > 0
+                text: page.removeBlockedText
+                opacity: 0.75
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
             }
         }
 

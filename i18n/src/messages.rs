@@ -444,6 +444,42 @@ impl SkipReason {
         };
         UiText::Message(Message::new(msgid))
     }
+
+    /// The action that lets a backup skipped by «Back Up All Now» run again; for `error`,
+    /// `error_kind` picks it.
+    pub fn fix_message(self, error_kind: Option<ErrorKind>) -> Message {
+        let cause = match self {
+            Self::SourceUnavailable => Some(ErrorKind::SourceUnavailable),
+            Self::DestinationUnreachable => Some(ErrorKind::DestinationUnreachable),
+            Self::ConditionNotMet => {
+                return Message::new(i18n_noop("start it with ‘Back Up Now’ on its card"));
+            }
+            Self::PermanentError | Self::Error => error_kind,
+        };
+        let msgid = match cause {
+            Some(ErrorKind::SourceUnavailable) => i18n_noop("connect the source"),
+            Some(ErrorKind::DestinationUnreachable) => {
+                i18n_noop("connect the destination or check the network")
+            }
+            Some(ErrorKind::WrongPassword) => {
+                i18n_noop("choose ‘Update Saved Password…’ on its card")
+            }
+            Some(ErrorKind::SecretStoreLocked) => i18n_noop("choose ‘Unlock…’"),
+            Some(ErrorKind::ResticUnavailable) => i18n_noop("choose ‘Configure restic Source…’"),
+            Some(ErrorKind::Locked) => i18n_noop("choose ‘Unlock…’ on the destination"),
+            Some(ErrorKind::RepoMissing) => {
+                i18n_noop("check the path with ‘Edit Connection…’ on the destination")
+            }
+            Some(ErrorKind::AuthFailed) => {
+                i18n_noop("check the login with ‘Edit Connection…’ on the destination")
+            }
+            Some(ErrorKind::HostKeyUnknown | ErrorKind::HostKeyChanged) => i18n_noop(
+                "test the connection with ‘Edit Connection…’ on the destination and trust the server",
+            ),
+            _ => i18n_noop("open the backup and look at its last run"),
+        };
+        Message::new(msgid)
+    }
 }
 
 /// Parameters of the restic status texts (from `ResticStatusDto` and the minimum version).

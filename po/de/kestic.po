@@ -5098,3 +5098,85 @@ msgstr "Zuletzt erfolgreich: %1"
 
 msgid "Never backed up successfully"
 msgstr "Noch nie erfolgreich gesichert"
+
+#: gui/src/status_texts.rs:154
+msgid "Not backed up for %1 day"
+msgid_plural "Not backed up for %1 days"
+msgstr[0] "Seit %1 Tag nicht gesichert"
+msgstr[1] "Seit %1 Tagen nicht gesichert"
+
+#: gui/src/overall_text.rs:47
+msgid "All data backed up · last %1"
+msgstr "Alle Daten gesichert · zuletzt %1"
+
+#: gui/src/time_texts.rs:57
+msgid "today %1"
+msgstr "heute %1"
+
+#: gui/src/time_texts.rs:60
+msgid "yesterday %1"
+msgstr "gestern %1"
+
+#: gui/src/qml/SettingsDialog.qml:344
+msgid "Manual only: hint after days:"
+msgstr "Nur manuell: Hinweis nach Tagen:"
+
+#: gui/src/qml/SettingsDialog.qml:348
+msgid "Manual only: hint after days"
+msgstr "Nur manuell: Hinweis nach Tagen"
+
+#: gui/src/qml/SettingsDialog.qml:353
+msgid ""
+"A backup that only runs manually gets a hint on its card after this many days "
+"without a backup. It never counts as overdue."
+msgstr ""
+"Ein Backup, das nur manuell läuft, erhält nach so vielen Tagen ohne Sicherung "
+"einen Hinweis auf seiner Karte. Es gilt nie als überfällig."
+
+#: i18n/src/messages.rs:455
+msgid "start it with ‘Back Up Now’ on its card"
+msgstr "auf der Karte mit «Jetzt sichern» starten"
+
+#: i18n/src/messages.rs:460
+msgid "connect the source"
+msgstr "Quelle anschliessen"
+
+#: i18n/src/messages.rs:462
+msgid "connect the destination or check the network"
+msgstr "Ziel anschliessen oder Netzwerk prüfen"
+
+#: i18n/src/messages.rs:465
+msgid "choose ‘Update Saved Password…’ on its card"
+msgstr "auf der Karte «Gespeichertes Passwort aktualisieren…» wählen"
+
+#: i18n/src/messages.rs:467
+msgid "choose ‘Unlock…’"
+msgstr "«Entsperren…» wählen"
+
+#: i18n/src/messages.rs:468
+msgid "choose ‘Configure restic Source…’"
+msgstr "«restic-Quelle konfigurieren…» wählen"
+
+#: i18n/src/messages.rs:469
+msgid "choose ‘Unlock…’ on the destination"
+msgstr "beim Ziel «Entsperren…» wählen"
+
+#: i18n/src/messages.rs:470
+msgid "open the backup and look at its last run"
+msgstr "Backup öffnen und letzten Lauf ansehen"
+
+#: i18n/src/messages.rs
+msgid "check the path with ‘Edit Connection…’ on the destination"
+msgstr "beim Ziel mit «Verbindung bearbeiten…» den Pfad prüfen"
+
+#: i18n/src/messages.rs
+msgid "check the login with ‘Edit Connection…’ on the destination"
+msgstr "beim Ziel mit «Verbindung bearbeiten…» die Anmeldung prüfen"
+
+#: i18n/src/messages.rs
+msgid ""
+"test the connection with ‘Edit Connection…’ on the destination and trust the "
+"server"
+msgstr ""
+"beim Ziel mit «Verbindung bearbeiten…» die Verbindung testen und dem Server "
+"vertrauen"

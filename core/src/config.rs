@@ -3,6 +3,7 @@
 
 //! TOML configuration persistence with `config_version` checks.
 
+use crate::manual_hint::DEFAULT_MANUAL_ONLY_HINT_DAYS;
 use crate::model::{
     Backup, BackupId, DEFAULT_OVERDUE_THRESHOLD, Destination, DestinationId, DestinationKind,
     KeepCount, ModelError, NotificationSettings, ResticProvider, RetentionPolicy, RunId,
@@ -30,6 +31,10 @@ fn default_restic_release_check() -> bool {
 
 fn default_overdue_threshold() -> u32 {
     DEFAULT_OVERDUE_THRESHOLD
+}
+
+fn default_manual_only_hint_days() -> u32 {
+    DEFAULT_MANUAL_ONLY_HINT_DAYS
 }
 
 /// Errors occurring while locating, loading, validating, or saving `config.toml`.
@@ -87,6 +92,10 @@ pub struct AppConfig {
     pub expert_mode: bool,
     #[serde(default = "default_overdue_threshold")]
     pub default_overdue_threshold: u32,
+    /// Days after the last success of a manual-only backup before its card says it has not
+    /// been backed up for that long.
+    #[serde(default = "default_manual_only_hint_days")]
+    pub manual_only_hint_days: u32,
     #[serde(default)]
     pub notifications: NotificationSettings,
     #[serde(default)]
@@ -103,6 +112,7 @@ impl Default for AppConfig {
             restic_release_check: true,
             expert_mode: false,
             default_overdue_threshold: DEFAULT_OVERDUE_THRESHOLD,
+            manual_only_hint_days: DEFAULT_MANUAL_ONLY_HINT_DAYS,
             notifications: NotificationSettings::default(),
             destinations: Vec::new(),
             backups: Vec::new(),
@@ -127,6 +137,11 @@ impl AppConfig {
         if self.default_overdue_threshold == 0 {
             return Err(ConfigError::Validation(
                 "default_overdue_threshold must be >= 1".to_string(),
+            ));
+        }
+        if self.manual_only_hint_days == 0 {
+            return Err(ConfigError::Validation(
+                "manual_only_hint_days must be >= 1".to_string(),
             ));
         }
 

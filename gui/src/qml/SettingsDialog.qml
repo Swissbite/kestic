@@ -58,11 +58,11 @@ Kirigami.ApplicationWindow {
     function saveSettingsFromUi() {
         appBackend.updateSettings(
             defaultOverdueSpinBox.value,
+            manualOnlyHintSpinBox.value,
             notifErrorSwitch.checked,
             notifWarningSwitch.checked,
             notifOverdueSwitch.checked,
-            notifMaintenanceSwitch.checked,
-            appBackend.notif_on_restic_update
+            notifMaintenanceSwitch.checked
         );
     }
 
@@ -329,6 +329,27 @@ Kirigami.ApplicationWindow {
 
             Controls.Label {
                 text: i18n("A scheduled backup counts as overdue when this many scheduled runs in a row did not happen.")
+                opacity: 0.75
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
+            }
+
+            Controls.SpinBox {
+                id: manualOnlyHintSpinBox
+                objectName: "manualOnlyHintSpinBox"
+                topPadding: 0
+                bottomPadding: 0
+                Kirigami.FormData.label: i18n("Manual only: hint after days:")
+                from: 1
+                to: 365
+                value: appBackend.manual_only_hint_days
+                Accessible.name: i18n("Manual only: hint after days")
+                onValueModified: settingsWindow.saveSettingsFromUi()
+            }
+
+            Controls.Label {
+                text: i18n("A backup that only runs manually gets a hint on its card after this many days without a backup. It never counts as overdue.")
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true

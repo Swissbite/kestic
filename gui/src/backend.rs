@@ -90,6 +90,7 @@ pub mod qobject {
         #[qproperty(bool, global_paused)]
         #[qproperty(QString, global_paused_line)]
         #[qproperty(i32, default_overdue_threshold)]
+        #[qproperty(i32, manual_only_hint_days)]
         #[qproperty(bool, notif_on_error)]
         #[qproperty(bool, notif_on_warning)]
         #[qproperty(bool, notif_on_overdue)]
@@ -588,11 +589,11 @@ pub mod qobject {
         fn update_settings(
             self: Pin<&mut KesticApp>,
             default_overdue_threshold: i32,
+            manual_only_hint_days: i32,
             on_error: bool,
             on_warning: bool,
             on_overdue: bool,
             on_maintenance_failed: bool,
-            on_restic_update: bool,
         ) -> i32;
 
         #[qinvokable]
@@ -855,6 +856,7 @@ pub struct KesticAppRust {
     global_paused: bool,
     global_paused_line: QString,
     default_overdue_threshold: i32,
+    manual_only_hint_days: i32,
     notif_on_error: bool,
     notif_on_warning: bool,
     notif_on_overdue: bool,

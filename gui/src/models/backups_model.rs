@@ -65,7 +65,7 @@ model_row!(BackupRow {
     paused_line: String => "pausedLine",
     pending_primary_code: String => "pendingPrimaryCode",
     pending_primary_reason: String => "pendingPrimaryReason",
-    pending_reasons_tooltip: String => "pendingReasonsTooltip",
+    pending_reasons_text: String => "pendingReasonsText",
     overdue_threshold: i32 => "overdueThreshold",
 });
 
@@ -120,9 +120,10 @@ fn build_backup_row(
     b: &BackupSummaryDto,
     active_progress: Option<&ActiveRunProgressDto>,
     now: OffsetDateTime,
+    manual_only_hint_days: u32,
 ) -> BackupRow {
     let (status_text, status_icon, status_color_kind) =
-        format_backup_status(b, active_progress, now);
+        format_backup_status(b, active_progress, now, manual_only_hint_days);
     let active_percent = active_progress.map_or(0.0, |p| p.percent_done.clamp(0.0, 100.0));
     let active_progress_text = format_active_progress_text(active_progress);
     let last_run_summary = format_last_run_summary(b.last_run.as_ref());
@@ -201,7 +202,7 @@ fn build_backup_row(
         pending_primary_reason: b
             .pending_primary_code
             .map_or_default(|code| pending_reason_line(code, b.pending_retry_at_unix, now)),
-        pending_reasons_tooltip: b
+        pending_reasons_text: b
             .pending_reason_codes
             .iter()
             .map(|code| pending_reason_line(*code, b.pending_retry_at_unix, now))
@@ -229,7 +230,7 @@ impl BackupsModelRust {
                     .active_run
                     .as_ref()
                     .and_then(|r| guard.active_progress.get(r.id.as_str()));
-                build_backup_row(b, active_progress, now)
+                build_backup_row(b, active_progress, now, state.config.manual_only_hint_days)
             })
             .collect()
     }

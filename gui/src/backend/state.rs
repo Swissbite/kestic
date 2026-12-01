@@ -23,6 +23,7 @@ use crate::summary_texts::format_pause_line;
 use crate::time_texts::daemon_now;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
+use kestic_core::manual_hint::DEFAULT_MANUAL_ONLY_HINT_DAYS;
 use kestic_core::model::ResticProvider;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::BlockedReason;
@@ -209,6 +210,8 @@ impl qobject::KesticApp {
         self.as_mut().set_global_paused(false);
         self.as_mut().set_global_paused_line(QString::from(""));
         self.as_mut().set_default_overdue_threshold(2);
+        self.as_mut()
+            .set_manual_only_hint_days(hint_days_for_qml(DEFAULT_MANUAL_ONLY_HINT_DAYS));
         self.as_mut().set_notif_on_error(true);
         self.as_mut().set_notif_on_warning(true);
         self.as_mut().set_notif_on_overdue(true);
@@ -352,6 +355,8 @@ impl qobject::KesticApp {
             i32::try_from(state.config.default_overdue_threshold).unwrap_or(2),
         );
         self.as_mut()
+            .set_manual_only_hint_days(hint_days_for_qml(state.config.manual_only_hint_days));
+        self.as_mut()
             .set_notif_on_error(state.config.notifications.on_error);
         self.as_mut()
             .set_notif_on_warning(state.config.notifications.on_warning);
@@ -421,4 +426,9 @@ fn running_backup(state: Option<&kestic_daemon::dbus_api::DaemonStateDto>) -> (b
         active.is_some(),
         active.map_or_default(|a| a.backup_name.clone()),
     )
+}
+
+/// The hint threshold as the `int` QML shows in the spin box.
+fn hint_days_for_qml(days: u32) -> i32 {
+    i32::try_from(days).unwrap_or(i32::MAX)
 }

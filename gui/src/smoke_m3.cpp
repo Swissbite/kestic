@@ -65,8 +65,10 @@ int scenario_status_rows(const Ctx& c) {
     CHECK(3022, has_visible_text(content, overdue_status), "overdue status not rendered on its card");
 
     // «Back Up All Now»: hint BEFORE the click that not all backups can be backed up now.
-    QQuickItem* hint = lookup(w, "backUpAllHintLabel");
-    CHECK2(3030, hint, hint->isVisible(), "backUpAllHintLabel must be visible");
+    // The hint stands in the header bar by the button, or in the footer of a narrow window.
+    const char* hint_name = w->property("narrowMode").toBool() ? "backUpAllHintLabelNarrow" : "backUpAllHintLabel";
+    QQuickItem* hint = lookup(w, hint_name);
+    CHECK2(3030, hint, hint->isVisible(), "the hint by «Back Up All Now» must be visible");
     CHECK_EQ(
         3031,
         hint->property("text").toString(),
@@ -161,9 +163,9 @@ int scenario_start_all(const Ctx& c) {
     CHECK2(3142, skipped, wait_until([&] { return skipped->isVisible(); }, 1000), "startAllSkippedBanner must be visible");
     const QString msg = skipped->property("text").toString();
     CHECK_STARTS(3143, msg, loc(c.lang, "2 backups skipped: ", "2 Backups übersprungen: "), "message must count 2 skipped backups");
-    CHECK(3144, msg.contains(QStringLiteral("Offline Media (") + loc(c.lang, "Source unavailable", "Quelle nicht verfügbar") + QLatin1Char(')')),
+    CHECK(3144, msg.contains(QStringLiteral("Offline Media (") + loc(c.lang, "Source unavailable", "Quelle nicht verfügbar") + QStringLiteral("; ")),
         "message must name Offline Media with reason");
-    CHECK(3145, msg.contains(QStringLiteral("Locked Docs (") + loc(c.lang, "Permanent error, needs fixing", "Dauerhafter Fehler, muss behoben werden") + QLatin1Char(')')),
+    CHECK(3145, msg.contains(QStringLiteral("Locked Docs (") + loc(c.lang, "Permanent error, needs fixing", "Dauerhafter Fehler, muss behoben werden") + QStringLiteral("; ")),
         "message must name Locked Docs with reason");
     return shot(w, c.out_path, 3146);
 }
@@ -221,7 +223,7 @@ int scenario_exit12_and_override(const Ctx& c) {
     QAbstractItemModel* bm = model_named(w, "backupsModel");
     const QString code_text = role_value(bm, 1, "pendingPrimaryCode").toString();
     CHECK_EQ(3220, code_text, QStringLiteral("on_battery"), "pending code of battery backup");
-    CHECK(3221, !role_value(bm, 1, "pendingReasonsTooltip").toString().isEmpty(), "pending reasons tooltip must not be empty");
+    CHECK(3221, !role_value(bm, 1, "pendingReasonsText").toString().isEmpty(), "pending reasons tooltip must not be empty");
     QQuickItem* run_btn = action_button(w, QStringLiteral("detailBackupNowAction"));
     CHECK3(3222, run_btn, run_btn->isVisible(), run_btn->isEnabled(), "Back Up Now must be enabled to allow override");
     CHECK(3223, click_ui_item(w, run_btn, "Back Up Now (on battery)"), "failed to click Back Up Now");

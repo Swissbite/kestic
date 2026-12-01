@@ -11,12 +11,12 @@ Teil von [index.md](index.md) (§7). Verbindlichkeit, Referenz-Datensatz (§0.2)
 ![overview running dark](assets/kestic-overview-running-dark.png)
 
 Aufbau:
-- Kopfzeile der Spalte: kein Titel; Aktion `[▶ Alle jetzt sichern]` (`☰` steht auf allen Seiten an derselben Stelle, [struktur.md](struktur.md) §4.1).
+- Kopfzeile der Spalte: kein Titel; Aktion `[▶ Alle jetzt sichern]`, links daneben, wenn nicht alle Backups starten können, der Grund «Nur 1 von 3 Backups können jetzt starten.» (im schmalen Layout in der unteren Leiste) (`☰` steht auf allen Seiten an derselben Stelle, [struktur.md](struktur.md) §4.1).
 - `InlineMessage` (Warning): «Für das Ziel ‹S3› gibt es kein Wiederherstellungs-Kit. Ohne Kit sind die Daten bei Verlust des Passworts nicht mehr lesbar.» `[Kit erzeugen…]` (im Datensatz deaktiviert, Zusatz «Zuerst gespeichertes Passwort aktualisieren», §8.2) `[Später]` `×`.
 - Überschrift (Heading 1): Status-Icon + Gesamtstatus «1 Backup fehlgeschlagen»; Untertitel «Persönlicher Ordner gesichert vor 2 Stunden · Fotos wartet».
 - Karten, eine pro Backup: Icon nach Quellentyp, Name, «Quelle → Ziel», Statuszeile (Icon + Text, §6.2), «Nächstes Backup: …», Hauptknopf, `⋮`. Im Datensatz:
   - Persönlicher Ordner · `~ → NAS` · Gesichert · vor 2 Stunden · Nächstes Backup: morgen 12:00 · `[▶ Jetzt sichern]`
-  - Fotos · `/media/fotos → USB-Disk` · Wartet: Quelle nicht verfügbar · Nächstes Backup: sobald eingesteckt · `[▶ Jetzt sichern]` deaktiviert (Grund steht in der Statuszeile, §7.2)
+  - Fotos · `/media/fotos → USB-Disk` · Wartet: Quelle nicht verfügbar · Nächstes Backup: sobald eingesteckt · `[▶ Jetzt sichern]` deaktiviert (Grund steht in der Statuszeile, §7.2). Hat ein Backup mehrere Gründe zu warten, steht jeder als eigene Textzeile unter der Statuszeile, nicht im Tooltip; ist «Jetzt sichern» deaktiviert und nennt keine Zeile den Grund, steht er als Textzeile darunter
   - Projekte · `~/Projekte → S3` · Fehlgeschlagen: Passwort abgelehnt · Nächstes Backup: Mo 16.11. 20:00 · `[Gespeichertes Passwort aktualisieren…]`
 
 Regeln:
@@ -25,7 +25,7 @@ Regeln:
 - Solange restic Dateien sucht (Phase `scanning`, [restic-integration.md](../restic-integration.md) «Fortschritt beim Sichern»): Balken ohne festen Endpunkt (`indeterminate`) auf Karte und im Backup-Detail, darunter die durchgesehene Menge «247,6 GB · 142 032 Dateien bisher», keine Prozentzahl. Die Überschrift heisst «Persönlicher Ordner: sichert · Dateien werden durchgesehen», der Untertitel neben Fehlern «Läuft gerade: Persönlicher Ordner». Ist die Suche fertig, wechselt die Anzeige zu Prozent und bleibt dort; die Prozentzahl fällt nie. Ist ein Lauf vor dem Ende der Suche fertig, bleibt die Anzeige bis zum Ende ohne Prozentzahl.
 - **Keine Doppelmeldung:** Fehler und Überfälligkeit eines Backups stehen nur auf seiner Karte (Statuszeile + Handlungsknopf), die Überschrift fasst zusammen. `InlineMessage`s nur für Themen ohne Karte: Kit fehlt; nach MVP mit FR-51 auch restic-Update verfügbar (Information, `[Aktualisieren…]`, F20); blockierende Zustände in der Zustandsleiste (§6.1).
 - **Dauerhafter Fehler** (z. B. Exit 12, F2): Der Handlungsknopf aus FR-37 ersetzt «Jetzt sichern» auf Karte und im Detail («Gespeichertes Passwort aktualisieren…»); «Trotzdem jetzt sichern» bleibt im `⋮`-Menü.
-- **«Alle jetzt sichern»** startet alle Backups, die laufen können, und überspringt die anderen mit einer Meldung (`showPassiveNotification`, auch im Verlauf): «2 Backups übersprungen: Fotos (Quelle nicht verfügbar), Projekte (gespeichertes Passwort passt nicht)». Gleiches im Tray.
+- **«Alle jetzt sichern»** startet alle Backups, die laufen können, und überspringt die anderen mit einer Meldung (`showPassiveNotification`, auch im Verlauf): «2 Backups übersprungen: Fotos (Quelle nicht verfügbar; Quelle anschliessen), Projekte (gespeichertes Passwort passt nicht; auf der Karte «Gespeichertes Passwort aktualisieren…» wählen)», je Backup Grund und behebende Aktion; die Meldung steht auch als `InlineMessage` (Information) über der Überschrift, bis der Benutzer sie schliesst. Gleiches im Tray.
 - Kit-Hinweis: «Später» und «×» blenden ihn für 7 Tage aus, danach wieder; im Ziel-Detail bleibt er dauerhaft sichtbar.
 - Leer: Willkommensseite (§9.1).
 
