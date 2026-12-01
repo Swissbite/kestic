@@ -13,6 +13,7 @@
 #include <QJSValue>
 #include <QMetaObject>
 #include <QQuickItem>
+#include <utility>
 
 namespace kestic::smoke {
 
@@ -332,7 +333,7 @@ int preview_mounts_checks(QQuickWindow* w, const QString& lang, const QString& o
     collect_visual_descendants(page, items);
     int rows = 0;
     QStringList texts;
-    for (const QQuickItem* item : items) {
+    for (const QQuickItem* item : std::as_const(items)) {
         if (item->objectName() == QLatin1String("dryRunMountRow")) {
             ++rows;
         } else if (item->objectName() == QLatin1String("dryRunMountState")) {
