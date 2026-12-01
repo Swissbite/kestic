@@ -86,3 +86,36 @@ fn ac_m6_43_1_headline_names_oldest_last_success() {
         "a backup without a last success"
     );
 }
+
+fn failed(name: &str, kind: ErrorKind) -> BackupSummaryDto {
+    let mut b = summary(name, Some(NOW));
+    b.has_error = true;
+    b.error_kind = Some(kind);
+    b
+}
+
+/// AC-M6-43-3 (a): «Back Up All Now» starts a backup whose last run failed for a passing cause,
+/// so only a permanent error lowers the number of backups that can start.
+#[test]
+fn ac_m6_43_3_hint_counts_only_permanent_errors() {
+    let passing = [
+        summary("Docs", Some(NOW)),
+        failed("Photos", ErrorKind::Locked),
+        failed("Music", ErrorKind::DestinationUnreachable),
+    ];
+    assert_eq!(
+        back_up_all_hint_for(&passing),
+        "",
+        "a last run failed for a passing cause"
+    );
+    let permanent = [
+        summary("Docs", Some(NOW)),
+        failed("Photos", ErrorKind::Locked),
+        failed("Music", ErrorKind::WrongPassword),
+    ];
+    assert_eq!(
+        back_up_all_hint_for(&permanent),
+        "Only 2 of 3 backups can start now.",
+        "a last run failed with a wrong password"
+    );
+}

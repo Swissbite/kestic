@@ -536,7 +536,8 @@ int browse_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_p
 // The shown items named `name` in the window.
 QList<QQuickItem*> shown_named(QQuickWindow* w, const char* name) {
     QList<QQuickItem*> found;
-    for (QObject* o : objects_named(w, name)) {
+    const QList<QObject*> named = objects_named(w, name);
+    for (QObject* o : named) {
         auto* it = qobject_cast<QQuickItem*>(o);
         if (it && it->isVisible() && it->height() > 0.0) {
             found.append(it);
@@ -691,8 +692,9 @@ int reasons_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
     CHECK(4339, only_shown_text(w, "backupDetailMorePendingReasonsLabel").contains(unavailable, Qt::CaseInsensitive),
         qPrintable(QStringLiteral("(a) the detail of «Photos» shows «%1» as a line of text, it reads «%2»")
             .arg(unavailable, only_shown_text(w, "backupDetailMorePendingReasonsLabel"))));
-    CHECK(4345, shown_named(w, "backupDetailUnavailableReason").isEmpty(),
-        "the detail of «Photos» does not repeat the reason below its reasons to wait");
+    CHECK(4345, only_shown_text(w, "backupDetailUnavailableReason").contains(unavailable, Qt::CaseInsensitive),
+        qPrintable(QStringLiteral("(a) the disabled «Back Up Now» of «Photos» names «%1» as a line of text, it reads «%2»")
+            .arg(unavailable, only_shown_text(w, "backupDetailUnavailableReason"))));
     CHECK_RC(shot(w, step_shot(out_path, QStringLiteral("detail")), 4340));
 
     switch_tab(w, 2);

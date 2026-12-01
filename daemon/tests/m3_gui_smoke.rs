@@ -1039,8 +1039,8 @@ fn ac_m3_05_9_maintenance_run_detail_shows_steps_freed_space_and_check_result() 
 
 /// With one backup on one destination the list headers use the
 /// singular («1 Backup», «1 Destination» / «1 Ziel»), and the hint why the destination cannot
-/// be removed is the tooltip of the disabled «Remove Destination…» action, not a line in the page
-/// body. The C++ scenario checks each text in English and German.
+/// be removed is the tooltip of the disabled «Remove Destination…» action and, since AC-M6-43-4,
+/// also a line in the page body. The C++ scenario checks each text in English and German.
 #[test]
 fn finding2_3_singular_list_headers_and_remove_hint_only_on_the_action() {
     run_isolated_test(

@@ -10,7 +10,7 @@ use crate::time_texts::{daemon_now, format_day_time};
 use kestic_daemon::dbus_api::{
     BackupAvailabilityDto, BackupSummaryDto, DaemonStateDto, blocking_message,
 };
-use kestic_i18n::codes::PendingReasonCode;
+use kestic_i18n::codes::{ErrorKind, PendingReasonCode};
 use kestic_i18n::messages::{
     all_backed_up_message, maintenance_running_message, overall_headline as headline_message,
 };
@@ -55,14 +55,35 @@ pub fn overall_subtitle(state: &DaemonStateDto) -> String {
         .map_or_default(|m| tr(&m))
 }
 
+/// Whether the last run failed in a way only the user can fix; «Back Up All Now» skips such a
+/// backup but starts one whose last run failed for a passing cause.
+fn has_permanent_error(b: &BackupSummaryDto) -> bool {
+    b.has_error
+        && matches!(
+            b.error_kind,
+            Some(
+                ErrorKind::WrongPassword
+                    | ErrorKind::RepoMissing
+                    | ErrorKind::AuthFailed
+                    | ErrorKind::HostKeyUnknown
+                    | ErrorKind::HostKeyChanged
+            )
+        )
+}
+
 /// The hint shown before «Back Up All Now» when it cannot start every backup right now (source
 /// and destination available, no permanent error, run conditions met); empty when it can.
 pub fn back_up_all_hint(state: &DaemonStateDto) -> String {
-    let total = state.backups.len();
-    let startable = state
-        .backups
+    back_up_all_hint_for(&state.backups)
+}
+
+fn back_up_all_hint_for(backups: &[BackupSummaryDto]) -> String {
+    let total = backups.len();
+    let startable = backups
         .iter()
-        .filter(|b| b.availability.available && !b.has_error && !b.has_unmet_run_condition)
+        .filter(|b| {
+            b.availability.available && !has_permanent_error(b) && !b.has_unmet_run_condition
+        })
         .count();
     if total > 0 && startable < total {
         i18np(

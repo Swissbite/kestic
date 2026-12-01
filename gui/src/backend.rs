@@ -594,7 +594,6 @@ pub mod qobject {
             on_warning: bool,
             on_overdue: bool,
             on_maintenance_failed: bool,
-            on_restic_update: bool,
         ) -> i32;
 
         #[qinvokable]

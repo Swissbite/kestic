@@ -51,7 +51,7 @@ fn ac_m6_43_3_skip_reason_names_fix() {
     );
     assert_eq!(
         fix(SkipReason::Error, Some(ErrorKind::Locked)),
-        "choose ‘Release Lock…’ on the destination",
+        "choose ‘Unlock…’ on the destination",
         "repository locked"
     );
     assert_eq!(
@@ -61,6 +61,26 @@ fn ac_m6_43_3_skip_reason_names_fix() {
     );
     assert_eq!(
         fix(SkipReason::PermanentError, Some(ErrorKind::RepoMissing)),
+        "check the path with ‘Edit Connection…’ on the destination",
+        "repository missing"
+    );
+    assert_eq!(
+        fix(SkipReason::PermanentError, Some(ErrorKind::AuthFailed)),
+        "check the login with ‘Edit Connection…’ on the destination",
+        "login failed"
+    );
+    assert_eq!(
+        fix(SkipReason::PermanentError, Some(ErrorKind::HostKeyUnknown)),
+        "test the connection with ‘Edit Connection…’ on the destination and trust the server",
+        "unknown server"
+    );
+    assert_eq!(
+        fix(SkipReason::PermanentError, Some(ErrorKind::HostKeyChanged)),
+        "test the connection with ‘Edit Connection…’ on the destination and trust the server",
+        "server identifies itself differently"
+    );
+    assert_eq!(
+        fix(SkipReason::Error, Some(ErrorKind::Unknown)),
         "open the backup and look at its last run",
         "any other cause"
     );

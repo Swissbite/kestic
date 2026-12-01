@@ -466,7 +466,16 @@ impl SkipReason {
             }
             Some(ErrorKind::SecretStoreLocked) => i18n_noop("choose ‘Unlock…’"),
             Some(ErrorKind::ResticUnavailable) => i18n_noop("choose ‘Configure restic Source…’"),
-            Some(ErrorKind::Locked) => i18n_noop("choose ‘Release Lock…’ on the destination"),
+            Some(ErrorKind::Locked) => i18n_noop("choose ‘Unlock…’ on the destination"),
+            Some(ErrorKind::RepoMissing) => {
+                i18n_noop("check the path with ‘Edit Connection…’ on the destination")
+            }
+            Some(ErrorKind::AuthFailed) => {
+                i18n_noop("check the login with ‘Edit Connection…’ on the destination")
+            }
+            Some(ErrorKind::HostKeyUnknown | ErrorKind::HostKeyChanged) => i18n_noop(
+                "test the connection with ‘Edit Connection…’ on the destination and trust the server",
+            ),
             _ => i18n_noop("open the backup and look at its last run"),
         };
         Message::new(msgid)

@@ -420,7 +420,8 @@ int scenario_singular_counts_and_remove_hint(const Ctx& c) {
     CHECK_EQ(4731, remove->property("tooltip").toString(), hint, "(c) remove action tooltip");
     auto* page = lookup(w, "destinationDetailPage");
     CHECK(4732, page != nullptr, "destinationDetailPage item missing");
-    CHECK(4733, !has_visible_text(page, hint), "(d) hint shown in the page body");
+    // AC-M6-43-4 (a): the reason why the action is disabled is also a line of text on the page.
+    CHECK(4733, has_visible_text(page, hint), "(d) hint not shown in the page body");
     return shot(w, c.out_path, 4734);
 }
 

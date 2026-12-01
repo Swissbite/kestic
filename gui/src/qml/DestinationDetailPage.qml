@@ -187,6 +187,7 @@ Kirigami.ScrollablePage {
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 26
             }
         }
 

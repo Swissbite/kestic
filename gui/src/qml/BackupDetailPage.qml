@@ -342,11 +342,7 @@ Kirigami.ScrollablePage {
             Controls.Label {
                 id: backupDetailUnavailableReason
                 objectName: "backupDetailUnavailableReason"
-                // Unless the status line or the reasons to wait say so already.
-                visible: currentData !== null && !currentData.isRunning && !currentData.available
-                    && currentData.availabilityReason !== ""
-                    && (currentData.statusText + "\n" + currentData.pendingReasonsText).toLowerCase()
-                        .indexOf(currentData.availabilityReason.toLowerCase()) < 0
+                visible: currentData !== null && !currentData.isRunning && !currentData.available && currentData.availabilityReason !== ""
                 text: currentData ? currentData.availabilityReason : ""
                 opacity: 0.85
                 wrapMode: Text.WordWrap

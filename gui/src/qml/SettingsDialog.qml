@@ -62,8 +62,7 @@ Kirigami.ApplicationWindow {
             notifErrorSwitch.checked,
             notifWarningSwitch.checked,
             notifOverdueSwitch.checked,
-            notifMaintenanceSwitch.checked,
-            appBackend.notif_on_restic_update
+            notifMaintenanceSwitch.checked
         );
     }
 
@@ -350,7 +349,7 @@ Kirigami.ApplicationWindow {
             }
 
             Controls.Label {
-                text: i18n("A backup that only runs manually shows a hint on its card when it was not backed up for this many days. It never counts as overdue.")
+                text: i18n("A backup that only runs manually gets a hint on its card after this many days without a backup. It never counts as overdue.")
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true

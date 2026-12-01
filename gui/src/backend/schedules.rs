@@ -142,7 +142,6 @@ impl qobject::KesticApp {
         on_warning: bool,
         on_overdue: bool,
         on_maintenance_failed: bool,
-        on_restic_update: bool,
     ) -> i32 {
         let threshold = u32::try_from(default_overdue_threshold).unwrap_or(0).max(1);
         let hint_days = u32::try_from(manual_only_hint_days).unwrap_or(0).max(1);
@@ -151,7 +150,8 @@ impl qobject::KesticApp {
             on_warning,
             on_overdue,
             on_maintenance_failed,
-            on_restic_update,
+            // No control in the settings changes it, so it keeps its stored value.
+            on_restic_update: *self.notif_on_restic_update(),
         };
         self.request_daemon(
             Lane::settings(),

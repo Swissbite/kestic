@@ -66,8 +66,10 @@ fn ac_m6_43_5_config_reads_and_writes_threshold() {
         "(a) a new configuration starts with 7 days"
     );
 
-    let mut cfg = AppConfig::default();
-    cfg.manual_only_hint_days = 3;
+    let cfg = AppConfig {
+        manual_only_hint_days: 3,
+        ..AppConfig::default()
+    };
     save_config(&path, &cfg).expect("save");
     let text = fs::read_to_string(&path).expect("read config.toml");
     assert!(
@@ -89,8 +91,11 @@ fn ac_m6_43_5_config_reads_and_writes_threshold() {
         "(a) a file without the field reads as 7 days"
     );
 
-    cfg.manual_only_hint_days = 0;
-    assert!(cfg.validate().is_err(), "0 days is rejected");
+    let zero = AppConfig {
+        manual_only_hint_days: 0,
+        ..AppConfig::default()
+    };
+    assert!(zero.validate().is_err(), "0 days is rejected");
 }
 
 /// AC-M6-43-5 (c): the check of AC-M6-43-2 uses the configured threshold: with 3 days the hint
@@ -99,7 +104,7 @@ fn ac_m6_43_5_config_reads_and_writes_threshold() {
 fn ac_m6_43_5_check_uses_threshold() {
     let clock = clock();
     let last = Some(clock.now_utc());
-    clock.advance(std::time::Duration::from_secs((2 * 24 + 23) * 3600));
+    clock.advance(std::time::Duration::from_hours(2 * 24 + 23));
     assert_eq!(
         manual_only_unsaved_days(&Schedule::ManualOnly, last, clock.now_utc(), 3),
         None,

@@ -344,7 +344,7 @@ void run_slow_edits_scene(QQuickWindow* window, QObject* backend,
                 int request = 0;
                 QMetaObject::invokeMethod(backend, "updateSettings", Q_RETURN_ARG(int, request),
                     Q_ARG(int, 5), Q_ARG(int, 7), Q_ARG(bool, true), Q_ARG(bool, true), Q_ARG(bool, true),
-                    Q_ARG(bool, true), Q_ARG(bool, false));
+                    Q_ARG(bool, true));
                 return request;
             });
             break;
