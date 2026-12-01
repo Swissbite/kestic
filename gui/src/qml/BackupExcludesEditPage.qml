@@ -374,13 +374,13 @@ EditorPage {
         Controls.CheckBox {
             id: oneFileSystemCheckbox
             objectName: "oneFileSystemCheckbox"
-            text: i18n("Only this file system")
+            text: Texts.label("only_this_file_system")
             checked: page.oneFileSystem
             onToggled: {
                 page.oneFileSystem = checked;
                 oneFileSystemCheckbox.forceActiveFocus(Qt.TabFocusReason);
             }
-            Accessible.name: i18n("Only this file system")
+            Accessible.name: Texts.label("only_this_file_system")
         }
 
         Controls.Label {

@@ -5252,8 +5252,7 @@ msgstr "Mehr im Handbuch."
 msgid "The operator of the server, or the NAS interface under SSH, shows the fingerprint."
 msgstr "Den Fingerprint zeigt der Betreiber des Servers bzw. die Oberfläche des NAS unter SSH."
 
-#: gui/src/qml/BackupExcludesEditPage.qml
-#: gui/src/qml/BackupFullConfigPage.qml
+#: gui/src/ui_texts.rs
 msgid "Only this file system"
 msgstr "Nur dieses Dateisystem"
 
