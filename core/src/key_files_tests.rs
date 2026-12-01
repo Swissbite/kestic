@@ -45,8 +45,8 @@ fn ac_m6_02_9_runtime_dir_matrix_refusals() {
     for (what, value) in [
         ("relative", PathBuf::from("run/user")),
         ("missing", base.path().join("missing")),
-        ("a file", file.clone()),
-        ("a symlink", link.clone()),
+        ("a file", file),
+        ("a symlink", link),
         ("others can enter", open.clone()),
         ("owned by root", PathBuf::from("/")),
     ] {

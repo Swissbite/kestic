@@ -6,6 +6,7 @@
 use crate::backend_credentials::BackendCredentials;
 use crate::child_guard::ChildGuard;
 use crate::clock::Clock;
+use crate::key_files::{KeyFilesError, KeyRuntimeDir};
 use crate::known_hosts::{HostKeyCheck, HostKeyError, ScannedHostKey, check_host_key};
 use crate::model::{Destination, DestinationKind, normalize_rest_url_to_ascii};
 use crate::provider::ResolvedRestic;
@@ -16,9 +17,7 @@ use crate::restic::{
 };
 use crate::secrets::{SecretError, SecretStore, SecretValue};
 use crate::watchdog::{SharedChild, Watchdog, signal_if_running, wait_shared, wait_try};
-use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -64,6 +63,9 @@ pub enum DestinationError {
     NotWritable(String),
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+    /// No private file for the repository password: `$XDG_RUNTIME_DIR` is missing or unusable.
+    #[error("the repository password cannot be passed to restic: {0}")]
+    PasswordFile(KeyFilesError),
     /// `restic cat config` succeeded but printed no repository ID; its first output line.
     #[error("restic printed no repository ID: {0}")]
     NoRepositoryId(String),
@@ -510,39 +512,16 @@ pub fn check_existing_repository(
 }
 
 /// Verifies `candidate_password` against an existing repository without running `restic key`,
-/// and updates the stored secret only if verification succeeds; returns the repository ID
-/// restic printed.
+/// and updates the stored secret in `runtime.secret_store` only if verification succeeds;
+/// returns the repository ID restic printed.
 pub fn verify_and_update_stored_password(
     dest: &Destination,
     candidate_password: &SecretValue,
-    secret_store: &dyn SecretStore,
-    resolved: &ResolvedRestic,
-    kestic_binary: &Path,
-    clock: &dyn Clock,
-) -> Result<Option<RepositoryId>, DestinationError> {
-    verify_and_update_stored_password_with_cache(
-        dest,
-        candidate_password,
-        secret_store,
-        resolved,
-        kestic_binary,
-        clock,
-        None,
-    )
-}
-
-/// Like [`verify_and_update_stored_password`] with explicit `RESTIC_CACHE_DIR` isolation.
-pub fn verify_and_update_stored_password_with_cache(
-    dest: &Destination,
-    candidate_password: &SecretValue,
-    secret_store: &dyn SecretStore,
-    resolved: &ResolvedRestic,
-    kestic_binary: &Path,
-    clock: &dyn Clock,
-    cache_dir: Option<&Path>,
+    runtime: &ResticRuntime<'_>,
 ) -> Result<Option<RepositoryId>, DestinationError> {
     preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT)?;
 
+    let secret_store = runtime.secret_store;
     let backend = BackendCredentials::load_stored(dest, secret_store)?;
 
     let res = run_with_temp_repo_password_file(
@@ -555,15 +534,7 @@ pub fn verify_and_update_stored_password_with_cache(
         candidate_password,
         &backend,
         // The same read as connecting an existing repository, with the same time limit.
-        ProbeRuntime {
-            resolved,
-            kestic_binary,
-            clock,
-            cache_dir,
-            timeout: Some(CONNECTION_TEST_TIMEOUT),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-        },
+        ProbeRuntime::connection_test(runtime),
     )?;
 
     if res.result.exit_code != 0 {
@@ -633,6 +604,7 @@ struct ProbeRuntime<'a> {
     kestic_binary: &'a Path,
     clock: &'a dyn Clock,
     cache_dir: Option<&'a Path>,
+    runtime_dir: Option<&'a Path>,
     /// restic is stopped after this time and the server counts as not responding.
     timeout: Option<Duration>,
     /// With a time limit: a connection error restic keeps retrying (refused, reset, DNS) also
@@ -649,6 +621,7 @@ impl<'a> ProbeRuntime<'a> {
             kestic_binary: runtime.kestic_binary,
             clock: runtime.clock,
             cache_dir: runtime.cache_dir,
+            runtime_dir: runtime.runtime_dir,
             timeout: None,
             stop_on_unreachable: false,
             host_key_checked: false,
@@ -712,19 +685,25 @@ fn run_with_temp_repo_password_file(
             },
         ));
     }
+    // The password reaches restic only through a private file in the runtime directory;
+    // without one nothing runs.
+    let runtime_dir = KeyRuntimeDir::open(probe.runtime_dir.map(Path::as_os_str))
+        .map_err(DestinationError::PasswordFile)?;
     // The check before a run checked the host key just before; a connection test or setup checks
     // it here, and again when ssh refused it.
     let check_host_key_here = !probe.host_key_checked;
     if check_host_key_here {
         verify_sftp_host_key(dest)?;
     }
-    let tmp_dir = create_private_temp_dir()?;
     let mut res = (|| -> Result<ProbeOutput, DestinationError> {
-        let pw_file = write_private_password_file(&tmp_dir, repo_password)?;
+        // Deleted when this closure returns, also after an error or a time-limit kill.
+        let pw_file = runtime_dir
+            .write_stored_password(repo_password)
+            .map_err(DestinationError::PasswordFile)?;
 
         let mut args = subcommand_args;
         args.push("--password-file".to_string());
-        args.push(pw_file.to_string_lossy().into_owned());
+        args.push(pw_file.path().to_string_lossy().into_owned());
 
         let spec = ResticCommandSpec::for_destination(
             &probe.resolved.binary,
@@ -749,7 +728,6 @@ fn run_with_temp_repo_password_file(
         )
     })();
 
-    let _ = fs::remove_dir_all(&tmp_dir);
     // ssh refused the host key although the check passed (it changed meanwhile): the check
     // again tells unknown from changed.
     if check_host_key_here
@@ -1087,31 +1065,6 @@ fn conclusive_retry_error(line: &str) -> Option<&str> {
             | ResticFailureKind::DnsResolutionFailed
     )
     .then_some(error)
-}
-
-/// A new directory only the owner can enter (`0700` from the moment it exists).
-fn create_private_temp_dir() -> Result<std::path::PathBuf, DestinationError> {
-    let nonce =
-        crate::model::RunId::generate().map_err(|e| std::io::Error::other(e.to_string()))?;
-    let dir = std::env::temp_dir().join(format!("kestic-probe-{}-{nonce}", std::process::id()));
-    fs::DirBuilder::new().mode(0o700).create(&dir)?;
-    Ok(dir)
-}
-
-/// Writes `password` to a new `repo.pw` in `dir`, readable only by the owner (`0600` from the
-/// moment it exists).
-fn write_private_password_file(
-    dir: &Path,
-    password: &SecretValue,
-) -> Result<std::path::PathBuf, DestinationError> {
-    let path = dir.join("repo.pw");
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&path)?;
-    file.write_all(password.as_str()?.as_bytes())?;
-    Ok(path)
 }
 
 #[cfg(test)]

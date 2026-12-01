@@ -16,6 +16,7 @@ use kestic_core::restore_preview::{
 };
 use kestic_core::secrets::InMemorySecretStore;
 use kestic_i18n::codes::RestoreOverwrite;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use semver::Version;
 use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
@@ -73,6 +74,7 @@ fn preview_error(target: &Path) -> Option<BackupRunError> {
         secret_store: &store,
         clock: &clock,
         extra_env: &[],
+        runtime_dir: Some(private_runtime_dir()),
     };
     let (plan, _) = plan_of_null();
     let tree = tree_with_file_null();

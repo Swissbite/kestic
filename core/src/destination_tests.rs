@@ -5,6 +5,8 @@
 
 use super::*;
 use kestic_test_support::password::strong_password;
+use kestic_test_support::runtime_dir::private_runtime_dir;
+use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
 #[test]
@@ -153,6 +155,7 @@ fn connection_test_kills_restic_that_ignores_sigterm() {
             kestic_binary: &helper,
             clock: &clock,
             cache_dir: None,
+            runtime_dir: Some(private_runtime_dir()),
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
@@ -214,6 +217,7 @@ fn connection_test_stops_processes_below_restic() {
             kestic_binary: &helper,
             clock: &clock,
             cache_dir: None,
+            runtime_dir: Some(private_runtime_dir()),
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
@@ -275,6 +279,7 @@ fn connection_test_does_not_wait_for_output_held_after_restic_ended() {
             kestic_binary: &helper,
             clock: &clock,
             cache_dir: None,
+            runtime_dir: Some(private_runtime_dir()),
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
@@ -333,6 +338,7 @@ fn restic_preflight_waits_out_a_passing_connection_error() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
 
     assert!(
@@ -388,6 +394,7 @@ fn restic_preflight_passes_when_the_password_store_fails() {
         secret_store: &LockedStore,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
 
     assert!(
@@ -439,6 +446,7 @@ fn connection_test_stops_restic_that_does_not_answer() {
             kestic_binary: &helper,
             clock: &clock,
             cache_dir: None,
+            runtime_dir: Some(private_runtime_dir()),
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
@@ -478,6 +486,7 @@ fn connection_test_limit_is_15_seconds() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
     assert_eq!(
         ProbeRuntime::connection_test(&runtime).timeout,
@@ -526,6 +535,7 @@ fn setup_connect_stops_early_and_init_runs_to_end() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
     let password = SecretValue::from_str_secret(strong_password());
     let setup = |mode| {
@@ -591,13 +601,18 @@ fn password_update_stops_early_and_keeps_the_stored_password() {
     let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
     let started = std::time::Instant::now();
 
+    let kestic_binary = dir.path().join("kestic");
     let res = verify_and_update_stored_password(
         &dest,
         &SecretValue::from_str_secret(strong_password()),
-        &store,
-        &resolved,
-        &dir.path().join("kestic"),
-        &clock,
+        &ResticRuntime {
+            resolved: &resolved,
+            kestic_binary: &kestic_binary,
+            secret_store: &store,
+            clock: &clock,
+            cache_dir: None,
+            runtime_dir: Some(private_runtime_dir()),
+        },
     );
 
     assert!(
@@ -652,6 +667,7 @@ fn connection_test_reads_on_after_a_line_that_is_no_utf8() {
             kestic_binary: &helper,
             clock: &clock,
             cache_dir: None,
+            runtime_dir: Some(private_runtime_dir()),
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
@@ -669,33 +685,157 @@ fn connection_test_reads_on_after_a_line_that_is_no_utf8() {
     );
 }
 
+/// A runtime directory of its own (mode 0700), so its `kestic/pw/` holds only this test's files.
+fn own_runtime_dir() -> tempfile::TempDir {
+    let dir = tempfile::TempDir::new().expect("runtime dir");
+    fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).expect("chmod 0700");
+    dir
+}
+
+/// Runs a connection probe with `script` as restic and `runtime_dir` as `$XDG_RUNTIME_DIR`.
+fn probe_with_script(
+    work: &Path,
+    script: &str,
+    runtime_dir: Option<&Path>,
+    password: &str,
+) -> Result<ProbeOutput, DestinationError> {
+    let binary = work.join("restic");
+    kestic_test_support::tools::write_executable(&binary, script);
+    let resolved = ResolvedRestic {
+        binary,
+        version: semver::Version::new(0, 18, 0),
+    };
+    let dest = Destination::new(
+        "Probe",
+        DestinationKind::Local {
+            path: work.to_path_buf(),
+        },
+    )
+    .expect("destination");
+    let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
+    run_with_temp_repo_password_file(
+        &dest,
+        mode_subcommand(DestinationSetupMode::ConnectExisting),
+        &SecretValue::from_str_secret(password),
+        &BackendCredentials::none(),
+        ProbeRuntime {
+            resolved: &resolved,
+            kestic_binary: &work.join("kestic"),
+            clock: &clock,
+            cache_dir: None,
+            runtime_dir,
+            timeout: Some(Duration::from_secs(1)),
+            stop_on_unreachable: true,
+            host_key_checked: false,
+        },
+    )
+}
+
+/// The names in `<runtime>/kestic/pw/`.
+fn password_files(runtime: &Path) -> Vec<String> {
+    fs::read_dir(runtime.join("kestic/pw"))
+        .expect("pw dir")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// AC-M6-02-9: a connection probe passes the repository password to restic through a private
+/// file in `$XDG_RUNTIME_DIR/kestic/pw/`, never through argv, and removes it afterwards.
 #[test]
-fn probe_password_file_is_private() {
-    let dir = create_private_temp_dir().expect("create probe dir");
+fn ac_m6_02_9_probe_password_file_in_runtime_dir() {
+    let work = tempfile::TempDir::new().expect("work dir");
+    let runtime = own_runtime_dir();
+    let rec = work.path().join("rec");
+    fs::create_dir(&rec).expect("rec dir");
+    let script = format!(
+        "#!/bin/sh\nrec='{rec}'\nprintf '%s\\n' \"$@\" > \"$rec/argv\"\n\
+         while [ $# -gt 0 ]; do [ \"$1\" = --password-file ] && f=\"$2\"; shift; done\n\
+         printf '%s' \"$f\" > \"$rec/path\"\nstat -c %a \"$f\" > \"$rec/mode\"\n\
+         cp \"$f\" \"$rec/content\"\nexit 1\n",
+        rec = rec.display()
+    );
     let password = strong_password();
-    let file = write_private_password_file(&dir, &SecretValue::from_str_secret(&password))
-        .expect("write password file");
 
-    let dir_mode = fs::metadata(&dir)
-        .expect("dir metadata")
-        .permissions()
-        .mode();
-    let file_mode = fs::metadata(&file)
-        .expect("file metadata")
-        .permissions()
-        .mode();
-    let content = fs::read(&file).expect("read password file");
-    fs::remove_dir_all(&dir).expect("remove probe dir");
+    let res = probe_with_script(work.path(), &script, Some(runtime.path()), &password);
 
-    // (a) the directory is owner-only
-    assert_eq!(dir_mode & 0o777, 0o700);
-    // (b) the password file is owner read/write only
-    assert_eq!(file_mode & 0o777, 0o600);
-    // (c) the file holds exactly the password
+    assert!(res.is_ok(), "the probe ran restic");
+    let path = PathBuf::from(fs::read_to_string(rec.join("path")).expect("path recorded"));
+    // (a) the file lies in the runtime directory's `kestic/pw/`
+    assert_eq!(
+        path.parent(),
+        Some(runtime.path().join("kestic/pw").as_path()),
+        "password file directory"
+    );
+    // (b) only the owner can read it
+    assert_eq!(
+        fs::read_to_string(rec.join("mode")).expect("mode").trim(),
+        "600"
+    );
+    // (c) it holds exactly the password, without a newline
     assert!(
-        content == password.as_bytes(),
+        fs::read(rec.join("content")).expect("content") == password.as_bytes(),
         "password file content differs"
     );
+    // (d) the password is not in restic's arguments
+    assert!(
+        !fs::read_to_string(rec.join("argv"))
+            .expect("argv")
+            .contains(&password),
+        "password in argv"
+    );
+    // (e) the file is gone after the probe
+    assert!(!path.exists(), "password file left behind");
+    assert!(password_files(runtime.path()).is_empty(), "pw/ is empty");
+}
+
+/// AC-M6-02-9: a probe stopped at its time limit leaves no password file.
+#[test]
+fn ac_m6_02_9_probe_killed_at_limit_leaves_no_password_file() {
+    let work = tempfile::TempDir::new().expect("work dir");
+    let runtime = own_runtime_dir();
+    let marker = work.path().join("started");
+    let script = format!(
+        "#!/bin/sh\ntrap '' TERM\ntouch '{}'\nsleep 60\n",
+        marker.display()
+    );
+
+    let res = probe_with_script(work.path(), &script, Some(runtime.path()), "pw");
+
+    assert!(
+        matches!(res, Err(DestinationError::NotResponding(_))),
+        "stopped at the time limit"
+    );
+    assert!(marker.exists(), "restic ran");
+    assert!(
+        password_files(runtime.path()).is_empty(),
+        "no password file after the kill"
+    );
+}
+
+/// AC-M6-02-9: without a usable `$XDG_RUNTIME_DIR` a probe ends with a defined error before
+/// restic starts; there is no fallback to `/tmp`.
+#[test]
+fn ac_m6_02_9_probe_without_runtime_dir_runs_no_restic() {
+    let work = tempfile::TempDir::new().expect("work dir");
+    let marker = work.path().join("started");
+    let script = format!("#!/bin/sh\ntouch '{}'\nexit 0\n", marker.display());
+    let open = tempfile::TempDir::new().expect("open dir");
+    fs::set_permissions(open.path(), fs::Permissions::from_mode(0o755)).expect("chmod 0755");
+    let missing = work.path().join("missing");
+    let cases: [(&str, Option<&Path>); 4] = [
+        ("unset", None),
+        ("relative", Some(Path::new("run/user"))),
+        ("nonexistent", Some(&missing)),
+        ("others can enter", Some(open.path())),
+    ];
+    for (label, runtime_dir) in cases {
+        let res = probe_with_script(work.path(), &script, runtime_dir, "pw");
+        assert!(
+            matches!(res, Err(DestinationError::PasswordFile(_))),
+            "{label}: defined error"
+        );
+        assert!(!marker.exists(), "{label}: restic did not start");
+    }
 }
 
 /// A run stopped by Kestic's own host key check records the error's text; its kind is read back
@@ -774,6 +914,7 @@ fn uncheckable_host_key() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
 
     let checked = verify_sftp_host_key(&dest);

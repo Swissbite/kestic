@@ -29,6 +29,7 @@ use kestic_daemon::service::{DaemonOutcome, DaemonRunConfig, run_daemon};
 use kestic_test_support::bus::test_bus_name;
 pub use kestic_test_support::process::KillOnDrop;
 use kestic_test_support::repo_template::copy_template_repo;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::{RestServerGuard, find_lock_file};
 use kestic_test_support::wait::{
     try_poll_every, try_poll_within, wait_for_value, wait_until_within,
@@ -675,6 +676,7 @@ pub fn seed_local_destination(
         secret_store: &store,
         clock: &clock,
         cache_dir: Some(&cache),
+        runtime_dir: Some(private_runtime_dir()),
     };
     setup_destination(
         &dest,

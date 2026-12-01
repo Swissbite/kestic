@@ -19,8 +19,8 @@ use kestic_i18n::codes::KeyFlowCode;
 use std::sync::{Arc, Mutex};
 
 /// The code and detail of a failed key flow, for the D-Bus error.
-pub(super) fn key_flow_err(err: KeyFlowError) -> KesticServiceErr {
-    let code = match &err {
+pub(super) fn key_flow_err(err: &KeyFlowError) -> KesticServiceErr {
+    let code = match err {
         KeyFlowError::RuntimeDir(_) => KeyFlowCode::RuntimeDirUnusable,
         KeyFlowError::PasswordUnusable(_) => KeyFlowCode::PasswordUnusable,
         KeyFlowError::PasswordInUse => KeyFlowCode::PasswordInUse,
@@ -81,7 +81,9 @@ pub(crate) fn activate_recovery_kit_unlocked(
     let resolved =
         resolve_and_check(&deps.provider).map_err(|e| super::error::map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
-    let runtime_dir = KeyRuntimeDir::from_env().map_err(|e| key_flow_err(e.into()))?;
+    let runtime_dir =
+        KeyRuntimeDir::open(deps.runtime_dir.as_deref().map(std::path::Path::as_os_str))
+            .map_err(|e| key_flow_err(&e.into()))?;
     let flow = KeyFlow::new(
         KeyFlowDeps {
             resolved: &resolved,
@@ -94,9 +96,9 @@ pub(crate) fn activate_recovery_kit_unlocked(
         },
         &dest,
     )
-    .map_err(key_flow_err)?;
+    .map_err(|e| key_flow_err(&e))?;
     if let Some(kit) = &dest.recovery_kit_key_id {
-        let keys = flow.stored_keys().map_err(key_flow_err)?;
+        let keys = flow.stored_keys().map_err(|e| key_flow_err(&e))?;
         if keys.get(kit).is_some() {
             return Err(KesticServiceErr::KeyFlowFailed(
                 KeyFlowCode::KitExists,
@@ -106,7 +108,7 @@ pub(crate) fn activate_recovery_kit_unlocked(
     }
     let created = flow
         .create_recovery_key(&passphrase, stored_safely)
-        .map_err(key_flow_err)?;
+        .map_err(|e| key_flow_err(&e))?;
     drop(passphrase);
     {
         let mut guard = shared.lock_unpoisoned();

@@ -14,6 +14,7 @@
 
 use crate::model::DestinationId;
 use crate::secret_text::SecretText;
+use crate::secrets::SecretValue;
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
 use std::fs;
@@ -125,6 +126,19 @@ impl KeyRuntimeDir {
 
     /// Writes `secret` to a new file (mode 0600, no newline) for restic to read.
     pub fn write_password(&self, secret: &SecretText) -> Result<PasswordFile, KeyFilesError> {
+        self.write_password_bytes(secret.expose())
+    }
+
+    /// [`Self::write_password`] for a password from the password store, as a connection test
+    /// passes it to restic.
+    pub fn write_stored_password(
+        &self,
+        secret: &SecretValue,
+    ) -> Result<PasswordFile, KeyFilesError> {
+        self.write_password_bytes(secret.as_bytes())
+    }
+
+    fn write_password_bytes(&self, secret: &[u8]) -> Result<PasswordFile, KeyFilesError> {
         let nonce =
             crate::model::RunId::generate().map_err(|e| KeyFilesError::Random(e.to_string()))?;
         let path = self
@@ -138,7 +152,7 @@ impl KeyRuntimeDir {
         // The guard exists before the first byte is written, so an error removes the file.
         let guard = PasswordFile { path };
         file.set_permissions(fs::Permissions::from_mode(0o600))?;
-        file.write_all(secret.expose())?;
+        file.write_all(secret)?;
         file.sync_all()?;
         Ok(guard)
     }

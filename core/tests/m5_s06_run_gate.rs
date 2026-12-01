@@ -14,6 +14,7 @@ use kestic_core::provider::{ResolvedRestic, check_binary_version};
 use kestic_core::restic::{ResticCommandSpec, ResticRuntime, run_restic};
 use kestic_core::restic_gate::ResticBinaryGate;
 use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use kestic_test_support::wait::try_poll_every;
 use std::path::{Path, PathBuf};
@@ -94,6 +95,7 @@ fn probe(restic: &Path, dir: &Path) {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
     // Only whether and when restic starts counts; the stand-in is no repository.
     drop(probe_repository(

@@ -24,6 +24,7 @@ use kestic_core::snapshot_find::find_args;
 use kestic_core::snapshot_list::sort_destination_snapshots;
 use kestic_core::snapshot_ls::ls_args;
 use kestic_i18n::codes::RestoreOverwrite;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use semver::Version;
 use std::fs;
@@ -108,6 +109,7 @@ fn ac_m4_07_6_commands_on_foreign_snapshots_only_read() {
         secret_store: &store,
         clock: &clock,
         extra_env: &[],
+        runtime_dir: Some(private_runtime_dir()),
     };
     let listed = list_destination_snapshots(&access).expect("listing");
     let mut calls = logged_subcommands(tmp.path(), &resolved.binary);

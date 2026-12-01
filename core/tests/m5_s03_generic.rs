@@ -19,6 +19,7 @@ use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{ResticCommandSpec, ResticRuntime, SECRET_KIND_REPO, run_restic};
 use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use std::ffi::OsString;
 use std::fs;
@@ -134,6 +135,7 @@ fn ac_m5_03_2_secret_variable_only_in_store_and_restic_environment() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
     setup_destination(
         &dest,
@@ -423,7 +425,7 @@ fn m5_03_kestic_cache_dir_wins_over_a_variable() {
 /// backend, instead of starting the actual command, which restic would retry for minutes.
 #[test]
 fn m5_03_snapshot_list_and_prune_preview_check_a_generic_destination_first() {
-    use kestic_core::backup::{BackupRunError, list_snapshots_for_backup};
+    use kestic_core::backup::{BackupRunError, SnapshotListAccess, list_snapshots_for_backup};
     use kestic_core::destination::DestinationError;
     use kestic_core::maintenance::execute_prune_dry_run;
     use kestic_core::model::BackupId;
@@ -462,12 +464,15 @@ fn m5_03_snapshot_list_and_prune_preview_check_a_generic_destination_first() {
 
     let listed = list_snapshots_for_backup(
         &BackupId::generate().expect("backup id"),
-        &dest,
-        &resolved,
-        &helper,
-        &store,
-        &clock,
-        &[],
+        &SnapshotListAccess {
+            destination: &dest,
+            resolved: &resolved,
+            kestic_binary: &helper,
+            secret_store: &store,
+            clock: &clock,
+            extra_env: &[],
+            runtime_dir: Some(private_runtime_dir()),
+        },
     );
     assert!(
         listed.as_ref().is_err_and(unreachable),
@@ -480,6 +485,7 @@ fn m5_03_snapshot_list_and_prune_preview_check_a_generic_destination_first() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
     let preview = execute_prune_dry_run(&dest, &runtime, None, &[]);
     assert!(
@@ -522,6 +528,7 @@ fn m5_03_rclone_connection_error_fails_the_pre_check() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
 
     assert!(

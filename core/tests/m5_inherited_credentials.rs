@@ -21,6 +21,7 @@ use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{ResticCommandSpec, ResticRunError, ResticRuntime, run_restic};
 use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
 use kestic_test_support::password::{s3_key, strong_password};
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use std::fs;
 use std::net::TcpListener;
@@ -125,6 +126,7 @@ fn observed_environments(
         secret_store: &probe_store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
     setup_destination(
         dest,
@@ -558,6 +560,7 @@ fn assert_refused(
         secret_store: store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
     let probe = setup_destination(
         dest,

@@ -34,6 +34,9 @@ pub struct ResticRuntime<'a> {
     pub secret_store: &'a dyn SecretStore,
     pub clock: &'a dyn Clock,
     pub cache_dir: Option<&'a Path>,
+    /// The session's `$XDG_RUNTIME_DIR`: a connection check passes the repository password to
+    /// restic in a private file below it, and refuses to run without it.
+    pub runtime_dir: Option<&'a Path>,
 }
 
 impl ResticRuntime<'_> {

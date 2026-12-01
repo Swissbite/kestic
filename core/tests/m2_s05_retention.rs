@@ -6,14 +6,16 @@
 mod common;
 
 use kestic_test_support::config::load_config;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 
 use kestic_test_support::process::KillOnDrop;
 use kestic_test_support::tools::{assert_has_flag_pair, find_lock_file};
 use kestic_test_support::wait::wait_until_within;
 
 use kestic_core::backup::{
-    build_forget_ids_command_spec, build_forget_plan_command_spec, execute_forget_dry_run_with,
-    execute_retention, list_snapshots_for_backup, parse_forget_json_output,
+    SnapshotListAccess, build_forget_ids_command_spec, build_forget_plan_command_spec,
+    execute_forget_dry_run_with, execute_retention, list_snapshots_for_backup,
+    parse_forget_json_output,
 };
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::model::{
@@ -564,22 +566,28 @@ fn ac_m2_05_6_forget_scoped_by_tag_and_leaves_other_backup_and_meta_untouched() 
 
         let snaps_a = list_snapshots_for_backup(
             &backup_a.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+            },
         )
         .expect("list snaps a");
         let snaps_b = list_snapshots_for_backup(
             &backup_b.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+            },
         )
         .expect("list snaps b");
         let snaps_meta = list_snapshots_by_tag(
@@ -814,12 +822,15 @@ fn ac_m2_05_8_keep_within_anchors_at_newest_snapshot_not_wall_clock_now() {
         assert!(res.succeeded(), "{label}: {res:?}");
         let remaining = list_snapshots_for_backup(
             &backup.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+            },
         )
         .expect("list remaining");
         assert_eq!(
@@ -921,12 +932,15 @@ fn ac_m2_06_2_and_06_6_retention_preview_uses_no_lock_with_reasons_while_backup_
 
         let before_ids: Vec<String> = list_snapshots_for_backup(
             &backup.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+            },
         )
         .expect("list before")
         .into_iter()
@@ -996,12 +1010,15 @@ fn ac_m2_06_2_and_06_6_retention_preview_uses_no_lock_with_reasons_while_backup_
         // Zero snapshots deleted in repo.
         let after_ids: Vec<String> = list_snapshots_for_backup(
             &backup.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+            },
         )
         .expect("list after")
         .into_iter()

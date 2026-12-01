@@ -6,6 +6,7 @@
 pub mod key_flow_fake;
 pub mod zurich;
 
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use std::env;
 use std::path::PathBuf;
 
@@ -203,6 +204,7 @@ impl ResticRig {
             secret_store: &self.store,
             clock: &self.clock,
             cache_dir: Some(&self.cache_dir),
+            runtime_dir: Some(private_runtime_dir()),
         }
     }
 

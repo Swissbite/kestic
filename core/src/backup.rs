@@ -905,26 +905,13 @@ pub fn is_forget_lock_failure(res: &ResticExecutionResult) -> bool {
 /// Lists all snapshots in `destination` belonging strictly to `backup_id` (`kestic:<backup-id>`).
 pub fn list_snapshots_for_backup(
     backup_id: &BackupId,
-    destination: &Destination,
-    resolved: &ResolvedRestic,
-    kestic_binary: &Path,
-    secret_store: &dyn SecretStore,
-    clock: &dyn Clock,
-    extra_env: &[(&str, &str)],
+    access: &SnapshotListAccess<'_>,
 ) -> Result<Vec<ResticSnapshot>, BackupRunError> {
     let filter = [
         "--tag".to_string(),
         format!("{BACKUP_TAG_PREFIX}{backup_id}"),
     ];
-    let access = SnapshotListAccess {
-        destination,
-        resolved,
-        kestic_binary,
-        secret_store,
-        clock,
-        extra_env,
-    };
-    run_snapshots_listing(&access, &filter)
+    run_snapshots_listing(access, &filter)
 }
 
 /// What a `restic snapshots` call needs to reach a destination.
@@ -935,6 +922,8 @@ pub struct SnapshotListAccess<'a> {
     pub secret_store: &'a dyn SecretStore,
     pub clock: &'a dyn Clock,
     pub extra_env: &'a [(&'a str, &'a str)],
+    /// The session's `$XDG_RUNTIME_DIR` (see [`ResticRuntime::runtime_dir`]).
+    pub runtime_dir: Option<&'a Path>,
 }
 
 /// CPU and IO priority of a restic call that reads or restores snapshots.
@@ -1073,6 +1062,7 @@ fn run_snapshots_listing(
             secret_store: access.secret_store,
             clock: access.clock,
             cache_dir: None,
+            runtime_dir: access.runtime_dir,
         },
     )?;
 
@@ -1131,6 +1121,7 @@ mod tests {
             secret_store: &store,
             clock: &clock,
             extra_env: &[],
+            runtime_dir: Some(kestic_test_support::runtime_dir::private_runtime_dir()),
         };
         let cancel = CancelHandle::new();
         cancel.cancel();

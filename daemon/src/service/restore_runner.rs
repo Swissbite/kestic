@@ -771,6 +771,7 @@ impl RestoreWorker {
         let kestic_binary = self.deps.kestic_binary.clone();
         let secret_store = Arc::clone(&self.deps.secret_store);
         let clock = Arc::clone(&self.deps.clock);
+        let runtime_dir = self.deps.runtime_dir.clone();
         let resolved = self.resolved.clone();
         let destination = self.setup.ctx.destination.clone();
         let access = SnapshotListAccess {
@@ -780,6 +781,7 @@ impl RestoreWorker {
             secret_store: secret_store.as_ref(),
             clock: clock.as_ref(),
             extra_env: &[],
+            runtime_dir: runtime_dir.as_deref(),
         };
         let plan = match self.setup.from_preview.clone() {
             Some(facts) => {

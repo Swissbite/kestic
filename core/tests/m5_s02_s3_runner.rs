@@ -19,6 +19,7 @@ use kestic_core::restic::{
 };
 use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, s3_key, strong_password};
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use std::fs;
 use std::net::TcpListener;
@@ -264,10 +265,14 @@ fn ac_m5_02_2_password_update_and_setup_refuse_without_s3_keys() {
     let update = verify_and_update_stored_password(
         &dest,
         &SecretValue::from_str_secret(strong_password()),
-        &store,
-        &resolved,
-        &helper,
-        &clock,
+        &ResticRuntime {
+            resolved: &resolved,
+            kestic_binary: &helper,
+            secret_store: &store,
+            clock: &clock,
+            cache_dir: None,
+            runtime_dir: Some(private_runtime_dir()),
+        },
     );
     assert!(
         matches!(
@@ -295,6 +300,7 @@ fn ac_m5_02_2_password_update_and_setup_refuse_without_s3_keys() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
     let setup = setup_destination(
         &dest,
@@ -344,6 +350,7 @@ fn ac_m5_02_2_setup_passes_s3_keys_only_as_environment_and_saves_them() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
 
     setup_destination(
@@ -537,6 +544,7 @@ fn m5_02_inherited_aws_variables_do_not_reach_restic() {
         secret_store: &probe_store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
     setup_destination(
         &no_region,
@@ -597,6 +605,7 @@ fn m5_02_empty_backend_password_is_absent_and_never_sent() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
 
     setup_destination(

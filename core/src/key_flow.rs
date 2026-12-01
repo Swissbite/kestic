@@ -709,9 +709,7 @@ impl<'a> KeyFlow<'a> {
         // The stored Alltags key is untouched and still opens the repository.
         let stored_current = self.list_stored(KeyStep::ProveKey)?.current().id.clone();
         self.prove_with(&stored_current, StepAccess::Stored)?;
-        Ok(RecoveryKeyCreated {
-            entry: added.entry.clone(),
-        })
+        Ok(RecoveryKeyCreated { entry: added.entry })
     }
 
     /// The directory of this flow's password files.
