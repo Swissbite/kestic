@@ -232,8 +232,14 @@ Kirigami.ScrollablePage {
                     Accessible.name: text
                     Accessible.focusable: true
 
+                    // Around the text with some room, not across the whole row.
                     FocusRing {
                         target: runStatusLineLabel
+                        anchors.fill: undefined
+                        x: -Kirigami.Units.smallSpacing
+                        y: -Kirigami.Units.smallSpacing
+                        width: runStatusLineLabel.contentWidth + 2 * Kirigami.Units.smallSpacing
+                        height: runStatusLineLabel.contentHeight + 2 * Kirigami.Units.smallSpacing
                     }
                 }
 
