@@ -374,6 +374,10 @@ void scene_retention_editor_preview_confirm(const Scene& s) {
     SMOKE_CHECK("M2", 12907, shown_cmd.contains(QStringLiteral("kestic secret get ")) && shown_cmd.contains(QStringLiteral("<snapshot-id>")),
         QStringLiteral("retention command missing the password helper or the removal: '%1'").arg(shown_cmd));
     QObject* cmd_dialog = child_object(window, "showCommandDialog");
+    wait_until([&] { return is_open(cmd_dialog); }, 1000);
+    QString command_shot = out_path;
+    command_shot.replace(QStringLiteral(".png"), QStringLiteral("-command.png"));
+    SMOKE_CHECK("M2", 12909, save_screenshot(window, command_shot), "could not save the command dialog screenshot");
     if (cmd_dialog) {
         QMetaObject::invokeMethod(cmd_dialog, "close");
     }
