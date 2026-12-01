@@ -247,34 +247,24 @@ Kirigami.ScrollablePage {
                 : ""
         }
 
-        ColumnLayout {
+        Kirigami.InlineMessage {
+            objectName: "backupDetailLintWarningBanner"
             Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
             visible: page.lintWarnings.length > 0
-            spacing: Kirigami.Units.smallSpacing
-
-            Kirigami.InlineMessage {
-                objectName: "backupDetailLintWarningBanner"
-                Layout.fillWidth: true
-                type: Kirigami.MessageType.Warning
-                visible: page.lintWarnings.length > 0
-                text: page.lintWarnings.length > 0
-                    ? i18n("Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’.",
-                           page.lintWarnings[0].line_number,
-                           page.lintWarnings[0].rule,
-                           page.lintWarnings[0].parent_rule)
-                    : ""
-            }
-
-            Controls.Button {
-                id: reviewExcludeRulesButton
-                Layout.alignment: Qt.AlignRight
-                text: i18n("Review Exclude Rules…")
-                Accessible.name: text
-                onClicked: {
-                    rootWindow.nextTriggerItem = reviewExcludeRulesButton;
-                    rootWindow.openBackupExcludesPage(backupId);
+            text: page.lintWarnings.length > 0
+                ? i18n("Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’.",
+                       page.lintWarnings[0].line_number,
+                       page.lintWarnings[0].rule,
+                       page.lintWarnings[0].parent_rule)
+                : ""
+            actions: [
+                Kirigami.Action {
+                    objectName: "reviewExcludeRulesAction"
+                    text: i18n("Review Exclude Rules…")
+                    onTriggered: rootWindow.openBackupExcludesPage(backupId)
                 }
-            }
+            ]
         }
 
         ColumnLayout {

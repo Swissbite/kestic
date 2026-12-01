@@ -28,9 +28,9 @@ use kestic_core::restore::{
 use kestic_core::restore_target::{code_usable, preview_needed};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{
-    RestoreOriginalDto, RestoreOutcome, RestoreOverwrite, RestorePreviewEntryDto,
-    RestorePreviewResultDto, RestoreRequest, RestoreTarget, RestoreTargetCode, RunDetailDto,
-    SnapshotQueryRequest, SnapshotQueryResultDto,
+    ActiveRunProgressDto, RestoreOriginalDto, RestoreOutcome, RestoreOverwrite,
+    RestorePreviewEntryDto, RestorePreviewResultDto, RestoreRequest, RestoreTarget,
+    RestoreTargetCode, RunDetailDto, SnapshotQueryRequest, SnapshotQueryResultDto,
 };
 use kestic_i18n::codes::{ErrorKind, RunProgressPhase};
 use kestic_i18n::messages::{active_run_message, nothing_restored_message};
@@ -228,6 +228,14 @@ pub(crate) fn run_percent_of(phase: RunProgressPhase, percent_done: f64) -> f64 
         RunProgressPhase::Scanning => -1.0,
         RunProgressPhase::ScanFinished => percent_done.clamp(0.0, 100.0),
     }
+}
+
+/// What the banner of a running restore shows: its line and the share done for its bar.
+fn running_line(p: &ActiveRunProgressDto) -> (String, f64) {
+    (
+        restore_progress_text(&tr(&active_run_message(&p.info())), p.speed_bps),
+        run_percent_of(p.phase, p.percent_done),
+    )
 }
 
 /// Text of a filter chip: the outcome and how many files have it.
@@ -706,12 +714,7 @@ impl qobject::RestorePreviewModel {
                     .lock_unpoisoned()
                     .active_progress
                     .get(&run_id)
-                    .map(|p| {
-                        (
-                            restore_progress_text(&tr(&active_run_message(&p.info())), p.speed_bps),
-                            run_percent_of(p.phase, p.percent_done),
-                        )
-                    });
+                    .map(running_line);
                 if let Some((text, percent)) = progress {
                     self.as_mut().set_run_text(QString::from(&text));
                     self.as_mut().set_run_percent(percent);
@@ -750,6 +753,7 @@ mod tests {
         ListPageDto, RestoreOriginalDto, RestorePreviewTargetDto, RestoreSuggestionDto,
         RestoreTargetCheckDto, SnapshotQueryStatusDto,
     };
+    use kestic_i18n::codes::RunKindCode;
 
     fn preview(counts: (u64, u64, u64, u64)) -> RestorePreviewResultDto {
         RestorePreviewResultDto {
@@ -1073,6 +1077,41 @@ mod tests {
         assert!(
             (run_percent_of(RunProgressPhase::ScanFinished, 42.0) - 42.0).abs() < f64::EPSILON,
             "(d) the share once the total is known"
+        );
+    }
+
+    fn progress(
+        phase: RunProgressPhase,
+        percent_done: f64,
+        total_bytes: u64,
+    ) -> ActiveRunProgressDto {
+        ActiveRunProgressDto {
+            run_id: "run-1".into(),
+            kind: RunKindCode::Restore,
+            backup_id: Some("b1".into()),
+            backup_name: "Home".into(),
+            phase,
+            percent_done,
+            bytes_done: 0,
+            total_bytes,
+            files_done: 0,
+            speed_bps: 0,
+            seconds_remaining: 0,
+        }
+    }
+
+    /// AC-M6-40-4 (d): the daemon's progress of a running restore reaches the banner's bar.
+    #[test]
+    fn ac_m6_40_4_restore_progress_from_daemon() {
+        let (_, scanning) = running_line(&progress(RunProgressPhase::Scanning, 0.0, 0));
+        assert!(
+            scanning < 0.0,
+            "(d) the bar runs without a share while scanning"
+        );
+        let (_, known) = running_line(&progress(RunProgressPhase::ScanFinished, 42.0, 1000));
+        assert!(
+            (known - 42.0).abs() < f64::EPSILON,
+            "(d) the bar shows the share once the total is known"
         );
     }
 }

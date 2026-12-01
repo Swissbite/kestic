@@ -108,36 +108,55 @@ QColor chevron_ink(QQuickItem* icon, const QColor& background) {
 
 // AC-M6-40-2 on the highlighted row `row`: (a) the chevron `chevron` (if the row has one) in the
 // colour of highlighted text, (b) the icon `icon` (if any) without a backdrop and drawn selected,
-// (c) the title `title` in bold.
-int row_checks(QQuickItem* row, const char* title, const char* chevron, const char* icon, int code) {
-    const QString name = row->objectName();
+// (c) the title `title` in bold. Returns what breaks, one entry per statement, or nothing.
+QStringList row_problems(QQuickItem* row, const char* title, const char* chevron, const char* icon) {
+    QStringList problems;
+    if (row == nullptr) {
+        return { QStringLiteral("no highlighted row") };
+    }
+    const QString name = row->objectName() + QStringLiteral(": ");
     if (chevron != nullptr) {
         QQuickItem* c = inside(row, chevron);
-        CHECK(code, c != nullptr && c->isVisible(), qPrintable(name + QStringLiteral(": no chevron")));
-        const QColor highlighted = eval(c, QStringLiteral("Kirigami.Theme.highlightedTextColor")).value<QColor>();
-        CHECK_EQ(code + 1, c->property("color").value<QColor>().name(QColor::HexArgb), highlighted.name(QColor::HexArgb),
-                 qPrintable(name + QStringLiteral(": (a) the chevron colour")));
-        const QColor text = eval(c, QStringLiteral("Kirigami.Theme.textColor")).value<QColor>();
-        const QColor ink = chevron_ink(c, eval(c, QStringLiteral("Kirigami.Theme.highlightColor")).value<QColor>());
-        CHECK(code + 1, distance(ink, highlighted) < distance(ink, text),
-              qPrintable(name + QStringLiteral(": (a) the chevron is drawn in %1, not in the colour of highlighted text").arg(ink.name())));
+        if (c == nullptr || !c->isVisible()) {
+            problems << name + QStringLiteral("no chevron");
+        } else {
+            const QColor highlighted = eval(c, QStringLiteral("Kirigami.Theme.highlightedTextColor")).value<QColor>();
+            const QColor colour = c->property("color").value<QColor>();
+            if (colour != highlighted) {
+                problems << name + QStringLiteral("(a) the chevron colour is %1, not %2").arg(colour.name(), highlighted.name());
+            }
+            const QColor text = eval(c, QStringLiteral("Kirigami.Theme.textColor")).value<QColor>();
+            const QColor ink = chevron_ink(c, eval(c, QStringLiteral("Kirigami.Theme.highlightColor")).value<QColor>());
+            if (distance(ink, highlighted) >= distance(ink, text)) {
+                problems << name + QStringLiteral("(a) the chevron is drawn in %1, not in the colour of highlighted text").arg(ink.name());
+            }
+        }
     }
     if (icon != nullptr) {
         QQuickItem* i = inside(row, icon);
-        CHECK(code + 2, i != nullptr && i->isVisible(), qPrintable(name + QStringLiteral(": no icon")));
-        bool backdrop = false;
-        for (QQuickItem* d : descendants(i)) {
-            backdrop = backdrop || (d->isVisible() && inherits_name(d, "QQuickRectangle"));
+        if (i == nullptr || !i->isVisible()) {
+            problems << name + QStringLiteral("no icon");
+        } else {
+            bool backdrop = false;
+            for (QQuickItem* d : descendants(i)) {
+                backdrop = backdrop || (d->isVisible() && inherits_name(d, "QQuickRectangle"));
+            }
+            if (backdrop) {
+                problems << name + QStringLiteral("(b) a backdrop lies behind the icon");
+            }
+            QQuickItem* image = inside(row, (QByteArray(icon) + "Image").constData());
+            if (image == nullptr || !image->property("selected").toBool()) {
+                problems << name + QStringLiteral("(b) the icon is not drawn selected");
+            }
         }
-        CHECK(code + 3, !backdrop, qPrintable(name + QStringLiteral(": (b) a backdrop lies behind the icon")));
-        QQuickItem* image = inside(row, (QByteArray(icon) + "Image").constData());
-        CHECK(code + 4, image != nullptr && image->property("selected").toBool(),
-              qPrintable(name + QStringLiteral(": (b) the icon is not drawn selected")));
     }
     QQuickItem* t = inside(row, title);
-    CHECK(code + 5, t != nullptr, qPrintable(name + QStringLiteral(": no title")));
-    CHECK(code + 6, t->property("font").value<QFont>().bold(), qPrintable(name + QStringLiteral(": (c) the title is not bold")));
-    return 0;
+    if (t == nullptr) {
+        problems << name + QStringLiteral("no title");
+    } else if (!t->property("font").value<QFont>().bold()) {
+        problems << name + QStringLiteral("(c) the title is not bold");
+    }
+    return problems;
 }
 
 bool wait_for_list(QQuickWindow* w, const char* list) {
@@ -156,7 +175,9 @@ int rows_checks(QQuickWindow* w, const QString&, const QString& out_path) {
     settle(w);
     QQuickItem* backup = highlighted_row(w, "backupListItem");
     CHECK(14901, backup != nullptr, "no backup row is highlighted");
-    CHECK_RC(row_checks(backup, "backupRowTitle", nullptr, "backupRowSourceIcon", 14902));
+    QStringList problems;
+    problems = row_problems(backup, "backupRowTitle", nullptr, "backupRowSourceIcon");
+    CHECK(14902, problems.isEmpty(), qPrintable(problems.join(QStringLiteral("; "))));
 
     a11y::switch_tab(w, 4);
     CHECK(14910, wait_for_list(w, "restoreBackupsListView"), "the restore area lists no backup");
@@ -165,12 +186,14 @@ int rows_checks(QQuickWindow* w, const QString&, const QString& out_path) {
     CHECK(14912, wait_for_list(w, "restoreSnapshotsListView"), "the backup lists no snapshot");
     QQuickItem* restore_backup = highlighted_row(w, "restoreBackupListItem");
     CHECK(14913, restore_backup != nullptr, "no backup row of the restore area is highlighted");
-    CHECK_RC(row_checks(restore_backup, "restoreBackupTitle", "restoreBackupChevron", nullptr, 14914));
+    problems = row_problems(restore_backup, "restoreBackupTitle", "restoreBackupChevron", nullptr);
+    CHECK(14914, problems.isEmpty(), qPrintable(problems.join(QStringLiteral("; "))));
     lookup(w, "restoreSnapshotsListView")->setProperty("currentIndex", 0);
     settle(w);
     QQuickItem* snapshot = highlighted_row(w, "restoreSnapshotListItem");
     CHECK(14921, snapshot != nullptr, "no snapshot row is highlighted");
-    CHECK_RC(row_checks(snapshot, "restoreSnapshotTitle", "restoreSnapshotChevron", nullptr, 14922));
+    problems = row_problems(snapshot, "restoreSnapshotTitle", "restoreSnapshotChevron", nullptr);
+    CHECK(14922, problems.isEmpty(), qPrintable(problems.join(QStringLiteral("; "))));
 
     QQuickItem* group = lookup(w, "restoreGroupListItem");
     CHECK(14930, group != nullptr && group->isVisible(), "the restore area lists no group");
@@ -179,14 +202,16 @@ int rows_checks(QQuickWindow* w, const QString&, const QString& out_path) {
         finish_incubation(w);
         return highlighted_row(w, "restoreGroupListItem") != nullptr && !pages_moving(w);
     }, 10000), "the group row is not highlighted");
-    CHECK_RC(row_checks(highlighted_row(w, "restoreGroupListItem"), "restoreGroupTitle", "restoreGroupChevron",
-                        "restoreGroupIcon", 14933));
+    problems = row_problems(highlighted_row(w, "restoreGroupListItem"), "restoreGroupTitle", "restoreGroupChevron",
+                        "restoreGroupIcon");
+    CHECK(14933, problems.isEmpty(), qPrintable(problems.join(QStringLiteral("; "))));
     CHECK(14940, wait_for_list(w, "restoreSnapshotsListView"), "the group lists no snapshot");
     lookup(w, "restoreSnapshotsListView")->setProperty("currentIndex", 0);
     settle(w);
     QQuickItem* foreign = highlighted_row(w, "restoreSnapshotListItem");
     CHECK(14941, foreign != nullptr, "no snapshot row of the group is highlighted");
-    CHECK_RC(row_checks(foreign, "restoreSnapshotTitle", "restoreSnapshotChevron", "restoreSnapshotHintIcon", 14942));
+    problems = row_problems(foreign, "restoreSnapshotTitle", "restoreSnapshotChevron", "restoreSnapshotHintIcon");
+    CHECK(14942, problems.isEmpty(), qPrintable(problems.join(QStringLiteral("; "))));
     return shot(w, out_path, 14949);
 }
 
@@ -324,7 +349,7 @@ int headings_checks(QQuickWindow* w, const QString&, const QString& out_path) {
         CHECK(14963, text.endsWith(QChar(0x2026)),
               qPrintable(QStringLiteral("(d) «%1» opens %2 but has no …").arg(text, QString::fromUtf8(o.opens))));
     }
-    return shot(w, out_path, 14969);
+    return shot(w, out_path, 14967);
 }
 
 // AC-M6-40-4 (a), (b), (d) to (f): small help texts, the action of the message without a drive,
@@ -591,8 +616,49 @@ int name_and_host_key_checks(QQuickWindow* w) {
         CHECK(15027, error->isVisible(),
               by_click ? "(c) no «Name is required.» after a click on the locked «Next»"
                        : "(c) no «Name is required.» after Return in the field");
-        CHECK(15028, close_wizard(w), "«Add Destination» did not close");
+        CHECK(15036, close_wizard(w), "«Add Destination» did not close");
     }
+    return 0;
+}
+
+// AC-M6-40-10 (c) in «New Backup» without a destination yet: «Name is required.» shows only
+// after a click on the locked «Next» of the destination's details.
+int new_backup_name_checks(QQuickWindow* w) {
+    eval(w, QStringLiteral("wizardPageStack.push(newBackupWizardComponent.createObject(wizardPageStack, "
+                           "{ integratedDestFlow: true }))"));
+    QQuickItem* wizard = nullptr;
+    CHECK(15042, wait_until([&] {
+        finish_incubation(w);
+        wizard = eval(w, QStringLiteral("wizardPageStack.currentItem")).value<QQuickItem*>();
+        return !pages_moving(w) && wizard != nullptr && wizard->objectName() == QLatin1String("newBackupWizard");
+    }, 5000), "«New Backup» did not open");
+    wizard->setProperty("stepIndex", 1);
+    QQuickItem* card = nullptr;
+    CHECK(15043, wait_until([&] {
+        finish_incubation(w);
+        card = inside(wizard, "wizBackupDestTypeCard_folder");
+        return card != nullptr && card->isVisible();
+    }, 3000), "the folder card of «New Backup» is missing");
+    CHECK(15044, click_ui_item(w, card, "folder card"), "click on the folder card failed");
+    wizard->setProperty("stepIndex", 2);
+    QQuickItem* name = nullptr;
+    QQuickItem* error = nullptr;
+    CHECK(15045, wait_until([&] {
+        finish_incubation(w);
+        name = inside(wizard, "wizBackupDestNameField");
+        error = inside(wizard, "wizBackupDestNameError");
+        return name != nullptr && name->isVisible() && error != nullptr;
+    }, 3000), "the destination's details of «New Backup» did not open");
+    name->setProperty("text", QString());
+    settle(w);
+    QQuickItem* next = inside(wizard, "wizBackupNextButton");
+    CHECK(15046, !error->isVisible(), "(c) «Name is required.» in «New Backup» before the try");
+    CHECK(15047, next != nullptr && next->isVisible() && !next->isEnabled(),
+          "(c) «Next» of «New Backup» is not locked with an empty name");
+    QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, scene_rect(next).center().toPoint());
+    settle(w);
+    CHECK(15048, error->isVisible(), "(c) no «Name is required.» after a click on the locked «Next» of «New Backup»");
+    CHECK(15049, close_wizard(w), "«New Backup» did not close");
     return 0;
 }
 
@@ -638,6 +704,12 @@ int findings_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
     }
     CHECK_RC(run_dialog_checks(w, lang));
     CHECK_RC(name_and_host_key_checks(w));
+    CHECK_RC(new_backup_name_checks(w));
+    QQuickItem* banner = lookup(w, "runDetailErrorMessage");
+    auto* content = banner != nullptr ? banner->property("contentItem").value<QQuickItem*>() : nullptr;
+    CHECK(15041, wait_until([&] { return content != nullptr && content->opacity() >= 1.0; }, 5000),
+          "the run detail's banner did not finish fading in");
+    settle(w);
     return shot(w, out_path, 15040);
 }
 

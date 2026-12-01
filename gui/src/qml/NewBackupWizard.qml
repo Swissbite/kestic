@@ -17,6 +17,11 @@ WizardPage {
     discardObjectName: "discardBackupDialog"
     discardTitle: i18n("Discard backup setup?")
     onBackClicked: stepIndex -= 1
+    onLockedButtonClicked: {
+        if (currentStage === "dest_details") {
+            backupDestDetailsForm.focusFirstRefusedField();
+        }
+    }
 
     required property var appBackend
     required property var destinationsModel
@@ -411,6 +416,7 @@ WizardPage {
             }
 
             DestinationDetailsForm {
+                id: backupDestDetailsForm
                 visible: page.currentStage === "dest_details"
                 Layout.fillWidth: true
                 draft: destDraft

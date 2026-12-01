@@ -8,12 +8,12 @@ import org.kde.kirigami as Kirigami
 
 // The chevron at the end of a list row that leads on. A text glyph, so it takes the colour of
 // the row's text on every platform (an icon is recoloured only by Plasma's icon loader); on the
-// highlighted row it has the colour of highlighted text. Right to left, the glyph is mirrored.
+// highlighted row it has the colour of highlighted text. Right to left, it points to the left.
 Controls.Label {
     // Whether the row is highlighted.
     property bool onSelection: false
 
-    text: "›"
+    text: Qt.application.layoutDirection === Qt.RightToLeft ? "‹" : "›"
     color: onSelection ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
     font.pixelSize: Kirigami.Units.iconSizes.small * 1.5
     horizontalAlignment: Text.AlignHCenter
