@@ -180,7 +180,7 @@ Kirigami.ScrollablePage {
                 : currentData.repositoryFormatVersion > 0
                     ? i18n("Repository %1 · Format version %2", currentData.repositoryId, currentData.repositoryFormatVersion)
                     : i18n("Repository %1", currentData.repositoryId)
-            wrapMode: Text.WrapAnywhere
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
         }
 
         Kirigami.FormLayout {
