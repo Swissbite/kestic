@@ -20,11 +20,12 @@ use kestic_daemon::dbus_api::BackendSecrets;
 use kestic_i18n::codes::DestinationUpdateOutcome;
 use kestic_test_support::config::load_config;
 use kestic_test_support::tools::write_executable;
+use kestic_test_support::wait::wait_until_within;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const KIT: &str = "kit passphrase for tests";
 
@@ -241,11 +242,9 @@ fn ac_m6_02_10_destination_held_by_key_flow_is_refused() {
             let flow_id = dest.id.as_str().to_owned();
             let flow =
                 std::thread::spawn(move || flow_client.activate_recovery_kit(&flow_id, KIT, true));
-            let deadline = Instant::now() + Duration::from_secs(60);
-            while !in_add.exists() {
-                assert!(Instant::now() < deadline, "restic reached key add");
-                std::thread::sleep(Duration::from_millis(20));
-            }
+            wait_until_within(Duration::from_secs(60), "restic reached key add", || {
+                in_add.exists()
+            });
 
             let removed = client
                 .remove_destination(dest.id.as_str())
