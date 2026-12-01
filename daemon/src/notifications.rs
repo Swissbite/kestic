@@ -4,11 +4,12 @@
 //! Desktop notifications over `org.freedesktop.Notifications` via `notify-rust`
 //! with `desktop-entry` and `kestic.notifyrc` event hints.
 
-use crate::i18n::{i18n, tr};
+use crate::i18n::tr;
 use crate::monitors::StopSignal;
 use crate::tray::TrayAction;
 use kestic_core::restic::RecoveryAction;
 use kestic_core::sync::LockUnpoisoned;
+use kestic_i18n::messages::Label;
 use notify_rust::{Hint, Notification, Timeout, Urgency};
 use std::collections::{HashMap, VecDeque};
 use std::num::NonZeroUsize;
@@ -110,9 +111,9 @@ impl NotificationAction {
     /// The button text in the daemon language.
     pub fn label(&self) -> String {
         match self {
-            Self::ShowRun(_) | Self::ShowBackup(_) => i18n("Details").to_string(),
+            Self::ShowRun(_) | Self::ShowBackup(_) => tr(&Label::Details.message()),
             Self::FixRun { action, .. } => tr(&action.label_message()),
-            Self::RetryBackup(_) => i18n("Retry").to_string(),
+            Self::RetryBackup(_) => tr(&Label::Retry.message()),
         }
     }
 

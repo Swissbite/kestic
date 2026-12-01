@@ -890,6 +890,10 @@ code_enum! {
         AllBackedUp => "all_data_backed_up",
         /// A destination with backups cannot be removed (same text as the `InUse` error).
         RemoveBackupsFirst => "remove_backups_first",
+        /// Opens a detail: in the window and on a notification.
+        Details => "details",
+        /// Starts a backup again: in the window and on a notification.
+        Retry => "retry",
     }
 }
 
@@ -907,6 +911,8 @@ impl Label {
             Self::NoBackups => no_backups_message(),
             Self::AllBackedUp => all_backed_up_message(),
             Self::RemoveBackupsFirst => ServiceErrorCode::InUse.message(),
+            Self::Details => Message::new(i18n_noop("Details")),
+            Self::Retry => Message::new(i18n_noop("Retry")),
         }
     }
 }
