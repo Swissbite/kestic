@@ -66,7 +66,7 @@ WizardPage {
         rootWindow.afterDaemonCall(request, function(ok, createdId) {
             submitting = false;
             if (ok && createdId !== "") {
-                rootWindow.showPassiveNotification(Texts.label("destination_saved"));
+                rootWindow.showToast(Texts.label("destination_saved"));
                 rootWindow.closeWizardLayer();
                 if (typeof destinationCreatedCallback === "function") {
                     destinationCreatedCallback(createdId, destDraft.name.trim());

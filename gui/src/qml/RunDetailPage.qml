@@ -178,9 +178,6 @@ Kirigami.ScrollablePage {
         id: addExcludeDialog
         objectName: "addExcludePromptDialog"
         title: i18n("Add to Exclude Rules?")
-        subtitle: i18n("New rule (%1): %2\n\nFrom the next backup on, this path is no longer backed up. Existing snapshots do not change.",
-                       page.pendingExcludeIsDir ? i18n("folder rule") : i18n("expert file rule"),
-                       page.pendingExcludeRuleLabel !== "" ? page.pendingExcludeRuleLabel : page.pendingExcludePath)
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
             DialogAction {
@@ -199,6 +196,17 @@ Kirigami.ScrollablePage {
             }
         ]
         footer: DialogFooter { dialog: addExcludeDialog }
+
+        // Its own text instead of `subtitle`, which sits right below the title without a gap.
+        Kirigami.SelectableLabel {
+            objectName: "addExcludeDialogText"
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            wrapMode: TextEdit.Wrap
+            text: i18n("New rule (%1): %2\n\nFrom the next backup on, this path is no longer backed up. Existing snapshots do not change.",
+                       page.pendingExcludeIsDir ? i18n("folder rule") : i18n("expert file rule"),
+                       page.pendingExcludeRuleLabel !== "" ? page.pendingExcludeRuleLabel : page.pendingExcludePath)
+        }
     }
 
     ColumnLayout {
@@ -322,7 +330,8 @@ Kirigami.ScrollablePage {
 
                 // The result of `prune --json` (restic 0.20.0 and later) as a table.
                 Kirigami.Heading {
-                    level: 4
+                    level: 3
+                    Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.cleanUpRows.length > 0
                     text: Texts.label("clean_up")
                 }
@@ -380,7 +389,11 @@ Kirigami.ScrollablePage {
                             id: runFixAction
                             objectName: "runFixAction"
                             visible: appBackend.selected_run_error_action !== ""
-                            text: appBackend.recoveryActionLabel(appBackend.selected_run_error_action)
+                            // The action opens the exclude rules; adding one path is the button
+                            // in the list of unreadable files.
+                            text: appBackend.selected_run_error_action === "add_to_excludes"
+                                ? i18n("Open Exclude Rules…")
+                                : appBackend.recoveryActionLabel(appBackend.selected_run_error_action)
                             onTriggered: page.runRecoveryAction()
                         },
                         Kirigami.Action {
@@ -406,9 +419,10 @@ Kirigami.ScrollablePage {
                 }
 
                 Kirigami.Heading {
-                    level: 4
+                    level: 3
+                    Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.unreadableFiles.length > 0
-                    text: i18n("Unreadable files")
+                    text: i18n("Unreadable Files")
                 }
 
                 // One Tab stop: the arrow keys choose a file, Enter asks to add it to the exclude
@@ -513,7 +527,7 @@ Kirigami.ScrollablePage {
                         Accessible.name: i18n("Copy Log")
                         onClicked: {
                             appBackend.copyToClipboard(runLogsModel.copyText());
-                            rootWindow.showPassiveNotification(i18n("Log copied to clipboard"));
+                            rootWindow.showToast(i18n("Log copied to clipboard"));
                         }
                     }
 
@@ -711,7 +725,7 @@ Kirigami.ScrollablePage {
                                     Accessible.name: i18n("Copy command")
                                     onClicked: {
                                         appBackend.copyToClipboard(modelData.command || "");
-                                        rootWindow.showPassiveNotification(Texts.label("command_copied"));
+                                        rootWindow.showToast(Texts.label("command_copied"));
                                     }
                                 }
                             }

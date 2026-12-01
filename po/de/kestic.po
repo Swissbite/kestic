@@ -1491,7 +1491,7 @@ msgid "Skip on metered network (e.g. mobile hotspot)"
 msgstr "Bei getaktetem Netzwerk überspringen (z. B. mobiler Hotspot)"
 
 #: gui/src/qml/BackupConditionsEditPage.qml:259
-msgid "Allowed Wi-Fi Networks (optional)"
+msgid "Allowed Wi-Fi Networks (Optional)"
 msgstr "Erlaubte WLAN-Netzwerke (optional)"
 
 #: gui/src/qml/BackupConditionsEditPage.qml:264
@@ -1548,8 +1548,8 @@ msgid "Resume"
 msgstr "Fortsetzen"
 
 #: gui/src/qml/BackupDetailPage.qml:88
-msgid "Pause…"
-msgstr "Pausieren…"
+msgid "Pause"
+msgstr "Pausieren"
 
 #: gui/src/qml/BackupDetailPage.qml:90
 msgid "Temporarily pause this backup's schedule"
@@ -1736,7 +1736,7 @@ msgid "Enable Expert Mode"
 msgstr "Expertenmodus aktivieren"
 
 #: gui/src/qml/BackupExcludesEditPage.qml:337
-msgid "Exclude these folders"
+msgid "Exclude These Folders"
 msgstr "Diese Ordner ausschliessen"
 
 #: gui/src/qml/BackupExcludesEditPage.qml:345
@@ -2019,11 +2019,11 @@ msgid "Estimated data added:"
 msgstr "Geschätzter Datenzuwachs:"
 
 #: gui/src/qml/BackupPreviewPage.qml:273
-msgid "Excluded folder"
+msgid "Excluded Folder"
 msgstr "Ausgeschlossener Ordner"
 
 #: gui/src/qml/BackupPreviewPage.qml:274
-msgid "Largest excluded folders"
+msgid "Largest Excluded Folders"
 msgstr "Grösste ausgeschlossene Ordner"
 
 #: gui/src/qml/BackupPreviewPage.qml:298
@@ -2188,7 +2188,7 @@ msgid "Retention preset"
 msgstr "Aufbewahrungsvorlage"
 
 #: gui/src/qml/BackupRetentionPage.qml:612
-msgid "By count"
+msgid "By Count"
 msgstr "Nach Anzahl"
 
 #: gui/src/qml/BackupRetentionPage.qml
@@ -2237,7 +2237,7 @@ msgid "Yearly:"
 msgstr "Jährlich:"
 
 #: gui/src/qml/BackupRetentionPage.qml:720
-msgid "By time period"
+msgid "By Time Period"
 msgstr "Nach Zeitraum"
 
 #: gui/src/qml/BackupRetentionPage.qml
@@ -2372,8 +2372,8 @@ msgstr ""
 "markiert."
 
 #: gui/src/qml/BackupScheduleEditPage.qml:625
-msgid "Next 3 scheduled runs:"
-msgstr "Nächste 3 geplante Läufe:"
+msgid "Next 3 Scheduled Runs"
+msgstr "Nächste 3 geplante Läufe"
 
 #: gui/src/qml/BackupSnapshotsPage.qml:12
 msgid "Snapshots · %1"
@@ -2568,10 +2568,6 @@ msgstr "Nächstes Prüfen:"
 msgid "Edit maintenance schedule"
 msgstr "Wartungszeitplan bearbeiten"
 
-#: gui/src/qml/DestinationDetailPage.qml:235
-msgid "Edit maintenance schedule…"
-msgstr "Wartungszeitplan bearbeiten…"
-
 #: gui/src/qml/DestinationEditPage.qml:13
 msgid "Edit Connection"
 msgstr "Verbindung bearbeiten"
@@ -2680,7 +2676,7 @@ msgid "You have unsaved changes to the maintenance schedule."
 msgstr "Es gibt ungespeicherte Änderungen am Wartungszeitplan."
 
 #: gui/src/qml/DestinationMaintenancePage.qml:369
-msgid "Clean up"
+msgid "Clean Up"
 msgstr "Aufräumen"
 
 #: gui/src/qml/DestinationMaintenancePage.qml:380
@@ -2818,6 +2814,10 @@ msgstr "restic herunterladen…"
 #: gui/src/qml/OverviewPage.qml:128
 msgid "Set Up First Backup"
 msgstr "Erstes Backup anlegen"
+
+#: gui/src/ui_texts.rs:64
+msgid "Set Up First Backup…"
+msgstr "Erstes Backup anlegen…"
 
 #: gui/src/qml/Main.qml:533 gui/src/qml/NewBackupWizard.qml:19
 msgid "New Backup"
@@ -3101,7 +3101,7 @@ msgid "Details"
 msgstr "Details"
 
 #: gui/src/qml/RunDetailPage.qml:300
-msgid "Unreadable files"
+msgid "Unreadable Files"
 msgstr "Nicht lesbare Dateien"
 
 #: gui/src/qml/RunDetailPage.qml:322
@@ -4673,10 +4673,8 @@ msgid_plural "%1 files unchanged"
 msgstr[0] "%1 Datei unverändert"
 msgstr[1] "%1 Dateien unverändert"
 
-msgid "%1 file will be overwritten. This cannot be undone."
-msgid_plural "%1 files will be overwritten. This cannot be undone."
-msgstr[0] "%1 Datei wird überschrieben. Das lässt sich nicht rückgängig machen."
-msgstr[1] "%1 Dateien werden überschrieben. Das lässt sich nicht rückgängig machen."
+msgid "Existing files will be overwritten. This cannot be undone."
+msgstr "Vorhandene Dateien werden überschrieben. Das lässt sich nicht rückgängig machen."
 
 msgid "%1 file restored to %2"
 msgid_plural "%1 files restored to %2"
@@ -5269,7 +5267,7 @@ msgid "restic syntax, restic terms, IDs and tags, expert options"
 msgstr "restic-Syntax, restic-Begriffe, IDs und Tags, Expertenoptionen"
 
 #: gui/src/ui_texts.rs
-msgid "Clean up (prune)"
+msgid "Clean Up (prune)"
 msgstr "Aufräumen (prune)"
 
 #: gui/src/ui_texts.rs
@@ -5329,7 +5327,7 @@ msgid "Not checked by this test: %1."
 msgstr "Dieser Test prüft nicht: %1."
 
 #: gui/src/qml/BackupPreviewPage.qml
-msgid "Mount points below the source"
+msgid "Mount Points Below the Source"
 msgstr "Einhängepunkte unterhalb der Quelle"
 
 #: gui/src/qml/BackupPreviewPage.qml
@@ -5349,3 +5347,7 @@ msgstr "Repository %1 · Format-Version %2"
 
 msgid "Repository %1"
 msgstr "Repository %1"
+
+#: gui/src/qml/RunDetailPage.qml:392
+msgid "Open Exclude Rules…"
+msgstr "Ausschluss-Regeln öffnen…"

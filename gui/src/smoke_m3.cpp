@@ -81,7 +81,7 @@ int scenario_status_rows(const Ctx& c) {
     CHECK_EQ(
         3033,
         pause_act->property("text").toString(),
-        loc(c.lang, "Pause Schedules", "Zeitpläne pausieren"),
+        loc(c.lang, "Pause Schedules\u00a0▾", "Zeitpläne pausieren\u00a0▾"),
         "pause button text"
     );
 
@@ -145,7 +145,7 @@ int scenario_pause(const Ctx& c) {
     CHECK_EQ(
         3132,
         pause_act->property("text").toString(),
-        loc(c.lang, "Pause Schedules", "Zeitpläne pausieren"),
+        loc(c.lang, "Pause Schedules\u00a0▾", "Zeitpläne pausieren\u00a0▾"),
         "pause button text after resume"
     );
 

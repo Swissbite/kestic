@@ -44,6 +44,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke_m6_a11y.cpp",
     "src/smoke_m6_a11y_dialogs.cpp",
     "src/smoke_m6_forms.cpp",
+    "src/smoke_m6_present.cpp",
 ];
 
 const SMOKE_HEADERS: &[&str] = &[
@@ -152,6 +153,7 @@ fn main() {
         "src/qml/FilterField.qml",
         "src/qml/KindChips.qml",
         "src/qml/LiteralMessage.qml",
+        "src/qml/ToastHost.qml",
         "src/qml/NavRow.qml",
         "src/qml/TabNavTextArea.qml",
         "src/qml/WizardProgress.qml",

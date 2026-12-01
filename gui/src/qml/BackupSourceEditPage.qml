@@ -93,7 +93,7 @@ EditorPage {
             if (ok) {
                 initialData = rootWindow.findBackupData(backupId);
                 refreshSourceMetadata();
-                rootWindow.showPassiveNotification(i18n("Source saved"));
+                rootWindow.showToast(i18n("Source saved"));
             }
             if (done) done(ok);
         });

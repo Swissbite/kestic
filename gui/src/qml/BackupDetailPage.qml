@@ -103,7 +103,8 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             objectName: "backupDetailPauseAction"
             icon.name: currentData && currentData.isPaused ? "media-playback-start" : "state-pause"
-            text: currentData && currentData.isPaused ? Texts.label("resume") : i18n("Pause…")
+            // The button opens a menu of durations, so it carries ▾.
+            text: currentData && currentData.isPaused ? Texts.label("resume") : i18n("Pause") + "\u00a0▾"
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
             tooltip: currentData && currentData.isPaused ? currentData.pausedLine : i18n("Temporarily pause this backup's schedule")
             onTriggered: function(source) {
@@ -201,15 +202,8 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Information
             visible: currentData !== null && currentData.isPaused
+            // «Resume» stands once, in the page actions above.
             text: currentData ? currentData.pausedLine : ""
-            actions: [
-                Kirigami.Action {
-                    objectName: "backupDetailResumeAction"
-                    icon.name: "media-playback-start"
-                    text: Texts.label("resume")
-                    onTriggered: appBackend.resumeBackup(backupId)
-                }
-            ]
         }
 
         Kirigami.InlineMessage {
@@ -352,6 +346,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: i18n("Snapshots")
         }
 
@@ -369,6 +364,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: Texts.label("settings")
         }
 

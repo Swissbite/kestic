@@ -402,7 +402,9 @@ Kirigami.ScrollablePage {
                         RowLayout {
                             Layout.fillWidth: true
                             Controls.Label {
+                                objectName: "restoreSnapshotTitle"
                                 text: snapRow.title
+                                font.bold: snapRow.highlighted
                                 color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 Layout.fillWidth: true
                             }
@@ -437,6 +439,7 @@ Kirigami.ScrollablePage {
                             spacing: Kirigami.Units.smallSpacing
                             Layout.fillWidth: true
                             RowIcon {
+                                objectName: "restoreSnapshotHintIcon"
                                 source: "dialog-information"
                                 onSelection: snapRow.highlighted
                             }
@@ -453,8 +456,10 @@ Kirigami.ScrollablePage {
 
                     Kirigami.Icon {
                         visible: !page.compareMode
+                        objectName: "restoreSnapshotChevron"
                         source: "go-next-symbolic"
                         selected: snapRow.highlighted
+                        color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         Layout.preferredWidth: Kirigami.Units.iconSizes.small
                         Layout.preferredHeight: Kirigami.Units.iconSizes.small
                     }
@@ -497,7 +502,7 @@ Kirigami.ScrollablePage {
             text: i18n("Copy Snapshot ID")
             onTriggered: {
                 page.appBackend.copyToClipboard(snapshotMenu.snapshotId);
-                page.rootWindow.showPassiveNotification(i18n("Snapshot ID copied to clipboard"));
+                page.rootWindow.showToast(i18n("Snapshot ID copied to clipboard"));
             }
         }
 

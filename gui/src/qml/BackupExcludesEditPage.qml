@@ -192,7 +192,7 @@ EditorPage {
                     savedExcludesJson = initialData.excludesJson;
                     loadFromExcludesJson(savedExcludesJson);
                 }
-                rootWindow.showPassiveNotification(i18n("Exclude rules saved"));
+                rootWindow.showToast(i18n("Exclude rules saved"));
             } else if (answer !== "conflict") {
                 saveErrorText = appBackend.last_action_error;
             }
@@ -294,7 +294,8 @@ EditorPage {
 
             Kirigami.Heading {
                 level: 3
-                text: i18n("Exclude these folders")
+                Layout.topMargin: Kirigami.Units.largeSpacing
+                text: i18n("Exclude These Folders")
                 Layout.fillWidth: true
             }
 
@@ -358,6 +359,7 @@ EditorPage {
         // Section: Templates
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: i18n("Templates")
         }
 
@@ -456,12 +458,13 @@ EditorPage {
             visible: !appBackend.expert_mode
             spacing: Kirigami.Units.smallSpacing
 
-            Kirigami.InlineMessage {
+            Controls.Label {
                 id: expertRulesReadonlyInfo
                 objectName: "expertRulesReadonlyInfo"
                 Layout.fillWidth: true
                 visible: !appBackend.expert_mode
-                type: Kirigami.MessageType.Information
+                font: Kirigami.Theme.smallFont
+                wrapMode: Text.WordWrap
                 text: page.expertRuleCount > 0
                     ? i18np("%1 more rule in restic syntax. Enable Expert Mode to edit it.", "%1 more rules in restic syntax. Enable Expert Mode to edit them.", page.expertRuleCount)
                     : i18n("Additional rules in restic syntax can be edited when Expert Mode is enabled.")
@@ -488,6 +491,7 @@ EditorPage {
 
             Kirigami.Heading {
                 level: 3
+                Layout.topMargin: Kirigami.Units.largeSpacing
                 text: i18n("Expert Rules")
             }
 

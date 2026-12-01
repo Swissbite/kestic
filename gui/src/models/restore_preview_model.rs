@@ -32,7 +32,7 @@ use kestic_daemon::dbus_api::{
     RestorePreviewResultDto, RestoreRequest, RestoreTarget, RestoreTargetCode, RunDetailDto,
     SnapshotQueryRequest, SnapshotQueryResultDto,
 };
-use kestic_i18n::codes::ErrorKind;
+use kestic_i18n::codes::{ErrorKind, RunProgressPhase};
 use kestic_i18n::messages::{active_run_message, nothing_restored_message};
 use std::path::Path;
 use std::pin::Pin;
@@ -86,6 +86,8 @@ pub struct RestorePreviewModelRust {
     pub(crate) kind_texts: QStringList,
     pub(crate) run_state: QString,
     pub(crate) run_text: QString,
+    /// 0–100 while the restore runs; below 0 while restic is still counting the files.
+    pub(crate) run_percent: f64,
     pub(crate) run_target: QString,
     pub(crate) folder_instead: QString,
     /// The preview failed because the daemon refuses the target: trying again does not help.
@@ -213,15 +215,19 @@ pub(crate) fn summary_text(p: &RestorePreviewResultDto) -> String {
     parts.join(" · ")
 }
 
-/// The consequence named before overwriting: «3 files will be overwritten. This cannot be
-/// undone.»
-pub(crate) fn consequence_text(overwritten: u64) -> String {
-    i18np(
-        "%1 file will be overwritten. This cannot be undone.",
-        "%1 files will be overwritten. This cannot be undone.",
-        overwritten,
-        &[],
-    )
+/// The consequence named before overwriting. The summary above it already gives the number of
+/// files, so the consequence does not repeat it.
+pub(crate) fn consequence_text() -> String {
+    i18n("Existing files will be overwritten. This cannot be undone.").to_string()
+}
+
+/// The share of a running restore for its progress bar: 0–100, or -1 while restic is still
+/// counting the files and no share is known yet.
+pub(crate) fn run_percent_of(phase: RunProgressPhase, percent_done: f64) -> f64 {
+    match phase {
+        RunProgressPhase::Scanning => -1.0,
+        RunProgressPhase::ScanFinished => percent_done.clamp(0.0, 100.0),
+    }
 }
 
 /// Text of a filter chip: the outcome and how many files have it.
@@ -583,7 +589,7 @@ impl qobject::RestorePreviewModel {
             .set_summary_text(QString::from(&summary_text(p)));
         self.as_mut().set_overwrites(p.overwritten_files > 0);
         let consequence = if p.overwritten_files > 0 {
-            consequence_text(p.overwritten_files)
+            consequence_text()
         } else {
             String::new()
         };
@@ -647,6 +653,7 @@ impl qobject::RestorePreviewModel {
                     model
                         .as_mut()
                         .set_run_text(QString::from(&i18n("Restoring files…").to_string()));
+                    model.as_mut().set_run_percent(-1.0);
                     model.as_mut().set_run_state(QString::from("running"));
                 }
                 Err(text) => {
@@ -700,10 +707,14 @@ impl qobject::RestorePreviewModel {
                     .active_progress
                     .get(&run_id)
                     .map(|p| {
-                        restore_progress_text(&tr(&active_run_message(&p.info())), p.speed_bps)
+                        (
+                            restore_progress_text(&tr(&active_run_message(&p.info())), p.speed_bps),
+                            run_percent_of(p.phase, p.percent_done),
+                        )
                     });
-                if let Some(text) = progress {
+                if let Some((text, percent)) = progress {
                     self.as_mut().set_run_text(QString::from(&text));
+                    self.as_mut().set_run_percent(percent);
                 }
                 return;
             }
@@ -800,11 +811,28 @@ mod tests {
             "1 existing file will be overwritten · 2 files unchanged"
         );
         assert_eq!(
-            consequence_text(3),
-            "3 files will be overwritten. This cannot be undone."
+            consequence_text(),
+            "Existing files will be overwritten. This cannot be undone."
         );
         assert_eq!(title_text(3), "Restore 3 Items");
         assert_eq!(title_text(0), "Restore Snapshot");
+    }
+
+    /// AC-M6-40-4 (c): the overwrite dialog names the number of overwritten files once: in the
+    /// summary, while the line of the consequence carries no number.
+    #[test]
+    fn ac_m6_40_4_overwrite_count_once() {
+        let summary = summary_text(&preview((0, 4, 0, 0)));
+        let shown = format!("{summary}. {}", consequence_text());
+        assert!(
+            !consequence_text().chars().any(|c| c.is_ascii_digit()),
+            "(c) the consequence carries no number: {shown}"
+        );
+        assert_eq!(
+            shown.matches('4').count(),
+            1,
+            "(c) the number stands once: {shown}"
+        );
     }
 
     fn mapped_preview() -> RestorePreviewResultDto {
@@ -1032,5 +1060,19 @@ mod tests {
             "a failure stays an error"
         );
         assert_eq!(run_state_of(RunStatus::Ok), "ok", "ok");
+    }
+
+    /// AC-M6-40-4 (d, unit part): the progress bar of a running restore is indeterminate while
+    /// restic counts the files and follows the percentage afterwards.
+    #[test]
+    fn ac_m6_40_4_restore_progress_share() {
+        assert!(
+            run_percent_of(RunProgressPhase::Scanning, 0.0) < 0.0,
+            "(d) no share while scanning"
+        );
+        assert!(
+            (run_percent_of(RunProgressPhase::ScanFinished, 42.0) - 42.0).abs() < f64::EPSILON,
+            "(d) the share once the total is known"
+        );
     }
 }

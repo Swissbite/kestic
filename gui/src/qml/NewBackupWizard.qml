@@ -194,7 +194,7 @@ WizardPage {
         rootWindow.afterDaemonCall(request, function(ok, createdId) {
             submitting = false;
             if (ok && createdId !== "") {
-                rootWindow.showPassiveNotification(i18n("Backup saved"));
+                rootWindow.showToast(i18n("Backup saved"));
                 rootWindow.closeWizardLayer();
                 if (startImmediately) {
                     appBackend.startBackup(createdId);
