@@ -24,6 +24,7 @@ EditorPage {
     property string excludesText: ""
     property bool excludeCaches: false
     property bool excludeTrash: false
+    property bool oneFileSystem: false
     property bool sizeLimitEnabled: false
     property int sizeLimitNumber: 0
     property string sizeLimitUnit: "M"
@@ -45,6 +46,7 @@ EditorPage {
             lines_text: excludesText,
             exclude_caches: excludeCaches,
             exclude_trash: excludeTrash,
+            one_file_system: oneFileSystem,
             size_limit_enabled: sizeLimitEnabled,
             size_limit_num: sizeLimitNumber,
             size_limit_unit: sizeLimitUnit,
@@ -65,6 +67,7 @@ EditorPage {
         excludesText = form.lines_text;
         excludeCaches = form.exclude_caches;
         excludeTrash = form.exclude_trash;
+        oneFileSystem = form.one_file_system;
         sizeLimitEnabled = form.size_limit_enabled;
         sizeLimitNumber = form.size_limit_num;
         sizeLimitUnit = form.size_limit_unit;
@@ -142,6 +145,18 @@ EditorPage {
         var tp = testExcludePathField.text.trim();
         if (tp === "") return;
         testPathAnswer.track(appBackend.testExcludePath(backupId, currentExcludesJson(), tp));
+    }
+
+    // The options «Test path» does not look at, as a sentence; empty when none is set.
+    function uncheckedOptionsText() {
+        var names = {
+            marker_files: i18n("marker files"),
+            exclude_caches: i18n("cache folders (CACHEDIR.TAG)"),
+            size_limit: i18n("the size limit"),
+            other_file_systems: i18n("other file systems")
+        };
+        var list = (formState.unchecked_by_path_test || []).map(function(key) { return names[key]; });
+        return list.length === 0 ? "" : i18n("Not checked by this test: %1.", list.join(", "));
     }
 
     function showTestPathResult(res) {
@@ -355,6 +370,27 @@ EditorPage {
                 page.excludeCaches = checked;
                 excludeCachesCheckbox.forceActiveFocus(Qt.TabFocusReason);
             }
+        }
+
+        Controls.CheckBox {
+            id: oneFileSystemCheckbox
+            objectName: "oneFileSystemCheckbox"
+            text: Texts.label("only_this_file_system")
+            checked: page.oneFileSystem
+            onToggled: {
+                page.oneFileSystem = checked;
+                oneFileSystemCheckbox.forceActiveFocus(Qt.TabFocusReason);
+            }
+            Accessible.name: Texts.label("only_this_file_system")
+        }
+
+        Controls.Label {
+            objectName: "oneFileSystemHelp"
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.gridUnit * 2
+            wrapMode: Text.WordWrap
+            opacity: 0.8
+            text: i18n("Other drives and mounts below the source are not backed up.")
         }
 
         Controls.CheckBox {
@@ -587,6 +623,7 @@ EditorPage {
                 visible: page.hasTestPathResult
                 type: page.testPathIncluded ? Kirigami.MessageType.Positive : Kirigami.MessageType.Information
                 text: page.testPathResultText
+                    + (page.uncheckedOptionsText() === "" ? "" : "\n" + page.uncheckedOptionsText())
             }
         }
     }

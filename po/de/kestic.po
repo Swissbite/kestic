@@ -5251,3 +5251,47 @@ msgstr "Mehr im Handbuch."
 #: gui/src/ui_texts.rs
 msgid "The operator of the server, or the NAS interface under SSH, shows the fingerprint."
 msgstr "Den Fingerprint zeigt der Betreiber des Servers bzw. die Oberfläche des NAS unter SSH."
+
+#: gui/src/ui_texts.rs
+msgid "Only this file system"
+msgstr "Nur dieses Dateisystem"
+
+#: gui/src/qml/BackupExcludesEditPage.qml
+msgid "Other drives and mounts below the source are not backed up."
+msgstr "Andere Laufwerke und Einhängepunkte unterhalb der Quelle werden nicht gesichert."
+
+#: gui/src/qml/BackupExcludesEditPage.qml
+msgid "marker files"
+msgstr "Marker-Dateien"
+
+#: gui/src/qml/BackupExcludesEditPage.qml
+msgid "cache folders (CACHEDIR.TAG)"
+msgstr "Cache-Ordner (CACHEDIR.TAG)"
+
+#: gui/src/qml/BackupExcludesEditPage.qml
+msgid "the size limit"
+msgstr "die Grössenregel"
+
+#: gui/src/qml/BackupExcludesEditPage.qml
+msgid "other file systems"
+msgstr "andere Dateisysteme"
+
+#: gui/src/qml/BackupExcludesEditPage.qml
+msgid "Not checked by this test: %1."
+msgstr "Dieser Test prüft nicht: %1."
+
+#: gui/src/qml/BackupPreviewPage.qml
+msgid "Mount points below the source"
+msgstr "Einhängepunkte unterhalb der Quelle"
+
+#: gui/src/qml/BackupPreviewPage.qml
+msgid "Will be backed up"
+msgstr "Wird gesichert"
+
+#: gui/src/qml/BackupPreviewPage.qml
+msgid "Not backed up (only this file system)"
+msgstr "Wird nicht gesichert (nur dieses Dateisystem)"
+
+#: gui/src/summary_texts.rs
+msgid "this file system only"
+msgstr "nur dieses Dateisystem"

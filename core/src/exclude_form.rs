@@ -52,6 +52,7 @@ pub struct ExcludeForm {
     pub ignore_case: bool,
     /// The marker files (`--exclude-if-present`), separated by commas.
     pub markers_text: String,
+    pub one_file_system: bool,
 }
 
 /// What the editor shows for its current fields.
@@ -63,6 +64,41 @@ pub struct ExcludeFormState {
     pub dirty: bool,
     /// Expert rules (not blank, not a comment), which the simple mode only counts.
     pub expert_rule_count: usize,
+    /// The options set in `rules` that «Test path» does not look at.
+    pub unchecked_by_path_test: Vec<UncheckedOption>,
+}
+
+/// An option of the exclude rules that «Test path» does not evaluate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UncheckedOption {
+    MarkerFiles,
+    ExcludeCaches,
+    SizeLimit,
+    OtherFileSystems,
+}
+
+/// The options set in `rules` that «Test path» does not evaluate: it matches the path against
+/// the rules only and looks at neither the folder's content nor the file's size.
+pub fn options_not_checked_by_path_test(rules: &ExcludeRules) -> Vec<UncheckedOption> {
+    let mut options = Vec::new();
+    if !split_markers(&rules.exclude_if_present.join(",")).is_empty() {
+        options.push(UncheckedOption::MarkerFiles);
+    }
+    if rules.exclude_caches {
+        options.push(UncheckedOption::ExcludeCaches);
+    }
+    if rules
+        .exclude_larger_than
+        .as_deref()
+        .is_some_and(|size| !size.trim().is_empty())
+    {
+        options.push(UncheckedOption::SizeLimit);
+    }
+    if rules.one_file_system {
+        options.push(UncheckedOption::OtherFileSystems);
+    }
+    options
 }
 
 /// The size limit as the editor shows it (`500M`, `2 gb`); `None` for one it cannot show.
@@ -129,6 +165,7 @@ impl ExcludeForm {
             size_limit_unit,
             ignore_case: rules.ignore_case,
             markers_text: rules.exclude_if_present.join(", "),
+            one_file_system: rules.one_file_system,
         }
     }
 
@@ -148,6 +185,7 @@ impl ExcludeForm {
             }),
             ignore_case: self.ignore_case,
             exclude_if_present: split_markers(&self.markers_text),
+            one_file_system: self.one_file_system,
         }
     }
 
@@ -157,6 +195,7 @@ impl ExcludeForm {
         ExcludeFormState {
             dirty: comparable(&rules) != comparable(saved),
             expert_rule_count: rules.expert_rule_count(),
+            unchecked_by_path_test: options_not_checked_by_path_test(&rules),
             rules,
         }
     }

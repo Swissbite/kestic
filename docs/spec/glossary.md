@@ -7,7 +7,7 @@ Verbindliche Begriffe für UI, Spec und Code. Nicht verwenden: «Profil», «Job
 | Ziel | Destination | `Destination` | Repository |
 | Backup | Backup | `Backup` | Snapshot-Reihe, erkannt am Tag `kestic:<backup-id>` |
 | Quelle | Source | `Source` | Backup-Pfad |
-| Ausschluss-Regeln | Exclude rules | `ExcludeRules` | `--exclude`, `--iexclude`, `--exclude-file`, `--exclude-caches`, `--exclude-if-present`, `--exclude-larger-than` |
+| Ausschluss-Regeln | Exclude rules | `ExcludeRules` | `--exclude`, `--iexclude`, `--exclude-file`, `--exclude-caches`, `--exclude-if-present`, `--exclude-larger-than`, `--one-file-system` |
 | Zeitplan | Schedule | `Schedule` | – |
 | Laufbedingungen | Run conditions | `RunConditions` | – |
 | Aufbewahrung | Retention | `RetentionPolicy` | `forget --keep-*` |

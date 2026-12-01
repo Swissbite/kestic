@@ -284,6 +284,7 @@ fn ac_m2_02_5_and_02_6_update_backup_validates_writes_config_and_regenerates_exc
                 exclude_larger_than: Some("250M".to_string()),
                 ignore_case: false,
                 exclude_if_present: vec![".nobackup".to_string()],
+                ..ExcludeRules::default()
             };
             client
                 .update_backup_now(&updated)

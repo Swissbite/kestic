@@ -12,7 +12,10 @@ use crate::destination::{
 use crate::model::{
     Backup, BackupId, Destination, ModelError, RunId, RunStatus, evaluate_exclude_path,
 };
-use crate::mount::{MountInspector, SourceCheckResult, check_source_status_with, current_home_dir};
+use crate::mount::{
+    MountInspector, SourceCheckResult, SourceMount, check_source_status_with, current_home_dir,
+    mounts_below_source,
+};
 use crate::provider::ResolvedRestic;
 use crate::restic::{
     CancelHandle, ResticCommandSpec, ResticExecutionResult, ResticFailureKind, ResticRunError,
@@ -160,6 +163,9 @@ fn build_backup_command_spec_for_exclude_path(
     if backup.excludes.exclude_caches {
         args.push("--exclude-caches".to_string());
     }
+    if backup.excludes.one_file_system {
+        args.push("--one-file-system".to_string());
+    }
     if let Some(ref larger) = backup.excludes.exclude_larger_than {
         let trimmed = larger.trim();
         if !trimmed.is_empty() {
@@ -306,6 +312,9 @@ pub struct BackupDryRunResult {
     pub data_added: u64,
     pub files: Vec<String>,
     pub largest_excluded_folders: Vec<ExcludedFolderEstimate>,
+    /// The mount points below the source and whether the backup includes each.
+    #[serde(default)]
+    pub mounts: Vec<SourceMount>,
     pub cancelled: bool,
     pub transparent_command: String,
 }
@@ -486,6 +495,10 @@ where
         };
 
     let largest_excluded_folders = compute_largest_excluded_folders(backup, ctx.home_dir, 10);
+    let mounts = ctx.inspector.read_mountinfo().map_or_else(
+        |_| Vec::new(),
+        |info| mounts_below_source(&backup.source.path, &info, backup.excludes.one_file_system),
+    );
 
     Ok(BackupDryRunResult {
         total_files,
@@ -496,6 +509,7 @@ where
         data_added,
         files,
         largest_excluded_folders,
+        mounts,
         cancelled: false,
         transparent_command,
     })

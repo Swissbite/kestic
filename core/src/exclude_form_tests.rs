@@ -79,6 +79,7 @@ fn ac_m6_34_2_exclude_form_writes_like_former_qml() {
         size_limit_unit: SizeUnit::K,
         ignore_case: false,
         markers_text: " .nobackup ,, x ".to_string(),
+        one_file_system: false,
     };
     let written = form.to_rules();
     assert_eq!(
@@ -147,4 +148,48 @@ fn ac_m6_34_2_exclude_form_applies_lint_fix() {
         "(a) trimmed match, lines joined with \\n"
     );
     assert_eq!(apply_lint_fix("a", "dir", "dir/*"), "a", "(a) no match");
+}
+
+/// AC-M6-47-3 (a): «Test path» names the options it does not check, when they are set.
+#[test]
+fn ac_m6_47_3_path_test_names_unchecked_options() {
+    assert_eq!(
+        options_not_checked_by_path_test(&ExcludeRules::default()),
+        Vec::<UncheckedOption>::new(),
+        "(a) none set, none named"
+    );
+    let all = ExcludeRules {
+        exclude_if_present: vec![".nobackup".to_string()],
+        exclude_caches: true,
+        exclude_larger_than: Some("2G".to_string()),
+        one_file_system: true,
+        ..ExcludeRules::default()
+    };
+    assert_eq!(
+        options_not_checked_by_path_test(&all),
+        vec![
+            UncheckedOption::MarkerFiles,
+            UncheckedOption::ExcludeCaches,
+            UncheckedOption::SizeLimit,
+            UncheckedOption::OtherFileSystems
+        ],
+        "(a) marker files, caches, size rule and other file systems"
+    );
+    let only_caches = ExcludeRules {
+        exclude_caches: true,
+        ..ExcludeRules::default()
+    };
+    assert_eq!(
+        options_not_checked_by_path_test(&only_caches),
+        vec![UncheckedOption::ExcludeCaches],
+        "(a) only the set ones"
+    );
+    let form = ExcludeForm::from_rules(&all);
+    assert_eq!(
+        form.state(&ExcludeRules::default())
+            .unchecked_by_path_test
+            .len(),
+        4,
+        "(a) the editor state carries them"
+    );
 }

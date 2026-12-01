@@ -362,6 +362,35 @@ Kirigami.ScrollablePage {
                 }
 
                 Kirigami.Heading {
+                    objectName: "dryRunMountsHeading"
+                    level: 4
+                    visible: page.dryRunResult !== null && page.dryRunResult.mounts && page.dryRunResult.mounts.length > 0
+                    text: i18n("Mount points below the source")
+                }
+
+                Repeater {
+                    model: page.dryRunResult && page.dryRunResult.mounts ? page.dryRunResult.mounts : []
+                    delegate: RowLayout {
+                        required property var modelData
+                        objectName: "dryRunMountRow"
+                        Layout.fillWidth: true
+                        Controls.Label {
+                            text: modelData.mount_point
+                            font: Kirigami.Theme.fixedWidthFont
+                            elide: Text.ElideMiddle
+                            Layout.fillWidth: true
+                        }
+                        Controls.Label {
+                            objectName: "dryRunMountState"
+                            text: modelData.will_be_backed_up
+                                ? i18n("Will be backed up")
+                                : i18n("Not backed up (only this file system)")
+                            opacity: 0.8
+                        }
+                    }
+                }
+
+                Kirigami.Heading {
                     level: 4
                     visible: page.dryRunResult !== null && page.dryRunResult.files && page.dryRunResult.files.length > 0
                     text: i18n("Files (%1)", page.dryRunResult && page.dryRunResult.files ? page.dryRunResult.files.length : 0)
