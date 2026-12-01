@@ -13,7 +13,7 @@ use super::error::{
     localized_source_check_reason,
 };
 use super::restore_runner::start_pending_restores;
-use super::run_errors::{run_blocks_schedule, unreadable_items_from_lines};
+use super::run_errors::{run_blocks_schedule, run_recovery_action, unreadable_items_from_lines};
 use super::run_progress::publish_run_progress;
 use super::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_before_run};
 use super::state_summary::{ActivatedRun, NewActiveRun};
@@ -23,7 +23,10 @@ use crate::dbus_server::{emit_manual_run_blocked, emit_run_updated, emit_status_
 use crate::i18n::{i18n, tr};
 use crate::job_view::{JobProgress, JobViewHandle};
 use crate::monitors::LogindSleepInhibitor;
-use crate::notifications::{KesticEvent, send_configured_notification, send_event_notification};
+use crate::notifications::{
+    KesticEvent, failed_backup_actions, send_configured_notification, send_event_notification,
+    warning_actions,
+};
 use kestic_core::backup::{
     BackupExecutionContext, BackupRunError, RetentionRun, execute_backup_with_inspector,
     execute_retention, is_forget_lock_failure,
@@ -1041,6 +1044,11 @@ fn finalize_backup_run_state(
         inh.release();
     }
 
+    let fix = run_recovery_action(
+        run,
+        Transport::of(&ctx.dest.kind),
+        &outcome.unreadable_items,
+    );
     match outcome.final_status {
         RunStatus::Error => {
             let summary = i18n(kestic_i18n::messages::BACKUP_FAILED).subs(&[&ctx.backup.name]);
@@ -1052,6 +1060,7 @@ fn finalize_backup_run_state(
                 KesticEvent::BackupFailed,
                 &summary,
                 &body,
+                &failed_backup_actions(run_id.as_str(), ctx.backup.id.as_str(), fix),
             );
         }
         RunStatus::Warning => {
@@ -1066,6 +1075,7 @@ fn finalize_backup_run_state(
                 KesticEvent::BackupWarning,
                 &summary,
                 &body,
+                &warning_actions(run_id.as_str(), fix),
             );
         }
         _ => {}

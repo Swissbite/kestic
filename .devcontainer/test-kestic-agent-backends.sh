@@ -201,6 +201,8 @@ fi
 # --- 5. Driver unit tests: claude and antigravity -----------------------------
 (
     export HOME="$tmp/home-claude" REPO_DIR="$tmp/home-claude/kestic" HOSTNAME="test-box"
+    # Inside an agent container CLAUDE_CONFIG_DIR points at the real configuration.
+    unset CLAUDE_CONFIG_DIR
     AGENT_DIR="$here/agents/claude"
     # shellcheck source=/dev/null
     source "$AGENT_DIR/driver.sh"

@@ -124,6 +124,12 @@ fn parse_gui_launch_config(args: &[String]) -> state_cache::GuiLaunchConfig {
     if args.iter().any(|a| a == "--show-restore") {
         cfg.show_restore_on_start = true;
     }
+    if let Some(run_id) = flag_value(args, "--show-run") {
+        let fix = args.iter().any(|a| a == "--fix");
+        cfg.show_detail_on_start = Some(state_cache::DetailRequest::Run { run_id, fix });
+    } else if let Some(backup_id) = flag_value(args, "--show-backup") {
+        cfg.show_detail_on_start = Some(state_cache::DetailRequest::Backup(backup_id));
+    }
     if args.iter().any(|a| a == "--no-autostart") {
         cfg.no_autostart_daemon = true;
     }

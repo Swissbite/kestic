@@ -755,6 +755,16 @@ impl KesticDbusV1Service {
     #[zbus(signal, name = "ShowRestoreRequested")]
     async fn show_restore_requested(ctxt: &SignalEmitter<'_>) -> zbus::Result<()>;
 
+    #[zbus(signal, name = "ShowRunRequested")]
+    async fn show_run_requested(
+        ctxt: &SignalEmitter<'_>,
+        run_id: &str,
+        fix: bool,
+    ) -> zbus::Result<()>;
+
+    #[zbus(signal, name = "ShowBackupRequested")]
+    async fn show_backup_requested(ctxt: &SignalEmitter<'_>, backup_id: &str) -> zbus::Result<()>;
+
     #[zbus(signal, name = "QuitConfirmationRequested")]
     async fn quit_confirmation_requested(
         ctxt: &SignalEmitter<'_>,
@@ -947,6 +957,20 @@ pub(crate) fn emit_show_about_requested(conn: &Connection) {
 pub(crate) fn emit_show_restore_requested(conn: &Connection) {
     queue_signal(conn, async move |emitter| {
         KesticDbusV1Service::show_restore_requested(emitter).await
+    });
+}
+
+pub(crate) fn emit_show_run_requested(conn: &Connection, run_id: &str, fix: bool) {
+    let run_id = run_id.to_string();
+    queue_signal(conn, async move |emitter| {
+        KesticDbusV1Service::show_run_requested(emitter, &run_id, fix).await
+    });
+}
+
+pub(crate) fn emit_show_backup_requested(conn: &Connection, backup_id: &str) {
+    let backup_id = backup_id.to_string();
+    queue_signal(conn, async move |emitter| {
+        KesticDbusV1Service::show_backup_requested(emitter, &backup_id).await
     });
 }
 

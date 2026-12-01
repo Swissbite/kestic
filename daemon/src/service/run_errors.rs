@@ -38,6 +38,29 @@ pub(super) fn destination_transport(config: &AppConfig, id: &DestinationId) -> T
         .map_or(Transport::Other, |d| Transport::of(&d.kind))
 }
 
+/// The action from the error table that fixes the error or warning of the finished `run`, as
+/// its run detail offers it; `unreadable` are the files restic could not read.
+pub(super) fn run_recovery_action(
+    run: &Run,
+    transport: Transport,
+    unreadable: &[String],
+) -> Option<RecoveryAction> {
+    let offers_action = run.status == RunStatus::Error
+        || (run.status == RunStatus::Warning
+            && (run.exit_code == Some(3) || !unreadable.is_empty()));
+    if !offers_action {
+        return None;
+    }
+    classify_exit_for(
+        transport,
+        run.exit_code.unwrap_or(1),
+        run.summary_message.as_deref(),
+        unreadable.to_vec(),
+        "",
+    )
+    .action
+}
+
 /// Classifies the failure of `run`, which ended with `exit_code`, from its stored summary;
 /// `transport` is that of its destination.
 fn classify_run(run: &Run, exit_code: i32, transport: Transport) -> ErrorPresentation {

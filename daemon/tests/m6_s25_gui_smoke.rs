@@ -5,18 +5,26 @@
 
 //! M6-S25 offscreen GUI smoke test against an in-process daemon on an isolated session bus: the
 //! window tells the daemon when it really closes, not when Kestic quits, which shows the hint
-//! that backups go on once (`AC-M6-25-1`).
+//! that backups go on once (`AC-M6-25-1`); «Details» of an error notification opens the run
+//! detail with the focus on the recovery action or the run status (`AC-M6-25-5`).
 
 mod common;
 
-use common::m3::{M3Rig, StdFakes, latest_variant, notifications_for, settle};
-use common::run_isolated_test;
+use common::m3::{
+    LocalBackupFixture, M3Rig, StdFakes, backup_summary, latest_variant, notifications_for, settle,
+    wait_for_notifications, wait_for_state,
+};
+use common::{CapturedNotification, invoke_notification_action, run_isolated_test};
+use kestic_core::model::{RunStatus, Schedule};
+use kestic_core::restic::SECRET_KIND_REPO;
+use kestic_core::secrets::{SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{KESTIC_BUS_NAME, KESTIC_INTERFACE_V1};
 use kestic_daemon::service::DaemonOutcome;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
-use kestic_test_support::wait::wait_until_within;
+use kestic_test_support::password::strong_password;
+use kestic_test_support::wait::{try_poll_every, wait_until_within};
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 use time::macros::datetime;
@@ -161,6 +169,303 @@ fn ac_m6_25_1_every_real_close_reports_it_the_guard_does_not() {
                 "(a) «Quit Kestic» quits the daemon"
             );
             assert_closed_calls(&closed, 4, "(a) «Quit Kestic» reports no window close");
+        },
+    );
+}
+
+/// Waits for the first `RegisterGui` call on the session bus: the GUI then receives signals.
+fn watch_gui_registration() -> mpsc::Receiver<()> {
+    let (tx_ready, rx_ready) = mpsc::channel::<()>();
+    let (tx_registered, rx_registered) = mpsc::channel::<()>();
+    thread::spawn(move || {
+        zbus::block_on(async move {
+            let conn = zbus::Connection::session()
+                .await
+                .expect("monitor session conn");
+            let mut stream = zbus::MessageStream::from(&conn);
+            let rule = zbus::MatchRule::builder()
+                .msg_type(zbus::message::Type::MethodCall)
+                .interface(KESTIC_INTERFACE_V1)
+                .member("RegisterGui")
+                .build()
+                .expect("match rule for RegisterGui");
+            zbus::fdo::MonitoringProxy::new(&conn)
+                .await
+                .expect("monitoring proxy")
+                .become_monitor(&[rule], 0)
+                .await
+                .expect("BecomeMonitor");
+            tx_ready.send(()).expect("monitor ready");
+            while let Some(msg) = stream.next().await {
+                if msg
+                    .ok()
+                    .is_some_and(|m| m.header().member().is_some_and(|n| n == "RegisterGui"))
+                {
+                    tx_registered.send(()).expect("report RegisterGui");
+                    return;
+                }
+            }
+        });
+    });
+    rx_ready
+        .recv_timeout(Duration::from_secs(5))
+        .expect("monitor connection ready");
+    rx_registered
+}
+
+/// A backup without a schedule or run conditions.
+fn add_manual(rig: &M3Rig, name: &str) -> LocalBackupFixture {
+    rig.add_backup(name, |b| {
+        b.schedule = Schedule::ManualOnly;
+        b.run_conditions.require_ac_power = false;
+        b.run_conditions.require_network = false;
+    })
+}
+
+/// Starts `fx` and waits until its run failed; returns the run id.
+fn failed_run(rig: &M3Rig, fx: &LocalBackupFixture) -> String {
+    rig.daemon
+        .client
+        .start_backup(&fx.backup_id_str)
+        .expect("manual start");
+    let state = wait_for_state(
+        &rig.daemon.client,
+        Duration::from_secs(30),
+        "failed run",
+        |s| {
+            let b = backup_summary(s, &fx.backup.id);
+            b.active_run.is_none()
+                && b.last_run
+                    .as_ref()
+                    .is_some_and(|r| r.status == RunStatus::Error)
+        },
+    );
+    backup_summary(&state, &fx.backup.id)
+        .last_run
+        .as_ref()
+        .expect("last run")
+        .id
+        .as_str()
+        .to_string()
+}
+
+/// A backup whose saved password does not open its repository, and its failed run.
+fn wrong_password_run(rig: &M3Rig) -> String {
+    let wrong_pw = add_manual(rig, "WrongPw");
+    common::isolated_secret_store()
+        .set_secret(
+            wrong_pw.dest.id.as_str(),
+            SECRET_KIND_REPO,
+            &SecretValue::from_str_secret(strong_password()),
+        )
+        .expect("wrong password");
+    failed_run(rig, &wrong_pw)
+}
+
+/// Runs the scene `m6-notify-details` for `run_id`, expecting the focus on `expect`.
+fn notify_details(root: &Path, case: &str, args: &[&str], env: &[(&str, &str)]) {
+    let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+    SmokeContext {
+        kestic_bin: &common::find_kestic_binary(),
+        iso: &IsolatedEnv::adopt(root),
+        dbus_addr: &dbus_addr,
+    }
+    .run_with_env(
+        "m6-notify-details",
+        "wide",
+        "en",
+        &format!("target/smoke-artifacts/m6-notify-details-{case}-wide-en.png"),
+        args,
+        env,
+    );
+}
+
+/// Runs the scene `m6-notify-details` in a GUI that already runs: once it registered and shows
+/// the overview, the notification server reports a click on the button `key` of `notification`.
+fn click_when_ready(
+    root: &Path,
+    fakes: &StdFakes,
+    (notification, key): (&CapturedNotification, &str),
+    case: &str,
+    env: &[(&str, &str)],
+) {
+    let marker = root.join(format!("notify-details-{case}-marker"));
+    let registered = watch_gui_registration();
+    let (conn, waiting_for) = (&fakes.notif_conn, &marker);
+    let marker_text = marker.to_string_lossy();
+    let mut env = env.to_vec();
+    env.push(("KESTIC_SMOKE_NOTIFY_MARKER", &marker_text));
+    thread::scope(|scope| {
+        let click = scope.spawn(move || {
+            registered
+                .recv_timeout(Duration::from_secs(60))
+                .expect("the GUI registers");
+            try_poll_every(Duration::from_secs(60), Duration::from_millis(50), || {
+                waiting_for.exists().then_some(())
+            })
+            .expect("the GUI shows the overview");
+            invoke_notification_action(conn, notification, key);
+        });
+        notify_details(root, case, &[], &env);
+        click.join().expect("click thread");
+    });
+}
+
+/// AC-M6-25-5 (U7, NFR-09): the run detail opened by «Details» of an error notification puts
+/// the focus (a) on the recovery action of the run, here «Update Saved Password…», in a GUI the
+/// daemon starts with `--show-run` and in a GUI that already runs and shows the detail of
+/// another run, or on the run status when the run has no recovery action.
+#[test]
+fn ac_m6_25_5_details_focuses_the_recovery_action_or_the_status() {
+    run_isolated_test(
+        "ac_m6_25_5_details_focuses_the_recovery_action_or_the_status",
+        "KESTIC_M6_25_5_GUI_INNER",
+        |root| {
+            let fakes = StdFakes::start();
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-01 10:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+
+            let fix_run = wrong_password_run(&rig);
+            let fix_notification =
+                wait_for_notifications(&fakes.notif, "BackupFailed", 1, Duration::from_secs(10));
+            let fix_notification = fix_notification
+                .first()
+                .expect("the error notification")
+                .clone();
+            notify_details(
+                root,
+                "fix",
+                &["--show-run", &fix_run],
+                &[
+                    ("KESTIC_SMOKE_EXPECT_FOCUS", "fix"),
+                    ("KESTIC_SMOKE_RUN_ID", &fix_run),
+                ],
+            );
+
+            fakes.notif.clear();
+            let unknown = add_manual(&rig, "Unknown");
+            rig.wrapper
+                .fail("backup", 1, "Fatal: unexpected failure for test");
+            let status_run = failed_run(&rig, &unknown);
+            let failed =
+                wait_for_notifications(&fakes.notif, "BackupFailed", 1, Duration::from_secs(10));
+            let failed = failed.first().expect("the error notification");
+            click_when_ready(
+                root,
+                &fakes,
+                (failed, "details"),
+                "status",
+                &[
+                    ("KESTIC_SMOKE_EXPECT_FOCUS", "status"),
+                    ("KESTIC_SMOKE_RUN_ID", &status_run),
+                ],
+            );
+            click_when_ready(
+                root,
+                &fakes,
+                (&fix_notification, "details"),
+                "fix-running",
+                &[
+                    ("KESTIC_SMOKE_EXPECT_FOCUS", "fix"),
+                    ("KESTIC_SMOKE_RUN_ID", &fix_run),
+                    ("KESTIC_SMOKE_OPEN_FIRST", &status_run),
+                ],
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-25-3 (b) in the GUI: «Details» of the notification that a backup is overdue opens its
+/// backup detail, in a GUI the daemon starts with `--show-backup` and in a GUI that already runs
+/// and receives `ShowBackupRequested`.
+#[test]
+fn ac_m6_25_3_details_opens_the_backup_detail() {
+    run_isolated_test(
+        "ac_m6_25_3_details_opens_the_backup_detail",
+        "KESTIC_M6_25_3_GUI_INNER",
+        |root| {
+            let fakes = StdFakes::start_with_power(true, 70.0);
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-01 10:59:30 UTC),
+                |o| o.enable_scheduler = true,
+            );
+            let late = rig.add_backup("LateBk", |_| {});
+            let late_id = late.backup.id.as_str().to_string();
+            rig.clock.set(datetime!(2026-12-01 11:00:05 UTC));
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(10),
+                "on battery",
+                |s| {
+                    backup_summary(s, &late.backup.id)
+                        .pending_primary_code
+                        .map(|c| c.as_str())
+                        == Some("on_battery")
+                },
+            );
+            rig.clock.set(datetime!(2026-12-02 11:00:05 UTC));
+            let overdue =
+                wait_for_notifications(&fakes.notif, "BackupOverdue", 1, Duration::from_secs(10));
+            let overdue = overdue.first().expect("the overdue notification");
+
+            notify_details(
+                root,
+                "backup-start",
+                &["--show-backup", &late_id],
+                &[("KESTIC_SMOKE_BACKUP_ID", &late_id)],
+            );
+            click_when_ready(
+                root,
+                &fakes,
+                (overdue, "details"),
+                "backup-running",
+                &[("KESTIC_SMOKE_BACKUP_ID", &late_id)],
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-25-3 (c) in the GUI: the FR-37 button of the notification about a wrong saved password
+/// opens the dialog to update it, in a GUI the daemon starts with `--show-run <id> --fix` and in a
+/// GUI that already runs and receives `ShowRunRequested` with `fix`.
+#[test]
+fn ac_m6_25_3_fix_opens_the_dialog_of_the_recovery_action() {
+    run_isolated_test(
+        "ac_m6_25_3_fix_opens_the_dialog_of_the_recovery_action",
+        "KESTIC_M6_25_3_FIX_GUI_INNER",
+        |root| {
+            let fakes = StdFakes::start();
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-01 10:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let run_id = wrong_password_run(&rig);
+            let failed =
+                wait_for_notifications(&fakes.notif, "BackupFailed", 1, Duration::from_secs(10));
+            let failed = failed.first().expect("the error notification");
+            let env = [
+                ("KESTIC_SMOKE_EXPECT_FOCUS", "dialog"),
+                ("KESTIC_SMOKE_RUN_ID", run_id.as_str()),
+            ];
+            notify_details(root, "fix-start", &["--show-run", &run_id, "--fix"], &env);
+            click_when_ready(root, &fakes, (failed, "fix"), "fix-click", &env);
+            rig.daemon.stop();
         },
     );
 }

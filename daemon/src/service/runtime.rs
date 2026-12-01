@@ -18,7 +18,8 @@ use crate::binary_watch::{BinaryIdentity, BinaryStatus};
 use crate::dbus_api::{DestinationAvailabilityDto, KESTIC_BUS_NAME};
 use crate::dbus_server::{
     close_after_pending_replies, emit_quit_confirmation_requested, emit_show_about_requested,
-    emit_show_restore_requested, emit_show_window_requested, start_dbus_server,
+    emit_show_backup_requested, emit_show_restore_requested, emit_show_run_requested,
+    emit_show_window_requested, start_dbus_server,
 };
 use crate::i18n::{i18n, tr_text};
 use crate::monitors::{SystemMonitorEvent, SystemMonitorHandle, read_system_environment};
@@ -99,7 +100,7 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
         TrayHandle::spawn_with_actions(
             initial_tray_state,
             config.assume_sni_available,
-            Some(action_tx),
+            Some(action_tx.clone()),
             Some(quit_tx),
             Some(about_to_show_hook),
         )
@@ -133,6 +134,9 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
         None
     };
 
+    // Clicks on notification buttons reach the event loop like clicks in the tray.
+    crate::notifications::install_action_router(action_tx);
+
     if config.enable_scheduler {
         tick_scheduler_async(&core);
     }
@@ -157,6 +161,7 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
         LoopExit::Stop => None,
     };
 
+    crate::notifications::uninstall_action_router();
     while let Ok(action) = action_rx.try_recv() {
         handle_tray_action(&core, &conn, config, action);
     }
@@ -563,35 +568,38 @@ fn is_gui_live(core: &Arc<Mutex<DaemonCore>>, conn: &Connection) -> bool {
     }
 }
 
-/// What a GUI started from the tray shows first.
-#[derive(Debug, Clone, Copy)]
+/// What a GUI started from the tray or a notification shows first.
+#[derive(Debug, Clone)]
 enum GuiStart {
     Window,
     Restore,
     About,
     ConfirmQuit,
+    Run { run_id: String, fix: bool },
+    Backup(String),
 }
 
 impl GuiStart {
-    /// The GUI command-line flag for this start, if any.
-    fn flag(self) -> Option<&'static str> {
+    /// The GUI command-line arguments for this start.
+    fn args(&self) -> Vec<&str> {
         match self {
-            Self::Window => None,
-            Self::Restore => Some("--show-restore"),
-            Self::About => Some("--show-about"),
-            Self::ConfirmQuit => Some("--confirm-quit"),
+            Self::Window => Vec::new(),
+            Self::Restore => vec!["--show-restore"],
+            Self::About => vec!["--show-about"],
+            Self::ConfirmQuit => vec!["--confirm-quit"],
+            Self::Run { run_id, fix: false } => vec!["--show-run", run_id],
+            Self::Run { run_id, fix: true } => vec!["--show-run", run_id, "--fix"],
+            Self::Backup(backup_id) => vec!["--show-backup", backup_id],
         }
     }
 }
 
-fn spawn_gui_process(kestic_binary: &std::path::Path, bus_name: &str, start: GuiStart) {
+fn spawn_gui_process(kestic_binary: &std::path::Path, bus_name: &str, start: &GuiStart) {
     let mut cmd = Command::new(kestic_binary);
     if bus_name != KESTIC_BUS_NAME {
         cmd.arg("--bus-name").arg(bus_name);
     }
-    if let Some(flag) = start.flag() {
-        cmd.arg(flag);
-    }
+    cmd.args(start.args());
     // stderr stays the daemon's, so GUI warnings land in the same journal as the daemon's own.
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -609,7 +617,7 @@ fn spawn_gui_unless_live(
     core: &Arc<Mutex<DaemonCore>>,
     config: &DaemonRunConfig,
     gui_live: bool,
-    start: GuiStart,
+    start: &GuiStart,
 ) {
     let (kestic_binary, suppress) = {
         let guard = core.lock_unpoisoned();
@@ -661,6 +669,7 @@ fn handle_tray_action(
                         KesticEvent::ManualRunBlocked,
                         &title,
                         &body,
+                        &[],
                     );
                 }
             });
@@ -702,21 +711,33 @@ fn handle_tray_action(
         TrayAction::OpenWindow => {
             let gui_live = is_gui_live(core, conn);
             emit_show_window_requested(conn);
-            spawn_gui_unless_live(core, config, gui_live, GuiStart::Window);
+            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Window);
         }
         TrayAction::OpenRestore => {
             let gui_live = is_gui_live(core, conn);
             // A GUI that does not know `ShowRestoreRequested` yet still shows its window.
             emit_show_window_requested(conn);
             emit_show_restore_requested(conn);
-            spawn_gui_unless_live(core, config, gui_live, GuiStart::Restore);
+            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Restore);
         }
         TrayAction::OpenAbout => {
             let gui_live = is_gui_live(core, conn);
             // A GUI that does not know `ShowAboutRequested` yet still shows its window.
             emit_show_window_requested(conn);
             emit_show_about_requested(conn);
-            spawn_gui_unless_live(core, config, gui_live, GuiStart::About);
+            spawn_gui_unless_live(core, config, gui_live, &GuiStart::About);
+        }
+        TrayAction::OpenRun { run_id, fix } => {
+            let gui_live = is_gui_live(core, conn);
+            emit_show_window_requested(conn);
+            emit_show_run_requested(conn, &run_id, fix);
+            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Run { run_id, fix });
+        }
+        TrayAction::OpenBackup(backup_id) => {
+            let gui_live = is_gui_live(core, conn);
+            emit_show_window_requested(conn);
+            emit_show_backup_requested(conn, &backup_id);
+            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Backup(backup_id));
         }
         TrayAction::RequestQuit => {
             // Never terminate immediately; ask user via warning confirmation first.
@@ -730,7 +751,7 @@ fn handle_tray_action(
                 )
             };
             emit_quit_confirmation_requested(conn, has_running, &running_name);
-            spawn_gui_unless_live(core, config, gui_live, GuiStart::ConfirmQuit);
+            spawn_gui_unless_live(core, config, gui_live, &GuiStart::ConfirmQuit);
         }
     }
 }

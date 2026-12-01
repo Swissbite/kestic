@@ -6,7 +6,7 @@
 use super::error::parse_backup_id;
 use super::error::{KesticServiceErr, map_config_err};
 use super::restore_runner::restore_error_kind;
-use super::run_errors::{error_run_kind, unreadable_items_from_lines};
+use super::run_errors::{error_run_kind, run_recovery_action, unreadable_items_from_lines};
 use super::state::DaemonCore;
 use super::state_summary::StatePublication;
 use crate::dbus_api::{ExcludeRulePreviewDto, RunDetailDto};
@@ -446,7 +446,7 @@ pub(crate) fn get_run_detail_unlocked(
                 unreadable_files.clone(),
                 "",
             );
-            error_action = pres.action;
+            error_action = run_recovery_action(&run, transport, &unreadable_files);
             error_kind = Some(if run.status == RunStatus::Error {
                 error_run_kind(&run, transport)
             } else {
