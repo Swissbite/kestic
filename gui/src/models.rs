@@ -893,7 +893,9 @@ impl qobject::Texts {
         let code = code.to_string();
         let args: Vec<String> = args.iter().map(ToString::to_string).collect();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let text = if let Some(label) = kestic_i18n::messages::Label::parse(&code) {
+        let text = if let Some(preset) = crate::summary_texts::preset_from_code(&code) {
+            crate::summary_texts::preset_label(preset).unwrap_or_default()
+        } else if let Some(label) = kestic_i18n::messages::Label::parse(&code) {
             crate::i18n::tr(&label.message())
         } else if let Some(text) = crate::ui_texts::GuiText::parse(&code) {
             text.with_args(&args)

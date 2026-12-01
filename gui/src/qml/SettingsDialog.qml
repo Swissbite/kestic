@@ -300,7 +300,7 @@ Kirigami.ApplicationWindow {
             }
 
             Controls.Label {
-                text: i18n("Shows technical identifiers, snapshot tags, and expert options.")
+                text: Texts.labelArgs("expert_mode_shows", [Texts.label("expert_mode_definition")])
                 opacity: 0.75
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true

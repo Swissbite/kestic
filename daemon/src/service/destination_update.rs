@@ -109,8 +109,12 @@ pub(super) enum EditVerdict {
         credentials: BackendCredentials,
         repository_id: RepositoryId,
     },
-    /// Another repository, or none Kestic could compare with.
-    Other,
+    /// Another repository, or none Kestic could compare with: the ID found at the edited
+    /// connection and the one Kestic knows, when it knows one.
+    Other {
+        found: RepositoryId,
+        expected: Option<RepositoryId>,
+    },
 }
 
 /// The credentials for the edited connection: the entered ones, completed with the saved ones
@@ -183,7 +187,10 @@ pub(super) fn check_edited_connection(check: &EditCheck<'_>) -> Result<EditVerdi
         // destination's own; only creating a new repository in place replaces the known ID.
         let repository_id = read_edited()?;
         return Ok(match &check.stored_id {
-            Some(stored) if *stored != repository_id => EditVerdict::Other,
+            Some(stored) if *stored != repository_id => EditVerdict::Other {
+                found: repository_id,
+                expected: Some(stored.clone()),
+            },
             _ => EditVerdict::Same {
                 credentials,
                 repository_id,
@@ -223,7 +230,10 @@ pub(super) fn check_edited_connection(check: &EditCheck<'_>) -> Result<EditVerdi
             credentials,
             repository_id: found,
         },
-        RepositoryMatch::Other => EditVerdict::Other,
+        RepositoryMatch::Other => EditVerdict::Other {
+            found,
+            expected: known,
+        },
     })
 }
 
@@ -257,7 +267,10 @@ pub(super) fn test_edited_connection(
             }
             test_ok()
         }
-        Ok(EditVerdict::Other) => test_failure(ConnectionTestCode::OtherRepository, String::new()),
+        Ok(EditVerdict::Other { found, expected }) => test_failure(
+            ConnectionTestCode::OtherRepository,
+            other_repository_detail(&found, expected.as_ref()),
+        ),
         Err(err) => err.into_test_result(deps.clock.as_ref()),
     }
 }
@@ -398,7 +411,7 @@ pub(crate) fn update_destination_unlocked(
                 repository_id: Some(repository_id),
                 new_repository: false,
             },
-            EditVerdict::Other => return other_repository(shared, &updated.id, revision),
+            EditVerdict::Other { .. } => return other_repository(shared, &updated.id, revision),
         }
     } else {
         Accepted {
@@ -440,6 +453,15 @@ pub(crate) fn update_destination_unlocked(
         DestinationUpdateOutcome::Saved,
         saved_revision,
     ))
+}
+
+/// The `detail` of `OtherRepository`: the short ID found, then the short ID expected, when
+/// Kestic knows one.
+fn other_repository_detail(found: &RepositoryId, expected: Option<&RepositoryId>) -> String {
+    match expected {
+        Some(expected) => format!("{} {}", found.short(), expected.short()),
+        None => found.short().to_string(),
+    }
 }
 
 /// `OtherRepository`: nothing is saved. Also here a destination changed or removed meanwhile is

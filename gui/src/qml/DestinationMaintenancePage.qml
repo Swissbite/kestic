@@ -277,7 +277,7 @@ EditorPage {
 
             Kirigami.Separator {
                 Kirigami.FormData.isSection: true
-                Kirigami.FormData.label: Texts.label("clean_up")
+                Kirigami.FormData.label: appBackend.expert_mode ? Texts.label("clean_up_expert") : Texts.label("clean_up")
             }
 
             Controls.ComboBox {
@@ -365,7 +365,7 @@ EditorPage {
 
             Kirigami.Separator {
                 Kirigami.FormData.isSection: true
-                Kirigami.FormData.label: i18n("Verify")
+                Kirigami.FormData.label: appBackend.expert_mode ? Texts.label("verify_expert") : i18n("Verify")
             }
 
             Controls.ComboBox {

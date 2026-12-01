@@ -27,7 +27,7 @@ Eine Abbildung für Fenster, Tray, Benachrichtigung. Immer Icon **und** Text, Fa
 | ok | Gesichert · vor 2 Stunden / Backed up · 2 hours ago | `state-ok` | positiv | nein |
 | läuft | Sichert · 42 % / Backing up · 42%; solange restic Dateien sucht: Sichert · Dateien werden durchgesehen / Backing up · looking through files ([restic-integration.md](../restic-integration.md) «Fortschritt beim Sichern») | `state-sync` | Highlight | Fortschrittsanzeige (FR-53) |
 | ausstehend | Wartet: ‹Grund› / Waiting: ‹reason› (§6.3) | `chronometer` | Text | nein (Alert erst bei überfällig) |
-| Warnung: Dateien nicht lesbar (Exit 3) | Gesichert, 2 Dateien nicht lesbar / Backed up, 2 files unreadable | `state-warning` | neutral | ja (F3) |
+| Warnung: Dateien nicht lesbar (Exit 3) | Gesichert – bis auf 2 Dateien, die Kestic nicht lesen durfte. / Backed up – except 2 files that Kestic could not read. | `state-warning` | neutral | ja (F3) |
 | Warnung: Teilerfolg (F4) | Gesichert, Aufbewahrung nicht ausgeführt / Backed up, retention not applied | `state-warning` | neutral | ja |
 | Fehler | Fehlgeschlagen: ‹Ursache› / Failed: ‹cause› | `state-error` | negativ | ja |
 | überfällig | Überfällig seit 3 Tagen / Overdue for 3 days | `alarm-symbolic` | negativ | ja |

@@ -5,13 +5,13 @@
 //! conditions, maintenance) and the sizes, durations and times they use.
 
 use crate::i18n::{i18n, i18np, tr};
-use crate::retention_texts::within_text;
+use crate::retention_texts::{reach_text, within_text};
 use crate::time_texts::{format_datetime_display, format_time_short};
 use crate::ui_texts::GuiText;
 use kestic_core::model::{
-    ExcludeRules, KeepCount, MaintenanceEntrySchedule, MaintenanceSchedule, NthWeekday,
-    RetentionPeriod, RetentionPolicy, RetentionPreset, RunConditions, Schedule, Source, SourceKind,
-    Weekday,
+    DestinationKind, ExcludeRules, KeepCount, MaintenanceEntrySchedule, MaintenanceSchedule,
+    NthWeekday, RetentionPeriod, RetentionPolicy, RetentionPreset, RunConditions, Schedule, Source,
+    SourceKind, Weekday,
 };
 use kestic_core::retention_sim::RetentionRule;
 use kestic_core::scheduler::{TimezoneSpec, format_local_slot_hint, next_backup_slots};
@@ -66,27 +66,52 @@ pub fn retention_rule_text(rule: RetentionRule, policy: &RetentionPolicy) -> Opt
     })
 }
 
-pub fn format_retention_summary(policy: &RetentionPolicy) -> String {
-    match policy.preset() {
-        RetentionPreset::Standard => {
-            return GuiText::PresetStandard.text();
-        }
-        RetentionPreset::Economical => {
-            return GuiText::PresetEconomical.text();
-        }
-        RetentionPreset::Long => {
-            return GuiText::PresetLong.text();
-        }
-        RetentionPreset::Custom => {}
-    }
-
-    // The rules by count first, then those by period.
-    let parts: Vec<String> = RetentionRule::ALL
+/// The rules of `policy` by count first, then those by period, as one text each.
+fn retention_rule_parts(policy: &RetentionPolicy) -> Vec<String> {
+    RetentionRule::ALL
         .iter()
         .filter(|rule| !rule.by_period())
         .chain(RetentionRule::ALL.iter().filter(|rule| rule.by_period()))
         .filter_map(|rule| retention_rule_text(*rule, policy))
-        .collect();
+        .collect()
+}
+
+/// The preset behind a QML text code (`preset_standard`, …); `None` for any other code.
+pub fn preset_from_code(code: &str) -> Option<RetentionPreset> {
+    match code {
+        "preset_standard" => Some(RetentionPreset::Standard),
+        "preset_economical" => Some(RetentionPreset::Economical),
+        "preset_long" => Some(RetentionPreset::Long),
+        _ => None,
+    }
+}
+
+/// Name, reach and rules of a preset («Standard – reaches back about 1 year (7 daily, 4 weekly,
+/// 12 monthly)»); the reach is computed from the rules. `None` for `custom`.
+pub fn preset_label(preset: RetentionPreset) -> Option<String> {
+    let (name, policy) = match preset {
+        RetentionPreset::Standard => (GuiText::PresetStandard.text(), RetentionPolicy::standard()),
+        RetentionPreset::Economical => (
+            GuiText::PresetEconomical.text(),
+            RetentionPolicy::economical(),
+        ),
+        RetentionPreset::Long => (GuiText::PresetLong.text(), RetentionPolicy::long()),
+        RetentionPreset::Custom => return None,
+    };
+    let rules = retention_rule_parts(&policy).join(", ");
+    Some(match policy.reach() {
+        Some(reach) => i18n("%1 – %2 (%3)").subs(&[&name, &reach_text(reach), &rules]),
+        None => i18n("%1 (%2)").subs(&[&name, &rules]),
+    })
+}
+
+pub fn format_retention_summary(policy: &RetentionPolicy) -> String {
+    if let Some(label) = preset_label(policy.preset()) {
+        return label;
+    }
+
+    // The rules by count first, then those by period.
+    let parts = retention_rule_parts(policy);
     if parts.is_empty() {
         i18n("No rules configured").to_string()
     } else {
@@ -297,7 +322,17 @@ pub fn format_schedule_summary(schedule: &Schedule) -> String {
     }
 }
 
-pub fn format_conditions_summary(conditions: &RunConditions) -> String {
+/// The run conditions that apply to a destination of `kind` («AC power only · Network
+/// required»); a local folder or drive needs no network, so it shows no network condition. A
+/// destination the GUI does not know yet shows every condition.
+pub fn format_conditions_summary(
+    conditions: &RunConditions,
+    kind: Option<&DestinationKind>,
+) -> String {
+    let conditions = match kind {
+        Some(kind) => conditions.clone().for_destination(kind),
+        None => conditions.clone(),
+    };
     let mut parts: Vec<String> = Vec::new();
     if conditions.require_ac_power {
         parts.push(i18n("AC power only").to_string());

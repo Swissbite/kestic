@@ -237,6 +237,37 @@ pub enum RetentionPreset {
     Custom,
 }
 
+/// How far back a retention policy keeps snapshots, derived from its rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetentionReach {
+    /// The oldest snapshot the rules keep is about this many days old.
+    Days(u32),
+    /// A rule keeps snapshots without a time limit.
+    Unlimited,
+}
+
+/// Days a `--keep-within` duration stands for (`y` = 365, `m` = 30, `d` = 1, `h` rounded up).
+fn within_days(raw: &str) -> u32 {
+    let mut total = 0u64;
+    let mut number = 0u64;
+    let mut hours = 0u64;
+    for c in raw.trim().chars() {
+        if let Some(digit) = c.to_digit(10) {
+            number = number.saturating_mul(10).saturating_add(u64::from(digit));
+            continue;
+        }
+        match c {
+            'y' => total = total.saturating_add(number.saturating_mul(365)),
+            'm' => total = total.saturating_add(number.saturating_mul(30)),
+            'd' => total = total.saturating_add(number),
+            'h' => hours = hours.saturating_add(number),
+            _ => {}
+        }
+        number = 0;
+    }
+    u32::try_from(total.saturating_add(hours.div_ceil(24))).unwrap_or(u32::MAX)
+}
+
 /// Validates a restic `--keep-within*` duration (`y`, `m`, `d`, `h` chunks, e.g. `48h`, `30d`, `1y6m`).
 pub fn validate_restic_duration(raw: &str) -> Result<String, ModelError> {
     let trimmed = raw.trim();
@@ -376,6 +407,42 @@ impl RetentionPolicy {
         } else {
             RetentionPreset::Custom
         }
+    }
+
+    /// How far back the rules reach: the oldest of the spans they keep. `n` hourly snapshots
+    /// stand for `n` hours (rounded up to days), `n` daily for `n` days, `n` weekly for `7n`,
+    /// `n` monthly for `30n` and `n` yearly for `365n` days. `None` when no rule has a time
+    /// span («last n» and an empty policy keep by count only).
+    pub fn reach(&self) -> Option<RetentionReach> {
+        let by_count = [
+            (self.keep_hourly, 1u32, 24u32),
+            (self.keep_daily, 1, 1),
+            (self.keep_weekly, 7, 1),
+            (self.keep_monthly, 30, 1),
+            (self.keep_yearly, 365, 1),
+        ];
+        let by_duration = [
+            &self.keep_within,
+            &self.keep_within_hourly,
+            &self.keep_within_daily,
+            &self.keep_within_weekly,
+            &self.keep_within_monthly,
+            &self.keep_within_yearly,
+        ];
+        let mut days: Option<u32> = None;
+        for (count, multiplier, divisor) in by_count {
+            match count {
+                Some(KeepCount::Unlimited) => return Some(RetentionReach::Unlimited),
+                Some(KeepCount::Count(n)) => {
+                    days = days.max(Some(n.saturating_mul(multiplier).div_ceil(divisor)));
+                }
+                None => {}
+            }
+        }
+        for raw in by_duration.into_iter().flatten() {
+            days = days.max(Some(within_days(raw)));
+        }
+        days.map(RetentionReach::Days)
     }
 
     /// Validates all retention counts/durations and ensures at least one active rule.

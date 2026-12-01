@@ -605,6 +605,15 @@ int scenario_maintenance_prune_confirm(const Ctx& c) {
     CHECK_EQ(3907, spin_text(lookup(w, "pruneHourSpin")), QStringLiteral("12"), "prune hour field");
     CHECK_EQ(3908, spin_text(lookup(w, "pruneMinuteSpin")), QStringLiteral("00"), "prune minute field is two-digit");
 
+    // AC-M6-45-5 (b): in expert mode the sections carry the restic terms.
+    QMetaObject::invokeMethod(c.backend, "updateExpertMode", Q_ARG(bool, true));
+    CHECK(3945, wait_until([&] { return has_visible_text(page, loc(c.lang, "Clean up (prune)", "Aufräumen (prune)")); }, 15000),
+          "AC-M6-45-5 (b): expert mode must show «Clean up (prune)»");
+    CHECK(3946, has_visible_text(page, loc(c.lang, "Verify (check)", "Prüfen (check)")),
+          "AC-M6-45-5 (b): expert mode must show «Verify (check)»");
+    QMetaObject::invokeMethod(c.backend, "updateExpertMode", Q_ARG(bool, false));
+    wait_until([&] { return !c.backend->property("expert_mode").toBool(); }, 15000);
+
     pick_combo_index(lookup(w, "pruneFrequencyCombo"), 2); // Daily
 
     // AC-M3-14-5 (b) / AC-M3-05-7 (a): changing the clean-up schedule asks for confirmation
