@@ -66,7 +66,7 @@ Regeln:
 - Hinweise als `InlineMessage` (Warning) mit Zeilennummer; nur Hinweis, Speichern bleibt möglich (P9). Linter FR-27 (P2) nutzt dieselbe Stelle.
 - «Expertenmodus einschalten…» → `PromptDialog` (K2), danach erscheint der Abschnitt.
 - «Vorschau…» = Dry-Run (FR-17) als Unterseite: Dateianzahl, Grösse, grösste ausgeschlossene Ordner; abbrechbar. Liegen Einhängepunkte unterhalb der Quelle, steht darunter die Liste «Einhängepunkte unterhalb der Quelle» mit «Wird gesichert» bzw. «Wird nicht gesichert (nur dieses Dateisystem)» je Zeile (AC-M6-47-2).
-- «Pfad testen…»: Pfad eingeben → «wird gesichert» / «ausgeschlossen durch Zeile n». Der Test prüft nur die Regeln; sind Marker-Dateien, Cache-Ordner oder die Grössenregel gesetzt, nennt das Ergebnis sie in einem Satz «Dieser Test prüft nicht: …» (AC-M6-47-3).
+- «Pfad testen…»: Pfad eingeben → «wird gesichert» / «ausgeschlossen durch Zeile n». Der Test prüft nur die Regeln; sind Marker-Dateien, Cache-Ordner, die Grössenregel oder «Nur dieses Dateisystem» gesetzt, nennt das Ergebnis sie in einem Satz «Dieser Test prüft nicht: …» (AC-M6-47-3).
 - Ordner-Regeln werden als absolute, verankerte Pfade geschrieben (P8).
 - **Explizites Speichern** (U18): Editoren für Backups haben `[Speichern]`; der Zwischenstand lebt nur in der GUI; Speichern = D-Bus-Aufruf `UpdateBackup` (F14), Validierung in `core`. Verlassen mit ungespeicherten Änderungen → `PromptDialog` «Änderungen speichern?» `[Speichern]` `[Verwerfen]` `[Abbrechen]`. `[Speichern]` und `[Schliessen]` stehen nur in den Seitenaktionen (breit in der Kopfzeile der Spalte, schmal in der Fusszeile, [struktur.md](struktur.md) §4.1), nicht zusätzlich im Formular (Entscheid 2026-11-20).
 
