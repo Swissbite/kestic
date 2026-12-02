@@ -3,7 +3,8 @@
 
 // M6-S40c smoke scenes: empty states of «History», «Destinations» and the snapshot list, the
 // attention emblem on the tab's icon, and the side gaps of the assistant's footer and the filter
-// bar of «History».
+// bar of «History». Also the scene `m6-qt-animation-race`, in which Qt prints the line of its
+// animation clock race.
 
 #include "src/smoke_common.h"
 #include "src/smoke_helper.h"
@@ -15,13 +16,18 @@
 #include <QImage>
 #include <QMetaObject>
 #include <QPointF>
-#include <QRect>
+#include <QPropertyAnimation>
+#include <QQmlComponent>
 #include <QQmlContext>
+#include <QQmlEngine>
 #include <QQmlExpression>
+#include <QRect>
 #include <QQuickItem>
 #include <QRectF>
 #include <QStringList>
+#include <QUrl>
 #include <QVariant>
+#include <memory>
 
 namespace kestic::smoke {
 
@@ -358,6 +364,35 @@ int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& la
         return margin_checks(w, out_path);
     }
     return -1;
+}
+
+// A QtCore animation ends and, in the same pass of the event loop, a QML `Timer` starts while no
+// QML animation runs. Qt then stops its animation driver twice and prints
+// «QUnifiedTimer::stopAnimationDriver: driver is not running», the one line the smoke harness
+// ignores. The race runs three times, each after the window stands still.
+void run_qt_animation_race_scene(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path) {
+    wait_until([&] { return !pages_moving(window); }, 3000);
+    QQmlComponent component(qmlEngine(window));
+    component.setData("import QtQml\nTimer { interval: 50 }", QUrl());
+    const std::unique_ptr<QObject> timer(component.create());
+    SMOKE_CHECK("M6", 15190, timer != nullptr, QStringLiteral("the QML Timer: %1").arg(component.errorString()));
+    QObject target;
+    target.setProperty("value", 0);
+    for (int round = 0; round < 3; ++round) {
+        QPropertyAnimation animation(&target, "value");
+        animation.setStartValue(0);
+        animation.setEndValue(10);
+        animation.setDuration(30);
+        QObject::connect(&animation, &QAbstractAnimation::finished, timer.get(),
+            [&timer] { QMetaObject::invokeMethod(timer.get(), "start"); });
+        animation.start();
+        SMOKE_CHECK("M6", 15191, wait_until([&] {
+            return animation.state() == QAbstractAnimation::Stopped && !timer->property("running").toBool();
+        }, 3000), "the animation and the Timer after it did not end");
+        wait_until([] { return false; }, 100);
+    }
+    smoke_finish("M6", warnings.get(), window, out_path);
 }
 
 } // namespace kestic::smoke

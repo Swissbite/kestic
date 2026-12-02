@@ -133,6 +133,11 @@ int window_size_checks(QQuickWindow* w, const QString& lang, const QString& out_
 void run_layout_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
+// The scene `m6-qt-animation-race` (in smoke_m6_states.cpp): Qt prints the line of its
+// animation clock race, which the smoke harness ignores.
+void run_qt_animation_race_scene(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path);
+
 // AC-M6-26-1: the scene `m6-keys-close` (in smoke_m6_keys.cpp).
 void run_close_keys_scene(QQuickWindow* window, QObject* backend, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path);
