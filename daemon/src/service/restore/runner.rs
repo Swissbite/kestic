@@ -6,22 +6,22 @@
 //! Restores keep their own accounting: they run beside backups and other restores, wait for
 //! maintenance of their destination, and maintenance waits for them.
 
-use super::backup_runner::{load_dest_secrets, secret_strs};
-use super::error::{
-    KesticServiceErr, backup_run_error_kind, invalid, localized_backup_run_error,
-    service_error_kind,
-};
-use super::restore_preview::{RestoreContext, RestoreParams, check_params, fingerprint};
-use super::run_progress::publish_run_progress;
-use super::snapshot_queries::QueryResult;
-use super::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_for_run};
-use super::state_summary::{ActivatedRun, NewActiveRun};
-use super::supervision::{RunSupervision, SupervisionConfig};
 use crate::dbus_api::{ActiveRunProgressDto, RestoreRequest};
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, i18np, tr, tr_text};
 use crate::job_view::{JobProgress, JobViewHandle};
 use crate::notifications::{KesticEvent, send_event_notification};
+use crate::service::backup::runner::{load_dest_secrets, secret_strs};
+use crate::service::error::{
+    KesticServiceErr, backup_run_error_kind, invalid, localized_backup_run_error,
+    service_error_kind,
+};
+use crate::service::restore::preview::{RestoreContext, RestoreParams, check_params, fingerprint};
+use crate::service::restore::snapshot_queries::QueryResult;
+use crate::service::run::progress::publish_run_progress;
+use crate::service::run::supervision::{RunSupervision, SupervisionConfig};
+use crate::service::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_for_run};
+use crate::service::state_summary::{ActivatedRun, NewActiveRun};
 use kestic_core::backup::{BackupRunError, SnapshotListAccess};
 use kestic_core::model::{
     BackupId, DestinationId, PendingReason, RestoreStats, Run, RunId, RunKind, RunStatus,
@@ -439,7 +439,7 @@ impl DaemonCore {
 
     /// Removes the empty new folders of the restores still waiting when the daemon stops; their
     /// runs count as interrupted at the next start.
-    pub(super) fn drop_pending_restores(&mut self) {
+    pub(in crate::service) fn drop_pending_restores(&mut self) {
         let pending = std::mem::take(&mut self.pending_restores);
         for p in &pending {
             remove_created_if_empty(&p.setup);
@@ -453,14 +453,14 @@ impl DaemonCore {
     }
 
     /// Whether a restore of `dest_id` starts, waits or runs.
-    pub(super) fn has_restore_on(&self, dest_id: &DestinationId) -> bool {
+    pub(in crate::service) fn has_restore_on(&self, dest_id: &DestinationId) -> bool {
         self.restore_claims
             .values()
             .any(|c| &c.destination_id == dest_id)
     }
 
     /// Ends the waiting restore `run_id` as cancelled; `false` when no restore waits under it.
-    pub(super) fn cancel_pending_restore(&mut self, run_id: &RunId) -> bool {
+    pub(in crate::service) fn cancel_pending_restore(&mut self, run_id: &RunId) -> bool {
         let Some(pos) = self
             .pending_restores
             .iter()

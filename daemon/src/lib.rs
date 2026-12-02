@@ -3,6 +3,8 @@
 
 //! Background service (daemon), tray, notifications, and D-Bus server for Kestic.
 
+#![warn(clippy::absolute_paths)]
+
 pub mod binary_watch;
 pub mod dbus_api;
 pub mod dbus_server;

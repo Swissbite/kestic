@@ -204,14 +204,14 @@ Verbindliche Ablage neuer und aufgeteilter Module über alle Meilensteine:
 
 | Art | Ablage | Hinweis |
 | --- | --- | --- |
-| D-Bus-Methode | `daemon/src/service/<bereich>.rs` + `daemon/src/dbus_server.rs` + `daemon/src/dbus_api.rs` | `service.rs` nur als dünner Einstieg bzw. Modul-Verteiler |
+| D-Bus-Methode | `daemon/src/service/<modul>.rs` oder, in einem Bereich, `daemon/src/service/<bereich>/<modul>.rs` + `daemon/src/dbus_server.rs` + `daemon/src/dbus_api.rs` | `service.rs` nur als dünner Einstieg bzw. Modul-Verteiler; Bereiche siehe unten |
 | Fachlogik | `core/src/<modul>.rs` oder, in einem Bereich, `core/src/<bereich>/<modul>.rs` | in der GUI nur Aufrufe, keine Geschäftslogik; Bereiche siehe unten |
 | Gemeinsame Texte und Codes | `i18n/src/` (Crate `kestic-i18n`) | nur was Daemon und GUI beide brauchen; Regel in [dbus-api.md](dbus-api.md) §Texte und Übersetzungen |
 | GUI-Modell | `gui/src/models/<modell>.rs` | pro Modell eine Datei statt monolithischem `models.rs`; Ausnahme: die CXX-Qt-Brücken (`#[cxx_qt::bridge]`) aller Modelle stehen in `gui/src/models.rs`, weil cxx-qt-build 0.10 die Rust-Dateien eines QML-Moduls nur aus einem Ordner nimmt (QTBUG-93443); mit einer neueren cxx-qt erneut prüfen |
 | Dialog / Seite | eigene QML-Datei unter `gui/src/qml/` | nicht inline in `Main.qml` |
 | Gemeinsame Test-Fixture | `test-support/src/<bereich>.rs` (Crate `kestic-test-support`, `publish = false`) | nur als `dev-dependency`; privater Session-Bus, Headless-Keyring, GUI-Smoke-Harness, Testwerkzeuge, erzeugte Testpasswörter (`password.rs`), Vorlage-Repos (`repo_template.rs`). Keine Test-Hooks im Produktivcode: Tests ersetzen Abhängigkeiten über Konstruktoren und Konfiguration (z. B. `DaemonRunConfig.secret_store`) oder über echte Dienste auf dem isolierten Bus. Test-Harness im GUI-Binary (Smoke-Szenen, synthetische Eingaben, `--simulate-status`) nur mit dem Cargo-Feature `test-harness`, nie im `.deb` |
 
-**Bereiche:** Module desselben Bereichs liegen ab drei Dateien in einem Ordner `<bereich>/` neben der Wurzel `<bereich>.rs` (kein `mod.rs`); einzelne Module bleiben flach. Eine neue Wurzel enthält nur `mod`-Zeilen. Bereichsnamen kommen aus dem [Glossar](glossary.md) und sind in `core` und Daemon gleich. Es gibt keinen Sammelordner wie `state` oder `app`. Die Namen, die AC-M4-00-1 (c) verlangt, bleiben oberste Module. Sichtbarkeit: Was nur seine Datei braucht, ist privat; was nur sein Bereich braucht, ist `pub(super)`; was nur `core` braucht, ist `pub(crate)`. `pub` ist, was Daemon, GUI, `i18n`, `test-support` oder die Tests unter `core/tests/` brauchen, ausserdem was nur Unit-Tests oder nur eine Feature-Konfiguration brauchen (sonst meldet der Compiler toten Code). `#![warn(unreachable_pub)]` in `core/src/lib.rs` meldet `pub`, das sein Modul nicht erreicht. Pfade: Funktionen und Konstanten werden über ihr importiertes Elternmodul angesprochen (`use crate::destination::generic;` → `generic::missing_credentials(…)`), Typen, Traits und Makros mit ihrem Namen importiert, Varianten über ihren importierten Enum. Ein Pfad mit mehr als drei Segmenten steht nur in `use`-Zeilen oder wo ein Name sonst mehrdeutig wäre. In `core/src/` prüft das `clippy::absolute_paths` mit `absolute-paths-max-segments = 3` aus `clippy.toml`.
+**Bereiche:** Module desselben Bereichs liegen ab drei Dateien in einem Ordner `<bereich>/` neben der Wurzel `<bereich>.rs` (kein `mod.rs`); einzelne Module bleiben flach. Eine neue Wurzel enthält nur `mod`-Zeilen. Bereichsnamen kommen aus dem [Glossar](glossary.md) und sind in `core` und Daemon gleich. Es gibt keinen Sammelordner wie `state` oder `app`. Die Namen, die AC-M4-00-1 (c) verlangt, bleiben oberste Module. Sichtbarkeit: Was nur seine Datei braucht, ist privat; was nur sein Bereich braucht, ist `pub(super)`; was nur `core` braucht, ist `pub(crate)`. `pub` ist, was Daemon, GUI, `i18n`, `test-support` oder die Tests unter `core/tests/` brauchen, ausserdem was nur Unit-Tests oder nur eine Feature-Konfiguration brauchen (sonst meldet der Compiler toten Code). `#![warn(unreachable_pub)]` in `core/src/lib.rs` meldet `pub`, das sein Modul nicht erreicht. Pfade: Funktionen und Konstanten werden über ihr importiertes Elternmodul angesprochen (`use crate::destination::generic;` → `generic::missing_credentials(…)`), Typen, Traits und Makros mit ihrem Namen importiert, Varianten über ihren importierten Enum. Ein Pfad mit mehr als drei Segmenten steht nur in `use`-Zeilen oder wo ein Name sonst mehrdeutig wäre. In `core/src/`, `daemon/src/` und `test-support/src/` prüft das `clippy::absolute_paths` mit `absolute-paths-max-segments = 3` aus `clippy.toml`.
 
 | Bereich | Module in `core/src/<bereich>/` |
 | --- | --- |
@@ -222,6 +222,13 @@ Verbindliche Ablage neuer und aufgeteilter Module über alle Meilensteine:
 | `restore` | `preview`, `target` |
 | `retention` | `form`, `sim`, `timeline` |
 | `snapshot` | `diff`, `find`, `list`, `ls`, `query_list` |
+
+| Bereich | Module in `daemon/src/service/<bereich>/` |
+| --- | --- |
+| `backup` | `previews`, `runner` |
+| `destination` | `availability`, `host_keys`, `update` |
+| `restore` | `preview`, `runner`, `snapshot_queries`, `snapshots` |
+| `run` | `errors`, `progress`, `supervision` |
 
 **Unit-Tests** eines Moduls `x.rs` stehen in `x/tests.rs` und werden mit `#[cfg(test)] mod tests;` eingebunden, ohne `#[path]`. Ein Ordner `x/` neben `x.rs`, der nur `tests.rs` und Dateien enthält, die `x.rs` einbindet (etwa mit `include_bytes!`), ist kein Bereich.
 

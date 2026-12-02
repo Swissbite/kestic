@@ -5,12 +5,12 @@
 //! location or in a folder with content, the dry runs of `restic restore`. A finished preview
 //! keeps the parameters it was made for, so `StartRestore` can tell whether it fits.
 
-use super::error::{KesticServiceErr, invalid};
 use crate::dbus_api::{
     RestorePreviewResultDto, RestorePreviewTargetDto, RestoreSuggestionDto, RestoreTargetCheckDto,
     SnapshotQueryRequest,
 };
 use crate::i18n::i18n;
+use crate::service::error::{KesticServiceErr, invalid};
 use kestic_core::backup::{BackupRunError, SnapshotListAccess};
 use kestic_core::config::AppConfig;
 use kestic_core::model::{BackupId, Destination, DestinationKind};

@@ -7,6 +7,8 @@
 //! offscreen GUI smoke harness. Only a
 //! dev-dependency; never part of a shipped binary.
 
+#![warn(clippy::absolute_paths)]
+
 pub mod bus;
 pub mod config;
 pub mod delayed_daemon;

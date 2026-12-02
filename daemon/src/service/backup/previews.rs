@@ -3,9 +3,13 @@
 
 //! Synchronous and asynchronous dry-run backup previews, retention previews, and prune previews.
 
-use super::error::{KesticServiceErr, backup_run_error_kind, map_backup_run_err, parse_backup_id};
-use super::state::{DaemonCore, ResticDeps, probe_for_run, resolve_restic_recording_probe};
 use crate::dbus_api::{BackupDryRunStatusDto, PreviewStatusDto, RetentionPreviewStatusDto};
+use crate::service::error::{
+    KesticServiceErr, backup_run_error_kind, map_backup_run_err, parse_backup_id,
+};
+use crate::service::state::{
+    DaemonCore, ResticDeps, probe_for_run, resolve_restic_recording_probe,
+};
 use kestic_core::backup::{
     BackupDryRunResult, BackupExecutionContext, BackupRunError, ForgetPreviewResult,
     execute_backup_dry_run_with, execute_forget_dry_run_with,
@@ -23,7 +27,7 @@ use std::thread;
 
 /// State of an asynchronous preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum PreviewState {
+pub(in crate::service) enum PreviewState {
     Running,
     Done,
     Cancelled,
@@ -44,7 +48,7 @@ impl PreviewState {
 
 /// An asynchronous preview (dry run or retention preview) and its outcome; `T` is the result of
 /// the finished preview.
-pub(super) struct PreviewEntry<T> {
+pub(in crate::service) struct PreviewEntry<T> {
     state: PreviewState,
     result: Option<T>,
     /// Error kind and raw detail while the state is `Error`.

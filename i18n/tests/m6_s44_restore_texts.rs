@@ -28,7 +28,9 @@ fn restore_files() -> Vec<PathBuf> {
         .chain(files_with_ext(&root.join("daemon/src"), "rs"))
         .filter(|f| {
             let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("");
-            name.to_lowercase().starts_with("restore") && !name.ends_with("_tests.rs")
+            let in_restore_area = f.parent().is_some_and(|dir| dir.ends_with("restore"));
+            let unit_tests = name == "tests.rs" || name.ends_with("_tests.rs");
+            (name.to_lowercase().starts_with("restore") || in_restore_area) && !unit_tests
         })
         .collect();
     files.sort();

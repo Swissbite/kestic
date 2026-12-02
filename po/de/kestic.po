@@ -26,9 +26,7 @@ msgstr "Vom Benutzer abgebrochen"
 msgid "Backed up – except some files that Kestic could not read."
 msgstr "Gesichert – bis auf einige Dateien, die Kestic nicht lesen durfte."
 
-#: daemon/src/i18n.rs:152 daemon/src/service/availability.rs:135
-#: daemon/src/service/backup_runner.rs:196
-#: daemon/src/service/maintenance.rs:874
+#: i18n/src/messages.rs:211 i18n/src/messages.rs:446
 msgid "Destination unreachable"
 msgstr "Ziel nicht erreichbar"
 
@@ -52,8 +50,7 @@ msgstr "Repository fehlt"
 msgid "Repository is locked"
 msgstr "Repository ist gesperrt"
 
-#: daemon/src/i18n.rs:160 daemon/src/service/error.rs:95
-#: gui/src/state_cache.rs:1147
+#: i18n/src/messages.rs:208
 msgid "Saved password does not match"
 msgstr "Gespeichertes Passwort stimmt nicht überein"
 
@@ -81,49 +78,39 @@ msgstr "restic-Quelle konfigurieren…"
 msgid "Release Lock…"
 msgstr "Sperre aufheben…"
 
-#: daemon/src/service/availability.rs:414
-#: daemon/src/service/backup_runner.rs:387
-#: daemon/src/service/destinations.rs:323 daemon/src/service/maintenance.rs:246
-#: daemon/src/service/previews.rs:55 daemon/src/service/previews.rs:140
-#: daemon/src/service/previews.rs:247 daemon/src/service/previews.rs:368
-#: daemon/src/service/previews.rs:461 daemon/src/service/previews.rs:509
+#: i18n/src/messages.rs:219
 msgid "Password store is locked"
 msgstr "Passwortspeicher ist gesperrt"
 
-#: daemon/src/service/availability.rs:436
-#: daemon/src/service/destinations.rs:345
+#: i18n/src/messages.rs:758
 msgid "Cannot release the lock: another program still uses the repository."
 msgstr "Sperre kann nicht aufgehoben werden: Ein anderes Programm nutzt das Repository noch."
 
-#: daemon/src/service/backup_runner.rs:220
+#: daemon/src/service/backup/runner.rs:193
 msgid "Destination unreachable · next attempt at %1"
 msgstr "Ziel nicht erreichbar · nächster Versuch um %1"
 
-#: daemon/src/service/backup_runner.rs:222
+#: daemon/src/service/backup/runner.rs:195
 msgid "Destination unreachable · waiting for next scheduled run"
 msgstr "Ziel nicht erreichbar · wartet auf nächsten geplanten Lauf"
 
-#: daemon/src/service/close_hint.rs
+#: daemon/src/service/close_hint.rs:35
 msgid "Kestic keeps backing up in the background."
 msgstr "Kestic sichert weiter im Hintergrund."
 
-#: daemon/src/service/backup_runner.rs:256
-#: daemon/src/service/backup_runner.rs:287
+#: daemon/src/service/backup/runner.rs:230
 msgid "%1: Backup cannot start"
 msgstr "%1: Backup kann nicht gestartet werden"
 
-#: daemon/src/service/backup_runner.rs:273
-#: daemon/src/service/maintenance.rs:845
-#: daemon/src/service/state_summary.rs:327
+#: i18n/src/messages.rs:426
 msgid "Condition not met: %1"
 msgstr "Bedingung nicht erfüllt: %1"
 
-#: daemon/src/service/backup_runner.rs:607
+#: daemon/src/service/backup/runner.rs:511
 msgid "Backing up %1"
 msgstr "%1 wird gesichert"
 
-#: daemon/src/service/backup_runner.rs:809
-#: daemon/src/service/backup_runner.rs:915
+#: i18n/src/messages.rs:899
 msgid "Interrupted by system sleep"
 msgstr "Vom Ruhezustand unterbrochen"
 
@@ -131,29 +118,27 @@ msgstr "Vom Ruhezustand unterbrochen"
 msgid "Interrupted because Kestic was stopped"
 msgstr "Unterbrochen, weil Kestic beendet wurde"
 
-#: daemon/src/service/backup_runner.rs:997
+#: daemon/src/service/backup/runner.rs:927
 msgid "Backed up; destination was locked, retention runs later"
 msgstr "Gesichert; Ziel war gesperrt, Aufbewahrung läuft später"
 
-#: daemon/src/service/backup_runner.rs:999
-#: daemon/src/service/backup_runner.rs:1008 daemon/src/service/backups.rs:258
-#: daemon/src/service/state_summary.rs:695
+#: i18n/src/messages.rs:217
 msgid "Backed up, retention not applied yet"
 msgstr "Gesichert, Aufbewahrung noch nicht angewendet"
 
-#: daemon/src/service/backup_runner.rs:1109
+#: i18n/src/messages.rs:40
 msgid "%1: Backup failed"
 msgstr "%1: Backup fehlgeschlagen"
 
-#: daemon/src/service/backup_runner.rs:1121
+#: daemon/src/service/backup/runner.rs:1070
 msgid "%1: Backup finished with warning"
 msgstr "%1: Backup mit Warnung abgeschlossen"
 
-#: daemon/src/service/destinations.rs:438 gui/src/backend.rs:614
+#: i18n/src/messages.rs:613
 msgid "This location is already used by destination ‘%1’."
 msgstr "Dieser Speicherort wird bereits vom Ziel «%1» verwendet."
 
-#: daemon/src/service/destinations.rs:485
+#: i18n/src/messages.rs:617
 msgid ""
 "This folder already contains a restic repository. Choose ‘Connect existing "
 "repository’ instead."
@@ -161,57 +146,55 @@ msgstr ""
 "Dieser Ordner enthält bereits ein restic-Repository. Wählen Sie stattdessen "
 "«Bestehendes Repository verbinden»."
 
-#: daemon/src/service/destinations.rs:505
+#: i18n/src/messages.rs:620
 msgid "Kestic cannot write to the folder: %1"
 msgstr "Kestic kann nicht in den Ordner schreiben: %1"
 
-#: daemon/src/service/destinations.rs:519
-#: daemon/src/service/destinations.rs:590
+#: i18n/src/messages.rs:856
 msgid "Reachable"
 msgstr "Erreichbar"
 
-#: daemon/src/service/destinations.rs:611
+#: i18n/src/messages.rs:624
 msgid "No repository password entered or saved."
 msgstr "Kein Repository-Passwort eingegeben oder gespeichert."
 
-#: daemon/src/service/error.rs:116
+#: i18n/src/messages.rs:433
 msgid "Source unavailable: drive not mounted"
 msgstr "Quelle nicht verfügbar: Laufwerk nicht eingehängt"
 
-#: daemon/src/service/error.rs:117
+#: i18n/src/messages.rs:434
 msgid "Source unavailable: different drive"
 msgstr "Quelle nicht verfügbar: anderes Laufwerk"
 
-#: daemon/src/service/error.rs:118
+#: i18n/src/messages.rs:435
 msgid "Source unavailable: folder is empty"
 msgstr "Quelle nicht verfügbar: Ordner ist leer"
 
-#: daemon/src/service/error.rs:120 daemon/src/service/maintenance.rs:868
+#: i18n/src/messages.rs:212 i18n/src/messages.rs:436
 msgid "Source unavailable"
 msgstr "Quelle nicht verfügbar"
 
-#: daemon/src/service/maintenance.rs:366
+#: i18n/src/messages.rs:884
 msgid "Maintaining %1"
 msgstr "%1 wird gewartet"
 
-#: daemon/src/service/maintenance.rs:688
+#: i18n/src/messages.rs:44
 msgid "%1: Maintenance failed"
 msgstr "%1: Wartung fehlgeschlagen"
 
-#: daemon/src/service/maintenance.rs:692
+#: daemon/src/service/maintenance.rs:624
 msgid "Maintenance failed"
 msgstr "Wartung fehlgeschlagen"
 
-#: daemon/src/service/maintenance.rs:912 daemon/src/service/state.rs:475
-#: gui/src/state_cache.rs:1004
+#: i18n/src/messages.rs:380
 msgid "Waiting: another run on this destination"
 msgstr "Wartet: anderer Lauf auf diesem Ziel"
 
-#: daemon/src/service/maintenance.rs:916
+#: daemon/src/service/maintenance.rs:902
 msgid "Skipped by ‘Back Up All Now’: %1"
 msgstr "Von «Alle jetzt sichern» übersprungen: %1"
 
-#: daemon/src/service/maintenance.rs:941
+#: daemon/src/service/maintenance.rs:927
 msgid "%1: %2"
 msgstr "%1: %2"
 
@@ -223,97 +206,95 @@ msgstr "Testbenachrichtigung von Kestic"
 msgid "Notifications work."
 msgstr "Benachrichtigungen funktionieren."
 
-#: daemon/src/service/runtime.rs:598
+#: daemon/src/service/runtime.rs:665
 msgid "Some backups were skipped"
 msgstr "Einige Backups wurden übersprungen"
 
-#: daemon/src/service/scheduler.rs:226
+#: daemon/src/service/scheduler.rs:215
 msgid "%1: Backup overdue"
 msgstr "%1: Backup überfällig"
 
-#: daemon/src/service/state.rs:423 gui/src/state_cache.rs:988
+#: i18n/src/messages.rs:910
 msgid "Paused since %1 (until %2)"
 msgstr "Pausiert seit %1 (bis %2)"
 
-#: daemon/src/service/state.rs:425 gui/src/state_cache.rs:990
+#: i18n/src/messages.rs:911
 msgid "Paused since %1"
 msgstr "Pausiert seit %1"
 
-#: daemon/src/service/state.rs:433
+#: i18n/src/messages.rs:403
 msgid "AC power (battery %1)"
 msgstr "Netzstrom (Akku %1)"
 
-#: daemon/src/service/state.rs:435
+#: i18n/src/messages.rs:404
 msgid "AC power"
 msgstr "Netzstrom"
 
-#: daemon/src/service/state.rs:438
+#: i18n/src/messages.rs:413
 msgid "network connection"
 msgstr "Netzwerkverbindung"
 
-#: daemon/src/service/state.rs:439
+#: i18n/src/messages.rs:414
 msgid "unmetered connection"
 msgstr "keine getaktete Verbindung"
 
-#: daemon/src/service/state.rs:441
+#: i18n/src/messages.rs:409
 msgid "allowed network (%1)"
 msgstr "erlaubtes Netzwerk (%1)"
 
-#: daemon/src/service/state.rs:443
+#: i18n/src/messages.rs:415
 msgid "source available"
 msgstr "Quelle verfügbar"
 
-#: daemon/src/service/state.rs:444
+#: i18n/src/messages.rs:416
 msgid "destination reachable"
 msgstr "Ziel erreichbar"
 
-#: daemon/src/service/state.rs:445
+#: i18n/src/messages.rs:417
 msgid "another run on this destination"
 msgstr "anderer Lauf auf diesem Ziel"
 
-#: daemon/src/service/state.rs:446
+#: i18n/src/messages.rs:418
 msgid "waiting time before next attempt"
 msgstr "Wartezeit vor dem nächsten Versuch"
 
-#: daemon/src/service/state.rs:459 gui/src/state_cache.rs:998
-#: gui/src/state_cache.rs:1068
+#: i18n/src/messages.rs:374
 msgid "Waiting: source unavailable"
 msgstr "Wartet: Quelle nicht verfügbar"
 
-#: daemon/src/service/state.rs:463 gui/src/state_cache.rs:999
-#: gui/src/state_cache.rs:1070
+#: i18n/src/messages.rs:375
 msgid "Waiting: destination unreachable"
 msgstr "Wartet: Ziel nicht erreichbar"
 
-#: daemon/src/service/state.rs:465 gui/src/state_cache.rs:1000
+#: i18n/src/messages.rs:376
 msgid "Waiting: AC power"
 msgstr "Wartet: Netzstrom"
 
-#: daemon/src/service/state.rs:466 gui/src/state_cache.rs:1001
+#: i18n/src/messages.rs:377
 msgid "Waiting: network"
 msgstr "Wartet: Netzwerk"
 
-#: daemon/src/service/state.rs:468 gui/src/state_cache.rs:1002
+#: i18n/src/messages.rs:378
 msgid "Waiting: unmetered connection"
 msgstr "Wartet: keine getaktete Verbindung"
 
-#: daemon/src/service/state.rs:471 gui/src/state_cache.rs:1003
+#: i18n/src/messages.rs:379
 msgid "Waiting: allowed network"
 msgstr "Wartet: erlaubtes Netzwerk"
 
-#: daemon/src/service/state.rs:481
+#: i18n/src/messages.rs:387
 msgid "Waiting: next attempt at %1"
 msgstr "Wartet: nächster Versuch um %1"
 
-#: daemon/src/service/state.rs:597
+#: i18n/src/messages.rs:567
 msgid "restic not found; at least %1 required"
 msgstr "restic nicht gefunden; mindestens %1 erforderlich"
 
-#: daemon/src/service/state.rs:609
+#: i18n/src/messages.rs:570
 msgid "restic %1 is too old; Kestic needs at least %2"
 msgstr "restic %1 ist zu alt; Kestic benötigt mindestens %2"
 
-#: daemon/src/service/state.rs:618
+#: i18n/src/messages.rs:580
 msgid "Custom restic path is invalid (%1): %2"
 msgstr "Eigener restic-Pfad ist ungültig (%1): %2"
 
@@ -333,11 +314,11 @@ msgstr "Eigener restic-Pfad ist ungültig: %1 kann nicht gestartet werden"
 msgid "Custom restic path is invalid: %1 is not a file"
 msgstr "Eigener restic-Pfad ist ungültig: %1 ist keine Datei"
 
-#: daemon/src/service/state.rs:627
+#: i18n/src/messages.rs:586
 msgid "Cannot read the restic version (%1)"
 msgstr "restic-Version kann nicht gelesen werden (%1)"
 
-#: daemon/src/service/state.rs:653
+#: i18n/src/messages.rs:598
 msgid ""
 "The system password store (Secret Service / KWallet) is locked. Kestic "
 "cannot access destinations."
@@ -349,7 +330,7 @@ msgstr ""
 msgid "Next backup: %1"
 msgstr "Nächstes Backup: %1"
 
-#: daemon/src/service/state_summary.rs:546 gui/src/overall_text.rs:84
+#: i18n/src/messages.rs:1096
 msgid "Currently running: %1 (%2)"
 msgstr "Läuft gerade: %1 (%2)"
 
@@ -357,57 +338,51 @@ msgstr "Läuft gerade: %1 (%2)"
 msgid "Currently running: %1"
 msgstr "Läuft gerade: %1"
 
-#: daemon/src/service/state_summary.rs:585
-#: daemon/src/service/state_summary.rs:805 gui/src/overall_text.rs:27
+#: i18n/src/messages.rs:1032
 msgid "1 backup overdue"
 msgstr "1 Backup überfällig"
 
-#: daemon/src/service/state_summary.rs:591
-#: daemon/src/service/state_summary.rs:637
-#: daemon/src/service/state_summary.rs:832 gui/src/overall_text.rs:66
+#: i18n/src/messages.rs:864
 msgid "Schedules paused"
 msgstr "Zeitpläne pausiert"
 
-#: daemon/src/service/state_summary.rs:597
-#: daemon/src/service/state_summary.rs:826 gui/src/overall_text.rs:57
+#: i18n/src/messages.rs:1070
 msgid "1 backup waiting"
 msgstr "1 Backup wartet"
 
-#: daemon/src/service/state_summary.rs:603
-#: daemon/src/service/state_summary.rs:821 gui/src/overall_text.rs:52
+#: i18n/src/messages.rs:1065
 msgid "Schedules paused · 1 backup waiting"
 msgstr "Zeitpläne pausiert · 1 Backup wartet"
 
-#: daemon/src/service/state_summary.rs:609
+#: i18n/src/messages.rs:889
 msgid "Maintenance running"
 msgstr "Wartung läuft"
 
-#: daemon/src/service/state_summary.rs:615
+#: daemon/src/service/state_summary.rs:883
 msgid "Restore running"
 msgstr "Wiederherstellung läuft"
 
-#: daemon/src/service/state_summary.rs:799 gui/src/overall_text.rs:20
+#: i18n/src/messages.rs:1026
 msgid "1 backup failed"
 msgstr "1 Backup fehlgeschlagen"
 
-#: daemon/src/service/state_summary.rs:801 gui/src/overall_text.rs:22
+#: i18n/src/messages.rs:1027
 msgid "%1 backups failed"
 msgstr "%1 Backups fehlgeschlagen"
 
-#: daemon/src/service/state_summary.rs:807 gui/src/overall_text.rs:29
+#: i18n/src/messages.rs:1033
 msgid "%1 backups overdue"
 msgstr "%1 Backups überfällig"
 
-#: daemon/src/service/state_summary.rs:811 gui/src/overall_text.rs:34
+#: i18n/src/messages.rs:1038
 msgid "1 backup finished with warning"
 msgstr "1 Backup mit Warnung abgeschlossen"
 
-#: daemon/src/service/state_summary.rs:813 gui/src/overall_text.rs:36
+#: i18n/src/messages.rs:1039
 msgid "%1 backups finished with warnings"
 msgstr "%1 Backups mit Warnungen abgeschlossen"
 
-#: daemon/src/service/state_summary.rs:817 daemon/src/tray.rs:172
-#: gui/src/overall_text.rs:41
+#: i18n/src/messages.rs:994
 msgid "%1: backing up · %2"
 msgstr "%1: sichert · %2"
 
@@ -415,34 +390,31 @@ msgstr "%1: sichert · %2"
 msgid "%1: backing up · looking through files"
 msgstr "%1: sichert · Dateien werden durchgesehen"
 
-#: daemon/src/service/state_summary.rs:823 gui/src/overall_text.rs:54
+#: i18n/src/messages.rs:1067
 msgid "Schedules paused · %1 backups waiting"
 msgstr "Zeitpläne pausiert · %1 Backups warten"
 
-#: daemon/src/service/state_summary.rs:828 gui/src/overall_text.rs:59
+#: i18n/src/messages.rs:1072
 msgid "%1 of %2 backups waiting"
 msgstr "%1 von %2 Backups warten"
 
-#: daemon/src/service/state_summary.rs:834 gui/src/overall_text.rs:68
-#: gui/src/qml/BackupsPage.qml:84
+#: i18n/src/messages.rs:869
 msgid "No backups configured yet"
 msgstr "Noch keine Backups angelegt"
 
-#: daemon/src/service/state_summary.rs:836 gui/src/overall_text.rs:71
+#: i18n/src/messages.rs:1055
 msgid "Last run interrupted"
 msgstr "Letzter Lauf unterbrochen"
 
-#: daemon/src/service/state_summary.rs:838 gui/src/overall_text.rs:72
+#: i18n/src/messages.rs:1056
 msgid "Last run cancelled"
 msgstr "Letzter Lauf abgebrochen"
 
-#: daemon/src/service/state_summary.rs:840 gui/src/overall_text.rs:73
-#: gui/src/state_cache.rs:1135
+#: i18n/src/messages.rs:874
 msgid "Not backed up yet"
 msgstr "Noch nicht gesichert"
 
-#: daemon/src/service/state_summary.rs:842 daemon/src/tray.rs:127
-#: gui/src/overall_text.rs:74
+#: i18n/src/messages.rs:879
 msgid "All data backed up"
 msgstr "Alle Daten gesichert"
 
@@ -3494,7 +3466,7 @@ msgstr "Das gespeicherte Passwort für «%1» stimmt nicht überein. Hier änder
 msgid "Deleted backup"
 msgstr "Gelöschtes Backup"
 
-#: gui/src/models/runs_model.rs daemon/src/service/backups.rs
+#: i18n/src/messages.rs:894
 msgid "Deleted destination"
 msgstr "Gelöschtes Ziel"
 

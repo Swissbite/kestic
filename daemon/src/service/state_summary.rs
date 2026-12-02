@@ -3,8 +3,8 @@
 
 //! State DTO, backup/destination summary, overall status, and tray state builders for `DaemonCore`.
 
-use super::availability::DestinationClaimGuard;
-use super::run_errors::extract_last_run_error_info;
+use super::destination::availability::DestinationClaimGuard;
+use super::run::errors::{self, extract_last_run_error_info};
 use super::state::{ActiveRunEntry, DaemonCore, Interruption, SimulatedOverallStatus};
 use crate::dbus_api::{
     ActiveRunProgressDto, BackupAvailabilityDto, BackupSummaryDto, BlockingStateDto,
@@ -342,7 +342,7 @@ impl DaemonCore {
         let pending_forget = self.is_pending_forget_cached(&backup.id);
         let err_info = extract_last_run_error_info(
             last_run.as_ref(),
-            super::run_errors::destination_transport(&self.config, &backup.destination_id),
+            errors::destination_transport(&self.config, &backup.destination_id),
             pending_forget,
             last_run
                 .as_ref()

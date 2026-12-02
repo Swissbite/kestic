@@ -1607,7 +1607,7 @@ fn seed_run_with_fifo_log(
 /// Calls `GetState` on a fresh connection in a helper thread; returns whether it answered
 /// within `timeout`.
 fn get_state_answers_within(bus_name: &str, timeout: Duration) -> bool {
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, rx) = mpsc::channel();
     let bus = bus_name.to_string();
     thread::spawn(move || {
         let c = KesticClient::connect(&bus, KESTIC_OBJECT_PATH).expect("connect");

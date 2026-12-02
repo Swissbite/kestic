@@ -24,14 +24,17 @@ fn relative(file: &Path) -> String {
         .to_string()
 }
 
-/// Production files below `dirs` (unit-test files `*_tests.rs` left out).
+/// Production files below `dirs` (unit-test files `tests.rs` and `*_tests.rs` left out).
 fn production_files(dirs: &[(&str, &str)]) -> Vec<PathBuf> {
     let root = workspace_root();
     let mut files = Vec::new();
     for (dir, ext) in dirs {
         files.extend(files_with_ext(&root.join(dir), ext));
     }
-    files.retain(|f| !f.to_string_lossy().ends_with("_tests.rs"));
+    files.retain(|f| {
+        let path = f.to_string_lossy();
+        !path.ends_with("_tests.rs") && !path.ends_with("/tests.rs")
+    });
     files.sort();
     files.dedup();
     files

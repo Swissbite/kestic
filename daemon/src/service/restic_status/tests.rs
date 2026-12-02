@@ -7,7 +7,7 @@ use crate::dbus_api::blocking_message;
 use kestic_core::secrets::InMemorySecretStore;
 use kestic_i18n::codes::BlockingKind;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 fn write_script(path: &Path, script: &str) -> PathBuf {
@@ -120,7 +120,7 @@ fn ac_m5_07_5_status_reports_both_binaries_and_the_offer() {
     // a system restic that is a link to the app-managed one is no reason to switch
     let linked = dir.path().join("linked/restic");
     fs::create_dir_all(linked.parent().expect("parent")).expect("mkdir");
-    std::os::unix::fs::symlink(&app, &linked).expect("symlink");
+    symlink(&app, &linked).expect("symlink");
     let (managed, _) = restic_status_with(
         &ResticProvider::AppManaged,
         &ResticLocations {

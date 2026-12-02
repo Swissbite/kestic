@@ -3,20 +3,20 @@
 
 #![forbid(unsafe_code)]
 
-//! M6-S67: the areas of `core/src/` are the ones the table in architecture.md §Code-Struktur
-//! names, and unit tests sit in `<module>/tests.rs`.
+//! M6-S67: the areas of `core/src/` and `daemon/src/service/` are the ones the tables in
+//! architecture.md §Code-Struktur name, and unit tests sit in `<module>/tests.rs`.
 
 use kestic_test_support::workspace::workspace_root;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The rows of the area table: area name and its modules.
-fn spec_areas() -> BTreeMap<String, BTreeSet<String>> {
+/// The rows of the area table whose header names `dir`: area name and its modules.
+fn spec_areas(dir: &str) -> BTreeMap<String, BTreeSet<String>> {
     let spec = fs::read_to_string(workspace_root().join("docs/spec/architecture.md"))
         .expect("architecture.md");
     let table = spec
-        .split("| Bereich | Module in `core/src/<bereich>/` |")
+        .split(&format!("| Bereich | Module in `{dir}/<bereich>/` |"))
         .nth(1)
         .expect("area table in architecture.md");
     table
@@ -81,24 +81,23 @@ fn only_tests(dir: &Path) -> bool {
     has_module && rust_ok && subdirs(dir).is_empty()
 }
 
-/// AC-M6-67-1 (a), (b): every area of the table has its root and exactly its modules; every
-/// other folder below `core/src/` holds only unit tests.
-#[test]
-fn ac_m6_67_1_a_b_core_areas_match_architecture() {
-    let src = workspace_root().join("core/src");
-    let areas = spec_areas();
-    assert!(areas.len() >= 5, "area table not found: {areas:?}");
+/// (a), (b): every area of the table for `dir` has its root and exactly its modules; every
+/// other folder below `dir` holds only unit tests.
+fn assert_areas_match_architecture(dir: &str, min_areas: usize) {
+    let src = workspace_root().join(dir);
+    let areas = spec_areas(dir);
+    assert!(areas.len() >= min_areas, "area table not found: {areas:?}");
 
     for (area, modules) in &areas {
         assert!(
             src.join(format!("{area}.rs")).is_file(),
-            "(a) area `{area}` has no root core/src/{area}.rs"
+            "(a) area `{area}` has no root {dir}/{area}.rs"
         );
         let mut found = modules_in(&src.join(area));
         found.remove("tests");
         assert_eq!(
             &found, modules,
-            "(a) the modules of core/src/{area}/ differ from architecture.md"
+            "(a) the modules of {dir}/{area}/ differ from architecture.md"
         );
         for module_dir in subdirs(&src.join(area)) {
             assert!(
@@ -121,6 +120,18 @@ fn ac_m6_67_1_a_b_core_areas_match_architecture() {
     }
 }
 
+/// AC-M6-67-1 (a), (b): the areas of `core/src/` match architecture.md.
+#[test]
+fn ac_m6_67_1_a_b_core_areas_match_architecture() {
+    assert_areas_match_architecture("core/src", 5);
+}
+
+/// AC-M6-67-4 (a), (b): the areas of `daemon/src/service/` match architecture.md.
+#[test]
+fn ac_m6_67_4_a_b_daemon_service_areas_match_architecture() {
+    assert_areas_match_architecture("daemon/src/service", 4);
+}
+
 /// A line with an attribute that sets a module path: `#[path = …]`, also after other attributes,
 /// with spaces, or inside `#[cfg_attr(…, path = …)]`.
 fn path_attribute(line: &str) -> bool {
@@ -128,12 +139,11 @@ fn path_attribute(line: &str) -> bool {
     compact.contains("#[path=") || (compact.contains("#[cfg_attr(") && compact.contains(",path="))
 }
 
-/// AC-M6-67-1 (c): no module is included through `#[path]`, and no file is named `*_tests.rs`.
-#[test]
-fn ac_m6_67_1_c_no_path_attribute_and_no_tests_suffix() {
+/// (c): no module below `dir` is included through `#[path]`, and no file is named `*_tests.rs`.
+fn assert_no_path_attribute_and_no_tests_suffix(dir: &str, min_files: usize) {
     let mut files = Vec::new();
-    rust_files(&workspace_root().join("core/src"), &mut files);
-    assert!(files.len() > 50, "core sources not found");
+    rust_files(&workspace_root().join(dir), &mut files);
+    assert!(files.len() > min_files, "sources of {dir} not found");
 
     let with_path: Vec<String> = files
         .iter()
@@ -156,4 +166,16 @@ fn ac_m6_67_1_c_no_path_attribute_and_no_tests_suffix() {
         suffixed.is_empty(),
         "(c) files named *_tests.rs: {suffixed:?}"
     );
+}
+
+/// AC-M6-67-1 (c): no `#[path]` and no `*_tests.rs` in `core/src/`.
+#[test]
+fn ac_m6_67_1_c_no_path_attribute_and_no_tests_suffix() {
+    assert_no_path_attribute_and_no_tests_suffix("core/src", 50);
+}
+
+/// AC-M6-67-4 (c): no `#[path]` and no `*_tests.rs` in `daemon/src/service/`.
+#[test]
+fn ac_m6_67_4_c_daemon_service_has_no_path_attribute_and_no_tests_suffix() {
+    assert_no_path_attribute_and_no_tests_suffix("daemon/src/service", 20);
 }

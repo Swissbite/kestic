@@ -3,12 +3,14 @@
 
 //! Scheduler evaluation tick, global/per-backup pause/resume, and settings updates.
 
-use super::availability::{drain_queued_backups_async, trigger_background_source_probe};
-use super::backup_runner::{start_scheduled_backup_async, upsert_pending_run_entry};
+use super::backup::runner::{start_scheduled_backup_async, upsert_pending_run_entry};
+use super::destination::availability::{
+    drain_queued_backups_async, trigger_background_source_probe,
+};
 use super::error::KesticServiceErr;
 use super::error::parse_backup_id;
 use super::maintenance::run_scheduled_maintenance_async;
-use super::run_errors::{destination_transport, error_run_kind, run_blocks_schedule};
+use super::run::errors::{destination_transport, error_run_kind, run_blocks_schedule};
 use super::state::DaemonCore;
 use crate::dbus_server::emit_status_changed;
 use crate::i18n::{i18n, i18np, tr};

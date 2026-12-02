@@ -4,12 +4,14 @@
 //! Snapshot lists for the restore area: the snapshots of one backup and all snapshots of a
 //! destination, sorted into backups, unassigned and orphaned snapshots.
 
-use super::error::{KesticServiceErr, backup_run_error_kind, map_provider_err, parse_backup_id};
-use super::state::DaemonCore;
 use crate::dbus_api::{
     BackupSnapshotCountDto, BackupSnapshotsDto, DestinationSnapshotsDto, OrphanedBackupDto,
     PreviousDestinationSnapshotsDto, SnapshotSummaryDto,
 };
+use crate::service::error::{
+    KesticServiceErr, backup_run_error_kind, map_provider_err, parse_backup_id,
+};
+use crate::service::state::DaemonCore;
 use kestic_core::backup::{
     SnapshotListAccess, list_destination_snapshots, list_snapshots_for_backup,
 };

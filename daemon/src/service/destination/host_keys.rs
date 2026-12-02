@@ -5,9 +5,9 @@
 //! lines of Kestic's own `known_hosts` file that go when the last SFTP destination on a server is
 //! removed. Only the daemon writes that file.
 
-use super::error::KesticServiceErr;
-use super::state::DaemonCore;
 use crate::dbus_api::HostKeyDto;
+use crate::service::error::KesticServiceErr;
+use crate::service::state::DaemonCore;
 use kestic_core::clock::Clock;
 use kestic_core::destination::known_hosts::{
     HostKeyCheck, ScannedHostKey, forget, known_hosts_name, trust,
@@ -31,7 +31,7 @@ struct Offer {
 static OFFERS: Mutex<BTreeMap<String, Offer>> = Mutex::new(BTreeMap::new());
 
 /// Keeps `key` for [`OFFER_LIFETIME`] and returns what the GUI shows of it.
-pub(super) fn offer_host_key(key: &ScannedHostKey, clock: &dyn Clock) -> HostKeyDto {
+pub(in crate::service) fn offer_host_key(key: &ScannedHostKey, clock: &dyn Clock) -> HostKeyDto {
     let now = clock.now_utc();
     let id = RunId::generate().map_or_else(|_| String::new(), |id| id.as_str().to_string());
     let mut offers = OFFERS.lock_unpoisoned();
@@ -114,14 +114,14 @@ impl SftpSetups {
 /// Keeps a destination registered in [`SftpSetups`] until dropped. Dropping it locks the daemon
 /// state, so a function creates it before any other guard of that lock it holds at the same time
 /// (locals are dropped in reverse order).
-pub(super) struct SftpSetupGuard<'a> {
+pub(in crate::service) struct SftpSetupGuard<'a> {
     shared: &'a Arc<Mutex<DaemonCore>>,
     token: Option<u64>,
 }
 
 impl<'a> SftpSetupGuard<'a> {
     /// Registers `dest` in `core`, the locked state of `shared`.
-    pub(super) fn begin(
+    pub(in crate::service) fn begin(
         shared: &'a Arc<Mutex<DaemonCore>>,
         core: &mut DaemonCore,
         dest: &Destination,
@@ -167,7 +167,10 @@ fn sftp_login(dest: &Destination) -> Option<(&str, u16, &str)> {
 /// resolves the servers may take a while, so it runs without the daemon state; the decision and
 /// the removal then hold it, so a destination saved or set up meanwhile keeps its line.
 /// `~/.ssh/known_hosts` is never written.
-pub(super) fn forget_unused_host(shared: &Arc<Mutex<DaemonCore>>, removed: &Destination) {
+pub(in crate::service) fn forget_unused_host(
+    shared: &Arc<Mutex<DaemonCore>>,
+    removed: &Destination,
+) {
     let DestinationKind::Sftp {
         host, port, user, ..
     } = &removed.kind

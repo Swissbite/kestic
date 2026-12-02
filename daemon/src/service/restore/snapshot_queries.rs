@@ -5,15 +5,15 @@
 //! restic runs on a worker thread, the daemon holds the complete result and hands its list out
 //! page by page.
 
-use super::error::{KesticServiceErr, backup_run_error_kind, invalid};
-use super::restore_preview::{
-    HeldPreview, RestoreContext, RestoreParams, execute_restore_preview, parse_preview_request,
-};
-use super::state::{DaemonCore, probe_for_run};
 use crate::dbus_api::{
     DiffResultDto, FindResultDto, LsResultDto, SnapshotQueryRequest, SnapshotQueryResultDto,
     SnapshotQueryStatusDto,
 };
+use crate::service::error::{KesticServiceErr, backup_run_error_kind, invalid};
+use crate::service::restore::preview::{
+    HeldPreview, RestoreContext, RestoreParams, execute_restore_preview, parse_preview_request,
+};
+use crate::service::state::{DaemonCore, probe_for_run};
 use kestic_core::backup::{BackupRunError, SnapshotListAccess};
 use kestic_core::model::{DestinationId, RunId};
 use kestic_core::restic::CancelHandle;

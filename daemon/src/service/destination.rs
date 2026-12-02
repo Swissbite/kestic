@@ -3,11 +3,15 @@
 
 //! Destination CRUD, connection testing, password updates and repository unlock.
 
+pub(super) mod availability;
+pub(super) mod host_keys;
+pub(super) mod update;
+
+use self::host_keys::SftpSetupGuard;
 use super::error::{
     KesticServiceErr, map_config_err, map_destination_err, map_provider_err, map_secret_err,
     parse_setup_mode, refuse_invalid_password,
 };
-use super::host_keys::SftpSetupGuard;
 use super::state::DaemonCore;
 use super::state_summary::StatePublication;
 use crate::dbus_api::{BackendSecrets, ConnectionTestResultDto};
@@ -228,7 +232,7 @@ fn test_destination_connection_impl(inputs: DestinationTestInputs<'_>) -> Connec
             return test_failure(ConnectionTestCode::OtherRepository, String::new());
         }
         if setup_mode == DestinationSetupMode::ConnectExisting {
-            return super::destination_update::test_edited_connection(
+            return self::update::test_edited_connection(
                 edit.shared,
                 edit.saved,
                 inputs.dest,
@@ -338,7 +342,7 @@ pub(super) fn destination_error_result(
     let kind = match err {
         DestinationError::HostKeyUnknown(key) => {
             return ConnectionTestResultDto {
-                host_key: Some(Box::new(super::host_keys::offer_host_key(&key, clock))),
+                host_key: Some(Box::new(self::host_keys::offer_host_key(&key, clock))),
                 ..test_failure(ConnectionTestCode::UnknownHostKey, key.name.clone())
             };
         }
@@ -639,7 +643,7 @@ pub(crate) fn remove_destination_unlocked(
     dest_id: &str,
 ) -> Result<StatePublication, KesticServiceErr> {
     let removed = shared.lock_unpoisoned().remove_destination(dest_id)?;
-    super::host_keys::forget_unused_host(shared, &removed);
+    self::host_keys::forget_unused_host(shared, &removed);
     Ok(shared.lock_unpoisoned().state_publication())
 }
 
@@ -678,7 +682,7 @@ pub(crate) fn update_destination_password_unlocked(
         verify_and_update_stored_password(&dest, &candidate, &deps.runtime(&resolved))
             .map_err(map_destination_err)?;
     if let Some(id) = &repository_id {
-        super::destination_update::remember_repository_id(shared, &dest, id);
+        self::update::remember_repository_id(shared, &dest, id);
     }
 
     Ok(shared.lock_unpoisoned().state_publication())

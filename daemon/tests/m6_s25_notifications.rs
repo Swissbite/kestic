@@ -224,9 +224,9 @@ fn function_body<'a>(source: &'a str, name: &str) -> &'a str {
 fn ac_m6_25_4_b_manual_run_blocked_send_path_does_not_read_window_active() {
     let source = fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/src/service/backup_runner.rs"
+        "/src/service/backup/runner.rs"
     ))
-    .expect("read backup_runner.rs");
+    .expect("read backup/runner.rs");
     let body = function_body(&source, "notify_manual_run_blocked");
     assert!(
         body.contains("KesticEvent::ManualRunBlocked"),

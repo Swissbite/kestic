@@ -6,15 +6,18 @@
 //! is the destination's own repository (the stored ID, or for a destination without one the ID at
 //! its saved address). Saved credentials go only to the server they were entered for.
 
-use super::destinations::{destination_error_result, secret_error_result, test_failure, test_ok};
-use super::error::{
+use crate::dbus_api::{BackendSecrets, ConnectionTestResultDto, DestinationUpdateResultDto};
+use crate::service::destination;
+use crate::service::destination::host_keys::{self, SftpSetupGuard};
+use crate::service::destination::{
+    destination_error_result, secret_error_result, test_failure, test_ok,
+};
+use crate::service::error::{
     KesticServiceErr, map_destination_err, map_provider_err, map_secret_err, parse_setup_mode,
     refuse_invalid_password,
 };
-use super::host_keys::SftpSetupGuard;
-use super::state::{DaemonCore, ResticDeps};
-use super::state_summary::StatePublication;
-use crate::dbus_api::{BackendSecrets, ConnectionTestResultDto, DestinationUpdateResultDto};
+use crate::service::state::{DaemonCore, ResticDeps};
+use crate::service::state_summary::StatePublication;
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::repo_identity::{
     RepositoryId, RepositoryMatch, connection_changed, decide, same_server,
@@ -33,7 +36,7 @@ use kestic_i18n::codes::{ConnectionTestCode, DestinationUpdateOutcome};
 use std::sync::{Arc, Mutex};
 
 /// Why an edited connection could not be checked.
-pub(super) enum EditError {
+pub(in crate::service) enum EditError {
     /// A credential the backend needs is neither entered nor saved for this server: the variable
     /// restic reads it from.
     CredentialsRequired(String),
@@ -45,7 +48,7 @@ pub(super) enum EditError {
 }
 
 impl EditError {
-    pub(super) fn into_test_result(
+    pub(in crate::service) fn into_test_result(
         self,
         clock: &dyn kestic_core::clock::Clock,
     ) -> ConnectionTestResultDto {
@@ -94,17 +97,17 @@ impl From<DestinationError> for EditError {
 }
 
 /// An edit of a saved destination to check.
-pub(super) struct EditCheck<'a> {
-    pub(super) saved: &'a Destination,
-    pub(super) edited: &'a Destination,
+pub(in crate::service) struct EditCheck<'a> {
+    pub(in crate::service) saved: &'a Destination,
+    pub(in crate::service) edited: &'a Destination,
     /// Credentials entered in the form.
-    pub(super) entered: BackendCredentials,
-    pub(super) stored_id: Option<RepositoryId>,
-    pub(super) deps: &'a ResticDeps,
+    pub(in crate::service) entered: BackendCredentials,
+    pub(in crate::service) stored_id: Option<RepositoryId>,
+    pub(in crate::service) deps: &'a ResticDeps,
 }
 
 /// A checked edit.
-pub(super) enum EditVerdict {
+pub(in crate::service) enum EditVerdict {
     /// The destination's own repository: the credentials to save and the repository ID to store.
     Same {
         credentials: BackendCredentials,
@@ -162,7 +165,9 @@ fn check_writable(kind: &DestinationKind) -> Result<(), EditError> {
 /// Checks the edited connection: the login, the saved repository password and the repository
 /// ID. Without a stored ID the saved address is read at the same time, so the check takes no
 /// longer than one connection test.
-pub(super) fn check_edited_connection(check: &EditCheck<'_>) -> Result<EditVerdict, EditError> {
+pub(in crate::service) fn check_edited_connection(
+    check: &EditCheck<'_>,
+) -> Result<EditVerdict, EditError> {
     let credentials = edit_credentials(check)?;
     let changed = connection_changed(&check.saved.kind, &check.edited.kind);
     if changed {
@@ -241,7 +246,7 @@ pub(super) fn check_edited_connection(check: &EditCheck<'_>) -> Result<EditVerdi
 
 /// The connection test of an edit of the saved destination `saved` in mode `connect`; the
 /// repository ID is stored when the connection is unchanged.
-pub(super) fn test_edited_connection(
+pub(in crate::service) fn test_edited_connection(
     shared: &Arc<Mutex<DaemonCore>>,
     saved: &Destination,
     edited: &Destination,
@@ -281,7 +286,7 @@ pub(super) fn test_edited_connection(
 /// Stores the repository ID of `dest` when it is still configured with that connection and no
 /// ID is known yet; a known ID is replaced only by creating a new repository in place. For the
 /// same ID only the format version is brought up to date.
-pub(super) fn remember_repository_id(
+pub(in crate::service) fn remember_repository_id(
     shared: &Arc<Mutex<DaemonCore>>,
     dest: &Destination,
     id: &RepositoryId,
@@ -382,7 +387,7 @@ pub(crate) fn update_destination_unlocked(
             || verify_connection
             || setup_mode == DestinationSetupMode::InitNew
         {
-            super::destinations::refuse_missing_program(&updated.kind, &guard)?;
+            destination::refuse_missing_program(&updated.kind, &guard)?;
         }
         let stored_id = guard.history.repository_id(&saved.id).ok().flatten();
         // A new server's host key checked below stays in Kestic's `known_hosts` until the
@@ -402,7 +407,7 @@ pub(crate) fn update_destination_unlocked(
             .clone()
             .or_stored(&updated, deps.secret_store.as_ref())
             .map_err(map_secret_err)?;
-        super::destinations::refuse_missing_credentials(&updated, &with_saved)?;
+        destination::refuse_missing_credentials(&updated, &with_saved)?;
     }
 
     let accepted = if setup_mode == DestinationSetupMode::InitNew {
@@ -462,7 +467,7 @@ pub(crate) fn update_destination_unlocked(
     // An SFTP destination moved to another server leaves the old server's lines in Kestic's
     // `known_hosts` only while another destination uses it.
     if changed {
-        super::host_keys::forget_unused_host(shared, &saved);
+        host_keys::forget_unused_host(shared, &saved);
     }
     let guard = shared.lock_unpoisoned();
     Ok(reply(

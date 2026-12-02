@@ -366,8 +366,8 @@ fn ac_m6_34_6_job_view_has_no_sleep_loop() {
     );
 
     for runner in [
-        "daemon/src/service/backup_runner.rs",
-        "daemon/src/service/restore_runner.rs",
+        "daemon/src/service/backup/runner.rs",
+        "daemon/src/service/restore/runner.rs",
     ] {
         let text = read(runner);
         assert!(

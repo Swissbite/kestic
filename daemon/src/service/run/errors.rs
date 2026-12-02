@@ -19,20 +19,23 @@ use kestic_core::run_log::split_timed_line;
 use kestic_i18n::codes::ErrorKind;
 
 /// Error details of the last finished run of a backup.
-pub(super) struct LastRunErrorInfo {
-    pub(super) has_error: bool,
+pub(in crate::service) struct LastRunErrorInfo {
+    pub(in crate::service) has_error: bool,
     /// Last run ended with a permanent error that blocks scheduled runs.
-    pub(super) blocks_schedule: bool,
-    pub(super) error_action: Option<RecoveryAction>,
-    pub(super) error_kind: Option<ErrorKind>,
-    pub(super) error_detail: Option<String>,
-    pub(super) error_exit_code: Option<i32>,
-    pub(super) wrong_password: bool,
-    pub(super) unreadable_files: Vec<String>,
+    pub(in crate::service) blocks_schedule: bool,
+    pub(in crate::service) error_action: Option<RecoveryAction>,
+    pub(in crate::service) error_kind: Option<ErrorKind>,
+    pub(in crate::service) error_detail: Option<String>,
+    pub(in crate::service) error_exit_code: Option<i32>,
+    pub(in crate::service) wrong_password: bool,
+    pub(in crate::service) unreadable_files: Vec<String>,
 }
 
 /// How restic reaches the destination `id`; a removed destination is not read as SFTP.
-pub(super) fn destination_transport(config: &AppConfig, id: &DestinationId) -> Transport {
+pub(in crate::service) fn destination_transport(
+    config: &AppConfig,
+    id: &DestinationId,
+) -> Transport {
     config
         .destination(id)
         .map_or(Transport::Other, |d| Transport::of(&d.kind))
@@ -40,7 +43,7 @@ pub(super) fn destination_transport(config: &AppConfig, id: &DestinationId) -> T
 
 /// The action from the error table that fixes the error or warning of the finished `run`, as
 /// its run detail offers it; `unreadable` are the files restic could not read.
-pub(super) fn run_recovery_action(
+pub(in crate::service) fn run_recovery_action(
     run: &Run,
     transport: Transport,
     unreadable: &[String],
@@ -76,7 +79,7 @@ fn classify_run(run: &Run, exit_code: i32, transport: Transport) -> ErrorPresent
 /// (e.g. disk full, unknown exit codes: the next regular slot runs again) and pre-start
 /// availability failures (source unavailable, destination unreachable — recorded without exit
 /// code) never block the schedule, also when they ended a manual run.
-pub(super) fn run_blocks_schedule(run: &Run, transport: Transport) -> bool {
+pub(in crate::service) fn run_blocks_schedule(run: &Run, transport: Transport) -> bool {
     if run.status != RunStatus::Error {
         return false;
     }
@@ -117,7 +120,7 @@ pub(crate) fn unreadable_items_from_lines<'a>(
 
 /// Builds the error info of `last_run`; `unreadable` is the cached unreadable-file list of that
 /// run (no file I/O here: this runs under the `DaemonCore` lock).
-pub(super) fn extract_last_run_error_info(
+pub(in crate::service) fn extract_last_run_error_info(
     last_run: Option<&Run>,
     transport: Transport,
     pending_forget: bool,

@@ -3,14 +3,14 @@
 
 //! Destination/source availability probing, background probe workers, queue draining, and repository unlock.
 
-use super::backup_runner::start_backup_async;
-use super::error::{KesticServiceErr, map_destination_err};
-use super::state::{
+use crate::dbus_api::{AvailabilitySnapshotDto, BackupAvailabilityDto, DestinationAvailabilityDto};
+use crate::dbus_server::emit_status_changed;
+use crate::service::backup::runner::start_backup_async;
+use crate::service::error::{KesticServiceErr, map_destination_err};
+use crate::service::state::{
     AVAILABILITY_CACHE_TTL_SECS, DaemonCore, ResticDeps, STOPPING, probe_for_run,
     refresh_restic_probe_unlocked,
 };
-use crate::dbus_api::{AvailabilitySnapshotDto, BackupAvailabilityDto, DestinationAvailabilityDto};
-use crate::dbus_server::emit_status_changed;
 use kestic_core::backup::BackupRunError;
 use kestic_core::destination::{
     DEFAULT_CONNECT_TIMEOUT, preflight_check_destination, preflight_check_with_restic, reachability,
@@ -69,7 +69,7 @@ impl DaemonCore {
         self.current_availability_snapshot()
     }
 
-    pub(super) fn current_availability_snapshot(&self) -> AvailabilitySnapshotDto {
+    pub(in crate::service) fn current_availability_snapshot(&self) -> AvailabilitySnapshotDto {
         let backups = self
             .config
             .backups
@@ -89,7 +89,7 @@ impl DaemonCore {
         }
     }
 
-    pub(super) fn availability_for_destination(
+    pub(in crate::service) fn availability_for_destination(
         &self,
         dest: &Destination,
     ) -> DestinationAvailabilityDto {
@@ -104,7 +104,10 @@ impl DaemonCore {
             })
     }
 
-    pub(super) fn availability_for_backup(&self, backup: &Backup) -> BackupAvailabilityDto {
+    pub(in crate::service) fn availability_for_backup(
+        &self,
+        backup: &Backup,
+    ) -> BackupAvailabilityDto {
         let source_status = self
             .source_availability
             .get(&backup.id)
@@ -147,14 +150,14 @@ impl DaemonCore {
     }
 }
 
-pub(super) struct DestinationClaimGuard {
+pub(in crate::service) struct DestinationClaimGuard {
     shared: Arc<Mutex<DaemonCore>>,
     dest_id: DestinationId,
     armed: bool,
 }
 
 impl DestinationClaimGuard {
-    pub(super) fn new(shared: Arc<Mutex<DaemonCore>>, dest_id: DestinationId) -> Self {
+    pub(in crate::service) fn new(shared: Arc<Mutex<DaemonCore>>, dest_id: DestinationId) -> Self {
         Self {
             shared,
             dest_id,
@@ -162,7 +165,7 @@ impl DestinationClaimGuard {
         }
     }
 
-    pub(super) fn disarm(&mut self) {
+    pub(in crate::service) fn disarm(&mut self) {
         self.armed = false;
     }
 }
@@ -170,7 +173,7 @@ impl DestinationClaimGuard {
 impl DaemonCore {
     /// Claims `dest` for a run that is about to start; the claim ends with `release_claim`
     /// or when the returned guard drops.
-    pub(super) fn claim_destination(
+    pub(in crate::service) fn claim_destination(
         &mut self,
         shared: &Arc<Mutex<DaemonCore>>,
         dest: &Destination,
@@ -324,15 +327,15 @@ fn spawn_restic_availability_checks(
 
 /// A background availability probe running longer than this is treated as hung (e.g. a local
 /// destination on a stale NFS mount blocking `stat`) and no longer blocks new probes.
-pub(super) const AVAILABILITY_PROBE_STALE_SECS: i64 = 120;
+pub(in crate::service) const AVAILABILITY_PROBE_STALE_SECS: i64 = 120;
 
 /// Upper bound for one source check (`stat` / mountinfo) on a start path; a source that does
 /// not answer in time (hung mount) counts as unavailable instead of blocking forever.
-pub(super) const SOURCE_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+pub(in crate::service) const SOURCE_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// [`check_source_status_with`] bounded by [`SOURCE_CHECK_TIMEOUT`] (the check runs on a helper
 /// thread; on timeout the source is reported unavailable and the helper is left behind).
-pub(super) fn check_source_status_bounded(
+pub(in crate::service) fn check_source_status_bounded(
     backup: &Backup,
     home: Option<&Path>,
     inspector: &Arc<dyn MountInspector>,
@@ -389,9 +392,9 @@ pub(crate) fn trigger_background_availability_probe(shared: Arc<Mutex<DaemonCore
 
 /// A background source probe running longer than this is treated as hung (e.g. a stale NFS
 /// mount blocking `stat`) and replaced by a fresh probe; the late result is discarded.
-pub(super) const SOURCE_PROBE_STALE_SECS: i64 = 120;
+pub(in crate::service) const SOURCE_PROBE_STALE_SECS: i64 = 120;
 
-pub(super) fn trigger_background_source_probe(shared: Arc<Mutex<DaemonCore>>) {
+pub(in crate::service) fn trigger_background_source_probe(shared: Arc<Mutex<DaemonCore>>) {
     let (backups, mount_inspector, generation) = {
         let mut guard = shared.lock_unpoisoned();
         let now = guard.clock.now_utc();
@@ -581,7 +584,7 @@ fn release_unlock_claim(
     drain_queued_backups_async(shared);
 }
 
-pub(super) fn unlockable_stale_lock_count(cls: &LockClassification) -> usize {
+pub(in crate::service) fn unlockable_stale_lock_count(cls: &LockClassification) -> usize {
     if cls.has_stale_local_lock
         && cls.foreign_host_locks.is_empty()
         && cls.active_local_locks.is_empty()
