@@ -7,7 +7,7 @@
 use super::error::KesticServiceErr;
 use super::state::DaemonCore;
 use super::state_summary::StatePublication;
-use kestic_core::keys::files::KeyRuntimeDir;
+use kestic_core::keys::files::{FlowRecord, KeyRuntimeDir};
 use kestic_core::keys::flow::{KeyFlow, KeyFlowDeps, KeyFlowError, KeyFlowLimits};
 use kestic_core::keys::list::KeyEntry;
 use kestic_core::keys::recovery_kit::password_problem;
@@ -296,7 +296,7 @@ pub(crate) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
     let config = shared.lock_unpoisoned().config.clone();
     for found in dir.read_records() {
         let record = found.record.as_ref();
-        if record.is_some_and(kestic_core::keys::files::FlowRecord::owner_runs) {
+        if record.is_some_and(FlowRecord::owner_runs) {
             continue;
         }
         let kit = config

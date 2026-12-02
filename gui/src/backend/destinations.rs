@@ -17,6 +17,7 @@ use crate::destination_input::{
 use crate::i18n::{daemon_unavailable_text, i18n, i18np, tr, tr_text};
 use crate::state_cache::shared_state;
 use cxx_qt_lib::QString;
+use kestic_core::destination::generic;
 use kestic_core::destination::local::{
     NotALocalPath, folder_dialog_start, local_path_from_dialog_url,
 };
@@ -149,7 +150,7 @@ impl qobject::KesticApp {
 
     /// Whether «Geheim» starts switched on for a new variable named `name`.
     pub fn env_var_secret_by_default(&self, name: &QString) -> bool {
-        kestic_core::destination::generic::secret_by_default(&name.to_string())
+        generic::secret_by_default(&name.to_string())
     }
 
     /// Tests the connection of the form's destination; the request succeeds when the

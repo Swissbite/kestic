@@ -10,6 +10,7 @@
 use crate::destination::credentials::BackendCredentials;
 use crate::process::child_guard::ChildGuard;
 use crate::process::watchdog::{SharedChild, Watchdog, wait_shared};
+use crate::restic::gate::ResticBinaryGate;
 use crate::restic::{ResticCommandSpec, apply_backend_env, quote_shell};
 use std::ffi::OsString;
 use std::io::Read;
@@ -169,7 +170,7 @@ pub(super) fn run_step(
     apply_backend_env(&mut cmd, spec, backend).map_err(|e| std::io::Error::other(e.to_string()))?;
     // Own process group: the time limit also reaches processes the backend started below restic.
     cmd.process_group(0);
-    let _lease = crate::restic::gate::ResticBinaryGate::global().read_for(&spec.restic_binary);
+    let _lease = ResticBinaryGate::global().read_for(&spec.restic_binary);
     let mut guard = ChildGuard::spawn(&mut cmd)?;
     let (stdout, stderr, pid) = {
         let mut started = guard.lock();

@@ -15,7 +15,7 @@ use kestic_core::destination::generic::{
 use kestic_core::destination::repo_identity::{
     RepositoryId, RepositoryMatch, connection_changed, decide, same_server,
 };
-use kestic_core::destination::{DestinationSetupMode, setup_destination};
+use kestic_core::destination::{DestinationSetupMode, generic, setup_destination};
 use kestic_core::history::RunHistory;
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
@@ -603,7 +603,7 @@ fn m5_09_q6_reserved_names_cleared_prefixes_secret_default_and_rclone_url_secret
         "TMPDIR",
     ] {
         assert_eq!(
-            kestic_core::destination::generic::validate_variable_name(name),
+            generic::validate_variable_name(name),
             Err(GenericInputError::ReservedVariable(name.to_string())),
             "(a) {name}"
         );

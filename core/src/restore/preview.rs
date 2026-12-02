@@ -12,7 +12,7 @@ use crate::backup::{BackupRunError, SnapshotListAccess, check_command_succeeded,
 use crate::restic::CancelHandle;
 use crate::restore::{
     RestoreCall, RestoreLine, RestorePlan, check_restore_succeeded, parse_restore_line,
-    restore_args,
+    restore_args, target,
 };
 use crate::snapshot::ls::RawLsNode;
 use crate::snapshot::query_list::{
@@ -648,7 +648,7 @@ pub fn selection_reaches_folder(
                 .strip_prefix(top)
                 .is_some_and(|rest| rest.starts_with('/'))
     };
-    crate::restore::target::repositories_below(target, folders)
+    target::repositories_below(target, folders)
         .into_iter()
         .find(|folder| {
             selected
@@ -723,7 +723,7 @@ pub fn writes_into_folders(
     folders: &[std::path::PathBuf],
 ) -> bool {
     let selected = crate::restore::selected_paths(plan, selection);
-    crate::restore::target::repositories_below(target, folders)
+    target::repositories_below(target, folders)
         .iter()
         .any(|repo| tree.writes_below(selected.as_deref(), repo))
 }
@@ -963,6 +963,7 @@ pub fn execute_preview(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::symlink;
 
     fn tree(paths: &[&str]) -> SnapshotTree {
         let mut tree = SnapshotTree::default();
@@ -1093,8 +1094,8 @@ mod tests {
         std::fs::create_dir_all(t.join("real/sub")).expect("real folders");
         std::fs::write(t.join("file"), "x").expect("file");
         std::fs::create_dir(t.join("other")).expect("other");
-        std::os::unix::fs::symlink(t.join("other"), t.join("link")).expect("link");
-        std::os::unix::fs::symlink(t.join("nowhere"), t.join("dangling")).expect("dangling");
+        symlink(t.join("other"), t.join("link")).expect("link");
+        symlink(t.join("nowhere"), t.join("dangling")).expect("dangling");
         let plan = RestorePlan {
             snapshot_id: "abc".to_string(),
             folder: "/s".to_string(),

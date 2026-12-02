@@ -7,6 +7,7 @@ use crate::i18n::{dbus_error_text, i18n, tr, tr_text};
 use crate::ui_texts::GuiText;
 use kestic_core::destination::generic::{EnteredSecret, EnvVar, GenericInputError};
 use kestic_core::destination::local::NotALocalPath;
+use kestic_core::destination::{generic, sftp};
 use kestic_core::model::{Destination, DestinationId, DestinationKind, ModelError};
 use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto, KesticDbusError};
 use kestic_i18n::codes::{ConnectionTestCode, ServiceErrorCode};
@@ -149,9 +150,7 @@ fn generic_error(err: GenericInputError) -> DestinationInputError {
 /// accepted. The form keeps «Test Connection», and so adding the destination, locked while there
 /// is one.
 pub fn generic_url_error(url: &str) -> Option<DestinationInputError> {
-    kestic_core::destination::generic::validate_url(url)
-        .err()
-        .map(generic_error)
+    generic::validate_url(url).err().map(generic_error)
 }
 
 /// Why `core` refuses the address of the REST form as entered: a user name or password in it;
@@ -174,9 +173,7 @@ pub fn generic_env_error(env_json: &str) -> Option<DestinationInputError> {
         .into_iter()
         .map(EnvFieldInput::into_env_var)
         .collect();
-    kestic_core::destination::generic::validate_env(&env)
-        .err()
-        .map(generic_error)
+    generic::validate_env(&env).err().map(generic_error)
 }
 
 /// Why the generic form lacks a credential variable its backend needs (an `azure:` or `gs:`
@@ -197,7 +194,7 @@ pub fn generic_credentials_error(url: &str, env_json: &str) -> Option<Destinatio
             value: (!f.secret).then(|| f.value.clone()),
         })
         .collect();
-    kestic_core::destination::generic::missing_credentials(url, &env, |name| {
+    generic::missing_credentials(url, &env, |name| {
         match secrets.iter().find(|(n, _)| n == name) {
             Some((_, f)) if !f.value.is_empty() => EnteredSecret::Value(&f.value),
             Some((_, f)) if f.saved => EnteredSecret::Saved,
@@ -343,9 +340,7 @@ pub fn destination_from_fields(
         },
         "sftp" => DestinationKind::Sftp {
             host: fields.host.trim().to_string(),
-            port: fields
-                .port
-                .unwrap_or(kestic_core::destination::sftp::DEFAULT_PORT),
+            port: fields.port.unwrap_or(sftp::DEFAULT_PORT),
             user: trimmed_user.to_string(),
             path: fields.path.trim().to_string(),
         },

@@ -34,6 +34,7 @@ use crate::secrets::SecretStore;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use time::format_description::well_known::Rfc3339;
 
 /// Time limit of `key add` and `key remove`.
 pub const KEY_CHANGE_LIMIT: Duration = Duration::from_secs(300);
@@ -377,7 +378,7 @@ impl<'a> KeyFlow<'a> {
                 .deps
                 .clock
                 .now_utc()
-                .format(&time::format_description::well_known::Rfc3339)
+                .format(&Rfc3339)
                 .unwrap_or_default(),
             pid: std::process::id(),
         }

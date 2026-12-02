@@ -2,3 +2,5 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 too-many-lines-threshold = 150
+
+absolute-paths-max-segments = 3

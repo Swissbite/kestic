@@ -553,7 +553,7 @@ pub fn execute_restore(
         // restic reports a file it could not write as restored too: only files that are there
         // count, folders never. A name restic shows with U+FFFD (bytes that are not UTF-8) is
         // looked up among the real names restic shows that way.
-        let found = crate::restore::preview::find_at_target(target, &item.item);
+        let found = preview::find_at_target(target, &item.item);
         if !found.entries.iter().any(|(_, m)| !m.is_dir()) {
             return;
         }

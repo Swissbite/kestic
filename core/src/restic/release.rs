@@ -7,10 +7,12 @@
 
 use crate::process::bounded_command::output_within;
 use crate::provider::MIN_RESTIC_VERSION;
+use crate::restic::install;
 use kestic_i18n::codes::ResticInstallCode;
 use semver::Version;
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
+use std::env::consts;
 use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -126,7 +128,7 @@ impl Arch {
 
     /// The architecture this program runs on.
     pub fn host() -> Result<Self, InstallError> {
-        Self::from_rust(std::env::consts::ARCH)
+        Self::from_rust(consts::ARCH)
     }
 
     /// Name in restic's asset names.
@@ -627,7 +629,7 @@ struct PrivateDir {
 impl PrivateDir {
     fn create(parent: &Path) -> std::io::Result<Self> {
         use std::os::unix::fs::DirBuilderExt;
-        let path = parent.join(format!("{}.gnupg", crate::restic::install::temp_name()));
+        let path = parent.join(format!("{}.gnupg", install::temp_name()));
         std::fs::DirBuilder::new().mode(0o700).create(&path)?;
         Ok(Self { path })
     }

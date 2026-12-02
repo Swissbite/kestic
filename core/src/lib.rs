@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #![forbid(unsafe_code)]
-#![warn(unreachable_pub)]
+#![warn(unreachable_pub, clippy::absolute_paths)]
 
 //! Core domain logic, restic integration, configuration, and scheduling for Kestic.
 

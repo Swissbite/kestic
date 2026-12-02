@@ -5,6 +5,7 @@
 //! its own (Backblaze B2, Azure, Google Cloud, Swift, rclone) and the environment variables that
 //! backend reads. Secret variables are kept only in the password store.
 
+use crate::destination::types;
 use crate::destination::types::RequiredProgram;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -205,8 +206,7 @@ pub fn missing_program(
         crate::model::DestinationKind::Sftp { .. } => RequiredProgram::Ssh,
         _ => return None,
     };
-    Some(program)
-        .filter(|p| !crate::destination::types::program_in_path(p.executable(), search_path))
+    Some(program).filter(|p| !types::program_in_path(p.executable(), search_path))
 }
 
 /// Variables of which an `azure:` destination needs one: without them restic would log in with

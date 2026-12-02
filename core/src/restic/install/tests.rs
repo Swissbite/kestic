@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::*;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
@@ -107,7 +107,7 @@ fn ac_m5_06_7_exclusive_temp_file() {
     let victim = dir.path().join("victim");
     std::fs::write(&victim, b"keep").expect("victim");
     let planted = dir.path().join(format!("{TEMP_PREFIX}planted"));
-    std::os::unix::fs::symlink(&victim, &planted).expect("symlink");
+    symlink(&victim, &planted).expect("symlink");
     assert_eq!(
         create_exclusive(&planted).map(|_| ()).map_err(|e| e.kind()),
         Err(std::io::ErrorKind::AlreadyExists)
@@ -138,7 +138,7 @@ fn symlinked_data_dir_is_refused() {
     std::fs::create_dir(&target).expect("target");
     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     let link = root.path().join("kestic");
-    std::os::unix::fs::symlink(&target, &link).expect("symlink");
+    symlink(&target, &link).expect("symlink");
     // (a) refused
     assert!(matches!(
         prepare_data_dir(&link),
@@ -178,7 +178,7 @@ fn leftovers_of_an_interrupted_install_are_removed() {
     let gnupg = data.join(".restic-download-ccdd.gnupg");
     std::fs::create_dir(&gnupg).expect("gnupg");
     std::fs::write(gnupg.join("keyring.pgp"), b"key").expect("keyring");
-    std::os::unix::fs::symlink(&outside, data.join(".restic-download-link")).expect("symlink");
+    symlink(&outside, data.join(".restic-download-link")).expect("symlink");
     std::fs::write(data.join("restic"), b"binary").expect("binary");
     std::fs::write(data.join("known_hosts"), b"hosts").expect("known_hosts");
 

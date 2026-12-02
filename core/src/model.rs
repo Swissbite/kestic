@@ -4,6 +4,9 @@
 //! Core domain model and glossary types.
 
 use crate::clock::Clock;
+use crate::destination::generic::{EnvVar, GenericInputError};
+use crate::destination::local::NotALocalPath;
+use crate::destination::{credentials, generic, local, s3, sftp};
 pub use crate::excludes::*;
 use crate::mount::normalize_lexical_path;
 pub use crate::retention::*;
@@ -33,12 +36,12 @@ pub enum ModelError {
     InvalidDestination(String),
     /// A network address (e.g. `smb://…`) given as the path of a local destination.
     #[error("invalid destination configuration: {0}")]
-    NotALocalPath(#[from] crate::destination::local::NotALocalPath),
+    NotALocalPath(#[from] NotALocalPath),
     #[error("invalid backup configuration: {0}")]
     InvalidBackup(String),
     /// The repository URL or a variable of a generic destination is refused.
     #[error("invalid destination configuration: {0}")]
-    Generic(#[from] crate::destination::generic::GenericInputError),
+    Generic(#[from] GenericInputError),
     /// A REST address with a user name or password in it.
     #[error("{}", kestic_i18n::messages::REST_ADDRESS_WITH_LOGIN)]
     LoginInRestAddress,
@@ -194,12 +197,12 @@ pub enum DestinationKind {
     Generic {
         url: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        env: Vec<crate::destination::generic::EnvVar>,
+        env: Vec<EnvVar>,
     },
 }
 
 fn default_sftp_port() -> u16 {
-    crate::destination::sftp::DEFAULT_PORT
+    sftp::DEFAULT_PORT
 }
 
 impl DestinationKind {
@@ -225,13 +228,13 @@ impl DestinationKind {
                 port,
                 user,
                 path,
-            } => crate::destination::sftp::repository_uri(host, *port, user, path),
+            } => sftp::repository_uri(host, *port, user, path),
             Self::S3 {
                 endpoint,
                 bucket,
                 path,
                 ..
-            } => crate::destination::s3::repository_uri(endpoint, bucket, path.as_deref()),
+            } => s3::repository_uri(endpoint, bucket, path.as_deref()),
             Self::Generic { url, .. } => url.trim().to_string(),
         }
     }
@@ -271,13 +274,13 @@ impl DestinationKind {
                 port,
                 user,
                 path,
-            } => crate::destination::sftp::location_key(host, *port, user, path),
+            } => sftp::location_key(host, *port, user, path),
             Self::S3 {
                 endpoint,
                 bucket,
                 path,
                 ..
-            } => crate::destination::s3::location_key(endpoint, bucket, path.as_deref()),
+            } => s3::location_key(endpoint, bucket, path.as_deref()),
             Self::Generic { url, .. } => format!("generic:{}", generic_location(url)),
         }
     }
@@ -468,15 +471,15 @@ impl DestinationSecretRefs {
         };
         Self {
             repo_password_ref: format!("kestic:dest:{id}:repo"),
-            rest_password_ref: slot_ref(crate::destination::credentials::SECRET_KIND_REST),
-            s3_access_key_ref: slot_ref(crate::destination::credentials::SECRET_KIND_S3_ACCESS_KEY),
-            s3_secret_key_ref: slot_ref(crate::destination::credentials::SECRET_KIND_S3_SECRET_KEY),
+            rest_password_ref: slot_ref(credentials::SECRET_KIND_REST),
+            s3_access_key_ref: slot_ref(credentials::SECRET_KIND_S3_ACCESS_KEY),
+            s3_secret_key_ref: slot_ref(credentials::SECRET_KIND_S3_SECRET_KEY),
             env_refs: match kind {
                 DestinationKind::Generic { env, .. } => env
                     .iter()
                     .filter(|v| v.secret)
                     .map(|v| {
-                        let kind = crate::destination::generic::secret_kind(&v.name);
+                        let kind = generic::secret_kind(&v.name);
                         (v.name.clone(), format!("kestic:dest:{id}:{kind}"))
                     })
                     .collect(),
@@ -759,11 +762,8 @@ impl Destination {
                         path.display()
                     )));
                 };
-                if crate::destination::local::kio_address_scheme(text).is_some() {
-                    return Err(crate::destination::local::NotALocalPath(
-                        crate::destination::local::address_for_display(text),
-                    )
-                    .into());
+                if local::kio_address_scheme(text).is_some() {
+                    return Err(NotALocalPath(local::address_for_display(text)).into());
                 }
                 if !path.is_absolute() {
                     return Err(ModelError::InvalidDestination(format!(
@@ -780,19 +780,19 @@ impl Destination {
                 port,
                 user,
                 path,
-            } => crate::destination::sftp::validate(host, *port, user, path)?,
+            } => sftp::validate(host, *port, user, path)?,
             DestinationKind::S3 {
                 endpoint,
                 bucket,
                 path,
                 region,
             } => {
-                crate::destination::s3::validate(endpoint, bucket, path.as_deref())?;
-                crate::destination::s3::validate_region(region.as_deref())?;
+                s3::validate(endpoint, bucket, path.as_deref())?;
+                s3::validate_region(region.as_deref())?;
             }
             DestinationKind::Generic { url, env } => {
-                crate::destination::generic::validate_url(url)?;
-                crate::destination::generic::validate_saved_env(env)?;
+                generic::validate_url(url)?;
+                generic::validate_saved_env(env)?;
             }
         }
         if self.secrets.repo_password_ref.trim().is_empty() {
@@ -813,10 +813,8 @@ impl Destination {
         self.validate()?;
         match &self.kind {
             DestinationKind::Rest { url, .. } => refuse_rest_login(url)?,
-            DestinationKind::Sftp { path, .. } => {
-                crate::destination::sftp::refuse_parent_segments(path)?
-            }
-            DestinationKind::Generic { env, .. } => crate::destination::generic::validate_env(env)?,
+            DestinationKind::Sftp { path, .. } => sftp::refuse_parent_segments(path)?,
+            DestinationKind::Generic { env, .. } => generic::validate_env(env)?,
             _ => {}
         }
         Ok(())

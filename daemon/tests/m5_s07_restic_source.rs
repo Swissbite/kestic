@@ -21,9 +21,9 @@ use kestic_test_support::release_mock::{
     ReleaseFiles, ReleaseMock, Route, TestSigningKey, asset_path,
 };
 use kestic_test_support::tools::write_executable;
-use kestic_test_support::wait::wait_until;
-use kestic_test_support::wait::wait_until_within;
+use kestic_test_support::wait::{wait_until, wait_until_within};
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -314,7 +314,7 @@ fn ac_m5_07_5_source_never_points_at_a_removed_binary() {
                 let chosen = if through_link {
                     let link = root.join("custom-link/restic");
                     fs::create_dir_all(link.parent().expect("parent")).expect("mkdir");
-                    std::os::unix::fs::symlink(&app, &link).expect("symlink");
+                    symlink(&app, &link).expect("symlink");
                     link
                 } else {
                     app.clone()

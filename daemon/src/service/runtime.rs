@@ -28,18 +28,18 @@ use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
 use crate::tray::{KesticTrayState, TrayAction, TrayHandle};
 use kestic_core::destination::{DEFAULT_CONNECT_TIMEOUT, preflight_check_destination};
 use kestic_core::history::BackoffKind;
+use kestic_core::keys::files::KeyRuntimeDir;
 use kestic_core::model::{BackupId, DestinationKind};
 use kestic_core::mount::{check_source_status_with, current_home_dir};
+use kestic_core::process::hardening;
 use kestic_core::scheduler::SystemEnvironment;
 use kestic_core::sync::LockUnpoisoned;
-use std::env;
-use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, mpsc};
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{env, fs, thread};
 use zbus::Connection;
 
 /// How long the shutdown waits for replies still under way before it leaves the connection.
@@ -48,7 +48,7 @@ const PENDING_REPLY_LIMIT: Duration = Duration::from_secs(2);
 /// Runs the Kestic daemon service loop (`SingleInstanceLock` + `net.daester.Kestic1` + `TrayHandle`).
 pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     // Passphrases and new passwords pass through this process during key flows.
-    if let Err(e) = kestic_core::process::hardening::harden_process() {
+    if let Err(e) = hardening::harden_process() {
         eprintln!("kestic-daemon: could not protect the process memory: {e}");
     }
     let core = Arc::new(Mutex::new(DaemonCore::new(config)?));
@@ -301,7 +301,7 @@ fn shutdown_daemon_and_maybe_reexec(
     config: &DaemonRunConfig,
     pending_exec_path: Option<PathBuf>,
 ) -> Result<DaemonOutcome, String> {
-    if let Ok(dir) = kestic_core::keys::files::KeyRuntimeDir::from_env() {
+    if let Ok(dir) = KeyRuntimeDir::from_env() {
         dir.remove_own_password_files();
     }
     {

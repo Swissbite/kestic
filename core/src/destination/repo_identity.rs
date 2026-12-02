@@ -6,6 +6,8 @@
 //! address, so an edited connection is saved only when it leads to the repository with the ID
 //! Kestic knows. Saved credentials go only to the server they were entered for.
 
+use crate::destination::generic::EnvVar;
+use crate::destination::s3;
 use crate::model::DestinationKind;
 use std::fmt;
 use thiserror::Error;
@@ -141,7 +143,7 @@ pub fn same_server(old: &DestinationKind, new: &DestinationKind) -> bool {
     match (old, new) {
         (DestinationKind::S3 { endpoint: a, .. }, DestinationKind::S3 { endpoint: b, .. }) => {
             matches!(
-                (crate::destination::s3::normalized_endpoint(a), crate::destination::s3::normalized_endpoint(b)),
+                (s3::normalized_endpoint(a), s3::normalized_endpoint(b)),
                 (Ok(a), Ok(b)) if a == b
             )
         }
@@ -169,7 +171,7 @@ fn rest_server(url: &str) -> Option<(String, String)> {
 
 /// The variables of a generic destination that are not secret, with their values: they can name
 /// the server too (`OS_AUTH_URL`, `AZURE_ENDPOINT_SUFFIX`, a remote's `RCLONE_CONFIG_*`).
-fn plain_vars(env: &[crate::destination::generic::EnvVar]) -> Vec<(&str, Option<&str>)> {
+fn plain_vars(env: &[EnvVar]) -> Vec<(&str, Option<&str>)> {
     let mut vars: Vec<(&str, Option<&str>)> = env
         .iter()
         .filter(|v| !v.secret)

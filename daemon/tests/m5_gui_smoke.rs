@@ -14,6 +14,8 @@ use common::m3::{FakeSetup, M3DaemonOpts, M3Rig, StdFakes, latest_variant};
 use common::release::{serve, trust};
 use common::{SYSTEM_PROGRAMS_DIR, run_isolated_test, run_isolated_test_with_system_programs};
 use kestic_core::config::{AppConfig, save_config};
+use kestic_core::destination::sftp;
+use kestic_core::destination::sftp::KnownHostsPaths;
 use kestic_core::model::{DestinationKind, ResticProvider};
 use kestic_core::mount::{FakeMountInspector, FakeMountState, MountInspector};
 use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
@@ -426,9 +428,8 @@ fn m5_01_gui_sftp_form_asks_to_trust_an_unknown_server() {
                 |_| {},
             );
             let server = SftpServerGuard::start(&root.join("sshd"));
-            kestic_core::destination::sftp::set_test_ssh_config(Some(server.ssh_config.clone()));
-            let paths = kestic_core::destination::sftp::KnownHostsPaths::from_env()
-                .expect("known_hosts paths");
+            sftp::set_test_ssh_config(Some(server.ssh_config.clone()));
+            let paths = KnownHostsPaths::from_env().expect("known_hosts paths");
             let listed = std::process::Command::new("ssh-keygen")
                 .args(["-l", "-E", "sha256", "-f"])
                 .arg(root.join("sshd").join("host_key.pub"))

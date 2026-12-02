@@ -6,6 +6,7 @@
 //! Kestic hands to restic in `sftp.args`.
 
 use crate::model::ModelError;
+use crate::restic::install;
 use std::net::Ipv6Addr;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -216,8 +217,8 @@ impl KnownHostsPaths {
         home: Option<&std::ffi::OsStr>,
         xdg_data_home: Option<&std::ffi::OsStr>,
     ) -> Result<Self, KnownHostsPathError> {
-        let data = crate::restic::install::kestic_data_dir(home, xdg_data_home)
-            .ok_or(KnownHostsPathError::NoHome)?;
+        let data =
+            install::kestic_data_dir(home, xdg_data_home).ok_or(KnownHostsPathError::NoHome)?;
         let home = home
             .map(PathBuf::from)
             .filter(|home| home.is_absolute())

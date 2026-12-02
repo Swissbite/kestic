@@ -8,6 +8,7 @@ use crate::process::child_registry::ChildRegistry;
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
@@ -92,7 +93,7 @@ pub(crate) fn output_with_stdin(
 }
 
 fn read_on_thread(pipe: Option<Box<dyn Read + Send>>) -> Receiver<Vec<u8>> {
-    let (sender, receiver) = std::sync::mpsc::channel();
+    let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
         let mut buf = Vec::new();
         if let Some(pipe) = pipe {

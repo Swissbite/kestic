@@ -29,10 +29,13 @@ mod summary_texts;
 mod time_texts;
 mod ui_texts;
 
+use crate::qt_bridge::ffi;
 use cxx_kde_frameworks::ki18n::{self, KLocalizedString};
 use cxx_qt::casting::Upcast;
 use cxx_qt_lib::{QByteArray, QGuiApplication, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
 use cxx_qt_lib_extras::QApplication;
+#[cfg(feature = "test-harness")]
+use kestic_core::destination::sftp;
 use kestic_core::sync::LockUnpoisoned;
 use std::env;
 use std::io::Write;
@@ -229,16 +232,16 @@ fn install_daemon_ki18n() {
         },
         translate_subs_fn: move |msgid: &str, args: &[&str]| {
             let _g = qt_lock_subs.lock_unpoisoned();
-            crate::qt_bridge::ffi::i18n_subs(msgid, args)
+            ffi::i18n_subs(msgid, args)
         },
         translate_plural_fn: move |singular: &str, plural: &str, n: u64, args: &[&str]| {
             let _g = qt_lock_plural.lock_unpoisoned();
             let n = i64::try_from(n).unwrap_or(i64::MAX);
-            crate::qt_bridge::ffi::i18np_subs(singular, plural, n, args)
+            ffi::i18np_subs(singular, plural, n, args)
         },
         format_count_fn: move |n: i64| {
             let _g = qt_lock_count.lock_unpoisoned();
-            crate::qt_bridge::ffi::format_count(n)
+            ffi::format_count(n)
         },
         format_date_fn: move |date, length| {
             let _g = qt_lock_date.lock_unpoisoned();
@@ -382,7 +385,7 @@ fn main() -> ExitCode {
         .collect();
     // Tests point every ssh call at their own configuration instead of the user's `~/.ssh`.
     #[cfg(feature = "test-harness")]
-    kestic_core::destination::sftp::set_test_ssh_config(
+    sftp::set_test_ssh_config(
         env::var_os("KESTIC_TEST_SSH_CONFIG")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from),
@@ -435,7 +438,7 @@ fn main() -> ExitCode {
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine_pin) = engine.as_mut() {
         ki18n::setup_localized_context(engine_pin.as_mut().upcast_pin());
-        qt_bridge::ffi::install_keyboard_handlers(engine_pin.as_mut());
+        ffi::install_keyboard_handlers(engine_pin.as_mut());
         #[cfg(feature = "test-harness")]
         if let Some(opts) = smoke_opts.as_ref() {
             smoke::ffi::install_m1_smoke_check(

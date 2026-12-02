@@ -93,6 +93,7 @@ pub fn password_problem(password: &SecretText) -> Option<PasswordProblem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keys::password;
     use std::collections::BTreeSet;
 
     fn text(s: &str) -> SecretText {
@@ -198,7 +199,7 @@ mod tests {
             let p = generate_passphrase().expect("passphrase");
             let s = std::str::from_utf8(p.expose()).expect("ASCII");
             assert_eq!(
-                crate::keys::password::check_password(s),
+                password::check_password(s),
                 Ok(()),
                 "AC-M6-38-1: passphrase {i} passes the check"
             );

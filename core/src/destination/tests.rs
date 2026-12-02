@@ -4,6 +4,7 @@
 //! Unit tests of `destination`: connection test time limits, early stops and probe output.
 
 use super::*;
+use crate::destination::generic::EnvVar;
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use std::fs;
@@ -378,7 +379,7 @@ fn restic_preflight_passes_when_the_password_store_fails() {
         "Cloud",
         DestinationKind::Generic {
             url: "b2:bucket:laptop".to_string(),
-            env: vec![crate::destination::generic::EnvVar {
+            env: vec![EnvVar {
                 name: "B2_ACCOUNT_KEY".to_string(),
                 secret: true,
                 value: None,
@@ -846,16 +847,14 @@ fn ac_m6_02_9_probe_without_runtime_dir_runs_no_restic() {
 /// through the markers, so each text starts with its marker.
 #[test]
 fn host_key_error_texts_start_with_their_markers() {
-    let unknown = DestinationError::HostKeyUnknown(Box::new(
-        crate::destination::known_hosts::ScannedHostKey {
-            name: "[nas.local]:2222".to_string(),
-            host: "nas.local".to_string(),
-            port: 2222,
-            key_type: "ssh-ed25519".to_string(),
-            key: "AAAA".to_string(),
-            fingerprint_sha256: "SHA256:x".to_string(),
-        },
-    ));
+    let unknown = DestinationError::HostKeyUnknown(Box::new(ScannedHostKey {
+        name: "[nas.local]:2222".to_string(),
+        host: "nas.local".to_string(),
+        port: 2222,
+        key_type: "ssh-ed25519".to_string(),
+        key: "AAAA".to_string(),
+        fingerprint_sha256: "SHA256:x".to_string(),
+    }));
     assert!(
         unknown
             .to_string()
@@ -894,7 +893,7 @@ fn uncheckable_host_key() {
         "Host behind-gateway\n  ProxyJump gateway.invalid\n",
     )
     .expect("config");
-    crate::destination::sftp::set_test_ssh_config(Some(config));
+    sftp::set_test_ssh_config(Some(config));
     let script = dir.path().join("restic");
     kestic_test_support::tools::write_executable(&script, "#!/bin/sh\nexit 0\n");
     let resolved = ResolvedRestic {
@@ -941,7 +940,7 @@ fn uncheckable_host_key() {
     );
     let reachable = reachability(preflight_check_with_restic(&dest, &runtime));
     assert!(reachable.is_ok(), "reachable: {reachable:?}");
-    crate::destination::sftp::set_test_ssh_config(None);
+    sftp::set_test_ssh_config(None);
 }
 
 /// Which errors of the pre-check mean «the server answered, restic must not connect»: the
@@ -981,9 +980,7 @@ fn ac_m6_20_3_banner_before_network_drop_is_not_sftp_unavailable() {
     );
     assert_eq!(dropped.kind, ResticFailureKind::DestinationUnreachable);
     assert_eq!(
-        crate::destination::sftp::sftp_subsystem_refused(
-            dropped.raw_detail.as_deref().unwrap_or_default()
-        ),
+        sftp::sftp_subsystem_refused(dropped.raw_detail.as_deref().unwrap_or_default()),
         None,
         "banner before mid-session drop must not become sftp_unavailable"
     );
@@ -1012,23 +1009,18 @@ fn ac_m6_20_3_login_failure_recovers_refused_subsystem() {
     );
     let known_hosts = dir.path().join("known_hosts");
     fs::write(&known_hosts, format!("{}\n", server.known_hosts_line())).expect("write known_hosts");
-    let paths = crate::destination::sftp::KnownHostsPaths {
+    let paths = KnownHostsPaths {
         kestic: known_hosts,
         user: dir.path().join("user_known_hosts"),
         system: dir.path().join("missing_sys_known_hosts"),
     };
-    crate::destination::sftp::set_test_ssh_config(Some(server.ssh_config.clone()));
-    let failure = crate::destination::known_hosts::login_failure(
-        "127.0.0.1",
-        server.port,
-        &server.user,
-        &paths,
-    );
-    crate::destination::sftp::set_test_ssh_config(None);
+    sftp::set_test_ssh_config(Some(server.ssh_config.clone()));
+    let failure = known_hosts::login_failure("127.0.0.1", server.port, &server.user, &paths);
+    sftp::set_test_ssh_config(None);
     assert!(
         matches!(
             failure,
-            Some(crate::destination::sftp::SshFailure::SubsystemRefused(ref line))
+            Some(SshFailure::SubsystemRefused(ref line))
                 if line.contains("subsystem request failed on channel")
         ),
         "expected SubsystemRefused, got {failure:?}"

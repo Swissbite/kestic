@@ -20,7 +20,7 @@ use kestic_i18n::codes::{ConnectionTestCode, ServiceErrorCode};
 use kestic_test_support::password::strong_password;
 use kestic_test_support::sftp_server::SftpServerGuard;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use zbus::DBusError;
 
@@ -246,7 +246,7 @@ fn ac_m6_21_2_sftp_connection_test_checks_writability_without_leaving_files() {
                 let link_target = rig.dir.join("link-target");
                 fs::create_dir_all(&link_target).expect("mkdir link-target");
                 let link_to_rw = writable_dir.join("link-to-rw");
-                std::os::unix::fs::symlink(&link_target, &link_to_rw).expect("symlink rw");
+                symlink(&link_target, &link_to_rw).expect("symlink rw");
                 let res_symlink_ok = rig
                     .daemon
                     .client
@@ -289,13 +289,13 @@ fn ac_m6_21_2_sftp_connection_test_checks_writability_without_leaving_files() {
                 fs::create_dir_all(&blocked_forbidden).expect("mkdir forbidden-000");
 
                 let dangling_link = writable_dir.join("dangling");
-                std::os::unix::fs::symlink("/nonexistent_kestic_sftp_target", &dangling_link)
+                symlink("/nonexistent_kestic_sftp_target", &dangling_link)
                     .expect("dangling symlink");
                 let loop_link = writable_dir.join("loop");
-                std::os::unix::fs::symlink("loop", &loop_link).expect("loop symlink");
+                symlink("loop", &loop_link).expect("loop symlink");
                 let loop_sub = loop_link.join("repo");
                 let link_to_ro_missing = writable_dir.join("link-to-ro-missing");
-                std::os::unix::fs::symlink(ro_dir.join("missing_sub"), &link_to_ro_missing)
+                symlink(ro_dir.join("missing_sub"), &link_to_ro_missing)
                     .expect("ro-missing symlink");
 
                 let _restore = RestoreModeGuard(vec![
