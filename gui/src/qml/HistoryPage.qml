@@ -147,7 +147,7 @@ Kirigami.ScrollablePage {
             // Nothing is known before the first state arrived.
             visible: runsListView.count === 0 && !appBackend.state_loading
             icon.name: "view-history"
-            text: page.filterActive ? i18n("No matching runs") : i18n("No runs yet")
+            text: page.filterActive ? i18n("No matching runs") : Texts.label("no_runs_yet")
             explanation: page.filterActive ? "" : i18n("Completed, failed, and active backup runs appear here.")
             helpfulAction: page.filterActive ? resetFilterAction : null
         }

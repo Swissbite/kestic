@@ -59,7 +59,7 @@ Kirigami.ScrollablePage {
             visible: destinationsListView.count === 0 && !appBackend.state_loading
             icon.name: "network-server"
             text: i18n("No destinations yet")
-            explanation: i18n("Store encrypted backups on an external drive or USB stick, in a folder or on another disk, on a NAS or server via SSH, on a REST server, in cloud storage, or with cloud services via rclone.")
+            explanation: i18n("Store encrypted backups on an external drive or USB stick, or in a folder on another disk. You can also use a NAS or server via SSH, a REST server, cloud storage, or cloud services via rclone.")
             helpfulAction: Kirigami.Action {
                 id: destinationsEmptyAddAction
                 objectName: "destinationsEmptyAddAction"
