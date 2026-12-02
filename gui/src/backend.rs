@@ -651,6 +651,10 @@ pub mod qobject {
         -> QString;
 
         #[qinvokable]
+        #[cxx_name = "passwordProblem"]
+        fn password_problem(self: &KesticApp, password: &QString) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "retentionFormJson"]
         fn retention_form_json(self: &KesticApp, policy_json: &QString) -> QString;
 

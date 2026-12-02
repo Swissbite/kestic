@@ -41,6 +41,7 @@ Der Fehler-Name ist der Code: `KesticDbusError` (`kestic_daemon::dbus_api`, von 
 | `net.daester.Kestic.Error.RestoreRunning` | `RemoveDestination` oder `UpdateDestination` abgelehnt: Ein Restore von diesem Ziel startet, wartet oder läuft; Text «Ein Restore von diesem Ziel läuft oder wartet.» (M4-S05, Entscheid auf #53, R2) |
 | `net.daester.Kestic.Error.Conflict` | `UpdateBackup` oder `UpdateDestination` mit veralteter `revision`: Das Backup bzw. Ziel wurde seit dem Lesen geändert, nichts ist gespeichert; die GUI lädt den aktuellen Stand und sagt es (§Revision, M6-S36) |
 | `net.daester.Kestic.Error.NotWritable` | Das Dateisystem verweigert Schreiben oder Löschen (Ordner nicht beschreibbar: keine Berechtigung oder schreibgeschützt); Meldung = der Ordner (Rohdetail). Ab M6: `RemoveAppManagedRestic`; die GUI zeigt den Text zum Aufruf («restic-Ordner nicht beschreibbar», M6-S20) |
+| `net.daester.Kestic.Error.InvalidPassword` | `AddDestination`, `UpdateDestination` oder `UpdateDestinationPassword` mit einem eingegebenen Passwort, das mit Leerraum beginnt oder endet oder ein Steuerzeichen enthält (Prüfung in `core`, M6-S38); vor jedem restic-Aufruf, nichts gespeichert. Text wie die Warnung im Passwortfeld (AC-M6-38-2). Gespeicherte Passwörter werden nie geprüft |
 | `net.daester.Kestic.Error.Internal` | Unerwarteter I/O-, SQLite- oder Prozessfehler |
 
 ## Methoden auf `net.daester.Kestic1`

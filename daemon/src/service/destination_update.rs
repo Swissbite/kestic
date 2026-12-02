@@ -9,6 +9,7 @@
 use super::destinations::{destination_error_result, secret_error_result, test_failure, test_ok};
 use super::error::{
     KesticServiceErr, map_destination_err, map_provider_err, map_secret_err, parse_setup_mode,
+    refuse_invalid_password,
 };
 use super::host_keys::SftpSetupGuard;
 use super::state::{DaemonCore, ResticDeps};
@@ -352,6 +353,7 @@ pub(crate) fn update_destination_unlocked(
     // Held for the whole call, so the app-managed restic is not replaced between its restic
     // processes.
     let _run_lease = ResticBinaryGate::global().read();
+    refuse_invalid_password(repo_password)?;
     let updated: Destination = serde_json::from_str(dest_json)
         .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid destination JSON: {e}")))?;
     let entered = BackendSecrets::parse(backend_secrets_json)

@@ -892,6 +892,8 @@ ColumnLayout {
         }
 
         Kirigami.PasswordField {
+            id: repoPasswordField
+            objectName: form.namePrefix + "RepoPasswordField"
             visible: form.editing || form.draft.setupMode === "connect"
             Kirigami.FormData.label: form.editing ? i18n("Repository password:") : i18n("Repository password*:")
             placeholderText: form.editing ? i18n("Leave empty to keep the saved password") : ""
@@ -905,11 +907,18 @@ ColumnLayout {
             Accessible.name: form.editing ? Texts.label("repository_password") : i18n("Existing repository password")
         }
 
+        FieldError {
+            objectName: form.namePrefix + "RepoPasswordRuleError"
+            field: repoPasswordField
+            visible: repoPasswordField.visible && text.length > 0
+            text: form.draft.repoPasswordProblem
+        }
+
         Controls.Button {
             objectName: form.namePrefix + "TestButton"
             icon.name: "network-connect-symbolic"
             text: i18n("Test Connection")
-            enabled: form.draft.detailsValid && !form.draft.testing && form.appBackend.blocking_kind === ""
+            enabled: form.draft.detailsValid && form.draft.repoPasswordAccepted && !form.draft.testing && form.appBackend.blocking_kind === ""
             Accessible.name: text
             onClicked: form.draft.runConnectionTest()
         }

@@ -3,10 +3,12 @@
 
 // M6-S40a smoke scenes: the forms of the edit pages share one column for their labels and fields,
 // and messages stand above the form in its full width. M6-S47 and M6-S50 scenes: the options of the
-// excludes, and the snapshots a run, the list and the browse page name.
+// excludes, and the snapshots a run, the list and the browse page name. M6-S38 scene: the warning
+// below a refused password.
 
 #include "src/smoke_common.h"
 #include "src/smoke_helper.h"
+#include "src/smoke_m3_util.h"
 #include "src/smoke_m6.h"
 #include "src/smoke_m6_a11y.h"
 #include <QAbstractItemModel>
@@ -19,6 +21,9 @@
 #include <QList>
 #include <QJSValue>
 #include <QMetaObject>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQuickItem>
 #include <algorithm>
 #include <utility>
@@ -27,6 +32,7 @@ namespace kestic::smoke {
 
 namespace {
 
+using a11y::call;
 using a11y::settle;
 
 bool is_form(const QQuickItem* item) {
@@ -524,6 +530,194 @@ int destination_repository_checks(QQuickWindow* w, const QString& lang, const QS
     return shot(w, out_path, 14786);
 }
 
+
+struct RuleCodes {
+    int c_shown;
+    int c_text;
+    int c_locked;
+    int c_hidden;
+    int c_open;
+};
+
+// AC-M6-38-2 in one password field `field_name`: each of `refused` shows `message` in
+// `error_name` (a) and keeps `locked` (Next or Save) disabled (b); `accepted` hides the warning
+// and, when `unlocks`, enables `locked` again. Typing in the password of an existing repository
+// asks for a new connection test; `verify_draft` stands for a passed one after each entry.
+int check_password_rule(QQuickWindow* w, const char* field_name, const char* error_name, QObject* locked,
+    const char* confirm_name, const QString& message, bool unlocks, const RuleCodes& rc, QObject* verify_draft = nullptr) {
+    QQuickItem* field = lookup(w, field_name);
+    QQuickItem* confirm = confirm_name ? lookup(w, confirm_name) : nullptr;
+    CHECK2(rc.c_shown, field != nullptr, locked != nullptr, qPrintable(QStringLiteral("%1 or its button missing").arg(QLatin1String(field_name))));
+    const auto enter = [&](const QString& text) {
+        field->setProperty("text", text);
+        if (confirm) {
+            confirm->setProperty("text", text);
+        }
+        if (verify_draft) {
+            verify_draft->setProperty("connectionVerified", true);
+        }
+        settle(w);
+    };
+    const QStringList refused = { QStringLiteral(" secret"), QStringLiteral("secret "), QStringLiteral("se\tcret"),
+        QStringLiteral("secret\n") };
+    for (qsizetype i = 0; i < refused.size(); ++i) {
+        enter(refused.at(i));
+        QQuickItem* error = lookup(w, error_name);
+        CHECK(rc.c_shown, wait_until([&] { return error && error->isVisible(); }, 2000),
+            qPrintable(QStringLiteral("(a) no warning below %1 for case %2").arg(QLatin1String(field_name)).arg(i)));
+        CHECK_EQ(rc.c_text, error->property("text").toString(), message, "(a) the text of the warning");
+        CHECK(rc.c_locked, !locked->property("enabled").toBool(), qPrintable(QStringLiteral("(b) «Next» or «Save» enabled beside %1").arg(QLatin1String(field_name))));
+    }
+    enter(QStringLiteral("se cret ü 🔑"));
+    CHECK(rc.c_hidden, m3::count_visible(w, error_name) == 0, qPrintable(QStringLiteral("a warning below %1 for an accepted password").arg(QLatin1String(field_name))));
+    if (unlocks) {
+        CHECK(rc.c_open, wait_until([&] { return locked->property("enabled").toBool(); }, 2000),
+            qPrintable(QStringLiteral("«Next» stays disabled beside %1 for an accepted password").arg(QLatin1String(field_name))));
+    }
+    enter(QStringLiteral(" secret"));
+    return 0;
+}
+
+// Closes «Add Destination» and waits until it is gone, so that the next one is a new wizard.
+int close_wizard(QQuickWindow* w, int code) {
+    QMetaObject::invokeMethod(w, "closeWizardLayer");
+    CHECK(code, wait_until([&] {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        return !w->property("inWizardLayer").toBool() && lookup(w, "addDestinationWizard") == nullptr;
+    }, 3000), "«Add Destination» did not close");
+    return 0;
+}
+
+// Opens «Add Destination» in `mode` with a folder destination at its details.
+QObject* open_folder_wizard(QQuickWindow* w, const char* mode) {
+    call(w, "openAddDestinationWizard", { QVariant(), QString::fromLatin1(mode) });
+    QQuickItem* card = nullptr;
+    if (!wait_until([&] {
+            finish_incubation(w);
+            return !pages_moving(w) && (card = lookup(w, "wizDestTypeCard_folder")) != nullptr;
+        }, 3000)
+        || !click_ui_item(w, card, "folder card")) {
+        return nullptr;
+    }
+    QObject* wizard = lookup<QObject>(w, "addDestinationWizard");
+    QObject* draft = wizard ? wizard->property("draft").value<QObject*>() : nullptr;
+    if (!draft) {
+        return nullptr;
+    }
+    wizard->setProperty("step", 2);
+    draft->setProperty("name", QStringLiteral("Disk"));
+    draft->setProperty("location", qEnvironmentVariable("KESTIC_SMOKE_FOLDER"));
+    settle(w);
+    return wizard;
+}
+
+// AC-M6-38-2 in «New Backup» before the first destination: the password of an existing
+// repository at the destination's details, then the password of a new repository.
+int new_backup_rule_checks(QQuickWindow* w, const QString& message, const QString& out_path) {
+    QQmlExpression push(qmlContext(w), w,
+        QStringLiteral("wizardPageStack.push(newBackupWizardComponent.createObject(wizardPageStack, "
+                       "{ integratedDestFlow: true }))"));
+    push.evaluate();
+    QObject* wizard = nullptr;
+    CHECK(14890, wait_until([&] {
+        finish_incubation(w);
+        wizard = lookup<QObject>(w, "newBackupWizard");
+        return !pages_moving(w) && wizard != nullptr;
+    }, 5000), "«New Backup» did not open");
+    QObject* draft = wizard->property("draft").value<QObject*>();
+    CHECK(14891, draft != nullptr, "«New Backup» has no draft");
+    wizard->setProperty("stepIndex", 1);
+    QQuickItem* card = nullptr;
+    CHECK(14892, wait_until([&] {
+        finish_incubation(w);
+        card = lookup(w, "wizBackupDestTypeCard_folder");
+        return card != nullptr && card->isVisible();
+    }, 3000) && click_ui_item(w, card, "folder card"), "the folder card of «New Backup» is not chosen");
+    draft->setProperty("setupMode", QStringLiteral("connect"));
+    draft->setProperty("name", QStringLiteral("Disk"));
+    draft->setProperty("location", qEnvironmentVariable("KESTIC_SMOKE_FOLDER"));
+    wizard->setProperty("stepIndex", 2);
+    CHECK(14893, wait_until([&] { return m3::count_visible(w, "wizBackupDestRepoPasswordField") == 1; }, 3000),
+        "the password of the existing repository is not shown in «New Backup»");
+    QObject* next = lookup<QObject>(w, "wizBackupNextButton");
+    CHECK_RC(check_password_rule(w, "wizBackupDestRepoPasswordField", "wizBackupDestRepoPasswordRuleError", next,
+        nullptr, message, true, { 14894, 14895, 14896, 14897, 14898 }, draft));
+    CHECK_RC(shot(w, other_shot(out_path, "-wizard-", "-backup-"), 14899));
+
+    lookup(w, "wizBackupDestRepoPasswordField")->setProperty("text", QString());
+    draft->setProperty("setupMode", QStringLiteral("init"));
+    draft->setProperty("connectionVerified", true);
+    wizard->setProperty("stepIndex", 3);
+    CHECK(14845, wait_until([&] { return m3::count_visible(w, "wizBackupDestPasswordConfirmField") == 1; }, 3000),
+        "the password step of «New Backup» is not shown");
+    CHECK_RC(check_password_rule(w, "wizBackupDestPasswordField", "wizBackupDestPasswordRuleError", next,
+        "wizBackupDestPasswordConfirmField", message, true, { 14846, 14847, 14848, 14849, 14844 }));
+    QMetaObject::invokeMethod(w, "closeWizardLayer");
+    CHECK(14843, wait_until([&] {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        return !w->property("inWizardLayer").toBool() && lookup(w, "newBackupWizard") == nullptr;
+    }, 3000), "«New Backup» did not close");
+    return 0;
+}
+
+// AC-M6-38-2 (a), (b): the password fields of «Add Destination» and «New Backup» (a new repository
+// and an existing one), of the edit page and of «Update Saved Password…».
+int password_rule_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+    CHECK(14850, !dest_id.isEmpty() && !qEnvironmentVariable("KESTIC_SMOKE_FOLDER").isEmpty(), "KESTIC_SMOKE_* not set");
+    const QString message = m3::loc(lang,
+        "The password must not start or end with a space or contain control characters (line break, tab).",
+        "Das Passwort darf nicht mit einem Leerzeichen beginnen oder enden und keine Steuerzeichen (Zeilenumbruch, Tabulator) enthalten.");
+
+    QObject* wizard = open_folder_wizard(w, "init");
+    CHECK(14851, wizard != nullptr, "«Add Destination» did not open at its details");
+    wizard->setProperty("step", 3);
+    QObject* next = lookup<QObject>(w, "wizDestNextButton");
+    CHECK(14852, wait_until([&] { return m3::count_visible(w, "wizDestPasswordConfirmField") == 1; }, 3000),
+        "the password step is not shown");
+    CHECK_RC(check_password_rule(w, "wizDestPasswordField", "wizDestPasswordRuleError", next,
+        "wizDestPasswordConfirmField", message, true, { 14853, 14854, 14855, 14856, 14857 }));
+    show_on_page(w, "addDestinationWizard", lookup(w, "wizDestPasswordRuleError"));
+    CHECK_RC(shot(w, out_path, 14858));
+    CHECK_RC(close_wizard(w, 14859));
+
+    wizard = open_folder_wizard(w, "connect");
+    CHECK(14860, wizard != nullptr, "«Add Destination» did not open to connect");
+    QObject* draft = wizard->property("draft").value<QObject*>();
+    next = lookup<QObject>(w, "wizDestNextButton");
+    CHECK(14861, wait_until([&] { return m3::count_visible(w, "wizDestRepoPasswordField") == 1; }, 3000),
+        "the password of the existing repository is not shown");
+    CHECK_RC(check_password_rule(w, "wizDestRepoPasswordField", "wizDestRepoPasswordRuleError", next, nullptr,
+        message, true, { 14862, 14863, 14864, 14865, 14866 }, draft));
+    show_on_page(w, "addDestinationWizard", lookup(w, "wizDestRepoPasswordRuleError"));
+    CHECK_RC(shot(w, other_shot(out_path, "-wizard-", "-connect-"), 14867));
+    CHECK_RC(close_wizard(w, 14868));
+
+    CHECK_RC(new_backup_rule_checks(w, message, out_path));
+
+    QMetaObject::invokeMethod(w, "openDestinationEditPage", Q_ARG(QVariant, dest_id));
+    CHECK(14870, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && m3::count_visible(w, "destEditRepoPasswordField") == 1;
+    }, 3000), "the edit page did not open");
+    QObject* save = lookup<QObject>(w, "saveDestinationAction");
+    QObject* edit_page = lookup<QObject>(w, "destinationEditPage");
+    QObject* edit_draft = edit_page ? edit_page->property("draft").value<QObject*>() : nullptr;
+    CHECK(14877, edit_draft != nullptr, "the edit page has no draft");
+    CHECK_RC(check_password_rule(w, "destEditRepoPasswordField", "destEditRepoPasswordRuleError", save, nullptr,
+        message, true, { 14871, 14872, 14873, 14874, 14875 }, edit_draft));
+    show_on_page(w, "destinationEditPage", lookup(w, "destEditRepoPasswordRuleError"));
+    CHECK_RC(shot(w, other_shot(out_path, "-wizard-", "-edit-"), 14876));
+
+    call(w, "openUpdatePasswordDialog", { dest_id, QStringLiteral("NAS") });
+    QObject* dialog = lookup<QObject>(w, "updatePasswordDialog");
+    CHECK(14880, dialog != nullptr && wait_until([&] { return is_open(dialog); }, 2000), "«Update Saved Password» did not open");
+    QObject* verify = lookup<QObject>(w, "updatePasswordSaveAction");
+    CHECK_RC(check_password_rule(w, "updatePasswordField", "updatePasswordRuleError", verify, nullptr, message, true,
+        { 14881, 14882, 14883, 14884, 14885 }));
+    return shot(w, other_shot(out_path, "-wizard-", "-dialog-"), 14886);
+}
+
 } // namespace
 
 QString form_problems_in(QQuickItem* root, int& message_count) {
@@ -540,6 +734,7 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
         { "m6-forms-browse-header", browse_header_checks },
         { "m6-forms-copy-snapshot-id", copy_snapshot_id_checks },
         { "m6-forms-destination-repository", destination_repository_checks },
+        { "m6-forms-password-rule", password_rule_checks },
     };
     int rc = present_scene_checks(window, scene, lang, out_path);
     if (rc < 0) {

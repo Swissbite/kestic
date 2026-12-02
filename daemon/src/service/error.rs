@@ -10,6 +10,7 @@ use kestic_core::config::ConfigError;
 use kestic_core::destination::{DestinationError, DestinationSetupMode};
 use kestic_core::model::BackupId;
 use kestic_core::mount::SourceCheckResult;
+use kestic_core::password::{PasswordProblem, check_password};
 use kestic_core::provider::ResticProviderError;
 use kestic_core::restic::{ResticFailureKind, ResticRunError};
 use kestic_core::secrets::SecretError;
@@ -28,6 +29,21 @@ pub(crate) fn map_backup_run_err(err: BackupRunError) -> KesticServiceErr {
         BackupRunError::InvalidModel(m) => KesticServiceErr::InvalidInput(m.to_string()),
         other => KesticServiceErr::Internal(other.to_string()),
     }
+}
+
+/// Refuses an entered repository password that restic would not read back as typed: whitespace
+/// at its edges or a control character. Passwords already in the password store are never
+/// checked.
+pub(crate) fn refuse_invalid_password(password: &str) -> Result<(), KesticServiceErr> {
+    check_password(password).map_err(|problem| {
+        KesticServiceErr::InvalidPassword(
+            match problem {
+                PasswordProblem::EdgeWhitespace => "password starts or ends with whitespace",
+                PasswordProblem::ControlCharacter => "password contains a control character",
+            }
+            .to_string(),
+        )
+    })
 }
 
 /// Parses a backup id received over D-Bus.
@@ -71,6 +87,8 @@ pub enum KesticServiceErr {
     Conflict(String),
     /// The file system refused a write or delete; the message is the folder.
     NotWritable(String),
+    /// An entered password starts or ends with whitespace or contains a control character.
+    InvalidPassword(String),
     Internal(String),
 }
 
@@ -94,6 +112,7 @@ impl std::fmt::Display for KesticServiceErr {
             | Self::RestoreRunning(m)
             | Self::Conflict(m)
             | Self::NotWritable(m)
+            | Self::InvalidPassword(m)
             | Self::Internal(m) => f.write_str(m),
             Self::ManualRunBlocked(reason) => f.write_str(reason.as_str()),
             Self::KeyFlowFailed(code, detail) => write!(f, "{}: {detail}", code.as_str()),
@@ -140,6 +159,7 @@ impl From<KesticServiceErr> for KesticDbusError {
             }
             KesticServiceErr::Conflict(m) => KesticDbusError::Conflict(m),
             KesticServiceErr::NotWritable(m) => KesticDbusError::NotWritable(m),
+            KesticServiceErr::InvalidPassword(m) => KesticDbusError::InvalidPassword(m),
             KesticServiceErr::Internal(m) => KesticDbusError::Internal(m),
         }
     }

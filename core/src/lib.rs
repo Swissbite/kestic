@@ -34,6 +34,7 @@ pub mod manual_hint;
 pub mod migrations;
 pub mod model;
 pub mod mount;
+pub mod password;
 pub mod process_hardening;
 pub mod provider;
 pub mod query_list;

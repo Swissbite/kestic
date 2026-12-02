@@ -370,6 +370,8 @@ code_enum! {
         /// The file system refused a write or delete (folder not writable or read-only); the
         /// message is the folder.
         NotWritable => "NotWritable",
+        /// An entered password starts or ends with whitespace or contains a control character.
+        InvalidPassword => "InvalidPassword",
         Internal => "Internal",
         /// No D-Bus error name: the daemon could not be reached (transport error, set by the GUI).
         DaemonUnreachable => "DaemonUnreachable",

@@ -82,6 +82,7 @@ pub enum KesticDbusError {
     KeyFlowFailed(String),
     Conflict(String),
     NotWritable(String),
+    InvalidPassword(String),
     Internal(String),
 }
 
@@ -109,6 +110,7 @@ impl KesticDbusError {
             Self::KeyFlowFailed(_) => ServiceErrorCode::KeyFlowFailed,
             Self::Conflict(_) => ServiceErrorCode::Conflict,
             Self::NotWritable(_) => ServiceErrorCode::NotWritable,
+            Self::InvalidPassword(_) => ServiceErrorCode::InvalidPassword,
             Self::Internal(_) => ServiceErrorCode::Internal,
         }
     }
