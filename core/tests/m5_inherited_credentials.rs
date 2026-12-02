@@ -10,12 +10,12 @@
 //! configuration and the TLS certificates; AC-M5-03-8 refuses `azure:` and `gs:` destinations
 //! without a credential variable entered in them.
 
-use kestic_core::backend_credentials::{
+use kestic_core::clock::FakeClock;
+use kestic_core::destination::credentials::{
     BackendCredentials, SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
 };
-use kestic_core::clock::FakeClock;
+use kestic_core::destination::generic::{EnvVar, secret_kind};
 use kestic_core::destination::{DestinationError, DestinationSetupMode, setup_destination};
-use kestic_core::generic::{EnvVar, secret_kind};
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{ResticCommandSpec, ResticRunError, ResticRuntime, run_restic};

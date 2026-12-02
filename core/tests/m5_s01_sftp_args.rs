@@ -10,8 +10,8 @@
 
 mod common;
 
+use kestic_core::destination::sftp::{KnownHostsPaths, restic_options_for, set_test_ssh_config};
 use kestic_core::model::DestinationKind;
-use kestic_core::sftp::{KnownHostsPaths, restic_options_for, set_test_ssh_config};
 use kestic_test_support::sftp_server::SftpServerGuard;
 use std::fs;
 use std::path::Path;

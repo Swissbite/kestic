@@ -10,8 +10,8 @@ use crate::summary_texts::{retention_rule_duration, retention_rule_text};
 use crate::time_texts::format_datetime_display;
 use kestic_core::backup::{ForgetPreviewResult, ForgetPreviewSnapshot};
 use kestic_core::model::RetentionPolicy;
-use kestic_core::retention_sim::RetentionRule;
-use kestic_core::retention_timeline::{
+use kestic_core::retention::sim::RetentionRule;
+use kestic_core::retention::timeline::{
     AxisMark, MarkUnit, Timeline, TimelineLane, TimelineSnapshot,
 };
 use serde::Serialize;

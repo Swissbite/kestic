@@ -5,18 +5,20 @@
 //! connection may use, the repository ID per destination in `history.db`, restoring secrets
 //! after a failed write, and the stricter rules of the generic form.
 
-use kestic_core::backend_credentials::{
+use kestic_core::clock::FakeClock;
+use kestic_core::destination::credentials::{
     BackendCredentials, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
 };
-use kestic_core::clock::FakeClock;
+use kestic_core::destination::generic::{
+    EnvVar, GenericInputError, secret_by_default, validate_url,
+};
+use kestic_core::destination::repo_identity::{
+    RepositoryId, RepositoryMatch, connection_changed, decide, same_server,
+};
 use kestic_core::destination::{DestinationSetupMode, setup_destination};
-use kestic_core::generic::{EnvVar, GenericInputError, secret_by_default, validate_url};
 use kestic_core::history::RunHistory;
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::repo_identity::{
-    RepositoryId, RepositoryMatch, connection_changed, decide, same_server,
-};
 use kestic_core::restic::{ResticRuntime, SECRET_KIND_REPO};
 use kestic_core::secrets::{InMemorySecretStore, SecretError, SecretStore, SecretValue};
 use kestic_test_support::runtime_dir::private_runtime_dir;
@@ -601,7 +603,7 @@ fn m5_09_q6_reserved_names_cleared_prefixes_secret_default_and_rclone_url_secret
         "TMPDIR",
     ] {
         assert_eq!(
-            kestic_core::generic::validate_variable_name(name),
+            kestic_core::destination::generic::validate_variable_name(name),
             Err(GenericInputError::ReservedVariable(name.to_string())),
             "(a) {name}"
         );

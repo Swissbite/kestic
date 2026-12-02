@@ -13,7 +13,7 @@ use kestic_core::model::{
     NthWeekday, RetentionPeriod, RetentionPolicy, RetentionPreset, RunConditions, Schedule, Source,
     SourceKind, Weekday,
 };
-use kestic_core::retention_sim::RetentionRule;
+use kestic_core::retention::sim::RetentionRule;
 use kestic_core::scheduler::{TimezoneSpec, next_backup_slots};
 use kestic_core::time_text::slot_time;
 use kestic_i18n::messages::{last_success_message, pause_message, relative_time_message};

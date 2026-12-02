@@ -3,9 +3,9 @@
 
 //! Restic binary discovery and version checking (`ResticProvider`).
 
-use crate::bounded_command::output_within;
 use crate::model::ResticProvider;
-use crate::restic_gate::ResticBinaryGate;
+use crate::process::bounded_command::output_within;
+use crate::restic::gate::ResticBinaryGate;
 use kestic_i18n::codes::ResticPathProblem;
 use semver::Version;
 use serde::Deserialize;
@@ -91,7 +91,7 @@ impl ResticLocations {
     /// below its `XDG_DATA_HOME`.
     pub fn from_env() -> Self {
         let app_managed = crate::config::default_data_dir()
-            .map(|dir| crate::restic_install::app_managed_binary(&dir));
+            .map(|dir| crate::restic::install::app_managed_binary(&dir));
         Self {
             system: which::which("restic").ok(),
             app_managed,

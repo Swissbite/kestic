@@ -37,8 +37,8 @@ use kestic_core::model::{
 };
 use kestic_core::mount::{MountInspector, SourceCheckResult, current_home_dir};
 use kestic_core::provider::ResolvedRestic;
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{CancelHandle, ResticRuntime, redact_secrets};
-use kestic_core::restic_gate::ResticBinaryGate;
 use kestic_core::run_log::kestic_error_line;
 use kestic_core::scheduler::{
     evaluate_run_conditions, mark_maintenance_slot_handled, record_maintenance_backoff_failure,

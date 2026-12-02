@@ -32,12 +32,12 @@ use kestic_core::model::{
 };
 use kestic_core::mount::{MountInspector, SourceCheckResult, SystemMountInspector};
 use kestic_core::provider::{ResolvedRestic, ResticLocations, ResticProviderError};
-use kestic_core::query_list::{QueryLimits, QueryStore};
 use kestic_core::restic::{CancelHandle, ResticRuntime};
 use kestic_core::scheduler::{
     SystemEnvironment, TimezoneSpec, UnmetPrecondition, format_local_hhmm,
 };
 use kestic_core::secrets::{SecretError, SecretStore};
+use kestic_core::snapshot::query_list::{QueryLimits, QueryStore};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::time_text::slot_time;
 use kestic_i18n::codes::{BlockingKind, PendingReasonCode};

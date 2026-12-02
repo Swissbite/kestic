@@ -19,10 +19,10 @@ use kestic_core::restore::{
 };
 use kestic_core::secrets::InMemorySecretStore;
 use kestic_core::snapshot::ResticSnapshot;
-use kestic_core::snapshot_diff::diff_args;
-use kestic_core::snapshot_find::find_args;
-use kestic_core::snapshot_list::sort_destination_snapshots;
-use kestic_core::snapshot_ls::ls_args;
+use kestic_core::snapshot::diff::diff_args;
+use kestic_core::snapshot::find::find_args;
+use kestic_core::snapshot::list::sort_destination_snapshots;
+use kestic_core::snapshot::ls::ls_args;
 use kestic_i18n::codes::RestoreOverwrite;
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;

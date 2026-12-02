@@ -139,8 +139,9 @@ fn ac_m6_30_6_host_key_fingerprint_by_keyboard() {
             let _fakes = StdFakes::start_with(FakeSetup::default());
             let rig = rig(root);
             let server = SftpServerGuard::start(&root.join("sshd"));
-            kestic_core::sftp::set_test_ssh_config(Some(server.ssh_config.clone()));
-            let paths = kestic_core::sftp::KnownHostsPaths::from_env().expect("known_hosts paths");
+            kestic_core::destination::sftp::set_test_ssh_config(Some(server.ssh_config.clone()));
+            let paths = kestic_core::destination::sftp::KnownHostsPaths::from_env()
+                .expect("known_hosts paths");
             let listed = std::process::Command::new("ssh-keygen")
                 .args(["-l", "-E", "sha256", "-f"])
                 .arg(root.join("sshd").join("host_key.pub"))

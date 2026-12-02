@@ -15,7 +15,7 @@ use common::m3::{
 };
 use common::revision::UpdateNow;
 use common::{run_isolated_test, run_isolated_test_planted};
-use kestic_core::key_list::KeyList;
+use kestic_core::keys::list::KeyList;
 use kestic_core::restic::quote_shell;
 use kestic_daemon::dbus_api::BackendSecrets;
 use kestic_i18n::codes::DestinationUpdateOutcome;
@@ -190,7 +190,7 @@ fn ac_m6_02_10_daemon_start_reads_records_and_cleans_password_files() {
             let runtime = std::path::PathBuf::from(
                 std::env::var_os("XDG_RUNTIME_DIR").expect("isolated XDG_RUNTIME_DIR"),
             );
-            let dir = kestic_core::key_files::KeyRuntimeDir::open(Some(runtime.as_os_str()))
+            let dir = kestic_core::keys::files::KeyRuntimeDir::open(Some(runtime.as_os_str()))
                 .expect("dir");
             let pw = dir.password_dir().to_path_buf();
             let orphaned = pw.join("pw-4294967294-aaaaaaaa");

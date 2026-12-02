@@ -10,10 +10,10 @@ use kestic_core::backup::{BackupRunError, SnapshotListAccess};
 use kestic_core::clock::FakeClock;
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::restore::{EntryKind, RestorePlan, normalize_selection, plan_restore};
-use kestic_core::restore_preview::{
+use kestic_core::restore::preview::{
     PreviewRun, SnapshotTree, TreeNode, execute_preview, special_file_in_selection,
 };
+use kestic_core::restore::{EntryKind, RestorePlan, normalize_selection, plan_restore};
 use kestic_core::secrets::InMemorySecretStore;
 use kestic_i18n::codes::RestoreOverwrite;
 use kestic_test_support::runtime_dir::private_runtime_dir;

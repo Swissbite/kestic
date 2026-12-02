@@ -16,16 +16,16 @@ use crate::dbus_api::{
 };
 use kestic_core::backup::{BackupRunError, SnapshotListAccess};
 use kestic_core::model::{DestinationId, RunId};
-use kestic_core::query_list::{HeldResult, PageRequest, QueryOutcome};
 use kestic_core::restic::CancelHandle;
-use kestic_core::restic_gate::ResticBinaryGate;
-use kestic_core::snapshot_diff::{DiffResult, execute_diff};
-use kestic_core::snapshot_find::{
+use kestic_core::restic::gate::ResticBinaryGate;
+use kestic_core::snapshot::diff::{DiffResult, execute_diff};
+use kestic_core::snapshot::find::{
     FindRequest, FindResult, FindScope, execute_find, validate_search_text,
 };
-use kestic_core::snapshot_ls::{
+use kestic_core::snapshot::ls::{
     LsListing, execute_ls, normalize_snapshot_path, validate_snapshot_id,
 };
+use kestic_core::snapshot::query_list::{HeldResult, PageRequest, QueryOutcome};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{ErrorKind, RestoreOutcome, SnapshotChange, SnapshotQueryKind};
 use std::sync::{Arc, Mutex};

@@ -21,11 +21,11 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
 use kestic_core::model::RunStatus;
 use kestic_core::mount::current_home_dir;
-use kestic_core::query_list::QueryState;
+use kestic_core::restore::target::{code_usable, preview_needed};
 use kestic_core::restore::{
     folder_instead_of_large, folder_instead_of_unmatchable, selection_with_folders_instead,
 };
-use kestic_core::restore_target::{code_usable, preview_needed};
+use kestic_core::snapshot::query_list::QueryState;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{
     ActiveRunProgressDto, RestoreOriginalDto, RestoreOutcome, RestoreOverwrite,

@@ -16,10 +16,10 @@ use kestic_core::backup::{
 use kestic_core::clock::Clock;
 use kestic_core::model::{BackupId, Destination, DestinationId};
 use kestic_core::provider::{ResolvedRestic, resolve_and_check};
-use kestic_core::restic_gate::ResticBinaryGate;
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::secrets::SecretStore;
+use kestic_core::snapshot::list::sort_destination_snapshots;
 use kestic_core::snapshot::{ResticSnapshot, sort_newest_first};
-use kestic_core::snapshot_list::sort_destination_snapshots;
 use kestic_core::sync::LockUnpoisoned;
 use std::path::Path;
 use std::sync::{Arc, Mutex};

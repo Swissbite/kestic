@@ -310,8 +310,9 @@ fn ac_m4_00_1_a_dialogs_and_pages_have_their_own_qml_file() {
     }
 }
 
-/// AC-M4-00-1 (c): the daemon's D-Bus interface is the one in dbus-api.md (the same methods and
-/// signals, no property), and `core` still exports every module it exported before M4.
+/// AC-M4-00-1 (c), AC-M6-67-2 (a): the daemon's D-Bus interface is the one in dbus-api.md (the
+/// same methods and signals, no property), and `core` still exports every module it exported
+/// before M4.
 #[test]
 fn ac_m4_00_1_c_dbus_interface_and_core_api_unchanged() {
     let spec = read("docs/spec/dbus-api.md");

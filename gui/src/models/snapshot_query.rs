@@ -11,7 +11,7 @@ use crate::backend::{Lane, call_daemon_on, send_to_daemon};
 use crate::i18n::{daemon_unavailable_text, dbus_error_text, i18n, i18np, tr_text};
 use cxx_qt::Threading;
 use cxx_qt_lib::{QModelIndex, QString};
-use kestic_core::query_list::{DEFAULT_PAGE_LIMIT, PageFilter, QueryState};
+use kestic_core::snapshot::query_list::{DEFAULT_PAGE_LIMIT, PageFilter, QueryState};
 use kestic_daemon::dbus_api::{
     KesticDbusError, SnapshotQueryPage, SnapshotQueryRequest, SnapshotQueryResultDto,
     SnapshotQueryStatusDto,

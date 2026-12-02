@@ -15,7 +15,7 @@ use common::m4::{
 };
 use common::run_isolated_test;
 use kestic_core::model::Destination;
-use kestic_core::snapshot_ls::path_segments;
+use kestic_core::snapshot::ls::path_segments;
 use kestic_daemon::dbus_api::{
     FindResultDto, FindScope, LsResultDto, SnapshotQueryRequest, SnapshotQueryResultDto,
     SnapshotQueryStatusDto,

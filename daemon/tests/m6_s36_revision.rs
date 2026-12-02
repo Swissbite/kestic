@@ -12,7 +12,7 @@ use common::m3::{
     M3DaemonOpts, M3Rig, assert_dbus_error_name, connect_rest_repo, latest_variant, spawn_m3_daemon,
 };
 use common::revision::{backup_revision, destination_revision};
-use kestic_core::backend_credentials::SECRET_KIND_REST;
+use kestic_core::destination::credentials::SECRET_KIND_REST;
 use kestic_core::model::{
     Backup, Destination, DestinationKind, MaintenanceEntrySchedule, MaintenanceSchedule,
 };

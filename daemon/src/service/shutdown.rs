@@ -7,7 +7,7 @@
 //! interrupted in the history before the process exits.
 
 use super::state::{DaemonCore, Interruption};
-use kestic_core::child_registry::ChildRegistry;
+use kestic_core::process::child_registry::ChildRegistry;
 use kestic_core::sync::LockUnpoisoned;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};

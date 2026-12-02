@@ -48,7 +48,7 @@ const PENDING_REPLY_LIMIT: Duration = Duration::from_secs(2);
 /// Runs the Kestic daemon service loop (`SingleInstanceLock` + `net.daester.Kestic1` + `TrayHandle`).
 pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     // Passphrases and new passwords pass through this process during key flows.
-    if let Err(e) = kestic_core::process_hardening::harden_process() {
+    if let Err(e) = kestic_core::process::hardening::harden_process() {
         eprintln!("kestic-daemon: could not protect the process memory: {e}");
     }
     let core = Arc::new(Mutex::new(DaemonCore::new(config)?));
@@ -301,7 +301,7 @@ fn shutdown_daemon_and_maybe_reexec(
     config: &DaemonRunConfig,
     pending_exec_path: Option<PathBuf>,
 ) -> Result<DaemonOutcome, String> {
-    if let Ok(dir) = kestic_core::key_files::KeyRuntimeDir::from_env() {
+    if let Ok(dir) = kestic_core::keys::files::KeyRuntimeDir::from_env() {
         dir.remove_own_password_files();
     }
     {

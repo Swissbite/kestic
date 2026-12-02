@@ -192,5 +192,4 @@ pub fn edit_distance(a: &str, b: &str) -> usize {
 }
 
 #[cfg(test)]
-#[path = "cli_tests.rs"]
 mod tests;

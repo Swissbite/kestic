@@ -5,10 +5,10 @@
 //! variables, never as arguments, both for runs and for the setup probe; a restic stand-in
 //! records its arguments and environment.
 
-use kestic_core::backend_credentials::{
+use kestic_core::clock::FakeClock;
+use kestic_core::destination::credentials::{
     BackendCredentials, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
 };
-use kestic_core::clock::FakeClock;
 use kestic_core::destination::{
     DestinationError, DestinationSetupMode, setup_destination, verify_and_update_stored_password,
 };
@@ -593,7 +593,7 @@ fn m5_02_empty_backend_password_is_absent_and_never_sent() {
     let creds = BackendCredentials::rest(Some(SecretValue::from_bytes(Vec::new())));
     assert!(
         creds
-            .get(kestic_core::backend_credentials::SECRET_KIND_REST)
+            .get(kestic_core::destination::credentials::SECRET_KIND_REST)
             .is_none(),
         "an empty password is no password"
     );
@@ -627,7 +627,7 @@ fn m5_02_empty_backend_password_is_absent_and_never_sent() {
         store
             .get_secret(
                 dest.id.as_str(),
-                kestic_core::backend_credentials::SECRET_KIND_REST
+                kestic_core::destination::credentials::SECRET_KIND_REST
             )
             .expect("read store")
             .is_none(),

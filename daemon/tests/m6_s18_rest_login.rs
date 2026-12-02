@@ -12,7 +12,7 @@ mod common;
 use common::m3::{M3Rig, assert_dbus_error_name, connect_rest_repo, daemon_paths, latest_variant};
 use common::revision::destination_revision;
 use common::{isolated_secret_store, run_isolated_test};
-use kestic_core::backend_credentials::SECRET_KIND_REST;
+use kestic_core::destination::credentials::SECRET_KIND_REST;
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::secrets::SecretStore;

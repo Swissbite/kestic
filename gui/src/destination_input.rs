@@ -5,8 +5,8 @@
 
 use crate::i18n::{dbus_error_text, i18n, tr, tr_text};
 use crate::ui_texts::GuiText;
-use kestic_core::generic::{EnteredSecret, EnvVar, GenericInputError};
-use kestic_core::local_path::NotALocalPath;
+use kestic_core::destination::generic::{EnteredSecret, EnvVar, GenericInputError};
+use kestic_core::destination::local::NotALocalPath;
 use kestic_core::model::{Destination, DestinationId, DestinationKind, ModelError};
 use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto, KesticDbusError};
 use kestic_i18n::codes::{ConnectionTestCode, ServiceErrorCode};
@@ -149,7 +149,7 @@ fn generic_error(err: GenericInputError) -> DestinationInputError {
 /// accepted. The form keeps «Test Connection», and so adding the destination, locked while there
 /// is one.
 pub fn generic_url_error(url: &str) -> Option<DestinationInputError> {
-    kestic_core::generic::validate_url(url)
+    kestic_core::destination::generic::validate_url(url)
         .err()
         .map(generic_error)
 }
@@ -174,13 +174,13 @@ pub fn generic_env_error(env_json: &str) -> Option<DestinationInputError> {
         .into_iter()
         .map(EnvFieldInput::into_env_var)
         .collect();
-    kestic_core::generic::validate_env(&env)
+    kestic_core::destination::generic::validate_env(&env)
         .err()
         .map(generic_error)
 }
 
 /// Why the generic form lacks a credential variable its backend needs (an `azure:` or `gs:`
-/// destination, see [`kestic_core::generic::missing_credentials`]), naming the variables;
+/// destination, see [`kestic_core::destination::generic::missing_credentials`]), naming the variables;
 /// `env_json` holds the variables with the values of the secret ones as typed. `None` when one
 /// is entered or the backend needs none.
 pub fn generic_credentials_error(url: &str, env_json: &str) -> Option<DestinationInputError> {
@@ -197,7 +197,7 @@ pub fn generic_credentials_error(url: &str, env_json: &str) -> Option<Destinatio
             value: (!f.secret).then(|| f.value.clone()),
         })
         .collect();
-    kestic_core::generic::missing_credentials(url, &env, |name| {
+    kestic_core::destination::generic::missing_credentials(url, &env, |name| {
         match secrets.iter().find(|(n, _)| n == name) {
             Some((_, f)) if !f.value.is_empty() => EnteredSecret::Value(&f.value),
             Some((_, f)) if f.saved => EnteredSecret::Saved,
@@ -289,7 +289,7 @@ struct FieldsToCheck {
 /// messages next to the fields; unreadable input accepts nothing. `sftpPathError` holds the
 /// message for a `..` folder in the SFTP path in the GUI language, else is empty.
 pub fn field_checks(fields_json: &str) -> serde_json::Value {
-    use kestic_core::{s3, sftp};
+    use kestic_core::destination::{s3, sftp};
     let f: FieldsToCheck = serde_json::from_str(fields_json).unwrap_or_default();
     let s3_path = f.s3_path.trim();
     let sftp_path_error = sftp::refuse_parent_segments(&f.sftp_path)
@@ -343,7 +343,9 @@ pub fn destination_from_fields(
         },
         "sftp" => DestinationKind::Sftp {
             host: fields.host.trim().to_string(),
-            port: fields.port.unwrap_or(kestic_core::sftp::DEFAULT_PORT),
+            port: fields
+                .port
+                .unwrap_or(kestic_core::destination::sftp::DEFAULT_PORT),
             user: trimmed_user.to_string(),
             path: fields.path.trim().to_string(),
         },

@@ -19,13 +19,13 @@ use common::m3::{
     spawn_m3_daemon, wait_for_state,
 };
 use common::{isolated_secret_store, run_isolated_test};
-use kestic_core::backend_credentials::{SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY};
-use kestic_core::generic::{EnvVar, secret_kind};
+use kestic_core::destination::credentials::{SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY};
+use kestic_core::destination::generic::{EnvVar, secret_kind};
+use kestic_core::destination::repo_identity::RepositoryId;
+use kestic_core::destination::sftp::{KnownHostsPaths, set_test_ssh_config};
 use kestic_core::model::{BackupId, Destination, DestinationKind, RunStatus};
-use kestic_core::repo_identity::RepositoryId;
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::secrets::SecretStore;
-use kestic_core::sftp::{KnownHostsPaths, set_test_ssh_config};
 use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto};
 use kestic_i18n::codes::{ConnectionTestCode, DestinationUpdateOutcome};
 use kestic_i18n::messages::{UiText, connection_test_text};

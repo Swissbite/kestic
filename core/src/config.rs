@@ -258,10 +258,10 @@ pub fn backup_toml_snippet(backup: &crate::model::Backup) -> String {
 }
 
 /// Kestic's data folder from this process's environment (`$XDG_DATA_HOME/kestic`, by default
-/// `~/.local/share/kestic`; see [`crate::restic_install::kestic_data_dir`]), where it keeps the
+/// `~/.local/share/kestic`; see [`crate::restic::install::kestic_data_dir`]), where it keeps the
 /// restic it manages and its `known_hosts`; `None` without an absolute `HOME`.
 pub fn default_data_dir() -> Option<PathBuf> {
-    crate::restic_install::kestic_data_dir(
+    crate::restic::install::kestic_data_dir(
         env::var_os("HOME").as_deref(),
         env::var_os("XDG_DATA_HOME").as_deref(),
     )
@@ -303,7 +303,7 @@ pub fn parse_config_str(raw: &str) -> Result<AppConfig, ConfigError> {
     let own_app_managed = legacy_app_managed_path
         .as_ref()
         .and_then(|_| default_data_dir())
-        .map(|dir| crate::restic_install::app_managed_binary(&dir));
+        .map(|dir| crate::restic::install::app_managed_binary(&dir));
     migrate(
         &mut config,
         legacy_app_managed_path,

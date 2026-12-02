@@ -17,8 +17,8 @@ use common::m3::{
     dest_summary, restic_variants, spawn_m3_daemon, wait_for_state,
 };
 use common::{CapturedKesticSignal, KesticSignalCollector, run_isolated_test};
+use kestic_core::destination::sftp::{KnownHostsPaths, set_test_ssh_config};
 use kestic_core::model::{Backup, BackupId, Destination, DestinationKind, Source};
-use kestic_core::sftp::{KnownHostsPaths, set_test_ssh_config};
 use kestic_daemon::dbus_api::{BackendSecrets, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH};
 use kestic_i18n::codes::{BlockedReason, ConnectionTestCode, ErrorKind};
 use kestic_i18n::messages::{UiText, connection_test_text};

@@ -7,12 +7,12 @@
 mod common;
 
 use common::ResticRig;
-use kestic_core::backend_credentials::{
+use kestic_core::destination::credentials::{
     SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
 };
-use kestic_core::command_kinds::{CommandContext, CommandKind, show_command};
-use kestic_core::generic::EnvVar;
+use kestic_core::destination::generic::EnvVar;
 use kestic_core::model::{Backup, Destination, DestinationKind, Source};
+use kestic_core::restic::command_kinds::{CommandContext, CommandKind, show_command};
 use kestic_core::secrets::{SecretStore, SecretValue};
 use tempfile::TempDir;
 use time::macros::datetime;
@@ -157,7 +157,7 @@ fn destinations() -> Vec<Fixture> {
             env: vec![],
         },
     );
-    let generic_kind = kestic_core::generic::secret_kind("B2_ACCOUNT_KEY");
+    let generic_kind = kestic_core::destination::generic::secret_kind("B2_ACCOUNT_KEY");
     let fixture =
         |dest: Destination, secrets: Vec<(&str, &str)>, names: Vec<&'static str>| Fixture {
             dest,

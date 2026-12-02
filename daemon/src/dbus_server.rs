@@ -24,7 +24,7 @@ use crate::service::{
 };
 use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
 
-use kestic_core::destination_types::destination_types;
+use kestic_core::destination::types::destination_types;
 use kestic_core::model::{BackupId, Run};
 use kestic_core::secrets::SecretError;
 use kestic_core::sync::LockUnpoisoned;
@@ -262,7 +262,7 @@ impl KesticDbusV1Service {
         stored_safely: bool,
     ) -> Result<(), KesticDbusError> {
         let id = dest_id.to_string();
-        let secret = kestic_core::secret_text::SecretText::from_string(passphrase);
+        let secret = kestic_core::keys::secret_text::SecretText::from_string(passphrase);
         let publication = self
             .blocking(move |core| activate_recovery_kit_unlocked(core, &id, secret, stored_safely))
             .await??;

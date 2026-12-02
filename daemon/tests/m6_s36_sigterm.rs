@@ -30,7 +30,7 @@ use kestic_core::model::{
     Backup, BackupId, Destination, DestinationKind, ResticProvider, Run, RunKind, RunStatus,
     Schedule, Source,
 };
-use kestic_core::restic_install::{app_managed_binary, kestic_data_dir};
+use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_core::restore::RestoreTarget;
 use kestic_daemon::dbus_api::{
     BackendSecrets, KESTIC_OBJECT_PATH, KesticClient, RestoreRequest, SnapshotQueryRequest,

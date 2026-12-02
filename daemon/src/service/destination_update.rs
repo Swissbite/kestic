@@ -15,17 +15,17 @@ use super::host_keys::SftpSetupGuard;
 use super::state::{DaemonCore, ResticDeps};
 use super::state_summary::StatePublication;
 use crate::dbus_api::{BackendSecrets, ConnectionTestResultDto, DestinationUpdateResultDto};
-use kestic_core::backend_credentials::BackendCredentials;
+use kestic_core::destination::credentials::BackendCredentials;
+use kestic_core::destination::repo_identity::{
+    RepositoryId, RepositoryMatch, connection_changed, decide, same_server,
+};
 use kestic_core::destination::{
     DestinationError, DestinationSetupMode, check_existing_repository, prepare_repository,
 };
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::provider::{ResticProviderError, resolve_and_check};
-use kestic_core::repo_identity::{
-    RepositoryId, RepositoryMatch, connection_changed, decide, same_server,
-};
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{ResticRuntime, SECRET_KIND_REPO};
-use kestic_core::restic_gate::ResticBinaryGate;
 use kestic_core::revision::revision_of;
 use kestic_core::secrets::{InMemorySecretStore, SecretError, SecretValue};
 use kestic_core::sync::LockUnpoisoned;
@@ -156,7 +156,7 @@ fn check_writable(kind: &DestinationKind) -> Result<(), EditError> {
     let DestinationKind::Local { path } = kind else {
         return Ok(());
     };
-    kestic_core::local_path::probe_writable(path)
+    kestic_core::destination::local::probe_writable(path)
         .map_err(|err| EditError::NotWritable(err.to_string()))
 }
 

@@ -4,7 +4,7 @@
 //! Shared helpers for the M5 tests of the restic download: a release mock the daemon of this
 //! process trusts.
 
-use kestic_core::restic_release::{TrustAnchor, set_test_anchor};
+use kestic_core::restic::release::{TrustAnchor, set_test_anchor};
 use kestic_test_support::release_mock::{ReleaseFiles, ReleaseMock, Route, TestSigningKey};
 
 /// Makes the daemon of this process trust `key` and download from `base_url`.

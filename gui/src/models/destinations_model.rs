@@ -54,7 +54,7 @@ pub struct DestinationsModelRust {
 
 /// The backend name of a generic destination, from the scheme of its repository URL.
 fn generic_label(url: &str) -> String {
-    match kestic_core::generic::scheme(url) {
+    match kestic_core::destination::generic::scheme(url) {
         Some("b2") => GuiText::BackblazeB2.text(),
         Some("azure") => GuiText::Azure.text(),
         Some("gs") => GuiText::GoogleCloud.text(),
@@ -74,13 +74,13 @@ pub(crate) fn location_text(kind: &DestinationKind) -> String {
             port,
             user,
             path,
-        } => kestic_core::sftp::display_location(host, *port, user, path),
+        } => kestic_core::destination::sftp::display_location(host, *port, user, path),
         DestinationKind::S3 {
             endpoint,
             bucket,
             path,
             ..
-        } => kestic_core::s3::display_location(endpoint, bucket, path.as_deref()),
+        } => kestic_core::destination::s3::display_location(endpoint, bucket, path.as_deref()),
         DestinationKind::Generic { url, .. } => url.trim().to_string(),
     }
 }

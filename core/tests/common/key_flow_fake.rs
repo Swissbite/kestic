@@ -7,12 +7,12 @@
 //! logs every call with its argv and `RESTIC_*` environment. Failures are injected per command.
 
 use kestic_core::clock::FakeClock;
-use kestic_core::key_files::KeyRuntimeDir;
-use kestic_core::key_flow::{KeyFlow, KeyFlowDeps, KeyFlowLimits};
+use kestic_core::keys::files::KeyRuntimeDir;
+use kestic_core::keys::flow::{KeyFlow, KeyFlowDeps, KeyFlowLimits};
+use kestic_core::keys::secret_text::SecretText;
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::secret_text::SecretText;
 use kestic_core::secrets::{FileSecretStore, SecretStore, SecretValue};
 use kestic_test_support::tools::write_executable;
 use serde_json::{Value, json};

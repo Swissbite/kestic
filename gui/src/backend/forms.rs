@@ -13,12 +13,12 @@ use crate::retention_timeline_view::{
 use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
 use cxx_qt_lib::QString;
 use kestic_core::exclude_form::{ExcludeForm, apply_lint_fix};
+use kestic_core::keys::password::is_acceptable_password;
 use kestic_core::maintenance::PrunePreviewSummary;
 use kestic_core::maintenance_form::MaintenanceForm;
 use kestic_core::model::{ExcludeRules, MaintenanceSchedule, RetentionPolicy, Schedule};
-use kestic_core::password::is_acceptable_password;
-use kestic_core::retention_form::RetentionForm;
-use kestic_core::retention_timeline::{example_timeline, preview_timeline};
+use kestic_core::retention::form::RetentionForm;
+use kestic_core::retention::timeline::{example_timeline, preview_timeline};
 use kestic_core::schedule_form::ScheduleForm;
 use kestic_core::scheduler::TimezoneSpec;
 use kestic_i18n::codes::ServiceErrorCode;

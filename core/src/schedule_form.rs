@@ -256,5 +256,4 @@ impl ScheduleForm {
 }
 
 #[cfg(test)]
-#[path = "schedule_form_tests.rs"]
 mod tests;

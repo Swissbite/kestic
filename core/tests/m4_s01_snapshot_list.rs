@@ -12,8 +12,8 @@ use kestic_core::model::{BackupId, Destination, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
+use kestic_core::snapshot::list::sort_destination_snapshots;
 use kestic_core::snapshot::{ResticSnapshot, SnapshotSize};
-use kestic_core::snapshot_list::sort_destination_snapshots;
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use semver::Version;
@@ -211,7 +211,7 @@ fn ac_m4_07_7_destination_snapshots_are_sorted_meta_backup_orphaned_unassigned()
 /// For each snapshot ID, every category it was sorted into («backup b1», «orphaned x9»,
 /// «described x9», «unassigned»).
 fn placements(
-    sorted: &kestic_core::snapshot_list::DestinationSnapshots,
+    sorted: &kestic_core::snapshot::list::DestinationSnapshots,
 ) -> std::collections::BTreeMap<String, Vec<String>> {
     let mut placements: std::collections::BTreeMap<String, Vec<String>> = Default::default();
     let groups = [

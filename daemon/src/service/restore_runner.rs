@@ -27,18 +27,18 @@ use kestic_core::model::{
     BackupId, DestinationId, PendingReason, RestoreStats, Run, RunId, RunKind, RunStatus,
 };
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::query_list::QueryState;
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{CancelHandle, ResticStatusMessage, redact_secrets};
-use kestic_core::restic_gate::ResticBinaryGate;
-use kestic_core::restore::{RestorePlan, RestoreRun, RestoreTarget, execute_restore, resolve_plan};
-use kestic_core::restore_preview::{
+use kestic_core::restore::preview::{
     blocked_above_selection, selection_reaches_folder, special_file_in_selection,
 };
-use kestic_core::restore_target::{
+use kestic_core::restore::target::{
     PREVIEW_MAX_AGE, TargetCheck, check_target, create_restore_folder, lies_inside,
     preview_required, remove_empty_folders,
 };
+use kestic_core::restore::{RestorePlan, RestoreRun, RestoreTarget, execute_restore, resolve_plan};
 use kestic_core::run_log::{kestic_error_line, split_timed_line};
+use kestic_core::snapshot::query_list::QueryState;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::transfer_speed::TransferSpeed;
 use kestic_i18n::codes::{

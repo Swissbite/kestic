@@ -220,5 +220,4 @@ pub fn apply_lint_fix(lines_text: &str, parent_rule: &str, suggested_fix: &str) 
 }
 
 #[cfg(test)]
-#[path = "exclude_form_tests.rs"]
 mod tests;
