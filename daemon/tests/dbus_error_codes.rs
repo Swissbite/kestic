@@ -48,6 +48,7 @@ fn every_named_variant() -> Vec<KesticDbusError> {
         KesticDbusError::RestoreRunning(d()),
         KesticDbusError::Conflict(d()),
         KesticDbusError::NotWritable(d()),
+        KesticDbusError::InvalidPassword(d()),
         KesticDbusError::Internal(d()),
     ]
 }

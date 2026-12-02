@@ -49,6 +49,7 @@ ColumnLayout {
         Layout.fillWidth: true
 
         Kirigami.PasswordField {
+            id: passwordField
             objectName: form.namePrefix + "PasswordField"
             Kirigami.FormData.label: i18n("Backup password*:")
             // The label says what to enter; Kirigami's own placeholder is not translated here.
@@ -56,6 +57,13 @@ ColumnLayout {
             text: form.draft.repoPassword
             onTextChanged: form.draft.repoPassword = text
             Accessible.name: i18n("Backup password")
+        }
+
+        FieldError {
+            objectName: form.namePrefix + "PasswordRuleError"
+            field: passwordField
+            visible: text.length > 0
+            text: form.draft.repoPasswordProblem
         }
 
         Kirigami.PasswordField {

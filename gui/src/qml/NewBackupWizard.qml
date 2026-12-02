@@ -103,12 +103,15 @@ WizardPage {
     // Integrated destination creation state (used when integratedDestFlow === true)
     property string createdDestId: ""
 
+    // Read by the offscreen smoke.
+    readonly property alias draft: destDraft
+
     DestinationDraft {
         id: destDraft
         appBackend: page.appBackend
     }
 
-    readonly property bool destDetailsValid: destDraft.detailsValid && (destDraft.setupMode !== "connect" || destDraft.repoPassword.length > 0)
+    readonly property bool destDetailsValid: destDraft.detailsValid && (destDraft.setupMode !== "connect" || (destDraft.repoPassword.length > 0 && destDraft.repoPasswordAccepted))
     readonly property bool sourceValid: sourcePath.trim().length > 0
     readonly property bool destValid: selectedDestId.length > 0
     readonly property bool hasAnyDestInput: integratedDestFlow && destDraft.hasAnyInput

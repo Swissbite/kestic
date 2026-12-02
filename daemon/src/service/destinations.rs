@@ -5,7 +5,7 @@
 
 use super::error::{
     KesticServiceErr, map_config_err, map_destination_err, map_provider_err, map_secret_err,
-    parse_setup_mode,
+    parse_setup_mode, refuse_invalid_password,
 };
 use super::host_keys::SftpSetupGuard;
 use super::state::DaemonCore;
@@ -553,6 +553,7 @@ pub(crate) fn add_destination_unlocked(
     // Held for the whole call, so the app-managed restic is not replaced between its restic
     // processes.
     let mut run_lease = ResticBinaryGate::global().read();
+    refuse_invalid_password(repo_password)?;
     let mut dest: Destination = serde_json::from_str(dest_json)
         .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid destination JSON: {e}")))?;
     let setup_mode = parse_setup_mode(mode)?;
@@ -652,6 +653,7 @@ pub(crate) fn update_destination_password_unlocked(
             "password must not be empty".to_string(),
         ));
     }
+    refuse_invalid_password(new_password)?;
     let (dest, deps) = {
         let guard = shared.lock_unpoisoned();
         let dest = guard

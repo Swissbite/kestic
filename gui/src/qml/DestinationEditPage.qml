@@ -20,6 +20,8 @@ EditorPage {
     property string initialConnection: ""
     // Read by the offscreen smoke.
     property alias setupMode: destDraft.setupMode
+    // Read by the offscreen smoke.
+    readonly property alias draft: destDraft
 
     DestinationDraft {
         id: destDraft
@@ -53,7 +55,7 @@ EditorPage {
     dirty: initialData !== null && (
         destDraft.name.trim() !== initialData.name || needsVerification
     )
-    readonly property bool canSave: dirty && destDraft.detailsValid && (!needsVerification || destDraft.connectionAccepted) && appBackend.blocking_kind === ""
+    readonly property bool canSave: dirty && destDraft.detailsValid && destDraft.repoPasswordAccepted && (!needsVerification || destDraft.connectionAccepted) && appBackend.blocking_kind === ""
 
     // Saves; `done(ok)` runs once the daemon has answered.
     function saveForGuard(done) {

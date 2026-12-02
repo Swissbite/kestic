@@ -30,6 +30,7 @@ pub mod manual_hint;
 pub mod migrations;
 pub mod model;
 pub mod mount;
+pub mod password;
 pub mod provider;
 pub mod query_list;
 pub mod repo_identity;
