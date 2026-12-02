@@ -201,7 +201,7 @@ fn ac_m4_00_1_a_daemon_service_is_a_thin_module_distributor() {
 
 /// AC-M4-00-1 (a), GUI models: every model of the CXX-Qt bridge in `gui/src/models.rs` (the
 /// bridges stay there, see the exception in §Code-Struktur) has its own file
-/// `gui/src/models/<model>.rs`, which alone defines its Rust struct and implements it.
+/// `gui/src/<area>/<model>.rs`, which alone defines its Rust struct and implements it.
 #[test]
 fn ac_m4_00_1_a_one_file_per_gui_model() {
     let bridges = without_comments(&read("gui/src/models.rs"));
@@ -228,7 +228,21 @@ fn ac_m4_00_1_a_one_file_per_gui_model() {
         })
         .collect();
     for model in &models {
-        let expected = format!("gui/src/models/{}.rs", snake_case(model));
+        let file_name = format!("{}.rs", snake_case(model));
+        let in_area: Vec<&str> = sources
+            .iter()
+            .map(|(path, _)| path.as_str())
+            .filter(|path| {
+                let parts: Vec<&str> = path.split('/').collect();
+                parts.len() == 4 && parts[3] == file_name
+            })
+            .collect();
+        assert_eq!(
+            in_area.len(),
+            1,
+            "AC-M4-00-1 (a): expected one file gui/src/<area>/{file_name}: {in_area:?}"
+        );
+        let expected = in_area[0].to_owned();
         let struct_decl = format!("pub struct {model}Rust");
         let defined_in: Vec<&str> = sources
             .iter()
@@ -266,10 +280,10 @@ fn ac_m4_00_1_a_one_file_per_gui_model() {
 }
 
 /// AC-M4-00-1 (a), QML: `Main.qml` defines no dialog, page, sheet or popup inline, and every
-/// dialog, page, wizard and window it uses is its own file under `gui/src/qml/`.
+/// dialog, page, wizard and window it uses is its own file in an area folder below `gui/src/`.
 #[test]
 fn ac_m4_00_1_a_dialogs_and_pages_have_their_own_qml_file() {
-    let main_qml = read("gui/src/qml/Main.qml");
+    let main_qml = read("gui/src/window/Main.qml");
     let mut objects = main_qml
         .lines()
         .filter(|l| !l.trim_start().starts_with("//"))
@@ -301,11 +315,21 @@ fn ac_m4_00_1_a_dialogs_and_pages_have_their_own_qml_file() {
         own_types.len() >= 10,
         "AC-M4-00-1 (a): expected Main.qml to use its dialogs and pages, found {own_types:?}"
     );
-    let root = workspace_root();
+    let root = workspace_root().join("gui/src");
+    let area_folders: Vec<PathBuf> = fs::read_dir(&root)
+        .expect("read gui/src")
+        .map(|e| e.expect("entry").path())
+        .filter(|p| p.is_dir())
+        .collect();
     for name in &own_types {
-        assert!(
-            root.join(format!("gui/src/qml/{name}.qml")).is_file(),
-            "AC-M4-00-1 (a): `{name}` used in Main.qml has no file gui/src/qml/{name}.qml"
+        let found: Vec<&PathBuf> = area_folders
+            .iter()
+            .filter(|dir| dir.join(format!("{name}.qml")).is_file())
+            .collect();
+        assert_eq!(
+            found.len(),
+            1,
+            "AC-M4-00-1 (a): `{name}` used in Main.qml needs one file gui/src/<area>/{name}.qml"
         );
     }
 }

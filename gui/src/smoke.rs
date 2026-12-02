@@ -9,7 +9,7 @@ pub mod ffi {
         include!("cxx-qt-lib/qqmlapplicationengine.h");
         type QQmlApplicationEngine = cxx_qt_lib::QQmlApplicationEngine;
 
-        include!("src/smoke_helper.h");
+        include!("src/smoke/smoke_helper.h");
         #[namespace = "kestic::smoke"]
         fn install_m1_smoke_check(
             engine: Pin<&mut QQmlApplicationEngine>,

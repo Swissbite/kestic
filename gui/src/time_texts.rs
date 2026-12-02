@@ -5,6 +5,7 @@
 //! clock where one is known.
 
 use crate::i18n::tr;
+use crate::qt_bridge::ffi;
 use crate::state_cache::shared_state;
 use kestic_core::clock::{Clock, SystemClock};
 use kestic_core::scheduler::TimezoneSpec;
@@ -17,7 +18,7 @@ use time::{Date, OffsetDateTime};
 /// `ts` in the local time zone; unchanged when the shifted time is out of range (a time at the
 /// very end of year 9999, as a foreign snapshot may carry).
 pub(crate) fn to_local(ts: OffsetDateTime) -> OffsetDateTime {
-    let offset_secs = crate::qt_bridge::ffi::local_offset_seconds(ts.unix_timestamp());
+    let offset_secs = ffi::local_offset_seconds(ts.unix_timestamp());
     let offset = time::UtcOffset::from_whole_seconds(offset_secs).unwrap_or(ts.offset());
     to_offset_or_keep(ts, offset)
 }
@@ -46,7 +47,7 @@ impl TimeFormat for GuiTimeFormat {
     }
 
     fn date(&self, date: CivilDate, length: DateLength) -> String {
-        crate::qt_bridge::ffi::format_date(
+        ffi::format_date(
             i32::from(date.year()),
             i32::from(date.month()),
             i32::from(date.day()),
@@ -135,5 +136,4 @@ pub fn cached_today_iso_date() -> String {
 }
 
 #[cfg(test)]
-#[path = "time_texts_tests.rs"]
 mod tests;

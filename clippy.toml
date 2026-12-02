@@ -4,3 +4,6 @@
 too-many-lines-threshold = 150
 
 absolute-paths-max-segments = 3
+# `#[cxx::bridge]` writes the types of its signatures as `::cxx::…` paths with the span of the
+# source, where no `use` can shorten them.
+absolute-paths-allowed-crates = ["cxx"]

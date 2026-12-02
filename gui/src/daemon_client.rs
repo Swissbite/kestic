@@ -230,5 +230,4 @@ pub fn refresh_state_now() {
 }
 
 #[cfg(test)]
-#[path = "daemon_client_tests.rs"]
 mod tests;

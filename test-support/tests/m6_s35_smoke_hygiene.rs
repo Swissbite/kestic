@@ -59,7 +59,7 @@ fn scan_wait_violations(files: &[SmokeFile]) -> Vec<String> {
                     f.rel, line_no, trimmed
                 ));
             }
-            if f.rel != "gui/src/smoke_helper.cpp"
+            if f.rel != "gui/src/smoke/smoke_helper.cpp"
                 && let Some(pos) = trimmed.find("QTimer::singleShot(")
             {
                 let after = &trimmed[pos + "QTimer::singleShot(".len()..];
@@ -72,12 +72,12 @@ fn scan_wait_violations(files: &[SmokeFile]) -> Vec<String> {
                 }
             }
             if trimmed.contains("wait_ms(")
-                && f.rel != "gui/src/smoke_common.h"
+                && f.rel != "gui/src/smoke/smoke_common.h"
                 && !trimmed.starts_with("void wait_ms(")
             {
                 let has_quiet = trimmed.contains("// quiet window:")
                     || (idx > 0 && lines[idx - 1].trim().contains("// quiet window:"));
-                if !has_quiet && f.rel != "gui/src/smoke_helper.cpp" {
+                if !has_quiet && f.rel != "gui/src/smoke/smoke_helper.cpp" {
                     violations.push(format!(
                         "{}:{}: wait_ms without `// quiet window:` justification: {}",
                         f.rel, line_no, trimmed
@@ -85,7 +85,7 @@ fn scan_wait_violations(files: &[SmokeFile]) -> Vec<String> {
                 }
             }
         }
-        if f.rel == "gui/src/smoke_helper.cpp"
+        if f.rel == "gui/src/smoke/smoke_helper.cpp"
             && let Some(start) = f.text.find("void send_key(")
         {
             let end = f.text[start..]
@@ -93,7 +93,7 @@ fn scan_wait_violations(files: &[SmokeFile]) -> Vec<String> {
                 .map_or(f.text.len(), |off| start + off);
             if f.text[start..end].contains("wait_ms(") {
                 violations.push(
-                    "gui/src/smoke_helper.cpp: send_key must not contain wait_ms".to_string(),
+                    "gui/src/smoke/smoke_helper.cpp: send_key must not contain wait_ms".to_string(),
                 );
             }
         }
@@ -346,7 +346,7 @@ fn ac_m6_35_5_smoke_file_sizes_and_unique_error_codes() {
     );
 
     // (b) smoke_m4 split files exist and smoke_m4.cpp is a small dispatcher.
-    let gui_src = root.join("gui").join("src");
+    let smoke_dir = root.join("gui/src/smoke");
     for name in [
         "smoke_m4.cpp",
         "smoke_m4_util.h",
@@ -355,11 +355,11 @@ fn ac_m6_35_5_smoke_file_sizes_and_unique_error_codes() {
         "smoke_m4_restore.cpp",
     ] {
         assert!(
-            Path::new(&gui_src.join(name)).is_file(),
+            Path::new(&smoke_dir.join(name)).is_file(),
             "AC-M6-35-5 (b): missing {name}"
         );
     }
-    let m4_lines = fs::read_to_string(gui_src.join("smoke_m4.cpp"))
+    let m4_lines = fs::read_to_string(smoke_dir.join("smoke_m4.cpp"))
         .expect("read smoke_m4.cpp")
         .lines()
         .count();
@@ -420,7 +420,7 @@ fn ac_m6_35_6_smoke_shared_macros_and_tables() {
     let files = smoke_sources();
     let common = files
         .iter()
-        .find(|f| f.rel == "gui/src/smoke_common.h")
+        .find(|f| f.rel == "gui/src/smoke/smoke_common.h")
         .expect("smoke_common.h");
     for sym in [
         "#define CHECK(",
@@ -452,7 +452,7 @@ fn ac_m6_35_6_smoke_shared_macros_and_tables() {
             if trimmed.contains("M3_CHECK") || trimmed.contains("M4_CHECK") {
                 legacy.push(format!("{}:{}: legacy macro: {}", f.rel, idx + 1, trimmed));
             }
-            if f.rel != "gui/src/smoke_common.h"
+            if f.rel != "gui/src/smoke/smoke_common.h"
                 && (trimmed.contains("if (scen ==") || trimmed.contains("else if (scen =="))
             {
                 legacy.push(format!(

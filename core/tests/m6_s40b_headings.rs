@@ -7,17 +7,14 @@
 //! titles (`Kirigami.FormData.label` of an `isSection` item) are in Title Case and end without a
 //! colon. Headings that ask a question stay in sentence case.
 
-use kestic_test_support::workspace::workspace_root;
+use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::collections::BTreeMap;
 use std::fs;
 
-/// The QML files of the GUI with their names.
+/// The QML files of the GUI in all folders below `gui/src`, with their names.
 fn qml_files() -> Vec<(String, String)> {
-    let root = workspace_root().join("gui/src/qml");
-    let mut out: Vec<(String, String)> = fs::read_dir(&root)
-        .expect("read gui/src/qml")
-        .map(|e| e.expect("entry").path())
-        .filter(|p| p.extension().is_some_and(|x| x == "qml"))
+    let mut out: Vec<(String, String)> = files_with_ext(&workspace_root().join("gui/src"), "qml")
+        .into_iter()
         .map(|p| {
             (
                 p.file_name().expect("name").to_string_lossy().into_owned(),

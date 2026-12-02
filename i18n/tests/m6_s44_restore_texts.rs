@@ -22,7 +22,7 @@ const DESTINATION_TEXTS: &[&str] =
 /// Their shared texts (`kestic-i18n`, `gui/src/ui_texts.rs`) are added by [`restore_msgids`].
 fn restore_files() -> Vec<PathBuf> {
     let root = workspace_root();
-    let mut files: Vec<PathBuf> = files_with_ext(&root.join("gui/src/qml"), "qml")
+    let mut files: Vec<PathBuf> = files_with_ext(&root.join("gui/src"), "qml")
         .into_iter()
         .chain(files_with_ext(&root.join("gui/src"), "rs"))
         .chain(files_with_ext(&root.join("daemon/src"), "rs"))

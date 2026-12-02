@@ -6,21 +6,18 @@
 //! AC-M6-40-6 (a) and (d) over every QML file: action and decoration icons up to 22 px use their
 //! `-symbolic` name, and every field for a secret is a `Kirigami.PasswordField`.
 
-use kestic_test_support::workspace::workspace_root;
+use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::fs;
 
 /// The QML files of the GUI with their names.
 fn qml_files() -> Vec<(String, String)> {
-    sources("gui/src/qml", "qml")
+    sources("gui/src", "qml")
 }
 
-/// The files with extension `ext` in the workspace folder `dir`, with their names.
+/// The files with extension `ext` below the workspace folder `dir`, with their names.
 fn sources(dir: &str, ext: &str) -> Vec<(String, String)> {
-    let root = workspace_root().join(dir);
-    let mut out: Vec<(String, String)> = fs::read_dir(&root)
-        .unwrap_or_else(|e| panic!("read {dir}: {e}"))
-        .map(|e| e.expect("entry").path())
-        .filter(|p| p.extension().is_some_and(|x| x == ext))
+    let mut out: Vec<(String, String)> = files_with_ext(&workspace_root().join(dir), ext)
+        .into_iter()
         .map(|p| {
             (
                 p.file_name().expect("name").to_string_lossy().into_owned(),
@@ -267,11 +264,11 @@ fn qml_icon_uses() -> Vec<IconUse> {
     out
 }
 
-/// The row icons that the models of the restore area hand to the QML (`iconName` roles); the
+/// The row icons that the list models hand to the QML (`iconName` roles); the
 /// rows draw them at 16 px.
 fn model_icon_uses() -> Vec<IconUse> {
     let mut out = Vec::new();
-    for (file, src) in sources("gui/src/models", "rs") {
+    for (file, src) in sources("gui/src", "rs") {
         let lines: Vec<&str> = src.lines().collect();
         for (i, line) in lines.iter().enumerate() {
             let t = line.trim_start();

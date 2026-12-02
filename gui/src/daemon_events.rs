@@ -401,5 +401,4 @@ fn note_progress(progress: ActiveRunProgressDto) {
 }
 
 #[cfg(test)]
-#[path = "daemon_events_tests.rs"]
 mod tests;

@@ -75,7 +75,7 @@ fn env_value(env: &str, name: &str) -> Option<String> {
 
 /// AC-M5-03-1 (FR-01): (a) repository URLs with `b2:`, `azure:`, `gs:`, `swift:` and `rclone:`
 /// are accepted, (b) an unknown scheme is a validation error. (c) the GUI keeps «Anlegen» locked
-/// on this error: `gui/src/destination_input.rs` and the GUI smoke `m5_03_gui_generic_form`.
+/// on this error: `gui/src/destination/destination_input.rs` and the GUI smoke `m5_03_gui_generic_form`.
 #[test]
 fn ac_m5_03_1_known_schemes_are_accepted_and_unknown_ones_refused() {
     // (a)
@@ -288,7 +288,7 @@ fn ac_m5_03_4_secret_is_preselected_by_name_and_switchable() {
 /// `PATH`, `HOME`, `LD_PRELOAD` and names outside `[A-Z_][A-Z0-9_]*` are (a) refused by `core`
 /// with a message naming the variable, and (c) never handed to restic, even from a configuration
 /// that skipped the check. (a) over D-Bus: `daemon/tests/m5_s03_generic.rs`; (b) «Anlegen»
-/// locked: `gui/src/destination_input.rs` and the GUI smoke `m5_03_gui_generic_form`.
+/// locked: `gui/src/destination/destination_input.rs` and the GUI smoke `m5_03_gui_generic_form`.
 #[test]
 fn ac_m5_03_7_reserved_and_invalid_variable_names_are_refused() {
     let refused = [

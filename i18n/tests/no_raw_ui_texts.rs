@@ -120,7 +120,7 @@ const UI_PROPERTIES: &[&str] = &[
 #[test]
 fn qml_shows_texts_only_through_the_catalog() {
     let mut raw = Vec::new();
-    let qml = files("gui/src/qml", "qml");
+    let qml = files("gui/src", "qml");
     assert!(qml.len() > 20, "expected the QML pages");
     for file in qml {
         let src = fs::read_to_string(&file).expect("read qml");

@@ -104,5 +104,4 @@ pub(crate) fn cached_destination_revision(dest_id: &str) -> String {
 }
 
 #[cfg(test)]
-#[path = "revisions_tests.rs"]
 mod tests;

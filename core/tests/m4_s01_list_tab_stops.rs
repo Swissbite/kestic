@@ -9,10 +9,9 @@
 use kestic_test_support::workspace::workspace_root;
 use std::fs;
 
-/// The QML files of the GUI, also those in subdirectories, with their paths below `gui/src/qml`.
+/// The QML files of the GUI in all folders below `gui/src`, with their file names.
 fn qml_files() -> Vec<(String, String)> {
-    let root = workspace_root().join("gui/src/qml");
-    let mut dirs = vec![root.clone()];
+    let mut dirs = vec![workspace_root().join("gui/src")];
     let mut out: Vec<(String, String)> = Vec::new();
     while let Some(dir) = dirs.pop() {
         for entry in fs::read_dir(&dir).expect("read a QML directory") {
@@ -21,8 +20,8 @@ fn qml_files() -> Vec<(String, String)> {
                 dirs.push(path);
             } else if path.extension().is_some_and(|x| x == "qml") {
                 let name = path
-                    .strip_prefix(&root)
-                    .expect("below gui/src/qml")
+                    .file_name()
+                    .expect("file name")
                     .to_string_lossy()
                     .into_owned();
                 out.push((name, fs::read_to_string(&path).expect("read qml")));
