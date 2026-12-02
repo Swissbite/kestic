@@ -1,0 +1,194 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::*;
+
+fn args(list: &[&str]) -> Vec<String> {
+    list.iter().map(ToString::to_string).collect()
+}
+
+const WINDOW: ArgSpec<'static> = ArgSpec {
+    flags: &["--show-about", "--fix"],
+    valued: &["--show-run"],
+};
+const DAEMON: ArgSpec<'static> = ArgSpec {
+    flags: &["--autostart"],
+    valued: &[],
+};
+
+/// AC-M6-37-2 (a), (b): a mistyped call close to a public one gets that call as suggestion,
+/// anything else none.
+#[test]
+fn ac_m6_37_2_suggestion_table() {
+    let close = [
+        ("--dameon", PublicCall::Daemon),
+        ("deamon", PublicCall::Daemon),
+        ("daemom", PublicCall::Daemon),
+        ("--daemon", PublicCall::Daemon),
+        ("Daemon", PublicCall::Daemon),
+        ("demon", PublicCall::Daemon),
+        ("--verison", PublicCall::Version),
+        ("-version", PublicCall::Version),
+        ("version", PublicCall::Version),
+        ("--versoin", PublicCall::Version),
+    ];
+    for (typed, call) in close {
+        assert_eq!(suggestion(typed), Some(call), "(a) {typed}");
+    }
+    let far = [
+        "--frobnicate",
+        "x",
+        "-d",
+        "--simulate-status",
+        "secret",
+        "--help",
+        "",
+        "--",
+    ];
+    for typed in far {
+        assert_eq!(suggestion(typed), None, "(b) {typed}");
+    }
+}
+
+/// AC-M6-37-2 (c): the distance is computed here, by characters.
+#[test]
+fn ac_m6_37_2_c_own_edit_distance() {
+    let table = [
+        ("", "", 0),
+        ("daemon", "daemon", 0),
+        ("dameon", "daemon", 2),
+        ("demon", "daemon", 1),
+        ("kitten", "sitting", 3),
+        ("", "abc", 3),
+        ("abc", "", 3),
+        ("äöü", "aöü", 1),
+    ];
+    for (a, b, distance) in table {
+        assert_eq!(edit_distance(a, b), distance, "(c) {a} → {b}");
+        assert_eq!(edit_distance(b, a), distance, "(c) {b} → {a}");
+    }
+}
+
+/// AC-M6-37-2 (c): neither `core` nor the GUI pulls in a crate for string similarity.
+#[test]
+fn ac_m6_37_2_c_no_similarity_crate() {
+    let crates = [
+        "strsim",
+        "levenshtein",
+        "edit-distance",
+        "textdistance",
+        "triple_accel",
+    ];
+    for manifest in ["Cargo.toml", "../gui/Cargo.toml"] {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(manifest);
+        let text = std::fs::read_to_string(&path).expect("read manifest");
+        let table: toml::Table = text.parse().expect("parse manifest");
+        for section in ["dependencies", "build-dependencies"] {
+            let Some(deps) = table.get(section).and_then(toml::Value::as_table) else {
+                continue;
+            };
+            for name in crates {
+                assert!(
+                    !deps.contains_key(name),
+                    "(c) {} [{section}] lists {name}",
+                    path.display()
+                );
+            }
+        }
+    }
+}
+
+/// AC-M6-37-3: the public calls are `kestic`, `kestic daemon` and `kestic --version`, (b) and no
+/// internal one.
+#[test]
+fn ac_m6_37_3_public_calls_only() {
+    let lines: Vec<&str> = PublicCall::ALL.iter().map(|c| c.command_line()).collect();
+    assert_eq!(
+        lines,
+        ["kestic", "kestic daemon", "kestic --version"],
+        "(a)"
+    );
+    assert!(lines.iter().all(|l| !l.contains("secret")), "(b) {lines:?}");
+}
+
+/// AC-M6-37-1 (d): an unknown argument keeps its text and its kind.
+#[test]
+fn ac_m6_37_1_unknown_option_and_command() {
+    let typo = args(&["--dameon"]);
+    assert_eq!(
+        parse_invocation(&typo, &WINDOW, &DAEMON),
+        Err(UnknownArgument::Option("--dameon".into())),
+        "option"
+    );
+    let typo = args(&["deamon"]);
+    assert_eq!(
+        parse_invocation(&typo, &WINDOW, &DAEMON),
+        Err(UnknownArgument::Command("deamon".into())),
+        "command"
+    );
+    let typo = args(&["daemon", "--autstart"]);
+    assert_eq!(
+        parse_invocation(&typo, &WINDOW, &DAEMON),
+        Err(UnknownArgument::Option("--autstart".into())),
+        "daemon option"
+    );
+    let typo = args(&["--show-about", "--dameon"]);
+    assert_eq!(
+        parse_invocation(&typo, &WINDOW, &DAEMON),
+        Err(UnknownArgument::Option("--dameon".into())),
+        "after a known option"
+    );
+    let typo = args(&["--version", "daemon"]);
+    assert_eq!(
+        parse_invocation(&typo, &WINDOW, &DAEMON),
+        Err(UnknownArgument::Command("daemon".into())),
+        "after --version"
+    );
+    let typo = args(&["--autostart"]);
+    assert_eq!(
+        parse_invocation(&typo, &WINDOW, &DAEMON),
+        Err(UnknownArgument::Option("--autostart".into())),
+        "a daemon option is unknown to the window"
+    );
+}
+
+/// AC-M6-37-4 (a): the known calls keep their meaning; a valued option takes the next argument,
+/// whatever it looks like, and `secret` passes its arguments on unchecked.
+#[test]
+fn ac_m6_37_4_a_known_calls() {
+    let none = args(&[]);
+    assert_eq!(
+        parse_invocation(&none, &WINDOW, &DAEMON),
+        Ok(Invocation::Window(&none))
+    );
+    let window = args(&["--show-run", "--odd-id", "--fix", "--show-about"]);
+    assert_eq!(
+        parse_invocation(&window, &WINDOW, &DAEMON),
+        Ok(Invocation::Window(&window))
+    );
+    let daemon = args(&["daemon", "--autostart"]);
+    assert_eq!(
+        parse_invocation(&daemon, &WINDOW, &DAEMON),
+        Ok(Invocation::Daemon(&daemon[1..]))
+    );
+    let secret = args(&["secret", "get", "k7m2q9xa", "--whatever"]);
+    assert_eq!(
+        parse_invocation(&secret, &WINDOW, &DAEMON),
+        Ok(Invocation::Secret(&secret[1..]))
+    );
+    let version = args(&["--version"]);
+    assert_eq!(
+        parse_invocation(&version, &WINDOW, &DAEMON),
+        Ok(Invocation::Version)
+    );
+}
+
+/// The suggestion of an unknown argument is the one of its text.
+#[test]
+fn unknown_argument_suggests_by_its_text() {
+    assert_eq!(
+        UnknownArgument::Option("--dameon".into()).suggestion(),
+        Some(PublicCall::Daemon)
+    );
+    assert_eq!(UnknownArgument::Command("frob".into()).suggestion(), None);
+}

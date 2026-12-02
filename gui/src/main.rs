@@ -6,6 +6,7 @@
 mod announcements;
 mod backend;
 mod build_info;
+mod command_line;
 mod daemon_client;
 mod daemon_events;
 mod destination_input;
@@ -349,6 +350,16 @@ fn run_secret_subcommand(args: &[String]) -> ExitCode {
     }
 }
 
+/// Says on `stderr`, in the user's language, which argument is unknown and how `kestic` is called,
+/// and ends with exit code 2, before any window or service starts.
+fn reject_unknown_argument(unknown: &kestic_core::cli::UnknownArgument) -> ExitCode {
+    configure_dev_locale_search_path();
+    let _qt_core_app = cxx_qt_lib::QCoreApplication::new();
+    KLocalizedString::set_application_domain(&QByteArray::from("kestic"));
+    eprintln!("{}", command_line::unknown_argument_text(unknown));
+    ExitCode::from(2)
+}
+
 fn main() -> ExitCode {
     let raw_args: Vec<String> = env::args().skip(1).collect();
     // Tests point every ssh call at their own configuration instead of the user's `~/.ssh`.
@@ -358,12 +369,19 @@ fn main() -> ExitCode {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from),
     );
-    if let Some(subcmd) = raw_args.first().map(String::as_str) {
-        match subcmd {
-            "daemon" => return run_daemon_subcommand(&raw_args[1..]),
-            "secret" => return run_secret_subcommand(&raw_args[1..]),
-            _ => {}
+    match kestic_core::cli::parse_invocation(
+        &raw_args,
+        &command_line::WINDOW,
+        &command_line::DAEMON,
+    ) {
+        Ok(kestic_core::cli::Invocation::Window(_)) => {}
+        Ok(kestic_core::cli::Invocation::Daemon(args)) => return run_daemon_subcommand(args),
+        Ok(kestic_core::cli::Invocation::Secret(args)) => return run_secret_subcommand(args),
+        Ok(kestic_core::cli::Invocation::Version) => {
+            println!("kestic {}", kestic_daemon::daemon_version());
+            return ExitCode::SUCCESS;
         }
+        Err(unknown) => return reject_unknown_argument(&unknown),
     }
 
     cxx_qt::init_crate!(cxx_qt);

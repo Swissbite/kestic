@@ -5351,3 +5351,24 @@ msgstr "Repository %1"
 #: gui/src/ui_texts.rs:50
 msgid "Open Exclude Rules…"
 msgstr "Ausschluss-Regeln öffnen…"
+
+msgid "Open the window"
+msgstr "Fenster öffnen"
+
+msgid "Start the background service"
+msgstr "Hintergrunddienst starten"
+
+msgid "Show the version"
+msgstr "Version anzeigen"
+
+msgid "Unknown option ‘%1’."
+msgstr "Unbekannte Option «%1»."
+
+msgid "Unknown command ‘%1’."
+msgstr "Unbekannter Befehl «%1»."
+
+msgid "Did you mean: %1"
+msgstr "Meinten Sie: %1"
+
+msgid "Usage:"
+msgstr "Aufruf:"
