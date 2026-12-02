@@ -28,11 +28,11 @@ fn ac_m6_38_1_password_check_table() {
         "abc\u{2003}",
         "\u{85}abc",
     ];
-    for password in edge {
+    for (i, candidate) in edge.iter().enumerate() {
         assert_eq!(
-            check_password(password),
+            check_password(candidate),
             Err(PasswordProblem::EdgeWhitespace),
-            "AC-M6-38-1 (a): {password:?}"
+            "AC-M6-38-1 (a): case {i}"
         );
     }
 
@@ -49,11 +49,11 @@ fn ac_m6_38_1_password_check_table() {
         "ab\u{9b}cd",
         "ab\u{9f}cd",
     ];
-    for password in control {
+    for (i, candidate) in control.iter().enumerate() {
         assert_eq!(
-            check_password(password),
+            check_password(candidate),
             Err(PasswordProblem::ControlCharacter),
-            "AC-M6-38-1 (b): {password:?}"
+            "AC-M6-38-1 (b): case {i}"
         );
     }
 
@@ -67,11 +67,11 @@ fn ac_m6_38_1_password_check_table() {
         "a  b",
         "",
     ];
-    for password in accepted {
+    for (i, candidate) in accepted.iter().enumerate() {
         assert_eq!(
-            check_password(password),
+            check_password(candidate),
             Ok(()),
-            "AC-M6-38-1 (c): {password:?}"
+            "AC-M6-38-1 (c): case {i}"
         );
     }
 }
@@ -110,12 +110,12 @@ fn ac_m6_38_4_stored_edge_space_still_backs_up() {
             RunStatus::Ok,
             "{label}: AC-M6-38-4 (a): the backup runs"
         );
-        assert_eq!(
+        assert!(
             rig.store
                 .get_secret(dest.id.as_str(), "repo")
                 .expect("read store")
-                .map(|v| v.as_bytes().to_vec()),
-            Some(padded.as_bytes().to_vec()),
+                .map(|v| v.as_bytes().to_vec())
+                == Some(padded.as_bytes().to_vec()),
             "{label}: AC-M6-38-4 (a): the stored password is unchanged"
         );
     }

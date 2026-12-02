@@ -104,14 +104,12 @@ fn ac_m6_38_3_dbus_refuses_password() {
                 starts,
                 "AC-M6-38-3 (b): no restic started"
             );
-            assert_eq!(
-                stored_password(&saved),
-                saved_password,
+            assert!(
+                stored_password(&saved) == saved_password,
                 "AC-M6-38-3 (c): the saved password is unchanged"
             );
-            assert_eq!(
-                stored_password(&new_dest),
-                None,
+            assert!(
+                stored_password(&new_dest).is_none(),
                 "AC-M6-38-3 (c): nothing stored for the refused destination"
             );
             assert_eq!(
@@ -161,9 +159,8 @@ fn ac_m6_38_4_dbus_stored_edge_space_loads_and_runs() {
                 fx.dest.name,
                 "AC-M6-38-4 (a): the destination loads"
             );
-            assert_eq!(
-                stored_password(&fx.dest),
-                Some(padded.as_bytes().to_vec()),
+            assert!(
+                stored_password(&fx.dest) == Some(padded.as_bytes().to_vec()),
                 "AC-M6-38-4 (a): the saved password stays as it was"
             );
             client.start_backup(&fx.backup_id_str).expect("start run");

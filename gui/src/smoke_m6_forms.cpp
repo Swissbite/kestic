@@ -560,11 +560,11 @@ int check_password_rule(QQuickWindow* w, const char* field_name, const char* err
     };
     const QStringList refused = { QStringLiteral(" secret"), QStringLiteral("secret "), QStringLiteral("se\tcret"),
         QStringLiteral("secret\n") };
-    for (const QString& bad : refused) {
-        enter(bad);
+    for (qsizetype i = 0; i < refused.size(); ++i) {
+        enter(refused.at(i));
         QQuickItem* error = lookup(w, error_name);
         CHECK(rc.c_shown, wait_until([&] { return error && error->isVisible(); }, 2000),
-            qPrintable(QStringLiteral("(a) no warning below %1 for %2").arg(QLatin1String(field_name), bad.toHtmlEscaped())));
+            qPrintable(QStringLiteral("(a) no warning below %1 for case %2").arg(QLatin1String(field_name)).arg(i)));
         CHECK_EQ(rc.c_text, error->property("text").toString(), message, "(a) the text of the warning");
         CHECK(rc.c_locked, !locked->property("enabled").toBool(), qPrintable(QStringLiteral("(b) «Next» or «Save» enabled beside %1").arg(QLatin1String(field_name))));
     }
