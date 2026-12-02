@@ -192,6 +192,27 @@ impl SmokeContext<'_> {
         extra_args: &[&str],
         extra_env: &[(&str, &str)],
     ) {
+        self.run_returning_stderr(
+            scenario,
+            layout,
+            lang,
+            screenshot_rel,
+            extra_args,
+            extra_env,
+        );
+    }
+
+    /// Like [`Self::run_with_env`], and returns the whole stderr of the run, with the lines the
+    /// check ignores.
+    pub fn run_returning_stderr(
+        &self,
+        scenario: &str,
+        layout: &str,
+        lang: &str,
+        screenshot_rel: &str,
+        extra_args: &[&str],
+        extra_env: &[(&str, &str)],
+    ) -> String {
         let screenshot = fresh_screenshot_path(screenshot_rel);
         let output = self
             .smoke_command(scenario, layout, lang, &screenshot, extra_args, extra_env)
@@ -204,6 +225,7 @@ impl SmokeContext<'_> {
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         };
         outcome.assert_passed(&format!("{scenario} ({layout}/{lang})"), &screenshot);
+        outcome.stderr
     }
 
     /// Like [`Self::run_with_env`] for a scene in which the GUI starts the daemon itself. That
@@ -291,6 +313,27 @@ fn fresh_screenshot_path(screenshot_rel: &str) -> PathBuf {
     screenshot
 }
 
+/// The one line Qt prints when its animation clock stops a driver that is already stopped.
+///
+/// Qt Quick drives QtCore animations (Kirigami's C++ ones among them) and QML animations and
+/// `Timer`s through two timers under one `QUnifiedTimer`. Qt prints this line when, in one pass
+/// of the event loop, (1) the last QtCore animation ends and Qt queues the stop of the driver,
+/// (2) a QML `Timer` starts while no QML animation runs and Qt stops the driver at once, and
+/// (3) the queued stop finds the driver stopped. Nothing goes wrong, the line only depends on
+/// timing. The scene `m6-qt-animation-race` makes Qt print it; once a Qt release no longer does, its
+/// test fails and this exception goes with it.
+pub const QT_ANIMATION_DRIVER_RACE: &str =
+    "QUnifiedTimer::stopAnimationDriver: driver is not running";
+
+/// The stderr of a smoke run without the lines that are exactly [`QT_ANIMATION_DRIVER_RACE`].
+pub fn smoke_warnings(stderr: &str) -> String {
+    stderr
+        .lines()
+        .filter(|line| *line != QT_ANIMATION_DRIVER_RACE)
+        .map(|line| format!("{line}\n"))
+        .collect()
+}
+
 /// What one smoke run of the GUI left behind.
 struct SmokeOutcome {
     success: bool,
@@ -307,10 +350,10 @@ impl SmokeOutcome {
             "smoke `{what}` failed (status={}):\nstdout:\n{}\nstderr:\n{}",
             self.status, self.stdout, self.stderr
         );
+        let warnings = smoke_warnings(&self.stderr);
         assert!(
-            self.stderr.trim().is_empty(),
-            "smoke `{what}` emitted QML/Qt warnings:\n{}",
-            self.stderr
+            warnings.trim().is_empty(),
+            "smoke `{what}` emitted QML/Qt warnings:\n{warnings}"
         );
 
         let png = fs::read(screenshot).expect("read captured PNG screenshot");
@@ -395,4 +438,46 @@ pub fn run_with_temp_home(test_name: &str, inner_env: &str, body: impl FnOnce(&P
         "test `{test_name}` in a temp home failed:\n{stdout}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{QT_ANIMATION_DRIVER_RACE, smoke_warnings};
+
+    /// The smoke harness ignores Qt's animation clock line only as the exact whole line: (a) the
+    /// line alone passes, (b) with text before or after it, it still fails, (c) any other line
+    /// still fails, also next to the exact line.
+    #[test]
+    fn smoke_warnings_ignore_only_the_exact_animation_driver_line() {
+        let alone = format!("{QT_ANIMATION_DRIVER_RACE}\n");
+        assert_eq!(smoke_warnings(&alone), "", "(a) the exact line passes");
+
+        let prefixed = format!("M6 {QT_ANIMATION_DRIVER_RACE}\n");
+        assert_eq!(
+            smoke_warnings(&prefixed),
+            prefixed,
+            "(b) text before the line"
+        );
+        let suffixed = format!("{QT_ANIMATION_DRIVER_RACE} (again)\n");
+        assert_eq!(
+            smoke_warnings(&suffixed),
+            suffixed,
+            "(b) text after the line"
+        );
+        let indented = format!("  {QT_ANIMATION_DRIVER_RACE}\n");
+        assert_eq!(
+            smoke_warnings(&indented),
+            indented,
+            "(b) spaces before the line"
+        );
+
+        let other = "QUnifiedTimer::startAnimationDriver: driver is already running...\n";
+        assert_eq!(smoke_warnings(other), other, "(c) another Qt line");
+        let mixed = format!("{QT_ANIMATION_DRIVER_RACE}\nqrc:/Main.qml:1: warning\n");
+        assert_eq!(
+            smoke_warnings(&mixed),
+            "qrc:/Main.qml:1: warning\n",
+            "(c) another line next to the exact one"
+        );
+    }
 }
