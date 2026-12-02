@@ -419,7 +419,7 @@ int scenario_restore_keyboard(const Ctx& c) {
     QObject* between = cmp.page->findChild<QObject*>(QStringLiteral("compareSnapshotsLabel"));
     CHECK(5246, between != nullptr, "compareSnapshotsLabel missing");
     CHECK_EQ(5247, between->property("text").toString(),
-        loc(c.lang, "From 2026-11-10 12:00 to 2026-11-14 12:00", "Von 2026-11-10 12:00 bis 2026-11-14 12:00"),
+        loc(c.lang, "From %1 to %2", "Von %1 bis %2").arg(locale_date_time(2026, 11, 10, QStringLiteral("12:00")), locale_date_time(2026, 11, 14, QStringLiteral("12:00"))),
         "(b) the comparison names the older and the newer snapshot");
 
     send_key(w, Qt::Key_F10, Qt::ShiftModifier);
@@ -506,7 +506,7 @@ int scenario_compare(const Ctx& c) {
     QObject* between = lookup<QObject>(w, "compareSnapshotsLabel");
     CHECK(6016, between != nullptr, "compareSnapshotsLabel missing");
     CHECK_EQ(6017, between->property("text").toString(),
-        loc(c.lang, "From 2026-11-13 12:00 to 2026-11-14 12:00", "Von 2026-11-13 12:00 bis 2026-11-14 12:00"),
+        loc(c.lang, "From %1 to %2", "Von %1 bis %2").arg(locale_date_time(2026, 11, 13, QStringLiteral("12:00")), locale_date_time(2026, 11, 14, QStringLiteral("12:00"))),
         "from the older to the newer snapshot");
     CHECK(6018, cmp.model->rowCount() == 9, "nine changes listed");
     const int a = change_row(cmp.model, QStringLiteral("/docs/a.txt"));

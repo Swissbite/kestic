@@ -144,6 +144,8 @@ Kirigami.ScrollablePage {
             required property string statusIcon
             required property string statusColorKind
             required property string nextScheduledAtText
+            required property string nextScheduledAtTooltip
+            required property string statusTooltip
             required property bool isRunning
 
             width: ListView.view.width
@@ -212,15 +214,28 @@ Kirigami.ScrollablePage {
                         opacity: 0.8
                         elide: Text.ElideRight
                         Layout.fillWidth: true
+                        HoverHandler {
+                            id: rowStatusHover
+                        }
+                        Controls.ToolTip.text: row.statusTooltip
+                        Controls.ToolTip.visible: (rowStatusHover.hovered || row.visualFocus) && row.statusTooltip !== ""
+                        Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                     }
 
                     Controls.Label {
+                        objectName: "backupRowNextScheduledLabel"
                         visible: !row.isRunning && row.nextScheduledAtText !== ""
                         text: row.nextScheduledAtText
                         color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         opacity: 0.65
                         elide: Text.ElideRight
                         Layout.fillWidth: true
+                        HoverHandler {
+                            id: rowNextHover
+                        }
+                        Controls.ToolTip.text: row.nextScheduledAtTooltip
+                        Controls.ToolTip.visible: (rowNextHover.hovered || row.visualFocus) && row.nextScheduledAtTooltip !== ""
+                        Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                     }
                 }
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // M6-S40b smoke scenes: highlighted rows, headings and buttons, help texts, messages and banners,
-// dialogs, toasts and the name check of the destination form.
+// dialogs, toasts and the name check of the destination form. M6-S40d: the times on the card.
 
 #include "src/smoke_common.h"
 #include "src/smoke_helper.h"
@@ -10,6 +10,7 @@
 #include "src/smoke_m6_a11y.h"
 #include <cstdlib>
 #include <QColor>
+#include <QFile>
 #include <QFont>
 #include <QImage>
 #include <QRect>
@@ -722,6 +723,54 @@ int findings_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
     return shot(w, out_path, 15040);
 }
 
+
+// Whether a visible text item in the window, the tooltip in the overlay included, reads `text`.
+bool shows_text(QQuickWindow* w, const QString& text) {
+    const auto item_list = descendants(w->contentItem());
+    for (QQuickItem* item : item_list) {
+        if (item->isVisible() && item->property("text").toString() == text) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// AC-M6-40-7: the card's next-backup line and the tooltips with the exact time. Writes the
+// card's texts to `KESTIC_SMOKE_TEXT_DUMP` (one per line: next backup, its tooltip, status, its
+// tooltip), so the test compares them with the tray of the same daemon.
+int times_card_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    CHECK(15200, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* label = lookup(w, "cardNextScheduledLabel");
+        return label != nullptr && label->isVisible() && !pages_moving(w);
+    }, 15000), "the card shows no next backup");
+    QQuickItem* next = lookup(w, "cardNextScheduledLabel");
+    QQuickItem* status = lookup(w, "cardStatusLabel");
+    CHECK(15201, status != nullptr && status->isVisible(), "the card shows no status line");
+    QAbstractItemModel* model = model_named(w, "backupsModel");
+    CHECK(15202, model != nullptr && model->rowCount() > 0, "no backup in the model");
+    const QString next_tip = role_value(model, 0, "nextScheduledAtTooltip").toString();
+    const QString status_tip = role_value(model, 0, "statusTooltip").toString();
+    CHECK(15203, !next_tip.isEmpty(), "the next backup has no tooltip");
+    CHECK(15204, !status_tip.isEmpty(), "the status line has no tooltip");
+
+    const QFile::OpenMode mode = QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text;
+    QFile dump(qEnvironmentVariable("KESTIC_SMOKE_TEXT_DUMP"));
+    CHECK(15205, dump.open(mode), "cannot write the text dump");
+    const QStringList lines {
+        next->property("text").toString(), next_tip, status->property("text").toString(), status_tip,
+    };
+    dump.write((lines.join(QLatin1Char('\n')) + QLatin1Char('\n')).toUtf8());
+    dump.close();
+
+    // Hovering shows the exact time.
+    const QPointF centre = next->mapToScene(QPointF(next->width() / 2, next->height() / 2));
+    QTest::mouseMove(w, centre.toPoint(), 20);
+    CHECK(15206, wait_until([&] { return shows_text(w, next_tip); }, 5000),
+          qPrintable(QStringLiteral("hovering the next backup does not show «%1»").arg(next_tip)));
+    return shot(w, out_path, 15207);
+}
+
 } // namespace
 
 int present_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path) {
@@ -736,6 +785,9 @@ int present_scene_checks(QQuickWindow* w, const QString& scene, const QString& l
     }
     if (scene == QLatin1String("m6-forms-findings")) {
         return findings_checks(w, lang, out_path);
+    }
+    if (scene == QLatin1String("m6-forms-times-card")) {
+        return times_card_checks(w, lang, out_path);
     }
     return -1;
 }

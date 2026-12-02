@@ -5,9 +5,11 @@
 
 #include <QAbstractItemModel>
 #include <QCoreApplication>
+#include <QDate>
 #include <QEvent>
 #include <QKeyEvent>
 #include <QList>
+#include <QLocale>
 #include <QMetaObject>
 #include <QObject>
 #include <QPointer>
@@ -154,6 +156,11 @@ inline bool is_open(QObject* popup) {
 // is still on its way out); false for a null popup.
 inline bool is_closed(QObject* popup) {
     return popup && !popup->property("visible").toBool();
+}
+
+// A local date and time the way the GUI lists it: the short date of the locale and `hhmm`.
+inline QString locale_date_time(int year, int month, int day, const QString& hhmm) {
+    return QLocale().toString(QDate(year, month, day), QLocale::ShortFormat) + QLatin1Char(' ') + hhmm;
 }
 
 // Finishes pending asynchronous QML creations (e.g. ListView cache delegates). Nothing drives

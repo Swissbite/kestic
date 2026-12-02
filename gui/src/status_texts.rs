@@ -8,6 +8,7 @@ use crate::overall_text::localized_availability_reason;
 use crate::summary_texts::{
     format_last_success, format_pause_line, format_relative_time, format_slot_timestamp,
 };
+use crate::time_texts::{format_exact_time, format_exact_unix};
 use crate::ui_texts::GuiText;
 use kestic_core::manual_hint::manual_only_unsaved_days;
 use kestic_core::model::{Run, RunKind, RunStatus, Schedule};
@@ -218,6 +219,19 @@ pub fn format_backup_status(
         "state-information".to_string(),
         "text".to_string(),
     )
+}
+
+/// The exact time behind the relative part of a backup's status line, for its tooltip:
+/// the end of the last run for «Backed up · 2 hours ago», the last success when overdue, else
+/// empty. `status_icon` is the icon [`format_backup_status`] returned with the line.
+pub fn backup_status_tooltip(summary: &BackupSummaryDto, status_icon: &str) -> String {
+    match status_icon {
+        "state-ok" => summary.last_run.as_ref().map_or_else(String::new, |run| {
+            format_exact_time(run.finished_at.unwrap_or(run.started_at))
+        }),
+        "alarm-symbolic" => format_exact_unix(summary.last_success_at_unix),
+        _ => String::new(),
+    }
 }
 
 pub fn format_destination_status(

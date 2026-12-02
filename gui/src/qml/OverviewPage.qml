@@ -270,6 +270,8 @@ Kirigami.ScrollablePage {
                         required property bool activeScanning
                         required property string errorAction
                         required property string nextScheduledAtText
+                        required property string nextScheduledAtTooltip
+                        required property string statusTooltip
                         required property string pendingReasonsText
 
                         // Without banner and actions: Kirigami's empty banner has a negative height
@@ -345,10 +347,18 @@ Kirigami.ScrollablePage {
                                 }
 
                                 Controls.Label {
+                                    objectName: "cardStatusLabel"
                                     text: card.statusText
                                     color: Kirigami.Theme.textColor
                                     wrapMode: Text.WordWrap
                                     Layout.fillWidth: true
+                                    HoverHandler {
+                                        id: cardStatusHover
+                                    }
+                                    // The exact time behind «2 hours ago».
+                                    Controls.ToolTip.text: card.statusTooltip
+                                    Controls.ToolTip.visible: (cardStatusHover.hovered || card.visualFocus) && card.statusTooltip !== ""
+                                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                                 }
                             }
 
@@ -380,11 +390,19 @@ Kirigami.ScrollablePage {
                             }
 
                             Controls.Label {
+                                objectName: "cardNextScheduledLabel"
                                 visible: !card.isRunning && card.nextScheduledAtText !== ""
                                 text: card.nextScheduledAtText
                                 opacity: 0.7
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
+                                HoverHandler {
+                                    id: cardNextHover
+                                }
+                                // The exact date behind «tomorrow 12:00».
+                                Controls.ToolTip.text: card.nextScheduledAtTooltip
+                                Controls.ToolTip.visible: (cardNextHover.hovered || card.visualFocus) && card.nextScheduledAtTooltip !== ""
+                                Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                             }
 
                             Controls.ProgressBar {

@@ -4,11 +4,14 @@
 //! Dates and times as the GUI shows them: in the local time zone, relative to the daemon's
 //! clock where one is known.
 
-use crate::i18n::i18n;
+use crate::i18n::tr;
 use crate::state_cache::shared_state;
 use kestic_core::clock::{Clock, SystemClock};
+use kestic_core::scheduler::TimezoneSpec;
 use kestic_core::sync::LockUnpoisoned;
+use kestic_core::time_text::{self, Date as CivilDate, DateLength, TimeFormat};
 use kestic_daemon::dbus_api::DaemonStateDto;
+use kestic_i18n::messages::Message;
 use time::{Date, OffsetDateTime};
 
 /// `ts` in the local time zone; unchanged when the shifted time is out of range (a time at the
@@ -34,32 +37,57 @@ pub(crate) fn iso_date(date: Date) -> String {
     )
 }
 
-pub fn format_day_group(ts: OffsetDateTime, now: OffsetDateTime) -> String {
-    let date = to_local(ts).date();
-    let today = to_local(now).date();
-    if date == today {
-        return i18n("Today").to_string();
+/// Points in time in the GUI language and the date format of `QLocale`.
+pub struct GuiTimeFormat;
+
+impl TimeFormat for GuiTimeFormat {
+    fn tr(&self, message: &Message) -> String {
+        tr(message)
     }
-    if let Some(yesterday) = today.previous_day()
-        && date == yesterday
-    {
-        return i18n("Yesterday").to_string();
+
+    fn date(&self, date: CivilDate, length: DateLength) -> String {
+        crate::qt_bridge::ffi::format_date(
+            i32::from(date.year()),
+            i32::from(date.month()),
+            i32::from(date.day()),
+            length == DateLength::Long,
+        )
     }
-    iso_date(date)
 }
 
-/// «today 12:00», «yesterday 12:00» or the date with the time, all local.
+/// «Today», «Yesterday», «Tomorrow» or the short locale date: the heading of one day's rows.
+pub fn format_day_group(ts: OffsetDateTime, now: OffsetDateTime) -> String {
+    time_text::day_heading(ts, now, &TimezoneSpec::System, &GuiTimeFormat)
+}
+
+/// «today 12:00», «tomorrow 12:00», «yesterday 12:00» or the short locale date with the time.
 pub fn format_day_time(ts: OffsetDateTime, now: OffsetDateTime) -> String {
-    let date = to_local(ts).date();
-    let today = to_local(now).date();
-    let time = format_time_short(ts);
-    if date == today {
-        return i18n("today %1").subs(&[&time]);
-    }
-    if today.previous_day() == Some(date) {
-        return i18n("yesterday %1").subs(&[&time]);
-    }
-    format_datetime_display(ts)
+    time_text::point_in_time(ts, now, &TimezoneSpec::System, &GuiTimeFormat)
+}
+
+/// [`format_day_time`] of a Unix time; empty without one.
+pub fn format_day_time_unix(unix: Option<i64>, now: OffsetDateTime) -> String {
+    unix.and_then(|t| OffsetDateTime::from_unix_timestamp(t).ok())
+        .map_or_else(String::new, |ts| format_day_time(ts, now))
+}
+
+/// «Next backup: tomorrow 12:00», the text the tray shows too; empty without a time.
+pub fn format_next_backup_unix(unix: Option<i64>, now: OffsetDateTime) -> String {
+    unix.and_then(|t| OffsetDateTime::from_unix_timestamp(t).ok())
+        .map_or_else(String::new, |ts| {
+            time_text::next_backup_text(ts, now, &TimezoneSpec::System, &GuiTimeFormat)
+        })
+}
+
+/// The exact point in time for a tooltip: the long locale date with the time.
+pub fn format_exact_time(ts: OffsetDateTime) -> String {
+    time_text::exact_time(ts, &TimezoneSpec::System, &GuiTimeFormat)
+}
+
+/// [`format_exact_time`] of a Unix time; empty without one.
+pub fn format_exact_unix(unix: Option<i64>) -> String {
+    unix.and_then(|t| OffsetDateTime::from_unix_timestamp(t).ok())
+        .map_or_else(String::new, format_exact_time)
 }
 
 pub fn format_time_short(ts: OffsetDateTime) -> String {
@@ -78,14 +106,9 @@ pub fn format_time_seconds(ts: OffsetDateTime) -> String {
     )
 }
 
+/// `ts` in a list: the short locale date with the time.
 pub fn format_datetime_display(ts: OffsetDateTime) -> String {
-    let local = to_local(ts);
-    format!(
-        "{} {:02}:{:02}",
-        iso_date(local.date()),
-        local.hour(),
-        local.minute()
-    )
+    time_text::list_time(ts, &TimezoneSpec::System, &GuiTimeFormat)
 }
 
 pub fn current_now() -> OffsetDateTime {
@@ -104,3 +127,7 @@ pub fn cached_daemon_now() -> OffsetDateTime {
 pub fn cached_today_iso_date() -> String {
     iso_date(to_local(cached_daemon_now()).date())
 }
+
+#[cfg(test)]
+#[path = "time_texts_tests.rs"]
+mod tests;

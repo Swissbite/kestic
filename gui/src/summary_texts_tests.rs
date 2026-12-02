@@ -20,9 +20,10 @@ fn utc_and_offset_same_instant_format_identically_in_local_time() {
     let disp_minus5 = format_datetime_display(ts_minus5);
     assert_eq!(disp_utc, disp_plus1);
     assert_eq!(disp_utc, disp_minus5);
-    assert_eq!(format_time_short(ts_utc), &disp_plus1[11..16]);
-    assert_eq!(format_time_short(ts_plus1), &disp_plus1[11..16]);
-    assert_eq!(format_time_short(ts_minus5), &disp_plus1[11..16]);
+    let time_of_day = &disp_plus1[disp_plus1.len() - 5..];
+    assert_eq!(format_time_short(ts_utc), time_of_day);
+    assert_eq!(format_time_short(ts_plus1), time_of_day);
+    assert_eq!(format_time_short(ts_minus5), time_of_day);
     assert_eq!(
         format_day_group(ts_utc, datetime!(2026-11-17 12:00:00 UTC)),
         format_day_group(ts_plus1, datetime!(2026-11-17 12:00:00 UTC))

@@ -6,7 +6,7 @@
 
 use crate::i18n::{i18n, i18np, tr};
 use crate::retention_texts::{reach_text, within_text};
-use crate::time_texts::{format_datetime_display, format_time_short};
+use crate::time_texts::{format_datetime_display, format_next_backup_unix, format_time_short};
 use crate::ui_texts::GuiText;
 use kestic_core::model::{
     DestinationKind, ExcludeRules, KeepCount, MaintenanceEntrySchedule, MaintenanceSchedule,
@@ -409,9 +409,9 @@ pub fn format_next_scheduled_line(
     schedule: &Schedule,
     now: OffsetDateTime,
 ) -> String {
-    let hint = format_slot_timestamp(next_unix, now);
-    if !hint.is_empty() {
-        return i18n("Next: %1").subs(&[&hint]);
+    let line = format_next_backup_unix(next_unix, now);
+    if !line.is_empty() {
+        return line;
     }
     if matches!(schedule, Schedule::ManualOnly) {
         return i18n("Schedule: Manual only").to_string();

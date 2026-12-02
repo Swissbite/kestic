@@ -10,8 +10,8 @@ use crate::i18n::i18n;
 use crate::overall_text::maintenance_status_line;
 use crate::state_cache::shared_state;
 use crate::status_texts::format_destination_status;
-use crate::summary_texts::{format_maintenance_entry, format_slot_timestamp};
-use crate::time_texts::{daemon_now, format_datetime_display};
+use crate::summary_texts::format_maintenance_entry;
+use crate::time_texts::{daemon_now, format_day_time_unix};
 use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
@@ -121,14 +121,8 @@ fn build_destination_row(
         .filter(|b| b.backup.destination_id == d.destination.id && b.pending_forget)
         .count();
     let maintenance_json = json_or(&d.destination.maintenance, "{}");
-    let last_prune_at_text = d
-        .last_prune_at_unix
-        .and_then(|ts| OffsetDateTime::from_unix_timestamp(ts).ok())
-        .map_or_default(format_datetime_display);
-    let last_check_at_text = d
-        .last_check_at_unix
-        .and_then(|ts| OffsetDateTime::from_unix_timestamp(ts).ok())
-        .map_or_default(format_datetime_display);
+    let last_prune_at_text = format_day_time_unix(d.last_prune_at_unix, now);
+    let last_check_at_text = format_day_time_unix(d.last_check_at_unix, now);
     DestinationRow {
         destination_id: d.destination.id.as_str().to_string(),
         name: d.destination.name.clone(),
@@ -147,8 +141,8 @@ fn build_destination_row(
         maintenance_json,
         prune_summary: format_maintenance_entry(&d.destination.maintenance.prune),
         check_summary: format_maintenance_entry(&d.destination.maintenance.check),
-        next_prune_at_text: format_slot_timestamp(d.next_prune_at_unix, now),
-        next_check_at_text: format_slot_timestamp(d.next_check_at_unix, now),
+        next_prune_at_text: format_day_time_unix(d.next_prune_at_unix, now),
+        next_check_at_text: format_day_time_unix(d.next_check_at_unix, now),
         last_prune_at_text,
         last_check_at_text,
         maintenance_status_text: maintenance_status_line(

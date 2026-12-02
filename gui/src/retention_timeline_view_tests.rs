@@ -14,9 +14,12 @@ fn zurich() -> TimezoneSpec {
     TimezoneSpec::Named("Europe/Zurich".to_string())
 }
 
+fn timeline_of(policy: &RetentionPolicy) -> kestic_core::retention_timeline::Timeline {
+    example_timeline(policy, datetime!(2026-11-29 11:00:00 UTC), &zurich())
+}
+
 fn example(policy: &RetentionPolicy) -> TimelineView {
-    let timeline = example_timeline(policy, datetime!(2026-11-29 11:00:00 UTC), &zurich());
-    timeline_view(&timeline, policy, TimelineSource::Example)
+    timeline_view(&timeline_of(policy), policy, TimelineSource::Example)
 }
 
 /// AC-M6-29-5 (a): below the chart a sentence gives the numbers per rule: the example with one
@@ -111,7 +114,11 @@ fn ac_m6_29_4_marks_lanes_and_details() {
         ["7 daily", "daily within 14 days", "4 weekly", "12 monthly"],
         "(b) one lane per rule"
     );
-    assert_eq!(view.snapshots[0].time_text.len(), "2026-11-29 12:00".len());
+    assert_eq!(
+        view.snapshots[0].time_text,
+        crate::time_texts::format_datetime_display(timeline_of(&policy).snapshots[0].time),
+        "(e) the date of the newest in the date format of the locale"
+    );
     assert_eq!(
         view.snapshots[0].detail,
         "daily snapshot, weekly snapshot, monthly snapshot, daily within 14 days",
