@@ -9,13 +9,15 @@ use crate::dto_builders::{backup_exclude_file_path_str, json_or};
 use crate::i18n::{format_percent, i18n, i18np};
 use crate::overall_text::localized_availability_reason;
 use crate::state_cache::shared_state;
-use crate::status_texts::{format_backup_status, localized_last_error, pending_reason_line};
+use crate::status_texts::{
+    backup_status_tooltip, format_backup_status, localized_last_error, pending_reason_line,
+};
 use crate::summary_texts::{
     format_bytes, format_conditions_summary, format_duration_ms, format_exclude_summary,
     format_next_scheduled_line, format_pause_line, format_retention_summary,
     format_schedule_summary, format_source_kind_label,
 };
-use crate::time_texts::daemon_now;
+use crate::time_texts::{daemon_now, format_exact_unix};
 use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
@@ -62,6 +64,8 @@ model_row!(BackupRow {
     schedule_json: String => "scheduleJson",
     conditions_json: String => "conditionsJson",
     next_scheduled_at_text: String => "nextScheduledAtText",
+    next_scheduled_at_tooltip: String => "nextScheduledAtTooltip",
+    status_tooltip: String => "statusTooltip",
     is_paused: bool => "isPaused",
     paused_line: String => "pausedLine",
     pending_primary_code: String => "pendingPrimaryCode",
@@ -126,6 +130,7 @@ fn build_backup_row(
 ) -> BackupRow {
     let (status_text, status_icon, status_color_kind) =
         format_backup_status(b, active_progress, now, manual_only_hint_days);
+    let status_tooltip = backup_status_tooltip(b, &status_icon);
     let active_percent = active_progress.map_or(0.0, |p| p.percent_done.clamp(0.0, 100.0));
     let active_progress_text = format_active_progress_text(active_progress);
     let last_run_summary = format_last_run_summary(b.last_run.as_ref());
@@ -196,6 +201,8 @@ fn build_backup_row(
             &b.backup.schedule,
             now,
         ),
+        next_scheduled_at_tooltip: format_exact_unix(b.next_scheduled_at_unix),
+        status_tooltip,
         is_paused: b.is_paused,
         paused_line,
         pending_primary_code: b

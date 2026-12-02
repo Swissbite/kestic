@@ -214,12 +214,14 @@ fn configure_dev_locale_search_path() {
 }
 
 fn install_daemon_ki18n() {
+    use kestic_core::time_text::TimeFormat;
     use std::sync::{Arc, Mutex};
 
     let qt_lock = Arc::new(Mutex::new(()));
     let qt_lock_subs = Arc::clone(&qt_lock);
     let qt_lock_plural = Arc::clone(&qt_lock);
     let qt_lock_count = Arc::clone(&qt_lock);
+    let qt_lock_date = Arc::clone(&qt_lock);
     let translator = Arc::new(kestic_daemon::i18n::CallbackSubsTranslator {
         translate_fn: move |msgid: &str| {
             let _g = qt_lock.lock_unpoisoned();
@@ -237,6 +239,10 @@ fn install_daemon_ki18n() {
         format_count_fn: move |n: i64| {
             let _g = qt_lock_count.lock_unpoisoned();
             crate::qt_bridge::ffi::format_count(n)
+        },
+        format_date_fn: move |date, length| {
+            let _g = qt_lock_date.lock_unpoisoned();
+            crate::time_texts::GuiTimeFormat.date(date, length)
         },
     });
     kestic_daemon::i18n::set_daemon_translator(translator);

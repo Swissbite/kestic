@@ -345,9 +345,9 @@ msgstr ""
 "Der System-Passwortspeicher (Secret Service / KWallet) ist gesperrt. Kestic "
 "kann nicht auf Ziele zugreifen."
 
-#: daemon/src/service/state_summary.rs:471
-msgid "Next backup: %1 (%2)"
-msgstr "Nächstes Backup: %1 (%2)"
+#: i18n/src/messages.rs
+msgid "Next backup: %1"
+msgstr "Nächstes Backup: %1"
 
 #: daemon/src/service/state_summary.rs:546 gui/src/overall_text.rs:84
 msgid "Currently running: %1 (%2)"
@@ -965,10 +965,6 @@ msgstr "%1 %2 im Monat %3"
 msgid "Clean up: %1 · Verify: %2"
 msgstr "Aufräumen: %1 · Prüfen: %2"
 
-#: gui/src/state_cache.rs:962
-msgid "Next: %1"
-msgstr "Nächster Lauf: %1"
-
 #: gui/src/state_cache.rs:965
 msgid "Schedule: Manual only"
 msgstr "Zeitplan: Nur manuell"
@@ -1045,13 +1041,17 @@ msgstr "Läuft"
 msgid "Interrupted"
 msgstr "Unterbrochen"
 
-#: gui/src/state_cache.rs:1209
+#: i18n/src/messages.rs
 msgid "Today"
 msgstr "Heute"
 
-#: gui/src/state_cache.rs:1214
+#: i18n/src/messages.rs
 msgid "Yesterday"
 msgstr "Gestern"
+
+#: i18n/src/messages.rs
+msgid "Tomorrow"
+msgstr "Morgen"
 
 #: gui/src/state_cache.rs:1274
 msgid "Maintenance %1"
@@ -5160,13 +5160,17 @@ msgstr[1] "Seit %1 Tagen nicht gesichert"
 msgid "All data backed up · last %1"
 msgstr "Alle Daten gesichert · zuletzt %1"
 
-#: gui/src/time_texts.rs:57
+#: i18n/src/messages.rs
 msgid "today %1"
 msgstr "heute %1"
 
-#: gui/src/time_texts.rs:60
+#: i18n/src/messages.rs
 msgid "yesterday %1"
 msgstr "gestern %1"
+
+#: i18n/src/messages.rs
+msgid "tomorrow %1"
+msgstr "morgen %1"
 
 #: gui/src/qml/SettingsDialog.qml:344
 msgid "Manual only: hint after days:"

@@ -7,6 +7,7 @@
 //! daemon tray, notification, and error string into `po/de/kestic.po`, while
 //! allowing `gui` (`cxx-kde-frameworks`) or test doubles to supply translations.
 
+use kestic_core::time_text::{Date, DateLength, TimeFormat};
 use kestic_i18n::messages::{Message, PERCENT_PATTERN, UiText, substitute_placeholders};
 use std::sync::{Arc, OnceLock, RwLock};
 
@@ -34,6 +35,11 @@ pub trait DaemonTranslator: Send + Sync {
     fn format_count(&self, n: i64) -> String {
         n.to_string()
     }
+
+    /// `date` in the date format of the locale; without a locale as `YYYY-MM-DD`.
+    fn format_date(&self, date: Date, _length: DateLength) -> String {
+        date.to_string()
+    }
 }
 
 /// Identity fallback translator returning the English source string verbatim.
@@ -48,19 +54,21 @@ impl DaemonTranslator for PassthroughTranslator {
 
 /// Callback-backed translator used by `kestic daemon` to delegate plain lookups,
 /// `.subs(...)` formatting and plural forms directly to KI18n, and numbers to `QLocale`.
-pub struct CallbackSubsTranslator<F0, F1, F2, F3> {
+pub struct CallbackSubsTranslator<F0, F1, F2, F3, F4> {
     pub translate_fn: F0,
     pub translate_subs_fn: F1,
     pub translate_plural_fn: F2,
     pub format_count_fn: F3,
+    pub format_date_fn: F4,
 }
 
-impl<F0, F1, F2, F3> DaemonTranslator for CallbackSubsTranslator<F0, F1, F2, F3>
+impl<F0, F1, F2, F3, F4> DaemonTranslator for CallbackSubsTranslator<F0, F1, F2, F3, F4>
 where
     F0: Fn(&str) -> String + Send + Sync,
     F1: Fn(&str, &[&str]) -> String + Send + Sync,
     F2: Fn(&str, &str, u64, &[&str]) -> String + Send + Sync,
     F3: Fn(i64) -> String + Send + Sync,
+    F4: Fn(Date, DateLength) -> String + Send + Sync,
 {
     fn translate(&self, msgid: &str) -> String {
         (self.translate_fn)(msgid)
@@ -76,6 +84,10 @@ where
 
     fn format_count(&self, n: i64) -> String {
         (self.format_count_fn)(n)
+    }
+
+    fn format_date(&self, date: Date, length: DateLength) -> String {
+        (self.format_date_fn)(date, length)
     }
 }
 
@@ -163,6 +175,24 @@ pub fn tr(message: &Message) -> String {
         return guard.translate(message.msgid);
     }
     guard.translate_subs(message.msgid, &args)
+}
+
+/// Points in time in the daemon language and the date format of its locale, for
+/// [`kestic_core::time_text`].
+#[derive(Debug, Default, Clone, Copy)]
+pub struct DaemonTimeFormat;
+
+impl TimeFormat for DaemonTimeFormat {
+    fn tr(&self, message: &Message) -> String {
+        tr(message)
+    }
+
+    fn date(&self, date: Date, length: DateLength) -> String {
+        translator_lock()
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .format_date(date, length)
+    }
 }
 
 /// `percent` in the daemon language («25%», German «25 %»): the number from the translator's

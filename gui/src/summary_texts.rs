@@ -6,7 +6,7 @@
 
 use crate::i18n::{i18n, i18np, tr};
 use crate::retention_texts::{reach_text, within_text};
-use crate::time_texts::{format_datetime_display, format_time_short};
+use crate::time_texts::{format_datetime_display, format_next_backup_unix, format_time_short};
 use crate::ui_texts::GuiText;
 use kestic_core::model::{
     DestinationKind, ExcludeRules, KeepCount, MaintenanceEntrySchedule, MaintenanceSchedule,
@@ -14,7 +14,8 @@ use kestic_core::model::{
     SourceKind, Weekday,
 };
 use kestic_core::retention_sim::RetentionRule;
-use kestic_core::scheduler::{TimezoneSpec, format_local_slot_hint, next_backup_slots};
+use kestic_core::scheduler::{TimezoneSpec, next_backup_slots};
+use kestic_core::time_text::slot_time;
 use kestic_i18n::messages::{last_success_message, pause_message, relative_time_message};
 use time::OffsetDateTime;
 
@@ -401,7 +402,12 @@ pub fn format_slot_timestamp(unix_opt: Option<i64>, now: OffsetDateTime) -> Stri
     let Ok(dt) = OffsetDateTime::from_unix_timestamp(ts) else {
         return String::new();
     };
-    format_local_slot_hint(dt, now, &TimezoneSpec::System)
+    slot_time(
+        dt,
+        now,
+        &TimezoneSpec::System,
+        &crate::time_texts::GuiTimeFormat,
+    )
 }
 
 pub fn format_next_scheduled_line(
@@ -409,9 +415,9 @@ pub fn format_next_scheduled_line(
     schedule: &Schedule,
     now: OffsetDateTime,
 ) -> String {
-    let hint = format_slot_timestamp(next_unix, now);
-    if !hint.is_empty() {
-        return i18n("Next: %1").subs(&[&hint]);
+    let line = format_next_backup_unix(next_unix, now);
+    if !line.is_empty() {
+        return line;
     }
     if matches!(schedule, Schedule::ManualOnly) {
         return i18n("Schedule: Manual only").to_string();

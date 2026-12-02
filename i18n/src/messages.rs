@@ -303,6 +303,38 @@ pub fn relative_time_message(elapsed_secs: i64) -> Message {
     Message::plural(i18np_noop("%1 day ago", "%1 days ago"), hours / 24)
 }
 
+/// A day near today, as a point in time is named relative to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NearDay {
+    Yesterday,
+    Today,
+    Tomorrow,
+}
+
+/// `time` (`HH:MM`) on `day`: «today 12:00», «tomorrow 12:00», «yesterday 12:00».
+pub fn near_day_time_message(day: NearDay, time: &str) -> Message {
+    let msgid = match day {
+        NearDay::Yesterday => i18n_noop("yesterday %1"),
+        NearDay::Today => i18n_noop("today %1"),
+        NearDay::Tomorrow => i18n_noop("tomorrow %1"),
+    };
+    Message::with_args(msgid, &[time])
+}
+
+/// `day` alone, as a heading of the rows of one day: «Today», «Yesterday», «Tomorrow».
+pub fn near_day_message(day: NearDay) -> Message {
+    Message::new(match day {
+        NearDay::Yesterday => i18n_noop("Yesterday"),
+        NearDay::Today => i18n_noop("Today"),
+        NearDay::Tomorrow => i18n_noop("Tomorrow"),
+    })
+}
+
+/// The next scheduled backup, `when` being its translated point in time: card, rows and tray.
+pub fn next_backup_message(when: &str) -> Message {
+    Message::with_args(i18n_noop("Next backup: %1"), &[when])
+}
+
 /// The last successful backup of a backup, `ago` being its translated
 /// [`relative_time_message`]; without one, that it never succeeded.
 pub fn last_success_message(ago: Option<&str>) -> Message {

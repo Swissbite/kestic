@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <utility>
 
+#include <QRegularExpression>
+
 #include "src/smoke_m4_util.h"
 
 namespace kestic::smoke {
@@ -154,7 +156,7 @@ int scenario_browse_keyboard(const Ctx& c) {
     CHECK(5339, wait_until([&] { return !pages_moving(w); }, 2000), "the page row settles on the browse page");
     finish_incubation(w);
     Browse b = browse_page(w);
-    CHECK_EQ(5310, b.page->property("title").toString(), QStringLiteral("2026-11-15 12:00"),
+    CHECK_EQ(5310, b.page->property("title").toString(), locale_date_time(2026, 11, 15, QStringLiteral("12:00")),
         "breadcrumb names the snapshot by date and time");
     CHECK_EQ(5311, browse_names(b.model).join(QLatin1Char(',')), QStringLiteral("a.txt,b.bin,docs,empty"),
         "AC-M4-03-1 (a) folders and files of the top folder");
@@ -162,7 +164,8 @@ int scenario_browse_keyboard(const Ctx& c) {
         "AC-M4-03-1 (a) size of a file");
     CHECK_EQ(5313, role_value(b.model, 2, "sizeText").toString(), QStringLiteral("–"),
         "AC-M4-03-1 (a) folders have no size");
-    CHECK(5314, role_value(b.model, 0, "modifiedText").toString().length() == 10,
+    static const QRegularExpression short_date(QStringLiteral("^\\d{1,4}[./-]\\d{1,2}[./-]\\d{2,4}$"));
+    CHECK(5314, short_date.match(role_value(b.model, 0, "modifiedText").toString()).hasMatch(),
         "AC-M4-03-1 (a) modification date shown");
 
     QQuickItem* row = tab_to(w, "browseEntryRow", 40);
@@ -381,9 +384,9 @@ int scenario_search(const Ctx& c) {
         "(a) path of the hit in the newest snapshot first");
     CHECK(10441, role_value(s.model, 1, "path").toString().endsWith(QLatin1String("/t1/src/Dokumente/bericht.pdf")),
         "(a) path of the hit in the older snapshot");
-    CHECK(5713, role_value(s.model, 0, "subtitle").toString().startsWith(QLatin1String("2026-11-14 12:00")),
+    CHECK(5713, role_value(s.model, 0, "subtitle").toString().startsWith(locale_date_time(2026, 11, 14, QStringLiteral("12:00"))),
         "(a) the hit names the date of its snapshot");
-    CHECK(5714, role_value(s.model, 1, "subtitle").toString().startsWith(QLatin1String("2026-11-13 12:00")),
+    CHECK(5714, role_value(s.model, 1, "subtitle").toString().startsWith(locale_date_time(2026, 11, 13, QStringLiteral("12:00"))),
         "(a) the other hit names the date of its snapshot");
     QObject* count = lookup<QObject>(w, "searchCountLabel");
     CHECK(5715, count != nullptr, "searchCountLabel missing");
@@ -408,7 +411,7 @@ int scenario_search(const Ctx& c) {
     CHECK(5721, wait_for_dir(w, folder), "(b) Return opens the folder of the hit");
     finish_incubation(w);
     Browse b = browse_page(w);
-    CHECK_EQ(5722, b.page->property("title").toString(), QStringLiteral("2026-11-13 12:00"),
+    CHECK_EQ(5722, b.page->property("title").toString(), locale_date_time(2026, 11, 13, QStringLiteral("12:00")),
         "(b) the breadcrumb names the snapshot of the hit");
     QQuickItem* list = lookup(w, "browseListView");
     CHECK(5723, list != nullptr, "browseListView missing");

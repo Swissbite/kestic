@@ -20,7 +20,7 @@ use super::state_summary::{ActivatedRun, NewActiveRun};
 use super::supervision::{RunSupervision, SupervisionConfig};
 use crate::dbus_api::DestinationAvailabilityDto;
 use crate::dbus_server::{emit_manual_run_blocked, emit_run_updated, emit_status_changed};
-use crate::i18n::{i18n, tr};
+use crate::i18n::{DaemonTimeFormat, i18n, tr};
 use crate::job_view::{JobProgress, JobViewHandle};
 use crate::monitors::LogindSleepInhibitor;
 use crate::notifications::{
@@ -48,11 +48,12 @@ use kestic_core::restic::{
 use kestic_core::restic_gate::ResticBinaryGate;
 use kestic_core::run_log::kestic_error_line;
 use kestic_core::scheduler::{
-    SystemEnvironment, UnmetPrecondition, evaluate_run_conditions, format_local_slot_hint,
-    mark_backup_slot_handled, record_backup_backoff_failure,
+    SystemEnvironment, UnmetPrecondition, evaluate_run_conditions, mark_backup_slot_handled,
+    record_backup_backoff_failure,
 };
 use kestic_core::secrets::{SecretStore, SecretValue};
 use kestic_core::sync::LockUnpoisoned;
+use kestic_core::time_text::slot_time;
 use kestic_i18n::codes::{BlockedReason, ErrorKind, RunKindCode, RunProgressPhase};
 use kestic_i18n::messages::{ActiveRunInfo, active_run_message};
 use std::path::PathBuf;
@@ -186,7 +187,7 @@ fn handle_backup_precheck_failure(
             };
             let msg = match rs.backoff_until {
                 Some(until) => {
-                    let hint = format_local_slot_hint(until, now, &guard.timezone);
+                    let hint = slot_time(until, now, &guard.timezone, &DaemonTimeFormat);
                     i18n("Destination unreachable · next attempt at %1").subs(&[&hint])
                 }
                 None => i18n("Destination unreachable · waiting for next scheduled run").into(),
