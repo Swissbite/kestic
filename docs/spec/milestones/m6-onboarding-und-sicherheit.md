@@ -76,7 +76,7 @@ FR-05, FR-18, FR-19, FR-24, FR-33, FR-34, FR-35, FR-37, FR-38, FR-39, FR-49, FR-
 | M6-S50 | Ergebnisse nennen Snapshots: Lauf-Detail, Kopf der Durchsuchen-Seite, «Snapshot-ID kopieren», Tag verwaister Gruppen (#107, B17) |
 | M6-S51 | Repository-ID und Format-Version im Ziel-Detail (#107, B18; die Schlüsselliste kommt mit S10) |
 | M6-S67 | Code nach Bereichen gruppiert: `core`, Daemon-Dienst, GUI; ohne Verhaltensänderung (#392, NFR-12) |
-| M6-S68 | Code-Struktur als [ADR 0011](../adr/0011-code-nach-fachbereichen.md); AC-M4-00-1 (c) im Teil `core`-API abgelöst; Module, die nur deswegen oben lagen, nach Glossar-Begriffen in ihre Bereiche (#399, NFR-12) |
+| M6-S68 | Code-Struktur als [ADR 0011](../adr/0011-code-nach-fachbereichen.md); AC-M4-00-1 (c) im Teil `core`-API abgelöst; Module, die nur deswegen oben lagen, nach Glossar-Begriffen in ihre Bereiche; Daemon-Bereich `state` (#399, NFR-12) |
 
 ## Akzeptanzkriterien
 
@@ -504,7 +504,7 @@ Spec: [architecture.md](../architecture.md) §Code-Struktur. Pull Requests nache
 ### M6-S68 Code-Struktur als Entscheid (#399)
 Spec: [ADR 0011](../adr/0011-code-nach-fachbereichen.md), [architecture.md](../architecture.md) §Code-Struktur. Zwei Pull Requests: zuerst Spec, ADR und Test; danach nur Verschiebungen nach der Tabelle, die auf #399 freigegeben ist.
 - **AC-M6-68-1** (NFR-12, #399) – *Gegeben* die Spec, *wenn* sie gelesen wird, *dann* (a) gibt es ADR 0011 mit Status «angenommen», (b) trägt AC-M4-00-1 einen Status-Vermerk, der seinen Teil zur `core`-API als abgelöst durch ADR 0011 bezeichnet, und (c) verlangen weder ein AC noch architecture.md, dass `core` bestimmte Modulnamen oben exportiert · Test: Unit
-- **AC-M6-68-2** (NFR-12, #399) – *Gegeben* die Bereichstabellen in architecture.md §Code-Struktur, *wenn* sie mit `core/src/` und `daemon/src/service/` verglichen werden, *dann* (a) gibt es oben keine Module `history`, `run_log`, `scheduler`, `schedule_form` und `backup_progress` mehr, und (b) liegen ihre Inhalte in den Bereichen `run`, `schedule` bzw. `backup` · Test: Unit (wie AC-M6-67-1 und AC-M6-67-4)
+- **AC-M6-68-2** (NFR-12, #399) – *Gegeben* die Bereichstabellen in architecture.md §Code-Struktur, *wenn* sie mit `core/src/` und `daemon/src/service/` verglichen werden, *dann* (a) gibt es oben keine Module `history`, `run_log`, `scheduler`, `schedule_form` und `backup_progress` mehr, (b) liegen ihre Inhalte in den Bereichen `run`, `schedule` bzw. `backup`, und (c) liegen `state_cache` und `state_summary` aus `daemon/src/service/` im Bereich `state` neben der Wurzel `state.rs` · Test: Unit (wie AC-M6-67-1 und AC-M6-67-4)
 
 ## Exit-Kriterien (= MVP fertig)
 

@@ -23,4 +23,4 @@ Die Regeln im Einzelnen und die Bereichstabellen stehen in [architecture.md](../
 - AC-M4-00-1 (c) ist im Teil «die öffentliche API von `core` bleibt unverändert» abgelöst; der Teil zum D-Bus-Interface gilt weiter und ist durch AC-M6-67-2 (a) belegt.
 - Module, die nur wegen AC-M4-00-1 (c) oben lagen, ziehen in ihren Bereich (M6-S68).
 - Ein Bruch zwischen `core`, `daemon` und `gui` fällt beim Kompilieren auf; eine Änderung am D-Bus-Interface braucht eine Änderung an dbus-api.md und fällt sonst im Test auf.
-- Neue Module brauchen einen Bereich oder bleiben als Einzelstück flach; Sammelordner wie `state` oder `app` gibt es nicht.
+- Neue Module brauchen einen Bereich oder bleiben als Einzelstück flach. Ein Bereich hat eine klare Abgrenzung; Sammelordner, deren Name nichts über den Inhalt sagt (`app`, `misc`, `utils`), gibt es nicht. Der Daemon-Bereich `state` ist so abgegrenzt: der Zustand, den der Daemon hält, zwischenspeichert und über `StatusChanged` und den Tray veröffentlicht.
