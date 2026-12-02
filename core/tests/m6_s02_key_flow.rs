@@ -129,8 +129,8 @@ fn ac_m6_02_10_only_exit_12_means_absent() {
             .add_key(&secret(&NEW_KIT), FlowKind::CreateRecoveryKit, 1);
         assert!(
             matches!(result, Err(KeyFlowError::Unverifiable { .. })),
-            "{injected}: {:?}",
-            result.err()
+            "{injected}: {}",
+            common::flow_result_kind(&result)
         );
         assert_eq!(rig.count("key add"), 1, "{injected}: no retry");
         assert!(rig.record_exists(), "{injected}: record kept");
@@ -253,8 +253,8 @@ fn ac_m6_02_11_check_timeout_is_not_a_negative_proof() {
     let result = add_new_kit(&flow);
     assert!(
         matches!(result, Err(KeyFlowError::Unverifiable { .. })),
-        "{:?}",
-        result.err()
+        "{}",
+        common::flow_result_kind(&result)
     );
     assert!(rig.key_ids().contains(&id(10)), "new key stays");
     assert_eq!(rig.count("key remove"), 0, "nothing removed");
@@ -1027,7 +1027,8 @@ fn ac_m6_02_10_saved_key_that_does_not_open_stops_the_flow() {
     let failed = rig.flow().create_recovery_key(&secret(&NEW_KIT), true);
     assert!(
         matches!(failed, Err(KeyFlowError::Unverifiable { .. })),
-        "(a) unverifiable: {failed:?}"
+        "(a) unverifiable: {}",
+        common::flow_result_kind(&failed)
     );
     assert_eq!(rig.count("key add"), 1, "(b) one key add");
     assert!(rig.record_exists(), "(c) record kept");
@@ -1054,7 +1055,8 @@ fn ac_m6_02_10_unwritable_record_still_takes_the_key_back() {
     fs::set_permissions(&flows, fs::Permissions::from_mode(0o700)).expect("unlock");
     assert!(
         matches!(failed, Err(KeyFlowError::RuntimeDir(_))),
-        "(a) record not written: {failed:?}"
+        "(a) record not written: {}",
+        common::flow_result_kind(&failed)
     );
     assert_eq!(
         flow.added_key().map(|e| e.id),
@@ -1197,7 +1199,8 @@ fn ac_m6_02_9_planted_passphrase_leaks_nowhere() {
                 ..
             }
         ),
-        "(c) the proof failed: {failed:?}"
+        "(c) the proof failed: {}",
+        common::flow_error_kind(&failed)
     );
     flow.withdraw_added_key(&secret(&planted))
         .expect("(c) withdrawn");
@@ -1221,7 +1224,8 @@ fn ac_m6_02_9_planted_passphrase_leaks_nowhere() {
                 ..
             }
         ),
-        "(d) the list after key add failed: {failed:?}"
+        "(d) the list after key add failed: {}",
+        common::flow_error_kind(&failed)
     );
     assert_planted_nowhere("(d)", &rig, &planted, &texts(&failed));
 
@@ -1254,7 +1258,8 @@ fn ac_m6_02_9_planted_passphrase_leaks_nowhere() {
     let failed = failed.expect_err("(f) record write fails");
     assert!(
         matches!(failed, KeyFlowError::RuntimeDir(_)),
-        "(f) the record write failed: {failed:?}"
+        "(f) the record write failed: {}",
+        common::flow_error_kind(&failed)
     );
     flow.withdraw_added_key(&secret(&planted))
         .expect("(f) withdrawn");

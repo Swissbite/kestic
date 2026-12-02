@@ -112,13 +112,13 @@ mod tests {
                 char::from(*look_alike)
             );
         }
-        assert!(passphrase_bits() >= 128, "(a) {} bits", passphrase_bits());
+        assert!(passphrase_bits() >= 128, "(a) at least 128 bits");
         let mut hits = std::collections::BTreeMap::new();
         for byte in 0..=u8::MAX {
             *hits.entry(passphrase_char(byte)).or_insert(0u32) += 1;
         }
         assert_eq!(hits.len(), 32, "(a) every character reachable");
-        assert!(hits.values().all(|&n| n == 8), "(a) unbiased: {hits:?}");
+        assert!(hits.values().all(|&n| n == 8), "(a) unbiased");
     }
 
     /// AC-M6-02-5 (b): the characters come from the operating system's random generator; its
@@ -163,23 +163,27 @@ mod tests {
 
         let mut seen = BTreeSet::new();
         let mut used = BTreeSet::new();
-        for _ in 0..1000 {
+        for i in 0..1000 {
             let p = generate_passphrase().expect("passphrase");
             let s = std::str::from_utf8(p.expose()).expect("ASCII").to_owned();
             let groups: Vec<&str> = s.split('-').collect();
-            assert_eq!(groups.len(), PASSPHRASE_GROUPS, "{s}");
+            assert_eq!(groups.len(), PASSPHRASE_GROUPS, "passphrase {i}: groups");
             assert!(
                 groups.iter().all(|g| g.len() == PASSPHRASE_GROUP_LEN),
-                "{s}"
+                "passphrase {i}: group length"
             );
             assert!(
                 s.bytes()
                     .filter(|b| *b != b'-')
                     .all(|b| PASSPHRASE_ALPHABET.contains(&b)),
-                "{s}"
+                "passphrase {i}: alphabet"
             );
             used.extend(s.bytes().filter(|b| *b != b'-'));
-            assert_eq!(password_problem(&p), None, "{s} passes the check");
+            assert_eq!(
+                password_problem(&p),
+                None,
+                "passphrase {i} passes the check"
+            );
             seen.insert(s);
         }
         assert_eq!(seen.len(), 1000, "(c) all distinct");

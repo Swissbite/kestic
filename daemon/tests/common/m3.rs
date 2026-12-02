@@ -495,16 +495,23 @@ pub fn dest_summary<'a>(
         .expect("destination summary present")
 }
 
+/// The kind of a D-Bus call error, without its message: the error name of a method error.
+pub fn dbus_error_kind(err: &zbus::Error) -> &str {
+    match err {
+        zbus::Error::MethodError(name, _, _) => name.as_str(),
+        zbus::Error::FDO(_) => "zbus::Error::FDO(..)",
+        zbus::Error::InputOutput(_) => "zbus::Error::InputOutput(..)",
+        _ => "another zbus::Error",
+    }
+}
+
 /// Asserts that a D-Bus call failed with the given `net.daester.Kestic.Error.*` name.
 pub fn assert_dbus_error_name(err: &zbus::Error, expected_name: &str) {
-    match err {
-        zbus::Error::MethodError(name, _, _) => assert_eq!(
-            name.as_str(),
-            expected_name,
-            "unexpected D-Bus error: {err:?}"
-        ),
-        other => panic!("expected D-Bus MethodError `{expected_name}`, got {other:?}"),
-    }
+    assert_eq!(
+        dbus_error_kind(err),
+        expected_name,
+        "expected the D-Bus error `{expected_name}`"
+    );
 }
 
 /// The isolated test keyring behind a switch: while locked, reads, writes and availability

@@ -10,7 +10,8 @@
 mod common;
 
 use common::m3::{
-    M3DaemonOpts, add_local_destination, assert_dbus_error_name, restic_variants, spawn_m3_daemon,
+    M3DaemonOpts, add_local_destination, assert_dbus_error_name, dbus_error_kind, restic_variants,
+    spawn_m3_daemon,
 };
 use common::revision::UpdateNow;
 use common::{run_isolated_test, run_isolated_test_planted};
@@ -81,7 +82,7 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                 let keys = |pw: &str| {
                     let out = restic(&variant.bin, &repo, pw, &["key", "list", "--json"], &work);
                     KeyList::parse(&String::from_utf8_lossy(&out.stdout))
-                        .unwrap_or_else(|e| panic!("{label}: key list: {e}"))
+                        .unwrap_or_else(|_| panic!("{label}: key list does not parse"))
                 };
 
                 let err = client
@@ -107,7 +108,9 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
 
                 client
                     .activate_recovery_kit(dest.id.as_str(), &KIT, true)
-                    .unwrap_or_else(|e| panic!("{label}: ActivateRecoveryKit: {e}"));
+                    .unwrap_or_else(|e| {
+                        panic!("{label}: ActivateRecoveryKit: {}", dbus_error_kind(&e))
+                    });
                 let config = load_config(&daemon.config_path).expect("config");
                 let saved = config.destination(&dest.id).expect("destination");
                 let kit_id = saved.recovery_kit_key_id.clone().expect("kit ID recorded");
@@ -647,7 +650,7 @@ fn ac_m6_02_9_failing_steps_leak_no_passphrase() {
                 assert_dbus_error_name(&failed, "net.daester.Kestic.Error.KeyFlowFailed");
                 assert!(
                     failed.to_string().ends_with(&format!(": {code}")),
-                    "{label} failed at its step: {failed}"
+                    "{label} failed at its step {code}"
                 );
                 replies.push((label, failed.to_string(), format!("{failed:?}")));
                 if label == "(d)" {

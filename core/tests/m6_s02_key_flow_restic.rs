@@ -125,7 +125,7 @@ fn ac_m6_02_7_passphrase_survives_key_passwd() {
         let flow = r.flow();
         let kit = flow
             .create_recovery_key(&passphrase, true)
-            .unwrap_or_else(|e| panic!("{label}: kit: {e}"))
+            .unwrap_or_else(|e| panic!("{label}: kit: {}", common::flow_error_kind(&e)))
             .entry;
         flow.finish().expect("finish");
         let p = first_text.as_bytes();
@@ -173,7 +173,7 @@ fn ac_m6_02_13_current_marker_in_both_versions() {
         let kit = r
             .flow()
             .create_recovery_key(&passphrase, true)
-            .unwrap_or_else(|e| panic!("{label}: kit: {e}"))
+            .unwrap_or_else(|e| panic!("{label}: kit: {}", common::flow_error_kind(&e)))
             .entry;
         let by_daily = r.list(r.password.as_bytes(), None);
         let by_kit = r.list(marker_text.as_bytes(), None);
@@ -207,7 +207,7 @@ fn ac_m6_02_14_real_restic_remove_leaves_proven_key() {
         let old_kit = r
             .flow()
             .create_recovery_key(&old, true)
-            .unwrap_or_else(|e| panic!("{label}: first kit: {e}"))
+            .unwrap_or_else(|e| panic!("{label}: first kit: {}", common::flow_error_kind(&e)))
             .entry;
         let daily_id = r.list(r.password.as_bytes(), None).current().id.clone();
 
@@ -240,7 +240,7 @@ fn ac_m6_02_14_real_restic_remove_leaves_proven_key() {
             ],
             &[],
         )
-        .unwrap_or_else(|e| panic!("{label}: removal: {e}"));
+        .unwrap_or_else(|e| panic!("{label}: removal: {}", common::flow_error_kind(&e)));
 
         let after = r.list(r.password.as_bytes(), None);
         assert!(
@@ -278,7 +278,7 @@ fn ac_m6_02_14_staying_proof_is_bound_to_key_identity() {
         let old_kit = r
             .flow()
             .create_recovery_key(&old, true)
-            .unwrap_or_else(|e| panic!("{label}: first kit: {e}"))
+            .unwrap_or_else(|e| panic!("{label}: first kit: {}", common::flow_error_kind(&e)))
             .entry;
         let before = r.list(r.password.as_bytes(), None);
         let twin_file = r.dir.join("twin.pw");
@@ -348,7 +348,12 @@ fn ac_m6_02_14_staying_proof_is_bound_to_key_identity() {
             }],
             &[],
         )
-        .unwrap_or_else(|e| panic!("{label}: (b) removal with the twin: {e}"));
+        .unwrap_or_else(|e| {
+            panic!(
+                "{label}: (b) removal with the twin: {}",
+                common::flow_error_kind(&e)
+            )
+        });
         let after = r.list(r.password.as_bytes(), Some(&twin));
         assert!(
             after.get(&old_kit.id).is_none(),
