@@ -139,7 +139,7 @@ ColumnLayout {
         customFooterActions: [
             DialogAction {
                 objectName: form.namePrefix + "TrustHostKeyAction"
-                icon.name: "security-high"
+                icon.name: "security-high-symbolic"
                 text: i18n("Trust Server")
                 onTriggered: {
                     hostKeyDialog.close();
@@ -907,7 +907,7 @@ ColumnLayout {
 
         Controls.Button {
             objectName: form.namePrefix + "TestButton"
-            icon.name: "network-connect"
+            icon.name: "network-connect-symbolic"
             text: i18n("Test Connection")
             enabled: form.draft.detailsValid && !form.draft.testing && form.appBackend.blocking_kind === ""
             Accessible.name: text
@@ -939,7 +939,7 @@ ColumnLayout {
         actions: [
             Kirigami.Action {
                 objectName: form.namePrefix + "ShowHostKeyAction"
-                icon.name: "security-high"
+                icon.name: "security-high-symbolic"
                 text: i18n("Trust Server…")
                 visible: !form.draft.testFeedbackOk && form.draft.hostKey !== null
                 onTriggered: hostKeyDialog.open()

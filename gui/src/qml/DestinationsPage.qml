@@ -53,7 +53,8 @@ Kirigami.ScrollablePage {
         Kirigami.PlaceholderMessage {
             objectName: "destinationsEmptyPlaceholder"
             anchors.centerIn: parent
-            width: parent.width - Kirigami.Units.largeSpacing * 4
+            // The list of destination types stays a readable block in a wide window.
+            width: Math.min(parent.width - Kirigami.Units.largeSpacing * 4, Kirigami.Units.gridUnit * 30)
             // Nothing is known before the first state arrived.
             visible: destinationsListView.count === 0 && !appBackend.state_loading
             icon.name: "network-server"

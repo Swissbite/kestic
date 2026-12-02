@@ -22,6 +22,8 @@ Kirigami.ScrollablePage {
     required property var appBackend
     required property var restoreSnapshotsModel
     required property string backupId
+    // The backup's current state; «Back Up Now» needs it to know whether a run can start.
+    property var backupData: rootWindow.findBackupData(backupId)
     property string backupName: ""
     // The further group listed instead of a backup; empty for a backup.
     property string group: ""
@@ -142,6 +144,9 @@ Kirigami.ScrollablePage {
         }
         function onRestoreOverviewUpdated() {
             if (page.group !== "") page.syncRows();
+        }
+        function onModelsUpdated() {
+            page.backupData = rootWindow.findBackupData(page.backupId);
         }
     }
 
@@ -273,6 +278,18 @@ Kirigami.ScrollablePage {
             text: page.group === "unassigned" ? i18n("No unassigned snapshots")
                 : page.group === "orphaned" ? i18n("No orphaned backups")
                 : Texts.label("no_snapshots_yet")
+            // Only a backup of this computer can be started; a further group cannot.
+            helpfulAction: page.group === "" ? restoreBackUpNowAction : null
+        }
+
+        Kirigami.Action {
+            id: restoreBackUpNowAction
+            objectName: "restoreSnapshotsBackUpNowAction"
+            icon.name: "media-playback-start-symbolic"
+            text: Texts.label("back_up_now")
+            enabled: page.backupData !== null && !page.backupData.isRunning
+                && page.backupData.available && appBackend.blocking_kind === ""
+            onTriggered: appBackend.startBackup(page.backupId)
         }
 
         KeyboardList {

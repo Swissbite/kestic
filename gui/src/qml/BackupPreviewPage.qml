@@ -282,7 +282,7 @@ Kirigami.ScrollablePage {
                 Controls.Button {
                     id: cancelDryRunButton
                     objectName: "cancelDryRunButton"
-                    icon.name: "process-stop"
+                    icon.name: "process-stop-symbolic"
                     text: Texts.label("cancel")
                     Accessible.name: i18n("Cancel backup preview")
                     onClicked: page.cancelDryRun()
@@ -456,7 +456,7 @@ Kirigami.ScrollablePage {
                 Controls.Button {
                     id: cancelRetentionPreviewButton
                     objectName: "cancelRetentionPreviewButton"
-                    icon.name: "process-stop"
+                    icon.name: "process-stop-symbolic"
                     text: Texts.label("cancel")
                     Accessible.name: i18n("Cancel retention preview")
                     onClicked: page.cancelRetentionPreview()

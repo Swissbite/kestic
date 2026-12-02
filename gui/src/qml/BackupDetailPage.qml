@@ -68,7 +68,7 @@ Kirigami.ScrollablePage {
             id: detailBackupNowAction
             objectName: "detailBackupNowAction"
             icon.name: currentData && currentData.isRunning
-                ? "process-stop"
+                ? "process-stop-symbolic"
                 : (currentData && currentData.hasError && currentData.errorAction === "update_stored_password"
                     ? "dialog-password-symbolic"
                     : "media-playback-start-symbolic")
@@ -102,7 +102,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "backupDetailPauseAction"
-            icon.name: currentData && currentData.isPaused ? "media-playback-start-symbolic" : "state-pause"
+            icon.name: currentData && currentData.isPaused ? "media-playback-start-symbolic" : "state-pause-symbolic"
             // The button opens a menu of durations, so it carries ▾.
             text: currentData && currentData.isPaused ? Texts.label("resume") : i18n("Pause") + "\u00a0▾"
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
@@ -393,7 +393,7 @@ Kirigami.ScrollablePage {
             id: editRetentionRow
             objectName: "editRetentionRow"
             effect: i18n("Edit retention")
-            iconSource: "chronometer"
+            iconSource: "chronometer-symbolic"
             labelText: currentData
                 ? i18n("Retention: %1", currentData.retentionSummary)
                 : Texts.label("retention")

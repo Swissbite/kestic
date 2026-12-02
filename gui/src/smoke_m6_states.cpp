@@ -136,9 +136,43 @@ int empty_snapshots_checks(QQuickWindow* w, const QString&, const QString& out_p
              "(c) the button of the empty snapshot list");
     CHECK(15115, button->isEnabled(), "(c) «Back Up Now» is locked");
     CHECK_RC(shot(w, out_path, 15116));
-    const int runs_before = run_count(w);
+
+    // The same backup in the restore area.
+    QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, backup));
+    QQuickItem* restore_placeholder = wait_for_placeholder(w, "restoreSnapshotsEmpty");
+    CHECK(15150, restore_placeholder != nullptr, "(c) the empty snapshot list of the restore area shows no placeholder");
+    QQuickItem* restore_button = placeholder_button(restore_placeholder);
+    CHECK(15151, restore_button != nullptr, "(c) the placeholder of the restore area has no button");
+    CHECK_EQ(15152, restore_button->property("text").toString(),
+             eval(w, QStringLiteral("Texts.label('back_up_now')")).toString(),
+             "(c) the button of the restore area's empty snapshot list");
+    CHECK_RC(shot(w, other_shot(out_path, "empty-snapshots", "empty-snapshots-restore"), 15153));
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
+    CHECK(15154, wait_until([&] { return lookup(w, "backupDetailPage") != nullptr && !pages_moving(w); }, 5000),
+          "the backup detail did not open again");
+    QMetaObject::invokeMethod(w, "openBackupSnapshotsPage", Q_ARG(QVariant, backup), Q_ARG(QVariant, name));
+    placeholder = wait_for_placeholder(w, "snapshotsEmptyPlaceholder");
+    CHECK(15155, placeholder != nullptr, "(c) the empty snapshot list did not open again");
+    button = placeholder_button(placeholder);
+    CHECK(15156, button != nullptr, "(c) the placeholder of the snapshot list lost its button");
     CHECK(15117, click_ui_item(w, button, "Back Up Now"), "click on «Back Up Now» failed");
-    CHECK(15118, wait_until([&] { return run_count(w) > runs_before; }, 30000), "(c) «Back Up Now» started no run");
+    // The test holds the run, so it stays active. Kirigami hides the button of a placeholder whose
+    // action is disabled, so neither list offers «Back Up Now» while the run is active.
+    QObject* action = placeholder->property("helpfulAction").value<QObject*>();
+    CHECK(15118, action != nullptr, "(c) the placeholder of the snapshot list lost its action");
+    CHECK(15157, wait_until([&] { return !action->property("enabled").toBool(); }, 30000),
+          "(c) «Back Up Now» started no run, or stays enabled while the run is active");
+    settle(w);
+    CHECK(15158, placeholder_button(placeholder) == nullptr, "(c) the snapshot list offers «Back Up Now» during the run");
+    QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, backup));
+    restore_placeholder = wait_for_placeholder(w, "restoreSnapshotsEmpty");
+    CHECK(15159, restore_placeholder != nullptr, "(c) the restore area's empty snapshot list did not open again");
+    QObject* restore_action = restore_placeholder->property("helpfulAction").value<QObject*>();
+    CHECK(15167, restore_action != nullptr, "(c) the placeholder of the restore area lost its action");
+    CHECK(15168, !restore_action->property("enabled").toBool(),
+          "(c) «Back Up Now» of the restore area stays enabled while the run is active");
+    CHECK(15169, placeholder_button(restore_placeholder) == nullptr,
+          "(c) the restore area offers «Back Up Now» during the run");
     return 0;
 }
 
@@ -150,6 +184,19 @@ int empty_filter_checks(QQuickWindow* w, const QString& lang, const QString& out
           "«History» lists no run");
     QQuickItem* search = lookup(w, "historySearchField");
     CHECK(15121, search != nullptr, "the search field of «History» is missing");
+    QQuickItem* page = lookup(w, "historyPage");
+    CHECK(15160, page != nullptr, "the page «History» is missing");
+    QQuickItem* combo = lookup(w, "historyBackupFilter");
+    QQuickItem* chip = lookup(w, "historyIssuesChip");
+    CHECK(15161, combo != nullptr, "the backup filter of «History» is missing");
+    CHECK(15162, chip != nullptr, "the chip «Issues» of «History» is missing");
+    // All three filters at once: a backup, «Issues» and a search without hits.
+    // Evaluated in the scope of the combo box, where the ids of «History» resolve.
+    CHECK(15163, eval(combo, QStringLiteral("(function() { currentIndex = 1;"
+                                            " page.selectedBackupId = model[1].backupId;"
+                                            " issuesChip.checked = true; page.applyFilter(); return true; })()"))
+                     .toBool(),
+          "setting the filters of «History» failed");
     search->setProperty("text", QStringLiteral("zzz-no-such-run"));
     QQuickItem* placeholder = wait_for_placeholder(w, "historyEmptyPlaceholder");
     CHECK(15122, placeholder != nullptr, "(b) «History» shows no placeholder for a filter without hits");
@@ -165,6 +212,9 @@ int empty_filter_checks(QQuickWindow* w, const QString& lang, const QString& out
     CHECK(15127, click_ui_item(w, button, "Reset Filter"), "click on «Reset Filter» failed");
     settle(w);
     CHECK_EQ(15128, search->property("text").toString(), QString(), "(b) «Reset Filter» left the search");
+    CHECK(15164, combo->property("currentIndex").toInt() == 0, "(b) «Reset Filter» left the backup filter");
+    CHECK_EQ(15165, page->property("selectedBackupId").toString(), QString(), "(b) «Reset Filter» left the selected backup");
+    CHECK(15166, !chip->property("checked").toBool(), "(b) «Reset Filter» left «Issues» checked");
     CHECK(15129, list->property("count").toInt() > 0, "(b) after «Reset Filter» «History» lists no run");
     return 0;
 }

@@ -63,16 +63,19 @@ fn own_lines(block: &[String]) -> Vec<String> {
 
 /// The line that opens the innermost QML object around line `at` (a line `Type {`).
 fn enclosing_object(lines: &[&str], at: usize) -> Option<usize> {
-    let mut depth = 0i32;
+    // Braces closed below the current line and not yet opened again.
+    let mut unopened = 0usize;
     for i in (0..at).rev() {
         let line = lines[i];
-        depth += line.matches('}').count() as i32;
-        depth -= line.matches('{').count() as i32;
-        if depth < 0 {
+        unopened += line.matches('}').count();
+        let opens = line.matches('{').count();
+        if opens > unopened {
             if opens_object(line) {
                 return Some(i);
             }
-            depth = 0;
+            unopened = 0;
+        } else {
+            unopened -= opens;
         }
     }
     None
@@ -206,11 +209,14 @@ fn shows_large(ty: &str, own: &[String]) -> bool {
     })
 }
 
-/// One icon name in the GUI: where it is and whether it shows larger than 22 px.
+/// One icon name in the GUI: where it is, whether it shows larger than 22 px, and whether it
+/// shows a state (the `source` of an icon item, the icon of a message) rather than an action or a
+/// decoration.
 struct IconUse {
     place: String,
     name: String,
     large: bool,
+    shows_state: bool,
 }
 
 /// The icon properties of a QML object.
@@ -253,6 +259,7 @@ fn qml_icon_uses() -> Vec<IconUse> {
                     place: format!("{file}:{}", i + 1),
                     name,
                     large,
+                    shows_state: prefix == "source:" || ty.ends_with("Message"),
                 });
             }
         }
@@ -282,6 +289,7 @@ fn model_icon_uses() -> Vec<IconUse> {
                             place: format!("{file}:{}", i + j + 1),
                             name,
                             large: false,
+                            shows_state: false,
                         });
                     }
                 }
@@ -311,8 +319,8 @@ const STATUS_ICONS: &[&str] = &[
 ];
 
 /// AC-M6-40-6 (a): every action and decoration icon up to 22 px in the QML, and every row icon of
-/// the restore models, is a `-symbolic` name; the status icons of U14/§6.2 and large icons keep
-/// their names.
+/// the restore models, is a `-symbolic` name; the status icons of U14/§6.2 where an icon item or a
+/// message shows a state, and large icons, keep their names.
 #[test]
 fn ac_m6_40_6_a_symbolic_icons() {
     let qml = qml_icon_uses();
@@ -336,7 +344,7 @@ fn ac_m6_40_6_a_symbolic_icons() {
         .chain(models.iter())
         .filter(|u| !u.large)
         .filter(|u| !u.name.ends_with("-symbolic"))
-        .filter(|u| !STATUS_ICONS.contains(&u.name.as_str()))
+        .filter(|u| !(u.shows_state && STATUS_ICONS.contains(&u.name.as_str())))
         .map(|u| format!("{}: {}", u.place, u.name))
         .collect();
     assert!(

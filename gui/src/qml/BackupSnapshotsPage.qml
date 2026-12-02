@@ -17,6 +17,8 @@ Kirigami.ScrollablePage {
     required property var snapshotsModel
     required property string backupId
     required property string backupName
+    // The backup's current state; «Back Up Now» needs it to know whether a run can start.
+    property var backupData: rootWindow.findBackupData(backupId)
 
     Component.onCompleted: {
         appBackend.loadBackupSnapshots(backupId);
@@ -27,6 +29,9 @@ Kirigami.ScrollablePage {
         target: appBackend
         function onSnapshotsUpdated() {
             snapshotsModel.sync();
+        }
+        function onModelsUpdated() {
+            page.backupData = rootWindow.findBackupData(page.backupId);
         }
     }
 
@@ -93,7 +98,8 @@ Kirigami.ScrollablePage {
                 objectName: "snapshotsEmptyBackUpNowAction"
                 icon.name: "media-playback-start-symbolic"
                 text: Texts.label("back_up_now")
-                enabled: appBackend.blocking_kind === ""
+                enabled: page.backupData !== null && !page.backupData.isRunning
+                    && page.backupData.available && appBackend.blocking_kind === ""
                 onTriggered: appBackend.startBackup(page.backupId)
             }
         }

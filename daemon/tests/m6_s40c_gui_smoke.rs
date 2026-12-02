@@ -77,9 +77,10 @@ fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, env: &[(&str, &str)
 }
 
 /// AC-M6-40-5: (a) «History» without runs shows «No runs yet»; (b) «History» with a filter
-/// without hits shows «No matching runs» and «Reset Filter», which clears the filter; (c) the
-/// empty snapshot list of a backup shows «Back Up Now», which starts a run; (d) the empty
-/// «Destinations» names every destination type. A screenshot per state, English and German.
+/// without hits shows «No matching runs» and «Reset Filter», which clears the backup filter,
+/// «Issues» and the search; (c) the empty snapshot list of a backup shows «Back Up Now», which
+/// starts a run and stays locked while it runs; (d) the empty «Destinations» names every
+/// destination type. A screenshot per state, English and German.
 #[test]
 fn ac_m6_40_5_empty_states() {
     run_isolated_test("ac_m6_40_5_empty_states", "KESTIC_M6_40_5_INNER", |root| {
@@ -92,6 +93,8 @@ fn ac_m6_40_5_empty_states() {
         let home = r.rig.add_backup_to(&dest, "Home", no_conditions);
         let work = r.rig.add_backup_to(&dest, "Work", no_conditions);
         for (lang, backup) in [("en", &home), ("de", &work)] {
+            // The held run stays active, so the scene sees «Back Up Now» locked during the run.
+            r.rig.wrapper.hold("backup");
             smoke(
                 root,
                 "m6-forms-empty-snapshots",
@@ -99,6 +102,7 @@ fn ac_m6_40_5_empty_states() {
                 lang,
                 &[("KESTIC_SMOKE_BACKUP_ID", backup.id.as_str())],
             );
+            r.rig.wrapper.release("backup");
             wait_for_run_end(&r, backup, RunStatus::Ok);
         }
         for lang in ["en", "de"] {

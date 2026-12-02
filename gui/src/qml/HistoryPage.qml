@@ -26,7 +26,7 @@ Kirigami.ScrollablePage {
     readonly property Item findField: historySearchField
 
     // Some filter hides runs: a backup, «Issues» or a search text.
-    readonly property bool filterActive: selectedBackupId !== "" || issuesChip.checked || historySearchField.text !== ""
+    readonly property bool filterActive: selectedBackupId !== "" || issuesChip.checked || historySearchField.text.trim() !== ""
 
     function applyFilter() {
         runsModel.setFilter(selectedBackupId, issuesChip.checked, historySearchField.text);

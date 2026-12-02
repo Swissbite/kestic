@@ -68,7 +68,7 @@ Kirigami.ScrollablePage {
             id: pauseSchedulesAction
             objectName: "pauseSchedulesAction"
             // Resuming the schedules looks different from «Back Up All Now».
-            icon.name: appBackend.global_paused ? "chronometer-start-symbolic" : "state-pause"
+            icon.name: appBackend.global_paused ? "chronometer-start-symbolic" : "state-pause-symbolic"
             // Pausing opens a menu of durations, so the button carries ▾.
             text: appBackend.global_paused ? Texts.label("resume_schedules") : Texts.label("pause_schedules") + "\u00a0▾"
             visible: appBackend.has_config_file && appBackend.backups_count > 0
@@ -441,7 +441,7 @@ Kirigami.ScrollablePage {
 
                                 Controls.Button {
                                     visible: card.isRunning
-                                    icon.name: "process-stop"
+                                    icon.name: "process-stop-symbolic"
                                     text: Texts.label("cancel")
                                     Accessible.name: i18n("Cancel backup %1", card.name)
                                     onClicked: appBackend.cancelRun(card.activeRunId)

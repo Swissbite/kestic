@@ -741,7 +741,7 @@ Kirigami.ApplicationWindow {
 
                         Controls.Button {
                             objectName: "cancelResticInstallButton"
-                            icon.name: "process-stop"
+                            icon.name: "process-stop-symbolic"
                             text: Texts.label("cancel")
                             enabled: appBackend.restic_install_cancellable
                             Accessible.name: text
