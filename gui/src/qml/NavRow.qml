@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
 
 // A row of a detail page that opens a subpage: icon, one line of text and the «go next»
 // arrow. The caller sets `objectName`, `onClicked` and the three properties below. A screen reader

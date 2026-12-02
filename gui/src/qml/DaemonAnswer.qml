@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
+import net.daester.kestic 1.0
 
 // Waits for the answer to one daemon request at a time: `track(request)` takes the id an
 // invokable returned, `answered(ok, result)` follows once the daemon has answered it. A newer

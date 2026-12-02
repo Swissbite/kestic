@@ -3,6 +3,7 @@
 
 import QtQuick
 import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
 
 // An icon on a list row. On the selected row the icon is drawn in its selected state and
 // without a backdrop, so no light area stands out on the highlight. A margin (`frame`) around

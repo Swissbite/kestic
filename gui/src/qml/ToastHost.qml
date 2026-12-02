@@ -4,6 +4,7 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
 
 // Short notes after an action («Schedule saved»), stacked at the bottom of the window: above the
 // window's tab bar (the host lies in the window's content) and above the bottom bar of the pages

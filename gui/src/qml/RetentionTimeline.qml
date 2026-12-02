@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
 
 // The retention timeline: which snapshots stay and which rule keeps each one. A top lane with
 // every snapshot (one that goes is dashed), below it one lane per rule. The unit of a rule

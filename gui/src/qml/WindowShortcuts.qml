@@ -4,6 +4,7 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
 
 // The keys of the main window that act on the window as a whole: closing it, the navigation,
 // «Back», «Rename…» and the search. Each key has one shortcut here that picks its target, so no

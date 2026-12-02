@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as Controls
 import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
 
 // The chevron at the end of a list row that leads on. A text glyph, so it takes the colour of
 // the row's text on every platform (an icon is recoloured only by Plasma's icon loader); on the

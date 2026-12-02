@@ -4,6 +4,7 @@
 import QtQuick
 import QtQuick.Controls as Controls
 import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
 
 // The footer of a dialog: its standard buttons and the buttons of its `customFooterActions`
 // (`DialogAction`s) in one `DialogButtonBox`. Each button has the role of its action, so the

@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtQuick.Controls as Controls
+import net.daester.kestic 1.0
 
 // A text area that Tab and Shift+Tab leave instead of inserting a tab character.
 Controls.TextArea {

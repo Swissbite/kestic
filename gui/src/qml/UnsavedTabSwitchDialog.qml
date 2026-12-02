@@ -3,6 +3,7 @@
 
 import QtQuick
 import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
 
 // Guards every navigation that would leave a dirty editor.
 UnsavedChangesDialog {

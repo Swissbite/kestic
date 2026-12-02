@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
 
 // Why a form field is refused, below the field: in the negative colour and wrapped to the width
 // of the form. While it shows, a screen reader reads it as the description of `field`; otherwise

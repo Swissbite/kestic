@@ -6,6 +6,7 @@ import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.kirigami.delegates as KD
+import net.daester.kestic 1.0
 
 // A list row with an icon, a title and a subtitle below it, laid out like Kirigami's
 // IconTitleSubtitle. Both texts are plain text: a title can come from outside (the label of a

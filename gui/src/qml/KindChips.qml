@@ -3,6 +3,7 @@
 
 import QtQuick
 import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
 
 // Checkable chips that filter a list by kind (of change, of outcome), each with its number.
 // No chip checked shows every entry. The chips are named `namePrefix` + kind code.

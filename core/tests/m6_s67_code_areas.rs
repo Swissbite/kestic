@@ -4,7 +4,8 @@
 #![forbid(unsafe_code)]
 
 //! M6-S67: the areas of `core/src/` and `daemon/src/service/` are the ones the tables in
-//! architecture.md §Code-Struktur name, and unit tests sit in `<module>/tests.rs`.
+//! architecture.md §Code-Struktur name, unit tests sit in `<module>/tests.rs`, and every QML file
+//! imports its own module.
 
 use kestic_test_support::workspace::workspace_root;
 use std::collections::{BTreeMap, BTreeSet};
@@ -178,4 +179,46 @@ fn ac_m6_67_1_c_no_path_attribute_and_no_tests_suffix() {
 #[test]
 fn ac_m6_67_4_c_daemon_service_has_no_path_attribute_and_no_tests_suffix() {
     assert_no_path_attribute_and_no_tests_suffix("daemon/src/service", 20);
+}
+
+fn qml_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).expect("read dir") {
+        let path = entry.expect("dir entry").path();
+        if path.is_dir() {
+            qml_files(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "qml") {
+            out.push(path);
+        }
+    }
+}
+
+/// Exactly `import net.daester.kestic 1.0`: an import with a prefix (`as K`) would not make the
+/// types visible without that prefix.
+fn imports_own_module(line: &str) -> bool {
+    line.split_whitespace()
+        .eq(["import", "net.daester.kestic", "1.0"])
+}
+
+/// AC-M6-67-5: every QML file under `gui/src/` imports `net.daester.kestic 1.0`, because QML finds
+/// the types of the own module without that import only in the file's own folder.
+#[test]
+fn ac_m6_67_5_every_qml_file_imports_the_module() {
+    let mut files = Vec::new();
+    qml_files(&workspace_root().join("gui/src"), &mut files);
+    assert!(files.len() > 50, "QML files not found");
+
+    let missing: Vec<String> = files
+        .iter()
+        .filter(|f| {
+            !fs::read_to_string(f)
+                .expect("read QML")
+                .lines()
+                .any(imports_own_module)
+        })
+        .map(|f| f.display().to_string())
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "QML files without `import net.daester.kestic 1.0`: {missing:?}"
+    );
 }

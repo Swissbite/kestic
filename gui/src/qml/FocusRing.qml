@@ -3,6 +3,7 @@
 
 import QtQuick
 import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
 
 // The keyboard focus ring over a control: declare it as a child of the control and set
 // `target` to the control. It is only a border, so it never hides the text beneath it.

@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
 
 // The actions of a page, in a bar of its own: as the page's header in the wide window
 // (right-aligned, text beside the icon, the rest behind ⋮) and as its footer in the narrow one

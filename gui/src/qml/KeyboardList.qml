@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
+import net.daester.kestic 1.0
 
 // A list that is one Tab stop: Tab enters it on its current row, Up/Down, Home/End and
 // Page Up/Page Down move within it (Down, End and Page Down load the rows of a paged model they
