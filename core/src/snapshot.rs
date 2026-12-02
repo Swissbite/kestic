@@ -18,7 +18,7 @@ use time::format_description::well_known::Rfc3339;
 /// Tag prefix of the snapshots of a backup (`kestic:<backup-id>`).
 pub const BACKUP_TAG_PREFIX: &str = "kestic:";
 /// Tag prefix of metadata snapshots (`kestic-meta:<backup-id>`).
-pub const META_TAG_PREFIX: &str = "kestic-meta:";
+pub(crate) const META_TAG_PREFIX: &str = "kestic-meta:";
 
 pub(crate) fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
@@ -125,7 +125,7 @@ impl ResticSnapshot {
     }
 
     /// Backup IDs named by `kestic-meta:<id>` tags. A tag without an ID names none.
-    pub fn meta_backup_ids(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn meta_backup_ids(&self) -> impl Iterator<Item = &str> {
         self.tags
             .iter()
             .filter_map(|t| t.strip_prefix(META_TAG_PREFIX))
@@ -143,14 +143,14 @@ impl ResticSnapshot {
     }
 
     /// The one backup ID the `kestic:<id>` tags name; `None` without one or with several.
-    pub fn unique_backup_id(&self) -> Option<&str> {
+    pub(crate) fn unique_backup_id(&self) -> Option<&str> {
         let mut ids = self.backup_ids();
         let first = ids.next()?;
         ids.all(|id| id == first).then_some(first)
     }
 
     /// Whether this is a metadata snapshot (`kestic-meta:<id>`).
-    pub fn is_meta(&self) -> bool {
+    pub(crate) fn is_meta(&self) -> bool {
         self.meta_backup_ids().next().is_some()
     }
 

@@ -176,7 +176,7 @@ pub fn suggestion(typed: &str) -> Option<PublicCall> {
 
 /// The number of single characters to insert, delete or replace to turn `a` into `b`
 /// (Levenshtein distance), counted in characters, not bytes.
-pub fn edit_distance(a: &str, b: &str) -> usize {
+fn edit_distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut previous: Vec<usize> = (0..=b.len()).collect();
     let mut current = vec![0; b.len() + 1];

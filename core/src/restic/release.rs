@@ -7,10 +7,12 @@
 
 use crate::process::bounded_command::output_within;
 use crate::provider::MIN_RESTIC_VERSION;
+use crate::restic::install;
 use kestic_i18n::codes::ResticInstallCode;
 use semver::Version;
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
+use std::env::consts;
 use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -31,14 +33,14 @@ const DOWNLOAD_REDIRECT_DOMAIN: &str = "githubusercontent.com";
 pub const RELEASE_INFO_LIMIT: u64 = 1 << 20;
 pub const SIGNATURE_LIMIT: u64 = 64 << 10;
 /// restic's archives are about 10 MiB.
-pub const ARCHIVE_LIMIT: u64 = 64 << 20;
-pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-pub const MAX_REDIRECTS: usize = 5;
+pub(super) const ARCHIVE_LIMIT: u64 = 64 << 20;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_REDIRECTS: usize = 5;
 const GPGV_TIMEOUT: Duration = Duration::from_secs(30);
 /// The `gpgv` of the system, which the .deb depends on.
 pub const SYSTEM_GPGV: &str = "/usr/bin/gpgv";
 /// Most characters of text from the network or from `gpgv` kept in an error detail.
-pub const DETAIL_LIMIT: usize = 200;
+const DETAIL_LIMIT: usize = 200;
 
 /// Why a restic release could not be installed; [`InstallError::code`] is the code the daemon
 /// reports, the text is the raw detail.
@@ -116,7 +118,7 @@ pub enum Arch {
 
 impl Arch {
     /// From a Rust architecture name (`std::env::consts::ARCH`).
-    pub fn from_rust(arch: &str) -> Result<Self, InstallError> {
+    fn from_rust(arch: &str) -> Result<Self, InstallError> {
         match arch {
             "x86_64" => Ok(Self::Amd64),
             "aarch64" => Ok(Self::Arm64),
@@ -126,7 +128,7 @@ impl Arch {
 
     /// The architecture this program runs on.
     pub fn host() -> Result<Self, InstallError> {
-        Self::from_rust(std::env::consts::ARCH)
+        Self::from_rust(consts::ARCH)
     }
 
     /// Name in restic's asset names.
@@ -200,19 +202,19 @@ impl TrustAnchor {
     }
 
     /// URL of the release information.
-    pub fn release_api_url(&self) -> &str {
+    fn release_api_url(&self) -> &str {
         &self.api_url
     }
 
     /// URL of the asset `name` of release `version`.
-    pub fn asset_url(&self, version: &Version, name: &str) -> String {
+    fn asset_url(&self, version: &Version, name: &str) -> String {
         format!("{}v{version}/{name}", self.download_prefix)
     }
 
     /// Whether a redirect may lead to `url`: only `https` on the default port to a subdomain of
     /// `githubusercontent.com` (not the domain itself), or, for a test anchor, back to the
     /// release mock.
-    pub fn redirect_allowed(&self, url: &Url) -> bool {
+    fn redirect_allowed(&self, url: &Url) -> bool {
         if self.mock_origin.as_ref() == Some(&url.origin()) {
             return true;
         }
@@ -301,18 +303,18 @@ impl TrustAnchor {
 
 /// What to download for one release on one architecture.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DownloadPlan {
-    pub version: Version,
-    pub arch: Arch,
-    pub archive_name: String,
-    pub archive_url: String,
-    pub sums_url: String,
-    pub signature_url: String,
+pub(super) struct DownloadPlan {
+    pub(super) version: Version,
+    pub(super) arch: Arch,
+    pub(super) archive_name: String,
+    pub(super) archive_url: String,
+    pub(super) sums_url: String,
+    pub(super) signature_url: String,
 }
 
 impl DownloadPlan {
     /// The asset names and URLs of release `version` for `arch`.
-    pub fn new(anchor: &TrustAnchor, version: &Version, arch: Arch) -> Self {
+    pub(super) fn new(anchor: &TrustAnchor, version: &Version, arch: Arch) -> Self {
         let archive_name = format!("restic_{version}_linux_{}.bz2", arch.as_str());
         Self {
             version: version.clone(),
@@ -384,7 +386,7 @@ impl Transport for UreqTransport {
 }
 
 /// Reports the bytes of a body read so far and its announced size; `false` stops the download.
-pub type BodyProgress<'a> = &'a dyn Fn(u64, Option<u64>) -> bool;
+type BodyProgress<'a> = &'a dyn Fn(u64, Option<u64>) -> bool;
 
 /// How many bytes are read between two progress reports.
 const PROGRESS_CHUNK: usize = 64 << 10;
@@ -392,7 +394,7 @@ const PROGRESS_CHUNK: usize = 64 << 10;
 impl UreqTransport {
     /// [`Transport::get`] that reports the body's progress; a `false` from `progress` ends the
     /// download with [`InstallError::Cancelled`].
-    pub fn get_observed(
+    pub(super) fn get_observed(
         &self,
         url: &Url,
         limit: u64,
@@ -446,7 +448,7 @@ impl UreqTransport {
 }
 
 /// Asks for the latest release and returns its version; refuses one below restic 0.18.0.
-pub fn fetch_release(
+pub(super) fn fetch_release(
     transport: &dyn Transport,
     anchor: &TrustAnchor,
 ) -> Result<Version, InstallError> {
@@ -497,7 +499,7 @@ fn release_version(tag: &str) -> Option<Version> {
 
 /// Downloads `url`, following at most [`MAX_REDIRECTS`] redirects the anchor allows; `what`
 /// names the file in errors.
-pub fn fetch_asset(
+pub(super) fn fetch_asset(
     transport: &dyn Transport,
     anchor: &TrustAnchor,
     url: &str,
@@ -540,7 +542,7 @@ pub fn fetch_asset(
 /// .deb depends on it) and otherwise a `gpgv` from `search_path` only if [`trusted_gpgv`]
 /// accepts it: a `gpgv` that this user could change could fake a valid signature. A build with
 /// `test-trust-anchor` takes any `gpgv` from `search_path`, so tests can replace it.
-pub fn find_gpgv(search_path: Option<&OsStr>) -> Option<PathBuf> {
+pub(super) fn find_gpgv(search_path: Option<&OsStr>) -> Option<PathBuf> {
     #[cfg(feature = "test-trust-anchor")]
     {
         gpgv_in_path(search_path)
@@ -557,7 +559,7 @@ pub fn select_trusted_gpgv(system: &Path, search_path: Option<&OsStr>) -> Option
 }
 
 /// `gpgv` from `search_path` (absolute entries only), if there is one.
-pub fn gpgv_in_path(search_path: Option<&OsStr>) -> Option<PathBuf> {
+fn gpgv_in_path(search_path: Option<&OsStr>) -> Option<PathBuf> {
     let absolute: Vec<PathBuf> = std::env::split_paths(search_path?)
         .filter(|dir| dir.is_absolute())
         .collect();
@@ -585,7 +587,7 @@ pub fn trusted_gpgv(path: &Path) -> Option<PathBuf> {
 
 /// Checks that `signature` is a valid signature of `sums` by the anchor's key, with `gpgv`
 /// and a private `GNUPGHOME`: a new folder in `work_dir` that is removed afterwards.
-pub fn verify_signature(
+pub(super) fn verify_signature(
     gpgv: &Path,
     anchor: &TrustAnchor,
     work_dir: &Path,
@@ -627,7 +629,7 @@ struct PrivateDir {
 impl PrivateDir {
     fn create(parent: &Path) -> std::io::Result<Self> {
         use std::os::unix::fs::DirBuilderExt;
-        let path = parent.join(format!("{}.gnupg", crate::restic::install::temp_name()));
+        let path = parent.join(format!("{}.gnupg", install::temp_name()));
         std::fs::DirBuilder::new().mode(0o700).create(&path)?;
         Ok(Self { path })
     }
@@ -642,7 +644,7 @@ impl Drop for PrivateDir {
 /// Reads `gpgv --status-fd 1` output: valid only if `gpgv` succeeded, the file holds exactly
 /// one signature, its `VALIDSIG` line names `fingerprint` as the primary key, and no line reports
 /// a bad, expired-key, revoked-key or unverifiable signature. The error is the reason.
-pub fn check_gpgv_status(status: &str, success: bool, fingerprint: &str) -> Result<(), String> {
+fn check_gpgv_status(status: &str, success: bool, fingerprint: &str) -> Result<(), String> {
     const REFUSING: [&str; 5] = ["BADSIG", "EXPSIG", "EXPKEYSIG", "REVKEYSIG", "ERRSIG"];
     let mut valid = false;
     let mut signatures = 0;
@@ -681,7 +683,7 @@ pub fn check_gpgv_status(status: &str, success: bool, fingerprint: &str) -> Resu
 }
 
 /// The SHA-256 that `SHA256SUMS` lists for `name`.
-pub fn expected_sha256(sums: &str, name: &str) -> Result<[u8; 32], InstallError> {
+pub(super) fn expected_sha256(sums: &str, name: &str) -> Result<[u8; 32], InstallError> {
     let mut found = Vec::new();
     for line in sums.lines() {
         let line = line.trim_end_matches('\r');
@@ -718,7 +720,11 @@ fn parse_sha256(hex: &str) -> Option<[u8; 32]> {
 }
 
 /// Checks `data` against `expected`.
-pub fn check_sha256(data: &[u8], expected: &[u8; 32], name: &str) -> Result<(), InstallError> {
+pub(super) fn check_sha256(
+    data: &[u8],
+    expected: &[u8; 32],
+    name: &str,
+) -> Result<(), InstallError> {
     if Sha256::digest(data).as_slice() == expected.as_slice() {
         Ok(())
     } else {
@@ -729,7 +735,7 @@ pub fn check_sha256(data: &[u8], expected: &[u8; 32], name: &str) -> Result<(), 
 /// `text` cut to at most [`DETAIL_LIMIT`] characters (an ellipsis marks a cut) and with control
 /// characters (line breaks, escape sequences) and invisible format and direction characters as
 /// spaces, for error details that come from the network or from `gpgv`.
-pub fn clip(text: &str) -> String {
+fn clip(text: &str) -> String {
     let mut clipped: String = text
         .chars()
         .take(DETAIL_LIMIT)

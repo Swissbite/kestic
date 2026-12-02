@@ -5,6 +5,7 @@
 //! conditions, maintenance) and the sizes, durations and times they use.
 
 use crate::i18n::{i18n, i18np, tr};
+use crate::qt_bridge::ffi;
 use crate::retention_texts::{reach_text, within_text};
 use crate::time_texts::{format_datetime_display, format_next_backup_unix, format_time_short};
 use crate::ui_texts::GuiText;
@@ -218,7 +219,7 @@ pub fn format_bytes(bytes: u64) -> String {
     const MB: f64 = 1_000_000.0;
     const GB: f64 = 1_000_000_000.0;
     let b = bytes as f64;
-    let decimal = crate::qt_bridge::ffi::format_decimal;
+    let decimal = ffi::format_decimal;
     if b >= GB {
         format!("{} GB", decimal(b / GB, 1))
     } else if b >= MB {

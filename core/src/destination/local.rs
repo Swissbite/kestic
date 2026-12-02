@@ -30,7 +30,7 @@ pub struct NotALocalPath(pub String);
 
 /// URL scheme of `text` when it is a network address such as `smb://nas/share` or `sftp://host/x`
 /// rather than a local path; `None` for plain paths and `file:` URLs.
-pub fn kio_address_scheme(text: &str) -> Option<&str> {
+pub(crate) fn kio_address_scheme(text: &str) -> Option<&str> {
     let (scheme, _) = text.split_once(':')?;
     let mut chars = scheme.chars();
     let starts_with_letter = chars.next().is_some_and(|c| c.is_ascii_alphabetic());
@@ -42,7 +42,7 @@ pub fn kio_address_scheme(text: &str) -> Option<&str> {
 
 /// `address` without user name and password (`smb://user:pw@nas/x` → `smb://nas/x`), so it can
 /// be shown in a message.
-pub fn address_for_display(address: &str) -> String {
+pub(crate) fn address_for_display(address: &str) -> String {
     let Some((scheme, rest)) = address.split_once("://") else {
         return address.to_string();
     };
@@ -160,7 +160,7 @@ pub fn probe_writable(path: &Path) -> std::io::Result<()> {
 
 /// Whether `path` lies on a CIFS/SMB share according to `inspector`'s mountinfo: a CIFS mount
 /// or an SMB share shown by the FUSE mount of KIO or GVfs.
-pub fn is_on_cifs_share(path: &Path, inspector: &dyn MountInspector) -> bool {
+fn is_on_cifs_share(path: &Path, inspector: &dyn MountInspector) -> bool {
     let Ok(raw) = inspector.read_mountinfo() else {
         return false;
     };

@@ -48,7 +48,7 @@ pub struct MaintenanceFormState {
 
 impl MaintenanceEntryForm {
     /// The fields for `entry`; a field the entry does not have offers the first Sunday at 12:00.
-    pub fn from_entry(entry: &MaintenanceEntrySchedule) -> Self {
+    fn from_entry(entry: &MaintenanceEntrySchedule) -> Self {
         let base = Self {
             kind: MaintenanceFormKind::ManualOnly,
             nth: NthWeekday::First,
@@ -91,14 +91,14 @@ impl MaintenanceEntryForm {
     }
 
     /// The entry the fields stand for.
-    pub fn to_entry(&self) -> MaintenanceEntrySchedule {
+    fn to_entry(self) -> MaintenanceEntrySchedule {
         let Self {
             nth,
             weekday,
             hour,
             minute,
             ..
-        } = *self;
+        } = self;
         match self.kind {
             MaintenanceFormKind::ManualOnly => MaintenanceEntrySchedule::ManualOnly,
             MaintenanceFormKind::Daily => MaintenanceEntrySchedule::Daily { hour, minute },

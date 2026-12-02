@@ -10,18 +10,20 @@ pub mod local;
 pub mod repo_identity;
 pub mod s3;
 pub mod sftp;
-pub(crate) mod sftp_probe;
+mod sftp_probe;
 pub mod types;
 
 use crate::clock::Clock;
-use crate::destination::credentials::BackendCredentials;
+use crate::destination::credentials::{BackendCredentials, PreviousSecrets};
 use crate::destination::known_hosts::{HostKeyCheck, HostKeyError, ScannedHostKey, check_host_key};
 use crate::destination::repo_identity::RepositoryId;
+use crate::destination::sftp::{KnownHostsPaths, SshFailure};
 use crate::keys::files::{KeyFilesError, KeyRuntimeDir};
 use crate::model::{Destination, DestinationKind, normalize_rest_url_to_ascii};
 use crate::process::child_guard::ChildGuard;
 use crate::process::watchdog::{SharedChild, Watchdog, signal_if_running, wait_shared, wait_try};
 use crate::provider::ResolvedRestic;
+use crate::restic::gate::ResticBinaryGate;
 use crate::restic::{
     ResticCommandSpec, ResticExecutionResult, ResticFailureKind, ResticRunError, ResticRuntime,
     SECRET_KIND_REPO,
@@ -31,8 +33,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 use thiserror::Error;
@@ -42,7 +43,7 @@ pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Longest a connection test waits for restic before it reports that the server does not
 /// respond.
-pub const CONNECTION_TEST_TIMEOUT: Duration = Duration::from_secs(15);
+const CONNECTION_TEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Errors returned during destination preflight, initialization, connection, or password verification.
 #[derive(Debug, Error)]
@@ -96,7 +97,7 @@ pub enum DestinationError {
 impl DestinationError {
     /// Whether an SFTP server answered with a host key that is unknown or changed: it is
     /// reachable, but restic must not connect to it.
-    pub fn is_host_key_problem(&self) -> bool {
+    fn is_host_key_problem(&self) -> bool {
         matches!(self, Self::HostKeyUnknown(_) | Self::HostKeyChanged(_))
     }
 
@@ -104,7 +105,7 @@ impl DestinationError {
     /// server is reached, but offers no SFTP.
     pub fn sftp_unavailable_detail(&self) -> Option<String> {
         match self {
-            Self::Unreachable(detail) => crate::destination::sftp::sftp_subsystem_refused(detail),
+            Self::Unreachable(detail) => sftp::sftp_subsystem_refused(detail),
             _ => None,
         }
     }
@@ -176,7 +177,7 @@ pub fn preflight_check_destination(
             http_reachable(&ascii_url, connect_timeout)
         }
         DestinationKind::S3 { endpoint, .. } => {
-            let ascii_url = crate::destination::s3::normalized_endpoint(endpoint)
+            let ascii_url = s3::normalized_endpoint(endpoint)
                 .map_err(|err| DestinationError::Unreachable(err.to_string()))?;
             http_reachable(&ascii_url, connect_timeout)
         }
@@ -188,7 +189,7 @@ pub fn preflight_check_destination(
 /// The pre-check before a run: [`preflight_check_destination`], and for a destination that only
 /// restic can reach (SFTP, generic form) `restic cat --no-lock config` with the stored
 /// credentials; for SFTP the host key check comes first, and both together stop after
-/// [`CONNECTION_TEST_TIMEOUT`]. A destination that does not answer or cannot be reached fails,
+/// `CONNECTION_TEST_TIMEOUT`. A destination that does not answer or cannot be reached fails,
 /// and so does an unknown or changed SFTP host key (restic does not start); every other answer
 /// (no repository, wrong password, refused login) is left to the run, which reports it. A host
 /// key that could not be checked stops restic too; [`reachability`] tells it from a server that
@@ -231,22 +232,15 @@ pub fn preflight_check_with_restic(
 
 /// For an SFTP destination: compares the key the server shows with the `known_hosts` files
 /// before restic connects. A server that shows no key is left to restic, which reports why.
-pub fn verify_sftp_host_key(dest: &Destination) -> Result<(), DestinationError> {
+pub(crate) fn verify_sftp_host_key(dest: &Destination) -> Result<(), DestinationError> {
     let DestinationKind::Sftp {
         host, port, user, ..
     } = &dest.kind
     else {
         return Ok(());
     };
-    let paths =
-        crate::destination::sftp::KnownHostsPaths::from_env().map_err(HostKeyError::from)?;
-    match check_host_key(
-        host,
-        *port,
-        user,
-        &paths,
-        crate::destination::known_hosts::SCAN_TIMEOUT,
-    )? {
+    let paths = KnownHostsPaths::from_env().map_err(HostKeyError::from)?;
+    match check_host_key(host, *port, user, &paths, known_hosts::SCAN_TIMEOUT)? {
         HostKeyCheck::Known | HostKeyCheck::NoKey(_) => Ok(()),
         HostKeyCheck::Unknown(key) => Err(DestinationError::HostKeyUnknown(Box::new(key))),
         HostKeyCheck::Changed(file) => Err(DestinationError::HostKeyChanged(file)),
@@ -328,13 +322,7 @@ pub fn probe_new_repository(
             path,
         } = &dest.kind
     {
-        crate::destination::sftp_probe::probe_sftp_writable(
-            host,
-            *port,
-            user,
-            path,
-            CONNECTION_TEST_TIMEOUT,
-        )?;
+        sftp_probe::probe_sftp_writable(host, *port, user, path, CONNECTION_TEST_TIMEOUT)?;
     }
     Ok(probe)
 }
@@ -498,7 +486,7 @@ pub fn setup_destination(
     runtime: &ResticRuntime<'_>,
 ) -> Result<PreparedRepository, DestinationError> {
     let prepared = prepare_repository(dest, mode, repo_password, backend, runtime)?;
-    let mut previous = crate::destination::credentials::PreviousSecrets::new(dest);
+    let mut previous = PreviousSecrets::new(dest);
     previous.replace(runtime.secret_store, SECRET_KIND_REPO, repo_password)?;
     match backend.persist(dest, runtime.secret_store) {
         Ok(_) => Ok(prepared),
@@ -510,7 +498,7 @@ pub fn setup_destination(
 }
 
 /// Connection test of an existing repository: checks reachability, the backend login and
-/// `repo_password` with `restic cat --no-lock config`, within [`CONNECTION_TEST_TIMEOUT`], and
+/// `repo_password` with `restic cat --no-lock config`, within `CONNECTION_TEST_TIMEOUT`, and
 /// returns the repository ID. Saves nothing.
 pub fn check_existing_repository(
     dest: &Destination,
@@ -605,9 +593,7 @@ fn map_execution_failure(dest: &Destination, res: &ResticExecutionResult) -> Des
         ResticFailureKind::WrongPassword => DestinationError::WrongPassword,
         ResticFailureKind::RepositoryMissing => DestinationError::RepositoryMissing(detail),
         ResticFailureKind::BackendAuthFailed
-            if sftp
-                && crate::destination::sftp::ssh_failure(&detail)
-                    .is_some_and(|f| f.is_key_rejected()) =>
+            if sftp && sftp::ssh_failure(&detail).is_some_and(|f| f.is_key_rejected()) =>
         {
             DestinationError::SshKeyRejected(detail)
         }
@@ -769,16 +755,15 @@ fn run_with_temp_repo_password_file(
         && let Some(failure) = sftp_session_failure(dest, result)
     {
         match failure {
-            crate::destination::sftp::SshFailure::KeyRejected(line) => {
+            SshFailure::KeyRejected(line) => {
                 return Err(DestinationError::SshKeyRejected(line));
             }
-            crate::destination::sftp::SshFailure::HostKeyVerificationFailed(_)
-            | crate::destination::sftp::SshFailure::HostKeyChanged(_)
+            SshFailure::HostKeyVerificationFailed(_) | SshFailure::HostKeyChanged(_)
                 if check_host_key_here =>
             {
                 verify_sftp_host_key(dest)?;
             }
-            crate::destination::sftp::SshFailure::SubsystemRefused(line) => {
+            SshFailure::SubsystemRefused(line) => {
                 result.presentation.kind = ResticFailureKind::DestinationUnreachable;
                 result.presentation.raw_detail = Some(line);
             }
@@ -794,9 +779,7 @@ pub(crate) fn explain_sftp_failure(
     dest: &Destination,
     mut result: ResticExecutionResult,
 ) -> ResticExecutionResult {
-    if let Some(crate::destination::sftp::SshFailure::KeyRejected(line)) =
-        sftp_session_failure(dest, &result)
-    {
+    if let Some(SshFailure::KeyRejected(line)) = sftp_session_failure(dest, &result) {
         result.presentation.kind = ResticFailureKind::BackendAuthFailed;
         result.presentation.raw_detail = Some(line);
     }
@@ -805,10 +788,7 @@ pub(crate) fn explain_sftp_failure(
 
 /// When restic reports only that the SFTP session ended, without ssh's reason: the reason ssh
 /// gives on its own.
-fn sftp_session_failure(
-    dest: &Destination,
-    result: &ResticExecutionResult,
-) -> Option<crate::destination::sftp::SshFailure> {
+fn sftp_session_failure(dest: &Destination, result: &ResticExecutionResult) -> Option<SshFailure> {
     let DestinationKind::Sftp {
         host, port, user, ..
     } = &dest.kind
@@ -826,8 +806,8 @@ fn sftp_session_failure(
     if !session_ended {
         return None;
     }
-    let paths = crate::destination::sftp::KnownHostsPaths::from_env().ok()?;
-    crate::destination::known_hosts::login_failure(host, *port, user, &paths)
+    let paths = KnownHostsPaths::from_env().ok()?;
+    known_hosts::login_failure(host, *port, user, &paths)
 }
 
 /// When a probe stops restic (see [`ProbeRuntime`]).
@@ -864,7 +844,7 @@ fn execute_probe_command(
     cmd.process_group(0);
     // Held until restic has ended, so the app-managed binary is not replaced meanwhile; an
     // early return stops restic before the lease ends.
-    let _lease = crate::restic::gate::ResticBinaryGate::global().read_for(&spec.restic_binary);
+    let _lease = ResticBinaryGate::global().read_for(&spec.restic_binary);
     let mut guard = ChildGuard::spawn(&mut cmd)?;
     let (stdout, stderr) = {
         let mut started = guard.lock();

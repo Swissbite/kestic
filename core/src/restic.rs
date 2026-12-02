@@ -10,9 +10,13 @@ pub mod release;
 
 use crate::clock::Clock;
 use crate::destination::credentials::{BackendCredentials, BackendSecretSlot};
+use crate::destination::sftp;
+use crate::destination::sftp::SshFailure;
 use crate::model::{CommandRecord, Destination, DestinationId, RunStats, RunStatus};
 use crate::process::child_guard::ChildGuard;
+use crate::process::child_registry::ChildRegistry;
 use crate::provider::ResolvedRestic;
+use crate::restic::gate::ResticBinaryGate;
 use crate::secrets::{SecretError, SecretStore, SecretValue};
 use crate::sync::LockUnpoisoned;
 use kestic_i18n::codes::ErrorKind;
@@ -357,25 +361,16 @@ pub fn classify_exit_for(
         },
         |msg| msg.contains(SFTP_SESSION_NOT_STARTED),
     );
-    let ssh_failure = crate::destination::sftp::ssh_failure(raw_stderr)
-        .filter(|_| sftp_failure && session_not_started);
+    let ssh_failure = sftp::ssh_failure(raw_stderr).filter(|_| sftp_failure && session_not_started);
     let raw_detail = ssh_failure
         .as_ref()
         .map_or(raw_detail, |failure| Some(failure.line().to_string()));
     let detail_lower = raw_detail.as_deref().unwrap_or_default().to_lowercase();
     let ssh_kind = ssh_failure.map(|failure| match failure {
-        crate::destination::sftp::SshFailure::KeyRejected(_) => {
-            ResticFailureKind::BackendAuthFailed
-        }
-        crate::destination::sftp::SshFailure::HostKeyVerificationFailed(_) => {
-            ResticFailureKind::HostKeyUnknown
-        }
-        crate::destination::sftp::SshFailure::HostKeyChanged(_) => {
-            ResticFailureKind::HostKeyChanged
-        }
-        crate::destination::sftp::SshFailure::SubsystemRefused(_) => {
-            ResticFailureKind::DestinationUnreachable
-        }
+        SshFailure::KeyRejected(_) => ResticFailureKind::BackendAuthFailed,
+        SshFailure::HostKeyVerificationFailed(_) => ResticFailureKind::HostKeyUnknown,
+        SshFailure::HostKeyChanged(_) => ResticFailureKind::HostKeyChanged,
+        SshFailure::SubsystemRefused(_) => ResticFailureKind::DestinationUnreachable,
     });
     if let Some(kind) = ssh_kind.or_else(|| {
         sftp_failure
@@ -485,9 +480,9 @@ pub fn classify_exit_for(
 
 /// Text Kestic records when its own host key check stops an SFTP run before restic starts
 /// (see `DestinationError`); a run's error kind is read back from it.
-pub const HOST_KEY_UNKNOWN_MARKER: &str = "unknown ssh host key of ";
+pub(crate) const HOST_KEY_UNKNOWN_MARKER: &str = "unknown ssh host key of ";
 /// See [`HOST_KEY_UNKNOWN_MARKER`].
-pub const HOST_KEY_CHANGED_MARKER: &str = "ssh host key changed; the old entry is in ";
+pub(crate) const HOST_KEY_CHANGED_MARKER: &str = "ssh host key changed; the old entry is in ";
 
 /// The host key failure a lowercase message of an SFTP destination names: Kestic's own check,
 /// whose text starts the message, or a line of ssh (see [`ssh_lines`]). A marker elsewhere is
@@ -908,7 +903,7 @@ impl CancelHandle {
         let pid_opt = *self.child_pid.lock_unpoisoned();
         if let Some(pid) = pid_opt {
             // If `ionice`/`nice` wrapped `restic`, the registry signals the direct children too.
-            crate::process::child_registry::ChildRegistry::global().terminate(pid);
+            ChildRegistry::global().terminate(pid);
         }
     }
 
@@ -1225,7 +1220,7 @@ where
 /// Like [`run_restic`], but hands every stdout line unredacted to `on_line` instead of logging
 /// and parsing it: the lines are data (file names of a snapshot) that redaction would change
 /// and that must never reach a log. Errors and `exit_error` still come from stderr.
-pub fn run_restic_streaming(
+pub(crate) fn run_restic_streaming(
     spec: &ResticCommandSpec,
     destination: &Destination,
     secret_store: Option<&dyn SecretStore>,
@@ -1247,7 +1242,7 @@ pub fn run_restic_streaming(
 /// Like [`run_restic_streaming`], but hands stdout to `read` as one reader, for output that is
 /// not split into lines (`find --json` prints one JSON array, possibly very long). Whatever
 /// `read` leaves unread is drained, so restic never blocks on a full pipe.
-pub fn run_restic_reading(
+pub(crate) fn run_restic_reading(
     spec: &ResticCommandSpec,
     destination: &Destination,
     secret_store: Option<&dyn SecretStore>,
@@ -1313,7 +1308,7 @@ where
 
     // Held until restic has ended, so the app-managed binary is not replaced meanwhile; an
     // early return stops restic before the lease ends.
-    let _lease = crate::restic::gate::ResticBinaryGate::global().read_for(&spec.restic_binary);
+    let _lease = ResticBinaryGate::global().read_for(&spec.restic_binary);
     let mut child = ChildGuard::spawn(&mut prepared.cmd)?;
     // On an early return or a panic it is dropped before `child`, so the pid is forgotten
     // before the process is reaped and its pid can be reused.

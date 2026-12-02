@@ -21,8 +21,9 @@ use kestic_core::destination::repo_identity::connection_changed;
 use kestic_core::destination::sftp::KnownHostsPathError;
 use kestic_core::destination::{
     DEFAULT_CONNECT_TIMEOUT, DestinationError, DestinationSetupMode, RepositoryProbe,
-    check_existing_repository, preflight_check_destination, probe_new_repository, probe_repository,
-    remove_destination_secrets, setup_destination, verify_and_update_stored_password,
+    check_existing_repository, local, preflight_check_destination, probe_new_repository,
+    probe_repository, remove_destination_secrets, setup_destination,
+    verify_and_update_stored_password,
 };
 use kestic_core::model::{
     Destination, DestinationId, DestinationKind, MaintenanceSchedule, ModelError, ResticProvider,
@@ -423,7 +424,7 @@ fn check_init_new_destination(
         if path.join("config").exists() {
             return test_failure(ConnectionTestCode::RepositoryExists, String::new());
         }
-        if let Err(err) = kestic_core::destination::local::probe_writable(path) {
+        if let Err(err) = local::probe_writable(path) {
             return test_failure(ConnectionTestCode::NotWritable, err.to_string());
         }
     }
@@ -746,6 +747,7 @@ pub(crate) fn test_destination_connection_unlocked(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kestic_core::keys::files::KeyFilesError;
 
     /// A connection test whose restic did not answer within the limit reports «the server does
     /// not respond», the code the GUI shows with its action.
@@ -764,9 +766,7 @@ mod tests {
     #[test]
     fn ac_m6_02_9_connection_test_without_runtime_dir_is_a_defined_error() {
         let result = destination_error_result(
-            DestinationError::PasswordFile(
-                kestic_core::keys::files::KeyFilesError::RuntimeDirMissing,
-            ),
+            DestinationError::PasswordFile(KeyFilesError::RuntimeDirMissing),
             &kestic_core::clock::SystemClock,
         );
         assert!(!result.ok, "(a) the test failed");

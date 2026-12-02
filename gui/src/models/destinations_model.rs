@@ -15,6 +15,7 @@ use crate::time_texts::{daemon_now, format_day_time_unix};
 use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
+use kestic_core::destination::{generic, s3, sftp};
 use kestic_core::model::DestinationKind;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{BackupSummaryDto, DestinationSummaryDto};
@@ -54,7 +55,7 @@ pub struct DestinationsModelRust {
 
 /// The backend name of a generic destination, from the scheme of its repository URL.
 fn generic_label(url: &str) -> String {
-    match kestic_core::destination::generic::scheme(url) {
+    match generic::scheme(url) {
         Some("b2") => GuiText::BackblazeB2.text(),
         Some("azure") => GuiText::Azure.text(),
         Some("gs") => GuiText::GoogleCloud.text(),
@@ -74,13 +75,13 @@ pub(crate) fn location_text(kind: &DestinationKind) -> String {
             port,
             user,
             path,
-        } => kestic_core::destination::sftp::display_location(host, *port, user, path),
+        } => sftp::display_location(host, *port, user, path),
         DestinationKind::S3 {
             endpoint,
             bucket,
             path,
             ..
-        } => kestic_core::destination::s3::display_location(endpoint, bucket, path.as_deref()),
+        } => s3::display_location(endpoint, bucket, path.as_deref()),
         DestinationKind::Generic { url, .. } => url.trim().to_string(),
     }
 }

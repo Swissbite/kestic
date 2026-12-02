@@ -19,6 +19,7 @@ use kestic_core::restore::{
 };
 use kestic_core::snapshot::ResticSnapshot;
 use kestic_i18n::codes::RestoreOverwrite;
+use std::os::unix::fs::symlink;
 use std::path::Path;
 use time::macros::datetime;
 
@@ -373,7 +374,7 @@ fn m4_s05_dangling_symlink_is_no_target_folder() {
     use kestic_i18n::codes::RestoreTargetCode;
     let dir = tempfile::tempdir().expect("tempdir");
     let link = dir.path().join("link");
-    std::os::unix::fs::symlink(dir.path().join("gone"), &link).expect("symlink");
+    symlink(dir.path().join("gone"), &link).expect("symlink");
     let target = RestoreTarget::NewFolder {
         dir: link.to_string_lossy().into_owned(),
     };

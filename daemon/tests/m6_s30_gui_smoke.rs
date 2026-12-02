@@ -10,6 +10,8 @@ mod common;
 
 use common::m3::{FakeSetup, M3Rig, StdFakes, latest_variant};
 use common::run_isolated_test;
+use kestic_core::destination::sftp;
+use kestic_core::destination::sftp::KnownHostsPaths;
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::sftp_server::SftpServerGuard;
 use std::fs;
@@ -139,9 +141,8 @@ fn ac_m6_30_6_host_key_fingerprint_by_keyboard() {
             let _fakes = StdFakes::start_with(FakeSetup::default());
             let rig = rig(root);
             let server = SftpServerGuard::start(&root.join("sshd"));
-            kestic_core::destination::sftp::set_test_ssh_config(Some(server.ssh_config.clone()));
-            let paths = kestic_core::destination::sftp::KnownHostsPaths::from_env()
-                .expect("known_hosts paths");
+            sftp::set_test_ssh_config(Some(server.ssh_config.clone()));
+            let paths = KnownHostsPaths::from_env().expect("known_hosts paths");
             let listed = std::process::Command::new("ssh-keygen")
                 .args(["-l", "-E", "sha256", "-f"])
                 .arg(root.join("sshd").join("host_key.pub"))

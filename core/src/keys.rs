@@ -9,5 +9,5 @@ pub mod flow;
 pub mod list;
 pub mod password;
 pub mod recovery_kit;
-pub(crate) mod runner;
+mod runner;
 pub mod secret_text;

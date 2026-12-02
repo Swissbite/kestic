@@ -6,6 +6,7 @@
 //! never as arguments.
 
 use crate::destination::generic::EnteredSecret;
+use crate::destination::{generic, sftp};
 use crate::model::{Destination, DestinationKind};
 use crate::secrets::{SecretError, SecretStore, SecretValue};
 use std::collections::BTreeMap;
@@ -85,14 +86,9 @@ impl DestinationKind {
                 BackendSecretSlot::new("AWS_ACCESS_KEY_ID", SECRET_KIND_S3_ACCESS_KEY),
                 BackendSecretSlot::new("AWS_SECRET_ACCESS_KEY", SECRET_KIND_S3_SECRET_KEY),
             ],
-            Self::Generic { env, .. } => crate::destination::generic::allowed(env)
+            Self::Generic { env, .. } => generic::allowed(env)
                 .filter(|v| v.secret)
-                .map(|v| {
-                    BackendSecretSlot::new(
-                        &v.name,
-                        &crate::destination::generic::secret_kind(&v.name),
-                    )
-                })
+                .map(|v| BackendSecretSlot::new(&v.name, &generic::secret_kind(&v.name)))
                 .collect(),
             Self::Local { .. } | Self::Rest { .. } | Self::Sftp { .. } => Vec::new(),
         }
@@ -100,9 +96,9 @@ impl DestinationKind {
 
     /// restic options after the repository: the ssh options of an SFTP destination
     /// ([`crate::destination::sftp::restic_options`]).
-    pub fn restic_backend_options(&self) -> Vec<String> {
+    pub(crate) fn restic_backend_options(&self) -> Vec<String> {
         match self {
-            Self::Sftp { .. } => crate::destination::sftp::restic_options(),
+            Self::Sftp { .. } => sftp::restic_options(),
             Self::Local { .. } | Self::Rest { .. } | Self::S3 { .. } | Self::Generic { .. } => {
                 Vec::new()
             }
@@ -129,8 +125,8 @@ impl DestinationKind {
         let Self::Generic { url, env } = self else {
             return None;
         };
-        crate::destination::generic::missing_credentials(url, env, |name| {
-            match creds.get(&crate::destination::generic::secret_kind(name)) {
+        generic::missing_credentials(url, env, |name| {
+            match creds.get(&generic::secret_kind(name)) {
                 None => EnteredSecret::Missing,
                 Some(value) => value
                     .as_str()
@@ -160,7 +156,7 @@ impl DestinationKind {
             } if !region.trim().is_empty() => {
                 vec![("AWS_DEFAULT_REGION".to_string(), region.trim().to_string())]
             }
-            Self::Generic { env, .. } => crate::destination::generic::allowed(env)
+            Self::Generic { env, .. } => generic::allowed(env)
                 .filter(|v| !v.secret)
                 .map(|v| (v.name.clone(), v.value.clone().unwrap_or_default()))
                 .collect(),
@@ -265,7 +261,10 @@ impl BackendCredentials {
     }
 
     /// Removes every backend credential of `dest` from the password store.
-    pub fn delete_all(dest: &Destination, store: &dyn SecretStore) -> Result<(), SecretError> {
+    pub(super) fn delete_all(
+        dest: &Destination,
+        store: &dyn SecretStore,
+    ) -> Result<(), SecretError> {
         for kind in FIXED_KINDS {
             store.delete_secret(dest.id.as_str(), kind)?;
         }
@@ -313,7 +312,7 @@ impl BackendCredentials {
     }
 
     /// The values as text, for redacting them from output.
-    pub fn redaction_values(&self) -> Vec<&str> {
+    pub(crate) fn redaction_values(&self) -> Vec<&str> {
         self.values
             .values()
             .filter_map(|v| v.as_str().ok())

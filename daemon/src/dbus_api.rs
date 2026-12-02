@@ -39,6 +39,9 @@ pub use kestic_i18n::codes::{
 use kestic_i18n::messages::{ActiveRunInfo, Message, OverallCounts, ResticStatusParams};
 
 use crate::tray::TrayStatus;
+use kestic_core::destination::generic;
+use kestic_core::destination::types::DestinationTypeStatus;
+use kestic_core::snapshot::query_list::ListPage;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use zbus::{Connection, DBusError, block_on};
@@ -524,7 +527,7 @@ pub struct BackupSnapshotsDto {
 }
 
 /// Entry of `ListDestinationTypes`: a destination type and whether it is ready.
-pub type DestinationTypeDto = kestic_core::destination::types::DestinationTypeStatus;
+pub type DestinationTypeDto = DestinationTypeStatus;
 
 /// Request of `StartSnapshotQuery`: the kind, the destination and the fields of that kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -639,7 +642,7 @@ impl SnapshotQueryRequest {
 
 /// A page of a query list (`ListPageDto`): the page, its offset, all entries of the query,
 /// those matching the filter, and whether the list was too large to hold.
-pub type ListPageDto<T> = kestic_core::snapshot::query_list::ListPage<T>;
+pub type ListPageDto<T> = ListPage<T>;
 
 /// Result of an `ls` query: one folder level of a snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -868,7 +871,7 @@ impl BackendSecrets {
         }
         for (name, value) in &self.env {
             creds.set(
-                &kestic_core::destination::generic::secret_kind(name),
+                &generic::secret_kind(name),
                 Some(SecretValue::from_str_secret(value.as_str())),
             );
         }

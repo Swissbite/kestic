@@ -11,6 +11,7 @@ use kestic_core::model::ResticProvider;
 use kestic_core::provider::{
     ResticLocations, ResticProviderError, ResticSurvey, check_binary_version, resolve_with,
 };
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_i18n::codes::{ResticPathProblem, ResticStatusCode};
 use kestic_i18n::messages::ResticStatusParams;
@@ -246,11 +247,7 @@ fn ac_m5_07_7_custom_path_that_never_answers_is_refused_in_time() {
         "asked for {:?}",
         started.elapsed()
     );
-    assert_eq!(
-        kestic_core::restic::gate::ResticBinaryGate::global().readers(),
-        0,
-        "lease released"
-    );
+    assert_eq!(ResticBinaryGate::global().readers(), 0, "lease released");
 }
 
 /// AC-M5-07-8: a stand-in like the real 0.16.4 (no `version --json`) is recognised as 0.16.4

@@ -27,15 +27,15 @@ use kestic_i18n::codes::RestoreOverwrite;
 use std::path::Path;
 
 /// Shown where the call needs the ID of a snapshot.
-pub const SNAPSHOT_ID_PLACEHOLDER: &str = "<snapshot-id>";
+const SNAPSHOT_ID_PLACEHOLDER: &str = "<snapshot-id>";
 /// Shown where the call needs a folder of a snapshot.
-pub const FOLDER_PLACEHOLDER: &str = "<folder>";
+const FOLDER_PLACEHOLDER: &str = "<folder>";
 /// Shown where a restore needs its target folder.
-pub const TARGET_PLACEHOLDER: &str = "<target-folder>";
+const TARGET_PLACEHOLDER: &str = "<target-folder>";
 /// Shown where the call needs the ID of a lock.
-pub const LOCK_ID_PLACEHOLDER: &str = "<lock-id>";
+const LOCK_ID_PLACEHOLDER: &str = "<lock-id>";
 /// Shown where a search needs its pattern.
-pub const PATTERN_PLACEHOLDER: &str = "<pattern>";
+const PATTERN_PLACEHOLDER: &str = "<pattern>";
 
 /// A kind of restic call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -156,7 +156,7 @@ fn needs_backup(kind: CommandKind) -> BackupRunError {
 
 /// The specification of the call of `kind`; `None` for [`CommandKind::Version`], which names no
 /// destination.
-pub fn command_spec(
+fn command_spec(
     kind: CommandKind,
     ctx: &CommandContext<'_>,
 ) -> Result<Option<ResticCommandSpec>, BackupRunError> {
@@ -268,9 +268,9 @@ pub fn command_spec(
 }
 
 /// Shown instead of a value that could be a credential.
-pub const VALUE_PLACEHOLDER: &str = "<value>";
+const VALUE_PLACEHOLDER: &str = "<value>";
 /// Shown instead of the password of an address with a login.
-pub const PASSWORD_PLACEHOLDER: &str = "<password>";
+const PASSWORD_PLACEHOLDER: &str = "<password>";
 
 /// Environment variables that Kestic itself sets from a plain setting and whose value is no
 /// credential.

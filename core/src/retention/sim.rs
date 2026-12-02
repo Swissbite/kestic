@@ -72,7 +72,7 @@ impl RetentionRule {
     }
 
     /// The rule a reason of `restic forget` names.
-    pub fn of_reason(reason: &ForgetReason) -> Self {
+    pub(super) fn of_reason(reason: &ForgetReason) -> Self {
         match reason {
             ForgetReason::Last => Self::KeepLast,
             ForgetReason::Within(_) => Self::KeepWithin,
@@ -171,7 +171,7 @@ impl ResticDuration {
         Some(d)
     }
 
-    pub fn is_zero(&self) -> bool {
+    fn is_zero(&self) -> bool {
         *self == Self::default()
     }
 
@@ -387,7 +387,7 @@ fn bucket_value(rule: RetentionRule, time: &ZonedDateTime, nr: usize) -> i64 {
 
 /// One backup a day at the time of day of `now`, the newest at `now`, going back `days` days
 /// in the time zone of `now`.
-pub fn daily_backups(now: &ZonedDateTime, days: u32) -> Vec<ZonedDateTime> {
+pub(super) fn daily_backups(now: &ZonedDateTime, days: u32) -> Vec<ZonedDateTime> {
     (0..days)
         .filter_map(|k| now.checked_sub(Span::new().days(i64::from(k))).ok())
         .collect()

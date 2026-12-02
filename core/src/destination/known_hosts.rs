@@ -5,7 +5,10 @@
 //! `known_hosts` files say about it (`ssh-keygen -F`), which keys the server shows
 //! (`ssh-keyscan`), and Kestic's own `known_hosts` file, the only one Kestic writes.
 
-use crate::destination::sftp::{DEFAULT_PORT, KnownHostsPaths, ssh_config_args, ssh_host};
+use crate::destination::sftp;
+use crate::destination::sftp::{
+    DEFAULT_PORT, KnownHostsPathError, KnownHostsPaths, SshFailure, ssh_config_args, ssh_host,
+};
 use crate::process::bounded_command::output_with_stdin;
 use crate::sync::LockUnpoisoned;
 use std::fs;
@@ -13,14 +16,14 @@ use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 /// Key types Kestic asks a server for, in the order it prefers them.
 const SCAN_TYPES: &str = "ed25519,ecdsa,rsa";
 
 /// Longest `ssh-keyscan` waits for a server.
-pub const SCAN_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const SCAN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Longest Kestic waits for `ssh -G`, `ssh-keygen` or `ssh-keyscan` (whose own limit is
 /// [`SCAN_TIMEOUT`]).
@@ -32,16 +35,16 @@ static WRITE_LOCK: Mutex<()> = Mutex::new(());
 /// How ssh reaches a server after `~/.ssh/config`: the host name, the port and the name of its
 /// `known_hosts` entries (`HostKeyAlias`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SshTarget {
-    pub hostname: String,
-    pub port: u16,
-    pub host_key_alias: Option<String>,
+struct SshTarget {
+    hostname: String,
+    port: u16,
+    host_key_alias: Option<String>,
 }
 
 impl SshTarget {
     /// The name ssh looks up in `known_hosts`: the alias, else the host on port 22 and
     /// `[host]:port` on any other port.
-    pub fn known_hosts_name(&self) -> String {
+    fn known_hosts_name(&self) -> String {
         match &self.host_key_alias {
             Some(alias) => alias.clone(),
             None if self.port == DEFAULT_PORT => self.hostname.clone(),
@@ -53,7 +56,7 @@ impl SshTarget {
 /// A host key shown by a server that no `known_hosts` file knows yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScannedHostKey {
-    /// Name of the `known_hosts` line (see [`SshTarget::known_hosts_name`]).
+    /// Name of the `known_hosts` line (see `SshTarget::known_hosts_name`).
     pub name: String,
     pub host: String,
     pub port: u16,
@@ -91,7 +94,7 @@ pub enum HostKeyError {
     )]
     UnusableName(String),
     #[error(transparent)]
-    Paths(#[from] crate::destination::sftp::KnownHostsPathError),
+    Paths(#[from] KnownHostsPathError),
     #[error("{program} failed: {detail}")]
     Tool { program: String, detail: String },
     /// The program got no answer in time (a server that stops answering).
@@ -154,7 +157,7 @@ fn run_tool_within(
 }
 
 /// Asks ssh how it would reach `host` (`ssh -G`, which only reads the configuration).
-pub fn resolve_target(host: &str, port: u16, user: &str) -> Result<SshTarget, HostKeyError> {
+fn resolve_target(host: &str, port: u16, user: &str) -> Result<SshTarget, HostKeyError> {
     resolve_target_within(host, port, user, TOOL_TIMEOUT)
 }
 
@@ -370,7 +373,7 @@ fn scan_addresses(
     if target.hostname.parse::<std::net::IpAddr>().is_ok() {
         return vec![target.hostname.clone()];
     }
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, rx) = mpsc::channel();
     let (host, port) = (target.hostname.clone(), target.port);
     std::thread::spawn(move || tx.send(resolver(&host, port)));
     let mut addresses: Vec<String> = Vec::new();
@@ -487,7 +490,7 @@ fn fingerprint(key_type: &str, key: &str) -> Result<String, HostKeyError> {
 /// Compares the keys the server shows with the three `known_hosts` files: a file with another
 /// key of the same type (or the shown key revoked) is a changed key, whatever the other files
 /// say; else a file with a shown key makes it known.
-pub fn check_host_key(
+pub(super) fn check_host_key(
     host: &str,
     port: u16,
     user: &str,
@@ -627,12 +630,12 @@ fn line_names(line: &str) -> impl Iterator<Item = &str> {
 /// Why ssh cannot log in to the server, asked from ssh itself with Kestic's options: restic ends
 /// as soon as the SFTP session fails, often before it has passed on the line of ssh that says
 /// why. `None` when ssh names no host key or login failure.
-pub fn login_failure(
+pub(super) fn login_failure(
     host: &str,
     port: u16,
     user: &str,
     paths: &KnownHostsPaths,
-) -> Option<crate::destination::sftp::SshFailure> {
+) -> Option<SshFailure> {
     let mut args = ssh_config_args();
     args.extend([
         "-o".to_string(),
@@ -642,7 +645,7 @@ pub fn login_failure(
             paths.user.display()
         ),
     ]);
-    for option in crate::destination::sftp::strict_ssh_options() {
+    for option in sftp::strict_ssh_options() {
         args.extend(["-o".to_string(), option]);
     }
     args.extend([
@@ -661,7 +664,7 @@ pub fn login_failure(
         .map(|line| format!("subprocess ssh: {line}"))
         .collect::<Vec<_>>()
         .join("\n");
-    crate::destination::sftp::ssh_failure(&stderr)
+    sftp::ssh_failure(&stderr)
 }
 
 /// The name of the `known_hosts` lines of an SFTP destination, as ssh resolves its host; the
@@ -890,7 +893,7 @@ mod tests {
              Host literal\n  HostName 127.0.0.1\n  HostKeyAlias none\n",
         )
         .expect("write ssh_config");
-        crate::destination::sftp::set_test_ssh_config(Some(config));
+        sftp::set_test_ssh_config(Some(config));
         for host in [
             "star", "question", "negated", "list", "hashed", "spaced", "marker", "dash", "pipe",
         ] {
@@ -907,7 +910,7 @@ mod tests {
         // ssh takes the alias `none` literally; only a jump host is turned off by `none`.
         let literal = resolve_target("literal", 22, "anna").expect("alias none");
         assert_eq!(literal.known_hosts_name(), "none");
-        crate::destination::sftp::set_test_ssh_config(None);
+        sftp::set_test_ssh_config(None);
 
         // Trust writes nothing for such a name either.
         let paths = temp_paths(dir.path());
@@ -994,12 +997,12 @@ mod tests {
             format!("Match exec \"(sleep 30; : {marker}) >&2 & true\"\n  HostKeyAlias slow\n"),
         )
         .expect("write");
-        crate::destination::sftp::set_test_ssh_config(Some(config));
+        sftp::set_test_ssh_config(Some(config));
         let paths = temp_paths(dir.path());
         let started = std::time::Instant::now();
         let checked = check_host_key("nas.example", 22, "anna", &paths, Duration::from_secs(1));
         let elapsed = started.elapsed();
-        crate::destination::sftp::set_test_ssh_config(None);
+        sftp::set_test_ssh_config(None);
         assert!(
             matches!(checked, Err(HostKeyError::ConfigNoAnswer { .. })),
             "{checked:?}"
@@ -1019,12 +1022,12 @@ mod tests {
             format!("Match exec \"sleep 5; : {marker}\"\n  HostKeyAlias slow\n"),
         )
         .expect("write");
-        crate::destination::sftp::set_test_ssh_config(Some(config));
+        sftp::set_test_ssh_config(Some(config));
         let paths = temp_paths(dir.path());
         let started = std::time::Instant::now();
         let checked = check_host_key("nas.example", 22, "anna", &paths, Duration::from_secs(1));
         let elapsed = started.elapsed();
-        crate::destination::sftp::set_test_ssh_config(None);
+        sftp::set_test_ssh_config(None);
         assert!(
             matches!(checked, Err(HostKeyError::ConfigNoAnswer { .. })),
             "{checked:?}"

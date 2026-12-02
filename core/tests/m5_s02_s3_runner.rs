@@ -10,7 +10,8 @@ use kestic_core::destination::credentials::{
     BackendCredentials, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
 };
 use kestic_core::destination::{
-    DestinationError, DestinationSetupMode, setup_destination, verify_and_update_stored_password,
+    DestinationError, DestinationSetupMode, credentials, setup_destination,
+    verify_and_update_stored_password,
 };
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
@@ -21,10 +22,9 @@ use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, s3_key, strong_password};
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
-use std::fs;
 use std::net::TcpListener;
 use std::path::Path;
-use std::thread;
+use std::{fs, thread};
 use tempfile::TempDir;
 use time::macros::datetime;
 
@@ -592,9 +592,7 @@ fn m5_02_empty_backend_password_is_absent_and_never_sent() {
     .expect("REST destination");
     let creds = BackendCredentials::rest(Some(SecretValue::from_bytes(Vec::new())));
     assert!(
-        creds
-            .get(kestic_core::destination::credentials::SECRET_KIND_REST)
-            .is_none(),
+        creds.get(credentials::SECRET_KIND_REST).is_none(),
         "an empty password is no password"
     );
     let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
@@ -625,10 +623,7 @@ fn m5_02_empty_backend_password_is_absent_and_never_sent() {
     );
     assert!(
         store
-            .get_secret(
-                dest.id.as_str(),
-                kestic_core::destination::credentials::SECRET_KIND_REST
-            )
+            .get_secret(dest.id.as_str(), credentials::SECRET_KIND_REST)
             .expect("read store")
             .is_none(),
         "no REST password saved"

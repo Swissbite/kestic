@@ -30,7 +30,7 @@ use kestic_core::restore::{
 use kestic_core::scheduler::{TimezoneSpec, to_local_offset};
 use kestic_core::snapshot::ResticSnapshot;
 use kestic_core::snapshot::ls::{normalize_snapshot_path, validate_snapshot_id};
-use kestic_core::snapshot::query_list::PageRequest;
+use kestic_core::snapshot::query_list::{HeldResult, PageRequest};
 use kestic_i18n::codes::{RestoreOverwrite, RestoreTargetCode};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
@@ -223,7 +223,7 @@ pub(crate) struct HeldPreview {
 
 impl HeldPreview {
     pub(crate) fn held_bytes(&self) -> u64 {
-        kestic_core::snapshot::query_list::HeldResult::held_bytes(&self.classification)
+        HeldResult::held_bytes(&self.classification)
     }
 
     pub(crate) fn page(&mut self, page: &PageRequest) -> RestorePreviewResultDto {

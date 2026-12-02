@@ -7,6 +7,7 @@
 use super::fakes::{FakeNetworkManagerHandle, FakeUPowerHandle};
 use super::{CapturedNotification, NotificationCapture, find_kestic_binary, wait_for_file};
 use kestic_core::clock::{Clock, FakeClock, SystemClock};
+use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{DestinationSetupMode, setup_destination};
 use kestic_core::history::{BackupRuntimeState, RunHistory};
 use kestic_core::model::{
@@ -19,9 +20,9 @@ use kestic_core::restic::ResticRuntime;
 use kestic_core::scheduler::TimezoneSpec;
 use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
 use kestic_core::snapshot::query_list::QueryLimits;
-use kestic_daemon::dbus_api::BackendSecrets;
 use kestic_daemon::dbus_api::{
-    BackupSummaryDto, DaemonStateDto, DestinationSummaryDto, KESTIC_OBJECT_PATH, KesticClient,
+    BackendSecrets, BackupSummaryDto, DaemonStateDto, DestinationSummaryDto, KESTIC_OBJECT_PATH,
+    KesticClient,
 };
 use kestic_daemon::monitors::MonitorBusConfig;
 use kestic_daemon::secrets::SecretServiceStore;
@@ -694,7 +695,7 @@ pub fn seed_local_destination(
         &dest,
         DestinationSetupMode::ConnectExisting,
         &SecretValue::from_str_secret(&repo.password),
-        &kestic_core::destination::credentials::BackendCredentials::none(),
+        &BackendCredentials::none(),
         &runtime,
     )
     .expect("connect repo");

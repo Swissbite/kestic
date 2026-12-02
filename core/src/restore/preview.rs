@@ -12,7 +12,7 @@ use crate::backup::{BackupRunError, SnapshotListAccess, check_command_succeeded,
 use crate::restic::CancelHandle;
 use crate::restore::{
     RestoreCall, RestoreLine, RestorePlan, check_restore_succeeded, parse_restore_line,
-    restore_args,
+    restore_args, target,
 };
 use crate::snapshot::ls::RawLsNode;
 use crate::snapshot::query_list::{
@@ -146,7 +146,7 @@ pub struct TreeNode {
     pub inode: Option<u64>,
     /// A folder above the selected entries, not selected itself: restic creates it where it is
     /// missing; anything else than a real folder there is refused (see
-    /// [`blocked_folders_above`]).
+    /// `blocked_folders_above`).
     pub above: bool,
 }
 
@@ -179,7 +179,7 @@ impl SnapshotTree {
     /// Whether the restore of `selected` (paths relative to the restored folder, each starting
     /// with `/`; `None` for the whole folder) writes an entry at `below` or under it. restic
     /// restores a selected folder with everything in it.
-    pub fn writes_below(&self, selected: Option<&[String]>, below: &str) -> bool {
+    fn writes_below(&self, selected: Option<&[String]>, below: &str) -> bool {
         let under = |path: &str, top: &str| {
             path == top
                 || path
@@ -196,7 +196,7 @@ impl SnapshotTree {
     /// above them, and the dry run reports them. An entry the snapshot lacks matches nothing,
     /// so restic creates no folder for it and none is added. They never count as written below
     /// a repository, because only entries below a selected one do.
-    pub fn add_folders_above(&mut self, selected: Option<&[String]>) {
+    fn add_folders_above(&mut self, selected: Option<&[String]>) {
         let present: Vec<&String> = selected
             .unwrap_or_default()
             .iter()
@@ -573,7 +573,7 @@ pub(crate) struct AtTarget {
 /// there and writes into another folder, replaces a link or a file at the folder holding a
 /// selected entry, and fails at a file, a dangling link or a link loop further up; the dry run
 /// tells none of this apart.
-pub fn blocked_folders_above(tree: &SnapshotTree, target: &Path) -> Vec<String> {
+fn blocked_folders_above(tree: &SnapshotTree, target: &Path) -> Vec<String> {
     let mut blocked: Vec<String> = tree
         .nodes
         .iter()
@@ -587,7 +587,7 @@ pub fn blocked_folders_above(tree: &SnapshotTree, target: &Path) -> Vec<String> 
 }
 
 /// The folders above the selected entries of `plan` (`selection`) where the target has
-/// something else than a real folder; see [`blocked_folders_above`]. Used right before the
+/// something else than a real folder; see `blocked_folders_above`. Used right before the
 /// run, without the walked tree: the selected entries are never below one another, so every
 /// folder above one of them is a folder restic creates, not a selected one.
 pub fn blocked_above_selection(
@@ -648,7 +648,7 @@ pub fn selection_reaches_folder(
                 .strip_prefix(top)
                 .is_some_and(|rest| rest.starts_with('/'))
     };
-    crate::restore::target::repositories_below(target, folders)
+    target::repositories_below(target, folders)
         .into_iter()
         .find(|folder| {
             selected
@@ -723,7 +723,7 @@ pub fn writes_into_folders(
     folders: &[std::path::PathBuf],
 ) -> bool {
     let selected = crate::restore::selected_paths(plan, selection);
-    crate::restore::target::repositories_below(target, folders)
+    target::repositories_below(target, folders)
         .iter()
         .any(|repo| tree.writes_below(selected.as_deref(), repo))
 }
@@ -750,7 +750,7 @@ pub fn walk_folder(
 }
 
 /// The arguments of the `restic ls` that walks what the restore of `plan` writes.
-pub fn walk_args(plan: &RestorePlan, selection: &[String]) -> Vec<String> {
+pub(crate) fn walk_args(plan: &RestorePlan, selection: &[String]) -> Vec<String> {
     let mut args = vec![
         "ls".to_string(),
         "--no-lock".to_string(),
@@ -763,7 +763,7 @@ pub fn walk_args(plan: &RestorePlan, selection: &[String]) -> Vec<String> {
 
 /// The paths `restic ls` lists for the walk of `plan`: the selected entries when the plan
 /// restores only them (`--include`), otherwise its folder.
-pub fn walk_paths(plan: &RestorePlan, selection: &[String]) -> Vec<String> {
+fn walk_paths(plan: &RestorePlan, selection: &[String]) -> Vec<String> {
     if plan.includes.is_empty() || selection.is_empty() {
         vec![plan.folder.clone()]
     } else {
@@ -963,6 +963,7 @@ pub fn execute_preview(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::symlink;
 
     fn tree(paths: &[&str]) -> SnapshotTree {
         let mut tree = SnapshotTree::default();
@@ -1093,8 +1094,8 @@ mod tests {
         std::fs::create_dir_all(t.join("real/sub")).expect("real folders");
         std::fs::write(t.join("file"), "x").expect("file");
         std::fs::create_dir(t.join("other")).expect("other");
-        std::os::unix::fs::symlink(t.join("other"), t.join("link")).expect("link");
-        std::os::unix::fs::symlink(t.join("nowhere"), t.join("dangling")).expect("dangling");
+        symlink(t.join("other"), t.join("link")).expect("link");
+        symlink(t.join("nowhere"), t.join("dangling")).expect("dangling");
         let plan = RestorePlan {
             snapshot_id: "abc".to_string(),
             folder: "/s".to_string(),

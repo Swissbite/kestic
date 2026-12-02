@@ -20,7 +20,7 @@ use kestic_core::destination::repo_identity::{
     RepositoryId, RepositoryMatch, connection_changed, decide, same_server,
 };
 use kestic_core::destination::{
-    DestinationError, DestinationSetupMode, check_existing_repository, prepare_repository,
+    DestinationError, DestinationSetupMode, check_existing_repository, local, prepare_repository,
 };
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::provider::{ResticProviderError, resolve_and_check};
@@ -156,8 +156,7 @@ fn check_writable(kind: &DestinationKind) -> Result<(), EditError> {
     let DestinationKind::Local { path } = kind else {
         return Ok(());
     };
-    kestic_core::destination::local::probe_writable(path)
-        .map_err(|err| EditError::NotWritable(err.to_string()))
+    local::probe_writable(path).map_err(|err| EditError::NotWritable(err.to_string()))
 }
 
 /// Checks the edited connection: the login, the saved repository password and the repository

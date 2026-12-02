@@ -13,10 +13,10 @@ use time::OffsetDateTime;
 
 /// The years of the assumed schedule of the example (one backup a day) and the shortest span
 /// of the axis; older snapshots widen it.
-pub const EXAMPLE_YEARS: i64 = 2;
+const EXAMPLE_YEARS: i64 = 2;
 
 /// The number of lane colours: one per unit (snapshots, hour, day, week, month, year).
-pub const LANE_COLORS: usize = 6;
+const LANE_COLORS: usize = 6;
 
 /// The age (seconds) at which the axis has given half of its compression: one day.
 const AXIS_SCALE_SECS: f64 = 86_400.0;
@@ -71,8 +71,8 @@ pub struct TimelineBand {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TimelineLane {
     pub rule: RetentionRule,
-    /// Index into the theme colours of the lanes, below [`LANE_COLORS`]: the unit of the rule
-    /// ([`unit_index`]), the same for its rule by count and by period.
+    /// Index into the theme colours of the lanes, below `LANE_COLORS`: the unit of the rule
+    /// (`unit_index`), the same for its rule by count and by period.
     pub color: usize,
     /// Height of its ticks as a share of the lane: one per unit, finer units shorter.
     pub tick_height: f64,
@@ -97,7 +97,7 @@ pub struct Timeline {
 
 /// The x position (0 to 1, «now» at 1) of a snapshot `age_secs` old on an axis that reaches
 /// `span_secs` back: logarithmic, so the last days are wide and the years narrow.
-pub fn axis_position(age_secs: f64, span_secs: f64) -> f64 {
+fn axis_position(age_secs: f64, span_secs: f64) -> f64 {
     let age = age_secs.clamp(0.0, span_secs.max(0.0));
     let full = (1.0 + span_secs.max(1.0) / AXIS_SCALE_SECS).ln();
     1.0 - (1.0 + age / AXIS_SCALE_SECS).ln() / full
@@ -289,7 +289,7 @@ fn build(mut entries: Vec<Entry>, policy: &RetentionPolicy, now: &ZonedDateTime)
 
 /// The unit of `rule` from the finest to the coarsest: 0 for snapshots («last», «all within»),
 /// then hour, day, week, month and year.
-pub fn unit_index(rule: RetentionRule) -> usize {
+fn unit_index(rule: RetentionRule) -> usize {
     match rule.period() {
         None => 0,
         Some(RetentionPeriod::Hourly) => 1,

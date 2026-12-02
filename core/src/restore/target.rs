@@ -43,7 +43,7 @@ const MAX_NAME_BYTES: usize = 240;
 
 /// Removes `/`, control characters and leading dots and spaces from a folder name and cuts it
 /// to [`MAX_NAME_BYTES`].
-pub fn sanitize_folder_name(name: &str) -> String {
+fn sanitize_folder_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
         .filter(|c| *c != '/' && !c.is_control())
@@ -63,7 +63,7 @@ pub fn sanitize_folder_name(name: &str) -> String {
 }
 
 /// `parent/name`, or with « (2)», « (3)», … when a folder of that name already exists.
-pub fn unique_folder(parent: &Path, name: &str) -> PathBuf {
+fn unique_folder(parent: &Path, name: &str) -> PathBuf {
     let first = parent.join(name);
     if std::fs::symlink_metadata(&first).is_err() {
         return first;
@@ -403,7 +403,7 @@ pub fn current_uid() -> u32 {
 /// keys). A repository that holds the target is caught by [`check_target`] already.
 ///
 /// [`SnapshotTree`]: crate::restore::preview::SnapshotTree
-pub fn repositories_below(target: &Path, repositories: &[PathBuf]) -> Vec<String> {
+pub(super) fn repositories_below(target: &Path, repositories: &[PathBuf]) -> Vec<String> {
     repositories
         .iter()
         .map(|repo| resolve_path(repo))
@@ -424,7 +424,7 @@ pub fn lies_inside(target: &Path, folders: &[PathBuf]) -> bool {
 }
 
 /// Whether `path` is an absolute path without `..` segments.
-pub fn is_clean_absolute(path: &str) -> bool {
+fn is_clean_absolute(path: &str) -> bool {
     !path.is_empty()
         && !path.contains('\0')
         && Path::new(path).is_absolute()

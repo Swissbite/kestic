@@ -6,6 +6,7 @@
 //! Kestic hands to restic in `sftp.args`.
 
 use crate::model::ModelError;
+use crate::restic::install;
 use std::net::Ipv6Addr;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -14,7 +15,7 @@ use std::sync::RwLock;
 pub const DEFAULT_PORT: u16 = 22;
 
 /// Seconds ssh waits for the TCP connection (`ConnectTimeout`).
-pub const SSH_CONNECT_TIMEOUT_SECS: u64 = 10;
+const SSH_CONNECT_TIMEOUT_SECS: u64 = 10;
 
 /// Checks the fields of an SFTP destination: a host name or IP address, a port, a user name and
 /// a path. A host or user starting with `-` would reach ssh as an option.
@@ -139,7 +140,7 @@ pub fn repository_uri(host: &str, port: u16, user: &str, path: &str) -> String {
 
 /// Comparison key of the repository location: user, host in lowercase, port and path without a
 /// trailing slash.
-pub fn location_key(host: &str, port: u16, user: &str, path: &str) -> String {
+pub(crate) fn location_key(host: &str, port: u16, user: &str, path: &str) -> String {
     let path = path.trim();
     // `//` and `/./` name the same folder on the server.
     let segments: Vec<&str> = path
@@ -216,8 +217,8 @@ impl KnownHostsPaths {
         home: Option<&std::ffi::OsStr>,
         xdg_data_home: Option<&std::ffi::OsStr>,
     ) -> Result<Self, KnownHostsPathError> {
-        let data = crate::restic::install::kestic_data_dir(home, xdg_data_home)
-            .ok_or(KnownHostsPathError::NoHome)?;
+        let data =
+            install::kestic_data_dir(home, xdg_data_home).ok_or(KnownHostsPathError::NoHome)?;
         let home = home
             .map(PathBuf::from)
             .filter(|home| home.is_absolute())
@@ -264,12 +265,12 @@ pub fn set_test_ssh_config(config: Option<PathBuf>) {
 }
 
 /// The ssh configuration file set by [`set_test_ssh_config`].
-pub fn test_ssh_config() -> Option<PathBuf> {
+fn test_ssh_config() -> Option<PathBuf> {
     TEST_SSH_CONFIG.read().ok().and_then(|slot| slot.clone())
 }
 
 /// ssh options Kestic adds in front of the destination's own: the test configuration, if any.
-pub fn ssh_config_args() -> Vec<String> {
+pub(super) fn ssh_config_args() -> Vec<String> {
     match test_ssh_config() {
         Some(config) => vec![
             "-F".to_string(),
@@ -313,7 +314,7 @@ pub fn sftp_args(paths: &KnownHostsPaths) -> Result<String, KnownHostsPathError>
 /// [`restic_options_for`]). Without usable paths ssh gets `/dev/null` as its only `known_hosts`
 /// file and refuses every server, never asks and never writes; the check before each access
 /// reports the actual cause.
-pub fn restic_options() -> Vec<String> {
+pub(super) fn restic_options() -> Vec<String> {
     KnownHostsPaths::from_env()
         .and_then(|paths| restic_options_for(&paths))
         .unwrap_or_else(|_| {
@@ -340,7 +341,7 @@ fn option_args(args: &str) -> Vec<String> {
 
 /// What ssh reported on its way to the server, from restic's `subprocess ssh:` lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SshFailure {
+pub(crate) enum SshFailure {
     /// The server rejected every key (`Permission denied (publickey…)`).
     KeyRejected(String),
     /// ssh refused the server's host key because no file knows it.
@@ -353,7 +354,7 @@ pub enum SshFailure {
 
 impl SshFailure {
     /// The line of ssh.
-    pub fn line(&self) -> &str {
+    pub(crate) fn line(&self) -> &str {
         match self {
             Self::KeyRejected(line)
             | Self::HostKeyVerificationFailed(line)
@@ -363,7 +364,7 @@ impl SshFailure {
     }
 
     /// Whether the server rejected the SSH key.
-    pub fn is_key_rejected(&self) -> bool {
+    pub(super) fn is_key_rejected(&self) -> bool {
         matches!(self, Self::KeyRejected(_))
     }
 }
@@ -373,7 +374,7 @@ impl SshFailure {
 /// restic passes the server's banner on with the same prefix as ssh's own lines. ssh names its
 /// reason last, after any banner, and a server shows its banner only after ssh accepted its host
 /// key: the last line that names a failure is ssh's own.
-pub fn ssh_failure(stderr: &str) -> Option<SshFailure> {
+pub(crate) fn ssh_failure(stderr: &str) -> Option<SshFailure> {
     let lines: Vec<&str> = stderr
         .lines()
         .map(str::trim)
@@ -411,7 +412,7 @@ pub fn ssh_failure(stderr: &str) -> Option<SshFailure> {
 /// ssh's line saying that the server refused the SFTP subsystem (an sshd without
 /// `Subsystem sftp`), when it is ssh's last line in restic's error output: ssh ends right after
 /// it, so a server banner with the same words is followed by ssh's own reason.
-pub fn sftp_subsystem_refused(stderr: &str) -> Option<String> {
+pub(super) fn sftp_subsystem_refused(stderr: &str) -> Option<String> {
     stderr
         .lines()
         .map(str::trim)

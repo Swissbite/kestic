@@ -22,15 +22,16 @@ use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use url::Url;
 
 /// File name of the app-managed restic in Kestic's data folder.
-pub const BINARY_NAME: &str = "restic";
+const BINARY_NAME: &str = "restic";
 /// Prefix of the temporary file a download is written to, in the same folder.
 pub const TEMP_PREFIX: &str = ".restic-download-";
 /// restic's Linux binaries are about 30 MiB.
-pub const UNPACKED_LIMIT: u64 = 256 << 20;
+const UNPACKED_LIMIT: u64 = 256 << 20;
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What an installation needs from its caller.
@@ -107,7 +108,7 @@ pub enum RemoveError {
 }
 
 /// Deletes the app-managed restic in `data_dir` at once, unless a restic process may run it or
-/// an installation replaces it ([`ResticBinaryGate::remove_if_unused`]); restic processes that
+/// an installation replaces it (`ResticBinaryGate::remove_if_unused`); restic processes that
 /// start meanwhile wait. Returns whether there was a binary to delete.
 pub fn remove_app_managed(data_dir: &Path, gate: &ResticBinaryGate) -> Result<bool, RemoveError> {
     let binary = app_managed_binary(data_dir);
@@ -191,11 +192,7 @@ pub fn prepare_install_with_anchor(
     request: &InstallRequest<'_>,
     anchor: &TrustAnchor,
 ) -> Result<Preparation, InstallError> {
-    prepare_with(
-        request,
-        anchor,
-        &crate::restic::release::UreqTransport::new(),
-    )
+    prepare_with(request, anchor, &UreqTransport::new())
 }
 
 /// Downloads, checks and installs the latest restic release with an anchor of the test build.
@@ -553,12 +550,12 @@ pub(crate) fn unpack(archive: &[u8], out: &mut File, name: &str) -> Result<u64, 
 
 /// A fresh random name for the temporary file.
 pub(crate) fn temp_name() -> String {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
     let mut random = [0_u8; 8];
     if getrandom::fill(&mut random).is_err() {
         // Without entropy the name only has to differ within this process; creating the file
         // with O_EXCL keeps it from ever reusing an existing one.
-        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         random = (u64::from(std::process::id()) << 32 ^ n).to_le_bytes();
     }
     let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
@@ -576,7 +573,7 @@ pub(crate) fn create_exclusive(path: &Path) -> std::io::Result<File> {
 }
 
 /// Checks the version a new binary reported against the release it came from.
-pub fn check_version(found: &Version, release: &Version) -> Result<(), InstallError> {
+pub(super) fn check_version(found: &Version, release: &Version) -> Result<(), InstallError> {
     if *found < MIN_RESTIC_VERSION {
         return Err(InstallError::TooOld {
             found: found.to_string(),

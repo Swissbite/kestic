@@ -21,7 +21,7 @@ use kestic_test_support::release_mock::{
 use kestic_test_support::tools::write_executable;
 use std::ffi::OsString;
 use std::fs;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -414,7 +414,7 @@ fn ac_m5_06_7_foreign_target_and_failed_rename() {
     // a symlink at the target: replaced by a regular file, its target untouched
     let elsewhere = setup._root.path().join("system-restic");
     fs::write(&elsewhere, b"not kestic's").expect("link target");
-    std::os::unix::fs::symlink(&elsewhere, &binary).expect("symlink");
+    symlink(&elsewhere, &binary).expect("symlink");
     let prepared = prepare(&setup, &setup.anchor()).expect("prepare");
     assert!(prepared.commit().is_ok());
     let meta = fs::symlink_metadata(&binary).expect("binary");

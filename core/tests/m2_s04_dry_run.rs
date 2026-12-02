@@ -14,6 +14,7 @@ use kestic_test_support::tools::write_executable;
 use kestic_core::backup::{
     BackupRunError, SnapshotListAccess, build_backup_command_spec, list_snapshots_for_backup,
 };
+use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{
     DEFAULT_CONNECT_TIMEOUT, DestinationError, DestinationSetupMode, setup_destination,
 };
@@ -339,7 +340,7 @@ fn ac_m2_04_3_stopped_rest_server_preflight_fails_within_15s_without_spawning_re
         &dest,
         DestinationSetupMode::ConnectExisting,
         &repo_pw,
-        &kestic_core::destination::credentials::BackendCredentials::rest(Some(rest_pw)),
+        &BackendCredentials::rest(Some(rest_pw)),
         &real_runtime,
     )
     .expect("connect REST repo");

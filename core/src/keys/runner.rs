@@ -10,6 +10,7 @@
 use crate::destination::credentials::BackendCredentials;
 use crate::process::child_guard::ChildGuard;
 use crate::process::watchdog::{SharedChild, Watchdog, wait_shared};
+use crate::restic::gate::ResticBinaryGate;
 use crate::restic::{ResticCommandSpec, apply_backend_env, quote_shell};
 use std::ffi::OsString;
 use std::io::Read;
@@ -36,7 +37,7 @@ const CLEARED_PREFIX: &str = "RESTIC_FROM_";
 
 /// How restic opens the repository for one step.
 #[derive(Clone, Copy)]
-pub(crate) enum StepAccess<'a> {
+pub(super) enum StepAccess<'a> {
     /// The password stored for the destination, through `kestic secret get <id>`.
     Stored,
     /// A password file below `$XDG_RUNTIME_DIR/kestic/pw/`.
@@ -45,7 +46,7 @@ pub(crate) enum StepAccess<'a> {
 
 /// What a step produced. `exit_code` is `None` when restic ended by a signal.
 #[derive(Debug, Clone)]
-pub(crate) struct StepOutput {
+pub(super) struct StepOutput {
     pub exit_code: Option<i32>,
     pub timed_out: bool,
     pub stdout: String,
@@ -53,17 +54,17 @@ pub(crate) struct StepOutput {
 }
 
 impl StepOutput {
-    pub(crate) fn succeeded(&self) -> bool {
+    pub(super) fn succeeded(&self) -> bool {
         !self.timed_out && self.exit_code == Some(0)
     }
 
     /// restic's exit 12: no key opens the repository with this password.
-    pub(crate) fn wrong_password(&self) -> bool {
+    pub(super) fn wrong_password(&self) -> bool {
         !self.timed_out && self.exit_code == Some(12)
     }
 
     /// The last line restic wrote to stderr, for the error message.
-    pub(crate) fn last_error(&self) -> String {
+    pub(super) fn last_error(&self) -> String {
         if self.timed_out {
             return "restic did not finish within the time limit".to_owned();
         }
@@ -129,7 +130,7 @@ fn drained(reader: Option<PipeReader>, deadline: Instant) -> String {
 }
 
 /// Runs `spec` (its `subcommand_args` hold the whole subcommand) with `access`.
-pub(crate) fn run_step(
+pub(super) fn run_step(
     spec: &ResticCommandSpec,
     access: StepAccess<'_>,
     backend: &BackendCredentials,
@@ -169,7 +170,7 @@ pub(crate) fn run_step(
     apply_backend_env(&mut cmd, spec, backend).map_err(|e| std::io::Error::other(e.to_string()))?;
     // Own process group: the time limit also reaches processes the backend started below restic.
     cmd.process_group(0);
-    let _lease = crate::restic::gate::ResticBinaryGate::global().read_for(&spec.restic_binary);
+    let _lease = ResticBinaryGate::global().read_for(&spec.restic_binary);
     let mut guard = ChildGuard::spawn(&mut cmd)?;
     let (stdout, stderr, pid) = {
         let mut started = guard.lock();

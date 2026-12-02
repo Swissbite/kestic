@@ -9,6 +9,7 @@
 use super::rows::row_count;
 use crate::backend::{Lane, call_daemon_on, send_to_daemon};
 use crate::i18n::{daemon_unavailable_text, dbus_error_text, i18n, i18np, tr_text};
+use crate::qt_bridge::ffi;
 use cxx_qt::Threading;
 use cxx_qt_lib::{QModelIndex, QString};
 use kestic_core::snapshot::query_list::{DEFAULT_PAGE_LIMIT, PageFilter, QueryState};
@@ -594,7 +595,7 @@ pub(crate) fn too_large_text(total: u64) -> String {
 
 /// `n` with the digit grouping of the locale.
 pub(crate) fn format_count(n: u64) -> String {
-    crate::qt_bridge::ffi::format_count(i64::try_from(n).unwrap_or(i64::MAX))
+    ffi::format_count(i64::try_from(n).unwrap_or(i64::MAX))
 }
 
 pub(crate) fn to_i32(n: u64) -> i32 {

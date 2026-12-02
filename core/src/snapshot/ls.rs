@@ -227,17 +227,17 @@ pub(crate) struct RawLsNode {
 
 impl RawLsNode {
     /// Parses one stdout line; `None` for a line that is no JSON object of this shape.
-    pub fn parse(line: &str) -> Option<Self> {
+    pub(crate) fn parse(line: &str) -> Option<Self> {
         serde_json::from_str(line.trim()).ok()
     }
 
     /// Whether the line is a node; restic names the kind of a line in `message_type` and in
     /// `struct_type`, either one is enough.
-    pub fn is_node(&self) -> bool {
+    pub(crate) fn is_node(&self) -> bool {
         self.message_type.as_deref() == Some("node") || self.struct_type.as_deref() == Some("node")
     }
 
-    pub fn is_dir(&self) -> bool {
+    pub(crate) fn is_dir(&self) -> bool {
         self.node_type == "dir"
     }
 }

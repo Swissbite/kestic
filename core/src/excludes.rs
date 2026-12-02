@@ -82,14 +82,14 @@ impl Source {
 /// Parsed single exclude rule entry (glossary: `ExcludeRule::Negated`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "pattern", rename_all = "snake_case")]
-pub enum ExcludeRule {
+enum ExcludeRule {
     Pattern(String),
     Negated(String),
 }
 
 impl ExcludeRule {
     /// Parses a non-empty, non-comment line into an [`ExcludeRule`].
-    pub fn parse_line(line: &str) -> Option<Self> {
+    fn parse_line(line: &str) -> Option<Self> {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             return None;
@@ -233,7 +233,7 @@ impl ExcludeRules {
     }
 
     /// Parses all active [`ExcludeRule`] entries from `self.lines` (ignoring comments and blank lines).
-    pub fn parsed_rules(&self) -> Vec<ExcludeRule> {
+    fn parsed_rules(&self) -> Vec<ExcludeRule> {
         self.lines
             .iter()
             .filter_map(|line| ExcludeRule::parse_line(line))
@@ -246,7 +246,7 @@ impl ExcludeRules {
     }
 
     /// Returns `true` if any rule contributes a line to the generated `--exclude-file`.
-    pub fn has_exclude_file_entries(&self) -> bool {
+    pub(crate) fn has_exclude_file_entries(&self) -> bool {
         self.exclude_trash
             || self.folders.iter().any(|f| !f.trim().is_empty())
             || self.lines.iter().any(|l| !l.trim().is_empty())
@@ -262,14 +262,6 @@ impl ExcludeRules {
             }
         }
         self.folders = out;
-    }
-
-    /// Serializes all exclude file entries using the current process `HOME`.
-    pub fn to_exclude_file_contents(&self) -> String {
-        let home = env::var_os("HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from);
-        self.to_exclude_file_contents_with_home(home.as_deref())
     }
 
     /// Serializes all exclude file entries for `$XDG_STATE_HOME/kestic/excludes/<backup-id>.txt`

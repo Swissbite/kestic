@@ -43,12 +43,12 @@ impl SecretText {
     }
 
     /// Whether a stored secret holds exactly these bytes (no trimming).
-    pub fn matches_stored(&self, stored: &SecretValue) -> bool {
+    pub(super) fn matches_stored(&self, stored: &SecretValue) -> bool {
         self.0.as_slice() == stored.as_bytes()
     }
 
     /// A copy for the password store, which keeps its own zeroed buffer.
-    pub fn to_secret_value(&self) -> SecretValue {
+    pub(super) fn to_secret_value(&self) -> SecretValue {
         SecretValue::from_bytes(self.0.to_vec())
     }
 }

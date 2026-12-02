@@ -4,6 +4,7 @@
 use super::*;
 use crate::restic::install::{InstallRequest, prepare_with};
 use std::collections::HashMap;
+use std::os::unix::fs::symlink;
 use std::sync::Mutex;
 
 /// Transport that answers from a table and records every requested URL.
@@ -278,7 +279,7 @@ fn only_a_root_owned_gpgv_is_trusted() {
     );
     let dir = tempfile::tempdir().expect("dir");
     let link = dir.path().join("gpgv");
-    std::os::unix::fs::symlink(SYSTEM_GPGV, &link).expect("symlink");
+    symlink(SYSTEM_GPGV, &link).expect("symlink");
     assert_eq!(trusted_gpgv(&link), Some(PathBuf::from(SYSTEM_GPGV)));
     // (b) a gpgv of this user (tests never run as root) is refused
     let own = dir.path().join("own");
@@ -479,29 +480,29 @@ fn ac_m5_06_9_release_below_minimum_is_refused() {
     );
     assert_eq!(transport.requests(), vec![LATEST.to_string()]);
     assert_eq!(
-        crate::restic::install::check_version(&Version::new(0, 17, 1), &Version::new(0, 17, 1)),
+        install::check_version(&Version::new(0, 17, 1), &Version::new(0, 17, 1)),
         Err(InstallError::TooOld {
             found: "0.17.1".to_string(),
             min: "0.18.0".to_string()
         })
     );
     assert_eq!(
-        crate::restic::install::check_version(&Version::new(0, 18, 0), &Version::new(0, 19, 1)),
+        install::check_version(&Version::new(0, 18, 0), &Version::new(0, 19, 1)),
         Err(InstallError::VersionMismatch {
             expected: "0.19.1".to_string(),
             found: "0.18.0".to_string()
         })
     );
     assert_eq!(
-        crate::restic::install::check_version(&Version::new(0, 19, 1), &Version::new(0, 19, 1)),
+        install::check_version(&Version::new(0, 19, 1), &Version::new(0, 19, 1)),
         Ok(())
     );
     assert_eq!(
-        crate::restic::install::check_version(&Version::new(0, 18, 0), &Version::new(0, 18, 0)),
+        install::check_version(&Version::new(0, 18, 0), &Version::new(0, 18, 0)),
         Ok(())
     );
     assert!(matches!(
-        crate::restic::install::check_version(&Version::new(0, 17, 99), &Version::new(0, 17, 99)),
+        install::check_version(&Version::new(0, 17, 99), &Version::new(0, 17, 99)),
         Err(InstallError::TooOld { .. })
     ));
     let transport = RecordingTransport::default().ok(LATEST, &latest_json("v0.17.99"));

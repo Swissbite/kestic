@@ -6,7 +6,7 @@
 
 use super::*;
 use kestic_core::model::KeepCount;
-use kestic_core::retention::timeline::{example_timeline, preview_timeline};
+use kestic_core::retention::timeline::{Timeline, example_timeline, preview_timeline};
 use kestic_core::scheduler::TimezoneSpec;
 use time::macros::datetime;
 
@@ -14,7 +14,7 @@ fn zurich() -> TimezoneSpec {
     TimezoneSpec::Named("Europe/Zurich".to_string())
 }
 
-fn timeline_of(policy: &RetentionPolicy) -> kestic_core::retention::timeline::Timeline {
+fn timeline_of(policy: &RetentionPolicy) -> Timeline {
     example_timeline(policy, datetime!(2026-11-29 11:00:00 UTC), &zurich())
 }
 

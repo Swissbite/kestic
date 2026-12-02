@@ -34,13 +34,14 @@ use crate::secrets::SecretStore;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use time::format_description::well_known::Rfc3339;
 
 /// Time limit of `key add` and `key remove`.
 pub const KEY_CHANGE_LIMIT: Duration = Duration::from_secs(300);
 /// Time limit of a check inside a key flow (`key list`, `snapshots`).
 pub const KEY_CHECK_LIMIT: Duration = Duration::from_secs(120);
 /// How long a step stopped at its limit gets before SIGKILL.
-pub const KEY_KILL_GRACE: Duration = Duration::from_secs(5);
+const KEY_KILL_GRACE: Duration = Duration::from_secs(5);
 
 /// Time limits of the steps of a key flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -377,7 +378,7 @@ impl<'a> KeyFlow<'a> {
                 .deps
                 .clock
                 .now_utc()
-                .format(&time::format_description::well_known::Rfc3339)
+                .format(&Rfc3339)
                 .unwrap_or_default(),
             pid: std::process::id(),
         }
