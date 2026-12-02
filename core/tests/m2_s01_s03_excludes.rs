@@ -1072,3 +1072,197 @@ fn differential_evaluate_exclude_path_matches_restic_dry_run() {
         }
     }
 }
+
+/// Issue #379: a folder rule becomes an exclude-file line that matches exactly that folder,
+/// whatever characters its name contains: (a) `\ [ ] * ?` are masked with `\`, (b) `$` becomes
+/// `[$]`, (c) spaces and umlauts stay as they are, (d) the `$HOME` prefix Kestic writes stays a
+/// variable, (e) expert lines stay patterns, unchanged, and (f) a line break in a name cannot
+/// end the line.
+#[test]
+fn issue_379_folder_rule_lines_take_the_name_literally() {
+    let home = Path::new("/home/u");
+    let line = |folder: &str| {
+        let rules = ExcludeRules {
+            folders: vec![folder.to_string()],
+            ..ExcludeRules::default()
+        };
+        rules.to_exclude_file_contents_with_home(Some(home))
+    };
+    let masked = [
+        ("/home/u/Fotos [2020]", "$HOME/Fotos \\[2020\\]\n"),
+        ("/home/u/a*b?", "$HOME/a\\*b\\?\n"),
+        ("/home/u/back\\slash", "$HOME/back\\\\slash\n"),
+        ("/data/x]y", "/data/x\\]y\n"),
+    ];
+    for (folder, expected) in masked {
+        assert_eq!(line(folder), expected, "(a) {folder}");
+    }
+    let dollar = [
+        ("/home/u/Kosten $X", "$HOME/Kosten [$]X\n"),
+        ("/data/$HOME/z", "/data/[$]HOME/z\n"),
+        ("/data/end$", "/data/end[$]\n"),
+    ];
+    for (folder, expected) in dollar {
+        assert_eq!(line(folder), expected, "(b) {folder}");
+    }
+    assert_eq!(
+        line("/home/u/Grüne Ordner"),
+        "$HOME/Grüne Ordner\n",
+        "(c) spaces and umlauts"
+    );
+    assert_eq!(line("/home/u"), "$HOME\n", "(d) the home folder itself");
+    assert_eq!(
+        line("/home/u/Kosten $X"),
+        "$HOME/Kosten [$]X\n",
+        "(d) only the prefix stays a variable"
+    );
+    let expert = ExcludeRules::from_text("$HOME/.cache\n**/*.[ot]mp\n!keep\\?");
+    assert_eq!(
+        expert.to_exclude_file_contents_with_home(Some(home)),
+        "$HOME/.cache\n**/*.[ot]mp\n!keep\\?\n",
+        "(e) expert lines unchanged"
+    );
+    assert_eq!(
+        kestic_core::model::literal_exclude_pattern("/data/a\nb\rc.txt"),
+        "/data/a?b?c.txt",
+        "(f) line breaks"
+    );
+}
+
+/// Issue #379: the negation lint reads a folder rule the way restic does: (a) a negation written
+/// with the masked name is found under the folder, and (b) the suggested fix is masked as well.
+#[test]
+fn issue_379_lint_reads_folder_rules_literally() {
+    let rules = ExcludeRules {
+        folders: vec!["/data/Fotos [2020]".to_string()],
+        lines: vec!["!/data/Fotos \\[2020\\]/keep".to_string()],
+        ..ExcludeRules::default()
+    };
+    let warnings = lint_exclude_rules(&rules);
+    assert_eq!(warnings.len(), 1, "(a) the negation is found");
+    assert_eq!(
+        warnings[0].suggested_fix, "/data/Fotos \\[2020\\]/*",
+        "(b) masked fix"
+    );
+}
+
+/// Issue #379: the path test treats a folder rule literally, as restic does with the written
+/// line: (a) the folder `Fotos [2020]` is excluded, (b) `Fotos 2`, which the unmasked brackets
+/// would match, is backed up, (c) a folder with `$` in its name is excluded, and (d) an expert
+/// line with `\` matches its character literally.
+#[test]
+fn issue_379_path_test_takes_folder_names_literally() {
+    let root = Path::new("/src");
+    let rules = ExcludeRules {
+        folders: vec![
+            "/src/Fotos [2020]".to_string(),
+            "/src/Kosten $X".to_string(),
+        ],
+        lines: vec!["/src/a\\*b".to_string()],
+        ..ExcludeRules::default()
+    };
+    let included = |p: &str| evaluate_exclude_path(&rules, root, None, p).included;
+    assert!(!included("/src/Fotos [2020]/a.jpg"), "(a) Fotos [2020]");
+    assert!(included("/src/Fotos 2/a.jpg"), "(b) Fotos 2");
+    assert!(!included("/src/Kosten $X/b.pdf"), "(c) Kosten $X");
+    assert!(!included("/src/a*b"), "(d) a*b excluded");
+    assert!(included("/src/aXb"), "(d) aXb backed up");
+}
+
+/// Issue #379, with restic 0.18.0 and the current version: folder rules with `[ ] * ? \ $`,
+/// spaces and umlauts in the name exclude exactly those folders, (a) as absolute paths and
+/// (b) below `$HOME`; (c) folders that the unmasked brackets or wildcards would match are backed
+/// up, and (d) a file excluded through «exclude this item» with such a name is not in the
+/// snapshot.
+#[test]
+fn issue_379_backup_excludes_folders_with_pattern_characters() {
+    let names = [
+        "Fotos [2020]",
+        "Kosten $X",
+        "a*b?",
+        "back\\slash",
+        "x]y",
+        "Grüne Ordner",
+    ];
+    for (label, restic_bin) in common::restic_test_binaries() {
+        for below_home in [false, true] {
+            let case = if below_home { "(b)" } else { "(a)" };
+            let env = ResticTestEnv::new(&restic_bin);
+            let src = env.root().join("src");
+            for name in names {
+                write_file(&src, &format!("{name}/inside.txt"), b"skip");
+            }
+            write_file(&src, "Fotos 2/keep.txt", b"keep");
+            write_file(&src, "aXbY/keep.txt", b"keep");
+            write_file(&src, "Beleg [1] $X.txt", b"skip");
+            write_file(&src, "plain.txt", b"keep");
+
+            let home = below_home.then_some(src.as_path());
+            let mut excludes = ExcludeRules {
+                folders: names
+                    .iter()
+                    .map(|n| src.join(n).to_string_lossy().into_owned())
+                    .collect(),
+                lines: vec![kestic_core::model::literal_exclude_pattern(
+                    &src.join("Beleg [1] $X.txt").to_string_lossy(),
+                )],
+                ..ExcludeRules::default()
+            };
+            excludes.normalize_folders(home);
+            assert_eq!(
+                excludes.folders.iter().all(|f| f.starts_with("$HOME/")),
+                below_home,
+                "{label} {case}: folder rules below $HOME"
+            );
+            let mut backup =
+                Backup::new("Names", Source::folder(&src), env.dest.id.clone()).expect("backup");
+            backup.excludes = excludes;
+
+            let src_str = src.to_string_lossy().into_owned();
+            let extra_env: &[(&str, &str)] = if below_home {
+                &[("HOME", src_str.as_str())]
+            } else {
+                &[]
+            };
+            let res = execute_backup_with_inspector(
+                &backup,
+                &env.dest,
+                &env.runtime(),
+                &BackupExecutionContext {
+                    state_dir: &env.state_dir,
+                    home_dir: home,
+                    inspector: &SystemMountInspector,
+                    cancel: None,
+                    extra_env,
+                },
+                |_| {},
+            )
+            .unwrap_or_else(|e| panic!("{label} {case}: execute_backup failed: {e}"));
+            assert_eq!(res.exit_code, 0, "{label} {case}");
+
+            let paths = env.snapshot_relative_paths(&backup, &src, label);
+            for name in names {
+                assert!(
+                    !paths.iter().any(|p| p.starts_with(name)),
+                    "{label} {case}: {name} is excluded: {paths:?}"
+                );
+            }
+            assert!(
+                paths.iter().any(|p| p == "Fotos 2/keep.txt"),
+                "{label} {case} (c): Fotos 2 is backed up: {paths:?}"
+            );
+            assert!(
+                paths.iter().any(|p| p == "aXbY/keep.txt"),
+                "{label} {case} (c): aXbY is backed up: {paths:?}"
+            );
+            assert!(
+                paths.iter().any(|p| p == "plain.txt"),
+                "{label} {case}: plain.txt is backed up: {paths:?}"
+            );
+            assert!(
+                !paths.iter().any(|p| p == "Beleg [1] $X.txt"),
+                "{label} {case} (d): the excluded file is not in the snapshot: {paths:?}"
+            );
+        }
+    }
+}
