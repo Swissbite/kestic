@@ -190,6 +190,21 @@ mod tests {
         assert_eq!(used.len(), 32, "every character appears");
     }
 
+    /// AC-M6-38-1: the passphrase of the kit generator always passes the check of entered
+    /// passwords, so the GUI never blocks a passphrase Kestic made itself.
+    #[test]
+    fn ac_m6_38_1_generated_passphrases_pass_the_password_check() {
+        for i in 0..1000 {
+            let p = generate_passphrase().expect("passphrase");
+            let s = std::str::from_utf8(p.expose()).expect("ASCII");
+            assert_eq!(
+                crate::password::check_password(s),
+                Ok(()),
+                "AC-M6-38-1: passphrase {i} passes the check"
+            );
+        }
+    }
+
     /// A password with an edge blank, a control character, too many bytes or none at all never
     /// reaches restic.
     #[test]
