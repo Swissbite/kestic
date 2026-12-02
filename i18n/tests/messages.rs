@@ -638,6 +638,12 @@ fn every_service_error_code_maps_to_its_msgid() {
         ),
         (S::NotWritable, Some("The folder is not writable.")),
         (
+            S::InvalidPassword,
+            Some(
+                "The password must not start or end with a space or contain control characters (line break, tab).",
+            ),
+        ),
+        (
             S::Internal,
             Some("Internal error in the background service."),
         ),

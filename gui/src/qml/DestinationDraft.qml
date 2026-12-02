@@ -99,7 +99,10 @@ QtObject {
     readonly property bool detailsValid: nameValid && locationValid && keysValid
     // The connection test passed and its warning, if any, is confirmed.
     readonly property bool connectionAccepted: connectionVerified && (testNote === "" || testNoteConfirmed)
-    readonly property bool passwordsMatch: repoPassword.length > 0 && (setupMode === "connect" || repoPassword === repoPasswordConfirm)
+    // Why `core` refuses the typed repository password, else empty.
+    readonly property string repoPasswordProblem: appBackend.passwordProblem(repoPassword)
+    readonly property bool repoPasswordAccepted: repoPasswordProblem === ""
+    readonly property bool passwordsMatch: repoPassword.length > 0 && repoPasswordAccepted && (setupMode === "connect" || repoPassword === repoPasswordConfirm)
     readonly property bool hasAnyInput: name.trim().length > 0 || location.trim().length > 0 || repoPassword.length > 0
         || endpoint.trim().length > 0 || bucket.trim().length > 0 || accessKeyId.length > 0 || secretAccessKey.length > 0
         || envModel.count > 0 || host.trim().length > 0 || sftpPath.trim().length > 0

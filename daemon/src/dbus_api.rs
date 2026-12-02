@@ -81,6 +81,7 @@ pub enum KesticDbusError {
     RestoreRunning(String),
     Conflict(String),
     NotWritable(String),
+    InvalidPassword(String),
     Internal(String),
 }
 
@@ -107,6 +108,7 @@ impl KesticDbusError {
             Self::RestoreRunning(_) => ServiceErrorCode::RestoreRunning,
             Self::Conflict(_) => ServiceErrorCode::Conflict,
             Self::NotWritable(_) => ServiceErrorCode::NotWritable,
+            Self::InvalidPassword(_) => ServiceErrorCode::InvalidPassword,
             Self::Internal(_) => ServiceErrorCode::Internal,
         }
     }

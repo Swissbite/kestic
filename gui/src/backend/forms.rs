@@ -6,7 +6,7 @@
 
 use super::qobject;
 use crate::dto_builders::json_or;
-use crate::i18n::i18n;
+use crate::i18n::{i18n, tr};
 use crate::retention_timeline_view::{
     PreviewSnapshotInput, TimelineSource, preview_result_of, timeline_view,
 };
@@ -16,10 +16,12 @@ use kestic_core::exclude_form::{ExcludeForm, apply_lint_fix};
 use kestic_core::maintenance::PrunePreviewSummary;
 use kestic_core::maintenance_form::MaintenanceForm;
 use kestic_core::model::{ExcludeRules, MaintenanceSchedule, RetentionPolicy, Schedule};
+use kestic_core::password::is_acceptable_password;
 use kestic_core::retention_form::RetentionForm;
 use kestic_core::retention_timeline::{example_timeline, preview_timeline};
 use kestic_core::schedule_form::ScheduleForm;
 use kestic_core::scheduler::TimezoneSpec;
+use kestic_i18n::codes::ServiceErrorCode;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -49,6 +51,16 @@ fn threshold(value: i32) -> u32 {
 }
 
 impl qobject::KesticApp {
+    /// Why `core` refuses an entered password (whitespace at its edges or a control character),
+    /// in the GUI language; empty when it is accepted.
+    pub fn password_problem(&self, password: &QString) -> QString {
+        if is_acceptable_password(&password.to_string()) {
+            QString::default()
+        } else {
+            QString::from(&tr(&ServiceErrorCode::InvalidPassword.message()))
+        }
+    }
+
     pub fn retention_form_json(&self, policy_json: &QString) -> QString {
         to_qml(&RetentionForm::from_policy(&saved_policy(policy_json)))
     }

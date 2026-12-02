@@ -740,6 +740,9 @@ impl ServiceErrorCode {
             }
             Self::Conflict => i18n_noop("Changed elsewhere in the meantime; nothing was saved."),
             Self::NotWritable => i18n_noop("The folder is not writable."),
+            Self::InvalidPassword => i18n_noop(
+                "The password must not start or end with a space or contain control characters (line break, tab).",
+            ),
             Self::Internal => i18n_noop("Internal error in the background service."),
             Self::DaemonUnreachable => i18n_noop("Background service unavailable."),
         };

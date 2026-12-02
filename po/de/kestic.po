@@ -4497,6 +4497,13 @@ msgstr "Inzwischen an anderer Stelle geändert; nichts wurde gespeichert."
 msgid "The folder is not writable."
 msgstr "Der Ordner ist nicht beschreibbar."
 
+msgid ""
+"The password must not start or end with a space or contain control characters "
+"(line break, tab)."
+msgstr ""
+"Das Passwort darf nicht mit einem Leerzeichen beginnen oder enden und keine "
+"Steuerzeichen (Zeilenumbruch, Tabulator) enthalten."
+
 msgid "%1: restoring"
 msgstr "%1: stellt wieder her"
 
