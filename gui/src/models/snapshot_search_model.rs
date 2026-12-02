@@ -73,8 +73,8 @@ fn subtitle(hit: &FindHitDto, snapshot: &str) -> String {
 fn icon_name(hit: &FindHitDto) -> &'static str {
     match hit.entry_type.as_str() {
         "dir" => "folder-symbolic",
-        "symlink" => "inode-symlink-symbolic",
-        _ => "text-x-generic-symbolic",
+        "symlink" => "link-symbolic",
+        _ => "emblem-documents-symbolic",
     }
 }
 

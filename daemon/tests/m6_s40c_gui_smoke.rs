@@ -13,6 +13,7 @@ use common::m3::{M3Rig, StdFakes, backup_summary, latest_variant, wait_for_state
 use common::run_isolated_test;
 use kestic_core::model::{Backup, RunConditions, RunStatus};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -139,6 +140,52 @@ fn ac_m6_40_6_emblem_and_margins() {
                     smoke(root, "m6-forms-emblem-margins", layout, lang, &[]);
                 }
             }
+            r.rig.daemon.stop();
+        },
+    );
+}
+
+/// Every icon name literal ending in `-symbolic` in the QML and in the GUI's Rust sources.
+fn symbolic_icon_names() -> BTreeSet<String> {
+    let root = kestic_test_support::workspace::workspace_root().join("gui/src");
+    let mut names = BTreeSet::new();
+    for dir in [root.join("qml"), root.join("models"), root.clone()] {
+        for entry in fs::read_dir(&dir).expect("read the GUI sources") {
+            let path = entry.expect("entry").path();
+            if !path.extension().is_some_and(|x| x == "qml" || x == "rs") {
+                continue;
+            }
+            let text = fs::read_to_string(&path).expect("read a GUI source");
+            for literal in text.split('"').skip(1).step_by(2) {
+                let is_name = literal
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+                if is_name && literal.ends_with("-symbolic") {
+                    names.insert(literal.to_string());
+                }
+            }
+        }
+    }
+    names
+}
+
+/// AC-M6-40-6 (a): every `-symbolic` icon name of the GUI exists in the icon theme the GUI runs
+/// with, so no action or decoration icon is drawn empty.
+#[test]
+fn ac_m6_40_6_a_symbolic_icons_exist() {
+    run_isolated_test(
+        "ac_m6_40_6_a_symbolic_icons_exist",
+        "KESTIC_M6_40_6_A_INNER",
+        |root| {
+            let r = start(root);
+            let names: Vec<String> = symbolic_icon_names().into_iter().collect();
+            smoke(
+                root,
+                "m6-forms-icon-names",
+                "wide",
+                "en",
+                &[("KESTIC_SMOKE_ICON_NAMES", names.join(",").as_str())],
+            );
             r.rig.daemon.stop();
         },
     );

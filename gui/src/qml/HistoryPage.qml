@@ -157,7 +157,11 @@ Kirigami.ScrollablePage {
             objectName: "historyResetFilterAction"
             icon.name: "edit-clear-all-symbolic"
             text: i18n("Reset Filter")
-            onTriggered: page.resetFilter()
+            // The button goes away with the placeholder, so the focus moves to the search field.
+            onTriggered: {
+                page.resetFilter();
+                historySearchField.forceActiveFocus(Qt.TabFocusReason);
+            }
         }
 
         section.property: "dayGroup"

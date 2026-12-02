@@ -421,7 +421,7 @@ Kirigami.ScrollablePage {
             id: editConditionsRow
             objectName: "editConditionsRow"
             effect: i18n("Edit run conditions")
-            iconSource: "preferences-system-power-symbolic"
+            iconSource: "configure-symbolic"
             labelText: currentData
                 ? i18n("Run conditions: %1", currentData.conditionsSummary)
                 : Texts.label("run_conditions")

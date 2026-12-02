@@ -370,9 +370,9 @@ fn asks_for_secret(own: &[String]) -> bool {
         let named = t.starts_with("Kirigami.FormData.label:") || t.starts_with("Accessible.name:");
         let lower = t.to_lowercase();
         named
-            && (lower.contains("password")
-                || lower.contains("secret key")
-                || lower.contains("repository_password"))
+            && ["password", "secret", "passphrase", "token"]
+                .iter()
+                .any(|word| lower.contains(word))
     })
 }
 

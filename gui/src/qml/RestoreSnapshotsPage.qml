@@ -24,6 +24,15 @@ Kirigami.ScrollablePage {
     required property string backupId
     // The backup's current state; «Back Up Now» needs it to know whether a run can start.
     property var backupData: rootWindow.findBackupData(backupId)
+
+    // Why «Back Up Now» is not offered: Kirigami hides the button of a disabled placeholder action,
+    // so the placeholder says the reason instead.
+    function backUpNowReason() {
+        if (backupData === null) return "";
+        if (backupData.isRunning) return backupData.statusText;
+        if (!backupData.available) return backupData.availabilityReason;
+        return appBackend.blocking_kind !== "" ? appBackend.blocking_message : "";
+    }
     property string backupName: ""
     // The further group listed instead of a backup; empty for a backup.
     property string group: ""
@@ -278,6 +287,7 @@ Kirigami.ScrollablePage {
             text: page.group === "unassigned" ? i18n("No unassigned snapshots")
                 : page.group === "orphaned" ? i18n("No orphaned backups")
                 : Texts.label("no_snapshots_yet")
+            explanation: page.group === "" ? page.backUpNowReason() : ""
             // Only a backup of this computer can be started; a further group cannot.
             helpfulAction: page.group === "" ? restoreBackUpNowAction : null
         }
@@ -497,7 +507,7 @@ Kirigami.ScrollablePage {
         }
         Controls.MenuItem {
             objectName: "compareWithPreviousMenuItem"
-            icon.name: "kdiff3-symbolic"
+            icon.name: "vcs-diff-symbolic"
             text: i18n("Compare with Previous")
             enabled: snapshotMenu.previousSnapshotId !== ""
             onTriggered: page.compareRequested(snapshotMenu.destinationId,

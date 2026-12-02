@@ -20,6 +20,15 @@ Kirigami.ScrollablePage {
     // The backup's current state; «Back Up Now» needs it to know whether a run can start.
     property var backupData: rootWindow.findBackupData(backupId)
 
+    // Why «Back Up Now» is not offered: Kirigami hides the button of a disabled placeholder action,
+    // so the placeholder says the reason instead.
+    function backUpNowReason() {
+        if (backupData === null) return "";
+        if (backupData.isRunning) return backupData.statusText;
+        if (!backupData.available) return backupData.availabilityReason;
+        return appBackend.blocking_kind !== "" ? appBackend.blocking_message : "";
+    }
+
     Component.onCompleted: {
         appBackend.loadBackupSnapshots(backupId);
         snapshotsModel.sync();
@@ -94,6 +103,7 @@ Kirigami.ScrollablePage {
             visible: !appBackend.snapshots_loading && snapshotsListView.count === 0 && appBackend.snapshots_error === ""
             icon.name: "view-history"
             text: Texts.label("no_snapshots_yet")
+            explanation: page.backUpNowReason()
             helpfulAction: Kirigami.Action {
                 objectName: "snapshotsEmptyBackUpNowAction"
                 icon.name: "media-playback-start-symbolic"

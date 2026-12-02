@@ -11,8 +11,11 @@
 #include "src/smoke_m6_a11y.h"
 #include <cmath>
 #include <QAbstractItemModel>
+#include <QColor>
+#include <QImage>
 #include <QMetaObject>
 #include <QPointF>
+#include <QRect>
 #include <QQmlContext>
 #include <QQmlExpression>
 #include <QQuickItem>
@@ -164,6 +167,9 @@ int empty_snapshots_checks(QQuickWindow* w, const QString&, const QString& out_p
           "(c) «Back Up Now» started no run, or stays enabled while the run is active");
     settle(w);
     CHECK(15158, placeholder_button(placeholder) == nullptr, "(c) the snapshot list offers «Back Up Now» during the run");
+    CHECK(15170, !placeholder->property("explanation").toString().isEmpty(),
+          "(c) the snapshot list does not say why «Back Up Now» is missing during the run");
+    CHECK_RC(shot(w, other_shot(out_path, "empty-snapshots", "empty-snapshots-running"), 15172));
     QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, backup));
     restore_placeholder = wait_for_placeholder(w, "restoreSnapshotsEmpty");
     CHECK(15159, restore_placeholder != nullptr, "(c) the restore area's empty snapshot list did not open again");
@@ -173,6 +179,8 @@ int empty_snapshots_checks(QQuickWindow* w, const QString&, const QString& out_p
           "(c) «Back Up Now» of the restore area stays enabled while the run is active");
     CHECK(15169, placeholder_button(restore_placeholder) == nullptr,
           "(c) the restore area offers «Back Up Now» during the run");
+    CHECK(15171, !restore_placeholder->property("explanation").toString().isEmpty(),
+          "(c) the restore area does not say why «Back Up Now» is missing during the run");
     return 0;
 }
 
@@ -215,6 +223,7 @@ int empty_filter_checks(QQuickWindow* w, const QString& lang, const QString& out
     CHECK(15164, combo->property("currentIndex").toInt() == 0, "(b) «Reset Filter» left the backup filter");
     CHECK_EQ(15165, page->property("selectedBackupId").toString(), QString(), "(b) «Reset Filter» left the selected backup");
     CHECK(15166, !chip->property("checked").toBool(), "(b) «Reset Filter» left «Issues» checked");
+    CHECK(15173, search->hasActiveFocus(), "(b) after «Reset Filter» the focus is not in the search field");
     CHECK(15129, list->property("count").toInt() > 0, "(b) after «Reset Filter» «History» lists no run");
     return 0;
 }
@@ -289,6 +298,46 @@ int margin_checks(QQuickWindow* w, const QString& out_path) {
     return shot(w, out_path, 15147);
 }
 
+// AC-M6-40-6 (a): every `-symbolic` name in `KESTIC_SMOKE_ICON_NAMES` (comma-separated) draws
+// something as a `Kirigami.Icon`; a name the icon theme lacks leaves its square empty (`valid` stays
+// true then, so the check looks at the pixels).
+int icon_names_checks(QQuickWindow* w, const QString& out_path) {
+    const QStringList names = qEnvironmentVariable("KESTIC_SMOKE_ICON_NAMES").split(QLatin1Char(','), Qt::SkipEmptyParts);
+    CHECK(15180, names.size() >= 50, qPrintable(QStringLiteral("only %1 icon names to look up").arg(names.size())));
+    QObject* sheet = eval(w->contentItem(),
+        QStringLiteral("Qt.createQmlObject('import QtQuick; Rectangle { z: 1000; color: \"white\"; anchors.fill: parent }', this)"))
+        .value<QObject*>();
+    CHECK(15183, sheet != nullptr, "the sheet for the icons could not be created");
+    QList<QQuickItem*> icons;
+    for (const QString& name : names) {
+        const int i = static_cast<int>(icons.size());
+        icons << eval(sheet, QStringLiteral("Qt.createQmlObject('import org.kde.kirigami as K; K.Icon { x: %2; y: %3; width: 16;"
+                                            " height: 16; source: \"%1\" }', this)")
+                                 .arg(name).arg(10 + (i % 20) * 24).arg(100 + (i / 20) * 24))
+                     .value<QQuickItem*>();
+    }
+    settle(w);
+    const QImage image = w->grabWindow();
+    QStringList empty;
+    for (int i = 0; i < names.size(); ++i) {
+        bool drawn = false;
+        if (icons[i] != nullptr) {
+            const QRect square = scene_rect(icons[i]).toRect().intersected(image.rect());
+            for (int y = square.top(); y <= square.bottom() && !drawn; ++y) {
+                for (int x = square.left(); x <= square.right() && !drawn; ++x) {
+                    drawn = image.pixelColor(x, y) != QColor(Qt::white);
+                }
+            }
+        }
+        if (!drawn) {
+            empty << names[i];
+        }
+    }
+    CHECK(15181, empty.isEmpty(),
+          qPrintable(QStringLiteral("(a) the icon theme draws nothing for: %1").arg(empty.join(QStringLiteral(", ")))));
+    return shot(w, out_path, 15182);
+}
+
 } // namespace
 
 int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path) {
@@ -300,6 +349,9 @@ int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& la
     }
     if (scene == QLatin1String("m6-forms-empty-filter")) {
         return empty_filter_checks(w, lang, out_path);
+    }
+    if (scene == QLatin1String("m6-forms-icon-names")) {
+        return icon_names_checks(w, out_path);
     }
     if (scene == QLatin1String("m6-forms-emblem-margins")) {
         CHECK_RC(emblem_checks(w, out_path));
