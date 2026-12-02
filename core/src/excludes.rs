@@ -184,6 +184,38 @@ pub fn normalize_folder_rule(raw: &str, home_dir: Option<&Path>) -> String {
     norm.to_string_lossy().into_owned()
 }
 
+/// A restic exclude pattern that matches exactly `path`: `\` masks `\ [ ] * ?` for restic's
+/// pattern matcher, and `$` becomes `[$]`: restic expands variables in an exclude file but
+/// leaves a `$` before `]` alone, and the class then matches a literal `$`. A line break would
+/// end the line, so it becomes `?`, which matches it.
+pub fn literal_exclude_pattern(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for c in path.chars() {
+        match c {
+            '\\' | '[' | ']' | '*' | '?' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '$' => out.push_str("[$]"),
+            '\n' | '\r' => out.push('?'),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// The exclude-file line of a normalized folder rule: the folder taken literally, with the
+/// `$HOME` prefix Kestic writes itself left a variable.
+fn folder_rule_line(norm: &str) -> String {
+    if norm == "$HOME" {
+        return norm.to_string();
+    }
+    match norm.strip_prefix("$HOME/") {
+        Some(rest) => format!("$HOME/{}", literal_exclude_pattern(rest)),
+        None => literal_exclude_pattern(norm),
+    }
+}
+
 impl ExcludeRules {
     /// Creates [`ExcludeRules`] from multi-line expert syntax text input.
     pub fn from_text(text: &str) -> Self {
@@ -247,7 +279,7 @@ impl ExcludeRules {
         for folder in &self.folders {
             let norm = normalize_folder_rule(folder, home_dir);
             if !norm.is_empty() {
-                out.push_str(&norm);
+                out.push_str(&folder_rule_line(&norm));
                 out.push('\n');
             }
         }
@@ -362,8 +394,9 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
     for folder in &rules.folders {
         let trimmed = folder.trim();
         if !trimmed.is_empty() {
-            let clean = strip_trailing_slash(trimmed);
-            active_exclusions.push((trimmed.to_string(), Some(format!("{clean}/*"))));
+            let line = folder_rule_line(strip_trailing_slash(trimmed));
+            let fix = format!("{line}/*");
+            active_exclusions.push((line, Some(fix)));
         }
     }
 
@@ -457,6 +490,9 @@ fn glob_segment_rec(p: &[char], t: &[char]) -> bool {
             false
         }
         '?' => !t.is_empty() && glob_segment_rec(&p[1..], &t[1..]),
+        // As in restic, `\` takes the next character literally; a lone `\` at the end matches
+        // nothing.
+        '\\' => p.len() > 1 && !t.is_empty() && t[0] == p[1] && glob_segment_rec(&p[2..], &t[1..]),
         '[' => {
             if t.is_empty() {
                 return false;
@@ -590,7 +626,7 @@ impl<'a> ExcludeEvalState<'a> {
             if norm_folder.is_empty() {
                 continue;
             }
-            let expanded = expand_home_var(&norm_folder, self.home_dir);
+            let expanded = expand_home_var(&folder_rule_line(&norm_folder), self.home_dir);
             let comps = self.select_comps(&expanded);
             if restic_pattern_matches(&expanded, comps, true, self.ignore_case) {
                 self.excluded = true;

@@ -17,7 +17,7 @@ use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, ExcludeLintWarning, ExcludePathTestResult,
     ExcludeRules, NestedSourceConflict, ResticProvider, Run, RunId, RunKind, RunStatus, Schedule,
     Source, SourceKind, check_nested_sources_for_candidate, evaluate_exclude_path,
-    lint_exclude_rules, normalize_folder_rule,
+    lint_exclude_rules, literal_exclude_pattern, normalize_folder_rule,
 };
 use kestic_core::mount::{current_home_dir, detect_source_with};
 use kestic_core::provider::resolve_and_check;
@@ -351,7 +351,8 @@ pub(crate) fn detect_source_unlocked(
 }
 
 /// The exclusion rule for `item_path`: a folder rule for a directory, an expert rule line
-/// otherwise. Looks at the item on disk, so callers run it without the core's lock.
+/// otherwise, taken literally. Looks at the item on disk, so callers run it without the core's
+/// lock.
 pub(crate) fn format_exclude_rule_for_item(
     item_path: &str,
 ) -> Result<ExcludeRulePreviewDto, KesticServiceErr> {
@@ -372,7 +373,7 @@ pub(crate) fn format_exclude_rule_for_item(
     } else {
         Ok(ExcludeRulePreviewDto {
             is_dir: false,
-            rule: trimmed.to_string(),
+            rule: literal_exclude_pattern(trimmed),
             is_expert_rule: true,
         })
     }
@@ -511,4 +512,27 @@ fn build_transparent_commands(snap: &RunDetailSnapshot) -> Vec<String> {
         .map_or_default(|s| vec![s.to_transparent_shell_command()]);
     }
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_exclude_rule_for_item;
+
+    /// Issue #379: «exclude this item» for a file with `[ ] $` in its name writes an expert rule
+    /// that matches exactly that file: (a) it is an expert rule, (b) the name is masked.
+    #[test]
+    fn issue_379_file_rule_takes_the_name_literally() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let file = dir.path().join("Beleg [1] $X.txt");
+        std::fs::write(&file, b"x").expect("write file");
+        let preview =
+            format_exclude_rule_for_item(&file.to_string_lossy()).expect("format the rule");
+        assert!(preview.is_expert_rule, "(a) expert rule");
+        assert!(!preview.is_dir, "(a) not a folder rule");
+        assert_eq!(
+            preview.rule,
+            format!("{}/Beleg \\[1\\] [$]X.txt", dir.path().display()),
+            "(b) masked name"
+        );
+    }
 }
