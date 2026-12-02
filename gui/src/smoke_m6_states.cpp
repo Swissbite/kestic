@@ -59,7 +59,7 @@ QQuickItem* shown(QQuickWindow* w, const char* name) {
 QQuickItem* placeholder_button(QQuickItem* placeholder) {
     QList<QQuickItem*> all;
     collect_visual_descendants(placeholder, all);
-    for (QQuickItem* item : all) {
+    for (QQuickItem* item : std::as_const(all)) {
         if (item->isVisible() && item->inherits("QQuickAbstractButton")
             && item->property("action").value<QObject*>() != nullptr) {
             return item;
