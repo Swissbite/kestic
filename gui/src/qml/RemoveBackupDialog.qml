@@ -27,7 +27,7 @@ Kirigami.Dialog {
         DialogAction {
             id: confirmRemoveBackupAction
             objectName: "confirmRemoveBackupAction"
-            icon.name: "list-remove"
+            icon.name: "list-remove-symbolic"
             text: Texts.label("remove")
             enabled: !dialog.busy
             onTriggered: {

@@ -437,7 +437,7 @@ ColumnLayout {
             objectName: "retentionTimelineListButton"
             Layout.alignment: Qt.AlignTop
             text: i18n("Show as List…")
-            icon.name: "view-list-details"
+            icon.name: "view-list-details-symbolic"
             visible: root.snapshots.length > 0
             Accessible.name: text
             onClicked: timelineListDialog.open()
@@ -484,7 +484,7 @@ ColumnLayout {
                     contentItem: RowLayout {
                         spacing: Kirigami.Units.smallSpacing
                         Kirigami.Icon {
-                            source: listRow.modelData.keep ? "emblem-ok-symbolic" : "edit-delete"
+                            source: listRow.modelData.keep ? "emblem-ok-symbolic" : "edit-delete-symbolic"
                             color: listRow.modelData.keep ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.negativeTextColor
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small

@@ -41,7 +41,7 @@ Kirigami.Dialog {
 
     customFooterActions: [
         DialogAction {
-            icon.name: "dialog-ok-apply"
+            icon.name: "dialog-ok-apply-symbolic"
             text: i18n("Verify and Save")
             enabled: updatePasswordField.text.length > 0 && dialog.pendingRequest === 0
             onTriggered: dialog.save(updatePasswordField.text)
@@ -59,9 +59,8 @@ Kirigami.Dialog {
             Layout.fillWidth: true
         }
 
-        Controls.TextField {
+        Kirigami.PasswordField {
             id: updatePasswordField
-            echoMode: TextInput.Password
             placeholderText: Texts.label("repository_password")
             Accessible.name: Texts.label("repository_password")
             Layout.fillWidth: true

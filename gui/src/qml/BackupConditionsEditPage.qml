@@ -156,7 +156,7 @@ EditorPage {
         Kirigami.Action {
             id: saveConditionsAction
             objectName: "saveConditionsAction"
-            icon.name: "document-save"
+            icon.name: "document-save-symbolic"
             text: Texts.label("save")
             enabled: page.dirty && !page.saving && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: page.commitSave(false)
@@ -164,7 +164,7 @@ EditorPage {
         Kirigami.Action {
             id: closeConditionsAction
             objectName: "closeConditionsAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: page.requestClose()
         }
@@ -289,7 +289,7 @@ EditorPage {
                 Controls.Button {
                     id: addNetworkButton
                     objectName: "addNetworkButton"
-                    icon.name: "list-add"
+                    icon.name: "list-add-symbolic"
                     text: i18n("Add")
                     enabled: newNetworkField.text.trim().length > 0
                     Accessible.name: i18n("Add Wi-Fi network")

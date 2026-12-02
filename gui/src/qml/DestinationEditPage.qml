@@ -105,7 +105,7 @@ EditorPage {
         Kirigami.Action {
             id: saveDestinationAction
             objectName: "saveDestinationAction"
-            icon.name: "document-save"
+            icon.name: "document-save-symbolic"
             text: Texts.label("save")
             enabled: page.canSave && !page.saving
             onTriggered: page.saveForGuard()
@@ -113,7 +113,7 @@ EditorPage {
         Kirigami.Action {
             id: closeDestinationEditAction
             objectName: "closeDestinationEditAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: page.requestClose()
         }

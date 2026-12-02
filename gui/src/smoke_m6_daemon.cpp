@@ -1111,7 +1111,7 @@ int log_copy(QQuickWindow* w, const QString& lang) {
 
 int log_rows_shown(QQuickWindow* w, QQuickItem* list, const QString& lang) {
     struct Expect { int row; int second; const char* icon; const char* en; const char* de; };
-    for (const Expect& e : { Expect { 31, 33, "dialog-error", "Error", "Fehler" }, Expect { 37, 39, "dialog-warning", "Warning", "Warnung" } }) {
+    for (const Expect& e : { Expect { 31, 33, "dialog-error-symbolic", "Error", "Fehler" }, Expect { 37, 39, "dialog-warning-symbolic", "Warning", "Warnung" } }) {
         QQuickItem* row = log_row(list, e.row);
         CHECK(12823, row != nullptr, qPrintable(QStringLiteral("row %1 not shown").arg(e.row)));
         const QString word = m3::loc(lang, e.en, e.de);

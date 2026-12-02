@@ -16,6 +16,7 @@ use crate::summary_texts::{
     format_schedule_summary, format_source_kind_label,
 };
 use crate::time_texts::daemon_now;
+use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use kestic_core::model::{DestinationKind, RetentionPreset, Run, SourceKind};
@@ -104,7 +105,7 @@ fn format_active_progress_text(active_progress: Option<&ActiveRunProgressDto>) -
 
 fn format_last_run_summary(last_run: Option<&Run>) -> String {
     let Some(run) = last_run else {
-        return i18n("No runs yet").to_string();
+        return GuiText::NoRunsYet.text();
     };
     let dur = run
         .duration_ms

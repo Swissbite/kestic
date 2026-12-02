@@ -23,7 +23,7 @@ Kirigami.PromptDialog {
     customFooterActions: [
         DialogAction {
             objectName: "unsavedSaveAction"
-            icon.name: "document-save"
+            icon.name: "document-save-symbolic"
             text: Texts.label("save")
             onTriggered: {
                 dialog.close();
@@ -32,7 +32,7 @@ Kirigami.PromptDialog {
         },
         DialogAction {
             objectName: "unsavedDiscardAction"
-            icon.name: "edit-delete"
+            icon.name: "edit-delete-symbolic"
             text: i18n("Discard")
             buttonRole: Controls.DialogButtonBox.DestructiveRole
             onTriggered: {
@@ -43,7 +43,7 @@ Kirigami.PromptDialog {
         DialogAction {
             id: unsavedCancelAction
             objectName: "unsavedCancelAction"
-            icon.name: "dialog-cancel"
+            icon.name: "dialog-cancel-symbolic"
             text: Texts.label("cancel")
             buttonRole: Controls.DialogButtonBox.RejectRole
         }

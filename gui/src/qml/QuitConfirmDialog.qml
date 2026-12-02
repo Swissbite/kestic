@@ -22,7 +22,7 @@ Kirigami.Dialog {
         DialogAction {
             id: confirmQuitAction
             objectName: "confirmQuitAction"
-            icon.name: "application-exit"
+            icon.name: "application-exit-symbolic"
             text: i18n("Quit Kestic")
             onTriggered: {
                 dialog.appBackend.confirmQuit();

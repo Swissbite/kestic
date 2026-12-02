@@ -165,7 +165,7 @@ Kirigami.ApplicationWindow {
             DialogAction {
                 id: applyResticSourceAction
                 objectName: "applyResticSourceAction"
-                icon.name: "dialog-ok-apply"
+                icon.name: "dialog-ok-apply-symbolic"
                 text: i18n("Apply")
                 enabled: !resticSourceAnswer.waiting
                     && (settingsWindow.pendingProviderKind !== "custom" || settingsWindow.pendingCustomPath.trim().length > 0)
@@ -317,7 +317,7 @@ Kirigami.ApplicationWindow {
                 actions: [
                     Kirigami.Action {
                         objectName: "removeAppManagedResticAction"
-                        icon.name: "edit-delete"
+                        icon.name: "edit-delete-symbolic"
                         text: i18n("Delete")
                         enabled: appBackend.restic_offer_enabled
                         onTriggered: {
@@ -346,7 +346,7 @@ Kirigami.ApplicationWindow {
                     Kirigami.Action {
                         objectName: "resticInstallDetailsAction"
                         visible: appBackend.restic_install_error_detail !== ""
-                        icon.name: resticInstallPanel.detailsExpanded ? "go-up" : "go-down"
+                        icon.name: resticInstallPanel.detailsExpanded ? "go-up-symbolic" : "go-down-symbolic"
                         text: resticInstallPanel.detailsExpanded ? Texts.label("hide_details") : Texts.label("details")
                         onTriggered: resticInstallPanel.detailsExpanded = !resticInstallPanel.detailsExpanded
                     }
@@ -595,7 +595,7 @@ Kirigami.ApplicationWindow {
 
                         Kirigami.Icon {
                             id: resticProblemIcon
-                            source: "dialog-error"
+                            source: "dialog-error-symbolic"
                             implicitWidth: Kirigami.Units.iconSizes.smallMedium
                             implicitHeight: Kirigami.Units.iconSizes.smallMedium
                             Layout.alignment: Qt.AlignTop
@@ -617,7 +617,7 @@ Kirigami.ApplicationWindow {
                         objectName: "resticProblemDetailsButton"
                         visible: appBackend.restic_problem_detail !== ""
                         flat: true
-                        icon.name: resticProblemPanel.detailsExpanded ? "go-up" : "go-down"
+                        icon.name: resticProblemPanel.detailsExpanded ? "go-up-symbolic" : "go-down-symbolic"
                         text: resticProblemPanel.detailsExpanded ? Texts.label("hide_details") : Texts.label("details")
                         Accessible.name: text
                         Layout.leftMargin: resticProblemIcon.width + resticProblemRow.spacing
@@ -680,7 +680,7 @@ Kirigami.ApplicationWindow {
                         objectName: "downloadResticButton"
                         visible: appBackend.restic_offer_download
                         enabled: appBackend.restic_offer_enabled
-                        icon.name: "download"
+                        icon.name: "download-symbolic"
                         text: i18n("Download restic")
                         Accessible.name: text
                         onClicked: appBackend.startResticInstall()
@@ -691,7 +691,7 @@ Kirigami.ApplicationWindow {
                         objectName: "updateResticButton"
                         visible: appBackend.restic_offer_update
                         enabled: appBackend.restic_offer_enabled
-                        icon.name: "system-software-update"
+                        icon.name: "system-software-update-symbolic"
                         text: i18n("Update Now")
                         Accessible.name: i18n("Update restic now")
                         onClicked: appBackend.startResticInstall()
@@ -741,7 +741,7 @@ Kirigami.ApplicationWindow {
 
                         Controls.Button {
                             objectName: "cancelResticInstallButton"
-                            icon.name: "process-stop"
+                            icon.name: "process-stop-symbolic"
                             text: Texts.label("cancel")
                             enabled: appBackend.restic_install_cancellable
                             Accessible.name: text

@@ -38,7 +38,7 @@ Controls.ItemDelegate {
             Layout.fillWidth: true
         }
         Kirigami.Icon {
-            source: "go-next"
+            source: "go-next-symbolic"
             Layout.preferredWidth: Kirigami.Units.iconSizes.small
             Layout.preferredHeight: Kirigami.Units.iconSizes.small
         }

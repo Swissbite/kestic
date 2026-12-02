@@ -176,7 +176,7 @@ EditorPage {
         Kirigami.Action {
             id: saveScheduleAction
             objectName: "saveScheduleAction"
-            icon.name: "document-save"
+            icon.name: "document-save-symbolic"
             text: Texts.label("save")
             enabled: page.dirty && page.valid && !page.saving && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: page.commitSave(false)
@@ -184,7 +184,7 @@ EditorPage {
         Kirigami.Action {
             id: closeScheduleAction
             objectName: "closeScheduleAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: page.requestClose()
         }
@@ -375,7 +375,7 @@ EditorPage {
 
                 Controls.Button {
                     objectName: "scheduleStartDatePickerButton"
-                    icon.name: "view-calendar"
+                    icon.name: "view-calendar-symbolic"
                     text: page.startDate !== "" ? page.startDate : i18n("Choose date…")
                     Accessible.name: i18n("Start date: %1", text)
                     Accessible.description: page.startDateInvalid ? page.validationError : i18n("Choose start date")

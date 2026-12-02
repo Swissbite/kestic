@@ -54,7 +54,7 @@ Item {
             objectName: status.namePrefix + "CancelButton"
             Layout.alignment: Qt.AlignHCenter
             text: Texts.label("cancel")
-            icon.name: "process-stop"
+            icon.name: "process-stop-symbolic"
             onClicked: status.cancelRequested()
         }
     }

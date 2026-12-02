@@ -139,7 +139,7 @@ ColumnLayout {
         customFooterActions: [
             DialogAction {
                 objectName: form.namePrefix + "TrustHostKeyAction"
-                icon.name: "security-high"
+                icon.name: "security-high-symbolic"
                 text: i18n("Trust Server")
                 onTriggered: {
                     hostKeyDialog.close();
@@ -325,7 +325,7 @@ ColumnLayout {
             text: drivePicker.loadError !== "" ? drivePicker.loadError : i18n("No removable drive is plugged in.")
             actions: [
                 Kirigami.Action {
-                    icon.name: "view-refresh"
+                    icon.name: "view-refresh-symbolic"
                     text: Texts.label("check_again")
                     onTriggered: drivePicker.reload()
                 }
@@ -339,7 +339,7 @@ ColumnLayout {
             // Starts where the background of a drive row starts, with a gap below the rows.
             Layout.leftMargin: Kirigami.Units.mediumSpacing
             Layout.topMargin: Kirigami.Units.smallSpacing
-            icon.name: "view-refresh"
+            icon.name: "view-refresh-symbolic"
             text: Texts.label("check_again")
             Accessible.name: text
             onClicked: drivePicker.reload()
@@ -597,7 +597,7 @@ ColumnLayout {
             Controls.ToolButton {
                 id: removeProbe
                 visible: false
-                icon.name: "list-remove"
+                icon.name: "list-remove-symbolic"
                 display: Controls.AbstractButton.IconOnly
             }
 
@@ -658,17 +658,27 @@ ColumnLayout {
                         onTextChanged: if (text !== envRow.name) form.draft.editEnvVar(envRow.index, "name", text)
                     }
 
-                    Controls.TextField {
+                    Kirigami.PasswordField {
                         id: envValueInput
                         objectName: form.namePrefix + "EnvValue_" + envRow.index
+                        // Shown on request; a value that is no secret is always shown.
+                        property bool revealed: false
                         text: envRow.value
-                        echoMode: envRow.secret ? TextInput.Password : TextInput.Normal
+                        showPassword: !envRow.secret || revealed
+                        rightActions: envRow.secret ? [envRevealAction] : []
                         placeholderText: form.editing && envRow.secret ? i18n("Leave empty to keep the saved value") : i18n("Value")
                         Accessible.name: i18n("Variable value")
                         Accessible.description: placeholderText
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 6
                         Layout.fillWidth: true
                         onTextChanged: if (text !== envRow.value) form.draft.editEnvVar(envRow.index, "value", text)
+
+                        Kirigami.Action {
+                            id: envRevealAction
+                            icon.name: envValueInput.revealed ? "password-show-off-symbolic" : "password-show-on-symbolic"
+                            text: envValueInput.revealed ? i18n("Hide Value") : i18n("Show Value")
+                            onTriggered: envValueInput.revealed = !envValueInput.revealed
+                        }
                     }
 
                     Controls.Switch {
@@ -681,7 +691,7 @@ ColumnLayout {
 
                     Controls.ToolButton {
                         objectName: form.namePrefix + "EnvRemove_" + envRow.index
-                        icon.name: "list-remove"
+                        icon.name: "list-remove-symbolic"
                         text: i18n("Remove Variable")
                         display: Controls.AbstractButton.IconOnly
                         Accessible.name: text
@@ -705,7 +715,7 @@ ColumnLayout {
             id: envAddButton
             objectName: form.namePrefix + "EnvAdd"
             visible: form.draft.kindIsGeneric
-            icon.name: "list-add"
+            icon.name: "list-add-symbolic"
             text: i18n("Add Variable")
             Accessible.name: text
             onClicked: form.draft.addEnvVar()
@@ -818,12 +828,11 @@ ColumnLayout {
             Layout.fillWidth: true
         }
 
-        Controls.TextField {
+        Kirigami.PasswordField {
             id: secretKeyField
             objectName: form.namePrefix + "SecretKeyField"
             visible: form.draft.kindIsS3
             Kirigami.FormData.label: form.editing ? i18n("Secret key:") : i18n("Secret key*:")
-            echoMode: TextInput.Password
             placeholderText: form.editing ? i18n("Leave empty to keep the saved key") : ""
             text: form.draft.secretAccessKey
             onTextChanged: {
@@ -870,10 +879,9 @@ ColumnLayout {
             Accessible.name: i18n("REST username")
         }
 
-        Controls.TextField {
+        Kirigami.PasswordField {
             visible: form.draft.kindIsRest
             Kirigami.FormData.label: i18n("Server password:")
-            echoMode: TextInput.Password
             placeholderText: form.editing ? i18n("Leave empty to keep the saved password") : ""
             text: form.draft.restPassword
             onTextChanged: {
@@ -883,10 +891,9 @@ ColumnLayout {
             Accessible.name: i18n("REST server password")
         }
 
-        Controls.TextField {
+        Kirigami.PasswordField {
             visible: form.editing || form.draft.setupMode === "connect"
             Kirigami.FormData.label: form.editing ? i18n("Repository password:") : i18n("Repository password*:")
-            echoMode: TextInput.Password
             placeholderText: form.editing ? i18n("Leave empty to keep the saved password") : ""
             text: form.draft.repoPassword
             onTextChanged: {
@@ -900,7 +907,7 @@ ColumnLayout {
 
         Controls.Button {
             objectName: form.namePrefix + "TestButton"
-            icon.name: "network-connect"
+            icon.name: "network-connect-symbolic"
             text: i18n("Test Connection")
             enabled: form.draft.detailsValid && !form.draft.testing && form.appBackend.blocking_kind === ""
             Accessible.name: text
@@ -932,14 +939,14 @@ ColumnLayout {
         actions: [
             Kirigami.Action {
                 objectName: form.namePrefix + "ShowHostKeyAction"
-                icon.name: "security-high"
+                icon.name: "security-high-symbolic"
                 text: i18n("Trust Server…")
                 visible: !form.draft.testFeedbackOk && form.draft.hostKey !== null
                 onTriggered: hostKeyDialog.open()
             },
             Kirigami.Action {
                 objectName: form.namePrefix + "SwitchToInitAction"
-                icon.name: "folder-new"
+                icon.name: "folder-new-symbolic"
                 text: i18n("Create New Repository")
                 visible: form.editing && !form.draft.testFeedbackOk && form.draft.setupMode === "connect"
                     && form.appBackend.connection_test_error_kind === "repository_missing"
@@ -951,7 +958,7 @@ ColumnLayout {
             },
             Kirigami.Action {
                 objectName: form.namePrefix + "CheckKeysAction"
-                icon.name: "dialog-password"
+                icon.name: "dialog-password-symbolic"
                 text: i18n("Check Keys")
                 visible: form.draft.kindIsS3 && !form.draft.testFeedbackOk
                     && form.appBackend.connection_test_error_kind === "auth_failed"
@@ -967,7 +974,7 @@ ColumnLayout {
     // no room.
     Controls.Button {
         objectName: form.namePrefix + "AddAsNewButton"
-        icon.name: "list-add"
+        icon.name: "list-add-symbolic"
         text: i18n("Add as New Destination…")
         visible: form.editing && form.draft.testFeedback !== "" && !form.draft.testFeedbackOk
             && form.appBackend.connection_test_error_kind === "other_repository"

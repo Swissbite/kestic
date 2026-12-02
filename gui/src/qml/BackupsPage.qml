@@ -91,7 +91,7 @@ Kirigami.ScrollablePage {
             Kirigami.Action {
                 id: newBackupHeaderAction
                 objectName: "newBackupHeaderAction"
-                icon.name: "list-add"
+                icon.name: "list-add-symbolic"
                 text: i18n("New Backup…")
                 enabled: appBackend.blocking_kind !== "daemon_unreachable" && appBackend.daemon_reachable
                 onTriggered: rootWindow.openNewBackupWizard()
@@ -126,7 +126,7 @@ Kirigami.ScrollablePage {
             helpfulAction: Kirigami.Action {
                 id: backupsEmptyAddAction
                 objectName: "backupsEmptyAddAction"
-                icon.name: "list-add"
+                icon.name: "list-add-symbolic"
                 text: i18n("New Backup…")
                 enabled: appBackend.daemon_reachable
                 onTriggered: rootWindow.openNewBackupWizard()

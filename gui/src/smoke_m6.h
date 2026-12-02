@@ -170,6 +170,11 @@ QString form_problems_in(QQuickItem* root, int& message_count);
 // `m6-forms-findings` (in smoke_m6_present.cpp); -1 for another scene.
 int present_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path);
 
+// AC-M6-40-5, -6 (b), (c): the scenes `m6-forms-empty-start`, `m6-forms-empty-snapshots`,
+// `m6-forms-empty-filter` and `m6-forms-emblem-margins` (in smoke_m6_states.cpp); -1 for another
+// scene.
+int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path);
+
 // AC-M6-40-1: the scene `m6-forms-edit-pages` (in smoke_m6_forms.cpp).
 void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
