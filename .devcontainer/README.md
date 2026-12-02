@@ -177,7 +177,9 @@ Podman keeps secrets unencrypted in its storage on the host
 No AI attribution: Claude's [settings.json](agents/claude/settings.json) switches off
 Claude Code's `Co-Authored-By` and "Generated with" lines and the session link
 (`attribution.sessionUrl`), and a `commit-msg` hook rejects such trailers and
-any link to an agent session for all backends.
+any link to an agent session for all backends. [gh-wrapper.sh](gh-wrapper.sh)
+refuses the same in text for GitHub: titles, bodies, comments, merge messages
+and the fields and input of `gh api`.
 
 Each backend's settings (hooks, attribution, deny rules) live under
 `agents/<backend>/` and are copied root-owned into the image. For Claude Code
