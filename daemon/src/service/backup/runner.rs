@@ -3,21 +3,6 @@
 
 //! Asynchronous backup execution, preflight checks, progress reporting, forget catch-up, and run finalization.
 
-use super::availability::{
-    DestinationClaimGuard, check_source_status_bounded, drain_queued_backups_async,
-    unlockable_stale_lock_count,
-};
-use super::error::parse_backup_id;
-use super::error::{
-    KesticServiceErr, localized_backup_run_error, localized_failure_summary,
-    localized_source_check_reason,
-};
-use super::restore_runner::start_pending_restores;
-use super::run_errors::{run_blocks_schedule, run_recovery_action, unreadable_items_from_lines};
-use super::run_progress::publish_run_progress;
-use super::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_before_run};
-use super::state_summary::{ActivatedRun, NewActiveRun};
-use super::supervision::{RunSupervision, SupervisionConfig};
 use crate::dbus_api::DestinationAvailabilityDto;
 use crate::dbus_server::{emit_manual_run_blocked, emit_run_updated, emit_status_changed};
 use crate::i18n::{DaemonTimeFormat, i18n, tr};
@@ -27,6 +12,23 @@ use crate::notifications::{
     KesticEvent, failed_backup_actions, send_configured_notification, send_event_notification,
     warning_actions,
 };
+use crate::service::destination::availability::{
+    DestinationClaimGuard, check_source_status_bounded, drain_queued_backups_async,
+    unlockable_stale_lock_count,
+};
+use crate::service::error::parse_backup_id;
+use crate::service::error::{
+    KesticServiceErr, localized_backup_run_error, localized_failure_summary,
+    localized_source_check_reason,
+};
+use crate::service::restore::runner::start_pending_restores;
+use crate::service::run::errors::{
+    run_blocks_schedule, run_recovery_action, unreadable_items_from_lines,
+};
+use crate::service::run::progress::publish_run_progress;
+use crate::service::run::supervision::{RunSupervision, SupervisionConfig};
+use crate::service::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_before_run};
+use crate::service::state_summary::{ActivatedRun, NewActiveRun};
 use kestic_core::backup::{
     BackupExecutionContext, BackupRunError, RetentionRun, execute_backup_with_inspector,
     execute_retention, is_forget_lock_failure,
@@ -62,7 +64,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use zbus::Connection;
 
-pub(super) fn upsert_pending_run_entry(
+pub(in crate::service) fn upsert_pending_run_entry(
     guard: &mut DaemonCore,
     backup: &Backup,
     reason: PendingReason,
@@ -591,11 +593,11 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
 }
 
 /// The secrets as text, for redacting them from logs and messages.
-pub(super) fn secret_strs(secrets: &[SecretValue]) -> Vec<&str> {
+pub(in crate::service) fn secret_strs(secrets: &[SecretValue]) -> Vec<&str> {
     secrets.iter().filter_map(|s| s.as_str().ok()).collect()
 }
 
-pub(super) fn load_dest_secrets(
+pub(in crate::service) fn load_dest_secrets(
     dest: &Destination,
     secret_store: &dyn SecretStore,
 ) -> Vec<SecretValue> {
@@ -943,7 +945,7 @@ fn run_post_backup_forget(
 
 /// Adds the restic calls of a retention run (plan, then `forget <id…>`) to the run's commands
 /// and log.
-pub(super) fn record_retention(
+pub(in crate::service) fn record_retention(
     retention: &RetentionRun,
     run: &mut Run,
     combined_logs: &mut Vec<String>,

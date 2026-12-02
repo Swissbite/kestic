@@ -3,14 +3,16 @@
 
 //! Core daemon state (`DaemonCore`), configuration, availability/run cache, and state/tray DTO builders.
 
+use super::backup::previews::PreviewEntry;
+use super::destination::availability::DestinationClaimGuard;
+use super::destination::host_keys::SftpSetups;
 use super::error::{KesticServiceErr, map_provider_err};
-use super::previews::PreviewEntry;
 use super::restic_status::restic_status_with;
-use super::restore_runner::{PendingRestore, RestoreClaim};
-use super::run_errors::unreadable_items_from_lines;
-use super::snapshot_queries::SharedResult;
+use super::restore::runner::{PendingRestore, RestoreClaim};
+use super::restore::snapshot_queries::SharedResult;
+use super::run::errors::unreadable_items_from_lines;
+use super::run::supervision::SupervisionConfig;
 use super::state_summary::StatePublication;
-use super::supervision::SupervisionConfig;
 use crate::dbus_api::{
     ActiveRunProgressDto, BlockingStateDto, DestinationAvailabilityDto, KESTIC_BUS_NAME,
     ResticStatusDto, SecretStoreStatusDto,
@@ -282,7 +284,7 @@ pub struct DaemonCore {
     /// Removal of what an interrupted installation of an earlier daemon left behind.
     pub(super) install_leftovers: super::restic_install::LeftoverSweep,
     /// SFTP destinations being added or moved to another server right now.
-    pub(super) sftp_setups: super::host_keys::SftpSetups,
+    pub(super) sftp_setups: SftpSetups,
     pub(super) snapshot_queries: QueryStore<SharedResult>,
     pub(super) window_active: bool,
     pub(super) window_page: String,
@@ -409,7 +411,7 @@ impl DaemonCore {
             retention_previews: HashMap::new(),
             restic_installs: HashMap::new(),
             install_leftovers: super::restic_install::LeftoverSweep::default(),
-            sftp_setups: super::host_keys::SftpSetups::default(),
+            sftp_setups: SftpSetups::default(),
             snapshot_queries: QueryStore::new(run_config.query_limits),
             window_active: false,
             window_page: String::new(),
@@ -891,7 +893,7 @@ pub(super) fn probe_before_run(
     provider: &ResticProvider,
     secret_store: &dyn SecretStore,
     dest_id: &DestinationId,
-    claim_guard: &mut super::availability::DestinationClaimGuard,
+    claim_guard: &mut DestinationClaimGuard,
 ) -> Result<(ProbeTuple, ResolvedRestic), KesticServiceErr> {
     let (probe, result) = probe_for_run(provider, secret_store);
     match result {

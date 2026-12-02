@@ -3,12 +3,13 @@
 
 //! Daemon runtime loop (`run_daemon`), system monitor event handling, and tray action dispatch.
 
-use super::availability::{
+use super::backup::runner::start_backup_async;
+use super::destination::availability::{
     drain_queued_backups_async, refresh_availability_unlocked,
     trigger_background_availability_probe,
 };
-use super::backup_runner::start_backup_async;
 use super::maintenance::start_all_backups_async;
+use super::restore::runner;
 use super::scheduler::tick_scheduler_async;
 use super::shutdown::{stop_after_signal, stop_requested};
 use super::state::{
@@ -528,7 +529,7 @@ fn handle_prepare_for_sleep(
             };
             publication.publish();
             drain_queued_backups_async(&core_bg);
-            super::restore_runner::start_all_pending_restores(&core_bg);
+            runner::start_all_pending_restores(&core_bg);
             if enable_scheduler {
                 tick_scheduler_async(&core_bg);
             }

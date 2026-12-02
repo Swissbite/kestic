@@ -6,7 +6,7 @@
 
 use std::env;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -59,7 +59,7 @@ impl IsolatedEnv {
         fs::set_permissions(&run, fs::Permissions::from_mode(0o700)).expect("chmod 0700 run dir");
 
         if let Some(restic) = restic_bin {
-            std::os::unix::fs::symlink(restic, bin_dir.join("restic")).expect("symlink restic");
+            symlink(restic, bin_dir.join("restic")).expect("symlink restic");
         }
 
         crate::tools::install_german_catalog(&data);

@@ -16,6 +16,7 @@ use kestic_core::model::RunStatus;
 use kestic_test_support::wait::{try_poll_every, wait_until, wait_until_within};
 use std::path::Path;
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 use time::macros::datetime;
 
@@ -284,7 +285,7 @@ fn m3_acceptance_prepare_for_sleep_arrives_after_signal_burst() {
             let std_fakes = StdFakes::start();
             let logind = FakeLogindHandle::start();
             let _portal = FakePortalInhibitHandle::start();
-            let (tx, rx) = std::sync::mpsc::channel();
+            let (tx, rx) = mpsc::channel();
             let monitor = kestic_daemon::monitors::SystemMonitorHandle::start(
                 kestic_daemon::monitors::MonitorBusConfig {
                     use_session_bus: true,
@@ -315,8 +316,8 @@ fn m3_acceptance_prepare_for_sleep_arrives_after_signal_burst() {
                     Ok(kestic_daemon::monitors::SystemMonitorEvent::PrepareForSleep(true)) => {
                         Some(true)
                     }
-                    Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => None,
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Some(false),
+                    Ok(_) | Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => Some(false),
                 }
             }) == Some(true);
             monitor.stop();

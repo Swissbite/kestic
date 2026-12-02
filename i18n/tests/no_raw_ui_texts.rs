@@ -197,7 +197,8 @@ fn rust_passes_no_raw_sentence_to_the_user() {
     let mut sources = files("daemon/src", "rs");
     sources.extend(files("gui/src", "rs"));
     for file in sources {
-        if file.to_string_lossy().ends_with("_tests.rs") {
+        let path = file.to_string_lossy();
+        if path.ends_with("_tests.rs") || path.ends_with("/tests.rs") {
             continue;
         }
         let src = fs::read_to_string(&file).expect("read rs");

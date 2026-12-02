@@ -12,28 +12,32 @@ use kestic_core::restic::CancelHandle;
 
 /// The daemon switches a run's supervision depends on, cloned out of the `DaemonCore`.
 #[derive(Clone)]
-pub(super) struct SupervisionConfig {
-    pub(super) enable_job_view: bool,
-    pub(super) job_view_dest: String,
-    pub(super) enable_portal_inhibit: bool,
-    pub(super) monitor_bus: MonitorBusConfig,
-    pub(super) enable_system_monitors: bool,
+pub(in crate::service) struct SupervisionConfig {
+    pub(in crate::service) enable_job_view: bool,
+    pub(in crate::service) job_view_dest: String,
+    pub(in crate::service) enable_portal_inhibit: bool,
+    pub(in crate::service) monitor_bus: MonitorBusConfig,
+    pub(in crate::service) enable_system_monitors: bool,
 }
 
 /// The inhibitors and job view of one run.
 ///
 /// Fields drop in declaration order: cancel watcher, job view, portal inhibit, logind inhibitor.
-pub(super) struct RunSupervision {
+pub(in crate::service) struct RunSupervision {
     cancel_guard: Option<JobViewCancelGuard>,
-    pub(super) job_view: Option<JobViewHandle>,
+    pub(in crate::service) job_view: Option<JobViewHandle>,
     _portal_inhibit: Option<PortalInhibitGuard>,
-    pub(super) logind: Option<LogindSleepInhibitor>,
+    pub(in crate::service) logind: Option<LogindSleepInhibitor>,
 }
 
 impl RunSupervision {
     /// Takes the inhibitors, opens the job view titled `title` and lets its cancel button
     /// cancel `cancel`.
-    pub(super) fn start(config: &SupervisionConfig, title: &str, cancel: &CancelHandle) -> Self {
+    pub(in crate::service) fn start(
+        config: &SupervisionConfig,
+        title: &str,
+        cancel: &CancelHandle,
+    ) -> Self {
         let logind = config
             .enable_system_monitors
             .then(|| LogindSleepInhibitor::acquire(&config.monitor_bus))
@@ -67,7 +71,7 @@ impl RunSupervision {
     }
 
     /// Stops listening for the job view's cancel button.
-    pub(super) fn stop_cancel_watcher(&mut self) {
+    pub(in crate::service) fn stop_cancel_watcher(&mut self) {
         drop(self.cancel_guard.take());
     }
 }

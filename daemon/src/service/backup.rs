@@ -3,10 +3,13 @@
 
 //! Backup CRUD, run details, and source/exclude helpers.
 
+pub(super) mod previews;
+pub(super) mod runner;
+
 use super::error::parse_backup_id;
 use super::error::{KesticServiceErr, map_config_err};
-use super::restore_runner::restore_error_kind;
-use super::run_errors::{error_run_kind, run_recovery_action, unreadable_items_from_lines};
+use super::restore::runner::restore_error_kind;
+use super::run::errors::{error_run_kind, run_recovery_action, unreadable_items_from_lines};
 use super::state::DaemonCore;
 use super::state_summary::StatePublication;
 use crate::dbus_api::{ExcludeRulePreviewDto, RunDetailDto};
