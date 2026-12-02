@@ -166,6 +166,10 @@ void run_settings_scene(QQuickWindow* window, const QString& scene, const std::s
 // nothing is. `message_count` receives how many messages `root` holds.
 QString form_problems_in(QQuickItem* root, int& message_count);
 
+// AC-M6-40-2 to -4, -10: the scenes `m6-forms-rows`, `m6-forms-headings`, `m6-forms-messages` and
+// `m6-forms-findings` (in smoke_m6_present.cpp); -1 for another scene.
+int present_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path);
+
 // AC-M6-40-1: the scene `m6-forms-edit-pages` (in smoke_m6_forms.cpp).
 void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);

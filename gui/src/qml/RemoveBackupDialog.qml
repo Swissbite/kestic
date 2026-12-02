@@ -36,7 +36,7 @@ Kirigami.Dialog {
                     dialog.busy = false;
                     if (ok) {
                         dialog.close();
-                        dialog.rootWindow.showPassiveNotification(i18n("Backup removed from Kestic"));
+                        dialog.rootWindow.showToast(i18n("Backup removed from Kestic"));
                         dialog.rootWindow.switchTab(1);
                     }
                 });

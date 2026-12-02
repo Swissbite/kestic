@@ -168,7 +168,7 @@ EditorPage {
                     loadFromPolicyJson(savedPolicyJson);
                 }
                 validationError = "";
-                rootWindow.showPassiveNotification(i18n("Retention rules saved"));
+                rootWindow.showToast(i18n("Retention rules saved"));
             } else if (answer !== "conflict") {
                 validationError = appBackend.last_action_error;
             }
@@ -563,7 +563,8 @@ EditorPage {
                 Kirigami.Heading {
                     objectName: "countRulesHeading"
                     level: 3
-                    text: i18n("By count")
+                    Layout.topMargin: Kirigami.Units.largeSpacing
+                    text: i18n("By Count")
                 }
 
                 Controls.ToolButton {
@@ -593,7 +594,8 @@ EditorPage {
                 Kirigami.Heading {
                     objectName: "withinRulesHeading"
                     level: 3
-                    text: i18n("By time period")
+                    Layout.topMargin: Kirigami.Units.largeSpacing
+                    text: i18n("By Time Period")
                 }
 
                 Controls.ToolButton {
@@ -839,20 +841,22 @@ EditorPage {
                 : ({})
         }
 
-        Kirigami.InlineMessage {
+        // Permanent help stays small text, not a message.
+        Controls.Label {
             id: retentionSemanticsInfo
             objectName: "retentionSemanticsInfo"
             Layout.fillWidth: true
-            type: Kirigami.MessageType.Information
-            visible: true
+            font: Kirigami.Theme.smallFont
+            wrapMode: Text.WordWrap
             text: i18n("Count rules (‘last 7 daily’) skip days without a backup. Time rules (‘daily for the last 7 days’) count calendar days back from the newest snapshot. Timeline: filled = time period, outlined = count.")
-            actions: [
-                Kirigami.Action {
-                    icon.name: "help-contextual"
-                    text: i18n("Show Example…")
-                    onTriggered: retentionExamplesDialog.open()
-                }
-            ]
+        }
+
+        Controls.Button {
+            objectName: "retentionShowExampleButton"
+            icon.name: "help-contextual"
+            text: i18n("Show Example…")
+            Accessible.name: text
+            onClicked: retentionExamplesDialog.open()
         }
     }
 }

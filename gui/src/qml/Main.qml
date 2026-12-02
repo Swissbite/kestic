@@ -844,7 +844,7 @@ Kirigami.ApplicationWindow {
         objectName: "appBackend"
         onModelsUpdated: root.syncAllModels()
         onPassiveNotification: function(message) {
-            root.showPassiveNotification(message);
+            root.showToast(message);
         }
         onAnnouncementRequested: function(message, assertive) {
             root.pageStack.Accessible.announce(message, assertive ? Accessible.Assertive : Accessible.Polite);
@@ -909,6 +909,20 @@ Kirigami.ApplicationWindow {
 
     // The key of the search (Ctrl+F), which the search fields show as their hint.
     readonly property alias findShortcutText: windowShortcuts.findText
+
+    // Shows a short note above the bottom bars; used instead of Kirigami's passive
+    // notifications, which cover the bar of the page.
+    function showToast(message) {
+        toastHost.show(message);
+    }
+
+    ToastHost {
+        id: toastHost
+        objectName: "toastHost"
+        anchors.fill: parent
+        z: 100
+        pageRows: [root.pageStack, wizardPageStack]
+    }
 
     WindowShortcuts {
         id: windowShortcuts

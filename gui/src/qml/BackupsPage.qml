@@ -188,8 +188,8 @@ Kirigami.ScrollablePage {
                 RowIcon {
                     iconSize: Kirigami.Units.iconSizes.medium
                     source: row.sourceKind === "drive" ? "drive-harddisk" : "folder"
+                    objectName: "backupRowSourceIcon"
                     onSelection: row.highlighted
-                    backdropObjectName: "backupRowSourceIconBackdrop"
                 }
 
                 ColumnLayout {
@@ -197,8 +197,10 @@ Kirigami.ScrollablePage {
                     spacing: 2
 
                     Kirigami.Heading {
+                        objectName: "backupRowTitle"
                         level: 4
                         text: row.name
+                        font.weight: row.highlighted ? Font.Bold : Font.Normal
                         color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         elide: Text.ElideRight
                         Layout.fillWidth: true

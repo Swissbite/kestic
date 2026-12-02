@@ -109,6 +109,31 @@ ColumnLayout {
         visible: headerArea.restoreModel.run_state !== ""
         showCloseButton: headerArea.restoreModel.run_state !== "running"
         plainText: headerArea.restoreModel.run_text
+        // Room for the progress bar under the text while the restore runs.
+        bottomPadding: restoreRunProgress.visible
+            ? restoreRunProgress.height + Kirigami.Units.smallSpacing * 2
+            : Kirigami.Units.smallSpacing
+
+        Controls.ProgressBar {
+            id: restoreRunProgress
+            objectName: "restoreRunProgress"
+            visible: headerArea.restoreModel.run_state === "running"
+            anchors {
+                left: parent.left
+                right: parent.right
+                bottom: parent.bottom
+                leftMargin: Kirigami.Units.largeSpacing
+                rightMargin: Kirigami.Units.largeSpacing
+                bottomMargin: Kirigami.Units.smallSpacing
+            }
+            // Fusion leaves the bar 0 px high and draws nothing; 6 px is the bar of Breeze.
+            height: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
+            from: 0
+            to: 100
+            indeterminate: headerArea.restoreModel.run_percent < 0
+            value: Math.max(0, headerArea.restoreModel.run_percent)
+            Accessible.name: headerArea.restoreModel.run_text
+        }
         // The close button hides the message by setting `visible`, which ends the binding above;
         // it is bound again, so the next restore shows its message.
         onVisibleChanged: {

@@ -103,7 +103,8 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             objectName: "backupDetailPauseAction"
             icon.name: currentData && currentData.isPaused ? "media-playback-start" : "state-pause"
-            text: currentData && currentData.isPaused ? Texts.label("resume") : i18n("Pause…")
+            // The button opens a menu of durations, so it carries ▾.
+            text: currentData && currentData.isPaused ? Texts.label("resume") : i18n("Pause") + "\u00a0▾"
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
             tooltip: currentData && currentData.isPaused ? currentData.pausedLine : i18n("Temporarily pause this backup's schedule")
             onTriggered: function(source) {
@@ -201,15 +202,8 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Information
             visible: currentData !== null && currentData.isPaused
+            // «Resume» stands once, in the page actions above.
             text: currentData ? currentData.pausedLine : ""
-            actions: [
-                Kirigami.Action {
-                    objectName: "backupDetailResumeAction"
-                    icon.name: "media-playback-start"
-                    text: Texts.label("resume")
-                    onTriggered: appBackend.resumeBackup(backupId)
-                }
-            ]
         }
 
         Kirigami.InlineMessage {
@@ -221,7 +215,10 @@ Kirigami.ScrollablePage {
             actions: [
                 Kirigami.Action {
                     visible: currentData !== null && currentData.errorAction !== ""
-                    text: currentData ? appBackend.recoveryActionLabel(currentData.errorAction) : ""
+                    // The action opens the exclude rules, where the path is added.
+                    text: !currentData ? ""
+                        : currentData.errorAction === "add_to_excludes" ? Texts.label("open_exclude_rules")
+                        : appBackend.recoveryActionLabel(currentData.errorAction)
                     onTriggered: {
                         if (!currentData) return;
                         if (currentData.errorAction === "update_stored_password") {
@@ -250,34 +247,24 @@ Kirigami.ScrollablePage {
                 : ""
         }
 
-        ColumnLayout {
+        Kirigami.InlineMessage {
+            objectName: "backupDetailLintWarningBanner"
             Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
             visible: page.lintWarnings.length > 0
-            spacing: Kirigami.Units.smallSpacing
-
-            Kirigami.InlineMessage {
-                objectName: "backupDetailLintWarningBanner"
-                Layout.fillWidth: true
-                type: Kirigami.MessageType.Warning
-                visible: page.lintWarnings.length > 0
-                text: page.lintWarnings.length > 0
-                    ? i18n("Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’.",
-                           page.lintWarnings[0].line_number,
-                           page.lintWarnings[0].rule,
-                           page.lintWarnings[0].parent_rule)
-                    : ""
-            }
-
-            Controls.Button {
-                id: reviewExcludeRulesButton
-                Layout.alignment: Qt.AlignRight
-                text: i18n("Review Exclude Rules…")
-                Accessible.name: text
-                onClicked: {
-                    rootWindow.nextTriggerItem = reviewExcludeRulesButton;
-                    rootWindow.openBackupExcludesPage(backupId);
+            text: page.lintWarnings.length > 0
+                ? i18n("Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’.",
+                       page.lintWarnings[0].line_number,
+                       page.lintWarnings[0].rule,
+                       page.lintWarnings[0].parent_rule)
+                : ""
+            actions: [
+                Kirigami.Action {
+                    objectName: "reviewExcludeRulesAction"
+                    text: i18n("Review Exclude Rules…")
+                    onTriggered: rootWindow.openBackupExcludesPage(backupId)
                 }
-            }
+            ]
         }
 
         ColumnLayout {
@@ -352,6 +339,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: i18n("Snapshots")
         }
 
@@ -369,6 +357,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: Texts.label("settings")
         }
 

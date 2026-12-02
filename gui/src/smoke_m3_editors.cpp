@@ -510,7 +510,7 @@ int scenario_pause_menu(const Ctx& c) {
 
     QObject* pause_act = lookup<QObject>(w, "backupDetailPauseAction");
     CHECK(3830, pause_act != nullptr, "backupDetailPauseAction missing");
-    CHECK_EQ(3831, pause_act->property("text").toString(), loc(c.lang, "Pause…", "Pausieren…"), "pause action text");
+    CHECK_EQ(3831, pause_act->property("text").toString(), loc(c.lang, "Pause\u00a0▾", "Pausieren\u00a0▾"), "pause action text");
     QMetaObject::invokeMethod(pause_act, "trigger");
     QObject* menu = lookup<QObject>(w, "backupPauseMenu");
     CHECK(3832, wait_until([&] { return is_open(menu); }, 2000), "pause menu did not open");
@@ -607,7 +607,7 @@ int scenario_maintenance_prune_confirm(const Ctx& c) {
 
     // AC-M6-45-5 (b): in expert mode the sections carry the restic terms.
     QMetaObject::invokeMethod(c.backend, "updateExpertMode", Q_ARG(bool, true));
-    CHECK(3945, wait_until([&] { return has_visible_text(page, loc(c.lang, "Clean up (prune)", "Aufräumen (prune)")); }, 15000),
+    CHECK(3945, wait_until([&] { return has_visible_text(page, loc(c.lang, "Clean Up (prune)", "Aufräumen (prune)")); }, 15000),
           "AC-M6-45-5 (b): expert mode must show «Clean up (prune)»");
     CHECK(3946, has_visible_text(page, loc(c.lang, "Verify (check)", "Prüfen (check)")),
           "AC-M6-45-5 (b): expert mode must show «Verify (check)»");

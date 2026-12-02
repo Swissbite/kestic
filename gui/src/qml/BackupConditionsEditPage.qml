@@ -125,7 +125,7 @@ EditorPage {
                     savedConditionsJson = initialData.conditionsJson;
                     loadFromSaved(savedConditionsJson);
                 }
-                rootWindow.showPassiveNotification(i18n("Run conditions saved"));
+                rootWindow.showToast(i18n("Run conditions saved"));
                 if (popOnSuccess && rootWindow.pageStack.currentItem === page) {
                     rootWindow.popSubPage();
                 }
@@ -248,7 +248,7 @@ EditorPage {
 
             Kirigami.Heading {
                 level: 4
-                text: i18n("Allowed Wi-Fi Networks (optional)")
+                text: i18n("Allowed Wi-Fi Networks (Optional)")
             }
 
             Controls.Label {

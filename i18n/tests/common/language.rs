@@ -68,7 +68,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ),
     (
         "prune",
-        "Clean up (prune)",
+        "Clean Up (prune)",
         "expert mode names the restic command",
     ),
     (

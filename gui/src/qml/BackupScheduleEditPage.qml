@@ -144,7 +144,7 @@ EditorPage {
                     savedOverdueThreshold = initialData.overdueThreshold;
                     loadFromSaved(savedScheduleJson, savedOverdueThreshold);
                 }
-                rootWindow.showPassiveNotification(i18n("Schedule saved"));
+                rootWindow.showToast(i18n("Schedule saved"));
                 if (popOnSuccess && rootWindow.pageStack.currentItem === page) {
                     rootWindow.popSubPage();
                 }
@@ -509,10 +509,11 @@ EditorPage {
             }
         }
 
-        Kirigami.InlineMessage {
+        Controls.Label {
             objectName: "scheduleManualOnlyHint"
             Layout.fillWidth: true
-            type: Kirigami.MessageType.Information
+            font: Kirigami.Theme.smallFont
+            wrapMode: Text.WordWrap
             visible: page.scheduleKind === "manual_only"
             text: i18n("Manual backups do not run automatically and are never marked as overdue.")
         }
@@ -523,8 +524,9 @@ EditorPage {
             spacing: Kirigami.Units.smallSpacing
 
             Kirigami.Heading {
-                level: 4
-                text: i18n("Next 3 scheduled runs:")
+                level: 3
+                Layout.topMargin: Kirigami.Units.largeSpacing
+                text: i18n("Next 3 Scheduled Runs")
             }
 
             Repeater {

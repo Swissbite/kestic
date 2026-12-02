@@ -58,7 +58,7 @@ Kirigami.ScrollablePage {
             text: i18n("Copy as Text")
             onTriggered: {
                 appBackend.copyToClipboard(appBackend.buildBackupConfigTomlSnippet(backupId));
-                rootWindow.showPassiveNotification(i18n("Configuration copied to clipboard"));
+                rootWindow.showToast(i18n("Configuration copied to clipboard"));
             }
         },
         Kirigami.Action {
@@ -139,6 +139,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: Texts.label("source")
         }
 
@@ -151,6 +152,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: Texts.label("destination")
         }
 
@@ -165,6 +167,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: Texts.label("exclude_rules")
         }
 
@@ -199,6 +202,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: Texts.label("retention")
         }
 
@@ -211,6 +215,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: i18n("Schedule & Run Conditions")
         }
 

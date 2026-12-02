@@ -111,7 +111,7 @@ EditorPage {
                     savedMaintenanceJson = initialData.maintenanceJson;
                     loadFromSaved(savedMaintenanceJson);
                 }
-                rootWindow.showPassiveNotification(i18n("Maintenance schedule saved"));
+                rootWindow.showToast(i18n("Maintenance schedule saved"));
                 if (popOnSuccess && rootWindow.pageStack.currentItem === page) {
                     rootWindow.popSubPage();
                 }

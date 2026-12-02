@@ -16,6 +16,11 @@ WizardPage {
     discardTitle: i18n("Discard new destination?")
     discardObjectName: "discardDestDialog"
     onBackClicked: step -= 1
+    onLockedButtonClicked: {
+        if (step === 2) {
+            detailsForm.focusFirstRefusedField();
+        }
+    }
     shownStep: step
 
     required property var appBackend
@@ -66,7 +71,7 @@ WizardPage {
         rootWindow.afterDaemonCall(request, function(ok, createdId) {
             submitting = false;
             if (ok && createdId !== "") {
-                rootWindow.showPassiveNotification(Texts.label("destination_saved"));
+                rootWindow.showToast(Texts.label("destination_saved"));
                 rootWindow.closeWizardLayer();
                 if (typeof destinationCreatedCallback === "function") {
                     destinationCreatedCallback(createdId, destDraft.name.trim());
@@ -100,6 +105,7 @@ WizardPage {
             }
 
             DestinationDetailsForm {
+                id: detailsForm
                 visible: page.step === 2
                 Layout.fillWidth: true
                 draft: destDraft

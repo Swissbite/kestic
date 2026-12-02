@@ -152,10 +152,8 @@ int scenario_destination_types(const Ctx& c) {
     for (const char* each : {"drive", "folder", "sftp", "rest", "cloud", "rclone"}) {
         CHECK(5062, title_not_smaller_than_subtitle(card_item(w, each)), card_name(each).constData());
     }
-    // The chosen card's coloured icon sits on its backdrop, so it keeps its body on the selection.
     QQuickItem* chosen = card_item(w, "folder");
     CHECK(5063, chosen->property("checked").toBool(), "the folder card is not chosen");
-    CHECK(5064, count_visible(w, "iconBackdrop_wizDestTypeCard_folder") == 1, "no icon backdrop on the chosen card");
 
     CHECK_RC(open_rclone_entry(w));
     QQuickItem* package = lookup(w, "wizDestInstallPackageLabel");

@@ -90,7 +90,7 @@ EditorPage {
                 destDraft.connectionVerified = false;
                 destDraft.testFeedback = "";
                 destDraft.testFeedbackOk = false;
-                rootWindow.showPassiveNotification(Texts.label("destination_saved"));
+                rootWindow.showToast(Texts.label("destination_saved"));
             } else if (answer !== "conflict") {
                 destDraft.showError(appBackend.last_action_error);
                 if (appBackend.connection_test_error_kind === "other_repository") {

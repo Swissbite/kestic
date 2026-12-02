@@ -67,8 +67,10 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             id: pauseSchedulesAction
             objectName: "pauseSchedulesAction"
-            icon.name: appBackend.global_paused ? "media-playback-start" : "state-pause"
-            text: appBackend.global_paused ? Texts.label("resume_schedules") : Texts.label("pause_schedules")
+            // Resuming the schedules looks different from «Back Up All Now».
+            icon.name: appBackend.global_paused ? "chronometer-start" : "state-pause"
+            // Pausing opens a menu of durations, so the button carries ▾.
+            text: appBackend.global_paused ? Texts.label("resume_schedules") : Texts.label("pause_schedules") + "\u00a0▾"
             visible: appBackend.has_config_file && appBackend.backups_count > 0
             enabled: appBackend.blocking_kind !== "daemon_unreachable"
             tooltip: appBackend.global_paused ? appBackend.global_paused_line : i18n("Temporarily pause scheduled backups")
@@ -164,7 +166,7 @@ Kirigami.ScrollablePage {
             Controls.Button {
                 id: setupFirstBackupButton
                 objectName: "setupFirstBackupButton"
-                text: Texts.label("set_up_first_backup")
+                text: Texts.label("set_up_first_backup_ellipsis")
                 icon.name: "list-add"
                 highlighted: true
                 enabled: appBackend.daemon_reachable && appBackend.blocking_kind !== "daemon_unreachable"
