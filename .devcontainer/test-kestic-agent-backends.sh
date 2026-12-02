@@ -333,7 +333,7 @@ for bad_domain in "." ".." "-bad.example" ".leading.dot" "no-tld"; do
     fi
 done
 
-# --- 8. commit-msg hook rejects Antigravity attribution -----------------------
+# --- 8. commit-msg hook rejects AI attribution and session links ---------------
 msg="$tmp/commit-msg.txt"
 printf 'feat: test\n\nCo-Authored-By: Antigravity <noreply@antigravity.google>\n' > "$msg"
 if "$here/git-hooks/commit-msg" "$msg" 2>/dev/null; then
@@ -342,6 +342,14 @@ fi
 printf 'feat: test\n\nGenerated with Antigravity\n' > "$msg"
 if "$here/git-hooks/commit-msg" "$msg" 2>/dev/null; then
     fail "commit-msg: did not reject Generated with Antigravity"
+fi
+printf 'feat: test\n\nClaude-Session: https://claude.ai/code/session_EXAMPLE\n' > "$msg"
+if "$here/git-hooks/commit-msg" "$msg" 2>/dev/null; then
+    fail "commit-msg: did not reject a Claude-Session line"
+fi
+printf 'feat: test\n\nSee https://claude.ai/code/session_EXAMPLE for the log.\n' > "$msg"
+if "$here/git-hooks/commit-msg" "$msg" 2>/dev/null; then
+    fail "commit-msg: did not reject a claude.ai/code link"
 fi
 printf 'feat: normal commit without attribution\n' > "$msg"
 "$here/git-hooks/commit-msg" "$msg" || fail "commit-msg: rejected normal commit"
