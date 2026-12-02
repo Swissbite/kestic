@@ -670,8 +670,43 @@ pub struct Destination {
     pub secrets: DestinationSecretRefs,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery_kit_key_id: Option<String>,
+    /// `created` of the recovery key as `key list` printed it when the kit was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_kit_created: Option<String>,
+    /// `userName@hostName` of the recovery key, for the role check before a later removal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_kit_user_host: Option<String>,
+    /// An old recovery key that still has to be removed after its kit was renewed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_kit_pending_removal: Option<PendingKeyRemoval>,
     #[serde(default)]
     pub maintenance: MaintenanceSchedule,
+}
+
+/// A key that is due for removal, with the data its role is checked against.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingKeyRemoval {
+    pub key_id: String,
+    pub user_host: String,
+    pub created: String,
+}
+
+impl Destination {
+    /// Forgets the recovery kit and everything recorded with it.
+    pub fn clear_recovery_kit(&mut self) {
+        self.recovery_kit_key_id = None;
+        self.recovery_kit_created = None;
+        self.recovery_kit_user_host = None;
+        self.recovery_kit_pending_removal = None;
+    }
+
+    /// Takes the recovery kit and everything recorded with it from `other`.
+    pub fn take_recovery_kit_from(&mut self, other: &Destination) {
+        self.recovery_kit_key_id = other.recovery_kit_key_id.clone();
+        self.recovery_kit_created = other.recovery_kit_created.clone();
+        self.recovery_kit_user_host = other.recovery_kit_user_host.clone();
+        self.recovery_kit_pending_removal = other.recovery_kit_pending_removal.clone();
+    }
 }
 
 impl Destination {
@@ -694,6 +729,9 @@ impl Destination {
             name,
             kind,
             recovery_kit_key_id: None,
+            recovery_kit_created: None,
+            recovery_kit_user_host: None,
+            recovery_kit_pending_removal: None,
             maintenance: MaintenanceSchedule::default(),
         };
         dest.validate()?;
@@ -754,7 +792,7 @@ impl Destination {
             }
             DestinationKind::Generic { url, env } => {
                 crate::generic::validate_url(url)?;
-                crate::generic::validate_env(env)?;
+                crate::generic::validate_saved_env(env)?;
             }
         }
         if self.secrets.repo_password_ref.trim().is_empty() {
@@ -767,7 +805,8 @@ impl Destination {
     }
 
     /// [`Self::validate`] plus the rules for a destination that is entered, added or changed: a
-    /// REST address without a user name or password and an SFTP path without `..` folders.
+    /// REST address without a user name or password, an SFTP path without `..` folders and no
+    /// reserved name among the variables of a generic destination.
     /// Loading a config checks only [`Self::validate`], so destinations saved before these rules
     /// keep loading.
     pub fn validate_input(&self) -> Result<(), ModelError> {
@@ -775,6 +814,7 @@ impl Destination {
         match &self.kind {
             DestinationKind::Rest { url, .. } => refuse_rest_login(url)?,
             DestinationKind::Sftp { path, .. } => crate::sftp::refuse_parent_segments(path)?,
+            DestinationKind::Generic { env, .. } => crate::generic::validate_env(env)?,
             _ => {}
         }
         Ok(())

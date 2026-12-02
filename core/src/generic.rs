@@ -39,8 +39,8 @@ pub enum GenericInputError {
     /// The variable name would override Kestic's own environment or is no valid name.
     #[error(
         "environment variable ‘{0}’ is not allowed: names are A-Z, 0-9 and _, and must not \
-         override RESTIC_PASSWORD*, RESTIC_REPOSITORY*, PATH, HOME, LD_*, XDG_*, \
-         DBUS_SESSION_BUS_ADDRESS, GCONV_PATH or TMPDIR"
+         override RESTIC_PASSWORD*, RESTIC_REPOSITORY*, RESTIC_KEY_HINT, PATH, HOME, LD_*, \
+         XDG_*, DBUS_SESSION_BUS_ADDRESS, GCONV_PATH or TMPDIR"
     )]
     ReservedVariable(String),
     /// The variable name is given more than once.
@@ -90,7 +90,7 @@ pub fn validate_url(url: &str) -> Result<(), GenericInputError> {
 }
 
 /// Checks a variable name: `[A-Z_][A-Z0-9_]*` and none of the names Kestic sets itself
-/// (`RESTIC_PASSWORD*`, `RESTIC_REPOSITORY*`) or that redirect the process or the password
+/// (`RESTIC_PASSWORD*`, `RESTIC_REPOSITORY*`, `RESTIC_KEY_HINT`) or that redirect the process or the password
 /// command it starts (`PATH`, `HOME`, `LD_*`, `XDG_*`, `DBUS_SESSION_BUS_ADDRESS`, `GCONV_PATH`,
 /// `TMPDIR`).
 pub fn validate_variable_name(name: &str) -> Result<(), GenericInputError> {
@@ -104,6 +104,7 @@ pub fn validate_variable_name(name: &str) -> Result<(), GenericInputError> {
         || name.starts_with("LD_")
         || name.starts_with("XDG_")
         || [
+            "RESTIC_KEY_HINT",
             "PATH",
             "HOME",
             "DBUS_SESSION_BUS_ADDRESS",
@@ -117,12 +118,27 @@ pub fn validate_variable_name(name: &str) -> Result<(), GenericInputError> {
     Ok(())
 }
 
+/// Names a saved destination may still carry: its configuration loads, the variable never
+/// reaches restic, and entering or changing a destination refuses the name.
+const REFUSED_ON_INPUT: [&str; 1] = ["RESTIC_KEY_HINT"];
+
 /// Checks the variables: valid names, each name once, a value only for variables that are not
 /// secret (and no NUL byte in it, which no process environment can hold).
 pub fn validate_env(vars: &[EnvVar]) -> Result<(), GenericInputError> {
+    check_env(vars, false)
+}
+
+/// [`validate_env`] for a saved configuration: also accepts the names in [`REFUSED_ON_INPUT`].
+pub fn validate_saved_env(vars: &[EnvVar]) -> Result<(), GenericInputError> {
+    check_env(vars, true)
+}
+
+fn check_env(vars: &[EnvVar], saved: bool) -> Result<(), GenericInputError> {
     let mut seen = std::collections::BTreeSet::new();
     for var in vars {
-        validate_variable_name(&var.name)?;
+        if !(saved && REFUSED_ON_INPUT.contains(&var.name.as_str())) {
+            validate_variable_name(&var.name)?;
+        }
         if !seen.insert(var.name.as_str()) {
             return Err(GenericInputError::DuplicateVariable(var.name.clone()));
         }

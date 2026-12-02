@@ -307,6 +307,34 @@ code_enum! {
 }
 
 code_enum! {
+    /// What went wrong in a key flow (`KeyFlowFailed`, its message).
+    KeyFlowCode {
+        /// `$XDG_RUNTIME_DIR` is missing or not private.
+        RuntimeDirUnusable => "runtime_dir_unusable",
+        /// The passphrase is empty, too long, or has blanks at the edges or control characters.
+        PasswordUnusable => "password_unusable",
+        /// A key of the destination already opens with this password.
+        PasswordInUse => "password_in_use",
+        StoredPasswordWrong => "stored_password_wrong",
+        /// Verified: restic stored no key.
+        NotAdded => "not_added",
+        /// A check could not decide (backend error, time limit); the new key may exist.
+        Unverifiable => "unverifiable",
+        /// The new key did not open the repository.
+        ProofFailed => "proof_failed",
+        SecretNotSecured => "secret_not_secured",
+        RemovalRefused => "removal_refused",
+        NotRemoved => "not_removed",
+        StayingKeyLost => "staying_key_lost",
+        /// The destination already has a recovery kit (renewing it is a separate action).
+        KitExists => "kit_exists",
+        /// The destination was changed or removed while the flow ran; nothing was recorded.
+        DestinationChanged => "destination_changed",
+        Failed => "failed",
+    }
+}
+
+code_enum! {
     /// Code of a D-Bus error: the error name `net.daester.Kestic.Error.<Name>`
     /// (`dbus-api.md` §Fehler-Namen). The error message is raw detail only.
     ServiceErrorCode {
@@ -334,6 +362,8 @@ code_enum! {
         /// A destination cannot be changed or removed while a restore from it starts, waits or
         /// runs.
         RestoreRunning => "RestoreRunning",
+        /// A step of a key flow failed; the message is the [`KeyFlowCode`].
+        KeyFlowFailed => "KeyFlowFailed",
         /// `UpdateBackup` or `UpdateDestination` with an outdated revision: the backup or
         /// destination was changed since it was read; nothing was saved.
         Conflict => "Conflict",

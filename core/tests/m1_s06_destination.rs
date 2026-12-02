@@ -6,12 +6,13 @@ mod common;
 use kestic_core::backend_credentials::BackendCredentials;
 use kestic_core::destination::{
     DestinationError, DestinationSetupMode, preflight_check_destination,
-    remove_destination_secrets, setup_destination, verify_and_update_stored_password_with_cache,
+    remove_destination_secrets, setup_destination, verify_and_update_stored_password,
 };
 use kestic_core::model::{Destination, DestinationKind};
-use kestic_core::restic::{ResticCommandSpec, run_restic};
+use kestic_core::restic::{ResticCommandSpec, ResticRuntime, run_restic};
 use kestic_core::secrets::{SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use std::fs;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
@@ -294,14 +295,17 @@ fn ac_m1_20_1_20_2_20_3_verify_and_update_password_without_key_mutation() {
 
         // AC-M1-20-2: Wrong candidate keeps stored password unchanged.
         let wrong_candidate = SecretValue::from_str_secret(strong_password());
-        let err = verify_and_update_stored_password_with_cache(
+        let err = verify_and_update_stored_password(
             &dest,
             &wrong_candidate,
-            &rig.store,
-            &rig.resolved,
-            &rig.helper,
-            &rig.clock,
-            Some(&cache_dir),
+            &ResticRuntime {
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                cache_dir: Some(&cache_dir),
+                runtime_dir: Some(private_runtime_dir()),
+            },
         )
         .expect_err("wrong candidate must fail");
         assert!(matches!(err, DestinationError::WrongPassword), "{label}");
@@ -311,14 +315,17 @@ fn ac_m1_20_1_20_2_20_3_verify_and_update_password_without_key_mutation() {
         );
 
         // AC-M1-20-1: Correct candidate updates Secret Service without touching repo keys.
-        verify_and_update_stored_password_with_cache(
+        verify_and_update_stored_password(
             &dest,
             &real_pw,
-            &rig.store,
-            &rig.resolved,
-            &rig.helper,
-            &rig.clock,
-            Some(&cache_dir),
+            &ResticRuntime {
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                cache_dir: Some(&cache_dir),
+                runtime_dir: Some(private_runtime_dir()),
+            },
         )
         .unwrap_or_else(|e| panic!("{label}: update stored pw failed: {e}"));
         assert_eq!(

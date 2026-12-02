@@ -10,7 +10,8 @@
 mod common;
 
 use kestic_core::backup::{
-    RetentionRun, execute_forget_dry_run_with, execute_retention, list_snapshots_for_backup,
+    RetentionRun, SnapshotListAccess, execute_forget_dry_run_with, execute_retention,
+    list_snapshots_for_backup,
 };
 use kestic_core::model::{
     Backup, Destination, DestinationKind, KeepCount, RetentionPolicy, Source,
@@ -19,6 +20,7 @@ use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{CancelHandle, SECRET_KIND_REPO};
 use kestic_core::secrets::{SecretStore, SecretValue};
 use kestic_test_support::password::strong_password;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::{assert_has_flag_pair, install_args_spy, write_executable};
 use std::collections::BTreeSet;
 use std::fs;
@@ -387,12 +389,15 @@ fn ac_m6_17_3_preview_and_run_share_the_remove_list() {
         );
         let remaining = list_snapshots_for_backup(
             &sc.b1.id,
-            &sc.dest,
-            &sc.rig.resolved,
-            &sc.rig.helper,
-            &sc.rig.store,
-            &sc.rig.clock,
-            &[("RESTIC_CACHE_DIR", &sc.rig.cache_dir.to_string_lossy())],
+            &SnapshotListAccess {
+                destination: &sc.dest,
+                resolved: &sc.rig.resolved,
+                kestic_binary: &sc.rig.helper,
+                secret_store: &sc.rig.store,
+                clock: &sc.rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", &sc.rig.cache_dir.to_string_lossy())],
+                runtime_dir: Some(private_runtime_dir()),
+            },
         )
         .expect("list b1 snapshots");
         assert_eq!(

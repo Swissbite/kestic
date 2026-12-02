@@ -30,6 +30,7 @@ struct ListDeps<'a> {
     kestic_binary: &'a Path,
     secret_store: &'a dyn SecretStore,
     clock: &'a dyn Clock,
+    runtime_dir: Option<&'a Path>,
     /// IDs of the configured backups.
     configured: &'a [&'a str],
 }
@@ -43,6 +44,7 @@ impl ListDeps<'_> {
             secret_store: self.secret_store,
             clock: self.clock,
             extra_env: &[],
+            runtime_dir: self.runtime_dir,
         }
     }
 
@@ -51,15 +53,7 @@ impl ListDeps<'_> {
         b_id: &BackupId,
         destination: &Destination,
     ) -> Result<Vec<SnapshotSummaryDto>, kestic_core::backup::BackupRunError> {
-        let mut snaps = list_snapshots_for_backup(
-            b_id,
-            destination,
-            self.resolved,
-            self.kestic_binary,
-            self.secret_store,
-            self.clock,
-            &[],
-        )?;
+        let mut snaps = list_snapshots_for_backup(b_id, &self.access(destination))?;
         // Like the destination list: neither a metadata snapshot nor one tagged with more than
         // one backup ID belongs to it.
         snaps.retain(|s| s.assigned_backup(self.configured) == Some(b_id.as_str()));
@@ -146,6 +140,7 @@ pub(crate) fn list_backup_snapshots_unlocked(
         kestic_binary: &deps.kestic_binary,
         secret_store: deps.secret_store.as_ref(),
         clock: deps.clock.as_ref(),
+        runtime_dir: deps.runtime_dir.as_deref(),
         configured: &configured,
     };
     Ok(collect_backup_snapshots(
@@ -188,6 +183,7 @@ pub(crate) fn list_destination_snapshots_unlocked(
         kestic_binary: &deps.kestic_binary,
         secret_store: deps.secret_store.as_ref(),
         clock: deps.clock.as_ref(),
+        runtime_dir: deps.runtime_dir.as_deref(),
         configured: &[],
     };
     let mut dto = DestinationSnapshotsDto {

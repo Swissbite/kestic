@@ -74,6 +74,8 @@ pub(super) struct ResticDeps {
     pub(super) kestic_binary: PathBuf,
     pub(super) secret_store: Arc<dyn SecretStore + Send + Sync>,
     pub(super) clock: Arc<dyn Clock>,
+    /// `$XDG_RUNTIME_DIR`, where repository passwords pass to restic in private files.
+    pub(super) runtime_dir: Option<PathBuf>,
 }
 
 impl ResticDeps {
@@ -85,6 +87,7 @@ impl ResticDeps {
             secret_store: self.secret_store.as_ref(),
             clock: self.clock.as_ref(),
             cache_dir: None,
+            runtime_dir: self.runtime_dir.as_deref(),
         }
     }
 }
@@ -224,6 +227,8 @@ pub struct DaemonCore {
     pub(super) config_path: PathBuf,
     pub(super) state_dir: PathBuf,
     pub(super) kestic_binary: PathBuf,
+    /// `$XDG_RUNTIME_DIR` of the session, read once at start.
+    pub(super) runtime_dir: Option<PathBuf>,
     pub(super) clock: Arc<dyn Clock>,
     pub(crate) secret_store: Arc<dyn SecretStore + Send + Sync>,
     pub(super) mount_inspector: Arc<dyn MountInspector>,
@@ -260,6 +265,9 @@ pub struct DaemonCore {
     pub(super) run_unreadable_cache: HashMap<RunId, Vec<String>>,
     pub(super) active_runs: HashMap<RunId, ActiveRunEntry>,
     pub(super) claiming_destinations: HashSet<DestinationId>,
+    /// Destinations whose repository keys a key flow is changing; they cannot be edited or
+    /// removed until the flow has ended.
+    pub(super) key_flow_destinations: HashSet<DestinationId>,
     pub(super) queued_backups: VecDeque<BackupId>,
     /// Restores waiting for maintenance of their destination to end.
     pub(super) pending_restores: Vec<PendingRestore>,
@@ -362,6 +370,7 @@ impl DaemonCore {
             config_path,
             state_dir,
             kestic_binary,
+            runtime_dir: std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from),
             clock: Arc::clone(&run_config.clock),
             secret_store,
             mount_inspector,
@@ -391,6 +400,7 @@ impl DaemonCore {
             run_unreadable_cache,
             active_runs: HashMap::new(),
             claiming_destinations: HashSet::new(),
+            key_flow_destinations: HashSet::new(),
             queued_backups: VecDeque::new(),
             pending_restores: Vec::new(),
             restore_claims: HashMap::new(),
@@ -472,6 +482,7 @@ impl DaemonCore {
             kestic_binary: self.kestic_binary.clone(),
             secret_store: Arc::clone(&self.secret_store),
             clock: Arc::clone(&self.clock),
+            runtime_dir: self.runtime_dir.clone(),
         }
     }
 

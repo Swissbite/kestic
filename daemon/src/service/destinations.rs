@@ -59,6 +59,7 @@ impl DaemonCore {
         let id = DestinationId::parse(dest_id)
             .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
         self.refuse_while_restoring(&id)?;
+        self.refuse_while_key_flow(&id)?;
         let mut next = self.config.clone();
         let removed = next.remove_destination(&id).map_err(|err| match err {
             ConfigError::Validation(msg) if msg.contains("still referenced by") => {
@@ -172,6 +173,7 @@ struct DestinationTestInputs<'a> {
     kestic_binary: &'a Path,
     secret_store: &'a dyn SecretStore,
     clock: &'a dyn Clock,
+    runtime_dir: Option<&'a Path>,
     /// The `PATH` the daemon starts restic with, for programs a backend needs (`rclone`).
     search_path: Option<&'a OsStr>,
     /// The test of an edit of a saved destination.
@@ -269,6 +271,7 @@ fn check_login_before_init(inputs: &DestinationTestInputs<'_>) -> ConnectionTest
         secret_store: &temp_store,
         clock: inputs.clock,
         cache_dir: None,
+        runtime_dir: inputs.runtime_dir,
     };
     match probe_new_repository(inputs.dest, &backend, &runtime) {
         Ok(RepositoryProbe::Missing) => test_ok(),
@@ -468,6 +471,7 @@ fn check_connect_existing_destination(
         secret_store: &temp_store,
         clock: inputs.clock,
         cache_dir: None,
+        runtime_dir: inputs.runtime_dir,
     };
     match effective_repo_pw {
         Some(repo_pw) => {
@@ -654,27 +658,24 @@ pub(crate) fn update_destination_password_unlocked(
         ));
     }
     refuse_invalid_password(new_password)?;
-    let (dest, deps) = {
-        let guard = shared.lock_unpoisoned();
+    // Held until the new password is stored, so no key flow starts while it changes.
+    let (dest, deps, _mark) = {
+        let mut guard = shared.lock_unpoisoned();
         let dest = guard
             .config
             .destination(&id)
             .cloned()
             .ok_or_else(|| KesticServiceErr::NotFound(dest_id.to_string()))?;
-        (dest, guard.restic_deps())
+        guard.refuse_while_key_flow(&id)?;
+        let mark = super::recovery_kit::KeyFlowMark::new(&mut guard, shared, &id);
+        (dest, guard.restic_deps(), mark)
     };
     let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
     let candidate = SecretValue::from_str_secret(new_password);
-    let repository_id = verify_and_update_stored_password(
-        &dest,
-        &candidate,
-        deps.secret_store.as_ref(),
-        &resolved,
-        &deps.kestic_binary,
-        deps.clock.as_ref(),
-    )
-    .map_err(map_destination_err)?;
+    let repository_id =
+        verify_and_update_stored_password(&dest, &candidate, &deps.runtime(&resolved))
+            .map_err(map_destination_err)?;
     if let Some(id) = &repository_id {
         super::destination_update::remember_repository_id(shared, &dest, id);
     }
@@ -727,6 +728,7 @@ pub(crate) fn test_destination_connection_unlocked(
         kestic_binary: &deps.kestic_binary,
         secret_store: deps.secret_store.as_ref(),
         clock: deps.clock.as_ref(),
+        runtime_dir: deps.runtime_dir.as_deref(),
         search_path: search_path.as_deref(),
         edit: saved.as_ref().map(|saved| EditedDestination {
             shared,
@@ -755,6 +757,29 @@ mod tests {
         );
         assert!(!result.ok, "the test failed");
         assert_eq!(result.error_kind, Some(ConnectionTestCode::NotResponding));
+    }
+
+    /// AC-M6-02-9: a connection test without a usable `$XDG_RUNTIME_DIR` fails with a defined
+    /// code and names the cause, instead of passing the password through `/tmp`.
+    #[test]
+    fn ac_m6_02_9_connection_test_without_runtime_dir_is_a_defined_error() {
+        let result = destination_error_result(
+            DestinationError::PasswordFile(
+                kestic_core::key_files::KeyFilesError::RuntimeDirMissing,
+            ),
+            &kestic_core::clock::SystemClock,
+        );
+        assert!(!result.ok, "(a) the test failed");
+        assert_eq!(
+            result.error_kind,
+            Some(ConnectionTestCode::CommandFailed),
+            "(b) defined code"
+        );
+        assert!(
+            result.detail.contains("XDG_RUNTIME_DIR"),
+            "(c) the detail names the cause: {}",
+            result.detail
+        );
     }
 
     /// AC-M6-20-2 (a): a name from `ssh -G` that cannot stand in `known_hosts`, an unquotable

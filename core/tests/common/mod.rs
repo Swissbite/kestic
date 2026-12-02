@@ -3,8 +3,10 @@
 
 #![allow(dead_code)]
 
+pub mod key_flow_fake;
 pub mod zurich;
 
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use std::env;
 use std::path::PathBuf;
 
@@ -202,6 +204,7 @@ impl ResticRig {
             secret_store: &self.store,
             clock: &self.clock,
             cache_dir: Some(&self.cache_dir),
+            runtime_dir: Some(private_runtime_dir()),
         }
     }
 
@@ -238,5 +241,35 @@ impl ResticRig {
             )
         });
         (dest, repo.password)
+    }
+}
+
+/// The kind of a key-flow error, without the values it carries, for assertion messages.
+pub fn flow_error_kind(err: &kestic_core::key_flow::KeyFlowError) -> &'static str {
+    use kestic_core::key_flow::KeyFlowError;
+    match err {
+        KeyFlowError::RuntimeDir(_) => "RuntimeDir(..)",
+        KeyFlowError::PasswordUnusable(_) => "PasswordUnusable(..)",
+        KeyFlowError::PasswordInUse => "PasswordInUse",
+        KeyFlowError::NotConfirmed => "NotConfirmed",
+        KeyFlowError::StoredPasswordWrong => "StoredPasswordWrong",
+        KeyFlowError::NotAdded => "NotAdded",
+        KeyFlowError::Unverifiable { .. } => "Unverifiable { .. }",
+        KeyFlowError::ProofFailed => "ProofFailed",
+        KeyFlowError::SecretNotSecured(_) => "SecretNotSecured(..)",
+        KeyFlowError::RemovalRefused(_) => "RemovalRefused(..)",
+        KeyFlowError::NotRemoved => "NotRemoved",
+        KeyFlowError::StayingKeyLost => "StayingKeyLost",
+        KeyFlowError::Failed { .. } => "Failed { .. }",
+    }
+}
+
+/// The kind of a key-flow result, without the values it carries, for assertion messages.
+pub fn flow_result_kind<T>(
+    result: &Result<T, kestic_core::key_flow::KeyFlowError>,
+) -> &'static str {
+    match result {
+        Ok(_) => "Ok(..)",
+        Err(err) => flow_error_kind(err),
     }
 }

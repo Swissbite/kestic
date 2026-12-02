@@ -645,7 +645,7 @@ impl ConnectionTestCode {
             )),
             Self::ReservedVariable => Message::with_args(
                 i18n_noop(
-                    "Kestic does not pass the variable ‘%1’ to restic. Use only capital letters, digits and underscores. Names starting with RESTIC_PASSWORD, RESTIC_REPOSITORY, LD_ or XDG_ are not allowed. Neither are PATH, HOME, TMPDIR, GCONV_PATH and the address of the session bus.",
+                    "Kestic does not pass the variable ‘%1’ to restic. Use only capital letters, digits and underscores. Names starting with RESTIC_PASSWORD, RESTIC_REPOSITORY, LD_ or XDG_ are not allowed. Neither are RESTIC_KEY_HINT, PATH, HOME, TMPDIR, GCONV_PATH and the address of the session bus.",
                 ),
                 &[detail],
             ),
@@ -766,6 +766,9 @@ impl ServiceErrorCode {
             Self::HostKeyChanged => return ErrorKind::HostKeyChanged.message(None, false),
             Self::PreviewRequired => {
                 i18n_noop("Check the preview again before restoring; it is missing or outdated.")
+            }
+            Self::KeyFlowFailed => {
+                i18n_noop("The keys of this destination could not be changed as planned.")
             }
             Self::RestoreRunning => {
                 i18n_noop("A restore from this destination is running or waiting.")

@@ -5,13 +5,14 @@ mod common;
 
 use common::execute_backup;
 use kestic_test_support::config::load_config;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 
 use kestic_test_support::tools::assert_has_flag_pair;
 
 use kestic_core::backup::{
-    BackupExecutionContext, build_backup_command_spec_with_home, exclude_file_path,
-    execute_backup_dry_run_with, execute_backup_with_inspector, list_snapshots_for_backup,
-    write_exclude_file_with_home,
+    BackupExecutionContext, SnapshotListAccess, build_backup_command_spec_with_home,
+    exclude_file_path, execute_backup_dry_run_with, execute_backup_with_inspector,
+    list_snapshots_for_backup, write_exclude_file_with_home,
 };
 use kestic_core::config::{AppConfig, CURRENT_CONFIG_VERSION, save_config};
 use kestic_core::model::{
@@ -74,12 +75,15 @@ impl ResticTestEnv {
         let cache_str = self.rig.cache_dir.to_string_lossy();
         let snaps = list_snapshots_for_backup(
             &backup.id,
-            &self.dest,
-            &self.rig.resolved,
-            &self.rig.helper,
-            &self.rig.store,
-            &self.rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_ref())],
+            &SnapshotListAccess {
+                destination: &self.dest,
+                resolved: &self.rig.resolved,
+                kestic_binary: &self.rig.helper,
+                secret_store: &self.rig.store,
+                clock: &self.rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_ref())],
+                runtime_dir: Some(private_runtime_dir()),
+            },
         )
         .expect("list snapshots");
         assert_eq!(snaps.len(), 1, "{label}: expected exactly 1 snapshot");

@@ -81,6 +81,8 @@ pub enum KesticServiceErr {
     PreviewRequired(String),
     /// A destination changed or removed while a restore from it starts, waits or runs.
     RestoreRunning(String),
+    /// A key flow step failed; the D-Bus message is the code, the detail goes to the journal.
+    KeyFlowFailed(kestic_i18n::codes::KeyFlowCode, String),
     /// The backup or destination was changed since the caller read its revision.
     Conflict(String),
     /// The file system refused a write or delete; the message is the folder.
@@ -113,6 +115,7 @@ impl std::fmt::Display for KesticServiceErr {
             | Self::InvalidPassword(m)
             | Self::Internal(m) => f.write_str(m),
             Self::ManualRunBlocked(reason) => f.write_str(reason.as_str()),
+            Self::KeyFlowFailed(code, detail) => write!(f, "{}: {detail}", code.as_str()),
             Self::SleepInProgress => f.write_str("sleep_in_progress"),
         }
     }
@@ -147,6 +150,13 @@ impl From<KesticServiceErr> for KesticDbusError {
             KesticServiceErr::HostKeyChanged(m) => KesticDbusError::HostKeyChanged(m),
             KesticServiceErr::PreviewRequired(m) => KesticDbusError::PreviewRequired(m),
             KesticServiceErr::RestoreRunning(m) => KesticDbusError::RestoreRunning(m),
+            KesticServiceErr::KeyFlowFailed(code, detail) => {
+                eprintln!(
+                    "kestic-daemon: key flow failed: {}: {detail}",
+                    code.as_str()
+                );
+                KesticDbusError::KeyFlowFailed(code.as_str().to_owned())
+            }
             KesticServiceErr::Conflict(m) => KesticDbusError::Conflict(m),
             KesticServiceErr::NotWritable(m) => KesticDbusError::NotWritable(m),
             KesticServiceErr::InvalidPassword(m) => KesticDbusError::InvalidPassword(m),

@@ -482,7 +482,7 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
         (
             C::ReservedVariable,
             Some(
-                "Kestic does not pass the variable ‘%1’ to restic. Use only capital letters, digits and underscores. Names starting with RESTIC_PASSWORD, RESTIC_REPOSITORY, LD_ or XDG_ are not allowed. Neither are PATH, HOME, TMPDIR, GCONV_PATH and the address of the session bus.",
+                "Kestic does not pass the variable ‘%1’ to restic. Use only capital letters, digits and underscores. Names starting with RESTIC_PASSWORD, RESTIC_REPOSITORY, LD_ or XDG_ are not allowed. Neither are RESTIC_KEY_HINT, PATH, HOME, TMPDIR, GCONV_PATH and the address of the session bus.",
             ),
         ),
         (
@@ -637,6 +637,10 @@ fn every_service_error_code_maps_to_its_msgid() {
             Some("Changed elsewhere in the meantime; nothing was saved."),
         ),
         (S::NotWritable, Some("The folder is not writable.")),
+        (
+            S::KeyFlowFailed,
+            Some("The keys of this destination could not be changed as planned."),
+        ),
         (
             S::InvalidPassword,
             Some(

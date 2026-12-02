@@ -14,6 +14,7 @@ use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
 use kestic_core::snapshot::{ResticSnapshot, SnapshotSize};
 use kestic_core::snapshot_list::sort_destination_snapshots;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use semver::Version;
 use std::fs;
@@ -66,12 +67,15 @@ fn ac_m4_01_5_snapshot_without_summary_lists_without_stats_and_without_error() {
 
     let result = list_snapshots_for_backup(
         &backup_id,
-        &dest,
-        &resolved,
-        &kestic_bin,
-        &store,
-        &clock,
-        &[],
+        &SnapshotListAccess {
+            destination: &dest,
+            resolved: &resolved,
+            kestic_binary: &kestic_bin,
+            secret_store: &store,
+            clock: &clock,
+            extra_env: &[],
+            runtime_dir: Some(private_runtime_dir()),
+        },
     );
     let snaps = result.expect("(c) listing a snapshot without summary is no error");
     assert_eq!(snaps.len(), 1, "(c) the snapshot is listed");
@@ -84,6 +88,7 @@ fn ac_m4_01_5_snapshot_without_summary_lists_without_stats_and_without_error() {
         secret_store: &store,
         clock: &clock,
         extra_env: &[],
+        runtime_dir: Some(private_runtime_dir()),
     };
     let all = list_destination_snapshots(&access).expect("(c) no error for the destination");
     assert_eq!(all.len(), 1, "(c) destination list has the snapshot");
@@ -318,6 +323,7 @@ fn ac_m4_01_1_password_inside_the_snapshot_json_does_not_change_the_list() {
         secret_store: &store,
         clock: &clock,
         extra_env: &[],
+        runtime_dir: Some(private_runtime_dir()),
     };
 
     let all = list_destination_snapshots(&access).expect("listing succeeds");

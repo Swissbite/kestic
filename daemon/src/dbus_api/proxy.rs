@@ -43,6 +43,12 @@ pub trait Kestic1 {
         revision: &str,
     ) -> zbus::Result<String>;
     fn update_destination_password(&self, dest_id: &str, new_password: &str) -> zbus::Result<()>;
+    fn activate_recovery_kit(
+        &self,
+        dest_id: &str,
+        passphrase: &str,
+        stored_safely: bool,
+    ) -> zbus::Result<()>;
     fn trust_host_key(&self, host_key_id: &str) -> zbus::Result<()>;
     fn remove_destination(&self, dest_id: &str) -> zbus::Result<()>;
     fn add_backup(&self, backup_json: &str) -> zbus::Result<String>;

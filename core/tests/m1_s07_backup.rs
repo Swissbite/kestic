@@ -4,9 +4,10 @@
 mod common;
 
 use common::execute_backup;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 
 use kestic_core::backup::{
-    build_backup_command_spec, exclude_file_path, list_snapshots_for_backup,
+    SnapshotListAccess, build_backup_command_spec, exclude_file_path, list_snapshots_for_backup,
 };
 use kestic_core::model::{Backup, Destination, ExcludeRules, RunStatus, Source};
 use kestic_core::restic::{CancelHandle, ResticRuntime};
@@ -40,22 +41,28 @@ fn verify_snapshots_ls_and_transparent_shell(
     let cache_str = cache_dir.to_string_lossy().into_owned();
     let snaps_a = list_snapshots_for_backup(
         &backup_a.id,
-        dest,
-        runtime.resolved,
-        runtime.kestic_binary,
-        runtime.secret_store,
-        runtime.clock,
-        &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+        &SnapshotListAccess {
+            destination: dest,
+            resolved: runtime.resolved,
+            kestic_binary: runtime.kestic_binary,
+            secret_store: runtime.secret_store,
+            clock: runtime.clock,
+            extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            runtime_dir: Some(private_runtime_dir()),
+        },
     )
     .expect("list snaps a");
     let snaps_b = list_snapshots_for_backup(
         &backup_b.id,
-        dest,
-        runtime.resolved,
-        runtime.kestic_binary,
-        runtime.secret_store,
-        runtime.clock,
-        &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+        &SnapshotListAccess {
+            destination: dest,
+            resolved: runtime.resolved,
+            kestic_binary: runtime.kestic_binary,
+            secret_store: runtime.secret_store,
+            clock: runtime.clock,
+            extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            runtime_dir: Some(private_runtime_dir()),
+        },
     )
     .expect("list snaps b");
 

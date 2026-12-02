@@ -4,11 +4,12 @@
 mod common;
 
 use kestic_test_support::config::load_config;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 
 use kestic_test_support::tools::write_executable;
 
 use kestic_core::backup::{
-    BackupExecutionContext, BackupRunError, check_source_available_with,
+    BackupExecutionContext, BackupRunError, SnapshotListAccess, check_source_available_with,
     execute_backup_with_inspector, list_snapshots_for_backup,
 };
 use kestic_core::config::{AppConfig, save_config};
@@ -504,12 +505,15 @@ fn ac_m2_09_5_empty_unmounted_drive_mountpoint_creates_zero_snapshots_and_runs_n
 
         let snaps = list_snapshots_for_backup(
             &backup.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+            },
         )
         .unwrap_or_else(|e| panic!("{label}: list snapshots failed: {e}"));
         assert!(
@@ -573,12 +577,15 @@ fn ac_m2_09_6_empty_folder_on_home_filesystem_runs_backup_normally() {
 
         let snaps = list_snapshots_for_backup(
             &backup.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+            },
         )
         .unwrap_or_else(|e| panic!("{label}: list snapshots failed: {e}"));
         assert_eq!(

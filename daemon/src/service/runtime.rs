@@ -47,6 +47,10 @@ const PENDING_REPLY_LIMIT: Duration = Duration::from_secs(2);
 
 /// Runs the Kestic daemon service loop (`SingleInstanceLock` + `net.daester.Kestic1` + `TrayHandle`).
 pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
+    // Passphrases and new passwords pass through this process during key flows.
+    if let Err(e) = kestic_core::process_hardening::harden_process() {
+        eprintln!("kestic-daemon: could not protect the process memory: {e}");
+    }
     let core = Arc::new(Mutex::new(DaemonCore::new(config)?));
     // `SIGTERM` during the start: nothing runs yet, so there is nothing to stop.
     if stop_requested(config.stop_signal.as_ref()) {
@@ -68,6 +72,8 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     // Only the daemon that holds the bus name installs restic, so what an earlier one left
     // behind can go; a daemon that lost the name must not touch a running installation.
     super::remove_install_leftovers(&core);
+    // Likewise only the name-holding daemon looks at the key-flow files of an earlier one.
+    super::inspect_key_flow_files(&core);
 
     eprintln!(
         "{}",
@@ -295,6 +301,9 @@ fn shutdown_daemon_and_maybe_reexec(
     config: &DaemonRunConfig,
     pending_exec_path: Option<PathBuf>,
 ) -> Result<DaemonOutcome, String> {
+    if let Ok(dir) = kestic_core::key_files::KeyRuntimeDir::from_env() {
+        dir.remove_own_password_files();
+    }
     {
         let mut guard = core.lock_unpoisoned();
         // Runs cancelled by shutdown are interrupted, not user-cancelled (no slot handling).

@@ -19,6 +19,7 @@ use kestic_core::repo_identity::{
 };
 use kestic_core::restic::{ResticRuntime, SECRET_KIND_REPO};
 use kestic_core::secrets::{InMemorySecretStore, SecretError, SecretStore, SecretValue};
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -562,6 +563,7 @@ fn m5_09_failed_secret_write_restores_previous_values() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
     };
     assert!(
         setup_destination(

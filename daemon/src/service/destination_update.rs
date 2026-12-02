@@ -181,6 +181,7 @@ pub(super) fn check_edited_connection(check: &EditCheck<'_>) -> Result<EditVerdi
         secret_store: &temp_store,
         clock: check.deps.clock.as_ref(),
         cache_dir: None,
+        runtime_dir: check.deps.runtime_dir.as_deref(),
     };
     let read_edited = || check_existing_repository(check.edited, &password, &credentials, &runtime);
     if !changed {
@@ -211,6 +212,7 @@ pub(super) fn check_edited_connection(check: &EditCheck<'_>) -> Result<EditVerdi
                         secret_store: &saved_store,
                         clock: check.deps.clock.as_ref(),
                         cache_dir: None,
+                        runtime_dir: check.deps.runtime_dir.as_deref(),
                     };
                     check_existing_repository(
                         check.saved,
@@ -371,6 +373,7 @@ pub(crate) fn update_destination_unlocked(
             .ok_or_else(|| KesticServiceErr::NotFound(updated.id.as_str().to_string()))?;
         refuse_stale_revision(&saved, revision)?;
         guard.refuse_while_restoring(&updated.id)?;
+        guard.refuse_while_key_flow(&updated.id)?;
         guard.refuse_duplicate(&updated)?;
         let changed = connection_changed(&saved.kind, &updated.kind);
         // A new name alone needs no restic, so it can be saved while `ssh` or `rclone` is
@@ -625,12 +628,13 @@ fn save_update(
     let mut updated = updated;
     let current = &guard.config.destinations[idx];
     updated.maintenance = current.maintenance.clone();
-    updated.recovery_kit_key_id = if accepted.new_repository {
-        None
+    if accepted.new_repository {
+        updated.clear_recovery_kit();
     } else {
-        current.recovery_kit_key_id.clone()
-    };
+        updated.take_recovery_kit_from(current);
+    }
     guard.refuse_while_restoring(&updated.id)?;
+    guard.refuse_while_key_flow(&updated.id)?;
     guard.refuse_duplicate(&updated)?;
     let store = Arc::clone(&guard.secret_store);
     let previous = accepted

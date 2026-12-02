@@ -29,6 +29,7 @@ use kestic_daemon::service::{DaemonOutcome, DaemonRunConfig, run_daemon};
 use kestic_test_support::bus::test_bus_name;
 pub use kestic_test_support::process::KillOnDrop;
 use kestic_test_support::repo_template::copy_template_repo;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::{RestServerGuard, find_lock_file};
 use kestic_test_support::wait::{
     try_poll_every, try_poll_within, wait_for_value, wait_until_within,
@@ -494,16 +495,23 @@ pub fn dest_summary<'a>(
         .expect("destination summary present")
 }
 
+/// The kind of a D-Bus call error, without its message: the error name of a method error.
+pub fn dbus_error_kind(err: &zbus::Error) -> &str {
+    match err {
+        zbus::Error::MethodError(name, _, _) => name.as_str(),
+        zbus::Error::FDO(_) => "zbus::Error::FDO(..)",
+        zbus::Error::InputOutput(_) => "zbus::Error::InputOutput(..)",
+        _ => "another zbus::Error",
+    }
+}
+
 /// Asserts that a D-Bus call failed with the given `net.daester.Kestic.Error.*` name.
 pub fn assert_dbus_error_name(err: &zbus::Error, expected_name: &str) {
-    match err {
-        zbus::Error::MethodError(name, _, _) => assert_eq!(
-            name.as_str(),
-            expected_name,
-            "unexpected D-Bus error: {err:?}"
-        ),
-        other => panic!("expected D-Bus MethodError `{expected_name}`, got {other:?}"),
-    }
+    assert_eq!(
+        dbus_error_kind(err),
+        expected_name,
+        "expected the D-Bus error `{expected_name}`"
+    );
 }
 
 /// The isolated test keyring behind a switch: while locked, reads, writes and availability
@@ -680,6 +688,7 @@ pub fn seed_local_destination(
         secret_store: &store,
         clock: &clock,
         cache_dir: Some(&cache),
+        runtime_dir: Some(private_runtime_dir()),
     };
     setup_destination(
         &dest,

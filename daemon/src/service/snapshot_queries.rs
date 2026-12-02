@@ -295,6 +295,7 @@ pub fn start_snapshot_query_async(
             secret_store: deps.secret_store.as_ref(),
             clock: deps.clock.as_ref(),
             extra_env: &[],
+            runtime_dir: deps.runtime_dir.as_deref(),
         };
         let res = match &query.work {
             QueryWork::Ls { snapshot_id, dir } => {

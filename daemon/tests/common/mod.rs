@@ -50,7 +50,32 @@ pub fn restic_test_binaries() -> Vec<(&'static str, PathBuf)> {
 ///
 /// This guarantees zero process-global environment races across parallel Cargo test threads (`AC-M1-Q-1`).
 pub fn run_isolated_test(test_name: &str, inner_env: &str, body: impl FnOnce(&Path)) {
-    run_isolated(test_name, inner_env, false, body);
+    run_isolated(test_name, inner_env, false, &[], body);
+}
+
+/// File below the test root that holds the secrets of [`run_isolated_test_planted`], one per
+/// line.
+const PLANTED_FILE: &str = "planted-secrets";
+
+/// [`run_isolated_test`] for a leak scan: the test process generates `count` passwords with
+/// `strong_password()` and hands them to the body through a file below the test root (never
+/// through the environment, which restic would inherit). The child runs with `--nocapture`, so
+/// its output holds everything the daemon logged; it must contain none of the passwords and must
+/// hold at least one daemon log line.
+pub fn run_isolated_test_planted(
+    test_name: &str,
+    inner_env: &str,
+    count: usize,
+    body: impl FnOnce(&Path, &[String]),
+) {
+    let planted: Vec<String> = (0..count)
+        .map(|_| kestic_test_support::password::strong_password())
+        .collect();
+    run_isolated(test_name, inner_env, false, &planted, |root| {
+        let text = std::fs::read_to_string(root.join(PLANTED_FILE)).expect("planted secrets");
+        let secrets: Vec<String> = text.lines().map(str::to_owned).collect();
+        body(root, &secrets);
+    });
 }
 
 /// Name of the folder below the test root that [`run_isolated_test_with_system_programs`]
@@ -64,13 +89,14 @@ pub fn run_isolated_test_with_system_programs(
     inner_env: &str,
     body: impl FnOnce(&Path),
 ) {
-    run_isolated(test_name, inner_env, true, body);
+    run_isolated(test_name, inner_env, true, &[], body);
 }
 
 fn run_isolated(
     test_name: &str,
     inner_env: &str,
     system_programs_first: bool,
+    planted: &[String],
     body: impl FnOnce(&Path),
 ) {
     if env::var_os(inner_env).as_deref() == Some("1".as_ref()) {
@@ -118,6 +144,10 @@ fn run_isolated(
         .env("LC_ALL", "C.UTF-8")
         .env("LANG", "C.UTF-8")
         .env("LANGUAGE", "en");
+    if !planted.is_empty() {
+        std::fs::write(dirs.root.join(PLANTED_FILE), planted.join("\n")).expect("plant secrets");
+        cmd.arg("--nocapture");
+    }
     if system_programs_first {
         let programs = dirs.root.join(SYSTEM_PROGRAMS_DIR);
         std::fs::create_dir_all(&programs).expect("mkdir system programs");
@@ -129,6 +159,11 @@ fn run_isolated(
     let out = output_within(cmd, ISOLATED_TEST_LIMIT);
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
+    // Scanned before the output is shown in a failure message below.
+    for secret in planted {
+        kestic_test_support::password::assert_no_secret(&stdout, secret, "the test output");
+        kestic_test_support::password::assert_no_secret(&stderr, secret, "the daemon log");
+    }
     assert!(
         !out.timed_out,
         "isolated test `{test_name}` did not end within {ISOLATED_TEST_LIMIT:?} and was killed:\nstdout:\n{stdout}\nstderr:\n{stderr}"
@@ -141,6 +176,12 @@ fn run_isolated(
         stdout.contains("1 passed"),
         "isolated test `{test_name}` did not match/execute exactly 1 test:\nstdout:\n{stdout}\nstderr:\n{stderr}"
     );
+    if !planted.is_empty() {
+        assert!(
+            stderr.contains("kestic-daemon: "),
+            "isolated test `{test_name}`: the daemon log reached the scan"
+        );
+    }
 }
 
 /// Longest time the child of [`run_isolated_test`] may run. It lies below the limit of nextest
