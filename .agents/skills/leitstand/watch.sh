@@ -202,7 +202,8 @@ events() {
     true
 }
 
-while (( $(date +%s) < end )); do
+# At least one pass, even when starting up took longer than the time budget.
+while :; do
     # Children never inherit the lock, so a stopped loop does not leave it held by a straggler.
     new=$(events 9>&- | sort -u | grep -vxF -f "$SEEN" || true)
     if [[ -n "$new" ]]; then
@@ -211,6 +212,7 @@ while (( $(date +%s) < end )); do
         printf '%s\n' "$new"
         exit 0
     fi
+    (( $(date +%s) < end )) || break
     sleep 120 9>&-
 done
 echo "$(date +%H:%M) no events"
