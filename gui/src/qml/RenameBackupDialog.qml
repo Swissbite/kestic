@@ -33,7 +33,7 @@ Kirigami.Dialog {
             dialog.busy = false;
             if (ok) {
                 dialog.close();
-                dialog.rootWindow.showPassiveNotification(i18n("Backup renamed"));
+                dialog.rootWindow.showToast(i18n("Backup renamed"));
             }
         });
     }

@@ -86,7 +86,7 @@ Kirigami.ScrollablePage {
                         page.switching = false;
                         if (ok) {
                             confirmReassignDialog.close();
-                            rootWindow.showPassiveNotification(i18n("Destination updated"));
+                            rootWindow.showToast(i18n("Destination updated"));
                             if (rootWindow.pageStack.currentItem === page) rootWindow.popSubPage();
                         }
                     });
@@ -102,6 +102,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: i18n("Current Destination")
         }
 
@@ -114,6 +115,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: i18n("Choose Another Destination")
         }
 

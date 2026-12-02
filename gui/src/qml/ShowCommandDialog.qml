@@ -25,7 +25,7 @@ Kirigami.Dialog {
             text: Texts.label("copy")
             onTriggered: {
                 dialog.appBackend.copyToClipboard(dialog.cmdText);
-                dialog.rootWindow.showPassiveNotification(Texts.label("command_copied"));
+                dialog.rootWindow.showToast(Texts.label("command_copied"));
             }
         }
     ]

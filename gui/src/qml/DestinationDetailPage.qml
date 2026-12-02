@@ -219,6 +219,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: Texts.label("maintenance")
         }
 
@@ -275,7 +276,7 @@ Kirigami.ScrollablePage {
             objectName: "editMaintenanceRow"
             effect: i18n("Edit maintenance schedule")
             iconSource: "tools-wizard"
-            labelText: i18n("Edit maintenance schedule…")
+            labelText: i18n("Edit maintenance schedule")
             onClicked: {
                 rootWindow.nextTriggerItem = editMaintenanceRow;
                 rootWindow.openDestinationMaintenancePage(destinationId);

@@ -346,11 +346,12 @@ Kirigami.ScrollablePage {
                 }
 
                 Kirigami.Heading {
-                    level: 4
+                    level: 3
+                    Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.dryRunResult !== null && page.dryRunResult.largest_excluded_folders && page.dryRunResult.largest_excluded_folders.length > 0
                     text: page.dryRunResult && page.dryRunResult.largest_excluded_folders && page.dryRunResult.largest_excluded_folders.length === 1
-                        ? i18n("Excluded folder")
-                        : i18n("Largest excluded folders")
+                        ? i18n("Excluded Folder")
+                        : i18n("Largest Excluded Folders")
                 }
 
                 Repeater {
@@ -373,9 +374,10 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Heading {
                     objectName: "dryRunMountsHeading"
-                    level: 4
+                    level: 3
+                    Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.dryRunResult !== null && page.dryRunResult.mounts && page.dryRunResult.mounts.length > 0
-                    text: i18n("Mount points below the source")
+                    text: i18n("Mount Points Below the Source")
                 }
 
                 Repeater {
@@ -401,7 +403,8 @@ Kirigami.ScrollablePage {
                 }
 
                 Kirigami.Heading {
-                    level: 4
+                    level: 3
+                    Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.dryRunResult !== null && page.dryRunResult.files && page.dryRunResult.files.length > 0
                     text: i18n("Files (%1)", page.dryRunResult && page.dryRunResult.files ? page.dryRunResult.files.length : 0)
                 }

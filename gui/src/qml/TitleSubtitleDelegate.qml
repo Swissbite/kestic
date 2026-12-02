@@ -27,12 +27,10 @@ KD.SubtitleDelegate {
     contentItem: RowLayout {
         spacing: Kirigami.Units.mediumSpacing
 
-        // A coloured icon keeps its body on the selected row (see RowIcon).
         RowIcon {
             source: row.icon.name.length > 0 ? row.icon.name : row.icon.source
             iconSize: row.subtitle.length > 0 ? Kirigami.Units.iconSizes.medium : Kirigami.Units.iconSizes.smallMedium
             onSelection: row.shownSelected
-            backdropObjectName: "iconBackdrop_" + row.objectName
             Layout.alignment: Qt.AlignVCenter
         }
 

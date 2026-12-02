@@ -106,8 +106,8 @@ Kirigami.ScrollablePage {
                 RowIcon {
                     iconSize: Kirigami.Units.iconSizes.medium
                     source: row.kindName === "rest" ? "network-server" : (row.kindName === "s3" || row.kindName === "generic") ? "folder-cloud" : "folder"
+                    objectName: "destinationRowIcon"
                     onSelection: row.highlighted
-                    backdropObjectName: "destinationRowIconBackdrop"
                 }
 
                 ColumnLayout {

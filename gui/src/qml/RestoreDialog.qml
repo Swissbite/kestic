@@ -95,7 +95,7 @@ Kirigami.Dialog {
         : ""
     readonly property string consequence: {
         if (!dialog.model || dialog.model.state !== "done") return "";
-        if (dialog.model.overwrites) return dialog.model.consequence_text;
+        if (dialog.model.overwrites) return dialog.model.summary_text + ". " + dialog.model.consequence_text;
         if (dialog.model.preview_required) return dialog.model.summary_text;
         return i18n("Everything is restored into this folder; nothing is overwritten.");
     }

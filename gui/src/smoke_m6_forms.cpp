@@ -380,7 +380,7 @@ int preview_mounts_checks(QQuickWindow* w, const QString& lang, const QString& o
     inject(true);
     QQuickItem* heading = child_item(w, "dryRunMountsHeading");
     CHECK(14722, heading != nullptr && heading->isVisible(), "(a) the mount heading is not shown");
-    CHECK(14723, text_has(heading, "Mount points below the source", "Einh\u00e4ngepunkte unterhalb der Quelle", lang), "(a) the heading has a wrong text");
+    CHECK(14723, text_has(heading, "Mount Points Below the Source", "Einh\u00e4ngepunkte unterhalb der Quelle", lang), "(a) the heading has a wrong text");
     QStringList texts = state_texts(rows);
     CHECK(14724, rows == 2, "(a) the preview does not show one row per mount point");
     CHECK(14726, texts.contains(backed_up_text), "(b) the included mount is not named as backed up");
@@ -541,7 +541,7 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
         { "m6-forms-copy-snapshot-id", copy_snapshot_id_checks },
         { "m6-forms-destination-repository", destination_repository_checks },
     };
-    int rc = -1;
+    int rc = present_scene_checks(window, scene, lang, out_path);
     if (auto* fn = find_scenario(kScenarios, scene)) {
         rc = fn(window, lang, out_path);
     }

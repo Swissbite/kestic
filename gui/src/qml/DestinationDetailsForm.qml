@@ -18,6 +18,9 @@ ColumnLayout {
     required property string namePrefix
     // Edit page: no required-field stars, empty passwords keep the saved ones.
     property bool editing: false
+    // Whether the user typed in the name field or tried to go on with Return.
+    property bool nameTouched: false
+    property bool triedToAdvance: false
     // Order of the repository modes in the combo box.
     property var setupModes: ["init", "connect"]
 
@@ -56,6 +59,7 @@ ColumnLayout {
     // Return in a field of a form with errors takes the focus to the first refused field, and
     // «Next» or «Save» stays locked until the form is valid.
     function focusFirstRefusedField() {
+        form.triedToAdvance = true;
         var field = form.firstRefusedField(form);
         if (!field) return false;
         field.forceActiveFocus(Qt.TabFocusReason);
@@ -146,7 +150,10 @@ ColumnLayout {
         footer: DialogFooter { dialog: hostKeyDialog }
 
         ColumnLayout {
+            objectName: form.namePrefix + "HostKeyContent"
             implicitWidth: Kirigami.Units.gridUnit * 24
+            // A gap between the title and the text.
+            Layout.topMargin: Kirigami.Units.largeSpacing
             spacing: Kirigami.Units.mediumSpacing
 
             Kirigami.FormLayout {
@@ -316,10 +323,19 @@ ColumnLayout {
             // Only once the daemon has answered: until then nobody knows whether a drive is there.
             visible: drivePicker.drives.length === 0 && drivePicker.pendingDrives === 0
             text: drivePicker.loadError !== "" ? drivePicker.loadError : i18n("No removable drive is plugged in.")
+            actions: [
+                Kirigami.Action {
+                    icon.name: "view-refresh"
+                    text: Texts.label("check_again")
+                    onTriggered: drivePicker.reload()
+                }
+            ]
         }
 
+        // Below the drive rows; without drives the message above carries the same action.
         Controls.Button {
             objectName: form.namePrefix + "DrivesCheckAgainButton"
+            visible: drivePicker.drives.length > 0
             // Starts where the background of a drive row starts, with a gap below the rows.
             Layout.leftMargin: Kirigami.Units.mediumSpacing
             Layout.topMargin: Kirigami.Units.smallSpacing
@@ -368,13 +384,15 @@ ColumnLayout {
             text: form.draft.name
             placeholderText: form.editing ? "" : ((form.draft.kindIsS3 || form.draft.kindIsGeneric) ? i18n("Cloud Backup") : (form.draft.kindIsRest || form.draft.kindIsSftp) ? i18n("NAS") : i18n("Local Backup"))
             onTextChanged: form.draft.name = text
+            onTextEdited: form.nameTouched = true
             Accessible.name: i18n("Destination name")
         }
 
+        // An empty name is only refused once the user typed in the field or tried to go on.
         FieldError {
             objectName: form.namePrefix + "NameError"
             field: nameField
-            visible: !form.draft.nameValid
+            visible: !form.draft.nameValid && (form.nameTouched || form.triedToAdvance)
             text: i18n("Name is required.")
         }
 

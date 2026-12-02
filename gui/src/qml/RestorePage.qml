@@ -131,8 +131,10 @@ Kirigami.ScrollablePage {
                         spacing: 2
 
                         Kirigami.Heading {
+                            objectName: "restoreBackupTitle"
                             level: 4
                             text: row.name
+                            font.weight: row.highlighted ? Font.Bold : Font.Normal
                             color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             elide: Text.ElideRight
                             Layout.fillWidth: true
@@ -148,11 +150,9 @@ Kirigami.ScrollablePage {
                         }
                     }
 
-                    Kirigami.Icon {
-                        source: "go-next-symbolic"
-                        selected: row.highlighted
-                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                    RowChevron {
+                        objectName: "restoreBackupChevron"
+                        onSelection: row.highlighted
                     }
                 }
             }
@@ -217,8 +217,10 @@ Kirigami.ScrollablePage {
                             spacing: 2
 
                             Kirigami.Heading {
+                                objectName: "restoreGroupTitle"
                                 level: 4
                                 text: groupRow.name
+                                font.weight: groupRow.highlighted ? Font.Bold : Font.Normal
                                 color: groupRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
@@ -245,11 +247,9 @@ Kirigami.ScrollablePage {
                             }
                         }
 
-                        Kirigami.Icon {
-                            source: "go-next-symbolic"
-                            selected: groupRow.highlighted
-                            Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                            Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                        RowChevron {
+                            objectName: "restoreGroupChevron"
+                            onSelection: groupRow.highlighted
                         }
                     }
                 }

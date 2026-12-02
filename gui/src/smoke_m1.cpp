@@ -822,7 +822,8 @@ void install_m1_smoke_check(
                     QCoreApplication::processEvents();
                     QQuickItem* name_err = child_item(d.window, "wizDestNameError");
                     QQuickItem* loc_err = child_item(d.window, "wizDestLocationError");
-                    SMOKE_CHECK5("M1", 32, name_err, name_err->isVisible(), loc_err, loc_err->isVisible(), !next_btn->property("enabled").toBool(),
+                    // The empty name is only refused after an input or a try to go on.
+                    SMOKE_CHECK5("M1", 32, name_err, !name_err->isVisible(), loc_err, loc_err->isVisible(), !next_btn->property("enabled").toBool(),
                         "wizard validation errors / disabled Next not enforced");
                 } },
                 { "quit-dialog", [](const DispatchCtx& d) {
