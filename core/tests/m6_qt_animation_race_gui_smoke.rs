@@ -10,8 +10,8 @@ mod common;
 
 use kestic_test_support::gui::{QT_ANIMATION_DRIVER_RACE, SmokeFixture};
 
-/// The scene `m6-qt-animation-race` ends a QtCore animation and starts a QML `Timer` in the same
-/// pass of the event loop: (a) the run passes the smoke check, and (b) Qt prints
+/// C2: the scene `m6-qt-animation-race` ends a QtCore animation and starts a QML `Timer` in
+/// the same pass of the event loop: (a) the run passes the smoke check, and (b) Qt prints
 /// [`QT_ANIMATION_DRIVER_RACE`] as a whole line of its stderr. When a Qt release no longer
 /// prints it, (b) fails: remove the exception in `smoke_warnings` together with this test and
 /// the scene.

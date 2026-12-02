@@ -326,11 +326,10 @@ pub const QT_ANIMATION_DRIVER_RACE: &str =
     "QUnifiedTimer::stopAnimationDriver: driver is not running";
 
 /// The stderr of a smoke run without the lines that are exactly [`QT_ANIMATION_DRIVER_RACE`].
-pub fn smoke_warnings(stderr: &str) -> String {
+fn smoke_warnings(stderr: &str) -> String {
     stderr
-        .lines()
-        .filter(|line| *line != QT_ANIMATION_DRIVER_RACE)
-        .map(|line| format!("{line}\n"))
+        .split_inclusive('\n')
+        .filter(|line| line.strip_suffix('\n').unwrap_or(line) != QT_ANIMATION_DRIVER_RACE)
         .collect()
 }
 
@@ -444,13 +443,19 @@ pub fn run_with_temp_home(test_name: &str, inner_env: &str, body: impl FnOnce(&P
 mod tests {
     use super::{QT_ANIMATION_DRIVER_RACE, smoke_warnings};
 
-    /// The smoke harness ignores Qt's animation clock line only as the exact whole line: (a) the
-    /// line alone passes, (b) with text before or after it, it still fails, (c) any other line
-    /// still fails, also next to the exact line.
+    /// C1, C4: the smoke harness ignores Qt's animation clock line only as the exact whole line:
+    /// (a) the line alone passes, also as the last line without a line break, (b) with text
+    /// before or after it, it still fails, (c) any other line still fails, also next to the exact
+    /// line.
     #[test]
     fn smoke_warnings_ignore_only_the_exact_animation_driver_line() {
         let alone = format!("{QT_ANIMATION_DRIVER_RACE}\n");
         assert_eq!(smoke_warnings(&alone), "", "(a) the exact line passes");
+        assert_eq!(
+            smoke_warnings(QT_ANIMATION_DRIVER_RACE),
+            "",
+            "(a) the exact line without a line break passes"
+        );
 
         let prefixed = format!("M6 {QT_ANIMATION_DRIVER_RACE}\n");
         assert_eq!(
@@ -469,6 +474,12 @@ mod tests {
             smoke_warnings(&indented),
             indented,
             "(b) spaces before the line"
+        );
+        let carriage_return = format!("{QT_ANIMATION_DRIVER_RACE}\r\n");
+        assert_eq!(
+            smoke_warnings(&carriage_return),
+            carriage_return,
+            "(b) a carriage return after the line"
         );
 
         let other = "QUnifiedTimer::startAnimationDriver: driver is already running...\n";

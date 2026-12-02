@@ -15,13 +15,13 @@
 #include <QColor>
 #include <QImage>
 #include <QMetaObject>
-#include <QPropertyAnimation>
 #include <QPointF>
-#include <QRect>
+#include <QPropertyAnimation>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQmlExpression>
+#include <QRect>
 #include <QQuickItem>
 #include <QRectF>
 #include <QStringList>
