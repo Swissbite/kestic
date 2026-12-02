@@ -19,6 +19,7 @@ pub mod destination;
 pub mod destination_types;
 pub mod exclude_form;
 pub mod excludes;
+pub mod export_script;
 pub mod generic;
 pub mod history;
 pub mod known_hosts;

@@ -144,6 +144,19 @@ fn build_backup_command_spec_for_exclude_path(
     exclude_path: &Path,
     dry_run: bool,
 ) -> ResticCommandSpec {
+    let mut args = backup_args(backup, &exclude_path.to_string_lossy());
+    if dry_run {
+        let source = args.split_off(args.len() - 2);
+        args.push("--dry-run".to_string());
+        args.push("-vv".to_string());
+        args.extend(source);
+    }
+    ResticCommandSpec::for_destination(&resolved.binary, kestic_binary, destination, args)
+}
+
+/// The arguments of `restic backup` for `backup`, with `exclude_path` as the exclude file; the
+/// last two are `--` and the source.
+pub(crate) fn backup_args(backup: &Backup, exclude_path: &str) -> Vec<String> {
     let mut args = vec![
         "backup".to_string(),
         "--tag".to_string(),
@@ -158,7 +171,7 @@ fn build_backup_command_spec_for_exclude_path(
         } else {
             args.push("--exclude-file".to_string());
         }
-        args.push(exclude_path.to_string_lossy().into_owned());
+        args.push(exclude_path.to_string());
     }
     if backup.excludes.exclude_caches {
         args.push("--exclude-caches".to_string());
@@ -180,15 +193,23 @@ fn build_backup_command_spec_for_exclude_path(
             args.push(trimmed.to_string());
         }
     }
-    if dry_run {
-        args.push("--dry-run".to_string());
-        args.push("-vv".to_string());
-    }
-
     args.push("--".to_string());
     args.push(backup.source.path.to_string_lossy().into_owned());
+    args
+}
 
-    ResticCommandSpec::for_destination(&resolved.binary, kestic_binary, destination, args)
+/// The arguments of `restic forget` with the retention rules of `backup`: its tag, grouped by
+/// tags, and every set `--keep-*` rule.
+pub(crate) fn forget_rule_args(backup: &Backup) -> Vec<String> {
+    let mut args = vec![
+        "forget".to_string(),
+        "--tag".to_string(),
+        backup.tag(),
+        "--group-by".to_string(),
+        "tags".to_string(),
+    ];
+    args.extend(backup.retention.to_forget_args());
+    args
 }
 
 /// Builds the [`ResticCommandSpec`] for running a backup.
@@ -550,14 +571,7 @@ pub fn build_forget_plan_command_spec(
 ) -> Result<ResticCommandSpec, BackupRunError> {
     backup.retention.validate()?;
 
-    let mut args = vec![
-        "forget".to_string(),
-        "--tag".to_string(),
-        backup.tag(),
-        "--group-by".to_string(),
-        "tags".to_string(),
-    ];
-    args.extend(backup.retention.to_forget_args());
+    let mut args = forget_rule_args(backup);
     args.push("--dry-run".to_string());
     args.push("--no-lock".to_string());
 
