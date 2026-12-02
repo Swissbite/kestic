@@ -175,8 +175,9 @@ Podman keeps secrets unencrypted in its storage on the host
 (`~/.local/share/containers/storage/secrets/`), readable by the host user only.
 
 No AI attribution: Claude's [settings.json](agents/claude/settings.json) switches off
-Claude Code's `Co-Authored-By` and "Generated with" lines, and a `commit-msg`
-hook rejects such trailers for all backends.
+Claude Code's `Co-Authored-By` and "Generated with" lines and the session link
+(`attribution.sessionUrl`), and a `commit-msg` hook rejects such trailers and
+any link to an agent session for all backends.
 
 Each backend's settings (hooks, attribution, deny rules) live under
 `agents/<backend>/` and are copied root-owned into the image. For Claude Code
