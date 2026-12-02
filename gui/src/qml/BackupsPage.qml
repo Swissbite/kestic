@@ -147,6 +147,9 @@ Kirigami.ScrollablePage {
             required property string nextScheduledAtTooltip
             required property string statusTooltip
             required property bool isRunning
+            // Keyboard focus opens one tooltip: the next backup's, else the status line's.
+            readonly property bool focusShowsNext: !isRunning && nextScheduledAtText !== ""
+                && nextScheduledAtTooltip !== ""
 
             width: ListView.view.width
             focusPolicy: Qt.ClickFocus
@@ -218,7 +221,8 @@ Kirigami.ScrollablePage {
                             id: rowStatusHover
                         }
                         Controls.ToolTip.text: row.statusTooltip
-                        Controls.ToolTip.visible: (rowStatusHover.hovered || row.visualFocus) && row.statusTooltip !== ""
+                        Controls.ToolTip.visible: (rowStatusHover.hovered || (row.visualFocus && !row.focusShowsNext))
+                            && row.statusTooltip !== ""
                         Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                     }
 
@@ -234,7 +238,7 @@ Kirigami.ScrollablePage {
                             id: rowNextHover
                         }
                         Controls.ToolTip.text: row.nextScheduledAtTooltip
-                        Controls.ToolTip.visible: (rowNextHover.hovered || row.visualFocus) && row.nextScheduledAtTooltip !== ""
+                        Controls.ToolTip.visible: (rowNextHover.hovered || row.visualFocus) && row.focusShowsNext
                         Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                     }
                 }

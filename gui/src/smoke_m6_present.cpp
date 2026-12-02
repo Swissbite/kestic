@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // M6-S40b smoke scenes: highlighted rows, headings and buttons, help texts, messages and banners,
-// dialogs, toasts and the name check of the destination form. M6-S40d: the times on the card.
+// dialogs, toasts and the name check of the destination form, and the times on the card.
 
 #include "src/smoke_common.h"
 #include "src/smoke_helper.h"
@@ -723,7 +723,6 @@ int findings_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
     return shot(w, out_path, 15040);
 }
 
-
 // Whether a visible text item in the window, the tooltip in the overlay included, reads `text`.
 bool shows_text(QQuickWindow* w, const QString& text) {
     const auto item_list = descendants(w->contentItem());
@@ -735,7 +734,7 @@ bool shows_text(QQuickWindow* w, const QString& text) {
     return false;
 }
 
-// AC-M6-40-7: the card's next-backup line and the tooltips with the exact time. Writes the
+// The card's next-backup line and the tooltips with the exact time. Writes the
 // card's texts to `KESTIC_SMOKE_TEXT_DUMP` (one per line: next backup, its tooltip, status, its
 // tooltip), so the test compares them with the tray of the same daemon.
 int times_card_checks(QQuickWindow* w, const QString&, const QString& out_path) {
@@ -768,7 +767,17 @@ int times_card_checks(QQuickWindow* w, const QString&, const QString& out_path) 
     QTest::mouseMove(w, centre.toPoint(), 20);
     CHECK(15206, wait_until([&] { return shows_text(w, next_tip); }, 5000),
           qPrintable(QStringLiteral("hovering the next backup does not show «%1»").arg(next_tip)));
-    return shot(w, out_path, 15207);
+    QTest::mouseMove(w, QPoint(2, w->height() - 2), 20);
+    CHECK(15207, wait_until([&] { return !shows_text(w, next_tip); }, 5000), "the tooltip stays after hovering");
+
+    // Keyboard focus on the card opens one tooltip, the next backup's.
+    QQuickItem* card = lookup(w, "overviewBackupCard");
+    CHECK(15208, card != nullptr, "no backup card");
+    card->forceActiveFocus(Qt::TabFocusReason);
+    CHECK(15209, wait_until([&] { return shows_text(w, next_tip); }, 5000),
+          "keyboard focus on the card does not show the next backup's tooltip");
+    CHECK(15210, !shows_text(w, status_tip), "keyboard focus on the card also shows the status tooltip");
+    return shot(w, out_path, 15211);
 }
 
 } // namespace

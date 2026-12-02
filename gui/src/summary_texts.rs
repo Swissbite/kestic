@@ -14,7 +14,8 @@ use kestic_core::model::{
     SourceKind, Weekday,
 };
 use kestic_core::retention_sim::RetentionRule;
-use kestic_core::scheduler::{TimezoneSpec, format_local_slot_hint, next_backup_slots};
+use kestic_core::scheduler::{TimezoneSpec, next_backup_slots};
+use kestic_core::time_text::slot_time;
 use kestic_i18n::messages::{last_success_message, pause_message, relative_time_message};
 use time::OffsetDateTime;
 
@@ -401,7 +402,12 @@ pub fn format_slot_timestamp(unix_opt: Option<i64>, now: OffsetDateTime) -> Stri
     let Ok(dt) = OffsetDateTime::from_unix_timestamp(ts) else {
         return String::new();
     };
-    format_local_slot_hint(dt, now, &TimezoneSpec::System)
+    slot_time(
+        dt,
+        now,
+        &TimezoneSpec::System,
+        &crate::time_texts::GuiTimeFormat,
+    )
 }
 
 pub fn format_next_scheduled_line(

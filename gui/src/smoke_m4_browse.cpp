@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <utility>
 
+#include <QRegularExpression>
+
 #include "src/smoke_m4_util.h"
 
 namespace kestic::smoke {
@@ -162,7 +164,8 @@ int scenario_browse_keyboard(const Ctx& c) {
         "AC-M4-03-1 (a) size of a file");
     CHECK_EQ(5313, role_value(b.model, 2, "sizeText").toString(), QStringLiteral("–"),
         "AC-M4-03-1 (a) folders have no size");
-    CHECK(5314, role_value(b.model, 0, "modifiedText").toString().length() == 10,
+    static const QRegularExpression short_date(QStringLiteral("^\\d{1,4}[./-]\\d{1,2}[./-]\\d{2,4}$"));
+    CHECK(5314, short_date.match(role_value(b.model, 0, "modifiedText").toString()).hasMatch(),
         "AC-M4-03-1 (a) modification date shown");
 
     QQuickItem* row = tab_to(w, "browseEntryRow", 40);

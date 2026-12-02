@@ -13,6 +13,7 @@ use kestic_core::clock::{Clock, FakeClock};
 use kestic_core::scheduler::TimezoneSpec;
 use kestic_core::time_text::{
     DateLength, TimeFormat, day_heading, exact_time, list_time, next_backup_text, point_in_time,
+    slot_time,
 };
 use kestic_i18n::messages::{Message, substitute_placeholders};
 use kestic_test_support::po::{catalog, translations};
@@ -161,5 +162,30 @@ fn ac_m6_40_7_b_next_backup_text() {
     assert_eq!(
         next_backup_text(ts, now, &zurich(), &Format::german()),
         "Nächstes Backup: morgen 12:00"
+    );
+}
+
+/// AC-M6-40-7 (a): a time within a sentence (paused until, next attempt at) is only the time
+/// today, «tomorrow 15:00» tomorrow and the short locale date with the time on other days.
+#[test]
+fn ac_m6_40_7_a_slot_times_in_sentences() {
+    let now = clock().now_utc();
+    let en = Format::english();
+    let de = Format::german();
+    assert_eq!(
+        slot_time(datetime!(2026-12-02 14:00:00 UTC), now, &zurich(), &en),
+        "15:00"
+    );
+    assert_eq!(
+        slot_time(datetime!(2026-12-03 14:00:00 UTC), now, &zurich(), &en),
+        "tomorrow 15:00"
+    );
+    assert_eq!(
+        slot_time(datetime!(2026-12-03 14:00:00 UTC), now, &zurich(), &de),
+        "morgen 15:00"
+    );
+    assert_eq!(
+        slot_time(datetime!(2026-12-06 14:00:00 UTC), now, &zurich(), &en),
+        "<short:2026-12-06> 15:00"
     );
 }

@@ -31,7 +31,8 @@ pub trait TimeFormat {
     fn date(&self, date: Date, length: DateLength) -> String;
 }
 
-fn local_date(ts: OffsetDateTime, tz: &TimezoneSpec) -> Option<Date> {
+/// The local calendar day of `ts` in `tz`.
+pub fn local_date(ts: OffsetDateTime, tz: &TimezoneSpec) -> Option<Date> {
     let instant = Timestamp::from_second(ts.unix_timestamp()).ok()?;
     Some(tz.resolve().to_datetime(instant).date())
 }
@@ -63,6 +64,20 @@ pub fn point_in_time(
     match near_day(ts, now, tz) {
         Some(day) => f.tr(&near_day_time_message(day, &time)),
         None => date_with_time(ts, tz, DateLength::Short, f),
+    }
+}
+
+/// A time within a sentence («until 15:00», «next attempt at 15:00»): only the time today,
+/// otherwise as [`point_in_time`] («tomorrow 15:00» or the short locale date with the time).
+pub fn slot_time(
+    ts: OffsetDateTime,
+    now: OffsetDateTime,
+    tz: &TimezoneSpec,
+    f: &dyn TimeFormat,
+) -> String {
+    match near_day(ts, now, tz) {
+        Some(NearDay::Today) => format_local_hhmm(ts, tz),
+        _ => point_in_time(ts, now, tz, f),
     }
 }
 

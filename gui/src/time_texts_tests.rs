@@ -71,3 +71,29 @@ fn ac_m6_40_7_a_date_follows_qlocale_de_ch() {
         "(a) tooltip"
     );
 }
+
+/// AC-M6-40-7 (b), production wiring: the daemon in this process writes dates with the GUI's
+/// `QLocale` format, so the tray names a backup four days ahead like the card.
+#[test]
+fn ac_m6_40_7_b_daemon_dates_follow_qlocale() {
+    if std::env::var_os(CHILD).is_none() {
+        run_child(
+            "time_texts::tests::ac_m6_40_7_b_daemon_dates_follow_qlocale",
+            "de_CH.UTF-8",
+        );
+        return;
+    }
+    crate::install_daemon_ki18n();
+    let daemon = &kestic_daemon::i18n::DaemonTimeFormat;
+    assert_eq!(
+        daemon.date(CivilDate::constant(2026, 12, 6), DateLength::Short),
+        "06.12.26",
+        "(b) the daemon's short date"
+    );
+    let tray = time_text::next_backup_text(LATER, NOW, &TimezoneSpec::System, daemon);
+    assert_eq!(
+        tray,
+        format_next_backup_unix(Some(LATER.unix_timestamp()), NOW),
+        "(b) tray and card"
+    );
+}

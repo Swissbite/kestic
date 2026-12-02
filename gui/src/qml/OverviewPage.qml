@@ -273,6 +273,9 @@ Kirigami.ScrollablePage {
                         required property string nextScheduledAtTooltip
                         required property string statusTooltip
                         required property string pendingReasonsText
+                        // Keyboard focus opens one tooltip: the next backup's, else the status line's.
+                        readonly property bool focusShowsNext: !isRunning && nextScheduledAtText !== ""
+                            && nextScheduledAtTooltip !== ""
 
                         // Without banner and actions: Kirigami's empty banner has a negative height
                         // and pulled the content onto the top border, its empty action bar added
@@ -357,7 +360,8 @@ Kirigami.ScrollablePage {
                                     }
                                     // The exact time behind «2 hours ago».
                                     Controls.ToolTip.text: card.statusTooltip
-                                    Controls.ToolTip.visible: (cardStatusHover.hovered || card.visualFocus) && card.statusTooltip !== ""
+                                    Controls.ToolTip.visible: (cardStatusHover.hovered || (card.visualFocus && !card.focusShowsNext))
+                                        && card.statusTooltip !== ""
                                     Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                                 }
                             }
@@ -401,7 +405,7 @@ Kirigami.ScrollablePage {
                                 }
                                 // The exact date behind «tomorrow 12:00».
                                 Controls.ToolTip.text: card.nextScheduledAtTooltip
-                                Controls.ToolTip.visible: (cardNextHover.hovered || card.visualFocus) && card.nextScheduledAtTooltip !== ""
+                                Controls.ToolTip.visible: (cardNextHover.hovered || card.visualFocus) && card.focusShowsNext
                                 Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                             }
 

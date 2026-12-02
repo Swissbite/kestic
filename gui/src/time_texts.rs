@@ -79,6 +79,12 @@ pub fn format_next_backup_unix(unix: Option<i64>, now: OffsetDateTime) -> String
         })
 }
 
+/// The local day of `ts` in the short date format of the locale.
+pub fn format_short_date(ts: OffsetDateTime) -> String {
+    time_text::local_date(ts, &TimezoneSpec::System)
+        .map_or_default(|date| GuiTimeFormat.date(date, DateLength::Short))
+}
+
 /// The exact point in time for a tooltip: the long locale date with the time.
 pub fn format_exact_time(ts: OffsetDateTime) -> String {
     time_text::exact_time(ts, &TimezoneSpec::System, &GuiTimeFormat)
