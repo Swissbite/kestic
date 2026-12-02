@@ -29,6 +29,7 @@ Test-Isolation gemäss [test-strategy.md](../test-strategy.md); nur Temp-Repos. 
 
 ### M4-S00 Strukturelle Vorbereitung
 - **AC-M4-00-1** (NFR-12) – *Gegeben* die bisher gewachsenen Quelldateien `daemon/src/service.rs`, `gui/src/backend.rs`, `gui/src/models.rs`, `core/src/model.rs` und `gui/src/qml/Main.qml`, *wenn* gemäss [architecture.md](../architecture.md) §Code-Struktur aufgeteilt wird, *dann* (a) liegen alle Module, Modelle und Dialoge an den vorgegebenen Orten, (b) überschreitet keine `.rs`- oder `.qml`-Datei unter `src/` 1500 Zeilen und keine Funktion 150 Zeilen, und (c) bleiben die öffentliche API von `core` und das D-Bus-Interface unverändert · Test: Unit + Clippy/Grössenprüfung
+  - *Status:* (c) im Teil «öffentliche API von `core` bleibt unverändert» abgelöst am 2026-12-02 durch [ADR 0011](../adr/0011-code-nach-fachbereichen.md); der Teil zum D-Bus-Interface gilt weiter und ist durch AC-M6-67-2 (a) belegt.
 - **AC-M4-00-2** (NFR-12) – *Gegeben* die aufgeteilte Codebasis, *wenn* die gesamte Suite läuft, *dann* (a) bleibt das Verhalten unverändert, (b) ändern sich bestehende Tests höchstens bei den `use`-Pfaden, und (c) ist `just verify` vollständig grün · Test: Integration + GUI-Smoke (`just verify`)
 
 ### M4-S01 Snapshot-Liste
