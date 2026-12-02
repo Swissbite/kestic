@@ -87,8 +87,12 @@ msgstr "Sperre aufheben…"
 #: daemon/src/service/previews.rs:55 daemon/src/service/previews.rs:140
 #: daemon/src/service/previews.rs:247 daemon/src/service/previews.rs:368
 #: daemon/src/service/previews.rs:461 daemon/src/service/previews.rs:509
-msgid "Password store is locked"
-msgstr "Passwortspeicher ist gesperrt"
+msgid ""
+"The password store (KWallet) is locked. Kestic cannot access the "
+"destinations."
+msgstr ""
+"Der Passwortspeicher (KWallet) ist gesperrt. Kestic kann nicht auf die Ziele "
+"zugreifen."
 
 #: daemon/src/service/availability.rs:436
 #: daemon/src/service/destinations.rs:345
@@ -336,14 +340,6 @@ msgstr "Eigener restic-Pfad ist ungültig: %1 ist keine Datei"
 #: daemon/src/service/state.rs:627
 msgid "Cannot read the restic version (%1)"
 msgstr "restic-Version kann nicht gelesen werden (%1)"
-
-#: daemon/src/service/state.rs:653
-msgid ""
-"The system password store (Secret Service / KWallet) is locked. Kestic "
-"cannot access destinations."
-msgstr ""
-"Der System-Passwortspeicher (Secret Service / KWallet) ist gesperrt. Kestic "
-"kann nicht auf Ziele zugreifen."
 
 #: daemon/src/service/state_summary.rs:471
 msgid "Next backup: %1 (%2)"

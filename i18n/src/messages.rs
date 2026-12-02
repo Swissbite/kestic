@@ -216,7 +216,9 @@ impl ErrorKind {
             }
             Self::RetentionPending => i18n_noop("Backed up, retention not applied yet"),
             Self::Cancelled => i18n_noop("Cancelled by user"),
-            Self::SecretStoreLocked => i18n_noop("Password store is locked"),
+            Self::SecretStoreLocked => i18n_noop(
+                "The password store (KWallet) is locked. Kestic cannot access the destinations.",
+            ),
             Self::ResticUnavailable => i18n_noop("restic is unavailable or too old."),
             Self::HostKeyUnknown => i18n_noop("Unknown server"),
             Self::HostKeyChanged => {
@@ -562,9 +564,7 @@ impl BlockingKind {
     /// Blocking-state text; `restic` is the reason of an unusable restic.
     pub fn message(self, restic: Option<Message>) -> Message {
         match self {
-            Self::SecretStoreLocked => Message::new(i18n_noop(
-                "The system password store (Secret Service / KWallet) is locked. Kestic cannot access destinations.",
-            )),
+            Self::SecretStoreLocked => ErrorKind::SecretStoreLocked.message(None, false),
             Self::ResticUnavailable => {
                 restic.unwrap_or_else(|| ErrorKind::ResticUnavailable.message(None, false))
             }
