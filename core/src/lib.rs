@@ -12,6 +12,7 @@ mod bounded_command;
 pub mod build_info;
 mod child_guard;
 pub mod child_registry;
+pub mod cli;
 pub mod clock;
 pub mod command_kinds;
 pub mod config;
