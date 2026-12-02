@@ -380,35 +380,35 @@ fn asks_for_secret(own: &[String]) -> bool {
 /// its text with `TextInput.Password`.
 #[test]
 fn ac_m6_40_6_d_password_fields() {
-    let mut password_fields = 0;
+    let mut masked_field_count = 0;
     let mut hidden_elsewhere = Vec::new();
-    let mut secret_text_fields = Vec::new();
+    let mut plain_fields_for_hidden_text = Vec::new();
     for (file, src) in qml_files() {
         let lines: Vec<&str> = src.lines().collect();
         for (at, ty, own) in objects(&lines) {
             let place = format!("{file}:{}", at + 1);
             if ty == "Kirigami.PasswordField" {
-                password_fields += 1;
+                masked_field_count += 1;
                 continue;
             }
             if own.iter().any(|l| l.contains("TextInput.Password")) {
                 hidden_elsewhere.push(format!("{place}: {ty}"));
             }
             if ty.ends_with("TextField") && asks_for_secret(&own) {
-                secret_text_fields.push(format!("{place}: {ty}"));
+                plain_fields_for_hidden_text.push(format!("{place}: {ty}"));
             }
         }
     }
     assert!(
-        password_fields >= 7,
-        "(d) only {password_fields} Kirigami.PasswordField in the QML; the destination forms, the repository password form, the update password dialog and the secret variables need one each"
+        masked_field_count >= 7,
+        "(d) only {masked_field_count} Kirigami.PasswordField in the QML; the destination forms, the repository password form, the update password dialog and the secret variables need one each"
     );
     assert!(
         hidden_elsewhere.is_empty(),
         "(d) fields that hide their text without being a Kirigami.PasswordField: {hidden_elsewhere:#?}"
     );
     assert!(
-        secret_text_fields.is_empty(),
-        "(d) text fields for a password or secret key that are no Kirigami.PasswordField: {secret_text_fields:#?}"
+        plain_fields_for_hidden_text.is_empty(),
+        "(d) text fields for a password or secret key that are no Kirigami.PasswordField: {plain_fields_for_hidden_text:#?}"
     );
 }
