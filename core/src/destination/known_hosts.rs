@@ -20,7 +20,7 @@ use std::time::Duration;
 const SCAN_TYPES: &str = "ed25519,ecdsa,rsa";
 
 /// Longest `ssh-keyscan` waits for a server.
-pub const SCAN_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const SCAN_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Longest Kestic waits for `ssh -G`, `ssh-keygen` or `ssh-keyscan` (whose own limit is
 /// [`SCAN_TIMEOUT`]).
@@ -32,16 +32,16 @@ static WRITE_LOCK: Mutex<()> = Mutex::new(());
 /// How ssh reaches a server after `~/.ssh/config`: the host name, the port and the name of its
 /// `known_hosts` entries (`HostKeyAlias`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SshTarget {
-    pub hostname: String,
-    pub port: u16,
-    pub host_key_alias: Option<String>,
+struct SshTarget {
+    hostname: String,
+    port: u16,
+    host_key_alias: Option<String>,
 }
 
 impl SshTarget {
     /// The name ssh looks up in `known_hosts`: the alias, else the host on port 22 and
     /// `[host]:port` on any other port.
-    pub fn known_hosts_name(&self) -> String {
+    fn known_hosts_name(&self) -> String {
         match &self.host_key_alias {
             Some(alias) => alias.clone(),
             None if self.port == DEFAULT_PORT => self.hostname.clone(),
@@ -53,7 +53,7 @@ impl SshTarget {
 /// A host key shown by a server that no `known_hosts` file knows yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScannedHostKey {
-    /// Name of the `known_hosts` line (see [`SshTarget::known_hosts_name`]).
+    /// Name of the `known_hosts` line (see `SshTarget::known_hosts_name`).
     pub name: String,
     pub host: String,
     pub port: u16,
@@ -154,7 +154,7 @@ fn run_tool_within(
 }
 
 /// Asks ssh how it would reach `host` (`ssh -G`, which only reads the configuration).
-pub fn resolve_target(host: &str, port: u16, user: &str) -> Result<SshTarget, HostKeyError> {
+fn resolve_target(host: &str, port: u16, user: &str) -> Result<SshTarget, HostKeyError> {
     resolve_target_within(host, port, user, TOOL_TIMEOUT)
 }
 
@@ -487,7 +487,7 @@ fn fingerprint(key_type: &str, key: &str) -> Result<String, HostKeyError> {
 /// Compares the keys the server shows with the three `known_hosts` files: a file with another
 /// key of the same type (or the shown key revoked) is a changed key, whatever the other files
 /// say; else a file with a shown key makes it known.
-pub fn check_host_key(
+pub(super) fn check_host_key(
     host: &str,
     port: u16,
     user: &str,
@@ -627,7 +627,7 @@ fn line_names(line: &str) -> impl Iterator<Item = &str> {
 /// Why ssh cannot log in to the server, asked from ssh itself with Kestic's options: restic ends
 /// as soon as the SFTP session fails, often before it has passed on the line of ssh that says
 /// why. `None` when ssh names no host key or login failure.
-pub fn login_failure(
+pub(super) fn login_failure(
     host: &str,
     port: u16,
     user: &str,

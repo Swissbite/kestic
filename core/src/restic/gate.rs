@@ -144,7 +144,7 @@ impl ResticBinaryGate {
 
     /// The replace lease for removing `binary`, at once, or `None` while a restic process may
     /// run it (a lease bound to it or not bound yet) or a binary is being replaced.
-    pub fn remove_if_unused(&self, binary: &Path) -> Option<ReplaceLease<'_>> {
+    pub(super) fn remove_if_unused(&self, binary: &Path) -> Option<ReplaceLease<'_>> {
         let key = binary_key(binary);
         let mut state = self.lock();
         if state.replacing || state.may_run(&key) {

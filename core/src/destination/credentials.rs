@@ -100,7 +100,7 @@ impl DestinationKind {
 
     /// restic options after the repository: the ssh options of an SFTP destination
     /// ([`crate::destination::sftp::restic_options`]).
-    pub fn restic_backend_options(&self) -> Vec<String> {
+    pub(crate) fn restic_backend_options(&self) -> Vec<String> {
         match self {
             Self::Sftp { .. } => crate::destination::sftp::restic_options(),
             Self::Local { .. } | Self::Rest { .. } | Self::S3 { .. } | Self::Generic { .. } => {
@@ -265,7 +265,10 @@ impl BackendCredentials {
     }
 
     /// Removes every backend credential of `dest` from the password store.
-    pub fn delete_all(dest: &Destination, store: &dyn SecretStore) -> Result<(), SecretError> {
+    pub(super) fn delete_all(
+        dest: &Destination,
+        store: &dyn SecretStore,
+    ) -> Result<(), SecretError> {
         for kind in FIXED_KINDS {
             store.delete_secret(dest.id.as_str(), kind)?;
         }
@@ -313,7 +316,7 @@ impl BackendCredentials {
     }
 
     /// The values as text, for redacting them from output.
-    pub fn redaction_values(&self) -> Vec<&str> {
+    pub(crate) fn redaction_values(&self) -> Vec<&str> {
         self.values
             .values()
             .filter_map(|v| v.as_str().ok())

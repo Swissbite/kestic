@@ -183,9 +183,9 @@ fn common_folder(paths: &[String]) -> String {
 
 /// Most bytes the `--include` arguments of one restore may take together, so the call stays
 /// well below the system's limit for arguments.
-pub const MAX_INCLUDE_BYTES: usize = 512 * 1024;
+const MAX_INCLUDE_BYTES: usize = 512 * 1024;
 
-/// For a selection whose `--include` arguments could exceed [`MAX_INCLUDE_BYTES`], the folder
+/// For a selection whose `--include` arguments could exceed `MAX_INCLUDE_BYTES`, the folder
 /// to restore instead (the folder holding all of it); `None` for a selection that fits. Counted
 /// with the absolute paths, which are never shorter than the arguments restic gets.
 pub fn folder_instead_of_large(selection: &[String]) -> Option<String> {
@@ -396,7 +396,7 @@ impl ProbeCollector {
 
 /// Reads the snapshot and the kind of `path` in it (`restic ls --no-lock`), after the
 /// reachability check of the destination.
-pub fn probe_snapshot_path(
+fn probe_snapshot_path(
     access: &SnapshotListAccess<'_>,
     snapshot_id: &str,
     path: &str,
@@ -472,7 +472,7 @@ impl RestoreSummary {
 
 /// A line of `restic restore --json`.
 #[derive(Debug, Clone, PartialEq)]
-pub enum RestoreLine {
+pub(crate) enum RestoreLine {
     Item(RestoreItem),
     Status(ResticStatusMessage),
     Summary(RestoreSummary),
@@ -480,7 +480,7 @@ pub enum RestoreLine {
 }
 
 /// Parses one stdout line of `restic restore --json`; unknown lines are `Other`.
-pub fn parse_restore_line(line: &str) -> RestoreLine {
+pub(crate) fn parse_restore_line(line: &str) -> RestoreLine {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
         return RestoreLine::Other;
     };

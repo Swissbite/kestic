@@ -100,7 +100,7 @@ impl<T: ListEntry> ListBuilder<T> {
 
     /// Counts `n` entries that were too large to collect: the list is dropped, its total stays
     /// exact.
-    pub fn push_dropped(&mut self, n: u64) {
+    pub(crate) fn push_dropped(&mut self, n: u64) {
         if n > 0 {
             self.total += n;
             self.items = None;
@@ -113,7 +113,7 @@ impl<T: ListEntry> ListBuilder<T> {
     }
 
     /// The finished list, sorted by `order`.
-    pub fn finish_sorted_by(self, order: impl FnMut(&T, &T) -> Ordering) -> QueryList<T> {
+    pub(super) fn finish_sorted_by(self, order: impl FnMut(&T, &T) -> Ordering) -> QueryList<T> {
         let items = self.items.map(|mut items| {
             items.sort_by(order);
             items

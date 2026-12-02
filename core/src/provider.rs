@@ -25,11 +25,11 @@ pub const MIN_RESTIC_VERSION: Version = Version::new(0, 18, 0);
 pub const TESTED_RESTIC_VERSION: Version = Version::new(0, 20, 0);
 
 /// Whether `version` is older than the newest tested version.
-pub fn is_outdated(version: &Version) -> bool {
+fn is_outdated(version: &Version) -> bool {
     *version < TESTED_RESTIC_VERSION
 }
 
-/// [`is_outdated`] for a version as text (`0.18.0`); unreadable text is not outdated.
+/// `is_outdated` for a version as text (`0.18.0`); unreadable text is not outdated.
 pub fn is_outdated_text(version: &str) -> bool {
     Version::parse(version.trim()).is_ok_and(|v| is_outdated(&v))
 }
@@ -217,7 +217,7 @@ pub fn resolve_and_check(provider: &ResticProvider) -> Result<ResolvedRestic, Re
 }
 
 /// Validates that `path` exists, is a regular file (or symlink to one), and has an executable bit.
-pub fn validate_executable_path(path: &Path) -> Result<(), ResticProviderError> {
+fn validate_executable_path(path: &Path) -> Result<(), ResticProviderError> {
     let invalid = |problem, reason: String| ResticProviderError::InvalidCustomPath {
         path: path.to_path_buf(),
         problem,

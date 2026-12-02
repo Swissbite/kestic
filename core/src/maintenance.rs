@@ -114,7 +114,7 @@ fn size_at(text: &str) -> Option<&str> {
 }
 
 /// Parses human-readable `restic prune --dry-run` output tolerantly.
-pub fn parse_prune_dry_run_output(
+fn parse_prune_dry_run_output(
     lines: &[String],
     transparent_command: String,
 ) -> PrunePreviewSummary {
@@ -469,7 +469,7 @@ pub fn current_local_hostname() -> String {
 }
 
 /// Returns whether `pid` currently exists in `/proc` (excluding zombie `Z` processes if readable).
-pub fn is_local_pid_alive(pid: u32) -> bool {
+fn is_local_pid_alive(pid: u32) -> bool {
     let proc_dir = Path::new("/proc").join(pid.to_string());
     if !proc_dir.exists() {
         return false;
@@ -504,7 +504,7 @@ pub(crate) fn cat_lock_args(lock_id: &str) -> Vec<String> {
 }
 
 /// Lists and reads all lock objects currently present in `destination` using `--no-lock`.
-pub fn list_and_inspect_locks(
+fn list_and_inspect_locks(
     destination: &Destination,
     runtime: &ResticRuntime<'_>,
     extra_env: &[(&str, &str)],

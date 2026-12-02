@@ -36,7 +36,7 @@ pub fn window_state_path(state_dir: &Path) -> PathBuf {
 
 /// Whether windows on the Qt platform `platform` (`QGuiApplication::platformName`) may place
 /// themselves. Wayland compositors place windows and ignore the position an application asks for.
-pub fn platform_places_windows(platform: &str) -> bool {
+fn platform_places_windows(platform: &str) -> bool {
     !platform.starts_with("wayland")
 }
 

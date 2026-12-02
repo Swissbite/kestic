@@ -43,7 +43,7 @@ pub enum MigrationError {
 }
 
 /// Validates that `migrations` are strictly sequential starting from `1` without duplicates.
-pub fn validate_migrations(migrations: &[Migration]) -> Result<(), MigrationError> {
+fn validate_migrations(migrations: &[Migration]) -> Result<(), MigrationError> {
     for (expected, m) in (1i32..).zip(migrations.iter()) {
         if m.version <= 0 {
             return Err(MigrationError::InvalidSequence {
@@ -64,7 +64,7 @@ pub fn validate_migrations(migrations: &[Migration]) -> Result<(), MigrationErro
 }
 
 /// Reads the current SQLite `PRAGMA user_version`.
-pub fn current_schema_version(conn: &Connection) -> Result<i32, MigrationError> {
+fn current_schema_version(conn: &Connection) -> Result<i32, MigrationError> {
     Ok(conn.pragma_query_value(None, "user_version", |row| row.get(0))?)
 }
 

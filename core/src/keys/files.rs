@@ -135,13 +135,16 @@ impl KeyRuntimeDir {
     }
 
     /// Writes `secret` to a new file (mode 0600, no newline) for restic to read.
-    pub fn write_password(&self, secret: &SecretText) -> Result<PasswordFile, KeyFilesError> {
+    pub(super) fn write_password(
+        &self,
+        secret: &SecretText,
+    ) -> Result<PasswordFile, KeyFilesError> {
         self.write_password_bytes(secret.expose())
     }
 
     /// [`Self::write_password`] for a password from the password store, as a connection test
     /// passes it to restic.
-    pub fn write_stored_password(
+    pub(crate) fn write_stored_password(
         &self,
         secret: &SecretValue,
     ) -> Result<PasswordFile, KeyFilesError> {
@@ -209,7 +212,7 @@ impl KeyRuntimeDir {
     }
 
     /// Writes `record` atomically (new temp file 0600, then rename) for its destination.
-    pub fn write_record(&self, record: &FlowRecord) -> Result<(), KeyFilesError> {
+    pub(super) fn write_record(&self, record: &FlowRecord) -> Result<(), KeyFilesError> {
         let destination = DestinationId::parse(record.destination_id.clone())
             .map_err(|e| KeyFilesError::Io(e.to_string()))?;
         let nonce =

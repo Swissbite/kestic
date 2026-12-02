@@ -10,7 +10,7 @@ pub mod local;
 pub mod repo_identity;
 pub mod s3;
 pub mod sftp;
-pub(crate) mod sftp_probe;
+mod sftp_probe;
 pub mod types;
 
 use crate::clock::Clock;
@@ -42,7 +42,7 @@ pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Longest a connection test waits for restic before it reports that the server does not
 /// respond.
-pub const CONNECTION_TEST_TIMEOUT: Duration = Duration::from_secs(15);
+const CONNECTION_TEST_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Errors returned during destination preflight, initialization, connection, or password verification.
 #[derive(Debug, Error)]
@@ -96,7 +96,7 @@ pub enum DestinationError {
 impl DestinationError {
     /// Whether an SFTP server answered with a host key that is unknown or changed: it is
     /// reachable, but restic must not connect to it.
-    pub fn is_host_key_problem(&self) -> bool {
+    fn is_host_key_problem(&self) -> bool {
         matches!(self, Self::HostKeyUnknown(_) | Self::HostKeyChanged(_))
     }
 
@@ -188,7 +188,7 @@ pub fn preflight_check_destination(
 /// The pre-check before a run: [`preflight_check_destination`], and for a destination that only
 /// restic can reach (SFTP, generic form) `restic cat --no-lock config` with the stored
 /// credentials; for SFTP the host key check comes first, and both together stop after
-/// [`CONNECTION_TEST_TIMEOUT`]. A destination that does not answer or cannot be reached fails,
+/// `CONNECTION_TEST_TIMEOUT`. A destination that does not answer or cannot be reached fails,
 /// and so does an unknown or changed SFTP host key (restic does not start); every other answer
 /// (no repository, wrong password, refused login) is left to the run, which reports it. A host
 /// key that could not be checked stops restic too; [`reachability`] tells it from a server that
@@ -231,7 +231,7 @@ pub fn preflight_check_with_restic(
 
 /// For an SFTP destination: compares the key the server shows with the `known_hosts` files
 /// before restic connects. A server that shows no key is left to restic, which reports why.
-pub fn verify_sftp_host_key(dest: &Destination) -> Result<(), DestinationError> {
+pub(crate) fn verify_sftp_host_key(dest: &Destination) -> Result<(), DestinationError> {
     let DestinationKind::Sftp {
         host, port, user, ..
     } = &dest.kind
@@ -510,7 +510,7 @@ pub fn setup_destination(
 }
 
 /// Connection test of an existing repository: checks reachability, the backend login and
-/// `repo_password` with `restic cat --no-lock config`, within [`CONNECTION_TEST_TIMEOUT`], and
+/// `repo_password` with `restic cat --no-lock config`, within `CONNECTION_TEST_TIMEOUT`, and
 /// returns the repository ID. Saves nothing.
 pub fn check_existing_repository(
     dest: &Destination,

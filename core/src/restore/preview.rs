@@ -146,7 +146,7 @@ pub struct TreeNode {
     pub inode: Option<u64>,
     /// A folder above the selected entries, not selected itself: restic creates it where it is
     /// missing; anything else than a real folder there is refused (see
-    /// [`blocked_folders_above`]).
+    /// `blocked_folders_above`).
     pub above: bool,
 }
 
@@ -179,7 +179,7 @@ impl SnapshotTree {
     /// Whether the restore of `selected` (paths relative to the restored folder, each starting
     /// with `/`; `None` for the whole folder) writes an entry at `below` or under it. restic
     /// restores a selected folder with everything in it.
-    pub fn writes_below(&self, selected: Option<&[String]>, below: &str) -> bool {
+    fn writes_below(&self, selected: Option<&[String]>, below: &str) -> bool {
         let under = |path: &str, top: &str| {
             path == top
                 || path
@@ -196,7 +196,7 @@ impl SnapshotTree {
     /// above them, and the dry run reports them. An entry the snapshot lacks matches nothing,
     /// so restic creates no folder for it and none is added. They never count as written below
     /// a repository, because only entries below a selected one do.
-    pub fn add_folders_above(&mut self, selected: Option<&[String]>) {
+    fn add_folders_above(&mut self, selected: Option<&[String]>) {
         let present: Vec<&String> = selected
             .unwrap_or_default()
             .iter()
@@ -573,7 +573,7 @@ pub(crate) struct AtTarget {
 /// there and writes into another folder, replaces a link or a file at the folder holding a
 /// selected entry, and fails at a file, a dangling link or a link loop further up; the dry run
 /// tells none of this apart.
-pub fn blocked_folders_above(tree: &SnapshotTree, target: &Path) -> Vec<String> {
+fn blocked_folders_above(tree: &SnapshotTree, target: &Path) -> Vec<String> {
     let mut blocked: Vec<String> = tree
         .nodes
         .iter()
@@ -587,7 +587,7 @@ pub fn blocked_folders_above(tree: &SnapshotTree, target: &Path) -> Vec<String> 
 }
 
 /// The folders above the selected entries of `plan` (`selection`) where the target has
-/// something else than a real folder; see [`blocked_folders_above`]. Used right before the
+/// something else than a real folder; see `blocked_folders_above`. Used right before the
 /// run, without the walked tree: the selected entries are never below one another, so every
 /// folder above one of them is a folder restic creates, not a selected one.
 pub fn blocked_above_selection(
@@ -750,7 +750,7 @@ pub fn walk_folder(
 }
 
 /// The arguments of the `restic ls` that walks what the restore of `plan` writes.
-pub fn walk_args(plan: &RestorePlan, selection: &[String]) -> Vec<String> {
+pub(crate) fn walk_args(plan: &RestorePlan, selection: &[String]) -> Vec<String> {
     let mut args = vec![
         "ls".to_string(),
         "--no-lock".to_string(),
@@ -763,7 +763,7 @@ pub fn walk_args(plan: &RestorePlan, selection: &[String]) -> Vec<String> {
 
 /// The paths `restic ls` lists for the walk of `plan`: the selected entries when the plan
 /// restores only them (`--include`), otherwise its folder.
-pub fn walk_paths(plan: &RestorePlan, selection: &[String]) -> Vec<String> {
+fn walk_paths(plan: &RestorePlan, selection: &[String]) -> Vec<String> {
     if plan.includes.is_empty() || selection.is_empty() {
         vec![plan.folder.clone()]
     } else {

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// Repository schemes the generic form accepts.
-pub const SCHEMES: [&str; 5] = ["b2", "azure", "gs", "swift", "rclone"];
+const SCHEMES: [&str; 5] = ["b2", "azure", "gs", "swift", "rclone"];
 
 /// An environment variable of a generic destination. The value of a secret variable is never
 /// stored here, only in the password store.
@@ -61,7 +61,7 @@ pub enum GenericInputError {
     NulInValue(String),
 }
 
-/// The scheme of `url` (`b2` for `b2:bucket:path`), if it is one of [`SCHEMES`].
+/// The scheme of `url` (`b2` for `b2:bucket:path`), if it is one of `SCHEMES`.
 pub fn scheme(url: &str) -> Option<&'static str> {
     let (head, _) = url.trim().split_once(':')?;
     SCHEMES.iter().copied().find(|s| *s == head)
@@ -129,7 +129,7 @@ pub fn validate_env(vars: &[EnvVar]) -> Result<(), GenericInputError> {
 }
 
 /// [`validate_env`] for a saved configuration: also accepts the names in [`REFUSED_ON_INPUT`].
-pub fn validate_saved_env(vars: &[EnvVar]) -> Result<(), GenericInputError> {
+pub(crate) fn validate_saved_env(vars: &[EnvVar]) -> Result<(), GenericInputError> {
     check_env(vars, true)
 }
 
@@ -190,7 +190,7 @@ pub fn secret_kind(name: &str) -> String {
 }
 
 /// The program restic needs for `url` besides itself: `rclone` for the scheme `rclone:`.
-pub fn required_program(url: &str) -> Option<RequiredProgram> {
+pub(super) fn required_program(url: &str) -> Option<RequiredProgram> {
     (scheme(url) == Some("rclone")).then_some(RequiredProgram::Rclone)
 }
 

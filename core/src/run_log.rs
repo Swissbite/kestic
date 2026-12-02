@@ -44,14 +44,6 @@ pub fn split_timed_line(line: &str) -> (Option<OffsetDateTime>, &str) {
     (None, line)
 }
 
-/// The log `lines` without the times they were read.
-pub fn untimed_lines<'a>(lines: impl IntoIterator<Item = &'a String>) -> Vec<String> {
-    lines
-        .into_iter()
-        .map(|line| split_timed_line(line).1.to_string())
-        .collect()
-}
-
 /// How serious a log entry is; the log view filters on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LogSeverity {

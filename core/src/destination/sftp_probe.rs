@@ -51,7 +51,7 @@ const KILL_GRACE: Duration = Duration::from_secs(2);
 
 /// Normalized ancestor chain from `path` up to `/` (for absolute paths) or `.` (for relative
 /// paths), deepest path first.
-pub(crate) fn sftp_ancestor_chain(path: &str) -> Vec<String> {
+pub(super) fn sftp_ancestor_chain(path: &str) -> Vec<String> {
     let trimmed = path.trim();
     let is_abs = trimmed.starts_with('/');
     let segments: Vec<&str> = trimmed
@@ -72,7 +72,7 @@ pub(crate) fn sftp_ancestor_chain(path: &str) -> Vec<String> {
 
 /// Checks whether a new repository at `path` on the SFTP server can be written by probing the
 /// deepest existing ancestor folder with a temporary file that is closed and removed immediately.
-pub(crate) fn probe_sftp_writable(
+pub(super) fn probe_sftp_writable(
     host: &str,
     port: u16,
     user: &str,

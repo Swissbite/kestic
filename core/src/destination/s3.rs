@@ -111,7 +111,7 @@ pub fn repository_uri(endpoint: &str, bucket: &str, path: Option<&str>) -> Strin
 
 /// Comparison key of the repository location: endpoint with lowercase host, bucket and path
 /// without surrounding slashes.
-pub fn location_key(endpoint: &str, bucket: &str, path: Option<&str>) -> String {
+pub(crate) fn location_key(endpoint: &str, bucket: &str, path: Option<&str>) -> String {
     let endpoint = normalized_endpoint(endpoint)
         .unwrap_or_else(|_| endpoint.trim().trim_end_matches('/').to_ascii_lowercase());
     format!("s3:{}", location(&endpoint, bucket, path))

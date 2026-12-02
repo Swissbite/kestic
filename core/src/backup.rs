@@ -214,7 +214,7 @@ pub fn build_backup_command_spec_with_home(
 
 /// Builds the [`ResticCommandSpec`] of the test run (`backup --dry-run -vv`) with the
 /// exclude file of the backup, written like the one of a backup.
-pub fn build_backup_dry_run_command_spec(
+pub(crate) fn build_backup_dry_run_command_spec(
     backup: &Backup,
     destination: &Destination,
     state_dir: &Path,
@@ -372,7 +372,7 @@ fn dir_size_bytes(dir: &Path, budget: &mut usize) -> u64 {
 }
 
 /// Estimates largest excluded subdirectories inside `backup.source.path`.
-pub fn compute_largest_excluded_folders(
+fn compute_largest_excluded_folders(
     backup: &Backup,
     home_dir: Option<&Path>,
     max_results: usize,

@@ -19,7 +19,7 @@ pub const PASSPHRASE_ALPHABET: &[u8; 32] = b"23456789abcdefghijkmnpqrstuvwxyz";
 pub const PASSPHRASE_GROUPS: usize = 7;
 pub const PASSPHRASE_GROUP_LEN: usize = 4;
 /// Longest password Kestic hands to restic.
-pub const MAX_PASSWORD_BYTES: usize = 1024;
+const MAX_PASSWORD_BYTES: usize = 1024;
 
 /// Bits of a passphrase: characters × log2(alphabet size).
 pub fn passphrase_bits() -> u32 {
@@ -67,7 +67,7 @@ pub enum PasswordProblem {
     NotUtf8,
 }
 
-/// Checks a password before it reaches restic: not empty, at most [`MAX_PASSWORD_BYTES`],
+/// Checks a password before it reaches restic: not empty, at most `MAX_PASSWORD_BYTES`,
 /// valid UTF-8, no blank at either edge (Unicode white space, as restic trims it), no leading
 /// byte order mark (restic strips it from a password file), no control character.
 pub fn password_problem(password: &SecretText) -> Option<PasswordProblem> {

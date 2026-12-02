@@ -40,7 +40,7 @@ pub const KEY_CHANGE_LIMIT: Duration = Duration::from_secs(300);
 /// Time limit of a check inside a key flow (`key list`, `snapshots`).
 pub const KEY_CHECK_LIMIT: Duration = Duration::from_secs(120);
 /// How long a step stopped at its limit gets before SIGKILL.
-pub const KEY_KILL_GRACE: Duration = Duration::from_secs(5);
+const KEY_KILL_GRACE: Duration = Duration::from_secs(5);
 
 /// Time limits of the steps of a key flow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

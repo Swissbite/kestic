@@ -26,11 +26,11 @@ use std::time::Duration;
 use url::Url;
 
 /// File name of the app-managed restic in Kestic's data folder.
-pub const BINARY_NAME: &str = "restic";
+const BINARY_NAME: &str = "restic";
 /// Prefix of the temporary file a download is written to, in the same folder.
 pub const TEMP_PREFIX: &str = ".restic-download-";
 /// restic's Linux binaries are about 30 MiB.
-pub const UNPACKED_LIMIT: u64 = 256 << 20;
+const UNPACKED_LIMIT: u64 = 256 << 20;
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What an installation needs from its caller.
@@ -107,7 +107,7 @@ pub enum RemoveError {
 }
 
 /// Deletes the app-managed restic in `data_dir` at once, unless a restic process may run it or
-/// an installation replaces it ([`ResticBinaryGate::remove_if_unused`]); restic processes that
+/// an installation replaces it (`ResticBinaryGate::remove_if_unused`); restic processes that
 /// start meanwhile wait. Returns whether there was a binary to delete.
 pub fn remove_app_managed(data_dir: &Path, gate: &ResticBinaryGate) -> Result<bool, RemoveError> {
     let binary = app_managed_binary(data_dir);
@@ -576,7 +576,7 @@ pub(crate) fn create_exclusive(path: &Path) -> std::io::Result<File> {
 }
 
 /// Checks the version a new binary reported against the release it came from.
-pub fn check_version(found: &Version, release: &Version) -> Result<(), InstallError> {
+pub(super) fn check_version(found: &Version, release: &Version) -> Result<(), InstallError> {
     if *found < MIN_RESTIC_VERSION {
         return Err(InstallError::TooOld {
             found: found.to_string(),

@@ -58,7 +58,7 @@ impl RepositoryId {
     }
 
     /// The same ID with `format_version` (`None` when none is known).
-    pub fn with_format_version(mut self, format_version: Option<u8>) -> Self {
+    pub(crate) fn with_format_version(mut self, format_version: Option<u8>) -> Self {
         self.format_version = format_version;
         self
     }

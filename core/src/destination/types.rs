@@ -38,7 +38,7 @@ impl RequiredProgram {
 
     /// AppStream component of the package; Discover opens only packages that have one.
     /// Neither `openssh-client` nor `rclone` ships AppStream metadata.
-    pub fn appstream_id(self) -> Option<&'static str> {
+    fn appstream_id(self) -> Option<&'static str> {
         match self {
             Self::Ssh | Self::Rclone => None,
         }
@@ -70,7 +70,7 @@ pub struct DestinationTypeStatus {
 }
 
 /// The program `kind` needs locally, if any.
-pub fn required_program(kind: DestinationTypeCode) -> Option<RequiredProgram> {
+pub(super) fn required_program(kind: DestinationTypeCode) -> Option<RequiredProgram> {
     match kind {
         DestinationTypeCode::Sftp => Some(RequiredProgram::Ssh),
         DestinationTypeCode::Rclone => Some(RequiredProgram::Rclone),
@@ -88,12 +88,12 @@ pub fn required_program(kind: DestinationTypeCode) -> Option<RequiredProgram> {
 /// True when `search_path` (a `PATH` value) holds a file called `name` that this user may
 /// execute. Only absolute entries count: restic starts `ssh` and `rclone` the way Go does, and
 /// Go ignores programs found through a relative entry (or an empty one, the current directory).
-pub fn program_in_path(name: &str, search_path: Option<&OsStr>) -> bool {
+pub(super) fn program_in_path(name: &str, search_path: Option<&OsStr>) -> bool {
     find_program_in_path(name, search_path).is_some()
 }
 
 /// The path of the program `name` that [`program_in_path`] finds, if any.
-pub fn find_program_in_path(name: &str, search_path: Option<&OsStr>) -> Option<PathBuf> {
+pub(crate) fn find_program_in_path(name: &str, search_path: Option<&OsStr>) -> Option<PathBuf> {
     let absolute: Vec<PathBuf> = std::env::split_paths(search_path?)
         .filter(|dir| dir.is_absolute())
         .collect();

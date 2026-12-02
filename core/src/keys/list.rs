@@ -60,7 +60,7 @@ pub enum KeyListError {
 }
 
 /// Whether `id` is a full key ID: exactly 64 lower-case hex characters.
-pub fn is_full_key_id(id: &str) -> bool {
+pub(super) fn is_full_key_id(id: &str) -> bool {
     id.len() == 64
         && id
             .bytes()

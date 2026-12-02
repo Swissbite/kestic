@@ -160,12 +160,12 @@ pub enum FindTextError {
 }
 
 /// Longest search text in bytes; restic gets it as one argument.
-pub const MAX_SEARCH_TEXT_BYTES: usize = 4096;
+const MAX_SEARCH_TEXT_BYTES: usize = 4096;
 
 /// Most snapshot IDs per `restic find` call, so its arguments stay far below the system limit.
 const FIND_BATCH_SNAPSHOTS: usize = 1000;
 
-/// Checks the search text: not empty or blank, no NUL, at most [`MAX_SEARCH_TEXT_BYTES`].
+/// Checks the search text: not empty or blank, no NUL, at most `MAX_SEARCH_TEXT_BYTES`.
 pub fn validate_search_text(text: &str) -> Result<(), FindTextError> {
     if text.trim().is_empty() {
         return Err(FindTextError::Empty);

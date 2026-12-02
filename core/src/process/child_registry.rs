@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// The error of a start refused after [`ChildRegistry::close`].
-pub const STOPPING_MESSAGE: &str = "Kestic is stopping; no new process starts";
+const STOPPING_MESSAGE: &str = "Kestic is stopping; no new process starts";
 
 /// The child processes of this process that have not been reaped yet.
 #[derive(Debug, Default)]

@@ -21,7 +21,7 @@ use time::OffsetDateTime;
 const BACKOFF_RETRIES: u32 = 3;
 
 /// Backoff delays (in seconds) after consecutive transient failures.
-pub const BACKOFF_DELAYS_SECS: [i64; BACKOFF_RETRIES as usize] = [5 * 60, 15 * 60, 60 * 60];
+const BACKOFF_DELAYS_SECS: [i64; BACKOFF_RETRIES as usize] = [5 * 60, 15 * 60, 60 * 60];
 
 /// Injectable timezone specification so unit tests can evaluate IANA DST rules
 /// (e.g. `Europe/Zurich`) deterministically without mutating process environment.
@@ -96,7 +96,7 @@ fn resolve_local_time(date: Date, time: Time, tz: &TimeZone) -> OffsetDateTime {
 }
 
 /// Resolves `00:00` local time on `date` (handling rare midnight DST gaps).
-pub fn resolve_local_midnight(date: Date, tz: &TimeZone) -> OffsetDateTime {
+fn resolve_local_midnight(date: Date, tz: &TimeZone) -> OffsetDateTime {
     resolve_local_time(date, Time::midnight(), tz)
 }
 
@@ -401,7 +401,7 @@ pub fn compute_backoff_until(
 
 /// `backoff_attempt` value meaning "all retries used, wait for the next regular slot strictly
 /// after `last_failure_at`"; see [`evaluate_backup_schedule`].
-pub const BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT: u32 = BACKOFF_RETRIES + 1;
+const BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT: u32 = BACKOFF_RETRIES + 1;
 
 /// Records a transient failure finished at `now` on a backup's backoff state (5/15/60 min).
 pub fn record_backup_backoff_failure(
@@ -578,7 +578,7 @@ impl UnmetPrecondition {
         }
     }
 
-    pub fn sort_rank(&self) -> u8 {
+    fn sort_rank(&self) -> u8 {
         match self {
             Self::SourceUnavailable => 0,
             Self::DestinationUnreachable => 1,
@@ -651,7 +651,7 @@ pub fn collect_pending_preconditions(
 }
 
 /// Evaluates whether destination maintenance (AC power and an unmetered connection) may run.
-pub fn maintenance_conditions_met(env: &SystemEnvironment) -> bool {
+fn maintenance_conditions_met(env: &SystemEnvironment) -> bool {
     !env.on_battery && !env.network_metered
 }
 

@@ -485,9 +485,9 @@ pub fn classify_exit_for(
 
 /// Text Kestic records when its own host key check stops an SFTP run before restic starts
 /// (see `DestinationError`); a run's error kind is read back from it.
-pub const HOST_KEY_UNKNOWN_MARKER: &str = "unknown ssh host key of ";
+pub(crate) const HOST_KEY_UNKNOWN_MARKER: &str = "unknown ssh host key of ";
 /// See [`HOST_KEY_UNKNOWN_MARKER`].
-pub const HOST_KEY_CHANGED_MARKER: &str = "ssh host key changed; the old entry is in ";
+pub(crate) const HOST_KEY_CHANGED_MARKER: &str = "ssh host key changed; the old entry is in ";
 
 /// The host key failure a lowercase message of an SFTP destination names: Kestic's own check,
 /// whose text starts the message, or a line of ssh (see [`ssh_lines`]). A marker elsewhere is
@@ -1225,7 +1225,7 @@ where
 /// Like [`run_restic`], but hands every stdout line unredacted to `on_line` instead of logging
 /// and parsing it: the lines are data (file names of a snapshot) that redaction would change
 /// and that must never reach a log. Errors and `exit_error` still come from stderr.
-pub fn run_restic_streaming(
+pub(crate) fn run_restic_streaming(
     spec: &ResticCommandSpec,
     destination: &Destination,
     secret_store: Option<&dyn SecretStore>,
@@ -1247,7 +1247,7 @@ pub fn run_restic_streaming(
 /// Like [`run_restic_streaming`], but hands stdout to `read` as one reader, for output that is
 /// not split into lines (`find --json` prints one JSON array, possibly very long). Whatever
 /// `read` leaves unread is drained, so restic never blocks on a full pipe.
-pub fn run_restic_reading(
+pub(crate) fn run_restic_reading(
     spec: &ResticCommandSpec,
     destination: &Destination,
     secret_store: Option<&dyn SecretStore>,

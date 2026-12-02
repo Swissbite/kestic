@@ -221,7 +221,7 @@ impl RetentionForm {
     }
 
     /// The policy the fields stand for; a count or duration below 1 counts as 1.
-    pub fn to_policy(&self) -> RetentionPolicy {
+    fn to_policy(self) -> RetentionPolicy {
         RetentionPolicy {
             keep_last: count_value(self.keep_last),
             keep_hourly: count_value(self.keep_hourly),
@@ -239,7 +239,7 @@ impl RetentionForm {
     }
 
     /// Whether at least one rule is on.
-    pub fn has_rule(&self) -> bool {
+    fn has_rule(&self) -> bool {
         [
             self.keep_last,
             self.keep_hourly,

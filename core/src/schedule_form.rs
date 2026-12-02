@@ -9,7 +9,7 @@ use crate::retention::{EVERY_N_DAYS_RANGE, Schedule};
 use serde::{Deserialize, Serialize};
 
 /// The interval the editor offers for «every n days» before the user picks one.
-pub const DEFAULT_EVERY_N_DAYS: u32 = 3;
+const DEFAULT_EVERY_N_DAYS: u32 = 3;
 
 /// How often the editor runs a backup. A weekly schedule is shown as one weekday.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,7 +207,7 @@ impl ScheduleForm {
     }
 
     /// The schedule the fields stand for, with the start date trimmed.
-    pub fn to_schedule(&self) -> Schedule {
+    fn to_schedule(&self) -> Schedule {
         let (hour, minute) = (self.hour, self.minute);
         match self.kind {
             ScheduleFormKind::ManualOnly => Schedule::ManualOnly,

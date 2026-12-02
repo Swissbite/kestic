@@ -22,9 +22,9 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 /// Retention duration after which old logs beyond the newest 100 runs are pruned.
-pub const LOG_RETENTION_DAYS: i64 = 90;
+const LOG_RETENTION_DAYS: i64 = 90;
 /// Minimum number of latest runs per backup whose logs are always kept.
-pub const LOG_KEEP_MIN_RUNS: usize = 100;
+const LOG_KEEP_MIN_RUNS: usize = 100;
 
 /// Errors returned by [`RunHistory`].
 #[derive(Debug, Error)]
@@ -240,7 +240,7 @@ impl RunHistory {
     }
 
     /// Lists all runs ordered newest first without loading child `commands`.
-    pub fn list_runs_without_commands(&self) -> Result<Vec<Run>, HistoryError> {
+    fn list_runs_without_commands(&self) -> Result<Vec<Run>, HistoryError> {
         let mut stmt = self.conn.prepare(
             "SELECT id, kind, backup_id, destination_id, status, pending_reason,
                     started_at, finished_at, duration_ms, exit_code,
@@ -814,7 +814,7 @@ impl BackoffKind {
         }
     }
 
-    pub fn from_db_str(raw: &str) -> Option<Self> {
+    fn from_db_str(raw: &str) -> Option<Self> {
         match raw {
             "network" => Some(Self::Network),
             "lock" => Some(Self::Lock),
