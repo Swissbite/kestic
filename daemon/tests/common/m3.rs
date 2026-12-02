@@ -15,10 +15,10 @@ use kestic_core::model::{
 };
 use kestic_core::mount::MountInspector;
 use kestic_core::provider::check_binary_version;
-use kestic_core::query_list::QueryLimits;
 use kestic_core::restic::ResticRuntime;
 use kestic_core::scheduler::TimezoneSpec;
 use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
+use kestic_core::snapshot::query_list::QueryLimits;
 use kestic_daemon::dbus_api::BackendSecrets;
 use kestic_daemon::dbus_api::{
     BackupSummaryDto, DaemonStateDto, DestinationSummaryDto, KESTIC_OBJECT_PATH, KesticClient,
@@ -694,7 +694,7 @@ pub fn seed_local_destination(
         &dest,
         DestinationSetupMode::ConnectExisting,
         &SecretValue::from_str_secret(&repo.password),
-        &kestic_core::backend_credentials::BackendCredentials::none(),
+        &kestic_core::destination::credentials::BackendCredentials::none(),
         &runtime,
     )
     .expect("connect repo");

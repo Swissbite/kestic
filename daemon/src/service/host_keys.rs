@@ -9,9 +9,11 @@ use super::error::KesticServiceErr;
 use super::state::DaemonCore;
 use crate::dbus_api::HostKeyDto;
 use kestic_core::clock::Clock;
-use kestic_core::known_hosts::{HostKeyCheck, ScannedHostKey, forget, known_hosts_name, trust};
+use kestic_core::destination::known_hosts::{
+    HostKeyCheck, ScannedHostKey, forget, known_hosts_name, trust,
+};
+use kestic_core::destination::sftp::{KnownHostsPaths, ssh_host};
 use kestic_core::model::{Destination, DestinationKind, RunId};
-use kestic_core::sftp::{KnownHostsPaths, ssh_host};
 use kestic_core::sync::LockUnpoisoned;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};

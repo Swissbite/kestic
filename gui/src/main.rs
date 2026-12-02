@@ -382,7 +382,7 @@ fn main() -> ExitCode {
         .collect();
     // Tests point every ssh call at their own configuration instead of the user's `~/.ssh`.
     #[cfg(feature = "test-harness")]
-    kestic_core::sftp::set_test_ssh_config(
+    kestic_core::destination::sftp::set_test_ssh_config(
         env::var_os("KESTIC_TEST_SSH_CONFIG")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from),

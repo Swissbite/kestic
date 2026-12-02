@@ -7,8 +7,8 @@
 mod common;
 
 use common::execute_backup;
+use kestic_core::keys::password::{PasswordProblem, check_password};
 use kestic_core::model::{Backup, RunStatus, Source};
-use kestic_core::password::{PasswordProblem, check_password};
 use kestic_core::secrets::{SecretStore, SecretValue};
 use std::fs;
 use tempfile::TempDir;

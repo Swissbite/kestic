@@ -3,20 +3,30 @@
 
 //! Destination initialization, connection verification, password updates, and preflight reachability checks.
 
-use crate::backend_credentials::BackendCredentials;
-use crate::child_guard::ChildGuard;
+pub mod credentials;
+pub mod generic;
+pub mod known_hosts;
+pub mod local;
+pub mod repo_identity;
+pub mod s3;
+pub mod sftp;
+pub(crate) mod sftp_probe;
+pub mod types;
+
 use crate::clock::Clock;
-use crate::key_files::{KeyFilesError, KeyRuntimeDir};
-use crate::known_hosts::{HostKeyCheck, HostKeyError, ScannedHostKey, check_host_key};
+use crate::destination::credentials::BackendCredentials;
+use crate::destination::known_hosts::{HostKeyCheck, HostKeyError, ScannedHostKey, check_host_key};
+use crate::destination::repo_identity::RepositoryId;
+use crate::keys::files::{KeyFilesError, KeyRuntimeDir};
 use crate::model::{Destination, DestinationKind, normalize_rest_url_to_ascii};
+use crate::process::child_guard::ChildGuard;
+use crate::process::watchdog::{SharedChild, Watchdog, signal_if_running, wait_shared, wait_try};
 use crate::provider::ResolvedRestic;
-use crate::repo_identity::RepositoryId;
 use crate::restic::{
     ResticCommandSpec, ResticExecutionResult, ResticFailureKind, ResticRunError, ResticRuntime,
     SECRET_KIND_REPO,
 };
 use crate::secrets::{SecretError, SecretStore, SecretValue};
-use crate::watchdog::{SharedChild, Watchdog, signal_if_running, wait_shared, wait_try};
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -94,7 +104,7 @@ impl DestinationError {
     /// server is reached, but offers no SFTP.
     pub fn sftp_unavailable_detail(&self) -> Option<String> {
         match self {
-            Self::Unreachable(detail) => crate::sftp::sftp_subsystem_refused(detail),
+            Self::Unreachable(detail) => crate::destination::sftp::sftp_subsystem_refused(detail),
             _ => None,
         }
     }
@@ -166,7 +176,7 @@ pub fn preflight_check_destination(
             http_reachable(&ascii_url, connect_timeout)
         }
         DestinationKind::S3 { endpoint, .. } => {
-            let ascii_url = crate::s3::normalized_endpoint(endpoint)
+            let ascii_url = crate::destination::s3::normalized_endpoint(endpoint)
                 .map_err(|err| DestinationError::Unreachable(err.to_string()))?;
             http_reachable(&ascii_url, connect_timeout)
         }
@@ -228,8 +238,15 @@ pub fn verify_sftp_host_key(dest: &Destination) -> Result<(), DestinationError> 
     else {
         return Ok(());
     };
-    let paths = crate::sftp::KnownHostsPaths::from_env().map_err(HostKeyError::from)?;
-    match check_host_key(host, *port, user, &paths, crate::known_hosts::SCAN_TIMEOUT)? {
+    let paths =
+        crate::destination::sftp::KnownHostsPaths::from_env().map_err(HostKeyError::from)?;
+    match check_host_key(
+        host,
+        *port,
+        user,
+        &paths,
+        crate::destination::known_hosts::SCAN_TIMEOUT,
+    )? {
         HostKeyCheck::Known | HostKeyCheck::NoKey(_) => Ok(()),
         HostKeyCheck::Unknown(key) => Err(DestinationError::HostKeyUnknown(Box::new(key))),
         HostKeyCheck::Changed(file) => Err(DestinationError::HostKeyChanged(file)),
@@ -311,7 +328,13 @@ pub fn probe_new_repository(
             path,
         } = &dest.kind
     {
-        crate::sftp_probe::probe_sftp_writable(host, *port, user, path, CONNECTION_TEST_TIMEOUT)?;
+        crate::destination::sftp_probe::probe_sftp_writable(
+            host,
+            *port,
+            user,
+            path,
+            CONNECTION_TEST_TIMEOUT,
+        )?;
     }
     Ok(probe)
 }
@@ -475,7 +498,7 @@ pub fn setup_destination(
     runtime: &ResticRuntime<'_>,
 ) -> Result<PreparedRepository, DestinationError> {
     let prepared = prepare_repository(dest, mode, repo_password, backend, runtime)?;
-    let mut previous = crate::backend_credentials::PreviousSecrets::new(dest);
+    let mut previous = crate::destination::credentials::PreviousSecrets::new(dest);
     previous.replace(runtime.secret_store, SECRET_KIND_REPO, repo_password)?;
     match backend.persist(dest, runtime.secret_store) {
         Ok(_) => Ok(prepared),
@@ -582,7 +605,9 @@ fn map_execution_failure(dest: &Destination, res: &ResticExecutionResult) -> Des
         ResticFailureKind::WrongPassword => DestinationError::WrongPassword,
         ResticFailureKind::RepositoryMissing => DestinationError::RepositoryMissing(detail),
         ResticFailureKind::BackendAuthFailed
-            if sftp && crate::sftp::ssh_failure(&detail).is_some_and(|f| f.is_key_rejected()) =>
+            if sftp
+                && crate::destination::sftp::ssh_failure(&detail)
+                    .is_some_and(|f| f.is_key_rejected()) =>
         {
             DestinationError::SshKeyRejected(detail)
         }
@@ -744,16 +769,16 @@ fn run_with_temp_repo_password_file(
         && let Some(failure) = sftp_session_failure(dest, result)
     {
         match failure {
-            crate::sftp::SshFailure::KeyRejected(line) => {
+            crate::destination::sftp::SshFailure::KeyRejected(line) => {
                 return Err(DestinationError::SshKeyRejected(line));
             }
-            crate::sftp::SshFailure::HostKeyVerificationFailed(_)
-            | crate::sftp::SshFailure::HostKeyChanged(_)
+            crate::destination::sftp::SshFailure::HostKeyVerificationFailed(_)
+            | crate::destination::sftp::SshFailure::HostKeyChanged(_)
                 if check_host_key_here =>
             {
                 verify_sftp_host_key(dest)?;
             }
-            crate::sftp::SshFailure::SubsystemRefused(line) => {
+            crate::destination::sftp::SshFailure::SubsystemRefused(line) => {
                 result.presentation.kind = ResticFailureKind::DestinationUnreachable;
                 result.presentation.raw_detail = Some(line);
             }
@@ -769,7 +794,9 @@ pub(crate) fn explain_sftp_failure(
     dest: &Destination,
     mut result: ResticExecutionResult,
 ) -> ResticExecutionResult {
-    if let Some(crate::sftp::SshFailure::KeyRejected(line)) = sftp_session_failure(dest, &result) {
+    if let Some(crate::destination::sftp::SshFailure::KeyRejected(line)) =
+        sftp_session_failure(dest, &result)
+    {
         result.presentation.kind = ResticFailureKind::BackendAuthFailed;
         result.presentation.raw_detail = Some(line);
     }
@@ -781,7 +808,7 @@ pub(crate) fn explain_sftp_failure(
 fn sftp_session_failure(
     dest: &Destination,
     result: &ResticExecutionResult,
-) -> Option<crate::sftp::SshFailure> {
+) -> Option<crate::destination::sftp::SshFailure> {
     let DestinationKind::Sftp {
         host, port, user, ..
     } = &dest.kind
@@ -799,8 +826,8 @@ fn sftp_session_failure(
     if !session_ended {
         return None;
     }
-    let paths = crate::sftp::KnownHostsPaths::from_env().ok()?;
-    crate::known_hosts::login_failure(host, *port, user, &paths)
+    let paths = crate::destination::sftp::KnownHostsPaths::from_env().ok()?;
+    crate::destination::known_hosts::login_failure(host, *port, user, &paths)
 }
 
 /// When a probe stops restic (see [`ProbeRuntime`]).
@@ -837,7 +864,7 @@ fn execute_probe_command(
     cmd.process_group(0);
     // Held until restic has ended, so the app-managed binary is not replaced meanwhile; an
     // early return stops restic before the lease ends.
-    let _lease = crate::restic_gate::ResticBinaryGate::global().read_for(&spec.restic_binary);
+    let _lease = crate::restic::gate::ResticBinaryGate::global().read_for(&spec.restic_binary);
     let mut guard = ChildGuard::spawn(&mut cmd)?;
     let (stdout, stderr) = {
         let mut started = guard.lock();
@@ -1068,5 +1095,4 @@ fn conclusive_retry_error(line: &str) -> Option<&str> {
 }
 
 #[cfg(test)]
-#[path = "destination_tests.rs"]
 mod tests;

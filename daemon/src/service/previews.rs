@@ -13,8 +13,8 @@ use kestic_core::backup::{
 use kestic_core::maintenance::{PrunePreviewSummary, execute_prune_dry_run};
 use kestic_core::model::{DestinationId, ExcludeRules, RetentionPolicy, RunId};
 use kestic_core::mount::current_home_dir;
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{CancelHandle, ResticRuntime};
-use kestic_core::restic_gate::ResticBinaryGate;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::ErrorKind;
 use std::collections::HashMap;

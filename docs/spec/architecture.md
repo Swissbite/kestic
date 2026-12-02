@@ -205,11 +205,25 @@ Verbindliche Ablage neuer und aufgeteilter Module über alle Meilensteine:
 | Art | Ablage | Hinweis |
 | --- | --- | --- |
 | D-Bus-Methode | `daemon/src/service/<bereich>.rs` + `daemon/src/dbus_server.rs` + `daemon/src/dbus_api.rs` | `service.rs` nur als dünner Einstieg bzw. Modul-Verteiler |
-| Fachlogik | `core/src/<bereich>.rs` | in der GUI nur Aufrufe, keine Geschäftslogik |
+| Fachlogik | `core/src/<modul>.rs` oder, in einem Bereich, `core/src/<bereich>/<modul>.rs` | in der GUI nur Aufrufe, keine Geschäftslogik; Bereiche siehe unten |
 | Gemeinsame Texte und Codes | `i18n/src/` (Crate `kestic-i18n`) | nur was Daemon und GUI beide brauchen; Regel in [dbus-api.md](dbus-api.md) §Texte und Übersetzungen |
 | GUI-Modell | `gui/src/models/<modell>.rs` | pro Modell eine Datei statt monolithischem `models.rs`; Ausnahme: die CXX-Qt-Brücken (`#[cxx_qt::bridge]`) aller Modelle stehen in `gui/src/models.rs`, weil cxx-qt-build 0.10 die Rust-Dateien eines QML-Moduls nur aus einem Ordner nimmt (QTBUG-93443); mit einer neueren cxx-qt erneut prüfen |
 | Dialog / Seite | eigene QML-Datei unter `gui/src/qml/` | nicht inline in `Main.qml` |
 | Gemeinsame Test-Fixture | `test-support/src/<bereich>.rs` (Crate `kestic-test-support`, `publish = false`) | nur als `dev-dependency`; privater Session-Bus, Headless-Keyring, GUI-Smoke-Harness, Testwerkzeuge, erzeugte Testpasswörter (`password.rs`), Vorlage-Repos (`repo_template.rs`). Keine Test-Hooks im Produktivcode: Tests ersetzen Abhängigkeiten über Konstruktoren und Konfiguration (z. B. `DaemonRunConfig.secret_store`) oder über echte Dienste auf dem isolierten Bus. Test-Harness im GUI-Binary (Smoke-Szenen, synthetische Eingaben, `--simulate-status`) nur mit dem Cargo-Feature `test-harness`, nie im `.deb` |
+
+**Bereiche:** Module desselben Bereichs liegen ab drei Dateien in einem Ordner `<bereich>/` neben der Wurzel `<bereich>.rs` (kein `mod.rs`); einzelne Module bleiben flach. Eine neue Wurzel enthält nur `mod`-Zeilen. Bereichsnamen kommen aus dem [Glossar](glossary.md) und sind in `core` und Daemon gleich. Es gibt keinen Sammelordner wie `state` oder `app`. Die Namen, die AC-M4-00-1 (c) verlangt, bleiben oberste Module.
+
+| Bereich | Module in `core/src/<bereich>/` |
+| --- | --- |
+| `destination` | `credentials`, `generic`, `known_hosts`, `local`, `repo_identity`, `s3`, `sftp`, `sftp_probe`, `types` |
+| `keys` | `files`, `flow`, `list`, `password`, `recovery_kit`, `runner`, `secret_text` |
+| `process` | `bounded_command`, `child_guard`, `child_registry`, `hardening`, `watchdog` |
+| `restic` | `command_kinds`, `gate`, `install`, `release` |
+| `restore` | `preview`, `target` |
+| `retention` | `form`, `sim`, `timeline` |
+| `snapshot` | `diff`, `find`, `list`, `ls`, `query_list` |
+
+**Unit-Tests** eines Moduls `x.rs` stehen in `x/tests.rs` und werden mit `#[cfg(test)] mod tests;` eingebunden, ohne `#[path]`. Ein Ordner `x/` neben `x.rs`, der nur `tests.rs` und Dateien enthält, die `x.rs` einbindet (etwa mit `include_bytes!`), ist kein Bereich.
 
 **Grössengrenzen ohne Ausnahmen (NFR-12, durch `just verify` erzwungen):**
 

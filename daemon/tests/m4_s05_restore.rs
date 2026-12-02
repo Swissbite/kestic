@@ -3481,7 +3481,7 @@ fn m4_s05_preview_over_the_memory_limit_stops() {
         |root| {
             let variant = common::m3::latest_variant();
             let fx = RestoreFixture::start(root, &variant, "M4RL", thousand_tree, |o| {
-                o.query_limits = kestic_core::query_list::QueryLimits {
+                o.query_limits = kestic_core::snapshot::query_list::QueryLimits {
                     per_query_bytes: 20_000,
                     total_bytes: 40_000,
                 };
@@ -3533,7 +3533,7 @@ fn m4_s05_preview_stops_when_the_dry_run_exceeds_the_memory_limit() {
             let variant = common::m3::latest_variant();
             // The walk of 1000 files holds about 74 000 bytes, each dry run about as much.
             let fx = RestoreFixture::start(root, &variant, "M4RD", thousand_tree, |o| {
-                o.query_limits = kestic_core::query_list::QueryLimits {
+                o.query_limits = kestic_core::snapshot::query_list::QueryLimits {
                     per_query_bytes: 100_000,
                     total_bytes: 200_000,
                 };

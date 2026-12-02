@@ -15,7 +15,7 @@ use crate::i18n::{i18n, i18np, tr};
 use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QString, QStringList};
-use kestic_core::query_list::{PageFilter, QueryState};
+use kestic_core::snapshot::query_list::{PageFilter, QueryState};
 use kestic_daemon::dbus_api::{
     DiffChangeDto, DiffResultDto, RestoreOutcome, SnapshotChange, SnapshotQueryPage,
     SnapshotQueryRequest, SnapshotQueryResultDto,

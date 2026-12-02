@@ -21,7 +21,7 @@ use kestic_core::mount::{
     MountInspector, SourceCheckResult, check_source_status_with, current_home_dir,
 };
 use kestic_core::provider::resolve_and_check;
-use kestic_core::restic_gate::ResticBinaryGate;
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::BlockedReason;
 use std::path::Path;

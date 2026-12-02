@@ -22,10 +22,12 @@ use crate::status_texts::{
     localized_start_all_summary, localized_unmet_conditions,
 };
 use cxx_qt_lib::QString;
-use kestic_core::command_kinds::{CommandContext, CommandKind, redact_url_passwords, show_command};
 use kestic_core::config::AppConfig;
 use kestic_core::model::{Backup, BackupId, DestinationId, ExcludeRules, RetentionPolicy};
 use kestic_core::provider::resolved_from_report;
+use kestic_core::restic::command_kinds::{
+    CommandContext, CommandKind, redact_url_passwords, show_command,
+};
 use kestic_core::restic::quote_shell;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{KesticClient, KesticDbusError};

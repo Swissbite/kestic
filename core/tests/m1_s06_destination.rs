@@ -3,7 +3,7 @@
 
 mod common;
 
-use kestic_core::backend_credentials::BackendCredentials;
+use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{
     DestinationError, DestinationSetupMode, preflight_check_destination,
     remove_destination_secrets, setup_destination, verify_and_update_stored_password,

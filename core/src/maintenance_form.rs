@@ -144,5 +144,4 @@ impl MaintenanceForm {
 }
 
 #[cfg(test)]
-#[path = "maintenance_form_tests.rs"]
 mod tests;

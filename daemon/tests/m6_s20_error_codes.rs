@@ -11,9 +11,9 @@ mod common;
 
 use common::m3::{M3Rig, assert_dbus_error_name, latest_variant, restic_variants};
 use common::run_isolated_test;
+use kestic_core::destination::sftp::set_test_ssh_config;
 use kestic_core::model::{Destination, DestinationKind};
-use kestic_core::restic_install::{app_managed_binary, kestic_data_dir};
-use kestic_core::sftp::set_test_ssh_config;
+use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto, KesticClient};
 use kestic_i18n::codes::{ConnectionTestCode, ServiceErrorCode};
 use kestic_test_support::password::strong_password;

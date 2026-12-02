@@ -8,6 +8,9 @@
 //! every call names `--overwrite` explicitly. This module is the only place that builds the
 //! arguments of `restic restore`.
 
+pub mod preview;
+pub mod target;
+
 use crate::backup::{
     BackupRunError, Priority, SnapshotListAccess, check_command_succeeded, run_streaming,
     run_streaming_to_end,
@@ -15,7 +18,7 @@ use crate::backup::{
 use crate::destination::{DEFAULT_CONNECT_TIMEOUT, preflight_check_destination};
 use crate::restic::{CancelHandle, ResticExecutionResult, ResticStatusMessage};
 use crate::snapshot::ResticSnapshot;
-use crate::snapshot_ls::{
+use crate::snapshot::ls::{
     RawLsNode, SnapshotPathError, common_dir, ls_args, normalize_snapshot_path, parent_dir,
     start_dir,
 };
@@ -550,7 +553,7 @@ pub fn execute_restore(
         // restic reports a file it could not write as restored too: only files that are there
         // count, folders never. A name restic shows with U+FFFD (bytes that are not UTF-8) is
         // looked up among the real names restic shows that way.
-        let found = crate::restore_preview::find_at_target(target, &item.item);
+        let found = crate::restore::preview::find_at_target(target, &item.item);
         if !found.entries.iter().any(|(_, m)| !m.is_dir()) {
             return;
         }

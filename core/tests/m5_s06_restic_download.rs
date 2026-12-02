@@ -6,11 +6,11 @@
 //! Integration tests for M5-S06a: downloading, checking and installing the app-managed restic
 //! from a local release mock signed with a test key (feature `test-trust-anchor`).
 
-use kestic_core::restic_install::{
+use kestic_core::restic::install::{
     InstallOutcome, InstallRequest, PreparedInstall, TEMP_PREFIX, app_managed_binary,
     install_latest_with_anchor, kestic_data_dir, prepare_install_with_anchor,
 };
-use kestic_core::restic_release::{
+use kestic_core::restic::release::{
     Arch, InstallError, RELEASE_INFO_LIMIT, SIGNATURE_LIMIT, Transport, TrustAnchor, UreqTransport,
 };
 use kestic_i18n::codes::ResticInstallCode;

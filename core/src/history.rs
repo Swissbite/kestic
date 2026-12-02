@@ -4,12 +4,12 @@
 //! SQLite run history, redacted per-run logs, startup recovery, and log retention.
 
 use crate::clock::Clock;
+use crate::destination::repo_identity::RepositoryId;
 use crate::migrations::{MigrationError, history_migrations, run_migrations};
 use crate::model::{
     BackupId, CommandRecord, DestinationId, MaintenanceStats, PendingReason, RestoreStats, Run,
     RunId, RunKind, RunStats, RunStatus,
 };
-use crate::repo_identity::RepositoryId;
 use crate::restic::redact_secrets;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{HashMap, HashSet};

@@ -5,7 +5,7 @@
 //! folder (`AC-M6-31-1`, `AC-M6-31-2`; the GUI smoke in `daemon/tests/m6_s31_gui_smoke.rs`
 //! checks that the dialogs get it).
 
-use kestic_core::local_path::folder_dialog_start;
+use kestic_core::destination::local::folder_dialog_start;
 use std::fs;
 use std::path::Path;
 

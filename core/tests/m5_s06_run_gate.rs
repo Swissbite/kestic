@@ -6,13 +6,13 @@
 //! Integration tests for M5-S06b: restic processes pass the run gate, so none starts while the
 //! app-managed restic is being replaced, and the replacement waits for running ones.
 
-use kestic_core::backend_credentials::BackendCredentials;
 use kestic_core::clock::FakeClock;
+use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::probe_repository;
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::{ResolvedRestic, check_binary_version};
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{ResticCommandSpec, ResticRuntime, run_restic};
-use kestic_core::restic_gate::ResticBinaryGate;
 use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;

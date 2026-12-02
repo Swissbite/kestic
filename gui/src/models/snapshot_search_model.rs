@@ -15,8 +15,8 @@ use crate::time_texts::format_datetime_display;
 use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
-use kestic_core::query_list::QueryState;
-use kestic_core::snapshot_ls::path_in_source;
+use kestic_core::snapshot::ls::path_in_source;
+use kestic_core::snapshot::query_list::QueryState;
 use kestic_daemon::dbus_api::{
     FindHitDto, FindResultDto, FindScope, SnapshotQueryRequest, SnapshotQueryResultDto,
 };

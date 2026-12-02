@@ -41,11 +41,11 @@ use kestic_core::model::{
 };
 use kestic_core::mount::{MountInspector, SourceCheckResult, current_home_dir};
 use kestic_core::provider::ResolvedRestic;
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{
     CancelHandle, ResticExecutionResult, ResticFailureKind, ResticRuntime, ResticStatusMessage,
     ResticStreamEvent, SECRET_KIND_REPO, Transport, redact_secrets,
 };
-use kestic_core::restic_gate::ResticBinaryGate;
 use kestic_core::run_log::kestic_error_line;
 use kestic_core::scheduler::{
     SystemEnvironment, UnmetPrecondition, evaluate_run_conditions, mark_backup_slot_handled,

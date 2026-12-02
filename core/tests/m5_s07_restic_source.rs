@@ -11,7 +11,7 @@ use kestic_core::model::ResticProvider;
 use kestic_core::provider::{
     ResticLocations, ResticProviderError, ResticSurvey, check_binary_version, resolve_with,
 };
-use kestic_core::restic_install::{app_managed_binary, kestic_data_dir};
+use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_i18n::codes::{ResticPathProblem, ResticStatusCode};
 use kestic_i18n::messages::ResticStatusParams;
 use kestic_test_support::gui::run_with_temp_home;
@@ -247,7 +247,7 @@ fn ac_m5_07_7_custom_path_that_never_answers_is_refused_in_time() {
         started.elapsed()
     );
     assert_eq!(
-        kestic_core::restic_gate::ResticBinaryGate::global().readers(),
+        kestic_core::restic::gate::ResticBinaryGate::global().readers(),
         0,
         "lease released"
     );

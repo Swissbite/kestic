@@ -3,10 +3,15 @@
 
 //! Restic command construction, tolerant `--json` stream parsing, execution, and error mapping.
 
-use crate::backend_credentials::{BackendCredentials, BackendSecretSlot};
-use crate::child_guard::ChildGuard;
+pub mod command_kinds;
+pub mod gate;
+pub mod install;
+pub mod release;
+
 use crate::clock::Clock;
+use crate::destination::credentials::{BackendCredentials, BackendSecretSlot};
 use crate::model::{CommandRecord, Destination, DestinationId, RunStats, RunStatus};
+use crate::process::child_guard::ChildGuard;
 use crate::provider::ResolvedRestic;
 use crate::secrets::{SecretError, SecretStore, SecretValue};
 use crate::sync::LockUnpoisoned;
@@ -24,7 +29,7 @@ use time::OffsetDateTime;
 
 /// Secret kind selector passed to `kestic secret get <dest-id> [kind]`.
 pub const SECRET_KIND_REPO: &str = "repo";
-pub use crate::backend_credentials::SECRET_KIND_REST;
+pub use crate::destination::credentials::SECRET_KIND_REST;
 
 /// Shared runtime dependencies required to execute `restic` commands cleanly.
 #[derive(Clone, Copy)]
@@ -352,17 +357,25 @@ pub fn classify_exit_for(
         },
         |msg| msg.contains(SFTP_SESSION_NOT_STARTED),
     );
-    let ssh_failure =
-        crate::sftp::ssh_failure(raw_stderr).filter(|_| sftp_failure && session_not_started);
+    let ssh_failure = crate::destination::sftp::ssh_failure(raw_stderr)
+        .filter(|_| sftp_failure && session_not_started);
     let raw_detail = ssh_failure
         .as_ref()
         .map_or(raw_detail, |failure| Some(failure.line().to_string()));
     let detail_lower = raw_detail.as_deref().unwrap_or_default().to_lowercase();
     let ssh_kind = ssh_failure.map(|failure| match failure {
-        crate::sftp::SshFailure::KeyRejected(_) => ResticFailureKind::BackendAuthFailed,
-        crate::sftp::SshFailure::HostKeyVerificationFailed(_) => ResticFailureKind::HostKeyUnknown,
-        crate::sftp::SshFailure::HostKeyChanged(_) => ResticFailureKind::HostKeyChanged,
-        crate::sftp::SshFailure::SubsystemRefused(_) => ResticFailureKind::DestinationUnreachable,
+        crate::destination::sftp::SshFailure::KeyRejected(_) => {
+            ResticFailureKind::BackendAuthFailed
+        }
+        crate::destination::sftp::SshFailure::HostKeyVerificationFailed(_) => {
+            ResticFailureKind::HostKeyUnknown
+        }
+        crate::destination::sftp::SshFailure::HostKeyChanged(_) => {
+            ResticFailureKind::HostKeyChanged
+        }
+        crate::destination::sftp::SshFailure::SubsystemRefused(_) => {
+            ResticFailureKind::DestinationUnreachable
+        }
     });
     if let Some(kind) = ssh_kind.or_else(|| {
         sftp_failure
@@ -512,7 +525,7 @@ fn ssh_lines(detail_lower: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Whether a lowercase message is a line of ssh saying that the SFTP server refused the login,
-/// as [`crate::sftp::ssh_failure`] reads it.
+/// as [`crate::destination::sftp::ssh_failure`] reads it.
 fn ssh_rejected_key(detail_lower: &str) -> bool {
     ssh_lines(detail_lower).any(|rest| {
         rest.contains("permission denied (") || rest.contains("too many authentication failures")
@@ -895,7 +908,7 @@ impl CancelHandle {
         let pid_opt = *self.child_pid.lock_unpoisoned();
         if let Some(pid) = pid_opt {
             // If `ionice`/`nice` wrapped `restic`, the registry signals the direct children too.
-            crate::child_registry::ChildRegistry::global().terminate(pid);
+            crate::process::child_registry::ChildRegistry::global().terminate(pid);
         }
     }
 
@@ -1300,7 +1313,7 @@ where
 
     // Held until restic has ended, so the app-managed binary is not replaced meanwhile; an
     // early return stops restic before the lease ends.
-    let _lease = crate::restic_gate::ResticBinaryGate::global().read_for(&spec.restic_binary);
+    let _lease = crate::restic::gate::ResticBinaryGate::global().read_for(&spec.restic_binary);
     let mut child = ChildGuard::spawn(&mut prepared.cmd)?;
     // On an early return or a panic it is dropped before `child`, so the pid is forgotten
     // before the process is reaped and its pid can be reused.

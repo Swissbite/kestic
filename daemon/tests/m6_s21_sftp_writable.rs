@@ -13,8 +13,8 @@ use common::m3::{
     M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, restic_variants, spawn_m3_daemon,
 };
 use common::run_isolated_test;
+use kestic_core::destination::sftp::set_test_ssh_config;
 use kestic_core::model::{Destination, DestinationKind};
-use kestic_core::sftp::set_test_ssh_config;
 use kestic_daemon::dbus_api::{BackendSecrets, KesticDbusError};
 use kestic_i18n::codes::{ConnectionTestCode, ServiceErrorCode};
 use kestic_test_support::password::strong_password;

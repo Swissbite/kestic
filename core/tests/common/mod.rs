@@ -230,7 +230,7 @@ impl ResticRig {
             &dest,
             kestic_core::destination::DestinationSetupMode::ConnectExisting,
             &kestic_core::secrets::SecretValue::from_str_secret(&repo.password),
-            &kestic_core::backend_credentials::BackendCredentials::none(),
+            &kestic_core::destination::credentials::BackendCredentials::none(),
             &self.runtime(),
         )
         .unwrap_or_else(|e| {
@@ -245,8 +245,8 @@ impl ResticRig {
 }
 
 /// The kind of a key-flow error, without the values it carries, for assertion messages.
-pub fn flow_error_kind(err: &kestic_core::key_flow::KeyFlowError) -> &'static str {
-    use kestic_core::key_flow::KeyFlowError;
+pub fn flow_error_kind(err: &kestic_core::keys::flow::KeyFlowError) -> &'static str {
+    use kestic_core::keys::flow::KeyFlowError;
     match err {
         KeyFlowError::RuntimeDir(_) => "RuntimeDir(..)",
         KeyFlowError::PasswordUnusable(_) => "PasswordUnusable(..)",
@@ -266,7 +266,7 @@ pub fn flow_error_kind(err: &kestic_core::key_flow::KeyFlowError) -> &'static st
 
 /// The kind of a key-flow result, without the values it carries, for assertion messages.
 pub fn flow_result_kind<T>(
-    result: &Result<T, kestic_core::key_flow::KeyFlowError>,
+    result: &Result<T, kestic_core::keys::flow::KeyFlowError>,
 ) -> &'static str {
     match result {
         Ok(_) => "Ok(..)",

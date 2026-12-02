@@ -7,7 +7,7 @@
 //! whole System Settings at the module. Every call checks the `PATH` again, so a program
 //! installed in the meantime is found.
 
-use crate::destination_types::find_program_in_path;
+use crate::destination::types::find_program_in_path;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 

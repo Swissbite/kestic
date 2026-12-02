@@ -21,5 +21,4 @@ pub fn revision_of<T: Serialize>(value: &T) -> String {
 }
 
 #[cfg(test)]
-#[path = "revision_tests.rs"]
 mod tests;

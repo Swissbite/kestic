@@ -75,6 +75,7 @@ FR-05, FR-18, FR-19, FR-24, FR-33, FR-34, FR-35, FR-37, FR-38, FR-39, FR-49, FR-
 | M6-S49 | «Befehl anzeigen» für jede Aktion, die restic aufruft (#107, B16, FR-34) |
 | M6-S50 | Ergebnisse nennen Snapshots: Lauf-Detail, Kopf der Durchsuchen-Seite, «Snapshot-ID kopieren», Tag verwaister Gruppen (#107, B17) |
 | M6-S51 | Repository-ID und Format-Version im Ziel-Detail (#107, B18; die Schlüsselliste kommt mit S10) |
+| M6-S67 | Code nach Bereichen gruppiert: `core`, Daemon-Dienst, GUI; ohne Verhaltensänderung (#392, NFR-12) |
 
 ## Akzeptanzkriterien
 
@@ -489,6 +490,12 @@ Spec: [ui/hauptbereiche.md](../ui/hauptbereiche.md) §7.8, [ui/nebenseiten.md](.
 ### M6-S51 Repository-Identität im Ziel-Detail (#107, B18)
 Die Schlüsselliste kommt mit S10 (AC-M6-10-5). Spec: [ui/hauptbereiche.md](../ui/hauptbereiche.md) §7.7 erhält unter der Statuszeile eine Zeile «Repository».
 - **AC-M6-51-1** (FR-01, FR-56, #107, B18) – *Gegeben* ein Ziel mit gespeicherter Repository-ID, *wenn* das Ziel-Detail gezeigt wird, *dann* (a) steht in der Zeile «Repository» unter der Statuszeile die Repository-ID, auch wenn das Ziel nicht erreichbar ist, und (b) steht dort bei erreichbarem Ziel die Format-Version des Repositorys (aus `restic cat config`) · Test: Integration + GUI-Smoke
+
+### M6-S67 Code nach Bereichen (#392)
+Spec: [architecture.md](../architecture.md) §Code-Struktur. Drei Pull Requests nacheinander: `core`, `daemon/src/service`, GUI; jeder verschiebt nur und ändert kein Verhalten.
+- **AC-M6-67-1** (NFR-12, #392) – *Gegeben* die Bereichstabelle in architecture.md §Code-Struktur, *wenn* sie mit `core/src/` verglichen wird, *dann* (a) hat jeder Bereich eine Wurzel `<bereich>.rs` und genau die genannten Module in `<bereich>/`, (b) gehört jeder andere Ordner unter `core/src/` zu einem Modul `<name>.rs` daneben und enthält keine anderen Rust-Dateien als `tests.rs`, und (c) bindet keine Datei unter `core/src/` ein Modul mit `#[path]` ein und keine heisst `*_tests.rs` · Test: Unit
+- **AC-M6-67-2** (#392) – *Gegeben* die verschobenen Module, *wenn* die Tests laufen, *dann* (a) stimmen D-Bus-Methoden und -Signale mit [dbus-api.md](../dbus-api.md) überein und exportiert `core` weiter die Namen aus AC-M4-00-1 (c), und (b) bestehen die Tests der früheren Stories, nur mit angepassten `use`-Zeilen und Pfaden · Test: Unit + bestehende Suite
+- **AC-M6-67-3** (NFR-12, #392) – *Gegeben* die verschobenen Dateien, *wenn* `just verify` läuft, *dann* (a) hält jede Datei die Grenze von 1500 Zeilen ein, geprüft mit `scripts/check-file-sizes.sh`, und (b) jede Funktion die Schwelle von `too_many_lines`, geprüft mit Clippy · Test: bestehende Prüfungen
 
 ## Exit-Kriterien (= MVP fertig)
 

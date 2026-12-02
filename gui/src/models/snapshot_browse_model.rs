@@ -15,9 +15,9 @@ use crate::summary_texts::format_bytes;
 use crate::time_texts::format_short_date;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QModelIndex, QString, QStringList};
-use kestic_core::query_list::{MAX_PAGE_LIMIT, PageFilter, QueryState};
 use kestic_core::restore::{selection_is_whole_folder, top_folder_seen_from};
-use kestic_core::snapshot_ls::{parent_dir, path_segments};
+use kestic_core::snapshot::ls::{parent_dir, path_segments};
+use kestic_core::snapshot::query_list::{MAX_PAGE_LIMIT, PageFilter, QueryState};
 use kestic_daemon::dbus_api::{
     LsEntryDto, LsResultDto, SnapshotQueryPage, SnapshotQueryRequest, SnapshotQueryResultDto,
 };

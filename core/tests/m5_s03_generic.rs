@@ -5,15 +5,15 @@
 //! «Geheim» default, secret values only in the password store and in restic's environment, and
 //! the program a backend needs. A restic stand-in records its arguments and environment.
 
-use kestic_core::backend_credentials::BackendCredentials;
 use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, save_config};
-use kestic_core::destination::{DestinationSetupMode, setup_destination};
-use kestic_core::destination_types::RequiredProgram;
-use kestic_core::generic::{
+use kestic_core::destination::credentials::BackendCredentials;
+use kestic_core::destination::generic::{
     EnteredSecret, EnvVar, GenericInputError, missing_credentials, missing_program,
     secret_by_default, secret_kind, validate_variable_name,
 };
+use kestic_core::destination::types::RequiredProgram;
+use kestic_core::destination::{DestinationSetupMode, setup_destination};
 use kestic_core::model::{Destination, DestinationKind, ModelError};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{ResticCommandSpec, ResticRuntime, SECRET_KIND_REPO, run_restic};

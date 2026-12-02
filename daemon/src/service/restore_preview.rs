@@ -15,22 +15,22 @@ use kestic_core::backup::{BackupRunError, SnapshotListAccess};
 use kestic_core::config::AppConfig;
 use kestic_core::model::{BackupId, Destination, DestinationKind};
 use kestic_core::mount::current_home_dir;
-use kestic_core::query_list::PageRequest;
 use kestic_core::restic::CancelHandle;
+use kestic_core::restore::preview::{
+    PreviewClassification, PreviewRun, execute_preview, walk_folder, writes_into_folders,
+};
+use kestic_core::restore::target::{
+    FolderWords, PreviewFingerprint, SuggestionInput, TargetCheck, check_target, current_uid,
+    lies_inside, original_location, preview_required, suggested_new_folder,
+};
 use kestic_core::restore::{
     RestorePlan, RestoreTarget, folder_instead_of_large, folder_instead_of_unmatchable,
     normalize_selection, resolve_plan,
 };
-use kestic_core::restore_preview::{
-    PreviewClassification, PreviewRun, execute_preview, walk_folder, writes_into_folders,
-};
-use kestic_core::restore_target::{
-    FolderWords, PreviewFingerprint, SuggestionInput, TargetCheck, check_target, current_uid,
-    lies_inside, original_location, preview_required, suggested_new_folder,
-};
 use kestic_core::scheduler::{TimezoneSpec, to_local_offset};
 use kestic_core::snapshot::ResticSnapshot;
-use kestic_core::snapshot_ls::{normalize_snapshot_path, validate_snapshot_id};
+use kestic_core::snapshot::ls::{normalize_snapshot_path, validate_snapshot_id};
+use kestic_core::snapshot::query_list::PageRequest;
 use kestic_i18n::codes::{RestoreOverwrite, RestoreTargetCode};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
@@ -223,7 +223,7 @@ pub(crate) struct HeldPreview {
 
 impl HeldPreview {
     pub(crate) fn held_bytes(&self) -> u64 {
-        kestic_core::query_list::HeldResult::held_bytes(&self.classification)
+        kestic_core::snapshot::query_list::HeldResult::held_bytes(&self.classification)
     }
 
     pub(crate) fn page(&mut self, page: &PageRequest) -> RestorePreviewResultDto {

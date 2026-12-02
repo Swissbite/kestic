@@ -11,28 +11,28 @@ use super::host_keys::SftpSetupGuard;
 use super::state::DaemonCore;
 use super::state_summary::StatePublication;
 use crate::dbus_api::{BackendSecrets, ConnectionTestResultDto};
-use kestic_core::backend_credentials::BackendCredentials;
 use kestic_core::clock::Clock;
 use kestic_core::config::ConfigError;
+use kestic_core::destination::credentials::BackendCredentials;
+use kestic_core::destination::generic::{GenericInputError, missing_program};
+use kestic_core::destination::known_hosts::HostKeyError;
+use kestic_core::destination::local::{NotALocalPath, connection_notes};
+use kestic_core::destination::repo_identity::connection_changed;
+use kestic_core::destination::sftp::KnownHostsPathError;
 use kestic_core::destination::{
     DEFAULT_CONNECT_TIMEOUT, DestinationError, DestinationSetupMode, RepositoryProbe,
     check_existing_repository, preflight_check_destination, probe_new_repository, probe_repository,
     remove_destination_secrets, setup_destination, verify_and_update_stored_password,
 };
-use kestic_core::generic::{GenericInputError, missing_program};
-use kestic_core::known_hosts::HostKeyError;
-use kestic_core::local_path::{NotALocalPath, connection_notes};
 use kestic_core::model::{
     Destination, DestinationId, DestinationKind, MaintenanceSchedule, ModelError, ResticProvider,
 };
 use kestic_core::provider::resolve_and_check;
-use kestic_core::repo_identity::connection_changed;
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{
     ResticRunError, ResticRuntime, SECRET_KIND_REPO, refuse_credentials_not_entered,
 };
-use kestic_core::restic_gate::ResticBinaryGate;
 use kestic_core::secrets::{InMemorySecretStore, SecretError, SecretStore, SecretValue};
-use kestic_core::sftp::KnownHostsPathError;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{ConnectionNoteCode, ConnectionTestCode};
 use std::ffi::OsStr;
@@ -423,7 +423,7 @@ fn check_init_new_destination(
         if path.join("config").exists() {
             return test_failure(ConnectionTestCode::RepositoryExists, String::new());
         }
-        if let Err(err) = kestic_core::local_path::probe_writable(path) {
+        if let Err(err) = kestic_core::destination::local::probe_writable(path) {
             return test_failure(ConnectionTestCode::NotWritable, err.to_string());
         }
     }
@@ -765,7 +765,7 @@ mod tests {
     fn ac_m6_02_9_connection_test_without_runtime_dir_is_a_defined_error() {
         let result = destination_error_result(
             DestinationError::PasswordFile(
-                kestic_core::key_files::KeyFilesError::RuntimeDirMissing,
+                kestic_core::keys::files::KeyFilesError::RuntimeDirMissing,
             ),
             &kestic_core::clock::SystemClock,
         );

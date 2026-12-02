@@ -5,6 +5,12 @@
 
 //! Tolerant restic snapshot JSON parser.
 
+pub mod diff;
+pub mod find;
+pub mod list;
+pub mod ls;
+pub mod query_list;
+
 use serde::{Deserialize, Deserializer};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;

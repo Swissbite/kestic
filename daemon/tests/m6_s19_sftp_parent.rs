@@ -15,8 +15,8 @@ use common::m3::{
 };
 use common::revision::destination_revision;
 use common::run_isolated_test;
+use kestic_core::destination::sftp::set_test_ssh_config;
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
-use kestic_core::sftp::set_test_ssh_config;
 use kestic_daemon::dbus_api::BackendSecrets;
 use kestic_i18n::codes::ConnectionTestCode;
 use kestic_i18n::messages::SFTP_PATH_WITH_PARENT;
