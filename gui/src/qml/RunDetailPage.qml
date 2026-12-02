@@ -164,7 +164,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             id: runDetailShowCommandAction
             objectName: "runDetailShowCommandAction"
-            icon.name: "utilities-terminal"
+            icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             onTriggered: rootWindow.openShowCommandDialog(
@@ -178,15 +178,12 @@ Kirigami.ScrollablePage {
         id: addExcludeDialog
         objectName: "addExcludePromptDialog"
         title: i18n("Add to Exclude Rules?")
-        subtitle: i18n("New rule (%1): %2\n\nFrom the next backup on, this path is no longer backed up. Existing snapshots do not change.",
-                       page.pendingExcludeIsDir ? i18n("folder rule") : i18n("expert file rule"),
-                       page.pendingExcludeRuleLabel !== "" ? page.pendingExcludeRuleLabel : page.pendingExcludePath)
         standardButtons: Kirigami.Dialog.Cancel
         customFooterActions: [
             DialogAction {
                 id: confirmAddExcludeAction
                 objectName: "confirmAddExcludeAction"
-                icon.name: "list-add"
+                icon.name: "list-add-symbolic"
                 text: i18n("Add and Save")
                 onTriggered: {
                     rootWindow.afterDaemonCall(appBackend.addExcludePathToBackup(appBackend.selected_run_backup_id, page.pendingExcludePath), function(ok) {
@@ -199,6 +196,17 @@ Kirigami.ScrollablePage {
             }
         ]
         footer: DialogFooter { dialog: addExcludeDialog }
+
+        // Its own text instead of `subtitle`, which sits right below the title without a gap.
+        Kirigami.SelectableLabel {
+            objectName: "addExcludeDialogText"
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            wrapMode: TextEdit.Wrap
+            text: i18n("New rule (%1): %2\n\nFrom the next backup on, this path is no longer backed up. Existing snapshots do not change.",
+                       page.pendingExcludeIsDir ? i18n("folder rule") : i18n("expert file rule"),
+                       page.pendingExcludeRuleLabel !== "" ? page.pendingExcludeRuleLabel : page.pendingExcludePath)
+        }
     }
 
     ColumnLayout {
@@ -322,7 +330,8 @@ Kirigami.ScrollablePage {
 
                 // The result of `prune --json` (restic 0.20.0 and later) as a table.
                 Kirigami.Heading {
-                    level: 4
+                    level: 3
+                    Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.cleanUpRows.length > 0
                     text: Texts.label("clean_up")
                 }
@@ -380,7 +389,11 @@ Kirigami.ScrollablePage {
                             id: runFixAction
                             objectName: "runFixAction"
                             visible: appBackend.selected_run_error_action !== ""
-                            text: appBackend.recoveryActionLabel(appBackend.selected_run_error_action)
+                            // The action opens the exclude rules; adding one path is the button
+                            // in the list of unreadable files.
+                            text: appBackend.selected_run_error_action === "add_to_excludes"
+                                ? Texts.label("open_exclude_rules")
+                                : appBackend.recoveryActionLabel(appBackend.selected_run_error_action)
                             onTriggered: page.runRecoveryAction()
                         },
                         Kirigami.Action {
@@ -406,9 +419,10 @@ Kirigami.ScrollablePage {
                 }
 
                 Kirigami.Heading {
-                    level: 4
+                    level: 3
+                    Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.unreadableFiles.length > 0
-                    text: i18n("Unreadable files")
+                    text: i18n("Unreadable Files")
                 }
 
                 // One Tab stop: the arrow keys choose a file, Enter asks to add it to the exclude
@@ -508,18 +522,18 @@ Kirigami.ScrollablePage {
 
                     Controls.Button {
                         id: copyLogButton
-                        icon.name: "edit-copy"
+                        icon.name: "edit-copy-symbolic"
                         text: i18n("Copy Log")
                         Accessible.name: i18n("Copy Log")
                         onClicked: {
                             appBackend.copyToClipboard(runLogsModel.copyText());
-                            rootWindow.showPassiveNotification(i18n("Log copied to clipboard"));
+                            rootWindow.showToast(i18n("Log copied to clipboard"));
                         }
                     }
 
                     Controls.Button {
                         id: openLogButton
-                        icon.name: "document-open"
+                        icon.name: "document-open-symbolic"
                         text: i18n("Open Log File")
                         enabled: appBackend.selected_run_log_path !== ""
                         Accessible.name: i18n("Open Log File")
@@ -629,8 +643,8 @@ Kirigami.ScrollablePage {
                             // columns line up.
                             Kirigami.Icon {
                                 objectName: "runLogSeverityIcon"
-                                source: logRow.level === "error" ? "dialog-error"
-                                    : (logRow.level === "warning" ? "dialog-warning" : "")
+                                source: logRow.level === "error" ? "dialog-error-symbolic"
+                                    : (logRow.level === "warning" ? "dialog-warning-symbolic" : "")
                                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
                                 Layout.alignment: Qt.AlignTop
@@ -706,12 +720,12 @@ Kirigami.ScrollablePage {
                                     Layout.fillWidth: true
                                 }
                                 Controls.Button {
-                                    icon.name: "edit-copy"
+                                    icon.name: "edit-copy-symbolic"
                                     text: Texts.label("copy")
                                     Accessible.name: i18n("Copy command")
                                     onClicked: {
                                         appBackend.copyToClipboard(modelData.command || "");
-                                        rootWindow.showPassiveNotification(Texts.label("command_copied"));
+                                        rootWindow.showToast(Texts.label("command_copied"));
                                     }
                                 }
                             }

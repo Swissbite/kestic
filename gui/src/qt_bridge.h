@@ -17,6 +17,8 @@ rust::String i18np_subs(rust::Str singular, rust::Str plural, std::int64_t n, ru
 rust::String format_count(std::int64_t n);
 rust::String format_decimal(double value, std::int32_t decimals);
 
+rust::String format_date(std::int32_t year, std::int32_t month, std::int32_t day, bool long_format);
+
 std::int32_t local_offset_seconds(std::int64_t unix_secs);
 
 void install_keyboard_handlers(QQmlApplicationEngine& engine);

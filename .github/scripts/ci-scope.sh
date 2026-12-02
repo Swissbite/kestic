@@ -32,6 +32,7 @@ readonly CI_GATED_JOBS="clippy build release test deb-check spec-tests"
 # docs/spec/ and is missing here.
 readonly CI_SPEC_TESTS="kestic-core m0_s03_cxx_qt_pin
 kestic-core m4_s00_code_structure
+kestic-core m6_s08_threat_model
 kestic-core m6_s22_qt_requirement
 kestic-core m6_s32_spec_contradictions
 kestic-core m6_s45_expert_mode_definition

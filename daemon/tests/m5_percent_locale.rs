@@ -55,6 +55,7 @@ fn m5_203_daemon_percent_follows_the_language() {
                 .map(|c| char::from_u32(0x0660 + c.to_digit(10).unwrap_or(0)).unwrap_or(c))
                 .collect()
         },
+        format_date_fn: |date: kestic_core::time_text::Date, _| date.to_string(),
     }));
     // (a)
     assert_eq!(

@@ -68,10 +68,10 @@ Kirigami.ScrollablePage {
             id: detailBackupNowAction
             objectName: "detailBackupNowAction"
             icon.name: currentData && currentData.isRunning
-                ? "process-stop"
+                ? "process-stop-symbolic"
                 : (currentData && currentData.hasError && currentData.errorAction === "update_stored_password"
-                    ? "dialog-password"
-                    : "media-playback-start")
+                    ? "dialog-password-symbolic"
+                    : "media-playback-start-symbolic")
             text: currentData && currentData.isRunning
                 ? Texts.label("cancel")
                 : (currentData && currentData.hasError && currentData.errorAction === "update_stored_password"
@@ -102,8 +102,9 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "backupDetailPauseAction"
-            icon.name: currentData && currentData.isPaused ? "media-playback-start" : "state-pause"
-            text: currentData && currentData.isPaused ? Texts.label("resume") : i18n("Pause…")
+            icon.name: currentData && currentData.isPaused ? "media-playback-start-symbolic" : "state-pause-symbolic"
+            // The button opens a menu of durations, so it carries ▾.
+            text: currentData && currentData.isPaused ? Texts.label("resume") : i18n("Pause") + "\u00a0▾"
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
             tooltip: currentData && currentData.isPaused ? currentData.pausedLine : i18n("Temporarily pause this backup's schedule")
             onTriggered: function(source) {
@@ -116,7 +117,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "backupDetailBackUpAnywayAction"
-            icon.name: "media-playback-start"
+            icon.name: "media-playback-start-symbolic"
             text: Texts.label("back_up_now_anyway")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             visible: currentData !== null && !currentData.isRunning && currentData.hasError && currentData.errorAction === "update_stored_password"
@@ -126,7 +127,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "backupDetailPreviewAction"
-            icon.name: "document-preview"
+            icon.name: "document-preview-symbolic"
             text: Texts.label("preview_what_would_be_backed_up")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
@@ -134,7 +135,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "backupDetailRenameAction"
-            icon.name: "edit-rename"
+            icon.name: "edit-rename-symbolic"
             text: Texts.label("rename_ellipsis")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
@@ -142,7 +143,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "backupDetailShowCommandAction"
-            icon.name: "utilities-terminal"
+            icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null
@@ -153,7 +154,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "backupDetailRemoveAction"
-            icon.name: "list-remove"
+            icon.name: "list-remove-symbolic"
             text: Texts.label("remove_from_kestic_ellipsis")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
@@ -201,15 +202,8 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Information
             visible: currentData !== null && currentData.isPaused
+            // «Resume» stands once, in the page actions above.
             text: currentData ? currentData.pausedLine : ""
-            actions: [
-                Kirigami.Action {
-                    objectName: "backupDetailResumeAction"
-                    icon.name: "media-playback-start"
-                    text: Texts.label("resume")
-                    onTriggered: appBackend.resumeBackup(backupId)
-                }
-            ]
         }
 
         Kirigami.InlineMessage {
@@ -221,7 +215,10 @@ Kirigami.ScrollablePage {
             actions: [
                 Kirigami.Action {
                     visible: currentData !== null && currentData.errorAction !== ""
-                    text: currentData ? appBackend.recoveryActionLabel(currentData.errorAction) : ""
+                    // The action opens the exclude rules, where the path is added.
+                    text: !currentData ? ""
+                        : currentData.errorAction === "add_to_excludes" ? Texts.label("open_exclude_rules")
+                        : appBackend.recoveryActionLabel(currentData.errorAction)
                     onTriggered: {
                         if (!currentData) return;
                         if (currentData.errorAction === "update_stored_password") {
@@ -250,34 +247,24 @@ Kirigami.ScrollablePage {
                 : ""
         }
 
-        ColumnLayout {
+        Kirigami.InlineMessage {
+            objectName: "backupDetailLintWarningBanner"
             Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
             visible: page.lintWarnings.length > 0
-            spacing: Kirigami.Units.smallSpacing
-
-            Kirigami.InlineMessage {
-                objectName: "backupDetailLintWarningBanner"
-                Layout.fillWidth: true
-                type: Kirigami.MessageType.Warning
-                visible: page.lintWarnings.length > 0
-                text: page.lintWarnings.length > 0
-                    ? i18n("Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’.",
-                           page.lintWarnings[0].line_number,
-                           page.lintWarnings[0].rule,
-                           page.lintWarnings[0].parent_rule)
-                    : ""
-            }
-
-            Controls.Button {
-                id: reviewExcludeRulesButton
-                Layout.alignment: Qt.AlignRight
-                text: i18n("Review Exclude Rules…")
-                Accessible.name: text
-                onClicked: {
-                    rootWindow.nextTriggerItem = reviewExcludeRulesButton;
-                    rootWindow.openBackupExcludesPage(backupId);
+            text: page.lintWarnings.length > 0
+                ? i18n("Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’.",
+                       page.lintWarnings[0].line_number,
+                       page.lintWarnings[0].rule,
+                       page.lintWarnings[0].parent_rule)
+                : ""
+            actions: [
+                Kirigami.Action {
+                    objectName: "reviewExcludeRulesAction"
+                    text: i18n("Review Exclude Rules…")
+                    onTriggered: rootWindow.openBackupExcludesPage(backupId)
                 }
-            }
+            ]
         }
 
         ColumnLayout {
@@ -352,6 +339,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: i18n("Snapshots")
         }
 
@@ -359,7 +347,7 @@ Kirigami.ScrollablePage {
             id: showSnapshotsButton
             objectName: "showSnapshotsButton"
             effect: i18n("Show all snapshots")
-            iconSource: "view-list-details"
+            iconSource: "view-list-details-symbolic"
             labelText: i18n("Show all snapshots")
             onClicked: {
                 rootWindow.nextTriggerItem = showSnapshotsButton;
@@ -369,6 +357,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: Texts.label("settings")
         }
 
@@ -376,7 +365,7 @@ Kirigami.ScrollablePage {
             id: editSourceRow
             objectName: "editSourceRow"
             effect: i18n("Edit source folder")
-            iconSource: currentData && currentData.sourceKind === "drive" ? "drive-harddisk" : "folder"
+            iconSource: currentData && currentData.sourceKind === "drive" ? "drive-harddisk-symbolic" : "folder-symbolic"
             labelText: currentData
                 ? i18n("Source: %1 (%2)", currentData.sourcePath, currentData.sourceKindLabel)
                 : Texts.label("source")
@@ -404,7 +393,7 @@ Kirigami.ScrollablePage {
             id: editRetentionRow
             objectName: "editRetentionRow"
             effect: i18n("Edit retention")
-            iconSource: "chronometer"
+            iconSource: "chronometer-symbolic"
             labelText: currentData
                 ? i18n("Retention: %1", currentData.retentionSummary)
                 : Texts.label("retention")
@@ -418,7 +407,7 @@ Kirigami.ScrollablePage {
             id: editScheduleRow
             objectName: "editScheduleRow"
             effect: i18n("Edit schedule")
-            iconSource: "view-calendar"
+            iconSource: "view-calendar-symbolic"
             labelText: currentData
                 ? i18n("Schedule: %1", currentData.scheduleSummary)
                 : Texts.label("schedule")
@@ -432,7 +421,7 @@ Kirigami.ScrollablePage {
             id: editConditionsRow
             objectName: "editConditionsRow"
             effect: i18n("Edit run conditions")
-            iconSource: "preferences-system-power"
+            iconSource: "configure-symbolic"
             labelText: currentData
                 ? i18n("Run conditions: %1", currentData.conditionsSummary)
                 : Texts.label("run_conditions")
@@ -446,7 +435,7 @@ Kirigami.ScrollablePage {
             id: editDestinationRow
             objectName: "editDestinationRow"
             effect: i18n("Assign destination")
-            iconSource: "network-server"
+            iconSource: "network-server-symbolic"
             labelText: i18n("Destination: %1", currentData ? currentData.destinationName : "")
             onClicked: {
                 rootWindow.nextTriggerItem = editDestinationRow;
@@ -458,7 +447,7 @@ Kirigami.ScrollablePage {
             id: viewFullConfigRow
             objectName: "viewFullConfigRow"
             effect: i18n("View full configuration")
-            iconSource: "document-properties"
+            iconSource: "document-properties-symbolic"
             labelText: i18n("View full configuration")
             onClicked: {
                 rootWindow.nextTriggerItem = viewFullConfigRow;

@@ -133,6 +133,11 @@ int window_size_checks(QQuickWindow* w, const QString& lang, const QString& out_
 void run_layout_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
+// The scene `m6-qt-animation-race` (in smoke_m6_states.cpp): Qt prints the line of its
+// animation clock race, which the smoke harness ignores.
+void run_qt_animation_race_scene(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path);
+
 // AC-M6-26-1: the scene `m6-keys-close` (in smoke_m6_keys.cpp).
 void run_close_keys_scene(QQuickWindow* window, QObject* backend, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path);
@@ -165,6 +170,15 @@ void run_settings_scene(QQuickWindow* window, const QString& scene, const std::s
 // What is wrong with the forms and messages below `root` (AC-M6-40-1 (a) to (c)); empty when
 // nothing is. `message_count` receives how many messages `root` holds.
 QString form_problems_in(QQuickItem* root, int& message_count);
+
+// AC-M6-40-2 to -4, -10: the scenes `m6-forms-rows`, `m6-forms-headings`, `m6-forms-messages` and
+// `m6-forms-findings` (in smoke_m6_present.cpp); -1 for another scene.
+int present_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path);
+
+// AC-M6-40-5, -6 (b), (c): the scenes `m6-forms-empty-start`, `m6-forms-empty-snapshots`,
+// `m6-forms-empty-filter` and `m6-forms-emblem-margins` (in smoke_m6_states.cpp); -1 for another
+// scene.
+int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path);
 
 // AC-M6-40-1: the scene `m6-forms-edit-pages` (in smoke_m6_forms.cpp).
 void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,

@@ -26,7 +26,7 @@ int scenario_status_rows(const Ctx& c) {
     const int overdue = row_by_name(bm, QStringLiteral("Docs Overdue"));
     CHECK3(3005, ok >= 0, pending >= 0, overdue >= 0, "rows Docs OK / Docs Pending / Docs Overdue missing");
 
-    const QString next_prefix = loc(c.lang, "Next: ", "Nächster Lauf: ");
+    const QString next_prefix = loc(c.lang, "Next backup: ", "Nächstes Backup: ");
 
     // (a) status of every row
     const QString ok_status = role_value(bm, ok, "statusText").toString();
@@ -81,7 +81,7 @@ int scenario_status_rows(const Ctx& c) {
     CHECK_EQ(
         3033,
         pause_act->property("text").toString(),
-        loc(c.lang, "Pause Schedules", "Zeitpläne pausieren"),
+        loc(c.lang, "Pause Schedules\u00a0▾", "Zeitpläne pausieren\u00a0▾"),
         "pause button text"
     );
 
@@ -145,7 +145,7 @@ int scenario_pause(const Ctx& c) {
     CHECK_EQ(
         3132,
         pause_act->property("text").toString(),
-        loc(c.lang, "Pause Schedules", "Zeitpläne pausieren"),
+        loc(c.lang, "Pause Schedules\u00a0▾", "Zeitpläne pausieren\u00a0▾"),
         "pause button text after resume"
     );
 

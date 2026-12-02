@@ -27,7 +27,7 @@ Kirigami.Dialog {
         DialogAction {
             id: confirmRemoveBackupAction
             objectName: "confirmRemoveBackupAction"
-            icon.name: "list-remove"
+            icon.name: "list-remove-symbolic"
             text: Texts.label("remove")
             enabled: !dialog.busy
             onTriggered: {
@@ -36,7 +36,7 @@ Kirigami.Dialog {
                     dialog.busy = false;
                     if (ok) {
                         dialog.close();
-                        dialog.rootWindow.showPassiveNotification(i18n("Backup removed from Kestic"));
+                        dialog.rootWindow.showToast(i18n("Backup removed from Kestic"));
                         dialog.rootWindow.switchTab(1);
                     }
                 });

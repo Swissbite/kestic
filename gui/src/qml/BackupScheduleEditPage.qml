@@ -144,7 +144,7 @@ EditorPage {
                     savedOverdueThreshold = initialData.overdueThreshold;
                     loadFromSaved(savedScheduleJson, savedOverdueThreshold);
                 }
-                rootWindow.showPassiveNotification(i18n("Schedule saved"));
+                rootWindow.showToast(i18n("Schedule saved"));
                 if (popOnSuccess && rootWindow.pageStack.currentItem === page) {
                     rootWindow.popSubPage();
                 }
@@ -176,7 +176,7 @@ EditorPage {
         Kirigami.Action {
             id: saveScheduleAction
             objectName: "saveScheduleAction"
-            icon.name: "document-save"
+            icon.name: "document-save-symbolic"
             text: Texts.label("save")
             enabled: page.dirty && page.valid && !page.saving && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: page.commitSave(false)
@@ -184,7 +184,7 @@ EditorPage {
         Kirigami.Action {
             id: closeScheduleAction
             objectName: "closeScheduleAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: page.requestClose()
         }
@@ -375,7 +375,7 @@ EditorPage {
 
                 Controls.Button {
                     objectName: "scheduleStartDatePickerButton"
-                    icon.name: "view-calendar"
+                    icon.name: "view-calendar-symbolic"
                     text: page.startDate !== "" ? page.startDate : i18n("Choose date…")
                     Accessible.name: i18n("Start date: %1", text)
                     Accessible.description: page.startDateInvalid ? page.validationError : i18n("Choose start date")
@@ -509,10 +509,11 @@ EditorPage {
             }
         }
 
-        Kirigami.InlineMessage {
+        Controls.Label {
             objectName: "scheduleManualOnlyHint"
             Layout.fillWidth: true
-            type: Kirigami.MessageType.Information
+            font: Kirigami.Theme.smallFont
+            wrapMode: Text.WordWrap
             visible: page.scheduleKind === "manual_only"
             text: i18n("Manual backups do not run automatically and are never marked as overdue.")
         }
@@ -523,8 +524,9 @@ EditorPage {
             spacing: Kirigami.Units.smallSpacing
 
             Kirigami.Heading {
-                level: 4
-                text: i18n("Next 3 scheduled runs:")
+                level: 3
+                Layout.topMargin: Kirigami.Units.largeSpacing
+                text: i18n("Next 3 Scheduled Runs")
             }
 
             Repeater {

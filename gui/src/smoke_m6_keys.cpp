@@ -262,7 +262,7 @@ QQuickItem* overflow_button_of(QQuickWindow* w, QQuickItem* page) {
     for (QQuickItem* it : std::as_const(items)) {
         const QPointF at = it->mapToScene(QPointF(it->width() / 2.0, 0));
         if (it->isVisible() && it->inherits("QQuickAbstractButton") && at.x() > column.left() && at.x() < column.right()
-            && QQmlProperty::read(it, QStringLiteral("icon.name")).toString() == QLatin1String("overflow-menu")) {
+            && QQmlProperty::read(it, QStringLiteral("icon.name")).toString() == QLatin1String("overflow-menu-symbolic")) {
             return it;
         }
     }

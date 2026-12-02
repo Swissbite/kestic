@@ -22,6 +22,17 @@ Kirigami.ScrollablePage {
     required property var appBackend
     required property var restoreSnapshotsModel
     required property string backupId
+    // The backup's current state; «Back Up Now» needs it to know whether a run can start.
+    property var backupData: rootWindow.findBackupData(backupId)
+
+    // Why «Back Up Now» is not offered: Kirigami hides the button of a disabled placeholder action,
+    // so the placeholder says the reason instead.
+    function backUpNowReason() {
+        if (backupData === null) return "";
+        if (backupData.isRunning) return backupData.statusText;
+        if (!backupData.available) return backupData.availabilityReason;
+        return appBackend.blocking_kind !== "" ? appBackend.blocking_message : "";
+    }
     property string backupName: ""
     // The further group listed instead of a backup; empty for a backup.
     property string group: ""
@@ -143,19 +154,22 @@ Kirigami.ScrollablePage {
         function onRestoreOverviewUpdated() {
             if (page.group !== "") page.syncRows();
         }
+        function onModelsUpdated() {
+            page.backupData = rootWindow.findBackupData(page.backupId);
+        }
     }
 
     actions: [
         Kirigami.Action {
             objectName: "restoreCompareAction"
-            icon.name: "vcs-diff"
+            icon.name: "vcs-diff-symbolic"
             text: i18n("Compare…")
             enabled: !page.compareMode && restoreSnapshotsListView.count >= 2
             onTriggered: page.startCompare()
         },
         Kirigami.Action {
             objectName: "restoreSnapshotsRefreshAction"
-            icon.name: "view-refresh"
+            icon.name: "view-refresh-symbolic"
             text: Texts.label("refresh")
             enabled: !page.loading
             onTriggered: {
@@ -219,7 +233,7 @@ Kirigami.ScrollablePage {
                 }
                 Controls.Button {
                     objectName: "showDifferencesButton"
-                    icon.name: "vcs-diff"
+                    icon.name: "vcs-diff-symbolic"
                     text: i18n("Show Differences")
                     enabled: page.compareIds.length === 2
                     onClicked: page.showDifferences()
@@ -273,6 +287,19 @@ Kirigami.ScrollablePage {
             text: page.group === "unassigned" ? i18n("No unassigned snapshots")
                 : page.group === "orphaned" ? i18n("No orphaned backups")
                 : Texts.label("no_snapshots_yet")
+            explanation: page.group === "" ? page.backUpNowReason() : ""
+            // Only a backup of this computer can be started; a further group cannot.
+            helpfulAction: page.group === "" ? restoreBackUpNowAction : null
+        }
+
+        Kirigami.Action {
+            id: restoreBackUpNowAction
+            objectName: "restoreSnapshotsBackUpNowAction"
+            icon.name: "media-playback-start-symbolic"
+            text: Texts.label("back_up_now")
+            enabled: page.backupData !== null && !page.backupData.isRunning
+                && page.backupData.available && appBackend.blocking_kind === ""
+            onTriggered: appBackend.startBackup(page.backupId)
         }
 
         KeyboardList {
@@ -402,7 +429,9 @@ Kirigami.ScrollablePage {
                         RowLayout {
                             Layout.fillWidth: true
                             Controls.Label {
+                                objectName: "restoreSnapshotTitle"
                                 text: snapRow.title
+                                font.bold: snapRow.highlighted
                                 color: snapRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 Layout.fillWidth: true
                             }
@@ -437,7 +466,8 @@ Kirigami.ScrollablePage {
                             spacing: Kirigami.Units.smallSpacing
                             Layout.fillWidth: true
                             RowIcon {
-                                source: "dialog-information"
+                                objectName: "restoreSnapshotHintIcon"
+                                source: "dialog-information-symbolic"
                                 onSelection: snapRow.highlighted
                             }
                             Controls.Label {
@@ -451,12 +481,10 @@ Kirigami.ScrollablePage {
                         }
                     }
 
-                    Kirigami.Icon {
+                    RowChevron {
                         visible: !page.compareMode
-                        source: "go-next-symbolic"
-                        selected: snapRow.highlighted
-                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                        objectName: "restoreSnapshotChevron"
+                        onSelection: snapRow.highlighted
                     }
                 }
             }
@@ -473,13 +501,13 @@ Kirigami.ScrollablePage {
 
         Controls.MenuItem {
             objectName: "browseSnapshotMenuItem"
-            icon.name: "document-open-folder"
+            icon.name: "document-open-folder-symbolic"
             text: i18n("Browse")
             onTriggered: page.browseRequested(snapshotMenu.destinationId, snapshotMenu.snapshotId)
         }
         Controls.MenuItem {
             objectName: "compareWithPreviousMenuItem"
-            icon.name: "kdiff3"
+            icon.name: "vcs-diff-symbolic"
             text: i18n("Compare with Previous")
             enabled: snapshotMenu.previousSnapshotId !== ""
             onTriggered: page.compareRequested(snapshotMenu.destinationId,
@@ -487,17 +515,17 @@ Kirigami.ScrollablePage {
         }
         Controls.MenuItem {
             objectName: "restoreSnapshotMenuItem"
-            icon.name: "document-revert"
+            icon.name: "document-revert-symbolic"
             text: Texts.label("restore_ellipsis")
             onTriggered: page.restoreRequested(snapshotMenu.destinationId, snapshotMenu.snapshotId)
         }
         Controls.MenuItem {
             objectName: "copySnapshotIdMenuItem"
-            icon.name: "edit-copy"
+            icon.name: "edit-copy-symbolic"
             text: i18n("Copy Snapshot ID")
             onTriggered: {
                 page.appBackend.copyToClipboard(snapshotMenu.snapshotId);
-                page.rootWindow.showPassiveNotification(i18n("Snapshot ID copied to clipboard"));
+                page.rootWindow.showToast(i18n("Snapshot ID copied to clipboard"));
             }
         }
 

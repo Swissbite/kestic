@@ -192,7 +192,7 @@ EditorPage {
                     savedExcludesJson = initialData.excludesJson;
                     loadFromExcludesJson(savedExcludesJson);
                 }
-                rootWindow.showPassiveNotification(i18n("Exclude rules saved"));
+                rootWindow.showToast(i18n("Exclude rules saved"));
             } else if (answer !== "conflict") {
                 saveErrorText = appBackend.last_action_error;
             }
@@ -204,7 +204,7 @@ EditorPage {
         Kirigami.Action {
             id: previewExcludesAction
             objectName: "previewExcludesAction"
-            icon.name: "document-preview"
+            icon.name: "document-preview-symbolic"
             text: Texts.label("preview_ellipsis")
             enabled: appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: rootWindow.openBackupDryRunPreviewPage(backupId, page.currentExcludesJson())
@@ -212,7 +212,7 @@ EditorPage {
         Kirigami.Action {
             id: saveExcludesAction
             objectName: "saveExcludesAction"
-            icon.name: "document-save"
+            icon.name: "document-save-symbolic"
             text: Texts.label("save")
             enabled: page.dirty && !page.saving && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: page.saveForGuard()
@@ -220,7 +220,7 @@ EditorPage {
         Kirigami.Action {
             id: closeExcludesAction
             objectName: "closeExcludesAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: page.requestClose()
         }
@@ -263,7 +263,7 @@ EditorPage {
             DialogAction {
                 id: confirmEnableExpertModeAction
                 objectName: "confirmEnableExpertModeAction"
-                icon.name: "configure"
+                icon.name: "configure-symbolic"
                 text: i18n("Enable Expert Mode")
                 onTriggered: {
                     appBackend.updateExpertMode(true);
@@ -294,14 +294,15 @@ EditorPage {
 
             Kirigami.Heading {
                 level: 3
-                text: i18n("Exclude these folders")
+                Layout.topMargin: Kirigami.Units.largeSpacing
+                text: i18n("Exclude These Folders")
                 Layout.fillWidth: true
             }
 
             Controls.Button {
                 id: addExcludeFolderButton
                 objectName: "addExcludeFolderButton"
-                icon.name: "list-add"
+                icon.name: "list-add-symbolic"
                 text: i18n("Add Folder…")
                 Accessible.name: i18n("Add folder to exclude")
                 onClicked: addFolderDialog.open()
@@ -326,7 +327,7 @@ EditorPage {
                 spacing: Kirigami.Units.smallSpacing
 
                 Kirigami.Icon {
-                    source: "folder"
+                    source: "folder-symbolic"
                     Layout.preferredWidth: Kirigami.Units.iconSizes.small
                     Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 }
@@ -340,7 +341,7 @@ EditorPage {
 
                 Controls.ToolButton {
                     objectName: "removeExcludeFolderButton"
-                    icon.name: "edit-delete"
+                    icon.name: "edit-delete-symbolic"
                     text: i18n("Remove excluded folder %1", modelData)
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: text
@@ -358,6 +359,7 @@ EditorPage {
         // Section: Templates
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: i18n("Templates")
         }
 
@@ -456,12 +458,13 @@ EditorPage {
             visible: !appBackend.expert_mode
             spacing: Kirigami.Units.smallSpacing
 
-            Kirigami.InlineMessage {
+            Controls.Label {
                 id: expertRulesReadonlyInfo
                 objectName: "expertRulesReadonlyInfo"
                 Layout.fillWidth: true
                 visible: !appBackend.expert_mode
-                type: Kirigami.MessageType.Information
+                font: Kirigami.Theme.smallFont
+                wrapMode: Text.WordWrap
                 text: page.expertRuleCount > 0
                     ? i18np("%1 more rule in restic syntax. Enable Expert Mode to edit it.", "%1 more rules in restic syntax. Enable Expert Mode to edit them.", page.expertRuleCount)
                     : i18n("Additional rules in restic syntax can be edited when Expert Mode is enabled.")
@@ -471,7 +474,7 @@ EditorPage {
                 id: enableExpertModeAction
                 objectName: "enableExpertModeAction"
                 Layout.alignment: Qt.AlignRight
-                icon.name: "configure"
+                icon.name: "configure-symbolic"
                 text: i18n("Enable Expert Mode…")
                 Accessible.name: text
                 function trigger() { enableExpertModeDialog.open(); }
@@ -488,6 +491,7 @@ EditorPage {
 
             Kirigami.Heading {
                 level: 3
+                Layout.topMargin: Kirigami.Units.largeSpacing
                 text: i18n("Expert Rules")
             }
 
@@ -527,40 +531,31 @@ EditorPage {
                 }
             }
 
-            ColumnLayout {
+            Kirigami.InlineMessage {
+                id: excludeLintWarningMessage
+                objectName: "excludeLintWarningMessage"
                 Layout.fillWidth: true
-                visible: excludeLintWarningMessage.activeWarn !== null
-                spacing: Kirigami.Units.smallSpacing
-
-                Kirigami.InlineMessage {
-                    id: excludeLintWarningMessage
-                    objectName: "excludeLintWarningMessage"
-                    Layout.fillWidth: true
-                    readonly property var activeWarn: page.lintWarnings.length > 0 ? page.lintWarnings[0] : null
-                    visible: activeWarn !== null
-                    type: Kirigami.MessageType.Warning
-                    text: activeWarn
-                        ? i18n("Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use ‘%4’ instead.",
-                               activeWarn.line_number,
-                               activeWarn.rule,
-                               activeWarn.parent_rule,
-                               activeWarn.suggested_fix)
-                        : ""
-                }
-
-                Controls.Button {
-                    id: applyLintSuggestionAction
-                    objectName: "applyLintSuggestionAction"
-                    Layout.alignment: Qt.AlignRight
-                    text: i18n("Use ‘%1’", excludeLintWarningMessage.activeWarn ? excludeLintWarningMessage.activeWarn.suggested_fix : "/*")
-                    Accessible.name: text
-                    function trigger() {
-                        if (excludeLintWarningMessage.activeWarn) {
-                            page.applyLintSuggestion(excludeLintWarningMessage.activeWarn);
+                readonly property var activeWarn: page.lintWarnings.length > 0 ? page.lintWarnings[0] : null
+                visible: activeWarn !== null
+                type: Kirigami.MessageType.Warning
+                text: activeWarn
+                    ? i18n("Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use ‘%4’ instead.",
+                           activeWarn.line_number,
+                           activeWarn.rule,
+                           activeWarn.parent_rule,
+                           activeWarn.suggested_fix)
+                    : ""
+                actions: [
+                    Kirigami.Action {
+                        objectName: "applyLintSuggestionAction"
+                        text: i18n("Use ‘%1’", excludeLintWarningMessage.activeWarn ? excludeLintWarningMessage.activeWarn.suggested_fix : "/*")
+                        onTriggered: {
+                            if (excludeLintWarningMessage.activeWarn) {
+                                page.applyLintSuggestion(excludeLintWarningMessage.activeWarn);
+                            }
                         }
                     }
-                    onClicked: trigger()
-                }
+                ]
             }
 
             Controls.CheckBox {

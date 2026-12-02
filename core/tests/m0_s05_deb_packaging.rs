@@ -7,13 +7,15 @@
 //! plus the `Suggests` of M5-S04, of M5-S06 the `gpgv` dependency and the trust anchor that only
 //! test builds can replace, of M6-S22 the `.deb` without an exact Qt version, and of M6-S23 the
 //! AppStream metainfo (`m6_s23_appstream`) and of M6-S36 Qt Test only in the test harness
-//! (`m6_s36_qt_test`).
+//! (`m6_s36_qt_test`), and of M6-S37 the test options unknown to the shipped binary (`m6_s37_cli`).
 
 mod common;
 #[path = "m0_s05_deb_packaging/m6_s23_appstream.rs"]
 mod m6_s23_appstream;
 #[path = "m0_s05_deb_packaging/m6_s36_qt_test.rs"]
 mod m6_s36_qt_test;
+#[path = "m0_s05_deb_packaging/m6_s37_cli.rs"]
+mod m6_s37_cli;
 
 use kestic_test_support::tools::short_tempdir;
 use kestic_test_support::workspace::{

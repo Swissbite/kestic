@@ -12,7 +12,7 @@ use super::snapshot_query::{
 };
 use crate::i18n::i18np;
 use crate::summary_texts::format_bytes;
-use crate::time_texts::{iso_date, to_local};
+use crate::time_texts::format_short_date;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QModelIndex, QString, QStringList};
 use kestic_core::query_list::{MAX_PAGE_LIMIT, PageFilter, QueryState};
@@ -78,19 +78,19 @@ fn size_text(e: &LsEntryDto) -> String {
     }
 }
 
-/// «Modified» column: the local date of the modification time.
+/// «Modified» column: the local date of the modification time in the locale's short format.
 fn modified_text(e: &LsEntryDto) -> String {
     e.mtime
         .as_deref()
         .and_then(|t| OffsetDateTime::parse(t, &Rfc3339).ok())
-        .map_or_default(|t| iso_date(to_local(t).date()))
+        .map_or_default(format_short_date)
 }
 
 fn icon_name(e: &LsEntryDto) -> &'static str {
     match e.entry_type.as_str() {
-        "dir" => "folder",
-        "symlink" => "inode-symlink",
-        _ => "text-x-generic",
+        "dir" => "folder-symbolic",
+        "symlink" => "link-symbolic",
+        _ => "emblem-documents-symbolic",
     }
 }
 

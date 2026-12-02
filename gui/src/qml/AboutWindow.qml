@@ -64,7 +64,7 @@ Kirigami.ApplicationWindow {
         Controls.Button {
             objectName: "aboutCloseButton"
             text: Texts.label("close")
-            icon.name: "dialog-close"
+            icon.name: "dialog-close-symbolic"
             Accessible.name: text
             Controls.DialogButtonBox.buttonRole: Controls.DialogButtonBox.RejectRole
         }

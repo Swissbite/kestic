@@ -168,7 +168,7 @@ EditorPage {
                     loadFromPolicyJson(savedPolicyJson);
                 }
                 validationError = "";
-                rootWindow.showPassiveNotification(i18n("Retention rules saved"));
+                rootWindow.showToast(i18n("Retention rules saved"));
             } else if (answer !== "conflict") {
                 validationError = appBackend.last_action_error;
             }
@@ -290,7 +290,7 @@ EditorPage {
         Kirigami.Action {
             id: previewRetentionAction
             objectName: "previewRetentionAction"
-            icon.name: "document-preview"
+            icon.name: "document-preview-symbolic"
             text: Texts.label("preview_ellipsis")
             enabled: page.hasAnyRule && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: page.openPreviewPage()
@@ -298,7 +298,7 @@ EditorPage {
         Kirigami.Action {
             id: saveRetentionAction
             objectName: "saveRetentionAction"
-            icon.name: "document-save"
+            icon.name: "document-save-symbolic"
             text: Texts.label("save")
             enabled: page.dirty && page.hasAnyRule && !page.saveBusy && !page.saving && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: page.triggerSave(false)
@@ -306,7 +306,7 @@ EditorPage {
         Kirigami.Action {
             id: closeRetentionAction
             objectName: "closeRetentionAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: page.requestClose()
         }
@@ -361,7 +361,7 @@ EditorPage {
             DialogAction {
                 id: confirmRetentionSaveAction
                 objectName: "confirmRetentionSaveAction"
-                icon.name: "document-save"
+                icon.name: "document-save-symbolic"
                 text: i18n("Save Rules")
                 onTriggered: {
                     confirmRemoveDialog.close();
@@ -563,13 +563,14 @@ EditorPage {
                 Kirigami.Heading {
                     objectName: "countRulesHeading"
                     level: 3
-                    text: i18n("By count")
+                    Layout.topMargin: Kirigami.Units.largeSpacing
+                    text: i18n("By Count")
                 }
 
                 Controls.ToolButton {
                     id: countRulesHelpButton
                     objectName: "countRulesHelpButton"
-                    icon.name: "help-contextual"
+                    icon.name: "help-contextual-symbolic"
                     text: "?"
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: i18n("Explain count rules")
@@ -593,13 +594,14 @@ EditorPage {
                 Kirigami.Heading {
                     objectName: "withinRulesHeading"
                     level: 3
-                    text: i18n("By time period")
+                    Layout.topMargin: Kirigami.Units.largeSpacing
+                    text: i18n("By Time Period")
                 }
 
                 Controls.ToolButton {
                     id: withinRulesHelpButton
                     objectName: "withinRulesHelpButton"
-                    icon.name: "help-contextual"
+                    icon.name: "help-contextual-symbolic"
                     text: "?"
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: i18n("Explain time rules")
@@ -839,20 +841,22 @@ EditorPage {
                 : ({})
         }
 
-        Kirigami.InlineMessage {
+        // Permanent help stays small text, not a message.
+        Controls.Label {
             id: retentionSemanticsInfo
             objectName: "retentionSemanticsInfo"
             Layout.fillWidth: true
-            type: Kirigami.MessageType.Information
-            visible: true
+            font: Kirigami.Theme.smallFont
+            wrapMode: Text.WordWrap
             text: i18n("Count rules (‘last 7 daily’) skip days without a backup. Time rules (‘daily for the last 7 days’) count calendar days back from the newest snapshot. Timeline: filled = time period, outlined = count.")
-            actions: [
-                Kirigami.Action {
-                    icon.name: "help-contextual"
-                    text: i18n("Show Example…")
-                    onTriggered: retentionExamplesDialog.open()
-                }
-            ]
+        }
+
+        Controls.Button {
+            objectName: "retentionShowExampleButton"
+            icon.name: "help-contextual-symbolic"
+            text: i18n("Show Example…")
+            Accessible.name: text
+            onClicked: retentionExamplesDialog.open()
         }
     }
 }

@@ -38,7 +38,7 @@ void scene_destinations_empty(const Scene& s) {
     run_steps(s.window, {
         {250, [s] {
             QQuickWindow* w = s.window;
-            SMOKE_CHECK("M1", 12000, has_visible_text(w->contentItem(), QString::fromUtf8("Noch keine Ziele angelegt")),
+            SMOKE_CHECK("M1", 12000, has_visible_text(w->contentItem(), QString::fromUtf8("Noch keine Ziele")),
                 "DestinationsPage empty PlaceholderMessage not visible");
             QQuickItem* add_btn = visible_button(w->contentItem(), "Ziel hinzufügen|Add Destination");
             SMOKE_CHECK("M1", 12001, add_btn, "visible Add Destination button not found");
@@ -84,7 +84,7 @@ void scene_destinations_empty(const Scene& s) {
             SMOKE_CLICK("M1", 42, s.window, visible_button(s.top_nav, "Verlauf|History"), "History tab");
         }},
         {250, [s] {
-            SMOKE_CHECK("M1", 12010, has_visible_text(s.window->contentItem(), QString::fromUtf8("Keine passenden Läufe gefunden")),
+            SMOKE_CHECK("M1", 12010, has_visible_text(s.window->contentItem(), QString::fromUtf8("Noch keine Läufe")),
                 "HistoryPage empty PlaceholderMessage not visible");
             smoke_finish("M1", s.warnings.get());
         }},
@@ -822,7 +822,8 @@ void install_m1_smoke_check(
                     QCoreApplication::processEvents();
                     QQuickItem* name_err = child_item(d.window, "wizDestNameError");
                     QQuickItem* loc_err = child_item(d.window, "wizDestLocationError");
-                    SMOKE_CHECK5("M1", 32, name_err, name_err->isVisible(), loc_err, loc_err->isVisible(), !next_btn->property("enabled").toBool(),
+                    // The empty name is only refused after an input or a try to go on.
+                    SMOKE_CHECK5("M1", 32, name_err, !name_err->isVisible(), loc_err, loc_err->isVisible(), !next_btn->property("enabled").toBool(),
                         "wizard validation errors / disabled Next not enforced");
                 } },
                 { "quit-dialog", [](const DispatchCtx& d) {

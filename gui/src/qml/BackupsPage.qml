@@ -91,7 +91,7 @@ Kirigami.ScrollablePage {
             Kirigami.Action {
                 id: newBackupHeaderAction
                 objectName: "newBackupHeaderAction"
-                icon.name: "list-add"
+                icon.name: "list-add-symbolic"
                 text: i18n("New Backup…")
                 enabled: appBackend.blocking_kind !== "daemon_unreachable" && appBackend.daemon_reachable
                 onTriggered: rootWindow.openNewBackupWizard()
@@ -126,7 +126,7 @@ Kirigami.ScrollablePage {
             helpfulAction: Kirigami.Action {
                 id: backupsEmptyAddAction
                 objectName: "backupsEmptyAddAction"
-                icon.name: "list-add"
+                icon.name: "list-add-symbolic"
                 text: i18n("New Backup…")
                 enabled: appBackend.daemon_reachable
                 onTriggered: rootWindow.openNewBackupWizard()
@@ -144,7 +144,12 @@ Kirigami.ScrollablePage {
             required property string statusIcon
             required property string statusColorKind
             required property string nextScheduledAtText
+            required property string nextScheduledAtTooltip
+            required property string statusTooltip
             required property bool isRunning
+            // Keyboard focus opens one tooltip: the next backup's, else the status line's.
+            readonly property bool focusShowsNext: !isRunning && nextScheduledAtText !== ""
+                && nextScheduledAtTooltip !== ""
 
             width: ListView.view.width
             focusPolicy: Qt.ClickFocus
@@ -188,8 +193,8 @@ Kirigami.ScrollablePage {
                 RowIcon {
                     iconSize: Kirigami.Units.iconSizes.medium
                     source: row.sourceKind === "drive" ? "drive-harddisk" : "folder"
+                    objectName: "backupRowSourceIcon"
                     onSelection: row.highlighted
-                    backdropObjectName: "backupRowSourceIconBackdrop"
                 }
 
                 ColumnLayout {
@@ -197,8 +202,10 @@ Kirigami.ScrollablePage {
                     spacing: 2
 
                     Kirigami.Heading {
+                        objectName: "backupRowTitle"
                         level: 4
                         text: row.name
+                        font.weight: row.highlighted ? Font.Bold : Font.Normal
                         color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         elide: Text.ElideRight
                         Layout.fillWidth: true
@@ -210,15 +217,29 @@ Kirigami.ScrollablePage {
                         opacity: 0.8
                         elide: Text.ElideRight
                         Layout.fillWidth: true
+                        HoverHandler {
+                            id: rowStatusHover
+                        }
+                        Controls.ToolTip.text: row.statusTooltip
+                        Controls.ToolTip.visible: (rowStatusHover.hovered || (row.visualFocus && !row.focusShowsNext))
+                            && row.statusTooltip !== ""
+                        Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                     }
 
                     Controls.Label {
+                        objectName: "backupRowNextScheduledLabel"
                         visible: !row.isRunning && row.nextScheduledAtText !== ""
                         text: row.nextScheduledAtText
                         color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         opacity: 0.65
                         elide: Text.ElideRight
                         Layout.fillWidth: true
+                        HoverHandler {
+                            id: rowNextHover
+                        }
+                        Controls.ToolTip.text: row.nextScheduledAtTooltip
+                        Controls.ToolTip.visible: (rowNextHover.hovered || row.visualFocus) && row.focusShowsNext
+                        Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                     }
                 }
 

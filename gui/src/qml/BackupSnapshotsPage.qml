@@ -17,6 +17,17 @@ Kirigami.ScrollablePage {
     required property var snapshotsModel
     required property string backupId
     required property string backupName
+    // The backup's current state; «Back Up Now» needs it to know whether a run can start.
+    property var backupData: rootWindow.findBackupData(backupId)
+
+    // Why «Back Up Now» is not offered: Kirigami hides the button of a disabled placeholder action,
+    // so the placeholder says the reason instead.
+    function backUpNowReason() {
+        if (backupData === null) return "";
+        if (backupData.isRunning) return backupData.statusText;
+        if (!backupData.available) return backupData.availabilityReason;
+        return appBackend.blocking_kind !== "" ? appBackend.blocking_message : "";
+    }
 
     Component.onCompleted: {
         appBackend.loadBackupSnapshots(backupId);
@@ -27,6 +38,9 @@ Kirigami.ScrollablePage {
         target: appBackend
         function onSnapshotsUpdated() {
             snapshotsModel.sync();
+        }
+        function onModelsUpdated() {
+            page.backupData = rootWindow.findBackupData(page.backupId);
         }
     }
 
@@ -46,14 +60,14 @@ Kirigami.ScrollablePage {
 
     actions: [
         Kirigami.Action {
-            icon.name: "view-refresh"
+            icon.name: "view-refresh-symbolic"
             text: Texts.label("refresh")
             onTriggered: appBackend.loadBackupSnapshots(backupId)
         },
         Kirigami.Action {
             id: closeSnapshotsAction
             objectName: "closeSnapshotsAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: rootWindow.popSubPage()
         }
@@ -83,11 +97,21 @@ Kirigami.ScrollablePage {
         }
 
         Kirigami.PlaceholderMessage {
+            objectName: "snapshotsEmptyPlaceholder"
             Layout.fillWidth: true
             Layout.topMargin: Kirigami.Units.gridUnit * 2
             visible: !appBackend.snapshots_loading && snapshotsListView.count === 0 && appBackend.snapshots_error === ""
             icon.name: "view-history"
             text: Texts.label("no_snapshots_yet")
+            explanation: page.backUpNowReason()
+            helpfulAction: Kirigami.Action {
+                objectName: "snapshotsEmptyBackUpNowAction"
+                icon.name: "media-playback-start-symbolic"
+                text: Texts.label("back_up_now")
+                enabled: page.backupData !== null && !page.backupData.isRunning
+                    && page.backupData.available && appBackend.blocking_kind === ""
+                onTriggered: appBackend.startBackup(page.backupId)
+            }
         }
 
         KeyboardList {

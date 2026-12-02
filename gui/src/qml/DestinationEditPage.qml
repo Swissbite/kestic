@@ -90,7 +90,7 @@ EditorPage {
                 destDraft.connectionVerified = false;
                 destDraft.testFeedback = "";
                 destDraft.testFeedbackOk = false;
-                rootWindow.showPassiveNotification(Texts.label("destination_saved"));
+                rootWindow.showToast(Texts.label("destination_saved"));
             } else if (answer !== "conflict") {
                 destDraft.showError(appBackend.last_action_error);
                 if (appBackend.connection_test_error_kind === "other_repository") {
@@ -105,7 +105,7 @@ EditorPage {
         Kirigami.Action {
             id: saveDestinationAction
             objectName: "saveDestinationAction"
-            icon.name: "document-save"
+            icon.name: "document-save-symbolic"
             text: Texts.label("save")
             enabled: page.canSave && !page.saving
             onTriggered: page.saveForGuard()
@@ -113,7 +113,7 @@ EditorPage {
         Kirigami.Action {
             id: closeDestinationEditAction
             objectName: "closeDestinationEditAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: page.requestClose()
         }

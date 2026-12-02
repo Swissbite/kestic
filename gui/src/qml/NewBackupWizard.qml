@@ -17,6 +17,11 @@ WizardPage {
     discardObjectName: "discardBackupDialog"
     discardTitle: i18n("Discard backup setup?")
     onBackClicked: stepIndex -= 1
+    onLockedButtonClicked: {
+        if (currentStage === "dest_details") {
+            backupDestDetailsForm.focusFirstRefusedField();
+        }
+    }
 
     required property var appBackend
     required property var destinationsModel
@@ -194,7 +199,7 @@ WizardPage {
         rootWindow.afterDaemonCall(request, function(ok, createdId) {
             submitting = false;
             if (ok && createdId !== "") {
-                rootWindow.showPassiveNotification(i18n("Backup saved"));
+                rootWindow.showToast(i18n("Backup saved"));
                 rootWindow.closeWizardLayer();
                 if (startImmediately) {
                     appBackend.startBackup(createdId);
@@ -294,7 +299,7 @@ WizardPage {
 
                         Controls.Button {
                             text: i18n("Choose Other Folder…")
-                            icon.name: "folder-open"
+                            icon.name: "folder-open-symbolic"
                             objectName: "wizBackupChooseSourceButton"
                             Accessible.description: Texts.label("choose_source_folder")
                             onClicked: page.chooseSourceFolder()
@@ -392,7 +397,7 @@ WizardPage {
 
                 Controls.Button {
                     text: Texts.label("add_new_destination_ellipsis")
-                    icon.name: "list-add"
+                    icon.name: "list-add-symbolic"
                     enabled: appBackend.blocking_kind === ""
                     Accessible.name: Texts.label("add_new_destination")
                     onClicked: rootWindow.openAddDestinationWizard(function(newId, newName) {
@@ -411,6 +416,7 @@ WizardPage {
             }
 
             DestinationDetailsForm {
+                id: backupDestDetailsForm
                 visible: page.currentStage === "dest_details"
                 Layout.fillWidth: true
                 draft: destDraft
@@ -532,7 +538,7 @@ WizardPage {
         Controls.Button {
             objectName: "wizBackupStartNowButton"
             visible: page.currentStage === "summary"
-            icon.name: "media-playback-start"
+            icon.name: "media-playback-start-symbolic"
             text: Texts.label("back_up_now")
             highlighted: true
             enabled: page.canAdvance && !page.submitting

@@ -26,6 +26,9 @@ Kirigami.ScrollablePage {
     property int shownStep: 0
 
     signal backClicked()
+    // A click on a button of the step that is locked because the step is not complete yet: a
+    // try to go on, so the step can show what is missing.
+    signal lockedButtonClicked()
 
     onShownStepChanged: stepFocusTimer.restart()
     Component.onCompleted: stepFocusTimer.restart()
@@ -86,9 +89,23 @@ Kirigami.ScrollablePage {
     }
 
     footer: Controls.ToolBar {
+        objectName: "wizardFooter"
+        leftPadding: Kirigami.Units.largeSpacing
+        rightPadding: Kirigami.Units.largeSpacing
         contentItem: RowLayout {
             id: footerRow
             spacing: Kirigami.Units.smallSpacing
+
+            // A disabled button takes no click; the click reaches this row.
+            TapHandler {
+                onTapped: function(eventPoint) {
+                    var at = stepButtons.mapFromItem(footerRow, eventPoint.position.x, eventPoint.position.y);
+                    var button = stepButtons.childAt(at.x, at.y);
+                    if (button && button.visible && !button.enabled) {
+                        wizard.lockedButtonClicked();
+                    }
+                }
+            }
 
             Item { Layout.fillWidth: true }
 
@@ -105,6 +122,7 @@ Kirigami.ScrollablePage {
             }
 
             Controls.Button {
+                objectName: "wizardCancelButton"
                 text: Texts.label("cancel")
                 Accessible.name: text
                 onClicked: {

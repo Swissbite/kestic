@@ -224,7 +224,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             id: showDryRunCommandAction
             objectName: "showDryRunCommandAction"
-            icon.name: "utilities-terminal"
+            icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             visible: page.mode === "dry_run" && page.dryRunResult !== null && (page.dryRunResult.transparent_command || "") !== ""
             onTriggered: rootWindow.openShowCommandDialog(
@@ -234,7 +234,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "showRetentionCommandAction"
-            icon.name: "utilities-terminal"
+            icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             visible: page.mode === "retention"
             onTriggered: rootWindow.openShowCommandDialog(
@@ -245,7 +245,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             id: closePreviewAction
             objectName: "closePreviewAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: rootWindow.popSubPage()
         }
@@ -282,7 +282,7 @@ Kirigami.ScrollablePage {
                 Controls.Button {
                     id: cancelDryRunButton
                     objectName: "cancelDryRunButton"
-                    icon.name: "process-stop"
+                    icon.name: "process-stop-symbolic"
                     text: Texts.label("cancel")
                     Accessible.name: i18n("Cancel backup preview")
                     onClicked: page.cancelDryRun()
@@ -346,11 +346,12 @@ Kirigami.ScrollablePage {
                 }
 
                 Kirigami.Heading {
-                    level: 4
+                    level: 3
+                    Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.dryRunResult !== null && page.dryRunResult.largest_excluded_folders && page.dryRunResult.largest_excluded_folders.length > 0
                     text: page.dryRunResult && page.dryRunResult.largest_excluded_folders && page.dryRunResult.largest_excluded_folders.length === 1
-                        ? i18n("Excluded folder")
-                        : i18n("Largest excluded folders")
+                        ? i18n("Excluded Folder")
+                        : i18n("Largest Excluded Folders")
                 }
 
                 Repeater {
@@ -373,9 +374,10 @@ Kirigami.ScrollablePage {
 
                 Kirigami.Heading {
                     objectName: "dryRunMountsHeading"
-                    level: 4
+                    level: 3
+                    Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.dryRunResult !== null && page.dryRunResult.mounts && page.dryRunResult.mounts.length > 0
-                    text: i18n("Mount points below the source")
+                    text: i18n("Mount Points Below the Source")
                 }
 
                 Repeater {
@@ -401,7 +403,8 @@ Kirigami.ScrollablePage {
                 }
 
                 Kirigami.Heading {
-                    level: 4
+                    level: 3
+                    Layout.topMargin: Kirigami.Units.largeSpacing
                     visible: page.dryRunResult !== null && page.dryRunResult.files && page.dryRunResult.files.length > 0
                     text: i18n("Files (%1)", page.dryRunResult && page.dryRunResult.files ? page.dryRunResult.files.length : 0)
                 }
@@ -453,7 +456,7 @@ Kirigami.ScrollablePage {
                 Controls.Button {
                     id: cancelRetentionPreviewButton
                     objectName: "cancelRetentionPreviewButton"
-                    icon.name: "process-stop"
+                    icon.name: "process-stop-symbolic"
                     text: Texts.label("cancel")
                     Accessible.name: i18n("Cancel retention preview")
                     onClicked: page.cancelRetentionPreview()
@@ -537,7 +540,7 @@ Kirigami.ScrollablePage {
                         spacing: Kirigami.Units.smallSpacing
 
                         Kirigami.Icon {
-                            source: modelData.action === "remove" ? "edit-delete" : "emblem-ok-symbolic"
+                            source: modelData.action === "remove" ? "edit-delete-symbolic" : "emblem-ok-symbolic"
                             color: modelData.action === "remove" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.positiveTextColor
                             Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                             Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium

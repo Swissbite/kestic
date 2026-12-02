@@ -345,9 +345,9 @@ msgstr ""
 "Der System-Passwortspeicher (Secret Service / KWallet) ist gesperrt. Kestic "
 "kann nicht auf Ziele zugreifen."
 
-#: daemon/src/service/state_summary.rs:471
-msgid "Next backup: %1 (%2)"
-msgstr "Nächstes Backup: %1 (%2)"
+#: i18n/src/messages.rs
+msgid "Next backup: %1"
+msgstr "Nächstes Backup: %1"
 
 #: daemon/src/service/state_summary.rs:546 gui/src/overall_text.rs:84
 msgid "Currently running: %1 (%2)"
@@ -614,7 +614,7 @@ msgstr[1] "%2 · %1 Dateien bisher"
 msgid "%1%"
 msgstr "%1 %"
 
-#: gui/src/models/backups_model.rs:101
+#: gui/src/models/backups_model.rs:101 gui/src/qml/HistoryPage.qml
 msgid "No runs yet"
 msgstr "Noch keine Läufe"
 
@@ -965,10 +965,6 @@ msgstr "%1 %2 im Monat %3"
 msgid "Clean up: %1 · Verify: %2"
 msgstr "Aufräumen: %1 · Prüfen: %2"
 
-#: gui/src/state_cache.rs:962
-msgid "Next: %1"
-msgstr "Nächster Lauf: %1"
-
 #: gui/src/state_cache.rs:965
 msgid "Schedule: Manual only"
 msgstr "Zeitplan: Nur manuell"
@@ -1045,13 +1041,17 @@ msgstr "Läuft"
 msgid "Interrupted"
 msgstr "Unterbrochen"
 
-#: gui/src/state_cache.rs:1209
+#: i18n/src/messages.rs
 msgid "Today"
 msgstr "Heute"
 
-#: gui/src/state_cache.rs:1214
+#: i18n/src/messages.rs
 msgid "Yesterday"
 msgstr "Gestern"
+
+#: i18n/src/messages.rs
+msgid "Tomorrow"
+msgstr "Morgen"
 
 #: gui/src/state_cache.rs:1274
 msgid "Maintenance %1"
@@ -1491,7 +1491,7 @@ msgid "Skip on metered network (e.g. mobile hotspot)"
 msgstr "Bei getaktetem Netzwerk überspringen (z. B. mobiler Hotspot)"
 
 #: gui/src/qml/BackupConditionsEditPage.qml:259
-msgid "Allowed Wi-Fi Networks (optional)"
+msgid "Allowed Wi-Fi Networks (Optional)"
 msgstr "Erlaubte WLAN-Netzwerke (optional)"
 
 #: gui/src/qml/BackupConditionsEditPage.qml:264
@@ -1548,8 +1548,8 @@ msgid "Resume"
 msgstr "Fortsetzen"
 
 #: gui/src/qml/BackupDetailPage.qml:88
-msgid "Pause…"
-msgstr "Pausieren…"
+msgid "Pause"
+msgstr "Pausieren"
 
 #: gui/src/qml/BackupDetailPage.qml:90
 msgid "Temporarily pause this backup's schedule"
@@ -1736,7 +1736,7 @@ msgid "Enable Expert Mode"
 msgstr "Expertenmodus aktivieren"
 
 #: gui/src/qml/BackupExcludesEditPage.qml:337
-msgid "Exclude these folders"
+msgid "Exclude These Folders"
 msgstr "Diese Ordner ausschliessen"
 
 #: gui/src/qml/BackupExcludesEditPage.qml:345
@@ -2019,11 +2019,11 @@ msgid "Estimated data added:"
 msgstr "Geschätzter Datenzuwachs:"
 
 #: gui/src/qml/BackupPreviewPage.qml:273
-msgid "Excluded folder"
+msgid "Excluded Folder"
 msgstr "Ausgeschlossener Ordner"
 
 #: gui/src/qml/BackupPreviewPage.qml:274
-msgid "Largest excluded folders"
+msgid "Largest Excluded Folders"
 msgstr "Grösste ausgeschlossene Ordner"
 
 #: gui/src/qml/BackupPreviewPage.qml:298
@@ -2188,7 +2188,7 @@ msgid "Retention preset"
 msgstr "Aufbewahrungsvorlage"
 
 #: gui/src/qml/BackupRetentionPage.qml:612
-msgid "By count"
+msgid "By Count"
 msgstr "Nach Anzahl"
 
 #: gui/src/qml/BackupRetentionPage.qml
@@ -2237,7 +2237,7 @@ msgid "Yearly:"
 msgstr "Jährlich:"
 
 #: gui/src/qml/BackupRetentionPage.qml:720
-msgid "By time period"
+msgid "By Time Period"
 msgstr "Nach Zeitraum"
 
 #: gui/src/qml/BackupRetentionPage.qml
@@ -2372,8 +2372,8 @@ msgstr ""
 "markiert."
 
 #: gui/src/qml/BackupScheduleEditPage.qml:625
-msgid "Next 3 scheduled runs:"
-msgstr "Nächste 3 geplante Läufe:"
+msgid "Next 3 Scheduled Runs"
+msgstr "Nächste 3 geplante Läufe"
 
 #: gui/src/qml/BackupSnapshotsPage.qml:12
 msgid "Snapshots · %1"
@@ -2568,10 +2568,6 @@ msgstr "Nächstes Prüfen:"
 msgid "Edit maintenance schedule"
 msgstr "Wartungszeitplan bearbeiten"
 
-#: gui/src/qml/DestinationDetailPage.qml:235
-msgid "Edit maintenance schedule…"
-msgstr "Wartungszeitplan bearbeiten…"
-
 #: gui/src/qml/DestinationEditPage.qml:13
 msgid "Edit Connection"
 msgstr "Verbindung bearbeiten"
@@ -2680,7 +2676,7 @@ msgid "You have unsaved changes to the maintenance schedule."
 msgstr "Es gibt ungespeicherte Änderungen am Wartungszeitplan."
 
 #: gui/src/qml/DestinationMaintenancePage.qml:369
-msgid "Clean up"
+msgid "Clean Up"
 msgstr "Aufräumen"
 
 #: gui/src/qml/DestinationMaintenancePage.qml:380
@@ -2746,16 +2742,20 @@ msgstr "Ziele"
 msgid "Add Destination…"
 msgstr "Ziel hinzufügen…"
 
-#: gui/src/qml/DestinationsPage.qml:72
-msgid "No destinations configured yet"
-msgstr "Noch keine Ziele angelegt"
+#: gui/src/qml/DestinationsPage.qml:60
+msgid "No destinations yet"
+msgstr "Noch keine Ziele"
 
-#: gui/src/qml/DestinationsPage.qml:73
+#: gui/src/qml/DestinationsPage.qml:61
 msgid ""
-"Add a local folder or REST server destination to store encrypted backups."
+"Store encrypted backups on an external drive or USB stick, or in a folder on "
+"another disk. You can also use a NAS or server via SSH, a REST server, cloud "
+"storage, or cloud services via rclone."
 msgstr ""
-"Fügen Sie einen lokalen Ordner oder einen REST-Server als Ziel hinzu, um "
-"verschlüsselte Backups zu speichern."
+"Speichern Sie verschlüsselte Backups auf einem externen Laufwerk oder USB-"
+"Stick oder in einem Ordner auf einem anderen Datenträger. Sie können auch ein "
+"NAS oder einen Server per SSH, einen REST-Server, einen Cloud-Speicher oder "
+"Cloud-Dienste über rclone nutzen."
 
 #: gui/src/qml/DestinationsPage.qml:143
 msgid "%2 · %1 backup"
@@ -2788,9 +2788,13 @@ msgstr "Verlauf durchsuchen…"
 msgid "Search history"
 msgstr "Verlauf durchsuchen"
 
-#: gui/src/qml/HistoryPage.qml:157
-msgid "No matching runs found"
-msgstr "Keine passenden Läufe gefunden"
+#: gui/src/qml/HistoryPage.qml
+msgid "No matching runs"
+msgstr "Keine passenden Läufe"
+
+#: gui/src/qml/HistoryPage.qml
+msgid "Reset Filter"
+msgstr "Filter zurücksetzen"
 
 #: gui/src/qml/HistoryPage.qml:158
 msgid "Completed, failed, and active backup runs appear here."
@@ -2818,6 +2822,10 @@ msgstr "restic herunterladen…"
 #: gui/src/qml/OverviewPage.qml:128
 msgid "Set Up First Backup"
 msgstr "Erstes Backup anlegen"
+
+#: gui/src/ui_texts.rs:64
+msgid "Set Up First Backup…"
+msgstr "Erstes Backup anlegen…"
 
 #: gui/src/qml/Main.qml:533 gui/src/qml/NewBackupWizard.qml:19
 msgid "New Backup"
@@ -3101,7 +3109,7 @@ msgid "Details"
 msgstr "Details"
 
 #: gui/src/qml/RunDetailPage.qml:300
-msgid "Unreadable files"
+msgid "Unreadable Files"
 msgstr "Nicht lesbare Dateien"
 
 #: gui/src/qml/RunDetailPage.qml:322
@@ -4673,10 +4681,8 @@ msgid_plural "%1 files unchanged"
 msgstr[0] "%1 Datei unverändert"
 msgstr[1] "%1 Dateien unverändert"
 
-msgid "%1 file will be overwritten. This cannot be undone."
-msgid_plural "%1 files will be overwritten. This cannot be undone."
-msgstr[0] "%1 Datei wird überschrieben. Das lässt sich nicht rückgängig machen."
-msgstr[1] "%1 Dateien werden überschrieben. Das lässt sich nicht rückgängig machen."
+msgid "Existing files will be overwritten. This cannot be undone."
+msgstr "Vorhandene Dateien werden überschrieben. Das lässt sich nicht rückgängig machen."
 
 msgid "%1 file restored to %2"
 msgid_plural "%1 files restored to %2"
@@ -5157,13 +5163,17 @@ msgstr[1] "Seit %1 Tagen nicht gesichert"
 msgid "All data backed up · last %1"
 msgstr "Alle Daten gesichert · zuletzt %1"
 
-#: gui/src/time_texts.rs:57
+#: i18n/src/messages.rs
 msgid "today %1"
 msgstr "heute %1"
 
-#: gui/src/time_texts.rs:60
+#: i18n/src/messages.rs
 msgid "yesterday %1"
 msgstr "gestern %1"
+
+#: i18n/src/messages.rs
+msgid "tomorrow %1"
+msgstr "morgen %1"
 
 #: gui/src/qml/SettingsDialog.qml:344
 msgid "Manual only: hint after days:"
@@ -5272,7 +5282,7 @@ msgid "restic syntax, restic terms, IDs and tags, expert options"
 msgstr "restic-Syntax, restic-Begriffe, IDs und Tags, Expertenoptionen"
 
 #: gui/src/ui_texts.rs
-msgid "Clean up (prune)"
+msgid "Clean Up (prune)"
 msgstr "Aufräumen (prune)"
 
 #: gui/src/ui_texts.rs
@@ -5332,7 +5342,7 @@ msgid "Not checked by this test: %1."
 msgstr "Dieser Test prüft nicht: %1."
 
 #: gui/src/qml/BackupPreviewPage.qml
-msgid "Mount points below the source"
+msgid "Mount Points Below the Source"
 msgstr "Einhängepunkte unterhalb der Quelle"
 
 #: gui/src/qml/BackupPreviewPage.qml
@@ -5352,3 +5362,36 @@ msgstr "Repository %1 · Format-Version %2"
 
 msgid "Repository %1"
 msgstr "Repository %1"
+
+#: gui/src/ui_texts.rs:50
+msgid "Open Exclude Rules…"
+msgstr "Ausschluss-Regeln öffnen…"
+
+msgid "Open the window"
+msgstr "Fenster öffnen"
+
+msgid "Start the background service"
+msgstr "Hintergrunddienst starten"
+
+msgid "Show the version"
+msgstr "Version anzeigen"
+
+msgid "Unknown option ‘%1’."
+msgstr "Unbekannte Option «%1»."
+
+msgid "Unknown command ‘%1’."
+msgstr "Unbekannter Befehl «%1»."
+
+msgid "Did you mean: %1"
+msgstr "Meinten Sie: %1"
+
+msgid "Usage:"
+msgstr "Aufruf:"
+
+#: gui/src/qml/DestinationDetailsForm.qml
+msgid "Show Value"
+msgstr "Wert anzeigen"
+
+#: gui/src/qml/DestinationDetailsForm.qml
+msgid "Hide Value"
+msgstr "Wert verbergen"

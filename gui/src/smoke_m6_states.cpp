@@ -1,0 +1,398 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// M6-S40c smoke scenes: empty states of «History», «Destinations» and the snapshot list, the
+// attention emblem on the tab's icon, and the side gaps of the assistant's footer and the filter
+// bar of «History». Also the scene `m6-qt-animation-race`, in which Qt prints the line of its
+// animation clock race.
+
+#include "src/smoke_common.h"
+#include "src/smoke_helper.h"
+#include "src/smoke_m6.h"
+#include "src/smoke_m6_a11y.h"
+#include <cmath>
+#include <QAbstractItemModel>
+#include <QColor>
+#include <QImage>
+#include <QMetaObject>
+#include <QPointF>
+#include <QPropertyAnimation>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQmlExpression>
+#include <QRect>
+#include <QQuickItem>
+#include <QRectF>
+#include <QStringList>
+#include <QUrl>
+#include <QVariant>
+#include <memory>
+
+namespace kestic::smoke {
+
+namespace {
+
+using a11y::settle;
+
+QVariant eval(QObject* obj, const QString& expr) {
+    QQmlExpression e(qmlContext(obj), obj, expr);
+    return e.evaluate();
+}
+
+QRectF scene_rect(QQuickItem* item) {
+    return item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+}
+
+qreal large_spacing(QQuickWindow* w) {
+    return eval(w, QStringLiteral("Kirigami.Units.largeSpacing")).toReal();
+}
+
+bool german(const QString& lang) {
+    return lang == QLatin1String("de");
+}
+
+// The shown item called `name`, or nullptr.
+QQuickItem* shown(QQuickWindow* w, const char* name) {
+    const auto o_list = objects_named(w, name);
+    for (QObject* o : o_list) {
+        auto* item = qobject_cast<QQuickItem*>(o);
+        if (item != nullptr && item->isVisible() && item->width() > 0) {
+            return item;
+        }
+    }
+    return nullptr;
+}
+
+// The shown button of the placeholder `placeholder` that carries an action, or nullptr.
+QQuickItem* placeholder_button(QQuickItem* placeholder) {
+    QList<QQuickItem*> all;
+    collect_visual_descendants(placeholder, all);
+    for (QQuickItem* item : std::as_const(all)) {
+        if (item->isVisible() && item->inherits("QQuickAbstractButton")
+            && item->property("action").value<QObject*>() != nullptr) {
+            return item;
+        }
+    }
+    return nullptr;
+}
+
+// Waits until the placeholder `name` is shown and stands still; returns it or nullptr.
+QQuickItem* wait_for_placeholder(QQuickWindow* w, const char* name) {
+    QQuickItem* placeholder = nullptr;
+    wait_until([&] {
+        finish_incubation(w);
+        placeholder = shown(w, name);
+        return placeholder != nullptr && !pages_moving(w);
+    }, 15000);
+    settle(w);
+    return placeholder;
+}
+
+// AC-M6-40-5 (a), (d) without any destination, backup or run.
+int empty_start_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    a11y::switch_tab(w, 3);
+    QQuickItem* history = wait_for_placeholder(w, "historyEmptyPlaceholder");
+    CHECK(15100, history != nullptr, "(a) «History» shows no placeholder without runs");
+    CHECK_EQ(15101, history->property("text").toString(),
+             german(lang) ? QStringLiteral("Noch keine Läufe") : QStringLiteral("No runs yet"),
+             "(a) the placeholder of «History» without runs");
+    CHECK(15102, placeholder_button(history) == nullptr, "(a) «History» without runs offers to reset a filter");
+    CHECK_RC(shot(w, other_shot(out_path, "empty-start", "empty-start-history"), 15103));
+
+    a11y::switch_tab(w, 2);
+    QQuickItem* destinations = wait_for_placeholder(w, "destinationsEmptyPlaceholder");
+    CHECK(15104, destinations != nullptr, "(d) «Destinations» shows no placeholder without destinations");
+    const QString explanation = destinations->property("explanation").toString();
+    // One name per destination type of «Add Destination».
+    const QStringList types = german(lang)
+        ? QStringList { QStringLiteral("externen Laufwerk"), QStringLiteral("USB-Stick"), QStringLiteral("Ordner"),
+                        QStringLiteral("SSH"), QStringLiteral("REST-Server"), QStringLiteral("Cloud-Speicher"),
+                        QStringLiteral("rclone") }
+        : QStringList { QStringLiteral("external drive"), QStringLiteral("USB stick"), QStringLiteral("folder"),
+                        QStringLiteral("SSH"), QStringLiteral("REST server"), QStringLiteral("cloud storage"),
+                        QStringLiteral("rclone") };
+    for (const QString& type : types) {
+        CHECK(15105, explanation.contains(type),
+              qPrintable(QStringLiteral("(d) the placeholder of «Destinations» does not name «%1»: %2").arg(type, explanation)));
+    }
+    return shot(w, out_path, 15106);
+}
+
+int run_count(QQuickWindow* w) {
+    QAbstractItemModel* runs = model_named(w, "runsModel");
+    return runs != nullptr ? runs->rowCount() : -1;
+}
+
+// AC-M6-40-5 (c): the empty snapshot list of the backup `KESTIC_SMOKE_BACKUP_ID` offers «Back Up
+// Now», which starts a run.
+int empty_snapshots_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    const QString backup = qEnvironmentVariable("KESTIC_SMOKE_BACKUP_ID");
+    CHECK(15110, !backup.isEmpty(), "KESTIC_SMOKE_BACKUP_ID is not set");
+    CHECK(15111, wait_until([&] { return !backup_id_at(w, 0).isEmpty() && run_count(w) >= 0; }, 10000),
+          "no backup is listed");
+    a11y::switch_tab(w, 1);
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
+    CHECK(15119, wait_until([&] { return lookup(w, "backupDetailPage") != nullptr && !pages_moving(w); }, 5000),
+          "the backup detail did not open");
+    const QVariant name = eval(w, QStringLiteral("backupNameOf(\"%1\")").arg(backup));
+    QMetaObject::invokeMethod(w, "openBackupSnapshotsPage", Q_ARG(QVariant, backup), Q_ARG(QVariant, name));
+    QQuickItem* placeholder = wait_for_placeholder(w, "snapshotsEmptyPlaceholder");
+    CHECK(15112, placeholder != nullptr, "(c) the empty snapshot list shows no placeholder");
+    QQuickItem* button = placeholder_button(placeholder);
+    CHECK(15113, button != nullptr, "(c) the placeholder of the snapshot list has no button");
+    CHECK_EQ(15114, button->property("text").toString(), eval(w, QStringLiteral("Texts.label('back_up_now')")).toString(),
+             "(c) the button of the empty snapshot list");
+    CHECK(15115, button->isEnabled(), "(c) «Back Up Now» is locked");
+    CHECK_RC(shot(w, out_path, 15116));
+
+    // The same backup in the restore area.
+    QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, backup));
+    QQuickItem* restore_placeholder = wait_for_placeholder(w, "restoreSnapshotsEmpty");
+    CHECK(15150, restore_placeholder != nullptr, "(c) the empty snapshot list of the restore area shows no placeholder");
+    QQuickItem* restore_button = placeholder_button(restore_placeholder);
+    CHECK(15151, restore_button != nullptr, "(c) the placeholder of the restore area has no button");
+    CHECK_EQ(15152, restore_button->property("text").toString(),
+             eval(w, QStringLiteral("Texts.label('back_up_now')")).toString(),
+             "(c) the button of the restore area's empty snapshot list");
+    CHECK_RC(shot(w, other_shot(out_path, "empty-snapshots", "empty-snapshots-restore"), 15153));
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
+    CHECK(15154, wait_until([&] { return lookup(w, "backupDetailPage") != nullptr && !pages_moving(w); }, 5000),
+          "the backup detail did not open again");
+    QMetaObject::invokeMethod(w, "openBackupSnapshotsPage", Q_ARG(QVariant, backup), Q_ARG(QVariant, name));
+    placeholder = wait_for_placeholder(w, "snapshotsEmptyPlaceholder");
+    CHECK(15155, placeholder != nullptr, "(c) the empty snapshot list did not open again");
+    button = placeholder_button(placeholder);
+    CHECK(15156, button != nullptr, "(c) the placeholder of the snapshot list lost its button");
+    CHECK(15117, click_ui_item(w, button, "Back Up Now"), "click on «Back Up Now» failed");
+    // The test holds the run, so it stays active. Kirigami hides the button of a placeholder whose
+    // action is disabled, so neither list offers «Back Up Now» while the run is active.
+    QObject* action = placeholder->property("helpfulAction").value<QObject*>();
+    CHECK(15118, action != nullptr, "(c) the placeholder of the snapshot list lost its action");
+    CHECK(15157, wait_until([&] { return !action->property("enabled").toBool(); }, 30000),
+          "(c) «Back Up Now» started no run, or stays enabled while the run is active");
+    settle(w);
+    CHECK(15158, placeholder_button(placeholder) == nullptr, "(c) the snapshot list offers «Back Up Now» during the run");
+    CHECK(15170, !placeholder->property("explanation").toString().isEmpty(),
+          "(c) the snapshot list does not say why «Back Up Now» is missing during the run");
+    CHECK_RC(shot(w, other_shot(out_path, "empty-snapshots", "empty-snapshots-running"), 15172));
+    QMetaObject::invokeMethod(w, "openRestoreSnapshots", Q_ARG(QVariant, backup));
+    restore_placeholder = wait_for_placeholder(w, "restoreSnapshotsEmpty");
+    CHECK(15159, restore_placeholder != nullptr, "(c) the restore area's empty snapshot list did not open again");
+    QObject* restore_action = restore_placeholder->property("helpfulAction").value<QObject*>();
+    CHECK(15167, restore_action != nullptr, "(c) the placeholder of the restore area lost its action");
+    CHECK(15168, !restore_action->property("enabled").toBool(),
+          "(c) «Back Up Now» of the restore area stays enabled while the run is active");
+    CHECK(15169, placeholder_button(restore_placeholder) == nullptr,
+          "(c) the restore area offers «Back Up Now» during the run");
+    CHECK(15171, !restore_placeholder->property("explanation").toString().isEmpty(),
+          "(c) the restore area does not say why «Back Up Now» is missing during the run");
+    return 0;
+}
+
+// AC-M6-40-5 (b): a filter of «History» without hits offers to reset it.
+int empty_filter_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    a11y::switch_tab(w, 3);
+    QQuickItem* list = lookup(w, "runsListView");
+    CHECK(15120, wait_until([&] { return list != nullptr && list->property("count").toInt() > 0; }, 15000),
+          "«History» lists no run");
+    QQuickItem* search = lookup(w, "historySearchField");
+    CHECK(15121, search != nullptr, "the search field of «History» is missing");
+    QQuickItem* page = lookup(w, "historyPage");
+    CHECK(15160, page != nullptr, "the page «History» is missing");
+    QQuickItem* combo = lookup(w, "historyBackupFilter");
+    QQuickItem* chip = lookup(w, "historyIssuesChip");
+    CHECK(15161, combo != nullptr, "the backup filter of «History» is missing");
+    CHECK(15162, chip != nullptr, "the chip «Issues» of «History» is missing");
+    // All three filters at once: a backup, «Issues» and a search without hits.
+    // Evaluated in the scope of the combo box, where the ids of «History» resolve.
+    CHECK(15163, eval(combo, QStringLiteral("(function() { currentIndex = 1;"
+                                            " page.selectedBackupId = model[1].backupId;"
+                                            " issuesChip.checked = true; page.applyFilter(); return true; })()"))
+                     .toBool(),
+          "setting the filters of «History» failed");
+    search->setProperty("text", QStringLiteral("zzz-no-such-run"));
+    QQuickItem* placeholder = wait_for_placeholder(w, "historyEmptyPlaceholder");
+    CHECK(15122, placeholder != nullptr, "(b) «History» shows no placeholder for a filter without hits");
+    CHECK_EQ(15123, placeholder->property("text").toString(),
+             german(lang) ? QStringLiteral("Keine passenden Läufe") : QStringLiteral("No matching runs"),
+             "(b) the placeholder of a filter without hits");
+    QQuickItem* button = placeholder_button(placeholder);
+    CHECK(15124, button != nullptr, "(b) the placeholder of a filter without hits has no button");
+    CHECK_EQ(15125, button->property("text").toString(),
+             german(lang) ? QStringLiteral("Filter zurücksetzen") : QStringLiteral("Reset Filter"),
+             "(b) the button of a filter without hits");
+    CHECK_RC(shot(w, out_path, 15126));
+    CHECK(15127, click_ui_item(w, button, "Reset Filter"), "click on «Reset Filter» failed");
+    settle(w);
+    CHECK_EQ(15128, search->property("text").toString(), QString(), "(b) «Reset Filter» left the search");
+    CHECK(15164, combo->property("currentIndex").toInt() == 0, "(b) «Reset Filter» left the backup filter");
+    CHECK_EQ(15165, page->property("selectedBackupId").toString(), QString(), "(b) «Reset Filter» left the selected backup");
+    CHECK(15166, !chip->property("checked").toBool(), "(b) «Reset Filter» left «Issues» checked");
+    CHECK(15173, search->hasActiveFocus(), "(b) after «Reset Filter» the focus is not in the search field");
+    CHECK(15129, list->property("count").toInt() > 0, "(b) after «Reset Filter» «History» lists no run");
+    return 0;
+}
+
+// AC-M6-40-6 (b): after a failed run, the emblem of the tab «Backups» sits on the top right corner of the tab's icon.
+int emblem_checks(QQuickWindow* w, const QString& out_path) {
+    QObject* backend = child_object(w, "appBackend");
+    CHECK(15130, backend != nullptr, "appBackend missing");
+    CHECK(15137, wait_until([&] { return backend->property("backups_have_attention").toBool(); }, 15000),
+          "«Backups» does not need attention");
+    const char* name = w->width() < 600 ? "bottomTabEmblem" : "topTabEmblem";
+    QQuickItem* emblem = nullptr;
+    CHECK(15131, wait_until([&] {
+        emblem = shown(w, name);
+        return emblem != nullptr;
+    }, 3000), "(b) the tab «Backups» shows no emblem");
+    settle(w);
+    CHECK(15138, emblem->isVisible(), "(b) the emblem of the tab «Backups» went away");
+    auto* icon = eval(emblem, QStringLiteral("tabIcon")).value<QQuickItem*>();
+    CHECK2(15132, icon != nullptr, icon->isVisible() && icon->width() > 0, "(b) the tab of the emblem has no icon");
+    const QRectF e = scene_rect(emblem);
+    const QRectF i = scene_rect(icon);
+    CHECK(15133, e.contains(i.topRight()),
+          qPrintable(QStringLiteral("(b) the emblem at (%1, %2) does not cover the icon's corner at (%3, %4)")
+                         .arg(e.left()).arg(e.top()).arg(i.right()).arg(i.top())));
+    CHECK(15134, e.intersects(i), "(b) the emblem lies beside the tab's icon");
+    CHECK(15135, e.width() < i.width(), "(b) the emblem is not smaller than the tab's icon");
+    return shot(w, other_shot(out_path, "emblem-margins", "emblem-margins-tab"), 15136);
+}
+
+bool near(qreal actual, qreal expected) {
+    return std::abs(actual - expected) < 1.0;
+}
+
+// AC-M6-40-6 (c): the footer of «Add Destination» and the filter bar of «History» keep a large
+// gap to the window's edge.
+int margin_checks(QQuickWindow* w, const QString& out_path) {
+    const qreal gap = large_spacing(w);
+    CHECK(15140, gap > 0, "Kirigami.Units.largeSpacing is 0");
+
+    a11y::switch_tab(w, 3);
+    QQuickItem* combo = nullptr;
+    QQuickItem* search = nullptr;
+    QQuickItem* bar = nullptr;
+    CHECK(15141, wait_until([&] {
+        finish_incubation(w);
+        combo = shown(w, "historyBackupFilter");
+        search = shown(w, "historySearchField");
+        bar = shown(w, "historyFilterBar");
+        return combo != nullptr && search != nullptr && bar != nullptr && !pages_moving(w);
+    }, 10000), "the filter bar of «History» is not shown");
+    settle(w);
+    const qreal combo_left = scene_rect(combo).left();
+    const qreal search_gap = scene_rect(bar).right() - scene_rect(search).right();
+    CHECK(15142, near(combo_left, gap),
+          qPrintable(QStringLiteral("(c) the filter of «History» stands %1 px from the window's edge, not %2").arg(combo_left).arg(gap)));
+    CHECK(15143, near(search_gap, gap),
+          qPrintable(QStringLiteral("(c) the search of «History» ends %1 px before the bar's edge, not %2").arg(search_gap).arg(gap)));
+    CHECK_RC(shot(w, other_shot(out_path, "emblem-margins", "emblem-margins-history"), 15144));
+
+    QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
+    QQuickItem* cancel = nullptr;
+    CHECK(15145, wait_until([&] {
+        finish_incubation(w);
+        cancel = shown(w, "wizardCancelButton");
+        return cancel != nullptr && !pages_moving(w);
+    }, 5000), "«Add Destination» shows no «Cancel»");
+    settle(w);
+    const qreal cancel_gap = w->width() - scene_rect(cancel).right();
+    CHECK(15146, near(cancel_gap, gap),
+          qPrintable(QStringLiteral("(c) «Cancel» ends %1 px before the window's edge, not %2").arg(cancel_gap).arg(gap)));
+    return shot(w, out_path, 15147);
+}
+
+// AC-M6-40-6 (a): every `-symbolic` name in `KESTIC_SMOKE_ICON_NAMES` (comma-separated) draws
+// something as a `Kirigami.Icon`; a name the icon theme lacks leaves its square empty (`valid` stays
+// true then, so the check looks at the pixels).
+int icon_names_checks(QQuickWindow* w, const QString& out_path) {
+    const QStringList names = qEnvironmentVariable("KESTIC_SMOKE_ICON_NAMES").split(QLatin1Char(','), Qt::SkipEmptyParts);
+    CHECK(15180, names.size() >= 50, qPrintable(QStringLiteral("only %1 icon names to look up").arg(names.size())));
+    QObject* sheet = eval(w->contentItem(),
+        QStringLiteral("Qt.createQmlObject('import QtQuick; Rectangle { z: 1000; color: \"white\"; anchors.fill: parent }', this)"))
+        .value<QObject*>();
+    CHECK(15183, sheet != nullptr, "the sheet for the icons could not be created");
+    QList<QQuickItem*> icons;
+    for (const QString& name : names) {
+        const int i = static_cast<int>(icons.size());
+        icons << eval(sheet, QStringLiteral("Qt.createQmlObject('import org.kde.kirigami as K; K.Icon { x: %2; y: %3; width: 16;"
+                                            " height: 16; source: \"%1\" }', this)")
+                                 .arg(name).arg(10 + (i % 20) * 24).arg(100 + (i / 20) * 24))
+                     .value<QQuickItem*>();
+    }
+    settle(w);
+    const QImage image = w->grabWindow();
+    QStringList empty;
+    for (int i = 0; i < names.size(); ++i) {
+        bool drawn = false;
+        if (icons[i] != nullptr) {
+            const QRect square = scene_rect(icons[i]).toRect().intersected(image.rect());
+            for (int y = square.top(); y <= square.bottom() && !drawn; ++y) {
+                for (int x = square.left(); x <= square.right() && !drawn; ++x) {
+                    drawn = image.pixelColor(x, y) != QColor(Qt::white);
+                }
+            }
+        }
+        if (!drawn) {
+            empty << names[i];
+        }
+    }
+    CHECK(15181, empty.isEmpty(),
+          qPrintable(QStringLiteral("(a) the icon theme draws nothing for: %1").arg(empty.join(QStringLiteral(", ")))));
+    return shot(w, out_path, 15182);
+}
+
+} // namespace
+
+int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path) {
+    if (scene == QLatin1String("m6-forms-empty-start")) {
+        return empty_start_checks(w, lang, out_path);
+    }
+    if (scene == QLatin1String("m6-forms-empty-snapshots")) {
+        return empty_snapshots_checks(w, lang, out_path);
+    }
+    if (scene == QLatin1String("m6-forms-empty-filter")) {
+        return empty_filter_checks(w, lang, out_path);
+    }
+    if (scene == QLatin1String("m6-forms-icon-names")) {
+        return icon_names_checks(w, out_path);
+    }
+    if (scene == QLatin1String("m6-forms-emblem-margins")) {
+        CHECK_RC(emblem_checks(w, out_path));
+        return margin_checks(w, out_path);
+    }
+    return -1;
+}
+
+// A QtCore animation ends and, in the same pass of the event loop, a QML `Timer` starts while no
+// QML animation runs. Qt then stops its animation driver twice and prints
+// «QUnifiedTimer::stopAnimationDriver: driver is not running», the one line the smoke harness
+// ignores. The race runs three times, each after the window stands still.
+void run_qt_animation_race_scene(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path) {
+    wait_until([&] { return !pages_moving(window); }, 3000);
+    QQmlComponent component(qmlEngine(window));
+    component.setData("import QtQml\nTimer { interval: 50 }", QUrl());
+    const std::unique_ptr<QObject> timer(component.create());
+    SMOKE_CHECK("M6", 15190, timer != nullptr, QStringLiteral("the QML Timer: %1").arg(component.errorString()));
+    QObject target;
+    target.setProperty("value", 0);
+    for (int round = 0; round < 3; ++round) {
+        QPropertyAnimation animation(&target, "value");
+        animation.setStartValue(0);
+        animation.setEndValue(10);
+        animation.setDuration(30);
+        QObject::connect(&animation, &QAbstractAnimation::finished, timer.get(),
+            [&timer] { QMetaObject::invokeMethod(timer.get(), "start"); });
+        animation.start();
+        SMOKE_CHECK("M6", 15191, wait_until([&] {
+            return animation.state() == QAbstractAnimation::Stopped && !timer->property("running").toBool();
+        }, 3000), "the animation and the Timer after it did not end");
+        wait_until([] { return false; }, 100);
+    }
+    smoke_finish("M6", warnings.get(), window, out_path);
+}
+
+} // namespace kestic::smoke

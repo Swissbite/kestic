@@ -152,6 +152,7 @@ pub mod qobject {
         #[qproperty(QStringList, kind_texts)]
         #[qproperty(QString, run_state)]
         #[qproperty(QString, run_text)]
+        #[qproperty(f64, run_percent)]
         #[qproperty(QString, run_target)]
         #[qproperty(QString, folder_instead)]
         #[qproperty(bool, target_refused)]

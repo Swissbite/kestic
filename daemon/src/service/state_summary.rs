@@ -12,7 +12,7 @@ use crate::dbus_api::{
     blocking_message,
 };
 use crate::dbus_server::{emit_run_updated, emit_status_changed, emit_status_changed_async};
-use crate::i18n::{i18n, tr};
+use crate::i18n::{DaemonTimeFormat, i18n, tr};
 use crate::tray::{KesticTrayState, TrayBackupItem, TrayHandle, compute_tray_presentation};
 use kestic_core::history::{BackupRuntimeState, PauseState};
 use kestic_core::model::{
@@ -24,9 +24,9 @@ use kestic_core::revision::revision_of;
 use kestic_core::scheduler::{
     BackupScheduleEvalInput, BackupScheduleEvaluation, DestinationMaintenanceEvalInput,
     UnmetPrecondition, collect_pending_preconditions, evaluate_backup_schedule,
-    evaluate_destination_maintenance, evaluate_run_conditions, format_local_slot_hint,
-    is_pause_active,
+    evaluate_destination_maintenance, evaluate_run_conditions, is_pause_active,
 };
+use kestic_core::time_text::next_backup_text;
 use kestic_i18n::codes::{PendingReasonCode, RunKindCode, RunProgressPhase};
 use kestic_i18n::messages::{
     maintenance_running_message, overall_headline, schedules_paused_message,
@@ -649,16 +649,11 @@ impl DaemonCore {
             (_, Some(p)) => Some(self.format_pause_label(p.paused_since, p.paused_until, now)),
             _ => paused_backup_window.map(|(ps, pu)| self.format_pause_label(ps, pu, now)),
         };
-        let tray_next_backup_line = overall
-            .next_scheduled_backup_name
-            .as_ref()
-            .zip(overall.next_scheduled_at_unix)
-            .and_then(|(name, ts)| {
-                OffsetDateTime::from_unix_timestamp(ts).ok().map(|dt| {
-                    let when = format_local_slot_hint(dt, now, &self.timezone);
-                    i18n("Next backup: %1 (%2)").subs(&[name, &when])
-                })
-            });
+        let tray_next_backup_line = overall.next_scheduled_at_unix.and_then(|ts| {
+            OffsetDateTime::from_unix_timestamp(ts)
+                .ok()
+                .map(|dt| next_backup_text(dt, now, &self.timezone, &DaemonTimeFormat))
+        });
         let headline = self
             .simulated_status
             .and_then(simulated_headline)

@@ -258,7 +258,7 @@ int scenario_restore_mapping(const Ctx& c) {
 /// (AC-M4-05-1) preselects (a) a new folder and (b) not the original location. At the original
 /// location (AC-M4-05-15) (c) «Never» is preselected and (e) «Restore Now» stays disabled until
 /// the preview is done; (AC-M4-05-4) the preview names the outcomes and, when files are
-/// overwritten, the consequence («1 file will be overwritten. This cannot be undone.») and
+/// overwritten, the consequence («Existing files will be overwritten. This cannot be undone.») and
 /// «Overwrite and Restore». After a restore with «Always» (AC-M4-05-11) (a) a new dialog starts
 /// with «Never» again.
 int scenario_restore_dialog(const Ctx& c) {
@@ -335,8 +335,8 @@ int scenario_restore_dialog(const Ctx& c) {
     QObject* consequence = lookup<QObject>(w, "restoreConsequenceMessage");
     CHECK(8314, consequence && consequence->property("visible").toBool(), "AC-M4-05-4 (c) consequence shown");
     CHECK_EQ(6235, consequence->property("text").toString(),
-        loc(c.lang, "1 file will be overwritten. This cannot be undone.",
-            "1 Datei wird überschrieben. Das lässt sich nicht rückgängig machen."),
+        loc(c.lang, "Existing files will be overwritten. This cannot be undone.",
+            "Vorhandene Dateien werden überschrieben. Das lässt sich nicht rückgängig machen."),
         "AC-M4-05-4 (c) the consequence before writing");
     CHECK_EQ(6236, restore_now->property("text").toString(),
         loc(c.lang, "Overwrite and Restore", "Überschreiben und wiederherstellen"), "overwrite button");
@@ -502,7 +502,7 @@ QString file_text(const QString& path) {
 /// whose `a.txt` changed locally afterwards. Browsing it shows (AC-M4-03-1 (a)) the folder list
 /// with its folders and files and a path row that draws each folder once. Its restore dialog
 /// (AC-M4-05-1) preselects (a) a new folder and (b) not the original location. At the original
-/// location with «Always» (AC-M4-05-4 (c)) it names the consequence «1 file will be overwritten.
+/// location with «Always» (AC-M4-05-4 (c)) it names the consequence «Existing files will be overwritten.
 /// This cannot be undone.» and writes nothing before «Overwrite and Restore».
 int scenario_foreign_restore(const Ctx& c) {
     QQuickWindow* w = c.window;
@@ -573,8 +573,8 @@ int scenario_foreign_restore(const Ctx& c) {
     CHECK(6729, consequence && consequence->property("visible").toBool(),
         "AC-M4-07-2 (a) / AC-M4-05-4 (c) the consequence is shown");
     CHECK_EQ(6730, consequence->property("text").toString(),
-        loc(c.lang, "1 file will be overwritten. This cannot be undone.",
-            "1 Datei wird überschrieben. Das lässt sich nicht rückgängig machen."),
+        loc(c.lang, "Existing files will be overwritten. This cannot be undone.",
+            "Vorhandene Dateien werden überschrieben. Das lässt sich nicht rückgängig machen."),
         "AC-M4-07-2 (a) / AC-M4-05-4 (c) the consequence before writing");
     CHECK_EQ(6731, restore_now->property("text").toString(),
         loc(c.lang, "Overwrite and Restore", "Überschreiben und wiederherstellen"),
@@ -888,7 +888,7 @@ int scenario_restore_banner(const Ctx& c) {
     QQuickItem* running_icon = nullptr;
     CHECK(7623, wait_until([&] { return (running_icon = message_icon(banner)) != nullptr; }, 400),
         "the banner shows an icon");
-    CHECK_EQ(7624, running_icon->property("source").toString(), QStringLiteral("document-revert"),
+    CHECK_EQ(7624, running_icon->property("source").toString(), QStringLiteral("document-revert-symbolic"),
         "(a) the running restore shows the restore icon");
     CHECK(7625, running_icon->property("valid").toBool(), "(a) the icon theme has the icon");
     // AC-M4-05-30 (d): the test advances the daemon's clock and the bytes restored.

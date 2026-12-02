@@ -111,7 +111,7 @@ EditorPage {
                     savedMaintenanceJson = initialData.maintenanceJson;
                     loadFromSaved(savedMaintenanceJson);
                 }
-                rootWindow.showPassiveNotification(i18n("Maintenance schedule saved"));
+                rootWindow.showToast(i18n("Maintenance schedule saved"));
                 if (popOnSuccess && rootWindow.pageStack.currentItem === page) {
                     rootWindow.popSubPage();
                 }
@@ -175,7 +175,7 @@ EditorPage {
         Kirigami.Action {
             id: saveMaintenanceAction
             objectName: "saveMaintenanceAction"
-            icon.name: "document-save"
+            icon.name: "document-save-symbolic"
             text: Texts.label("save")
             enabled: page.dirty && !page.saving && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: page.requestSave(false)
@@ -183,7 +183,7 @@ EditorPage {
         Kirigami.Action {
             id: closeMaintenanceAction
             objectName: "closeMaintenanceAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: page.requestClose()
         }
@@ -202,7 +202,7 @@ EditorPage {
             DialogAction {
                 id: confirmPruneSaveAction
                 objectName: "confirmPruneSaveAction"
-                icon.name: "document-save"
+                icon.name: "document-save-symbolic"
                 text: i18n("Save Maintenance Schedule")
                 // confirmation is only possible once the preview loaded or failed.
                 enabled: page.previewSettled && !appBackend.maintenance_preview_loading

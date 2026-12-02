@@ -93,7 +93,7 @@ EditorPage {
             if (ok) {
                 initialData = rootWindow.findBackupData(backupId);
                 refreshSourceMetadata();
-                rootWindow.showPassiveNotification(i18n("Source saved"));
+                rootWindow.showToast(i18n("Source saved"));
             }
             if (done) done(ok);
         });
@@ -107,7 +107,7 @@ EditorPage {
         Kirigami.Action {
             id: saveSourceAction
             objectName: "saveSourceAction"
-            icon.name: "document-save"
+            icon.name: "document-save-symbolic"
             text: Texts.label("save")
             enabled: page.dirty && page.valid && !page.saving && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: confirmChangeDialog.open()
@@ -115,7 +115,7 @@ EditorPage {
         Kirigami.Action {
             id: closeSourceAction
             objectName: "closeSourceAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: page.requestClose()
         }
@@ -157,7 +157,7 @@ EditorPage {
             DialogAction {
                 id: confirmSourceChangeAction
                 objectName: "confirmSourceChangeAction"
-                icon.name: "document-save"
+                icon.name: "document-save-symbolic"
                 text: i18n("Change Source")
                 onTriggered: {
                     confirmChangeDialog.close();

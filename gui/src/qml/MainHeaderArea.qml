@@ -36,7 +36,7 @@ ColumnLayout {
                 id: retryDaemonAction
                 objectName: "retryDaemonAction"
                 visible: headerArea.appBackend.blocking_kind === "daemon_unreachable"
-                icon.name: "view-refresh"
+                icon.name: "view-refresh-symbolic"
                 text: Texts.label("retry")
                 onTriggered: headerArea.appBackend.retryStartDaemon()
             },
@@ -44,13 +44,13 @@ ColumnLayout {
                 id: unlockSecretStoreAction
                 objectName: "unlockSecretStoreAction"
                 visible: headerArea.appBackend.blocking_kind === "secret_store_locked"
-                icon.name: "dialog-password"
+                icon.name: "dialog-password-symbolic"
                 text: Texts.label("unlock_ellipsis")
                 onTriggered: headerArea.appBackend.unlockSecretStore()
             },
             Kirigami.Action {
                 visible: headerArea.appBackend.blocking_kind === "secret_store_locked"
-                icon.name: "view-refresh"
+                icon.name: "view-refresh-symbolic"
                 text: Texts.label("retry")
                 onTriggered: headerArea.appBackend.checkAvailability(true)
             },
@@ -58,7 +58,7 @@ ColumnLayout {
                 id: downloadResticAction
                 objectName: "downloadResticAction"
                 visible: headerArea.appBackend.blocking_kind === "restic_unavailable"
-                icon.name: "download"
+                icon.name: "download-symbolic"
                 text: i18n("Download restic…")
                 enabled: headerArea.appBackend.restic_offer_download && headerArea.appBackend.restic_offer_enabled
                 onTriggered: headerArea.rootWindow.showResticDownload()
@@ -67,7 +67,7 @@ ColumnLayout {
                 id: openResticSettingsAction
                 objectName: "openResticSettingsAction"
                 visible: headerArea.appBackend.blocking_kind === "restic_unavailable"
-                icon.name: "configure"
+                icon.name: "configure-symbolic"
                 text: Texts.label("settings")
                 onTriggered: headerArea.rootWindow.openSettingsWindow()
             }
@@ -100,7 +100,7 @@ ColumnLayout {
         // of their state, which exist in Breeze and Breeze Dark.
         icon.name: {
             switch (headerArea.restoreModel.run_state) {
-            case "running": return "document-revert";
+            case "running": return "document-revert-symbolic";
             case "cancelled": return "process-stop";
             case "interrupted": return "state-offline";
             default: return "";
@@ -109,6 +109,31 @@ ColumnLayout {
         visible: headerArea.restoreModel.run_state !== ""
         showCloseButton: headerArea.restoreModel.run_state !== "running"
         plainText: headerArea.restoreModel.run_text
+        // Room for the progress bar under the text while the restore runs.
+        bottomPadding: restoreRunProgress.visible
+            ? restoreRunProgress.height + Kirigami.Units.smallSpacing * 2
+            : Kirigami.Units.smallSpacing
+
+        Controls.ProgressBar {
+            id: restoreRunProgress
+            objectName: "restoreRunProgress"
+            visible: headerArea.restoreModel.run_state === "running"
+            anchors {
+                left: parent.left
+                right: parent.right
+                bottom: parent.bottom
+                leftMargin: Kirigami.Units.largeSpacing
+                rightMargin: Kirigami.Units.largeSpacing
+                bottomMargin: Kirigami.Units.smallSpacing
+            }
+            // Fusion leaves the bar 0 px high and draws nothing; 6 px is the bar of Breeze.
+            height: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
+            from: 0
+            to: 100
+            indeterminate: headerArea.restoreModel.run_percent < 0
+            value: Math.max(0, headerArea.restoreModel.run_percent)
+            Accessible.name: headerArea.restoreModel.run_text
+        }
         // The close button hides the message by setting `visible`, which ends the binding above;
         // it is bound again, so the next restore shows its message.
         onVisibleChanged: {
@@ -121,14 +146,14 @@ ColumnLayout {
             Kirigami.Action {
                 objectName: "restoreRunCancelAction"
                 visible: headerArea.restoreModel.run_state === "running"
-                icon.name: "dialog-cancel"
+                icon.name: "dialog-cancel-symbolic"
                 text: Texts.label("cancel")
                 onTriggered: headerArea.restoreModel.cancelRun()
             },
             Kirigami.Action {
                 objectName: "restoreRunOpenFolderAction"
                 visible: headerArea.restoreModel.run_state === "ok"
-                icon.name: "document-open-folder"
+                icon.name: "document-open-folder-symbolic"
                 text: i18n("Open Folder")
                 onTriggered: Qt.openUrlExternally("file://"
                     + headerArea.restoreModel.run_target.split("/").map(encodeURIComponent).join("/"))
@@ -159,7 +184,7 @@ ColumnLayout {
         actions: [
             Kirigami.Action {
                 objectName: "globalPauseResumeAction"
-                icon.name: "media-playback-start"
+                icon.name: "media-playback-start-symbolic"
                 text: Texts.label("resume")
                 onTriggered: headerArea.appBackend.resumeGlobal()
             }
@@ -187,6 +212,7 @@ ColumnLayout {
             position: Controls.ToolBar.Header
             actions: headerArea.rootWindow.navActions
             delegate: Kirigami.NavigationTabButton {
+                id: topNavTab
                 required property Controls.Action modelData
                 parent: topNavBar.contentItem
                 action: modelData
@@ -199,15 +225,18 @@ ColumnLayout {
 
                 Kirigami.Icon {
                     id: topTabEmblem
-                    source: "emblem-important"
+                    objectName: "topTabEmblem"
+                    // The tab's own icon: the first item of its content.
+                    readonly property Item tabIcon: topNavTab.contentItem && topNavTab.contentItem.children.length > 0 ? topNavTab.contentItem.children[0] : null
+                    source: "emblem-important-symbolic"
                     visible: (modelData.objectName === "backupsTabAction" && headerArea.appBackend.backups_have_attention)
                           || (modelData.objectName === "destinationsTabAction" && headerArea.appBackend.destinations_have_attention)
                     color: Kirigami.Theme.negativeTextColor
                     width: Kirigami.Units.iconSizes.small
                     height: Kirigami.Units.iconSizes.small
-                    anchors.top: parent.top
-                    anchors.right: parent.right
-                    anchors.margins: Kirigami.Units.smallSpacing
+                    // On the top right corner of the tab's icon, so it reads as part of the icon.
+                    x: tabIcon ? topNavTab.contentItem.x + tabIcon.x + tabIcon.width - width / 2 : topNavTab.width - width
+                    y: tabIcon ? topNavTab.contentItem.y + tabIcon.y - height / 2 : 0
                 }
             }
         }
@@ -230,7 +259,7 @@ ColumnLayout {
                     id: mainMenuButton
                     parent: headerArea.menuInBreadcrumb ? narrowMenuSlot : mainMenuRow
                     objectName: "mainMenuButton"
-                    icon.name: "application-menu"
+                    icon.name: "application-menu-symbolic"
                     text: i18n("Main Menu")
                     display: Controls.AbstractButton.IconOnly
                     down: pressed || headerArea.rootWindow.mainMenuOpen
@@ -277,7 +306,7 @@ ColumnLayout {
                     visible: headerArea.rootWindow.canNavigateBackInBreadcrumb(headerArea.rootWindow.breadcrumbRevision)
                     enabled: visible
                     activeFocusOnTab: visible
-                    icon.name: "go-previous"
+                    icon.name: "go-previous-symbolic"
                     text: Texts.label("back")
                     display: Controls.AbstractButton.TextBesideIcon
                     Accessible.name: Texts.label("back")

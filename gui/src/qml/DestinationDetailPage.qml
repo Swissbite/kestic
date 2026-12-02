@@ -53,14 +53,14 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             id: destCheckConnectionAction
             objectName: "destCheckConnectionAction"
-            icon.name: "view-refresh"
+            icon.name: "view-refresh-symbolic"
             text: i18n("Check Connection")
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: appBackend.checkAvailability(true)
         },
         Kirigami.Action {
             objectName: "destEditConnectionAction"
-            icon.name: "document-edit"
+            icon.name: "document-edit-symbolic"
             text: i18n("Edit Connection…")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
@@ -68,7 +68,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "destUpdatePasswordAction"
-            icon.name: "dialog-password"
+            icon.name: "dialog-password-symbolic"
             text: appBackend.recoveryActionLabel("update_stored_password")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null && appBackend.blocking_kind === ""
@@ -76,7 +76,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "destShowCommandAction"
-            icon.name: "utilities-terminal"
+            icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null
@@ -87,7 +87,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "destRemoveAction"
-            icon.name: "list-remove"
+            icon.name: "list-remove-symbolic"
             text: i18n("Remove Destination…")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null && currentData.backupCount === 0 && appBackend.blocking_kind !== "daemon_unreachable"
@@ -124,7 +124,7 @@ Kirigami.ScrollablePage {
             actions: [
                 Kirigami.Action {
                     objectName: "destUnlockAction"
-                    icon.name: "unlock"
+                    icon.name: "unlock-symbolic"
                     text: Texts.label("unlock_ellipsis")
                     enabled: appBackend.blocking_kind === ""
                     onTriggered: appBackend.unlockDestination(destinationId)
@@ -143,7 +143,7 @@ Kirigami.ScrollablePage {
             actions: [
                 Kirigami.Action {
                     objectName: "runDestinationMaintenanceAction"
-                    icon.name: "view-refresh"
+                    icon.name: "view-refresh-symbolic"
                     text: i18n("Run Maintenance Now")
                     onTriggered: appBackend.runDestinationMaintenance(destinationId)
                 }
@@ -219,6 +219,7 @@ Kirigami.ScrollablePage {
 
         Kirigami.Heading {
             level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
             text: Texts.label("maintenance")
         }
 
@@ -274,8 +275,8 @@ Kirigami.ScrollablePage {
             id: editMaintenanceRow
             objectName: "editMaintenanceRow"
             effect: i18n("Edit maintenance schedule")
-            iconSource: "tools-wizard"
-            labelText: i18n("Edit maintenance schedule…")
+            iconSource: "tools-wizard-symbolic"
+            labelText: i18n("Edit maintenance schedule")
             onClicked: {
                 rootWindow.nextTriggerItem = editMaintenanceRow;
                 rootWindow.openDestinationMaintenancePage(destinationId);

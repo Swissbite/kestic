@@ -15,7 +15,7 @@ use crate::dbus_api::{
     ActiveRunProgressDto, BlockingStateDto, DestinationAvailabilityDto, KESTIC_BUS_NAME,
     ResticStatusDto, SecretStoreStatusDto,
 };
-use crate::i18n::tr;
+use crate::i18n::{DaemonTimeFormat, tr};
 use crate::job_view::DEFAULT_JOB_VIEW_DEST;
 use crate::monitors::{MonitorBusConfig, read_system_environment};
 use crate::secrets::SecretServiceStore;
@@ -35,10 +35,11 @@ use kestic_core::provider::{ResolvedRestic, ResticLocations, ResticProviderError
 use kestic_core::query_list::{QueryLimits, QueryStore};
 use kestic_core::restic::{CancelHandle, ResticRuntime};
 use kestic_core::scheduler::{
-    SystemEnvironment, TimezoneSpec, UnmetPrecondition, format_local_hhmm, format_local_slot_hint,
+    SystemEnvironment, TimezoneSpec, UnmetPrecondition, format_local_hhmm,
 };
 use kestic_core::secrets::{SecretError, SecretStore};
 use kestic_core::sync::LockUnpoisoned;
+use kestic_core::time_text::slot_time;
 use kestic_i18n::codes::{BlockingKind, PendingReasonCode};
 use kestic_i18n::messages::{interrupted_by_sleep_message, interrupted_by_stop_message};
 use kestic_i18n::messages::{pause_message, unmet_conditions_message};
@@ -256,6 +257,9 @@ pub struct DaemonCore {
     /// Destinations with a scheduled start/maintenance dispatched to a worker thread
     /// (value: the backup being started, `None` for maintenance).
     pub(super) scheduled_dispatch: HashMap<DestinationId, Option<BackupId>>,
+    /// The local day the scheduler last saw. Texts name days relative to today («tomorrow
+    /// 12:00»), so a new day rebuilds the state for tray and GUI.
+    pub(super) texts_day: Option<kestic_core::time_text::Date>,
     /// Unreadable items of finished backup runs, parsed from their logs outside the
     /// `DaemonCore` lock (startup / run worker), so state building never reads log files.
     pub(super) run_unreadable_cache: HashMap<RunId, Vec<String>>,
@@ -392,6 +396,7 @@ impl DaemonCore {
             dest_state_cache: HashMap::new(),
             global_pause_cache: None,
             scheduled_dispatch: HashMap::new(),
+            texts_day: None,
             run_unreadable_cache,
             active_runs: HashMap::new(),
             claiming_destinations: HashSet::new(),
@@ -635,7 +640,7 @@ impl DaemonCore {
     ) -> String {
         let since_str = format_local_hhmm(paused_since, &self.timezone);
         let until_str =
-            paused_until.map(|until| format_local_slot_hint(until, now, &self.timezone));
+            paused_until.map(|until| slot_time(until, now, &self.timezone, &DaemonTimeFormat));
         tr(&pause_message(&since_str, until_str.as_deref()))
     }
 
@@ -663,7 +668,8 @@ impl DaemonCore {
         backoff_until: Option<OffsetDateTime>,
         now: OffsetDateTime,
     ) -> String {
-        let hint = backoff_until.map_or_default(|u| format_local_slot_hint(u, now, &self.timezone));
+        let hint =
+            backoff_until.map_or_default(|u| slot_time(u, now, &self.timezone, &DaemonTimeFormat));
         tr(&PendingReasonCode::from(item).waiting_message(&hint))
     }
 

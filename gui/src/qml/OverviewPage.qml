@@ -55,7 +55,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             id: backUpAllAction
             objectName: "backUpAllAction"
-            icon.name: "media-playback-start"
+            icon.name: "media-playback-start-symbolic"
             text: i18n("Back Up All Now")
             visible: appBackend.has_config_file && appBackend.backups_count > 0
             enabled: appBackend.blocking_kind === ""
@@ -67,8 +67,10 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             id: pauseSchedulesAction
             objectName: "pauseSchedulesAction"
-            icon.name: appBackend.global_paused ? "media-playback-start" : "state-pause"
-            text: appBackend.global_paused ? Texts.label("resume_schedules") : Texts.label("pause_schedules")
+            // Resuming the schedules looks different from «Back Up All Now».
+            icon.name: appBackend.global_paused ? "chronometer-start-symbolic" : "state-pause-symbolic"
+            // Pausing opens a menu of durations, so the button carries ▾.
+            text: appBackend.global_paused ? Texts.label("resume_schedules") : Texts.label("pause_schedules") + "\u00a0▾"
             visible: appBackend.has_config_file && appBackend.backups_count > 0
             enabled: appBackend.blocking_kind !== "daemon_unreachable"
             tooltip: appBackend.global_paused ? appBackend.global_paused_line : i18n("Temporarily pause scheduled backups")
@@ -164,8 +166,8 @@ Kirigami.ScrollablePage {
             Controls.Button {
                 id: setupFirstBackupButton
                 objectName: "setupFirstBackupButton"
-                text: Texts.label("set_up_first_backup")
-                icon.name: "list-add"
+                text: Texts.label("set_up_first_backup_ellipsis")
+                icon.name: "list-add-symbolic"
                 highlighted: true
                 enabled: appBackend.daemon_reachable && appBackend.blocking_kind !== "daemon_unreachable"
                 Accessible.name: Texts.label("set_up_first_backup")
@@ -268,7 +270,12 @@ Kirigami.ScrollablePage {
                         required property bool activeScanning
                         required property string errorAction
                         required property string nextScheduledAtText
+                        required property string nextScheduledAtTooltip
+                        required property string statusTooltip
                         required property string pendingReasonsText
+                        // Keyboard focus opens one tooltip: the next backup's, else the status line's.
+                        readonly property bool focusShowsNext: !isRunning && nextScheduledAtText !== ""
+                            && nextScheduledAtTooltip !== ""
 
                         // Without banner and actions: Kirigami's empty banner has a negative height
                         // and pulled the content onto the top border, its empty action bar added
@@ -343,10 +350,19 @@ Kirigami.ScrollablePage {
                                 }
 
                                 Controls.Label {
+                                    objectName: "cardStatusLabel"
                                     text: card.statusText
                                     color: Kirigami.Theme.textColor
                                     wrapMode: Text.WordWrap
                                     Layout.fillWidth: true
+                                    HoverHandler {
+                                        id: cardStatusHover
+                                    }
+                                    // The exact time behind «2 hours ago».
+                                    Controls.ToolTip.text: card.statusTooltip
+                                    Controls.ToolTip.visible: (cardStatusHover.hovered || (card.visualFocus && !card.focusShowsNext))
+                                        && card.statusTooltip !== ""
+                                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                                 }
                             }
 
@@ -378,11 +394,19 @@ Kirigami.ScrollablePage {
                             }
 
                             Controls.Label {
+                                objectName: "cardNextScheduledLabel"
                                 visible: !card.isRunning && card.nextScheduledAtText !== ""
                                 text: card.nextScheduledAtText
                                 opacity: 0.7
                                 wrapMode: Text.WordWrap
                                 Layout.fillWidth: true
+                                HoverHandler {
+                                    id: cardNextHover
+                                }
+                                // The exact date behind «tomorrow 12:00».
+                                Controls.ToolTip.text: card.nextScheduledAtTooltip
+                                Controls.ToolTip.visible: (cardNextHover.hovered || card.visualFocus) && card.focusShowsNext
+                                Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                             }
 
                             Controls.ProgressBar {
@@ -417,7 +441,7 @@ Kirigami.ScrollablePage {
                                 Controls.Button {
                                     objectName: "overviewBackUpNowButton"
                                     visible: !card.isRunning && !(card.hasError && card.errorAction === "update_stored_password")
-                                    icon.name: "media-playback-start"
+                                    icon.name: "media-playback-start-symbolic"
                                     text: Texts.label("back_up_now")
                                     enabled: card.available && appBackend.blocking_kind === ""
                                     Accessible.name: i18n("Back Up Now: %1", card.name)
@@ -430,7 +454,7 @@ Kirigami.ScrollablePage {
                                 Controls.Button {
                                     objectName: "overviewUpdatePasswordButton"
                                     visible: !card.isRunning && card.hasError && card.errorAction === "update_stored_password"
-                                    icon.name: "dialog-password"
+                                    icon.name: "dialog-password-symbolic"
                                     text: appBackend.recoveryActionLabel("update_stored_password")
                                     enabled: appBackend.blocking_kind === ""
                                     Accessible.name: i18n("Update Saved Password for %1", card.name)
@@ -439,7 +463,7 @@ Kirigami.ScrollablePage {
 
                                 Controls.Button {
                                     visible: card.isRunning
-                                    icon.name: "process-stop"
+                                    icon.name: "process-stop-symbolic"
                                     text: Texts.label("cancel")
                                     Accessible.name: i18n("Cancel backup %1", card.name)
                                     onClicked: appBackend.cancelRun(card.activeRunId)
@@ -450,7 +474,7 @@ Kirigami.ScrollablePage {
                                 Controls.ToolButton {
                                     id: cardMenuButton
                                     objectName: "overviewCardMenuButton"
-                                    icon.name: "overflow-menu"
+                                    icon.name: "overflow-menu-symbolic"
                                     text: i18n("More actions for %1", card.name)
                                     display: Controls.AbstractButton.IconOnly
                                     Accessible.name: text
