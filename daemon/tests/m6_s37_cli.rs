@@ -133,7 +133,34 @@ fn ac_m6_37_1_unknown_call_exits_2_without_gui_or_daemon() {
                     assert!(out.stdout.is_empty(), "(c) {what}: message on stdout");
                 }
             }
+            unusual_arguments(&screenshot);
         },
+    );
+}
+
+/// An argument that is not UTF-8 and `kestic secret` without `get` end like any unknown
+/// argument: exit code 2 and the message, no panic.
+fn unusual_arguments(screenshot: &Path) {
+    use std::os::unix::ffi::OsStrExt;
+    let not_utf8 = std::ffi::OsStr::from_bytes(b"\xffdaemon");
+    let mut cmd = kestic(&[], "en");
+    cmd.arg(not_utf8);
+    let out = output_within(cmd, "kestic <not UTF-8>");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "(a) not UTF-8: {stderr}");
+    assert!(
+        stderr.starts_with("Unknown command ‘\u{fffd}daemon’."),
+        "(d) not UTF-8: {stderr}"
+    );
+    assert!(!screenshot.exists(), "(b) not UTF-8: the window started");
+
+    let out = output_within(kestic(&["secret", "bogus"], "en"), "kestic secret bogus");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "(a) secret bogus: {stderr}");
+    assert_eq!(
+        stderr.lines().next(),
+        Some("Unknown command ‘bogus’."),
+        "(d) secret bogus: {stderr}"
     );
 }
 
@@ -257,7 +284,8 @@ fn daemon_with_options(root: &Path) {
     assert!(ready.is_file(), "daemon --once wrote its ready file");
 }
 
-/// `kestic` opens the window: its smoke scene «welcome» passes against a running service.
+/// `kestic` opens the window: its smoke scene «welcome» passes against a running service, also
+/// with one of Qt's own options on the command line.
 fn window(root: &Path) {
     let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
     let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
@@ -274,6 +302,6 @@ fn window(root: &Path) {
         "wide",
         "en",
         "target/smoke-artifacts/m6-s37-welcome-wide-en.png",
-        &[],
+        &["-platform", "offscreen"],
     );
 }

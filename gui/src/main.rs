@@ -35,6 +35,7 @@ use cxx_qt_lib::{QByteArray, QGuiApplication, QQmlApplicationEngine, QQuickStyle
 use cxx_qt_lib_extras::QApplication;
 use kestic_core::sync::LockUnpoisoned;
 use std::env;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -356,12 +357,23 @@ fn reject_unknown_argument(unknown: &kestic_core::cli::UnknownArgument) -> ExitC
     configure_dev_locale_search_path();
     let _qt_core_app = cxx_qt_lib::QCoreApplication::new();
     KLocalizedString::set_application_domain(&QByteArray::from("kestic"));
-    eprintln!("{}", command_line::unknown_argument_text(unknown));
+    // A closed stderr changes nothing: the exit code still tells the caller.
+    writeln!(
+        std::io::stderr(),
+        "{}",
+        command_line::unknown_argument_text(unknown)
+    )
+    .ok();
     ExitCode::from(2)
 }
 
 fn main() -> ExitCode {
-    let raw_args: Vec<String> = env::args().skip(1).collect();
+    // An argument that is not UTF-8 is read lossily, so it ends as an unknown argument instead of
+    // a panic.
+    let raw_args: Vec<String> = env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
     // Tests point every ssh call at their own configuration instead of the user's `~/.ssh`.
     #[cfg(feature = "test-harness")]
     kestic_core::sftp::set_test_ssh_config(
@@ -378,8 +390,14 @@ fn main() -> ExitCode {
         Ok(kestic_core::cli::Invocation::Daemon(args)) => return run_daemon_subcommand(args),
         Ok(kestic_core::cli::Invocation::Secret(args)) => return run_secret_subcommand(args),
         Ok(kestic_core::cli::Invocation::Version) => {
-            println!("kestic {}", kestic_daemon::daemon_version());
-            return ExitCode::SUCCESS;
+            return match writeln!(
+                std::io::stdout(),
+                "kestic {}",
+                kestic_daemon::daemon_version()
+            ) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(_) => ExitCode::FAILURE,
+            };
         }
         Err(unknown) => return reject_unknown_argument(&unknown),
     }

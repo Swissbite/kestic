@@ -9,11 +9,13 @@ fn args(list: &[&str]) -> Vec<String> {
 
 const WINDOW: ArgSpec<'static> = ArgSpec {
     flags: &["--show-about", "--fix"],
-    valued: &["--show-run"],
+    valued: &["--show-run", "-platform"],
+    prefixed: &["-qmljsdebugger="],
 };
 const DAEMON: ArgSpec<'static> = ArgSpec {
     flags: &["--autostart"],
     valued: &[],
+    prefixed: &[],
 };
 
 /// AC-M6-37-2 (a), (b): a mistyped call close to a public one gets that call as suggestion,
@@ -150,10 +152,41 @@ fn ac_m6_37_1_unknown_option_and_command() {
         Err(UnknownArgument::Option("--autostart".into())),
         "a daemon option is unknown to the window"
     );
+    let typo = args(&["--show-run", "--dameon"]);
+    assert_eq!(
+        parse_invocation(&typo, &WINDOW, &DAEMON),
+        Err(UnknownArgument::Option("--dameon".into())),
+        "an option in the place of a value"
+    );
+    let typo = args(&["secret", "bogus"]);
+    assert_eq!(
+        parse_invocation(&typo, &WINDOW, &DAEMON),
+        Err(UnknownArgument::Command("bogus".into())),
+        "secret without get"
+    );
+    let typo = args(&["secret"]);
+    assert_eq!(
+        parse_invocation(&typo, &WINDOW, &DAEMON),
+        Err(UnknownArgument::Command("secret".into())),
+        "secret alone"
+    );
+    let typo = args(&["---platform", "offscreen"]);
+    assert_eq!(
+        parse_invocation(&typo, &WINDOW, &DAEMON),
+        Err(UnknownArgument::Option("---platform".into())),
+        "three dashes"
+    );
+    let typo = args(&["-show-about"]);
+    assert_eq!(
+        parse_invocation(&typo, &WINDOW, &DAEMON),
+        Err(UnknownArgument::Option("-show-about".into())),
+        "a two-dash option with one dash"
+    );
 }
 
-/// AC-M6-37-4 (a): the known calls keep their meaning; a valued option takes the next argument,
-/// whatever it looks like, and `secret` passes its arguments on unchecked.
+/// AC-M6-37-4 (a): the known calls keep their meaning; a valued option takes the next argument
+/// as its value, `secret get` passes its arguments on unchecked, and Qt's own options (one or two
+/// dashes, or with `=`) stay accepted by the window.
 #[test]
 fn ac_m6_37_4_a_known_calls() {
     let none = args(&[]);
@@ -161,7 +194,7 @@ fn ac_m6_37_4_a_known_calls() {
         parse_invocation(&none, &WINDOW, &DAEMON),
         Ok(Invocation::Window(&none))
     );
-    let window = args(&["--show-run", "--odd-id", "--fix", "--show-about"]);
+    let window = args(&["--show-run", "r1", "--fix", "--show-about"]);
     assert_eq!(
         parse_invocation(&window, &WINDOW, &DAEMON),
         Ok(Invocation::Window(&window))
@@ -176,6 +209,17 @@ fn ac_m6_37_4_a_known_calls() {
         parse_invocation(&secret, &WINDOW, &DAEMON),
         Ok(Invocation::Secret(&secret[1..]))
     );
+    for qt in [
+        args(&["-platform", "offscreen", "--show-about"]),
+        args(&["--platform", "offscreen"]),
+        args(&["-qmljsdebugger=port:1234"]),
+    ] {
+        assert_eq!(
+            parse_invocation(&qt, &WINDOW, &DAEMON),
+            Ok(Invocation::Window(&qt)),
+            "{qt:?}"
+        );
+    }
     let version = args(&["--version"]);
     assert_eq!(
         parse_invocation(&version, &WINDOW, &DAEMON),

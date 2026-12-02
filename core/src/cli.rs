@@ -40,11 +40,24 @@ impl PublicCall {
 }
 
 /// The options one mode of `kestic` accepts: flags stand alone, valued options take the next
-/// argument as their value.
+/// argument as their value, and an argument that starts with one of `prefixed` carries its value
+/// after `=`. An option spelled with one dash (`-style`, as Qt names its options) also matches
+/// with two (`--style`), as Qt reads it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ArgSpec<'a> {
     pub flags: &'a [&'a str],
     pub valued: &'a [&'a str],
+    pub prefixed: &'a [&'a str],
+}
+
+/// Whether `arg` is one of `names`, also in the two-dash spelling of a one-dash name.
+fn is_one_of(arg: &str, names: &[&str]) -> bool {
+    let single_dash = arg
+        .strip_prefix('-')
+        .filter(|rest| rest.starts_with('-') && !rest.starts_with("--"));
+    names.iter().any(|name| {
+        *name == arg || single_dash.is_some_and(|rest| *name == rest && !name.starts_with("--"))
+    })
 }
 
 /// What an argument list asks for.
@@ -92,7 +105,11 @@ pub fn parse_invocation<'a>(
 ) -> Result<Invocation<'a>, UnknownArgument> {
     match args.first().map(String::as_str) {
         Some("daemon") => check(&args[1..], daemon).map(|()| Invocation::Daemon(&args[1..])),
-        Some("secret") => Ok(Invocation::Secret(&args[1..])),
+        Some("secret") => match args.get(1).map(String::as_str) {
+            Some("get") => Ok(Invocation::Secret(&args[1..])),
+            Some(other) => Err(unknown(other)),
+            None => Err(UnknownArgument::Command("secret".to_string())),
+        },
         Some("--version") => match args.get(1) {
             Some(extra) => Err(unknown(extra)),
             None => Ok(Invocation::Version),
@@ -109,13 +126,17 @@ fn unknown(arg: &str) -> UnknownArgument {
     }
 }
 
-/// Checks that every argument is an option of `spec`; the value of a valued option is skipped.
+/// Checks that every argument is an option of `spec`. The argument after a valued option is its
+/// value unless it starts with `-`: then it is checked as an option of its own, so a mistyped
+/// option in that place is still reported.
 fn check(args: &[String], spec: &ArgSpec<'_>) -> Result<(), UnknownArgument> {
-    let mut rest = args.iter();
+    let mut rest = args.iter().peekable();
     while let Some(arg) = rest.next() {
-        if spec.valued.contains(&arg.as_str()) {
-            rest.next();
-        } else if !spec.flags.contains(&arg.as_str()) {
+        if is_one_of(arg, spec.valued) {
+            rest.next_if(|value| !value.starts_with('-'));
+        } else if !is_one_of(arg, spec.flags)
+            && !spec.prefixed.iter().any(|prefix| arg.starts_with(prefix))
+        {
             return Err(unknown(arg));
         }
     }

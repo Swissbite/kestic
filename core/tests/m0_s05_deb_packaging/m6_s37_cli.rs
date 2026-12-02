@@ -40,13 +40,15 @@ fn ac_m6_37_4_b_test_options_unknown_without_harness() {
     let version = run(&["--version"]);
     assert_eq!(version.status.code(), Some(0), "precondition: --version");
 
-    let cases: [&[&str]; 6] = [
+    let cases: [&[&str]; 8] = [
         &["--simulate-status", "overdue"],
         &["--smoke-m1", "welcome"],
         &["--bus-name", "net.daester.Kestic.Test"],
         &["--no-autostart"],
         &["daemon", "--simulate-status", "overdue"],
         &["daemon", "--no-scheduler"],
+        &["daemon", "--config-path", "/nonexistent/kestic.toml"],
+        &["daemon", "--duration-ms", "1"],
     ];
     for args in cases {
         let out = run(args);
