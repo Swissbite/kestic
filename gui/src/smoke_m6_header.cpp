@@ -168,7 +168,7 @@ QQuickItem* overflow_in(QQuickItem* bar) {
     collect_visual_descendants(bar, items);
     for (QQuickItem* it : std::as_const(items)) {
         if (shown(it) && it->inherits("QQuickAbstractButton")
-            && QQmlProperty::read(it, QStringLiteral("icon.name")).toString() == QLatin1String("overflow-menu")) {
+            && QQmlProperty::read(it, QStringLiteral("icon.name")).toString() == QLatin1String("overflow-menu-symbolic")) {
             return it;
         }
     }

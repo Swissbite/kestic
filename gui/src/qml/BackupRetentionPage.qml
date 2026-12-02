@@ -290,7 +290,7 @@ EditorPage {
         Kirigami.Action {
             id: previewRetentionAction
             objectName: "previewRetentionAction"
-            icon.name: "document-preview"
+            icon.name: "document-preview-symbolic"
             text: Texts.label("preview_ellipsis")
             enabled: page.hasAnyRule && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: page.openPreviewPage()
@@ -298,7 +298,7 @@ EditorPage {
         Kirigami.Action {
             id: saveRetentionAction
             objectName: "saveRetentionAction"
-            icon.name: "document-save"
+            icon.name: "document-save-symbolic"
             text: Texts.label("save")
             enabled: page.dirty && page.hasAnyRule && !page.saveBusy && !page.saving && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: page.triggerSave(false)
@@ -306,7 +306,7 @@ EditorPage {
         Kirigami.Action {
             id: closeRetentionAction
             objectName: "closeRetentionAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: page.requestClose()
         }
@@ -361,7 +361,7 @@ EditorPage {
             DialogAction {
                 id: confirmRetentionSaveAction
                 objectName: "confirmRetentionSaveAction"
-                icon.name: "document-save"
+                icon.name: "document-save-symbolic"
                 text: i18n("Save Rules")
                 onTriggered: {
                     confirmRemoveDialog.close();
@@ -570,7 +570,7 @@ EditorPage {
                 Controls.ToolButton {
                     id: countRulesHelpButton
                     objectName: "countRulesHelpButton"
-                    icon.name: "help-contextual"
+                    icon.name: "help-contextual-symbolic"
                     text: "?"
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: i18n("Explain count rules")
@@ -601,7 +601,7 @@ EditorPage {
                 Controls.ToolButton {
                     id: withinRulesHelpButton
                     objectName: "withinRulesHelpButton"
-                    icon.name: "help-contextual"
+                    icon.name: "help-contextual-symbolic"
                     text: "?"
                     display: Controls.AbstractButton.IconOnly
                     Accessible.name: i18n("Explain time rules")
@@ -853,7 +853,7 @@ EditorPage {
 
         Controls.Button {
             objectName: "retentionShowExampleButton"
-            icon.name: "help-contextual"
+            icon.name: "help-contextual-symbolic"
             text: i18n("Show Example…")
             Accessible.name: text
             onClicked: retentionExamplesDialog.open()

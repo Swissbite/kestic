@@ -41,7 +41,7 @@ Kirigami.Dialog {
     customFooterActions: [
         DialogAction {
             text: i18n("Rename")
-            icon.name: "edit-rename"
+            icon.name: "edit-rename-symbolic"
             enabled: !dialog.busy && renameBackupField.text.trim().length > 0 && renameBackupField.text.trim() !== dialog.currentName
             onTriggered: dialog.rename(renameBackupField.text.trim())
         }

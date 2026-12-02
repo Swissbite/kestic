@@ -88,9 +88,9 @@ fn modified_text(e: &LsEntryDto) -> String {
 
 fn icon_name(e: &LsEntryDto) -> &'static str {
     match e.entry_type.as_str() {
-        "dir" => "folder",
-        "symlink" => "inode-symlink",
-        _ => "text-x-generic",
+        "dir" => "folder-symbolic",
+        "symlink" => "link-symbolic",
+        _ => "emblem-documents-symbolic",
     }
 }
 

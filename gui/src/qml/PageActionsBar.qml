@@ -52,6 +52,7 @@ Controls.ToolBar {
 
         Kirigami.ActionToolBar {
             objectName: "pageActionsToolBar"
+            overflowIconName: "overflow-menu-symbolic"
             visible: bar.actionsShown
             Layout.fillWidth: !bar.leadingShown
             Layout.preferredWidth: bar.leadingShown ? implicitWidth : -1

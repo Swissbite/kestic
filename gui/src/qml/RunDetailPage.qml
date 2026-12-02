@@ -164,7 +164,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             id: runDetailShowCommandAction
             objectName: "runDetailShowCommandAction"
-            icon.name: "utilities-terminal"
+            icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             onTriggered: rootWindow.openShowCommandDialog(
@@ -183,7 +183,7 @@ Kirigami.ScrollablePage {
             DialogAction {
                 id: confirmAddExcludeAction
                 objectName: "confirmAddExcludeAction"
-                icon.name: "list-add"
+                icon.name: "list-add-symbolic"
                 text: i18n("Add and Save")
                 onTriggered: {
                     rootWindow.afterDaemonCall(appBackend.addExcludePathToBackup(appBackend.selected_run_backup_id, page.pendingExcludePath), function(ok) {
@@ -522,7 +522,7 @@ Kirigami.ScrollablePage {
 
                     Controls.Button {
                         id: copyLogButton
-                        icon.name: "edit-copy"
+                        icon.name: "edit-copy-symbolic"
                         text: i18n("Copy Log")
                         Accessible.name: i18n("Copy Log")
                         onClicked: {
@@ -533,7 +533,7 @@ Kirigami.ScrollablePage {
 
                     Controls.Button {
                         id: openLogButton
-                        icon.name: "document-open"
+                        icon.name: "document-open-symbolic"
                         text: i18n("Open Log File")
                         enabled: appBackend.selected_run_log_path !== ""
                         Accessible.name: i18n("Open Log File")
@@ -643,8 +643,8 @@ Kirigami.ScrollablePage {
                             // columns line up.
                             Kirigami.Icon {
                                 objectName: "runLogSeverityIcon"
-                                source: logRow.level === "error" ? "dialog-error"
-                                    : (logRow.level === "warning" ? "dialog-warning" : "")
+                                source: logRow.level === "error" ? "dialog-error-symbolic"
+                                    : (logRow.level === "warning" ? "dialog-warning-symbolic" : "")
                                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
                                 Layout.alignment: Qt.AlignTop
@@ -720,7 +720,7 @@ Kirigami.ScrollablePage {
                                     Layout.fillWidth: true
                                 }
                                 Controls.Button {
-                                    icon.name: "edit-copy"
+                                    icon.name: "edit-copy-symbolic"
                                     text: Texts.label("copy")
                                     Accessible.name: i18n("Copy command")
                                     onClicked: {

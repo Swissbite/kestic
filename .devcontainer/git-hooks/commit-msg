@@ -2,11 +2,17 @@
 # SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Rejects commit messages that name an AI tool as author or co-author.
+# Rejects commit messages that name an AI tool as author or co-author, or that link an agent
+# session (the repository is public; such a link must never reach its history).
 
 set -euo pipefail
 
 if grep -Eiq '^co-authored-by:.*(claude|anthropic|copilot|openai|codex|gemini|antigravity)|generated (with|by) .*(claude|copilot|codex|gemini|antigravity)' "$1"; then
     echo "commit-msg: remove the AI attribution (Co-Authored-By / Generated with); agents commit without it" >&2
+    exit 1
+fi
+
+if grep -Eiq '^claude-session:|claude\.ai/code' "$1"; then
+    echo "commit-msg: remove the Claude-Session line and every claude.ai/code link; commits never link an agent session" >&2
     exit 1
 fi

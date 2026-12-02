@@ -134,14 +134,14 @@ Kirigami.Dialog {
         DialogAction {
             id: cancelAction
             objectName: "restoreCancelAction"
-            icon.name: "dialog-cancel"
+            icon.name: "dialog-cancel-symbolic"
             text: Texts.label("cancel")
             buttonRole: Controls.DialogButtonBox.RejectRole
         },
         DialogAction {
             id: restoreNowAction
             objectName: "restoreNowAction"
-            icon.name: dialog.overwrites ? "document-replace" : "document-revert"
+            icon.name: dialog.overwrites ? "document-replace-symbolic" : "document-revert-symbolic"
             text: dialog.model && dialog.model.overwrites
                 ? i18n("Overwrite and Restore")
                 : i18n("Restore Now")
@@ -199,14 +199,14 @@ Kirigami.Dialog {
             actions: [
                 Kirigami.Action {
                     objectName: "restoreFolderInsteadAction"
-                    icon.name: "folder"
+                    icon.name: "folder-symbolic"
                     text: i18n("Restore Folder")
                     visible: dialog.model !== null && dialog.model.folder_instead.length > 0
                     onTriggered: dialog.model.restoreFolderInstead()
                 },
                 Kirigami.Action {
                     objectName: "restoreNewFolderInsteadAction"
-                    icon.name: "folder-new"
+                    icon.name: "folder-new-symbolic"
                     text: i18n("Into a New Folder")
                     visible: dialog.model !== null && dialog.model.target_original
                         && dialog.model.folder_instead.length === 0
@@ -214,7 +214,7 @@ Kirigami.Dialog {
                 },
                 Kirigami.Action {
                     objectName: "restoreRetryAction"
-                    icon.name: "view-refresh"
+                    icon.name: "view-refresh-symbolic"
                     text: Texts.label("retry")
                     // A refused target is refused again: only the new folder helps then.
                     visible: dialog.model !== null && dialog.model.folder_instead.length === 0
@@ -298,7 +298,7 @@ Kirigami.Dialog {
                 Controls.Button {
                     objectName: "restoreChooseFolderButton"
                     text: Texts.label("choose")
-                    icon.name: "folder-open"
+                    icon.name: "folder-open-symbolic"
                     onClicked: folderDialog.open()
                 }
             }
@@ -442,7 +442,7 @@ Kirigami.Dialog {
             Controls.Button {
                 objectName: "restoreListButton"
                 text: i18n("List")
-                icon.name: dialog.listShown ? "arrow-up" : "arrow-down"
+                icon.name: dialog.listShown ? "arrow-up-symbolic" : "arrow-down-symbolic"
                 Accessible.name: dialog.listShown ? i18n("Hide the list of files") : i18n("Show the list of files")
                 checkable: true
                 checked: dialog.listShown

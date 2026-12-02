@@ -55,9 +55,9 @@ impl SnapshotGroup {
 
     fn icon_name(self) -> &'static str {
         match self {
-            Self::Unassigned => "dialog-question",
-            Self::Orphaned => "dialog-warning",
-            Self::Described => "dialog-information",
+            Self::Unassigned => "dialog-question-symbolic",
+            Self::Orphaned => "dialog-warning-symbolic",
+            Self::Described => "dialog-information-symbolic",
         }
     }
 

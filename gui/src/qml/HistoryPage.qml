@@ -25,8 +25,19 @@ Kirigami.ScrollablePage {
     // The field that Ctrl+F focuses (WindowShortcuts.qml).
     readonly property Item findField: historySearchField
 
+    // Some filter hides runs: a backup, «Issues» or a search text.
+    readonly property bool filterActive: selectedBackupId !== "" || issuesChip.checked || historySearchField.text.trim() !== ""
+
     function applyFilter() {
         runsModel.setFilter(selectedBackupId, issuesChip.checked, historySearchField.text);
+    }
+
+    function resetFilter() {
+        selectedBackupId = "";
+        backupFilterCombo.currentIndex = 0;
+        issuesChip.checked = false;
+        historySearchField.text = "";
+        applyFilter();
     }
 
     function buildBackupFilterOptions() {
@@ -64,6 +75,9 @@ Kirigami.ScrollablePage {
     }
 
     header: Controls.ToolBar {
+        objectName: "historyFilterBar"
+        leftPadding: Kirigami.Units.largeSpacing
+        rightPadding: Kirigami.Units.largeSpacing
         contentItem: RowLayout {
             spacing: Kirigami.Units.smallSpacing
 
@@ -133,8 +147,21 @@ Kirigami.ScrollablePage {
             // Nothing is known before the first state arrived.
             visible: runsListView.count === 0 && !appBackend.state_loading
             icon.name: "view-history"
-            text: i18n("No matching runs found")
-            explanation: i18n("Completed, failed, and active backup runs appear here.")
+            text: page.filterActive ? i18n("No matching runs") : Texts.label("no_runs_yet")
+            explanation: page.filterActive ? "" : i18n("Completed, failed, and active backup runs appear here.")
+            helpfulAction: page.filterActive ? resetFilterAction : null
+        }
+
+        Kirigami.Action {
+            id: resetFilterAction
+            objectName: "historyResetFilterAction"
+            icon.name: "edit-clear-all-symbolic"
+            text: i18n("Reset Filter")
+            // The button goes away with the placeholder, so the focus moves to the search field.
+            onTriggered: {
+                page.resetFilter();
+                historySearchField.forceActiveFocus(Qt.TabFocusReason);
+            }
         }
 
         section.property: "dayGroup"
@@ -215,7 +242,7 @@ Kirigami.ScrollablePage {
                 }
 
                 Kirigami.Icon {
-                    source: "go-next"
+                    source: "go-next-symbolic"
                     Layout.preferredWidth: Kirigami.Units.iconSizes.small
                     Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 }

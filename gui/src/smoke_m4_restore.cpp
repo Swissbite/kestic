@@ -888,7 +888,7 @@ int scenario_restore_banner(const Ctx& c) {
     QQuickItem* running_icon = nullptr;
     CHECK(7623, wait_until([&] { return (running_icon = message_icon(banner)) != nullptr; }, 400),
         "the banner shows an icon");
-    CHECK_EQ(7624, running_icon->property("source").toString(), QStringLiteral("document-revert"),
+    CHECK_EQ(7624, running_icon->property("source").toString(), QStringLiteral("document-revert-symbolic"),
         "(a) the running restore shows the restore icon");
     CHECK(7625, running_icon->property("valid").toBool(), "(a) the icon theme has the icon");
     // AC-M4-05-30 (d): the test advances the daemon's clock and the bytes restored.

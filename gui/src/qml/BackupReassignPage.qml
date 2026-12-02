@@ -51,7 +51,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             id: switchDestinationAction
             objectName: "switchDestinationAction"
-            icon.name: "document-swap"
+            icon.name: "document-swap-symbolic"
             text: i18n("Switch Destination…")
             enabled: page.canSwitch && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: confirmReassignDialog.open()
@@ -59,7 +59,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             id: closeReassignAction
             objectName: "closeReassignAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: rootWindow.popSubPage()
         }
@@ -78,7 +78,7 @@ Kirigami.ScrollablePage {
         customFooterActions: [
             DialogAction {
                 text: i18n("Switch Destination")
-                icon.name: "document-swap"
+                icon.name: "document-swap-symbolic"
                 enabled: !page.switching
                 onTriggered: {
                     page.switching = true;
@@ -109,7 +109,7 @@ Kirigami.ScrollablePage {
         Controls.ItemDelegate {
             Layout.fillWidth: true
             enabled: false
-            icon.name: "network-server"
+            icon.name: "network-server-symbolic"
             text: backupData ? backupData.destinationName : ""
         }
 
@@ -232,7 +232,7 @@ Kirigami.ScrollablePage {
 
         Controls.Button {
             text: Texts.label("add_new_destination_ellipsis")
-            icon.name: "list-add"
+            icon.name: "list-add-symbolic"
             enabled: appBackend.blocking_kind === ""
             Accessible.name: Texts.label("add_new_destination")
             onClicked: rootWindow.openAddDestinationWizard()
