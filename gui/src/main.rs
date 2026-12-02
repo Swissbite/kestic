@@ -327,22 +327,31 @@ fn run_daemon_subcommand(args: &[String]) -> ExitCode {
 }
 
 fn run_secret_subcommand(args: &[String]) -> ExitCode {
+    use kestic_core::cli::SecretGet;
+    match kestic_core::cli::parse_secret_get(args) {
+        SecretGet::Secret {
+            destination_id,
+            name,
+        } => print_secret(destination_id, name),
+        SecretGet::Help => {
+            let text = translated(command_line::secret_get_help);
+            match writeln!(std::io::stdout(), "{text}") {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(_) => ExitCode::FAILURE,
+            }
+        }
+        SecretGet::UnknownName(name) => secret_usage_error(Some(name)),
+        SecretGet::Usage => secret_usage_error(None),
+    }
+}
+
+/// Prints the secret `name` of `dest_id` without a line break: exit 0, or exit 1 with nothing
+/// on stdout when none is saved or the password store cannot be read.
+fn print_secret(dest_id: &str, name: &str) -> ExitCode {
     use kestic_core::secrets::SecretStore;
     use std::io::Write;
 
-    let Some("get") = args.first().map(String::as_str) else {
-        return ExitCode::FAILURE;
-    };
-    let Some(dest_id) = args.get(1).map(String::as_str).filter(|s| !s.is_empty()) else {
-        return ExitCode::FAILURE;
-    };
-    let kind = args
-        .get(2)
-        .map(String::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("repo");
-
-    match kestic_daemon::secrets::SecretServiceStore::default().get_secret(dest_id, kind) {
+    match kestic_daemon::secrets::SecretServiceStore::default().get_secret(dest_id, name) {
         Ok(Some(secret)) => {
             if let Ok(text) = secret.as_str()
                 && std::io::stdout().write_all(text.as_bytes()).is_ok()
@@ -357,19 +366,29 @@ fn run_secret_subcommand(args: &[String]) -> ExitCode {
     }
 }
 
-/// Says on `stderr`, in the user's language, which argument is unknown and how `kestic` is called,
-/// and ends with exit code 2, before any window or service starts.
-fn reject_unknown_argument(unknown: &kestic_core::cli::UnknownArgument) -> ExitCode {
+/// Says on `stderr` what is wrong with a call of `kestic secret get` and how it is called, and
+/// ends with exit code 2.
+fn secret_usage_error(unknown_name: Option<&str>) -> ExitCode {
+    let text = translated(|| command_line::secret_get_usage_text(unknown_name));
+    // A closed stderr changes nothing: the exit code still tells the caller.
+    writeln!(std::io::stderr(), "{text}").ok();
+    ExitCode::from(2)
+}
+
+/// `text()` in the user's language, for a call that ends before any window or service starts.
+fn translated(text: impl FnOnce() -> String) -> String {
     configure_dev_locale_search_path();
     let _qt_core_app = cxx_qt_lib::QCoreApplication::new();
     KLocalizedString::set_application_domain(&QByteArray::from("kestic"));
+    text()
+}
+
+/// Says on `stderr`, in the user's language, which argument is unknown and how `kestic` is called,
+/// and ends with exit code 2, before any window or service starts.
+fn reject_unknown_argument(unknown: &kestic_core::cli::UnknownArgument) -> ExitCode {
+    let text = translated(|| command_line::unknown_argument_text(unknown));
     // A closed stderr changes nothing: the exit code still tells the caller.
-    writeln!(
-        std::io::stderr(),
-        "{}",
-        command_line::unknown_argument_text(unknown)
-    )
-    .ok();
+    writeln!(std::io::stderr(), "{text}").ok();
     ExitCode::from(2)
 }
 

@@ -140,6 +140,60 @@ fn has_prefix(arg: &str, prefixes: &[&str]) -> bool {
     })
 }
 
+/// What `kestic secret get` is asked for; `args` start with `get`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecretGet<'a> {
+    /// `--help` or `-h`: the usage on stdout.
+    Help,
+    /// The secret `name` of the destination `destination_id`; `repo` when no name is given.
+    Secret {
+        destination_id: &'a str,
+        name: &'a str,
+    },
+    /// A name that no secret of Kestic has.
+    UnknownName(&'a str),
+    /// No destination ID, an empty one, or more arguments than an ID and a name.
+    Usage,
+}
+
+/// Sorts the arguments of `kestic secret get`.
+pub fn parse_secret_get(args: &[String]) -> SecretGet<'_> {
+    let rest: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
+    match rest.as_slice() {
+        ["--help" | "-h"] => SecretGet::Help,
+        [id, ..] if id.is_empty() || id.starts_with('-') => SecretGet::Usage,
+        [id] => SecretGet::Secret {
+            destination_id: id,
+            name: crate::restic::SECRET_KIND_REPO,
+        },
+        [_, name] if !is_secret_name(name) => SecretGet::UnknownName(name),
+        [id, name] => SecretGet::Secret {
+            destination_id: id,
+            name,
+        },
+        _ => SecretGet::Usage,
+    }
+}
+
+/// Whether `name` is the name of a secret Kestic keeps for a destination: `repo` (the repository
+/// password), `rest`, `s3_access_key`, `s3_secret_key`, or `env_<VARIABLE>` for a secret
+/// variable of a destination of another kind.
+pub fn is_secret_name(name: &str) -> bool {
+    use crate::backend_credentials::{
+        SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
+    };
+    [
+        crate::restic::SECRET_KIND_REPO,
+        SECRET_KIND_REST,
+        SECRET_KIND_S3_ACCESS_KEY,
+        SECRET_KIND_S3_SECRET_KEY,
+    ]
+    .contains(&name)
+        || name
+            .strip_prefix("env_")
+            .is_some_and(|variable| crate::generic::validate_variable_name(variable).is_ok())
+}
+
 /// Checks that every argument is an option of `spec`. The argument after a valued option is its
 /// value unless it starts with `-`: then it is checked as an option of its own, so a mistyped
 /// option in that place is still reported.

@@ -168,7 +168,7 @@ Aufbau Detail, Titel «NAS», Aktionen `[Verbindung prüfen]` `⋮`:
 - **Weitere:** «Backups von diesem Ziel übernehmen ›» (§8.3).
 
 Regeln:
-- `⋮`: «Verbindung bearbeiten…» (§8.9), «Gespeichertes Passwort aktualisieren…» (§8.4), «Sperre aufheben…» (nur bei veralteter Sperre, §8.5), «Befehl anzeigen» (FR-34), «Ziel entfernen…» (§12.3; deaktiviert mit Tooltip, solange Backups darauf zeigen, §8.8).
+- `⋮`: «Verbindung bearbeiten…» (§8.9), «Gespeichertes Passwort aktualisieren…» (§8.4), «Sperre aufheben…» (nur bei veralteter Sperre, §8.5), «Befehl anzeigen» (FR-34), «Shell-Umgebung kopieren» (`export`-Zeilen für restic in der eigenen Shell, Bestätigung als Toast «Shell-Umgebung in die Zwischenablage kopiert», FR-34, M6-S60), «Ziel entfernen…» (§12.3; deaktiviert mit Tooltip, solange Backups darauf zeigen, §8.8).
 - «Wartung jetzt ausführen…» → `PromptDialog` mit Vorschau (wie §8.1), da `forget`/`prune` Daten endgültig entfernen.
 - Im Expertenmodus zeigt «Wartung» die restic-Begriffe in Klammern (`prune`, `check`) und Expertenoptionen (FR-47, P2).
 

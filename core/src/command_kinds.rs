@@ -5,7 +5,8 @@
 //! call as Kestic starts it, built from the same argument functions and the same
 //! [`ResticCommandSpec`] as the run, with a placeholder where the call needs a value that only
 //! the moment of the run knows (a snapshot ID, a folder). Secrets never appear: the repository
-//! password comes through `kestic secret get`, backend credentials by variable name.
+//! password comes through `kestic secret get`, backend credentials as well, read when the shell
+//! runs the line.
 
 use crate::backup::{
     BackupRunError, build_backup_command_spec, build_backup_dry_run_command_spec,
@@ -272,9 +273,15 @@ pub const VALUE_PLACEHOLDER: &str = "<value>";
 /// Shown instead of the password of an address with a login.
 pub const PASSWORD_PLACEHOLDER: &str = "<password>";
 
-/// Environment variables that Kestic itself sets from a plain setting and whose value is no
-/// credential.
-const PLAIN_SETTINGS: [&str; 2] = ["RESTIC_REST_USERNAME", "AWS_DEFAULT_REGION"];
+/// Whether the value of a backend variable counts as a secret and stays out of a shown text.
+///
+/// Credentials Kestic keeps in the password store never reach the text as a value; they are read
+/// through `kestic secret get` when the shell runs it. A value from the configuration counts as a
+/// secret when the name of its variable holds `KEY`, `SECRET`, `TOKEN`, `PASS`, `SAS` or
+/// `CREDENTIAL`, like a variable an older configuration saved with «Geheim» switched off.
+pub fn counts_as_secret(name: &str) -> bool {
+    crate::generic::secret_by_default(name)
+}
 
 /// `text` with the password of every `scheme://user:password@host` replaced.
 ///
@@ -311,15 +318,32 @@ pub fn redact_url_passwords(text: &str) -> String {
 }
 
 /// `spec` as it is shown: no password inside the repository address, and the value of a backend
-/// variable only where it is a plain setting of Kestic.
+/// variable from the configuration only where it does not count as a secret.
 fn for_display(mut spec: ResticCommandSpec) -> ResticCommandSpec {
     spec.repository_uri = redact_url_passwords(&spec.repository_uri);
     for (name, value) in &mut spec.backend_env {
-        if !PLAIN_SETTINGS.contains(&name.as_str()) {
+        if counts_as_secret(name) {
             *value = VALUE_PLACEHOLDER.to_string();
         }
     }
     spec
+}
+
+/// The text «Shell-Umgebung kopieren» puts on the clipboard for `destination`: one `export` line
+/// per variable restic needs to reach it (repository, password command, backend variables), in
+/// the same form as the shown command.
+pub fn shell_environment(destination: &Destination) -> String {
+    let spec = for_display(ResticCommandSpec::for_destination(
+        "restic",
+        "kestic",
+        destination,
+        Vec::new(),
+    ));
+    let repository = format!("RESTIC_REPOSITORY={}", quote_shell(&spec.repository_uri));
+    std::iter::once(repository)
+        .chain(spec.shell_assignments())
+        .map(|assignment| format!("export {assignment}\n"))
+        .collect()
 }
 
 /// The text «Befehl anzeigen» shows for `kind`: one line to paste into a shell.

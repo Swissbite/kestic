@@ -22,7 +22,9 @@ use crate::status_texts::{
     localized_start_all_summary, localized_unmet_conditions,
 };
 use cxx_qt_lib::QString;
-use kestic_core::command_kinds::{CommandContext, CommandKind, redact_url_passwords, show_command};
+use kestic_core::command_kinds::{
+    CommandContext, CommandKind, redact_url_passwords, shell_environment, show_command,
+};
 use kestic_core::config::AppConfig;
 use kestic_core::model::{Backup, BackupId, DestinationId, ExcludeRules, RetentionPolicy};
 use kestic_core::provider::resolved_from_report;
@@ -471,6 +473,16 @@ impl qobject::KesticApp {
         let backup = (!backup_id.is_empty()).then_some(backup_id);
         let destination = (!destination_id.is_empty()).then_some(destination_id);
         QString::from(&command_texts(&[kind], backup, destination, None))
+    }
+
+    /// The `export` lines for the destination `destination_id`; empty when it is unknown.
+    pub fn get_shell_environment(&self, destination_id: &QString) -> QString {
+        let guard = shared_state().lock_unpoisoned();
+        let text = guard.state.as_ref().and_then(|state| {
+            let id = DestinationId::parse(destination_id.to_string()).ok()?;
+            state.config.destination(&id).map(shell_environment)
+        });
+        QString::from(&text.unwrap_or_default())
     }
 
     /// The forget plan and the removal for the retention policy `retention_json`, which may

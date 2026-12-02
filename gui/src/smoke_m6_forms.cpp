@@ -506,6 +506,43 @@ int copy_snapshot_id_checks(QQuickWindow* w, const QString& lang, const QString&
     return 0;
 }
 
+// AC-M6-60-2 (a): «Copy Shell Environment» in the menu of a destination puts one `export` line
+// per variable on the clipboard: the repository first, then the password command.
+int shell_environment_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000);
+    const QString did = destination_id_at(w, 0);
+    CHECK(60600, !did.isEmpty(), "needs one destination");
+    QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, did));
+    CHECK(60601, wait_until([&] { return lookup(w, "destinationDetailPage") != nullptr; }, 5000), "no destination detail");
+    settle(w);
+    QObject* action = nullptr;
+    CHECK(60602, wait_until([&] {
+        finish_incubation(w);
+        return (action = lookup<QObject>(w, "destCopyShellEnvironmentAction")) != nullptr;
+    }, 2000), "the menu has no «Copy Shell Environment»");
+    CHECK(60603, action->property("enabled").toBool(), "«Copy Shell Environment» is disabled");
+    const QString label = lang == QLatin1String("de") ? QStringLiteral("Shell-Umgebung kopieren")
+                                                      : QStringLiteral("Copy Shell Environment");
+    CHECK_EQ(60604, action->property("text").toString(), label, "the entry has a wrong text");
+    QGuiApplication::clipboard()->clear();
+    QMetaObject::invokeMethod(action, "trigger");
+    QString copied;
+    CHECK(60605, wait_until([&] {
+        copied = QGuiApplication::clipboard()->text();
+        return !copied.isEmpty();
+    }, 2000), "nothing on the clipboard");
+    const QStringList lines = copied.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    CHECK(60606, lines.size() >= 2 && lines.first().startsWith(QStringLiteral("export RESTIC_REPOSITORY=")),
+          qPrintable(QStringLiteral("(a) the repository first: %1").arg(copied)));
+    CHECK_EQ(60607, lines.at(1), QStringLiteral("export RESTIC_PASSWORD_COMMAND='kestic secret get %1'").arg(did),
+             "(a) the password command");
+    for (const QString& line : lines) {
+        CHECK(60608, line.startsWith(QStringLiteral("export ")),
+              qPrintable(QStringLiteral("(a) not an export line: %1").arg(line)));
+    }
+    return shot(w, out_path, 60609);
+}
+
 // AC-M6-51-1 (a), (b): the detail page of a destination names the repository ID, and the format
 // version only when the test passes one (a reachable destination).
 int destination_repository_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
@@ -735,6 +772,7 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
         { "m6-forms-copy-snapshot-id", copy_snapshot_id_checks },
         { "m6-forms-destination-repository", destination_repository_checks },
         { "m6-forms-password-rule", password_rule_checks },
+        { "m6-forms-shell-environment", shell_environment_checks },
     };
     int rc = present_scene_checks(window, scene, lang, out_path);
     if (rc < 0) {

@@ -1,0 +1,229 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! M6-S60: which backend variables count as secrets, and how the shown command and the shell
+//! environment of a destination write them (`AC-M6-60-3`, `AC-M6-60-2` (a)).
+
+use kestic_core::command_kinds::{
+    CommandContext, CommandKind, counts_as_secret, shell_environment, show_command,
+};
+use kestic_core::generic::EnvVar;
+use kestic_core::model::{Destination, DestinationKind};
+use kestic_core::provider::ResolvedRestic;
+use std::path::Path;
+
+const LEGACY_VALUE: &str = "legacy-k3y-Pq72";
+const URL_PASSWORD: &str = "url-pw-Hs41";
+
+fn rest() -> Destination {
+    Destination::new(
+        "Rest",
+        DestinationKind::Rest {
+            url: "https://rest.example.org:8000/repo".into(),
+            username: Some("alice".into()),
+        },
+    )
+    .expect("rest")
+}
+
+fn s3() -> Destination {
+    Destination::new(
+        "S3",
+        DestinationKind::S3 {
+            endpoint: "https://s3.example.org".into(),
+            bucket: "bucket".into(),
+            path: None,
+            region: Some("eu-central-1".into()),
+        },
+    )
+    .expect("s3")
+}
+
+/// An Azure destination with a plain account name and a secret key, and a variable that an older
+/// config saved with «Geheim» switched off although its name marks a secret.
+fn generic() -> Destination {
+    let mut dest = Destination::new(
+        "Azure",
+        DestinationKind::Generic {
+            url: "azure:container:/repo".into(),
+            env: vec![],
+        },
+    )
+    .expect("generic");
+    dest.kind = DestinationKind::Generic {
+        url: "azure:container:/repo".into(),
+        env: vec![
+            EnvVar {
+                name: "AZURE_ACCOUNT_NAME".into(),
+                secret: false,
+                value: Some("myaccount".into()),
+            },
+            EnvVar {
+                name: "AZURE_ACCOUNT_KEY".into(),
+                secret: true,
+                value: None,
+            },
+            EnvVar {
+                name: "AZURE_ACCOUNT_SAS".into(),
+                secret: false,
+                value: Some(LEGACY_VALUE.into()),
+            },
+        ],
+    };
+    dest
+}
+
+/// A REST destination from an older config with the password in its address.
+fn rest_with_login() -> Destination {
+    let mut dest = rest();
+    dest.kind = DestinationKind::Rest {
+        url: format!("https://alice:{URL_PASSWORD}@rest.example.org:8000/repo"),
+        username: None,
+    };
+    dest
+}
+
+/// AC-M6-60-3 (b), (c): a value from the config counts as a secret only when the name of its
+/// variable holds `KEY`, `SECRET`, `TOKEN`, `PASS`, `SAS` or `CREDENTIAL`.
+#[test]
+fn ac_m6_60_3_which_variables_count_as_secrets() {
+    for name in [
+        "RESTIC_REST_USERNAME",
+        "AWS_DEFAULT_REGION",
+        "AZURE_ACCOUNT_NAME",
+        "B2_ACCOUNT_ID",
+        "GOOGLE_PROJECT_ID",
+        "OS_AUTH_URL",
+        "OS_USERNAME",
+    ] {
+        assert!(!counts_as_secret(name), "(b) {name} is shown in clear text");
+    }
+    for name in [
+        "B2_ACCOUNT_KEY",
+        "AWS_SECRET_ACCESS_KEY",
+        "GOOGLE_ACCESS_TOKEN",
+        "OS_PASSWORD",
+        "AZURE_ACCOUNT_SAS",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "rclone_pass",
+    ] {
+        assert!(counts_as_secret(name), "(c) {name} counts as a secret");
+    }
+}
+
+/// AC-M6-60-3 (a), (b), (c) and AC-M6-60-2 (a): the shell environment of each kind writes one
+/// `export` line per variable; credentials come from `kestic secret get <id> <name>`, plain
+/// values stay readable, and a legacy value or a password in the address is replaced.
+#[test]
+fn ac_m6_60_3_shell_environment_per_kind() {
+    let dest = rest();
+    let id = dest.id.as_str().to_owned();
+    assert_eq!(
+        shell_environment(&dest),
+        format!(
+            "export RESTIC_REPOSITORY=rest:https://rest.example.org:8000/repo\n\
+             export RESTIC_PASSWORD_COMMAND='kestic secret get {id}'\n\
+             export RESTIC_REST_USERNAME=alice\n\
+             export RESTIC_REST_PASSWORD=\"$(kestic secret get {id} rest)\"\n"
+        ),
+        "(a), (b) REST"
+    );
+
+    let dest = s3();
+    let id = dest.id.as_str().to_owned();
+    assert_eq!(
+        shell_environment(&dest),
+        format!(
+            "export RESTIC_REPOSITORY=s3:https://s3.example.org/bucket\n\
+             export RESTIC_PASSWORD_COMMAND='kestic secret get {id}'\n\
+             export AWS_DEFAULT_REGION=eu-central-1\n\
+             export AWS_ACCESS_KEY_ID=\"$(kestic secret get {id} s3_access_key)\"\n\
+             export AWS_SECRET_ACCESS_KEY=\"$(kestic secret get {id} s3_secret_key)\"\n"
+        ),
+        "(a), (b) S3"
+    );
+
+    let dest = generic();
+    let id = dest.id.as_str().to_owned();
+    let text = shell_environment(&dest);
+    assert!(
+        text.contains(&format!(
+            "export AZURE_ACCOUNT_KEY=\"$(kestic secret get {id} env_AZURE_ACCOUNT_KEY)\"\n"
+        )),
+        "(a) a secret variable from the password store: {text}"
+    );
+    assert!(
+        text.contains("export AZURE_ACCOUNT_NAME=myaccount\n"),
+        "(b) a plain value in clear text: {text}"
+    );
+    assert!(
+        text.contains("export AZURE_ACCOUNT_SAS='<value>'\n"),
+        "(c) a legacy value whose name marks a secret is replaced: {text}"
+    );
+    assert!(!text.contains(LEGACY_VALUE), "(c) no legacy value: {text}");
+
+    let dest = rest_with_login();
+    let text = shell_environment(&dest);
+    assert!(
+        text.contains("rest:https://alice:<password>@rest.example.org:8000/repo"),
+        "(c) the password in the address is replaced: {text}"
+    );
+    assert!(!text.contains(URL_PASSWORD), "(c) no password: {text}");
+}
+
+/// AC-M6-60-2 (a): the shell environment writes each variable in the same form as the shown
+/// command.
+#[test]
+fn ac_m6_60_2_a_same_form_as_the_command() {
+    let resolved = ResolvedRestic {
+        binary: "/usr/bin/restic".into(),
+        version: semver::Version::new(0, 18, 0),
+    };
+    for dest in [rest(), s3(), generic()] {
+        let ctx = CommandContext {
+            destination: &dest,
+            backup: None,
+            resolved: &resolved,
+            kestic_binary: Path::new("/usr/bin/kestic"),
+            state_dir: Path::new("/tmp/state"),
+        };
+        let command = show_command(CommandKind::Snapshots, &ctx).expect("command");
+        let environment = shell_environment(&dest);
+        let lines: Vec<&str> = environment.lines().collect();
+        assert!(
+            lines.iter().all(|line| line.starts_with("export ")),
+            "(a) {}: only export lines: {environment}",
+            dest.name
+        );
+        for line in lines.iter().skip(1) {
+            let assignment = line.trim_start_matches("export ");
+            assert!(
+                command.contains(&format!("{assignment} ")),
+                "(a) {}: {assignment} also in the command: {command}",
+                dest.name
+            );
+        }
+        let names_in_command = command.split(' ').filter_map(|word| {
+            let (name, _) = word.split_once('=')?;
+            let is_name = !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
+            is_name.then_some(name)
+        });
+        for name in names_in_command {
+            assert!(
+                lines
+                    .iter()
+                    .any(|line| line.starts_with(&format!("export {name}="))),
+                "(a) {}: {name} from the command also in the environment: {environment}",
+                dest.name
+            );
+        }
+        assert!(
+            lines[0].starts_with("export RESTIC_REPOSITORY="),
+            "(a) {}: the repository first: {environment}",
+            dest.name
+        );
+    }
+}

@@ -75,6 +75,7 @@ FR-05, FR-18, FR-19, FR-24, FR-33, FR-34, FR-35, FR-37, FR-38, FR-39, FR-49, FR-
 | M6-S49 | «Befehl anzeigen» für jede Aktion, die restic aufruft (#107, B16, FR-34) |
 | M6-S50 | Ergebnisse nennen Snapshots: Lauf-Detail, Kopf der Durchsuchen-Seite, «Snapshot-ID kopieren», Tag verwaister Gruppen (#107, B17) |
 | M6-S51 | Repository-ID und Format-Version im Ziel-Detail (#107, B18; die Schlüsselliste kommt mit S10) |
+| M6-S60 | Shell-Umgebung: kopierte Befehle laufen wie kopiert, «Shell-Umgebung kopieren» am Ziel, `kestic secret get --help` (#380, FR-34, NFR-02) |
 
 ## Akzeptanzkriterien
 
@@ -474,10 +475,10 @@ Halt vor der Umsetzung (Abschnitt «Halt vor `restic unlock` (M6-S48)» oben); v
 - **AC-M6-48-4** (FR-19, #107, B14) – *Gegeben* die Texte, *wenn* sie durchsucht werden, *dann* (a) heisst die Aktion überall «Sperre aufheben…» · Test: Unit (Suchtest über `msgid`/`msgstr`)
 
 ### M6-S49 «Befehl anzeigen» für jede Aktion (#107, B16)
-Keine Spec-Änderung: FR-34, K2 und [ui/hauptbereiche.md](../ui/hauptbereiche.md) §7.7 verlangen es schon.
+FR-34, K2 und [ui/hauptbereiche.md](../ui/hauptbereiche.md) §7.7 verlangen es schon; AC-M6-49-3 (b) hat M6-S60 (#380) angepasst.
 - **AC-M6-49-1** (FR-34, #107, B16) – *Gegeben* jede Aktion, die restic aufruft, darunter `forget` nach dem Backup und in der Vorschau der Aufbewahrung, `prune` und `check` und die Vorschau der Wartung, `restore` und seine Vorschau, das ⋮-Menü eines Ziels und die Zusammenfassungen der Assistenten, *wenn* der Benutzer «Befehl anzeigen» wählt, *dann* (a) gibt es die Aktion dort, und (b) zeigt sie den Aufruf, wie Kestic ihn startet · Test: GUI-Smoke + D-Bus
 - **AC-M6-49-2** (FR-34, #107, B16) – *Gegeben* die Arten von restic-Aufrufen in `core`, *wenn* sie mit den Stellen verglichen werden, die «Befehl anzeigen» anbieten, *dann* (a) hat jede Art mindestens eine Stelle · Test: Unit
-- **AC-M6-49-3** (FR-34, NFR-02, #107, B16) – *Gegeben* ein angezeigter Befehl, *wenn* er nach Secrets durchsucht wird, *dann* (a) enthält er kein Passwort und keine Zugangsdaten, und (b) stehen Umgebungsvariablen nur mit Namen · Test: Integration
+- **AC-M6-49-3** (FR-34, NFR-02, #107, B16) – *Gegeben* ein angezeigter Befehl, *wenn* er nach Secrets durchsucht wird, *dann* (a) enthält er kein Passwort und keine Zugangsdaten, und (b) steht jede Backend-Variable entweder als `NAME="$(kestic secret get <ziel-id> <name>)"` mit einem Wert, der nicht als Secret zählt, oder als Platzhalter einer älteren Config (AC-M6-60-3) · Test: Integration
 
 ### M6-S50 Ergebnisse nennen Snapshots (#107, B17)
 Spec: [ui/hauptbereiche.md](../ui/hauptbereiche.md) §7.8, [ui/nebenseiten.md](../ui/nebenseiten.md) §8.12 und §8.14.
@@ -489,6 +490,13 @@ Spec: [ui/hauptbereiche.md](../ui/hauptbereiche.md) §7.8, [ui/nebenseiten.md](.
 ### M6-S51 Repository-Identität im Ziel-Detail (#107, B18)
 Die Schlüsselliste kommt mit S10 (AC-M6-10-5). Spec: [ui/hauptbereiche.md](../ui/hauptbereiche.md) §7.7 erhält unter der Statuszeile eine Zeile «Repository».
 - **AC-M6-51-1** (FR-01, FR-56, #107, B18) – *Gegeben* ein Ziel mit gespeicherter Repository-ID, *wenn* das Ziel-Detail gezeigt wird, *dann* (a) steht in der Zeile «Repository» unter der Statuszeile die Repository-ID, auch wenn das Ziel nicht erreichbar ist, und (b) steht dort bei erreichbarem Ziel die Format-Version des Repositorys (aus `restic cat config`) · Test: Integration + GUI-Smoke
+
+### M6-S60 Shell-Umgebung (#380)
+Ein Kenner von restic arbeitet in der eigenen Shell mit einem Ziel von Kestic, ohne Werte zu suchen. Spec: FR-34, NFR-02, [ui/hauptbereiche.md](../ui/hauptbereiche.md) §7.7. Ein Ziel, das sein Passwort über `RESTIC_PASSWORD` übergeben muss (#232), zeigt in Befehl und Shell-Umgebung `RESTIC_PASSWORD="$(kestic secret get <ziel-id>)"` statt `RESTIC_PASSWORD_COMMAND`; das kommt mit #232.
+- **AC-M6-60-1** (FR-34, NFR-02) – *Gegeben* ein REST-Ziel mit Anmeldung und ein S3-Ziel, beide mit gespeicherten Zugangsdaten, *wenn* der angezeigte Befehl von `init` und von `snapshots` unverändert in `bash` läuft, *dann* (a) legt `init` das Repository an, (b) listet `snapshots` die Snapshots, und (c) enthält keiner der beiden Befehle ein Passwort oder Zugangsdaten · Test: Integration (restic 0.18.0 und aktuell)
+- **AC-M6-60-2** (FR-34, NFR-02) – *Gegeben* ein Ziel, *wenn* im ⋮-Menü des Ziel-Details «Shell-Umgebung kopieren» gewählt wird, *dann* (a) steht in der Zwischenablage je eine Zeile `export` für `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_COMMAND` und jede Backend-Variable, in derselben Form wie im angezeigten Befehl, (b) listet `restic snapshots` in einer Shell mit diesen Zeilen die Snapshots eines REST- und eines S3-Ziels, und (c) enthält der Text kein Passwort und keine Zugangsdaten · Test: Integration (restic 0.18.0 und aktuell) + GUI-Smoke
+- **AC-M6-60-3** (NFR-02) – *Gegeben* die Backend-Variablen eines Ziels, *wenn* Befehl oder Shell-Umgebung sie zeigen, *dann* (a) steht jede Variable mit Wert im Passwortspeicher als `NAME="$(kestic secret get <ziel-id> <name>)"`, (b) steht ein Wert aus der Config im Klartext (Region, Benutzername, Variablen ohne «Geheim»), und (c) steht ein Wert aus der Config als `<value>`, wenn der Name der Variable `KEY`, `SECRET`, `TOKEN`, `PASS`, `SAS` oder `CREDENTIAL` enthält (ältere Config mit ausgeschaltetem «Geheim»); ein Passwort in der Repository-Adresse einer älteren Config steht als `<password>` · Test: Unit
+- **AC-M6-60-4** (NFR-02) – *Gegeben* `kestic secret get`, *wenn* es (a) mit `--help` läuft, *dann* stehen Aufruf, Namen und Exit-Codes auf stdout, Exit 0; *wenn* (b) ein unbekannter `<name>` folgt, *dann* bleibt stdout leer, stderr nennt den Namen und den Aufruf, Exit 2; *wenn* (c) unter einem bekannten `<name>` nichts gespeichert ist, *dann* bleibt stdout leer, Exit 1 · Test: Integration + Unit
 
 ## Exit-Kriterien (= MVP fertig)
 

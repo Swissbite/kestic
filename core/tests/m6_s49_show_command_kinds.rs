@@ -196,8 +196,8 @@ fn destinations() -> Vec<Fixture> {
     ]
 }
 
-/// AC-M6-49-3: no kind of call shows a password or a credential; the variables of a backend
-/// appear by name, and the repository password comes from `kestic secret get <id>`.
+/// AC-M6-49-3: no kind of call shows a password or a credential (a); the repository password and
+/// every credential of a backend come from `kestic secret get <id>` (b).
 #[test]
 fn ac_m6_49_3_no_kind_shows_a_secret() {
     let (_label, restic_bin) = common::restic_test_binaries()
@@ -268,11 +268,11 @@ fn ac_m6_49_3_no_kind_shows_a_secret() {
             for name in &names {
                 assert!(
                     text.contains(name),
-                    "(c) the variable {name} appears by name: {what}"
+                    "(b) the variable {name} appears by name: {what}"
                 );
                 assert!(
-                    text.contains(&format!("{name}=\"$(")),
-                    "(d) the variable {name} gets its value from the helper: {what}"
+                    text.contains(&format!("{name}=\"$(kestic secret get {} ", dest.id)),
+                    "(b) the variable {name} gets its value from the helper: {what}"
                 );
             }
         }

@@ -86,6 +86,20 @@ Kirigami.ScrollablePage {
             )
         },
         Kirigami.Action {
+            objectName: "destCopyShellEnvironmentAction"
+            icon.name: "edit-copy-symbolic"
+            text: i18n("Copy Shell Environment")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: currentData !== null
+            onTriggered: {
+                const environment = appBackend.getShellEnvironment(destinationId);
+                if (environment.length > 0) {
+                    appBackend.copyToClipboard(environment);
+                    rootWindow.showToast(i18n("Shell environment copied to clipboard"));
+                }
+            }
+        },
+        Kirigami.Action {
             objectName: "destRemoveAction"
             icon.name: "list-remove-symbolic"
             text: i18n("Remove Destination…")

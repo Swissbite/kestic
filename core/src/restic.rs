@@ -714,23 +714,7 @@ impl ResticCommandSpec {
     ///
     /// Never includes plaintext secrets.
     pub fn to_transparent_shell_command(&self) -> String {
-        let mut parts: Vec<String> = Vec::new();
-        let pw_cmd = self
-            .password_command_override
-            .clone()
-            .unwrap_or_else(|| format!("kestic secret get {}", self.destination_id));
-        parts.push(format!("RESTIC_PASSWORD_COMMAND={}", quote_shell(&pw_cmd)));
-
-        for (name, value) in &self.backend_env {
-            parts.push(format!("{name}={}", quote_shell(value)));
-        }
-        for slot in &self.backend_secret_slots {
-            parts.push(format!(
-                "{}=\"$(kestic secret get {} {})\"",
-                slot.env_name, self.destination_id, slot.kind
-            ));
-        }
-
+        let mut parts = self.shell_assignments();
         if self.low_priority {
             parts.push("ionice".to_string());
             parts.push("-c".to_string());
@@ -745,6 +729,27 @@ impl ResticCommandSpec {
             parts.push(quote_shell(&arg));
         }
         parts.join(" ")
+    }
+
+    /// The variables restic needs besides its arguments, as shell assignments `NAME=value`: the
+    /// password command, the plain backend settings, and every backend credential read through
+    /// `kestic secret get <id> <name>` when the shell runs the line.
+    pub fn shell_assignments(&self) -> Vec<String> {
+        let pw_cmd = self
+            .password_command_override
+            .clone()
+            .unwrap_or_else(|| format!("kestic secret get {}", self.destination_id));
+        let mut parts = vec![format!("RESTIC_PASSWORD_COMMAND={}", quote_shell(&pw_cmd))];
+        for (name, value) in &self.backend_env {
+            parts.push(format!("{name}={}", quote_shell(value)));
+        }
+        for slot in &self.backend_secret_slots {
+            parts.push(format!(
+                "{}=\"$(kestic secret get {} {})\"",
+                slot.env_name, self.destination_id, slot.kind
+            ));
+        }
+        parts
     }
 
     /// Returns the argument vector passed directly to `restic`.
