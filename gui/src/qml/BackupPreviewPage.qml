@@ -224,7 +224,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             id: showDryRunCommandAction
             objectName: "showDryRunCommandAction"
-            icon.name: "utilities-terminal"
+            icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             visible: page.mode === "dry_run" && page.dryRunResult !== null && (page.dryRunResult.transparent_command || "") !== ""
             onTriggered: rootWindow.openShowCommandDialog(
@@ -234,7 +234,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "showRetentionCommandAction"
-            icon.name: "utilities-terminal"
+            icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             visible: page.mode === "retention"
             onTriggered: rootWindow.openShowCommandDialog(
@@ -245,7 +245,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             id: closePreviewAction
             objectName: "closePreviewAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: rootWindow.popSubPage()
         }
@@ -540,7 +540,7 @@ Kirigami.ScrollablePage {
                         spacing: Kirigami.Units.smallSpacing
 
                         Kirigami.Icon {
-                            source: modelData.action === "remove" ? "edit-delete" : "emblem-ok-symbolic"
+                            source: modelData.action === "remove" ? "edit-delete-symbolic" : "emblem-ok-symbolic"
                             color: modelData.action === "remove" ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.positiveTextColor
                             Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                             Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium

@@ -148,14 +148,14 @@ Kirigami.ScrollablePage {
     actions: [
         Kirigami.Action {
             objectName: "restoreCompareAction"
-            icon.name: "vcs-diff"
+            icon.name: "vcs-diff-symbolic"
             text: i18n("Compare…")
             enabled: !page.compareMode && restoreSnapshotsListView.count >= 2
             onTriggered: page.startCompare()
         },
         Kirigami.Action {
             objectName: "restoreSnapshotsRefreshAction"
-            icon.name: "view-refresh"
+            icon.name: "view-refresh-symbolic"
             text: Texts.label("refresh")
             enabled: !page.loading
             onTriggered: {
@@ -219,7 +219,7 @@ Kirigami.ScrollablePage {
                 }
                 Controls.Button {
                     objectName: "showDifferencesButton"
-                    icon.name: "vcs-diff"
+                    icon.name: "vcs-diff-symbolic"
                     text: i18n("Show Differences")
                     enabled: page.compareIds.length === 2
                     onClicked: page.showDifferences()
@@ -440,7 +440,7 @@ Kirigami.ScrollablePage {
                             Layout.fillWidth: true
                             RowIcon {
                                 objectName: "restoreSnapshotHintIcon"
-                                source: "dialog-information"
+                                source: "dialog-information-symbolic"
                                 onSelection: snapRow.highlighted
                             }
                             Controls.Label {
@@ -474,13 +474,13 @@ Kirigami.ScrollablePage {
 
         Controls.MenuItem {
             objectName: "browseSnapshotMenuItem"
-            icon.name: "document-open-folder"
+            icon.name: "document-open-folder-symbolic"
             text: i18n("Browse")
             onTriggered: page.browseRequested(snapshotMenu.destinationId, snapshotMenu.snapshotId)
         }
         Controls.MenuItem {
             objectName: "compareWithPreviousMenuItem"
-            icon.name: "kdiff3"
+            icon.name: "kdiff3-symbolic"
             text: i18n("Compare with Previous")
             enabled: snapshotMenu.previousSnapshotId !== ""
             onTriggered: page.compareRequested(snapshotMenu.destinationId,
@@ -488,13 +488,13 @@ Kirigami.ScrollablePage {
         }
         Controls.MenuItem {
             objectName: "restoreSnapshotMenuItem"
-            icon.name: "document-revert"
+            icon.name: "document-revert-symbolic"
             text: Texts.label("restore_ellipsis")
             onTriggered: page.restoreRequested(snapshotMenu.destinationId, snapshotMenu.snapshotId)
         }
         Controls.MenuItem {
             objectName: "copySnapshotIdMenuItem"
-            icon.name: "edit-copy"
+            icon.name: "edit-copy-symbolic"
             text: i18n("Copy Snapshot ID")
             onTriggered: {
                 page.appBackend.copyToClipboard(snapshotMenu.snapshotId);

@@ -48,21 +48,22 @@ ColumnLayout {
     Kirigami.FormLayout {
         Layout.fillWidth: true
 
-        Controls.TextField {
+        Kirigami.PasswordField {
             objectName: form.namePrefix + "PasswordField"
             Kirigami.FormData.label: i18n("Backup password*:")
-            echoMode: TextInput.Password
+            // The label says what to enter; Kirigami's own placeholder is not translated here.
+            placeholderText: ""
             text: form.draft.repoPassword
             onTextChanged: form.draft.repoPassword = text
             Accessible.name: i18n("Backup password")
         }
 
-        Controls.TextField {
+        Kirigami.PasswordField {
             id: confirmField
             objectName: form.namePrefix + "PasswordConfirmField"
             visible: form.draft.setupMode === "init"
             Kirigami.FormData.label: i18n("Repeat password*:")
-            echoMode: TextInput.Password
+            placeholderText: ""
             text: form.draft.repoPasswordConfirm
             onTextChanged: form.draft.repoPasswordConfirm = text
             Accessible.name: i18n("Repeat backup password")

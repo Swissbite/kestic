@@ -542,6 +542,9 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
         { "m6-forms-destination-repository", destination_repository_checks },
     };
     int rc = present_scene_checks(window, scene, lang, out_path);
+    if (rc < 0) {
+        rc = states_scene_checks(window, scene, lang, out_path);
+    }
     if (auto* fn = find_scenario(kScenarios, scene)) {
         rc = fn(window, lang, out_path);
     }

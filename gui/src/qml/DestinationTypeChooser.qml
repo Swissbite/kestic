@@ -308,7 +308,7 @@ ColumnLayout {
 
                     Controls.Button {
                         objectName: chooser.namePrefix + "CopyInstallCommandButton"
-                        icon.name: "edit-copy"
+                        icon.name: "edit-copy-symbolic"
                         text: Texts.label("copy")
                         Accessible.name: text
                         onClicked: {

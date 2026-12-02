@@ -21,7 +21,7 @@ Kirigami.Dialog {
         DialogAction {
             id: confirmConditionOverrideAction
             objectName: "confirmConditionOverrideAction"
-            icon.name: "media-playback-start"
+            icon.name: "media-playback-start-symbolic"
             text: i18n("Run Anyway")
             onTriggered: {
                 dialog.appBackend.startBackupOverride(dialog.appBackend.condition_override_backup_id);

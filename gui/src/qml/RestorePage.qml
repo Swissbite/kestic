@@ -58,13 +58,13 @@ Kirigami.ScrollablePage {
         Controls.ToolButton {
             id: refreshButtonSize
             visible: false
-            icon.name: "view-refresh"
+            icon.name: "view-refresh-symbolic"
             text: Texts.label("refresh")
         }
         actions: [
             Kirigami.Action {
                 objectName: "restoreRefreshAction"
-                icon.name: "view-refresh"
+                icon.name: "view-refresh-symbolic"
                 text: Texts.label("refresh")
                 // A page beside this one (the snapshot list) refreshes both; one «Refresh» is
                 // shown in the window.

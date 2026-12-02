@@ -70,8 +70,8 @@ Kirigami.ScrollablePage {
             icon.name: currentData && currentData.isRunning
                 ? "process-stop"
                 : (currentData && currentData.hasError && currentData.errorAction === "update_stored_password"
-                    ? "dialog-password"
-                    : "media-playback-start")
+                    ? "dialog-password-symbolic"
+                    : "media-playback-start-symbolic")
             text: currentData && currentData.isRunning
                 ? Texts.label("cancel")
                 : (currentData && currentData.hasError && currentData.errorAction === "update_stored_password"
@@ -102,7 +102,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "backupDetailPauseAction"
-            icon.name: currentData && currentData.isPaused ? "media-playback-start" : "state-pause"
+            icon.name: currentData && currentData.isPaused ? "media-playback-start-symbolic" : "state-pause"
             // The button opens a menu of durations, so it carries ▾.
             text: currentData && currentData.isPaused ? Texts.label("resume") : i18n("Pause") + "\u00a0▾"
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
@@ -117,7 +117,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "backupDetailBackUpAnywayAction"
-            icon.name: "media-playback-start"
+            icon.name: "media-playback-start-symbolic"
             text: Texts.label("back_up_now_anyway")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             visible: currentData !== null && !currentData.isRunning && currentData.hasError && currentData.errorAction === "update_stored_password"
@@ -127,7 +127,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "backupDetailPreviewAction"
-            icon.name: "document-preview"
+            icon.name: "document-preview-symbolic"
             text: Texts.label("preview_what_would_be_backed_up")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
@@ -135,7 +135,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "backupDetailRenameAction"
-            icon.name: "edit-rename"
+            icon.name: "edit-rename-symbolic"
             text: Texts.label("rename_ellipsis")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
@@ -143,7 +143,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "backupDetailShowCommandAction"
-            icon.name: "utilities-terminal"
+            icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null
@@ -154,7 +154,7 @@ Kirigami.ScrollablePage {
         },
         Kirigami.Action {
             objectName: "backupDetailRemoveAction"
-            icon.name: "list-remove"
+            icon.name: "list-remove-symbolic"
             text: Texts.label("remove_from_kestic_ellipsis")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
@@ -347,7 +347,7 @@ Kirigami.ScrollablePage {
             id: showSnapshotsButton
             objectName: "showSnapshotsButton"
             effect: i18n("Show all snapshots")
-            iconSource: "view-list-details"
+            iconSource: "view-list-details-symbolic"
             labelText: i18n("Show all snapshots")
             onClicked: {
                 rootWindow.nextTriggerItem = showSnapshotsButton;
@@ -365,7 +365,7 @@ Kirigami.ScrollablePage {
             id: editSourceRow
             objectName: "editSourceRow"
             effect: i18n("Edit source folder")
-            iconSource: currentData && currentData.sourceKind === "drive" ? "drive-harddisk" : "folder"
+            iconSource: currentData && currentData.sourceKind === "drive" ? "drive-harddisk-symbolic" : "folder-symbolic"
             labelText: currentData
                 ? i18n("Source: %1 (%2)", currentData.sourcePath, currentData.sourceKindLabel)
                 : Texts.label("source")
@@ -407,7 +407,7 @@ Kirigami.ScrollablePage {
             id: editScheduleRow
             objectName: "editScheduleRow"
             effect: i18n("Edit schedule")
-            iconSource: "view-calendar"
+            iconSource: "view-calendar-symbolic"
             labelText: currentData
                 ? i18n("Schedule: %1", currentData.scheduleSummary)
                 : Texts.label("schedule")
@@ -421,7 +421,7 @@ Kirigami.ScrollablePage {
             id: editConditionsRow
             objectName: "editConditionsRow"
             effect: i18n("Edit run conditions")
-            iconSource: "preferences-system-power"
+            iconSource: "preferences-system-power-symbolic"
             labelText: currentData
                 ? i18n("Run conditions: %1", currentData.conditionsSummary)
                 : Texts.label("run_conditions")
@@ -435,7 +435,7 @@ Kirigami.ScrollablePage {
             id: editDestinationRow
             objectName: "editDestinationRow"
             effect: i18n("Assign destination")
-            iconSource: "network-server"
+            iconSource: "network-server-symbolic"
             labelText: i18n("Destination: %1", currentData ? currentData.destinationName : "")
             onClicked: {
                 rootWindow.nextTriggerItem = editDestinationRow;
@@ -447,7 +447,7 @@ Kirigami.ScrollablePage {
             id: viewFullConfigRow
             objectName: "viewFullConfigRow"
             effect: i18n("View full configuration")
-            iconSource: "document-properties"
+            iconSource: "document-properties-symbolic"
             labelText: i18n("View full configuration")
             onClicked: {
                 rootWindow.nextTriggerItem = viewFullConfigRow;

@@ -29,7 +29,7 @@ Kirigami.ScrollablePage {
             Kirigami.Action {
                 id: addDestinationHeaderAction
                 objectName: "addDestinationHeaderAction"
-                icon.name: "list-add"
+                icon.name: "list-add-symbolic"
                 text: i18n("Add Destination…")
                 enabled: appBackend.blocking_kind === ""
                 onTriggered: rootWindow.openAddDestinationWizard()
@@ -57,12 +57,12 @@ Kirigami.ScrollablePage {
             // Nothing is known before the first state arrived.
             visible: destinationsListView.count === 0 && !appBackend.state_loading
             icon.name: "network-server"
-            text: i18n("No destinations configured yet")
-            explanation: i18n("Add a local folder or REST server destination to store encrypted backups.")
+            text: i18n("No destinations yet")
+            explanation: i18n("Store encrypted backups on an external drive or USB stick, in a folder or on another disk, on a NAS or server via SSH, on a REST server, in cloud storage, or with cloud services via rclone.")
             helpfulAction: Kirigami.Action {
                 id: destinationsEmptyAddAction
                 objectName: "destinationsEmptyAddAction"
-                icon.name: "list-add"
+                icon.name: "list-add-symbolic"
                 text: i18n("Add Destination…")
                 enabled: appBackend.blocking_kind === ""
                 onTriggered: rootWindow.openAddDestinationWizard()
@@ -132,7 +132,7 @@ Kirigami.ScrollablePage {
                 }
 
                 Kirigami.Icon {
-                    source: row.hasProblem ? "emblem-important" : row.statusIcon
+                    source: row.hasProblem ? "emblem-important-symbolic" : row.statusIcon
                     color: row.hasProblem ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium

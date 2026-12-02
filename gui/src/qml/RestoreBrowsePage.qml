@@ -211,7 +211,7 @@ Kirigami.ScrollablePage {
     actions: [
         Kirigami.Action {
             objectName: "restoreSelectionAction"
-            icon.name: "document-revert"
+            icon.name: "document-revert-symbolic"
             // With every entry of the top folder selected, the whole snapshot is restored.
             text: snapshotBrowseModel.whole_snapshot ? i18n("Restore All…") : i18n("Restore Selection…")
             enabled: snapshotBrowseModel.selection_count > 0
@@ -356,7 +356,7 @@ Kirigami.ScrollablePage {
                                         spacing: 0
                                         Kirigami.Icon {
                                             visible: crumb.index === 0
-                                            source: "drive-harddisk-root"
+                                            source: "drive-harddisk-root-symbolic"
                                             Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                                             Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                                         }

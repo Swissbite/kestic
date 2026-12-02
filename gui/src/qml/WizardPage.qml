@@ -89,6 +89,9 @@ Kirigami.ScrollablePage {
     }
 
     footer: Controls.ToolBar {
+        objectName: "wizardFooter"
+        leftPadding: Kirigami.Units.largeSpacing
+        rightPadding: Kirigami.Units.largeSpacing
         contentItem: RowLayout {
             id: footerRow
             spacing: Kirigami.Units.smallSpacing
@@ -119,6 +122,7 @@ Kirigami.ScrollablePage {
             }
 
             Controls.Button {
+                objectName: "wizardCancelButton"
                 text: Texts.label("cancel")
                 Accessible.name: text
                 onClicked: {

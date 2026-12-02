@@ -1000,7 +1000,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem {
             objectName: "configureKesticMenuItem"
             action: Kirigami.Action {
-                icon.name: "configure"
+                icon.name: "configure-symbolic"
                 text: i18n("Configure Kestic…")
                 shortcut: "Ctrl+Shift+,"
                 onTriggered: root.openSettingsWindow()
@@ -1009,7 +1009,7 @@ Kirigami.ApplicationWindow {
         Controls.MenuItem {
             objectName: "aboutKesticMenuItem"
             action: Kirigami.Action {
-                icon.name: "help-about"
+                icon.name: "help-about-symbolic"
                 text: Texts.label("about_kestic")
                 onTriggered: root.openAboutPage()
             }
@@ -1025,7 +1025,7 @@ Kirigami.ApplicationWindow {
         Kirigami.Action {
             readonly property int tabIndex: 0
             objectName: "overviewTabAction"
-            icon.name: "dashboard-show"
+            icon.name: "dashboard-show-symbolic"
             text: Texts.label("overview")
             checked: root.activeTab === 0
             onTriggered: root.switchTab(0)
@@ -1033,7 +1033,7 @@ Kirigami.ApplicationWindow {
         Kirigami.Action {
             readonly property int tabIndex: 4
             objectName: "restoreTabAction"
-            icon.name: "document-revert"
+            icon.name: "document-revert-symbolic"
             text: Texts.label("restore")
             checked: root.activeTab === 4
             onTriggered: root.switchTab(4)
@@ -1041,7 +1041,7 @@ Kirigami.ApplicationWindow {
         Kirigami.Action {
             readonly property int tabIndex: 1
             objectName: "backupsTabAction"
-            icon.name: "folder-sync"
+            icon.name: "folder-sync-symbolic"
             text: Texts.label("backups")
             checked: root.activeTab === 1
             onTriggered: root.switchTab(1)
@@ -1049,7 +1049,7 @@ Kirigami.ApplicationWindow {
         Kirigami.Action {
             readonly property int tabIndex: 2
             objectName: "destinationsTabAction"
-            icon.name: "network-server"
+            icon.name: "network-server-symbolic"
             text: Texts.label("destinations")
             checked: root.activeTab === 2
             onTriggered: root.switchTab(2)
@@ -1057,7 +1057,7 @@ Kirigami.ApplicationWindow {
         Kirigami.Action {
             readonly property int tabIndex: 3
             objectName: "historyTabAction"
-            icon.name: "view-history"
+            icon.name: "view-history-symbolic"
             text: Texts.label("history")
             checked: root.activeTab === 3
             onTriggered: root.switchTab(3)
@@ -1102,15 +1102,18 @@ Kirigami.ApplicationWindow {
 
             Kirigami.Icon {
                 id: bottomTabEmblem
-                source: "emblem-important"
+                objectName: "bottomTabEmblem"
+                // The tab's own icon: the first item of its content.
+                readonly property Item tabIcon: bottomNavTab.contentItem && bottomNavTab.contentItem.children.length > 0 ? bottomNavTab.contentItem.children[0] : null
+                source: "emblem-important-symbolic"
                 visible: (modelData.objectName === "backupsTabAction" && appBackend.backups_have_attention)
                       || (modelData.objectName === "destinationsTabAction" && appBackend.destinations_have_attention)
                 color: Kirigami.Theme.negativeTextColor
                 width: Kirigami.Units.iconSizes.small
                 height: Kirigami.Units.iconSizes.small
-                anchors.top: parent.top
-                anchors.right: parent.right
-                anchors.margins: Kirigami.Units.smallSpacing
+                // On the top right corner of the tab's icon, so it reads as part of the icon.
+                x: tabIcon ? bottomNavTab.contentItem.x + tabIcon.x + tabIcon.width - width / 2 : bottomNavTab.width - width
+                y: tabIcon ? bottomNavTab.contentItem.y + tabIcon.y - height / 2 : 0
             }
         }
     }

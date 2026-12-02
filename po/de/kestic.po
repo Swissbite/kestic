@@ -614,7 +614,7 @@ msgstr[1] "%2 · %1 Dateien bisher"
 msgid "%1%"
 msgstr "%1 %"
 
-#: gui/src/models/backups_model.rs:101
+#: gui/src/models/backups_model.rs:101 gui/src/qml/HistoryPage.qml
 msgid "No runs yet"
 msgstr "Noch keine Läufe"
 
@@ -2742,16 +2742,20 @@ msgstr "Ziele"
 msgid "Add Destination…"
 msgstr "Ziel hinzufügen…"
 
-#: gui/src/qml/DestinationsPage.qml:72
-msgid "No destinations configured yet"
-msgstr "Noch keine Ziele angelegt"
+#: gui/src/qml/DestinationsPage.qml:60
+msgid "No destinations yet"
+msgstr "Noch keine Ziele"
 
-#: gui/src/qml/DestinationsPage.qml:73
+#: gui/src/qml/DestinationsPage.qml:61
 msgid ""
-"Add a local folder or REST server destination to store encrypted backups."
+"Store encrypted backups on an external drive or USB stick, in a folder or on "
+"another disk, on a NAS or server via SSH, on a REST server, in cloud storage, "
+"or with cloud services via rclone."
 msgstr ""
-"Fügen Sie einen lokalen Ordner oder einen REST-Server als Ziel hinzu, um "
-"verschlüsselte Backups zu speichern."
+"Speichern Sie verschlüsselte Backups auf einem externen Laufwerk oder USB-"
+"Stick, in einem Ordner oder auf einem anderen Datenträger, auf einem NAS oder "
+"Server per SSH, auf einem REST-Server, in einem Cloud-Speicher oder bei Cloud-"
+"Diensten über rclone."
 
 #: gui/src/qml/DestinationsPage.qml:143
 msgid "%2 · %1 backup"
@@ -2784,9 +2788,13 @@ msgstr "Verlauf durchsuchen…"
 msgid "Search history"
 msgstr "Verlauf durchsuchen"
 
-#: gui/src/qml/HistoryPage.qml:157
-msgid "No matching runs found"
-msgstr "Keine passenden Läufe gefunden"
+#: gui/src/qml/HistoryPage.qml
+msgid "No matching runs"
+msgstr "Keine passenden Läufe"
+
+#: gui/src/qml/HistoryPage.qml
+msgid "Reset Filter"
+msgstr "Filter zurücksetzen"
 
 #: gui/src/qml/HistoryPage.qml:158
 msgid "Completed, failed, and active backup runs appear here."
@@ -5351,3 +5359,11 @@ msgstr "Repository %1"
 #: gui/src/ui_texts.rs:50
 msgid "Open Exclude Rules…"
 msgstr "Ausschluss-Regeln öffnen…"
+
+#: gui/src/qml/DestinationDetailsForm.qml
+msgid "Show Value"
+msgstr "Wert anzeigen"
+
+#: gui/src/qml/DestinationDetailsForm.qml
+msgid "Hide Value"
+msgstr "Wert verbergen"

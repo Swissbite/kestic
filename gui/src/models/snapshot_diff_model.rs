@@ -69,11 +69,11 @@ pub(crate) fn change_text(change: SnapshotChange) -> String {
 /// Icon of a kind of change, shown next to its text.
 pub(crate) fn change_icon(change: SnapshotChange) -> &'static str {
     match change {
-        SnapshotChange::Added => "list-add",
-        SnapshotChange::Removed => "list-remove",
-        SnapshotChange::Modified => "document-edit",
-        SnapshotChange::TypeChanged => "document-swap",
-        SnapshotChange::Bitrot => "dialog-warning",
+        SnapshotChange::Added => "list-add-symbolic",
+        SnapshotChange::Removed => "list-remove-symbolic",
+        SnapshotChange::Modified => "document-edit-symbolic",
+        SnapshotChange::TypeChanged => "document-swap-symbolic",
+        SnapshotChange::Bitrot => "dialog-warning-symbolic",
     }
 }
 
@@ -273,7 +273,7 @@ mod tests {
         });
         assert_eq!(file.change, "modified");
         assert_eq!(file.change_text, "Changed");
-        assert_eq!(file.icon_name, "document-edit");
+        assert_eq!(file.icon_name, "document-edit-symbolic");
         assert!(!file.is_dir);
         let dir = row_for(&DiffChangeDto {
             path: "/home/u/new/".to_string(),

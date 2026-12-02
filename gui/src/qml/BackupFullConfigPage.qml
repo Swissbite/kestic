@@ -46,7 +46,7 @@ Kirigami.ScrollablePage {
 
     actions: [
         Kirigami.Action {
-            icon.name: "utilities-terminal"
+            icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             onTriggered: if (backupData) rootWindow.openShowCommandDialog(
                 appBackend.getBackupTransparentCommand(backupId),
@@ -54,7 +54,7 @@ Kirigami.ScrollablePage {
             )
         },
         Kirigami.Action {
-            icon.name: "edit-copy"
+            icon.name: "edit-copy-symbolic"
             text: i18n("Copy as Text")
             onTriggered: {
                 appBackend.copyToClipboard(appBackend.buildBackupConfigTomlSnippet(backupId));
@@ -64,7 +64,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             id: closeFullConfigAction
             objectName: "closeFullConfigAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: rootWindow.popSubPage()
         }
@@ -110,7 +110,7 @@ Kirigami.ScrollablePage {
                 }
             }
             Kirigami.Icon {
-                source: "go-next"
+                source: "go-next-symbolic"
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
             }
@@ -249,7 +249,7 @@ Kirigami.ScrollablePage {
 
         Controls.Button {
             visible: backupData !== null && backupData.pendingForget
-            icon.name: "view-refresh"
+            icon.name: "view-refresh-symbolic"
             text: i18n("Run Destination Maintenance Now")
             Accessible.name: i18n("Run destination maintenance now")
             onClicked: if (backupData) appBackend.runDestinationMaintenance(backupData.destinationId)

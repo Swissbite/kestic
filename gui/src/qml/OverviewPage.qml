@@ -55,7 +55,7 @@ Kirigami.ScrollablePage {
         Kirigami.Action {
             id: backUpAllAction
             objectName: "backUpAllAction"
-            icon.name: "media-playback-start"
+            icon.name: "media-playback-start-symbolic"
             text: i18n("Back Up All Now")
             visible: appBackend.has_config_file && appBackend.backups_count > 0
             enabled: appBackend.blocking_kind === ""
@@ -68,7 +68,7 @@ Kirigami.ScrollablePage {
             id: pauseSchedulesAction
             objectName: "pauseSchedulesAction"
             // Resuming the schedules looks different from «Back Up All Now».
-            icon.name: appBackend.global_paused ? "chronometer-start" : "state-pause"
+            icon.name: appBackend.global_paused ? "chronometer-start-symbolic" : "state-pause"
             // Pausing opens a menu of durations, so the button carries ▾.
             text: appBackend.global_paused ? Texts.label("resume_schedules") : Texts.label("pause_schedules") + "\u00a0▾"
             visible: appBackend.has_config_file && appBackend.backups_count > 0
@@ -167,7 +167,7 @@ Kirigami.ScrollablePage {
                 id: setupFirstBackupButton
                 objectName: "setupFirstBackupButton"
                 text: Texts.label("set_up_first_backup_ellipsis")
-                icon.name: "list-add"
+                icon.name: "list-add-symbolic"
                 highlighted: true
                 enabled: appBackend.daemon_reachable && appBackend.blocking_kind !== "daemon_unreachable"
                 Accessible.name: Texts.label("set_up_first_backup")
@@ -419,7 +419,7 @@ Kirigami.ScrollablePage {
                                 Controls.Button {
                                     objectName: "overviewBackUpNowButton"
                                     visible: !card.isRunning && !(card.hasError && card.errorAction === "update_stored_password")
-                                    icon.name: "media-playback-start"
+                                    icon.name: "media-playback-start-symbolic"
                                     text: Texts.label("back_up_now")
                                     enabled: card.available && appBackend.blocking_kind === ""
                                     Accessible.name: i18n("Back Up Now: %1", card.name)
@@ -432,7 +432,7 @@ Kirigami.ScrollablePage {
                                 Controls.Button {
                                     objectName: "overviewUpdatePasswordButton"
                                     visible: !card.isRunning && card.hasError && card.errorAction === "update_stored_password"
-                                    icon.name: "dialog-password"
+                                    icon.name: "dialog-password-symbolic"
                                     text: appBackend.recoveryActionLabel("update_stored_password")
                                     enabled: appBackend.blocking_kind === ""
                                     Accessible.name: i18n("Update Saved Password for %1", card.name)
@@ -452,7 +452,7 @@ Kirigami.ScrollablePage {
                                 Controls.ToolButton {
                                     id: cardMenuButton
                                     objectName: "overviewCardMenuButton"
-                                    icon.name: "overflow-menu"
+                                    icon.name: "overflow-menu-symbolic"
                                     text: i18n("More actions for %1", card.name)
                                     display: Controls.AbstractButton.IconOnly
                                     Accessible.name: text

@@ -302,7 +302,7 @@ int headings_checks(QQuickWindow* w, const QString&, const QString& out_path) {
             bool chevron = false;
             const auto d_list = descendants(item);
             for (QQuickItem* d : d_list) {
-                chevron = chevron || (d->isVisible() && d->property("source").toString() == QLatin1String("go-next"));
+                chevron = chevron || (d->isVisible() && d->property("source").toString() == QLatin1String("go-next-symbolic"));
             }
             if (label.endsWith(QChar(0x2026))) {
                 out << QStringLiteral("«%1» ends with …").arg(label);

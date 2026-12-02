@@ -46,14 +46,14 @@ Kirigami.ScrollablePage {
 
     actions: [
         Kirigami.Action {
-            icon.name: "view-refresh"
+            icon.name: "view-refresh-symbolic"
             text: Texts.label("refresh")
             onTriggered: appBackend.loadBackupSnapshots(backupId)
         },
         Kirigami.Action {
             id: closeSnapshotsAction
             objectName: "closeSnapshotsAction"
-            icon.name: "window-close"
+            icon.name: "window-close-symbolic"
             text: Texts.label("close")
             onTriggered: rootWindow.popSubPage()
         }
@@ -83,11 +83,19 @@ Kirigami.ScrollablePage {
         }
 
         Kirigami.PlaceholderMessage {
+            objectName: "snapshotsEmptyPlaceholder"
             Layout.fillWidth: true
             Layout.topMargin: Kirigami.Units.gridUnit * 2
             visible: !appBackend.snapshots_loading && snapshotsListView.count === 0 && appBackend.snapshots_error === ""
             icon.name: "view-history"
             text: Texts.label("no_snapshots_yet")
+            helpfulAction: Kirigami.Action {
+                objectName: "snapshotsEmptyBackUpNowAction"
+                icon.name: "media-playback-start-symbolic"
+                text: Texts.label("back_up_now")
+                enabled: appBackend.blocking_kind === ""
+                onTriggered: appBackend.startBackup(page.backupId)
+            }
         }
 
         KeyboardList {
