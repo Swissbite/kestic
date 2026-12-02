@@ -22,6 +22,16 @@ fn threat_model_section() -> String {
     rest[..end].to_string()
 }
 
+/// The body of the subsection `heading` in `section`, up to the next `### ` heading.
+fn subsection<'a>(section: &'a str, heading: &str) -> &'a str {
+    let start = section
+        .find(heading)
+        .unwrap_or_else(|| panic!("subsection {heading:?}"));
+    let rest = &section[start..];
+    let end = rest[4..].find("\n### ").map_or(rest.len(), |i| i + 4);
+    &rest[..end]
+}
+
 /// The table rows (`| … |`) of the risk table: every row after the header and separator lines
 /// that follow the subheading «### Risiken».
 fn risk_rows(section: &str) -> Vec<Vec<String>> {
@@ -73,7 +83,11 @@ fn ac_m6_08_1_accepted_and_risks() {
         .iter()
         .find(|r| r[0].contains("Kit-Datei") && r[0].contains("F8"))
         .expect("(b) risk row for the kit file (F8)");
-    assert!(!kit[4].is_empty(), "(b) kit file row has a countermeasure");
+    assert!(
+        kit[4].contains("Hinweistext") && kit[4].contains("nicht erlaubt"),
+        "(b) kit file countermeasure: {}",
+        kit[4]
+    );
     let export = rows
         .iter()
         .find(|r| r[0].contains("Export-Script") && r[0].contains("F16"))
@@ -94,10 +108,7 @@ fn ac_m6_08_1_accepted_and_risks() {
 fn ac_m6_08_2_threat_model_section() {
     let section = threat_model_section();
 
-    let attackers_start = section
-        .find("### Angreifermodell")
-        .expect("(a) subsection «### Angreifermodell»");
-    let attackers = &section[attackers_start..];
+    let attackers = subsection(&section, "### Angreifermodell");
     for group in [
         "Andere Benutzer des Rechners",
         "Prozesse desselben Benutzers",
@@ -107,11 +118,7 @@ fn ac_m6_08_2_threat_model_section() {
         assert!(attackers.contains(group), "(a) attacker group {group:?}");
     }
 
-    let limits_start = section
-        .find("### Grenzen")
-        .expect("(b) subsection «### Grenzen»");
-    let limits = &section[limits_start..];
-    let limits = limits.to_lowercase();
+    let limits = subsection(&section, "### Grenzen").to_lowercase();
     assert!(
         limits.contains("root auf dem rechner"),
         "(b) limit: root on the computer"
