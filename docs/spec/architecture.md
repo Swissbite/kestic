@@ -230,14 +230,35 @@ Neue Passwörter erhält restic nur per `--new-password-file` (P37). Bei einem F
 
 ## Bedrohungsmodell (F18)
 
-Gerüst; Ausarbeitung in M6-S08 (AC-M6-08-1, AC-M6-08-2).
+Was Kestic schützt: die Vertraulichkeit der gesicherten Daten, die Secrets (Alltags-Passwort, Recovery-Passphrase, Backend-Credentials) und den Zugang zu den Backups. Die Verschlüsselung selbst leistet restic (clientseitig, authentifiziert); Kestic sorgt dafür, dass Passwörter und Credentials auf dem Weg zu restic nicht offenliegen und keine Bedienung den Zugang kostet.
 
-- **Explizit akzeptiert:** Prozesse desselben Benutzers können Secrets lesen (Secret Service, `kestic secret get`, `/proc/<pid>/environ` für Backend-Credentials per Env, NFR-02).
-- **Risiken mit Gegenmassnahme:**
-  - Kit-Datei mit Recovery-Passphrase im Klartext → Hinweistext und Export nicht in eine Backup-Quelle (F8, FR-35).
-  - Export-Script → enthält keine Secrets, fragt sie ab (`read -s`) (F16, FR-24).
-  - Secrets nie in argv, Logs oder Config (NFR-02); neue Passwörter über `--new-password-file` (P37).
-  - Heruntergeladenes restic → `SHA256SUMS` + PGP-Signatur über `gpgv` mit eingebettetem Schlüssel und Fingerprint, nur von GitHub, Updates auf demselben Weg (FR-33, «restic-Bereitstellung»).
-  - Unbekannter oder geänderter SFTP-Server → Fingerprint bestätigen, geänderter Schlüssel ohne Übersteuern, `~/.ssh/known_hosts` bleibt unverändert («SFTP und Host-Schlüssel»).
-  - Umgebungsvariablen des generischen Formulars → Namen, die Kestics eigene Übergabe überschreiben (`RESTIC_PASSWORD*`, `RESTIC_REPOSITORY*`, `PATH`, `HOME`, `LD_*`), weist `core` ab (AC-M5-03-7).
-- **Offen (M6-S08):** Angreifermodell, Grenzen (Root, physischer Zugriff), Bewertung je Risiko.
+### Angreifermodell
+
+- **Andere Benutzer des Rechners:** lokale Konten ohne Root-Rechte. Sie sehen die Argumente fremder Prozesse (`/proc/<pid>/cmdline`), nicht aber deren Umgebung (`/proc/<pid>/environ`), den Secret Service oder Dateien mit Rechten 0600 bzw. Ordner mit 0700 eines anderen Benutzers.
+- **Prozesse desselben Benutzers:** jede Anwendung, die unter demselben Konto läuft, auch eine bösartige. Sie hat dieselben Rechte wie Kestic.
+- **Betreiber oder Mitleser des Ziels bzw. des Netzwerks:** der Betreiber des REST-, SFTP-, S3- oder Cloud-Ziels sowie wer den Netzwerkverkehr dorthin mitliest oder verändert.
+- **Finder oder Besitzer eines Backup-Datenträgers:** wer eine externe Platte mit einem Repository findet, stiehlt oder sonst in die Hand bekommt.
+
+### Grenzen
+
+- **Explizit akzeptiert:** Prozesse desselben Benutzers können Secrets lesen (Secret Service, `kestic secret get`, `/proc/<pid>/environ` für Backend-Credentials per Env, NFR-02). Unter demselben Konto gibt es keine Grenze, die Kestic durchsetzen könnte; der Secret Service gibt die Secrets einer entsperrten Collection jedem Prozess der Session heraus.
+- **Root auf dem Rechner:** Wer Root-Rechte hat, liest Speicher, Secrets und Daten aller Benutzer; davor schützt Kestic nicht.
+- **Physischer Zugriff auf einen entsperrten Rechner:** Wer an einer entsperrten Sitzung sitzt, handelt als der Benutzer (Daten wiederherstellen, Secrets lesen, Ziele ändern); davor schützt Kestic nicht. Sperre und Festplattenverschlüsselung des Rechners liegen ausserhalb von Kestic.
+- **Herkunft von restic:** Kestic vertraut dem Release-Schlüssel von restic und dem System-restic bzw. einem eigenen Pfad, den der Benutzer wählt.
+
+### Risiken und Bewertung
+
+Bewertung qualitativ (gering, mittel, hoch). Eintrittswahrscheinlichkeit und Schaden gelten ohne die Gegenmassnahme; das Restrisiko bewertet, was mit ihr bleibt.
+
+| Risiko | Angreifer | Eintrittswahrscheinlichkeit | Schaden | Gegenmassnahme | Restrisiko |
+| --- | --- | --- | --- | --- | --- |
+| Kit-Datei mit Recovery-Passphrase im Klartext wird gelesen (F8) | Prozesse desselben Benutzers, andere Benutzer des Rechners, Finder eines Datenträgers, wer die Datei sonst erhält | mittel (die Datei wird bewusst exportiert und aufbewahrt) | hoch: Zugang zu allen Backups des Ziels | Hinweistext beim Export («Enthält das Passwort im Klartext …»), Export in eine Quelle eines Backups nicht erlaubt, Kestic speichert die Passphrase nicht, nur die Key-ID; «Kit erneuern» entfernt den alten Recovery-Key (FR-35) | mittel: Ablage der Datei liegt beim Benutzer; die Rechte der exportierten Datei legt die Spec nicht fest, andere Benutzer des Rechners könnten sie bei offenem Ordner lesen |
+| Export-Script verrät Secrets (F16) | wer das Script erhält oder liest | mittel (das Script ist zum Weitergeben und Aufbewahren gedacht) | hoch: Repo-Passwort oder Backend-Credentials | Script enthält keine Secrets, fragt sie ab (`read -s`) bzw. setzt Platzhalter; kein `kestic secret get` (FR-24) | gering: Adresse, Quellen und Ausschlüsse bleiben lesbar |
+| Secrets in argv, Logs oder Config | andere Benutzer des Rechners (argv), wer Logs oder Config erhält (z. B. in einem Fehlerbericht) | hoch ohne Gegenmassnahme (argv ist für alle Benutzer lesbar) | hoch: Repo-Passwort oder Backend-Credentials | Repo-Passwort nur über `RESTIC_PASSWORD_COMMAND` → `kestic secret get`, Backend-Credentials nur per Umgebung im Kindprozess, nie in Logs oder Config (NFR-02); neue Passwörter über `--new-password-file` auf eine 0600-Datei in `$XDG_RUNTIME_DIR/kestic/`, sofort danach gelöscht (P37) | gering: Prozesse desselben Benutzers sehen die Umgebung (akzeptiert, Grenzen) |
+| Manipuliertes restic-Binary beim Download | Mitleser des Netzwerks, kompromittierter Download-Server | mittel (Download über das Netz) | hoch: fremder Code mit allen Secrets und Daten | nur von GitHub, `SHA256SUMS` + PGP-Signatur über `gpgv` mit eingebettetem Schlüssel und Fingerprint, Updates auf demselben Weg, atomar ersetzen (FR-33, «restic-Bereitstellung») | gering: kompromittierter Release-Schlüssel von restic (Grenzen) |
+| Unbekannter oder geänderter SFTP-Server (Man-in-the-Middle) | Mitleser des Netzwerks | gering | mittel: Backups gehen (verschlüsselt) an einen fremden Server statt ans Ziel; die Anmeldung mit SSH-Schlüssel verrät den Schlüssel nicht | Fingerprint vor dem ersten Zugriff bestätigen, geänderter Schlüssel ohne Übersteuern, `~/.ssh/known_hosts` bleibt unverändert («SFTP und Host-Schlüssel») | gering: Benutzer bestätigt einen falschen Fingerprint ohne Abgleich |
+| Unverschlüsselte Verbindung zu einem REST-Server (`http`) | Mitleser des Netzwerks | mittel (nur, wenn der Benutzer `http` einträgt) | mittel: Backend-Credentials lesbar; Inhalte bleiben durch restic verschlüsselt | Hinweis «unverschlüsselte Verbindung» im Formular des REST-Servers | gering: Benutzer behält `http` bewusst |
+| Umgebungsvariablen des generischen Formulars überschreiben Kestics Übergabe | Benutzer selbst oder eine eingefügte fremde Anleitung | gering | hoch: falsches Repo, fremdes Passwortprogramm oder fremde Bibliotheken im restic-Prozess | Namen wie `RESTIC_PASSWORD*`, `RESTIC_REPOSITORY*`, `PATH`, `HOME`, `LD_*` weist `core` ab (AC-M5-03-7); geerbte Credentials und Zertifikate entfernt Kestic aus der Umgebung von restic (AC-M5-03-9) | gering |
+| Gefundener oder gestohlener Backup-Datenträger | Finder oder Besitzer eines Backup-Datenträgers | mittel (externe Platten gehen verloren) | mittel: ohne Passwort nur Metadaten (Anzahl und Grösse der Dateien des Repos, Zeitpunkte) | restic verschlüsselt das Repository; das Passwort liegt nicht auf dem Datenträger, die Kit-Datei darf nicht in eine Quelle (F8) | mittel: schwaches Alltags-Passwort lässt sich offline erraten |
+| Betreiber des Ziels liest, verändert oder löscht Backups | Betreiber des Ziels | gering (Lesen, Verändern), mittel (Ausfall, Löschen) | hoch: Verlust der Backups | restic verschlüsselt und authentifiziert die Daten clientseitig; Prüfen (`restic check` ohne Daten lesen, FR-11) erkennt fehlende oder unstimmige Teile des Repos, veränderte Inhalte weist restic beim Entschlüsseln zurück (authentifizierte Verschlüsselung); Statusmeldung, wenn das Ziel nicht erreichbar ist | mittel: Löschen, Ausfall oder Zurücksetzen auf einen älteren, in sich stimmigen Stand verhindert bzw. erkennt Kestic nicht |
+| Zugangsverlust beim Ändern von Keys | Fehler in Kestic, Abbruch oder Fehler mitten im Ablauf (kein Angreifer) | gering | hoch: kein Zugang mehr zu den Backups | die fünf Regeln des Schlüssel-Schreibpfads (AC-M6-02-10 bis -14, «Schlüsselbehandlung»): (1) Erst hinzufügen, dann entfernen; (2) Neuen Key prüfen mit `restic snapshots`; (3) Neues Passwort gesichert im Passwortspeicher bzw. Kit als «sicher aufbewahrt» bestätigt; (4) Key-ID vor `key remove` prüfen: ID und Rolle gegen `restic key list`, nie den aktuell genutzten Key; (5) Letzter funktionierender Key: Es bleibt immer mindestens ein Key übrig, der im selben Ablauf nachweislich funktioniert hat. Bei einem Fehler bleiben alle bestehenden Keys unverändert | gering: Benutzer verliert Alltags-Passwort und Kit zugleich |
