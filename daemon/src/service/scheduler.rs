@@ -27,6 +27,7 @@ use kestic_core::scheduler::{
     maintenance_slots_between, plan_destination_actions, validate_pause_duration,
 };
 use kestic_core::sync::LockUnpoisoned;
+use kestic_core::time_text::local_date;
 use kestic_i18n::codes::ErrorKind;
 use kestic_i18n::messages::{last_success_message, relative_time_message};
 use std::collections::{HashMap, HashSet};
@@ -323,7 +324,12 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
             .is_some_and(|b| !busy_dests.contains(&b.destination_id))
     });
 
-    let state_dto_opt = if !overdue_notices.is_empty() || !actions.is_empty() {
+    // A new day changes «tomorrow 12:00» to «today 12:00».
+    let today = local_date(now, &guard.timezone);
+    let new_day = guard.texts_day.is_some_and(|day| Some(day) != today);
+    guard.texts_day = today;
+
+    let state_dto_opt = if !overdue_notices.is_empty() || !actions.is_empty() || new_day {
         Some(guard.push_tray_state())
     } else {
         None

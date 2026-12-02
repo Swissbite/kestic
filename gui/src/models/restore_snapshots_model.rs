@@ -102,9 +102,9 @@ fn weekday_text(day: time::Weekday) -> String {
     .text()
 }
 
-/// Title and group of a snapshot taken at `t`: «12:00» under «Today» or «Yesterday»,
-/// «Mon 2026-11-09 12:00» under «This Week» (Monday to the day before yesterday), otherwise date and time
-/// under «Earlier».
+/// Title and group of a snapshot taken at `t`: «12:00» under «Today» or «Yesterday», the
+/// weekday with the locale date and time under «This Week» (Monday to the day before yesterday),
+/// otherwise date and time under «Earlier».
 pub(crate) fn day_section(t: OffsetDateTime, now: OffsetDateTime) -> (String, String) {
     let date = to_local(t).date();
     let today = to_local(now).date();

@@ -346,7 +346,7 @@ void scene_retention_editor_preview_confirm(const Scene& s) {
     QQuickItem* kept_time = find_visual_item(window, QStringLiteral("retentionPreviewSnapshotTime"));
     SMOKE_CHECK("M2", 255, kept_time, "(c) retention preview time missing");
     const QString time_text = kept_time->property("text").toString();
-    static const QRegularExpression local_time(QStringLiteral("^[0-9a-f]{8} · \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$"));
+    static const QRegularExpression local_time(QStringLiteral("^[0-9a-f]{8} · \\d{1,4}[./-]\\d{1,2}[./-]\\d{2,4} \\d{2}:\\d{2}$"));
     SMOKE_CHECK("M2", 12047, local_time.match(time_text).hasMatch(),
         QStringLiteral("(c) snapshot time is not local date and time: '%1'").arg(time_text));
     // The title of the current page stays inside the window: it elides where the bar is too narrow.
@@ -403,7 +403,7 @@ void scene_retention_editor_preview_confirm(const Scene& s) {
     }
     const QStringList pending_removals = pending_var.toStringList();
     SMOKE_CHECK("M2", 256, pending_removals.size() == 2, "confirmation must list the 2 snapshots to remove");
-    static const QRegularExpression removal_entry(QStringLiteral("^[0-9a-f]{8} \\(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}\\)$"));
+    static const QRegularExpression removal_entry(QStringLiteral("^[0-9a-f]{8} \\(\\d{1,4}[./-]\\d{1,2}[./-]\\d{2,4} \\d{2}:\\d{2}\\)$"));
     for (const QString& entry : pending_removals) {
         SMOKE_CHECK("M2", 12051, removal_entry.match(entry).hasMatch(),
             QStringLiteral("unexpected entry in the confirmation list: '%1'").arg(entry));

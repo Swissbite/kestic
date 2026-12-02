@@ -46,6 +46,7 @@ fn finding2_daemon_i18np_uses_singular_for_one() {
             format!("{singular}|{plural}|{n}")
         },
         format_count_fn: |n: i64| n.to_string(),
+        format_date_fn: |date: kestic_core::time_text::Date, _| date.to_string(),
     }));
     assert_eq!(
         i18np(

@@ -106,29 +106,6 @@ pub fn format_local_hhmm(dt: OffsetDateTime, tz_spec: &TimezoneSpec) -> String {
     format!("{:02}:{:02}", local.hour(), local.minute())
 }
 
-/// Formats `dt` in `tz_spec`, omitting the date when on the same local calendar day as `now`.
-pub fn format_local_slot_hint(
-    dt: OffsetDateTime,
-    now: OffsetDateTime,
-    tz_spec: &TimezoneSpec,
-) -> String {
-    let tz = tz_spec.resolve();
-    let local_dt = tz.to_datetime(to_jiff_ts(dt));
-    let local_now = tz.to_datetime(to_jiff_ts(now));
-    if local_dt.date() == local_now.date() {
-        format!("{:02}:{:02}", local_dt.hour(), local_dt.minute())
-    } else {
-        format!(
-            "{:04}-{:02}-{:02} {:02}:{:02}",
-            local_dt.year(),
-            local_dt.month(),
-            local_dt.day(),
-            local_dt.hour(),
-            local_dt.minute()
-        )
-    }
-}
-
 fn schedule_matches_date(schedule: &Schedule, date: Date) -> Option<(u8, u8)> {
     match schedule {
         Schedule::ManualOnly => None,

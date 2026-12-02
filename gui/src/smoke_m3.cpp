@@ -26,7 +26,7 @@ int scenario_status_rows(const Ctx& c) {
     const int overdue = row_by_name(bm, QStringLiteral("Docs Overdue"));
     CHECK3(3005, ok >= 0, pending >= 0, overdue >= 0, "rows Docs OK / Docs Pending / Docs Overdue missing");
 
-    const QString next_prefix = loc(c.lang, "Next: ", "Nächster Lauf: ");
+    const QString next_prefix = loc(c.lang, "Next backup: ", "Nächstes Backup: ");
 
     // (a) status of every row
     const QString ok_status = role_value(bm, ok, "statusText").toString();

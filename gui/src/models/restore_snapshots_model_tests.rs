@@ -75,13 +75,19 @@ fn ac_m4_01_1_snapshots_are_grouped_by_day_with_their_time() {
     assert_eq!(today.0, "12:00", "(c) time of today's snapshot");
     assert_eq!(yesterday.1, "Yesterday", "(c) yesterday's group");
     assert_eq!(monday.1, "This Week", "(c) this week's group");
+    let monday_time = local(datetime!(2026-11-09 12:00:00));
     assert_eq!(
-        monday.0, "Mon 2026-11-09 12:00",
+        monday.0,
+        format!(
+            "Mon {}",
+            crate::time_texts::format_datetime_display(monday_time)
+        ),
         "(c) weekday and date in this week"
     );
     assert_eq!(earlier.1, "Earlier", "(c) older snapshots");
     assert_eq!(
-        earlier.0, "2026-11-08 12:00",
+        earlier.0,
+        crate::time_texts::format_datetime_display(local(datetime!(2026-11-08 12:00:00))),
         "(c) date of an older snapshot"
     );
 }

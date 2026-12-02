@@ -426,7 +426,7 @@ int run_detail_snapshots_checks(QQuickWindow* w, const QString& lang, const QStr
     finish_incubation(w);
     CHECK(14745, wait_until([&] { return objects_named(w, "runCommandMeta").size() >= 3; }, 5000),
           "the commands tab lists fewer than three commands");
-    static const QRegularExpression started(QStringLiteral("^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} · "));
+    static const QRegularExpression started(QStringLiteral("^\\d{1,4}[./-]\\d{1,2}[./-]\\d{2,4} \\d{2}:\\d{2} · "));
     const auto metas = objects_named(w, "runCommandMeta");
     for (QObject* meta : metas) {
         const QString text = meta->property("text").toString();

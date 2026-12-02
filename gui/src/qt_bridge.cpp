@@ -456,6 +456,12 @@ rust::String format_decimal(double value, std::int32_t decimals) {
     return rust::String(utf8.constData(), static_cast<size_t>(utf8.size()));
 }
 
+rust::String format_date(std::int32_t year, std::int32_t month, std::int32_t day, bool long_format) {
+    const QLocale::FormatType type = long_format ? QLocale::LongFormat : QLocale::ShortFormat;
+    const QByteArray utf8 = QLocale().toString(QDate(year, month, day), type).toUtf8();
+    return rust::String(utf8.constData(), static_cast<size_t>(utf8.size()));
+}
+
 std::int32_t local_offset_seconds(std::int64_t unix_secs) {
     const QDateTime dt = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(unix_secs)).toLocalTime();
     return static_cast<std::int32_t>(dt.offsetFromUtc());
