@@ -11,10 +11,11 @@ mod common;
 use common::{find_kestic_binary, isolated_secret_store, run_isolated_test};
 use kestic_core::secrets::{SecretStore, SecretValue};
 use kestic_test_support::password::strong_password;
+use kestic_test_support::wait::try_poll_within;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// `kestic <args>` in the language `lang`, in the isolated environment of the test.
 fn kestic(args: &[&str], lang: &str) -> Command {
@@ -37,17 +38,13 @@ fn output_within(mut cmd: Command, what: &str) -> Output {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn kestic");
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("try_wait kestic") {
-            break status;
-        }
-        if Instant::now() > deadline {
-            child.kill().expect("kill kestic");
-            child.wait().expect("wait for killed kestic");
-            panic!("{what}: kestic still runs after 30 s");
-        }
-        std::thread::sleep(Duration::from_millis(50));
+    let status = try_poll_within(Duration::from_secs(30), || {
+        child.try_wait().expect("try_wait kestic")
+    });
+    let Some(status) = status else {
+        child.kill().expect("kill kestic");
+        child.wait().expect("wait for killed kestic");
+        panic!("{what}: kestic still runs after 30 s");
     };
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();

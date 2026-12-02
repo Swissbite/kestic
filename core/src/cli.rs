@@ -50,11 +50,16 @@ pub struct ArgSpec<'a> {
     pub prefixed: &'a [&'a str],
 }
 
+/// `--name` as `-name`, for matching it against Qt's one-dash options; `None` for any other
+/// spelling.
+fn one_dash_spelling(arg: &str) -> Option<&str> {
+    arg.strip_prefix('-')
+        .filter(|rest| rest.starts_with('-') && !rest.starts_with("--"))
+}
+
 /// Whether `arg` is one of `names`, also in the two-dash spelling of a one-dash name.
 fn is_one_of(arg: &str, names: &[&str]) -> bool {
-    let single_dash = arg
-        .strip_prefix('-')
-        .filter(|rest| rest.starts_with('-') && !rest.starts_with("--"));
+    let single_dash = one_dash_spelling(arg);
     names.iter().any(|name| {
         *name == arg || single_dash.is_some_and(|rest| *name == rest && !name.starts_with("--"))
     })
@@ -126,6 +131,15 @@ fn unknown(arg: &str) -> UnknownArgument {
     }
 }
 
+/// Whether `arg` starts with one of `prefixes`, also in the two-dash spelling of a one-dash prefix.
+fn has_prefix(arg: &str, prefixes: &[&str]) -> bool {
+    let single_dash = one_dash_spelling(arg);
+    prefixes.iter().any(|prefix| {
+        arg.starts_with(prefix)
+            || single_dash.is_some_and(|rest| rest.starts_with(prefix) && !prefix.starts_with("--"))
+    })
+}
+
 /// Checks that every argument is an option of `spec`. The argument after a valued option is its
 /// value unless it starts with `-`: then it is checked as an option of its own, so a mistyped
 /// option in that place is still reported.
@@ -134,9 +148,7 @@ fn check(args: &[String], spec: &ArgSpec<'_>) -> Result<(), UnknownArgument> {
     while let Some(arg) = rest.next() {
         if is_one_of(arg, spec.valued) {
             rest.next_if(|value| !value.starts_with('-'));
-        } else if !is_one_of(arg, spec.flags)
-            && !spec.prefixed.iter().any(|prefix| arg.starts_with(prefix))
-        {
+        } else if !is_one_of(arg, spec.flags) && !has_prefix(arg, spec.prefixed) {
             return Err(unknown(arg));
         }
     }

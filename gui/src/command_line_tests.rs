@@ -86,6 +86,9 @@ fn ac_m6_37_4_a_qt_options_known() {
         vec!["--platform", "offscreen"],
         vec!["-style", "Breeze", "-reverse"],
         vec!["-style=Breeze"],
+        vec!["--style=Breeze"],
+        vec!["--stylesheet=/tmp/kestic.qss"],
+        vec!["--qmljsdebugger=port:3768"],
         vec!["-qmljsdebugger=port:3768,block"],
     ];
     for call in calls {

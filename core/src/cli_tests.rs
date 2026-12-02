@@ -182,6 +182,12 @@ fn ac_m6_37_1_unknown_option_and_command() {
         Err(UnknownArgument::Option("-show-about".into())),
         "a two-dash option with one dash"
     );
+    let typo = args(&["---qmljsdebugger=port:1234"]);
+    assert_eq!(
+        parse_invocation(&typo, &WINDOW, &DAEMON),
+        Err(UnknownArgument::Option("---qmljsdebugger=port:1234".into())),
+        "three dashes before a prefixed option"
+    );
 }
 
 /// AC-M6-37-4 (a): the known calls keep their meaning; a valued option takes the next argument
@@ -213,6 +219,7 @@ fn ac_m6_37_4_a_known_calls() {
         args(&["-platform", "offscreen", "--show-about"]),
         args(&["--platform", "offscreen"]),
         args(&["-qmljsdebugger=port:1234"]),
+        args(&["--qmljsdebugger=port:1234"]),
     ] {
         assert_eq!(
             parse_invocation(&qt, &WINDOW, &DAEMON),
