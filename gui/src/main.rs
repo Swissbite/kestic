@@ -3,29 +3,27 @@
 
 //! Kestic GUI and CLI entrypoint.
 
-mod announcements;
+#[macro_use]
+mod shared;
+
 mod backend;
+mod backup;
 mod build_info;
 mod command_line;
 mod daemon_client;
 mod daemon_events;
-mod destination_input;
-mod dto_builders;
+mod destination;
 mod i18n;
 mod models;
-mod overall_text;
+mod overview;
 mod qt_bridge;
-mod restic_install_view;
-mod restic_section_view;
-mod retention_texts;
-mod retention_timeline_view;
-mod run_log_texts;
-mod run_texts;
+mod restore;
+mod run;
+mod settings;
 #[cfg(feature = "test-harness")]
 mod smoke;
 mod state_cache;
 mod status_texts;
-mod summary_texts;
 mod time_texts;
 mod ui_texts;
 
@@ -450,7 +448,7 @@ fn main() -> ExitCode {
             );
         }
         engine_pin.load(&QUrl::from(
-            "qrc:/qt/qml/net/daester/kestic/src/qml/Main.qml",
+            "qrc:/qt/qml/net/daester/kestic/src/window/Main.qml",
         ));
     }
 

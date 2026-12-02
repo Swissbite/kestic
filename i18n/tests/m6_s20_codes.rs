@@ -134,7 +134,7 @@ fn ac_m6_20_1_not_writable_text_de_en() {
         "(b) not the text of Internal"
     );
     // The GUI shows its own text for a refused delete of the restic it manages
-    // (`remove_failure_text` in `gui/src/restic_section_view.rs`).
+    // (`remove_failure_text` in `gui/src/settings/restic_section_view.rs`).
     let gui = "Kestic cannot delete the restic it manages: its folder is not writable.";
     assert_eq!(
         catalog.get(gui).map(String::as_str),

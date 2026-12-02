@@ -6,16 +6,19 @@
 
 use super::daemon_call::Lane;
 use super::{Finish, qobject};
-use crate::dto_builders::{
+use crate::backup::dto_builders::{
     build_provider, clone_updated_backup_conditions, clone_updated_backup_schedule, json_or,
+};
+use crate::backup::summary_texts::{
+    format_duration_ms, format_maintenance_summary, preview_next_schedule_slots,
 };
 use crate::i18n::{daemon_unavailable_text, i18n};
 use crate::qt_bridge;
-use crate::run_texts::{run_detail_subtitle, run_detail_title, run_result_summary, run_status};
-use crate::state_cache::{cached_destination_kind, shared_state};
-use crate::summary_texts::{
-    format_duration_ms, format_maintenance_summary, preview_next_schedule_slots,
+use crate::run::run_log_texts;
+use crate::run::run_texts::{
+    self, run_detail_subtitle, run_detail_title, run_result_summary, run_status,
 };
+use crate::state_cache::{cached_destination_kind, shared_state};
 use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
@@ -337,7 +340,7 @@ impl qobject::KesticApp {
                     .run
                     .commands
                     .get(idx)
-                    .map_or_default(crate::run_texts::command_meta);
+                    .map_or_default(run_texts::command_meta);
                 CmdDisplay {
                     command: cmd.clone(),
                     meta,
@@ -349,7 +352,7 @@ impl qobject::KesticApp {
         let unreadable_json = json_or(&detail.unreadable_files, "[]");
         let clean_up_rows = match detail.run.kind {
             kestic_core::model::RunKind::Maintenance => {
-                crate::run_log_texts::prune_rows(&detail.log_lines)
+                run_log_texts::prune_rows(&detail.log_lines)
             }
             _ => Vec::new(),
         };

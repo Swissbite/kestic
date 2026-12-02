@@ -16,7 +16,7 @@ use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::model::{BackupId, RunConditions, RunStatus, Schedule};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
-use kestic_test_support::workspace::workspace_root;
+use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -230,11 +230,9 @@ fn opens_on_focus(lines: &[&str], line: usize) -> bool {
 /// AC-M6-43-4 (b): every tooltip that opens on hover also opens on keyboard focus.
 #[test]
 fn ac_m6_43_4_tooltips_open_on_focus() {
-    let qml_dir = workspace_root().join("gui/src/qml");
     let mut hover_only = Vec::new();
     let mut hover_tooltips = 0;
-    for entry in fs::read_dir(&qml_dir).expect("read QML dir") {
-        let path = entry.expect("dir entry").path();
+    for path in files_with_ext(&workspace_root().join("gui/src"), "qml") {
         let text = fs::read_to_string(&path).expect("read QML file");
         let lines: Vec<&str> = text.lines().collect();
         for (i, l) in lines.iter().enumerate() {
@@ -251,8 +249,8 @@ fn ac_m6_43_4_tooltips_open_on_focus() {
         hover_only.is_empty(),
         "(b) tooltips open on hover only: {hover_only:#?}"
     );
-    let shortcuts =
-        fs::read_to_string(qml_dir.join("WindowShortcuts.qml")).expect("read WindowShortcuts");
+    let shortcuts = fs::read_to_string(workspace_root().join("gui/src/window/WindowShortcuts.qml"))
+        .expect("read WindowShortcuts");
     assert!(
         shortcuts.contains("objectName: \"keyboardFocusToolTip\""),
         "(b) the window shows the tooltip of an icon-only button on keyboard focus"

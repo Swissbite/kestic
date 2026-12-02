@@ -5,11 +5,11 @@
 //! read their fields from a saved value, and learn what their current fields stand for.
 
 use super::qobject;
-use crate::dto_builders::json_or;
-use crate::i18n::{i18n, tr};
-use crate::retention_timeline_view::{
+use crate::backup::dto_builders::json_or;
+use crate::backup::retention_timeline_view::{
     PreviewSnapshotInput, TimelineSource, preview_result_of, timeline_view,
 };
+use crate::i18n::{i18n, tr};
 use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
 use cxx_qt_lib::QString;
 use kestic_core::exclude_form::{ExcludeForm, apply_lint_fix};

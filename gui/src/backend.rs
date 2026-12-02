@@ -790,6 +790,8 @@ mod system_settings;
 mod window;
 
 use crate::i18n::not_found_text;
+use crate::overview::announcements::RunAnnouncer;
+use crate::settings::restic_section_view::PendingSwitch;
 use crate::state_cache::{lookup_backup_summary, shared_state};
 use cxx_qt_lib::QString;
 use kestic_core::model::Backup;
@@ -801,7 +803,7 @@ use std::pin::Pin;
 #[derive(Default)]
 pub struct KesticAppRust {
     /// Runs of each backup in the last state, to announce what changed.
-    run_announcer: crate::announcements::RunAnnouncer,
+    run_announcer: RunAnnouncer,
     has_config_file: bool,
     expert_mode: bool,
     daemon_version: QString,
@@ -840,7 +842,7 @@ pub struct KesticAppRust {
     restic_install_id: String,
     /// The switch to «Managed by Kestic» that waits for the installation the source dialog
     /// started.
-    restic_switch_after_install: crate::restic_section_view::PendingSwitch,
+    restic_switch_after_install: PendingSwitch,
     /// An installation was asked for and its id has not arrived yet.
     restic_install_starting: bool,
     /// A status of the installation was asked for and has not arrived yet.

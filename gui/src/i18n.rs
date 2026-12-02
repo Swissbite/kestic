@@ -4,6 +4,7 @@
 //! Translation through KI18n: plain and plural texts, shared messages, percentages and the
 //! text of a failed daemon call.
 
+use crate::qt_bridge::ffi;
 use kestic_i18n::codes::ServiceErrorCode;
 use kestic_i18n::messages::{Message, PERCENT_PATTERN, UiText};
 
@@ -11,7 +12,7 @@ pub struct PendingI18n<'a>(pub &'a str);
 
 impl PendingI18n<'_> {
     pub fn subs(self, args: &[&str]) -> String {
-        crate::qt_bridge::ffi::i18n_subs(self.0, args)
+        ffi::i18n_subs(self.0, args)
     }
 }
 
@@ -28,7 +29,7 @@ pub fn i18n(text: &str) -> PendingI18n<'_> {
 /// Plural-aware translation (`i18np`): `%1` is `n`, further `%N` come from `args`. A count
 /// beyond `i64` is shown as `i64::MAX`.
 pub fn i18np(singular: &str, plural: &str, n: impl TryInto<i64>, args: &[&str]) -> String {
-    crate::qt_bridge::ffi::i18np_subs(singular, plural, n.try_into().unwrap_or(i64::MAX), args)
+    ffi::i18np_subs(singular, plural, n.try_into().unwrap_or(i64::MAX), args)
 }
 
 /// Translates a `kestic-i18n` [`Message`] (code → msgid mapping in `kestic_i18n::messages`)
@@ -52,7 +53,7 @@ pub fn tr(message: &Message) -> String {
 /// the space before it from the catalog («25%», German «25 %»); the one formatting path for
 /// percentages in the GUI.
 pub fn format_percent(percent: u8) -> String {
-    i18n(PERCENT_PATTERN).subs(&[&crate::qt_bridge::ffi::format_count(i64::from(percent))])
+    i18n(PERCENT_PATTERN).subs(&[&ffi::format_count(i64::from(percent))])
 }
 
 /// Translates a [`UiText`]: messages via [`tr`], raw detail unchanged.
@@ -84,5 +85,4 @@ pub fn not_found_text() -> String {
 }
 
 #[cfg(test)]
-#[path = "i18n_tests.rs"]
 mod tests;

@@ -90,7 +90,7 @@ fn ac_m6_36_5_a_private_include_forms() {
         ("#include <qpa/qwindowsysteminterface.h>", true),
         ("    include!(\"QtGui/private/qguiapplication_p.h\");", true),
         ("#include <QQuickItem>", false),
-        ("#include \"src/smoke_common.h\"", false),
+        ("#include \"src/smoke/smoke_common.h\"", false),
         ("// #include <QtGui/private/x_p.h> was here", false),
     ] {
         assert_eq!(is_private_include(line), private, "{line}");

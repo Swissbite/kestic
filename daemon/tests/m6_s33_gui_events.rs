@@ -15,7 +15,7 @@ use kestic_test_support::delayed_daemon::DelayedDaemon;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
 use kestic_test_support::process::KillOnDrop;
 use kestic_test_support::wait::wait_until_within;
-use kestic_test_support::workspace::workspace_root;
+use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -821,10 +821,8 @@ fn ac_m6_33_4_changes_arrive_by_signal_without_polling() {
                 idle_calls <= MAX_GET_STATE_WHILE_IDLE,
                 "(b) the idle GUI called GetState {idle_calls} times in {IDLE_WINDOW:?}"
             );
-            let qml_dir = workspace_root().join("gui/src/qml");
-            let polling: Vec<String> = fs::read_dir(&qml_dir)
-                .expect("read QML dir")
-                .map(|e| e.expect("dir entry").path())
+            let polling: Vec<String> = files_with_ext(&workspace_root().join("gui/src"), "qml")
+                .into_iter()
                 .filter(|p| fs::read_to_string(p).is_ok_and(|s| s.contains("pollEvents")))
                 .map(|p| p.display().to_string())
                 .collect();

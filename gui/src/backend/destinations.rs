@@ -9,10 +9,11 @@ use super::revisions::{
     CONFLICT_ANSWER, cached_destination_revision, is_conflict_reply, record_own, sent_revision,
 };
 use super::{Finish, dbus_error_text, qobject};
-use crate::destination_input::{
-    build_destination, connection_test_input, connection_test_message_text,
-    connection_test_outcome, destination_action_error_text, generic_credentials_error,
-    generic_env_error, generic_url_error, rest_url_error, revision_of_fields,
+use crate::destination::destination_input::{
+    self, DestinationInputError, build_destination, connection_test_input,
+    connection_test_message_text, connection_test_outcome, destination_action_error_text,
+    generic_credentials_error, generic_env_error, generic_url_error, rest_url_error,
+    revision_of_fields,
 };
 use crate::i18n::{daemon_unavailable_text, i18n, i18np, tr, tr_text};
 use crate::state_cache::shared_state;
@@ -124,9 +125,7 @@ impl qobject::KesticApp {
     /// variables with the typed values of the secret ones, for the check of the credential
     /// variables an `azure:` or `gs:` destination needs.
     pub fn generic_fields_errors(&self, url: &QString, env_json: &QString) -> QString {
-        let text = |err: Option<crate::destination_input::DestinationInputError>| {
-            err.map_or_else(String::new, |e| e.text())
-        };
+        let text = |err: Option<DestinationInputError>| err.map_or_else(String::new, |e| e.text());
         let (url, env_json) = (url.to_string(), env_json.to_string());
         let env_error =
             generic_env_error(&env_json).or_else(|| generic_credentials_error(&url, &env_json));
@@ -145,7 +144,7 @@ impl qobject::KesticApp {
 
     /// Which S3 and SFTP fields of `fields_json` `core` accepts (JSON object of booleans).
     pub fn destination_field_checks(&self, fields_json: &QString) -> QString {
-        QString::from(&crate::destination_input::field_checks(&fields_json.to_string()).to_string())
+        QString::from(&destination_input::field_checks(&fields_json.to_string()).to_string())
     }
 
     /// Whether «Geheim» starts switched on for a new variable named `name`.
