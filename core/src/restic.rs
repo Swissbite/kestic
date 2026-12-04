@@ -705,7 +705,7 @@ impl ResticCommandSpec {
     #[must_use]
     pub fn with_ssh_config(mut self, config: Option<&Path>) -> Self {
         if self.transport == Transport::Sftp {
-            self.backend_options = crate::destination::sftp::restic_options(config);
+            self.backend_options = sftp::restic_options(config);
         }
         self
     }
