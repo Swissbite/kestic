@@ -182,6 +182,7 @@ pub fn is_secret_name(name: &str) -> bool {
     use crate::destination::credentials::{
         SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
     };
+    use crate::destination::generic::validate_variable_name;
     [
         crate::restic::SECRET_KIND_REPO,
         SECRET_KIND_REST,
@@ -189,9 +190,9 @@ pub fn is_secret_name(name: &str) -> bool {
         SECRET_KIND_S3_SECRET_KEY,
     ]
     .contains(&name)
-        || name.strip_prefix("env_").is_some_and(|variable| {
-            crate::destination::generic::validate_variable_name(variable).is_ok()
-        })
+        || name
+            .strip_prefix("env_")
+            .is_some_and(|variable| validate_variable_name(variable).is_ok())
 }
 
 /// Checks that every argument is an option of `spec`. The argument after a valued option is its

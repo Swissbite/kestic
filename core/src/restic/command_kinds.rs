@@ -12,6 +12,7 @@ use crate::backup::{
     BackupRunError, build_backup_command_spec, build_backup_dry_run_command_spec,
     build_forget_plan_command_spec, forget_ids_args, snapshots_args,
 };
+use crate::destination::generic::secret_by_default;
 use crate::destination::{cat_config_args, init_args};
 use crate::maintenance::{
     build_check_command_spec, build_prune_command_spec, cat_lock_args, list_locks_args,
@@ -280,7 +281,7 @@ const PASSWORD_PLACEHOLDER: &str = "<password>";
 /// secret when the name of its variable holds `KEY`, `SECRET`, `TOKEN`, `PASS`, `SAS` or
 /// `CREDENTIAL`, like a variable an older configuration saved with «Geheim» switched off.
 pub fn counts_as_secret(name: &str) -> bool {
-    crate::destination::generic::secret_by_default(name)
+    secret_by_default(name)
 }
 
 /// `text` with the password of every `scheme://user:password@host` replaced.
