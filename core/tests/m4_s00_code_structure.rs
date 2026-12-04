@@ -201,7 +201,7 @@ fn ac_m4_00_1_a_daemon_service_is_a_thin_module_distributor() {
 
 /// AC-M4-00-1 (a), GUI models: every model of the CXX-Qt bridge in `gui/src/models.rs` (the
 /// bridges stay there, see the exception in §Code-Struktur) has its own file
-/// `gui/src/models/<model>.rs`, which alone defines its Rust struct and implements it.
+/// `gui/src/<area>/<model>.rs`, which alone defines its Rust struct and implements it.
 #[test]
 fn ac_m4_00_1_a_one_file_per_gui_model() {
     let bridges = without_comments(&read("gui/src/models.rs"));
@@ -228,7 +228,21 @@ fn ac_m4_00_1_a_one_file_per_gui_model() {
         })
         .collect();
     for model in &models {
-        let expected = format!("gui/src/models/{}.rs", snake_case(model));
+        let file_name = format!("{}.rs", snake_case(model));
+        let in_area: Vec<&str> = sources
+            .iter()
+            .map(|(path, _)| path.as_str())
+            .filter(|path| {
+                let parts: Vec<&str> = path.split('/').collect();
+                parts.len() == 4 && parts[3] == file_name
+            })
+            .collect();
+        assert_eq!(
+            in_area.len(),
+            1,
+            "AC-M4-00-1 (a): expected one file gui/src/<area>/{file_name}: {in_area:?}"
+        );
+        let expected = in_area[0].to_owned();
         let struct_decl = format!("pub struct {model}Rust");
         let defined_in: Vec<&str> = sources
             .iter()
@@ -266,10 +280,10 @@ fn ac_m4_00_1_a_one_file_per_gui_model() {
 }
 
 /// AC-M4-00-1 (a), QML: `Main.qml` defines no dialog, page, sheet or popup inline, and every
-/// dialog, page, wizard and window it uses is its own file under `gui/src/qml/`.
+/// dialog, page, wizard and window it uses is its own file in an area folder below `gui/src/`.
 #[test]
 fn ac_m4_00_1_a_dialogs_and_pages_have_their_own_qml_file() {
-    let main_qml = read("gui/src/qml/Main.qml");
+    let main_qml = read("gui/src/window/Main.qml");
     let mut objects = main_qml
         .lines()
         .filter(|l| !l.trim_start().starts_with("//"))
@@ -301,19 +315,29 @@ fn ac_m4_00_1_a_dialogs_and_pages_have_their_own_qml_file() {
         own_types.len() >= 10,
         "AC-M4-00-1 (a): expected Main.qml to use its dialogs and pages, found {own_types:?}"
     );
-    let root = workspace_root();
+    let root = workspace_root().join("gui/src");
+    let area_folders: Vec<PathBuf> = fs::read_dir(&root)
+        .expect("read gui/src")
+        .map(|e| e.expect("entry").path())
+        .filter(|p| p.is_dir())
+        .collect();
     for name in &own_types {
-        assert!(
-            root.join(format!("gui/src/qml/{name}.qml")).is_file(),
-            "AC-M4-00-1 (a): `{name}` used in Main.qml has no file gui/src/qml/{name}.qml"
+        let found: Vec<&PathBuf> = area_folders
+            .iter()
+            .filter(|dir| dir.join(format!("{name}.qml")).is_file())
+            .collect();
+        assert_eq!(
+            found.len(),
+            1,
+            "AC-M4-00-1 (a): `{name}` used in Main.qml needs one file gui/src/<area>/{name}.qml"
         );
     }
 }
 
-/// AC-M4-00-1 (c): the daemon's D-Bus interface is the one in dbus-api.md (the same methods and
-/// signals, no property), and `core` still exports every module it exported before M4.
+/// AC-M4-00-1 (c), AC-M6-67-2 (a): the daemon's D-Bus interface is the one in dbus-api.md (the
+/// same methods and signals, no property).
 #[test]
-fn ac_m4_00_1_c_dbus_interface_and_core_api_unchanged() {
+fn ac_m4_00_1_c_dbus_interface_unchanged() {
     let spec = read("docs/spec/dbus-api.md");
     let members = interface_members(&read("daemon/src/dbus_server.rs"));
     let spec_methods = spec_table_names(&spec, "## Methoden auf `net.daester.Kestic1`");
@@ -336,42 +360,5 @@ fn ac_m4_00_1_c_dbus_interface_and_core_api_unchanged() {
         members.get("property"),
         None,
         "AC-M4-00-1 (c): dbus-api.md lists no D-Bus property"
-    );
-
-    let lib = without_comments(&read("core/src/lib.rs"));
-    let exported: BTreeSet<&str> = lib
-        .lines()
-        .filter_map(|l| l.trim().strip_prefix("pub mod "))
-        .filter_map(|l| l.strip_suffix(';'))
-        .collect();
-    let before_m4 = [
-        "backup",
-        "backup_progress",
-        "build_info",
-        "clock",
-        "config",
-        "destination",
-        "excludes",
-        "history",
-        "maintenance",
-        "migrations",
-        "model",
-        "mount",
-        "provider",
-        "restic",
-        "retention",
-        "scheduler",
-        "secrets",
-        "snapshot",
-        "sync",
-    ];
-    let missing: Vec<&str> = before_m4
-        .iter()
-        .copied()
-        .filter(|m| !exported.contains(m))
-        .collect();
-    assert!(
-        missing.is_empty(),
-        "AC-M4-00-1 (c): core no longer exports {missing:?}"
     );
 }

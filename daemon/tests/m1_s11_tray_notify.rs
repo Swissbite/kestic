@@ -12,10 +12,10 @@ use common::{
 };
 use kestic_core::clock::SystemClock;
 use kestic_core::config::{AppConfig, save_config};
-use kestic_core::history::RunHistory;
 use kestic_core::model::{
     Backup, Destination, DestinationKind, ResticProvider, Run, RunStatus, Schedule, Source,
 };
+use kestic_core::run::history::RunHistory;
 use kestic_daemon::dbus_api::{
     KESTIC_BUS_NAME, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, KesticClient,
 };

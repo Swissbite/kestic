@@ -15,6 +15,8 @@ use common::m4::{big_page, small_tree};
 use common::m4_restore::{RestoreFixture, for_each_variant, set_mtime, tree_contents};
 use common::run_isolated_test;
 use kestic_core::model::{RunKind, RunStatus};
+use kestic_core::run::history::RunHistory;
+use kestic_core::snapshot::query_list::QueryLimits;
 use kestic_daemon::dbus_api::{
     BackendSecrets, KesticDbusError, PageFilter, RestoreOutcome, RestoreOverwrite,
     RestorePreviewResultDto, RestoreRequest, RestoreTarget, RestoreTargetCode, SnapshotQueryPage,
@@ -22,6 +24,8 @@ use kestic_daemon::dbus_api::{
 use kestic_test_support::tools::find_lock_file;
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::symlink;
+use std::os::unix::net::UnixListener;
 use std::path::Path;
 
 /// Outcome of every entry of a preview by its file name.
@@ -661,7 +665,7 @@ fn set_mode(path: &Path, mode: u32) {
 fn linked_tree(work: &Path) -> std::path::PathBuf {
     let src = small_tree(work);
     fs::hard_link(src.join("a.txt"), src.join("hard.txt")).expect("hard link");
-    std::os::unix::fs::symlink("a.txt", src.join("link")).expect("symlink");
+    symlink("a.txt", src.join("link")).expect("symlink");
     src
 }
 
@@ -1047,7 +1051,7 @@ fn ac_m4_05_21_symlinked_target_folder_is_allowed_and_resolved() {
                 let real = fx.new_dir("real");
                 fs::create_dir_all(&real).expect("mkdir real");
                 let link = fx.new_dir("link");
-                std::os::unix::fs::symlink(&real, &link).expect("symlink");
+                symlink(&real, &link).expect("symlink");
                 let (_, p) =
                     fx.preview(&["a.txt"], Some(new_folder(&link)), RestoreOverwrite::Never);
                 assert_eq!(
@@ -1267,7 +1271,7 @@ fn scheduled_fixture(root: &Path, variant: &ResticVariant, base: &str) -> Restor
     });
     // Maintenance becomes due only for slots after the baseline of the new destination.
     kestic_test_support::wait::wait_until("maintenance baseline recorded", || {
-        kestic_core::history::RunHistory::open(&fx.rig.daemon.state_dir)
+        RunHistory::open(&fx.rig.daemon.state_dir)
             .expect("open history")
             .get_destination_maintenance_state(&fx.dest.id)
             .expect("maintenance state")
@@ -1842,7 +1846,7 @@ fn m4_s05_symlink_replaced_by_folder_counts_as_overwritten() {
                 fs::create_dir_all(&elsewhere).expect("mkdir elsewhere");
                 fs::write(elsewhere.join("x.txt"), "x").expect("same content behind the link");
                 fs::remove_dir_all(fx.src.join("docs")).expect("remove docs");
-                std::os::unix::fs::symlink(&elsewhere, fx.src.join("docs")).expect("symlink");
+                symlink(&elsewhere, fx.src.join("docs")).expect("symlink");
                 let (_, p) = fx.preview(&[], Some(fx.original()), RestoreOverwrite::Never);
                 let o = outcomes(&p);
                 assert_eq!(
@@ -2247,7 +2251,7 @@ fn m4_s05_target_with_a_real_path_that_is_not_utf8_is_refused() {
             let real = base.join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
             fs::create_dir(&real).expect("mkdir caf\\xe9");
             let link = base.join("link");
-            std::os::unix::fs::symlink(&real, &link).expect("symlink");
+            symlink(&real, &link).expect("symlink");
             let id = fx.start_preview(&["a.txt"], Some(new_folder(&link)), RestoreOverwrite::Never);
             let st = fx.wait_query(&id, &big_page());
             assert_eq!(st.state, "error", "preview refused: {st:?}");
@@ -2511,7 +2515,7 @@ fn ac_m4_05_25_refused_target_has_its_own_error_kind() {
             // With content, the folder would need a dry run if it were not refused.
             fs::write(real.join("other.txt"), "other").expect("content");
             let link = base.join("link");
-            std::os::unix::fs::symlink(&real, &link).expect("symlink");
+            symlink(&real, &link).expect("symlink");
             let id = fx.start_preview(&["b.bin"], Some(new_folder(&link)), RestoreOverwrite::Never);
             let st = fx.wait_query(&id, &big_page());
             assert_eq!(
@@ -3103,19 +3107,17 @@ fn m4_s05_symlink_above_the_selection_is_refused() {
                         );
                     }
                 };
-                std::os::unix::fs::symlink(&out, fx.src.join("docs")).expect("docs -> out");
+                symlink(&out, fx.src.join("docs")).expect("docs -> out");
                 refused_at("docs", "(1)");
                 fs::remove_file(fx.src.join("docs")).expect("remove link");
                 fs::create_dir(fx.src.join("docs")).expect("real docs");
-                std::os::unix::fs::symlink(out.join("deep"), fx.src.join("docs/deep"))
-                    .expect("docs/deep -> out/deep");
+                symlink(out.join("deep"), fx.src.join("docs/deep")).expect("docs/deep -> out/deep");
                 refused_at("docs/deep", "(2)");
                 fs::remove_dir_all(fx.src.join("docs")).expect("remove docs");
-                std::os::unix::fs::symlink("docs", fx.src.join("docs")).expect("docs -> docs");
+                symlink("docs", fx.src.join("docs")).expect("docs -> docs");
                 refused_at("docs", "(3)");
                 fs::remove_file(fx.src.join("docs")).expect("remove loop");
-                std::os::unix::fs::symlink(fx.new_dir("nowhere"), fx.src.join("docs"))
-                    .expect("docs -> nothing");
+                symlink(fx.new_dir("nowhere"), fx.src.join("docs")).expect("docs -> nothing");
                 refused_at("docs", "(4)");
                 assert_eq!(
                     fs::read_to_string(out.join("deep/y.txt")).expect("y.txt"),
@@ -3191,7 +3193,7 @@ fn m4_s05_link_above_the_selection_after_the_preview_ends_the_run() {
             fs::create_dir_all(out.join("deep")).expect("mkdir out/deep");
             fs::write(out.join("deep/y.txt"), "different").expect("file behind the link");
             fs::remove_dir_all(fx.src.join("docs")).expect("remove docs");
-            std::os::unix::fs::symlink(&out, fx.src.join("docs")).expect("docs -> out");
+            symlink(&out, fx.src.join("docs")).expect("docs -> out");
             let run_id = fx
                 .start_restore(
                     &selection,
@@ -3481,7 +3483,7 @@ fn m4_s05_preview_over_the_memory_limit_stops() {
         |root| {
             let variant = common::m3::latest_variant();
             let fx = RestoreFixture::start(root, &variant, "M4RL", thousand_tree, |o| {
-                o.query_limits = kestic_core::query_list::QueryLimits {
+                o.query_limits = QueryLimits {
                     per_query_bytes: 20_000,
                     total_bytes: 40_000,
                 };
@@ -3533,7 +3535,7 @@ fn m4_s05_preview_stops_when_the_dry_run_exceeds_the_memory_limit() {
             let variant = common::m3::latest_variant();
             // The walk of 1000 files holds about 74 000 bytes, each dry run about as much.
             let fx = RestoreFixture::start(root, &variant, "M4RD", thousand_tree, |o| {
-                o.query_limits = kestic_core::query_list::QueryLimits {
+                o.query_limits = QueryLimits {
                     per_query_bytes: 100_000,
                     total_bytes: 200_000,
                 };
@@ -3708,7 +3710,7 @@ fn ac_m4_05_25_fifo_at_a_file_is_refused_before_any_dry_run() {
             // The same for a socket in place of `b.bin`.
             let socket = fx.src.join("b.bin");
             fs::remove_file(&socket).expect("remove b.bin");
-            let _listener = std::os::unix::net::UnixListener::bind(&socket).expect("socket");
+            let _listener = UnixListener::bind(&socket).expect("socket");
             let id = fx.start_preview(&["b.bin"], Some(fx.original()), RestoreOverwrite::Always);
             let st = fx.wait_query(&id, &big_page());
             assert_eq!(
@@ -3995,8 +3997,7 @@ fn ac_m4_05_25_target_changed_after_the_preview_is_refused_right_before_restic()
                 let case = format!("{label} (1) socket");
                 let id = passing_preview(fx, &["b.bin"], &case);
                 fs::remove_file(fx.src.join("b.bin")).expect("remove b.bin");
-                let _listener =
-                    std::os::unix::net::UnixListener::bind(fx.src.join("b.bin")).expect("socket");
+                let _listener = UnixListener::bind(fx.src.join("b.bin")).expect("socket");
                 refused_at_run(fx, &["b.bin"], &id, &case);
 
                 let case = format!("{label} (2) repository");
@@ -4013,8 +4014,7 @@ fn ac_m4_05_25_target_changed_after_the_preview_is_refused_right_before_restic()
 
                 let case = format!("{label} (3) Kestic's folder at a selected folder");
                 let id = passing_preview(fx, &["a.txt", "docs"], &case);
-                std::os::unix::fs::symlink(fx.src.join("docs"), &kestic_data)
-                    .expect("Kestic's data folder -> docs");
+                symlink(fx.src.join("docs"), &kestic_data).expect("Kestic's data folder -> docs");
                 refused_at_run(fx, &["a.txt", "docs"], &id, &case);
                 fs::remove_file(&kestic_data).expect("remove the link");
 
@@ -4034,8 +4034,7 @@ fn ac_m4_05_25_target_changed_after_the_preview_is_refused_right_before_restic()
                 let started = std::thread::scope(|s| {
                     let call = s.spawn(|| fx.rig.daemon.client.start_restore(&request));
                     wait_for_held_version(fx, ended);
-                    std::os::unix::fs::symlink(&fx.src, &kestic_data)
-                        .expect("Kestic's data folder -> the target");
+                    symlink(&fx.src, &kestic_data).expect("Kestic's data folder -> the target");
                     fx.rig.wrapper.release("version");
                     call.join().expect("StartRestore thread")
                 });
@@ -4077,10 +4076,10 @@ fn ac_m4_05_25_folder_above_the_selection_changed_after_the_preview_is_refused()
                         fs::write(&docs, "a file").expect("file in its place");
                     }),
                     ("(2) a link to nothing at docs", &|| {
-                        std::os::unix::fs::symlink(&nowhere, &docs).expect("docs -> nothing");
+                        symlink(&nowhere, &docs).expect("docs -> nothing");
                     }),
                     ("(3) a link loop at docs", &|| {
-                        std::os::unix::fs::symlink("docs", &docs).expect("docs -> docs");
+                        symlink("docs", &docs).expect("docs -> docs");
                     }),
                 ];
                 for (name, replace) in cases {

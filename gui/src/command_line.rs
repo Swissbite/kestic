@@ -237,5 +237,4 @@ fn printable(text: &str) -> String {
 }
 
 #[cfg(test)]
-#[path = "command_line_tests.rs"]
 mod tests;

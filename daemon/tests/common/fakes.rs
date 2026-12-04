@@ -12,6 +12,7 @@
 
 use std::collections::HashMap;
 use std::io::Read;
+use std::os::unix::io::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::sync::{
     Arc, Mutex,
@@ -358,7 +359,7 @@ impl FakeLogindManager {
             .lock()
             .expect("lock")
             .push(peer_end);
-        let owned: std::os::unix::io::OwnedFd = client_end.into();
+        let owned: OwnedFd = client_end.into();
         Ok(Fd::from(owned))
     }
 

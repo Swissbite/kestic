@@ -6,10 +6,10 @@
 //! Validation errors surfaced verbatim via `ConnectionTestCode::InvalidInput` quote names with
 //! typographic ‘…’, never with ASCII apostrophes.
 
-use kestic_core::generic::GenericInputError;
+use kestic_core::destination::generic::GenericInputError;
+use kestic_core::destination::s3;
+use kestic_core::destination::sftp::{self, KnownHostsPaths};
 use kestic_core::model::{Destination, DestinationKind};
-use kestic_core::s3;
-use kestic_core::sftp::{self, KnownHostsPaths};
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;

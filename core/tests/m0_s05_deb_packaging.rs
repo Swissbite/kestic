@@ -179,8 +179,14 @@ fn ac_m0_05_1_deb_contains_qml_depends_recommends_notifyrc_and_autostart() {
 }
 
 /// Names of harness pieces that must never ship: CLI flags and environment variables of the smoke
-/// scenes and `--simulate-status` (strings), and Qt's synthetic input functions (imported symbols).
-const HARNESS_STRINGS: [&str; 3] = ["--smoke-m1", "--simulate-status", "KESTIC_SMOKE_"];
+/// scenes, `--simulate-status` and the ssh configuration of the tests (strings), and Qt's
+/// synthetic input functions (imported symbols).
+const HARNESS_STRINGS: [&str; 4] = [
+    "--smoke-m1",
+    "--simulate-status",
+    "KESTIC_SMOKE_",
+    "KESTIC_TEST_SSH_CONFIG",
+];
 const HARNESS_SYMBOLS: [&str; 2] = ["qt_handleKeyEvent", "qt_handleMouseEvent"];
 
 /// Extracts `/usr/bin/kestic` from the `.deb` into a fresh temp directory.
@@ -565,7 +571,7 @@ fn core_features(manifest: &toml::Table, table: &str) -> Vec<String> {
 /// `.deb` build never does.
 #[test]
 fn ac_m5_06_10_trust_anchor_only_with_test_feature() {
-    use kestic_core::restic_release::TrustAnchor;
+    use kestic_core::restic::release::TrustAnchor;
     const FEATURE: &str = "test-trust-anchor";
     let names = [
         TrustAnchor::RELEASE_URL_VAR,
@@ -708,14 +714,14 @@ struct FeaturelessProbe {
 
 impl FeaturelessProbe {
     const ANCHOR_BIN: &str = r#"
-use kestic_core::restic_release::TrustAnchor;
+use kestic_core::restic::release::TrustAnchor;
 fn main() {
     let anchor = TrustAnchor::for_this_build().expect("anchor of this build");
     print!("{}", if anchor == TrustAnchor::production() { "production" } else { "replaced" });
 }
 "#;
     const LOOKUP_BIN: &str = r#"
-use kestic_core::restic_release::TrustAnchor;
+use kestic_core::restic::release::TrustAnchor;
 fn main() {
     let anchor = TrustAnchor::from_lookup(|_| None);
     print!("{anchor:?}");

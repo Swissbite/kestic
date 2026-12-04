@@ -25,7 +25,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
+    mpsc,
 };
 use std::thread;
 use std::time::Duration;
@@ -208,7 +209,7 @@ pub fn output_within(mut cmd: Command, limit: Duration) -> LimitedOutput {
         .stderr(Stdio::piped());
     let mut child = cmd.spawn().expect("run isolated test child");
     let read_all = |mut pipe: Box<dyn Read + Send>| {
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let mut buf = Vec::new();
             // A read error only shortens the output shown in the failure message.
@@ -231,9 +232,8 @@ pub fn output_within(mut cmd: Command, limit: Duration) -> LimitedOutput {
         child.wait().expect("wait for killed isolated test child")
     });
     // A process the killed child started may still hold a pipe open; it is not waited for.
-    let collect = |rx: std::sync::mpsc::Receiver<Vec<u8>>| {
-        rx.recv_timeout(Duration::from_secs(5)).unwrap_or_default()
-    };
+    let collect =
+        |rx: mpsc::Receiver<Vec<u8>>| rx.recv_timeout(Duration::from_secs(5)).unwrap_or_default();
     LimitedOutput {
         status,
         stdout: collect(stdout_rx),
@@ -832,7 +832,7 @@ pub enum CapturedKesticSignal {
 /// collecting them in arrival order on a background thread.
 pub struct KesticSignalCollector {
     signals: Arc<Mutex<Vec<CapturedKesticSignal>>>,
-    stop: Arc<std::sync::atomic::AtomicBool>,
+    stop: Arc<AtomicBool>,
     stop_waker: Arc<Mutex<Option<std::task::Waker>>>,
     handle: Option<thread::JoinHandle<()>>,
 }
@@ -845,10 +845,10 @@ impl KesticSignalCollector {
         let path_owned = object_path.to_string();
         let iface_owned = interface_name.to_string();
 
-        let (tx_ready, rx_ready) = std::sync::mpsc::channel::<()>();
+        let (tx_ready, rx_ready) = mpsc::channel::<()>();
         let signals = Arc::new(Mutex::new(Vec::new()));
         let signals_bg = Arc::clone(&signals);
-        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
         let stop_bg = Arc::clone(&stop);
         let stop_waker: Arc<Mutex<Option<std::task::Waker>>> = Arc::new(Mutex::new(None));
         let stop_waker_bg = Arc::clone(&stop_waker);

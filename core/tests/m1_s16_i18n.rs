@@ -21,7 +21,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 /// NFR-06 (M1-S16): Extracts every `i18n(...)` and `i18np(...)` string from all `daemon/src/*.rs`,
-/// `gui/src/*.rs`, and `gui/src/qml/*.qml` files, plus every `i18n_noop(...)` msgid of the
+/// `gui/src/*.rs`, and `gui/src/**/*.qml` files, plus every `i18n_noop(...)` msgid of the
 /// shared texts in `i18n/src/*.rs`, and enforces 100% Swiss-German coverage
 /// (0 untranslated, 0 fuzzy, 0 missing, 0 `ß`) in `po/de/kestic.po`.
 #[test]
@@ -33,7 +33,7 @@ fn nfr_06_m1_all_rust_and_qml_i18n_strings_extracted_and_translated() {
     rust_files.extend(files_with_ext(&root.join("gui/src"), "rs"));
     // The shared texts of `kestic-i18n` are marked with `i18n_noop`.
     rust_files.extend(files_with_ext(&root.join("i18n/src"), "rs"));
-    let qml_files = files_with_ext(&root.join("gui/src/qml"), "qml");
+    let qml_files = files_with_ext(&root.join("gui/src"), "qml");
     assert!(!rust_files.is_empty(), "expected Rust files");
     assert!(!qml_files.is_empty(), "expected QML files");
 

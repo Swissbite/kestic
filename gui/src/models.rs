@@ -846,36 +846,20 @@ pub mod qobject {
     }
 }
 
-#[macro_use]
-mod rows;
-#[macro_use]
-mod snapshot_query;
+pub use crate::backup::backups_model::BackupsModelRust;
+pub use crate::backup::snapshots_model::SnapshotsModelRust;
+pub use crate::destination::destinations_model::DestinationsModelRust;
+pub use crate::restore::restore_backups_model::RestoreBackupsModelRust;
+pub use crate::restore::restore_groups_model::RestoreGroupsModelRust;
+pub use crate::restore::restore_preview_model::RestorePreviewModelRust;
+pub use crate::restore::restore_snapshots_model::RestoreSnapshotsModelRust;
+pub use crate::restore::snapshot_browse_model::SnapshotBrowseModelRust;
+pub use crate::restore::snapshot_diff_model::SnapshotDiffModelRust;
+pub use crate::restore::snapshot_search_model::SnapshotSearchModelRust;
+pub use crate::run::run_logs_model::RunLogsModelRust;
+pub use crate::run::runs_model::RunsModelRust;
 
-mod backups_model;
-mod destinations_model;
-mod restore_backups_model;
-mod restore_groups_model;
-mod restore_preview_model;
-mod restore_snapshots_model;
-mod run_logs_model;
-mod runs_model;
-mod snapshot_browse_model;
-mod snapshot_diff_model;
-mod snapshot_search_model;
-mod snapshots_model;
-
-pub use backups_model::BackupsModelRust;
-pub use destinations_model::DestinationsModelRust;
-pub use restore_backups_model::RestoreBackupsModelRust;
-pub use restore_groups_model::RestoreGroupsModelRust;
-pub use restore_preview_model::RestorePreviewModelRust;
-pub use restore_snapshots_model::RestoreSnapshotsModelRust;
-pub use run_logs_model::RunLogsModelRust;
-pub use runs_model::RunsModelRust;
-pub use snapshot_browse_model::SnapshotBrowseModelRust;
-pub use snapshot_diff_model::SnapshotDiffModelRust;
-pub use snapshot_search_model::SnapshotSearchModelRust;
-pub use snapshots_model::SnapshotsModelRust;
+use crate::backup::summary_texts;
 
 /// Backing struct of the `Texts` QML singleton.
 #[derive(Default)]
@@ -894,8 +878,8 @@ impl qobject::Texts {
         let code = code.to_string();
         let args: Vec<String> = args.iter().map(ToString::to_string).collect();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let text = if let Some(preset) = crate::summary_texts::preset_from_code(&code) {
-            crate::summary_texts::preset_label(preset).unwrap_or_default()
+        let text = if let Some(preset) = summary_texts::preset_from_code(&code) {
+            summary_texts::preset_label(preset).unwrap_or_default()
         } else if let Some(label) = kestic_i18n::messages::Label::parse(&code) {
             crate::i18n::tr(&label.message())
         } else if let Some(text) = crate::ui_texts::GuiText::parse(&code) {

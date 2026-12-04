@@ -5,15 +5,15 @@
 //! «Geheim» default, secret values only in the password store and in restic's environment, and
 //! the program a backend needs. A restic stand-in records its arguments and environment.
 
-use kestic_core::backend_credentials::BackendCredentials;
 use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, save_config};
-use kestic_core::destination::{DestinationSetupMode, setup_destination};
-use kestic_core::destination_types::RequiredProgram;
-use kestic_core::generic::{
+use kestic_core::destination::credentials::BackendCredentials;
+use kestic_core::destination::generic::{
     EnteredSecret, EnvVar, GenericInputError, missing_credentials, missing_program,
     secret_by_default, secret_kind, validate_variable_name,
 };
+use kestic_core::destination::types::RequiredProgram;
+use kestic_core::destination::{DestinationSetupMode, setup_destination};
 use kestic_core::model::{Destination, DestinationKind, ModelError};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{ResticCommandSpec, ResticRuntime, SECRET_KIND_REPO, run_restic};
@@ -75,7 +75,7 @@ fn env_value(env: &str, name: &str) -> Option<String> {
 
 /// AC-M5-03-1 (FR-01): (a) repository URLs with `b2:`, `azure:`, `gs:`, `swift:` and `rclone:`
 /// are accepted, (b) an unknown scheme is a validation error. (c) the GUI keeps «Anlegen» locked
-/// on this error: `gui/src/destination_input.rs` and the GUI smoke `m5_03_gui_generic_form`.
+/// on this error: `gui/src/destination/destination_input.rs` and the GUI smoke `m5_03_gui_generic_form`.
 #[test]
 fn ac_m5_03_1_known_schemes_are_accepted_and_unknown_ones_refused() {
     // (a)
@@ -136,6 +136,7 @@ fn ac_m5_03_2_secret_variable_only_in_store_and_restic_environment() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     setup_destination(
         &dest,
@@ -288,7 +289,7 @@ fn ac_m5_03_4_secret_is_preselected_by_name_and_switchable() {
 /// `PATH`, `HOME`, `LD_PRELOAD` and names outside `[A-Z_][A-Z0-9_]*` are (a) refused by `core`
 /// with a message naming the variable, and (c) never handed to restic, even from a configuration
 /// that skipped the check. (a) over D-Bus: `daemon/tests/m5_s03_generic.rs`; (b) «Anlegen»
-/// locked: `gui/src/destination_input.rs` and the GUI smoke `m5_03_gui_generic_form`.
+/// locked: `gui/src/destination/destination_input.rs` and the GUI smoke `m5_03_gui_generic_form`.
 #[test]
 fn ac_m5_03_7_reserved_and_invalid_variable_names_are_refused() {
     let refused = [
@@ -472,6 +473,7 @@ fn m5_03_snapshot_list_and_prune_preview_check_a_generic_destination_first() {
             clock: &clock,
             extra_env: &[],
             runtime_dir: Some(private_runtime_dir()),
+            ssh_config: None,
         },
     );
     assert!(
@@ -486,6 +488,7 @@ fn m5_03_snapshot_list_and_prune_preview_check_a_generic_destination_first() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     let preview = execute_prune_dry_run(&dest, &runtime, None, &[]);
     assert!(
@@ -529,6 +532,7 @@ fn m5_03_rclone_connection_error_fails_the_pre_check() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
 
     assert!(

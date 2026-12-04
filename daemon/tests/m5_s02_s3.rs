@@ -18,8 +18,8 @@ use common::m3::{
 use common::{
     CapturedKesticSignal, KesticSignalCollector, isolated_secret_store, run_isolated_test,
 };
-use kestic_core::backend_credentials::{SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY};
 use kestic_core::destination::DEFAULT_CONNECT_TIMEOUT;
+use kestic_core::destination::credentials::{SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY};
 use kestic_core::model::{Backup, BackupId, Destination, DestinationKind, RunStatus, Source};
 use kestic_core::secrets::SecretStore;
 use kestic_daemon::dbus_api::{BackendSecrets, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH};

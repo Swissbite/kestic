@@ -30,6 +30,7 @@ map_unwrap_or = "warn"
 duration_suboptimal_units = "warn"
 redundant_clone = "warn"
 needless_pass_by_value = "warn"
+absolute_paths = "warn"
 
 [workspace.dependencies]
 cc = { version = "1.11", features = ["compile-commands"] }

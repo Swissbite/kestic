@@ -11,9 +11,9 @@ mod common;
 
 use kestic_core::backup::execute_forget_dry_run_with;
 use kestic_core::model::{Backup, Destination, ForgetReason, KeepCount, RetentionPolicy, Source};
-use kestic_core::retention_sim::{RetentionRule, apply_policy};
-use kestic_core::retention_timeline::preview_timeline;
-use kestic_core::scheduler::TimezoneSpec;
+use kestic_core::retention::sim::{RetentionRule, apply_policy};
+use kestic_core::retention::timeline::preview_timeline;
+use kestic_core::schedule::scheduler::TimezoneSpec;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -17,14 +17,14 @@ use common::{
     wait_for_sni_service,
 };
 use kestic_core::clock::FakeClock;
-use kestic_core::history::RunHistory;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationKind, MaintenanceEntrySchedule, NotificationSettings,
     PendingReason, RunKind, RunStatus, Schedule, Source,
 };
 use kestic_core::mount::MountInspector;
 use kestic_core::restic::{ResticFailureKind, classify_exit};
-use kestic_core::scheduler::PauseDuration;
+use kestic_core::run::history::RunHistory;
+use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_daemon::dbus_api::{KESTIC_OBJECT_PATH, KesticClient};
 use kestic_test_support::process::KillOnDrop;
 use kestic_test_support::tools::find_lock_file;
@@ -1607,7 +1607,7 @@ fn seed_run_with_fifo_log(
 /// Calls `GetState` on a fresh connection in a helper thread; returns whether it answered
 /// within `timeout`.
 fn get_state_answers_within(bus_name: &str, timeout: Duration) -> bool {
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, rx) = mpsc::channel();
     let bus = bus_name.to_string();
     thread::spawn(move || {
         let c = KesticClient::connect(&bus, KESTIC_OBJECT_PATH).expect("connect");

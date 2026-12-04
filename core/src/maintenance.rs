@@ -14,6 +14,7 @@ use crate::provider::ResolvedRestic;
 use crate::restic::{
     CancelHandle, ResticCommandSpec, ResticExecutionResult, ResticFailureKind, ResticRuntime,
 };
+use crate::run::log;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -114,7 +115,7 @@ fn size_at(text: &str) -> Option<&str> {
 }
 
 /// Parses human-readable `restic prune --dry-run` output tolerantly.
-pub fn parse_prune_dry_run_output(
+fn parse_prune_dry_run_output(
     lines: &[String],
     transparent_command: String,
 ) -> PrunePreviewSummary {
@@ -244,7 +245,7 @@ pub struct PruneTable {
 /// without the times they were read); `None` without one, in particular for restic versions that print `prune`'s result as text only.
 pub fn parse_prune_table(lines: &[String]) -> Option<PruneTable> {
     let raw = lines.iter().rev().find_map(|line| {
-        let text = crate::run_log::split_timed_line(line).1;
+        let text = log::split_timed_line(line).1;
         let raw: RawPruneTable = serde_json::from_str(text.trim()).ok()?;
         (raw.message_type == "summary" && raw.bytes.remove_total.is_some()).then_some(raw)
     })?;
@@ -374,7 +375,7 @@ pub fn execute_prune(
     extra_env: &[(&str, &str)],
 ) -> Result<ResticExecutionResult, BackupRunError> {
     preflight_check_destination(destination, DEFAULT_CONNECT_TIMEOUT)?;
-    verify_sftp_host_key(destination)?;
+    verify_sftp_host_key(destination, runtime.ssh_config)?;
     let spec = build_prune_command_spec(
         destination,
         false,
@@ -394,7 +395,7 @@ pub fn execute_check(
     extra_env: &[(&str, &str)],
 ) -> Result<ResticExecutionResult, BackupRunError> {
     preflight_check_destination(destination, DEFAULT_CONNECT_TIMEOUT)?;
-    verify_sftp_host_key(destination)?;
+    verify_sftp_host_key(destination, runtime.ssh_config)?;
     let spec = build_check_command_spec(destination, runtime.resolved, runtime.kestic_binary)
         .with_cache_dir(runtime.cache_dir);
     Ok(runtime.run(&spec, destination, cancel, extra_env, |_| {})?)
@@ -469,7 +470,7 @@ pub fn current_local_hostname() -> String {
 }
 
 /// Returns whether `pid` currently exists in `/proc` (excluding zombie `Z` processes if readable).
-pub fn is_local_pid_alive(pid: u32) -> bool {
+fn is_local_pid_alive(pid: u32) -> bool {
     let proc_dir = Path::new("/proc").join(pid.to_string());
     if !proc_dir.exists() {
         return false;
@@ -504,7 +505,7 @@ pub(crate) fn cat_lock_args(lock_id: &str) -> Vec<String> {
 }
 
 /// Lists and reads all lock objects currently present in `destination` using `--no-lock`.
-pub fn list_and_inspect_locks(
+fn list_and_inspect_locks(
     destination: &Destination,
     runtime: &ResticRuntime<'_>,
     extra_env: &[(&str, &str)],

@@ -3,7 +3,7 @@
 
 mod common;
 
-use kestic_core::backend_credentials::BackendCredentials;
+use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{
     DestinationError, DestinationSetupMode, preflight_check_destination,
     remove_destination_secrets, setup_destination, verify_and_update_stored_password,
@@ -305,6 +305,7 @@ fn ac_m1_20_1_20_2_20_3_verify_and_update_password_without_key_mutation() {
                 clock: &rig.clock,
                 cache_dir: Some(&cache_dir),
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .expect_err("wrong candidate must fail");
@@ -325,6 +326,7 @@ fn ac_m1_20_1_20_2_20_3_verify_and_update_password_without_key_mutation() {
                 clock: &rig.clock,
                 cache_dir: Some(&cache_dir),
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .unwrap_or_else(|e| panic!("{label}: update stored pw failed: {e}"));

@@ -10,6 +10,8 @@ use kestic_test_support::runtime_dir::private_runtime_dir;
 use std::env;
 use std::path::PathBuf;
 
+use kestic_core::destination::credentials::BackendCredentials;
+use kestic_core::keys::flow::KeyFlowError;
 use kestic_test_support::tools;
 
 /// Returns `(label, binary_path)` pairs for both restic 0.18.0 and latest (`AC-M1-Q-2`).
@@ -205,6 +207,7 @@ impl ResticRig {
             clock: &self.clock,
             cache_dir: Some(&self.cache_dir),
             runtime_dir: Some(private_runtime_dir()),
+            ssh_config: None,
         }
     }
 
@@ -230,7 +233,7 @@ impl ResticRig {
             &dest,
             kestic_core::destination::DestinationSetupMode::ConnectExisting,
             &kestic_core::secrets::SecretValue::from_str_secret(&repo.password),
-            &kestic_core::backend_credentials::BackendCredentials::none(),
+            &BackendCredentials::none(),
             &self.runtime(),
         )
         .unwrap_or_else(|e| {
@@ -245,8 +248,7 @@ impl ResticRig {
 }
 
 /// The kind of a key-flow error, without the values it carries, for assertion messages.
-pub fn flow_error_kind(err: &kestic_core::key_flow::KeyFlowError) -> &'static str {
-    use kestic_core::key_flow::KeyFlowError;
+pub fn flow_error_kind(err: &KeyFlowError) -> &'static str {
     match err {
         KeyFlowError::RuntimeDir(_) => "RuntimeDir(..)",
         KeyFlowError::PasswordUnusable(_) => "PasswordUnusable(..)",
@@ -265,9 +267,7 @@ pub fn flow_error_kind(err: &kestic_core::key_flow::KeyFlowError) -> &'static st
 }
 
 /// The kind of a key-flow result, without the values it carries, for assertion messages.
-pub fn flow_result_kind<T>(
-    result: &Result<T, kestic_core::key_flow::KeyFlowError>,
-) -> &'static str {
+pub fn flow_result_kind<T>(result: &Result<T, KeyFlowError>) -> &'static str {
     match result {
         Ok(_) => "Ok(..)",
         Err(err) => flow_error_kind(err),

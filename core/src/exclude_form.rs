@@ -80,7 +80,7 @@ pub enum UncheckedOption {
 
 /// The options set in `rules` that «Test path» does not evaluate: it matches the path against
 /// the rules only and looks at neither the folder's content nor the file's size.
-pub fn options_not_checked_by_path_test(rules: &ExcludeRules) -> Vec<UncheckedOption> {
+fn options_not_checked_by_path_test(rules: &ExcludeRules) -> Vec<UncheckedOption> {
     let mut options = Vec::new();
     if !split_markers(&rules.exclude_if_present.join(",")).is_empty() {
         options.push(UncheckedOption::MarkerFiles);
@@ -220,5 +220,4 @@ pub fn apply_lint_fix(lines_text: &str, parent_rule: &str, suggested_fix: &str) 
 }
 
 #[cfg(test)]
-#[path = "exclude_form_tests.rs"]
 mod tests;

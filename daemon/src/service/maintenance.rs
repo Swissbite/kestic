@@ -3,23 +3,23 @@
 
 //! Destination maintenance (`pending_forget`, `prune`, `check`) and `StartAllBackups` orchestration.
 
-use super::availability::{
+use super::backup::runner::record_retention;
+use super::backup::runner::{
+    load_dest_secrets, secret_strs, start_backup_async, upsert_pending_run_entry,
+};
+use super::destination::availability::{
     DestinationClaimGuard, check_source_status_bounded, drain_queued_backups_async,
     unlockable_stale_lock_count,
-};
-use super::backup_runner::record_retention;
-use super::backup_runner::{
-    load_dest_secrets, secret_strs, start_backup_async, upsert_pending_run_entry,
 };
 use super::error::{
     KesticServiceErr, localized_backup_run_error, localized_source_check_reason,
     manual_run_blocked_reason, run_error_detail, service_error_kind,
 };
-use super::restore_runner::start_pending_restores;
-use super::run_errors::{destination_transport, run_blocks_schedule};
+use super::restore::runner::start_pending_restores;
+use super::run::errors::{destination_transport, run_blocks_schedule};
+use super::run::supervision::{RunSupervision, SupervisionConfig};
+use super::state::summary::{ActivatedRun, NewActiveRun};
 use super::state::{DaemonCore, Interruption, ResticDeps, probe_before_run};
-use super::state_summary::{ActivatedRun, NewActiveRun};
-use super::supervision::{RunSupervision, SupervisionConfig};
 use crate::dbus_api::{DestinationAvailabilityDto, SkippedBackupDto, StartAllResultDto};
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, tr, tr_text};
@@ -37,11 +37,12 @@ use kestic_core::model::{
 };
 use kestic_core::mount::{MountInspector, SourceCheckResult, current_home_dir};
 use kestic_core::provider::ResolvedRestic;
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{CancelHandle, ResticRuntime, redact_secrets};
-use kestic_core::restic_gate::ResticBinaryGate;
-use kestic_core::run_log::kestic_error_line;
-use kestic_core::scheduler::{
-    evaluate_run_conditions, mark_maintenance_slot_handled, record_maintenance_backoff_failure,
+use kestic_core::run::log::kestic_error_line;
+use kestic_core::schedule::scheduler::{
+    self, evaluate_run_conditions, mark_maintenance_slot_handled,
+    record_maintenance_backoff_failure,
 };
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{ErrorKind, PendingReasonCode, SkipReason};
@@ -671,7 +672,7 @@ fn update_maintenance_state_after_run(
         record_maintenance_backoff_failure(&mut ds, finish_now);
         recorded_attempt = ds.maintenance_backoff_attempt;
     } else if matches!(status, RunStatus::Ok | RunStatus::Warning) {
-        kestic_core::scheduler::clear_maintenance_backoff(&mut ds);
+        scheduler::clear_maintenance_backoff(&mut ds);
     } else if status == RunStatus::Cancelled && !guard.shutdown_flag.load(Ordering::SeqCst) {
         mark_maintenance_slot_handled(&mut ds, finish_now);
     }

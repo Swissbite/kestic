@@ -3,11 +3,11 @@
 
 //! Status lines and messages of backups, destinations and runs.
 
-use crate::i18n::{format_percent, i18n, i18np, tr, tr_text};
-use crate::overall_text::localized_availability_reason;
-use crate::summary_texts::{
+use crate::backup::summary_texts::{
     format_last_success, format_pause_line, format_relative_time, format_slot_timestamp,
 };
+use crate::i18n::{format_percent, i18n, i18np, tr, tr_text};
+use crate::overview::overall_text::localized_availability_reason;
 use crate::time_texts::{format_exact_time, format_exact_unix};
 use crate::ui_texts::GuiText;
 use kestic_core::manual_hint::manual_only_unsaved_days;
@@ -390,5 +390,4 @@ pub fn localized_start_all_summary(res: &StartAllResultDto) -> Option<String> {
 }
 
 #[cfg(test)]
-#[path = "status_texts_tests.rs"]
 mod tests;

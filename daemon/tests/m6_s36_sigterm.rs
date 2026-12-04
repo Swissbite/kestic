@@ -25,13 +25,13 @@ use common::{
     wait_for_file,
 };
 use kestic_core::config::{AppConfig, save_config};
-use kestic_core::history::RunHistory;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationKind, ResticProvider, Run, RunKind, RunStatus,
     Schedule, Source,
 };
-use kestic_core::restic_install::{app_managed_binary, kestic_data_dir};
+use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_core::restore::RestoreTarget;
+use kestic_core::run::history::{BackupRuntimeState, RunHistory};
 use kestic_daemon::dbus_api::{
     BackendSecrets, KESTIC_OBJECT_PATH, KesticClient, RestoreRequest, SnapshotQueryRequest,
 };
@@ -444,7 +444,7 @@ struct Busy {
     tester: thread::JoinHandle<bool>,
     install_id: String,
     managed: PathBuf,
-    a2_state_before: kestic_core::history::BackupRuntimeState,
+    a2_state_before: BackupRuntimeState,
     _mock: kestic_test_support::release_mock::ReleaseMock,
 }
 

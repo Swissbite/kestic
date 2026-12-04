@@ -14,6 +14,7 @@ use kestic_core::exclude_form::ExcludeForm;
 use kestic_core::model::{Backup, Destination, ExcludeRules, Source};
 use kestic_core::mount::{MountInspector, SourceMount, mounts_below_source, read_mountinfo_lossy};
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::Path;
 use tempfile::TempDir;
 use time::macros::datetime;
@@ -219,7 +220,7 @@ fn ac_m6_47_2_source_behind_a_symlink_lists_mounts() {
     let real = tmp.path().join("real");
     fs::create_dir_all(real.join("data")).expect("create dirs");
     let link = tmp.path().join("link");
-    std::os::unix::fs::symlink(&real, &link).expect("symlink");
+    symlink(&real, &link).expect("symlink");
     let canonical = fs::canonicalize(&real).expect("canonical");
     let mountinfo = format!(
         "40 30 8:3 / {} rw - ext4 /dev/sdb1 rw\n",

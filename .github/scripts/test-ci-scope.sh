@@ -104,7 +104,7 @@ while read -r package binary; do
     check true "$([ -n "$file" ] && grep -qx "name = \"$package\"" "$root/$crate/Cargo.toml" &&
         echo true || echo false)" "AC-M6-14-2 (a): spec test $package $binary exists"
 done <<< "$CI_SPEC_TESTS"
-check 8 "$(grep -c . <<< "$CI_SPEC_TESTS")" "AC-M6-14-2 (a): number of spec tests"
+check 10 "$(grep -c . <<< "$CI_SPEC_TESTS")" "AC-M6-14-2 (a): number of spec tests"
 
 # AC-M6-14-2 (b): translations, code or anything else runs everything.
 full_lists=(
@@ -118,7 +118,7 @@ po/de/kestic.po"
     ".github/scripts/ci-scope.sh"
     "justfile"
     "Cargo.lock"
-    "gui/src/qml/Main.qml"
+    "gui/src/window/Main.qml"
     "packaging/net.daester.Kestic.desktop"
     "docs.rs"
     "site"

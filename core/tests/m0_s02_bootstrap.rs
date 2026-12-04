@@ -12,7 +12,7 @@ use kestic_test_support::wait::try_poll_every;
 use kestic_test_support::workspace::workspace_root;
 
 use std::collections::HashMap;
-use std::fs;
+use std::env::consts;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
@@ -20,8 +20,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
 use std::time::Duration;
+use std::{fs, thread};
 
 fn wait_for_tcp(port: u16, timeout: Duration) {
     try_poll_every(timeout, Duration::from_millis(50), || {
@@ -59,7 +59,7 @@ fn isolated_env(cmd: &mut Command, root: &Path) {
 }
 
 fn go_arch() -> &'static str {
-    match std::env::consts::ARCH {
+    match consts::ARCH {
         "x86_64" => "amd64",
         "aarch64" => "arm64",
         other => panic!("unsupported arch in test: {other}"),

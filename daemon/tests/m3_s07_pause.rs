@@ -13,7 +13,7 @@ use common::m3::{
 };
 use common::{fetch_dbusmenu_items, read_sni_string_prop, run_isolated_test, wait_for_sni_service};
 use kestic_core::model::{Backup, RunStatus};
-use kestic_core::scheduler::PauseDuration;
+use kestic_core::schedule::scheduler::PauseDuration;
 use std::path::Path;
 use std::time::Duration;
 use time::OffsetDateTime;

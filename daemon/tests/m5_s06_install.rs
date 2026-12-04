@@ -13,7 +13,7 @@ use common::m3::{M3Rig, assert_dbus_error_name, latest_variant, restic_variants,
 use common::release::{serve, trust};
 use common::{SYSTEM_PROGRAMS_DIR, run_isolated_test, run_isolated_test_with_system_programs};
 use kestic_core::model::ResticProvider;
-use kestic_core::restic_install::{TEMP_PREFIX, app_managed_binary, kestic_data_dir};
+use kestic_core::restic::install::{TEMP_PREFIX, app_managed_binary, kestic_data_dir};
 use kestic_daemon::dbus_api::{KESTIC_OBJECT_PATH, KesticClient, ResticInstallStatusDto};
 use kestic_i18n::codes::ResticSourceCode;
 use kestic_i18n::codes::{

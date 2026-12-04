@@ -69,7 +69,7 @@ fn qml_functions(text: &str) -> Vec<String> {
 /// `core` through the GUI layer.
 #[test]
 fn ac_m6_34_1_retention_page_has_no_domain_logic() {
-    let page = read("gui/src/qml/BackupRetentionPage.qml");
+    let page = read("gui/src/backup/BackupRetentionPage.qml");
     let functions = qml_functions(&page);
     assert!(
         !functions.iter().any(|f| f == "parseDuration"),
@@ -101,7 +101,7 @@ fn ac_m6_34_1_retention_page_has_no_domain_logic() {
 fn ac_m6_34_2_editor_pages_have_no_domain_logic() {
     let pages = [
         (
-            "gui/src/qml/BackupScheduleEditPage.qml",
+            "gui/src/backup/BackupScheduleEditPage.qml",
             &[
                 "isoWeekdayToKey",
                 "parseIsoDateOrToday",
@@ -111,7 +111,7 @@ fn ac_m6_34_2_editor_pages_have_no_domain_logic() {
             &["scheduleFormJson", "scheduleFormState"][..],
         ),
         (
-            "gui/src/qml/BackupExcludesEditPage.qml",
+            "gui/src/backup/BackupExcludesEditPage.qml",
             &[
                 "parseSizeLimit",
                 "splitNonEmptyLines",
@@ -122,7 +122,7 @@ fn ac_m6_34_2_editor_pages_have_no_domain_logic() {
             &["excludeFormJson", "excludeFormState", "excludeLintFix"][..],
         ),
         (
-            "gui/src/qml/DestinationMaintenancePage.qml",
+            "gui/src/destination/DestinationMaintenancePage.qml",
             &[
                 "buildEntryObj",
                 "normalizeEntry",
@@ -167,15 +167,15 @@ fn ac_m6_34_2_editor_pages_have_no_domain_logic() {
 fn ac_m6_34_2_editor_pages_reload_their_saved_value() {
     for (path, assignment) in [
         (
-            "gui/src/qml/BackupExcludesEditPage.qml",
+            "gui/src/backup/BackupExcludesEditPage.qml",
             "savedExcludesJson = initialData.excludesJson;",
         ),
         (
-            "gui/src/qml/BackupRetentionPage.qml",
+            "gui/src/backup/BackupRetentionPage.qml",
             "savedPolicyJson = initialData.retentionJson;",
         ),
         (
-            "gui/src/qml/BackupScheduleEditPage.qml",
+            "gui/src/backup/BackupScheduleEditPage.qml",
             "savedScheduleJson = initialData.scheduleJson;",
         ),
     ] {
@@ -209,7 +209,7 @@ fn ac_m6_34_3_interval_values_come_from_core() {
         read("gui/src/backend/schedules.rs").contains("EVERY_N_DAYS_RANGE"),
         "(a) the field message takes the range from core"
     );
-    let page = read("gui/src/qml/BackupScheduleEditPage.qml");
+    let page = read("gui/src/backup/BackupScheduleEditPage.qml");
     assert!(
         page.contains("to: page.formState.interval_days_max"),
         "(a) the interval field ends where core's range ends"
@@ -265,7 +265,7 @@ fn ac_m6_34_4_every_qproperty_is_read() {
         properties.len() > 50,
         "found the properties: {properties:?}"
     );
-    let qml = files("gui/src/qml", "qml");
+    let qml = files("gui/src", "qml");
     let cpp: Vec<(String, String)> = files("gui/src", "cpp")
         .into_iter()
         .chain(files("gui/src", "h"))
@@ -336,14 +336,14 @@ fn ac_m6_34_5_state_cache_holds_only_the_cache() {
             "gui/src/daemon_client.rs",
             "pub fn ensure_daemon_and_refresh(",
         ),
-        ("gui/src/dto_builders.rs", "pub fn build_new_backup("),
-        ("gui/src/dto_builders.rs", "pub fn build_provider("),
+        ("gui/src/backup/dto_builders.rs", "pub fn build_new_backup("),
+        ("gui/src/backup/dto_builders.rs", "pub fn build_provider("),
         (
-            "gui/src/summary_texts.rs",
+            "gui/src/backup/summary_texts.rs",
             "pub fn format_retention_summary(",
         ),
         (
-            "gui/src/summary_texts.rs",
+            "gui/src/backup/summary_texts.rs",
             "pub fn format_schedule_summary(",
         ),
         ("gui/src/status_texts.rs", "pub fn format_backup_status("),
@@ -366,8 +366,8 @@ fn ac_m6_34_6_job_view_has_no_sleep_loop() {
     );
 
     for runner in [
-        "daemon/src/service/backup_runner.rs",
-        "daemon/src/service/restore_runner.rs",
+        "daemon/src/service/backup/runner.rs",
+        "daemon/src/service/restore/runner.rs",
     ] {
         let text = read(runner);
         assert!(
@@ -383,7 +383,7 @@ fn ac_m6_34_6_job_view_has_no_sleep_loop() {
     let by_hand: Vec<String> = files("daemon/src", "rs")
         .into_iter()
         .filter(|(path, text)| {
-            !path.ends_with("service/state_summary.rs")
+            !path.ends_with("service/state/summary.rs")
                 && !path.ends_with("daemon/src/tray.rs")
                 && text.contains(".set_full_state(")
         })

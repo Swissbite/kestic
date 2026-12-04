@@ -7,7 +7,7 @@
 
 use kestic_core::mount::SourceCheckResult;
 use kestic_core::restic::ResticFailureKind;
-use kestic_core::scheduler::UnmetPrecondition;
+use kestic_core::schedule::scheduler::UnmetPrecondition;
 use kestic_i18n::codes::{ErrorKind, PendingReasonCode, SourceStatus};
 
 #[test]

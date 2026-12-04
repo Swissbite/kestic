@@ -11,14 +11,14 @@ mod common;
 
 use common::execute_backup;
 use kestic_core::clock::{Clock, FakeClock};
-use kestic_core::history::RunHistory;
 use kestic_core::maintenance::{
     PRUNE_JSON_MIN_VERSION, PruneTableRow, PruneTableRowKind, execute_prune, parse_prune_table,
 };
 use kestic_core::model::{Backup, Destination, DestinationKind, Run, Source};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{ResticCommandSpec, run_restic};
-use kestic_core::run_log::{
+use kestic_core::run::history::RunHistory;
+use kestic_core::run::log::{
     FileAction, LogEntry, LogMessage, LogSeverity, ProgressPhase, kestic_error_line, read_log,
     split_timed_line, timed_line,
 };
@@ -30,6 +30,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use tempfile::TempDir;
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use time::macros::datetime;
 
 /// A clock that starts at a fixed time and moves on with the real time, so the time of a line
@@ -584,11 +585,7 @@ fn ac_m6_12_5_a_each_line_keeps_the_time_it_was_read() {
     let timed = res.timed_log_lines();
     // The log file holds the time in whole seconds.
     let whole = |at: OffsetDateTime| at.replace_nanosecond(0).expect("whole seconds");
-    let stamp = |i: usize| {
-        whole(res.log_times[i])
-            .format(&time::format_description::well_known::Rfc3339)
-            .expect("format")
-    };
+    let stamp = |i: usize| whole(res.log_times[i]).format(&Rfc3339).expect("format");
     assert_eq!(
         timed[1],
         format!("{}\terr 1", stamp(1)),

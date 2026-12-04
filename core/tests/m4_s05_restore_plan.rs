@@ -7,18 +7,19 @@
 //! glob escaping, the suggested new folder and the restore run in the history.
 
 use kestic_core::clock::FakeClock;
-use kestic_core::history::RunHistory;
 use kestic_core::model::{BackupId, DestinationId, RestoreStats, Run, RunKind, RunStatus};
+use kestic_core::restore::target::{
+    FolderWords, SuggestionInput, new_folder_name, original_location, suggested_new_folder,
+};
 use kestic_core::restore::{
     EntryKind, ProbeCollector, RestoreCall, escape_glob, folder_instead_of_unmatchable,
     normalize_selection, plan_restore, probe_path, restore_args, selection_is_whole_folder,
     selection_with_folders_instead, top_folder_seen_from,
 };
-use kestic_core::restore_target::{
-    FolderWords, SuggestionInput, new_folder_name, original_location, suggested_new_folder,
-};
+use kestic_core::run::history::RunHistory;
 use kestic_core::snapshot::ResticSnapshot;
 use kestic_i18n::codes::RestoreOverwrite;
+use std::os::unix::fs::symlink;
 use std::path::Path;
 use time::macros::datetime;
 
@@ -306,7 +307,7 @@ fn m4_s05_waiting_restore_ends_at_daemon_start() {
 #[test]
 fn m4_s05_missing_folder_is_checked_at_its_parent() {
     use kestic_core::restore::RestoreTarget;
-    use kestic_core::restore_target::check_target;
+    use kestic_core::restore::target::check_target;
     use kestic_i18n::codes::RestoreTargetCode;
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("tempdir");
@@ -369,11 +370,11 @@ fn strings(paths: &[&str]) -> Vec<String> {
 #[test]
 fn m4_s05_dangling_symlink_is_no_target_folder() {
     use kestic_core::restore::RestoreTarget;
-    use kestic_core::restore_target::check_target;
+    use kestic_core::restore::target::check_target;
     use kestic_i18n::codes::RestoreTargetCode;
     let dir = tempfile::tempdir().expect("tempdir");
     let link = dir.path().join("link");
-    std::os::unix::fs::symlink(dir.path().join("gone"), &link).expect("symlink");
+    symlink(dir.path().join("gone"), &link).expect("symlink");
     let target = RestoreTarget::NewFolder {
         dir: link.to_string_lossy().into_owned(),
     };

@@ -26,9 +26,7 @@ msgstr "Vom Benutzer abgebrochen"
 msgid "Backed up – except some files that Kestic could not read."
 msgstr "Gesichert – bis auf einige Dateien, die Kestic nicht lesen durfte."
 
-#: daemon/src/i18n.rs:152 daemon/src/service/availability.rs:135
-#: daemon/src/service/backup_runner.rs:196
-#: daemon/src/service/maintenance.rs:874
+#: i18n/src/messages.rs:211 i18n/src/messages.rs:446
 msgid "Destination unreachable"
 msgstr "Ziel nicht erreichbar"
 
@@ -52,8 +50,7 @@ msgstr "Repository fehlt"
 msgid "Repository is locked"
 msgstr "Repository ist gesperrt"
 
-#: daemon/src/i18n.rs:160 daemon/src/service/error.rs:95
-#: gui/src/state_cache.rs:1147
+#: i18n/src/messages.rs:208
 msgid "Saved password does not match"
 msgstr "Gespeichertes Passwort stimmt nicht überein"
 
@@ -62,14 +59,14 @@ msgid "Unknown error (code %1)"
 msgstr "Unbekannter Fehler (Code %1)"
 
 #: daemon/src/i18n.rs:170 gui/src/backend/schedules.rs:522
-#: gui/src/qml/BackupDetailPage.qml:63 gui/src/qml/BackupDetailPage.qml:354
-#: gui/src/qml/DestinationDetailPage.qml:51
-#: gui/src/qml/DestinationDetailPage.qml:81 gui/src/qml/OverviewPage.qml:377
+#: gui/src/backup/BackupDetailPage.qml:63 gui/src/backup/BackupDetailPage.qml:354
+#: gui/src/destination/DestinationDetailPage.qml:51
+#: gui/src/destination/DestinationDetailPage.qml:81 gui/src/overview/OverviewPage.qml:377
 msgid "Update Saved Password…"
 msgstr "Gespeichertes Passwort aktualisieren…"
 
 #: daemon/src/i18n.rs:171 gui/src/backend/schedules.rs:523
-#: gui/src/qml/RunDetailPage.qml:320
+#: gui/src/run/RunDetailPage.qml:320
 msgid "Add to Exclude Rules…"
 msgstr "Zu Ausschluss-Regeln hinzufügen…"
 
@@ -81,49 +78,39 @@ msgstr "restic-Quelle konfigurieren…"
 msgid "Release Lock…"
 msgstr "Sperre aufheben…"
 
-#: daemon/src/service/availability.rs:414
-#: daemon/src/service/backup_runner.rs:387
-#: daemon/src/service/destinations.rs:323 daemon/src/service/maintenance.rs:246
-#: daemon/src/service/previews.rs:55 daemon/src/service/previews.rs:140
-#: daemon/src/service/previews.rs:247 daemon/src/service/previews.rs:368
-#: daemon/src/service/previews.rs:461 daemon/src/service/previews.rs:509
+#: i18n/src/messages.rs:219
 msgid "Password store is locked"
 msgstr "Passwortspeicher ist gesperrt"
 
-#: daemon/src/service/availability.rs:436
-#: daemon/src/service/destinations.rs:345
+#: i18n/src/messages.rs:758
 msgid "Cannot release the lock: another program still uses the repository."
 msgstr "Sperre kann nicht aufgehoben werden: Ein anderes Programm nutzt das Repository noch."
 
-#: daemon/src/service/backup_runner.rs:220
+#: daemon/src/service/backup/runner.rs:193
 msgid "Destination unreachable · next attempt at %1"
 msgstr "Ziel nicht erreichbar · nächster Versuch um %1"
 
-#: daemon/src/service/backup_runner.rs:222
+#: daemon/src/service/backup/runner.rs:195
 msgid "Destination unreachable · waiting for next scheduled run"
 msgstr "Ziel nicht erreichbar · wartet auf nächsten geplanten Lauf"
 
-#: daemon/src/service/close_hint.rs
+#: daemon/src/service/close_hint.rs:35
 msgid "Kestic keeps backing up in the background."
 msgstr "Kestic sichert weiter im Hintergrund."
 
-#: daemon/src/service/backup_runner.rs:256
-#: daemon/src/service/backup_runner.rs:287
+#: daemon/src/service/backup/runner.rs:230
 msgid "%1: Backup cannot start"
 msgstr "%1: Backup kann nicht gestartet werden"
 
-#: daemon/src/service/backup_runner.rs:273
-#: daemon/src/service/maintenance.rs:845
-#: daemon/src/service/state_summary.rs:327
+#: i18n/src/messages.rs:426
 msgid "Condition not met: %1"
 msgstr "Bedingung nicht erfüllt: %1"
 
-#: daemon/src/service/backup_runner.rs:607
+#: daemon/src/service/backup/runner.rs:511
 msgid "Backing up %1"
 msgstr "%1 wird gesichert"
 
-#: daemon/src/service/backup_runner.rs:809
-#: daemon/src/service/backup_runner.rs:915
+#: i18n/src/messages.rs:899
 msgid "Interrupted by system sleep"
 msgstr "Vom Ruhezustand unterbrochen"
 
@@ -131,29 +118,27 @@ msgstr "Vom Ruhezustand unterbrochen"
 msgid "Interrupted because Kestic was stopped"
 msgstr "Unterbrochen, weil Kestic beendet wurde"
 
-#: daemon/src/service/backup_runner.rs:997
+#: daemon/src/service/backup/runner.rs:927
 msgid "Backed up; destination was locked, retention runs later"
 msgstr "Gesichert; Ziel war gesperrt, Aufbewahrung läuft später"
 
-#: daemon/src/service/backup_runner.rs:999
-#: daemon/src/service/backup_runner.rs:1008 daemon/src/service/backups.rs:258
-#: daemon/src/service/state_summary.rs:695
+#: i18n/src/messages.rs:217
 msgid "Backed up, retention not applied yet"
 msgstr "Gesichert, Aufbewahrung noch nicht angewendet"
 
-#: daemon/src/service/backup_runner.rs:1109
+#: i18n/src/messages.rs:40
 msgid "%1: Backup failed"
 msgstr "%1: Backup fehlgeschlagen"
 
-#: daemon/src/service/backup_runner.rs:1121
+#: daemon/src/service/backup/runner.rs:1070
 msgid "%1: Backup finished with warning"
 msgstr "%1: Backup mit Warnung abgeschlossen"
 
-#: daemon/src/service/destinations.rs:438 gui/src/backend.rs:614
+#: i18n/src/messages.rs:613
 msgid "This location is already used by destination ‘%1’."
 msgstr "Dieser Speicherort wird bereits vom Ziel «%1» verwendet."
 
-#: daemon/src/service/destinations.rs:485
+#: i18n/src/messages.rs:617
 msgid ""
 "This folder already contains a restic repository. Choose ‘Connect existing "
 "repository’ instead."
@@ -161,57 +146,55 @@ msgstr ""
 "Dieser Ordner enthält bereits ein restic-Repository. Wählen Sie stattdessen "
 "«Bestehendes Repository verbinden»."
 
-#: daemon/src/service/destinations.rs:505
+#: i18n/src/messages.rs:620
 msgid "Kestic cannot write to the folder: %1"
 msgstr "Kestic kann nicht in den Ordner schreiben: %1"
 
-#: daemon/src/service/destinations.rs:519
-#: daemon/src/service/destinations.rs:590
+#: i18n/src/messages.rs:856
 msgid "Reachable"
 msgstr "Erreichbar"
 
-#: daemon/src/service/destinations.rs:611
+#: i18n/src/messages.rs:624
 msgid "No repository password entered or saved."
 msgstr "Kein Repository-Passwort eingegeben oder gespeichert."
 
-#: daemon/src/service/error.rs:116
+#: i18n/src/messages.rs:433
 msgid "Source unavailable: drive not mounted"
 msgstr "Quelle nicht verfügbar: Laufwerk nicht eingehängt"
 
-#: daemon/src/service/error.rs:117
+#: i18n/src/messages.rs:434
 msgid "Source unavailable: different drive"
 msgstr "Quelle nicht verfügbar: anderes Laufwerk"
 
-#: daemon/src/service/error.rs:118
+#: i18n/src/messages.rs:435
 msgid "Source unavailable: folder is empty"
 msgstr "Quelle nicht verfügbar: Ordner ist leer"
 
-#: daemon/src/service/error.rs:120 daemon/src/service/maintenance.rs:868
+#: i18n/src/messages.rs:212 i18n/src/messages.rs:436
 msgid "Source unavailable"
 msgstr "Quelle nicht verfügbar"
 
-#: daemon/src/service/maintenance.rs:366
+#: i18n/src/messages.rs:884
 msgid "Maintaining %1"
 msgstr "%1 wird gewartet"
 
-#: daemon/src/service/maintenance.rs:688
+#: i18n/src/messages.rs:44
 msgid "%1: Maintenance failed"
 msgstr "%1: Wartung fehlgeschlagen"
 
-#: daemon/src/service/maintenance.rs:692
+#: daemon/src/service/maintenance.rs:625
 msgid "Maintenance failed"
 msgstr "Wartung fehlgeschlagen"
 
-#: daemon/src/service/maintenance.rs:912 daemon/src/service/state.rs:475
-#: gui/src/state_cache.rs:1004
+#: i18n/src/messages.rs:380
 msgid "Waiting: another run on this destination"
 msgstr "Wartet: anderer Lauf auf diesem Ziel"
 
-#: daemon/src/service/maintenance.rs:916
+#: daemon/src/service/maintenance.rs:903
 msgid "Skipped by ‘Back Up All Now’: %1"
 msgstr "Von «Alle jetzt sichern» übersprungen: %1"
 
-#: daemon/src/service/maintenance.rs:941
+#: daemon/src/service/maintenance.rs:928
 msgid "%1: %2"
 msgstr "%1: %2"
 
@@ -223,97 +206,95 @@ msgstr "Testbenachrichtigung von Kestic"
 msgid "Notifications work."
 msgstr "Benachrichtigungen funktionieren."
 
-#: daemon/src/service/runtime.rs:598
+#: daemon/src/service/runtime.rs:665
 msgid "Some backups were skipped"
 msgstr "Einige Backups wurden übersprungen"
 
-#: daemon/src/service/scheduler.rs:226
+#: daemon/src/service/schedule.rs:215
 msgid "%1: Backup overdue"
 msgstr "%1: Backup überfällig"
 
-#: daemon/src/service/state.rs:423 gui/src/state_cache.rs:988
+#: i18n/src/messages.rs:910
 msgid "Paused since %1 (until %2)"
 msgstr "Pausiert seit %1 (bis %2)"
 
-#: daemon/src/service/state.rs:425 gui/src/state_cache.rs:990
+#: i18n/src/messages.rs:911
 msgid "Paused since %1"
 msgstr "Pausiert seit %1"
 
-#: daemon/src/service/state.rs:433
+#: i18n/src/messages.rs:403
 msgid "AC power (battery %1)"
 msgstr "Netzstrom (Akku %1)"
 
-#: daemon/src/service/state.rs:435
+#: i18n/src/messages.rs:404
 msgid "AC power"
 msgstr "Netzstrom"
 
-#: daemon/src/service/state.rs:438
+#: i18n/src/messages.rs:413
 msgid "network connection"
 msgstr "Netzwerkverbindung"
 
-#: daemon/src/service/state.rs:439
+#: i18n/src/messages.rs:414
 msgid "unmetered connection"
 msgstr "keine getaktete Verbindung"
 
-#: daemon/src/service/state.rs:441
+#: i18n/src/messages.rs:409
 msgid "allowed network (%1)"
 msgstr "erlaubtes Netzwerk (%1)"
 
-#: daemon/src/service/state.rs:443
+#: i18n/src/messages.rs:415
 msgid "source available"
 msgstr "Quelle verfügbar"
 
-#: daemon/src/service/state.rs:444
+#: i18n/src/messages.rs:416
 msgid "destination reachable"
 msgstr "Ziel erreichbar"
 
-#: daemon/src/service/state.rs:445
+#: i18n/src/messages.rs:417
 msgid "another run on this destination"
 msgstr "anderer Lauf auf diesem Ziel"
 
-#: daemon/src/service/state.rs:446
+#: i18n/src/messages.rs:418
 msgid "waiting time before next attempt"
 msgstr "Wartezeit vor dem nächsten Versuch"
 
-#: daemon/src/service/state.rs:459 gui/src/state_cache.rs:998
-#: gui/src/state_cache.rs:1068
+#: i18n/src/messages.rs:374
 msgid "Waiting: source unavailable"
 msgstr "Wartet: Quelle nicht verfügbar"
 
-#: daemon/src/service/state.rs:463 gui/src/state_cache.rs:999
-#: gui/src/state_cache.rs:1070
+#: i18n/src/messages.rs:375
 msgid "Waiting: destination unreachable"
 msgstr "Wartet: Ziel nicht erreichbar"
 
-#: daemon/src/service/state.rs:465 gui/src/state_cache.rs:1000
+#: i18n/src/messages.rs:376
 msgid "Waiting: AC power"
 msgstr "Wartet: Netzstrom"
 
-#: daemon/src/service/state.rs:466 gui/src/state_cache.rs:1001
+#: i18n/src/messages.rs:377
 msgid "Waiting: network"
 msgstr "Wartet: Netzwerk"
 
-#: daemon/src/service/state.rs:468 gui/src/state_cache.rs:1002
+#: i18n/src/messages.rs:378
 msgid "Waiting: unmetered connection"
 msgstr "Wartet: keine getaktete Verbindung"
 
-#: daemon/src/service/state.rs:471 gui/src/state_cache.rs:1003
+#: i18n/src/messages.rs:379
 msgid "Waiting: allowed network"
 msgstr "Wartet: erlaubtes Netzwerk"
 
-#: daemon/src/service/state.rs:481
+#: i18n/src/messages.rs:387
 msgid "Waiting: next attempt at %1"
 msgstr "Wartet: nächster Versuch um %1"
 
-#: daemon/src/service/state.rs:597
+#: i18n/src/messages.rs:567
 msgid "restic not found; at least %1 required"
 msgstr "restic nicht gefunden; mindestens %1 erforderlich"
 
-#: daemon/src/service/state.rs:609
+#: i18n/src/messages.rs:570
 msgid "restic %1 is too old; Kestic needs at least %2"
 msgstr "restic %1 ist zu alt; Kestic benötigt mindestens %2"
 
-#: daemon/src/service/state.rs:618
+#: i18n/src/messages.rs:580
 msgid "Custom restic path is invalid (%1): %2"
 msgstr "Eigener restic-Pfad ist ungültig (%1): %2"
 
@@ -333,11 +314,11 @@ msgstr "Eigener restic-Pfad ist ungültig: %1 kann nicht gestartet werden"
 msgid "Custom restic path is invalid: %1 is not a file"
 msgstr "Eigener restic-Pfad ist ungültig: %1 ist keine Datei"
 
-#: daemon/src/service/state.rs:627
+#: i18n/src/messages.rs:586
 msgid "Cannot read the restic version (%1)"
 msgstr "restic-Version kann nicht gelesen werden (%1)"
 
-#: daemon/src/service/state.rs:653
+#: i18n/src/messages.rs:598
 msgid ""
 "The system password store (Secret Service / KWallet) is locked. Kestic "
 "cannot access destinations."
@@ -349,7 +330,7 @@ msgstr ""
 msgid "Next backup: %1"
 msgstr "Nächstes Backup: %1"
 
-#: daemon/src/service/state_summary.rs:546 gui/src/overall_text.rs:84
+#: i18n/src/messages.rs:1096
 msgid "Currently running: %1 (%2)"
 msgstr "Läuft gerade: %1 (%2)"
 
@@ -357,57 +338,51 @@ msgstr "Läuft gerade: %1 (%2)"
 msgid "Currently running: %1"
 msgstr "Läuft gerade: %1"
 
-#: daemon/src/service/state_summary.rs:585
-#: daemon/src/service/state_summary.rs:805 gui/src/overall_text.rs:27
+#: i18n/src/messages.rs:1032
 msgid "1 backup overdue"
 msgstr "1 Backup überfällig"
 
-#: daemon/src/service/state_summary.rs:591
-#: daemon/src/service/state_summary.rs:637
-#: daemon/src/service/state_summary.rs:832 gui/src/overall_text.rs:66
+#: i18n/src/messages.rs:864
 msgid "Schedules paused"
 msgstr "Zeitpläne pausiert"
 
-#: daemon/src/service/state_summary.rs:597
-#: daemon/src/service/state_summary.rs:826 gui/src/overall_text.rs:57
+#: i18n/src/messages.rs:1070
 msgid "1 backup waiting"
 msgstr "1 Backup wartet"
 
-#: daemon/src/service/state_summary.rs:603
-#: daemon/src/service/state_summary.rs:821 gui/src/overall_text.rs:52
+#: i18n/src/messages.rs:1065
 msgid "Schedules paused · 1 backup waiting"
 msgstr "Zeitpläne pausiert · 1 Backup wartet"
 
-#: daemon/src/service/state_summary.rs:609
+#: i18n/src/messages.rs:889
 msgid "Maintenance running"
 msgstr "Wartung läuft"
 
-#: daemon/src/service/state_summary.rs:615
+#: daemon/src/service/state/summary.rs:884
 msgid "Restore running"
 msgstr "Wiederherstellung läuft"
 
-#: daemon/src/service/state_summary.rs:799 gui/src/overall_text.rs:20
+#: i18n/src/messages.rs:1026
 msgid "1 backup failed"
 msgstr "1 Backup fehlgeschlagen"
 
-#: daemon/src/service/state_summary.rs:801 gui/src/overall_text.rs:22
+#: i18n/src/messages.rs:1027
 msgid "%1 backups failed"
 msgstr "%1 Backups fehlgeschlagen"
 
-#: daemon/src/service/state_summary.rs:807 gui/src/overall_text.rs:29
+#: i18n/src/messages.rs:1033
 msgid "%1 backups overdue"
 msgstr "%1 Backups überfällig"
 
-#: daemon/src/service/state_summary.rs:811 gui/src/overall_text.rs:34
+#: i18n/src/messages.rs:1038
 msgid "1 backup finished with warning"
 msgstr "1 Backup mit Warnung abgeschlossen"
 
-#: daemon/src/service/state_summary.rs:813 gui/src/overall_text.rs:36
+#: i18n/src/messages.rs:1039
 msgid "%1 backups finished with warnings"
 msgstr "%1 Backups mit Warnungen abgeschlossen"
 
-#: daemon/src/service/state_summary.rs:817 daemon/src/tray.rs:172
-#: gui/src/overall_text.rs:41
+#: i18n/src/messages.rs:994
 msgid "%1: backing up · %2"
 msgstr "%1: sichert · %2"
 
@@ -415,48 +390,45 @@ msgstr "%1: sichert · %2"
 msgid "%1: backing up · looking through files"
 msgstr "%1: sichert · Dateien werden durchgesehen"
 
-#: daemon/src/service/state_summary.rs:823 gui/src/overall_text.rs:54
+#: i18n/src/messages.rs:1067
 msgid "Schedules paused · %1 backups waiting"
 msgstr "Zeitpläne pausiert · %1 Backups warten"
 
-#: daemon/src/service/state_summary.rs:828 gui/src/overall_text.rs:59
+#: i18n/src/messages.rs:1072
 msgid "%1 of %2 backups waiting"
 msgstr "%1 von %2 Backups warten"
 
-#: daemon/src/service/state_summary.rs:834 gui/src/overall_text.rs:68
-#: gui/src/qml/BackupsPage.qml:84
+#: i18n/src/messages.rs:869
 msgid "No backups configured yet"
 msgstr "Noch keine Backups angelegt"
 
-#: daemon/src/service/state_summary.rs:836 gui/src/overall_text.rs:71
+#: i18n/src/messages.rs:1055
 msgid "Last run interrupted"
 msgstr "Letzter Lauf unterbrochen"
 
-#: daemon/src/service/state_summary.rs:838 gui/src/overall_text.rs:72
+#: i18n/src/messages.rs:1056
 msgid "Last run cancelled"
 msgstr "Letzter Lauf abgebrochen"
 
-#: daemon/src/service/state_summary.rs:840 gui/src/overall_text.rs:73
-#: gui/src/state_cache.rs:1135
+#: i18n/src/messages.rs:874
 msgid "Not backed up yet"
 msgstr "Noch nicht gesichert"
 
-#: daemon/src/service/state_summary.rs:842 daemon/src/tray.rs:127
-#: gui/src/overall_text.rs:74
+#: i18n/src/messages.rs:879
 msgid "All data backed up"
 msgstr "Alle Daten gesichert"
 
-#: daemon/src/tray.rs:217 gui/src/qml/HistoryPage.qml:49
+#: daemon/src/tray.rs:217 gui/src/run/HistoryPage.qml:49
 msgid "All Backups"
 msgstr "Alle Backups"
 
-#: daemon/src/tray.rs:246 gui/src/qml/BackupDetailPage.qml:64
-#: gui/src/qml/BackupDetailPage.qml:332 gui/src/qml/NewBackupWizard.qml:848
-#: gui/src/qml/OverviewPage.qml:363 gui/src/qml/OverviewPage.qml:404
+#: daemon/src/tray.rs:246 gui/src/backup/BackupDetailPage.qml:64
+#: gui/src/backup/BackupDetailPage.qml:332 gui/src/wizard/NewBackupWizard.qml:848
+#: gui/src/overview/OverviewPage.qml:363 gui/src/overview/OverviewPage.qml:404
 msgid "Back Up Now"
 msgstr "Jetzt sichern"
 
-#: daemon/src/tray.rs:259 gui/src/qml/OverviewPage.qml:35
+#: daemon/src/tray.rs:259 gui/src/overview/OverviewPage.qml:35
 msgid "Resume Schedules"
 msgstr "Zeitpläne fortsetzen"
 
@@ -464,23 +436,23 @@ msgstr "Zeitpläne fortsetzen"
 msgid "Pause Schedules"
 msgstr "Zeitpläne pausieren"
 
-#: daemon/src/tray.rs:273 gui/src/qml/BackupDetailPage.qml:146
-#: gui/src/qml/OverviewPage.qml:49
+#: daemon/src/tray.rs:273 gui/src/backup/BackupDetailPage.qml:146
+#: gui/src/overview/OverviewPage.qml:49
 msgid "1 Hour"
 msgstr "1 Stunde"
 
-#: daemon/src/tray.rs:281 gui/src/qml/BackupDetailPage.qml:152
-#: gui/src/qml/OverviewPage.qml:55
+#: daemon/src/tray.rs:281 gui/src/backup/BackupDetailPage.qml:152
+#: gui/src/overview/OverviewPage.qml:55
 msgid "3 Hours"
 msgstr "3 Stunden"
 
-#: daemon/src/tray.rs:289 gui/src/qml/BackupDetailPage.qml:158
-#: gui/src/qml/OverviewPage.qml:61
+#: daemon/src/tray.rs:289 gui/src/backup/BackupDetailPage.qml:158
+#: gui/src/overview/OverviewPage.qml:61
 msgid "Until Tomorrow"
 msgstr "Bis morgen"
 
-#: daemon/src/tray.rs:297 gui/src/qml/BackupDetailPage.qml:164
-#: gui/src/qml/OverviewPage.qml:67
+#: daemon/src/tray.rs:297 gui/src/backup/BackupDetailPage.qml:164
+#: gui/src/overview/OverviewPage.qml:67
 msgid "Until I Resume"
 msgstr "Bis ich fortsetze"
 
@@ -559,8 +531,8 @@ msgstr "Keine Dateistatistiken für diesen Lauf verfügbar."
 msgid "%1 · Exit code %2 · %3"
 msgstr "%1 · Beendet mit Code %2 · %3"
 
-#: gui/src/backend/schedules.rs:526 gui/src/qml/BackupSnapshotsPage.qml:64
-#: gui/src/qml/MainHeaderArea.qml:35 gui/src/qml/MainHeaderArea.qml:49
+#: gui/src/backend/schedules.rs:526 gui/src/backup/BackupSnapshotsPage.qml:64
+#: gui/src/window/MainHeaderArea.qml:35 gui/src/window/MainHeaderArea.qml:49
 msgid "Retry"
 msgstr "Erneut versuchen"
 
@@ -592,19 +564,19 @@ msgstr "Hintergrunddienst startet…"
 msgid "Loading…"
 msgstr "Wird geladen…"
 
-#: gui/src/list_model.rs:40 gui/src/qml/NewBackupWizard.qml:154
+#: gui/src/list_model.rs:40 gui/src/wizard/NewBackupWizard.qml:154
 msgid "Personal folder"
 msgstr "Persönlicher Ordner"
 
-#: gui/src/models/backups_model.rs:92
+#: gui/src/backup/backups_model.rs:92
 msgid "%1 · %2 of %3"
 msgstr "%1 · %2 von %3"
 
-#: gui/src/models/backups_model.rs
+#: gui/src/backup/backups_model.rs
 msgid "%1 · %2 of %3 · about %4 left"
 msgstr "%1 · %2 von %3 · noch etwa %4"
 
-#: gui/src/models/backups_model.rs
+#: gui/src/backup/backups_model.rs
 msgid "%2 · %1 file so far"
 msgid_plural "%2 · %1 files so far"
 msgstr[0] "%2 · %1 Datei bisher"
@@ -614,24 +586,24 @@ msgstr[1] "%2 · %1 Dateien bisher"
 msgid "%1%"
 msgstr "%1 %"
 
-#: gui/src/models/backups_model.rs:101 gui/src/qml/HistoryPage.qml
+#: gui/src/backup/backups_model.rs:101 gui/src/run/HistoryPage.qml
 msgid "No runs yet"
 msgstr "Noch keine Läufe"
 
-#: gui/src/models/backups_model.rs:116
+#: gui/src/backup/backups_model.rs:116
 msgid "%1 · %2 new"
 msgstr "%1 · %2 neu"
 
-#: gui/src/models/destinations_model.rs:59
+#: gui/src/destination/destinations_model.rs:59
 msgid "Local Folder"
 msgstr "Lokaler Ordner"
 
-#: gui/src/models/destinations_model.rs:65
-#: gui/src/qml/AddDestinationWizard.qml:198 gui/src/qml/NewBackupWizard.qml:497
+#: gui/src/destination/destinations_model.rs:65
+#: gui/src/wizard/AddDestinationWizard.qml:198 gui/src/wizard/NewBackupWizard.qml:497
 msgid "REST Server"
 msgstr "REST-Server"
 
-#: gui/src/models/snapshots_model.rs:71
+#: gui/src/backup/snapshots_model.rs:71
 msgid "Current destination (%1)"
 msgstr "Aktuelles Ziel (%1)"
 
@@ -639,7 +611,7 @@ msgstr "Aktuelles Ziel (%1)"
 msgid "Earlier snapshots on ‘%1’"
 msgstr "Frühere Snapshots auf «%1»"
 
-#: gui/src/overall_text.rs:102
+#: gui/src/overview/overall_text.rs:102
 msgid "Only %2 of %1 backup can start now."
 msgid_plural "Only %2 of %1 backups can start now."
 msgstr[0] "Nur %2 von %1 Backup kann jetzt starten."
@@ -649,8 +621,8 @@ msgstr[1] "Nur %2 von %1 Backups können jetzt starten."
 msgid "The background service did not start."
 msgstr "Der Hintergrunddienst ist nicht gestartet."
 
-#: gui/src/state_cache.rs:431 gui/src/qml/AddDestinationWizard.qml:70
-#: gui/src/qml/DestinationEditPage.qml:84 gui/src/qml/NewBackupWizard.qml:168
+#: gui/src/state_cache.rs:431 gui/src/wizard/AddDestinationWizard.qml:70
+#: gui/src/destination/DestinationEditPage.qml:84 gui/src/wizard/NewBackupWizard.qml:168
 msgid "Please fill in all required fields."
 msgstr "Bitte alle Pflichtfelder ausfüllen."
 
@@ -686,49 +658,49 @@ msgstr "monatliche"
 msgid "yearly"
 msgstr "jährliche"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "all within %1"
 msgstr "alle innerhalb von %1"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "hourly within %1"
 msgstr "stündliche innerhalb von %1"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "daily within %1"
 msgstr "tägliche innerhalb von %1"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "weekly within %1"
 msgstr "wöchentliche innerhalb von %1"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "monthly within %1"
 msgstr "monatliche innerhalb von %1"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "yearly within %1"
 msgstr "jährliche innerhalb von %1"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "%1 year"
 msgid_plural "%1 years"
 msgstr[0] "%1 Jahr"
 msgstr[1] "%1 Jahren"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "%1 month"
 msgid_plural "%1 months"
 msgstr[0] "%1 Monat"
 msgstr[1] "%1 Monaten"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "%1 day"
 msgid_plural "%1 days"
 msgstr[0] "%1 Tag"
 msgstr[1] "%1 Tagen"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "%1 hour"
 msgid_plural "%1 hours"
 msgstr[0] "%1 Stunde"
@@ -758,21 +730,21 @@ msgstr "Dateien über %1"
 msgid "marker: %1"
 msgstr "Markierungsdatei: %1"
 
-#: gui/src/state_cache.rs:685 gui/src/qml/BackupFullConfigPage.qml:183
+#: gui/src/state_cache.rs:685 gui/src/backup/BackupFullConfigPage.qml:183
 msgid "None"
 msgstr "Keine"
 
-#: gui/src/state_cache.rs:699 gui/src/qml/BackupSourceEditPage.qml:43
+#: gui/src/state_cache.rs:699 gui/src/backup/BackupSourceEditPage.qml:43
 msgid "Drive (%1)"
 msgstr "Laufwerk (%1)"
 
-#: gui/src/state_cache.rs:701 gui/src/qml/BackupSourceEditPage.qml:44
+#: gui/src/state_cache.rs:701 gui/src/backup/BackupSourceEditPage.qml:44
 msgid "Drive"
 msgstr "Laufwerk"
 
-#: gui/src/state_cache.rs:704 gui/src/qml/BackupSourceEditPage.qml:21
-#: gui/src/qml/BackupSourceEditPage.qml:33
-#: gui/src/qml/BackupSourceEditPage.qml:46
+#: gui/src/state_cache.rs:704 gui/src/backup/BackupSourceEditPage.qml:21
+#: gui/src/backup/BackupSourceEditPage.qml:33
+#: gui/src/backup/BackupSourceEditPage.qml:46
 msgid "Folder"
 msgstr "Ordner"
 
@@ -800,66 +772,66 @@ msgstr "%1 min %2 s"
 msgid "%1 h %2 min"
 msgstr "%1 h %2 min"
 
-#: gui/src/state_cache.rs:792 gui/src/qml/BackupScheduleEditPage.qml:42
+#: gui/src/state_cache.rs:792 gui/src/backup/BackupScheduleEditPage.qml:42
 msgid "Mon"
 msgstr "Mo"
 
-#: gui/src/state_cache.rs:793 gui/src/qml/BackupScheduleEditPage.qml:43
+#: gui/src/state_cache.rs:793 gui/src/backup/BackupScheduleEditPage.qml:43
 msgid "Tue"
 msgstr "Di"
 
-#: gui/src/state_cache.rs:794 gui/src/qml/BackupScheduleEditPage.qml:44
+#: gui/src/state_cache.rs:794 gui/src/backup/BackupScheduleEditPage.qml:44
 msgid "Wed"
 msgstr "Mi"
 
-#: gui/src/state_cache.rs:795 gui/src/qml/BackupScheduleEditPage.qml:45
+#: gui/src/state_cache.rs:795 gui/src/backup/BackupScheduleEditPage.qml:45
 msgid "Thu"
 msgstr "Do"
 
-#: gui/src/state_cache.rs:796 gui/src/qml/BackupScheduleEditPage.qml:46
+#: gui/src/state_cache.rs:796 gui/src/backup/BackupScheduleEditPage.qml:46
 msgid "Fri"
 msgstr "Fr"
 
-#: gui/src/state_cache.rs:797 gui/src/qml/BackupScheduleEditPage.qml:47
+#: gui/src/state_cache.rs:797 gui/src/backup/BackupScheduleEditPage.qml:47
 msgid "Sat"
 msgstr "Sa"
 
-#: gui/src/state_cache.rs:798 gui/src/qml/BackupScheduleEditPage.qml:48
+#: gui/src/state_cache.rs:798 gui/src/backup/BackupScheduleEditPage.qml:48
 msgid "Sun"
 msgstr "So"
 
-#: gui/src/state_cache.rs:804 gui/src/qml/BackupScheduleEditPage.qml:42
-#: gui/src/qml/DestinationMaintenancePage.qml:57
+#: gui/src/state_cache.rs:804 gui/src/backup/BackupScheduleEditPage.qml:42
+#: gui/src/destination/DestinationMaintenancePage.qml:57
 msgid "Monday"
 msgstr "Montag"
 
-#: gui/src/state_cache.rs:805 gui/src/qml/BackupScheduleEditPage.qml:43
-#: gui/src/qml/DestinationMaintenancePage.qml:58
+#: gui/src/state_cache.rs:805 gui/src/backup/BackupScheduleEditPage.qml:43
+#: gui/src/destination/DestinationMaintenancePage.qml:58
 msgid "Tuesday"
 msgstr "Dienstag"
 
-#: gui/src/state_cache.rs:806 gui/src/qml/BackupScheduleEditPage.qml:44
-#: gui/src/qml/DestinationMaintenancePage.qml:59
+#: gui/src/state_cache.rs:806 gui/src/backup/BackupScheduleEditPage.qml:44
+#: gui/src/destination/DestinationMaintenancePage.qml:59
 msgid "Wednesday"
 msgstr "Mittwoch"
 
-#: gui/src/state_cache.rs:807 gui/src/qml/BackupScheduleEditPage.qml:45
-#: gui/src/qml/DestinationMaintenancePage.qml:60
+#: gui/src/state_cache.rs:807 gui/src/backup/BackupScheduleEditPage.qml:45
+#: gui/src/destination/DestinationMaintenancePage.qml:60
 msgid "Thursday"
 msgstr "Donnerstag"
 
-#: gui/src/state_cache.rs:808 gui/src/qml/BackupScheduleEditPage.qml:46
-#: gui/src/qml/DestinationMaintenancePage.qml:61
+#: gui/src/state_cache.rs:808 gui/src/backup/BackupScheduleEditPage.qml:46
+#: gui/src/destination/DestinationMaintenancePage.qml:61
 msgid "Friday"
 msgstr "Freitag"
 
-#: gui/src/state_cache.rs:809 gui/src/qml/BackupScheduleEditPage.qml:47
-#: gui/src/qml/DestinationMaintenancePage.qml:62
+#: gui/src/state_cache.rs:809 gui/src/backup/BackupScheduleEditPage.qml:47
+#: gui/src/destination/DestinationMaintenancePage.qml:62
 msgid "Saturday"
 msgstr "Samstag"
 
-#: gui/src/state_cache.rs:810 gui/src/qml/BackupScheduleEditPage.qml:48
-#: gui/src/qml/DestinationMaintenancePage.qml:63
+#: gui/src/state_cache.rs:810 gui/src/backup/BackupScheduleEditPage.qml:48
+#: gui/src/destination/DestinationMaintenancePage.qml:63
 msgid "Sunday"
 msgstr "Sonntag"
 
@@ -912,8 +884,8 @@ msgid "Sundays"
 msgstr "sonntags"
 
 #: gui/src/state_cache.rs:838 gui/src/state_cache.rs:909
-#: gui/src/qml/BackupScheduleEditPage.qml:38
-#: gui/src/qml/DestinationMaintenancePage.qml:45
+#: gui/src/backup/BackupScheduleEditPage.qml:38
+#: gui/src/destination/DestinationMaintenancePage.qml:45
 msgid "Manual only"
 msgstr "Nur manuell"
 
@@ -1115,61 +1087,61 @@ msgid_plural "%1 backups queued, %2"
 msgstr[0] "%1 Backup in der Warteschlange, %2"
 msgstr[1] "%1 Backups in der Warteschlange, %2"
 
-#: gui/src/qml/AddDestinationWizard.qml:13
+#: gui/src/wizard/AddDestinationWizard.qml:13
 msgid "Add Destination"
 msgstr "Ziel hinzufügen"
 
-#: gui/src/qml/AddDestinationWizard.qml:106
-#: gui/src/qml/DestinationEditPage.qml:130
+#: gui/src/wizard/AddDestinationWizard.qml:106
+#: gui/src/destination/DestinationEditPage.qml:130
 msgid "Destination saved"
 msgstr "Ziel gespeichert"
 
-#: gui/src/qml/AddDestinationWizard.qml:119
-#: gui/src/qml/DestinationEditPage.qml:164 gui/src/qml/NewBackupWizard.qml:263
+#: gui/src/wizard/AddDestinationWizard.qml:119
+#: gui/src/destination/DestinationEditPage.qml:164 gui/src/wizard/NewBackupWizard.qml:263
 msgid "Choose Repository Folder"
 msgstr "Repository-Ordner wählen"
 
-#: gui/src/qml/AddDestinationWizard.qml:132
+#: gui/src/wizard/AddDestinationWizard.qml:132
 msgid "Discard new destination?"
 msgstr "Neues Ziel verwerfen?"
 
-#: gui/src/qml/AddDestinationWizard.qml:133 gui/src/qml/NewBackupWizard.qml:276
+#: gui/src/wizard/AddDestinationWizard.qml:133 gui/src/wizard/NewBackupWizard.qml:276
 msgid "No repository or configuration has been created yet."
 msgstr "Kestic hat noch kein Repository und keine Einstellungen erstellt."
 
-#: gui/src/qml/AddDestinationWizard.qml:152 gui/src/qml/NewBackupWizard.qml:297
+#: gui/src/wizard/AddDestinationWizard.qml:152 gui/src/wizard/NewBackupWizard.qml:297
 msgid "Step %1 of %2"
 msgstr "Schritt %1 von %2"
 
-#: gui/src/qml/AddDestinationWizard.qml:172 gui/src/qml/NewBackupWizard.qml:473
+#: gui/src/wizard/AddDestinationWizard.qml:172 gui/src/wizard/NewBackupWizard.qml:473
 msgid "Where should encrypted backups be stored?"
 msgstr "Wo sollen verschlüsselte Backups gespeichert werden?"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "External Drive / USB"
 msgstr "Externes Laufwerk / USB"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "Folder / Other Disk"
 msgstr "Ordner / anderer Datenträger"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "NAS / Server via SSH"
 msgstr "NAS / Server per SSH"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "Cloud Storage"
 msgstr "Cloud-Speicher"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "Cloud Services via rclone"
 msgstr "Cloud-Dienste über rclone"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "A drive you plug in"
 msgstr "Ein Laufwerk, das Sie einstecken"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "Local folder, for example on a second hard disk"
 msgstr "Lokaler Ordner, z. B. auf einer zweiten Festplatte"
 
@@ -1177,111 +1149,111 @@ msgstr "Lokaler Ordner, z. B. auf einer zweiten Festplatte"
 msgid "SFTP"
 msgstr "SFTP"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "For example on the NAS"
 msgstr "Z. B. auf dem NAS"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "S3-compatible, Backblaze B2, Azure, Google Cloud, Swift"
 msgstr "S3-kompatibel, Backblaze B2, Azure, Google Cloud, Swift"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "Google Drive, OneDrive, Dropbox …"
 msgstr "Google Drive, OneDrive, Dropbox …"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "Check Again"
 msgstr "Erneut prüfen"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "Ready"
 msgstr "Bereit"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "Needs Installation"
 msgstr "Braucht Installation"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "needs the program ‘%1’"
 msgstr "braucht das Programm «%1»"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "Install the program ‘%1’, then check again."
 msgstr "Installieren Sie das Programm «%1» und prüfen Sie dann erneut."
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "Package: %1"
 msgstr "Paket: %1"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "Install it in a terminal:"
 msgstr "Im Terminal installieren:"
 
-#: gui/src/qml/DestinationTypeChooser.qml
+#: gui/src/destination/DestinationTypeChooser.qml
 msgid "Install command"
 msgstr "Befehl zum Installieren"
 
-#: gui/src/qml/AddDestinationWizard.qml:224 gui/src/qml/NewBackupWizard.qml:523
+#: gui/src/wizard/AddDestinationWizard.qml:224 gui/src/wizard/NewBackupWizard.qml:523
 msgid "Where is the REST server located?"
 msgstr "Wo befindet sich der REST-Server?"
 
-#: gui/src/qml/AddDestinationWizard.qml:224 gui/src/qml/NewBackupWizard.qml:523
+#: gui/src/wizard/AddDestinationWizard.qml:224 gui/src/wizard/NewBackupWizard.qml:523
 msgid "Where should the local repository be stored?"
 msgstr "Wo soll das lokale Repository gespeichert werden?"
 
-#: gui/src/qml/AddDestinationWizard.qml:240 gui/src/qml/NewBackupWizard.qml:539
-#: gui/src/qml/NewBackupWizard.qml:730
+#: gui/src/wizard/AddDestinationWizard.qml:240 gui/src/wizard/NewBackupWizard.qml:539
+#: gui/src/wizard/NewBackupWizard.qml:730
 msgid "Name*:"
 msgstr "Name*:"
 
-#: gui/src/qml/AddDestinationWizard.qml:242 gui/src/qml/NewBackupWizard.qml:541
+#: gui/src/wizard/AddDestinationWizard.qml:242 gui/src/wizard/NewBackupWizard.qml:541
 msgid "NAS"
 msgstr "NAS"
 
-#: gui/src/qml/AddDestinationWizard.qml:242 gui/src/qml/NewBackupWizard.qml:541
+#: gui/src/wizard/AddDestinationWizard.qml:242 gui/src/wizard/NewBackupWizard.qml:541
 msgid "Local Backup"
 msgstr "Lokales Backup"
 
-#: gui/src/qml/AddDestinationWizard.qml:244
-#: gui/src/qml/DestinationEditPage.qml:220 gui/src/qml/NewBackupWizard.qml:543
+#: gui/src/wizard/AddDestinationWizard.qml:244
+#: gui/src/destination/DestinationEditPage.qml:220 gui/src/wizard/NewBackupWizard.qml:543
 msgid "Destination name"
 msgstr "Name des Ziels"
 
-#: gui/src/qml/AddDestinationWizard.qml:251
-#: gui/src/qml/DestinationEditPage.qml:225 gui/src/qml/NewBackupWizard.qml:548
+#: gui/src/wizard/AddDestinationWizard.qml:251
+#: gui/src/destination/DestinationEditPage.qml:225 gui/src/wizard/NewBackupWizard.qml:548
 msgid "Name is required."
 msgstr "Name ist erforderlich."
 
-#: gui/src/qml/AddDestinationWizard.qml:256 gui/src/qml/NewBackupWizard.qml:553
+#: gui/src/wizard/AddDestinationWizard.qml:256 gui/src/wizard/NewBackupWizard.qml:553
 msgid "Address*:"
 msgstr "Adresse*:"
 
-#: gui/src/qml/AddDestinationWizard.qml:256 gui/src/qml/NewBackupWizard.qml:553
+#: gui/src/wizard/AddDestinationWizard.qml:256 gui/src/wizard/NewBackupWizard.qml:553
 msgid "Path*:"
 msgstr "Pfad*:"
 
-#: gui/src/qml/AddDestinationWizard.qml:268
-#: gui/src/qml/DestinationEditPage.qml:242 gui/src/qml/NewBackupWizard.qml:565
+#: gui/src/wizard/AddDestinationWizard.qml:268
+#: gui/src/destination/DestinationEditPage.qml:242 gui/src/wizard/NewBackupWizard.qml:565
 msgid "REST server address"
 msgstr "REST-Server-Adresse"
 
-#: gui/src/qml/AddDestinationWizard.qml:268
-#: gui/src/qml/DestinationEditPage.qml:242 gui/src/qml/NewBackupWizard.qml:565
+#: gui/src/wizard/AddDestinationWizard.qml:268
+#: gui/src/destination/DestinationEditPage.qml:242 gui/src/wizard/NewBackupWizard.qml:565
 msgid "Repository path"
 msgstr "Repository-Pfad"
 
-#: gui/src/qml/AddDestinationWizard.qml:274
-#: gui/src/qml/BackupSourceEditPage.qml:238
-#: gui/src/qml/DestinationEditPage.qml:248 gui/src/qml/NewBackupWizard.qml:571
+#: gui/src/wizard/AddDestinationWizard.qml:274
+#: gui/src/backup/BackupSourceEditPage.qml:238
+#: gui/src/destination/DestinationEditPage.qml:248 gui/src/wizard/NewBackupWizard.qml:571
 msgid "Choose…"
 msgstr "Wählen…"
 
-#: gui/src/qml/AddDestinationWizard.qml:275 gui/src/qml/NewBackupWizard.qml:572
+#: gui/src/wizard/AddDestinationWizard.qml:275 gui/src/wizard/NewBackupWizard.qml:572
 msgid "Choose repository folder"
 msgstr "Repository-Ordner wählen"
 
-#: gui/src/qml/AddDestinationWizard.qml:285
-#: gui/src/qml/DestinationEditPage.qml:258 gui/src/qml/NewBackupWizard.qml:580
+#: gui/src/wizard/AddDestinationWizard.qml:285
+#: gui/src/destination/DestinationEditPage.qml:258 gui/src/wizard/NewBackupWizard.qml:580
 msgid "Enter a valid http:// or https:// address."
 msgstr "Gültige http://- oder https://-Adresse eingeben."
 
@@ -1301,77 +1273,77 @@ msgstr ""
 "Der Pfad darf «..» nicht als Ordnernamen enthalten. Den Pfad zum Repository "
 "ohne «..» angeben."
 
-#: gui/src/qml/AddDestinationWizard.qml:286
-#: gui/src/qml/DestinationEditPage.qml:259 gui/src/qml/NewBackupWizard.qml:581
+#: gui/src/wizard/AddDestinationWizard.qml:286
+#: gui/src/destination/DestinationEditPage.qml:259 gui/src/wizard/NewBackupWizard.qml:581
 msgid "Path is required."
 msgstr "Pfad ist erforderlich."
 
-#: gui/src/qml/AddDestinationWizard.qml:291
-#: gui/src/qml/DestinationEditPage.qml:266 gui/src/qml/NewBackupWizard.qml:586
+#: gui/src/wizard/AddDestinationWizard.qml:291
+#: gui/src/destination/DestinationEditPage.qml:266 gui/src/wizard/NewBackupWizard.qml:586
 msgid "Repository:"
 msgstr "Repository:"
 
-#: gui/src/qml/AddDestinationWizard.qml:292
-#: gui/src/qml/DestinationEditPage.qml:267 gui/src/qml/NewBackupWizard.qml:587
+#: gui/src/wizard/AddDestinationWizard.qml:292
+#: gui/src/destination/DestinationEditPage.qml:267 gui/src/wizard/NewBackupWizard.qml:587
 msgid "Create new repository"
 msgstr "Neues Repository erstellen"
 
-#: gui/src/qml/AddDestinationWizard.qml:292
-#: gui/src/qml/DestinationEditPage.qml:267 gui/src/qml/NewBackupWizard.qml:587
+#: gui/src/wizard/AddDestinationWizard.qml:292
+#: gui/src/destination/DestinationEditPage.qml:267 gui/src/wizard/NewBackupWizard.qml:587
 msgid "Connect existing repository"
 msgstr "Bestehendes Repository verbinden"
 
-#: gui/src/qml/AddDestinationWizard.qml:294
-#: gui/src/qml/DestinationEditPage.qml:269 gui/src/qml/NewBackupWizard.qml:589
+#: gui/src/wizard/AddDestinationWizard.qml:294
+#: gui/src/destination/DestinationEditPage.qml:269 gui/src/wizard/NewBackupWizard.qml:589
 msgid "Repository setup mode"
 msgstr "Repository anlegen oder verbinden"
 
-#: gui/src/qml/AddDestinationWizard.qml:303
-#: gui/src/qml/DestinationDetailPage.qml:153
-#: gui/src/qml/DestinationEditPage.qml:278 gui/src/qml/NewBackupWizard.qml:598
+#: gui/src/wizard/AddDestinationWizard.qml:303
+#: gui/src/destination/DestinationDetailPage.qml:153
+#: gui/src/destination/DestinationEditPage.qml:278 gui/src/wizard/NewBackupWizard.qml:598
 msgid "Username:"
 msgstr "Benutzername:"
 
-#: gui/src/qml/AddDestinationWizard.qml:309
-#: gui/src/qml/DestinationEditPage.qml:284 gui/src/qml/NewBackupWizard.qml:604
+#: gui/src/wizard/AddDestinationWizard.qml:309
+#: gui/src/destination/DestinationEditPage.qml:284 gui/src/wizard/NewBackupWizard.qml:604
 msgid "REST username"
 msgstr "REST-Benutzername"
 
-#: gui/src/qml/AddDestinationWizard.qml:314
-#: gui/src/qml/DestinationEditPage.qml:289 gui/src/qml/NewBackupWizard.qml:609
+#: gui/src/wizard/AddDestinationWizard.qml:314
+#: gui/src/destination/DestinationEditPage.qml:289 gui/src/wizard/NewBackupWizard.qml:609
 msgid "Server password:"
 msgstr "Server-Passwort:"
 
-#: gui/src/qml/AddDestinationWizard.qml:321
-#: gui/src/qml/DestinationEditPage.qml:297 gui/src/qml/NewBackupWizard.qml:616
+#: gui/src/wizard/AddDestinationWizard.qml:321
+#: gui/src/destination/DestinationEditPage.qml:297 gui/src/wizard/NewBackupWizard.qml:616
 msgid "REST server password"
 msgstr "REST-Server-Passwort"
 
-#: gui/src/qml/AddDestinationWizard.qml:326 gui/src/qml/NewBackupWizard.qml:621
+#: gui/src/wizard/AddDestinationWizard.qml:326 gui/src/wizard/NewBackupWizard.qml:621
 msgid "Repository password*:"
 msgstr "Repository-Passwort*:"
 
-#: gui/src/qml/AddDestinationWizard.qml:335 gui/src/qml/NewBackupWizard.qml:630
+#: gui/src/wizard/AddDestinationWizard.qml:335 gui/src/wizard/NewBackupWizard.qml:630
 msgid "Existing repository password"
 msgstr "Passwort des bestehenden Repositorys"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Testing the connection…"
 msgstr "Verbindung wird getestet…"
 
-#: gui/src/qml/AddDestinationWizard.qml:342
-#: gui/src/qml/AddDestinationWizard.qml:344
-#: gui/src/qml/DestinationEditPage.qml:316
-#: gui/src/qml/DestinationEditPage.qml:318 gui/src/qml/NewBackupWizard.qml:637
-#: gui/src/qml/NewBackupWizard.qml:639
+#: gui/src/wizard/AddDestinationWizard.qml:342
+#: gui/src/wizard/AddDestinationWizard.qml:344
+#: gui/src/destination/DestinationEditPage.qml:316
+#: gui/src/destination/DestinationEditPage.qml:318 gui/src/wizard/NewBackupWizard.qml:637
+#: gui/src/wizard/NewBackupWizard.qml:639
 msgid "Test Connection"
 msgstr "Verbindung testen"
 
-#: gui/src/qml/AddDestinationWizard.qml:358 gui/src/qml/NewBackupWizard.qml:653
+#: gui/src/wizard/AddDestinationWizard.qml:358 gui/src/wizard/NewBackupWizard.qml:653
 msgid "Backup Encryption Password"
 msgstr "Verschlüsselungspasswort für das Backup"
 
-#: gui/src/qml/AddDestinationWizard.qml:362 gui/src/qml/NewBackupWizard.qml:657
+#: gui/src/wizard/AddDestinationWizard.qml:362 gui/src/wizard/NewBackupWizard.qml:657
 msgid ""
 "Your backups are encrypted with this password. Kestic stores it securely in "
 "your password store."
@@ -1379,126 +1351,126 @@ msgstr ""
 "Ihre Backups werden mit diesem Passwort verschlüsselt. Kestic speichert es "
 "sicher in Ihrem Passwortspeicher."
 
-#: gui/src/qml/AddDestinationWizard.qml:380 gui/src/qml/NewBackupWizard.qml:668
+#: gui/src/wizard/AddDestinationWizard.qml:380 gui/src/wizard/NewBackupWizard.qml:668
 msgid "Backup password*:"
 msgstr "Backup-Passwort*:"
 
-#: gui/src/qml/AddDestinationWizard.qml:384 gui/src/qml/NewBackupWizard.qml:672
+#: gui/src/wizard/AddDestinationWizard.qml:384 gui/src/wizard/NewBackupWizard.qml:672
 msgid "Backup password"
 msgstr "Backup-Passwort"
 
-#: gui/src/qml/AddDestinationWizard.qml:391 gui/src/qml/NewBackupWizard.qml:678
+#: gui/src/wizard/AddDestinationWizard.qml:391 gui/src/wizard/NewBackupWizard.qml:678
 msgid "Repeat password*:"
 msgstr "Passwort wiederholen*:"
 
-#: gui/src/qml/AddDestinationWizard.qml:395 gui/src/qml/NewBackupWizard.qml:682
+#: gui/src/wizard/AddDestinationWizard.qml:395 gui/src/wizard/NewBackupWizard.qml:682
 msgid "Repeat backup password"
 msgstr "Backup-Passwort wiederholen"
 
-#: gui/src/qml/AddDestinationWizard.qml:400 gui/src/qml/NewBackupWizard.qml:687
+#: gui/src/wizard/AddDestinationWizard.qml:400 gui/src/wizard/NewBackupWizard.qml:687
 msgid "Passwords do not match."
 msgstr "Passwörter stimmen nicht überein."
 
-#: gui/src/qml/AddDestinationWizard.qml:413
-#: gui/src/qml/AddDestinationWizard.qml:414
-#: gui/src/qml/BackupConditionsEditPage.qml:324
-#: gui/src/qml/BackupDetailPage.qml:61 gui/src/qml/BackupDetailPage.qml:332
-#: gui/src/qml/BackupPreviewPage.qml:208 gui/src/qml/BackupPreviewPage.qml:348
-#: gui/src/qml/BackupScheduleEditPage.qml:649
-#: gui/src/qml/DestinationMaintenancePage.qml:537
-#: gui/src/qml/NewBackupWizard.qml:802 gui/src/qml/NewBackupWizard.qml:803
-#: gui/src/qml/OverviewPage.qml:386 gui/src/qml/UnsavedChangesDialog.qml:40
+#: gui/src/wizard/AddDestinationWizard.qml:413
+#: gui/src/wizard/AddDestinationWizard.qml:414
+#: gui/src/backup/BackupConditionsEditPage.qml:324
+#: gui/src/backup/BackupDetailPage.qml:61 gui/src/backup/BackupDetailPage.qml:332
+#: gui/src/backup/BackupPreviewPage.qml:208 gui/src/backup/BackupPreviewPage.qml:348
+#: gui/src/backup/BackupScheduleEditPage.qml:649
+#: gui/src/destination/DestinationMaintenancePage.qml:537
+#: gui/src/wizard/NewBackupWizard.qml:802 gui/src/wizard/NewBackupWizard.qml:803
+#: gui/src/overview/OverviewPage.qml:386 gui/src/shared/UnsavedChangesDialog.qml:40
 msgid "Cancel"
 msgstr "Abbrechen"
 
-#: gui/src/qml/AddDestinationWizard.qml:427
-#: gui/src/qml/AddDestinationWizard.qml:429 gui/src/qml/MainHeaderArea.qml:154
-#: gui/src/qml/MainHeaderArea.qml:156 gui/src/qml/NewBackupWizard.qml:816
-#: gui/src/qml/NewBackupWizard.qml:818
+#: gui/src/wizard/AddDestinationWizard.qml:427
+#: gui/src/wizard/AddDestinationWizard.qml:429 gui/src/window/MainHeaderArea.qml:154
+#: gui/src/window/MainHeaderArea.qml:156 gui/src/wizard/NewBackupWizard.qml:816
+#: gui/src/wizard/NewBackupWizard.qml:818
 msgid "Back"
 msgstr "Zurück"
 
-#: gui/src/qml/AddDestinationWizard.qml:436
+#: gui/src/wizard/AddDestinationWizard.qml:436
 msgid "Save Destination"
 msgstr "Ziel speichern"
 
-#: gui/src/qml/AddDestinationWizard.qml:436 gui/src/qml/NewBackupWizard.qml:826
-#: gui/src/qml/NewBackupWizard.qml:829
+#: gui/src/wizard/AddDestinationWizard.qml:436 gui/src/wizard/NewBackupWizard.qml:826
+#: gui/src/wizard/NewBackupWizard.qml:829
 msgid "Next"
 msgstr "Weiter"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:12
+#: gui/src/backup/BackupConditionsEditPage.qml:12
 msgid "Run Conditions"
 msgstr "Laufbedingungen"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:128
+#: gui/src/backup/BackupConditionsEditPage.qml:128
 msgid "Run conditions saved"
 msgstr "Laufbedingungen gespeichert"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:171
-#: gui/src/qml/BackupConditionsEditPage.qml:339
-#: gui/src/qml/BackupExcludesEditPage.qml:249
-#: gui/src/qml/BackupRetentionPage.qml:368
-#: gui/src/qml/BackupScheduleEditPage.qml:300
-#: gui/src/qml/BackupScheduleEditPage.qml:664
-#: gui/src/qml/BackupSourceEditPage.qml:111
-#: gui/src/qml/DestinationEditPage.qml:143
-#: gui/src/qml/DestinationMaintenancePage.qml:262
-#: gui/src/qml/DestinationMaintenancePage.qml:552
-#: gui/src/qml/UnsavedChangesDialog.qml:22
+#: gui/src/backup/BackupConditionsEditPage.qml:171
+#: gui/src/backup/BackupConditionsEditPage.qml:339
+#: gui/src/backup/BackupExcludesEditPage.qml:249
+#: gui/src/backup/BackupRetentionPage.qml:368
+#: gui/src/backup/BackupScheduleEditPage.qml:300
+#: gui/src/backup/BackupScheduleEditPage.qml:664
+#: gui/src/backup/BackupSourceEditPage.qml:111
+#: gui/src/destination/DestinationEditPage.qml:143
+#: gui/src/destination/DestinationMaintenancePage.qml:262
+#: gui/src/destination/DestinationMaintenancePage.qml:552
+#: gui/src/shared/UnsavedChangesDialog.qml:22
 msgid "Save"
 msgstr "Speichern"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:179
-#: gui/src/qml/BackupExcludesEditPage.qml:257
-#: gui/src/qml/BackupFullConfigPage.qml:57
-#: gui/src/qml/BackupPreviewPage.qml:173 gui/src/qml/BackupReassignPage.qml:46
-#: gui/src/qml/BackupRetentionPage.qml:376
-#: gui/src/qml/BackupScheduleEditPage.qml:308
-#: gui/src/qml/BackupSnapshotsPage.qml:42
-#: gui/src/qml/BackupSourceEditPage.qml:119
-#: gui/src/qml/DestinationEditPage.qml:151
-#: gui/src/qml/DestinationMaintenancePage.qml:270
+#: gui/src/backup/BackupConditionsEditPage.qml:179
+#: gui/src/backup/BackupExcludesEditPage.qml:257
+#: gui/src/backup/BackupFullConfigPage.qml:57
+#: gui/src/backup/BackupPreviewPage.qml:173 gui/src/backup/BackupReassignPage.qml:46
+#: gui/src/backup/BackupRetentionPage.qml:376
+#: gui/src/backup/BackupScheduleEditPage.qml:308
+#: gui/src/backup/BackupSnapshotsPage.qml:42
+#: gui/src/backup/BackupSourceEditPage.qml:119
+#: gui/src/destination/DestinationEditPage.qml:151
+#: gui/src/destination/DestinationMaintenancePage.qml:270
 msgid "Close"
 msgstr "Schliessen"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:193
+#: gui/src/backup/BackupConditionsEditPage.qml:193
 msgid "You have unsaved changes to run conditions."
 msgstr "Es gibt ungespeicherte Änderungen an den Laufbedingungen."
 
-#: gui/src/qml/BackupConditionsEditPage.qml:218
+#: gui/src/backup/BackupConditionsEditPage.qml:218
 msgid "Power & Network"
 msgstr "Strom & Netzwerk"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:224
+#: gui/src/backup/BackupConditionsEditPage.qml:224
 msgid "Power:"
 msgstr "Strom:"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:225
+#: gui/src/backup/BackupConditionsEditPage.qml:225
 msgid "Only on AC power (skip on battery)"
 msgstr "Nur am Netzstrom (im Akkubetrieb überspringen)"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:234
+#: gui/src/backup/BackupConditionsEditPage.qml:234
 msgid "Network:"
 msgstr "Netzwerk:"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:235
+#: gui/src/backup/BackupConditionsEditPage.qml:235
 msgid "Require network connection"
 msgstr "Netzwerkverbindung erforderlich"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:244
+#: gui/src/backup/BackupConditionsEditPage.qml:244
 msgid "Skip on metered network (e.g. mobile hotspot)"
 msgstr "Bei getaktetem Netzwerk überspringen (z. B. mobiler Hotspot)"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:259
+#: gui/src/backup/BackupConditionsEditPage.qml:259
 msgid "Allowed Wi-Fi Networks (Optional)"
 msgstr "Erlaubte WLAN-Netzwerke (optional)"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:264
+#: gui/src/backup/BackupConditionsEditPage.qml:264
 msgid "Leave all unchecked to allow any network."
 msgstr "Alles abwählen, um jedes Netzwerk zu erlauben."
 
-#: gui/src/qml/BackupConditionsEditPage.qml:265
+#: gui/src/backup/BackupConditionsEditPage.qml:265
 msgid ""
 "Scheduled backups will only run when connected to one of the selected Wi-Fi "
 "networks."
@@ -1506,224 +1478,224 @@ msgstr ""
 "Geplante Backups laufen nur bei Verbindung mit einem der ausgewählten WLAN-"
 "Netzwerke."
 
-#: gui/src/qml/BackupConditionsEditPage.qml:278
+#: gui/src/backup/BackupConditionsEditPage.qml:278
 msgid "Allow network %1"
 msgstr "Netzwerk %1 erlauben"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:290
+#: gui/src/backup/BackupConditionsEditPage.qml:290
 msgid "Add Wi-Fi name (SSID)…"
 msgstr "WLAN-Name (SSID) hinzufügen…"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:291
+#: gui/src/backup/BackupConditionsEditPage.qml:291
 msgid "Add Wi-Fi network SSID"
 msgstr "WLAN-Netzwerk-SSID hinzufügen"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:300
+#: gui/src/backup/BackupConditionsEditPage.qml:300
 msgid "Add"
 msgstr "Hinzufügen"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:302
+#: gui/src/backup/BackupConditionsEditPage.qml:302
 msgid "Add Wi-Fi network"
 msgstr "WLAN-Netzwerk hinzufügen"
 
-#: gui/src/qml/BackupConditionsEditPage.qml:309
+#: gui/src/backup/BackupConditionsEditPage.qml:309
 msgid "If a condition is not met, Kestic asks before a manual backup starts."
 msgstr "Ist eine Bedingung nicht erfüllt, fragt Kestic vor dem Start eines manuellen Backups nach."
 
-#: gui/src/qml/BackupDetailPage.qml:12
+#: gui/src/backup/BackupDetailPage.qml:12
 msgid "Backup"
 msgstr "Backup"
 
-#: gui/src/qml/BackupDetailPage.qml:69
+#: gui/src/backup/BackupDetailPage.qml:69
 msgid "Update saved repository password before backing up"
 msgstr "Gespeichertes Repository-Passwort vor dem Backup aktualisieren"
 
-#: gui/src/qml/BackupDetailPage.qml:72
+#: gui/src/backup/BackupDetailPage.qml:72
 msgid "Start backup now"
 msgstr "Backup jetzt starten"
 
-#: gui/src/qml/BackupDetailPage.qml:88 gui/src/qml/BackupDetailPage.qml:186
-#: gui/src/qml/MainHeaderArea.qml:95
+#: gui/src/backup/BackupDetailPage.qml:88 gui/src/backup/BackupDetailPage.qml:186
+#: gui/src/window/MainHeaderArea.qml:95
 msgid "Resume"
 msgstr "Fortsetzen"
 
-#: gui/src/qml/BackupDetailPage.qml:88
+#: gui/src/backup/BackupDetailPage.qml:88
 msgid "Pause"
 msgstr "Pausieren"
 
-#: gui/src/qml/BackupDetailPage.qml:90
+#: gui/src/backup/BackupDetailPage.qml:90
 msgid "Temporarily pause this backup's schedule"
 msgstr "Zeitplan dieses Backups vorübergehend pausieren"
 
-#: gui/src/qml/BackupDetailPage.qml:97 gui/src/qml/OverviewPage.qml:403
+#: gui/src/backup/BackupDetailPage.qml:97 gui/src/overview/OverviewPage.qml:403
 msgid "Back Up Now Anyway"
 msgstr "Trotzdem jetzt sichern"
 
-#: gui/src/qml/BackupDetailPage.qml:106
+#: gui/src/backup/BackupDetailPage.qml:106
 msgid "Preview: What Would Be Backed Up?"
 msgstr "Vorschau: Was würde gesichert?"
 
-#: gui/src/qml/BackupDetailPage.qml:114 gui/src/qml/OverviewPage.qml:416
+#: gui/src/backup/BackupDetailPage.qml:114 gui/src/overview/OverviewPage.qml:416
 msgid "Rename…"
 msgstr "Umbenennen…"
 
-#: gui/src/qml/BackupDetailPage.qml:122 gui/src/qml/BackupFullConfigPage.qml:39
-#: gui/src/qml/BackupPreviewPage.qml:162 gui/src/qml/OverviewPage.qml:409
-#: gui/src/qml/RunDetailPage.qml:87
+#: gui/src/backup/BackupDetailPage.qml:122 gui/src/backup/BackupFullConfigPage.qml:39
+#: gui/src/backup/BackupPreviewPage.qml:162 gui/src/overview/OverviewPage.qml:409
+#: gui/src/run/RunDetailPage.qml:87
 msgid "Show Command"
 msgstr "Befehl anzeigen"
 
-#: gui/src/qml/BackupDetailPage.qml:133 gui/src/qml/OverviewPage.qml:421
+#: gui/src/backup/BackupDetailPage.qml:133 gui/src/overview/OverviewPage.qml:421
 msgid "Remove from Kestic…"
 msgstr "Aus Kestic entfernen…"
 
-#: gui/src/qml/BackupDetailPage.qml:226
+#: gui/src/backup/BackupDetailPage.qml:226
 msgid "This source overlaps with backup ‘%1’ (%2) on the same destination. Some files may be saved twice or with other exclude rules."
 msgstr "Diese Quelle überschneidet sich mit Backup «%1» (%2) auf demselben Ziel. Manche Dateien werden vielleicht doppelt oder mit anderen Ausschluss-Regeln gesichert."
 
-#: gui/src/qml/BackupDetailPage.qml:244
+#: gui/src/backup/BackupDetailPage.qml:244
 msgid "Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’."
 msgstr ""
 "Warnung zur Ausschluss-Regel in Zeile %1: «%2» hat bei «%3» keine Wirkung."
 
-#: gui/src/qml/BackupDetailPage.qml:254
+#: gui/src/backup/BackupDetailPage.qml:254
 msgid "Review Exclude Rules…"
 msgstr "Ausschluss-Regeln überprüfen…"
 
-#: gui/src/qml/BackupDetailPage.qml:374
+#: gui/src/backup/BackupDetailPage.qml:374
 msgid "Snapshots"
 msgstr "Snapshots"
 
-#: gui/src/qml/BackupDetailPage.qml:382 gui/src/qml/BackupDetailPage.qml:406
+#: gui/src/backup/BackupDetailPage.qml:382 gui/src/backup/BackupDetailPage.qml:406
 msgid "Show all snapshots"
 msgstr "Alle Snapshots anzeigen"
 
-#: gui/src/qml/BackupDetailPage.qml:420 gui/src/qml/MainHeaderArea.qml:65
+#: gui/src/backup/BackupDetailPage.qml:420 gui/src/window/MainHeaderArea.qml:65
 msgid "Settings"
 msgstr "Einstellungen"
 
-#: gui/src/qml/BackupDetailPage.qml:428
+#: gui/src/backup/BackupDetailPage.qml:428
 msgid "Edit source folder"
 msgstr "Quellordner bearbeiten"
 
-#: gui/src/qml/BackupDetailPage.qml:453
+#: gui/src/backup/BackupDetailPage.qml:453
 msgid "Source: %1 (%2)"
 msgstr "Quelle: %1 (%2)"
 
-#: gui/src/qml/BackupDetailPage.qml:454
-#: gui/src/qml/BackupFullConfigPage.qml:135
-#: gui/src/qml/BackupSourceEditPage.qml:13
+#: gui/src/backup/BackupDetailPage.qml:454
+#: gui/src/backup/BackupFullConfigPage.qml:135
+#: gui/src/backup/BackupSourceEditPage.qml:13
 msgid "Source"
 msgstr "Quelle"
 
-#: gui/src/qml/BackupDetailPage.qml:471
+#: gui/src/backup/BackupDetailPage.qml:471
 msgid "Edit exclude rules"
 msgstr "Ausschluss-Regeln bearbeiten"
 
-#: gui/src/qml/BackupDetailPage.qml:496
+#: gui/src/backup/BackupDetailPage.qml:496
 msgid "Exclude rules: %1"
 msgstr "Ausschluss-Regeln: %1"
 
-#: gui/src/qml/BackupDetailPage.qml:497
+#: gui/src/backup/BackupDetailPage.qml:497
 msgid "Exclude rules"
 msgstr "Ausschluss-Regeln"
 
-#: gui/src/qml/BackupDetailPage.qml:514
+#: gui/src/backup/BackupDetailPage.qml:514
 msgid "Edit retention"
 msgstr "Aufbewahrung bearbeiten"
 
-#: gui/src/qml/BackupDetailPage.qml:539
+#: gui/src/backup/BackupDetailPage.qml:539
 msgid "Retention: %1"
 msgstr "Aufbewahrung: %1"
 
-#: gui/src/qml/BackupDetailPage.qml:540
-#: gui/src/qml/BackupFullConfigPage.qml:194
-#: gui/src/qml/BackupRetentionPage.qml:12
+#: gui/src/backup/BackupDetailPage.qml:540
+#: gui/src/backup/BackupFullConfigPage.qml:194
+#: gui/src/backup/BackupRetentionPage.qml:12
 msgid "Retention"
 msgstr "Aufbewahrung"
 
-#: gui/src/qml/BackupDetailPage.qml:557
+#: gui/src/backup/BackupDetailPage.qml:557
 msgid "Edit schedule"
 msgstr "Zeitplan bearbeiten"
 
-#: gui/src/qml/BackupDetailPage.qml:582
+#: gui/src/backup/BackupDetailPage.qml:582
 msgid "Schedule: %1"
 msgstr "Zeitplan: %1"
 
-#: gui/src/qml/BackupDetailPage.qml:583
-#: gui/src/qml/BackupFullConfigPage.qml:211
-#: gui/src/qml/BackupScheduleEditPage.qml:13
+#: gui/src/backup/BackupDetailPage.qml:583
+#: gui/src/backup/BackupFullConfigPage.qml:211
+#: gui/src/backup/BackupScheduleEditPage.qml:13
 msgid "Schedule"
 msgstr "Zeitplan"
 
-#: gui/src/qml/BackupDetailPage.qml:600
+#: gui/src/backup/BackupDetailPage.qml:600
 msgid "Edit run conditions"
 msgstr "Laufbedingungen bearbeiten"
 
-#: gui/src/qml/BackupDetailPage.qml:625
+#: gui/src/backup/BackupDetailPage.qml:625
 msgid "Run conditions: %1"
 msgstr "Laufbedingungen: %1"
 
-#: gui/src/qml/BackupDetailPage.qml:626
-#: gui/src/qml/BackupFullConfigPage.qml:218
+#: gui/src/backup/BackupDetailPage.qml:626
+#: gui/src/backup/BackupFullConfigPage.qml:218
 msgid "Run conditions"
 msgstr "Laufbedingungen"
 
-#: gui/src/qml/BackupDetailPage.qml:643
+#: gui/src/backup/BackupDetailPage.qml:643
 msgid "Assign destination"
 msgstr "Ziel zuweisen"
 
-#: gui/src/qml/BackupDetailPage.qml:667
+#: gui/src/backup/BackupDetailPage.qml:667
 msgid "Destination: %1"
 msgstr "Ziel: %1"
 
-#: gui/src/qml/BackupDetailPage.qml:684 gui/src/qml/BackupDetailPage.qml:708
+#: gui/src/backup/BackupDetailPage.qml:684 gui/src/backup/BackupDetailPage.qml:708
 msgid "View full configuration"
 msgstr "Vollständige Konfiguration anzeigen"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:13
-#: gui/src/qml/BackupFullConfigPage.qml:161
+#: gui/src/backup/BackupExcludesEditPage.qml:13
+#: gui/src/backup/BackupFullConfigPage.qml:161
 msgid "Exclude Rules"
 msgstr "Ausschluss-Regeln"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:184
+#: gui/src/backup/BackupExcludesEditPage.qml:184
 msgid "Will be backed up."
 msgstr "Wird gesichert."
 
-#: gui/src/qml/BackupExcludesEditPage.qml:188
+#: gui/src/backup/BackupExcludesEditPage.qml:188
 msgid "Excluded by line %1 (%2)."
 msgstr "Ausgeschlossen durch Zeile %1 (%2)."
 
-#: gui/src/qml/BackupExcludesEditPage.qml:190
+#: gui/src/backup/BackupExcludesEditPage.qml:190
 msgid "Excluded by rule: %1"
 msgstr "Ausgeschlossen durch Regel: %1"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:229
+#: gui/src/backup/BackupExcludesEditPage.qml:229
 msgid "Exclude rules saved"
 msgstr "Ausschluss-Regeln gespeichert"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:241
-#: gui/src/qml/BackupRetentionPage.qml:360
+#: gui/src/backup/BackupExcludesEditPage.qml:241
+#: gui/src/backup/BackupRetentionPage.qml:360
 msgid "Preview…"
 msgstr "Vorschau…"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:270
+#: gui/src/backup/BackupExcludesEditPage.qml:270
 msgid "Choose Folder to Exclude"
 msgstr "Auszuschliessenden Ordner wählen"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:282
-#: gui/src/qml/BackupRetentionPage.qml:415
-#: gui/src/qml/BackupSourceEditPage.qml:165
-#: gui/src/qml/DestinationEditPage.qml:177
-#: gui/src/qml/UnsavedChangesDialog.qml:11
+#: gui/src/backup/BackupExcludesEditPage.qml:282
+#: gui/src/backup/BackupRetentionPage.qml:415
+#: gui/src/backup/BackupSourceEditPage.qml:165
+#: gui/src/destination/DestinationEditPage.qml:177
+#: gui/src/shared/UnsavedChangesDialog.qml:11
 msgid "Save changes?"
 msgstr "Änderungen speichern?"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:283
+#: gui/src/backup/BackupExcludesEditPage.qml:283
 msgid "You have unsaved changes to exclude rules."
 msgstr "Es gibt ungespeicherte Änderungen an den Ausschluss-Regeln."
 
-#: gui/src/qml/BackupExcludesEditPage.qml:300
+#: gui/src/backup/BackupExcludesEditPage.qml:300
 msgid "Enable Expert Mode?"
 msgstr "Expertenmodus aktivieren?"
 
@@ -1731,77 +1703,77 @@ msgstr "Expertenmodus aktivieren?"
 msgid "Expert mode shows: %1. You can turn it off at any time in Settings (menu at the top right)."
 msgstr "Der Expertenmodus zeigt: %1. Sie können ihn jederzeit in den Einstellungen (Menü oben rechts) ausschalten."
 
-#: gui/src/qml/BackupExcludesEditPage.qml:308
+#: gui/src/backup/BackupExcludesEditPage.qml:308
 msgid "Enable Expert Mode"
 msgstr "Expertenmodus aktivieren"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:337
+#: gui/src/backup/BackupExcludesEditPage.qml:337
 msgid "Exclude These Folders"
 msgstr "Diese Ordner ausschliessen"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:345
+#: gui/src/backup/BackupExcludesEditPage.qml:345
 msgid "Add Folder…"
 msgstr "Ordner hinzufügen…"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:346
+#: gui/src/backup/BackupExcludesEditPage.qml:346
 msgid "Add folder to exclude"
 msgstr "Auszuschliessenden Ordner hinzufügen"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:353
+#: gui/src/backup/BackupExcludesEditPage.qml:353
 msgid "No folders excluded yet."
 msgstr "Noch keine Ordner ausgeschlossen."
 
-#: gui/src/qml/BackupExcludesEditPage.qml:383
+#: gui/src/backup/BackupExcludesEditPage.qml:383
 msgid "Remove excluded folder %1"
 msgstr "Ausgeschlossenen Ordner %1 entfernen"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:395
+#: gui/src/backup/BackupExcludesEditPage.qml:395
 msgid "Templates"
 msgstr "Vorlagen"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:401
+#: gui/src/backup/BackupExcludesEditPage.qml:401
 msgid "Exclude cache folders (with CACHEDIR.TAG)"
 msgstr "Cache-Ordner ausschliessen (mit CACHEDIR.TAG)"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:407
+#: gui/src/backup/BackupExcludesEditPage.qml:407
 msgid "Exclude cache folders with CACHEDIR.TAG"
 msgstr "Cache-Ordner mit CACHEDIR.TAG ausschliessen"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:413
-#: gui/src/qml/BackupExcludesEditPage.qml:419
-#: gui/src/qml/BackupFullConfigPage.qml:173
+#: gui/src/backup/BackupExcludesEditPage.qml:413
+#: gui/src/backup/BackupExcludesEditPage.qml:419
+#: gui/src/backup/BackupFullConfigPage.qml:173
 msgid "Exclude trash folders"
 msgstr "Papierkorb-Ordner ausschliessen"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:429
-#: gui/src/qml/BackupExcludesEditPage.qml:435
+#: gui/src/backup/BackupExcludesEditPage.qml:429
+#: gui/src/backup/BackupExcludesEditPage.qml:435
 msgid "Exclude files larger than"
 msgstr "Dateien ausschliessen, die grösser sind als"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:447
+#: gui/src/backup/BackupExcludesEditPage.qml:447
 msgid "File size limit value"
 msgstr "Wert für maximale Dateigrösse"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:459
+#: gui/src/backup/BackupExcludesEditPage.qml:459
 msgid "File size limit unit"
 msgstr "Einheit für maximale Dateigrösse"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:477
+#: gui/src/backup/BackupExcludesEditPage.qml:477
 msgid ""
 "Additional rules in restic syntax can be edited when Expert Mode is enabled."
 msgstr ""
 "Weitere Regeln in restic-Syntax können bearbeitet werden, wenn der "
 "Expertenmodus aktiviert ist."
 
-#: gui/src/qml/BackupExcludesEditPage.qml:485
+#: gui/src/backup/BackupExcludesEditPage.qml:485
 msgid "Enable Expert Mode…"
 msgstr "Expertenmodus aktivieren…"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:502
+#: gui/src/backup/BackupExcludesEditPage.qml:502
 msgid "Expert Rules"
 msgstr "Expertenregeln"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:506
+#: gui/src/backup/BackupExcludesEditPage.qml:506
 msgid ""
 "Rules in restic syntax (one per line: globs, **, !exceptions, $VAR; no "
 "regex):"
@@ -1809,12 +1781,12 @@ msgstr ""
 "Regeln in restic-Syntax (eine pro Zeile: Globs, **, !Ausnahmen, $VAR; keine "
 "Regex):"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:528
-#: gui/src/qml/NewBackupWizard.qml:768
+#: gui/src/backup/BackupExcludesEditPage.qml:528
+#: gui/src/wizard/NewBackupWizard.qml:768
 msgid "Exclude rules in restic syntax"
 msgstr "Ausschluss-Regeln in restic-Syntax"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:565
+#: gui/src/backup/BackupExcludesEditPage.qml:565
 msgid ""
 "Line %1: ‘%2’ has no effect because ‘%3’ excludes the folder itself. Use "
 "‘%4’ instead."
@@ -1822,304 +1794,304 @@ msgstr ""
 "Zeile %1: «%2» hat keine Wirkung, da «%3» den Ordner selbst ausschliesst. "
 "Verwenden Sie stattdessen «%4»."
 
-#: gui/src/qml/BackupExcludesEditPage.qml:577
+#: gui/src/backup/BackupExcludesEditPage.qml:577
 msgid "Use ‘%1’"
 msgstr "«%1» verwenden"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:591
+#: gui/src/backup/BackupExcludesEditPage.qml:591
 msgid "Ignore upper/lower case (--iexclude)"
 msgstr "Gross-/Kleinschreibung ignorieren (--iexclude)"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:597
+#: gui/src/backup/BackupExcludesEditPage.qml:597
 msgid "Ignore upper and lower case"
 msgstr "Gross- und Kleinschreibung ignorieren"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:605
+#: gui/src/backup/BackupExcludesEditPage.qml:605
 msgid "Exclude folders with marker file:"
 msgstr "Ordner mit Markierungsdatei ausschliessen:"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:615
+#: gui/src/backup/BackupExcludesEditPage.qml:615
 msgid "Marker file name for excluding folders"
 msgstr "Name der Markierungsdatei zum Ausschliessen von Ordnern"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:627
+#: gui/src/backup/BackupExcludesEditPage.qml:627
 msgid "Enter relative or absolute path to test…"
 msgstr "Relativen oder absoluten Pfad zum Testen eingeben…"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:628
+#: gui/src/backup/BackupExcludesEditPage.qml:628
 msgid "Path to test against exclude rules"
 msgstr "Pfad zum Testen gegen die Ausschluss-Regeln"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:635
+#: gui/src/backup/BackupExcludesEditPage.qml:635
 msgid "Test Path…"
 msgstr "Pfad testen…"
 
-#: gui/src/qml/BackupExcludesEditPage.qml:636
+#: gui/src/backup/BackupExcludesEditPage.qml:636
 msgid "Test path against exclude rules"
 msgstr "Pfad gegen Ausschluss-Regeln testen"
 
-#: gui/src/qml/BackupFullConfigPage.qml:12
+#: gui/src/backup/BackupFullConfigPage.qml:12
 msgid "Full Configuration"
 msgstr "Vollständige Konfiguration"
 
-#: gui/src/qml/BackupFullConfigPage.qml:47
+#: gui/src/backup/BackupFullConfigPage.qml:47
 msgid "Copy as Text"
 msgstr "Als Text kopieren"
 
-#: gui/src/qml/BackupFullConfigPage.qml:50
+#: gui/src/backup/BackupFullConfigPage.qml:50
 msgid "Configuration copied to clipboard"
 msgstr "Konfiguration in die Zwischenablage kopiert"
 
-#: gui/src/qml/BackupFullConfigPage.qml:123
-#: gui/src/qml/DestinationEditPage.qml:217
+#: gui/src/backup/BackupFullConfigPage.qml:123
+#: gui/src/destination/DestinationEditPage.qml:217
 msgid "Name:"
 msgstr "Name:"
 
-#: gui/src/qml/BackupFullConfigPage.qml:127
+#: gui/src/backup/BackupFullConfigPage.qml:127
 msgid "ID:"
 msgstr "ID:"
 
-#: gui/src/qml/BackupFullConfigPage.qml:140
+#: gui/src/backup/BackupFullConfigPage.qml:140
 msgid "Folder and kind"
 msgstr "Ordner und Art"
 
-#: gui/src/qml/BackupFullConfigPage.qml:147
-#: gui/src/qml/BackupReassignPage.qml:12
-#: gui/src/qml/DestinationDetailPage.qml:12
+#: gui/src/backup/BackupFullConfigPage.qml:147
+#: gui/src/backup/BackupReassignPage.qml:12
+#: gui/src/destination/DestinationDetailPage.qml:12
 msgid "Destination"
 msgstr "Ziel"
 
-#: gui/src/qml/BackupFullConfigPage.qml:152
+#: gui/src/backup/BackupFullConfigPage.qml:152
 msgid "Repository destination"
 msgstr "Repository-Ziel"
 
-#: gui/src/qml/BackupFullConfigPage.qml:154
+#: gui/src/backup/BackupFullConfigPage.qml:154
 msgid "Password in KWallet (Secret Service); never stored unencrypted"
 msgstr "Passwort in KWallet (Secret Service); nie unverschlüsselt gespeichert"
 
-#: gui/src/qml/BackupFullConfigPage.qml:166
+#: gui/src/backup/BackupFullConfigPage.qml:166
 msgid "Configured exclude rules"
 msgstr "Konfigurierte Ausschluss-Regeln"
 
-#: gui/src/qml/BackupFullConfigPage.qml:171
+#: gui/src/backup/BackupFullConfigPage.qml:171
 msgid "Folders:"
 msgstr "Ordner:"
 
-#: gui/src/qml/BackupFullConfigPage.qml:172
+#: gui/src/backup/BackupFullConfigPage.qml:172
 msgid "Exclude cache folders (CACHEDIR.TAG)"
 msgstr "Cache-Ordner ausschliessen (CACHEDIR.TAG)"
 
-#: gui/src/qml/BackupFullConfigPage.qml:174
+#: gui/src/backup/BackupFullConfigPage.qml:174
 msgid "Files larger than %1"
 msgstr "Dateien grösser als %1"
 
-#: gui/src/qml/BackupFullConfigPage.qml:175
+#: gui/src/backup/BackupFullConfigPage.qml:175
 msgid "Case-insensitive (--iexclude)"
 msgstr "Gross-/Kleinschreibung ignorieren (--iexclude)"
 
-#: gui/src/qml/BackupFullConfigPage.qml:177
+#: gui/src/backup/BackupFullConfigPage.qml:177
 msgid "Marker files:"
 msgstr "Markierungsdateien:"
 
-#: gui/src/qml/BackupFullConfigPage.qml:181
+#: gui/src/backup/BackupFullConfigPage.qml:181
 msgid "Expert rules:"
 msgstr "Expertenregeln:"
 
-#: gui/src/qml/BackupFullConfigPage.qml:185
+#: gui/src/backup/BackupFullConfigPage.qml:185
 msgid "Exclude file:"
 msgstr "Ausschlussdatei:"
 
-#: gui/src/qml/BackupFullConfigPage.qml:199
+#: gui/src/backup/BackupFullConfigPage.qml:199
 msgid "Retention policy"
 msgstr "Aufbewahrungsrichtlinie"
 
-#: gui/src/qml/BackupFullConfigPage.qml:206
+#: gui/src/backup/BackupFullConfigPage.qml:206
 msgid "Schedule & Run Conditions"
 msgstr "Zeitplan & Laufbedingungen"
 
-#: gui/src/qml/BackupFullConfigPage.qml:227
+#: gui/src/backup/BackupFullConfigPage.qml:227
 msgid "Destination maintenance:"
 msgstr "Ziel-Wartung:"
 
-#: gui/src/qml/BackupFullConfigPage.qml:229
+#: gui/src/backup/BackupFullConfigPage.qml:229
 msgid "Retention pending: the destination was locked"
 msgstr "Aufbewahrung ausstehend: Das Ziel war gesperrt"
 
-#: gui/src/qml/BackupFullConfigPage.qml:230
+#: gui/src/backup/BackupFullConfigPage.qml:230
 msgid "Up to date"
 msgstr "Aktuell"
 
-#: gui/src/qml/BackupFullConfigPage.qml:238
+#: gui/src/backup/BackupFullConfigPage.qml:238
 msgid "Run Destination Maintenance Now"
 msgstr "Ziel-Wartung jetzt ausführen"
 
-#: gui/src/qml/BackupFullConfigPage.qml:239
+#: gui/src/backup/BackupFullConfigPage.qml:239
 msgid "Run destination maintenance now"
 msgstr "Ziel-Wartung jetzt ausführen"
 
-#: gui/src/qml/BackupPreviewPage.qml:12
+#: gui/src/backup/BackupPreviewPage.qml:12
 msgid "Retention Preview"
 msgstr "Aufbewahrungsvorschau"
 
-#: gui/src/qml/BackupPreviewPage.qml:12
+#: gui/src/backup/BackupPreviewPage.qml:12
 msgid "Backup Preview"
 msgstr "Backup-Vorschau"
 
-#: gui/src/qml/BackupPreviewPage.qml:48 gui/src/qml/BackupPreviewPage.qml:63
+#: gui/src/backup/BackupPreviewPage.qml:48 gui/src/backup/BackupPreviewPage.qml:63
 msgid "Preview could not be started."
 msgstr "Vorschau konnte nicht gestartet werden."
 
-#: gui/src/qml/BackupPreviewPage.qml:98 gui/src/qml/BackupPreviewPage.qml:134
-#: gui/src/qml/BackupPreviewPage.qml:220 gui/src/qml/BackupPreviewPage.qml:360
+#: gui/src/backup/BackupPreviewPage.qml:98 gui/src/backup/BackupPreviewPage.qml:134
+#: gui/src/backup/BackupPreviewPage.qml:220 gui/src/backup/BackupPreviewPage.qml:360
 msgid "Preview failed."
 msgstr "Vorschau fehlgeschlagen."
 
-#: gui/src/qml/BackupPreviewPage.qml:116 gui/src/qml/BackupPreviewPage.qml:152
+#: gui/src/backup/BackupPreviewPage.qml:116 gui/src/backup/BackupPreviewPage.qml:152
 msgid "The preview result could not be read."
 msgstr "Das Ergebnis der Vorschau konnte nicht gelesen werden."
 
-#: gui/src/qml/BackupPreviewPage.qml:166
+#: gui/src/backup/BackupPreviewPage.qml:166
 msgid "Test Run Preview"
 msgstr "Testlauf-Vorschau"
 
-#: gui/src/qml/BackupPreviewPage.qml:194
+#: gui/src/backup/BackupPreviewPage.qml:194
 msgid "Calculating files to back up…"
 msgstr "Zu sichernde Dateien werden berechnet…"
 
-#: gui/src/qml/BackupPreviewPage.qml:209
+#: gui/src/backup/BackupPreviewPage.qml:209
 msgid "Cancel backup preview"
 msgstr "Backup-Vorschau abbrechen"
 
-#: gui/src/qml/BackupPreviewPage.qml:227 gui/src/qml/BackupPreviewPage.qml:367
+#: gui/src/backup/BackupPreviewPage.qml:227 gui/src/backup/BackupPreviewPage.qml:367
 msgid "Preview cancelled"
 msgstr "Vorschau abgebrochen"
 
-#: gui/src/qml/BackupPreviewPage.qml:239
+#: gui/src/backup/BackupPreviewPage.qml:239
 msgid "Nothing to back up"
 msgstr "Nichts zu sichern"
 
-#: gui/src/qml/BackupPreviewPage.qml:247
+#: gui/src/backup/BackupPreviewPage.qml:247
 msgid "Files to back up:"
 msgstr "Zu sichernde Dateien:"
 
-#: gui/src/qml/BackupPreviewPage.qml:251
+#: gui/src/backup/BackupPreviewPage.qml:251
 msgid "Total size:"
 msgstr "Gesamtgrösse:"
 
-#: gui/src/qml/BackupPreviewPage.qml:255
+#: gui/src/backup/BackupPreviewPage.qml:255
 msgid "Changes:"
 msgstr "Änderungen:"
 
-#: gui/src/qml/BackupPreviewPage.qml:257
+#: gui/src/backup/BackupPreviewPage.qml:257
 msgid "%1 new · %2 changed · %3 unchanged"
 msgstr "%1 neu · %2 geändert · %3 unverändert"
 
-#: gui/src/qml/BackupPreviewPage.qml:264
+#: gui/src/backup/BackupPreviewPage.qml:264
 msgid "Estimated data added:"
 msgstr "Geschätzter Datenzuwachs:"
 
-#: gui/src/qml/BackupPreviewPage.qml:273
+#: gui/src/backup/BackupPreviewPage.qml:273
 msgid "Excluded Folder"
 msgstr "Ausgeschlossener Ordner"
 
-#: gui/src/qml/BackupPreviewPage.qml:274
+#: gui/src/backup/BackupPreviewPage.qml:274
 msgid "Largest Excluded Folders"
 msgstr "Grösste ausgeschlossene Ordner"
 
-#: gui/src/qml/BackupPreviewPage.qml:298
+#: gui/src/backup/BackupPreviewPage.qml:298
 msgid "Files (%1)"
 msgstr "Dateien (%1)"
 
-#: gui/src/qml/BackupPreviewPage.qml:334
+#: gui/src/backup/BackupPreviewPage.qml:334
 msgid "Calculating retention preview…"
 msgstr "Aufbewahrungsvorschau wird berechnet…"
 
-#: gui/src/qml/BackupPreviewPage.qml:349
+#: gui/src/backup/BackupPreviewPage.qml:349
 msgid "Cancel retention preview"
 msgstr "Aufbewahrungsvorschau abbrechen"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "No snapshots would be removed (%1 kept)."
 msgstr "Es würden keine Snapshots entfernt (%1 behalten)."
 
-#: gui/src/qml/BackupPreviewPage.qml:395
+#: gui/src/backup/BackupPreviewPage.qml:395
 msgid "No snapshots in this backup yet"
 msgstr "Noch keine Snapshots in diesem Backup"
 
-#: gui/src/qml/BackupPreviewPage.qml:410 gui/src/qml/BackupPreviewPage.qml:444
-#: gui/src/qml/RemoveBackupDialog.qml:26
+#: gui/src/backup/BackupPreviewPage.qml:410 gui/src/backup/BackupPreviewPage.qml:444
+#: gui/src/backup/RemoveBackupDialog.qml:26
 msgid "Remove"
 msgstr "Entfernen"
 
-#: gui/src/qml/BackupPreviewPage.qml:410 gui/src/qml/BackupPreviewPage.qml:444
+#: gui/src/backup/BackupPreviewPage.qml:410 gui/src/backup/BackupPreviewPage.qml:444
 msgid "Keep"
 msgstr "Behalten"
 
-#: gui/src/qml/BackupPreviewPage.qml:410
+#: gui/src/backup/BackupPreviewPage.qml:410
 msgid "Snapshot %1: %2"
 msgstr "Snapshot %1: %2"
 
-#: gui/src/qml/BackupReassignPage.qml:38
+#: gui/src/backup/BackupReassignPage.qml:38
 msgid "Switch Destination…"
 msgstr "Ziel wechseln…"
 
-#: gui/src/qml/BackupReassignPage.qml:55
+#: gui/src/backup/BackupReassignPage.qml:55
 msgid "Back up ‘%1’ to ‘%2’?"
 msgstr "«%1» auf «%2» sichern?"
 
-#: gui/src/qml/BackupReassignPage.qml:56
+#: gui/src/backup/BackupReassignPage.qml:56
 msgid "Switch Destination?"
 msgstr "Ziel wechseln?"
 
-#: gui/src/qml/BackupReassignPage.qml:58
+#: gui/src/backup/BackupReassignPage.qml:58
 msgid "On ‘%1’ the snapshots start fresh, so the next backup reads all files again. The old snapshots stay on ‘%2’, and you can still restore them there."
 msgstr "Auf «%1» beginnen die Snapshots neu, das nächste Backup liest also alle Dateien wieder. Die alten Snapshots bleiben auf «%2», und Sie können sie dort weiterhin wiederherstellen."
 
-#: gui/src/qml/BackupReassignPage.qml:63
+#: gui/src/backup/BackupReassignPage.qml:63
 msgid "Switch Destination"
 msgstr "Ziel wechseln"
 
-#: gui/src/qml/BackupReassignPage.qml:68
+#: gui/src/backup/BackupReassignPage.qml:68
 msgid "Destination updated"
 msgstr "Ziel aktualisiert"
 
-#: gui/src/qml/BackupReassignPage.qml:82
+#: gui/src/backup/BackupReassignPage.qml:82
 msgid "Current Destination"
 msgstr "Aktuelles Ziel"
 
-#: gui/src/qml/BackupReassignPage.qml:94
+#: gui/src/backup/BackupReassignPage.qml:94
 msgid "Choose Another Destination"
 msgstr "Anderes Ziel wählen"
 
-#: gui/src/qml/BackupReassignPage.qml:212 gui/src/qml/NewBackupWizard.qml:454
+#: gui/src/backup/BackupReassignPage.qml:212 gui/src/wizard/NewBackupWizard.qml:454
 msgid "Add New Destination…"
 msgstr "Neues Ziel hinzufügen…"
 
-#: gui/src/qml/BackupReassignPage.qml:215 gui/src/qml/NewBackupWizard.qml:457
+#: gui/src/backup/BackupReassignPage.qml:215 gui/src/wizard/NewBackupWizard.qml:457
 msgid "Add New Destination"
 msgstr "Neues Ziel hinzufügen"
 
-#: gui/src/qml/BackupRetentionPage.qml:271
+#: gui/src/backup/BackupRetentionPage.qml:271
 msgid "Retention rules saved"
 msgstr "Aufbewahrungsregeln gespeichert"
 
-#: gui/src/qml/BackupRetentionPage.qml:390
+#: gui/src/backup/BackupRetentionPage.qml:390
 msgid "How Retention Rules Work"
 msgstr "So funktionieren Aufbewahrungsregeln"
 
-#: gui/src/qml/BackupRetentionPage.qml:399
+#: gui/src/backup/BackupRetentionPage.qml:399
 msgid "1. By count (‘keep last 7 daily’):\nOnly days with a backup count. Days without a backup are skipped.\nExample: Your PC runs only from Monday to Thursday. Then ‘7 daily’ keeps the backups of the last 7 days with a backup, which covers almost 2 weeks."
 msgstr "1. Nach Anzahl («letzte 7 tägliche behalten»):\nEs zählen nur Tage mit einem Backup. Tage ohne Backup werden übersprungen.\nBeispiel: Ihr PC läuft nur von Montag bis Donnerstag. Dann behält «7 tägliche» die Backups der letzten 7 Tage mit Backup, also fast 2 Wochen."
 
-#: gui/src/qml/BackupRetentionPage.qml:405
+#: gui/src/backup/BackupRetentionPage.qml:405
 msgid "2. By time period (‘daily for the last 7 days’):\nCounts calendar days back from the newest snapshot.\nExample: ‘Daily for the last 7 days’ keeps one backup per day for the 7 days before the newest backup."
 msgstr "2. Nach Zeitraum («täglich für die letzten 7 Tage»):\nZählt Kalendertage ab dem neuesten Snapshot zurück.\nBeispiel: «Täglich für die letzten 7 Tage» behält ein Backup pro Tag für die 7 Tage vor dem neuesten Backup."
 
-#: gui/src/qml/BackupRetentionPage.qml:416
+#: gui/src/backup/BackupRetentionPage.qml:416
 msgid "You have unsaved changes to retention rules."
 msgstr "Es gibt ungespeicherte Änderungen an den Aufbewahrungsregeln."
 
-#: gui/src/qml/BackupRetentionPage.qml:431
+#: gui/src/backup/BackupRetentionPage.qml:431
 msgid ""
 "Snapshots that will be removed:\n"
 "%1"
@@ -2127,255 +2099,255 @@ msgstr ""
 "Snapshots, die entfernt werden:\n"
 "%1"
 
-#: gui/src/qml/BackupRetentionPage.qml:439
+#: gui/src/backup/BackupRetentionPage.qml:439
 msgid "Save Rules"
 msgstr "Regeln speichern"
 
-#: gui/src/qml/BackupRetentionPage.qml:466
+#: gui/src/backup/BackupRetentionPage.qml:466
 msgid "Keep %1"
 msgstr "Behalten: %1"
 
-#: gui/src/qml/BackupRetentionPage.qml:481
+#: gui/src/backup/BackupRetentionPage.qml:481
 msgid "Number of %1 snapshots"
 msgstr "Anzahl Snapshots (%1)"
 
-#: gui/src/qml/BackupRetentionPage.qml:494
+#: gui/src/backup/BackupRetentionPage.qml:494
 msgid "Keep all %1 snapshots without limit"
 msgstr "Alle Snapshots (%1) unbegrenzt behalten"
 
-#: gui/src/qml/BackupRetentionPage.qml:521
+#: gui/src/backup/BackupRetentionPage.qml:521
 msgid "Keep %1 by time period"
 msgstr "Nach Zeitraum behalten: %1"
 
-#: gui/src/qml/BackupRetentionPage.qml:536
+#: gui/src/backup/BackupRetentionPage.qml:536
 msgid "Time period length for %1"
 msgstr "Länge des Zeitraums für %1"
 
-#: gui/src/qml/BackupRetentionPage.qml:546
+#: gui/src/backup/BackupRetentionPage.qml:546
 msgid "Hours"
 msgstr "Stunden"
 
-#: gui/src/qml/BackupRetentionPage.qml:546
+#: gui/src/backup/BackupRetentionPage.qml:546
 msgid "Days"
 msgstr "Tage"
 
-#: gui/src/qml/BackupRetentionPage.qml:546
+#: gui/src/backup/BackupRetentionPage.qml:546
 msgid "Months"
 msgstr "Monate"
 
-#: gui/src/qml/BackupRetentionPage.qml:546
+#: gui/src/backup/BackupRetentionPage.qml:546
 msgid "Years"
 msgstr "Jahre"
 
-#: gui/src/qml/BackupRetentionPage.qml:548
+#: gui/src/backup/BackupRetentionPage.qml:548
 msgid "Time unit for %1"
 msgstr "Zeiteinheit für %1"
 
-#: gui/src/qml/BackupRetentionPage.qml:575
+#: gui/src/backup/BackupRetentionPage.qml:575
 msgid "At least one retention rule must be active."
 msgstr "Mindestens eine Aufbewahrungsregel muss aktiv sein."
 
-#: gui/src/qml/BackupRetentionPage.qml:585
+#: gui/src/backup/BackupRetentionPage.qml:585
 msgid "Preset:"
 msgstr "Vorlage:"
 
-#: gui/src/qml/BackupRetentionPage.qml:590
+#: gui/src/backup/BackupRetentionPage.qml:590
 msgid "Custom"
 msgstr "Benutzerdefiniert"
 
-#: gui/src/qml/BackupRetentionPage.qml:594
+#: gui/src/backup/BackupRetentionPage.qml:594
 msgid "Retention preset"
 msgstr "Aufbewahrungsvorlage"
 
-#: gui/src/qml/BackupRetentionPage.qml:612
+#: gui/src/backup/BackupRetentionPage.qml:612
 msgid "By Count"
 msgstr "Nach Anzahl"
 
-#: gui/src/qml/BackupRetentionPage.qml
+#: gui/src/backup/BackupRetentionPage.qml
 msgid "Count"
 msgstr "Anzahl"
 
-#: gui/src/qml/BackupRetentionPage.qml
+#: gui/src/backup/BackupRetentionPage.qml
 msgid "Snapshots:"
 msgstr "Snapshots:"
 
-#: gui/src/qml/BackupRetentionPage.qml:622
+#: gui/src/backup/BackupRetentionPage.qml:622
 msgid "Explain count rules"
 msgstr "Anzahlregeln erklären"
 
-#: gui/src/qml/BackupRetentionPage.qml:625
+#: gui/src/backup/BackupRetentionPage.qml:625
 msgid "Only days with a backup count. Click for an example."
 msgstr "Es zählen nur Tage mit einem Backup. Für ein Beispiel klicken."
 
-#: gui/src/qml/BackupRetentionPage.qml:631
+#: gui/src/backup/BackupRetentionPage.qml:631
 msgid "Last backups:"
 msgstr "Letzte Backups:"
 
-#: gui/src/qml/BackupRetentionPage.qml:645
-#: gui/src/qml/BackupRetentionPage.qml:753
+#: gui/src/backup/BackupRetentionPage.qml:645
+#: gui/src/backup/BackupRetentionPage.qml:753
 msgid "Hourly:"
 msgstr "Stündlich:"
 
-#: gui/src/qml/BackupRetentionPage.qml:659
-#: gui/src/qml/BackupRetentionPage.qml:767
+#: gui/src/backup/BackupRetentionPage.qml:659
+#: gui/src/backup/BackupRetentionPage.qml:767
 msgid "Daily:"
 msgstr "Täglich:"
 
-#: gui/src/qml/BackupRetentionPage.qml:673
-#: gui/src/qml/BackupRetentionPage.qml:781
+#: gui/src/backup/BackupRetentionPage.qml:673
+#: gui/src/backup/BackupRetentionPage.qml:781
 msgid "Weekly:"
 msgstr "Wöchentlich:"
 
-#: gui/src/qml/BackupRetentionPage.qml:687
-#: gui/src/qml/BackupRetentionPage.qml:795
+#: gui/src/backup/BackupRetentionPage.qml:687
+#: gui/src/backup/BackupRetentionPage.qml:795
 msgid "Monthly:"
 msgstr "Monatlich:"
 
-#: gui/src/qml/BackupRetentionPage.qml:701
-#: gui/src/qml/BackupRetentionPage.qml:809
+#: gui/src/backup/BackupRetentionPage.qml:701
+#: gui/src/backup/BackupRetentionPage.qml:809
 msgid "Yearly:"
 msgstr "Jährlich:"
 
-#: gui/src/qml/BackupRetentionPage.qml:720
+#: gui/src/backup/BackupRetentionPage.qml:720
 msgid "By Time Period"
 msgstr "Nach Zeitraum"
 
-#: gui/src/qml/BackupRetentionPage.qml
+#: gui/src/backup/BackupRetentionPage.qml
 msgid "Amount"
 msgstr "Menge"
 
-#: gui/src/qml/BackupRetentionPage.qml
+#: gui/src/backup/BackupRetentionPage.qml
 msgid "Unit"
 msgstr "Einheit"
 
-#: gui/src/qml/BackupRetentionPage.qml:730
+#: gui/src/backup/BackupRetentionPage.qml:730
 msgid "Explain time rules"
 msgstr "Zeitraumregeln erklären"
 
-#: gui/src/qml/BackupRetentionPage.qml:733
+#: gui/src/backup/BackupRetentionPage.qml:733
 msgid "Counts calendar days back from the newest snapshot. Click for an example."
 msgstr "Zählt Kalendertage ab dem neuesten Snapshot zurück. Für ein Beispiel klicken."
 
-#: gui/src/qml/BackupRetentionPage.qml:739
+#: gui/src/backup/BackupRetentionPage.qml:739
 msgid "All backups:"
 msgstr "Alle Backups:"
 
-#: gui/src/qml/BackupRetentionPage.qml:828
+#: gui/src/backup/BackupRetentionPage.qml:828
 msgid "Count rules (‘last 7 daily’) skip days without a backup. Time rules (‘daily for the last 7 days’) count calendar days back from the newest snapshot. Timeline: filled = time period, outlined = count."
 msgstr "Anzahlregeln («letzte 7 tägliche») überspringen Tage ohne Backup. Zeitraumregeln («täglich für die letzten 7 Tage») zählen Kalendertage ab dem neuesten Snapshot zurück. Zeitachse: gefüllt = Zeitraum, umrandet = Anzahl."
 
-#: gui/src/qml/BackupRetentionPage.qml:832
+#: gui/src/backup/BackupRetentionPage.qml:832
 msgid "Show Example…"
 msgstr "Beispiel anzeigen…"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:35
-#: gui/src/qml/DestinationMaintenancePage.qml:44
+#: gui/src/backup/BackupScheduleEditPage.qml:35
+#: gui/src/destination/DestinationMaintenancePage.qml:44
 msgid "Daily"
 msgstr "Täglich"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:36
+#: gui/src/backup/BackupScheduleEditPage.qml:36
 msgid "On specific weekdays"
 msgstr "An bestimmten Wochentagen"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:37
+#: gui/src/backup/BackupScheduleEditPage.qml:37
 msgid "Every n days"
 msgstr "Alle n Tage"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:252
+#: gui/src/backup/BackupScheduleEditPage.qml:252
 msgid "Schedule saved"
 msgstr "Zeitplan gespeichert"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:336
+#: gui/src/backup/BackupScheduleEditPage.qml:336
 msgid "You have unsaved changes to the backup schedule."
 msgstr "Es gibt ungespeicherte Änderungen am Backup-Zeitplan."
 
-#: gui/src/qml/BackupScheduleEditPage.qml:371
-#: gui/src/qml/DestinationMaintenancePage.qml:375
-#: gui/src/qml/DestinationMaintenancePage.qml:455
+#: gui/src/backup/BackupScheduleEditPage.qml:371
+#: gui/src/destination/DestinationMaintenancePage.qml:375
+#: gui/src/destination/DestinationMaintenancePage.qml:455
 msgid "Frequency:"
 msgstr "Häufigkeit:"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:376
+#: gui/src/backup/BackupScheduleEditPage.qml:376
 msgid "Backup frequency"
 msgstr "Backup-Häufigkeit"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:393
+#: gui/src/backup/BackupScheduleEditPage.qml:393
 msgid "Weekdays:"
 msgstr "Wochentage:"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:432
+#: gui/src/backup/BackupScheduleEditPage.qml:432
 msgid "Interval:"
 msgstr "Intervall:"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:437
+#: gui/src/backup/BackupScheduleEditPage.qml:437
 msgid "Every"
 msgstr "Alle"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:452
+#: gui/src/backup/BackupScheduleEditPage.qml:452
 msgid "Interval in days"
 msgstr "Intervall in Tagen"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:484
+#: gui/src/backup/BackupScheduleEditPage.qml:484
 msgid "Start date:"
 msgstr "Startdatum:"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:492
+#: gui/src/backup/BackupScheduleEditPage.qml:492
 msgid "Choose date…"
 msgstr "Datum wählen…"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:493
-#: gui/src/qml/BackupScheduleEditPage.qml:495
+#: gui/src/backup/BackupScheduleEditPage.qml:493
+#: gui/src/backup/BackupScheduleEditPage.qml:495
 msgid "Choose start date"
 msgstr "Startdatum wählen"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:515
-#: gui/src/qml/DestinationMaintenancePage.qml:415
-#: gui/src/qml/DestinationMaintenancePage.qml:495
+#: gui/src/backup/BackupScheduleEditPage.qml:515
+#: gui/src/destination/DestinationMaintenancePage.qml:415
+#: gui/src/destination/DestinationMaintenancePage.qml:495
 msgid "Time:"
 msgstr "Uhrzeit:"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:528
+#: gui/src/backup/BackupScheduleEditPage.qml:528
 msgid "Hour"
 msgstr "Stunde"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:554
+#: gui/src/backup/BackupScheduleEditPage.qml:554
 msgid "Minute"
 msgstr "Minute"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:572
+#: gui/src/backup/BackupScheduleEditPage.qml:572
 msgid "Monitoring"
 msgstr "Überwachung"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:580
+#: gui/src/backup/BackupScheduleEditPage.qml:580
 msgid "Report overdue after:"
 msgstr "Überfällig melden nach:"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:581
+#: gui/src/backup/BackupScheduleEditPage.qml:581
 msgid "Use global default (%1 missed run)"
 msgid_plural "Use global default (%1 missed runs)"
 msgstr[0] "Globalen Standard verwenden (%1 verpasster Termin)"
 msgstr[1] "Globalen Standard verwenden (%1 verpasste Termine)"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:583
+#: gui/src/backup/BackupScheduleEditPage.qml:583
 msgid "Use the global default for overdue"
 msgstr "Globalen Standard für «überfällig» verwenden"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:598
+#: gui/src/backup/BackupScheduleEditPage.qml:598
 msgid "Missed runs before reporting overdue"
 msgstr "Verpasste Termine, bevor «überfällig» gemeldet wird"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:615
+#: gui/src/backup/BackupScheduleEditPage.qml:615
 msgid ""
 "Manual backups do not run automatically and are never marked as overdue."
 msgstr ""
 "Manuelle Backups laufen nicht automatisch und werden nie als überfällig "
 "markiert."
 
-#: gui/src/qml/BackupScheduleEditPage.qml:625
+#: gui/src/backup/BackupScheduleEditPage.qml:625
 msgid "Next 3 Scheduled Runs"
 msgstr "Nächste 3 geplante Läufe"
 
-#: gui/src/qml/BackupSnapshotsPage.qml:12
+#: gui/src/backup/BackupSnapshotsPage.qml:12
 msgid "Snapshots · %1"
 msgstr "Snapshots · %1"
 
@@ -2391,247 +2363,247 @@ msgstr "Snapshots werden geladen…"
 msgid "No snapshots yet. The first backup is still pending."
 msgstr "Noch keine Snapshots. Das erste Backup steht noch aus."
 
-#: gui/src/qml/BackupSourceEditPage.qml:100
+#: gui/src/backup/BackupSourceEditPage.qml:100
 msgid "Source saved"
 msgstr "Quelle gespeichert"
 
-#: gui/src/qml/BackupSourceEditPage.qml:132 gui/src/qml/NewBackupWizard.qml:249
+#: gui/src/backup/BackupSourceEditPage.qml:132 gui/src/wizard/NewBackupWizard.qml:249
 msgid "Choose Source Folder"
 msgstr "Quellordner wählen"
 
-#: gui/src/qml/BackupSourceEditPage.qml:145
+#: gui/src/backup/BackupSourceEditPage.qml:145
 msgid "Change Source?"
 msgstr "Quelle ändern?"
 
-#: gui/src/qml/BackupSourceEditPage.qml:146
+#: gui/src/backup/BackupSourceEditPage.qml:146
 msgid "Your snapshots stay. The next backup reads the new folder completely. Please check exclude rules that use full paths."
 msgstr "Ihre Snapshots bleiben erhalten. Das nächste Backup liest den neuen Ordner vollständig. Bitte prüfen Sie Ausschluss-Regeln mit vollständigen Pfaden."
 
-#: gui/src/qml/BackupSourceEditPage.qml:153
+#: gui/src/backup/BackupSourceEditPage.qml:153
 msgid "Change Source"
 msgstr "Quelle ändern"
 
-#: gui/src/qml/BackupSourceEditPage.qml:166
+#: gui/src/backup/BackupSourceEditPage.qml:166
 msgid "You have unsaved changes to the source folder."
 msgstr "Es gibt ungespeicherte Änderungen am Quellordner."
 
-#: gui/src/qml/BackupSourceEditPage.qml:191
+#: gui/src/backup/BackupSourceEditPage.qml:191
 msgid "The drive is not mounted; backups wait until it is mounted."
 msgstr "Das Laufwerk ist nicht eingehängt; Backups warten, bis es eingehängt ist."
 
-#: gui/src/qml/BackupSourceEditPage.qml:212
+#: gui/src/backup/BackupSourceEditPage.qml:212
 msgid "Source path must not be empty."
 msgstr "Quellpfad darf nicht leer sein."
 
-#: gui/src/qml/BackupSourceEditPage.qml:218
+#: gui/src/backup/BackupSourceEditPage.qml:218
 msgid "Folder:"
 msgstr "Ordner:"
 
-#: gui/src/qml/BackupSourceEditPage.qml:233 gui/src/qml/NewBackupWizard.qml:338
+#: gui/src/backup/BackupSourceEditPage.qml:233 gui/src/wizard/NewBackupWizard.qml:338
 msgid "Source folder path"
 msgstr "Pfad des Quellordners"
 
-#: gui/src/qml/BackupSourceEditPage.qml:239 gui/src/qml/NewBackupWizard.qml:345
+#: gui/src/backup/BackupSourceEditPage.qml:239 gui/src/wizard/NewBackupWizard.qml:345
 msgid "Choose source folder"
 msgstr "Quellordner wählen"
 
-#: gui/src/qml/BackupSourceEditPage.qml:245
+#: gui/src/backup/BackupSourceEditPage.qml:245
 msgid "Kind:"
 msgstr "Art:"
 
-#: gui/src/qml/BackupsPage.qml:12 gui/src/qml/Main.qml:716
-#: gui/src/qml/PageFocusManager.qml:132
+#: gui/src/backup/BackupsPage.qml:12 gui/src/window/Main.qml:716
+#: gui/src/window/PageFocusManager.qml:132
 msgid "Backups"
 msgstr "Backups"
 
-#: gui/src/qml/BackupsPage.qml:50 gui/src/qml/BackupsPage.qml:90
+#: gui/src/backup/BackupsPage.qml:50 gui/src/backup/BackupsPage.qml:90
 msgid "New Backup…"
 msgstr "Neues Backup…"
 
-#: gui/src/qml/BackupsPage.qml:85
+#: gui/src/backup/BackupsPage.qml:85
 msgid "Create a backup to define what folder to back up and where to store it."
 msgstr ""
 "Erstellen Sie ein Backup, um festzulegen, welcher Ordner gesichert und wo er "
 "gespeichert wird."
 
-#: gui/src/qml/ConditionOverrideDialog.qml:12
+#: gui/src/backup/ConditionOverrideDialog.qml:12
 msgid "Run Conditions Not Met"
 msgstr "Laufbedingungen nicht erfüllt"
 
-#: gui/src/qml/ConditionOverrideDialog.qml:23
+#: gui/src/backup/ConditionOverrideDialog.qml:23
 msgid "Run Anyway"
 msgstr "Trotzdem ausführen"
 
-#: gui/src/qml/ConditionOverrideDialog.qml:36
+#: gui/src/backup/ConditionOverrideDialog.qml:36
 msgid "Backup: %1"
 msgstr "Backup: %1"
 
-#: gui/src/qml/ConditionOverrideDialog.qml:46
+#: gui/src/backup/ConditionOverrideDialog.qml:46
 msgid ""
 "One or more run conditions are currently not met. Start this backup anyway?"
 msgstr ""
 "Eine oder mehrere Laufbedingungen sind aktuell nicht erfüllt. Dieses Backup "
 "trotzdem starten?"
 
-#: gui/src/qml/DestinationDetailPage.qml:36
+#: gui/src/destination/DestinationDetailPage.qml:36
 msgid "Check Connection"
 msgstr "Verbindung prüfen"
 
-#: gui/src/qml/DestinationDetailPage.qml:43
+#: gui/src/destination/DestinationDetailPage.qml:43
 msgid "Edit Connection…"
 msgstr "Verbindung bearbeiten…"
 
-#: gui/src/qml/DestinationDetailPage.qml:59
+#: gui/src/destination/DestinationDetailPage.qml:59
 msgid "Remove Destination…"
 msgstr "Ziel entfernen…"
 
-#: gui/src/qml/DestinationDetailPage.qml:64
+#: gui/src/destination/DestinationDetailPage.qml:64
 msgid "Remove destination from Kestic"
 msgstr "Ziel aus Kestic entfernen"
 
-#: gui/src/qml/DestinationDetailPage.qml:78
+#: gui/src/destination/DestinationDetailPage.qml:78
 msgid "The saved password does not match this destination."
 msgstr "Das gespeicherte Passwort stimmt nicht mit diesem Ziel überein."
 
-#: gui/src/qml/DestinationDetailPage.qml:91
+#: gui/src/destination/DestinationDetailPage.qml:91
 msgid "An interrupted run left a repository lock on this destination."
 msgstr ""
 "Ein unterbrochener Lauf hat eine Repository-Sperre auf diesem Ziel "
 "hinterlassen."
 
-#: gui/src/qml/DestinationDetailPage.qml:96 gui/src/qml/MainHeaderArea.qml:43
+#: gui/src/destination/DestinationDetailPage.qml:96 gui/src/window/MainHeaderArea.qml:43
 msgid "Unlock…"
 msgstr "Entsperren…"
 
-#: gui/src/qml/DestinationDetailPage.qml:110
+#: gui/src/destination/DestinationDetailPage.qml:110
 msgid "%1 backup still waits for retention because the destination was locked."
 msgid_plural "%1 backups still wait for retention because the destination was locked."
 msgstr[0] "%1 Backup wartet noch auf die Aufbewahrung, weil das Ziel gesperrt war."
 msgstr[1] "%1 Backups warten noch auf die Aufbewahrung, weil das Ziel gesperrt war."
 
-#: gui/src/qml/DestinationDetailPage.qml:116
+#: gui/src/destination/DestinationDetailPage.qml:116
 msgid "Run Maintenance Now"
 msgstr "Wartung jetzt ausführen"
 
-#: gui/src/qml/DestinationDetailPage.qml:134
+#: gui/src/destination/DestinationDetailPage.qml:134
 msgid "%1 · %2 · %3"
 msgstr "%1 · %2 · %3"
 
-#: gui/src/qml/DestinationDetailPage.qml:143
+#: gui/src/destination/DestinationDetailPage.qml:143
 msgid "Type:"
 msgstr "Typ:"
 
-#: gui/src/qml/DestinationDetailPage.qml:147
+#: gui/src/destination/DestinationDetailPage.qml:147
 msgid "Location:"
 msgstr "Speicherort:"
 
-#: gui/src/qml/DestinationDetailPage.qml:157
+#: gui/src/destination/DestinationDetailPage.qml:157
 msgid "Backups:"
 msgstr "Backups:"
 
-#: gui/src/qml/DestinationDetailPage.qml:158
+#: gui/src/destination/DestinationDetailPage.qml:158
 msgid "%1 configured backup"
 msgid_plural "%1 configured backups"
 msgstr[0] "%1 konfiguriertes Backup"
 msgstr[1] "%1 konfigurierte Backups"
 
-#: gui/src/qml/DestinationDetailPage.qml:164
-#: gui/src/qml/DestinationMaintenancePage.qml:12
+#: gui/src/destination/DestinationDetailPage.qml:164
+#: gui/src/destination/DestinationMaintenancePage.qml:12
 msgid "Maintenance"
 msgstr "Wartung"
 
-#: gui/src/qml/DestinationDetailPage.qml:171
+#: gui/src/destination/DestinationDetailPage.qml:171
 msgid "Clean up:"
 msgstr "Aufräumen:"
 
-#: gui/src/qml/DestinationDetailPage.qml:177
+#: gui/src/destination/DestinationDetailPage.qml:177
 msgid "Last clean up:"
 msgstr "Letztes Aufräumen:"
 
-#: gui/src/qml/DestinationDetailPage.qml:183
+#: gui/src/destination/DestinationDetailPage.qml:183
 msgid "Next clean up:"
 msgstr "Nächstes Aufräumen:"
 
-#: gui/src/qml/DestinationDetailPage.qml:188
+#: gui/src/destination/DestinationDetailPage.qml:188
 msgid "Verify:"
 msgstr "Prüfen:"
 
-#: gui/src/qml/DestinationDetailPage.qml:194
+#: gui/src/destination/DestinationDetailPage.qml:194
 msgid "Last verify:"
 msgstr "Letztes Prüfen:"
 
-#: gui/src/qml/DestinationDetailPage.qml:200
+#: gui/src/destination/DestinationDetailPage.qml:200
 msgid "Next verify:"
 msgstr "Nächstes Prüfen:"
 
-#: gui/src/qml/DestinationDetailPage.qml:211
+#: gui/src/destination/DestinationDetailPage.qml:211
 msgid "Edit maintenance schedule"
 msgstr "Wartungszeitplan bearbeiten"
 
-#: gui/src/qml/DestinationEditPage.qml:13
+#: gui/src/destination/DestinationEditPage.qml:13
 msgid "Edit Connection"
 msgstr "Verbindung bearbeiten"
 
-#: gui/src/qml/DestinationEditPage.qml:178
+#: gui/src/destination/DestinationEditPage.qml:178
 msgid "You have unsaved changes to this destination."
 msgstr "Es gibt ungespeicherte Änderungen an diesem Ziel."
 
-#: gui/src/qml/DestinationEditPage.qml:203
+#: gui/src/destination/DestinationEditPage.qml:203
 msgid "Create New Repository"
 msgstr "Neues Repository erstellen"
 
-#: gui/src/qml/DestinationEditPage.qml:230
+#: gui/src/destination/DestinationEditPage.qml:230
 msgid "Address:"
 msgstr "Adresse:"
 
-#: gui/src/qml/DestinationEditPage.qml:230
+#: gui/src/destination/DestinationEditPage.qml:230
 msgid "Path:"
 msgstr "Pfad:"
 
-#: gui/src/qml/DestinationEditPage.qml:291
-#: gui/src/qml/DestinationEditPage.qml:303
+#: gui/src/destination/DestinationEditPage.qml:291
+#: gui/src/destination/DestinationEditPage.qml:303
 msgid "Leave empty to keep the saved password"
 msgstr "Leer lassen, um das gespeicherte Passwort zu behalten"
 
-#: gui/src/qml/DestinationEditPage.qml:301
+#: gui/src/destination/DestinationEditPage.qml:301
 msgid "Repository password:"
 msgstr "Repository-Passwort:"
 
-#: gui/src/qml/DestinationEditPage.qml:309
-#: gui/src/qml/UpdatePasswordDialog.qml:50
-#: gui/src/qml/UpdatePasswordDialog.qml:51
+#: gui/src/destination/DestinationEditPage.qml:309
+#: gui/src/destination/UpdatePasswordDialog.qml:50
+#: gui/src/destination/UpdatePasswordDialog.qml:51
 msgid "Repository password"
 msgstr "Repository-Passwort"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:42
+#: gui/src/destination/DestinationMaintenancePage.qml:42
 msgid "Weekly"
 msgstr "Wöchentlich"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:43
+#: gui/src/destination/DestinationMaintenancePage.qml:43
 msgid "Monthly"
 msgstr "Monatlich"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:49
+#: gui/src/destination/DestinationMaintenancePage.qml:49
 msgid "First"
 msgstr "Erster"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:50
+#: gui/src/destination/DestinationMaintenancePage.qml:50
 msgid "Second"
 msgstr "Zweiter"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:51
+#: gui/src/destination/DestinationMaintenancePage.qml:51
 msgid "Third"
 msgstr "Dritter"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:52
+#: gui/src/destination/DestinationMaintenancePage.qml:52
 msgid "Fourth"
 msgstr "Vierter"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:53
+#: gui/src/destination/DestinationMaintenancePage.qml:53
 msgid "Last"
 msgstr "Letzter"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:150
+#: gui/src/destination/DestinationMaintenancePage.qml:150
 msgid "Maintenance schedule saved"
 msgstr "Wartungszeitplan gespeichert"
 
@@ -2655,98 +2627,98 @@ msgstr "Die Vorschau meldet keine Daten, die entfernt würden."
 msgid "The preview could not read the repository. It may be unreachable or locked."
 msgstr "Die Vorschau konnte das Repository nicht lesen. Es ist vielleicht nicht erreichbar oder gesperrt."
 
-#: gui/src/qml/DestinationMaintenancePage.qml:284
+#: gui/src/destination/DestinationMaintenancePage.qml:284
 msgid "Confirm Clean Up Schedule"
 msgstr "Aufräum-Zeitplan bestätigen"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:293
+#: gui/src/destination/DestinationMaintenancePage.qml:293
 msgid "Save Maintenance Schedule"
 msgstr "Wartungszeitplan speichern"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:308
+#: gui/src/destination/DestinationMaintenancePage.qml:308
 msgid "Cleaning up deletes data on the destination that no snapshot uses anymore. Deleted data cannot be restored."
 msgstr "Aufräumen löscht Daten auf dem Ziel, die kein Snapshot mehr nutzt. Gelöschte Daten lassen sich nicht wiederherstellen."
 
-#: gui/src/qml/DestinationMaintenancePage.qml:325
+#: gui/src/destination/DestinationMaintenancePage.qml:325
 msgid "Loading test run preview…"
 msgstr "Testlauf-Vorschau wird geladen…"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:344
+#: gui/src/destination/DestinationMaintenancePage.qml:344
 msgid "You have unsaved changes to the maintenance schedule."
 msgstr "Es gibt ungespeicherte Änderungen am Wartungszeitplan."
 
-#: gui/src/qml/DestinationMaintenancePage.qml:369
+#: gui/src/destination/DestinationMaintenancePage.qml:369
 msgid "Clean Up"
 msgstr "Aufräumen"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:380
+#: gui/src/destination/DestinationMaintenancePage.qml:380
 msgid "Clean up frequency"
 msgstr "Häufigkeit des Aufräumens"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:389
-#: gui/src/qml/DestinationMaintenancePage.qml:469
+#: gui/src/destination/DestinationMaintenancePage.qml:389
+#: gui/src/destination/DestinationMaintenancePage.qml:469
 msgid "Week of month:"
 msgstr "Woche im Monat:"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:394
+#: gui/src/destination/DestinationMaintenancePage.qml:394
 msgid "Clean up week of month"
 msgstr "Woche im Monat fürs Aufräumen"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:403
-#: gui/src/qml/DestinationMaintenancePage.qml:483
+#: gui/src/destination/DestinationMaintenancePage.qml:403
+#: gui/src/destination/DestinationMaintenancePage.qml:483
 msgid "Weekday:"
 msgstr "Wochentag:"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:408
+#: gui/src/destination/DestinationMaintenancePage.qml:408
 msgid "Clean up weekday"
 msgstr "Wochentag fürs Aufräumen"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:427
+#: gui/src/destination/DestinationMaintenancePage.qml:427
 msgid "Clean up hour"
 msgstr "Stunde fürs Aufräumen"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:441
+#: gui/src/destination/DestinationMaintenancePage.qml:441
 msgid "Clean up minute"
 msgstr "Minute fürs Aufräumen"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:449
+#: gui/src/destination/DestinationMaintenancePage.qml:449
 msgid "Verify"
 msgstr "Prüfen"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:460
+#: gui/src/destination/DestinationMaintenancePage.qml:460
 msgid "Verify frequency"
 msgstr "Häufigkeit des Prüfens"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:474
+#: gui/src/destination/DestinationMaintenancePage.qml:474
 msgid "Verify week of month"
 msgstr "Woche im Monat fürs Prüfen"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:488
+#: gui/src/destination/DestinationMaintenancePage.qml:488
 msgid "Verify weekday"
 msgstr "Wochentag fürs Prüfen"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:507
+#: gui/src/destination/DestinationMaintenancePage.qml:507
 msgid "Verify hour"
 msgstr "Stunde fürs Prüfen"
 
-#: gui/src/qml/DestinationMaintenancePage.qml:521
+#: gui/src/destination/DestinationMaintenancePage.qml:521
 msgid "Verify minute"
 msgstr "Minute fürs Prüfen"
 
-#: gui/src/qml/DestinationsPage.qml:12 gui/src/qml/Main.qml:723
-#: gui/src/qml/PageFocusManager.qml:133
+#: gui/src/destination/DestinationsPage.qml:12 gui/src/window/Main.qml:723
+#: gui/src/window/PageFocusManager.qml:133
 msgid "Destinations"
 msgstr "Ziele"
 
-#: gui/src/qml/DestinationsPage.qml:40 gui/src/qml/DestinationsPage.qml:78
+#: gui/src/destination/DestinationsPage.qml:40 gui/src/destination/DestinationsPage.qml:78
 msgid "Add Destination…"
 msgstr "Ziel hinzufügen…"
 
-#: gui/src/qml/DestinationsPage.qml:60
+#: gui/src/destination/DestinationsPage.qml:60
 msgid "No destinations yet"
 msgstr "Noch keine Ziele"
 
-#: gui/src/qml/DestinationsPage.qml:61
+#: gui/src/destination/DestinationsPage.qml:61
 msgid ""
 "Store encrypted backups on an external drive or USB stick, or in a folder on "
 "another disk. You can also use a NAS or server via SSH, a REST server, cloud "
@@ -2757,69 +2729,69 @@ msgstr ""
 "NAS oder einen Server per SSH, einen REST-Server, einen Cloud-Speicher oder "
 "Cloud-Dienste über rclone nutzen."
 
-#: gui/src/qml/DestinationsPage.qml:143
+#: gui/src/destination/DestinationsPage.qml:143
 msgid "%2 · %1 backup"
 msgid_plural "%2 · %1 backups"
 msgstr[0] "%2 · %1 Backup"
 msgstr[1] "%2 · %1 Backups"
 
-#: gui/src/qml/HistoryPage.qml:12 gui/src/qml/Main.qml:730
-#: gui/src/qml/PageFocusManager.qml:134
+#: gui/src/run/HistoryPage.qml:12 gui/src/window/Main.qml:730
+#: gui/src/window/PageFocusManager.qml:134
 msgid "History"
 msgstr "Verlauf"
 
-#: gui/src/qml/HistoryPage.qml:90
+#: gui/src/run/HistoryPage.qml:90
 msgid "Filter history by backup"
 msgstr "Verlauf nach Backup filtern"
 
-#: gui/src/qml/HistoryPage.qml:101
+#: gui/src/run/HistoryPage.qml:101
 msgid "Issues"
 msgstr "Probleme"
 
-#: gui/src/qml/HistoryPage.qml:104
+#: gui/src/run/HistoryPage.qml:104
 msgid "Filter runs with issues"
 msgstr "Läufe mit Problemen filtern"
 
-#: gui/src/qml/HistoryPage.qml:125
+#: gui/src/run/HistoryPage.qml:125
 msgid "Search history…"
 msgstr "Verlauf durchsuchen…"
 
-#: gui/src/qml/HistoryPage.qml:126
+#: gui/src/run/HistoryPage.qml:126
 msgid "Search history"
 msgstr "Verlauf durchsuchen"
 
-#: gui/src/qml/HistoryPage.qml
+#: gui/src/run/HistoryPage.qml
 msgid "No matching runs"
 msgstr "Keine passenden Läufe"
 
-#: gui/src/qml/HistoryPage.qml
+#: gui/src/run/HistoryPage.qml
 msgid "Reset Filter"
 msgstr "Filter zurücksetzen"
 
-#: gui/src/qml/HistoryPage.qml:158
+#: gui/src/run/HistoryPage.qml:158
 msgid "Completed, failed, and active backup runs appear here."
 msgstr ""
 "Abgeschlossene, fehlgeschlagene und aktive Backup-Läufe erscheinen hier."
 
-#: gui/src/qml/HistoryPage.qml:222 gui/src/qml/HistoryPage.qml:230
-#: gui/src/qml/HistoryPage.qml:231
+#: gui/src/run/HistoryPage.qml:222 gui/src/run/HistoryPage.qml:230
+#: gui/src/run/HistoryPage.qml:231
 msgid "%1 · %2"
 msgstr "%1 · %2"
 
-#: gui/src/qml/MainAboutPage.qml:14
+#: gui/src/window/MainAboutPage.qml:14
 msgid "not available"
 msgstr "nicht verfügbar"
 
-#: gui/src/qml/MainAboutPage.qml:14
+#: gui/src/window/MainAboutPage.qml:14
 msgid "Encrypted backup manager for Plasma powered by restic (%1)"
 msgstr "Verschlüsselte Backup-Verwaltung für Plasma auf Basis von restic (%1)"
 
-#: gui/src/qml/MainHeaderArea.qml:56
+#: gui/src/window/MainHeaderArea.qml:56
 msgid "Download restic…"
 msgstr "restic herunterladen…"
 
-#: gui/src/qml/Main.qml:533 gui/src/qml/OverviewPage.qml:124
-#: gui/src/qml/OverviewPage.qml:128
+#: gui/src/window/Main.qml:533 gui/src/overview/OverviewPage.qml:124
+#: gui/src/overview/OverviewPage.qml:128
 msgid "Set Up First Backup"
 msgstr "Erstes Backup anlegen"
 
@@ -2827,11 +2799,11 @@ msgstr "Erstes Backup anlegen"
 msgid "Set Up First Backup…"
 msgstr "Erstes Backup anlegen…"
 
-#: gui/src/qml/Main.qml:533 gui/src/qml/NewBackupWizard.qml:19
+#: gui/src/window/Main.qml:533 gui/src/wizard/NewBackupWizard.qml:19
 msgid "New Backup"
 msgstr "Neues Backup"
 
-#: gui/src/qml/Main.qml:693
+#: gui/src/window/Main.qml:693
 msgid "Configure Kestic…"
 msgstr "Kestic einrichten…"
 
@@ -2839,19 +2811,19 @@ msgstr "Kestic einrichten…"
 msgid "About Kestic"
 msgstr "Über Kestic"
 
-#: gui/src/qml/MainHeaderArea.qml
+#: gui/src/window/MainHeaderArea.qml
 msgid "Main Menu"
 msgstr "Hauptmenü"
 
-#: gui/src/qml/MainAboutPage.qml
+#: gui/src/window/MainAboutPage.qml
 msgid "Application source code %1"
 msgstr "Quellcode der Anwendung %1"
 
-#: gui/src/qml/MainAboutPage.qml
+#: gui/src/window/MainAboutPage.qml
 msgid "Background service source code %1"
 msgstr "Quellcode des Hintergrunddiensts %1"
 
-#: gui/src/qml/AboutWindow.qml
+#: gui/src/window/AboutWindow.qml
 msgid ""
 "The background service runs another version. Close and reopen Kestic to "
 "load the new version."
@@ -2859,83 +2831,83 @@ msgstr ""
 "Der Hintergrunddienst läuft in einer anderen Version. Kestic schliessen und "
 "neu öffnen, um die neue Version zu laden."
 
-#: gui/src/qml/MainAboutPage.qml
+#: gui/src/window/MainAboutPage.qml
 msgid "Version"
 msgstr "Version"
 
-#: gui/src/qml/MainAboutPage.qml
+#: gui/src/window/MainAboutPage.qml
 msgid "Application:"
 msgstr "Anwendung:"
 
-#: gui/src/qml/MainAboutPage.qml
+#: gui/src/window/MainAboutPage.qml
 msgid "Background service:"
 msgstr "Hintergrunddienst:"
 
-#: gui/src/qml/Main.qml:709 gui/src/qml/OverviewPage.qml:12
-#: gui/src/qml/PageFocusManager.qml:131 gui/src/qml/PageFocusManager.qml:135
+#: gui/src/window/Main.qml:709 gui/src/overview/OverviewPage.qml:12
+#: gui/src/window/PageFocusManager.qml:131 gui/src/window/PageFocusManager.qml:135
 msgid "Overview"
 msgstr "Übersicht"
 
-#: gui/src/qml/NewBackupWizard.qml:225
+#: gui/src/wizard/NewBackupWizard.qml:225
 msgid "Backup saved"
 msgstr "Backup gespeichert"
 
-#: gui/src/qml/NewBackupWizard.qml:275
+#: gui/src/wizard/NewBackupWizard.qml:275
 msgid "Discard backup setup?"
 msgstr "Neues Backup verwerfen?"
 
-#: gui/src/qml/NewBackupWizard.qml:317
+#: gui/src/wizard/NewBackupWizard.qml:317
 msgid "What should be backed up?"
 msgstr "Was soll gesichert werden?"
 
-#: gui/src/qml/NewBackupWizard.qml:324
+#: gui/src/wizard/NewBackupWizard.qml:324
 msgid "Source folder*:"
 msgstr "Quellordner*:"
 
-#: gui/src/qml/NewBackupWizard.qml:343
+#: gui/src/wizard/NewBackupWizard.qml:343
 msgid "Choose Other Folder…"
 msgstr "Anderen Ordner wählen…"
 
-#: gui/src/qml/NewBackupWizard.qml:358
+#: gui/src/wizard/NewBackupWizard.qml:358
 msgid "External drive ‘%1’ detected — backed up only when plugged in."
 msgstr ""
 "Externes Laufwerk «%1» erkannt — wird nur gesichert, wenn es angeschlossen "
 "ist."
 
-#: gui/src/qml/NewBackupWizard.qml:359
+#: gui/src/wizard/NewBackupWizard.qml:359
 msgid "External drive detected — backed up only when plugged in."
 msgstr ""
 "Externes Laufwerk erkannt — wird nur gesichert, wenn es angeschlossen ist."
 
-#: gui/src/qml/NewBackupWizard.qml:371
+#: gui/src/wizard/NewBackupWizard.qml:371
 msgid "Where should the backup be stored?"
 msgstr "Wo soll das Backup gespeichert werden?"
 
-#: gui/src/qml/NewBackupWizard.qml:701
+#: gui/src/wizard/NewBackupWizard.qml:701
 msgid "Summary"
 msgstr "Zusammenfassung"
 
-#: gui/src/qml/NewBackupWizard.qml:718
+#: gui/src/wizard/NewBackupWizard.qml:718
 msgid "This source overlaps with backup ‘%1’ (%2) on the same destination. You can still create the backup, but check the exclude rules."
 msgstr "Diese Quelle überschneidet sich mit Backup «%1» (%2) auf demselben Ziel. Sie können das Backup trotzdem erstellen, prüfen Sie aber die Ausschluss-Regeln."
 
-#: gui/src/qml/NewBackupWizard.qml:736
+#: gui/src/wizard/NewBackupWizard.qml:736
 msgid "Backup name"
 msgstr "Backup-Name"
 
-#: gui/src/qml/NewBackupWizard.qml:740
+#: gui/src/wizard/NewBackupWizard.qml:740
 msgid "Source:"
 msgstr "Quelle:"
 
-#: gui/src/qml/NewBackupWizard.qml:746
+#: gui/src/wizard/NewBackupWizard.qml:746
 msgid "Destination:"
 msgstr "Ziel:"
 
-#: gui/src/qml/NewBackupWizard.qml:751
+#: gui/src/wizard/NewBackupWizard.qml:751
 msgid "Defaults:"
 msgstr "Standardwerte:"
 
-#: gui/src/qml/NewBackupWizard.qml:752
+#: gui/src/wizard/NewBackupWizard.qml:752
 msgid ""
 "Daily at 12:00 (AC power & network) · Standard retention (7 daily, 4 weekly, "
 "12 monthly)"
@@ -2943,75 +2915,75 @@ msgstr ""
 "Täglich um 12:00 (Netzstrom & Netzwerk) · Standard-Aufbewahrung (7 tägliche, "
 "4 wöchentliche, 12 monatliche)"
 
-#: gui/src/qml/NewBackupWizard.qml:757
+#: gui/src/wizard/NewBackupWizard.qml:757
 msgid "Exclude rules:"
 msgstr "Ausschluss-Regeln:"
 
-#: gui/src/qml/NewBackupWizard.qml:837 gui/src/qml/NewBackupWizard.qml:839
+#: gui/src/wizard/NewBackupWizard.qml:837 gui/src/wizard/NewBackupWizard.qml:839
 msgid "Save, Back Up Later"
 msgstr "Speichern, später sichern"
 
-#: gui/src/qml/NewBackupWizard.qml:851
+#: gui/src/wizard/NewBackupWizard.qml:851
 msgid "Save and Back Up Now"
 msgstr "Speichern und jetzt sichern"
 
-#: gui/src/qml/OverviewPage.qml:23
+#: gui/src/overview/OverviewPage.qml:23
 msgid "Back Up All Now"
 msgstr "Alle jetzt sichern"
 
-#: gui/src/qml/OverviewPage.qml:28
+#: gui/src/overview/OverviewPage.qml:28
 msgid "Start all available backups"
 msgstr "Alle verfügbaren Backups starten"
 
-#: gui/src/qml/OverviewPage.qml:38
+#: gui/src/overview/OverviewPage.qml:38
 msgid "Temporarily pause scheduled backups"
 msgstr "Geplante Backups vorübergehend pausieren"
 
-#: gui/src/qml/OverviewPage.qml:106
+#: gui/src/overview/OverviewPage.qml:106
 msgid "Welcome to Kestic"
 msgstr "Willkommen bei Kestic"
 
-#: gui/src/qml/OverviewPage.qml:113
+#: gui/src/overview/OverviewPage.qml:113
 msgid "Kestic encrypts your files and backs them up regularly to a drive, a server, or the cloud."
 msgstr "Kestic verschlüsselt Ihre Dateien und sichert sie regelmässig auf einem Laufwerk, einem Server oder in der Cloud."
 
-#: gui/src/qml/OverviewPage.qml:136
+#: gui/src/overview/OverviewPage.qml:136
 msgid "Connect Existing Backup…"
 msgstr "Bestehendes Backup verbinden…"
 
-#: gui/src/qml/OverviewPage.qml:138
+#: gui/src/overview/OverviewPage.qml:138
 msgid "Connect Existing Backup"
 msgstr "Bestehendes Backup verbinden"
 
-#: gui/src/qml/OverviewPage.qml:289
+#: gui/src/overview/OverviewPage.qml:289
 msgid "%1 → %2"
 msgstr "%1 → %2"
 
-#: gui/src/qml/OverviewPage.qml:365
+#: gui/src/overview/OverviewPage.qml:365
 msgid "Back Up Now: %1"
 msgstr "Jetzt sichern: %1"
 
-#: gui/src/qml/OverviewPage.qml:379
+#: gui/src/overview/OverviewPage.qml:379
 msgid "Update Saved Password for %1"
 msgstr "Gespeichertes Passwort für %1 aktualisieren"
 
-#: gui/src/qml/OverviewPage.qml:387
+#: gui/src/overview/OverviewPage.qml:387
 msgid "Cancel backup %1"
 msgstr "Backup %1 abbrechen"
 
-#: gui/src/qml/OverviewPage.qml:395
+#: gui/src/overview/OverviewPage.qml:395
 msgid "More actions for %1"
 msgstr "Weitere Aktionen für %1"
 
-#: gui/src/qml/QuitConfirmDialog.qml:12
+#: gui/src/window/QuitConfirmDialog.qml:12
 msgid "Quit Kestic?"
 msgstr "Kestic beenden?"
 
-#: gui/src/qml/QuitConfirmDialog.qml:24
+#: gui/src/window/QuitConfirmDialog.qml:24
 msgid "Quit Kestic"
 msgstr "Kestic beenden"
 
-#: gui/src/qml/QuitConfirmDialog.qml:37
+#: gui/src/window/QuitConfirmDialog.qml:37
 msgid ""
 "Scheduled backups will not run again until Kestic is started. The running "
 "backup ‘%1’ will be cancelled."
@@ -3019,316 +2991,316 @@ msgstr ""
 "Geplante Backups laufen erst wieder, wenn Kestic gestartet wird. Das "
 "laufende Backup «%1» wird abgebrochen."
 
-#: gui/src/qml/QuitConfirmDialog.qml:38
+#: gui/src/window/QuitConfirmDialog.qml:38
 msgid "Scheduled backups will not run again until Kestic is started."
 msgstr "Geplante Backups laufen erst wieder, wenn Kestic gestartet wird."
 
-#: gui/src/qml/RemoveBackupDialog.qml:12
-#: gui/src/qml/RemoveDestinationDialog.qml:12
+#: gui/src/backup/RemoveBackupDialog.qml:12
+#: gui/src/destination/RemoveDestinationDialog.qml:12
 msgid "Remove ‘%1’ from Kestic?"
 msgstr "«%1» aus Kestic entfernen?"
 
-#: gui/src/qml/RemoveBackupDialog.qml:30
+#: gui/src/backup/RemoveBackupDialog.qml:30
 msgid "Backup removed from Kestic"
 msgstr "Backup aus Kestic entfernt"
 
-#: gui/src/qml/RemoveBackupDialog.qml:40
+#: gui/src/backup/RemoveBackupDialog.qml:40
 msgid "Snapshots stay on the destination."
 msgstr "Snapshots bleiben auf dem Ziel."
 
-#: gui/src/qml/RemoveDestinationDialog.qml:24
+#: gui/src/destination/RemoveDestinationDialog.qml:24
 msgid "Remove Destination"
 msgstr "Ziel entfernen"
 
-#: gui/src/qml/RemoveDestinationDialog.qml:28
+#: gui/src/destination/RemoveDestinationDialog.qml:28
 msgid "Destination removed"
 msgstr "Ziel entfernt"
 
-#: gui/src/qml/RemoveDestinationDialog.qml:38
+#: gui/src/destination/RemoveDestinationDialog.qml:38
 msgid "Snapshots on this destination stay as they are."
 msgstr "Snapshots auf diesem Ziel bleiben unverändert."
 
-#: gui/src/qml/RenameBackupDialog.qml:12
+#: gui/src/backup/RenameBackupDialog.qml:12
 msgid "Rename Backup"
 msgstr "Backup umbenennen"
 
-#: gui/src/qml/RenameBackupDialog.qml:27
+#: gui/src/backup/RenameBackupDialog.qml:27
 msgid "Rename"
 msgstr "Umbenennen"
 
-#: gui/src/qml/RenameBackupDialog.qml:33 gui/src/qml/RenameBackupDialog.qml:51
+#: gui/src/backup/RenameBackupDialog.qml:33 gui/src/backup/RenameBackupDialog.qml:51
 msgid "Backup renamed"
 msgstr "Backup umbenannt"
 
-#: gui/src/qml/RenameBackupDialog.qml:45
+#: gui/src/backup/RenameBackupDialog.qml:45
 msgid "New backup name"
 msgstr "Neuer Backup-Name"
 
-#: gui/src/qml/RunDetailPage.qml:12
+#: gui/src/run/RunDetailPage.qml:12
 msgid "Run Details"
 msgstr "Laufdetails"
 
-#: gui/src/qml/RunDetailPage.qml:99
+#: gui/src/run/RunDetailPage.qml:99
 msgid "Add to Exclude Rules?"
 msgstr "Zu Ausschluss-Regeln hinzufügen?"
 
-#: gui/src/qml/RunDetailPage.qml:101
+#: gui/src/run/RunDetailPage.qml:101
 msgid "folder rule"
 msgstr "Ordnerregel"
 
-#: gui/src/qml/RunDetailPage.qml:101
+#: gui/src/run/RunDetailPage.qml:101
 msgid "expert file rule"
 msgstr "Experten-Dateiregel"
 
-#: gui/src/qml/RunDetailPage.qml:100
+#: gui/src/run/RunDetailPage.qml:100
 msgid "New rule (%1): %2\n\nFrom the next backup on, this path is no longer backed up. Existing snapshots do not change."
 msgstr "Neue Regel (%1): %2\n\nAb dem nächsten Backup wird dieser Pfad nicht mehr gesichert. Bestehende Snapshots ändern sich nicht."
 
-#: gui/src/qml/RunDetailPage.qml:109
+#: gui/src/run/RunDetailPage.qml:109
 msgid "Add and Save"
 msgstr "Hinzufügen und speichern"
 
-#: gui/src/qml/RunDetailPage.qml:179 gui/src/qml/RunDetailPage.qml:180
+#: gui/src/run/RunDetailPage.qml:179 gui/src/run/RunDetailPage.qml:180
 msgid "Result"
 msgstr "Ergebnis"
 
-#: gui/src/qml/RunDetailPage.qml:194 gui/src/qml/RunDetailPage.qml:195
+#: gui/src/run/RunDetailPage.qml:194 gui/src/run/RunDetailPage.qml:195
 msgid "Log"
 msgstr "Protokoll"
 
-#: gui/src/qml/RunDetailPage.qml:209 gui/src/qml/RunDetailPage.qml:210
+#: gui/src/run/RunDetailPage.qml:209 gui/src/run/RunDetailPage.qml:210
 msgid "Commands"
 msgstr "Befehle"
 
-#: gui/src/qml/RunDetailPage.qml:260
+#: gui/src/run/RunDetailPage.qml:260
 msgid "Hide Details"
 msgstr "Details ausblenden"
 
-#: gui/src/qml/RunDetailPage.qml:260
+#: gui/src/run/RunDetailPage.qml:260
 msgid "Details"
 msgstr "Details"
 
-#: gui/src/qml/RunDetailPage.qml:300
+#: gui/src/run/RunDetailPage.qml:300
 msgid "Unreadable Files"
 msgstr "Nicht lesbare Dateien"
 
-#: gui/src/qml/RunDetailPage.qml:322
+#: gui/src/run/RunDetailPage.qml:322
 msgid "Add %1 to exclude rules"
 msgstr "%1 zu Ausschluss-Regeln hinzufügen"
 
-#: gui/src/qml/RunDetailPage.qml:356
+#: gui/src/run/RunDetailPage.qml:356
 msgid "Filter log lines…"
 msgstr "Protokollzeilen filtern…"
 
-#: gui/src/qml/RunDetailPage.qml:357
+#: gui/src/run/RunDetailPage.qml:357
 msgid "Filter log lines"
 msgstr "Protokollzeilen filtern"
 
-#: gui/src/qml/RunDetailPage.qml:364
+#: gui/src/run/RunDetailPage.qml:364
 msgid "All"
 msgstr "Alle"
 
-#: gui/src/qml/RunDetailPage.qml:364
+#: gui/src/run/RunDetailPage.qml:364
 msgid "Warnings only"
 msgstr "Nur Warnungen"
 
-#: gui/src/qml/RunDetailPage.qml:364
+#: gui/src/run/RunDetailPage.qml:364
 msgid "Errors only"
 msgstr "Nur Fehler"
 
-#: gui/src/qml/RunDetailPage.qml:365
+#: gui/src/run/RunDetailPage.qml:365
 msgid "Filter log severity"
 msgstr "Protokoll-Schweregrad filtern"
 
-#: gui/src/qml/RunDetailPage.qml:371 gui/src/qml/RunDetailPage.qml:372
+#: gui/src/run/RunDetailPage.qml:371 gui/src/run/RunDetailPage.qml:372
 msgid "Copy Log"
 msgstr "Protokoll kopieren"
 
-#: gui/src/qml/RunDetailPage.qml:375
+#: gui/src/run/RunDetailPage.qml:375
 msgid "Log copied to clipboard"
 msgstr "Protokoll in die Zwischenablage kopiert"
 
-#: gui/src/qml/RunDetailPage.qml:381 gui/src/qml/RunDetailPage.qml:383
+#: gui/src/run/RunDetailPage.qml:381 gui/src/run/RunDetailPage.qml:383
 msgid "Open Log File"
 msgstr "Protokolldatei öffnen"
 
-#: gui/src/qml/RunDetailPage.qml:392
+#: gui/src/run/RunDetailPage.qml:392
 msgid "No log available for this run"
 msgstr "Für diesen Lauf ist kein Protokoll verfügbar"
 
-#: gui/src/qml/RunDetailPage.qml
+#: gui/src/run/RunDetailPage.qml
 msgid "Blobs"
 msgstr "Blobs"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Info"
 msgstr "Info"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Error"
 msgstr "Fehler"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Finished looking for files: %1 files, %2"
 msgstr "Suche nach Dateien beendet: %1 Dateien, %2"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Backup finished: %1 new, %2 changed, %3 unchanged files, %4 added"
 msgstr "Backup beendet: %1 neue, %2 geänderte, %3 unveränderte Dateien, %4 hinzugefügt"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Snapshot %1"
 msgstr "Snapshot %1"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Restore finished: %1 of %2 files, %3"
 msgstr "Wiederherstellen beendet: %1 von %2 Dateien, %3"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Clean up finished: %1 freed"
 msgstr "Aufräumen beendet: %1 freigegeben"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Verify finished: no errors found"
 msgstr "Prüfen beendet: keine Fehler gefunden"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Summary: %1"
 msgstr "Zusammenfassung: %1"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Could not read %1"
 msgstr "%1 konnte nicht gelesen werden"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "restic ended with exit code %1: %2"
 msgstr "restic endete mit Code %1: %2"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "restic ended: %1"
 msgstr "restic endete: %1"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Retention plan: keep %2, remove %1 snapshot"
 msgid_plural "Retention plan: keep %2, remove %1 snapshots"
 msgstr[0] "Aufbewahrungsplan: %2 behalten, %1 Snapshot entfernen"
 msgstr[1] "Aufbewahrungsplan: %2 behalten, %1 Snapshots entfernen"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "restic message %1: %2"
 msgstr "restic-Meldung %1: %2"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "restic output: %1"
 msgstr "restic-Ausgabe: %1"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Looking for files: %1 files, %2"
 msgstr "Dateien werden gesucht: %1 Dateien, %2"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Backing up: %1 · %2 of %3 files · %4 of %5"
 msgstr "Sichern: %1 · %2 von %3 Dateien · %4 von %5"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Restoring: %1 · %2 of %3 files · %4 of %5"
 msgstr "Wiederherstellen: %1 · %2 von %3 Dateien · %4 von %5"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "New: %1"
 msgstr "Neu: %1"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Changed: %1"
 msgstr "Geändert: %1"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Unchanged: %1"
 msgstr "Unverändert: %1"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Restored: %1"
 msgstr "Wiederhergestellt: %1"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Updated: %1"
 msgstr "Aktualisiert: %1"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Deleted: %1"
 msgstr "Gelöscht: %1"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Repacked"
 msgstr "Umgepackt"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Deleted"
 msgstr "Gelöscht"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Total freed"
 msgstr "Insgesamt freigegeben"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Remaining"
 msgstr "Verbleibend"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Unused after clean up"
 msgstr "Unbenutzt nach dem Aufräumen"
 
-#: gui/src/run_log_texts.rs
+#: gui/src/run/run_log_texts.rs
 msgid "Verify finished: %1 error found"
 msgid_plural "Verify finished: %1 errors found"
 msgstr[0] "Prüfen beendet: %1 Fehler gefunden"
 msgstr[1] "Prüfen beendet: %1 Fehler gefunden"
 
-#: gui/src/qml/RunDetailPage.qml:460
+#: gui/src/run/RunDetailPage.qml:460
 msgid "No commands recorded for this run"
 msgstr "Für diesen Lauf sind keine Befehle aufgezeichnet"
 
-#: gui/src/qml/RunDetailPage.qml:513 gui/src/qml/ShowCommandDialog.qml:24
+#: gui/src/run/RunDetailPage.qml:513 gui/src/shared/ShowCommandDialog.qml:24
 msgid "Copy"
 msgstr "Kopieren"
 
-#: gui/src/qml/RunDetailPage.qml:514
+#: gui/src/run/RunDetailPage.qml:514
 msgid "Copy command"
 msgstr "Befehl kopieren"
 
-#: gui/src/qml/RunDetailPage.qml:517 gui/src/qml/ShowCommandDialog.qml:27
+#: gui/src/run/RunDetailPage.qml:517 gui/src/shared/ShowCommandDialog.qml:27
 msgid "Command copied to clipboard"
 msgstr "Befehl in die Zwischenablage kopiert"
 
-#: gui/src/qml/SettingsDialog.qml:12 gui/src/qml/SettingsDialog.qml:155
+#: gui/src/settings/SettingsDialog.qml:12 gui/src/settings/SettingsDialog.qml:155
 msgid "Configure Kestic"
 msgstr "Kestic einrichten"
 
-#: gui/src/qml/SettingsDialog.qml:89 gui/src/qml/SettingsDialog.qml:302
+#: gui/src/settings/SettingsDialog.qml:89 gui/src/settings/SettingsDialog.qml:302
 msgid "Change restic Source"
 msgstr "restic-Quelle ändern"
 
-#: gui/src/qml/SettingsDialog.qml:98
+#: gui/src/settings/SettingsDialog.qml:98
 msgid "Apply"
 msgstr "Übernehmen"
 
-#: gui/src/qml/SettingsDialog.qml:113
+#: gui/src/settings/SettingsDialog.qml:113
 msgid "Automatic"
 msgstr "Automatisch"
 
-#: gui/src/qml/SettingsDialog.qml:140
+#: gui/src/settings/SettingsDialog.qml:140
 msgid "Custom restic program path"
 msgstr "Eigener Pfad zum restic-Programm"
 
-#: gui/src/qml/SettingsDialog.qml:160
+#: gui/src/settings/SettingsDialog.qml:160
 msgid "Appearance"
 msgstr "Erscheinungsbild"
 
-#: gui/src/qml/SettingsDialog.qml:166
+#: gui/src/settings/SettingsDialog.qml:166
 msgid "Expert mode:"
 msgstr "Expertenmodus:"
 
-#: gui/src/qml/SettingsDialog.qml:168
+#: gui/src/settings/SettingsDialog.qml:168
 msgid "Expert mode"
 msgstr "Expertenmodus"
 
@@ -3336,157 +3308,157 @@ msgstr "Expertenmodus"
 msgid "Expert mode shows: %1."
 msgstr "Der Expertenmodus zeigt: %1."
 
-#: gui/src/qml/SettingsDialog.qml:182
+#: gui/src/settings/SettingsDialog.qml:182
 msgid "Monitoring & Notifications"
 msgstr "Überwachung & Benachrichtigungen"
 
-#: gui/src/qml/SettingsDialog.qml:188
+#: gui/src/settings/SettingsDialog.qml:188
 msgid "Mark overdue after missed runs:"
 msgstr "Überfällig nach verpassten Terminen:"
 
-#: gui/src/qml/SettingsDialog.qml:192
+#: gui/src/settings/SettingsDialog.qml:192
 msgid "Mark overdue after missed runs"
 msgstr "Als überfällig markieren nach verpassten Terminen"
 
-#: gui/src/qml/SettingsDialog.qml:197
+#: gui/src/settings/SettingsDialog.qml:197
 msgid "A scheduled backup counts as overdue when this many scheduled runs in a row did not happen."
 msgstr "Ein geplantes Backup gilt als überfällig, wenn so viele geplante Läufe hintereinander nicht stattgefunden haben."
 
-#: gui/src/qml/SettingsDialog.qml:207
+#: gui/src/settings/SettingsDialog.qml:207
 msgid "Notify on:"
 msgstr "Benachrichtigen bei:"
 
-#: gui/src/qml/SettingsDialog.qml:365
+#: gui/src/settings/SettingsDialog.qml:365
 msgid "Errors"
 msgstr "Fehlern"
 
-#: gui/src/qml/SettingsDialog.qml:209
+#: gui/src/settings/SettingsDialog.qml:209
 msgid "Notify on backup errors"
 msgstr "Bei Backup-Fehlern benachrichtigen"
 
-#: gui/src/qml/SettingsDialog.qml:216
+#: gui/src/settings/SettingsDialog.qml:216
 msgid "Warnings"
 msgstr "Warnungen"
 
-#: gui/src/qml/SettingsDialog.qml:218
+#: gui/src/settings/SettingsDialog.qml:218
 msgid "Notify on warnings"
 msgstr "Bei Warnungen benachrichtigen"
 
-#: gui/src/qml/SettingsDialog.qml:225
+#: gui/src/settings/SettingsDialog.qml:225
 msgid "Overdue backups"
 msgstr "Überfälligen Backups"
 
-#: gui/src/qml/SettingsDialog.qml:227
+#: gui/src/settings/SettingsDialog.qml:227
 msgid "Notify when backup is overdue"
 msgstr "Bei Überfälligkeit benachrichtigen"
 
-#: gui/src/qml/SettingsDialog.qml:234
+#: gui/src/settings/SettingsDialog.qml:234
 msgid "Failed maintenance"
 msgstr "Fehlgeschlagener Wartung"
 
-#: gui/src/qml/SettingsDialog.qml:236
+#: gui/src/settings/SettingsDialog.qml:236
 msgid "Notify on maintenance failures"
 msgstr "Bei Wartungsfehlern benachrichtigen"
 
-#: gui/src/qml/SettingsDialog.qml:251
+#: gui/src/settings/SettingsDialog.qml:251
 msgid "Background Service"
 msgstr "Hintergrunddienst"
 
-#: gui/src/qml/SettingsDialog.qml:255
+#: gui/src/settings/SettingsDialog.qml:255
 msgid "Status:"
 msgstr "Status:"
 
-#: gui/src/qml/SettingsDialog.qml:257
+#: gui/src/settings/SettingsDialog.qml:257
 msgid "Running · starts when you log in"
 msgstr "Läuft · startet bei der Anmeldung"
 
-#: gui/src/qml/SettingsDialog.qml:258
+#: gui/src/settings/SettingsDialog.qml:258
 msgid "Not running"
 msgstr "Läuft nicht"
 
-#: gui/src/qml/SettingsDialog.qml:265
+#: gui/src/settings/SettingsDialog.qml:265
 msgid "Closing the window does not quit Kestic; backups keep running. To quit, use the Kestic icon in the system tray."
 msgstr "Wenn Sie das Fenster schliessen, läuft Kestic weiter, auch die Backups. Zum Beenden verwenden Sie das Kestic-Symbol im Systemabschnitt."
 
-#: gui/src/qml/SettingsDialog.qml
+#: gui/src/settings/SettingsDialog.qml
 msgid "Notifications in System Settings…"
 msgstr "Systemeinstellungen für Benachrichtigungen…"
 
-#: gui/src/qml/SettingsDialog.qml
+#: gui/src/settings/SettingsDialog.qml
 msgid "Notifications in System Settings"
 msgstr "Systemeinstellungen für Benachrichtigungen"
 
-#: gui/src/qml/SettingsDialog.qml
+#: gui/src/settings/SettingsDialog.qml
 msgid "Kestic cannot open System Settings on this computer. Open System Settings yourself and search for ‘Notifications’."
 msgstr "Kestic kann die Systemeinstellungen auf diesem Computer nicht öffnen. Öffnen Sie die Systemeinstellungen selbst und suchen Sie nach «Benachrichtigungen»."
 
-#: gui/src/qml/SettingsDialog.qml
+#: gui/src/settings/SettingsDialog.qml
 msgid "Autostart in System Settings…"
 msgstr "Autostart in den Systemeinstellungen…"
 
-#: gui/src/qml/SettingsDialog.qml
+#: gui/src/settings/SettingsDialog.qml
 msgid "Autostart in System Settings"
 msgstr "Autostart in den Systemeinstellungen"
 
-#: gui/src/qml/SettingsDialog.qml
+#: gui/src/settings/SettingsDialog.qml
 msgid "Kestic cannot open System Settings on this computer. Open System Settings yourself and search for ‘Autostart’."
 msgstr "Kestic kann die Systemeinstellungen auf diesem Computer nicht öffnen. Öffnen Sie die Systemeinstellungen selbst und suchen Sie nach «Autostart»."
 
-#: gui/src/qml/SettingsDialog.qml:274
+#: gui/src/settings/SettingsDialog.qml:274
 msgid "restic"
 msgstr "restic"
 
-#: gui/src/qml/SettingsDialog.qml:301
+#: gui/src/settings/SettingsDialog.qml:301
 msgid "Change restic Source…"
 msgstr "restic-Quelle ändern…"
 
-#: gui/src/qml/SettingsDialog.qml:313
+#: gui/src/settings/SettingsDialog.qml:313
 msgid "Update Now"
 msgstr "Jetzt aktualisieren"
 
-#: gui/src/qml/SettingsDialog.qml:315
+#: gui/src/settings/SettingsDialog.qml:315
 msgid "Update restic now"
 msgstr "restic jetzt aktualisieren"
 
-#: gui/src/qml/SettingsDialog.qml
+#: gui/src/settings/SettingsDialog.qml
 msgid "Download restic"
 msgstr "restic herunterladen"
 
-#: gui/src/restic_install_view.rs
+#: gui/src/settings/restic_install_view.rs
 msgid "A restic installation is already running."
 msgstr "Eine Installation von restic läuft bereits."
 
-#: gui/src/qml/ShowCommandDialog.qml:12
+#: gui/src/shared/ShowCommandDialog.qml:12
 msgid "Command · %1"
 msgstr "Befehl · %1"
 
-#: gui/src/qml/ShowCommandDialog.qml:12
+#: gui/src/shared/ShowCommandDialog.qml:12
 msgid "Command"
 msgstr "Befehl"
 
-#: gui/src/qml/ShowCommandDialog.qml:37
+#: gui/src/shared/ShowCommandDialog.qml:37
 msgid "restic command (without passwords):"
 msgstr "restic-Befehl (ohne Passwörter):"
 
-#: gui/src/qml/UnsavedChangesDialog.qml:31
+#: gui/src/shared/UnsavedChangesDialog.qml:31
 msgid "Discard"
 msgstr "Verwerfen"
 
-#: gui/src/qml/UnsavedTabSwitchDialog.qml:11
+#: gui/src/shared/UnsavedTabSwitchDialog.qml:11
 msgid "You have unsaved changes. Save or discard them before leaving?"
 msgstr ""
 "Sie haben ungespeicherte Änderungen. Vor dem Verlassen speichern oder "
 "verwerfen?"
 
-#: gui/src/qml/UpdatePasswordDialog.qml:12
+#: gui/src/destination/UpdatePasswordDialog.qml:12
 msgid "Update Saved Password"
 msgstr "Gespeichertes Passwort aktualisieren"
 
-#: gui/src/qml/UpdatePasswordDialog.qml:27
+#: gui/src/destination/UpdatePasswordDialog.qml:27
 msgid "Verify and Save"
 msgstr "Prüfen und speichern"
 
-#: gui/src/qml/UpdatePasswordDialog.qml:42
+#: gui/src/destination/UpdatePasswordDialog.qml:42
 msgid "The saved password for ‘%1’ does not match. Here you only change the saved password, not the password of the destination."
 msgstr "Das gespeicherte Passwort für «%1» stimmt nicht überein. Hier ändern Sie nur das gespeicherte Passwort, nicht das Passwort des Ziels."
 
@@ -3494,15 +3466,15 @@ msgstr "Das gespeicherte Passwort für «%1» stimmt nicht überein. Hier änder
 msgid "Deleted backup"
 msgstr "Gelöschtes Backup"
 
-#: gui/src/models/runs_model.rs daemon/src/service/backups.rs
+#: i18n/src/messages.rs:894
 msgid "Deleted destination"
 msgstr "Gelöschtes Ziel"
 
-#: gui/src/qml/BackupConditionsEditPage.qml
+#: gui/src/backup/BackupConditionsEditPage.qml
 msgid "Power"
 msgstr "Strom"
 
-#: gui/src/qml/BackupConditionsEditPage.qml
+#: gui/src/backup/BackupConditionsEditPage.qml
 msgid "Network conditions do not apply: the destination is a local folder or drive."
 msgstr "Netzwerkbedingungen gelten hier nicht: Das Ziel ist ein lokaler Ordner oder ein Laufwerk."
 
@@ -3580,13 +3552,13 @@ msgid_plural "%1 more rules in restic syntax. Enable Expert Mode to edit them."
 msgstr[0] "%1 weitere Regel in restic-Syntax. Aktivieren Sie den Expertenmodus, um sie zu bearbeiten."
 msgstr[1] "%1 weitere Regeln in restic-Syntax. Aktivieren Sie den Expertenmodus, um sie zu bearbeiten."
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "%1 snapshot kept"
 msgid_plural "%1 snapshots kept"
 msgstr[0] "%1 Snapshot behalten"
 msgstr[1] "%1 Snapshots behalten"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "%1 snapshot would be removed"
 msgid_plural "%1 snapshots would be removed"
 msgstr[0] "%1 Snapshot würde entfernt"
@@ -3655,15 +3627,15 @@ msgstr[1] "%1 geplante Backups verpasst"
 msgid "Clean up: %1 freed"
 msgstr "Aufräumen: %1 freigegeben"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Removable Drives"
 msgstr "Wechseldatenträger"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "No removable drive is plugged in."
 msgstr "Es ist kein Wechseldatenträger eingesteckt."
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Use this folder anyway"
 msgstr "Diesen Ordner trotzdem verwenden"
 
@@ -3695,137 +3667,137 @@ msgstr ""
 "Das Ziel hat die Anmeldung abgelehnt. Prüfen Sie die Zugangsdaten und testen "
 "Sie erneut."
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Which S3-compatible storage should be used?"
 msgstr "Welcher S3-kompatible Speicher soll verwendet werden?"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Check Keys"
 msgstr "Schlüssel prüfen"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Cloud Backup"
 msgstr "Cloud-Backup"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Endpoint:"
 msgstr "Endpoint:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Endpoint*:"
 msgstr "Endpoint*:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "S3 endpoint"
 msgstr "S3-Endpoint"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Enter the address with http:// or https://, without a path."
 msgstr "Geben Sie die Adresse mit http:// oder https:// ein, ohne Pfad."
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Bucket:"
 msgstr "Bucket:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Bucket*:"
 msgstr "Bucket*:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "S3 bucket"
 msgstr "S3-Bucket"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Use 3 to 63 lowercase letters, digits, dots or hyphens."
 msgstr "Verwenden Sie 3 bis 63 Kleinbuchstaben, Ziffern, Punkte oder Bindestriche."
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Use no spaces, quotes, #, ? or %, and no empty, . or .. parts."
 msgstr ""
 "Verwenden Sie keine Leerzeichen, Anführungszeichen, #, ? oder % und keine "
 "leeren, «.»- oder «..»-Teile."
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Use no spaces in the region."
 msgstr "Verwenden Sie keine Leerzeichen in der Region."
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Enter the access key and the secret key."
 msgstr "Geben Sie den Access-Key und den Secret-Key ein."
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Which rclone remote should be used?"
 msgstr "Welches rclone-Remote soll verwendet werden?"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Where on %1 is the repository?"
 msgstr "Wo bei %1 liegt das Repository?"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "rclone remote:"
 msgstr "rclone-Remote:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "rclone remote*:"
 msgstr "rclone-Remote*:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Repository URL:"
 msgstr "Repository-URL:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Repository URL*:"
 msgstr "Repository-URL*:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "rclone remote"
 msgstr "rclone-Remote"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Repository URL"
 msgstr "Repository-URL"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Environment Variables"
 msgstr "Umgebungsvariablen"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "NAME"
 msgstr "NAME"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Variable name"
 msgstr "Name der Variable"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Leave empty to keep the saved value"
 msgstr "Leer lassen, um den gespeicherten Wert zu behalten"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Value"
 msgstr "Wert"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Variable value"
 msgstr "Wert der Variable"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Secret"
 msgstr "Geheim"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Secret: keep the value only in the password store"
 msgstr "Geheim: Wert nur im Passwortspeicher aufbewahren"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Remove Variable"
 msgstr "Variable entfernen"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Add Variable"
 msgstr "Variable hinzufügen"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Enter a value for every secret variable."
 msgstr "Geben Sie für jede geheime Variable einen Wert ein."
 
@@ -3833,27 +3805,27 @@ msgstr "Geben Sie für jede geheime Variable einen Wert ein."
 msgid "Name"
 msgstr "Name"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Settings the storage service reads, for example its account ID and key. Secret values are kept only in the password store."
 msgstr "Einstellungen, die der Speicherdienst liest, zum Beispiel seine Konto-ID und sein Schlüssel. Geheime Werte bleiben nur im Passwortspeicher."
 
-#: gui/src/destination_input.rs
+#: gui/src/destination/destination_input.rs
 msgid "Enter the address of the storage after the scheme."
 msgstr "Geben Sie nach dem Schema die Adresse des Speichers ein."
 
-#: gui/src/destination_input.rs
+#: gui/src/destination/destination_input.rs
 msgid "The address after the scheme must not start with ‘-’."
 msgstr "Die Adresse nach dem Schema darf nicht mit «-» beginnen."
 
-#: gui/src/destination_input.rs
+#: gui/src/destination/destination_input.rs
 msgid "Enter a name for every variable."
 msgstr "Geben Sie jeder Variable einen Namen."
 
-#: gui/src/destination_input.rs
+#: gui/src/destination/destination_input.rs
 msgid "The variable ‘%1’ is given twice."
 msgstr "Die Variable «%1» ist doppelt angegeben."
 
-#: gui/src/destination_input.rs
+#: gui/src/destination/destination_input.rs
 msgid "The value of ‘%1’ contains a character that cannot be passed on."
 msgstr "Der Wert von «%1» enthält ein Zeichen, das sich nicht weitergeben lässt."
 
@@ -3877,43 +3849,43 @@ msgstr "Swift"
 msgid "rclone"
 msgstr "rclone"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Path in the bucket"
 msgstr "Pfad im Bucket"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Region:"
 msgstr "Region:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "S3 region"
 msgstr "S3-Region"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Access key:"
 msgstr "Access-Key:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Access key*:"
 msgstr "Access-Key*:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Leave empty to keep the saved key"
 msgstr "Leer lassen, um den gespeicherten Schlüssel zu behalten"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "S3 access key"
 msgstr "S3-Access-Key"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Secret key:"
 msgstr "Secret-Key:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Secret key*:"
 msgstr "Secret-Key*:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "S3 secret key"
 msgstr "S3-Secret-Key"
 
@@ -4003,104 +3975,104 @@ msgstr "Der Server nimmt die Anmeldung an, bietet aber kein SFTP an. Schalten Si
 msgid "Unknown server: test the connection and trust the server first."
 msgstr "Unbekannter Server: Testen Sie zuerst die Verbindung und vertrauen Sie dem Server."
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Which SSH server should be used?"
 msgstr "Welcher SSH-Server soll verwendet werden?"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Host:"
 msgstr "Host:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Host*:"
 msgstr "Host*:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "SSH server"
 msgstr "SSH-Server"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Enter a host name or an IP address."
 msgstr "Geben Sie einen Hostnamen oder eine IP-Adresse ein."
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Port:"
 msgstr "Port:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "SSH port"
 msgstr "SSH-Port"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Enter a port from 1 to 65535."
 msgstr "Geben Sie einen Port von 1 bis 65535 ein."
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "User:"
 msgstr "Benutzer:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "User*:"
 msgstr "Benutzer*:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "SSH user"
 msgstr "SSH-Benutzer"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Enter the user name on the server: only letters, digits, ‘.’, ‘_’ and ‘-’."
 msgstr "Geben Sie den Benutzernamen auf dem Server ein: nur Buchstaben, Ziffern, «.», «_» und «-»."
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Repository path on the server"
 msgstr "Repository-Pfad auf dem Server"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid ""
 "Enter an absolute path or one relative to the home folder, not starting with "
 "‘~’."
 msgstr "Geben Sie einen absoluten Pfad oder einen Pfad relativ zum persönlichen Ordner ein, nicht mit «~» am Anfang."
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Login:"
 msgstr "Anmeldung:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid ""
 "With your SSH key or the ssh-agent. Copy your public key to the server first, "
 "for example with ssh-copy-id."
 msgstr "Mit Ihrem SSH-Schlüssel oder dem ssh-agent. Kopieren Sie Ihren öffentlichen Schlüssel zuerst auf den Server, zum Beispiel mit ssh-copy-id."
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Trust This Server?"
 msgstr "Diesem Server vertrauen?"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Trust Server"
 msgstr "Server vertrauen"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Server:"
 msgstr "Server:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Key type:"
 msgstr "Schlüsseltyp:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Fingerprint:"
 msgstr "Fingerprint:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid ""
 "Compare the fingerprint with the server's. Kestic then remembers the server."
 msgstr "Vergleichen Sie den Fingerprint mit dem des Servers. Danach merkt sich Kestic den Server."
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Trust Server…"
 msgstr "Server vertrauen…"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Add as New Destination…"
 msgstr "Als neues Ziel hinzufügen…"
 
@@ -4203,93 +4175,93 @@ msgstr "restic konnte nicht im Datenordner von Kestic gespeichert werden."
 msgid "Restore"
 msgstr "Wiederherstellen"
 
-#: gui/src/qml/RestorePage.qml
+#: gui/src/restore/RestorePage.qml
 msgid "Which backup?"
 msgstr "Aus welchem Backup?"
 
-#: gui/src/models/restore_backups_model.rs
+#: gui/src/restore/restore_backups_model.rs
 msgid "%1 snapshot"
 msgid_plural "%1 snapshots"
 msgstr[0] "%1 Snapshot"
 msgstr[1] "%1 Snapshots"
 
-#: gui/src/models/restore_snapshots_model.rs
+#: gui/src/restore/restore_snapshots_model.rs
 msgid "%1 new"
 msgstr "%1 neu"
 
-#: gui/src/models/restore_snapshots_model.rs
+#: gui/src/restore/restore_snapshots_model.rs
 msgid "Size unknown"
 msgstr "Grösse unbekannt"
 
-#: gui/src/qml/RestoreSnapshotsPage.qml
+#: gui/src/restore/RestoreSnapshotsPage.qml
 msgid "Browse"
 msgstr "Durchsuchen"
 
-#: gui/src/qml/RestoreSnapshotsPage.qml
+#: gui/src/restore/RestoreSnapshotsPage.qml
 msgid "Compare with Previous"
 msgstr "Mit vorherigem vergleichen"
 
-#: gui/src/qml/RestoreSnapshotsPage.qml
+#: gui/src/restore/RestoreSnapshotsPage.qml
 msgid "Restore…"
 msgstr "Wiederherstellen…"
 
-#: gui/src/models/restore_snapshots_model.rs
+#: gui/src/restore/restore_snapshots_model.rs
 msgid "This Week"
 msgstr "Diese Woche"
 
-#: gui/src/models/restore_snapshots_model.rs
+#: gui/src/restore/restore_snapshots_model.rs
 msgid "Earlier"
 msgstr "Früher"
 
-#: gui/src/models/snapshot_query.rs
+#: gui/src/restore/snapshot_query.rs
 msgid "%1 of %2"
 msgstr "%1 von %2"
 
-#: gui/src/models/snapshot_query.rs
+#: gui/src/restore/snapshot_query.rs
 msgid "%1 entry"
 msgid_plural "%1 entries"
 msgstr[0] "%1 Eintrag"
 msgstr[1] "%1 Einträge"
 
-#: gui/src/models/snapshot_browse_model.rs
+#: gui/src/restore/snapshot_browse_model.rs
 msgid "%1 item selected"
 msgid_plural "%1 items selected"
 msgstr[0] "%1 Element ausgewählt"
 msgstr[1] "%1 Elemente ausgewählt"
 
-#: gui/src/models/snapshot_browse_model.rs
+#: gui/src/restore/snapshot_browse_model.rs
 msgid "%1 item selected (%2 here, %3 in ‹%4›)"
 msgid_plural "%1 items selected (%2 here, %3 in ‹%4›)"
 msgstr[0] "%1 Element ausgewählt (%2 hier, %3 in ‹%4›)"
 msgstr[1] "%1 Elemente ausgewählt (%2 hier, %3 in ‹%4›)"
 
-#: gui/src/models/snapshot_browse_model.rs
+#: gui/src/restore/snapshot_browse_model.rs
 msgid "%1 item selected (%2 here, %3 in other folders)"
 msgid_plural "%1 items selected (%2 here, %3 in other folders)"
 msgstr[0] "%1 Element ausgewählt (%2 hier, %3 in anderen Ordnern)"
 msgstr[1] "%1 Elemente ausgewählt (%2 hier, %3 in anderen Ordnern)"
 
-#: gui/src/models/snapshot_query.rs
+#: gui/src/restore/snapshot_query.rs
 msgid "Too many entries to show (%1). Choose a subfolder or narrow the search."
 msgstr "Zu viele Einträge für die Anzeige (%1). Einen Unterordner wählen oder enger suchen."
 
-#: gui/src/qml/RestoreBrowsePage.qml
+#: gui/src/restore/RestoreBrowsePage.qml
 msgid "Restore Selection…"
 msgstr "Auswahl wiederherstellen…"
 
-#: gui/src/qml/RestoreBrowsePage.qml
+#: gui/src/restore/RestoreBrowsePage.qml
 msgid "Restore All…"
 msgstr "Alles wiederherstellen…"
 
-#: gui/src/qml/RestoreBrowsePage.qml
+#: gui/src/restore/RestoreBrowsePage.qml
 msgid "Select All"
 msgstr "Alles auswählen"
 
-#: gui/src/qml/RestoreBrowsePage.qml
+#: gui/src/restore/RestoreBrowsePage.qml
 msgid "Select files or folders first"
 msgstr "Zuerst Dateien oder Ordner auswählen"
 
-#: gui/src/qml/RestoreBrowsePage.qml
+#: gui/src/restore/RestoreBrowsePage.qml
 msgid "Top folder"
 msgstr "Oberster Ordner"
 
@@ -4297,23 +4269,23 @@ msgstr "Oberster Ordner"
 msgid "Filter"
 msgstr "Filtern"
 
-#: gui/src/qml/RestoreBrowsePage.qml
+#: gui/src/restore/RestoreBrowsePage.qml
 msgid "Show Selection"
 msgstr "Auswahl anzeigen"
 
-#: gui/src/qml/RestoreBrowsePage.qml
+#: gui/src/restore/RestoreBrowsePage.qml
 msgid "Clear Selection"
 msgstr "Auswahl aufheben"
 
-#: gui/src/qml/RestoreBrowsePage.qml
+#: gui/src/restore/RestoreBrowsePage.qml
 msgid "Size"
 msgstr "Grösse"
 
-#: gui/src/qml/RestoreBrowsePage.qml
+#: gui/src/restore/RestoreBrowsePage.qml
 msgid "Modified"
 msgstr "Geändert"
 
-#: gui/src/qml/RestoreBrowsePage.qml
+#: gui/src/restore/RestoreBrowsePage.qml
 msgid "This folder is not in the snapshot."
 msgstr "Dieser Ordner ist nicht im Snapshot."
 
@@ -4321,19 +4293,19 @@ msgstr "Dieser Ordner ist nicht im Snapshot."
 msgid "No entries match the filter."
 msgstr "Kein Eintrag passt zum Filter."
 
-#: gui/src/qml/RestoreBrowsePage.qml
+#: gui/src/restore/RestoreBrowsePage.qml
 msgid "This folder is empty in the snapshot."
 msgstr "Dieser Ordner ist im Snapshot leer."
 
-#: gui/src/qml/RestoreBrowsePage.qml
+#: gui/src/restore/RestoreBrowsePage.qml
 msgid "Marked for restore"
 msgstr "Zum Wiederherstellen markiert"
 
-#: gui/src/qml/RestoreBrowsePage.qml
+#: gui/src/restore/RestoreBrowsePage.qml
 msgid "Mark %1 for restore"
 msgstr "%1 zum Wiederherstellen markieren"
 
-#: gui/src/qml/RestoreBrowsePage.qml
+#: gui/src/restore/RestoreBrowsePage.qml
 msgid "Selection"
 msgstr "Auswahl"
 
@@ -4350,117 +4322,117 @@ msgstr "%1 wiederherstellen…"
 msgid "To find a deleted file, search for part of its name or for its folder. The newest snapshot comes first: its hit is the last version that was backed up."
 msgstr "Eine gelöschte Datei finden: nach einem Teil ihres Namens oder nach ihrem Ordner suchen. Der neueste Snapshot steht zuoberst; sein Treffer ist die zuletzt gesicherte Fassung."
 
-#: gui/src/models/snapshot_search_model.rs
+#: gui/src/restore/snapshot_search_model.rs
 msgid "%1 hit for ‹%2›"
 msgid_plural "%1 hits for ‹%2›"
 msgstr[0] "%1 Treffer für ‹%2›"
 msgstr[1] "%1 Treffer für ‹%2›"
 
-#: gui/src/models/snapshot_search_model.rs
+#: gui/src/restore/snapshot_search_model.rs
 msgid "in %1 snapshot"
 msgid_plural "in %1 snapshots"
 msgstr[0] "in %1 Snapshot"
 msgstr[1] "in %1 Snapshots"
 
-#: gui/src/models/snapshot_search_model.rs
+#: gui/src/restore/snapshot_search_model.rs
 msgid "No hits for ‹%1›"
 msgstr "Keine Treffer für ‹%1›"
 
-#: gui/src/qml/RestoreSearchPage.qml
+#: gui/src/restore/RestoreSearchPage.qml
 msgid "Search"
 msgstr "Suche"
 
-#: gui/src/qml/RestoreSearchPage.qml
+#: gui/src/restore/RestoreSearchPage.qml
 msgid "Search for ‹%1›"
 msgstr "Suche nach ‹%1›"
 
-#: gui/src/qml/RestoreSearchPage.qml
+#: gui/src/restore/RestoreSearchPage.qml
 msgid "Searching…"
 msgstr "Suche läuft…"
 
-#: gui/src/qml/RestoreSearchPage.qml
+#: gui/src/restore/RestoreSearchPage.qml
 msgid "Show"
 msgstr "Anzeigen"
 
-#: gui/src/qml/RestoreSearchPage.qml
+#: gui/src/restore/RestoreSearchPage.qml
 msgid "Show %1"
 msgstr "%1 anzeigen"
 
-#: gui/src/qml/RestoreSearchPage.qml
+#: gui/src/restore/RestoreSearchPage.qml
 msgid "Search cancelled"
 msgstr "Suche abgebrochen"
 
-#: gui/src/models/snapshot_diff_model.rs
+#: gui/src/restore/snapshot_diff_model.rs
 msgid "New"
 msgstr "Neu"
 
-#: gui/src/models/snapshot_diff_model.rs
+#: gui/src/restore/snapshot_diff_model.rs
 msgid "Removed"
 msgstr "Entfernt"
 
-#: gui/src/models/snapshot_diff_model.rs
+#: gui/src/restore/snapshot_diff_model.rs
 msgid "Changed"
 msgstr "Geändert"
 
-#: gui/src/models/snapshot_diff_model.rs
+#: gui/src/restore/snapshot_diff_model.rs
 msgid "Type changed"
 msgstr "Typ geändert"
 
-#: gui/src/models/snapshot_diff_model.rs
+#: gui/src/restore/snapshot_diff_model.rs
 msgid "Content changed, metadata unchanged"
 msgstr "Inhalt geändert, Metadaten unverändert"
 
-#: gui/src/models/snapshot_diff_model.rs
+#: gui/src/restore/snapshot_diff_model.rs
 msgid "%1 change"
 msgid_plural "%1 changes"
 msgstr[0] "%1 Änderung"
 msgstr[1] "%1 Änderungen"
 
-#: gui/src/qml/RestoreComparePage.qml
+#: gui/src/restore/RestoreComparePage.qml
 msgid "Compare"
 msgstr "Vergleichen"
 
-#: gui/src/qml/RestoreComparePage.qml
+#: gui/src/restore/RestoreComparePage.qml
 msgid "From %1 to %2"
 msgstr "Von %1 bis %2"
 
-#: gui/src/qml/RestoreComparePage.qml
+#: gui/src/restore/RestoreComparePage.qml
 msgid "Change"
 msgstr "Änderung"
 
-#: gui/src/qml/RestoreComparePage.qml
+#: gui/src/restore/RestoreComparePage.qml
 msgid "Path"
 msgstr "Pfad"
 
-#: gui/src/qml/RestoreComparePage.qml
+#: gui/src/restore/RestoreComparePage.qml
 msgid "Comparing…"
 msgstr "Vergleich läuft…"
 
-#: gui/src/qml/RestoreComparePage.qml
+#: gui/src/restore/RestoreComparePage.qml
 msgid "Comparison cancelled"
 msgstr "Vergleich abgebrochen"
 
-#: gui/src/qml/RestoreComparePage.qml
+#: gui/src/restore/RestoreComparePage.qml
 msgid "No differences"
 msgstr "Keine Unterschiede"
 
-#: gui/src/qml/RestoreSnapshotsPage.qml
+#: gui/src/restore/RestoreSnapshotsPage.qml
 msgid "Compare…"
 msgstr "Vergleichen…"
 
-#: gui/src/qml/RestoreSnapshotsPage.qml
+#: gui/src/restore/RestoreSnapshotsPage.qml
 msgid "Chosen to compare"
 msgstr "Zum Vergleichen gewählt"
 
-#: gui/src/qml/RestoreSnapshotsPage.qml
+#: gui/src/restore/RestoreSnapshotsPage.qml
 msgid "Choose %1 to compare"
 msgstr "%1 zum Vergleichen wählen"
 
-#: gui/src/qml/RestoreSnapshotsPage.qml
+#: gui/src/restore/RestoreSnapshotsPage.qml
 msgid "%1 of 2 chosen"
 msgstr "%1 von 2 gewählt"
 
-#: gui/src/qml/RestoreSnapshotsPage.qml
+#: gui/src/restore/RestoreSnapshotsPage.qml
 msgid "Show Differences"
 msgstr "Unterschiede anzeigen"
 
@@ -4594,7 +4566,7 @@ msgstr "Wiederherstellen abgebrochen"
 msgid "%1/s"
 msgstr "%1/s"
 
-#: gui/src/qml/RestoreDialog.qml
+#: gui/src/restore/RestoreDialog.qml
 msgid "Network folders such as smb:// cannot be chosen directly. Mount the folder first or choose a local folder."
 msgstr "Netzwerkordner wie smb:// lassen sich nicht direkt wählen. Den Ordner zuerst einbinden oder einen lokalen Ordner wählen."
 
@@ -4708,109 +4680,109 @@ msgstr "Liste der Dateien anzeigen"
 msgid "Managed by Kestic"
 msgstr "Von Kestic verwaltet"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "latest snapshot"
 msgstr "jüngster"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "hourly snapshot"
 msgstr "stündlich"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "daily snapshot"
 msgstr "täglich"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "weekly snapshot"
 msgstr "wöchentlich"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "monthly snapshot"
 msgstr "monatlich"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "yearly snapshot"
 msgstr "jährlich"
 
-#: gui/src/retention_texts.rs
+#: gui/src/backup/retention_texts.rs
 msgid "%1 (oldest)"
 msgstr "%1 (ältester)"
 
-#: gui/src/models/restore_groups_model.rs
+#: gui/src/restore/restore_groups_model.rs
 msgid "Unassigned"
 msgstr "Nicht zugeordnet"
 
-#: gui/src/models/restore_groups_model.rs
+#: gui/src/restore/restore_groups_model.rs
 msgid "Orphaned"
 msgstr "Verwaist"
 
-#: gui/src/models/restore_groups_model.rs
+#: gui/src/restore/restore_groups_model.rs
 msgid "Backups not configured here"
 msgstr "Hier nicht angelegte Backups"
 
-#: gui/src/models/restore_groups_model.rs
+#: gui/src/restore/restore_groups_model.rs
 msgid "%1 snapshot without a unique Kestic tag"
 msgid_plural "%1 snapshots without a unique Kestic tag"
 msgstr[0] "%1 Snapshot ohne eindeutigen Kestic-Tag"
 msgstr[1] "%1 Snapshots ohne eindeutigen Kestic-Tag"
 
-#: gui/src/models/restore_groups_model.rs
+#: gui/src/restore/restore_groups_model.rs
 msgid "%1 backup without description"
 msgid_plural "%1 backups without description"
 msgstr[0] "%1 Backup ohne Beschreibung"
 msgstr[1] "%1 Backups ohne Beschreibung"
 
-#: gui/src/models/restore_groups_model.rs
+#: gui/src/restore/restore_groups_model.rs
 msgid "%1 backup with description"
 msgid_plural "%1 backups with description"
 msgstr[0] "%1 Backup mit Beschreibung"
 msgstr[1] "%1 Backups mit Beschreibung"
 
-#: gui/src/models/restore_snapshots_model.rs
+#: gui/src/restore/restore_snapshots_model.rs
 msgid "latest %1 from %2"
 msgstr "zuletzt %1 von %2"
 
-#: gui/src/models/restore_snapshots_model.rs
+#: gui/src/restore/restore_snapshots_model.rs
 msgid "latest %1"
 msgstr "zuletzt %1"
 
-#: gui/src/models/restore_snapshots_model.rs
+#: gui/src/restore/restore_snapshots_model.rs
 msgid "Not managed by Kestic"
 msgstr "Von Kestic nicht verwaltet"
 
-#: gui/src/models/restore_snapshots_model.rs
+#: gui/src/restore/restore_snapshots_model.rs
 msgid "Unassigned on ‘%1’"
 msgstr "Nicht zugeordnet auf «%1»"
 
-#: gui/src/models/restore_snapshots_model.rs
+#: gui/src/restore/restore_snapshots_model.rs
 msgid "Backup without description on ‘%1’"
 msgstr "Backup ohne Beschreibung auf «%1»"
 
-#: gui/src/models/restore_snapshots_model.rs
+#: gui/src/restore/restore_snapshots_model.rs
 msgid "Backup on ‘%1’"
 msgstr "Backup auf «%1»"
 
-#: gui/src/models/restore_snapshots_model.rs
+#: gui/src/restore/restore_snapshots_model.rs
 msgid "Backup not configured here"
 msgstr "Backup hier nicht angelegt"
 
-#: gui/src/models/restore_snapshots_model.rs
+#: gui/src/restore/restore_snapshots_model.rs
 msgid "‘%1’: %2"
 msgstr "«%1»: %2"
 
-#: gui/src/qml/RestorePage.qml
+#: gui/src/restore/RestorePage.qml
 msgid "Other snapshots"
 msgstr "Weitere Snapshots"
 
-#: gui/src/qml/RestoreSnapshotsPage.qml
+#: gui/src/restore/RestoreSnapshotsPage.qml
 msgid "No unassigned snapshots"
 msgstr "Keine nicht zugeordneten Snapshots"
 
-#: gui/src/qml/RestoreSnapshotsPage.qml
+#: gui/src/restore/RestoreSnapshotsPage.qml
 msgid "No orphaned backups"
 msgstr "Keine verwaisten Backups"
 
-#: gui/src/models/restore_snapshots_model.rs
+#: gui/src/restore/restore_snapshots_model.rs
 msgid "ID %1"
 msgstr "ID %1"
 
@@ -4952,205 +4924,205 @@ msgstr "Einen Snapshot durchsuchen und markieren, was wiederhergestellt wird"
 msgid "The folder on the server is not writable. SFTP servers such as Synology show only shared folders (/<share>/… instead of /volume1/…)."
 msgstr "Der Ordner auf dem Server ist nicht beschreibbar. SFTP-Server wie Synology zeigen nur Freigaben (/<Freigabe>/… statt /volume1/…)."
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "now"
 msgstr "jetzt"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 week ago"
 msgid_plural "%1 weeks ago"
 msgstr[0] "vor %1 Woche"
 msgstr[1] "vor %1 Wochen"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 month ago"
 msgid_plural "%1 months ago"
 msgstr[0] "vor %1 Monat"
 msgstr[1] "vor %1 Monaten"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 year ago"
 msgid_plural "%1 years ago"
 msgstr[0] "vor %1 Jahr"
 msgstr[1] "vor %1 Jahren"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 latest"
 msgid_plural "%1 latest"
 msgstr[0] "%1 jüngster"
 msgstr[1] "%1 jüngste"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 within %2"
 msgid_plural "%1 within %2"
 msgstr[0] "%1 innerhalb von %2"
 msgstr[1] "%1 innerhalb von %2"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 hourly"
 msgid_plural "%1 hourly"
 msgstr[0] "%1 stündlicher"
 msgstr[1] "%1 stündliche"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 hourly within %2"
 msgid_plural "%1 hourly within %2"
 msgstr[0] "%1 stündlicher innerhalb von %2"
 msgstr[1] "%1 stündliche innerhalb von %2"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 daily"
 msgid_plural "%1 daily"
 msgstr[0] "%1 täglicher"
 msgstr[1] "%1 tägliche"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 daily within %2"
 msgid_plural "%1 daily within %2"
 msgstr[0] "%1 täglicher innerhalb von %2"
 msgstr[1] "%1 tägliche innerhalb von %2"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 weekly"
 msgid_plural "%1 weekly"
 msgstr[0] "%1 wöchentlicher"
 msgstr[1] "%1 wöchentliche"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 weekly within %2"
 msgid_plural "%1 weekly within %2"
 msgstr[0] "%1 wöchentlicher innerhalb von %2"
 msgstr[1] "%1 wöchentliche innerhalb von %2"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 monthly"
 msgid_plural "%1 monthly"
 msgstr[0] "%1 monatlicher"
 msgstr[1] "%1 monatliche"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 monthly within %2"
 msgid_plural "%1 monthly within %2"
 msgstr[0] "%1 monatlicher innerhalb von %2"
 msgstr[1] "%1 monatliche innerhalb von %2"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 yearly"
 msgid_plural "%1 yearly"
 msgstr[0] "%1 jährlicher"
 msgstr[1] "%1 jährliche"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 yearly within %2"
 msgid_plural "%1 yearly within %2"
 msgstr[0] "%1 jährlicher innerhalb von %2"
 msgstr[1] "%1 jährliche innerhalb von %2"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 for other reasons"
 msgid_plural "%1 for other reasons"
 msgstr[0] "%1 aus anderen Gründen"
 msgstr[1] "%1 aus anderen Gründen"
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "With one backup a day, %1 snapshot is kept: %2."
 msgid_plural "With one backup a day, %1 snapshots are kept: %2."
 msgstr[0] "Mit einem Backup pro Tag bleibt %1 Snapshot: %2."
 msgstr[1] "Mit einem Backup pro Tag bleiben %1 Snapshots: %2."
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 snapshot is kept: %2."
 msgid_plural "%1 snapshots are kept: %2."
 msgstr[0] "%1 Snapshot bleibt: %2."
 msgstr[1] "%1 Snapshots bleiben: %2."
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "%1 snapshot would be removed."
 msgid_plural "%1 snapshots would be removed."
 msgstr[0] "%1 Snapshot würde entfernt."
 msgstr[1] "%1 Snapshots würden entfernt."
 
-#: gui/src/retention_timeline_view.rs
+#: gui/src/backup/retention_timeline_view.rs
 msgid "would be removed"
 msgstr "würde entfernt"
 
-#: gui/src/qml/RetentionTimeline.qml
+#: gui/src/backup/RetentionTimeline.qml
 msgid "Retention timeline"
 msgstr "Aufbewahrung als Zeitachse"
 
-#: gui/src/qml/RetentionTimeline.qml
+#: gui/src/backup/RetentionTimeline.qml
 msgid "All snapshots"
 msgstr "Alle Snapshots"
 
-#: gui/src/qml/RetentionTimeline.qml
+#: gui/src/backup/RetentionTimeline.qml
 msgid "Show as List…"
 msgstr "Als Liste anzeigen…"
 
-#: gui/src/qml/RetentionTimeline.qml
+#: gui/src/backup/RetentionTimeline.qml
 msgid "Snapshots on the Timeline"
 msgstr "Snapshots auf der Zeitachse"
 
-#: gui/src/qml/BackupRetentionPage.qml
+#: gui/src/backup/BackupRetentionPage.qml
 msgid "Timeline"
 msgstr "Zeitachse"
 
-#: gui/src/announcements.rs
+#: gui/src/overview/announcements.rs
 msgid "%1: Backup started"
 msgstr "%1: Backup gestartet"
 
-#: gui/src/announcements.rs
+#: gui/src/overview/announcements.rs
 msgid "%1: Backup finished: %2"
 msgstr "%1: Backup beendet: %2"
 
-#: gui/src/announcements.rs
+#: gui/src/overview/announcements.rs
 msgid "%1: Backup failed: %2"
 msgstr "%1: Backup fehlgeschlagen: %2"
 
-#: gui/src/announcements.rs
+#: gui/src/overview/announcements.rs
 msgid "%1: Backup could not be started: %2"
 msgstr "%1: Backup konnte nicht gestartet werden: %2"
 
-#: gui/src/announcements.rs
+#: gui/src/overview/announcements.rs
 msgid "%1: Maintenance started"
 msgstr "%1: Wartung gestartet"
 
-#: gui/src/announcements.rs
+#: gui/src/overview/announcements.rs
 msgid "%1: Maintenance finished: %2"
 msgstr "%1: Wartung beendet: %2"
 
-#: gui/src/qml/MainHeaderArea.qml:335
+#: gui/src/window/MainHeaderArea.qml:335
 msgid "Back to %1"
 msgstr "Zurück zu %1"
 
-#: gui/src/qml/BackupFullConfigPage.qml:85
+#: gui/src/backup/BackupFullConfigPage.qml:85
 msgid "Change %1: %2"
 msgstr "%1 ändern: %2"
 
-#: gui/src/qml/BackupScheduleEditPage.qml:380
+#: gui/src/backup/BackupScheduleEditPage.qml:380
 msgid "Start date: %1"
 msgstr "Startdatum: %1"
 
-#: gui/src/qml/MainHeaderArea.qml:198 gui/src/qml/Main.qml:1054
+#: gui/src/window/MainHeaderArea.qml:198 gui/src/window/Main.qml:1054
 msgid "needs attention"
 msgstr "braucht Aufmerksamkeit"
 
-#: gui/src/qml/HistoryPage.qml:106
+#: gui/src/run/HistoryPage.qml:106
 msgid "Filter runs"
 msgstr "Läufe filtern"
 
-#: gui/src/qml/RestoreBrowsePage.qml:369
+#: gui/src/restore/RestoreBrowsePage.qml:369
 msgid "Filter files"
 msgstr "Dateien filtern"
 
-#: gui/src/qml/RestoreComparePage.qml:96
+#: gui/src/restore/RestoreComparePage.qml:96
 msgid "Filter changes"
 msgstr "Änderungen filtern"
 
-#: gui/src/qml/RestoreSearchPage.qml:93
+#: gui/src/restore/RestoreSearchPage.qml:93
 msgid "Filter results"
 msgstr "Treffer filtern"
 
-#: gui/src/qml/RestoreDialog.qml:440
+#: gui/src/restore/RestoreDialog.qml:440
 msgid "Filter preview"
 msgstr "Vorschau filtern"
 
@@ -5166,7 +5138,7 @@ msgid_plural "Not backed up for %1 days"
 msgstr[0] "Seit %1 Tag nicht gesichert"
 msgstr[1] "Seit %1 Tagen nicht gesichert"
 
-#: gui/src/overall_text.rs:47
+#: gui/src/overview/overall_text.rs:47
 msgid "All data backed up · last %1"
 msgstr "Alle Daten gesichert · zuletzt %1"
 
@@ -5182,15 +5154,15 @@ msgstr "gestern %1"
 msgid "tomorrow %1"
 msgstr "morgen %1"
 
-#: gui/src/qml/SettingsDialog.qml:344
+#: gui/src/settings/SettingsDialog.qml:344
 msgid "Manual only: hint after days:"
 msgstr "Nur manuell: Hinweis nach Tagen:"
 
-#: gui/src/qml/SettingsDialog.qml:348
+#: gui/src/settings/SettingsDialog.qml:348
 msgid "Manual only: hint after days"
 msgstr "Nur manuell: Hinweis nach Tagen"
 
-#: gui/src/qml/SettingsDialog.qml:353
+#: gui/src/settings/SettingsDialog.qml:353
 msgid ""
 "A backup that only runs manually gets a hint on its card after this many days "
 "without a backup. It never counts as overdue."
@@ -5324,43 +5296,43 @@ msgstr "Den Fingerprint zeigt der Betreiber des Servers bzw. die Oberfläche des
 msgid "Only this file system"
 msgstr "Nur dieses Dateisystem"
 
-#: gui/src/qml/BackupExcludesEditPage.qml
+#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Other drives and mounts below the source are not backed up."
 msgstr "Andere Laufwerke und Einhängepunkte unterhalb der Quelle werden nicht gesichert."
 
-#: gui/src/qml/BackupExcludesEditPage.qml
+#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "marker files"
 msgstr "Marker-Dateien"
 
-#: gui/src/qml/BackupExcludesEditPage.qml
+#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "cache folders (CACHEDIR.TAG)"
 msgstr "Cache-Ordner (CACHEDIR.TAG)"
 
-#: gui/src/qml/BackupExcludesEditPage.qml
+#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "the size limit"
 msgstr "die Grössenregel"
 
-#: gui/src/qml/BackupExcludesEditPage.qml
+#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "other file systems"
 msgstr "andere Dateisysteme"
 
-#: gui/src/qml/BackupExcludesEditPage.qml
+#: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Not checked by this test: %1."
 msgstr "Dieser Test prüft nicht: %1."
 
-#: gui/src/qml/BackupPreviewPage.qml
+#: gui/src/backup/BackupPreviewPage.qml
 msgid "Mount Points Below the Source"
 msgstr "Einhängepunkte unterhalb der Quelle"
 
-#: gui/src/qml/BackupPreviewPage.qml
+#: gui/src/backup/BackupPreviewPage.qml
 msgid "Will be backed up"
 msgstr "Wird gesichert"
 
-#: gui/src/qml/BackupPreviewPage.qml
+#: gui/src/backup/BackupPreviewPage.qml
 msgid "Not backed up (only this file system)"
 msgstr "Wird nicht gesichert (nur dieses Dateisystem)"
 
-#: gui/src/summary_texts.rs
+#: gui/src/backup/summary_texts.rs
 msgid "this file system only"
 msgstr "nur dieses Dateisystem"
 
@@ -5453,10 +5425,10 @@ msgstr "Shell-Umgebung in die Zwischenablage kopiert"
 msgid "Usage:"
 msgstr "Aufruf:"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Show Value"
 msgstr "Wert anzeigen"
 
-#: gui/src/qml/DestinationDetailsForm.qml
+#: gui/src/destination/DestinationDetailsForm.qml
 msgid "Hide Value"
 msgstr "Wert verbergen"

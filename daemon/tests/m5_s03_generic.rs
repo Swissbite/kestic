@@ -21,7 +21,7 @@ use common::m3::{
 use common::{
     CapturedKesticSignal, KesticSignalCollector, isolated_secret_store, run_isolated_test,
 };
-use kestic_core::generic::{EnvVar, secret_kind};
+use kestic_core::destination::generic::{EnvVar, secret_kind};
 use kestic_core::model::{Backup, BackupId, Destination, DestinationKind, RunStatus, Source};
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::secrets::{SecretStore, SecretValue};

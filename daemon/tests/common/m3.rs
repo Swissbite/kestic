@@ -7,21 +7,22 @@
 use super::fakes::{FakeNetworkManagerHandle, FakeUPowerHandle};
 use super::{CapturedNotification, NotificationCapture, find_kestic_binary, wait_for_file};
 use kestic_core::clock::{Clock, FakeClock, SystemClock};
+use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{DestinationSetupMode, setup_destination};
-use kestic_core::history::{BackupRuntimeState, RunHistory};
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, DestinationKind, ResticProvider, RunStatus,
     Schedule, Source,
 };
 use kestic_core::mount::MountInspector;
 use kestic_core::provider::check_binary_version;
-use kestic_core::query_list::QueryLimits;
 use kestic_core::restic::ResticRuntime;
-use kestic_core::scheduler::TimezoneSpec;
+use kestic_core::run::history::{BackupRuntimeState, RunHistory};
+use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
-use kestic_daemon::dbus_api::BackendSecrets;
+use kestic_core::snapshot::query_list::QueryLimits;
 use kestic_daemon::dbus_api::{
-    BackupSummaryDto, DaemonStateDto, DestinationSummaryDto, KESTIC_OBJECT_PATH, KesticClient,
+    BackendSecrets, BackupSummaryDto, DaemonStateDto, DestinationSummaryDto, KESTIC_OBJECT_PATH,
+    KesticClient,
 };
 use kestic_daemon::monitors::MonitorBusConfig;
 use kestic_daemon::secrets::SecretServiceStore;
@@ -115,6 +116,8 @@ pub struct M3DaemonOpts<'a> {
     pub stop_signal: Option<Arc<AtomicBool>>,
     /// The program the daemon starts as GUI; `None` uses `kestic` and starts no GUI at all.
     pub gui_binary: Option<PathBuf>,
+    /// The `-F` file of every ssh call of the daemon; `None` keeps the default of ssh.
+    pub ssh_config: Option<PathBuf>,
 }
 
 impl<'a> M3DaemonOpts<'a> {
@@ -143,6 +146,7 @@ impl<'a> M3DaemonOpts<'a> {
             query_limits: QueryLimits::default(),
             stop_signal: None,
             gui_binary: None,
+            ssh_config: None,
         }
     }
 
@@ -232,6 +236,7 @@ pub fn spawn_m3_daemon(root: &Path, opts: M3DaemonOpts<'_>) -> M3Daemon {
         program_search_path: opts.program_search_path,
         query_limits: opts.query_limits,
         stop_signal: opts.stop_signal,
+        ssh_config: opts.ssh_config,
         ..Default::default()
     };
 
@@ -689,12 +694,13 @@ pub fn seed_local_destination(
         clock: &clock,
         cache_dir: Some(&cache),
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     setup_destination(
         &dest,
         DestinationSetupMode::ConnectExisting,
         &SecretValue::from_str_secret(&repo.password),
-        &kestic_core::backend_credentials::BackendCredentials::none(),
+        &BackendCredentials::none(),
         &runtime,
     )
     .expect("connect repo");

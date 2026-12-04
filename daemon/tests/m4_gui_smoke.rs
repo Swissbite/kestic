@@ -19,8 +19,8 @@ use common::{
     click_dbusmenu_item, fetch_dbusmenu_items, find_kestic_binary, run_isolated_test,
     wait_for_sni_service,
 };
-use kestic_core::query_list::QueryLimits;
-use kestic_core::scheduler::TimezoneSpec;
+use kestic_core::schedule::scheduler::TimezoneSpec;
+use kestic_core::snapshot::query_list::QueryLimits;
 use kestic_daemon::dbus_api::{KESTIC_BUS_NAME, KESTIC_INTERFACE_V1};
 use kestic_test_support::wait::try_poll_every;
 use std::path::Path;

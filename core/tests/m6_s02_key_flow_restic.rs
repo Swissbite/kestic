@@ -10,14 +10,14 @@
 mod common;
 
 use common::ResticRig;
-use kestic_core::key_files::{FlowKind, KeyRuntimeDir};
-use kestic_core::key_flow::{
+use kestic_core::keys::files::{FlowKind, KeyRuntimeDir};
+use kestic_core::keys::flow::{
     ExpectedRole, KeyFlow, KeyFlowDeps, KeyFlowError, KeyFlowLimits, RemovalGrant, Staying,
     StayingAccess,
 };
-use kestic_core::key_list::{KeyList, created_plausible};
+use kestic_core::keys::list::{KeyList, created_plausible};
+use kestic_core::keys::secret_text::SecretText;
 use kestic_core::model::Destination;
-use kestic_core::secret_text::SecretText;
 use kestic_test_support::password::strong_password;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -67,6 +67,7 @@ impl Repo {
             cache_dir: Some(&self.rig.cache_dir),
             runtime_dir: KeyRuntimeDir::open(Some(self.runtime.as_os_str())).expect("runtime"),
             limits: KeyFlowLimits::default(),
+            ssh_config: None,
         };
         KeyFlow::new(deps, &self.destination).expect("flow")
     }

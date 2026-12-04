@@ -14,7 +14,7 @@ use common::m4::{RawSnapshot, backup_dir, big_page, restic_ls_nodes, small_tree}
 use common::m4_restore::{RestoreFixture, for_each_tagged_variant, set_mtime, tree_contents};
 use common::run_isolated_test;
 use kestic_core::model::{RunKind, RunStatus};
-use kestic_core::snapshot_find::FindScope;
+use kestic_core::snapshot::find::FindScope;
 use kestic_daemon::dbus_api::{
     DestinationSnapshotsDto, RestoreOutcome, RestoreOverwrite, RestorePreviewResultDto,
     RestoreRequest, RestoreTarget, RunDetailDto, SnapshotQueryRequest, SnapshotQueryResultDto,

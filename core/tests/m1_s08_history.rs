@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use kestic_core::clock::{Clock, FakeClock};
-use kestic_core::history::RunHistory;
 use kestic_core::model::{
     Backup, CommandRecord, Destination, DestinationKind, Run, RunStats, RunStatus, Source,
 };
+use kestic_core::run::history::RunHistory;
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use std::fs;
 use std::time::Duration;

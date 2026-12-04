@@ -3,32 +3,31 @@
 
 //! Kestic GUI and CLI entrypoint.
 
-mod announcements;
+#[macro_use]
+mod shared;
+
 mod backend;
+mod backup;
 mod build_info;
 mod command_line;
 mod daemon_client;
 mod daemon_events;
-mod destination_input;
-mod dto_builders;
+mod destination;
 mod i18n;
 mod models;
-mod overall_text;
+mod overview;
 mod qt_bridge;
-mod restic_install_view;
-mod restic_section_view;
-mod retention_texts;
-mod retention_timeline_view;
-mod run_log_texts;
-mod run_texts;
+mod restore;
+mod run;
+mod settings;
 #[cfg(feature = "test-harness")]
 mod smoke;
 mod state_cache;
 mod status_texts;
-mod summary_texts;
 mod time_texts;
 mod ui_texts;
 
+use crate::qt_bridge::ffi;
 use cxx_kde_frameworks::ki18n::{self, KLocalizedString};
 use cxx_qt::casting::Upcast;
 use cxx_qt_lib::{QByteArray, QGuiApplication, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
@@ -229,16 +228,16 @@ fn install_daemon_ki18n() {
         },
         translate_subs_fn: move |msgid: &str, args: &[&str]| {
             let _g = qt_lock_subs.lock_unpoisoned();
-            crate::qt_bridge::ffi::i18n_subs(msgid, args)
+            ffi::i18n_subs(msgid, args)
         },
         translate_plural_fn: move |singular: &str, plural: &str, n: u64, args: &[&str]| {
             let _g = qt_lock_plural.lock_unpoisoned();
             let n = i64::try_from(n).unwrap_or(i64::MAX);
-            crate::qt_bridge::ffi::i18np_subs(singular, plural, n, args)
+            ffi::i18np_subs(singular, plural, n, args)
         },
         format_count_fn: move |n: i64| {
             let _g = qt_lock_count.lock_unpoisoned();
-            crate::qt_bridge::ffi::format_count(n)
+            ffi::format_count(n)
         },
         format_date_fn: move |date, length| {
             let _g = qt_lock_date.lock_unpoisoned();
@@ -290,6 +289,13 @@ fn run_daemon_subcommand(args: &[String]) -> ExitCode {
         .and_then(parse_simulated_status);
     #[cfg(not(feature = "test-harness"))]
     let simulated_status = None;
+    // Tests point every ssh call at their own configuration instead of the user's `~/.ssh`.
+    #[cfg(feature = "test-harness")]
+    let ssh_config = env::var_os("KESTIC_TEST_SSH_CONFIG")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    #[cfg(not(feature = "test-harness"))]
+    let ssh_config = None;
 
     let config = kestic_daemon::service::DaemonRunConfig {
         bus_name,
@@ -310,6 +316,7 @@ fn run_daemon_subcommand(args: &[String]) -> ExitCode {
         enable_binary_watch: !args.iter().any(|a| a == "--no-binary-watch"),
         simulated_status,
         stop_signal,
+        ssh_config,
         ..Default::default()
     };
 
@@ -399,13 +406,6 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    // Tests point every ssh call at their own configuration instead of the user's `~/.ssh`.
-    #[cfg(feature = "test-harness")]
-    kestic_core::sftp::set_test_ssh_config(
-        env::var_os("KESTIC_TEST_SSH_CONFIG")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from),
-    );
     match kestic_core::cli::parse_invocation(
         &raw_args,
         &command_line::WINDOW,
@@ -454,7 +454,7 @@ fn main() -> ExitCode {
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine_pin) = engine.as_mut() {
         ki18n::setup_localized_context(engine_pin.as_mut().upcast_pin());
-        qt_bridge::ffi::install_keyboard_handlers(engine_pin.as_mut());
+        ffi::install_keyboard_handlers(engine_pin.as_mut());
         #[cfg(feature = "test-harness")]
         if let Some(opts) = smoke_opts.as_ref() {
             smoke::ffi::install_m1_smoke_check(
@@ -466,7 +466,7 @@ fn main() -> ExitCode {
             );
         }
         engine_pin.load(&QUrl::from(
-            "qrc:/qt/qml/net/daester/kestic/src/qml/Main.qml",
+            "qrc:/qt/qml/net/daester/kestic/src/window/Main.qml",
         ));
     }
 

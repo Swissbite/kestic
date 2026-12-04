@@ -8,7 +8,7 @@
 //! replaced the binary and only the background service restarted into it.
 
 /// Public source repository; commit links point into it.
-pub const REPOSITORY_URL: &str = "https://github.com/Swissbite/kestic";
+const REPOSITORY_URL: &str = "https://github.com/Swissbite/kestic";
 
 /// Project homepage.
 pub const HOMEPAGE_URL: &str = "https://swissbite.github.io/kestic/";

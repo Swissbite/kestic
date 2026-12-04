@@ -17,8 +17,8 @@ use common::m3::{
     dest_summary, restic_variants, spawn_m3_daemon, wait_for_state,
 };
 use common::{CapturedKesticSignal, KesticSignalCollector, run_isolated_test};
+use kestic_core::destination::sftp::KnownHostsPaths;
 use kestic_core::model::{Backup, BackupId, Destination, DestinationKind, Source};
-use kestic_core::sftp::{KnownHostsPaths, set_test_ssh_config};
 use kestic_daemon::dbus_api::{BackendSecrets, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH};
 use kestic_i18n::codes::{BlockedReason, ConnectionTestCode, ErrorKind};
 use kestic_i18n::messages::{UiText, connection_test_text};
@@ -41,6 +41,8 @@ struct SftpRig {
     ssh_log: PathBuf,
     dir: PathBuf,
     bus: String,
+    /// The `-F` file of the daemon; a test swaps its content to change the ssh configuration.
+    ssh_config: PathBuf,
 }
 
 fn real_ssh() -> PathBuf {
@@ -82,10 +84,17 @@ fn start_sftp_rig(root: &Path, variant: &ResticVariant, base: &str) -> SftpRig {
     let bus = variant.bus_name(base);
     let dir = root.join(&sub);
     let server = SftpServerGuard::start(&dir.join("sshd"));
-    set_test_ssh_config(Some(server.ssh_config.clone()));
+    let ssh_config = dir.join("ssh_config_daemon");
+    fs::copy(&server.ssh_config, &ssh_config).expect("copy ssh_config");
     let (spy, ssh_log) = install_ssh_spy(&dir.join("spy"), &variant.bin);
     let wrapper = ResticWrapper::create(&dir.join("wrapper"), &spy);
-    let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &wrapper.path));
+    let daemon = spawn_m3_daemon(
+        root,
+        M3DaemonOpts {
+            ssh_config: Some(ssh_config.clone()),
+            ..M3DaemonOpts::on_request(&sub, &bus, &wrapper.path)
+        },
+    );
     SftpRig {
         daemon,
         wrapper,
@@ -93,6 +102,7 @@ fn start_sftp_rig(root: &Path, variant: &ResticVariant, base: &str) -> SftpRig {
         ssh_log,
         dir,
         bus,
+        ssh_config,
     }
 }
 
@@ -109,6 +119,11 @@ fn no_secrets() -> BackendSecrets {
 }
 
 impl SftpRig {
+    /// Points the daemon's next ssh calls at the configuration in `source`.
+    fn use_ssh_config(&self, source: &Path) {
+        fs::copy(source, &self.ssh_config).expect("swap ssh_config");
+    }
+
     fn destination(&self, name: &str, repo: &str) -> Destination {
         Destination::new(
             name,
@@ -360,7 +375,7 @@ fn ac_m5_01_3_rejected_ssh_key_is_explained_and_nothing_is_added() {
                 let dest = rig.destination("NAS", "repo");
                 let client = &rig.daemon.client;
                 rig.trust_server(&dest);
-                set_test_ssh_config(Some(rig.server.ssh_config_unknown_key.clone()));
+                rig.use_ssh_config(&rig.server.ssh_config_unknown_key);
 
                 let tested = client
                     .test_destination_connection(&dest, "init", "", &no_secrets())
@@ -400,7 +415,6 @@ fn ac_m5_01_3_rejected_ssh_key_is_explained_and_nothing_is_added() {
                     !rig.repo_dir("repo").join("config").exists(),
                     "(b) a repository was created"
                 );
-                set_test_ssh_config(Some(rig.server.ssh_config.clone()));
                 rig.daemon.stop();
             }
         },
@@ -938,7 +952,7 @@ fn m5_01_hosts_resolve_through_the_ssh_configuration() {
                 ),
             )
             .expect("write ssh_config");
-            set_test_ssh_config(Some(config));
+            rig.use_ssh_config(&config);
             let client = &rig.daemon.client;
             let with_host = |name: &str, host: &str| {
                 let mut dest = rig.destination(name, "repo");
@@ -1032,7 +1046,6 @@ fn m5_01_hosts_resolve_through_the_ssh_configuration() {
                 1,
                 "no destination behind the jump host"
             );
-            set_test_ssh_config(Some(rig.server.ssh_config.clone()));
             rig.daemon.stop();
         },
     );
@@ -1059,7 +1072,7 @@ fn m5_01_rejected_key_in_a_run_is_a_login_error() {
             let backup_id =
                 BackupId::parse(rig.daemon.client.add_backup(&backup).expect("AddBackup"))
                     .expect("backup id");
-            set_test_ssh_config(Some(rig.server.ssh_config_unknown_key.clone()));
+            rig.use_ssh_config(&rig.server.ssh_config_unknown_key);
             let client = &rig.daemon.client;
 
             let run_id = client
@@ -1077,7 +1090,6 @@ fn m5_01_rejected_key_in_a_run_is_a_login_error() {
                 "rejected key in a run: {:?}",
                 summary.error_detail
             );
-            set_test_ssh_config(Some(rig.server.ssh_config.clone()));
             rig.daemon.stop();
         },
     );
@@ -1100,8 +1112,10 @@ fn m5_01_scheduled_maintenance_with_a_changed_key_is_a_permanent_error() {
             for variant in restic_variants() {
                 let sub = variant.sub("M5SftpK");
                 let server = SftpServerGuard::start(&root.join(&sub).join("sshd"));
-                set_test_ssh_config(Some(server.ssh_config.clone()));
-                let rig = common::m3::M3Rig::start(root, &variant, "M5SftpK", FRIDAY, |_| {});
+                let ssh_config = server.ssh_config.clone();
+                let rig = common::m3::M3Rig::start(root, &variant, "M5SftpK", FRIDAY, |opts| {
+                    opts.ssh_config = Some(ssh_config);
+                });
                 let client = &rig.daemon.client;
                 let p = paths();
                 let dest = Destination::new(

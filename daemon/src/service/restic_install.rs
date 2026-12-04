@@ -15,13 +15,13 @@ use kestic_core::model::ResticProvider;
 use kestic_core::model::RunId;
 use kestic_core::provider::{ResticLocations, resolve_with, same_binary};
 // An installation has the states of a list query.
-use kestic_core::query_list::QueryState as InstallState;
-use kestic_core::restic_gate::ResticBinaryGate;
-use kestic_core::restic_install::{
+use kestic_core::restic::gate::ResticBinaryGate;
+use kestic_core::restic::install::{
     InstallObserver, InstallOutcome, InstallRequest, RemoveError, app_managed_binary,
     install_latest_observed, remove_app_managed, remove_leftovers,
 };
-use kestic_core::restic_release::{Arch, InstallError};
+use kestic_core::restic::release::{Arch, InstallError};
+use kestic_core::snapshot::query_list::QueryState as InstallState;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{ResticInstallCode, ResticInstallOutcome, ResticInstallPhase};
 use std::collections::HashMap;

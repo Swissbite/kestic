@@ -9,9 +9,9 @@
 mod common;
 
 use common::key_flow_fake::{FakeRig, STORED, id, secret};
-use kestic_core::generic::{EnvVar, GenericInputError, validate_variable_name};
-use kestic_core::key_files::FlowKind;
-use kestic_core::key_flow::{
+use kestic_core::destination::generic::{EnvVar, GenericInputError, validate_variable_name};
+use kestic_core::keys::files::FlowKind;
+use kestic_core::keys::flow::{
     ExpectedRole, KEY_CHANGE_LIMIT, KEY_CHECK_LIMIT, KeyFlow, KeyFlowError, KeyFlowLimits, KeyStep,
     RemovalGrant, RemovalRefusal, Staying, StayingAccess,
 };
@@ -665,7 +665,7 @@ fn ac_m6_02_10_grant_of_another_destination_is_refused() {
 #[test]
 fn ac_m6_02_10_key_added_is_unforgeable() {
     let root = kestic_test_support::workspace::workspace_root();
-    let engine = fs::read_to_string(root.join("core/src/key_flow.rs")).expect("engine");
+    let engine = fs::read_to_string(root.join("core/src/keys/flow.rs")).expect("engine");
     for token in ["KeyAdded", "KeyProven", "NewSecretSecured", "RemovalGrant"] {
         let start = engine
             .find(&format!("pub struct {token} {{"))
@@ -695,7 +695,7 @@ fn ac_m6_02_10_key_added_is_unforgeable() {
     }
     assert_eq!(
         builders,
-        vec![std::path::PathBuf::from("core/src/key_flow.rs")],
+        vec![std::path::PathBuf::from("core/src/keys/flow.rs")],
         "only the engine builds key add/remove"
     );
 }

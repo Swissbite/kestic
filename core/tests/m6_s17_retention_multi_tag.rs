@@ -397,6 +397,7 @@ fn ac_m6_17_3_preview_and_run_share_the_remove_list() {
                 clock: &sc.rig.clock,
                 extra_env: &[("RESTIC_CACHE_DIR", &sc.rig.cache_dir.to_string_lossy())],
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .expect("list b1 snapshots");

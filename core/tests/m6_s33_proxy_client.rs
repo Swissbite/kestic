@@ -156,7 +156,10 @@ fn ac_m6_33_1_gui_reaches_the_daemon_only_off_the_qt_thread() {
             .unwrap_or(file)
             .display()
             .to_string();
-        if DAEMON_MODULES.contains(&rel.as_str()) || rel.ends_with("_tests.rs") {
+        if DAEMON_MODULES.contains(&rel.as_str())
+            || rel.ends_with("_tests.rs")
+            || rel.ends_with("/tests.rs")
+        {
             continue;
         }
         let source: String = fs::read_to_string(file)

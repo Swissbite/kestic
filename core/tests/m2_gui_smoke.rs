@@ -21,11 +21,11 @@ use kestic_test_support::gui::SmokeFixture;
 use kestic_core::backup::exclude_file_path;
 use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, save_config};
-use kestic_core::history::RunHistory;
 use kestic_core::model::{
     Backup, Destination, ExcludeRules, KeepCount, ResticProvider, RetentionPolicy, Run, RunStatus,
     Source,
 };
+use kestic_core::run::history::RunHistory;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;

@@ -20,7 +20,7 @@ Fensteraufbau von oben nach unten: Titelleiste («Kestic») · Zustandsleiste (o
 
 **Hamburger-Menü** (statisch, ≤ 15 Einträge, nicht passende deaktiviert, Einträge ohne umgesetztes Ziel fehlen, kein «Beenden» – den Daemon beendet nur das Tray, §9.5): Kestic einrichten… (Ctrl+Shift+,) · Über Kestic
 
-Das Kürzel hängt an der Aktion des Menüs und wirkt auch bei geschlossenem Menü. Weitere Einträge kommen mit ihren Stories: «Konfiguration als Script exportieren…» (FR-24) mit M6-S07, «Handbuch» (F1) mit M6-S13; bis dahin erscheinen sie nicht. «Tastenkürzel einrichten…» steht in [nach-mvp.md](../milestones/nach-mvp.md). «Zeitpläne pausieren» steht nicht im Menü, sondern in den Aktionen der Übersicht neben «Alle jetzt sichern» und im Tray (Leitlinie 7).
+Das Kürzel hängt an der Aktion des Menüs und wirkt auch bei geschlossenem Menü. Weitere Einträge kommen mit ihren Stories: «Konfiguration als Script exportieren…» (FR-24, M6-S07) und «Handbuch» (F1, M6-S13) sind nach MVP verschoben, ebenso «Tastenkürzel einrichten…» ([nach-mvp.md](../milestones/nach-mvp.md)); bis dahin erscheinen sie nicht. «Zeitpläne pausieren» steht nicht im Menü, sondern in den Aktionen der Übersicht neben «Alle jetzt sichern» und im Tray (Leitlinie 7).
 
 Keine Doppelbeschriftung (Leitlinie 7): «Alle jetzt sichern» steht nur in der Übersicht, «Neues Backup…» (Ctrl+N) nur im Listenkopf «Backups», «Ziel hinzufügen…» nur im Listenkopf «Ziele»; Ctrl+N wirkt überall.
 

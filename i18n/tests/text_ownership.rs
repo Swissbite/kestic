@@ -24,14 +24,17 @@ fn relative(file: &Path) -> String {
         .to_string()
 }
 
-/// Production files below `dirs` (unit-test files `*_tests.rs` left out).
+/// Production files below `dirs` (unit-test files `tests.rs` and `*_tests.rs` left out).
 fn production_files(dirs: &[(&str, &str)]) -> Vec<PathBuf> {
     let root = workspace_root();
     let mut files = Vec::new();
     for (dir, ext) in dirs {
         files.extend(files_with_ext(&root.join(dir), ext));
     }
-    files.retain(|f| !f.to_string_lossy().ends_with("_tests.rs"));
+    files.retain(|f| {
+        let path = f.to_string_lossy();
+        !path.ends_with("_tests.rs") && !path.ends_with("/tests.rs")
+    });
     files.sort();
     files.dedup();
     files
@@ -51,7 +54,7 @@ fn literals_in(dirs: &[(&str, &str)]) -> BTreeMap<String, BTreeSet<String>> {
 const ALL_SOURCES: &[(&str, &str)] = &[
     ("daemon/src", "rs"),
     ("gui/src", "rs"),
-    ("gui/src/qml", "qml"),
+    ("gui/src", "qml"),
     ("i18n/src", "rs"),
 ];
 
@@ -70,11 +73,7 @@ fn shared_texts_are_not_repeated_as_literals() {
         "expected the shared msgids, got {}",
         shared.len()
     );
-    let literals = literals_in(&[
-        ("daemon/src", "rs"),
-        ("gui/src", "rs"),
-        ("gui/src/qml", "qml"),
-    ]);
+    let literals = literals_in(&[("daemon/src", "rs"), ("gui/src", "rs"), ("gui/src", "qml")]);
     assert!(
         literals.len() > 100,
         "expected the UI literals, got {}",
@@ -94,7 +93,7 @@ fn shared_texts_are_not_repeated_as_literals() {
 #[test]
 fn texts_used_by_daemon_and_gui_live_in_the_shared_crate() {
     let daemon = literals_in(&[("daemon/src", "rs")]);
-    let gui = literals_in(&[("gui/src", "rs"), ("gui/src/qml", "qml")]);
+    let gui = literals_in(&[("gui/src", "rs"), ("gui/src", "qml")]);
     assert!(!daemon.is_empty(), "expected daemon literals");
     assert!(!gui.is_empty(), "expected GUI literals");
     let both: Vec<_> = daemon
@@ -169,7 +168,7 @@ fn every_text_code_exists_and_is_used() {
         .collect();
     let mut used = BTreeSet::new();
     let mut unknown = Vec::new();
-    for file in production_files(&[("gui/src/qml", "qml")]) {
+    for file in production_files(&[("gui/src", "qml")]) {
         for code in qml_text_codes(&production_source(&file)) {
             if !gui_texts.contains_key(&code) && !labels.contains(&code) {
                 unknown.push(format!("{}: {code}", relative(&file)));

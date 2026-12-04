@@ -8,12 +8,12 @@ use crate::model::{
     Backup, BackupId, DEFAULT_OVERDUE_THRESHOLD, Destination, DestinationId, DestinationKind,
     KeepCount, ModelError, NotificationSettings, ResticProvider, RetentionPolicy, RunId,
 };
+use crate::restic::install;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use std::env;
-use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::{env, fs};
 use thiserror::Error;
 
 /// Highest configuration schema version supported by this build of Kestic.
@@ -258,10 +258,10 @@ pub fn backup_toml_snippet(backup: &crate::model::Backup) -> String {
 }
 
 /// Kestic's data folder from this process's environment (`$XDG_DATA_HOME/kestic`, by default
-/// `~/.local/share/kestic`; see [`crate::restic_install::kestic_data_dir`]), where it keeps the
+/// `~/.local/share/kestic`; see [`crate::restic::install::kestic_data_dir`]), where it keeps the
 /// restic it manages and its `known_hosts`; `None` without an absolute `HOME`.
 pub fn default_data_dir() -> Option<PathBuf> {
-    crate::restic_install::kestic_data_dir(
+    install::kestic_data_dir(
         env::var_os("HOME").as_deref(),
         env::var_os("XDG_DATA_HOME").as_deref(),
     )
@@ -303,7 +303,7 @@ pub fn parse_config_str(raw: &str) -> Result<AppConfig, ConfigError> {
     let own_app_managed = legacy_app_managed_path
         .as_ref()
         .and_then(|_| default_data_dir())
-        .map(|dir| crate::restic_install::app_managed_binary(&dir));
+        .map(|dir| install::app_managed_binary(&dir));
     migrate(
         &mut config,
         legacy_app_managed_path,
@@ -450,6 +450,7 @@ pub fn save_config(path: &Path, config: &AppConfig) -> Result<(), ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::symlink;
 
     fn v3_app_managed() -> AppConfig {
         AppConfig {
@@ -468,7 +469,7 @@ mod tests {
         let real = dir.path().join("real");
         fs::create_dir_all(real.join("kestic")).expect("data dir");
         let link = dir.path().join("link");
-        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        symlink(&real, &link).expect("symlink");
         let own = real.join("kestic").join("restic");
         let migrated = |legacy: &str| {
             let mut config = v3_app_managed();

@@ -10,6 +10,7 @@ mod common;
 
 use common::m3::{FakeSetup, M3Rig, StdFakes, latest_variant};
 use common::run_isolated_test;
+use kestic_core::destination::sftp::KnownHostsPaths;
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::sftp_server::SftpServerGuard;
 use std::fs;
@@ -17,13 +18,18 @@ use std::path::Path;
 use time::macros::datetime;
 
 fn rig(root: &Path) -> M3Rig {
+    rig_with_ssh_config(root, None)
+}
+
+/// Like `rig`; `ssh_config` is the `-F` file of the daemon's ssh calls.
+fn rig_with_ssh_config(root: &Path, ssh_config: Option<&Path>) -> M3Rig {
     M3Rig::start_on(
         root,
         &latest_variant(),
         "",
         KESTIC_BUS_NAME,
         datetime!(2026-12-01 10:00:00 UTC),
-        |_| {},
+        |opts| opts.ssh_config = ssh_config.map(Path::to_path_buf),
     )
 }
 
@@ -137,10 +143,9 @@ fn ac_m6_30_6_host_key_fingerprint_by_keyboard() {
         "KESTIC_M6_30_6_INNER",
         |root| {
             let _fakes = StdFakes::start_with(FakeSetup::default());
-            let rig = rig(root);
             let server = SftpServerGuard::start(&root.join("sshd"));
-            kestic_core::sftp::set_test_ssh_config(Some(server.ssh_config.clone()));
-            let paths = kestic_core::sftp::KnownHostsPaths::from_env().expect("known_hosts paths");
+            let rig = rig_with_ssh_config(root, Some(&server.ssh_config));
+            let paths = KnownHostsPaths::from_env().expect("known_hosts paths");
             let listed = std::process::Command::new("ssh-keygen")
                 .args(["-l", "-E", "sha256", "-f"])
                 .arg(root.join("sshd").join("host_key.pub"))

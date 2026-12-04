@@ -83,6 +83,7 @@ impl ResticTestEnv {
                 clock: &self.rig.clock,
                 extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_ref())],
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .expect("list snapshots");

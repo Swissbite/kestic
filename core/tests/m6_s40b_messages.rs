@@ -6,7 +6,7 @@
 //! AC-M6-40-4 (b) over every QML file: the buttons of a message stand in its `actions`, not as
 //! a button next to it.
 
-use kestic_test_support::workspace::workspace_root;
+use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::fs;
 
 /// Buttons after a message that are not its buttons, by the end of their object name:
@@ -61,14 +61,9 @@ fn buttons_after_messages(file: &str, src: &str) -> Vec<String> {
 /// AC-M6-40-4 (b): no QML file places a button directly after a message.
 #[test]
 fn ac_m6_40_4_message_buttons_in_actions() {
-    let root = workspace_root().join("gui/src/qml");
     let mut messages = 0;
     let mut loose = Vec::new();
-    for entry in fs::read_dir(&root).expect("read gui/src/qml") {
-        let path = entry.expect("entry").path();
-        if path.extension().is_none_or(|x| x != "qml") {
-            continue;
-        }
+    for path in files_with_ext(&workspace_root().join("gui/src"), "qml") {
         let src = fs::read_to_string(&path).expect("read qml");
         let name = path
             .file_name()

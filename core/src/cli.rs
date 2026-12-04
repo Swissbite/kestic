@@ -179,7 +179,7 @@ pub fn parse_secret_get(args: &[String]) -> SecretGet<'_> {
 /// password), `rest`, `s3_access_key`, `s3_secret_key`, or `env_<VARIABLE>` for a secret
 /// variable of a destination of another kind.
 pub fn is_secret_name(name: &str) -> bool {
-    use crate::backend_credentials::{
+    use crate::destination::credentials::{
         SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
     };
     [
@@ -191,7 +191,7 @@ pub fn is_secret_name(name: &str) -> bool {
     .contains(&name)
         || name
             .strip_prefix("env_")
-            .is_some_and(|variable| crate::generic::validate_variable_name(variable).is_ok())
+            .is_some_and(|variable| crate::destination::generic::validate_variable_name(variable).is_ok())
 }
 
 /// Checks that every argument is an option of `spec`. The argument after a valued option is its
@@ -230,7 +230,7 @@ pub fn suggestion(typed: &str) -> Option<PublicCall> {
 
 /// The number of single characters to insert, delete or replace to turn `a` into `b`
 /// (Levenshtein distance), counted in characters, not bytes.
-pub fn edit_distance(a: &str, b: &str) -> usize {
+fn edit_distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut previous: Vec<usize> = (0..=b.len()).collect();
     let mut current = vec![0; b.len() + 1];
@@ -246,5 +246,4 @@ pub fn edit_distance(a: &str, b: &str) -> usize {
 }
 
 #[cfg(test)]
-#[path = "cli_tests.rs"]
 mod tests;

@@ -3,13 +3,14 @@
 
 //! Daemon runtime loop (`run_daemon`), system monitor event handling, and tray action dispatch.
 
-use super::availability::{
+use super::backup::runner::start_backup_async;
+use super::destination::availability::{
     drain_queued_backups_async, refresh_availability_unlocked,
     trigger_background_availability_probe,
 };
-use super::backup_runner::start_backup_async;
 use super::maintenance::start_all_backups_async;
-use super::scheduler::tick_scheduler_async;
+use super::restore::runner;
+use super::schedule::tick_scheduler_async;
 use super::shutdown::{stop_after_signal, stop_requested};
 use super::state::{
     AVAILABILITY_CACHE_TTL_SECS, DaemonCore, DaemonOutcome, DaemonRunConfig, Interruption,
@@ -27,19 +28,19 @@ use crate::notifications::{KesticEvent, send_configured_notification};
 use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
 use crate::tray::{KesticTrayState, TrayAction, TrayHandle};
 use kestic_core::destination::{DEFAULT_CONNECT_TIMEOUT, preflight_check_destination};
-use kestic_core::history::BackoffKind;
+use kestic_core::keys::files::KeyRuntimeDir;
 use kestic_core::model::{BackupId, DestinationKind};
 use kestic_core::mount::{check_source_status_with, current_home_dir};
-use kestic_core::scheduler::SystemEnvironment;
+use kestic_core::process::hardening;
+use kestic_core::run::history::BackoffKind;
+use kestic_core::schedule::scheduler::{self, SystemEnvironment};
 use kestic_core::sync::LockUnpoisoned;
-use std::env;
-use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, mpsc};
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{env, fs, thread};
 use zbus::Connection;
 
 /// How long the shutdown waits for replies still under way before it leaves the connection.
@@ -48,7 +49,7 @@ const PENDING_REPLY_LIMIT: Duration = Duration::from_secs(2);
 /// Runs the Kestic daemon service loop (`SingleInstanceLock` + `net.daester.Kestic1` + `TrayHandle`).
 pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     // Passphrases and new passwords pass through this process during key flows.
-    if let Err(e) = kestic_core::process_hardening::harden_process() {
+    if let Err(e) = hardening::harden_process() {
         eprintln!("kestic-daemon: could not protect the process memory: {e}");
     }
     let core = Arc::new(Mutex::new(DaemonCore::new(config)?));
@@ -301,7 +302,7 @@ fn shutdown_daemon_and_maybe_reexec(
     config: &DaemonRunConfig,
     pending_exec_path: Option<PathBuf>,
 ) -> Result<DaemonOutcome, String> {
-    if let Ok(dir) = kestic_core::key_files::KeyRuntimeDir::from_env() {
+    if let Ok(dir) = KeyRuntimeDir::from_env() {
         dir.remove_own_password_files();
     }
     {
@@ -419,7 +420,7 @@ fn handle_environment_changed(
                     if rs.backoff_kind == Some(BackoffKind::Network)
                         && (rs.backoff_until.is_some() || rs.backoff_attempt > 0)
                     {
-                        kestic_core::scheduler::clear_backup_backoff(&mut rs);
+                        scheduler::clear_backup_backoff(&mut rs);
                         let _ = guard.store_backup_runtime_state(&backup.id, &rs);
                     }
                 }
@@ -528,7 +529,7 @@ fn handle_prepare_for_sleep(
             };
             publication.publish();
             drain_queued_backups_async(&core_bg);
-            super::restore_runner::start_all_pending_restores(&core_bg);
+            runner::start_all_pending_restores(&core_bg);
             if enable_scheduler {
                 tick_scheduler_async(&core_bg);
             }

@@ -14,8 +14,9 @@ code against the spec.
 
 Judge whether the next person can understand, change and trust this code.
 
-- **Layering:** business logic in `core`, D-Bus glue in `daemon/src/service/<area>.rs`, GUI
-  only calls and displays (`gui/src/models/<model>.rs`, own QML file per page or dialog).
+- **Layering:** business logic in `core`, D-Bus glue in `daemon/src/service/<module>.rs` or
+  `daemon/src/service/<area>/<module>.rs`, GUI only calls and displays
+  (`gui/src/<area>/<model>.rs`, own QML file per page or dialog).
   Logic in QML or in the GUI backend is a finding.
 - **Duplication:** code that repeats existing helpers (search the workspace and
   `test-support/`), copy-pasted test setup that belongs in a fixture.

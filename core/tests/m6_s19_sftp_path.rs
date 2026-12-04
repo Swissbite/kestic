@@ -7,8 +7,8 @@
 //! saved with such a path still loads.
 
 use kestic_core::config::parse_config_str;
+use kestic_core::destination::sftp;
 use kestic_core::model::{Destination, DestinationId, DestinationKind, ModelError};
-use kestic_core::sftp;
 use kestic_i18n::messages::SFTP_PATH_WITH_PARENT;
 use std::path::Path;
 

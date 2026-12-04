@@ -199,7 +199,7 @@ impl MountInspector for FakeMountInspector {
 }
 
 /// Unescapes Linux procfs octal escapes (`\040`, `\011`, `\012`, `\134`).
-pub fn unescape_mountinfo_field(raw: &str) -> String {
+fn unescape_mountinfo_field(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let bytes = raw.as_bytes();
     let mut i = 0;
@@ -225,7 +225,7 @@ pub fn unescape_mountinfo_field(raw: &str) -> String {
 }
 
 /// Parses `/proc/self/mountinfo` contents into structured [`MountEntry`] rows.
-pub fn parse_mountinfo(content: &str) -> Vec<MountEntry> {
+pub(crate) fn parse_mountinfo(content: &str) -> Vec<MountEntry> {
     let mut entries = Vec::new();
     for line in content.lines() {
         let line = line.trim();
@@ -308,7 +308,7 @@ fn same_device(a: &Path, b: &Path) -> bool {
 }
 
 /// Normalizes a path lexically by resolving `.` and `..` without touching disk symlinks.
-pub fn normalize_lexical_path(path: &Path) -> PathBuf {
+pub(crate) fn normalize_lexical_path(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for comp in path.components() {
         match comp {
@@ -334,7 +334,7 @@ fn path_component_count(path: &Path) -> usize {
 
 /// Resolves the deepest matching mount entry for `path` (component-wise longest prefix).
 /// When stacked mounts exist on the same mountpoint, the later line in mountinfo wins.
-pub fn resolve_mount_for_path<'a>(
+pub(crate) fn resolve_mount_for_path<'a>(
     path: &Path,
     entries: &'a [MountEntry],
 ) -> Option<&'a MountEntry> {

@@ -3,6 +3,10 @@
 
 //! Scheduling, run conditions, notifications, retention policies, and recovery metadata.
 
+pub mod form;
+pub mod sim;
+pub mod timeline;
+
 use crate::model::{ModelError, Weekday};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
@@ -159,7 +163,7 @@ impl Default for NotificationSettings {
 }
 
 /// Default number of missed scheduled slots before a backup is marked overdue.
-pub const DEFAULT_OVERDUE_THRESHOLD: u32 = 2;
+pub(crate) const DEFAULT_OVERDUE_THRESHOLD: u32 = 2;
 
 /// Count specifier for retention rules (`--keep-daily 7` or `--keep-yearly unlimited`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

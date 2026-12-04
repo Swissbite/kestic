@@ -9,8 +9,8 @@ use common::execute_backup;
 use kestic_test_support::config::load_config;
 
 use kestic_core::config::{AppConfig, save_config};
-use kestic_core::history::RunHistory;
 use kestic_core::model::{Backup, Run, RunStatus, Source};
+use kestic_core::run::history::RunHistory;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
