@@ -574,6 +574,7 @@ fn ac_m2_05_6_forget_scoped_by_tag_and_leaves_other_backup_and_meta_untouched() 
                 clock: &rig.clock,
                 extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .expect("list snaps a");
@@ -587,6 +588,7 @@ fn ac_m2_05_6_forget_scoped_by_tag_and_leaves_other_backup_and_meta_untouched() 
                 clock: &rig.clock,
                 extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .expect("list snaps b");
@@ -830,6 +832,7 @@ fn ac_m2_05_8_keep_within_anchors_at_newest_snapshot_not_wall_clock_now() {
                 clock: &rig.clock,
                 extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .expect("list remaining");
@@ -940,6 +943,7 @@ fn ac_m2_06_2_and_06_6_retention_preview_uses_no_lock_with_reasons_while_backup_
                 clock: &rig.clock,
                 extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .expect("list before")
@@ -1018,6 +1022,7 @@ fn ac_m2_06_2_and_06_6_retention_preview_uses_no_lock_with_reasons_while_backup_
                 clock: &rig.clock,
                 extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .expect("list after")

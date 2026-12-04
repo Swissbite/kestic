@@ -75,6 +75,7 @@ fn preview_error(target: &Path) -> Option<BackupRunError> {
         clock: &clock,
         extra_env: &[],
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     let (plan, _) = plan_of_null();
     let tree = tree_with_file_null();

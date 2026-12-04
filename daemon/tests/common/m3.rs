@@ -116,6 +116,8 @@ pub struct M3DaemonOpts<'a> {
     pub stop_signal: Option<Arc<AtomicBool>>,
     /// The program the daemon starts as GUI; `None` uses `kestic` and starts no GUI at all.
     pub gui_binary: Option<PathBuf>,
+    /// The `-F` file of every ssh call of the daemon; `None` keeps the default of ssh.
+    pub ssh_config: Option<PathBuf>,
 }
 
 impl<'a> M3DaemonOpts<'a> {
@@ -144,6 +146,7 @@ impl<'a> M3DaemonOpts<'a> {
             query_limits: QueryLimits::default(),
             stop_signal: None,
             gui_binary: None,
+            ssh_config: None,
         }
     }
 
@@ -233,6 +236,7 @@ pub fn spawn_m3_daemon(root: &Path, opts: M3DaemonOpts<'_>) -> M3Daemon {
         program_search_path: opts.program_search_path,
         query_limits: opts.query_limits,
         stop_signal: opts.stop_signal,
+        ssh_config: opts.ssh_config,
         ..Default::default()
     };
 
@@ -690,6 +694,7 @@ pub fn seed_local_destination(
         clock: &clock,
         cache_dir: Some(&cache),
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     setup_destination(
         &dest,

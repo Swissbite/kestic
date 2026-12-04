@@ -127,6 +127,7 @@ fn observed_environments(
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     setup_destination(
         dest,
@@ -561,6 +562,7 @@ fn assert_refused(
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     let probe = setup_destination(
         dest,

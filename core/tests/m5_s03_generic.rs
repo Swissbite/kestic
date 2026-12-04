@@ -136,6 +136,7 @@ fn ac_m5_03_2_secret_variable_only_in_store_and_restic_environment() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     setup_destination(
         &dest,
@@ -472,6 +473,7 @@ fn m5_03_snapshot_list_and_prune_preview_check_a_generic_destination_first() {
             clock: &clock,
             extra_env: &[],
             runtime_dir: Some(private_runtime_dir()),
+            ssh_config: None,
         },
     );
     assert!(
@@ -486,6 +488,7 @@ fn m5_03_snapshot_list_and_prune_preview_check_a_generic_destination_first() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     let preview = execute_prune_dry_run(&dest, &runtime, None, &[]);
     assert!(
@@ -529,6 +532,7 @@ fn m5_03_rclone_connection_error_fails_the_pre_check() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
 
     assert!(

@@ -272,6 +272,7 @@ fn ac_m5_02_2_password_update_and_setup_refuse_without_s3_keys() {
             clock: &clock,
             cache_dir: None,
             runtime_dir: Some(private_runtime_dir()),
+            ssh_config: None,
         },
     );
     assert!(
@@ -301,6 +302,7 @@ fn ac_m5_02_2_password_update_and_setup_refuse_without_s3_keys() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     let setup = setup_destination(
         &dest,
@@ -351,6 +353,7 @@ fn ac_m5_02_2_setup_passes_s3_keys_only_as_environment_and_saves_them() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
 
     setup_destination(
@@ -545,6 +548,7 @@ fn m5_02_inherited_aws_variables_do_not_reach_restic() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     setup_destination(
         &no_region,
@@ -604,6 +608,7 @@ fn m5_02_empty_backend_password_is_absent_and_never_sent() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
 
     setup_destination(

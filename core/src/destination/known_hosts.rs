@@ -156,9 +156,15 @@ fn run_tool_within(
     })
 }
 
-/// Asks ssh how it would reach `host` (`ssh -G`, which only reads the configuration).
-fn resolve_target(host: &str, port: u16, user: &str) -> Result<SshTarget, HostKeyError> {
-    resolve_target_within(host, port, user, TOOL_TIMEOUT)
+/// Asks ssh how it would reach `host` (`ssh -G`, which only reads the configuration): the user's
+/// configuration, or `config` when set (see [`KnownHostsPaths::ssh_config`]).
+fn resolve_target(
+    host: &str,
+    port: u16,
+    user: &str,
+    config: Option<&Path>,
+) -> Result<SshTarget, HostKeyError> {
+    resolve_target_within(host, port, user, config, TOOL_TIMEOUT)
 }
 
 /// [`resolve_target`] that stops ssh after `limit` (the user's configuration may run commands).
@@ -166,10 +172,11 @@ fn resolve_target_within(
     host: &str,
     port: u16,
     user: &str,
+    config: Option<&Path>,
     limit: Duration,
 ) -> Result<SshTarget, HostKeyError> {
     let host = ssh_host(host);
-    let mut args = ssh_config_args();
+    let mut args = ssh_config_args(config);
     args.extend([
         "-G".to_string(),
         "-p".to_string(),
@@ -499,7 +506,7 @@ pub(super) fn check_host_key(
 ) -> Result<HostKeyCheck, HostKeyError> {
     // Asking ssh and the files counts against the time of the scan.
     let started = std::time::Instant::now();
-    let target = resolve_target_within(host, port, user, timeout)?;
+    let target = resolve_target_within(host, port, user, paths.ssh_config.as_deref(), timeout)?;
     let name = target.known_hosts_name();
     let mut entries = Vec::new();
     for file in paths.all() {
@@ -636,7 +643,7 @@ pub(super) fn login_failure(
     user: &str,
     paths: &KnownHostsPaths,
 ) -> Option<SshFailure> {
-    let mut args = ssh_config_args();
+    let mut args = ssh_config_args(paths.ssh_config.as_deref());
     args.extend([
         "-o".to_string(),
         format!(
@@ -667,10 +674,11 @@ pub(super) fn login_failure(
     sftp::ssh_failure(&stderr)
 }
 
-/// The name of the `known_hosts` lines of an SFTP destination, as ssh resolves its host; the
-/// plain host and port when ssh cannot tell.
-pub fn known_hosts_name(host: &str, port: u16, user: &str) -> String {
-    resolve_target(host, port, user)
+/// The name of the `known_hosts` lines of an SFTP destination, as ssh resolves its host with the
+/// user's configuration or `ssh_config` (see [`KnownHostsPaths::ssh_config`]); the plain host and
+/// port when ssh cannot tell.
+pub fn known_hosts_name(host: &str, port: u16, user: &str, ssh_config: Option<&Path>) -> String {
+    resolve_target(host, port, user, ssh_config)
         .unwrap_or_else(|_| SshTarget {
             hostname: ssh_host(host),
             port,
@@ -818,6 +826,7 @@ mod tests {
             kestic: dir.path().join("kestic").join("known_hosts"),
             user: dir.path().join("known_hosts.user"),
             system: dir.path().join("known_hosts.system"),
+            ssh_config: None,
         };
         fs::create_dir_all(dir.path().join("kestic")).expect("mkdir");
         let keep = b"keep.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeepKeepKeepKeepKeepKeepKeepKeepKeepKeepKe\n# caf\xe9\n";
@@ -856,6 +865,7 @@ mod tests {
             kestic: dir.join("kestic").join("known_hosts"),
             user: dir.join("known_hosts.user"),
             system: dir.join("known_hosts.system"),
+            ssh_config: None,
         }
     }
 
@@ -893,24 +903,23 @@ mod tests {
              Host literal\n  HostName 127.0.0.1\n  HostKeyAlias none\n",
         )
         .expect("write ssh_config");
-        sftp::set_test_ssh_config(Some(config));
+        let config = Some(config.as_path());
         for host in [
             "star", "question", "negated", "list", "hashed", "spaced", "marker", "dash", "pipe",
         ] {
-            let resolved = resolve_target(host, 22, "anna");
+            let resolved = resolve_target(host, 22, "anna", config);
             assert!(
                 matches!(resolved, Err(HostKeyError::UnusableName(_))),
                 "{host}: {resolved:?}"
             );
         }
-        let alias = resolve_target("alias", 22, "anna").expect("plain alias");
+        let alias = resolve_target("alias", 22, "anna", config).expect("plain alias");
         assert_eq!(alias.known_hosts_name(), "mynas");
-        let six = resolve_target("six", 2222, "anna").expect("IPv6 address");
+        let six = resolve_target("six", 2222, "anna", config).expect("IPv6 address");
         assert_eq!(six.known_hosts_name(), "[::1]:2222");
         // ssh takes the alias `none` literally; only a jump host is turned off by `none`.
-        let literal = resolve_target("literal", 22, "anna").expect("alias none");
+        let literal = resolve_target("literal", 22, "anna", config).expect("alias none");
         assert_eq!(literal.known_hosts_name(), "none");
-        sftp::set_test_ssh_config(None);
 
         // Trust writes nothing for such a name either.
         let paths = temp_paths(dir.path());
@@ -997,12 +1006,10 @@ mod tests {
             format!("Match exec \"(sleep 30; : {marker}) >&2 & true\"\n  HostKeyAlias slow\n"),
         )
         .expect("write");
-        sftp::set_test_ssh_config(Some(config));
-        let paths = temp_paths(dir.path());
+        let paths = temp_paths(dir.path()).with_ssh_config(Some(&config));
         let started = std::time::Instant::now();
         let checked = check_host_key("nas.example", 22, "anna", &paths, Duration::from_secs(1));
         let elapsed = started.elapsed();
-        sftp::set_test_ssh_config(None);
         assert!(
             matches!(checked, Err(HostKeyError::ConfigNoAnswer { .. })),
             "{checked:?}"
@@ -1022,12 +1029,10 @@ mod tests {
             format!("Match exec \"sleep 5; : {marker}\"\n  HostKeyAlias slow\n"),
         )
         .expect("write");
-        sftp::set_test_ssh_config(Some(config));
-        let paths = temp_paths(dir.path());
+        let paths = temp_paths(dir.path()).with_ssh_config(Some(&config));
         let started = std::time::Instant::now();
         let checked = check_host_key("nas.example", 22, "anna", &paths, Duration::from_secs(1));
         let elapsed = started.elapsed();
-        sftp::set_test_ssh_config(None);
         assert!(
             matches!(checked, Err(HostKeyError::ConfigNoAnswer { .. })),
             "{checked:?}"

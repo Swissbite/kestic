@@ -160,6 +160,7 @@ fn connection_test_kills_restic_that_ignores_sigterm() {
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
+            ssh_config: None,
         },
     );
 
@@ -222,6 +223,7 @@ fn connection_test_stops_processes_below_restic() {
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
+            ssh_config: None,
         },
     );
 
@@ -284,6 +286,7 @@ fn connection_test_does_not_wait_for_output_held_after_restic_ended() {
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
+            ssh_config: None,
         },
     );
 
@@ -340,6 +343,7 @@ fn restic_preflight_waits_out_a_passing_connection_error() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
 
     assert!(
@@ -396,6 +400,7 @@ fn restic_preflight_passes_when_the_password_store_fails() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
 
     assert!(
@@ -451,6 +456,7 @@ fn connection_test_stops_restic_that_does_not_answer() {
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
+            ssh_config: None,
         },
     );
 
@@ -488,6 +494,7 @@ fn connection_test_limit_is_15_seconds() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     assert_eq!(
         ProbeRuntime::connection_test(&runtime).timeout,
@@ -537,6 +544,7 @@ fn setup_connect_stops_early_and_init_runs_to_end() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     let password = SecretValue::from_str_secret(strong_password());
     let setup = |mode| {
@@ -613,6 +621,7 @@ fn password_update_stops_early_and_keeps_the_stored_password() {
             clock: &clock,
             cache_dir: None,
             runtime_dir: Some(private_runtime_dir()),
+            ssh_config: None,
         },
     );
 
@@ -672,6 +681,7 @@ fn connection_test_reads_on_after_a_line_that_is_no_utf8() {
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
+            ssh_config: None,
         },
     );
 
@@ -728,6 +738,7 @@ fn probe_with_script(
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
+            ssh_config: None,
         },
     )
 }
@@ -893,7 +904,6 @@ fn uncheckable_host_key() {
         "Host behind-gateway\n  ProxyJump gateway.invalid\n",
     )
     .expect("config");
-    sftp::set_test_ssh_config(Some(config));
     let script = dir.path().join("restic");
     kestic_test_support::tools::write_executable(&script, "#!/bin/sh\nexit 0\n");
     let resolved = ResolvedRestic {
@@ -920,9 +930,10 @@ fn uncheckable_host_key() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: Some(&config),
     };
 
-    let checked = verify_sftp_host_key(&dest);
+    let checked = verify_sftp_host_key(&dest, Some(&config));
     assert!(
         matches!(
             checked,
@@ -940,7 +951,6 @@ fn uncheckable_host_key() {
     );
     let reachable = reachability(preflight_check_with_restic(&dest, &runtime));
     assert!(reachable.is_ok(), "reachable: {reachable:?}");
-    sftp::set_test_ssh_config(None);
 }
 
 /// Which errors of the pre-check mean «the server answered, restic must not connect»: the
@@ -1013,10 +1023,9 @@ fn ac_m6_20_3_login_failure_recovers_refused_subsystem() {
         kestic: known_hosts,
         user: dir.path().join("user_known_hosts"),
         system: dir.path().join("missing_sys_known_hosts"),
+        ssh_config: Some(server.ssh_config.clone()),
     };
-    sftp::set_test_ssh_config(Some(server.ssh_config.clone()));
     let failure = known_hosts::login_failure("127.0.0.1", server.port, &server.user, &paths);
-    sftp::set_test_ssh_config(None);
     assert!(
         matches!(
             failure,

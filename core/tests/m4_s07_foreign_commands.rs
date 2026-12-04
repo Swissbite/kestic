@@ -110,6 +110,7 @@ fn ac_m4_07_6_commands_on_foreign_snapshots_only_read() {
         clock: &clock,
         extra_env: &[],
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     let listed = list_destination_snapshots(&access).expect("listing");
     let mut calls = logged_subcommands(tmp.path(), &resolved.binary);

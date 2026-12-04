@@ -136,6 +136,8 @@ pub struct KeyFlowDeps<'a> {
     pub cache_dir: Option<&'a Path>,
     pub runtime_dir: KeyRuntimeDir,
     pub limits: KeyFlowLimits,
+    /// The ssh configuration file (see [`crate::restic::ResticRuntime::ssh_config`]).
+    pub ssh_config: Option<&'a Path>,
 }
 
 /// A key added by this flow and identified by the reconciliation. Only [`KeyFlow::add_key`]
@@ -275,7 +277,8 @@ impl<'a> KeyFlow<'a> {
             &self.destination,
             args,
         )
-        .with_cache_dir(self.deps.cache_dir);
+        .with_cache_dir(self.deps.cache_dir)
+        .with_ssh_config(self.deps.ssh_config);
         spec.json_output = false;
         spec.low_priority = false;
         spec

@@ -179,6 +179,8 @@ struct DestinationTestInputs<'a> {
     secret_store: &'a dyn SecretStore,
     clock: &'a dyn Clock,
     runtime_dir: Option<&'a Path>,
+    /// The ssh configuration file ([`crate::service::DaemonRunConfig::ssh_config`]).
+    ssh_config: Option<&'a Path>,
     /// The `PATH` the daemon starts restic with, for programs a backend needs (`rclone`).
     search_path: Option<&'a OsStr>,
     /// The test of an edit of a saved destination.
@@ -277,6 +279,7 @@ fn check_login_before_init(inputs: &DestinationTestInputs<'_>) -> ConnectionTest
         clock: inputs.clock,
         cache_dir: None,
         runtime_dir: inputs.runtime_dir,
+        ssh_config: inputs.ssh_config,
     };
     match probe_new_repository(inputs.dest, &backend, &runtime) {
         Ok(RepositoryProbe::Missing) => test_ok(),
@@ -477,6 +480,7 @@ fn check_connect_existing_destination(
         clock: inputs.clock,
         cache_dir: None,
         runtime_dir: inputs.runtime_dir,
+        ssh_config: inputs.ssh_config,
     };
     match effective_repo_pw {
         Some(repo_pw) => {
@@ -734,6 +738,7 @@ pub(crate) fn test_destination_connection_unlocked(
         secret_store: deps.secret_store.as_ref(),
         clock: deps.clock.as_ref(),
         runtime_dir: deps.runtime_dir.as_deref(),
+        ssh_config: deps.ssh_config.as_deref(),
         search_path: search_path.as_deref(),
         edit: saved.as_ref().map(|saved| EditedDestination {
             shared,

@@ -9,7 +9,6 @@ use crate::model::ModelError;
 use crate::restic::install;
 use std::net::Ipv6Addr;
 use std::path::{Path, PathBuf};
-use std::sync::RwLock;
 
 /// Port of an SFTP destination when none is given.
 pub const DEFAULT_PORT: u16 = 22;
@@ -179,14 +178,19 @@ fn percent_encode(text: &str) -> String {
     out
 }
 
-/// The `known_hosts` files ssh reads for Kestic: Kestic's own file (the only one Kestic writes),
-/// the user's file and the system file. Built from `$XDG_DATA_HOME` and `$HOME`, never from `~`,
-/// which OpenSSH resolves through the passwd entry instead of `$HOME`.
+/// The files ssh reads for Kestic: the `known_hosts` files (Kestic's own file, the only one
+/// Kestic writes, the user's file and the system file) and the ssh configuration. Built from
+/// `$XDG_DATA_HOME` and `$HOME`, never from `~`, which OpenSSH resolves through the passwd entry
+/// instead of `$HOME`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnownHostsPaths {
     pub kestic: PathBuf,
     pub user: PathBuf,
     pub system: PathBuf,
+    /// A configuration file every ssh call reads instead of the user's (`-F`), offering only its
+    /// identity files (`IdentitiesOnly=yes`); `None` leaves ssh with the user's configuration.
+    /// Only tests set it, so no ssh call of a test reads the real `~/.ssh/config`.
+    pub ssh_config: Option<PathBuf>,
 }
 
 /// Why the `known_hosts` paths cannot be handed to ssh.
@@ -227,6 +231,7 @@ impl KnownHostsPaths {
             kestic: data.join("known_hosts"),
             user: home.join(".ssh").join("known_hosts"),
             system: PathBuf::from("/etc/ssh/ssh_known_hosts"),
+            ssh_config: None,
         };
         for path in [&paths.kestic, &paths.user] {
             quotable(path)?;
@@ -234,7 +239,14 @@ impl KnownHostsPaths {
         Ok(paths)
     }
 
-    /// The three files in the order Kestic looks a server up.
+    /// These paths with `config` as the ssh configuration file (see [`Self::ssh_config`]).
+    #[must_use]
+    pub fn with_ssh_config(mut self, config: Option<&Path>) -> Self {
+        self.ssh_config = config.map(Path::to_path_buf);
+        self
+    }
+
+    /// The three `known_hosts` files in the order Kestic looks a server up.
     pub fn all(&self) -> [&Path; 3] {
         [&self.kestic, &self.user, &self.system]
     }
@@ -254,24 +266,10 @@ fn quotable(path: &Path) -> Result<&str, KnownHostsPathError> {
     Ok(text)
 }
 
-static TEST_SSH_CONFIG: RwLock<Option<PathBuf>> = RwLock::new(None);
-
-/// Makes every ssh call of Kestic read `config` (`-F`) and offer only its identity files
-/// (`IdentitiesOnly=yes`) instead of the user's `~/.ssh/config`. Only test builds call this.
-pub fn set_test_ssh_config(config: Option<PathBuf>) {
-    if let Ok(mut slot) = TEST_SSH_CONFIG.write() {
-        *slot = config;
-    }
-}
-
-/// The ssh configuration file set by [`set_test_ssh_config`].
-fn test_ssh_config() -> Option<PathBuf> {
-    TEST_SSH_CONFIG.read().ok().and_then(|slot| slot.clone())
-}
-
-/// ssh options Kestic adds in front of the destination's own: the test configuration, if any.
-pub(super) fn ssh_config_args() -> Vec<String> {
-    match test_ssh_config() {
+/// ssh options Kestic adds in front of the destination's own: the configuration file `config`
+/// (see [`KnownHostsPaths::ssh_config`]), if any.
+pub(super) fn ssh_config_args(config: Option<&Path>) -> Vec<String> {
+    match config {
         Some(config) => vec![
             "-F".to_string(),
             config.to_string_lossy().into_owned(),
@@ -301,8 +299,8 @@ pub fn sftp_args(paths: &KnownHostsPaths) -> Result<String, KnownHostsPathError>
     let kestic = quotable(&paths.kestic)?;
     let user = quotable(&paths.user)?;
     let mut parts = Vec::new();
-    if let Some(config) = test_ssh_config() {
-        let config = quotable(&config)?;
+    if let Some(config) = &paths.ssh_config {
+        let config = quotable(config)?;
         parts.push(format!("-F '{config}' -o IdentitiesOnly=yes"));
     }
     parts.push(format!("-o 'UserKnownHostsFile=\"{kestic}\" \"{user}\"'"));
@@ -310,13 +308,13 @@ pub fn sftp_args(paths: &KnownHostsPaths) -> Result<String, KnownHostsPathError>
     Ok(parts.join(" "))
 }
 
-/// restic arguments that set `sftp.args` for the `known_hosts` files of this process (see
-/// [`restic_options_for`]). Without usable paths ssh gets `/dev/null` as its only `known_hosts`
-/// file and refuses every server, never asks and never writes; the check before each access
-/// reports the actual cause.
-pub(super) fn restic_options() -> Vec<String> {
+/// restic arguments that set `sftp.args` for the `known_hosts` files of this process and the ssh
+/// configuration file `ssh_config` (see [`restic_options_for`]). Without usable paths ssh gets
+/// `/dev/null` as its only `known_hosts` file and refuses every server, never asks and never
+/// writes; the check before each access reports the actual cause.
+pub(crate) fn restic_options(ssh_config: Option<&Path>) -> Vec<String> {
     KnownHostsPaths::from_env()
-        .and_then(|paths| restic_options_for(&paths))
+        .and_then(|paths| restic_options_for(&paths.with_ssh_config(ssh_config)))
         .unwrap_or_else(|_| {
             option_args(
                 "-o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o BatchMode=yes",
@@ -798,6 +796,7 @@ mod tests {
             kestic: PathBuf::from("/home/a b/.local/share/kestic/known_hosts"),
             user: PathBuf::from("/home/a b/.ssh/known_hosts"),
             system: PathBuf::from("/etc/ssh/ssh_known_hosts"),
+            ssh_config: None,
         };
         let args = sftp_args(&paths).expect("quotable");
         assert!(args.contains(

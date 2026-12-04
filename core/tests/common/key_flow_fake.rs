@@ -265,6 +265,7 @@ impl FakeRig {
             cache_dir: None,
             runtime_dir: KeyRuntimeDir::open(Some(self.runtime.as_os_str())).expect("runtime"),
             limits,
+            ssh_config: None,
         }
     }
 

@@ -15,7 +15,6 @@ use common::m3::{
 };
 use common::revision::destination_revision;
 use common::run_isolated_test;
-use kestic_core::destination::sftp::set_test_ssh_config;
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_daemon::dbus_api::BackendSecrets;
 use kestic_i18n::codes::ConnectionTestCode;
@@ -90,11 +89,13 @@ fn ac_m6_19_1_parent_segment_in_sftp_path_is_refused() {
             let sub = variant.sub("M6S19A");
             let dir = root.join(&sub);
             let server = SftpServerGuard::start(&dir.join("sshd"));
-            set_test_ssh_config(Some(server.ssh_config.clone()));
             let wrapper = ResticWrapper::create(&dir.join("wrapper"), &variant.bin);
             let daemon = spawn_m3_daemon(
                 root,
-                M3DaemonOpts::on_request(&sub, &variant.bus_name("M6S19A"), &wrapper.path),
+                M3DaemonOpts {
+                    ssh_config: Some(server.ssh_config.clone()),
+                    ..M3DaemonOpts::on_request(&sub, &variant.bus_name("M6S19A"), &wrapper.path)
+                },
             );
             let client = &daemon.client;
             let at = |path: &Path| {

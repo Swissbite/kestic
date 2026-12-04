@@ -96,6 +96,7 @@ fn probe(restic: &Path, dir: &Path) {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     // Only whether and when restic starts counts; the stand-in is no repository.
     drop(probe_repository(
