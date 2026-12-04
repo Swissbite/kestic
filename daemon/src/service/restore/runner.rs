@@ -20,8 +20,8 @@ use crate::service::restore::preview::{RestoreContext, RestoreParams, check_para
 use crate::service::restore::snapshot_queries::QueryResult;
 use crate::service::run::progress::publish_run_progress;
 use crate::service::run::supervision::{RunSupervision, SupervisionConfig};
+use crate::service::state::summary::{ActivatedRun, NewActiveRun};
 use crate::service::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_for_run};
-use crate::service::state_summary::{ActivatedRun, NewActiveRun};
 use kestic_core::backup::{BackupRunError, SnapshotListAccess};
 use kestic_core::model::{
     BackupId, DestinationId, PendingReason, RestoreStats, Run, RunId, RunKind, RunStatus,
@@ -37,7 +37,7 @@ use kestic_core::restore::target::{
     preview_required, remove_empty_folders,
 };
 use kestic_core::restore::{RestorePlan, RestoreRun, RestoreTarget, execute_restore, resolve_plan};
-use kestic_core::run_log::{kestic_error_line, split_timed_line};
+use kestic_core::run::log::{kestic_error_line, split_timed_line};
 use kestic_core::snapshot::query_list::QueryState;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::transfer_speed::TransferSpeed;

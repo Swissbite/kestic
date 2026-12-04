@@ -14,6 +14,7 @@ use crate::provider::ResolvedRestic;
 use crate::restic::{
     CancelHandle, ResticCommandSpec, ResticExecutionResult, ResticFailureKind, ResticRuntime,
 };
+use crate::run::log;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -244,7 +245,7 @@ pub struct PruneTable {
 /// without the times they were read); `None` without one, in particular for restic versions that print `prune`'s result as text only.
 pub fn parse_prune_table(lines: &[String]) -> Option<PruneTable> {
     let raw = lines.iter().rev().find_map(|line| {
-        let text = crate::run_log::split_timed_line(line).1;
+        let text = log::split_timed_line(line).1;
         let raw: RawPruneTable = serde_json::from_str(text.trim()).ok()?;
         (raw.message_type == "summary" && raw.bytes.remove_total.is_some()).then_some(raw)
     })?;

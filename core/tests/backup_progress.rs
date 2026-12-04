@@ -7,7 +7,7 @@
 
 mod common;
 
-use kestic_core::backup_progress::{BackupProgress, BackupProgressTracker};
+use kestic_core::backup::progress::{BackupProgress, BackupProgressTracker};
 use kestic_core::restic::{ResticStatusMessage, ResticStreamEvent, parse_json_line};
 use kestic_i18n::codes::RunProgressPhase;
 use kestic_test_support::repo_template::copy_template_repo;

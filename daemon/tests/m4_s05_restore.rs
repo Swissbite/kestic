@@ -15,6 +15,7 @@ use common::m4::{big_page, small_tree};
 use common::m4_restore::{RestoreFixture, for_each_variant, set_mtime, tree_contents};
 use common::run_isolated_test;
 use kestic_core::model::{RunKind, RunStatus};
+use kestic_core::run::history::RunHistory;
 use kestic_core::snapshot::query_list::QueryLimits;
 use kestic_daemon::dbus_api::{
     BackendSecrets, KesticDbusError, PageFilter, RestoreOutcome, RestoreOverwrite,
@@ -1270,7 +1271,7 @@ fn scheduled_fixture(root: &Path, variant: &ResticVariant, base: &str) -> Restor
     });
     // Maintenance becomes due only for slots after the baseline of the new destination.
     kestic_test_support::wait::wait_until("maintenance baseline recorded", || {
-        kestic_core::history::RunHistory::open(&fx.rig.daemon.state_dir)
+        RunHistory::open(&fx.rig.daemon.state_dir)
             .expect("open history")
             .get_destination_maintenance_state(&fx.dest.id)
             .expect("maintenance state")

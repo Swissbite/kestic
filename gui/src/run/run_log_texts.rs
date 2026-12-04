@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Texts of the log view and of the clean-up table on the run detail page: what each entry of
-//! [`kestic_core::run_log`] says in the GUI language, the filter of the log view and the text
+//! [`kestic_core::run::log`] says in the GUI language, the filter of the log view and the text
 //! that «Copy Log» puts on the clipboard.
 
 use crate::backup::summary_texts::format_bytes;
@@ -10,7 +10,7 @@ use crate::i18n::{format_percent, i18n, i18np};
 use crate::qt_bridge::ffi::format_count;
 use crate::ui_texts::GuiText;
 use kestic_core::maintenance::{PruneTableRowKind, parse_prune_table};
-use kestic_core::run_log::{
+use kestic_core::run::log::{
     FileAction, LogEntry, LogMessage, LogSeverity, ProgressPhase, read_log,
 };
 

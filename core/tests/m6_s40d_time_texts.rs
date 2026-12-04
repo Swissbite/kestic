@@ -10,7 +10,7 @@
 
 use jiff::civil::Date;
 use kestic_core::clock::{Clock, FakeClock};
-use kestic_core::scheduler::TimezoneSpec;
+use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::time_text::{
     DateLength, TimeFormat, day_heading, exact_time, list_time, next_backup_text, point_in_time,
     slot_time,

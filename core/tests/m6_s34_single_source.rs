@@ -383,7 +383,7 @@ fn ac_m6_34_6_job_view_has_no_sleep_loop() {
     let by_hand: Vec<String> = files("daemon/src", "rs")
         .into_iter()
         .filter(|(path, text)| {
-            !path.ends_with("service/state_summary.rs")
+            !path.ends_with("service/state/summary.rs")
                 && !path.ends_with("daemon/src/tray.rs")
                 && text.contains(".set_full_state(")
         })

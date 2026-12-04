@@ -4,10 +4,12 @@
 //! Pure deterministic scheduler, DST/timezone resolution, overdue tracking, pause windows,
 //! backoff state machine, and per-destination run planner.
 
-use crate::history::{BackupRuntimeState, DestinationMaintenanceState, PauseState};
 use crate::model::{
     Backup, BackupId, Destination, DestinationId, MaintenanceEntrySchedule, MaintenanceSchedule,
     NthWeekday, PendingReason, RunConditions, Schedule, Weekday,
+};
+use crate::run::history::{
+    BackoffKind, BackupRuntimeState, DestinationMaintenanceState, PauseState,
 };
 use jiff::Timestamp;
 use jiff::civil::{Date, Time};
@@ -407,7 +409,7 @@ const BACKOFF_ATTEMPT_WAIT_FOR_NEXT_SLOT: u32 = BACKOFF_RETRIES + 1;
 pub fn record_backup_backoff_failure(
     rs: &mut BackupRuntimeState,
     now: OffsetDateTime,
-    kind: Option<crate::history::BackoffKind>,
+    kind: Option<BackoffKind>,
 ) {
     rs.backoff_attempt = rs.backoff_attempt.saturating_add(1);
     rs.last_failure_at = Some(now);

@@ -14,7 +14,7 @@ use common::{
     CapturedKesticSignal, KesticSignalCollector, fetch_dbusmenu_items, run_isolated_test,
     wait_for_sni_service,
 };
-use kestic_core::scheduler::TimezoneSpec;
+use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::time_text::next_backup_text;
 use kestic_daemon::dbus_api::{KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, OverallStatusDto};
 use kestic_daemon::i18n::DaemonTimeFormat;

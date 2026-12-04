@@ -13,7 +13,7 @@ use super::error::{
     parse_setup_mode, refuse_invalid_password,
 };
 use super::state::DaemonCore;
-use super::state_summary::StatePublication;
+use super::state::summary::StatePublication;
 use crate::dbus_api::{BackendSecrets, ConnectionTestResultDto};
 use kestic_core::clock::Clock;
 use kestic_core::config::ConfigError;
@@ -37,6 +37,7 @@ use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{
     ResticRunError, ResticRuntime, SECRET_KIND_REPO, refuse_credentials_not_entered,
 };
+use kestic_core::schedule::scheduler;
 use kestic_core::secrets::{InMemorySecretStore, SecretError, SecretStore, SecretValue};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{ConnectionNoteCode, ConnectionTestCode};
@@ -110,8 +111,8 @@ impl DaemonCore {
         self.persist_config(next)?;
         self.ensure_baselines();
         let mut ds = self.load_destination_maintenance_state(&d_id);
-        kestic_core::scheduler::clear_maintenance_backoff(&mut ds);
-        kestic_core::scheduler::anchor_changed_maintenance_schedules(
+        scheduler::clear_maintenance_backoff(&mut ds);
+        scheduler::anchor_changed_maintenance_schedules(
             &mut ds,
             &old,
             &maintenance,

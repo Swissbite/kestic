@@ -14,9 +14,9 @@ use common::{
     click_dbusmenu_item, fetch_dbusmenu_items, read_sni_string_prop, read_sni_tooltip,
     run_isolated_test,
 };
-use kestic_core::history::RunHistory;
 use kestic_core::model::{NotificationSettings, RunStatus, Schedule};
 use kestic_core::restic::SECRET_KIND_REPO;
+use kestic_core::run::history::RunHistory;
 use kestic_core::secrets::{SecretStore, SecretValue};
 use kestic_i18n::messages::UiText;
 use kestic_test_support::password::strong_password;

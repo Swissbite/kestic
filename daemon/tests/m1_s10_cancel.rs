@@ -9,8 +9,8 @@ use common::{
     sandbox_run_config, wait_for_file,
 };
 use kestic_core::clock::SystemClock;
-use kestic_core::history::RunHistory;
 use kestic_core::model::{Backup, Destination, DestinationKind, Run, RunStatus, Source};
+use kestic_core::run::history::RunHistory;
 use kestic_daemon::dbus_api::{KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH};
 use kestic_daemon::service::{DaemonCore, DaemonRunConfig, run_daemon};
 use kestic_test_support::bus::test_bus_name;

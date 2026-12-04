@@ -3,6 +3,9 @@
 
 //! Core daemon state (`DaemonCore`), configuration, availability/run cache, and state/tray DTO builders.
 
+pub(super) mod cache;
+pub(super) mod summary;
+
 use super::backup::previews::PreviewEntry;
 use super::destination::availability::DestinationClaimGuard;
 use super::destination::host_keys::SftpSetups;
@@ -12,7 +15,7 @@ use super::restore::runner::{PendingRestore, RestoreClaim};
 use super::restore::snapshot_queries::SharedResult;
 use super::run::errors::unreadable_items_from_lines;
 use super::run::supervision::SupervisionConfig;
-use super::state_summary::StatePublication;
+use super::state::summary::StatePublication;
 use crate::dbus_api::{
     ActiveRunProgressDto, BlockingStateDto, DestinationAvailabilityDto, KESTIC_BUS_NAME,
     ResticStatusDto, SecretStoreStatusDto,
@@ -26,17 +29,17 @@ use kestic_core::backup::{BackupDryRunResult, ForgetPreviewResult, default_state
 use kestic_core::clock::{Clock, SystemClock};
 use kestic_core::config::{AppConfig, load_optional_config, save_config};
 use kestic_core::destination::sftp::{KnownHostsPathError, KnownHostsPaths};
-use kestic_core::history::{
-    BackupRuntimeState, DestinationMaintenanceState, HistoryError, PauseState, RunHistory,
-    last_successful_backup_at,
-};
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, ResticProvider, Run, RunId, RunKind, RunStatus,
 };
 use kestic_core::mount::{MountInspector, SourceCheckResult, SystemMountInspector};
 use kestic_core::provider::{ResolvedRestic, ResticLocations, ResticProviderError};
 use kestic_core::restic::{CancelHandle, ResticRuntime};
-use kestic_core::scheduler::{
+use kestic_core::run::history::{
+    BackupRuntimeState, DestinationMaintenanceState, HistoryError, PauseState, RunHistory,
+    last_successful_backup_at,
+};
+use kestic_core::schedule::scheduler::{
     SystemEnvironment, TimezoneSpec, UnmetPrecondition, format_local_hhmm,
 };
 use kestic_core::secrets::{SecretError, SecretStore};

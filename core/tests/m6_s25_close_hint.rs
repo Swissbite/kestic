@@ -4,8 +4,8 @@
 //! M6-S25: `history.db` keeps whether the hint on the first close of the window was shown
 //! (`AC-M6-25-1` (b)).
 
-use kestic_core::history::{PauseState, RunHistory};
 use kestic_core::migrations::{history_migrations, run_migrations};
+use kestic_core::run::history::{PauseState, RunHistory};
 use rusqlite::Connection;
 use time::macros::datetime;
 

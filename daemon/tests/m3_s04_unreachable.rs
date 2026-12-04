@@ -20,7 +20,7 @@ use kestic_core::clock::{Clock, FakeClock, SystemClock};
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, DestinationKind, RunStatus, Schedule, Source,
 };
-use kestic_core::scheduler::TimezoneSpec;
+use kestic_core::schedule::scheduler::{PauseDuration, TimezoneSpec};
 use kestic_daemon::dbus_api::{KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH};
 use kestic_i18n::codes::BlockedReason;
 use kestic_test_support::tools::RestServerGuard;
@@ -398,10 +398,7 @@ fn ac_m3_04_3_no_alert_until_overdue_and_manual_run_blocked_only_on_state_change
 
             // (c) state change between display and click: shown as available, server then dies.
             client
-                .pause_backup(
-                    &rig.backup_id_str,
-                    &kestic_core::scheduler::PauseDuration::Indefinite,
-                )
+                .pause_backup(&rig.backup_id_str, &PauseDuration::Indefinite)
                 .expect("pause so the scheduler does not interfere");
             rig.restart_rest_server();
             let avail = client.check_availability(true).expect("CheckAvailability");

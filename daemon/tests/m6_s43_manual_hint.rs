@@ -13,8 +13,8 @@ use common::m3::{
 use common::run_isolated_test;
 use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, load_optional_config, save_config};
-use kestic_core::history::RunHistory;
 use kestic_core::model::{Backup, NotificationSettings, Run, RunStatus, Schedule, Source};
+use kestic_core::run::history::RunHistory;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;

@@ -7,7 +7,6 @@
 //! Core domain logic, restic integration, configuration, and scheduling for Kestic.
 
 pub mod backup;
-pub mod backup_progress;
 pub mod build_info;
 pub mod cli;
 pub mod clock;
@@ -15,7 +14,6 @@ pub mod config;
 pub mod destination;
 pub mod exclude_form;
 pub mod excludes;
-pub mod history;
 pub mod keys;
 pub mod maintenance;
 pub mod maintenance_form;
@@ -29,9 +27,8 @@ pub mod restic;
 pub mod restore;
 pub mod retention;
 pub mod revision;
-pub mod run_log;
-pub mod schedule_form;
-pub mod scheduler;
+pub mod run;
+pub mod schedule;
 pub mod secrets;
 pub mod snapshot;
 pub mod sync;

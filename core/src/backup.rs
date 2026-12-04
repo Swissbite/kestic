@@ -4,6 +4,8 @@
 //! Backup execution with `kestic:<backup-id>` tags, `--group-by tags`, exclude files,
 //! dry-run previews, and retention (`forget`) execution.
 
+pub mod progress;
+
 use crate::clock::Clock;
 use crate::destination::{
     DEFAULT_CONNECT_TIMEOUT, DestinationError, preflight_check_destination,

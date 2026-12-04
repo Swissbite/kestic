@@ -15,7 +15,7 @@ use kestic_core::restic::{
     ErrorPresentation, RecoveryAction, ResticFailureKind, ResticStreamEvent, Transport,
     classify_exit_for, parse_json_line,
 };
-use kestic_core::run_log::split_timed_line;
+use kestic_core::run::log::split_timed_line;
 use kestic_i18n::codes::ErrorKind;
 
 /// Error details of the last finished run of a backup.

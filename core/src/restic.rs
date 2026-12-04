@@ -17,6 +17,7 @@ use crate::process::child_guard::ChildGuard;
 use crate::process::child_registry::ChildRegistry;
 use crate::provider::ResolvedRestic;
 use crate::restic::gate::ResticBinaryGate;
+use crate::run::log;
 use crate::secrets::{SecretError, SecretStore, SecretValue};
 use crate::sync::LockUnpoisoned;
 use kestic_i18n::codes::ErrorKind;
@@ -1006,7 +1007,7 @@ impl ResticExecutionResult {
             .iter()
             .enumerate()
             .map(|(i, line)| match self.log_times.get(i) {
-                Some(at) => crate::run_log::timed_line(*at, line),
+                Some(at) => log::timed_line(*at, line),
                 None => line.clone(),
             })
             .collect()

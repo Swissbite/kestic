@@ -6,7 +6,7 @@
 //! headless fallbacks.
 
 use crate::i18n::i18n;
-use kestic_core::scheduler::SystemEnvironment;
+use kestic_core::schedule::scheduler::SystemEnvironment;
 use kestic_core::sync::LockUnpoisoned;
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;

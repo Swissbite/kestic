@@ -19,7 +19,7 @@ use kestic_core::restic::RecoveryAction;
 pub use kestic_core::restore::RestoreTarget;
 pub use kestic_core::restore::preview::RestorePreviewEntry as RestorePreviewEntryDto;
 pub use kestic_core::restore::target::OriginalLocation as RestoreOriginalDto;
-use kestic_core::scheduler::PauseDuration;
+use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_core::secrets::SecretValue;
 pub use kestic_core::snapshot::diff::DiffChange as DiffChangeDto;
 pub use kestic_core::snapshot::find::{FindHit as FindHitDto, FindScope};
