@@ -14,10 +14,10 @@ use common::m3::{
     spawn_m3_daemon, wait_for_state,
 };
 use common::run_isolated_test;
-use kestic_core::history::RunHistory;
 use kestic_core::model::{
     BackupId, CommandRecord, KeepCount, RetentionPolicy, Run, RunId, RunStatus, Schedule,
 };
+use kestic_core::run::history::RunHistory;
 use kestic_daemon::dbus_api::KesticClient;
 use kestic_test_support::tools::assert_has_flag_pair;
 use std::fs;

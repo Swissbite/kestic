@@ -10,7 +10,7 @@ use super::destination::availability::{
 };
 use super::maintenance::start_all_backups_async;
 use super::restore::runner;
-use super::scheduler::tick_scheduler_async;
+use super::schedule::tick_scheduler_async;
 use super::shutdown::{stop_after_signal, stop_requested};
 use super::state::{
     AVAILABILITY_CACHE_TTL_SECS, DaemonCore, DaemonOutcome, DaemonRunConfig, Interruption,
@@ -28,12 +28,12 @@ use crate::notifications::{KesticEvent, send_configured_notification};
 use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
 use crate::tray::{KesticTrayState, TrayAction, TrayHandle};
 use kestic_core::destination::{DEFAULT_CONNECT_TIMEOUT, preflight_check_destination};
-use kestic_core::history::BackoffKind;
 use kestic_core::keys::files::KeyRuntimeDir;
 use kestic_core::model::{BackupId, DestinationKind};
 use kestic_core::mount::{check_source_status_with, current_home_dir};
 use kestic_core::process::hardening;
-use kestic_core::scheduler::SystemEnvironment;
+use kestic_core::run::history::BackoffKind;
+use kestic_core::schedule::scheduler::{self, SystemEnvironment};
 use kestic_core::sync::LockUnpoisoned;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -420,7 +420,7 @@ fn handle_environment_changed(
                     if rs.backoff_kind == Some(BackoffKind::Network)
                         && (rs.backoff_until.is_some() || rs.backoff_attempt > 0)
                     {
-                        kestic_core::scheduler::clear_backup_backoff(&mut rs);
+                        scheduler::clear_backup_backoff(&mut rs);
                         let _ = guard.store_backup_runtime_state(&backup.id, &rs);
                     }
                 }

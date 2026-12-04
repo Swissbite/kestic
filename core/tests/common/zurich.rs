@@ -3,7 +3,7 @@
 
 //! Local times in Europe/Zurich, the time zone of all scheduler tests.
 
-use kestic_core::scheduler::{TimezoneSpec, resolve_local_slot};
+use kestic_core::schedule::scheduler::{TimezoneSpec, resolve_local_slot};
 use time::OffsetDateTime;
 
 pub fn zurich() -> TimezoneSpec {

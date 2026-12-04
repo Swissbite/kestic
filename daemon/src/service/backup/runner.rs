@@ -27,16 +27,15 @@ use crate::service::run::errors::{
 };
 use crate::service::run::progress::publish_run_progress;
 use crate::service::run::supervision::{RunSupervision, SupervisionConfig};
+use crate::service::state::summary::{ActivatedRun, NewActiveRun};
 use crate::service::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_before_run};
-use crate::service::state_summary::{ActivatedRun, NewActiveRun};
+use kestic_core::backup::progress::BackupProgressTracker;
 use kestic_core::backup::{
     BackupExecutionContext, BackupRunError, RetentionRun, execute_backup_with_inspector,
     execute_retention, is_forget_lock_failure,
 };
-use kestic_core::backup_progress::BackupProgressTracker;
 use kestic_core::clock::Clock;
 use kestic_core::destination::{DestinationError, preflight_check_with_restic, reachability};
-use kestic_core::history::BackoffKind;
 use kestic_core::maintenance::detect_stale_locks;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, PendingReason, Run, RunId, RunKind, RunStatus,
@@ -48,9 +47,10 @@ use kestic_core::restic::{
     CancelHandle, ResticExecutionResult, ResticFailureKind, ResticRuntime, ResticStatusMessage,
     ResticStreamEvent, SECRET_KIND_REPO, Transport, redact_secrets,
 };
-use kestic_core::run_log::kestic_error_line;
-use kestic_core::scheduler::{
-    SystemEnvironment, UnmetPrecondition, evaluate_run_conditions, mark_backup_slot_handled,
+use kestic_core::run::history::BackoffKind;
+use kestic_core::run::log::kestic_error_line;
+use kestic_core::schedule::scheduler::{
+    self, SystemEnvironment, UnmetPrecondition, evaluate_run_conditions, mark_backup_slot_handled,
     record_backup_backoff_failure,
 };
 use kestic_core::secrets::{SecretStore, SecretValue};
@@ -1006,7 +1006,7 @@ fn finalize_backup_run_state(
             let _ = guard.store_backup_runtime_state(&ctx.backup.id, &rs);
         } else if matches!(outcome.final_status, RunStatus::Ok | RunStatus::Warning) {
             let mut rs = guard.load_backup_runtime_state(&ctx.backup.id);
-            kestic_core::scheduler::clear_backup_backoff(&mut rs);
+            scheduler::clear_backup_backoff(&mut rs);
             rs.last_overdue_notified_at = None;
             rs.overdue_anchor_at = Some(finish_now);
             let _ = guard.store_backup_runtime_state(&ctx.backup.id, &rs);

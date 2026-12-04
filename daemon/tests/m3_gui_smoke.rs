@@ -21,12 +21,12 @@ use common::m3::{
 };
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::clock::FakeClock;
-use kestic_core::history::RunHistory;
 use kestic_core::model::{
     Backup, BackupId, CheckSummary, Destination, DestinationKind, MaintenanceEntrySchedule,
     MaintenanceForget, MaintenanceSchedule, MaintenanceStats, Run, RunConditions, RunId, RunStatus,
     Schedule, Source,
 };
+use kestic_core::run::history::RunHistory;
 use kestic_daemon::dbus_api::{BackendSecrets, KESTIC_BUS_NAME, RunProgressPhase};
 use kestic_test_support::config::load_config;
 use kestic_test_support::tools::RestServerGuard;

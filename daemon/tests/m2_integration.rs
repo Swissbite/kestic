@@ -14,12 +14,12 @@ use common::{
     run_isolated_test, start_fake_notifications, start_fake_sni_watcher, wait_for_sni_service,
 };
 use kestic_core::backup::exclude_file_path;
-use kestic_core::history::RunHistory;
 use kestic_core::model::{
     Backup, Destination, DestinationKind, ExcludeRules, KeepCount, ResticProvider, RetentionPolicy,
     Run, RunKind, RunStatus, Source, SourceIdentity, SourceKind,
 };
 use kestic_core::mount::{FakeMountInspector, FakeMountState};
+use kestic_core::run::history::RunHistory;
 use kestic_daemon::dbus_api::{
     KESTIC_BUS_NAME, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, KesticClient,
 };

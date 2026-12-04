@@ -3,9 +3,7 @@
 
 //! State DTO, backup/destination summary, overall status, and tray state builders for `DaemonCore`.
 
-use super::destination::availability::DestinationClaimGuard;
-use super::run::errors::{self, extract_last_run_error_info};
-use super::state::{ActiveRunEntry, DaemonCore, Interruption, SimulatedOverallStatus};
+use super::{ActiveRunEntry, DaemonCore, Interruption, SimulatedOverallStatus};
 use crate::dbus_api::{
     ActiveRunProgressDto, BackupAvailabilityDto, BackupSummaryDto, BlockingStateDto,
     DaemonStateDto, DestinationSummaryDto, OverallStatusDto, OverallStatusKind, ResticStatusDto,
@@ -13,18 +11,21 @@ use crate::dbus_api::{
 };
 use crate::dbus_server::{emit_run_updated, emit_status_changed, emit_status_changed_async};
 use crate::i18n::{DaemonTimeFormat, i18n, tr};
+use crate::service::destination::availability::DestinationClaimGuard;
+use crate::service::run::errors::{self, extract_last_run_error_info};
 use crate::tray::{KesticTrayState, TrayBackupItem, TrayHandle, compute_tray_presentation};
-use kestic_core::history::{BackupRuntimeState, PauseState};
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, NestedSourceConflict, Run, RunId, RunKind,
     RunStatus, Schedule, find_nested_source_warnings, lint_exclude_rules,
 };
 use kestic_core::restic::CancelHandle;
 use kestic_core::revision::revision_of;
-use kestic_core::scheduler::{
+use kestic_core::run::history::{BackupRuntimeState, PauseState};
+use kestic_core::schedule::scheduler::{
     BackupScheduleEvalInput, BackupScheduleEvaluation, DestinationMaintenanceEvalInput,
-    UnmetPrecondition, collect_pending_preconditions, evaluate_backup_schedule,
-    evaluate_destination_maintenance, evaluate_run_conditions, is_pause_active,
+    DestinationMaintenanceNeed, UnmetPrecondition, collect_pending_preconditions,
+    evaluate_backup_schedule, evaluate_destination_maintenance, evaluate_run_conditions,
+    is_pause_active,
 };
 use kestic_core::time_text::next_backup_text;
 use kestic_i18n::codes::{PendingReasonCode, RunKindCode, RunProgressPhase};
@@ -38,19 +39,19 @@ use zbus::Connection;
 
 /// A run that has just been recorded and now takes over its destination.
 #[derive(Clone, Copy)]
-pub(super) struct NewActiveRun<'a> {
-    pub(super) run: &'a Run,
+pub(in crate::service) struct NewActiveRun<'a> {
+    pub(in crate::service) run: &'a Run,
     /// `None` for maintenance runs, which belong to a destination only.
-    pub(super) backup_id: Option<&'a BackupId>,
+    pub(in crate::service) backup_id: Option<&'a BackupId>,
     /// Name of the backup, or of the destination for a maintenance run.
-    pub(super) display_name: &'a str,
-    pub(super) dest_id: &'a DestinationId,
+    pub(in crate::service) display_name: &'a str,
+    pub(in crate::service) dest_id: &'a DestinationId,
 }
 
 /// What the run's worker needs after [`DaemonCore::activate_run`].
-pub(super) struct ActivatedRun {
-    pub(super) cancel: CancelHandle,
-    pub(super) conn_opt: Option<Connection>,
+pub(in crate::service) struct ActivatedRun {
+    pub(in crate::service) cancel: CancelHandle,
+    pub(in crate::service) conn_opt: Option<Connection>,
 }
 
 struct OverallStatusCounts {
@@ -108,7 +109,7 @@ pub(crate) struct StatePublication {
 
 impl StatePublication {
     /// Pushes the snapshot to the tray and emits `StatusChanged`.
-    pub(super) fn publish(self) {
+    pub(in crate::service) fn publish(self) {
         if let Some(tray) = self.tray {
             tray.set_full_state(self.tray_state);
         }
@@ -142,7 +143,7 @@ impl DaemonCore {
 
     /// Rebuilds the state snapshot, pushes it to the tray and returns it for the
     /// `StatusChanged` signal.
-    pub(super) fn push_tray_state(&self) -> DaemonStateDto {
+    pub(in crate::service) fn push_tray_state(&self) -> DaemonStateDto {
         let (state_dto, tray_state) = self.build_state_and_tray();
         if let Some(tray) = &self.tray {
             tray.set_full_state(tray_state);
@@ -151,7 +152,7 @@ impl DaemonCore {
     }
 
     /// Rebuilds the state snapshot, pushes it to the tray and emits `StatusChanged`.
-    pub(super) fn push_state(&self) {
+    pub(in crate::service) fn push_state(&self) {
         let state_dto = self.push_tray_state();
         if let Some(conn) = &self.conn {
             emit_status_changed(conn, &state_dto);
@@ -159,7 +160,7 @@ impl DaemonCore {
     }
 
     /// Ends the claim on `dest_id` once the run took over (or gave up on) the destination.
-    pub(super) fn release_claim(
+    pub(in crate::service) fn release_claim(
         &mut self,
         dest_id: &DestinationId,
         claim_guard: &mut DestinationClaimGuard,
@@ -170,7 +171,7 @@ impl DaemonCore {
 
     /// Registers `new` as an active run, ends the claim on its destination (restores claim
     /// none), updates the tray and announces the run with `RunUpdated` and `StatusChanged`.
-    pub(super) fn activate_run(
+    pub(in crate::service) fn activate_run(
         &mut self,
         new: NewActiveRun<'_>,
         claim_guard: Option<&mut DestinationClaimGuard>,
@@ -215,7 +216,7 @@ impl DaemonCore {
     /// Why the daemon stopped the active run `run_id`, if it did (sleep or `SIGTERM`).
     /// A run that ends after `SIGTERM` counts as stopped by it, also one that started in the
     /// moment before the daemon marked the running ones.
-    pub(super) fn run_interruption(&self, run_id: &RunId) -> Option<Interruption> {
+    pub(in crate::service) fn run_interruption(&self, run_id: &RunId) -> Option<Interruption> {
         self.active_runs
             .get(run_id)
             .and_then(|e| e.interruption)
@@ -589,7 +590,7 @@ impl DaemonCore {
     /// `destination_unreachable`, `on_battery`, `metered`, `queue`, `backoff`.
     fn maintenance_pending_code(
         &self,
-        m_eval: &kestic_core::scheduler::DestinationMaintenanceNeed,
+        m_eval: &DestinationMaintenanceNeed,
         reachable: bool,
         dest_busy: bool,
     ) -> Option<PendingReasonCode> {
@@ -886,7 +887,7 @@ fn simulated_headline(sim: SimulatedOverallStatus) -> Option<String> {
 }
 
 /// The code of a run kind for progress DTOs.
-pub(super) fn run_kind_code(kind: &RunKind) -> RunKindCode {
+pub(in crate::service) fn run_kind_code(kind: &RunKind) -> RunKindCode {
     match kind {
         RunKind::Backup { .. } => RunKindCode::Backup,
         RunKind::Maintenance => RunKindCode::Maintenance,

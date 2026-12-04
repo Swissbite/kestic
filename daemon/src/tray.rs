@@ -6,7 +6,7 @@
 
 use crate::dbus_api::{ActiveRunProgressDto, OverallStatusKind, RunKindCode};
 use crate::i18n::{i18n, tr};
-use kestic_core::scheduler::PauseDuration;
+use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_i18n::messages::{Label, active_run_message, all_backed_up_message};
 use ksni::blocking::TrayMethods;
 use ksni::menu::{MenuItem, StandardItem, SubMenu};

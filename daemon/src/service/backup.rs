@@ -11,7 +11,7 @@ use super::error::{KesticServiceErr, map_config_err};
 use super::restore::runner::restore_error_kind;
 use super::run::errors::{error_run_kind, run_recovery_action, unreadable_items_from_lines};
 use super::state::DaemonCore;
-use super::state_summary::StatePublication;
+use super::state::summary::StatePublication;
 use crate::dbus_api::{ExcludeRulePreviewDto, RunDetailDto};
 use crate::i18n::tr;
 use kestic_core::backup::{exclude_file_path, write_exclude_file};
@@ -28,6 +28,7 @@ use kestic_core::restic::{
     ResticCommandSpec, Transport, classify_exit_for, parse_recorded_invocation,
 };
 use kestic_core::revision::revision_of;
+use kestic_core::schedule::scheduler;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::ErrorKind;
 use kestic_i18n::messages::deleted_destination_message;
@@ -140,11 +141,11 @@ impl DaemonCore {
             let _ = self.delete_pending_runs_cached(&updated_for_file.id);
             let mut rs = self.load_backup_runtime_state(&updated_for_file.id);
             if matches!(updated_schedule, Schedule::ManualOnly) {
-                kestic_core::scheduler::clear_backup_backoff(&mut rs);
+                scheduler::clear_backup_backoff(&mut rs);
                 rs.last_overdue_notified_at = None;
                 self.queued_backups.retain(|id| id != &updated_for_file.id);
             } else {
-                kestic_core::scheduler::anchor_backup_schedule_at(&mut rs, now);
+                scheduler::anchor_backup_schedule_at(&mut rs, now);
             }
             let _ = self.store_backup_runtime_state(&updated_for_file.id, &rs);
         }

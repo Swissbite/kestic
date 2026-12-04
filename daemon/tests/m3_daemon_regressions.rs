@@ -17,14 +17,14 @@ use common::{
     wait_for_sni_service,
 };
 use kestic_core::clock::FakeClock;
-use kestic_core::history::RunHistory;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationKind, MaintenanceEntrySchedule, NotificationSettings,
     PendingReason, RunKind, RunStatus, Schedule, Source,
 };
 use kestic_core::mount::MountInspector;
 use kestic_core::restic::{ResticFailureKind, classify_exit};
-use kestic_core::scheduler::PauseDuration;
+use kestic_core::run::history::RunHistory;
+use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_daemon::dbus_api::{KESTIC_OBJECT_PATH, KesticClient};
 use kestic_test_support::process::KillOnDrop;
 use kestic_test_support::tools::find_lock_file;

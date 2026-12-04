@@ -15,7 +15,7 @@ use kestic_core::model::{
     SourceKind, Weekday,
 };
 use kestic_core::retention::sim::RetentionRule;
-use kestic_core::scheduler::{TimezoneSpec, next_backup_slots};
+use kestic_core::schedule::scheduler::{TimezoneSpec, next_backup_slots};
 use kestic_core::time_text::slot_time;
 use kestic_i18n::messages::{last_success_message, pause_message, relative_time_message};
 use time::OffsetDateTime;

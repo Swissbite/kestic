@@ -182,7 +182,7 @@ msgstr "%1 wird gewartet"
 msgid "%1: Maintenance failed"
 msgstr "%1: Wartung fehlgeschlagen"
 
-#: daemon/src/service/maintenance.rs:624
+#: daemon/src/service/maintenance.rs:625
 msgid "Maintenance failed"
 msgstr "Wartung fehlgeschlagen"
 
@@ -190,11 +190,11 @@ msgstr "Wartung fehlgeschlagen"
 msgid "Waiting: another run on this destination"
 msgstr "Wartet: anderer Lauf auf diesem Ziel"
 
-#: daemon/src/service/maintenance.rs:902
+#: daemon/src/service/maintenance.rs:903
 msgid "Skipped by ‘Back Up All Now’: %1"
 msgstr "Von «Alle jetzt sichern» übersprungen: %1"
 
-#: daemon/src/service/maintenance.rs:927
+#: daemon/src/service/maintenance.rs:928
 msgid "%1: %2"
 msgstr "%1: %2"
 
@@ -210,7 +210,7 @@ msgstr "Benachrichtigungen funktionieren."
 msgid "Some backups were skipped"
 msgstr "Einige Backups wurden übersprungen"
 
-#: daemon/src/service/scheduler.rs:215
+#: daemon/src/service/schedule.rs:215
 msgid "%1: Backup overdue"
 msgstr "%1: Backup überfällig"
 
@@ -358,7 +358,7 @@ msgstr "Zeitpläne pausiert · 1 Backup wartet"
 msgid "Maintenance running"
 msgstr "Wartung läuft"
 
-#: daemon/src/service/state_summary.rs:883
+#: daemon/src/service/state/summary.rs:884
 msgid "Restore running"
 msgstr "Wiederherstellung läuft"
 

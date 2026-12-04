@@ -11,14 +11,14 @@ mod common;
 
 use common::execute_backup;
 use kestic_core::clock::{Clock, FakeClock};
-use kestic_core::history::RunHistory;
 use kestic_core::maintenance::{
     PRUNE_JSON_MIN_VERSION, PruneTableRow, PruneTableRowKind, execute_prune, parse_prune_table,
 };
 use kestic_core::model::{Backup, Destination, DestinationKind, Run, Source};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{ResticCommandSpec, run_restic};
-use kestic_core::run_log::{
+use kestic_core::run::history::RunHistory;
+use kestic_core::run::log::{
     FileAction, LogEntry, LogMessage, LogSeverity, ProgressPhase, kestic_error_line, read_log,
     split_timed_line, timed_line,
 };

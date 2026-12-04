@@ -27,7 +27,7 @@ use kestic_core::restore::{
     RestorePlan, RestoreTarget, folder_instead_of_large, folder_instead_of_unmatchable,
     normalize_selection, resolve_plan,
 };
-use kestic_core::scheduler::{TimezoneSpec, to_local_offset};
+use kestic_core::schedule::scheduler::{TimezoneSpec, to_local_offset};
 use kestic_core::snapshot::ResticSnapshot;
 use kestic_core::snapshot::ls::{normalize_snapshot_path, validate_snapshot_id};
 use kestic_core::snapshot::query_list::{HeldResult, PageRequest};

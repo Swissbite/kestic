@@ -70,3 +70,84 @@ fn ac_m6_68_1_code_structure_adr_supersedes_core_api_freeze() {
         "(c) architecture.md still keeps names at the top level"
     );
 }
+
+fn exists(rel: &str) -> bool {
+    workspace_root().join(rel).exists()
+}
+
+/// AC-M6-68-2 (a) neither `core/src/` nor `daemon/src/service/` has a top-level module
+/// `history`, `run_log`, `scheduler`, `schedule_form` or `backup_progress`, (b) their contents
+/// lie in the areas `run`, `schedule` and `backup`, and (c) `state_cache` and `state_summary` of
+/// the daemon lie in the area `state` next to its root `state.rs`.
+#[test]
+fn ac_m6_68_2_modules_grouped_by_glossary_areas() {
+    for dir in ["core/src", "daemon/src/service"] {
+        for old in [
+            "history",
+            "run_log",
+            "scheduler",
+            "schedule_form",
+            "backup_progress",
+        ] {
+            assert!(
+                !exists(&format!("{dir}/{old}.rs")) && !exists(&format!("{dir}/{old}")),
+                "(a) {dir} still has the top-level module `{old}`"
+            );
+        }
+    }
+
+    let architecture = read("docs/spec/architecture.md");
+    for (area, modules, files) in [
+        (
+            "run",
+            "`history`, `log`",
+            ["core/src/run/history.rs", "core/src/run/log.rs"],
+        ),
+        (
+            "schedule",
+            "`form`, `scheduler`",
+            [
+                "core/src/schedule/form.rs",
+                "core/src/schedule/scheduler.rs",
+            ],
+        ),
+    ] {
+        assert!(
+            architecture.contains(&format!("| `{area}` | {modules} |")),
+            "(b) architecture.md has no core area row `{area}`: {modules}"
+        );
+        for file in files {
+            assert!(exists(file), "(b) {file} is missing");
+        }
+    }
+    assert!(
+        architecture.contains("| `backup` | `progress` |"),
+        "(b) architecture.md has no core area row `backup`: `progress`"
+    );
+    assert!(
+        exists("core/src/backup/progress.rs"),
+        "(b) core/src/backup/progress.rs is missing"
+    );
+    assert!(
+        exists("daemon/src/service/schedule.rs"),
+        "(b) daemon/src/service/schedule.rs is missing"
+    );
+
+    assert!(
+        architecture.contains("| `state` | `cache`, `summary` |"),
+        "(c) architecture.md has no daemon area row `state`: `cache`, `summary`"
+    );
+    for file in [
+        "daemon/src/service/state.rs",
+        "daemon/src/service/state/cache.rs",
+        "daemon/src/service/state/summary.rs",
+    ] {
+        assert!(exists(file), "(c) {file} is missing");
+    }
+    for old in ["state_cache", "state_summary"] {
+        assert!(
+            !exists(&format!("daemon/src/service/{old}.rs")),
+            "(c) daemon/src/service/{old}.rs is still at the top level"
+        );
+    }
+}

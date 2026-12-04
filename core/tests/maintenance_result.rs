@@ -8,7 +8,6 @@
 
 use kestic_core::backup::parse_forget_json_output;
 use kestic_core::clock::FakeClock;
-use kestic_core::history::RunHistory;
 use kestic_core::maintenance::{
     build_prune_command_spec, parse_check_summary, parse_prune_freed_bytes,
 };
@@ -17,6 +16,7 @@ use kestic_core::model::{
     MaintenanceStats, Run, RunStats, RunStatus, Source,
 };
 use kestic_core::provider::ResolvedRestic;
+use kestic_core::run::history::RunHistory;
 use semver::Version;
 use std::fs;
 use std::path::{Path, PathBuf};

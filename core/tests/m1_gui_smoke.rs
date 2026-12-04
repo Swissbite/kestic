@@ -20,8 +20,8 @@ use kestic_test_support::gui::{
 };
 
 use kestic_core::config::{AppConfig, save_config};
-use kestic_core::history::RunHistory;
 use kestic_core::model::{Backup, Destination, ResticProvider, Run, RunStatus, Source};
+use kestic_core::run::history::RunHistory;
 use kestic_test_support::password::strong_password;
 use std::fs;
 use std::path::PathBuf;

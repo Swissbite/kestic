@@ -13,12 +13,12 @@ mod common;
 use common::m3::{M3Rig, StdFakes, connect_local_repo, latest_variant};
 use common::run_isolated_test;
 use kestic_core::clock::FakeClock;
-use kestic_core::history::RunHistory;
 use kestic_core::model::{
     Backup, CheckSummary, Destination, DestinationKind, MaintenanceForget, MaintenanceStats, Run,
     RunStatus, Source,
 };
-use kestic_core::run_log::timed_line;
+use kestic_core::run::history::RunHistory;
+use kestic_core::run::log::timed_line;
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use std::fs;
 use std::path::{Path, PathBuf};

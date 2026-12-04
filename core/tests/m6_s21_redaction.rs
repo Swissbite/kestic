@@ -7,9 +7,9 @@
 //! real secrets are redacted to `***REDACTED***`.
 
 use kestic_core::clock::FakeClock;
-use kestic_core::history::RunHistory;
 use kestic_core::model::{Backup, Destination, DestinationKind, Run, RunStatus, Source};
 use kestic_core::restic::redact_secrets;
+use kestic_core::run::history::RunHistory;
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use std::fs;
 use tempfile::TempDir;

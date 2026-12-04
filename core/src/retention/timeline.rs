@@ -7,7 +7,7 @@
 use crate::backup::ForgetPreviewResult;
 use crate::retention::sim::{RetentionRule, apply_policy, daily_backups};
 use crate::retention::{ForgetReason, KeepCount, RetentionPeriod, RetentionPolicy};
-use crate::scheduler::TimezoneSpec;
+use crate::schedule::scheduler::TimezoneSpec;
 use jiff::{Span, Timestamp, ZonedDateTime};
 use time::OffsetDateTime;
 

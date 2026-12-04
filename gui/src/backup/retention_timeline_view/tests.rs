@@ -7,7 +7,7 @@
 use super::*;
 use kestic_core::model::KeepCount;
 use kestic_core::retention::timeline::{Timeline, example_timeline, preview_timeline};
-use kestic_core::scheduler::TimezoneSpec;
+use kestic_core::schedule::scheduler::TimezoneSpec;
 use time::macros::datetime;
 
 fn zurich() -> TimezoneSpec {

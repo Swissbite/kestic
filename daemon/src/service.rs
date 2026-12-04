@@ -16,11 +16,9 @@ mod restic_status;
 mod restore;
 mod run;
 mod runtime;
-mod scheduler;
+mod schedule;
 mod shutdown;
 mod state;
-mod state_cache;
-mod state_summary;
 
 pub(crate) use backup::previews::preview_destination_maintenance_unlocked;
 pub use backup::previews::{start_backup_dry_run_async, start_retention_preview_async};
@@ -52,7 +50,7 @@ pub(crate) use restore::snapshots::{
     list_backup_snapshots_unlocked, list_destination_snapshots_unlocked,
 };
 pub use runtime::run_daemon;
-pub use scheduler::tick_scheduler_async;
+pub use schedule::tick_scheduler_async;
 pub use shutdown::install_stop_signal;
 pub use state::{
     AVAILABILITY_CACHE_TTL_SECS, DaemonCore, DaemonOutcome, DaemonRunConfig, SimulatedOverallStatus,

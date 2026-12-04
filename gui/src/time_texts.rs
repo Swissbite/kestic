@@ -8,7 +8,7 @@ use crate::i18n::tr;
 use crate::qt_bridge::ffi;
 use crate::state_cache::shared_state;
 use kestic_core::clock::{Clock, SystemClock};
-use kestic_core::scheduler::TimezoneSpec;
+use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::time_text::{self, Date as CivilDate, DateLength, TimeFormat};
 use kestic_daemon::dbus_api::DaemonStateDto;

@@ -6,7 +6,7 @@
 
 use super::error::KesticServiceErr;
 use super::state::DaemonCore;
-use super::state_summary::StatePublication;
+use super::state::summary::StatePublication;
 use kestic_core::keys::files::{FlowRecord, KeyRuntimeDir};
 use kestic_core::keys::flow::{KeyFlow, KeyFlowDeps, KeyFlowError, KeyFlowLimits};
 use kestic_core::keys::list::KeyEntry;

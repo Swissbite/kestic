@@ -15,14 +15,14 @@ use super::state::DaemonCore;
 use crate::dbus_server::emit_status_changed;
 use crate::i18n::{i18n, i18np, tr};
 use crate::notifications::{KesticEvent, overdue_actions, send_configured_notification};
-use kestic_core::history::PauseState;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, NotificationSettings, RunKind, RunStatus,
     Schedule,
 };
 use kestic_core::restic::Transport;
-use kestic_core::scheduler::{
-    BackupScheduleEvalInput, BackupScheduleEvaluation, DestinationMaintenanceEvalInput,
+use kestic_core::run::history::PauseState;
+use kestic_core::schedule::scheduler::{
+    self, BackupScheduleEvalInput, BackupScheduleEvaluation, DestinationMaintenanceEvalInput,
     DestinationMaintenanceNeed, DestinationTickAction, PauseDuration, backup_slots_between,
     collect_pending_preconditions, compute_pause_until, evaluate_backup_schedule,
     evaluate_destination_maintenance, evaluate_run_conditions, is_pause_active,
@@ -395,8 +395,7 @@ fn evaluate_single_backup_tick(
 
     // Reset stale backoff state from an earlier slot once a newer regular slot arrives.
     let due_now_slots = {
-        let catchup_anchor =
-            kestic_core::scheduler::catchup_anchor(last_success_at, rs.baseline_at, now);
+        let catchup_anchor = scheduler::catchup_anchor(last_success_at, rs.baseline_at, now);
         backup_slots_between(&backup.schedule, catchup_anchor, now, &guard.timezone)
     };
     if let (Some(latest_slot), Some(failed_at)) =
@@ -404,7 +403,7 @@ fn evaluate_single_backup_tick(
         && latest_slot > failed_at
         && (rs.backoff_attempt > 0 || rs.backoff_until.is_some())
     {
-        kestic_core::scheduler::clear_backup_backoff(&mut rs);
+        scheduler::clear_backup_backoff(&mut rs);
         let _ = guard.store_backup_runtime_state(&backup.id, &rs);
     }
 
@@ -525,7 +524,7 @@ fn evaluate_scheduled_maintenance_tick(
     if let Some(failed_at) = ds.last_maintenance_failure_at
         && (ds.maintenance_backoff_attempt > 0 || ds.maintenance_backoff_until.is_some())
     {
-        let (prune_anchor, check_anchor) = kestic_core::scheduler::maintenance_anchors(&ds, now);
+        let (prune_anchor, check_anchor) = scheduler::maintenance_anchors(&ds, now);
         let latest_slot =
             maintenance_slots_between(&dest.maintenance.prune, prune_anchor, now, &guard.timezone)
                 .into_iter()
@@ -537,7 +536,7 @@ fn evaluate_scheduled_maintenance_tick(
                 ))
                 .max();
         if latest_slot.is_some_and(|s| s > failed_at) {
-            kestic_core::scheduler::clear_maintenance_backoff(&mut ds);
+            scheduler::clear_maintenance_backoff(&mut ds);
             let _ = guard.store_destination_maintenance_state(&dest.id, &ds);
         }
     }

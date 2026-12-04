@@ -16,10 +16,10 @@ use kestic_core::destination::repo_identity::{
     RepositoryId, RepositoryMatch, connection_changed, decide, same_server,
 };
 use kestic_core::destination::{DestinationSetupMode, generic, setup_destination};
-use kestic_core::history::RunHistory;
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{ResticRuntime, SECRET_KIND_REPO};
+use kestic_core::run::history::RunHistory;
 use kestic_core::secrets::{InMemorySecretStore, SecretError, SecretStore, SecretValue};
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;

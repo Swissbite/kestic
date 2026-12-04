@@ -8,16 +8,20 @@ mod common;
 use common::zurich::{zdt, zurich};
 use kestic_core::clock::FakeClock;
 use kestic_core::config::AppConfig;
-use kestic_core::history::{BackupRuntimeState, PauseState, RunHistory, last_successful_backup_at};
 use kestic_core::model::{
     Backup, Destination, DestinationKind, MaintenanceSchedule, PendingReason, Run, RunConditions,
     RunStatus, Schedule, Source, Weekday,
 };
-use kestic_core::scheduler::{
-    BackupScheduleEvalInput, DestinationMaintenanceEvalInput, DestinationMaintenanceNeed,
-    PauseDuration, SystemEnvironment, UnmetPrecondition, backup_slots_between,
-    compute_backoff_until, compute_pause_until, evaluate_backup_schedule,
-    evaluate_destination_maintenance, next_maintenance_slot, plan_destination_actions,
+use kestic_core::run::history::{
+    BackupRuntimeState, DestinationMaintenanceState, PauseState, RunHistory,
+    last_successful_backup_at,
+};
+use kestic_core::schedule::scheduler::{
+    BackupScheduleEvalInput, BackupScheduleEvaluation, DestinationMaintenanceEvalInput,
+    DestinationMaintenanceNeed, DestinationTickAction, PauseDuration, SystemEnvironment,
+    UnmetPrecondition, backup_slots_between, compute_backoff_until, compute_pause_until,
+    evaluate_backup_schedule, evaluate_destination_maintenance, next_maintenance_slot,
+    plan_destination_actions,
 };
 use std::collections::{HashMap, HashSet};
 use tempfile::TempDir;
@@ -657,7 +661,7 @@ fn ac_m3_05_2_default_maintenance_schedule_december_2026() {
 #[test]
 fn ac_m3_05_4_open_forget_waits_for_the_maintenance_slot() {
     let (dest, _bk) = make_backup("ForgetWaits", Schedule::ManualOnly);
-    let state = kestic_core::history::DestinationMaintenanceState {
+    let state = DestinationMaintenanceState {
         baseline_at: Some(zdt(2026, 12, 1, 10, 0)),
         ..Default::default()
     };
@@ -693,7 +697,7 @@ fn eval_pause_case(
     runtime_state: &BackupRuntimeState,
     last_success_at: OffsetDateTime,
     now: OffsetDateTime,
-) -> kestic_core::scheduler::BackupScheduleEvaluation {
+) -> BackupScheduleEvaluation {
     evaluate_backup_schedule(
         &BackupScheduleEvalInput {
             backup,
@@ -783,7 +787,7 @@ fn ac_m3_07_1_to_07_4_pause_per_backup_global_and_until_tomorrow() {
     assert!(eval_global.is_paused, "(a) globally paused");
     assert!(!eval_global.should_start_now, "(a) no scheduled run");
     // (b) no maintenance run while globally paused (Sunday 15.11. prune slot is due).
-    let state_prune_due = kestic_core::history::DestinationMaintenanceState {
+    let state_prune_due = DestinationMaintenanceState {
         baseline_at: Some(zdt(2026, 11, 8, 13, 0)),
         ..Default::default()
     };
@@ -996,7 +1000,7 @@ fn ac_m3_05_1_and_05_3_destination_queue_prefers_backups_over_maintenance() {
     assert_eq!(actions.len(), 1);
     assert!(matches!(
         actions[0],
-        kestic_core::scheduler::DestinationTickAction::StartBackup { .. }
+        DestinationTickAction::StartBackup { .. }
     ));
 }
 
@@ -1111,7 +1115,7 @@ fn ac_m3_07_4_manual_resume_resets_overdue_anchor() {
 
 #[test]
 fn pause_duration_u32_max_is_rejected_and_compute_pause_until_never_panics() {
-    use kestic_core::scheduler::{MAX_PAUSE_HOURS, validate_pause_duration};
+    use kestic_core::schedule::scheduler::{MAX_PAUSE_HOURS, validate_pause_duration};
     assert!(validate_pause_duration(PauseDuration::Hours { hours: 0 }).is_err());
     assert!(validate_pause_duration(PauseDuration::Hours { hours: u32::MAX }).is_err());
     assert!(
@@ -1134,8 +1138,8 @@ fn pause_duration_u32_max_is_rejected_and_compute_pause_until_never_panics() {
 
 #[test]
 fn failed_maintenance_respects_backoff_and_does_not_restart_every_tick() {
-    use kestic_core::history::DestinationMaintenanceState;
     use kestic_core::model::MaintenanceEntrySchedule;
+    use kestic_core::run::history::DestinationMaintenanceState;
     use std::path::PathBuf;
     let mut dest = Destination::new(
         "Local",

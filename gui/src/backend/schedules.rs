@@ -26,7 +26,7 @@ use kestic_core::model::{
     BackupId, EVERY_N_DAYS_RANGE, MaintenanceSchedule, NotificationSettings, RunConditions,
     Schedule,
 };
-use kestic_core::scheduler::PauseDuration;
+use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::messages::Label;
 use std::env;

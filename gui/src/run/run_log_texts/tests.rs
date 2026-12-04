@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::time_texts::format_time_seconds;
-use kestic_core::run_log::timed_line;
+use kestic_core::run::log::timed_line;
 use time::OffsetDateTime;
 use time::macros::datetime;
 

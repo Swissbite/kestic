@@ -6,7 +6,7 @@
 //! tooltips. `now` comes from the caller's [`crate::clock::Clock`] (the daemon's clock), so
 //! daemon and GUI name the same day for the same moment.
 
-use crate::scheduler::{TimezoneSpec, format_local_hhmm};
+use crate::schedule::scheduler::{TimezoneSpec, format_local_hhmm};
 use jiff::Timestamp;
 pub use jiff::civil::Date;
 use kestic_i18n::messages::{
