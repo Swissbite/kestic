@@ -227,3 +227,26 @@ fn ac_m6_60_2_a_same_form_as_the_command() {
         );
     }
 }
+
+/// AC-M6-60-3 (b) with AC-M6-49-3 (a): a plain value from the config stays readable, but a
+/// password inside an address in it is replaced like the one in the repository address.
+#[test]
+fn ac_m6_60_3_b_password_in_a_plain_address_is_replaced() {
+    let mut dest = generic();
+    dest.kind = DestinationKind::Generic {
+        url: "swift:container:/repo".into(),
+        env: vec![EnvVar {
+            name: "OS_AUTH_URL".into(),
+            secret: false,
+            value: Some(format!(
+                "https://alice:{URL_PASSWORD}@keystone.example.org/v3"
+            )),
+        }],
+    };
+    let text = shell_environment(&dest);
+    assert!(
+        text.contains("export OS_AUTH_URL='https://alice:<password>@keystone.example.org/v3'\n"),
+        "(b) the address stays readable without its password: {text}"
+    );
+    assert!(!text.contains(URL_PASSWORD), "no password: {text}");
+}

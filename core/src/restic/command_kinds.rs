@@ -318,14 +318,16 @@ pub fn redact_url_passwords(text: &str) -> String {
     out
 }
 
-/// `spec` as it is shown: no password inside the repository address, and the value of a backend
-/// variable from the configuration only where it does not count as a secret.
+/// `spec` as it is shown: no password inside an address, and the value of a backend variable
+/// from the configuration only where it does not count as a secret.
 fn for_display(mut spec: ResticCommandSpec) -> ResticCommandSpec {
     spec.repository_uri = redact_url_passwords(&spec.repository_uri);
     for (name, value) in &mut spec.backend_env {
-        if counts_as_secret(name) {
-            *value = VALUE_PLACEHOLDER.to_string();
-        }
+        *value = if counts_as_secret(name) {
+            VALUE_PLACEHOLDER.to_string()
+        } else {
+            redact_url_passwords(value)
+        };
     }
     spec
 }
