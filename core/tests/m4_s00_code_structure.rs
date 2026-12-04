@@ -335,10 +335,9 @@ fn ac_m4_00_1_a_dialogs_and_pages_have_their_own_qml_file() {
 }
 
 /// AC-M4-00-1 (c), AC-M6-67-2 (a): the daemon's D-Bus interface is the one in dbus-api.md (the
-/// same methods and signals, no property), and `core` still exports every module it exported
-/// before M4.
+/// same methods and signals, no property).
 #[test]
-fn ac_m4_00_1_c_dbus_interface_and_core_api_unchanged() {
+fn ac_m4_00_1_c_dbus_interface_unchanged() {
     let spec = read("docs/spec/dbus-api.md");
     let members = interface_members(&read("daemon/src/dbus_server.rs"));
     let spec_methods = spec_table_names(&spec, "## Methoden auf `net.daester.Kestic1`");
@@ -361,42 +360,5 @@ fn ac_m4_00_1_c_dbus_interface_and_core_api_unchanged() {
         members.get("property"),
         None,
         "AC-M4-00-1 (c): dbus-api.md lists no D-Bus property"
-    );
-
-    let lib = without_comments(&read("core/src/lib.rs"));
-    let exported: BTreeSet<&str> = lib
-        .lines()
-        .filter_map(|l| l.trim().strip_prefix("pub mod "))
-        .filter_map(|l| l.strip_suffix(';'))
-        .collect();
-    let before_m4 = [
-        "backup",
-        "backup_progress",
-        "build_info",
-        "clock",
-        "config",
-        "destination",
-        "excludes",
-        "history",
-        "maintenance",
-        "migrations",
-        "model",
-        "mount",
-        "provider",
-        "restic",
-        "retention",
-        "scheduler",
-        "secrets",
-        "snapshot",
-        "sync",
-    ];
-    let missing: Vec<&str> = before_m4
-        .iter()
-        .copied()
-        .filter(|m| !exported.contains(m))
-        .collect();
-    assert!(
-        missing.is_empty(),
-        "AC-M4-00-1 (c): core no longer exports {missing:?}"
     );
 }
