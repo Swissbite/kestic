@@ -186,6 +186,7 @@ pub(in crate::service) fn check_edited_connection(
         clock: check.deps.clock.as_ref(),
         cache_dir: None,
         runtime_dir: check.deps.runtime_dir.as_deref(),
+        ssh_config: check.deps.ssh_config.as_deref(),
     };
     let read_edited = || check_existing_repository(check.edited, &password, &credentials, &runtime);
     if !changed {
@@ -217,6 +218,7 @@ pub(in crate::service) fn check_edited_connection(
                         clock: check.deps.clock.as_ref(),
                         cache_dir: None,
                         runtime_dir: check.deps.runtime_dir.as_deref(),
+                        ssh_config: check.deps.ssh_config.as_deref(),
                     };
                     check_existing_repository(
                         check.saved,

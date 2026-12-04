@@ -33,6 +33,7 @@ struct ListDeps<'a> {
     secret_store: &'a dyn SecretStore,
     clock: &'a dyn Clock,
     runtime_dir: Option<&'a Path>,
+    ssh_config: Option<&'a Path>,
     /// IDs of the configured backups.
     configured: &'a [&'a str],
 }
@@ -47,6 +48,7 @@ impl ListDeps<'_> {
             clock: self.clock,
             extra_env: &[],
             runtime_dir: self.runtime_dir,
+            ssh_config: self.ssh_config,
         }
     }
 
@@ -143,6 +145,7 @@ pub(crate) fn list_backup_snapshots_unlocked(
         secret_store: deps.secret_store.as_ref(),
         clock: deps.clock.as_ref(),
         runtime_dir: deps.runtime_dir.as_deref(),
+        ssh_config: deps.ssh_config.as_deref(),
         configured: &configured,
     };
     Ok(collect_backup_snapshots(
@@ -186,6 +189,7 @@ pub(crate) fn list_destination_snapshots_unlocked(
         secret_store: deps.secret_store.as_ref(),
         clock: deps.clock.as_ref(),
         runtime_dir: deps.runtime_dir.as_deref(),
+        ssh_config: deps.ssh_config.as_deref(),
         configured: &[],
     };
     let mut dto = DestinationSnapshotsDto {

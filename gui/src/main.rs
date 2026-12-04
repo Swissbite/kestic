@@ -32,8 +32,6 @@ use cxx_kde_frameworks::ki18n::{self, KLocalizedString};
 use cxx_qt::casting::Upcast;
 use cxx_qt_lib::{QByteArray, QGuiApplication, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
 use cxx_qt_lib_extras::QApplication;
-#[cfg(feature = "test-harness")]
-use kestic_core::destination::sftp;
 use kestic_core::sync::LockUnpoisoned;
 use std::env;
 use std::io::Write;
@@ -291,6 +289,13 @@ fn run_daemon_subcommand(args: &[String]) -> ExitCode {
         .and_then(parse_simulated_status);
     #[cfg(not(feature = "test-harness"))]
     let simulated_status = None;
+    // Tests point every ssh call at their own configuration instead of the user's `~/.ssh`.
+    #[cfg(feature = "test-harness")]
+    let ssh_config = env::var_os("KESTIC_TEST_SSH_CONFIG")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    #[cfg(not(feature = "test-harness"))]
+    let ssh_config = None;
 
     let config = kestic_daemon::service::DaemonRunConfig {
         bus_name,
@@ -311,6 +316,7 @@ fn run_daemon_subcommand(args: &[String]) -> ExitCode {
         enable_binary_watch: !args.iter().any(|a| a == "--no-binary-watch"),
         simulated_status,
         stop_signal,
+        ssh_config,
         ..Default::default()
     };
 
@@ -381,13 +387,6 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    // Tests point every ssh call at their own configuration instead of the user's `~/.ssh`.
-    #[cfg(feature = "test-harness")]
-    sftp::set_test_ssh_config(
-        env::var_os("KESTIC_TEST_SSH_CONFIG")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from),
-    );
     match kestic_core::cli::parse_invocation(
         &raw_args,
         &command_line::WINDOW,

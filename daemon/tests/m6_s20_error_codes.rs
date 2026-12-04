@@ -11,7 +11,6 @@ mod common;
 
 use common::m3::{M3Rig, assert_dbus_error_name, latest_variant, restic_variants};
 use common::run_isolated_test;
-use kestic_core::destination::sftp::set_test_ssh_config;
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto, KesticClient};
@@ -30,13 +29,20 @@ const START: OffsetDateTime = datetime!(2026-12-01 10:00:00 UTC);
 
 /// A daemon without scheduler and system monitors on the latest test restic as custom source.
 fn rig(root: &Path, base: &str) -> M3Rig {
-    rig_on(root, &latest_variant(), base)
+    rig_on(root, &latest_variant(), base, None)
 }
 
-fn rig_on(root: &Path, variant: &common::m3::ResticVariant, base: &str) -> M3Rig {
+/// Like `rig` on `variant`; `ssh_config` is the `-F` file of the daemon's ssh calls.
+fn rig_on(
+    root: &Path,
+    variant: &common::m3::ResticVariant,
+    base: &str,
+    ssh_config: Option<&Path>,
+) -> M3Rig {
     M3Rig::start(root, variant, base, START, |opts| {
         opts.enable_scheduler = false;
         opts.enable_monitors = false;
+        opts.ssh_config = ssh_config.map(Path::to_path_buf);
     })
 }
 
@@ -124,13 +130,12 @@ fn ac_m6_20_2_dbus_unusable_name_and_ssh_config_timeout() {
         "ac_m6_20_2_dbus_unusable_name_and_ssh_config_timeout",
         "KESTIC_M6_20_2_INNER",
         |root| {
-            let rig = rig(root, "M6S20B");
+            let ssh_config = root.join("ssh_config_daemon");
+            fs::write(&ssh_config, "Host *\n  HostKeyAlias nas*.lan\n").expect("write config");
+            let rig = rig_on(root, &latest_variant(), "M6S20B", Some(&ssh_config));
             let client = &rig.daemon.client;
             let dest = sftp("backup.invalid", 22, "anna", Path::new("/srv/backup"));
 
-            let pattern = root.join("ssh_config_pattern");
-            fs::write(&pattern, "Host *\n  HostKeyAlias nas*.lan\n").expect("write config");
-            set_test_ssh_config(Some(pattern));
             let name = test_connection(client, &dest, "init");
             assert_eq!(
                 name.error_kind,
@@ -140,15 +145,12 @@ fn ac_m6_20_2_dbus_unusable_name_and_ssh_config_timeout() {
             assert_eq!(name.detail, "nas*.lan", "(a) the name is the detail");
 
             let marker = format!("kestic-m6-20-{}", std::process::id());
-            let hanging = root.join("ssh_config_hanging");
             fs::write(
-                &hanging,
+                &ssh_config,
                 format!("Match exec \"sleep 60; : {marker}\"\n  HostKeyAlias slow\n"),
             )
             .expect("write config");
-            set_test_ssh_config(Some(hanging));
             let timeout = test_connection(client, &dest, "init");
-            set_test_ssh_config(None);
             assert_eq!(
                 timeout.error_kind,
                 Some(ConnectionTestCode::SshConfigTimeout),
@@ -211,9 +213,8 @@ fn ac_m6_20_3_sftp_without_subsystem() {
         "KESTIC_M6_20_3_INNER",
         |root| {
             let server = SftpServerGuard::start_without_sftp(&root.join("sshd"));
-            set_test_ssh_config(Some(server.ssh_config.clone()));
             for variant in restic_variants() {
-                let rig = rig_on(root, &variant, "M6S20C");
+                let rig = rig_on(root, &variant, "M6S20C", Some(&server.ssh_config));
                 let client = &rig.daemon.client;
                 let dest = sftp("127.0.0.1", server.port, &server.user, &root.join("repo"));
                 let first = test_connection(client, &dest, "init");
@@ -252,7 +253,6 @@ fn ac_m6_20_3_sftp_without_subsystem() {
                 }
                 rig.daemon.stop();
             }
-            set_test_ssh_config(None);
         },
     );
 }

@@ -106,6 +106,7 @@ fn ac_m1_19_2_remove_backup_keeps_snapshots() {
                 clock: &rig.clock,
                 extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .expect("list snapshots before remove");
@@ -130,6 +131,7 @@ fn ac_m1_19_2_remove_backup_keeps_snapshots() {
                 clock: &rig.clock,
                 extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .expect("list snapshots after remove");
@@ -417,6 +419,7 @@ fn ac_m1_22_1_reassign_backup_starts_fresh_chain_on_b_keeps_snapshots_on_a() {
                 clock: &rig.clock,
                 extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .expect("list B");
@@ -455,6 +458,7 @@ fn ac_m1_22_1_reassign_backup_starts_fresh_chain_on_b_keeps_snapshots_on_a() {
                 clock: &rig.clock,
                 extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .expect("list A");

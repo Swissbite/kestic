@@ -94,11 +94,12 @@ impl DestinationKind {
         }
     }
 
-    /// restic options after the repository: the ssh options of an SFTP destination
-    /// ([`crate::destination::sftp::restic_options`]).
+    /// restic options after the repository: the ssh options of an SFTP destination with the
+    /// user's ssh configuration ([`crate::destination::sftp::restic_options`]; see
+    /// [`crate::restic::ResticCommandSpec::with_ssh_config`]).
     pub(crate) fn restic_backend_options(&self) -> Vec<String> {
         match self {
-            Self::Sftp { .. } => sftp::restic_options(),
+            Self::Sftp { .. } => sftp::restic_options(None),
             Self::Local { .. } | Self::Rest { .. } | Self::S3 { .. } | Self::Generic { .. } => {
                 Vec::new()
             }

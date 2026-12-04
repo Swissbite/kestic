@@ -13,7 +13,6 @@ use common::m3::{
     M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, restic_variants, spawn_m3_daemon,
 };
 use common::run_isolated_test;
-use kestic_core::destination::sftp::set_test_ssh_config;
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_daemon::dbus_api::{BackendSecrets, KesticDbusError};
 use kestic_i18n::codes::{ConnectionTestCode, ServiceErrorCode};
@@ -35,9 +34,14 @@ fn start_rig(root: &Path, variant: &ResticVariant, base: &str) -> SftpWriteRig {
     let bus = variant.bus_name(base);
     let dir = root.join(&sub);
     let server = SftpServerGuard::start(&dir.join("sshd"));
-    set_test_ssh_config(Some(server.ssh_config.clone()));
     let wrapper = ResticWrapper::create(&dir.join("wrapper"), &variant.bin);
-    let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &wrapper.path));
+    let daemon = spawn_m3_daemon(
+        root,
+        M3DaemonOpts {
+            ssh_config: Some(server.ssh_config.clone()),
+            ..M3DaemonOpts::on_request(&sub, &bus, &wrapper.path)
+        },
+    );
     SftpWriteRig {
         daemon,
         server,

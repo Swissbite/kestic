@@ -46,6 +46,9 @@ pub struct ResticRuntime<'a> {
     /// The session's `$XDG_RUNTIME_DIR`: a connection check passes the repository password to
     /// restic in a private file below it, and refuses to run without it.
     pub runtime_dir: Option<&'a Path>,
+    /// The ssh configuration file every ssh call reads instead of the user's
+    /// (see [`crate::destination::sftp::KnownHostsPaths::ssh_config`]); `None` in the app.
+    pub ssh_config: Option<&'a Path>,
 }
 
 impl ResticRuntime<'_> {
@@ -62,7 +65,7 @@ impl ResticRuntime<'_> {
         F: FnMut(&ResticStreamEvent) + Send,
     {
         run_restic(
-            spec,
+            &spec.clone().with_ssh_config(self.ssh_config),
             destination,
             Some(self.secret_store),
             self.clock,
@@ -694,6 +697,17 @@ impl ResticCommandSpec {
             password_command_override: None,
             cache_dir: None,
         }
+    }
+
+    /// Lets ssh read `config` instead of the user's configuration when restic reaches an SFTP
+    /// destination (see [`crate::destination::sftp::KnownHostsPaths::ssh_config`]); other
+    /// destinations are left as they are.
+    #[must_use]
+    pub fn with_ssh_config(mut self, config: Option<&Path>) -> Self {
+        if self.transport == Transport::Sftp {
+            self.backend_options = sftp::restic_options(config);
+        }
+        self
     }
 
     /// Sets an explicit `RESTIC_CACHE_DIR` for this command invocation.

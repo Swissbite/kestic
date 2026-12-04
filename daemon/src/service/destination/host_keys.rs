@@ -12,7 +12,7 @@ use kestic_core::clock::Clock;
 use kestic_core::destination::known_hosts::{
     HostKeyCheck, ScannedHostKey, forget, known_hosts_name, trust,
 };
-use kestic_core::destination::sftp::{KnownHostsPaths, ssh_host};
+use kestic_core::destination::sftp::ssh_host;
 use kestic_core::model::{Destination, DestinationKind, RunId};
 use kestic_core::sync::LockUnpoisoned;
 use std::collections::{BTreeMap, HashMap};
@@ -71,8 +71,10 @@ pub(crate) fn trust_host_key_unlocked(
             .map(|offer| offer.key.clone())
             .ok_or_else(|| KesticServiceErr::NotFound(host_key_id.to_string()))?
     };
-    let paths =
-        KnownHostsPaths::from_env().map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
+    let paths = shared
+        .lock_unpoisoned()
+        .known_hosts_paths()
+        .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
     match trust(&paths, &key).map_err(|e| KesticServiceErr::Internal(e.to_string()))? {
         HostKeyCheck::Changed(file) => Err(KesticServiceErr::HostKeyChanged(
             file.to_string_lossy().into_owned(),
@@ -182,14 +184,20 @@ pub(in crate::service) fn forget_unused_host(
         sftp_login(d)
             .is_some_and(|(h, p, _)| p == *port && ssh_host(h).to_ascii_lowercase() == server)
     };
-    let users = host_key_users(&shared.lock_unpoisoned());
-    let name = known_hosts_name(host, *port, user);
+    let (users, ssh_config) = {
+        let core = shared.lock_unpoisoned();
+        (host_key_users(&core), core.ssh_config.clone())
+    };
+    let ssh_config = ssh_config.as_deref();
+    let name = known_hosts_name(host, *port, user, ssh_config);
     // The `known_hosts` name of every other server: an alias ssh resolves to the same name
     // still needs the line.
     let names: HashMap<(&str, u16, &str), String> = users
         .iter()
         .filter(|d| !same_server(d))
-        .filter_map(|d| sftp_login(d).map(|(h, p, u)| ((h, p, u), known_hosts_name(h, p, u))))
+        .filter_map(|d| {
+            sftp_login(d).map(|(h, p, u)| ((h, p, u), known_hosts_name(h, p, u, ssh_config)))
+        })
         .collect();
     let core = shared.lock_unpoisoned();
     // A server saved or set up since the names were asked counts as the same one.
@@ -200,7 +208,8 @@ pub(in crate::service) fn forget_unused_host(
     if still_used {
         return;
     }
-    let result = KnownHostsPaths::from_env()
+    let result = core
+        .known_hosts_paths()
         .map_err(|e| e.to_string())
         .and_then(|paths| forget(&paths, &name).map_err(|e| e.to_string()));
     if let Err(err) = result {

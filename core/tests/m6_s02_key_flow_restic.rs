@@ -67,6 +67,7 @@ impl Repo {
             cache_dir: Some(&self.rig.cache_dir),
             runtime_dir: KeyRuntimeDir::open(Some(self.runtime.as_os_str())).expect("runtime"),
             limits: KeyFlowLimits::default(),
+            ssh_config: None,
         };
         KeyFlow::new(deps, &self.destination).expect("flow")
     }

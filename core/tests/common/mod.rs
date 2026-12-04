@@ -207,6 +207,7 @@ impl ResticRig {
             clock: &self.clock,
             cache_dir: Some(&self.cache_dir),
             runtime_dir: Some(private_runtime_dir()),
+            ssh_config: None,
         }
     }
 

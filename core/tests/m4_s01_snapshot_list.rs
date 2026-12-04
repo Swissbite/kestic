@@ -75,6 +75,7 @@ fn ac_m4_01_5_snapshot_without_summary_lists_without_stats_and_without_error() {
             clock: &clock,
             extra_env: &[],
             runtime_dir: Some(private_runtime_dir()),
+            ssh_config: None,
         },
     );
     let snaps = result.expect("(c) listing a snapshot without summary is no error");
@@ -89,6 +90,7 @@ fn ac_m4_01_5_snapshot_without_summary_lists_without_stats_and_without_error() {
         clock: &clock,
         extra_env: &[],
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     let all = list_destination_snapshots(&access).expect("(c) no error for the destination");
     assert_eq!(all.len(), 1, "(c) destination list has the snapshot");
@@ -322,6 +324,7 @@ fn ac_m4_01_1_password_inside_the_snapshot_json_does_not_change_the_list() {
         clock: &clock,
         extra_env: &[],
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
 
     let all = list_destination_snapshots(&access).expect("listing succeeds");

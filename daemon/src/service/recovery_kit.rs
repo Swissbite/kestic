@@ -139,6 +139,7 @@ pub(crate) fn activate_recovery_kit_unlocked(
             cache_dir: None,
             runtime_dir,
             limits: KeyFlowLimits::default(),
+            ssh_config: deps.ssh_config.as_deref(),
         },
         &dest,
     )

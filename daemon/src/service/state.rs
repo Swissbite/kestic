@@ -25,6 +25,7 @@ use crate::tray::{KesticTrayState, TrayHandle, TrayStatus};
 use kestic_core::backup::{BackupDryRunResult, ForgetPreviewResult, default_state_dir};
 use kestic_core::clock::{Clock, SystemClock};
 use kestic_core::config::{AppConfig, load_optional_config, save_config};
+use kestic_core::destination::sftp::{KnownHostsPathError, KnownHostsPaths};
 use kestic_core::history::{
     BackupRuntimeState, DestinationMaintenanceState, HistoryError, PauseState, RunHistory,
     last_successful_backup_at,
@@ -78,6 +79,8 @@ pub(super) struct ResticDeps {
     pub(super) clock: Arc<dyn Clock>,
     /// `$XDG_RUNTIME_DIR`, where repository passwords pass to restic in private files.
     pub(super) runtime_dir: Option<PathBuf>,
+    /// The ssh configuration file of every ssh call ([`DaemonRunConfig::ssh_config`]).
+    pub(super) ssh_config: Option<PathBuf>,
 }
 
 impl ResticDeps {
@@ -90,6 +93,7 @@ impl ResticDeps {
             clock: self.clock.as_ref(),
             cache_dir: None,
             runtime_dir: self.runtime_dir.as_deref(),
+            ssh_config: self.ssh_config.as_deref(),
         }
     }
 }
@@ -138,6 +142,9 @@ pub struct DaemonRunConfig {
     /// Set on `SIGTERM` ([`super::install_stop_signal`]); the daemon then stops its runs and
     /// ends. `None` without a handler.
     pub stop_signal: Option<Arc<AtomicBool>>,
+    /// A configuration file every ssh call of the daemon reads instead of the user's
+    /// (see [`KnownHostsPaths::ssh_config`]); `None` reads the user's.
+    pub ssh_config: Option<PathBuf>,
 }
 
 impl Default for DaemonRunConfig {
@@ -171,6 +178,7 @@ impl Default for DaemonRunConfig {
             program_search_path: None,
             query_limits: QueryLimits::default(),
             stop_signal: None,
+            ssh_config: None,
         }
     }
 }
@@ -231,6 +239,8 @@ pub struct DaemonCore {
     pub(super) kestic_binary: PathBuf,
     /// `$XDG_RUNTIME_DIR` of the session, read once at start.
     pub(super) runtime_dir: Option<PathBuf>,
+    /// [`DaemonRunConfig::ssh_config`].
+    pub(super) ssh_config: Option<PathBuf>,
     pub(super) clock: Arc<dyn Clock>,
     pub(crate) secret_store: Arc<dyn SecretStore + Send + Sync>,
     pub(super) mount_inspector: Arc<dyn MountInspector>,
@@ -373,6 +383,7 @@ impl DaemonCore {
             state_dir,
             kestic_binary,
             runtime_dir: std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from),
+            ssh_config: run_config.ssh_config.clone(),
             clock: Arc::clone(&run_config.clock),
             secret_store,
             mount_inspector,
@@ -485,7 +496,13 @@ impl DaemonCore {
             secret_store: Arc::clone(&self.secret_store),
             clock: Arc::clone(&self.clock),
             runtime_dir: self.runtime_dir.clone(),
+            ssh_config: self.ssh_config.clone(),
         }
+    }
+
+    /// The `known_hosts` files of this process with the daemon's ssh configuration file.
+    pub(super) fn known_hosts_paths(&self) -> Result<KnownHostsPaths, KnownHostsPathError> {
+        KnownHostsPaths::from_env().map(|paths| paths.with_ssh_config(self.ssh_config.as_deref()))
     }
 
     pub(super) fn supervision_config(&self) -> SupervisionConfig {

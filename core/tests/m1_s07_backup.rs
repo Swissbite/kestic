@@ -49,6 +49,7 @@ fn verify_snapshots_ls_and_transparent_shell(
             clock: runtime.clock,
             extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
             runtime_dir: Some(private_runtime_dir()),
+            ssh_config: None,
         },
     )
     .expect("list snaps a");
@@ -62,6 +63,7 @@ fn verify_snapshots_ls_and_transparent_shell(
             clock: runtime.clock,
             extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
             runtime_dir: Some(private_runtime_dir()),
+            ssh_config: None,
         },
     )
     .expect("list snaps b");

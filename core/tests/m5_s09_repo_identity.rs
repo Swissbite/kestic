@@ -566,6 +566,7 @@ fn m5_09_failed_secret_write_restores_previous_values() {
         clock: &clock,
         cache_dir: None,
         runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     assert!(
         setup_destination(

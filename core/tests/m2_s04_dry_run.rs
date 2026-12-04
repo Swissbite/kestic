@@ -234,6 +234,7 @@ fn ac_m2_04_1_dry_run_matches_direct_restic_and_creates_zero_snapshots() {
                 clock: &rig.clock,
                 extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .expect("list snapshots");

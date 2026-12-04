@@ -203,7 +203,7 @@ pub fn preflight_check_with_restic(
         return Ok(());
     }
     let started = Instant::now();
-    verify_sftp_host_key(dest)?;
+    verify_sftp_host_key(dest, runtime.ssh_config)?;
     // A locked password store says nothing about the destination; the run reports it.
     let Ok(backend) = BackendCredentials::load_stored(dest, runtime.secret_store) else {
         return Ok(());
@@ -231,15 +231,21 @@ pub fn preflight_check_with_restic(
 }
 
 /// For an SFTP destination: compares the key the server shows with the `known_hosts` files
-/// before restic connects. A server that shows no key is left to restic, which reports why.
-pub(crate) fn verify_sftp_host_key(dest: &Destination) -> Result<(), DestinationError> {
+/// before restic connects, with ssh reading `ssh_config` (see [`KnownHostsPaths::ssh_config`]).
+/// A server that shows no key is left to restic, which reports why.
+pub(crate) fn verify_sftp_host_key(
+    dest: &Destination,
+    ssh_config: Option<&Path>,
+) -> Result<(), DestinationError> {
     let DestinationKind::Sftp {
         host, port, user, ..
     } = &dest.kind
     else {
         return Ok(());
     };
-    let paths = KnownHostsPaths::from_env().map_err(HostKeyError::from)?;
+    let paths = KnownHostsPaths::from_env()
+        .map_err(HostKeyError::from)?
+        .with_ssh_config(ssh_config);
     match check_host_key(host, *port, user, &paths, known_hosts::SCAN_TIMEOUT)? {
         HostKeyCheck::Known | HostKeyCheck::NoKey(_) => Ok(()),
         HostKeyCheck::Unknown(key) => Err(DestinationError::HostKeyUnknown(Box::new(key))),
@@ -322,7 +328,14 @@ pub fn probe_new_repository(
             path,
         } = &dest.kind
     {
-        sftp_probe::probe_sftp_writable(host, *port, user, path, CONNECTION_TEST_TIMEOUT)?;
+        sftp_probe::probe_sftp_writable(
+            host,
+            *port,
+            user,
+            path,
+            CONNECTION_TEST_TIMEOUT,
+            runtime.ssh_config,
+        )?;
     }
     Ok(probe)
 }
@@ -616,6 +629,7 @@ struct ProbeRuntime<'a> {
     clock: &'a dyn Clock,
     cache_dir: Option<&'a Path>,
     runtime_dir: Option<&'a Path>,
+    ssh_config: Option<&'a Path>,
     /// restic is stopped after this time and the server counts as not responding.
     timeout: Option<Duration>,
     /// With a time limit: a connection error restic keeps retrying (refused, reset, DNS) also
@@ -633,6 +647,7 @@ impl<'a> ProbeRuntime<'a> {
             clock: runtime.clock,
             cache_dir: runtime.cache_dir,
             runtime_dir: runtime.runtime_dir,
+            ssh_config: runtime.ssh_config,
             timeout: None,
             stop_on_unreachable: false,
             host_key_checked: false,
@@ -704,7 +719,7 @@ fn run_with_temp_repo_password_file(
     // it here, and again when ssh refused it.
     let check_host_key_here = !probe.host_key_checked;
     if check_host_key_here {
-        verify_sftp_host_key(dest)?;
+        verify_sftp_host_key(dest, probe.ssh_config)?;
     }
     let mut res = (|| -> Result<ProbeOutput, DestinationError> {
         // Deleted when this closure returns, also after an error or a time-limit kill.
@@ -722,7 +737,8 @@ fn run_with_temp_repo_password_file(
             dest,
             args,
         )
-        .with_cache_dir(probe.cache_dir);
+        .with_cache_dir(probe.cache_dir)
+        .with_ssh_config(probe.ssh_config);
 
         // The probe runs restic directly with `--password-file`, without the runner's
         // `RESTIC_PASSWORD_COMMAND` (restic refuses both together) and without `nice`.
@@ -748,11 +764,11 @@ fn run_with_temp_repo_password_file(
             ResticFailureKind::HostKeyUnknown | ResticFailureKind::HostKeyChanged
         )
     {
-        verify_sftp_host_key(dest)?;
+        verify_sftp_host_key(dest, probe.ssh_config)?;
     }
     // A refused key or missing SFTP subsystem is recovered from ssh when restic exited first.
     if let Ok(ProbeOutput { result, .. }) = &mut res
-        && let Some(failure) = sftp_session_failure(dest, result)
+        && let Some(failure) = sftp_session_failure(dest, result, probe.ssh_config)
     {
         match failure {
             SshFailure::KeyRejected(line) => {
@@ -761,7 +777,7 @@ fn run_with_temp_repo_password_file(
             SshFailure::HostKeyVerificationFailed(_) | SshFailure::HostKeyChanged(_)
                 if check_host_key_here =>
             {
-                verify_sftp_host_key(dest)?;
+                verify_sftp_host_key(dest, probe.ssh_config)?;
             }
             SshFailure::SubsystemRefused(line) => {
                 result.presentation.kind = ResticFailureKind::DestinationUnreachable;
@@ -778,8 +794,9 @@ fn run_with_temp_repo_password_file(
 pub(crate) fn explain_sftp_failure(
     dest: &Destination,
     mut result: ResticExecutionResult,
+    ssh_config: Option<&Path>,
 ) -> ResticExecutionResult {
-    if let Some(SshFailure::KeyRejected(line)) = sftp_session_failure(dest, &result) {
+    if let Some(SshFailure::KeyRejected(line)) = sftp_session_failure(dest, &result, ssh_config) {
         result.presentation.kind = ResticFailureKind::BackendAuthFailed;
         result.presentation.raw_detail = Some(line);
     }
@@ -787,8 +804,12 @@ pub(crate) fn explain_sftp_failure(
 }
 
 /// When restic reports only that the SFTP session ended, without ssh's reason: the reason ssh
-/// gives on its own.
-fn sftp_session_failure(dest: &Destination, result: &ResticExecutionResult) -> Option<SshFailure> {
+/// gives on its own, with ssh reading `ssh_config`.
+fn sftp_session_failure(
+    dest: &Destination,
+    result: &ResticExecutionResult,
+    ssh_config: Option<&Path>,
+) -> Option<SshFailure> {
     let DestinationKind::Sftp {
         host, port, user, ..
     } = &dest.kind
@@ -806,7 +827,9 @@ fn sftp_session_failure(dest: &Destination, result: &ResticExecutionResult) -> O
     if !session_ended {
         return None;
     }
-    let paths = KnownHostsPaths::from_env().ok()?;
+    let paths = KnownHostsPaths::from_env()
+        .ok()?
+        .with_ssh_config(ssh_config);
     known_hosts::login_failure(host, *port, user, &paths)
 }
 

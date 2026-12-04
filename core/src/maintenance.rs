@@ -374,7 +374,7 @@ pub fn execute_prune(
     extra_env: &[(&str, &str)],
 ) -> Result<ResticExecutionResult, BackupRunError> {
     preflight_check_destination(destination, DEFAULT_CONNECT_TIMEOUT)?;
-    verify_sftp_host_key(destination)?;
+    verify_sftp_host_key(destination, runtime.ssh_config)?;
     let spec = build_prune_command_spec(
         destination,
         false,
@@ -394,7 +394,7 @@ pub fn execute_check(
     extra_env: &[(&str, &str)],
 ) -> Result<ResticExecutionResult, BackupRunError> {
     preflight_check_destination(destination, DEFAULT_CONNECT_TIMEOUT)?;
-    verify_sftp_host_key(destination)?;
+    verify_sftp_host_key(destination, runtime.ssh_config)?;
     let spec = build_check_command_spec(destination, runtime.resolved, runtime.kestic_binary)
         .with_cache_dir(runtime.cache_dir);
     Ok(runtime.run(&spec, destination, cancel, extra_env, |_| {})?)

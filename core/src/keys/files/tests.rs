@@ -95,8 +95,6 @@ fn ac_m6_02_9_runtime_subdirectories() {
     assert_eq!(mode(&kestic.join("key-flows")), 0o700, "key-flows/ is 0700");
 }
 
-/// AC-M6-02-9 (b), (c): the password file is 0600 even under umask 0, holds exactly the bytes
-/// without a newline, never replaces an existing file, and is gone when its guard is dropped.
 /// AC-M6-02-9: callers that open a fresh runtime directory at the same time (for example two
 /// connection checks) all succeed and get private subdirectories.
 #[test]
@@ -126,8 +124,20 @@ fn ac_m6_02_9_concurrent_first_open() {
     }
 }
 
+/// AC-M6-02-9 (b), (c): the password file is 0600 even under umask 0, holds exactly the bytes
+/// without a newline, never replaces an existing file, and is gone when its guard is dropped.
+/// The umask belongs to the whole process: the test runs in a child process of its own, so the
+/// other tests of this binary never create files or folders under umask 0 or 0277.
 #[test]
 fn ac_m6_02_9_password_file() {
+    kestic_test_support::gui::run_with_temp_home(
+        "keys::files::tests::ac_m6_02_9_password_file",
+        "KESTIC_CORE_M6_02_9_UMASK_INNER",
+        |_| password_file_under_umask(),
+    );
+}
+
+fn password_file_under_umask() {
     let base = runtime_dir();
     let dir = KeyRuntimeDir::open(Some(base.path().as_os_str())).expect("dir");
     let previous = rustix::process::umask(rustix::fs::Mode::empty());

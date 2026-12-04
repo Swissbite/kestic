@@ -14,6 +14,7 @@ use crate::process::child_guard::ChildGuard;
 use crate::sync::LockUnpoisoned;
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -78,8 +79,11 @@ pub(super) fn probe_sftp_writable(
     user: &str,
     path: &str,
     timeout: Duration,
+    ssh_config: Option<&Path>,
 ) -> Result<(), DestinationError> {
-    let paths = KnownHostsPaths::from_env().map_err(HostKeyError::from)?;
+    let paths = KnownHostsPaths::from_env()
+        .map_err(HostKeyError::from)?
+        .with_ssh_config(ssh_config);
     let mut cmd = build_sftp_command(host, port, user, &paths);
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -142,7 +146,7 @@ fn probe_timed_out(timeout: Duration) -> DestinationError {
 
 fn build_sftp_command(host: &str, port: u16, user: &str, paths: &KnownHostsPaths) -> Command {
     let mut cmd = Command::new("ssh");
-    cmd.args(ssh_config_args());
+    cmd.args(ssh_config_args(paths.ssh_config.as_deref()));
     cmd.args([
         "-o".to_string(),
         format!(

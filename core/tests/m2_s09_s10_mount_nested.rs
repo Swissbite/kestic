@@ -513,6 +513,7 @@ fn ac_m2_09_5_empty_unmounted_drive_mountpoint_creates_zero_snapshots_and_runs_n
                 clock: &rig.clock,
                 extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .unwrap_or_else(|e| panic!("{label}: list snapshots failed: {e}"));
@@ -585,6 +586,7 @@ fn ac_m2_09_6_empty_folder_on_home_filesystem_runs_backup_normally() {
                 clock: &rig.clock,
                 extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
                 runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
             },
         )
         .unwrap_or_else(|e| panic!("{label}: list snapshots failed: {e}"));

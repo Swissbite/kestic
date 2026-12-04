@@ -303,7 +303,7 @@ where
 {
     check_source_available_with(backup, ctx.home_dir, ctx.inspector)?;
     preflight_check_destination(destination, DEFAULT_CONNECT_TIMEOUT)?;
-    verify_sftp_host_key(destination)?;
+    verify_sftp_host_key(destination, runtime.ssh_config)?;
 
     let spec = build_backup_command_spec_with_home(
         backup,
@@ -315,7 +315,11 @@ where
     )?
     .with_cache_dir(runtime.cache_dir);
     let res = runtime.run(&spec, destination, ctx.cancel, ctx.extra_env, on_event)?;
-    Ok(crate::destination::explain_sftp_failure(destination, res))
+    Ok(crate::destination::explain_sftp_failure(
+        destination,
+        res,
+        runtime.ssh_config,
+    ))
 }
 
 /// Size estimate for one excluded folder reported alongside backup dry-run preview.
@@ -924,6 +928,8 @@ pub struct SnapshotListAccess<'a> {
     pub extra_env: &'a [(&'a str, &'a str)],
     /// The session's `$XDG_RUNTIME_DIR` (see [`ResticRuntime::runtime_dir`]).
     pub runtime_dir: Option<&'a Path>,
+    /// The ssh configuration file (see [`ResticRuntime::ssh_config`]).
+    pub ssh_config: Option<&'a Path>,
 }
 
 /// CPU and IO priority of a restic call that reads or restores snapshots.
@@ -946,7 +952,8 @@ fn spec_for(
         access.kestic_binary,
         access.destination,
         args,
-    );
+    )
+    .with_ssh_config(access.ssh_config);
     spec.low_priority = priority == Priority::Low;
     spec
 }
@@ -1063,6 +1070,7 @@ fn run_snapshots_listing(
             clock: access.clock,
             cache_dir: None,
             runtime_dir: access.runtime_dir,
+            ssh_config: access.ssh_config,
         },
     )?;
 
@@ -1122,6 +1130,7 @@ mod tests {
             clock: &clock,
             extra_env: &[],
             runtime_dir: Some(kestic_test_support::runtime_dir::private_runtime_dir()),
+            ssh_config: None,
         };
         let cancel = CancelHandle::new();
         cancel.cancel();
