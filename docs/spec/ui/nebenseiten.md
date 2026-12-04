@@ -48,7 +48,7 @@ Regeln: Übernommene Backups behalten ihre IDs; die Quelle wird ggf. auf den Hei
 
 `PromptDialog` «Sperre aufheben?»: «Ein unterbrochener Lauf (z. B. Absturz oder Ausschalten) hat das Ziel ‹NAS› gesperrt (von diesem Rechner, der Lauf ist beendet). Solange die Sperre besteht, sind keine Backups möglich.» `[Sperre aufheben]` `[Abbrechen]`.
 
-### 8.6 Export als Script (FR-24, F16, P30)
+### 8.6 Export als Script (FR-24, F16, P30; nach MVP)
 
 `Kirigami.Dialog` «Konfiguration als Script exportieren»: Auswahl der Backups (Checkboxen, Default alle) · Hinweis «Das Script enthält keine Passwörter; es fragt sie beim Ausführen ab. Es sichert und räumt gemäss Aufbewahrung auf, ohne Kestic.» · `[Speichern unter…]` (System-Dateidialog).
 
