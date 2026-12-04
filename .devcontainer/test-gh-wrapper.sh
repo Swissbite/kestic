@@ -5,7 +5,8 @@
 # Tests gh-wrapper.sh against a fake gh: merges into main and merges or
 # checkouts of pull requests that are not the agent's own are refused, reads of
 # GitHub text are refused unless --json names only allowlisted fields, the
-# label `adopted` is refused, and everything else goes through unchanged.
+# label `adopted` is refused, text with an AI attribution or an agent session
+# link is refused, and everything else goes through unchanged.
 
 set -euo pipefail
 
@@ -53,6 +54,7 @@ if [[ "$1" == api && "$2" =~ ^repos/(.+)/pulls/([0-9]+)$ && " $* " == *" --jq "*
     echo "Not Found" >&2
     exit 1
 fi
+[[ -z "${FAKE_STDIN:-}" ]] || cat > "$FAKE_STDIN"
 printf '%s\n' "$*" >> "$FAKE_LOG"
 FAKE
 chmod +x "$tmp/gh"
@@ -250,6 +252,44 @@ expect passed api -X POST repos/Swissbite/kestic/issues/12/comments -f 'body=PUT
 expect passed api -X POST repos/Swissbite/kestic/issues/12/comments -f 'body=the label adopted'
 expect passed pr checks 12
 expect passed pr diff 12 --name-only
+
+# No AI attribution and no agent session link in text for GitHub
+link="https://claude.ai/code/session_EXAMPLE"
+printf 'Fixes the parser.\n\nClaude-Session: %s\n' "$link" > "$tmp/body-link.md"
+printf 'Fixes the parser.\n' > "$tmp/body-clean.md"
+expect refused pr create --title x --body "Claude-Session: $link"
+expect refused pr create --title x --body "$(printf 'Done.\n\n  claude-session: x')"
+expect refused pr create --title x --body-file "$tmp/body-link.md"
+expect refused pr create --title x -F "$tmp/body-link.md"
+expect refused pr create --title x --body-file="$tmp/body-link.md"
+expect refused pr edit 12 --body "see $link"
+expect refused pr edit 12 --title "Generated with Claude Code"
+expect refused pr comment 12 --body="log: $link"
+expect refused pr review 12 --approve -b "$link"
+expect refused pr merge 34 --squash --subject x --body "Co-Authored-By: Claude <noreply@anthropic.com>"
+expect refused issue comment 42 --body "🤖 Generated with Claude Code"
+expect refused issue close 42 --comment "$link"
+expect refused issue create --title x --body "$link"
+expect refused api -X POST repos/Swissbite/kestic/issues/12/comments -f "body=$link"
+expect refused api -X POST repos/Swissbite/kestic/issues/12/comments --raw-field="body=$link"
+expect refused api -X POST repos/Swissbite/kestic/issues/12/comments -F "body=@$tmp/body-link.md"
+expect refused api -X POST repos/Swissbite/kestic/issues/12/comments --input "$tmp/body-link.md"
+expect passed pr create --title x --body-file "$tmp/body-clean.md"
+expect passed pr comment 12 --body 'see https://claude.ai for the model'
+expect passed issue comment 42 --body 'Co-Authored-By: a person <p@example.org>'
+expect passed api -X POST repos/Swissbite/kestic/issues/12/comments -F "body=@$tmp/body-clean.md"
+
+# --body-file - reads standard input: checked, then passed on to gh unchanged
+: > "$FAKE_LOG"
+if printf 'Claude-Session: %s\n' "$link" | "$here/gh-wrapper.sh" pr create --title x --body-file - 2>/dev/null; then
+    echo "FAIL: gh pr create --body-file - with a session link on stdin passed" >&2
+    failures=$((failures + 1))
+fi
+[[ ! -s "$FAKE_LOG" ]] || { echo "FAIL: refused stdin body still called gh" >&2; failures=$((failures + 1)); }
+printf 'Fixes the parser.\n' | FAKE_STDIN="$tmp/stdin" "$here/gh-wrapper.sh" pr create --title x --body-file - ||
+    { echo "FAIL: gh pr create --body-file - with clean stdin refused" >&2; failures=$((failures + 1)); }
+[[ "$(<"$tmp/stdin")" == "Fixes the parser." ]] ||
+    { echo "FAIL: clean stdin body did not reach gh" >&2; failures=$((failures + 1)); }
 
 if [[ "$failures" -gt 0 ]]; then
     exit 1
