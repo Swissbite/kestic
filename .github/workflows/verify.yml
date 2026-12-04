@@ -151,8 +151,15 @@ jobs:
           build-cache: dev
           # Only this job saves the toolchain and dev tools.
           save-tools-cache: "true"
+      # Test binaries without debug info: Cargo then also strips the standard
+      # library's debug info, so the archive every test job downloads stays
+      # small. Panic messages keep file and line; only backtraces lose lines.
       - run: .github/scripts/ci-just.sh _build-test-harness
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
       - run: .github/scripts/ci-just.sh _nextest-archive target/nextest-archive.tar.zst
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
       - uses: actions/upload-artifact@v7
         with:
           name: nextest-archive
@@ -203,7 +210,8 @@ jobs:
           key: ${{ steps.setup.outputs.build-cache-key }}
 
   # Parts by nextest test group (.config/nextest.toml); the two large groups are
-  # split in halves (`--partition count`). `unit` takes every test outside both
+  # split (`--partition count`): heavy-integration in halves, gui-smoke, whose
+  # tests run longest, in quarters. `unit` takes every test outside both
   # groups, so a new test always runs somewhere; deb-check takes the .deb tests.
   test:
     name: test (${{ matrix.part }})
@@ -230,11 +238,17 @@ jobs:
             partition: count:2/2
           - part: gui-1
             filter: group(gui-smoke)
-            partition: count:1/2
+            partition: count:1/4
             screenshot: true
           - part: gui-2
             filter: group(gui-smoke)
-            partition: count:2/2
+            partition: count:2/4
+          - part: gui-3
+            filter: group(gui-smoke)
+            partition: count:3/4
+          - part: gui-4
+            filter: group(gui-smoke)
+            partition: count:4/4
     env:
       ARCHIVE_NAME: nextest/nextest-archive.tar.zst
     steps:
