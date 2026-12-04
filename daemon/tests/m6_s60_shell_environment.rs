@@ -14,10 +14,12 @@ use common::{find_kestic_binary, isolated_secret_store, restic_test_binaries, ru
 use kestic_core::destination::credentials::{
     SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
 };
-use kestic_core::restic::command_kinds::{CommandContext, CommandKind, shell_environment, show_command};
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::check_binary_version;
 use kestic_core::restic::SECRET_KIND_REPO;
+use kestic_core::restic::command_kinds::{
+    CommandContext, CommandKind, shell_environment, show_command,
+};
 use kestic_core::secrets::{SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::s3_server::S3ServerGuard;

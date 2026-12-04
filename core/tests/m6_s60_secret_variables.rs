@@ -4,12 +4,12 @@
 //! M6-S60: which backend variables count as secrets, and how the shown command and the shell
 //! environment of a destination write them (`AC-M6-60-3`, `AC-M6-60-2` (a)).
 
-use kestic_core::restic::command_kinds::{
-    CommandContext, CommandKind, counts_as_secret, shell_environment, show_command,
-};
 use kestic_core::destination::generic::EnvVar;
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
+use kestic_core::restic::command_kinds::{
+    CommandContext, CommandKind, counts_as_secret, shell_environment, show_command,
+};
 use std::path::Path;
 
 const LEGACY_VALUE: &str = "legacy-k3y-Pq72";
