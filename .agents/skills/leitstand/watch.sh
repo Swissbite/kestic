@@ -45,6 +45,12 @@ env_file="${XDG_CONFIG_HOME:-$HOME/.config}/leitstand/$instance.env"
 
 project="${LEITSTAND_PROJECT:-$instance}"
 valid_name "$project" || { echo "invalid LEITSTAND_PROJECT: $project" >&2; exit 2; }
+if [[ -n "${LEITSTAND_DEFAULT_OWNER:-}" ]]; then
+    case "$LEITSTAND_DEFAULT_OWNER" in
+        0|1|true|false) ;;
+        *) echo "invalid LEITSTAND_DEFAULT_OWNER: $LEITSTAND_DEFAULT_OWNER" >&2; exit 2 ;;
+    esac
+fi
 
 cd "$LEITSTAND_REPO" || exit 1
 [[ -r "$LEITSTAND_TRUST_JQ" ]] || { echo "cannot read LEITSTAND_TRUST_JQ=$LEITSTAND_TRUST_JQ" >&2; exit 2; }
@@ -75,7 +81,9 @@ fi
 echo $$ >"$state_dir/pid"
 SEEN="$state_dir/seen"
 touch "$SEEN"
-end=$(( $(date +%s) + ${2:-36000} ))
+budget="${2:-36000}"
+[[ "$budget" =~ ^[0-9]+$ ]] || { echo "invalid seconds: $budget" >&2; exit 2; }
+end=$(( $(date +%s) + budget ))
 
 read -ra check_words <<<"$LEITSTAND_CHECKS"
 if (( ${#check_words[@]} > 0 )); then
@@ -84,9 +92,10 @@ else
     checks_json='[]'
 fi
 
-# Runs command template $1 for agent $2.
+# Runs command template $1 for validated agent name $2.
 for_agent() {
     [[ -n "$1" ]] || return 0
+    valid_name "$2" || return 1
     bash -c "${1//\{agent\}/$2}" 2>/dev/null 9>&-
 }
 
@@ -111,9 +120,9 @@ is_default_owner=1
 #   agent:<name> | <instance> | active|handover | <time> [| <from>]
 #   issue:<num>  | <instance> | active|handover | <time> [| <from>]
 # German aliases aktiv|übergabe|uebergabe are accepted too.
-# Without an owners file, LEITSTAND_DEFAULT_OWNER and a distinct LEITSTAND_PROJECT, the loop
-# stays in single-instance mode and owns every event as before. When owners exists and
-# LEITSTAND_DEFAULT_OWNER is unset, the instance whose name equals the project stays the
+# Without an owners file, non-empty LEITSTAND_DEFAULT_OWNER and a distinct LEITSTAND_PROJECT,
+# the loop stays in single-instance mode and owns every event as before. When owners exists and
+# LEITSTAND_DEFAULT_OWNER is unset/empty, the instance whose name equals the project stays the
 # default owner unless LEITSTAND_DEFAULT_OWNER=0 is explicitly set.
 load_owners() {
     OWNER_TARGET=()
@@ -122,7 +131,7 @@ load_owners() {
     OWNED_AGENTS_ALL=()
     DYNAMIC_ISSUE_OWNER=()
     multi_mode=0
-    if [[ -f "$owners_file" || -n "${LEITSTAND_DEFAULT_OWNER+x}" || "$instance" != "$project" ]]; then
+    if [[ ( -f "$owners_file" && ! -L "$owners_file" ) || -n "${LEITSTAND_DEFAULT_OWNER:-}" || "$instance" != "$project" ]]; then
         multi_mode=1
     fi
     if (( multi_mode == 0 )); then
@@ -130,30 +139,39 @@ load_owners() {
         return 0
     fi
     is_default_owner=0
-    if [[ -n "${LEITSTAND_DEFAULT_OWNER+x}" ]]; then
+    if [[ -n "${LEITSTAND_DEFAULT_OWNER:-}" ]]; then
         if [[ "$LEITSTAND_DEFAULT_OWNER" == 1 || "$LEITSTAND_DEFAULT_OWNER" == true ]]; then
             is_default_owner=1
         fi
     elif [[ "$instance" == "$project" ]]; then
         is_default_owner=1
     fi
-    [[ -r "$owners_file" ]] || return 0
+    [[ -f "$owners_file" && ! -L "$owners_file" && -r "$owners_file" ]] || return 0
 
-    local line key target status from norm_status
+    local line key target status from extra norm_status agent_part
     while IFS= read -r line || [[ -n "$line" ]]; do
         line=$(trim "$line")
         [[ -z "$line" || "$line" == \#* ]] && continue
-        IFS='|' read -r key target status _ from <<<"$line"
+        extra=""
+        IFS='|' read -r key target status _ from extra <<<"$line"
         key=$(trim "$key")
         target=$(trim "$target")
         status=$(trim "$status")
         from=$(trim "${from:-}")
-        [[ "$key" =~ ^#([0-9]+)$ ]] && key="issue:${BASH_REMATCH[1]}"
-        [[ "$key" == agent:* || "$key" == issue:* ]] || continue
+        [[ "$key" =~ ^#([1-9][0-9]*)$ ]] && key="issue:${BASH_REMATCH[1]}"
+        if [[ "$key" == agent:* ]]; then
+            agent_part="${key#agent:}"
+            valid_name "$agent_part" || continue
+        elif [[ "$key" =~ ^issue:[1-9][0-9]*$ ]]; then
+            :
+        else
+            continue
+        fi
         valid_name "$target" || continue
         if [[ -n "$from" ]] && ! valid_name "$from"; then
             continue
         fi
+        [[ -z "$(trim "${extra:-}")" ]] || continue
         case "$status" in
             active|aktiv) norm_status=active ;;
             handover|übergabe|uebergabe) norm_status=handover ;;
@@ -163,7 +181,7 @@ load_owners() {
         OWNER_STATUS["$key"]="$norm_status"
         OWNER_FROM["$key"]="$from"
         if [[ "$key" == agent:* ]]; then
-            OWNED_AGENTS_ALL["${key#agent:}"]=1
+            OWNED_AGENTS_ALL["$agent_part"]=1
         fi
     done <"$owners_file"
 }
@@ -185,14 +203,14 @@ agent_effective_owner() {
 record_agent_issue() {
     local agent="$1" st_issue="$2" file tmp
     valid_name "$agent" || return 0
-    mkdir -p "$agent_issues_dir"
-    chmod 700 "$agent_issues_dir"
+    mkdir -p "$agent_issues_dir" || return 1
+    chmod 700 "$agent_issues_dir" || return 1
     file="$agent_issues_dir/$agent"
     if [[ "$st_issue" =~ ^[1-9][0-9]*$ ]]; then
-        tmp=$(mktemp "$agent_issues_dir/.tmp.XXXXXX")
-        printf '%s %s\n' "$st_issue" "$instance" >"$tmp"
-        chmod 600 "$tmp"
-        mv -- "$tmp" "$file"
+        tmp=$(mktemp "$agent_issues_dir/.tmp.XXXXXX") || return 1
+        printf '%s %s\n' "$st_issue" "$instance" >"$tmp" || { rm -f -- "$tmp"; return 1; }
+        chmod 600 "$tmp" || { rm -f -- "$tmp"; return 1; }
+        mv -- "$tmp" "$file" || { rm -f -- "$tmp"; return 1; }
     else
         rm -f -- "$file"
     fi
@@ -260,6 +278,7 @@ is_my_issue() {
 # once it stays idle longer than LEITSTAND_IDLE_MAX_MIN. An idle agent with open work is stuck;
 # an idle agent with nothing left to do is reported once per idle period.
 idle_since() {
+    valid_name "$1" || return 0
     local file="$state_dir/idle-$1" now since
     if [[ "$2" != idle ]]; then
         rm -f -- "$file"
@@ -352,7 +371,7 @@ pr_events() {
     while read -r n upd head_ref; do
         [[ "$n" =~ ^[0-9]+$ ]] || continue
         issue_num=""
-        if [[ "${head_ref:-}" =~ ^agent/issue-([0-9]+)$ ]]; then
+        if [[ "${head_ref:-}" =~ ^agent/issue-([1-9][0-9]*)$ ]]; then
             issue_num="${BASH_REMATCH[1]}"
         fi
         is_my_issue "$issue_num" || continue
@@ -372,14 +391,14 @@ pr_events() {
 
 # Unread messages in this instance's inbox: msg:<from>:<id>.
 inbox_events() {
-    [[ -d "$inbox_dir" ]] || return 0
+    [[ -d "$inbox_dir" && ! -L "$inbox_dir" ]] || return 0
     local f id from
     for f in "$inbox_dir"/*; do
-        [[ -f "$f" ]] || continue
+        [[ -f "$f" && ! -L "$f" ]] || continue
         id=${f##*/}
         valid_name "$id" || continue
-        from=$(awk '/^From:[[:space:]]*/ { sub(/^From:[[:space:]]*/, ""); print; exit }' "$f" | tr -cd 'A-Za-z0-9._-')
-        [[ -n "$from" ]] || from=unknown
+        from=$(awk '/^$/ { exit } /^From:[[:space:]]*/ { sub(/^From:[[:space:]]*/, ""); print; exit }' "$f" | tr -cd 'A-Za-z0-9._-')
+        valid_name "$from" || from=unknown
         echo "msg:$from:$id"
     done
 }
@@ -394,7 +413,7 @@ events() {
     for entry in "${entries[@]}"; do
         [[ -n "$entry" ]] || continue
         IFS='|' read -r agent branch milestone <<<"$entry"
-        [[ -n "$agent" ]] && CONFIG_AGENTS["$agent"]=1
+        [[ -n "$agent" ]] && valid_name "$agent" && CONFIG_AGENTS["$agent"]=1
     done
 
     load_owners
@@ -407,43 +426,51 @@ events() {
         seen_agents["$agent"]=1
     done
 
-    for agent in "${!seen_agents[@]}"; do
-        if is_my_agent "$agent"; then
-            st=$(for_agent "$LEITSTAND_AGENT_STATE" "$agent" | head -1)
-            if [[ -n "$LEITSTAND_AGENT_STATE" ]]; then
-                read -r st_word st_issue _ <<<"$st"
-                case "$st_word" in
-                    busy|idle) ;;
-                    *) echo "state:$agent:${st// /_}" ;;
-                esac
-                idle_since "$agent" "$st_word"
-                if [[ "${st_issue:-}" =~ ^[1-9][0-9]*$ ]]; then
-                    DYNAMIC_ISSUE_OWNER["$st_issue"]="$instance"
-                fi
-                if (( multi_mode == 1 )); then
-                    record_agent_issue "$agent" "${st_issue:-}"
-                fi
-            fi
-            pane=$(for_agent "$LEITSTAND_AGENT_PANE" "$agent" | grep -v '^[[:space:]]*$' | tail -n 25)
-            [[ -n "$LEITSTAND_PROMPT_PATTERN" ]] && grep -q -- "$LEITSTAND_PROMPT_PATTERN" <<<"$pane" \
-                && echo "prompt:$agent:$(date +%H)"
-            [[ -n "$LEITSTAND_LIMIT_PATTERN" ]] && grep -q -- "$LEITSTAND_LIMIT_PATTERN" <<<"$pane" \
-                && echo "limit:$agent:$(grep -o -- "${LEITSTAND_LIMIT_RESET_PATTERN:-.^}" <<<"$pane" | tail -1 | tr ' ' _)"
-            if [[ -n "$LEITSTAND_SUBAGENT_PATTERN" ]]; then
-                grep -E -- "$LEITSTAND_SUBAGENT_PATTERN" <<<"$pane" | while read -r line; do
-                    m=$(grep -oE '[0-9]+m [0-9]+s' <<<"$line" | head -1 | cut -dm -f1)
-                    (( m >= LEITSTAND_SUBAGENT_MAX_MIN )) \
-                        && echo "subagent:$agent:over-${LEITSTAND_SUBAGENT_MAX_MIN}min:$(date +%Y%m%d%H)"
-                done
-            fi
-        elif (( multi_mode == 1 )) && [[ -r "$agent_issues_dir/$agent" ]]; then
-            # Never invoke LEITSTAND_AGENT_STATE on foreign agents (avoid token-renewal side
-            # effects); read only the issue file published by the agent's owner.
-            read -r recorded_issue _ <"$agent_issues_dir/$agent"
-            if [[ "${recorded_issue:-}" =~ ^[1-9][0-9]*$ ]]; then
+    # First read foreign agents' published issue files (never invoke LEITSTAND_AGENT_STATE on
+    # foreign agents), then poll owned agents so live owned state always takes precedence.
+    if (( multi_mode == 1 )); then
+        for agent in "${!seen_agents[@]}"; do
+            is_my_agent "$agent" && continue
+            recorded_issue=""
+            if [[ -f "$agent_issues_dir/$agent" && ! -L "$agent_issues_dir/$agent" ]] \
+                && read -r recorded_issue _ <"$agent_issues_dir/$agent" 2>/dev/null \
+                && [[ "$recorded_issue" =~ ^[1-9][0-9]*$ ]]; then
                 other_owner=$(agent_effective_owner "$agent")
                 DYNAMIC_ISSUE_OWNER["$recorded_issue"]="${other_owner:-__other__}"
             fi
+        done
+    fi
+
+    for agent in "${!seen_agents[@]}"; do
+        is_my_agent "$agent" || continue
+        if [[ -n "$LEITSTAND_AGENT_STATE" ]]; then
+            st=$(for_agent "$LEITSTAND_AGENT_STATE" "$agent" | head -1)
+            st_word=""
+            st_issue=""
+            read -r st_word st_issue _ <<<"$st"
+            case "$st_word" in
+                busy|idle) ;;
+                *) echo "state:$agent:${st// /_}" ;;
+            esac
+            idle_since "$agent" "$st_word"
+            if [[ "$st_issue" =~ ^[1-9][0-9]*$ ]]; then
+                DYNAMIC_ISSUE_OWNER["$st_issue"]="$instance"
+            fi
+            if (( multi_mode == 1 )); then
+                record_agent_issue "$agent" "$st_issue"
+            fi
+        fi
+        pane=$(for_agent "$LEITSTAND_AGENT_PANE" "$agent" | grep -v '^[[:space:]]*$' | tail -n 25)
+        [[ -n "$LEITSTAND_PROMPT_PATTERN" ]] && grep -q -- "$LEITSTAND_PROMPT_PATTERN" <<<"$pane" \
+            && echo "prompt:$agent:$(date +%H)"
+        [[ -n "$LEITSTAND_LIMIT_PATTERN" ]] && grep -q -- "$LEITSTAND_LIMIT_PATTERN" <<<"$pane" \
+            && echo "limit:$agent:$(grep -o -- "${LEITSTAND_LIMIT_RESET_PATTERN:-.^}" <<<"$pane" | tail -1 | tr ' ' _)"
+        if [[ -n "$LEITSTAND_SUBAGENT_PATTERN" ]]; then
+            grep -E -- "$LEITSTAND_SUBAGENT_PATTERN" <<<"$pane" | while read -r line; do
+                m=$(grep -oE '[0-9]+m [0-9]+s' <<<"$line" | head -1 | cut -dm -f1)
+                (( m >= LEITSTAND_SUBAGENT_MAX_MIN )) \
+                    && echo "subagent:$agent:over-${LEITSTAND_SUBAGENT_MAX_MIN}min:$(date +%Y%m%d%H)"
+            done
         fi
     done
 
