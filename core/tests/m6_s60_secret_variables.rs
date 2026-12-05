@@ -10,11 +10,10 @@ use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::command_kinds::{
     CommandContext, CommandKind, counts_as_secret, shell_environment, show_command,
 };
+use kestic_test_support::password::{assert_no_secret, strong_password};
 use std::path::Path;
 use std::process::Command;
 
-const LEGACY_VALUE: &str = "legacy-k3y-Pq72";
-const URL_PASSWORD: &str = "url-pw-Hs41";
 const NOTE: &str = "Paste into a new terminal session of its own.";
 
 /// The comment line and the `unset` line every text starts with: the variables of every prefix
@@ -76,21 +75,49 @@ fn generic() -> Destination {
             EnvVar {
                 name: "AZURE_ACCOUNT_SAS".into(),
                 secret: false,
-                value: Some(LEGACY_VALUE.into()),
+                value: Some(strong_password()),
             },
         ],
     };
     dest
 }
 
-/// A REST destination from an older config with the password in its address.
-fn rest_with_login() -> Destination {
+/// A REST destination from an older config with `password` in its address.
+fn rest_with_login(password: &str) -> Destination {
     let mut dest = rest();
     dest.kind = DestinationKind::Rest {
-        url: format!("https://alice:{URL_PASSWORD}@rest.example.org:8000/repo"),
+        url: format!(
+            "https://alice:{}@rest.example.org:8000/repo",
+            percent_encoded(password)
+        ),
         username: None,
     };
     dest
+}
+
+/// `text` with every byte outside the unreserved characters of a URL written as `%XX`, as a
+/// password stands in the user part of an address.
+fn percent_encoded(text: &str) -> String {
+    text.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                char::from(b).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+/// The value the config of `dest` holds for the variable `name`.
+fn config_value(dest: &Destination, name: &str) -> String {
+    let DestinationKind::Generic { env, .. } = &dest.kind else {
+        panic!("not a generic destination");
+    };
+    env.iter()
+        .find(|var| var.name == name)
+        .and_then(|var| var.value.clone())
+        .expect("value in the config")
 }
 
 /// AC-M6-60-3 (b), (c): a value from the config counts as a secret only when the name of its
@@ -156,6 +183,15 @@ fn ac_m6_60_3_shell_environment_per_kind() {
     let dest = generic();
     let id = dest.id.as_str().to_owned();
     let text = shell_environment(&dest, NOTE);
+    assert_no_secret(
+        &text,
+        &config_value(&dest, "AZURE_ACCOUNT_SAS"),
+        "(c) the shell environment holds the legacy value",
+    );
+    assert!(
+        text.contains("export AZURE_ACCOUNT_SAS='<value>'\n"),
+        "(c) a legacy value whose name marks a secret is replaced: {text}"
+    );
     assert!(
         text.contains(&format!(
             "export AZURE_ACCOUNT_KEY=\"$(kestic secret get {id} env_AZURE_ACCOUNT_KEY)\"\n"
@@ -166,19 +202,19 @@ fn ac_m6_60_3_shell_environment_per_kind() {
         text.contains("export AZURE_ACCOUNT_NAME=myaccount\n"),
         "(b) a plain value in clear text: {text}"
     );
-    assert!(
-        text.contains("export AZURE_ACCOUNT_SAS='<value>'\n"),
-        "(c) a legacy value whose name marks a secret is replaced: {text}"
-    );
-    assert!(!text.contains(LEGACY_VALUE), "(c) no legacy value: {text}");
 
-    let dest = rest_with_login();
+    let password = strong_password();
+    let dest = rest_with_login(&password);
     let text = shell_environment(&dest, NOTE);
+    assert_no_secret(
+        &text,
+        &password,
+        "(c) the shell environment holds the password",
+    );
     assert!(
         text.contains("rest:https://alice:<password>@rest.example.org:8000/repo"),
         "(c) the password in the address is replaced: {text}"
     );
-    assert!(!text.contains(URL_PASSWORD), "(c) no password: {text}");
 }
 
 /// AC-M6-60-2 (a): the shell environment writes each variable in the same form as the shown
@@ -245,6 +281,7 @@ fn ac_m6_60_2_a_same_form_as_the_command() {
 /// password inside an address in it is replaced like the one in the repository address.
 #[test]
 fn ac_m6_60_3_b_password_in_a_plain_address_is_replaced() {
+    let password = strong_password();
     let mut dest = generic();
     dest.kind = DestinationKind::Generic {
         url: "swift:container:/repo".into(),
@@ -252,16 +289,21 @@ fn ac_m6_60_3_b_password_in_a_plain_address_is_replaced() {
             name: "OS_AUTH_URL".into(),
             secret: false,
             value: Some(format!(
-                "https://alice:{URL_PASSWORD}@keystone.example.org/v3"
+                "https://alice:{}@keystone.example.org/v3",
+                percent_encoded(&password)
             )),
         }],
     };
     let text = shell_environment(&dest, NOTE);
+    assert_no_secret(
+        &text,
+        &password,
+        "(b) the shell environment holds the password",
+    );
     assert!(
         text.contains("export OS_AUTH_URL='https://alice:<password>@keystone.example.org/v3'\n"),
         "(b) the address stays readable without its password: {text}"
     );
-    assert!(!text.contains(URL_PASSWORD), "no password: {text}");
 }
 
 /// Runs the shell environment of `first`, then of `second`, in one `bash` with a stub for

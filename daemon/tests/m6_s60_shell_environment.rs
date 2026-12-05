@@ -21,7 +21,7 @@ use kestic_core::restic::command_kinds::{
     CommandContext, CommandKind, shell_environment, show_command,
 };
 use kestic_core::secrets::{SecretStore, SecretValue};
-use kestic_test_support::password::{assert_no_secret, strong_password};
+use kestic_test_support::password::{assert_no_secret, s3_key, strong_password};
 use kestic_test_support::s3_server::S3ServerGuard;
 use kestic_test_support::tools::{RestServerGuard, free_loopback_port};
 use std::env;
@@ -284,6 +284,73 @@ fn ac_m6_60_4_secret_get_help_and_names() {
             let missing = kestic(&["secret", "get", "k7m2q9xa", SECRET_KIND_REST]);
             assert_eq!(missing.status.code(), Some(1), "(c) exit code");
             assert!(missing.stdout.is_empty(), "(c) nothing on stdout");
+        },
+    );
+}
+
+/// AC-M6-60-4 (c) with NFR-02: with the repository password and the REST password saved for two
+/// destinations A and B, `kestic secret get` prints exactly the asked secret of the asked
+/// destination and nothing of the other one; a name saved only for B ends with exit 1 for A.
+#[test]
+fn ac_m6_60_4_secret_get_per_destination() {
+    run_isolated_test(
+        "ac_m6_60_4_secret_get_per_destination",
+        "KESTIC_M6_60_4_PER_DESTINATION_INNER",
+        |_root| {
+            let store = isolated_secret_store();
+            let (a, b) = ("a3n8w2pe", "b5r1t6yq");
+            let a_repo = strong_password();
+            let a_rest = strong_password();
+            let b_repo = strong_password();
+            let b_rest = strong_password();
+            let b_key = s3_key(20);
+            for (id, kind, value) in [
+                (a, SECRET_KIND_REPO, &a_repo),
+                (a, SECRET_KIND_REST, &a_rest),
+                (b, SECRET_KIND_REPO, &b_repo),
+                (b, SECRET_KIND_REST, &b_rest),
+                (b, SECRET_KIND_S3_ACCESS_KEY, &b_key),
+            ] {
+                store
+                    .set_secret(id, kind, &SecretValue::from_str_secret(value))
+                    .expect("save secret");
+            }
+
+            let repo = kestic(&["secret", "get", a]);
+            assert_eq!(
+                repo.status.code(),
+                Some(0),
+                "A's repository password: exit code"
+            );
+            assert!(
+                repo.stdout == a_repo.as_bytes(),
+                "A's repository password: stdout is not exactly that password"
+            );
+
+            let rest = kestic(&["secret", "get", b, SECRET_KIND_REST]);
+            let text = String::from_utf8_lossy(&rest.stdout);
+            assert_eq!(rest.status.code(), Some(0), "B's REST password: exit code");
+            assert!(
+                rest.stdout == b_rest.as_bytes(),
+                "B's REST password: stdout is not exactly that password"
+            );
+            assert_no_secret(
+                &text,
+                &a_repo,
+                "B's REST password holds A's repository password",
+            );
+            assert_no_secret(&text, &a_rest, "B's REST password holds A's REST password");
+
+            let only_b = kestic(&["secret", "get", a, SECRET_KIND_S3_ACCESS_KEY]);
+            assert_eq!(
+                only_b.status.code(),
+                Some(1),
+                "(c) a name saved only for B: exit code for A"
+            );
+            assert!(
+                only_b.stdout.is_empty(),
+                "(c) a name saved only for B: nothing on stdout for A"
+            );
         },
     );
 }
