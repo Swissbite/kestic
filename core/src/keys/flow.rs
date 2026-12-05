@@ -224,6 +224,36 @@ pub struct RecoveryKeyCreated {
     pub entry: KeyEntry,
 }
 
+/// A new recovery key that replaces an older one, with the permission of this flow to remove
+/// the older key. Only [`KeyFlow::renew_recovery_key`] makes one.
+pub struct RecoveryKeyRenewed {
+    pub entry: KeyEntry,
+    grant: RemovalGrant,
+}
+
+/// Whether `target` could be removed as the recovery key with `role`, judged from `keys`, the
+/// list read with the stored password: it is listed, it is not the key of the stored password,
+/// and its user, host and creation time match. Changes nothing; the removal checks again.
+pub fn recovery_key_removable(
+    keys: &KeyList,
+    target: &str,
+    user_name: &str,
+    host_name: &str,
+    created: &str,
+) -> Result<(), RemovalRefusal> {
+    let entry = keys.get(target).ok_or(RemovalRefusal::NotListed)?;
+    if entry.current {
+        return Err(RemovalRefusal::CurrentKey);
+    }
+    let role = entry.user_name == user_name
+        && entry.host_name == host_name
+        && created_plausible(created, &entry.created);
+    if !role {
+        return Err(RemovalRefusal::RoleMismatch);
+    }
+    Ok(())
+}
+
 enum ListResult {
     Listed(KeyList),
     WrongPassword,
@@ -776,34 +806,105 @@ impl<'a> KeyFlow<'a> {
         passphrase: &SecretText,
         stored_safely: bool,
     ) -> Result<RecoveryKeyCreated, KeyFlowError> {
+        let (entry, _grant) =
+            self.add_recovery_key(passphrase, stored_safely, FlowKind::CreateRecoveryKit)?;
+        Ok(RecoveryKeyCreated { entry })
+    }
+
+    /// Like [`Self::create_recovery_key`], for a key that replaces the recorded recovery key;
+    /// the result permits [`Self::remove_old_recovery_key`] in this flow.
+    pub fn renew_recovery_key(
+        &self,
+        passphrase: &SecretText,
+        stored_safely: bool,
+    ) -> Result<RecoveryKeyRenewed, KeyFlowError> {
+        let (entry, grant) =
+            self.add_recovery_key(passphrase, stored_safely, FlowKind::RenewRecoveryKit)?;
+        Ok(RecoveryKeyRenewed { entry, grant })
+    }
+
+    fn add_recovery_key(
+        &self,
+        passphrase: &SecretText,
+        stored_safely: bool,
+        kind: FlowKind,
+    ) -> Result<(KeyEntry, RemovalGrant), KeyFlowError> {
         if !stored_safely {
             return Err(KeyFlowError::NotConfirmed);
         }
-        let added = self.add_key(passphrase, FlowKind::CreateRecoveryKit, 1)?;
+        let added = self.add_key(passphrase, kind, 1)?;
         let proven = self.prove(&added, passphrase)?;
         let secured = self.confirm_recovery_kit(&added, stored_safely)?;
-        if !added.duplicates.is_empty() {
-            let grant = RemovalGrant::new(&added, &proven, &secured).ok_or(
-                KeyFlowError::RemovalRefused(RemovalRefusal::OtherDestination),
+        let grant = RemovalGrant::new(&added, &proven, &secured).ok_or(
+            KeyFlowError::RemovalRefused(RemovalRefusal::OtherDestination),
+        )?;
+        for duplicate in &added.duplicates {
+            self.remove_key(
+                &grant,
+                &duplicate.id,
+                &ExpectedRole::DuplicateOf(passphrase),
+                &[Staying {
+                    id: added.entry.id.clone(),
+                    access: StayingAccess::Secret(passphrase),
+                }],
+                &[],
             )?;
-            for duplicate in &added.duplicates {
-                self.remove_key(
-                    &grant,
-                    &duplicate.id,
-                    &ExpectedRole::DuplicateOf(passphrase),
-                    &[Staying {
-                        id: added.entry.id.clone(),
-                        access: StayingAccess::Secret(passphrase),
-                    }],
-                    &[],
-                )?;
-                self.forget_added(&duplicate.id);
-            }
+            self.forget_added(&duplicate.id);
         }
         // The stored Alltags key is untouched and still opens the repository.
         let stored_current = self.list_stored(KeyStep::ProveKey)?.current().id.clone();
         self.prove_with(&stored_current, StepAccess::Stored)?;
-        Ok(RecoveryKeyCreated { entry: added.entry })
+        Ok((added.entry, grant))
+    }
+
+    /// Removes `old`, the recovery key `renewed` replaces, with the role recorded for it: the
+    /// stored key and the new recovery key (opened with `passphrase`) stay, and both are proven
+    /// right before the removal.
+    pub fn remove_old_recovery_key(
+        &self,
+        renewed: &RecoveryKeyRenewed,
+        passphrase: &SecretText,
+        old: &str,
+        role: &ExpectedRole<'_>,
+    ) -> Result<(), KeyFlowError> {
+        let stored = self.list_stored(KeyStep::RemoveKey)?.current().id.clone();
+        self.remove_key(
+            &renewed.grant,
+            old,
+            role,
+            &[
+                Staying {
+                    id: stored,
+                    access: StayingAccess::Stored,
+                },
+                Staying {
+                    id: renewed.entry.id.clone(),
+                    access: StayingAccess::Secret(passphrase),
+                },
+            ],
+            &[],
+        )
+    }
+
+    /// Removes `target`, a recovery key recorded for a later removal, with the role recorded for
+    /// it. The stored key stays and is proven right before the removal; every key in `present`
+    /// must still be listed before and after it.
+    pub fn remove_pending_key(
+        &self,
+        target: &str,
+        role: &ExpectedRole<'_>,
+        present: &[&str],
+    ) -> Result<(), KeyFlowError> {
+        let stored = self.list_stored(KeyStep::RemoveKey)?.current().id.clone();
+        self.remove_checked(
+            target,
+            role,
+            &[Staying {
+                id: stored,
+                access: StayingAccess::Stored,
+            }],
+            present,
+        )
     }
 
     /// The directory of this flow's password files.

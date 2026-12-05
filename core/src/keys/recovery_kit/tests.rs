@@ -526,3 +526,49 @@ fn kit_file_is_refused_inside_the_source_of_a_backup_being_set_up() {
         "no chosen source adds nothing"
     );
 }
+
+/// AC-M6-03-5: with a backup of `$HOME`, (a) a kit file in `$HOME/Dokumente/kit.txt` is refused
+/// and nothing is written, also when `$HOME` is the source of the second of two backups; (b) a
+/// path outside every source is written.
+#[test]
+fn ac_m6_03_5_kit_file_outside_the_sources() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().expect("canonical");
+    let home = root.join("home/user");
+    let photos = root.join("photos");
+    let usb = root.join("media/usb");
+    for folder in [home.join("Dokumente"), photos.clone(), usb.clone()] {
+        std::fs::create_dir_all(folder).expect("folder");
+    }
+    let destination = crate::model::DestinationId::generate().expect("destination id");
+    let backup = |name: &str, source: &Path| {
+        crate::model::Backup::new(
+            name,
+            crate::model::Source::folder(source.to_path_buf()),
+            destination.clone(),
+        )
+        .expect("backup")
+    };
+    let backups = [backup("Photos", &photos), backup("Home", &home)];
+    let sources = kit_file_sources(&backups, "");
+
+    let kit = home.join("Dokumente/kit.txt");
+    assert_eq!(
+        write_kit_file(&kit, "kit text", &sources),
+        Err(KitFileError::InsideBackupSource),
+        "(a) refused inside the backed-up home folder"
+    );
+    assert!(!kit.exists(), "(a) nothing written");
+
+    let outside = usb.join("kit.txt");
+    assert_eq!(
+        write_kit_file(&outside, "kit text", &sources),
+        Ok(()),
+        "(b) a path outside all sources is accepted"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&outside).expect("read"),
+        "kit text",
+        "(b) the kit text is written"
+    );
+}

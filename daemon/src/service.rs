@@ -41,7 +41,9 @@ pub(crate) use destination::{
 };
 pub use error::KesticServiceErr;
 pub use maintenance::{run_destination_maintenance_async, start_all_backups_async};
-pub(crate) use recovery_kit::{activate_recovery_kit_unlocked, inspect_key_flow_files};
+pub(crate) use recovery_kit::{
+    activate_recovery_kit_unlocked, inspect_key_flow_files, remove_key_unlocked,
+};
 pub(crate) use restic_install::remove_install_leftovers;
 pub use restic_install::{remove_app_managed_restic, start_restic_install_async};
 pub use restore::runner::start_restore_async;
