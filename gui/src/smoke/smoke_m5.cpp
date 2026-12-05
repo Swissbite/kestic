@@ -381,8 +381,14 @@ int scenario_cifs_note(const Ctx& c) {
     CHECK(12100, wait_until([&] { return pw && pw->isVisible(); }, 2000), "step «password» did not open");
     pw->setProperty("text", QStringLiteral("correct horse battery"));
     lookup(w, "wizDestPasswordConfirmField")->setProperty("text", QStringLiteral("correct horse battery"));
-    CHECK(12101, wait_until([&] { return next->isEnabled(); }, 2000), "«Save Destination» not enabled");
-    CHECK(12102, click_ui_item(w, next, "Save Destination"), "click on «Save Destination» failed");
+    CHECK(12101, wait_until([&] { return next->isEnabled(); }, 2000), "«Next» not enabled on the password step");
+    CHECK(12102, click_ui_item(w, next, "Next"), "click on «Next» of the password step failed");
+    QQuickItem* stored = nullptr;
+    CHECK(16103, wait_until([&] { return (stored = lookup(w, "wizDestStoredCheck")) && stored->isVisible(); }, 15000),
+        "the kit step did not open");
+    CHECK(16104, click_ui_item(w, stored, "stored"), "click on the kit confirmation failed");
+    CHECK(16105, wait_until([&] { return next->isEnabled(); }, 2000), "«Save Destination» not enabled");
+    CHECK(16106, click_ui_item(w, next, "Save Destination"), "click on «Save Destination» failed");
     CHECK(12103, wait_until([&] { return count_visible(w, "addDestinationWizard") == 0; }, 15000),
           "AC-M5-05-2 (b): the wizard did not close after saving");
     return 0;

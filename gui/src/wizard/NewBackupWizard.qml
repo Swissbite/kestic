@@ -13,7 +13,8 @@ WizardPage {
     objectName: "newBackupWizard"
     title: wizardTitle
     hasInput: hasAnyDestInput
-    canGoBack: stepIndex > 0
+    // Once the destination is saved, its stages are done: the kit shown there was activated.
+    canGoBack: stepIndex > 0 && createdDestId === ""
     discardObjectName: "discardBackupDialog"
     discardTitle: i18n("Discard backup setup?")
     onBackClicked: stepIndex -= 1
@@ -31,16 +32,16 @@ WizardPage {
 
     // Linear stage progression:
     // - Existing destinations: source -> choose_dest -> summary (3 steps)
-    // - No destinations yet (new repo): source -> dest_type -> dest_details -> dest_password -> summary (5 steps)
-    // - No destinations yet (connect existing repo): source -> dest_type -> dest_details -> summary (4 steps)
+    // - No destinations yet (new repo): source -> dest_type -> dest_details -> dest_password -> dest_kit -> summary (6 steps)
+    // - No destinations yet (connect existing repo): source -> dest_type -> dest_details -> dest_kit -> summary (5 steps)
     readonly property var stages: {
         if (!integratedDestFlow) {
             return ["source", "choose_dest", "summary"];
         }
         if (destDraft.setupMode === "connect") {
-            return ["source", "dest_type", "dest_details", "summary"];
+            return ["source", "dest_type", "dest_details", "dest_kit", "summary"];
         }
-        return ["source", "dest_type", "dest_details", "dest_password", "summary"];
+        return ["source", "dest_type", "dest_details", "dest_password", "dest_kit", "summary"];
     }
     property int stepIndex: 0
     readonly property int displayStep: stepIndex + 1
@@ -103,6 +104,41 @@ WizardPage {
     // Integrated destination creation state (used when integratedDestFlow === true)
     property string createdDestId: ""
 
+    // The recovery passphrase of the new destination, made once when the kit stage is first
+    // reached, so the kit the user stored is the one that gets activated.
+    property string passphrase: ""
+    // The kit was offered to the daemon once; a second save only adds the backup.
+    property bool kitActivationDone: false
+    // `not_active` or `possibly_not_active` when the kit could not be activated.
+    property string kitOutcome: ""
+    property string kitOutcomeDetail: ""
+    // Both are saved, but the kit is not active: the wizard waits for «Close».
+    property bool finished: false
+    locked: submitting || finished
+
+    readonly property bool kitReady: kitActivationDone || (passphrase !== "" && backupKitSheet.kitText !== "" && backupKitSheet.stored)
+
+    onCurrentStageChanged: {
+        if (currentStage === "dest_kit") {
+            if (passphrase === "") {
+                passphrase = appBackend.newRecoveryPassphrase();
+            }
+            backupKitSheet.kitText = passphrase === "" ? "" : appBackend.recoveryKitText(destDraft.fieldsJson(), passphrase);
+        } else if (currentStage !== "summary") {
+            // A changed address or type makes another kit: it has to be confirmed again.
+            backupKitSheet.stored = false;
+        }
+    }
+
+    // A kit file saved for the previous source may lie in the new one: that passphrase is
+    // dropped, and the kit stage shows a new kit that has to be saved and confirmed again.
+    onSourcePathChanged: {
+        if (passphrase === "" || kitActivationDone) return;
+        passphrase = "";
+        backupKitSheet.kitText = "";
+        backupKitSheet.stored = false;
+    }
+
     // Read by the offscreen smoke.
     readonly property alias draft: destDraft
 
@@ -119,7 +155,7 @@ WizardPage {
     readonly property bool summaryValid: {
         if (backupName.trim().length === 0 || !sourceValid) return false;
         if (integratedDestFlow) {
-            return destDetailsValid && destDraft.connectionAccepted && destDraft.passwordsMatch;
+            return destDetailsValid && destDraft.connectionAccepted && destDraft.passwordsMatch && kitReady;
         }
         return destValid;
     }
@@ -136,6 +172,8 @@ WizardPage {
             return destDetailsValid && destDraft.connectionAccepted;
         case "dest_password":
             return destDraft.passwordsMatch;
+        case "dest_kit":
+            return kitReady && appBackend.blocking_kind === "";
         default:
             return summaryValid && appBackend.blocking_kind === "";
         }
@@ -179,11 +217,32 @@ WizardPage {
                     return;
                 }
                 createdDestId = newDestId;
-                addBackupTo(startImmediately);
+                activateKit(startImmediately);
             });
             return;
         }
+        if (integratedDestFlow && !kitActivationDone) {
+            activateKit(startImmediately);
+            return;
+        }
         addBackupTo(startImmediately);
+    }
+
+    // The destination is saved; the kit the user confirmed becomes its recovery key. The backup
+    // is added whatever the outcome; a kit that is not active is reported before the wizard
+    // closes.
+    function activateKit(startImmediately) {
+        var request = appBackend.activateRecoveryKit(createdDestId, passphrase);
+        rootWindow.afterDaemonCall(request, function(ok, outcome) {
+            kitActivationDone = true;
+            if (!ok || outcome !== "active") {
+                kitOutcomeDetail = appBackend.last_action_error;
+                kitOutcome = ok ? outcome : "possibly_not_active";
+            }
+            passphrase = "";
+            backupKitSheet.kitText = "";
+            addBackupTo(startImmediately);
+        });
     }
 
     function addBackupTo(startImmediately) {
@@ -203,7 +262,11 @@ WizardPage {
             submitting = false;
             if (ok && createdId !== "") {
                 rootWindow.showToast(i18n("Backup saved"));
-                rootWindow.closeWizardLayer();
+                if (kitOutcome === "") {
+                    rootWindow.closeWizardLayer();
+                } else {
+                    finished = true;
+                }
                 if (startImmediately) {
                     appBackend.startBackup(createdId);
                 }
@@ -433,6 +496,15 @@ WizardPage {
                 namePrefix: "wizBackupDest"
             }
 
+            RecoveryKitSheet {
+                id: backupKitSheet
+                visible: page.currentStage === "dest_kit"
+                Layout.fillWidth: true
+                appBackend: page.appBackend
+                namePrefix: "wizBackupDest"
+                chosenSource: page.sourcePath
+            }
+
             // Stage: Summary & Excludes
             ColumnLayout {
                 visible: page.currentStage === "summary"
@@ -442,6 +514,24 @@ WizardPage {
                 Kirigami.Heading {
                     level: 2
                     text: i18n("Summary")
+                }
+
+                KitOutcomeMessage {
+                    Layout.fillWidth: true
+                    outcome: page.kitOutcome
+                    detail: page.kitOutcomeDetail
+                    namePrefix: "wizBackupDest"
+                }
+
+                // The destination and its active kit are saved, only the backup is not: saving
+                // again adds just the backup.
+                Kirigami.InlineMessage {
+                    objectName: "wizBackupDestSavedNote"
+                    Layout.fillWidth: true
+                    type: Kirigami.MessageType.Information
+                    visible: page.createdDestId !== "" && page.kitActivationDone && page.kitOutcome === ""
+                        && page.saveErrorText !== ""
+                    text: i18n("The destination is saved and its recovery kit is active. Only the backup is not saved yet; saving again adds it.")
                 }
 
                 Kirigami.InlineMessage {
@@ -532,7 +622,7 @@ WizardPage {
         },
         Controls.Button {
             objectName: "wizBackupSaveLaterButton"
-            visible: page.currentStage === "summary"
+            visible: page.currentStage === "summary" && !page.finished
             text: i18n("Save, Back Up Later")
             enabled: page.canAdvance && !page.submitting
             Accessible.name: i18n("Save, Back Up Later")
@@ -540,13 +630,21 @@ WizardPage {
         },
         Controls.Button {
             objectName: "wizBackupStartNowButton"
-            visible: page.currentStage === "summary"
+            visible: page.currentStage === "summary" && !page.finished
             icon.name: "media-playback-start-symbolic"
             text: Texts.label("back_up_now")
             highlighted: true
             enabled: page.canAdvance && !page.submitting
             Accessible.name: i18n("Save and Back Up Now")
             onClicked: page.submitBackup(true)
+        },
+        Controls.Button {
+            objectName: "wizBackupCloseButton"
+            visible: page.finished
+            text: Texts.label("close")
+            highlighted: true
+            Accessible.name: text
+            onClicked: page.rootWindow.closeWizardLayer()
         }
     ]
 }

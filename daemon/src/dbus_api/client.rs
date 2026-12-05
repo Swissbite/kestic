@@ -5,6 +5,7 @@
 
 use super::proxy::Kestic1Proxy;
 use super::*;
+use kestic_i18n::codes::KeyFlowCode;
 
 /// Synchronous D-Bus client for `net.daester.Kestic1` used by the GUI and D-Bus integration tests.
 #[derive(Clone)]
@@ -208,6 +209,15 @@ impl KesticClient {
             p.activate_recovery_kit(dest_id, passphrase, stored_safely)
                 .await
         })
+    }
+
+    /// Activates the recovery kit the user confirmed as stored safely and says whether the shown
+    /// passphrase now opens the repository.
+    pub fn activate_kit(&self, dest_id: &str, passphrase: &str) -> KitActivation {
+        KitActivation::from_reply(
+            self.activate_recovery_kit(dest_id, passphrase, true)
+                .map_err(KesticDbusError::from),
+        )
     }
 
     pub fn trust_host_key(&self, host_key_id: &str) -> zbus::Result<()> {
@@ -494,3 +504,60 @@ pub(crate) fn to_json_arg<T: Serialize>(value: &T) -> Result<String, KesticDbusE
 fn to_failure_arg<T: Serialize>(what: &str, value: &T) -> zbus::Result<String> {
     serde_json::to_string(value).map_err(|e| zbus::Error::Failure(format!("serialize {what}: {e}")))
 }
+
+/// Whether the passphrase of a shown kit opens the repository after `ActivateRecoveryKit`.
+#[derive(Debug)]
+pub enum KitActivation {
+    /// The recovery key was added, proven and recorded.
+    Active,
+    /// It is certain that no recovery key for the shown passphrase was recorded.
+    NotActive(KesticDbusError),
+    /// The outcome is unknown: a check could not decide, or the reply was lost. The shown kit
+    /// must not be relied on.
+    PossiblyNotActive(KesticDbusError),
+}
+
+impl KitActivation {
+    /// Sorts the reply of `ActivateRecoveryKit`. Only a refusal before `key add` or a verified
+    /// missing key counts as not active; everything else may have left a key behind.
+    pub fn from_reply(reply: Result<(), KesticDbusError>) -> Self {
+        let err = match reply {
+            Ok(()) => return Self::Active,
+            Err(e) => e,
+        };
+        let certain = match &err {
+            KesticDbusError::KeyFlowFailed(code) => matches!(
+                KeyFlowCode::parse(code),
+                Some(
+                    KeyFlowCode::NotAdded
+                        | KeyFlowCode::PasswordUnusable
+                        | KeyFlowCode::PasswordInUse
+                        | KeyFlowCode::StoredPasswordWrong
+                        | KeyFlowCode::RuntimeDirUnusable
+                        | KeyFlowCode::KitExists
+                )
+            ),
+            // Refusals the daemon gives before it touches the repository.
+            KesticDbusError::InvalidInput(_)
+            | KesticDbusError::NotFound(_)
+            | KesticDbusError::AlreadyRunning(_)
+            | KesticDbusError::SecretStoreLocked(_)
+            | KesticDbusError::DestinationUnreachable(_)
+            | KesticDbusError::WrongPassword(_)
+            | KesticDbusError::AuthFailed(_)
+            | KesticDbusError::ResticUnavailable(_)
+            | KesticDbusError::LockInUse(_)
+            | KesticDbusError::HostKeyUnknown(_)
+            | KesticDbusError::HostKeyChanged(_) => true,
+            _ => false,
+        };
+        if certain {
+            Self::NotActive(err)
+        } else {
+            Self::PossiblyNotActive(err)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

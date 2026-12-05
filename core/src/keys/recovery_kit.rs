@@ -10,6 +10,12 @@
 //! generator (`getrandom`).
 
 use crate::keys::secret_text::SecretText;
+use crate::model::DestinationKind;
+use crate::restic::command_kinds::{PASSWORD_PLACEHOLDER, redact_url_passwords};
+use kestic_i18n::messages::{self, Message};
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
 /// The 32 characters: digits 2–9 and lower-case letters without `l` and `o`, so none of
@@ -54,6 +60,14 @@ pub fn generate_passphrase() -> Result<SecretText, RandomUnavailable> {
     Ok(SecretText::from_bytes(text))
 }
 
+/// A new passphrase as text, for the kit the user is shown and the call that activates it.
+pub fn new_kit_passphrase() -> Result<Zeroizing<String>, RandomUnavailable> {
+    let passphrase = generate_passphrase()?;
+    Ok(Zeroizing::new(
+        String::from_utf8_lossy(passphrase.expose()).into_owned(),
+    ))
+}
+
 /// Why a password cannot become a restic key as typed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PasswordProblem {
@@ -90,168 +104,262 @@ pub fn password_problem(password: &SecretText) -> Option<PasswordProblem> {
     None
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::keys::password;
-    use std::collections::BTreeSet;
+/// What opens the storage of a destination besides the passphrase. The kit names it, never with
+/// a value: user names and variable names only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BackendAccess {
+    /// A local directory or drive: nothing else is needed.
+    None,
+    /// A REST server with a login: the user name and the server password.
+    Login { user: String },
+    /// An SFTP server: the user and the SSH key.
+    SshKey { user: String },
+    /// S3 storage: the access key ID and the secret access key.
+    AccessKeys,
+    /// A generic backend: the variables restic needs, by name.
+    Variables { names: Vec<String> },
+}
 
-    fn text(s: &str) -> SecretText {
-        SecretText::from_string(s.to_owned())
-    }
-
-    /// AC-M6-02-5 (a): length × log2(alphabet) ≥ 128 bits over a real alphabet: 32 distinct
-    /// characters without look-alikes, and a mapping that favours none of them.
-    #[test]
-    fn ac_m6_02_5_a_entropy_is_at_least_128_bits() {
-        let distinct: BTreeSet<u8> = PASSPHRASE_ALPHABET.iter().copied().collect();
-        assert_eq!(distinct.len(), 32, "(a) 32 distinct characters");
-        for look_alike in b"0O1lI" {
-            assert!(
-                !distinct.contains(look_alike),
-                "(a) look-alike {} in the alphabet",
-                char::from(*look_alike)
-            );
-        }
-        assert!(passphrase_bits() >= 128, "(a) at least 128 bits");
-        let mut hits = std::collections::BTreeMap::new();
-        for byte in 0..=u8::MAX {
-            *hits.entry(passphrase_char(byte)).or_insert(0u32) += 1;
-        }
-        assert_eq!(hits.len(), 32, "(a) every character reachable");
-        assert!(hits.values().all(|&n| n == 8), "(a) unbiased");
-    }
-
-    /// AC-M6-02-5 (b): the characters come from the operating system's random generator; its
-    /// error is passed on, never replaced by a default, and no seedable generator is used.
-    #[test]
-    fn ac_m6_02_5_b_only_the_os_random_generator() {
-        let source = include_str!("recovery_kit.rs");
-        let code = source.split("#[cfg(test)]").next().expect("code part");
-        assert!(
-            code.contains("getrandom::fill(random.as_mut_slice()).map_err("),
-            "(b) getrandom::fill with its error passed on"
-        );
-        for forbidden in [
-            "rand::",
-            "fastrand",
-            "SmallRng",
-            "StdRng",
-            "oorandom",
-            "unwrap_or(",
-        ] {
-            assert!(
-                !code.contains(forbidden),
-                "(b) {forbidden} in the generator"
-            );
-        }
-        let manifest = include_str!("../../Cargo.toml");
-        assert!(
-            !manifest
-                .lines()
-                .any(|l| l.starts_with("rand ") || l.starts_with("rand=")),
-            "(b) no seedable generator crate"
-        );
-    }
-
-    /// AC-M6-02-5 (c): two passphrases differ; 1000 of them all have the format, are distinct and
-    /// together use every character, and every one passes the password check.
-    #[test]
-    fn ac_m6_02_5_c_passphrases_differ() {
-        let first = generate_passphrase().expect("passphrase");
-        let second = generate_passphrase().expect("passphrase");
-        assert!(!first.same_as(&second), "(c) two passphrases differ");
-
-        let mut seen = BTreeSet::new();
-        let mut used = BTreeSet::new();
-        for i in 0..1000 {
-            let p = generate_passphrase().expect("passphrase");
-            let s = std::str::from_utf8(p.expose()).expect("ASCII").to_owned();
-            let groups: Vec<&str> = s.split('-').collect();
-            assert_eq!(groups.len(), PASSPHRASE_GROUPS, "passphrase {i}: groups");
-            assert!(
-                groups.iter().all(|g| g.len() == PASSPHRASE_GROUP_LEN),
-                "passphrase {i}: group length"
-            );
-            assert!(
-                s.bytes()
-                    .filter(|b| *b != b'-')
-                    .all(|b| PASSPHRASE_ALPHABET.contains(&b)),
-                "passphrase {i}: alphabet"
-            );
-            used.extend(s.bytes().filter(|b| *b != b'-'));
-            assert_eq!(
-                password_problem(&p),
-                None,
-                "passphrase {i} passes the check"
-            );
-            seen.insert(s);
-        }
-        assert_eq!(seen.len(), 1000, "(c) all distinct");
-        assert_eq!(used.len(), 32, "every character appears");
-    }
-
-    /// AC-M6-38-1: the passphrase of the kit generator always passes the check of entered
-    /// passwords, so the GUI never blocks a passphrase Kestic made itself.
-    #[test]
-    fn ac_m6_38_1_generated_passphrases_pass_the_password_check() {
-        for i in 0..1000 {
-            let p = generate_passphrase().expect("passphrase");
-            let s = std::str::from_utf8(p.expose()).expect("ASCII");
-            assert_eq!(
-                password::check_password(s),
-                Ok(()),
-                "AC-M6-38-1: passphrase {i} passes the check"
-            );
-        }
-    }
-
-    /// A password with an edge blank, a control character, too many bytes or none at all never
-    /// reaches restic.
-    #[test]
-    fn unusable_passwords_are_named() {
-        assert_eq!(password_problem(&text("")), Some(PasswordProblem::Empty));
-        assert_eq!(
-            password_problem(&text(" x")),
-            Some(PasswordProblem::BlankAtEdge)
-        );
-        assert_eq!(
-            password_problem(&text("x ")),
-            Some(PasswordProblem::BlankAtEdge)
-        );
-        assert_eq!(
-            password_problem(&text("x\u{3000}")),
-            Some(PasswordProblem::BlankAtEdge)
-        );
-        assert_eq!(
-            password_problem(&text("\u{feff}abc def")),
-            Some(PasswordProblem::BlankAtEdge),
-            "restic strips a leading byte order mark from a password file"
-        );
-        assert_eq!(
-            password_problem(&text("a\nb")),
-            Some(PasswordProblem::ControlCharacter)
-        );
-        assert_eq!(
-            password_problem(&text("a\0b")),
-            Some(PasswordProblem::ControlCharacter)
-        );
-        assert_eq!(
-            password_problem(&text("a\tb")),
-            Some(PasswordProblem::ControlCharacter)
-        );
-        assert_eq!(
-            password_problem(&text("a\u{85}b")),
-            Some(PasswordProblem::ControlCharacter)
-        );
-        assert_eq!(
-            password_problem(&text(&"x".repeat(MAX_PASSWORD_BYTES + 1))),
-            Some(PasswordProblem::TooLong)
-        );
-        assert_eq!(
-            password_problem(&SecretText::from_bytes(vec![0xff, 0x41])),
-            Some(PasswordProblem::NotUtf8)
-        );
-        assert_eq!(password_problem(&text("a b-ü")), None);
+/// The access hint of a destination for its recovery kit.
+pub fn backend_access(kind: &DestinationKind) -> BackendAccess {
+    match kind {
+        DestinationKind::Local { .. } => BackendAccess::None,
+        DestinationKind::Rest { username, .. } => match username.as_deref().map(str::trim) {
+            Some(user) if !user.is_empty() => BackendAccess::Login {
+                user: user.to_owned(),
+            },
+            _ => BackendAccess::None,
+        },
+        DestinationKind::Sftp { user, .. } => BackendAccess::SshKey { user: user.clone() },
+        DestinationKind::S3 { .. } => BackendAccess::AccessKeys,
+        DestinationKind::Generic { env, .. } if env.is_empty() => BackendAccess::None,
+        DestinationKind::Generic { env, .. } => BackendAccess::Variables {
+            names: env.iter().map(|var| var.name.clone()).collect(),
+        },
     }
 }
+
+/// The repository address on the kit: the address restic opens, with a password in a URL
+/// replaced.
+pub fn kit_address(kind: &DestinationKind) -> String {
+    let address = kind.repository_uri();
+    match kind {
+        // A folder name is never an option list; it stays as restic needs it.
+        DestinationKind::Local { .. } => address,
+        _ => redact_option_secrets(&redact_url_passwords(&address)),
+    }
+}
+
+/// Option names whose value is secret in an address such as `rclone::sftp,pass=…:/path` or
+/// `https://host/path?sig=…`.
+const SECRET_OPTION_PARTS: [&str; 12] = [
+    "pass",
+    "pw",
+    "psk",
+    "secret",
+    "token",
+    "bearer",
+    "cookie",
+    "key",
+    "sig",
+    "sas",
+    "auth",
+    "credential",
+];
+
+/// `address` with the value of every `name=value` option whose name looks secret replaced. A
+/// query option (after `?` or `&`) runs to the next `&` or `#`; a connection string option (after
+/// `,` or `;`) runs to the next `,`, `;` or `:`, or to the closing quote of a quoted value.
+fn redact_option_secrets(address: &str) -> String {
+    const STARTS: [char; 4] = [',', '?', '&', ';'];
+    let mut out = String::with_capacity(address.len());
+    let mut rest = address;
+    while let Some(pos) = rest.find(STARTS) {
+        let (head, tail) = rest.split_at(pos + 1);
+        out.push_str(head);
+        let query = matches!(head.chars().last(), Some('?' | '&'));
+        let end = option_end(tail, query);
+        let (option, after) = tail.split_at(end);
+        match option.split_once('=') {
+            Some((name, _)) if is_secret_option(name) => {
+                out.push_str(name);
+                out.push('=');
+                out.push_str(PASSWORD_PLACEHOLDER);
+            }
+            _ => out.push_str(option),
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Where the option at the start of `tail` ends: see `redact_option_secrets`.
+fn option_end(tail: &str, query: bool) -> usize {
+    if query {
+        return tail.find(['&', '#']).unwrap_or(tail.len());
+    }
+    let value_start = tail.find('=').map_or(tail.len(), |eq| eq + 1);
+    let ends = |c: char| matches!(c, ',' | ';' | ':' | '?' | '&');
+    match tail.get(value_start..) {
+        Some(value) if value.starts_with('"') => {
+            // rclone writes a quote inside a quoted value as `""`.
+            let mut chars = value.char_indices().skip(1).peekable();
+            while let Some((i, c)) = chars.next() {
+                if c == '"' {
+                    if chars.peek().is_some_and(|&(_, next)| next == '"') {
+                        chars.next();
+                    } else {
+                        return value_start + i + 1;
+                    }
+                }
+            }
+            tail.len()
+        }
+        _ => tail.find(ends).unwrap_or(tail.len()),
+    }
+}
+
+fn is_secret_option(name: &str) -> bool {
+    let name = name.trim().to_ascii_lowercase();
+    // `key_file` and the like name a path, which the kit needs to open the repository.
+    !name.ends_with("_file") && SECRET_OPTION_PARTS.iter().any(|part| name.contains(part))
+}
+
+/// The key ID as the kit page shows it: the first 8 characters and «…».
+pub fn short_key_id(key_id: &str) -> String {
+    let id = key_id.trim();
+    match id.char_indices().nth(8) {
+        Some(_) => format!("{}…", id.chars().take(8).collect::<String>()),
+        None => id.to_owned(),
+    }
+}
+
+/// The day a recovery key was made, read from `created` as `key list` prints it
+/// (`2026-11-01 10:22:33`, local time without zone): the date as written, without conversion.
+pub fn kit_created_date(created: &str) -> Option<crate::time_text::Date> {
+    let day = created.trim().get(..10)?;
+    let mut parts = day.split('-');
+    let (Some(year), Some(month), Some(dd), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return None;
+    };
+    if year.len() != 4 || month.len() != 2 || dd.len() != 2 {
+        return None;
+    }
+    crate::time_text::Date::new(year.parse().ok()?, month.parse().ok()?, dd.parse().ok()?).ok()
+}
+
+/// The lines of a recovery kit, the same for the sheet on screen and the saved file: title,
+/// address, passphrase, access hint, use with restic and the plain-text warning.
+pub fn kit_lines(destination_name: &str, kind: &DestinationKind, passphrase: &str) -> Vec<Message> {
+    let address = kit_address(kind);
+    let mut lines = vec![
+        Message::with_args(messages::KIT_TITLE, &[destination_name]),
+        Message::with_args(messages::KIT_ADDRESS, &[&address]),
+        Message::with_args(messages::KIT_PASSPHRASE, &[passphrase]),
+    ];
+    match backend_access(kind) {
+        BackendAccess::None => {}
+        BackendAccess::Login { user } => {
+            lines.push(Message::with_args(messages::KIT_ACCESS_LOGIN, &[&user]));
+        }
+        BackendAccess::SshKey { user } => {
+            lines.push(Message::with_args(messages::KIT_ACCESS_SSH_KEY, &[&user]));
+        }
+        BackendAccess::AccessKeys => lines.push(Message::new(messages::KIT_ACCESS_KEYS)),
+        BackendAccess::Variables { names } => lines.push(Message::with_args(
+            messages::KIT_ACCESS_VARIABLES,
+            &[&names.join(", ")],
+        )),
+    }
+    lines.push(Message::with_args(messages::KIT_USAGE, &[&address]));
+    lines.push(Message::new(messages::KIT_PLAIN_TEXT));
+    lines
+}
+
+/// Why a kit file was not written.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum KitFileError {
+    /// The file would lie inside the source of a backup, so the passphrase would end up in the
+    /// repository it opens.
+    #[error("the file lies inside a backup source")]
+    InsideBackupSource,
+    /// A file or link of that name exists; the kit never replaces one.
+    #[error("the file exists")]
+    Exists,
+    #[error("{0}")]
+    Failed(String),
+}
+
+impl KitFileError {
+    /// The text the user reads.
+    pub fn message(&self) -> Message {
+        match self {
+            Self::InsideBackupSource => Message::new(messages::KIT_FILE_IN_SOURCE),
+            Self::Exists => Message::new(messages::KIT_FILE_EXISTS),
+            Self::Failed(reason) => Message::with_args(messages::KIT_FILE_FAILED, &[reason]),
+        }
+    }
+}
+
+/// The path with symbolic links of its existing part resolved; a missing rest is appended as is.
+fn resolved(path: &Path) -> PathBuf {
+    if !path.is_absolute()
+        && let Ok(absolute) = std::path::absolute(path)
+    {
+        return resolved(&absolute);
+    }
+    if let Ok(real) = path.canonicalize() {
+        return real;
+    }
+    match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) if parent != path => resolved(parent).join(name),
+        _ => path.to_path_buf(),
+    }
+}
+
+/// The folders a kit file must stay out of: the source of every saved backup and the source a
+/// wizard has chosen for a backup that is not saved yet (`chosen`, empty when there is none).
+pub fn kit_file_sources(backups: &[crate::model::Backup], chosen: &str) -> Vec<PathBuf> {
+    let mut sources: Vec<PathBuf> = backups.iter().map(|b| b.source.path.clone()).collect();
+    let chosen = chosen.trim();
+    if !chosen.is_empty() {
+        sources.push(PathBuf::from(chosen));
+    }
+    sources
+}
+
+/// Writes the kit text to a new file only the user can read (mode 0600). The file must not exist
+/// yet (no link is followed, nothing is replaced) and must not lie inside one of `sources`.
+pub fn write_kit_file(path: &Path, text: &str, sources: &[PathBuf]) -> Result<(), KitFileError> {
+    let target = resolved(path);
+    if sources
+        .iter()
+        .any(|source| target.starts_with(resolved(source)))
+    {
+        return Err(KitFileError::InsideBackupSource);
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => KitFileError::Exists,
+            _ => KitFileError::Failed(e.to_string()),
+        })?;
+    let written = file
+        .write_all(text.as_bytes())
+        .and_then(|()| file.sync_all());
+    drop(file);
+    written.map_err(|e| {
+        // A half-written kit would look valid; the file is removed so nothing is relied on.
+        std::fs::remove_file(path).ok();
+        KitFileError::Failed(e.to_string())
+    })
+}
+
+#[cfg(test)]
+mod tests;

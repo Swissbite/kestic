@@ -185,6 +185,11 @@ int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& la
 void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
+// AC-M6-02-8 and the kit step of «Add Destination»: the scenes `m6-kit-flow` and `m6-kit-failure`
+// (in smoke_m6_kit.cpp).
+void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang);
+
 // Dispatches an `m6-*` smoke scenario.
 void run_m6_smoke_scenario(
     QQuickWindow* window,

@@ -47,6 +47,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_m6_forms.cpp",
     "src/smoke/smoke_m6_present.cpp",
     "src/smoke/smoke_m6_states.cpp",
+    "src/smoke/smoke_m6_kit.cpp",
 ];
 
 const SMOKE_HEADERS: &[&str] = &[
@@ -141,6 +142,9 @@ fn main() {
         "src/destination/DestinationTypeChooser.qml",
         "src/destination/DestinationDetailsForm.qml",
         "src/destination/DestinationPasswordForm.qml",
+        "src/destination/RecoveryKitSheet.qml",
+        "src/destination/RecoveryKitPage.qml",
+        "src/destination/KitOutcomeMessage.qml",
         "src/wizard/WizardPage.qml",
         "src/shared/EditorPage.qml",
         "src/shared/DialogAction.qml",

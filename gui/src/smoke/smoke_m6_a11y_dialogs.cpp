@@ -747,7 +747,7 @@ int dialogs_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
 
     QStringList progress;
     call(w, "openAddDestinationWizard", { QVariant(), QVariant() });
-    check_step(w, lang, "addDestinationWizard", 1, 3, f.inside, progress);
+    check_step(w, lang, "addDestinationWizard", 1, 4, f.inside, progress);
     QQuickItem* card = lookup(w, "wizDestTypeCard_folder");
     CHECK(1501, card && click_ui_item(w, card, "folder card"), "the card «Folder» is chosen");
     QQuickItem* next = lookup(w, "wizDestNextButton");
@@ -756,7 +756,7 @@ int dialogs_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
     send_key(w, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
     CHECK(1503, wait_until([&] { return m3::count_visible(w, "wizDestLocationField") == 1; }, 3000),
         "step 2 of «Add Destination» opened");
-    check_step(w, lang, "addDestinationWizard", 2, 3, f.inside, progress);
+    check_step(w, lang, "addDestinationWizard", 2, 4, f.inside, progress);
     lookup(w, "wizDestNameField")->setProperty("text", QStringLiteral("Box"));
     QQuickItem* wiz = lookup(w, "addDestinationWizard");
     check_dialog(w, lang,

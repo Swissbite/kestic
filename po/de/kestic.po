@@ -5435,3 +5435,141 @@ msgstr "Wert anzeigen"
 #: gui/src/destination/DestinationDetailsForm.qml
 msgid "Hide Value"
 msgstr "Wert verbergen"
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Recovery Kit"
+msgstr "Wiederherstellungs-Kit"
+
+msgid "Kit present · created on %1 · Key ID %2"
+msgstr "Kit vorhanden · erzeugt am %1 · Key-ID %2"
+
+msgid "Kit present · Key ID %1"
+msgstr "Kit vorhanden · Key-ID %1"
+
+msgid "With the kit, the data can also be read without this computer and without the everyday password. Kestic does not keep the kit passphrase."
+msgstr "Mit dem Kit lassen sich die Daten auch ohne dieses Gerät und ohne das Alltags-Passwort lesen. Kestic speichert die Kit-Passphrase nicht."
+
+msgid "Renew Kit…"
+msgstr "Kit erneuern…"
+
+msgid "Renewing the kit is not possible yet. The current kit stays valid."
+msgstr "Das Kit lässt sich noch nicht erneuern. Das aktuelle Kit bleibt gültig."
+
+msgid "No Recovery Kit"
+msgstr "Kein Wiederherstellungs-Kit"
+
+msgid "Create Kit…"
+msgstr "Kit erzeugen…"
+
+msgid "The kit holds a second passphrase for the backups of this destination. With it, the backups can be read without this computer and without the everyday password, also with restic alone."
+msgstr "Das Kit enthält eine zweite Passphrase für die Backups dieses Ziels. Damit lassen sich die Backups auch ohne dieses Gerät und ohne das Alltags-Passwort lesen, auch mit restic allein."
+
+msgid "Once the new kit is active, the previous kit stops working."
+msgstr "Sobald das neue Kit aktiv ist, wird das bisherige ungültig."
+
+msgid "The recovery kit is active."
+msgstr "Das Wiederherstellungs-Kit ist aktiv."
+
+msgid "The new kit is not active and does not open the backups. The previous kit stays valid."
+msgstr "Das neue Kit ist nicht aktiv und öffnet die Backups nicht. Das bisherige Kit bleibt gültig."
+
+msgid "The kit is not active and does not open the backups. Create a new kit."
+msgstr "Das Kit ist nicht aktiv und öffnet die Backups nicht. Erzeugen Sie ein neues Kit."
+
+msgid "Kestic could not check whether the new kit is active. Do not rely on it; the previous kit may still be valid."
+msgstr "Kestic konnte nicht prüfen, ob das neue Kit aktiv ist. Verlassen Sie sich nicht darauf; das bisherige Kit ist möglicherweise noch gültig."
+
+msgid "Kestic could not check whether the kit is active. Do not rely on it; create a new kit once the destination is reachable."
+msgstr "Kestic konnte nicht prüfen, ob das Kit aktiv ist. Verlassen Sie sich nicht darauf; erzeugen Sie ein neues Kit, sobald das Ziel erreichbar ist."
+
+msgid "Activate Kit"
+msgstr "Kit aktivieren"
+
+#: gui/src/destination/RecoveryKitSheet.qml
+msgid "Without this computer, or if the password is lost, only the kit gets you to your data."
+msgstr "Ohne dieses Gerät oder bei vergessenem Passwort kommen Sie nur mit dem Kit an Ihre Daten."
+
+msgid "Recovery kit"
+msgstr "Wiederherstellungs-Kit"
+
+msgid "Save as File…"
+msgstr "Als Datei speichern…"
+
+msgid "Recovery kit saved."
+msgstr "Wiederherstellungs-Kit gespeichert."
+
+msgid "Recovery kit stored safely"
+msgstr "Wiederherstellungs-Kit sicher aufbewahrt"
+
+msgid "Save Recovery Kit"
+msgstr "Wiederherstellungs-Kit speichern"
+
+msgid "Text files (*.txt)"
+msgstr "Textdateien (*.txt)"
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Security"
+msgstr "Sicherheit"
+
+msgid "Open the recovery kit"
+msgstr "Wiederherstellungs-Kit öffnen"
+
+msgid "Kit missing"
+msgstr "Kit fehlt"
+
+msgid "Recovery kit · created on %1"
+msgstr "Wiederherstellungs-Kit · erzeugt am %1"
+
+msgid "Recovery kit · Key ID %1"
+msgstr "Wiederherstellungs-Kit · Key-ID %1"
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "The destination is saved, but the recovery kit is not active: the kit shown does not open the backups. Create a new kit on the destination's recovery kit page."
+msgstr "Das Ziel ist gespeichert, aber das Wiederherstellungs-Kit ist nicht aktiv: Das angezeigte Kit öffnet die Backups nicht. Erzeugen Sie auf der Seite «Wiederherstellungs-Kit» des Ziels ein neues Kit."
+
+msgid "The destination is saved, but the recovery kit is possibly not active: Kestic could not check it. Do not rely on the kit shown; create a new kit on the destination's recovery kit page."
+msgstr "Das Ziel ist gespeichert, aber das Wiederherstellungs-Kit ist möglicherweise nicht aktiv: Kestic konnte es nicht prüfen. Verlassen Sie sich nicht auf das angezeigte Kit; erzeugen Sie auf der Seite «Wiederherstellungs-Kit» des Ziels ein neues Kit."
+
+#: i18n/src/messages.rs
+msgid "Kestic recovery kit for ‘%1’"
+msgstr "Kestic-Wiederherstellungs-Kit für «%1»"
+
+msgid "Repository address: %1"
+msgstr "Repo-Adresse: %1"
+
+msgid "Recovery passphrase: %1"
+msgstr "Recovery-Passphrase: %1"
+
+msgid "Server access: user name %1 and the server password"
+msgstr "Server-Zugang: Benutzername %1 und das Server-Passwort"
+
+msgid "Server access: user %1 with your SSH key"
+msgstr "Server-Zugang: Benutzer %1 mit Ihrem SSH-Schlüssel"
+
+msgid "Storage access: your S3 access key ID and secret access key"
+msgstr "Speicher-Zugang: Ihre S3-Access-Key-ID und Ihr Secret-Access-Key"
+
+msgid "Storage access: the values of these variables: %1"
+msgstr "Speicher-Zugang: die Werte dieser Variablen: %1"
+
+msgid "With this passphrase, the backups can be read without this computer and without the saved password, also with restic alone: restic -r %1 snapshots"
+msgstr "Mit dieser Passphrase lassen sich die Backups ohne dieses Gerät und ohne das gespeicherte Passwort lesen, auch mit restic allein: restic -r %1 snapshots"
+
+msgid "Anyone can read the password in this kit. Print it, or keep it on a separate, safe medium, not in a backed-up folder."
+msgstr "Enthält das Passwort im Klartext – ausdrucken oder auf einem getrennten, sicheren Medium aufbewahren, nicht im gesicherten Ordner."
+
+msgid "The kit cannot be saved in a folder that is backed up. Choose a separate, safe medium."
+msgstr "Das Kit kann nicht in einem gesicherten Ordner gespeichert werden. Wählen Sie ein getrenntes, sicheres Medium."
+
+msgid "A file with this name already exists. Choose another name."
+msgstr "Eine Datei mit diesem Namen existiert bereits. Wählen Sie einen anderen Namen."
+
+msgid "Kestic cannot check the backed-up folders yet. Try again in a moment."
+msgstr "Kestic kann die gesicherten Ordner noch nicht prüfen. Versuchen Sie es gleich nochmals."
+
+msgid "The kit could not be saved: %1"
+msgstr "Das Kit konnte nicht gespeichert werden: %1"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "The destination is saved and its recovery kit is active. Only the backup is not saved yet; saving again adds it."
+msgstr "Das Ziel ist gespeichert und sein Wiederherstellungs-Kit ist aktiv. Nur das Backup ist noch nicht gespeichert; erneutes Speichern fügt es hinzu."
