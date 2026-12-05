@@ -1015,20 +1015,21 @@ QQuickItem* tab_until_text(QQuickWindow* window, const QString& text_needle, int
     return nullptr;
 }
 
-void finish_incubation(QQmlEngine* engine) {
+bool finish_incubation(QQmlEngine* engine) {
     QQmlIncubationController* controller = engine ? engine->incubationController() : nullptr;
     if (!controller) {
-        return;
+        return true;
     }
     QElapsedTimer elapsed;
     elapsed.start();
     while (controller->incubatingObjectCount() > 0 && elapsed.elapsed() < 2000) {
         controller->incubateFor(10);
     }
+    return controller->incubatingObjectCount() == 0;
 }
 
-void finish_incubation(QQuickWindow* window) {
-    finish_incubation(qmlEngine(window));
+bool finish_incubation(QQuickWindow* window) {
+    return finish_incubation(qmlEngine(window));
 }
 
 void finish_incubation_on_quit(QQmlApplicationEngine& engine) {

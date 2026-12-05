@@ -296,7 +296,13 @@ void scene_keyboard_navigation(const Scene& s) {
     const auto& warnings = s.warnings;
     const QString& out_path = s.out_path;
 
+    // A page that goes away while QML still builds part of it asynchronously (the overview's
+    // kit hints, list delegates) leaves that creation unfinished, and the engine warns about it
+    // when it is destroyed. So every step below that removes a page first finishes them.
+
     // 1. OverviewPage -> Tab reaches overviewBackupCard -> Return opens BackupDetailPage
+    SMOKE_CHECK("M1 keyboard", 167, finish_incubation(window),
+        "asynchronous QML creation did not finish before the first overview is replaced");
     QMetaObject::invokeMethod(window, "switchTab", Q_ARG(QVariant, 0));
     QCoreApplication::processEvents();
     QQuickItem* card = tab_to(window, "overviewBackupCard", 20);
@@ -322,6 +328,8 @@ void scene_keyboard_navigation(const Scene& s) {
     send_key(window, Qt::Key_Return);
     SMOKE_CHECK("M1 keyboard", 105, child_item(window, "backupSnapshotsPage"),
         "Return on showSnapshotsButton did not open BackupSnapshotsPage");
+    SMOKE_CHECK("M1 keyboard", 168, finish_incubation(window),
+        "asynchronous QML creation did not finish before BackupSnapshotsPage closes");
     press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupSnapshotsPage"); }, 1000);
     SMOKE_CHECK("M1 keyboard", 106, !child_item(window, "backupSnapshotsPage"),
         "Esc did not close BackupSnapshotsPage");
@@ -373,6 +381,8 @@ void scene_keyboard_navigation(const Scene& s) {
         SMOKE_CHECK("M1 keyboard", 164, wait_until([&] { return !backend->property("expert_mode").toBool(); }, 15000),
             "Expert mode did not switch off");
     }
+    SMOKE_CHECK("M1 keyboard", 169, finish_incubation(window),
+        "asynchronous QML creation did not finish before BackupExcludesEditPage closes");
     press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupExcludesEditPage"); }, 1000);
     SMOKE_CHECK("M1 keyboard", 118, !child_item(window, "backupExcludesEditPage"),
         "Clean Esc did not close BackupExcludesEditPage");
@@ -380,6 +390,8 @@ void scene_keyboard_navigation(const Scene& s) {
     // 4. NavigationTabButton Return + HistoryPage Issues Chip single toggle + RunDetailPage tabs & TextArea & Show Command Esc
     QQuickItem* hist_tab = tab_to_text(window, "History", 25);
     SMOKE_CHECK("M1 keyboard", 119, hist_tab, "Tab did not reach History NavigationTabButton");
+    SMOKE_CHECK("M1 keyboard", 170, finish_incubation(window),
+        "asynchronous QML creation did not finish before the History tab replaces the pages");
     send_key(window, Qt::Key_Return);
     SMOKE_CHECK("M1 keyboard", 120, wait_until([&] { return window->property("activeTab").toInt() == 3; }, 2000),
         "Return on History NavigationTabButton did not switch activeTab to 3");
@@ -465,12 +477,16 @@ void scene_keyboard_navigation(const Scene& s) {
     press_tab(window);
     SMOKE_CHECK2("M1 keyboard", 139, window->activeFocusItem() != wiz_excl, !wiz_excl->property("text").toString().contains(QLatin1Char('\t')),
         "Tab trapped or inserted \\t in wizBackupExcludesArea");
+    SMOKE_CHECK("M1 keyboard", 171, finish_incubation(window),
+        "asynchronous QML creation did not finish before NewBackupWizard closes");
     press_until(window, Qt::Key_Escape, [&] { return !window->property("inWizardLayer").toBool(); }, 1000);
     SMOKE_CHECK("M1 keyboard", 140, !window->property("inWizardLayer").toBool(), "Esc did not close clean NewBackupWizard");
 
     QMetaObject::invokeMethod(window, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
     wait_until([&] { return window->property("inWizardLayer").toBool(); }, 1000);
     SMOKE_CHECK("M1 keyboard", 141, window->property("inWizardLayer").toBool(), "AddDestinationWizard did not open");
+    SMOKE_CHECK("M1 keyboard", 172, finish_incubation(window),
+        "asynchronous QML creation did not finish before the clean AddDestinationWizard closes");
     press_until(window, Qt::Key_Escape, [&] { return !window->property("inWizardLayer").toBool(); }, 1000);
     SMOKE_CHECK("M1 keyboard", 142, !window->property("inWizardLayer").toBool(), "Esc did not close clean AddDestinationWizard");
     QMetaObject::invokeMethod(window, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
@@ -484,6 +500,8 @@ void scene_keyboard_navigation(const Scene& s) {
     SMOKE_CHECK_OPENED("M1 keyboard", 143, discard_dlg, "Esc on dirty AddDestinationWizard did not open discardDestDialog");
     press_until(window, Qt::Key_Escape, [&] { return is_closed(discard_dlg); }, 1000);
     SMOKE_CHECK_CLOSED("M1 keyboard", 144, discard_dlg, "Esc did not close discardDestDialog");
+    SMOKE_CHECK("M1 keyboard", 173, finish_incubation(window),
+        "asynchronous QML creation did not finish before the dirty AddDestinationWizard closes");
     QMetaObject::invokeMethod(window, "closeWizardLayer");
     wait_until([&] { return !window->property("inWizardLayer").toBool(); }, 1000);
 
@@ -511,11 +529,15 @@ void scene_keyboard_navigation(const Scene& s) {
     press_until(sw, Qt::Key_Escape, [&] { return is_closed(restic_dlg); }, 1000);
     SMOKE_CHECK3("M1 keyboard", 151, !restic_dlg->property("visible").toBool(), !restic_dlg->property("opened").toBool(), sw->isVisible(),
         "First Esc in SettingsDialog did not close resticSourceDialog while keeping SettingsDialog open");
+    SMOKE_CHECK("M1 keyboard", 174, finish_incubation(window),
+        "asynchronous QML creation did not finish before SettingsDialog closes");
     press_until(sw, Qt::Key_Escape, [&] { return !sw->isVisible(); }, 1000);
     SMOKE_CHECK("M1 keyboard", 152, !sw->isVisible(), "Second Esc in SettingsDialog did not close SettingsDialog window");
 
     // Return to Overview and focus overviewBackupCard so the artifact screenshot also captures the visible 2px focus ring
     window->requestActivate();
+    SMOKE_CHECK("M1 keyboard", 175, finish_incubation(window),
+        "asynchronous QML creation did not finish before the overview replaces the History pages");
     QMetaObject::invokeMethod(window, "switchTab", Q_ARG(QVariant, 0));
     QCoreApplication::processEvents();
     QPointer<QQuickItem> final_card(tab_to(window, "overviewBackupCard", 20));
@@ -524,6 +546,8 @@ void scene_keyboard_navigation(const Scene& s) {
     wait_ms(120);
     SMOKE_CHECK2("M1 keyboard", 154, !final_card.isNull(), final_card->property("activeFocus").toBool(),
         "overviewBackupCard lost activeFocus across idle state sync");
+    SMOKE_CHECK("M1 keyboard", 176, finish_incubation(window),
+        "asynchronous QML creation did not finish before the screenshot and the end of the run");
 
     smoke_finish("M1 keyboard", warnings.get(), window, out_path);
 }
