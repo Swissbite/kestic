@@ -488,34 +488,17 @@ pub fn kit_hint_snoozed(snoozes: &KitHintSnoozes, dest_id: &str, now: OffsetDate
         .is_some_and(|at| *at <= now && now < *at + KIT_HINT_LATER)
 }
 
-/// Keeps «Later» for `dest_id` at `now`, beside the entries of other destinations.
-pub fn save_kit_hint_snooze(
-    state_dir: &Path,
-    dest_id: &str,
-    now: OffsetDateTime,
-) -> std::io::Result<()> {
-    let mut snoozes = load_kit_hint_snoozes(state_dir);
-    snoozes.insert(dest_id.to_owned(), now);
-    write_kit_hint_snoozes(state_dir, &snoozes)
-}
-
-/// Loads «Later» and drops it for every destination not in `without_kit`: one that has a kit
-/// now or no longer exists. A kit that is lost later then shows the hint again at once. The file
-/// is only written when something was dropped.
-pub fn prune_kit_hint_snoozes(
-    state_dir: &Path,
-    without_kit: &[&str],
-) -> std::io::Result<KitHintSnoozes> {
-    let mut snoozes = load_kit_hint_snoozes(state_dir);
+/// Drops «Later» for every destination not in `without_kit`: one that has a kit now or no
+/// longer exists. A kit that is lost later then shows the hint again at once. True when
+/// something was dropped, so the file needs writing.
+pub fn prune_kit_hint_snoozes(snoozes: &mut KitHintSnoozes, without_kit: &[&str]) -> bool {
     let before = snoozes.len();
     snoozes.retain(|id, _| without_kit.contains(&id.as_str()));
-    if snoozes.len() != before {
-        write_kit_hint_snoozes(state_dir, &snoozes)?;
-    }
-    Ok(snoozes)
+    snoozes.len() != before
 }
 
-fn write_kit_hint_snoozes(state_dir: &Path, snoozes: &KitHintSnoozes) -> std::io::Result<()> {
+/// Keeps `snoozes` in the state directory, replacing the file as a whole.
+pub fn save_kit_hint_snoozes(state_dir: &Path, snoozes: &KitHintSnoozes) -> std::io::Result<()> {
     let raw: BTreeMap<&str, String> = snoozes
         .iter()
         .filter_map(|(id, at)| at.format(&Rfc3339).ok().map(|at| (id.as_str(), at)))

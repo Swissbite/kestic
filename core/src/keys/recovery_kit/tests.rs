@@ -742,7 +742,9 @@ fn m6_s10_kit_hint_later_hides_for_seven_days() {
         "nothing hidden without the file"
     );
 
-    save_kit_hint_snooze(dir.path(), "nas", now).expect("save");
+    let mut kept = KitHintSnoozes::new();
+    kept.insert("nas".to_owned(), now);
+    save_kit_hint_snoozes(dir.path(), &kept).expect("save");
     let snoozes = load_kit_hint_snoozes(dir.path());
     assert!(
         kit_hint_snoozed(&snoozes, "nas", now + time::Duration::days(6)),
@@ -761,7 +763,8 @@ fn m6_s10_kit_hint_later_hides_for_seven_days() {
         "an entry in the future (clock set back) hides nothing"
     );
 
-    save_kit_hint_snooze(dir.path(), "usb", now).expect("save a second one");
+    kept.insert("usb".to_owned(), now);
+    save_kit_hint_snoozes(dir.path(), &kept).expect("save a second one");
     let snoozes = load_kit_hint_snoozes(dir.path());
     assert!(
         kit_hint_snoozed(&snoozes, "nas", now),
@@ -784,30 +787,47 @@ fn m6_s10_kit_hint_later_hides_for_seven_days() {
 fn m6_s10_later_is_dropped_once_the_kit_is_recorded() {
     let dir = tempfile::tempdir().expect("tempdir");
     let now = time::macros::datetime!(2026-12-01 13:00:00 UTC);
-    for id in ["nas", "usb", "gone"] {
-        save_kit_hint_snooze(dir.path(), id, now).expect("save");
-    }
+    let mut snoozes: KitHintSnoozes = ["nas", "usb", "gone"]
+        .into_iter()
+        .map(|id| (id.to_owned(), now))
+        .collect();
 
     // The kit of «nas» is recorded and «gone» was removed; only «usb» still lacks a kit.
-    let kept = prune_kit_hint_snoozes(dir.path(), &["usb"]).expect("prune");
     assert!(
-        kit_hint_snoozed(&kept, "usb", now),
+        prune_kit_hint_snoozes(&mut snoozes, &["usb"]),
+        "dropping entries asks for the file to be written"
+    );
+    assert!(
+        kit_hint_snoozed(&snoozes, "usb", now),
         "a destination still without a kit stays put off"
     );
+    assert!(
+        !snoozes.contains_key("nas"),
+        "dropped once its kit is recorded"
+    );
+    assert!(
+        !snoozes.contains_key("gone"),
+        "dropped once the destination is removed"
+    );
+    save_kit_hint_snoozes(dir.path(), &snoozes).expect("save");
     let stored = load_kit_hint_snoozes(dir.path());
     assert!(
         !stored.contains_key("nas"),
-        "dropped from the file once its kit is recorded"
+        "the file no longer puts off a destination with a kit"
     );
     assert!(
-        !stored.contains_key("gone"),
-        "dropped from the file once the destination is removed"
+        stored.contains_key("usb"),
+        "the file keeps a destination still without a kit"
+    );
+    assert!(
+        !prune_kit_hint_snoozes(&mut snoozes, &["usb"]),
+        "nothing dropped, nothing to write"
     );
 
     // RemoveKey later takes the kit away again: the hint shows at once, within the seven days.
-    let after_loss = prune_kit_hint_snoozes(dir.path(), &["usb", "nas"]).expect("prune");
+    prune_kit_hint_snoozes(&mut snoozes, &["usb", "nas"]);
     assert!(
-        !kit_hint_snoozed(&after_loss, "nas", now + time::Duration::days(1)),
+        !kit_hint_snoozed(&snoozes, "nas", now + time::Duration::days(1)),
         "a kit lost later shows the hint again"
     );
 }

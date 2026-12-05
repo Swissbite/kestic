@@ -4,6 +4,10 @@
 //! The GUI's cache of the daemon state and the launch options, shared between the Qt thread
 //! and the background threads.
 
+use kestic_core::backup::default_state_dir;
+use kestic_core::keys::recovery_kit::{
+    KitHint, KitHintSnoozes, load_kit_hint_snoozes, prune_kit_hint_snoozes, save_kit_hint_snoozes,
+};
 use kestic_core::model::{BackupId, DestinationKind};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{
@@ -87,6 +91,9 @@ pub struct SharedGuiState {
     pub maintenance_preview: Option<(String, Result<String, String>)>,
     /// The signal listener receives the daemon's signals (and has registered the GUI).
     pub listening: bool,
+    /// When the overview hint of a destination without a recovery kit was put off; `None`
+    /// until the kept file was read off the Qt thread.
+    pub kit_hint_snoozes: Option<KitHintSnoozes>,
 }
 
 impl SharedGuiState {
@@ -113,6 +120,7 @@ impl SharedGuiState {
             pending_quit: None,
             maintenance_preview: None,
             listening: false,
+            kit_hint_snoozes: None,
         }
     }
 }
@@ -161,4 +169,59 @@ pub fn lookup_backup_summary<'a>(
     BackupId::parse(backup_id)
         .ok()
         .and_then(|id| state.backups.iter().find(|b| b.backup.id == id))
+}
+
+/// One write of the «Later» file at a time; each takes the newest entries.
+static KIT_HINT_FILE: Mutex<()> = Mutex::new(());
+
+/// The destinations of `state` that have no recovery kit (an overview hint each).
+pub fn destinations_without_kit(state: &DaemonStateDto) -> Vec<&str> {
+    state
+        .destinations
+        .iter()
+        .filter(|d| d.kit_hint(state.secret_store_status.locked) != KitHint::HasKit)
+        .map(|d| d.destination.id.as_str())
+        .collect()
+}
+
+/// Reads the kept «Later» entries of the kit hint once; call off the Qt thread, before the
+/// first state is stored.
+pub fn load_kit_hint_snoozes_once() {
+    if shared_state().lock_unpoisoned().kit_hint_snoozes.is_some() {
+        return;
+    }
+    let loaded = default_state_dir()
+        .map_or_else(|_| KitHintSnoozes::new(), |dir| load_kit_hint_snoozes(&dir));
+    shared_state()
+        .lock_unpoisoned()
+        .kit_hint_snoozes
+        .get_or_insert(loaded);
+}
+
+/// Drops «Later» of destinations that have a kit or are gone in `guard`'s state; true when the
+/// file needs writing ([`save_kit_hint_snoozes_now`]).
+pub fn prune_cached_kit_hint_snoozes(guard: &mut SharedGuiState) -> bool {
+    let Some(state) = guard.state.as_ref() else {
+        return false;
+    };
+    let without_kit = destinations_without_kit(state);
+    let snoozes = guard
+        .kit_hint_snoozes
+        .get_or_insert_with(KitHintSnoozes::new);
+    prune_kit_hint_snoozes(snoozes, &without_kit)
+}
+
+/// Writes the cached «Later» entries to the state directory. Blocks on the file: call off the
+/// Qt thread.
+pub fn save_kit_hint_snoozes_now() {
+    let _writing = KIT_HINT_FILE.lock_unpoisoned();
+    let Some(snoozes) = shared_state().lock_unpoisoned().kit_hint_snoozes.clone() else {
+        return;
+    };
+    let saved = default_state_dir()
+        .map_err(std::io::Error::other)
+        .and_then(|dir| save_kit_hint_snoozes(&dir, &snoozes));
+    if let Err(err) = saved {
+        eprintln!("kestic: cannot keep «Later» of the kit hint: {err}");
+    }
 }

@@ -61,6 +61,17 @@ Kirigami.ScrollablePage {
 
     Component.onCompleted: refreshMissingKits()
 
+    // Set when the application quits: a warning still being built is then finished at once,
+    // before the engine goes away.
+    property bool quitting: false
+
+    Connections {
+        target: Qt.application
+        function onAboutToQuit() {
+            page.quitting = true;
+        }
+    }
+
     Connections {
         target: page.appBackend
         function onModelsUpdated() {
@@ -262,41 +273,47 @@ Kirigami.ScrollablePage {
                 objectName: "kitHintRepeater"
                 model: page.missingKits
 
-                delegate: Kirigami.InlineMessage {
-                    id: kitHint
+                // Built asynchronously, so a state that brings new warnings never stalls the window.
+                delegate: Loader {
+                    id: kitHintLoader
                     required property var modelData
-                    objectName: "kitHint"
                     Layout.fillWidth: true
-                    type: Kirigami.MessageType.Warning
-                    visible: true
-                    showCloseButton: true
-                    // Rich text, so an escaped name shows as typed. The line break keeps the actions
-                    // below the text at every width: with them beside a single line, a narrowing
-                    // window flips the message between both layouts in a binding loop.
-                    text: page.escapedMarkup(i18n("For the destination ‘%1’ there is no recovery kit.", modelData.name))
-                        + "<br>" + page.escapedMarkup(i18n("Without the kit, the data cannot be read if the password is lost."))
-                        + (modelData.reason !== "" ? "<br>" + page.escapedMarkup(modelData.reason) : "")
-                    actions: [
-                        Kirigami.Action {
-                            objectName: "kitHintCreateAction"
-                            icon.name: "dialog-password-symbolic"
-                            text: Texts.label("create_kit_ellipsis")
-                            enabled: kitHint.modelData.reason === ""
-                            tooltip: kitHint.modelData.reason
-                            onTriggered: page.openKitPage(kitHint.modelData.id)
-                        },
-                        Kirigami.Action {
-                            objectName: "kitHintLaterAction"
-                            text: i18n("Later")
-                            onTriggered: page.putOffKitHint(kitHint.modelData.id)
-                        }
-                    ]
-                    // × puts the hint off like «Later»; only its click does, so a rebuilt or
-                    // hidden message never starts the seven days.
-                    Component.onCompleted: {
-                        var close = page.closeButtonOf(kitHint);
-                        if (close) {
-                            close.clicked.connect(function() { page.putOffKitHint(kitHint.modelData.id); });
+                    asynchronous: !page.quitting
+                    sourceComponent: Kirigami.InlineMessage {
+                        id: kitHint
+                        readonly property var modelData: kitHintLoader.modelData
+                        objectName: "kitHint"
+                        type: Kirigami.MessageType.Warning
+                        visible: true
+                        showCloseButton: true
+                        // Rich text, so an escaped name shows as typed. The line break keeps the actions
+                        // below the text at every width: with them beside a single line, a narrowing
+                        // window flips the message between both layouts in a binding loop.
+                        text: page.escapedMarkup(i18n("For the destination ‘%1’ there is no recovery kit.", modelData.name))
+                            + "<br>" + page.escapedMarkup(i18n("Without the kit, the data cannot be read if the password is lost."))
+                            + (modelData.reason !== "" ? "<br>" + page.escapedMarkup(modelData.reason) : "")
+                        actions: [
+                            Kirigami.Action {
+                                objectName: "kitHintCreateAction"
+                                icon.name: "dialog-password-symbolic"
+                                text: Texts.label("create_kit_ellipsis")
+                                enabled: kitHint.modelData.reason === ""
+                                tooltip: kitHint.modelData.reason
+                                onTriggered: page.openKitPage(kitHint.modelData.id)
+                            },
+                            Kirigami.Action {
+                                objectName: "kitHintLaterAction"
+                                text: i18n("Later")
+                                onTriggered: page.putOffKitHint(kitHint.modelData.id)
+                            }
+                        ]
+                        // × puts the hint off like «Later»; only its click does, so a rebuilt or
+                        // hidden message never starts the seven days.
+                        Component.onCompleted: {
+                            var close = page.closeButtonOf(kitHint);
+                            if (close) {
+                                close.clicked.connect(function() { page.putOffKitHint(kitHint.modelData.id); });
+                            }
                         }
                     }
                 }

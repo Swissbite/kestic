@@ -435,6 +435,8 @@ int kit_hint_put_off_checks(QQuickWindow* w, QQuickItem* button, const QString& 
         QQuickItem* left = lookup(w, "kitHint");
         return !left || !left->isVisible();
     }, 3000), "«Later» or × leaves the hint shown");
+    CHECK(16323, wait_until([] { return QFileInfo::exists(kit_hint_snooze_file()); }, 3000),
+        "«Later» or × is not kept in the state directory");
     return shot(w, out_path, 16312);
 }
 

@@ -367,7 +367,7 @@ pub mod qobject {
         /// Hides the overview kit hint of `dest_id` for a while («Later»).
         #[qinvokable]
         #[cxx_name = "putOffKitHint"]
-        fn put_off_kit_hint(self: &KesticApp, dest_id: &QString) -> bool;
+        fn put_off_kit_hint(self: &KesticApp, dest_id: &QString);
 
         #[qinvokable]
         #[cxx_name = "updateDestinationPassword"]
