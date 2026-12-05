@@ -703,7 +703,9 @@ fn ac_m6_03_7_stale_kit_call_is_refused() {
 }
 
 /// M6-S03: the daemon dies after it recorded K2 as the kit and K1 as due for removal, before
-/// `key remove` K1. After the restart the flow record is dropped, a renewal from a window that
+/// `key remove` K1. The crash is simulated: right before `key remove` the restic wrapper saves the
+/// configuration and the flow records, the removal fails, and the saved files are put back before
+/// the daemon starts again. After the restart the flow record is dropped, a renewal from a window that
 /// still shows K1 or no kit is refused with `kit_exists`, one that shows K2 with
 /// `old_kit_pending`, and `RemoveKey` K1 removes K1 while K2 still opens.
 #[test]
@@ -724,7 +726,7 @@ fn renewal_crash_before_key_remove_then_remove_key() {
                 .join("kestic/key-flows");
             let saved = rig.work.join("at-crash");
             fs::create_dir_all(saved.join("key-flows")).expect("crash dir");
-            // What a daemon killed right before `key remove` leaves on disk.
+            // Saves what a daemon killed right before `key remove` leaves on disk.
             fs::write(
                 rig.work.join("on-remove"),
                 format!(
