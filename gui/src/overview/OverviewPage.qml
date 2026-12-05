@@ -404,14 +404,12 @@ Kirigami.ScrollablePage {
                                     Kirigami.Heading {
                                         level: 4
                                         text: card.name
-                                        textFormat: Text.PlainText
                                         wrapMode: Text.WordWrap
                                         Layout.fillWidth: true
                                     }
 
                                     Controls.Label {
                                         text: i18n("%1 → %2", card.sourcePath, card.destinationName)
-                                        textFormat: Text.PlainText
                                         opacity: 0.75
                                         elide: Text.ElideMiddle
                                         Layout.fillWidth: true
