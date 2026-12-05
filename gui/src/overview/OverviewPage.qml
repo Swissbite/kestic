@@ -35,6 +35,17 @@ Kirigami.ScrollablePage {
         return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     }
 
+    // The × of an InlineMessage, which hides the message without a signal of its own.
+    function closeButtonOf(message) {
+        var items = message.contentItem ? message.contentItem.children : [];
+        for (var i = 0; i < items.length; ++i) {
+            if (items[i].icon && items[i].icon.name === "dialog-close") {
+                return items[i];
+            }
+        }
+        return null;
+    }
+
     function putOffKitHint(destId) {
         appBackend.putOffKitHint(destId);
         refreshMissingKits();
@@ -280,8 +291,14 @@ Kirigami.ScrollablePage {
                             onTriggered: page.putOffKitHint(kitHint.modelData.id)
                         }
                     ]
-                    // × hides only this message; a hidden page or column hides its parent too.
-                    onVisibleChanged: if (!visible && parent && parent.visible) page.putOffKitHint(modelData.id)
+                    // × puts the hint off like «Later»; only its click does, so a rebuilt or
+                    // hidden message never starts the seven days.
+                    Component.onCompleted: {
+                        var close = page.closeButtonOf(kitHint);
+                        if (close) {
+                            close.clicked.connect(function() { page.putOffKitHint(kitHint.modelData.id); });
+                        }
+                    }
                 }
             }
 

@@ -60,8 +60,8 @@ fn start(root: &Path) -> (M3Daemon, PathBuf) {
 
 /// AC-M6-10-1 (a): a destination connected without a kit is named in a warning on the
 /// overview, also with markup characters or a long name in it; «Create Kit…» is enabled and
-/// opens its kit page; refreshing the overview keeps the same warning. «Later» hides the warning
-/// and keeps that in the GUI's state directory.
+/// opens its kit page; refreshing the overview keeps the same warning, and rebuilding the warnings
+/// puts none off. «Later» and × hide the warning and keep that in the GUI's state directory.
 #[test]
 fn ac_m6_10_1_missing_kit_in_overview() {
     run_isolated_test(
@@ -115,6 +115,22 @@ fn ac_m6_10_1_missing_kit_in_overview() {
             assert!(
                 kept.contains(fixture.dest.id.as_str()),
                 "«Later» is kept for this destination: {kept}"
+            );
+
+            let closed = add_local_backup(&daemon.client, &bin, root, SUB, "Closed", |_| {});
+            smoke(
+                root,
+                "m6-kit-hint-close",
+                ("narrow", "en"),
+                &[
+                    ("KESTIC_SMOKE_DEST_ID", closed.dest.id.as_str()),
+                    ("KESTIC_SMOKE_KIT_NAME", &closed.dest.name),
+                ],
+            );
+            let kept = fs::read_to_string(snooze_file(root)).expect("× is kept");
+            assert!(
+                kept.contains(closed.dest.id.as_str()),
+                "× puts the hint off like «Later»: {kept}"
             );
             daemon.stop();
         },

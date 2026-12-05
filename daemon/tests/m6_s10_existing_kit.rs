@@ -53,7 +53,13 @@ fn wait_for_kit_entry(conn: &zbus::Connection, sni: &str, label: &str) -> TrayMe
         found = kit_entry(&last).filter(|e| e.label == label);
         found.is_some()
     });
-    found.unwrap_or_else(|| panic!("no entry «{label}»: {last:?}"))
+    found.unwrap_or_else(|| {
+        let labels: Vec<String> = last
+            .iter()
+            .map(|e| format!("{} (enabled: {})", e.label, e.enabled))
+            .collect();
+        panic!("no entry «{label}»: {labels:?}")
+    })
 }
 
 fn hint_of(state: &DaemonStateDto, dest: &Destination) -> KitHint {
@@ -126,7 +132,11 @@ fn ac_m6_10_1_tray_offers_kit() {
                 "(a) the hint after the start"
             );
             let entry = wait_for_kit_entry(&fakes.sni_conn, &sni, "Create Recovery Kit…");
-            assert!(entry.enabled, "(a) the tray entry is enabled: {entry:?}");
+            assert!(
+                entry.enabled,
+                "(a) the tray entry «{}» is enabled",
+                entry.label
+            );
 
             let signals = KesticSignalCollector::start(
                 &rig.daemon.bus_name,

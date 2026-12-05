@@ -27,14 +27,15 @@ use kestic_core::destination::local::{
 use kestic_core::destination::types::cards_ready_first;
 use kestic_core::keys::recovery_kit::{
     KitHint, kit_created_date, kit_file_sources, kit_hint_snoozed, kit_lines,
-    load_kit_hint_snoozes, new_kit_passphrase, save_kit_hint_snooze, short_key_id, write_kit_file,
+    load_kit_hint_snoozes, new_kit_passphrase, prune_kit_hint_snoozes, save_kit_hint_snooze,
+    short_key_id, write_kit_file,
 };
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::mount::current_home_dir;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::time_text::{DateLength, TimeFormat};
 use kestic_daemon::dbus_api::{
-    BackendSecrets, ConnectionTestResultDto, KesticDbusError, KitActivation,
+    BackendSecrets, ConnectionTestResultDto, DestinationSummaryDto, KesticDbusError, KitActivation,
 };
 use kestic_i18n::codes::{
     ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ServiceErrorCode,
@@ -474,26 +475,7 @@ impl qobject::KesticApp {
     /// a key due for removal, empty when there is none) and `pending_short_key_id` (that ID
     /// shortened).
     pub fn recovery_kit_status(&self, dest_id: &QString) -> QString {
-        let status = with_cached_destination(&dest_id.to_string(), |dest| {
-            let created = dest
-                .recovery_kit_created
-                .as_deref()
-                .and_then(kit_created_date)
-                .map_or_default(|date| GuiTimeFormat.date(date, DateLength::Short));
-            serde_json::json!({
-                "has_kit": dest.recovery_kit_key_id.is_some(),
-                "key_id": dest.recovery_kit_key_id.as_deref().map_or_default(short_key_id),
-                "created": created,
-                "pending_key_id": dest
-                    .recovery_kit_pending_removal
-                    .as_ref()
-                    .map_or_default(|p| p.key_id.clone()),
-                "pending_short_key_id": dest
-                    .recovery_kit_pending_removal
-                    .as_ref()
-                    .map_or_default(|p| short_key_id(&p.key_id)),
-            })
-        });
+        let status = with_cached_destination(&dest_id.to_string(), kit_status_json);
         QString::from(
             &status
                 .unwrap_or_else(|| serde_json::json!({"has_kit": false}))
@@ -505,28 +487,41 @@ impl qobject::KesticApp {
     /// `name` and `reason` (empty when the kit can be created now, otherwise why not). Hints put
     /// off with «Later» are left out until that time is over.
     pub fn missing_kits(&self) -> QString {
-        let snoozes = default_state_dir().map_or_default(|dir| load_kit_hint_snoozes(&dir));
         let state = shared_state().lock_unpoisoned().state.clone();
-        let hints: Vec<serde_json::Value> = state.as_ref().map_or_default(|state| {
-            let now = daemon_now(state);
-            state
-                .destinations
-                .iter()
-                .filter(|d| !kit_hint_snoozed(&snoozes, d.destination.id.as_str(), now))
-                .filter_map(|d| {
-                    let reason = match d.kit_hint(state.secret_store_status.locked) {
-                        KitHint::HasKit => return None,
-                        KitHint::Missing => String::new(),
-                        KitHint::Blocked(block) => tr(&block.message()),
-                    };
-                    Some(serde_json::json!({
-                        "id": d.destination.id.as_str(),
-                        "name": d.destination.name,
-                        "reason": reason,
-                    }))
-                })
-                .collect()
+        let Some(state) = state else {
+            return QString::from("[]");
+        };
+        let without_kit: Vec<(&DestinationSummaryDto, String)> = state
+            .destinations
+            .iter()
+            .filter_map(|d| match d.kit_hint(state.secret_store_status.locked) {
+                KitHint::HasKit => None,
+                KitHint::Missing => Some((d, String::new())),
+                KitHint::Blocked(block) => Some((d, tr(&block.message()))),
+            })
+            .collect();
+        let ids: Vec<&str> = without_kit
+            .iter()
+            .map(|(d, _)| d.destination.id.as_str())
+            .collect();
+        let snoozes = default_state_dir().map_or_default(|dir| {
+            prune_kit_hint_snoozes(&dir, &ids).unwrap_or_else(|err| {
+                eprintln!("kestic: cannot drop «Later» of the kit hint: {err}");
+                load_kit_hint_snoozes(&dir)
+            })
         });
+        let now = daemon_now(&state);
+        let hints: Vec<serde_json::Value> = without_kit
+            .iter()
+            .filter(|(d, _)| !kit_hint_snoozed(&snoozes, d.destination.id.as_str(), now))
+            .map(|(d, reason)| {
+                serde_json::json!({
+                    "id": d.destination.id.as_str(),
+                    "name": d.destination.name,
+                    "reason": reason,
+                })
+            })
+            .collect();
         QString::from(&serde_json::Value::from(hints).to_string())
     }
 
@@ -656,6 +651,28 @@ fn kit_text(name: &str, kind: &DestinationKind, passphrase: &str) -> String {
 }
 
 /// `f` applied to the cached destination `dest_id`, if the window knows it.
+/// The kit status of `dest` for the kit page and the «Security» row.
+fn kit_status_json(dest: &Destination) -> serde_json::Value {
+    let created = dest
+        .recovery_kit_created
+        .as_deref()
+        .and_then(kit_created_date)
+        .map_or_default(|date| GuiTimeFormat.date(date, DateLength::Short));
+    serde_json::json!({
+        "has_kit": dest.has_recovery_kit(),
+        "key_id": dest.recovery_kit_key().map_or_default(short_key_id),
+        "created": created,
+        "pending_key_id": dest
+            .recovery_kit_pending_removal
+            .as_ref()
+            .map_or_default(|p| p.key_id.clone()),
+        "pending_short_key_id": dest
+            .recovery_kit_pending_removal
+            .as_ref()
+            .map_or_default(|p| short_key_id(&p.key_id)),
+    })
+}
+
 fn with_cached_destination<T>(dest_id: &str, f: impl FnOnce(&Destination) -> T) -> Option<T> {
     let id = DestinationId::parse(dest_id.to_owned()).ok()?;
     let guard = shared_state().lock_unpoisoned();
@@ -693,6 +710,31 @@ mod tests {
         assert_eq!(
             update_refusal(DestinationUpdateOutcome::OtherRepository),
             Some(ConnectionTestCode::OtherRepository)
+        );
+    }
+
+    /// M6-S10: the kit page and the «Security» row count an empty recorded key ID as no kit,
+    /// as the overview and the tray do.
+    #[test]
+    fn m6_s10_empty_kit_key_is_no_kit_on_the_kit_page() {
+        let mut dest = Destination::new(
+            "NAS",
+            DestinationKind::Local {
+                path: "/srv/repo".into(),
+            },
+        )
+        .expect("destination");
+        dest.recovery_kit_key_id = Some(String::new());
+        assert_eq!(
+            kit_status_json(&dest)["has_kit"],
+            serde_json::json!(false),
+            "an empty key ID is no kit"
+        );
+        dest.recovery_kit_key_id = Some("4f2a9c0b".to_owned());
+        assert_eq!(
+            kit_status_json(&dest)["has_kit"],
+            serde_json::json!(true),
+            "a recorded key ID is a kit"
         );
     }
 }

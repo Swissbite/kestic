@@ -204,7 +204,7 @@ fn kit_to_replace(
     dest: &Destination,
     keys: &KeyList,
 ) -> Result<Option<OldKit>, KesticServiceErr> {
-    let Some(kit) = dest.recovery_kit_key_id.as_deref() else {
+    let Some(kit) = dest.recovery_kit_key() else {
         return Ok(None);
     };
     if keys.get(kit).is_none() {

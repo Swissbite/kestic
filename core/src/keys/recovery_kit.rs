@@ -10,7 +10,7 @@
 //! generator (`getrandom`).
 
 use crate::keys::secret_text::SecretText;
-use crate::model::DestinationKind;
+use crate::model::{DestinationKind, recorded_kit_key};
 use crate::restic::command_kinds::{PASSWORD_PLACEHOLDER, redact_url_passwords};
 use kestic_i18n::messages::{self, Message};
 use std::collections::BTreeMap;
@@ -419,10 +419,7 @@ pub enum KitHint {
 /// The hint for one destination. With several reasons the first one the user has to fix is
 /// named: reach the destination, then unlock the password store, then update the password.
 pub fn kit_hint(input: &KitHintInput<'_>) -> KitHint {
-    if input
-        .recovery_kit_key_id
-        .is_some_and(|id| !id.trim().is_empty())
-    {
+    if recorded_kit_key(input.recovery_kit_key_id).is_some() {
         return KitHint::HasKit;
     }
     if !input.reachable {
@@ -499,6 +496,26 @@ pub fn save_kit_hint_snooze(
 ) -> std::io::Result<()> {
     let mut snoozes = load_kit_hint_snoozes(state_dir);
     snoozes.insert(dest_id.to_owned(), now);
+    write_kit_hint_snoozes(state_dir, &snoozes)
+}
+
+/// Loads «Later» and drops it for every destination not in `without_kit`: one that has a kit
+/// now or no longer exists. A kit that is lost later then shows the hint again at once. The file
+/// is only written when something was dropped.
+pub fn prune_kit_hint_snoozes(
+    state_dir: &Path,
+    without_kit: &[&str],
+) -> std::io::Result<KitHintSnoozes> {
+    let mut snoozes = load_kit_hint_snoozes(state_dir);
+    let before = snoozes.len();
+    snoozes.retain(|id, _| without_kit.contains(&id.as_str()));
+    if snoozes.len() != before {
+        write_kit_hint_snoozes(state_dir, &snoozes)?;
+    }
+    Ok(snoozes)
+}
+
+fn write_kit_hint_snoozes(state_dir: &Path, snoozes: &KitHintSnoozes) -> std::io::Result<()> {
     let raw: BTreeMap<&str, String> = snoozes
         .iter()
         .filter_map(|(id, at)| at.format(&Rfc3339).ok().map(|at| (id.as_str(), at)))

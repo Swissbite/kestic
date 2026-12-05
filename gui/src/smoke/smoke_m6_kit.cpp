@@ -422,10 +422,63 @@ QString escaped_markup(QString text) {
         .replace(QLatin1Char('>'), QLatin1String("&gt;"));
 }
 
+// Where the GUI keeps «Later» of the kit hint.
+QString kit_hint_snooze_file() {
+    return qEnvironmentVariable("XDG_STATE_HOME") + QStringLiteral("/kestic/kit-hint-later.json");
+}
+
+// «Later» or × (by `button`) hides the warning.
+int kit_hint_put_off_checks(QQuickWindow* w, QQuickItem* button, const QString& out_path) {
+    CHECK(16310, button != nullptr && click_ui_item(w, button, "put off"), "«Later» or × does not take a click");
+    CHECK(16311, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* left = lookup(w, "kitHint");
+        return !left || !left->isVisible();
+    }, 3000), "«Later» or × leaves the hint shown");
+    return shot(w, out_path, 16312);
+}
+
+// A refresh with the same destinations keeps the warning; one with other destinations rebuilds
+// the warnings without putting any off. Returns the warning shown afterwards.
+int kit_hint_refresh_checks(QQuickWindow* w, QQuickItem** hint) {
+    auto* overview = lookup<QObject>(w, "overviewPage");
+    CHECK(16317, overview != nullptr, "no overview page");
+    const QPointer<QQuickItem> shown(*hint);
+    for (int i = 0; i < 3; ++i) {
+        QMetaObject::invokeMethod(overview, "refreshMissingKits");
+    }
+    finish_incubation(w);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    CHECK(16318, shown && shown->isVisible(), "a refresh with the same destinations rebuilds the hint");
+
+    QVariantList changed = overview->property("missingKits").toList();
+    changed.append(QVariantMap{
+        { QStringLiteral("id"), QStringLiteral("00000000-0000-4000-8000-000000000000") },
+        { QStringLiteral("name"), QStringLiteral("Other") },
+        { QStringLiteral("reason"), QString() },
+    });
+    overview->setProperty("missingKits", changed);
+    finish_incubation(w);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    CHECK(16319, !shown, "a changed list of destinations keeps the old hint");
+    overview->setProperty("missingKitsJson", QString());
+    QMetaObject::invokeMethod(overview, "refreshMissingKits");
+    finish_incubation(w);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    CHECK(16320, !QFileInfo::exists(kit_hint_snooze_file()), "rebuilding the hints put one off");
+    CHECK(16321, wait_until([&] {
+        finish_incubation(w);
+        return (*hint = lookup(w, "kitHint")) && (*hint)->isVisible();
+    }, 3000), "the hint is gone after the rebuild");
+    wait_message_shown(w, *hint);
+    return 0;
+}
+
 // AC-M6-10-1, -3: the overview warns about the destination KESTIC_SMOKE_KIT_NAME without a kit,
 // with its name as typed. `m6-kit-hint`: «Create Kit…» is enabled and opens the kit page of
-// KESTIC_SMOKE_DEST_ID; `m6-kit-hint-later`: «Later» hides the warning; `m6-kit-hint-blocked`:
-// «Create Kit…» is disabled and the reason from KESTIC_SMOKE_KIT_BLOCK is shown.
+// KESTIC_SMOKE_DEST_ID, and rebuilding the warnings starts no «Later»; `m6-kit-hint-later` and
+// `m6-kit-hint-close`: «Later» or × hides the warning; `m6-kit-hint-blocked`: «Create Kit…» is
+// disabled and the reason from KESTIC_SMOKE_KIT_BLOCK is shown.
 int kit_hint_checks(QQuickWindow* w, const QString& lang, const QString& out_path, const QString& scene) {
     const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
     const QString name = qEnvironmentVariable("KESTIC_SMOKE_KIT_NAME");
@@ -459,24 +512,14 @@ int kit_hint_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
     CHECK(16309, !text.contains(QLatin1String("Zuerst")) && !text.contains(QLatin1String("First ")),
         "a reason is shown although the kit can be created");
     if (scene == QLatin1String("m6-kit-hint-later")) {
-        CHECK(16310, click_ui_item(w, later, "Later"), "«Later» does not take a click");
-        CHECK(16311, wait_until([&] {
-            finish_incubation(w);
-            QQuickItem* left = lookup(w, "kitHint");
-            return !left || !left->isVisible();
-        }, 3000), "«Later» leaves the hint shown");
-        return shot(w, out_path, 16312);
+        return kit_hint_put_off_checks(w, later, out_path);
     }
-    auto* overview = lookup<QObject>(w, "overviewPage");
-    CHECK(16317, overview != nullptr, "no overview page");
-    const QPointer<QQuickItem> shown(hint);
-    for (int i = 0; i < 3; ++i) {
-        QMetaObject::invokeMethod(overview, "refreshMissingKits");
+    if (scene == QLatin1String("m6-kit-hint-close")) {
+        return kit_hint_put_off_checks(w, visible_button(hint, "Close|Schließen"), out_path);
     }
-    finish_incubation(w);
-    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-    CHECK(16318, shown && shown->isVisible(),
-        "a refresh with the same destinations rebuilds the hint");
+    CHECK_RC(kit_hint_refresh_checks(w, &hint));
+    create = visible_button(hint, "Create Kit…|Kit erzeugen…");
+    CHECK(16322, create != nullptr && create->isEnabled(), "«Create Kit…» is missing after the rebuild");
     CHECK_RC(shot(w, out_path, 16313));
     CHECK(16314, click_ui_item(w, create, "Create Kit"), "«Create Kit…» does not take a click");
     CHECK(16315, wait_until([&] {

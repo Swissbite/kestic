@@ -631,6 +631,37 @@ fn ac_m6_10_1_missing_kit_is_offered() {
     );
 }
 
+/// M6-S10: the overview and tray hint and the kit page decide «has a kit» the same way; an
+/// empty or blank recorded key ID is no kit on both sides.
+#[test]
+fn m6_s10_one_definition_of_has_a_kit() {
+    let mut dest = crate::model::Destination::new(
+        "NAS",
+        DestinationKind::Local {
+            path: "/srv/repo".into(),
+        },
+    )
+    .expect("destination");
+    for (key, has_kit) in [
+        (None, false),
+        (Some(""), false),
+        (Some("  "), false),
+        (Some("4f2a9c"), true),
+    ] {
+        dest.recovery_kit_key_id = key.map(str::to_owned);
+        assert_eq!(
+            dest.has_recovery_kit(),
+            has_kit,
+            "kit page and «Security» row for {key:?}"
+        );
+        assert_eq!(
+            hint(dest.recovery_kit_key_id.as_deref(), true, false, false) == KitHint::HasKit,
+            has_kit,
+            "overview and tray for {key:?}"
+        );
+    }
+}
+
 /// AC-M6-10-3 (a, b): an unreachable destination, a locked password store and a rejected stored
 /// password each block «Create Kit…» with their own reason; with several, the first to fix is
 /// named (reach the destination, unlock the store, update the password).
@@ -743,5 +774,40 @@ fn m6_s10_kit_hint_later_hides_for_seven_days() {
     assert!(
         !kit_hint_snoozed(&snoozes, "nas", now),
         "a broken file hides nothing"
+    );
+}
+
+/// M6-S10: «Later» is dropped for a destination whose kit is recorded and for a removed one, so
+/// a kit lost later (RemoveKey) shows the hint again; «Later» of a destination still without a
+/// kit stays.
+#[test]
+fn m6_s10_later_is_dropped_once_the_kit_is_recorded() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let now = time::macros::datetime!(2026-12-01 13:00:00 UTC);
+    for id in ["nas", "usb", "gone"] {
+        save_kit_hint_snooze(dir.path(), id, now).expect("save");
+    }
+
+    // The kit of «nas» is recorded and «gone» was removed; only «usb» still lacks a kit.
+    let kept = prune_kit_hint_snoozes(dir.path(), &["usb"]).expect("prune");
+    assert!(
+        kit_hint_snoozed(&kept, "usb", now),
+        "a destination still without a kit stays put off"
+    );
+    let stored = load_kit_hint_snoozes(dir.path());
+    assert!(
+        !stored.contains_key("nas"),
+        "dropped from the file once its kit is recorded"
+    );
+    assert!(
+        !stored.contains_key("gone"),
+        "dropped from the file once the destination is removed"
+    );
+
+    // RemoveKey later takes the kit away again: the hint shows at once, within the seven days.
+    let after_loss = prune_kit_hint_snoozes(dir.path(), &["usb", "nas"]).expect("prune");
+    assert!(
+        !kit_hint_snoozed(&after_loss, "nas", now + time::Duration::days(1)),
+        "a kit lost later shows the hint again"
     );
 }
