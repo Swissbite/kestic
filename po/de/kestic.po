@@ -5631,39 +5631,39 @@ msgstr "Ohne Kit sind die Daten bei Verlust des Passworts nicht mehr lesbar."
 msgid "Later"
 msgstr "Später"
 
-#: gui/src/destination/adopt_view.rs
-msgid "The description cannot be read: %1"
-msgstr "Die Beschreibung lässt sich nicht lesen: %1"
+#: gui/src/adopt.rs
+msgid "The description cannot be read."
+msgstr "Die Beschreibung lässt sich nicht lesen."
 
-#: gui/src/destination/adopt_view.rs
+#: gui/src/adopt.rs
 msgid "Source %1 → %2"
 msgstr "Quelle %1 → %2"
 
-#: gui/src/destination/adopt_view.rs
+#: gui/src/adopt.rs
 msgid "Source %1"
 msgstr "Quelle %1"
 
-#: gui/src/destination/adopt_view.rs
+#: gui/src/adopt.rs
 msgid "Last snapshot %1 from computer ‘%2’"
 msgstr "Letzter Snapshot %1 von Rechner «%2»"
 
-#: gui/src/destination/adopt_view.rs
+#: gui/src/adopt.rs
 msgid "Last snapshot %1"
 msgstr "Letzter Snapshot %1"
 
-#: gui/src/destination/adopt_view.rs
+#: gui/src/adopt.rs
 msgid "Last snapshot %1 day ago from computer ‘%2’"
 msgid_plural "Last snapshot %1 days ago from computer ‘%2’"
 msgstr[0] "Letzter Snapshot vor %1 Tag von Rechner «%2»"
 msgstr[1] "Letzter Snapshot vor %1 Tagen von Rechner «%2»"
 
-#: gui/src/destination/adopt_view.rs
+#: gui/src/adopt.rs
 msgid "Last snapshot %1 day ago"
 msgid_plural "Last snapshot %1 days ago"
 msgstr[0] "Letzter Snapshot vor %1 Tag"
 msgstr[1] "Letzter Snapshot vor %1 Tagen"
 
-#: gui/src/destination/adopt_view.rs
+#: gui/src/adopt.rs
 msgid ""
 "Younger than 7 days and from another computer. Taking it over means: the "
 "other computer should no longer run this backup."
@@ -5671,13 +5671,13 @@ msgstr ""
 "Jünger als 7 Tage und von einem anderen Rechner. Übernehmen heisst: Der "
 "andere Rechner soll dieses Backup nicht mehr ausführen."
 
-#: gui/src/destination/adopt_view.rs
+#: gui/src/adopt.rs
 msgid "%1 snapshot gets a new ID."
 msgid_plural "%1 snapshots get new IDs."
 msgstr[0] "%1 Snapshot erhält eine neue ID."
 msgstr[1] "%1 Snapshots erhalten neue IDs."
 
-#: gui/src/destination/adopt_view.rs
+#: gui/src/adopt.rs
 msgid ""
 "Orphaned: %1 backup without a description – searchable under ‘Restore › "
 "Orphaned’."

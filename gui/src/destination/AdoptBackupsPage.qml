@@ -317,6 +317,7 @@ Kirigami.ScrollablePage {
                                 wrapMode: Text.Wrap
                             }
                             Controls.Label {
+                                objectName: "adoptUnreadable_" + row.modelData.backupId
                                 Layout.fillWidth: true
                                 visible: text !== ""
                                 text: row.modelData.unreadableText

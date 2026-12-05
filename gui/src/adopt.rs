@@ -67,12 +67,12 @@ fn adopt_row(backup: &AdoptableBackupDto, this_hostname: &str, clock: &dyn Clock
         warning_text: if warn { warning_text() } else { String::new() },
         snapshot_count: backup.snapshot_count,
         selectable: backup.unreadable.is_none(),
-        unreadable_text: backup
-            .unreadable
-            .as_ref()
-            .map_or_else(String::new, |reason| {
-                i18n("The description cannot be read: %1").subs(&[reason])
-            }),
+        // The daemon's reason is a technical detail in English; it goes to the daemon's log.
+        unreadable_text: if backup.unreadable.is_some() {
+            i18n("The description cannot be read.").to_string()
+        } else {
+            String::new()
+        },
     }
 }
 

@@ -79,7 +79,8 @@ pub(crate) fn list_adoptable_backups_unlocked(
     Ok(dto)
 }
 
-/// The DTO of `entry`; restic output in the reason of an unreadable document is redacted.
+/// The DTO of `entry`; restic output in the reason of an unreadable document is redacted, and
+/// the reason goes to the daemon's log (the journal), where the GUI does not show it.
 fn adoptable_dto(
     entry: &AdoptableBackup,
     home: Option<&std::path::Path>,
@@ -87,6 +88,17 @@ fn adoptable_dto(
 ) -> AdoptableBackupDto {
     let candidate = &entry.candidate;
     let document = entry.document.as_ref().ok();
+    let unreadable = entry
+        .document
+        .as_ref()
+        .err()
+        .map(|reason| redact_secrets(reason, secrets));
+    if let Some(reason) = &unreadable {
+        eprintln!(
+            "kestic-daemon: the description of backup {} cannot be read: {reason}",
+            candidate.id.as_str()
+        );
+    }
     let path = |p: &std::path::Path| p.to_string_lossy().into_owned();
     AdoptableBackupDto {
         backup_id: candidate.id.as_str().to_string(),
@@ -97,11 +109,7 @@ fn adoptable_dto(
         snapshot_count: candidate.snapshot_count as u64,
         latest_time: candidate.latest_time.clone(),
         latest_hostname: candidate.latest_hostname.clone(),
-        unreadable: entry
-            .document
-            .as_ref()
-            .err()
-            .map(|reason| redact_secrets(reason, secrets)),
+        unreadable,
     }
 }
 

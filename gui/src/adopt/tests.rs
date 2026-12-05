@@ -87,8 +87,9 @@ fn ac_m6_05_10_confirm_text_names_the_snapshot_count() {
     assert_eq!(confirm_text(3), "3 snapshots get new IDs.", "(a) plural");
 }
 
-/// A backup whose description cannot be read shows why, under its ID; an unchanged source shows
-/// one path; no orphaned backups, no orphaned line.
+/// A backup whose description cannot be read says so in one translated sentence, under its ID,
+/// without the raw reason the daemon gives; an unchanged source shows one path; no orphaned
+/// backups, no orphaned line.
 #[test]
 fn m6_05_unreadable_unchanged_source_and_orphaned_line() {
     let clock = FakeClock::new(NOW);
@@ -96,14 +97,20 @@ fn m6_05_unreadable_unchanged_source_and_orphaned_line() {
     unreadable.name = None;
     unreadable.source = None;
     unreadable.mapped_source = None;
-    unreadable.unreadable = Some("bad document".to_string());
+    let raw = "the metadata document is no valid JSON document: expected ident at line 1 column 2";
+    unreadable.unreadable = Some(raw.to_string());
     let mut same = backup("b3", "2026-11-01T09:00:00Z", "alt");
     same.mapped_source = same.source.clone();
     let rows = adopt_rows(&listing(vec![unreadable, same]), "neu", &clock);
     assert_eq!(rows[0].name, "x9", "the ID stands for the name");
     assert_eq!(
-        rows[0].unreadable_text, "The description cannot be read: bad document",
-        "the reason"
+        rows[0].unreadable_text, "The description cannot be read.",
+        "one sentence"
+    );
+    assert!(
+        !rows[0].unreadable_text.contains("JSON"),
+        "no raw detail in the row: {}",
+        rows[0].unreadable_text
     );
     assert_eq!(rows[0].source_text, "", "no source");
     assert_eq!(

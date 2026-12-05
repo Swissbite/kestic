@@ -633,6 +633,10 @@ int adopt_page_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     QQuickItem* unreadable_check = lookup(w, QStringLiteral("adoptCheck_%1").arg(unreadable).toUtf8().constData());
     CHECK(16421, unreadable_check && !unreadable_check->property("enabled").toBool(),
         "AC-M6-05-10 (a) a backup whose description cannot be read can be ticked");
+    QQuickItem* unreadable_line = lookup(w, QStringLiteral("adoptUnreadable_%1").arg(unreadable).toUtf8().constData());
+    CHECK_EQ(16423, unreadable_line ? unreadable_line->property("text").toString() : QString(),
+        de ? QStringLiteral("Die Beschreibung lässt sich nicht lesen.") : QStringLiteral("The description cannot be read."),
+        "the unreadable backup shows the raw reason instead of one translated sentence");
     QQuickItem* orphaned = lookup(w, "adoptOrphanedLine");
     CHECK(16422, orphaned && orphaned->isVisible() && orphaned->property("text").toString().startsWith(de ? QStringLiteral("Verwaist: 1 Backup") : QStringLiteral("Orphaned: 1 backup")),
         "no line for the orphaned backup");
