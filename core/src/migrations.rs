@@ -140,6 +140,11 @@ const HISTORY_MIGRATIONS: &[Migration] = &[
         name: "close_hint_shown",
         apply: apply_v7_close_hint_shown,
     },
+    Migration {
+        version: 8,
+        name: "meta_state",
+        apply: apply_v8_meta_state,
+    },
 ];
 
 fn apply_v1_base_schema(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
@@ -272,6 +277,18 @@ fn apply_v7_close_hint_shown(tx: &Transaction<'_>) -> Result<(), rusqlite::Error
         "app_state",
         "close_hint_shown",
         "INTEGER NOT NULL DEFAULT 0",
+    )
+}
+
+fn apply_v8_meta_state(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS meta_state (
+            backup_id TEXT NOT NULL,
+            destination_id TEXT NOT NULL,
+            written_sha256 TEXT NOT NULL,
+            written_at_unix INTEGER NOT NULL,
+            PRIMARY KEY (backup_id, destination_id)
+        );",
     )
 }
 

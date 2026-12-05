@@ -1054,8 +1054,12 @@ pub enum RunKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         backup_id: Option<BackupId>,
     },
-    /// Metadata snapshot run, tied only to a [`DestinationId`].
-    Meta,
+    /// Metadata snapshot run of a [`DestinationId`], with the [`BackupId`] whose document it
+    /// writes; the record of a backup skipped by «Back Up All Now» has none.
+    Meta {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        backup_id: Option<BackupId>,
+    },
 }
 
 /// Adds `wire_name` / `from_wire_name` to an enum whose serde names are the strings stored in
@@ -1354,11 +1358,16 @@ impl Run {
         )
     }
 
-    /// Creates a metadata snapshot run belonging to `destination_id`.
-    pub fn new_meta(clock: &dyn Clock, destination_id: DestinationId) -> Result<Self, ModelError> {
+    /// Creates a metadata snapshot run belonging to `destination_id`, writing the document of
+    /// `backup_id` when it has one.
+    pub fn new_meta(
+        clock: &dyn Clock,
+        destination_id: DestinationId,
+        backup_id: Option<BackupId>,
+    ) -> Result<Self, ModelError> {
         Self::create(
             clock,
-            RunKind::Meta,
+            RunKind::Meta { backup_id },
             destination_id,
             RunStatus::Running,
             None,
@@ -1374,8 +1383,8 @@ impl Run {
     pub fn backup_id(&self) -> Option<&BackupId> {
         match &self.kind {
             RunKind::Backup { backup_id } => Some(backup_id),
-            RunKind::Restore { backup_id } => backup_id.as_ref(),
-            RunKind::Maintenance | RunKind::Meta => None,
+            RunKind::Restore { backup_id } | RunKind::Meta { backup_id } => backup_id.as_ref(),
+            RunKind::Maintenance => None,
         }
     }
 

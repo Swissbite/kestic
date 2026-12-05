@@ -136,6 +136,7 @@ impl DaemonProcessGuard {
             "--no-job-view",
             "--no-portal-inhibit",
             "--suppress-ui-spawn",
+            "--no-meta-snapshots",
             "--config-path",
         ])
         .arg(iso.config_path())

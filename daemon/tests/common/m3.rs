@@ -118,6 +118,9 @@ pub struct M3DaemonOpts<'a> {
     pub gui_binary: Option<PathBuf>,
     /// The `-F` file of every ssh call of the daemon; `None` keeps the default of ssh.
     pub ssh_config: Option<PathBuf>,
+    /// The scheduler writes metadata snapshots; off by default, so the restic calls of the
+    /// other stories stay as they were.
+    pub enable_meta_snapshots: bool,
 }
 
 impl<'a> M3DaemonOpts<'a> {
@@ -147,6 +150,7 @@ impl<'a> M3DaemonOpts<'a> {
             stop_signal: None,
             gui_binary: None,
             ssh_config: None,
+            enable_meta_snapshots: false,
         }
     }
 
@@ -237,6 +241,7 @@ pub fn spawn_m3_daemon(root: &Path, opts: M3DaemonOpts<'_>) -> M3Daemon {
         query_limits: opts.query_limits,
         stop_signal: opts.stop_signal,
         ssh_config: opts.ssh_config,
+        enable_meta_snapshots: opts.enable_meta_snapshots,
         ..Default::default()
     };
 
@@ -994,7 +999,10 @@ if [ -n "$sub" ] && [ -f "$HOLD.$sub.locked" ]; then
   locks=$(cat "$HOLD.$sub.locked")
   before=$(lock_files)
 fi
-"$REAL" "$@" &
+# A background job of a non-interactive shell reads /dev/null; the copy of stdin on fd 3 keeps the
+# caller's stdin for `backup --stdin`.
+exec 3<&0
+"$REAL" "$@" 0<&3 3<&- &
 pid=$!
 stop=""
 trap 'echo "T $(now) $sub SIGTERM" >> "$LOG"; stop=1; kill -TERM $pid 2>/dev/null; kill -CONT $pid 2>/dev/null' TERM INT

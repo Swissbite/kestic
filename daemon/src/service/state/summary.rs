@@ -427,6 +427,7 @@ impl DaemonCore {
                 .then_some(self.system_env.battery_percent)
                 .flatten(),
             unmet_run_conditions: pending.unmet_run_conditions,
+            meta_pending: self.meta_pending(backup),
         }
     }
 
@@ -629,7 +630,7 @@ impl DaemonCore {
                 let is_running_dest = self
                     .active_runs
                     .values()
-                    .any(|r| r.run.destination_id == b.backup.destination_id && !r.is_restore());
+                    .any(|r| r.run.destination_id == b.backup.destination_id && !r.admits_backup());
                 let label = match b.availability.blocked_reason {
                     Some(reason) if !b.availability.available => {
                         let reason = tr(&reason.message(b.availability.source_status));
@@ -698,6 +699,7 @@ impl DaemonCore {
         let active_run_progress = self
             .active_runs
             .values()
+            .filter(|e| !e.is_meta())
             .min_by_key(|e| e.is_restore())
             .map(|e| e.progress.clone());
 
@@ -705,8 +707,8 @@ impl DaemonCore {
             return self.compute_simulated_overall_status(sim, active_run_progress);
         }
 
-        let counts =
-            collect_overall_counts(backups, self.active_runs.len(), global_pause.is_some());
+        let shown_runs = self.active_runs.values().filter(|e| !e.is_meta()).count();
+        let counts = collect_overall_counts(backups, shown_runs, global_pause.is_some());
         let worst_kind = select_worst_overall_kind(blocking, backups.is_empty(), &counts);
         let (tray_status, overlay) =
             compute_tray_presentation(worst_kind, counts.running_count > 0, counts.any_paused);
@@ -892,6 +894,6 @@ pub(in crate::service) fn run_kind_code(kind: &RunKind) -> RunKindCode {
         RunKind::Backup { .. } => RunKindCode::Backup,
         RunKind::Maintenance => RunKindCode::Maintenance,
         RunKind::Restore { .. } => RunKindCode::Restore,
-        RunKind::Meta => RunKindCode::Meta,
+        RunKind::Meta { .. } => RunKindCode::Meta,
     }
 }

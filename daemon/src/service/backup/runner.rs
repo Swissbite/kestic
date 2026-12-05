@@ -21,6 +21,7 @@ use crate::service::error::{
     KesticServiceErr, localized_backup_run_error, localized_failure_summary,
     localized_source_check_reason,
 };
+use crate::service::meta::recheck_after_backup;
 use crate::service::restore::runner::start_pending_restores;
 use crate::service::run::errors::{
     run_blocks_schedule, run_recovery_action, unreadable_items_from_lines,
@@ -581,6 +582,7 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         let _ = jv.terminate(outcome.jv_code, &outcome.jv_msg);
     }
 
+    let succeeded = matches!(outcome.final_status, RunStatus::Ok | RunStatus::Warning);
     finalize_backup_run_state(
         &shared_worker,
         &ctx,
@@ -590,6 +592,28 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
         supervision.logind.as_mut(),
         conn_opt.as_ref(),
     );
+
+    // After the run has ended, so the extra `snapshots` call neither keeps it running nor holds
+    // its destination.
+    if succeeded {
+        recheck_after_backup(&shared_worker, &ctx.backup.id, &ctx.dest, &runtime);
+    }
+}
+
+/// The exit code a run that failed with `err` records: none where the source or the destination
+/// was not there (transient), restic's own code where restic failed, 12 and 10 for a wrong
+/// password and a missing repository, 1 for any other error found before restic started.
+pub(in crate::service) fn failed_run_exit_code(err: &BackupRunError) -> Option<i32> {
+    match err {
+        BackupRunError::SourceUnavailable(_)
+        | BackupRunError::Destination(DestinationError::Unreachable(_)) => None,
+        BackupRunError::Destination(DestinationError::WrongPassword) => Some(12),
+        BackupRunError::Destination(DestinationError::RepositoryMissing(_)) => Some(10),
+        BackupRunError::Destination(DestinationError::CommandFailed { exit_code, .. }) => {
+            Some(*exit_code)
+        }
+        _ => Some(1),
+    }
 }
 
 /// The secrets as text, for redacting them from logs and messages.
@@ -846,17 +870,7 @@ fn process_backup_error_result(
             }
             _ => None,
         };
-        let code = match err {
-            BackupRunError::SourceUnavailable(_)
-            | BackupRunError::Destination(DestinationError::Unreachable(_)) => None,
-            BackupRunError::Destination(DestinationError::WrongPassword) => Some(12),
-            BackupRunError::Destination(DestinationError::RepositoryMissing(_)) => Some(10),
-            BackupRunError::Destination(DestinationError::CommandFailed { exit_code, .. }) => {
-                Some(*exit_code)
-            }
-            _ => Some(1),
-        };
-        (RunStatus::Error, code, msg)
+        (RunStatus::Error, failed_run_exit_code(err), msg)
     };
     run.summary_message = Some(msg.clone());
     BackupPostExecOutcome {

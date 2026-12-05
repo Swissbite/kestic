@@ -318,7 +318,7 @@ pub fn format_run_kind_name(run: &Run, backup_name: Option<&str>, dest_name: &st
         }
         RunKind::Maintenance => i18n("Maintenance %1").subs(&[dest_name]),
         RunKind::Restore { .. } => i18n("Restore %1").subs(&[backup_name.unwrap_or(dest_name)]),
-        RunKind::Meta => i18n("Metadata %1").subs(&[dest_name]),
+        RunKind::Meta { .. } => i18n("Metadata %1").subs(&[dest_name]),
     }
 }
 

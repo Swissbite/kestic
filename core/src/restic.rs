@@ -672,6 +672,8 @@ pub struct ResticCommandSpec {
     pub json_output: bool,
     pub password_command_override: Option<String>,
     pub cache_dir: Option<PathBuf>,
+    /// Bytes written to restic's standard input (`backup --stdin`); `None` gives restic no input.
+    pub stdin: Option<Arc<[u8]>>,
 }
 
 impl ResticCommandSpec {
@@ -697,6 +699,7 @@ impl ResticCommandSpec {
             json_output: true,
             password_command_override: None,
             cache_dir: None,
+            stdin: None,
         }
     }
 
@@ -737,7 +740,14 @@ impl ResticCommandSpec {
     ///
     /// Never includes plaintext secrets.
     pub fn to_transparent_shell_command(&self) -> String {
-        let mut parts = self.shell_assignments();
+        let mut parts = Vec::new();
+        if let Some(input) = &self.stdin {
+            parts.push("printf".to_string());
+            parts.push("'%s'".to_string());
+            parts.push(quote_shell(&String::from_utf8_lossy(input)));
+            parts.push("|".to_string());
+        }
+        parts.extend(self.shell_assignments());
         if self.low_priority {
             parts.push("ionice".to_string());
             parts.push("-c".to_string());
@@ -1141,8 +1151,13 @@ fn build_restic_command(
 
     let (executable, args) = spec.resolve_invocation();
     let mut cmd = Command::new(&executable);
+    let stdin = if spec.stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    };
     cmd.args(&args)
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .env("RESTIC_PASSWORD_COMMAND", &pw_command);
@@ -1340,7 +1355,7 @@ where
     // On an early return or a panic it is dropped before `child`, so the pid is forgotten
     // before the process is reaped and its pid can be reused.
     let registration = PidRegistration(cancel);
-    let (stdout, stderr) = {
+    let (stdin, stdout, stderr) = {
         let mut started = child.lock();
         if let Some(handle) = cancel {
             handle.set_pid(Some(started.id()));
@@ -1348,11 +1363,24 @@ where
                 handle.cancel();
             }
         }
-        (started.stdout.take(), started.stderr.take())
+        (
+            started.stdin.take(),
+            started.stdout.take(),
+            started.stderr.take(),
+        )
     };
 
     let mut log = StreamLog::default();
     thread::scope(|scope| {
+        // Written from its own thread, so a child that does not read cannot block the run; the
+        // pipe closes when the input is written or the child has gone.
+        if let (Some(mut pipe), Some(input)) = (stdin, spec.stdin.as_deref()) {
+            scope.spawn(move || {
+                use std::io::Write;
+                // A child that ends early closes the pipe; its exit status tells what happened.
+                let _ = pipe.write_all(input);
+            });
+        }
         let (tx, rx) = mpsc::channel::<(bool, OffsetDateTime, String)>();
         let stderr_tx = tx.clone();
         scope.spawn(move || {

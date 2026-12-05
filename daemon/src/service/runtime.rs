@@ -745,7 +745,7 @@ fn handle_tray_action(
             let gui_live = is_gui_live(core, conn);
             let (has_running, running_name) = {
                 let guard = core.lock_unpoisoned();
-                let first_active = guard.active_runs.values().next();
+                let first_active = guard.active_runs.values().find(|e| !e.is_meta());
                 (
                     first_active.is_some(),
                     first_active.map_or_default(|a| a.backup_name.clone()),
