@@ -1191,7 +1191,7 @@ pub const KIT_USAGE: &str = i18n_noop(
 
 /// Warning on a recovery kit and when saving it as a file.
 pub const KIT_PLAIN_TEXT: &str = i18n_noop(
-    "Contains the password in plain text – print it or keep it on a separate, safe medium, not in a backed-up folder.",
+    "Anyone can read the password in this kit. Print it, or keep it on a separate, safe medium, not in a backed-up folder.",
 );
 
 /// Refusal to save a recovery kit inside the source of a backup.

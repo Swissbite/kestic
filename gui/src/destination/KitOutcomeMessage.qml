@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
 
 // After a wizard saved a destination whose recovery kit could not be activated: the message that
 // the kit shown is not (or possibly not) active, and the reason in a secondary colour.

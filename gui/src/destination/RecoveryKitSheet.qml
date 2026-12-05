@@ -44,7 +44,7 @@ ColumnLayout {
     Controls.Label {
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        text: i18n("Without this computer, or if you forget the password, only the kit gets you to your data.")
+        text: i18n("Without this computer, or if the password is lost, only the kit gets you to your data.")
     }
 
     Controls.Frame {
@@ -68,7 +68,7 @@ ColumnLayout {
         Controls.Button {
             objectName: sheet.namePrefix + "SaveFileButton"
             text: i18n("Save as File…")
-            icon.name: "document-save-as"
+            icon.name: "document-save-as-symbolic"
             Accessible.name: text
             onClicked: saveDialogComponent.createObject(sheet).open()
         }

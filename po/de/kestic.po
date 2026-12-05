@@ -5486,7 +5486,7 @@ msgid "Activate Kit"
 msgstr "Kit aktivieren"
 
 #: gui/src/destination/RecoveryKitSheet.qml
-msgid "Without this computer, or if you forget the password, only the kit gets you to your data."
+msgid "Without this computer, or if the password is lost, only the kit gets you to your data."
 msgstr "Ohne dieses Gerät oder bei vergessenem Passwort kommen Sie nur mit dem Kit an Ihre Daten."
 
 msgid "Recovery kit"
@@ -5555,7 +5555,7 @@ msgstr "Speicher-Zugang: die Werte dieser Variablen: %1"
 msgid "With this passphrase, the backups can be read without this computer and without the saved password, also with restic alone: restic -r %1 snapshots"
 msgstr "Mit dieser Passphrase lassen sich die Backups ohne dieses Gerät und ohne das gespeicherte Passwort lesen, auch mit restic allein: restic -r %1 snapshots"
 
-msgid "Contains the password in plain text – print it or keep it on a separate, safe medium, not in a backed-up folder."
+msgid "Anyone can read the password in this kit. Print it, or keep it on a separate, safe medium, not in a backed-up folder."
 msgstr "Enthält das Passwort im Klartext – ausdrucken oder auf einem getrennten, sicheren Medium aufbewahren, nicht im gesicherten Ordner."
 
 msgid "The kit cannot be saved in a folder that is backed up. Choose a separate, safe medium."
