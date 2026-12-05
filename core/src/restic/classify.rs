@@ -3,12 +3,12 @@
 
 //! Restic exit-code and error-text classification.
 
-use super::{HOST_KEY_CHANGED_MARKER, HOST_KEY_UNKNOWN_MARKER, Transport};
 use crate::destination::sftp;
 use crate::destination::sftp::SshFailure;
-use crate::model::RunStatus;
+use crate::model::{RunStats, RunStatus};
 use kestic_i18n::codes::ErrorKind;
 use kestic_i18n::messages::{Message, completed_message, dns_failed_message};
+use serde::Deserialize;
 
 /// Action offered to the user for recoverable errors; a code from
 /// `kestic-i18n`, re-exported for the restic error mapping.
