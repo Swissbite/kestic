@@ -866,28 +866,28 @@ int repo_in_source_checks(QQuickWindow* w, const QString& lang, const QString& o
     wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
     const QString backup = backup_id_at(w, 0);
     QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
-    CHECK(14610,
+    CHECK(14650,
         wait_until([&] {
             QQuickItem* b = child_item(w, "otherRepoWarningBanner");
             return b != nullptr && b->isVisible();
         }, 5000),
         "otherRepoWarningBanner not visible on BackupDetailPage");
     QQuickItem* warn_banner = child_item(w, "otherRepoWarningBanner");
-    CHECK(14611, text_has(warn_banner, "OtherLocal", "OtherLocal", lang),
+    CHECK(14651, text_has(warn_banner, "OtherLocal", "OtherLocal", lang),
         "otherRepoWarningBanner does not name the other destination");
     QObject* exclude_action = lookup<QObject>(w, "excludeOtherRepoAction");
-    CHECK(14612, exclude_action != nullptr, "excludeOtherRepoAction missing");
-    CHECK(14613,
+    CHECK(14652, exclude_action != nullptr, "excludeOtherRepoAction missing");
+    CHECK(14653,
         exclude_action->property("text").toString()
             == (lang == QLatin1String("de") ? QStringLiteral("Ausschliessen") : QStringLiteral("Exclude")),
         "excludeOtherRepoAction has wrong label");
-    CHECK(14614, wait_until([&] { return warn_banner->property("opacity").toReal() >= 1.0 && warn_banner->height() >= 30.0; }, 3000),
+    CHECK(14654, wait_until([&] { return warn_banner->property("opacity").toReal() >= 1.0 && warn_banner->height() >= 30.0; }, 3000),
         "otherRepoWarningBanner did not finish showing");
-    CHECK_RC(shot(w, other_shot(out_path, "m6-forms-repo-in-source", "m6-forms-repo-in-source-detail"), 14615));
+    CHECK_RC(shot(w, other_shot(out_path, "m6-forms-repo-in-source", "m6-forms-repo-in-source-detail"), 14655));
 
     // One-click exclude adds the rule and clears the warning.
     QMetaObject::invokeMethod(exclude_action, "trigger");
-    CHECK(14616,
+    CHECK(14656,
         wait_until([&] {
             QQuickItem* b = child_item(w, "otherRepoWarningBanner");
             return b == nullptr || !b->isVisible();
@@ -896,7 +896,7 @@ int repo_in_source_checks(QQuickWindow* w, const QString& lang, const QString& o
 
     // Open excludes editor and verify automatic read-only rule.
     QMetaObject::invokeMethod(w, "openBackupExcludesPage", Q_ARG(QVariant, backup));
-    CHECK(14617,
+    CHECK(14657,
         wait_until([&] {
             QQuickItem* row = child_item(w, "autoExcludeFolderRow");
             return row != nullptr && row->isVisible();
@@ -904,20 +904,20 @@ int repo_in_source_checks(QQuickWindow* w, const QString& lang, const QString& o
         "autoExcludeFolderRow not visible");
     QQuickItem* auto_row = child_item(w, "autoExcludeFolderRow");
     QQuickItem* auto_label = child_item(w, "autoExcludeFolderLabel");
-    CHECK(14618, auto_label != nullptr && auto_label->isVisible(), "autoExcludeFolderLabel not visible");
-    CHECK(14619,
+    CHECK(14658, auto_label != nullptr && auto_label->isVisible(), "autoExcludeFolderLabel not visible");
+    CHECK(14659,
         text_has(auto_label, "Repository of this destination (automatic)",
             "Repository dieses Ziels (automatisch)", lang),
         "autoExcludeFolderLabel has wrong text");
-    CHECK(14620, auto_row->findChild<QQuickItem*>(QStringLiteral("removeExcludeFolderButton")) == nullptr,
+    CHECK(14660, auto_row->findChild<QQuickItem*>(QStringLiteral("removeExcludeFolderButton")) == nullptr,
         "autoExcludeFolderRow must not have a remove button");
     QQuickItem* excl_page = child_item(w, "backupExcludesEditPage");
-    CHECK(14621, excl_page != nullptr, "backupExcludesEditPage not found");
+    CHECK(14661, excl_page != nullptr, "backupExcludesEditPage not found");
     const QStringList folders = excl_page->property("folders").toStringList();
     const QString auto_folder = excl_page->property("autoExcludeFolder").toString();
-    CHECK(14622, !auto_folder.isEmpty() && !folders.contains(auto_folder),
+    CHECK(14662, !auto_folder.isEmpty() && !folders.contains(auto_folder),
         "autoExcludeFolder must not be in saved user folders");
-    return shot(w, out_path, 14623);
+    return shot(w, out_path, 14663);
 }
 
 } // namespace
