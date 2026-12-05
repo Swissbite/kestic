@@ -9,6 +9,7 @@ use kestic_core::config::AppConfig;
 use kestic_core::destination::credentials::{
     BackendCredentials, SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
 };
+use kestic_core::keys::recovery_kit::{KitHint, KitHintInput, kit_hint};
 use kestic_core::maintenance::PrunePreviewSummary;
 use kestic_core::model::{
     Backup, Destination, DestinationId, ExcludeLintWarning, ExcludePathTestResult, ExcludeRules,
@@ -386,6 +387,20 @@ pub struct DestinationSummaryDto {
     /// is reachable.
     #[serde(default)]
     pub repository_format_version: Option<u8>,
+}
+
+impl DestinationSummaryDto {
+    /// Whether this destination needs the «kit missing» hint and whether «Create Kit…» can
+    /// start, from its recorded kit, its reachability and stored password, and the password
+    /// store; the overview and the tray show the same.
+    pub fn kit_hint(&self, secret_store_locked: bool) -> KitHint {
+        kit_hint(&KitHintInput {
+            recovery_kit_key_id: self.destination.recovery_kit_key_id.as_deref(),
+            reachable: self.availability.reachable,
+            secret_store_locked,
+            password_rejected: self.password_rejected,
+        })
+    }
 }
 
 /// Full daemon state snapshot returned by `GetState`.
