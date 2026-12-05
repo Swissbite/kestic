@@ -624,9 +624,9 @@ int snapshot_missing_scene(QQuickWindow* w, QObject*, const QString& lang, const
     const QList<QQuickItem*> buttons = shown_named(w, "overviewBackUpNowButton");
     CHECK(4373, buttons.size() == 1, "(e) the card shows «Back Up Now»");
     CHECK(4374, buttons.constFirst()->isEnabled(), "(e) «Back Up Now» can be clicked");
-    const QString all_safe = loc(lang, "All data backed up", "Alle Daten gesichert");
-    CHECK(4375, !headline(w).startsWith(all_safe),
-        qPrintable(QStringLiteral("(e) the headline «%1» says all data is backed up").arg(headline(w))));
+    const QString attention = loc(lang, "1 backup needs attention", "1 Backup braucht Aufmerksamkeit");
+    CHECK(4375, headline(w) == attention,
+        qPrintable(QStringLiteral("(e) the headline is «%1», expected «%2»").arg(headline(w), attention)));
     return shot(w, out_path, 4376);
 }
 

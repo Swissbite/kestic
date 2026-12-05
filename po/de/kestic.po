@@ -375,12 +375,12 @@ msgid "%1 backups overdue"
 msgstr "%1 Backups überfällig"
 
 #: i18n/src/messages.rs:1038
-msgid "1 backup finished with warning"
-msgstr "1 Backup mit Warnung abgeschlossen"
+msgid "1 backup needs attention"
+msgstr "1 Backup braucht Aufmerksamkeit"
 
 #: i18n/src/messages.rs:1039
-msgid "%1 backups finished with warnings"
-msgstr "%1 Backups mit Warnungen abgeschlossen"
+msgid "%1 backups need attention"
+msgstr "%1 Backups brauchen Aufmerksamkeit"
 
 #: i18n/src/messages.rs:994
 msgid "%1: backing up · %2"
