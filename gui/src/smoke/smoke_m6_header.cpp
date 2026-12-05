@@ -612,11 +612,11 @@ int snapshot_missing_scene(QQuickWindow* w, QObject*, const QString& lang, const
     QAbstractItemModel* backups = model_named(w, "backupsModel");
     const QString expected = loc(lang,
         "Latest snapshot missing from the destination. The destination was changed outside Kestic. "
-        "Kestic backs up again on the next run. · Last successful: ",
+        "Kestic backs up again on the next run. · Newest snapshot in the destination: 9 days ago",
         "Letzter Snapshot fehlt im Ziel. Das Ziel wurde ausserhalb von Kestic verändert. "
-        "Kestic sichert beim nächsten Lauf neu. · Zuletzt erfolgreich: ");
-    CHECK(4371, wait_until([&] { return role_value(backups, row, "statusText").toString().startsWith(expected); }, 10000),
-        qPrintable(QStringLiteral("(e, f) the card reads «%1», expected it to start with «%2»")
+        "Kestic sichert beim nächsten Lauf neu. · Neuester Snapshot im Ziel: vor 9 Tagen");
+    CHECK(4371, wait_until([&] { return role_value(backups, row, "statusText").toString() == expected; }, 10000),
+        qPrintable(QStringLiteral("(e, f) the card reads «%1», expected «%2»")
             .arg(role_value(backups, row, "statusText").toString(), expected)));
     settle(w);
     CHECK(4372, has_visible_text(w->contentItem(), role_value(backups, row, "statusText").toString()),

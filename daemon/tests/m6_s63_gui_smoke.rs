@@ -20,11 +20,12 @@ use std::path::Path;
 use std::time::Duration;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-use time::macros::datetime;
+use time::macros::{datetime, format_description};
 
-/// AC-M6-42-1 (e, f): «Home» was backed up twice, then the newer snapshot was forgotten with restic
-/// outside Kestic and the snapshot list was read. The card names the missing snapshot with the time
-/// of the older one and offers «Back Up Now»; the headline does not say «All data backed up».
+/// AC-M6-42-1 (e, f): «Home» has a snapshot from nine days ago and was backed up once, then the
+/// newer snapshot was forgotten with restic outside Kestic and the snapshot list was read. The card
+/// names the missing snapshot with the time of the older one and offers «Back Up Now»; the headline
+/// does not say «All data backed up».
 /// English and German.
 #[test]
 fn ac_m6_42_1_e_card_names_the_missing_snapshot_and_offers_back_up_now() {
@@ -53,32 +54,39 @@ fn ac_m6_42_1_e_card_names_the_missing_snapshot_and_offers_back_up_now() {
                 };
             });
             let client = &rig.daemon.client;
-            let mut snapshots = Vec::new();
-            for _ in 0..2 {
-                client.start_backup(home.id.as_str()).expect("start backup");
-                let state = wait_for_state(client, Duration::from_secs(30), "Home ran", |s| {
-                    backup_summary(s, &home.id)
-                        .last_run
-                        .as_ref()
-                        .is_some_and(|run| {
-                            run.status == RunStatus::Ok
-                                && run
-                                    .stats
-                                    .as_ref()
-                                    .and_then(|st| st.snapshot_id.as_ref())
-                                    .is_some_and(|id| !snapshots.contains(id))
-                        })
-                });
-                snapshots.push(
-                    backup_summary(&state, &home.id)
-                        .last_run
-                        .as_ref()
-                        .and_then(|r| r.stats.as_ref())
-                        .and_then(|s| s.snapshot_id.clone())
-                        .expect("the run recorded its snapshot"),
-                );
-            }
-            let snapshot = snapshots.last().expect("two snapshots").clone();
+            // The older snapshot is made directly with restic and dated nine days before the daemon's
+            // clock, so the card shows a time that cannot be mistaken for the run that was just forgotten.
+            let nine_days_ago = (datetime!(2026-12-05 10:00:00 UTC) - time::Duration::days(9))
+                .format(&format_description!(
+                    "[year]-[month]-[day] [hour]:[minute]:[second]"
+                ))
+                .expect("format snapshot time");
+            let out = restic_cmd(&variant.bin, &repo, &password)
+                .args([
+                    "backup",
+                    "--no-cache",
+                    "--time",
+                    &nine_days_ago,
+                    "--tag",
+                    &home.tag(),
+                ])
+                .arg(root.join(&rig.sub).join("src-Home"))
+                .output()
+                .expect("run restic backup");
+            assert!(out.status.success(), "restic backup of the older snapshot");
+            client.start_backup(home.id.as_str()).expect("start backup");
+            let state = wait_for_state(client, Duration::from_secs(30), "Home ran", |s| {
+                backup_summary(s, &home.id)
+                    .last_run
+                    .as_ref()
+                    .is_some_and(|run| run.status == RunStatus::Ok)
+            });
+            let snapshot = backup_summary(&state, &home.id)
+                .last_run
+                .as_ref()
+                .and_then(|r| r.stats.as_ref())
+                .and_then(|s| s.snapshot_id.clone())
+                .expect("the run recorded its snapshot");
             let out = restic_cmd(&variant.bin, &repo, &password)
                 .args(["forget", "--no-cache", &snapshot])
                 .output()

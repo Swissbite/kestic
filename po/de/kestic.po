@@ -985,6 +985,10 @@ msgstr ""
 "Letzter Snapshot fehlt im Ziel. Das Ziel wurde ausserhalb von Kestic "
 "verändert. Kestic sichert beim nächsten Lauf neu."
 
+#: gui/src/status_texts.rs:157
+msgid "Newest snapshot in the destination: %1"
+msgstr "Neuester Snapshot im Ziel: %1"
+
 #: gui/src/state_cache.rs:1105 gui/src/state_cache.rs:1194
 msgid "Cancelled"
 msgstr "Abgebrochen"

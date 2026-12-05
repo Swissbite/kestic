@@ -144,18 +144,21 @@ pub fn format_backup_status(
     }
 
     // The history says «backed up», but the snapshot is gone from the destination; the time is
-    // that of the newest snapshot still there.
+    // that of the newest snapshot still there, and there is none when no snapshot is left.
     if summary.last_snapshot_missing {
         let missing = i18n(
             "Latest snapshot missing from the destination. The destination was changed outside Kestic. Kestic backs up again on the next run.",
         )
         .to_string();
-        let last_success = format_last_success(summary.last_success_at_unix, now);
-        return (
-            GuiText::TwoParts.with_args(&[&missing, &last_success]),
-            "state-warning".to_string(),
-            "neutral".to_string(),
-        );
+        let newest = summary
+            .last_success_at_unix
+            .and_then(|ts| OffsetDateTime::from_unix_timestamp(ts).ok());
+        let text = newest.map_or(missing.clone(), |t| {
+            let newest = i18n("Newest snapshot in the destination: %1")
+                .subs(&[&format_relative_time(t, now)]);
+            GuiText::TwoParts.with_args(&[&missing, &newest])
+        });
+        return (text, "state-warning".to_string(), "neutral".to_string());
     }
 
     let last_success = summary

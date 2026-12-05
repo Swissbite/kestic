@@ -292,7 +292,7 @@ fn ac_m6_42_1_e_card_shows_snapshot_missing_instead_of_backed_up() {
         format_backup_status(&backed_up_summary(&backup, &run, true), None, NOW, 7);
     assert_eq!(
         text,
-        "Latest snapshot missing from the destination. The destination was changed outside Kestic. Kestic backs up again on the next run. · Last successful: 2 hours ago",
+        "Latest snapshot missing from the destination. The destination was changed outside Kestic. Kestic backs up again on the next run. · Newest snapshot in the destination: 2 hours ago",
         "(a) the line names the missing snapshot and the time of the newest snapshot still there"
     );
     assert_eq!(icon, "state-warning", "(b) with the warning icon");
@@ -317,9 +317,14 @@ fn ac_m6_42_1_e_card_shows_snapshot_missing_instead_of_backed_up() {
     let mut none_left = backed_up_summary(&backup, &run, true);
     none_left.last_success_at_unix = None;
     let (none_left_text, _, _) = format_backup_status(&none_left, None, NOW, 7);
+    assert_eq!(
+        none_left_text,
+        "Latest snapshot missing from the destination. The destination was changed outside Kestic. Kestic backs up again on the next run.",
+        "(g) with no snapshot left the card shows no time"
+    );
     assert!(
-        none_left_text.ends_with(" · Never backed up successfully"),
-        "(g) with no snapshot left the card says it was never backed up: {none_left_text}"
+        !none_left_text.contains("successful"),
+        "(g) and no success time either"
     );
     assert_eq!(
         backup_status_tooltip(&backed_up_summary(&backup, &run, true), &icon),
