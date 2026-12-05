@@ -1,0 +1,409 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::*;
+use crate::excludes::Source;
+use crate::model::{DestinationKind, RetentionPolicy};
+use std::path::PathBuf;
+
+const OLD: &str = "aaaaaaaa";
+const NEW: &str = "bbbbbbbb";
+const OTHER: &str = "cccccccc";
+
+fn snap(id: &str, time: &str, host: &str, tags: &[&str]) -> ResticSnapshot {
+    serde_json::from_value(serde_json::json!({
+        "id": id,
+        "time": time,
+        "hostname": host,
+        "paths": ["/home/u/Fotos"],
+        "tags": tags,
+    }))
+    .expect("snapshot")
+}
+
+fn dest() -> Destination {
+    Destination::new(
+        "USB",
+        DestinationKind::Local {
+            path: PathBuf::from("/media/usb/repo"),
+        },
+    )
+    .expect("dest")
+}
+
+fn backup_with(id: &str, adopted_from: Option<&str>) -> Backup {
+    let mut backup = Backup::with_id(
+        BackupId::parse(id).expect("id"),
+        "Fotos",
+        Source::folder(PathBuf::from("/home/u/Fotos")),
+        dest().id,
+    )
+    .expect("backup");
+    backup.adopted_from = adopted_from.map(|id| BackupId::parse(id).expect("id"));
+    backup
+}
+
+fn repository() -> Vec<ResticSnapshot> {
+    vec![
+        snap("s1", "2026-12-01T10:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+        snap(
+            "m1",
+            "2026-12-01T10:01:00Z",
+            "alt",
+            &["kestic-meta:aaaaaaaa"],
+        ),
+        snap(
+            "s2",
+            "2026-12-02T10:00:00Z",
+            "alt",
+            &["kestic:aaaaaaaa", "fotos"],
+        ),
+        snap(
+            "m2",
+            "2026-12-02T10:01:00Z",
+            "alt",
+            &["kestic-meta:aaaaaaaa"],
+        ),
+        snap(
+            "s3",
+            "2026-12-03T10:00:00Z",
+            "alt",
+            &["kestic:aaaaaaaa", "kestic:cccccccc"],
+        ),
+        snap("s4", "2026-12-03T11:00:00Z", "other", &["kestic:cccccccc"]),
+    ]
+}
+
+// AC-M6-05-6
+#[test]
+fn ac_m6_05_6_retag_spec() {
+    let resolved = resolved();
+    let ids = snapshots_to_retag(&repository(), &BackupId::parse(OLD).expect("id"));
+    // (a) only the backup snapshots whose single backup ID is the old one, no metadata snapshot
+    assert_eq!(ids, vec!["s1".to_string(), "s2".to_string()]);
+    let specs = retag_specs(
+        &BackupId::parse(OLD).expect("id"),
+        &BackupId::parse(NEW).expect("id"),
+        &ids,
+        &dest(),
+        &resolved,
+        Path::new("kestic"),
+    );
+    // (b) one call removes the old and adds the new backup tag on exactly those snapshots
+    assert_eq!(specs.len(), 1);
+    assert_eq!(
+        specs[0].subcommand_args,
+        vec![
+            "tag",
+            "--remove",
+            "kestic:aaaaaaaa",
+            "--add",
+            "kestic:bbbbbbbb",
+            "s1",
+            "s2"
+        ]
+    );
+}
+
+// AC-M6-05-6 (a): a snapshot with a further `kestic:` tag, even one without an ID, is not moved,
+// or it would end with two backup tags.
+#[test]
+fn ac_m6_05_6_snapshot_with_an_empty_backup_tag_is_not_retagged() {
+    let snapshots = vec![
+        snap(
+            "s1",
+            "2026-12-01T10:00:00Z",
+            "alt",
+            &["kestic:aaaaaaaa", "kestic:"],
+        ),
+        snap("s2", "2026-12-02T10:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+    ];
+    let ids = snapshots_to_retag(&snapshots, &BackupId::parse(OLD).expect("id"));
+    // (a) only the snapshot whose single `kestic:` tag is the old one
+    assert_eq!(ids, vec!["s2".to_string()]);
+}
+
+fn resolved() -> ResolvedRestic {
+    ResolvedRestic {
+        binary: PathBuf::from("/usr/bin/restic"),
+        version: semver::Version::new(0, 18, 0),
+    }
+}
+
+// AC-M6-05-6: without snapshot IDs `restic tag` would change every snapshot of the repository.
+#[test]
+fn ac_m6_05_6_no_tag_call_without_snapshots() {
+    let specs = retag_specs(
+        &BackupId::parse(OLD).expect("id"),
+        &BackupId::parse(NEW).expect("id"),
+        &[],
+        &dest(),
+        &resolved(),
+        Path::new("kestic"),
+    );
+    // (a) no call at all
+    assert!(specs.is_empty());
+}
+
+// AC-M6-05-6 (b): a long history moves in calls that stay below the argument limit.
+#[test]
+fn ac_m6_05_6_long_history_is_split() {
+    let ids: Vec<String> = (0..2500).map(|n| format!("{n:064x}")).collect();
+    let specs = retag_specs(
+        &BackupId::parse(OLD).expect("id"),
+        &BackupId::parse(NEW).expect("id"),
+        &ids,
+        &dest(),
+        &resolved(),
+        Path::new("kestic"),
+    );
+    // (a) three calls of at most RETAG_CHUNK IDs
+    assert_eq!(specs.len(), 3);
+    // (b) together they name every ID exactly once
+    let named: Vec<&String> = specs
+        .iter()
+        .flat_map(|s| s.subcommand_args.iter().skip(5))
+        .collect();
+    assert_eq!(named, ids.iter().collect::<Vec<_>>());
+    // (c) every call stays below 128 KiB of arguments
+    assert!(
+        specs
+            .iter()
+            .all(|s| s.subcommand_args.iter().map(String::len).sum::<usize>() < 128 * 1024)
+    );
+}
+
+fn entry(candidate: AdoptionCandidate, adopted_from: Option<&str>) -> AdoptableBackup {
+    let mut source = backup_with(candidate.id.as_str(), adopted_from);
+    source.adopted_from = adopted_from.map(|id| BackupId::parse(id).expect("id"));
+    AdoptableBackup {
+        candidate,
+        document: Ok(MetaBackup::of(&source)),
+    }
+}
+
+fn candidate(id: &str, count: usize) -> AdoptionCandidate {
+    AdoptionCandidate {
+        id: BackupId::parse(id).expect("id"),
+        meta_snapshot_id: format!("m-{id}"),
+        snapshot_count: count,
+        latest_time: None,
+        latest_hostname: None,
+        latest_username: None,
+        oldest_time: None,
+        first_meta_time: None,
+    }
+}
+
+fn timed(id: &str, count: usize, oldest: &str, first_meta: &str) -> AdoptionCandidate {
+    AdoptionCandidate {
+        oldest_time: Some(oldest.to_string()),
+        first_meta_time: Some(first_meta.to_string()),
+        ..candidate(id, count)
+    }
+}
+
+fn listed(entries: &[AdoptableBackup]) -> Vec<&str> {
+    entries.iter().map(|e| e.candidate.id.as_str()).collect()
+}
+
+// AC-M6-05-1 (a), AC-M6-05-5 (b)
+#[test]
+fn ac_m6_05_1_adopted_source_is_not_listed_again() {
+    let snapshots = repository();
+    let elsewhere = described_backups(&snapshots, &[]);
+    // (a) without a backup that is or came from it, the described backup is adoptable
+    assert_eq!(
+        elsewhere.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+        vec![OLD]
+    );
+    // (b) with its newest metadata snapshot, its own snapshots and the newest of them
+    let candidate = &elsewhere[0];
+    assert_eq!(candidate.meta_snapshot_id, "m2");
+    assert_eq!(candidate.snapshot_count, 2);
+    assert_eq!(
+        candidate.latest_time.as_deref(),
+        Some("2026-12-02T10:00:00Z")
+    );
+    assert_eq!(candidate.latest_hostname.as_deref(), Some("alt"));
+    // (c) on the computer that took it over, it is not listed again
+    let here = [backup_with(NEW, Some(OLD))];
+    let entries = vec![entry(elsewhere[0].clone(), None)];
+    assert!(adoptable(entries.clone(), &here).is_empty());
+    // (d) on a computer without the adopted backup it stays listed
+    assert_eq!(listed(&adoptable(entries, &[])), vec![OLD]);
+    // (e) a backup configured under the same ID is not described for adoption
+    let configured = described_backups(&snapshots, &[backup_with(OLD, None)]);
+    assert!(configured.is_empty(), "{configured:?}");
+    // (f) an ID without a metadata snapshot is never adoptable
+    assert!(!elsewhere.iter().any(|c| c.id.as_str() == OTHER));
+}
+
+// AC-M6-05-1 (a): the lineage of `adopted_from` hides related backups in both directions.
+#[test]
+fn ac_m6_05_1_lineage_hides_related_backups() {
+    // (a) the computer that still holds the source does not see the backup taken over from it
+    let on_source = adoptable(
+        vec![entry(candidate(NEW, 2), Some(OLD))],
+        &[backup_with(OLD, None)],
+    );
+    assert!(on_source.is_empty(), "{on_source:?}");
+    // (b) a computer that took over a backup that was itself taken over hides the first one
+    let chain = adoptable(
+        vec![
+            entry(candidate(OLD, 1), None),
+            entry(candidate(NEW, 2), Some(OLD)),
+        ],
+        &[backup_with(OTHER, Some(NEW))],
+    );
+    assert!(chain.is_empty(), "{chain:?}");
+    // (c) a backup without snapshots taken over from a listed one is hidden: a failed retag
+    let ghost = adoptable(
+        vec![
+            entry(candidate(OLD, 3), None),
+            entry(candidate(NEW, 0), Some(OLD)),
+        ],
+        &[],
+    );
+    assert_eq!(listed(&ghost), vec![OLD]);
+    // (d) one with snapshots stays listed beside its source
+    let both = adoptable(
+        vec![
+            entry(candidate(OLD, 3), None),
+            entry(candidate(NEW, 1), Some(OLD)),
+        ],
+        &[],
+    );
+    assert_eq!(listed(&both), vec![OLD, NEW]);
+    // (e) a source without snapshots left is hidden beside the listed backup taken over from it
+    let emptied = adoptable(
+        vec![
+            entry(candidate(OLD, 0), None),
+            entry(candidate(NEW, 2), Some(OLD)),
+        ],
+        &[],
+    );
+    assert_eq!(listed(&emptied), vec![NEW]);
+}
+
+// AC-M6-05-1: a document that does not validate is refused before anything is written.
+#[test]
+fn ac_m6_05_1_invalid_document_is_refused() {
+    let mut document = MetaBackup::of(&backup_with(OLD, None));
+    document.name = "  ".into();
+    let refused = adopted_backup(
+        &document,
+        AdoptedAs {
+            id: BackupId::parse(NEW).expect("id"),
+            destination_id: dest().id,
+            username: None,
+            home: None,
+        },
+    );
+    // (a) refused
+    assert!(refused.is_err(), "{refused:?}");
+}
+
+// AC-M6-05-1 (b), F6: the source moves to the user's home.
+#[test]
+fn ac_m6_05_1_source_moves_to_the_users_home() {
+    let mut source = backup_with(OLD, None);
+    source.source = Source::folder(PathBuf::from("/home/alt/Dokumente"));
+    let document = MetaBackup::of(&source);
+    let adopted = adopted_backup(
+        &document,
+        AdoptedAs {
+            id: BackupId::parse(NEW).expect("id"),
+            destination_id: dest().id,
+            username: Some("alt"),
+            home: Some(Path::new("/home/neu")),
+        },
+    )
+    .expect("adopted");
+    // (a) mapped to the user's home
+    assert_eq!(adopted.source.path, PathBuf::from("/home/neu/Dokumente"));
+    // (b) a folder outside /home stays
+    let mut outside = backup_with(OLD, None);
+    outside.source = Source::folder(PathBuf::from("/srv/daten"));
+    assert_eq!(
+        mapped_source(
+            &MetaBackup::of(&outside),
+            Some("alt"),
+            Some(Path::new("/home/neu"))
+        )
+        .path,
+        PathBuf::from("/srv/daten")
+    );
+}
+
+// AC-M6-05-1 (b)
+#[test]
+fn ac_m6_05_1_adopted_backup_keeps_the_definition() {
+    let mut source = backup_with(OLD, None);
+    source.retention = RetentionPolicy {
+        keep_last: Some(3.into()),
+        ..RetentionPolicy::default()
+    };
+    source.excludes.exclude_caches = true;
+    let document = MetaBackup::of(&source);
+    let target = DestinationId::generate().expect("dest id");
+    let adopted = adopted_backup(
+        &document,
+        AdoptedAs {
+            id: BackupId::parse(NEW).expect("id"),
+            destination_id: target.clone(),
+            username: None,
+            home: None,
+        },
+    )
+    .expect("ok");
+    // (a) new ID, the destination it was taken over from, and where it came from
+    assert_eq!(adopted.id.as_str(), NEW);
+    assert_eq!(adopted.destination_id, target);
+    assert_eq!(
+        adopted.adopted_from.as_ref().map(BackupId::as_str),
+        Some(OLD)
+    );
+    // (b) name, source, exclude rules, schedule and retention of the document
+    assert_eq!(adopted.name, source.name);
+    assert_eq!(adopted.source, source.source);
+    assert_eq!(adopted.excludes, source.excludes);
+    assert_eq!(adopted.schedule, source.schedule);
+    assert_eq!(adopted.retention, source.retention);
+}
+
+// AC-M6-05-1 (a): an adoption whose move stopped half way is finished through its origin.
+#[test]
+fn ac_m6_05_1_unfinished_adoption_is_offered_through_its_origin() {
+    // OLD still has a snapshot from before NEW's first metadata snapshot: the move did not finish
+    let split = vec![
+        entry(
+            timed(OLD, 2, "2026-12-01T10:00:00Z", "2026-11-01T10:00:00Z"),
+            None,
+        ),
+        entry(
+            timed(NEW, 3, "2026-12-01T09:00:00Z", "2026-12-04T10:00:00Z"),
+            Some(OLD),
+        ),
+    ];
+    // (a) detected as unfinished
+    assert!(is_unfinished_adoption(&split[1], &split[0].candidate));
+    // (b) only the origin is offered, not the half-moved backup beside it
+    assert_eq!(listed(&adoptable(split, &[])), vec![OLD]);
+    // (c) a finished adoption elsewhere (OLD's snapshots all newer) stays listed beside OLD
+    let finished = vec![
+        entry(
+            timed(OLD, 1, "2026-12-05T10:00:00Z", "2026-11-01T10:00:00Z"),
+            None,
+        ),
+        entry(
+            timed(NEW, 3, "2026-12-01T09:00:00Z", "2026-12-04T10:00:00Z"),
+            Some(OLD),
+        ),
+    ];
+    assert!(!is_unfinished_adoption(
+        &finished[1],
+        &finished[0].candidate
+    ));
+    assert_eq!(listed(&adoptable(finished, &[])), vec![OLD, NEW]);
+}

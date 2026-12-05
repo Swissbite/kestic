@@ -47,6 +47,9 @@ pub struct MetaBackup {
     pub excludes: ExcludeRules,
     pub schedule: Schedule,
     pub retention: RetentionPolicy,
+    /// The backup this one was taken over from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adopted_from: Option<BackupId>,
 }
 
 /// Key IDs of the destination, in the full form of `restic key list --json`.
@@ -79,6 +82,7 @@ impl MetaBackup {
             excludes: backup.excludes.clone(),
             schedule: backup.schedule.clone(),
             retention: backup.retention.clone(),
+            adopted_from: backup.adopted_from.clone(),
         }
     }
 }

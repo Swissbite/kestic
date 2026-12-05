@@ -713,6 +713,32 @@ fn recheck_listing(
     }
 }
 
+/// Records that `dest` holds the current document of `backup`, written at `at` by a run that
+/// is not a metadata run (taking a backup over writes its first document).
+pub(super) fn record_written(
+    guard: &mut DaemonCore,
+    backup: &Backup,
+    dest: &Destination,
+    at: OffsetDateTime,
+) {
+    let row = MetaStateRow {
+        backup_id: backup.id.clone(),
+        destination_id: dest.id.clone(),
+        written_sha256: fingerprint_of(backup, dest),
+        written_at: at,
+    };
+    if let Err(err) = guard.history.set_meta_state(&row) {
+        eprintln!(
+            "kestic-daemon: failed to record the metadata snapshot of {}: {err}",
+            backup.id
+        );
+    }
+    guard
+        .meta
+        .written
+        .insert((row.backup_id, row.destination_id), row.written_sha256);
+}
+
 /// Marks the metadata snapshots of every backup on `dest_id` as due: the repository may now be
 /// opened with another daily key, which the documents name.
 pub(super) fn reset_destination(shared: &Arc<Mutex<DaemonCore>>, dest_id: &DestinationId) {

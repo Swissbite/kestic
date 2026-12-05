@@ -854,6 +854,10 @@ pub struct Backup {
     /// Optional per-backup override for missed-slot overdue threshold.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overdue_threshold: Option<u32>,
+    /// The backup of another computer this one was taken over from; its ID stays listed as
+    /// adoptable elsewhere, but not on this computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adopted_from: Option<BackupId>,
 }
 
 impl Backup {
@@ -884,6 +888,7 @@ impl Backup {
             run_conditions: RunConditions::default(),
             retention: RetentionPolicy::default(),
             overdue_threshold: None,
+            adopted_from: None,
         };
         backup.validate()?;
         Ok(backup)

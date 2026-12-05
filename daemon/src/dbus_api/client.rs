@@ -105,6 +105,24 @@ impl KesticClient {
         self.call_json(async |p| p.list_destination_snapshots(destination_id).await)
     }
 
+    pub fn list_adoptable_backups(
+        &self,
+        destination_id: &str,
+    ) -> Result<AdoptableBackupsDto, KesticDbusError> {
+        self.call_json(async |p| p.list_adoptable_backups(destination_id).await)
+    }
+
+    /// Starts taking the backups `backup_ids` over from the destination; returns the run ID.
+    pub fn adopt_backups(
+        &self,
+        destination_id: &str,
+        backup_ids: &[&str],
+    ) -> Result<String, KesticDbusError> {
+        let json = to_json_arg(&backup_ids)?;
+        self.with_proxy(async |p| p.adopt_backups(destination_id, json.as_str()).await)
+            .map_err(KesticDbusError::from)
+    }
+
     pub fn start_snapshot_query(
         &self,
         request: &SnapshotQueryRequest,

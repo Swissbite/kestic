@@ -6,6 +6,7 @@
 
 //! Core domain logic, restic integration, configuration, and scheduling for Kestic.
 
+pub mod adopt;
 pub mod backup;
 pub mod build_info;
 pub mod cli;
