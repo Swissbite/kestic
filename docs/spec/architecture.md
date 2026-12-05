@@ -224,7 +224,7 @@ Verbindliche Ablage neuer und aufgeteilter Module √ºber alle Meilensteine. Begr√
 | `retention` | `form`, `sim`, `timeline` |
 | `run` | `history`, `log` |
 | `schedule` | `form`, `scheduler` |
-| `snapshot` | `diff`, `find`, `list`, `ls`, `query_list` |
+| `snapshot` | `diff`, `find`, `list`, `ls`, `presence`, `query_list` |
 
 | Bereich | Module in `daemon/src/service/<bereich>/` |
 | --- | --- |
