@@ -611,7 +611,7 @@ void scene_drive_unmounted_nested_and_full_config(const Scene& s) {
     }
 
     // AC-M2-10-1: Nested source warning visible on BackupDetailPage and BackupSourceEditPage
-    SMOKE_CHECK("M2", 297, finish_incubation(window),
+    SMOKE_CHECK("M2", 16424, finish_incubation(window),
         "asynchronous QML creation did not finish before the nested backup replaces the drive backup");
     QMetaObject::invokeMethod(window, "openBackupDetailById", Q_ARG(QVariant, nested_bid));
     wait_until([&] {
@@ -620,7 +620,7 @@ void scene_drive_unmounted_nested_and_full_config(const Scene& s) {
     }, 2000);
     QQuickItem* nested_banner = find_visual_item(window, QStringLiteral("nestedSourceWarningBanner"));
     SMOKE_CHECK_VISIBLE("M2", 284, nested_banner, "nestedSourceWarningBanner not visible on BackupDetailPage");
-    SMOKE_CHECK("M2", 297, finish_incubation(window),
+    SMOKE_CHECK("M2", 16425, finish_incubation(window),
         "asynchronous QML creation did not finish before BackupSourceEditPage opens");
     QMetaObject::invokeMethod(window, "openBackupSourcePage", Q_ARG(QVariant, nested_bid));
     // The nested-source check arrives from the daemon.
@@ -632,10 +632,10 @@ void scene_drive_unmounted_nested_and_full_config(const Scene& s) {
     SMOKE_CHECK_VISIBLE("M2", 285, src_nested_banner, "sourceNestedWarningBanner not visible on BackupSourceEditPage");
 
     // AC-M2-11-1 & AC-M2-11-2: Full Configuration page shows all details and NO plaintext secrets
-    SMOKE_CHECK("M2", 297, finish_incubation(window),
+    SMOKE_CHECK("M2", 16426, finish_incubation(window),
         "asynchronous QML creation did not finish before BackupSourceEditPage closes");
     press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupSourceEditPage"); }, 1000);
-    SMOKE_CHECK("M2", 297, finish_incubation(window),
+    SMOKE_CHECK("M2", 16427, finish_incubation(window),
         "asynchronous QML creation did not finish before BackupFullConfigPage opens");
     QMetaObject::invokeMethod(window, "openBackupFullConfigPage", Q_ARG(QVariant, nested_bid));
     wait_until([&] { return child_item(window, "backupFullConfigPage") != nullptr; }, 2000);
