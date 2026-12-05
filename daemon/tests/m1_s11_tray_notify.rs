@@ -6,7 +6,7 @@ mod common;
 use common::m3::connect_local_repo;
 use common::{
     CapturedKesticSignal, KesticSignalCollector, click_dbusmenu_item, fetch_dbusmenu_items,
-    find_kestic_binary, read_sni_string_prop, read_sni_tooltip, restic_test_binaries,
+    find_kestic_binary, read_sni_string_prop, read_sni_tooltip, restic_binaries_latest,
     run_isolated_test, sandbox_run_config, start_fake_notifications, start_fake_sni_watcher,
     wait_for_bus_name_released, wait_for_file, wait_for_sni_service, wait_for_sni_service_at,
 };
@@ -254,7 +254,7 @@ fn ac_m1_11_1_full_section_10_1_sni_matrix_including_simulated_statuses() {
         |root| {
             let watcher_conn = start_fake_sni_watcher();
             let client_conn = block_on(Connection::session()).expect("session conn");
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
             let kestic_bin = find_kestic_binary();
 
             let mut ctx = SniTestCtx {
@@ -374,7 +374,7 @@ fn ac_m1_11_2_11_3_11_5_dbusmenu_items_quit_confirmation_and_active_progress() {
         |root| {
             let watcher_conn = start_fake_sni_watcher();
             let client_conn = block_on(Connection::session()).expect("session conn");
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
 
             let repo_dir = root.join("repo-menu");
             let src_dir = root.join("src-menu");
@@ -514,7 +514,7 @@ fn ac_m1_11_4_notifications_only_on_error_and_warning_with_desktop_entry() {
         "KESTIC_M1_S11_NOTIFY",
         |root| {
             let (_notif_conn, notif_capture) = start_fake_notifications();
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
 
             let ready_file = root.join("daemon.ready");
             let run_cfg = sandbox_run_config(root);

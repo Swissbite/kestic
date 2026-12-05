@@ -3,15 +3,16 @@
 
 #![forbid(unsafe_code)]
 
-//! M6-S02a over D-Bus with real restic (0.18.0 and latest): `ActivateRecoveryKit` adds and
+//! M6-S02a over D-Bus with real restic: `ActivateRecoveryKit` adds and
 //! records a recovery key, refuses an unconfirmed kit and unusable passphrases before restic,
 //! renews a kit; the daemon cleans up after an earlier daemon and protects its memory.
 
 mod common;
+use common::VersionDependent;
 
 use common::m3::{
-    M3DaemonOpts, add_local_destination, assert_dbus_error_name, dbus_error_kind, restic_variants,
-    spawn_m3_daemon,
+    M3DaemonOpts, add_local_destination, assert_dbus_error_name, dbus_error_kind,
+    restic_variants_all, restic_variants_latest, spawn_m3_daemon,
 };
 use common::revision::UpdateNow;
 use common::{run_isolated_test, run_isolated_test_planted};
@@ -68,7 +69,7 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
         "ac_m6_02_activate_recovery_kit_over_dbus",
         "KESTIC_M6_02_ACTIVATE_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::KeyList) {
                 let label = variant.label;
                 let sub = variant.sub("M6K1");
                 let bus = variant.bus_name("M6K1");
@@ -158,7 +159,7 @@ fn daemon_start_is_not_dumpable() {
         "daemon_start_is_not_dumpable",
         "KESTIC_M6_02_DUMPABLE_INNER",
         |root| {
-            let variant = restic_variants().remove(0);
+            let variant = restic_variants_latest().remove(0);
             let sub = variant.sub("M6K2");
             let bus = variant.bus_name("M6K2");
             let own = root.join("own-file");
@@ -203,7 +204,7 @@ fn ac_m6_02_10_daemon_start_reads_records_and_cleans_password_files() {
             let torn = runtime.join("kestic/key-flows/key-flow-abcdefgh.json");
             fs::write(&torn, b"{\"kind\":").expect("torn record");
 
-            let variant = restic_variants().remove(0);
+            let variant = restic_variants_latest().remove(0);
             let sub = variant.sub("M6K3");
             let bus = variant.bus_name("M6K3");
             let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &variant.bin));
@@ -249,7 +250,7 @@ fn ac_m6_02_10_destination_held_by_key_flow_is_refused() {
         "ac_m6_02_10_destination_held_by_key_flow_is_refused",
         "KESTIC_M6_02_HELD_INNER",
         |root| {
-            let variant = restic_variants().remove(0);
+            let variant = restic_variants_latest().remove(0);
             let sub = variant.sub("M6K4");
             let bus = variant.bus_name("M6K4");
             let work = root.join(&sub);
@@ -319,7 +320,7 @@ fn ac_m6_02_10_kit_that_cannot_be_recorded_is_taken_back() {
         "ac_m6_02_10_kit_that_cannot_be_recorded_is_taken_back",
         "KESTIC_M6_02_TAKE_BACK_INNER",
         |root| {
-            let variant = restic_variants().remove(0);
+            let variant = restic_variants_latest().remove(0);
             let sub = variant.sub("M6K5");
             let bus = variant.bus_name("M6K5");
             let work = root.join(&sub);
@@ -400,7 +401,7 @@ fn ac_m6_02_10_failed_kit_leaves_a_trace() {
         "ac_m6_02_10_failed_kit_leaves_a_trace",
         "KESTIC_M6_02_TRACE_INNER",
         |root| {
-            let variant = restic_variants().remove(0);
+            let variant = restic_variants_latest().remove(0);
             let sub = variant.sub("M6K6");
             let bus = variant.bus_name("M6K6");
             let work = root.join(&sub);
@@ -489,7 +490,7 @@ fn ac_m6_02_10_no_key_flow_during_password_update() {
         "ac_m6_02_10_no_key_flow_during_password_update",
         "KESTIC_M6_02_PW_UPDATE_INNER",
         |root| {
-            let variant = restic_variants().remove(0);
+            let variant = restic_variants_latest().remove(0);
             let sub = variant.sub("M6K7");
             let bus = variant.bus_name("M6K7");
             let work = root.join(&sub);
@@ -597,7 +598,7 @@ fn ac_m6_02_9_failing_steps_leak_no_passphrase() {
         "KESTIC_M6_02_LEAK_INNER",
         6,
         |root, planted| {
-            let variant = restic_variants().remove(0);
+            let variant = restic_variants_latest().remove(0);
             let sub = variant.sub("M6K8");
             let bus = variant.bus_name("M6K8");
             let work = root.join(&sub);

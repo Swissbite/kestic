@@ -31,7 +31,7 @@ fn ac_m1_05_1_05_2_05_3_05_4_kestic_secret_get_over_isolated_dbus_keyring_and_re
         "ac_m1_05_1_05_2_05_3_05_4_kestic_secret_get_over_isolated_dbus_keyring_and_restic",
         "KESTIC_M1_S05_SECRET_GET_INNER",
         |root| {
-            let restic_exe = common::restic_test_binaries()
+            let restic_exe = common::restic_binaries_latest()
                 .pop()
                 .expect("latest restic")
                 .1;

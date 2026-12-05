@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 mod common;
+use common::VersionDependent;
 
 use kestic_test_support::tools::write_executable;
 
@@ -52,7 +53,7 @@ exit 2
 
 #[test]
 fn ac_m1_04_2_real_restic_018_and_latest_are_accepted() {
-    for (label, bin) in common::restic_test_binaries() {
+    for (label, bin) in common::restic_binaries_all(VersionDependent::VersionDetection) {
         let resolved = check_binary_version(&bin)
             .unwrap_or_else(|e| panic!("{label} at {} should pass: {e}", bin.display()));
         assert!(

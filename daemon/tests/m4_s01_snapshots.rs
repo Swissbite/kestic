@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-//! M4-S01 snapshot list per backup against real restic (0.18.0 and latest) with temp repos:
+//! M4-S01 snapshot list per backup against real restic with temp repos:
 //! `ListBackupSnapshots` and `ListDestinationSnapshots` over D-Bus.
 
 mod common;

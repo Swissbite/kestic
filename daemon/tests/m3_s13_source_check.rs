@@ -9,7 +9,7 @@ mod common;
 use common::fakes::FakeUDisks2Handle;
 use common::m3::{
     LocalBackupFixture, M3Rig, ResticVariant, StdFakes, backup_summary, latest_variant,
-    notifications_for, restic_variants, settle, wait_for_notifications, wait_for_state,
+    notifications_for, restic_variants_latest, settle, wait_for_notifications, wait_for_state,
 };
 use common::run_isolated_test;
 use kestic_core::model::{RunStatus, Source, SourceIdentity};
@@ -154,7 +154,7 @@ fn ac_m3_13_2_matching_uuid_mount_starts_pending_backup_immediately() {
         |root| {
             let udisks = FakeUDisks2Handle::start();
             let _std_fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (rig, usb) = start_rig(root, &variant, "M3D2");
                 rig.clock.set(SLOT_1);
                 usb.wait_pending_source(&rig);

@@ -9,11 +9,12 @@
 //! fails.
 
 mod common;
+use common::VersionDependent;
 
 use common::key_flow::logging_restic;
 use common::m3::{
     M3Daemon, M3DaemonOpts, add_local_destination, assert_dbus_error_name, dbus_error_kind,
-    restic_variants, spawn_m3_daemon,
+    restic_variants_all, restic_variants_latest, spawn_m3_daemon,
 };
 use common::run_isolated_test;
 use kestic_core::config::save_config;
@@ -178,7 +179,7 @@ fn ac_m6_03_1_renew_replaces_the_recovery_key() {
         "ac_m6_03_1_renew_replaces_the_recovery_key",
         "KESTIC_M6_03_RENEW_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::KeyList) {
                 let label = variant.label;
                 let rig = Rig::start(
                     root,
@@ -240,7 +241,7 @@ fn ac_m6_03_2_failed_add_keeps_the_old_kit() {
         "ac_m6_03_2_failed_add_keeps_the_old_kit",
         "KESTIC_M6_03_ADD_FAILS_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let label = variant.label;
                 let rig = Rig::start(
                     root,
@@ -301,7 +302,7 @@ fn renewal_refused_before_add_when_k1_cannot_be_removed() {
         "renewal_refused_before_add_when_k1_cannot_be_removed",
         "KESTIC_M6_03_PRECHECK_INNER",
         |root| {
-            let variant = restic_variants().remove(0);
+            let variant = restic_variants_latest().remove(0);
             let (sub, bus) = (variant.sub("M6R3"), variant.bus_name("M6R3"));
             let mut rig = Rig::start(root, &sub, &bus, &variant.bin);
             assert!(
@@ -414,7 +415,7 @@ fn old_kit_kept_when_removal_fails() {
         "old_kit_kept_when_removal_fails",
         "KESTIC_M6_03_KEPT_INNER",
         |root| {
-            let variant = restic_variants().remove(0);
+            let variant = restic_variants_latest().remove(0);
             let rig = Rig::start(
                 root,
                 &variant.sub("M6R4"),
@@ -494,7 +495,7 @@ fn remove_key_only_for_the_pending_kit() {
         "remove_key_only_for_the_pending_kit",
         "KESTIC_M6_03_REMOVE_KEY_INNER",
         |root| {
-            let variant = restic_variants().remove(0);
+            let variant = restic_variants_latest().remove(0);
             let rig = Rig::start(
                 root,
                 &variant.sub("M6R5"),
@@ -561,7 +562,7 @@ fn remove_key_removes_a_left_over_key_and_keeps_the_kit() {
         "remove_key_removes_a_left_over_key_and_keeps_the_kit",
         "KESTIC_M6_03_LEFT_OVER_INNER",
         |root| {
-            let variant = restic_variants().remove(0);
+            let variant = restic_variants_latest().remove(0);
             let rig = Rig::start(
                 root,
                 &variant.sub("M6R6"),
@@ -619,7 +620,7 @@ fn ac_m6_03_7_stale_kit_call_is_refused() {
         "ac_m6_03_7_stale_kit_call_is_refused",
         "KESTIC_M6_03_STALE_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let label = variant.label;
                 let rig = Rig::start(
                     root,
@@ -714,7 +715,7 @@ fn renewal_crash_before_key_remove_then_remove_key() {
         "renewal_crash_before_key_remove_then_remove_key",
         "KESTIC_M6_03_CRASH_INNER",
         |root| {
-            let variant = restic_variants().remove(0);
+            let variant = restic_variants_latest().remove(0);
             let (sub, bus) = (variant.sub("M6R8"), variant.bus_name("M6R8"));
             let rig = Rig::start(root, &sub, &bus, &variant.bin);
             assert!(

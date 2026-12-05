@@ -9,7 +9,9 @@
 
 mod common;
 
-use common::m3::{M3Rig, assert_dbus_error_name, latest_variant, restic_variants, wait_for_state};
+use common::m3::{
+    M3Rig, assert_dbus_error_name, latest_variant, restic_variants_latest, wait_for_state,
+};
 use common::release::{serve, trust};
 use common::{SYSTEM_PROGRAMS_DIR, run_isolated_test, run_isolated_test_with_system_programs};
 use kestic_core::model::ResticProvider;
@@ -176,7 +178,7 @@ fn ac_m5_06_8_install_waits_for_running_backup() {
         |root| {
             let key = TestSigningKey::generate("kestic-test-release");
             let files = ReleaseFiles::signed(RELEASE, &key);
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = M3Rig::start(root, &variant, "S06B8", START, |o| {
                     o.enable_monitors = false;
                     o.enable_scheduler = false;

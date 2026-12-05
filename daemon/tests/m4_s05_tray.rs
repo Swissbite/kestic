@@ -13,7 +13,7 @@ use common::m4::{RawSnapshot, small_tree, write_snapshot};
 use common::m4_restore::RestoreFixture;
 use common::{
     CapturedKesticSignal, KesticSignalCollector, TrayMenuEntry, click_dbusmenu_item,
-    fetch_dbusmenu_items, restic_test_binaries, run_isolated_test, sandbox_run_config,
+    fetch_dbusmenu_items, restic_binaries_latest, run_isolated_test, sandbox_run_config,
     start_fake_sni_watcher, wait_for_file, wait_for_sni_service, wait_for_sni_service_at,
 };
 use kestic_core::model::{Destination, DestinationKind, ResticProvider};
@@ -49,7 +49,7 @@ fn ac_m4_05_24_tray_entry_restore_files() {
         |root| {
             let watcher_conn = start_fake_sni_watcher();
             let client_conn = block_on(Connection::session()).expect("session conn");
-            let (_, restic) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic) = restic_binaries_latest().pop().expect("restic binary");
 
             let handle = thread::spawn({
                 let cfg = DaemonRunConfig {

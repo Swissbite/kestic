@@ -4,7 +4,7 @@ Jedes Akzeptanzkriterium (AC) in [milestones/](milestones/) wird durch einen aut
 
 ## Prüfbefehl
 
-`just verify` = `cargo fmt --check` + `cargo clippy -D warnings` + `cargo test` + `cargo deny check` (Lizenzen + Advisories, Q1) + Integrationstests gegen restic 0.18.0 **und** die aktuelle Version (`scripts/bootstrap.sh` lädt beide, Q2) + QML-Smoke + Offscreen-Screenshots pro Screen als Artefakt für die menschliche Abnahme (Q3) + `reuse lint` + Grössenprüfung gemäss [architecture.md](architecture.md) §Code-Struktur. Grün = Story erledigt.
+`just verify` = `cargo fmt --check` + `cargo clippy -D warnings` + `cargo test` + `cargo deny check` (Lizenzen + Advisories, Q1) + Integrationstests gegen die aktuelle restic-Version, versionsabhängige zusätzlich gegen 0.18.0 (`scripts/bootstrap.sh` lädt beide, Q2; Abschnitt «restic-Versionen») + QML-Smoke + Offscreen-Screenshots pro Screen als Artefakt für die menschliche Abnahme (Q3) + `reuse lint` + Grössenprüfung gemäss [architecture.md](architecture.md) §Code-Struktur. Grün = Story erledigt.
 
 ## AC-Struktur und Testqualität
 
@@ -23,7 +23,15 @@ Jedes Akzeptanzkriterium (AC) in [milestones/](milestones/) wird durch einen aut
 | GUI-Smoke | `QT_QPA_PLATFORM=offscreen`: App startet, Screens laden ohne QML-Fehler, Model gebunden, Screenshot je Screen | QML-Test, Screenshot-Artefakte |
 | manuell | Look & Feel, Hardware- und Session-Verhalten | [manual-acceptance.md](manual-acceptance.md) |
 
-«Integration» heisst in den Meilensteinen: gegen restic 0.18.0 **und** die aktuelle Version.
+«Integration» heisst in den Meilensteinen: gegen echtes restic, in der aktuellen Version und, wo das Verhalten von der Version abhängt, auch in 0.18.0 (Abschnitt «restic-Versionen»).
+
+### restic-Versionen
+
+- **Beide Versionen** (0.18.0 und aktuell) nur für Tests, bei denen Kestic ein anderes Verhalten sieht, das für Kestic zählt: `prune` mit Text- statt JSON-Ausgabe, `forget` mit fehlenden IDs oder mit Filtern neben IDs und die Gründe seines JSON-Plans, `tag` mit fehlenden IDs, Exit-Codes und `exit_error`-JSON, Fehlertexte von restic oder Backend, die Kestic einordnet, die Fortschrittszeilen von `backup --json` (0.18.0 sendet viel mehr mit `seconds_remaining`), die Kennzeichnung des aktuellen Keys in `key list`, die Versionsprüfung und das Repo-Format der Versionen ([restic-integration.md](restic-integration.md)). Ebenso Tests eines AC, dessen Test-Angabe beide Versionen nennt.
+- **Nur die aktuelle Version** für alle anderen Integrationstests.
+- Der Test sagt selbst, warum er beide Versionen braucht: Er holt die Binaries über `restic_versions::all(VersionDependent::…)` aus `kestic-test-support` und nennt den Grund; alle anderen über `restic_versions::latest()`. Ein neuer Test, der eines der genannten Verhalten berührt, gehört zu `all`.
+- `KESTIC_TEST_ALL_RESTIC_VERSIONS=1` lässt jeden Test gegen beide Versionen laufen (z. B. in der CI).
+- 0.19 hat in Kestic keinen eigenen Code-Pfad und wird nicht getestet.
 
 ## Echte Abhängigkeiten statt Mocks, wo möglich
 

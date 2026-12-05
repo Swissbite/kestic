@@ -9,9 +9,10 @@
 //! rejected; creating the kit adds a key, records it and ends the hint.
 
 mod common;
+use common::VersionDependent;
 
 use common::m3::{
-    M3Rig, StdFakes, dest_summary, latest_variant, restic_variants, settle, wait_for_state,
+    M3Rig, StdFakes, dest_summary, latest_variant, restic_variants_all, settle, wait_for_state,
 };
 use common::{
     CapturedKesticSignal, KesticSignalCollector, TrayMenuEntry, click_dbusmenu_item,
@@ -169,7 +170,10 @@ fn ac_m6_10_2_kit_for_existing_destination() {
         "KESTIC_AC_M6_10_2_INNER",
         |root| {
             let fakes = StdFakes::start();
-            for (index, variant) in restic_variants().into_iter().enumerate() {
+            for (index, variant) in restic_variants_all(VersionDependent::KeyList)
+                .into_iter()
+                .enumerate()
+            {
                 let rig = M3Rig::start(root, &variant, "S10K", NOW, |o| o.enable_scheduler = false);
                 let sni = wait_for_sni_service_at(&fakes.sni_conn, index, Duration::from_secs(5));
                 let work = root.join(&rig.sub);

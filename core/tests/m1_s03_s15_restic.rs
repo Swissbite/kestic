@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 mod common;
+use common::VersionDependent;
 
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::tools::write_executable;
@@ -110,7 +111,7 @@ fn ac_m1_15_1_failures_offer_recovery_action_and_unknown_code_is_named() {
 
 #[test]
 fn ac_m1_15_3_exit_error_json_from_real_restic_stderr_is_captured() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let missing_repo = dir.path().join("nonexistent-repo");

@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod common;
+use common::VersionDependent;
 
 use common::execute_backup;
 
@@ -22,7 +23,7 @@ use time::macros::datetime;
 
 #[test]
 fn ac_m1_10_4_stale_exclusive_lock_blocks_backup_with_exit_11() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("repo");

@@ -19,6 +19,7 @@ pub mod process;
 mod random;
 pub mod release_mock;
 pub mod repo_template;
+pub mod restic_versions;
 pub mod runtime_dir;
 pub mod s3_server;
 pub mod sftp_server;
