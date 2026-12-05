@@ -20,3 +20,18 @@ fn ac_m6_42_1_c_dbus_api_documents_last_success() {
         "(c) the description names which runs count: {line}"
     );
 }
+
+/// AC-M6-42-1 (c), (d): `dbus-api.md` describes the field for a missing snapshot.
+#[test]
+fn ac_m6_42_1_c_dbus_api_documents_last_snapshot_missing() {
+    let spec = fs::read_to_string(workspace_root().join("docs/spec/dbus-api.md"))
+        .expect("read dbus-api.md");
+    let line = spec
+        .lines()
+        .find(|l| l.contains("last_snapshot_missing"))
+        .expect("(c) dbus-api.md names last_snapshot_missing");
+    assert!(
+        line.contains("ListBackupSnapshots") && line.contains("ListDestinationSnapshots"),
+        "(d) the description names the lists that check it: {line}"
+    );
+}

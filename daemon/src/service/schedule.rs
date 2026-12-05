@@ -24,7 +24,7 @@ use kestic_core::restic::Transport;
 use kestic_core::run::history::PauseState;
 use kestic_core::schedule::scheduler::{
     self, BackupScheduleEvalInput, BackupScheduleEvaluation, DestinationMaintenanceEvalInput,
-    DestinationMaintenanceNeed, DestinationTickAction, PauseDuration, backup_slots_between,
+    DestinationMaintenanceNeed, DestinationTickAction, PauseDuration,
     collect_pending_preconditions, compute_pause_until, evaluate_backup_schedule,
     evaluate_destination_maintenance, evaluate_run_conditions, is_pause_active,
     maintenance_slots_between, plan_destination_actions, validate_pause_duration,
@@ -406,14 +406,21 @@ fn evaluate_single_backup_tick(
     }
 
     let last_success_at = guard.last_successful_backup_at_cached(&backup.id);
+    let missing_last_snapshot =
+        guard
+            .missing_snapshots
+            .missing(&guard.runs_cache, &backup.id, &backup.destination_id);
 
     // Reset stale backoff state from an earlier slot once a newer regular slot arrives.
-    let due_now_slots = {
-        let catchup_anchor = scheduler::catchup_anchor(last_success_at, rs.baseline_at, now);
-        backup_slots_between(&backup.schedule, catchup_anchor, now, &guard.timezone)
-    };
-    if let (Some(latest_slot), Some(failed_at)) =
-        (due_now_slots.last().copied(), rs.last_failure_at)
+    let due_now_slot = scheduler::catchup_due_slot(
+        &backup.schedule,
+        last_success_at,
+        missing_last_snapshot,
+        rs.baseline_at,
+        now,
+        &guard.timezone,
+    );
+    if let (Some(latest_slot), Some(failed_at)) = (due_now_slot, rs.last_failure_at)
         && latest_slot > failed_at
         && (rs.backoff_attempt > 0 || rs.backoff_until.is_some())
     {
@@ -451,7 +458,7 @@ fn evaluate_single_backup_tick(
         && !dest_busy
         && !has_error
         && source_ok
-        && !due_now_slots.is_empty()
+        && due_now_slot.is_some()
         && !is_pause_active(rs.pause.as_ref(), now)
         && !is_pause_active(global_pause, now)
         && evaluate_run_conditions(&backup.run_conditions, &guard.system_env).is_empty()
@@ -470,6 +477,7 @@ fn evaluate_single_backup_tick(
             destination_reachable: dest_ok,
             destination_busy: dest_busy,
             has_permanent_error: has_error,
+            missing_last_snapshot,
         },
         &guard.system_env,
         now,

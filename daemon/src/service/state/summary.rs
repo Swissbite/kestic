@@ -362,6 +362,9 @@ impl DaemonCore {
         let dest_busy = self.is_destination_busy(&backup.destination_id);
         let rs = self.backup_runtime_state(&backup.id);
         let last_success_at = self.last_successful_backup_at_cached(&backup.id);
+        let missing_last_snapshot =
+            self.missing_snapshots
+                .missing(&self.runs_cache, &backup.id, &backup.destination_id);
 
         let eval = evaluate_backup_schedule(
             &BackupScheduleEvalInput {
@@ -375,6 +378,7 @@ impl DaemonCore {
                 destination_reachable: availability.destination_available,
                 destination_busy: dest_busy,
                 has_permanent_error: err_info.blocks_schedule,
+                missing_last_snapshot,
             },
             &self.system_env,
             now,
@@ -424,7 +428,11 @@ impl DaemonCore {
             pending_reason_codes: pending.codes,
             pending_retry_at_unix: pending.retry_at_unix,
             missed_slots_count: eval.missed_slots_for_overdue,
-            last_success_at_unix: last_success_at.map(OffsetDateTime::unix_timestamp),
+            // While the last success's snapshot is missing, the newest one that is still there.
+            last_success_at_unix: missing_last_snapshot
+                .map_or(last_success_at, |m| m.newest_existing_at)
+                .map(OffsetDateTime::unix_timestamp),
+            last_snapshot_missing: missing_last_snapshot.is_some(),
             has_unmet_run_condition: !pending.unmet_run_conditions.is_empty(),
             battery_percent: pending
                 .unmet_run_conditions
@@ -815,9 +823,10 @@ fn collect_overall_counts(
         warning_count: backups
             .iter()
             .filter(|b| {
-                b.last_run
-                    .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Warning)
+                b.last_snapshot_missing
+                    || b.last_run
+                        .as_ref()
+                        .is_some_and(|r| r.status == RunStatus::Warning)
             })
             .count(),
         running_count,

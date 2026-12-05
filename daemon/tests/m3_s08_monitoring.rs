@@ -254,7 +254,7 @@ fn ac_m3_08_2_disabled_warning_notification_still_shows_warning_in_history_and_t
                     variant.label
                 );
                 wait_tooltip(client.connection(), &sni_service, "warning in tray", |d| {
-                    d.contains("finished with warning")
+                    d.contains("needs attention")
                 });
                 assert_eq!(
                     read_sni_string_prop(client.connection(), &sni_service, "Status"),

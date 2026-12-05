@@ -602,6 +602,34 @@ bool save_hint_days(QQuickWindow* sw, QObject* backend, int days) {
     return wait_until([&] { return backend->property("manual_only_hint_days").toInt() == days; }, 10000);
 }
 
+// AC-M6-42-1 (e, f): the newer of two snapshots of «Home» was forgotten outside Kestic. The card
+// names it with the time of the older one, offers «Back Up Now», and the headline does not say
+// «All data backed up».
+int snapshot_missing_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
+    const int row = listed_row(w, 1, QStringLiteral("Home"));
+    CHECK(4370, row >= 0, "the backup «Home» is listed");
+    switch_tab(w, 0);
+    QAbstractItemModel* backups = model_named(w, "backupsModel");
+    const QString expected = loc(lang,
+        "Latest snapshot missing from the destination. The destination was changed outside Kestic. "
+        "Kestic backs up again on the next run. · Newest snapshot in the destination: 9 days ago",
+        "Letzter Snapshot fehlt im Ziel. Das Ziel wurde ausserhalb von Kestic verändert. "
+        "Kestic sichert beim nächsten Lauf neu. · Neuester Snapshot im Ziel: vor 9 Tagen");
+    CHECK(4371, wait_until([&] { return role_value(backups, row, "statusText").toString() == expected; }, 10000),
+        qPrintable(QStringLiteral("(e, f) the card reads «%1», expected «%2»")
+            .arg(role_value(backups, row, "statusText").toString(), expected)));
+    settle(w);
+    CHECK(4372, has_visible_text(w->contentItem(), role_value(backups, row, "statusText").toString()),
+        "(e) the text is shown on the card");
+    const QList<QQuickItem*> buttons = shown_named(w, "overviewBackUpNowButton");
+    CHECK(4373, buttons.size() == 1, "(e) the card shows «Back Up Now»");
+    CHECK(4374, buttons.constFirst()->isEnabled(), "(e) «Back Up Now» can be clicked");
+    const QString attention = loc(lang, "1 backup needs attention", "1 Backup braucht Aufmerksamkeit");
+    CHECK(4375, headline(w) == attention,
+        qPrintable(QStringLiteral("(e) the headline is «%1», expected «%2»").arg(headline(w), attention)));
+    return shot(w, out_path, 4376);
+}
+
 // AC-M6-43-2, -5: «Manual» (manual only) was last backed up five days ago. With the default
 // threshold (a) of 7 days its card shows its last backup; the field «Manual only: hint after
 // days» in the settings is set to 3 (c), after which the card shows (a) «Not backed up for 5
@@ -752,6 +780,7 @@ void run_header_scene(QQuickWindow* window, QObject* backend, const QString& sce
         { "m6-header-browse", browse_scene },
         { "m6-overview-last-safe", last_safe_scene },
         { "m6-overview-manual-hint", manual_hint_scene },
+        { "m6-overview-snapshot-missing", snapshot_missing_scene },
         { "m6-overview-reasons", reasons_scene },
         { "m6-overview-start-all", start_all_scene },
     };
