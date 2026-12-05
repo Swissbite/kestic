@@ -3,6 +3,10 @@
 
 //! SQLite run history, redacted per-run logs, startup recovery, and log retention.
 
+mod meta_state;
+
+pub use meta_state::MetaStateRow;
+
 use crate::clock::Clock;
 use crate::destination::repo_identity::RepositoryId;
 use crate::migrations::{MigrationError, history_migrations, run_migrations};
@@ -116,7 +120,7 @@ impl RunHistory {
             RunKind::Backup { backup_id } => ("backup", Some(backup_id.as_str())),
             RunKind::Maintenance => ("maintenance", None),
             RunKind::Restore { backup_id } => ("restore", backup_id.as_ref().map(|b| b.as_str())),
-            RunKind::Meta => ("meta", None),
+            RunKind::Meta { backup_id } => ("meta", backup_id.as_ref().map(|b| b.as_str())),
         };
 
         let started_rfc = run
@@ -372,12 +376,13 @@ impl RunHistory {
         }
     }
 
-    /// Removes per-backup state row when a backup is deleted.
+    /// Removes the per-backup state rows (run state and metadata state) when a backup is deleted.
     pub fn clear_backup_state(&self, backup_id: &BackupId) -> Result<(), HistoryError> {
         self.conn.execute(
             "DELETE FROM backup_state WHERE backup_id = ?1",
             params![backup_id.as_str()],
         )?;
+        self.delete_meta_states_of_backup(backup_id)?;
         Ok(())
     }
 
@@ -952,7 +957,7 @@ fn read_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Run> {
         },
         "maintenance" => RunKind::Maintenance,
         "restore" => RunKind::Restore { backup_id },
-        "meta" => RunKind::Meta,
+        "meta" => RunKind::Meta { backup_id },
         other => return Err(to_sql_err(format!("unknown run kind '{other}'"))),
     };
 

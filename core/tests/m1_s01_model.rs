@@ -137,8 +137,8 @@ fn ac_m1_01_3_run_kinds_relations_and_statuses() {
     assert_eq!(restore_foreign.destination_id, dest.id);
     assert_eq!(restore_foreign.backup_id(), None);
 
-    let meta_run = Run::new_meta(&clock, dest.id.clone()).expect("meta run");
-    assert_eq!(meta_run.kind, RunKind::Meta);
+    let meta_run = Run::new_meta(&clock, dest.id.clone(), None).expect("meta run");
+    assert_eq!(meta_run.kind, RunKind::Meta { backup_id: None });
     assert_eq!(meta_run.destination_id, dest.id);
     assert_eq!(meta_run.backup_id(), None);
 

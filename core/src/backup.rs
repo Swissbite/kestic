@@ -24,7 +24,9 @@ use crate::restic::{
     ResticRuntime, ResticStreamEvent, run_restic, run_restic_reading, run_restic_streaming,
 };
 use crate::secrets::SecretStore;
-use crate::snapshot::{BACKUP_TAG_PREFIX, ResticSnapshot, deserialize_null_default};
+use crate::snapshot::{
+    BACKUP_TAG_PREFIX, META_TAG_PREFIX, ResticSnapshot, deserialize_null_default,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::env;
@@ -917,6 +919,15 @@ pub fn list_snapshots_for_backup(
         "--tag".to_string(),
         format!("{BACKUP_TAG_PREFIX}{backup_id}"),
     ];
+    run_snapshots_listing(access, &filter)
+}
+
+/// Lists the metadata snapshots of `backup_id` (tag `kestic-meta:<id>`).
+pub fn list_meta_snapshots_for_backup(
+    backup_id: &BackupId,
+    access: &SnapshotListAccess<'_>,
+) -> Result<Vec<ResticSnapshot>, BackupRunError> {
+    let filter = ["--tag".to_string(), format!("{META_TAG_PREFIX}{backup_id}")];
     run_snapshots_listing(access, &filter)
 }
 

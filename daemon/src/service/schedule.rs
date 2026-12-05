@@ -10,6 +10,7 @@ use super::destination::availability::{
 use super::error::KesticServiceErr;
 use super::error::parse_backup_id;
 use super::maintenance::run_scheduled_maintenance_async;
+use super::meta::{MetaDispatch, dispatch_meta_writes, plan_meta_writes};
 use super::run::errors::{destination_transport, error_run_kind, run_blocks_schedule};
 use super::state::DaemonCore;
 use crate::dbus_server::emit_status_changed;
@@ -189,6 +190,7 @@ struct TickPlan {
     notif_settings: NotificationSettings,
     /// A queued backup's destination is idle (e.g. its earlier start lost a claim race).
     drain_queue: bool,
+    meta_writes: Vec<MetaDispatch>,
 }
 
 /// Evaluates scheduled backups & destination maintenance for one tick.
@@ -230,6 +232,7 @@ pub fn tick_scheduler_async(shared: &Arc<Mutex<DaemonCore>>) {
     }
 
     dispatch_tick_actions(shared, plan.actions);
+    dispatch_meta_writes(shared, plan.meta_writes);
 
     if plan.drain_queue {
         let shared_drain = Arc::clone(shared);
@@ -246,19 +249,27 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
     let mut busy_dests: HashSet<DestinationId> = guard
         .active_runs
         .values()
-        .filter(|e| !e.is_restore())
+        .filter(|e| !e.admits_backup())
         .map(|e| e.run.destination_id.clone())
         .collect();
     busy_dests.extend(guard.claiming_destinations.iter().cloned());
     busy_dests.extend(guard.scheduled_dispatch.keys().cloned());
-    // Backups run beside a restore; maintenance waits for it.
+    // Backups run beside a restore or a metadata run; maintenance waits for both.
     let mut maintenance_busy = busy_dests.clone();
     maintenance_busy.extend(
         guard
             .active_runs
             .values()
-            .filter(|e| e.is_restore())
+            .filter(|e| e.admits_backup())
             .map(|e| e.run.destination_id.clone()),
+    );
+    maintenance_busy.extend(
+        guard
+            .config
+            .destinations
+            .iter()
+            .filter(|d| guard.has_active_meta(&d.id))
+            .map(|d| d.id.clone()),
     );
 
     let mut backup_dest_map = HashMap::new();
@@ -319,6 +330,8 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
         busy_dests.insert(dest_id.clone());
         guard.scheduled_dispatch.insert(dest_id, backup_id);
     }
+    // Scheduled starts claimed their destinations above; the metadata runs take what is left.
+    let meta_writes = plan_meta_writes(guard, global_pause.as_ref(), now);
     let drain_queue = guard.queued_backups.iter().any(|bid| {
         guard
             .config
@@ -344,6 +357,7 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
         state_dto_opt,
         notif_settings: guard.config.notifications.clone(),
         drain_queue,
+        meta_writes,
     }
 }
 

@@ -10,6 +10,7 @@ mod close_hint;
 mod destination;
 mod error;
 mod maintenance;
+mod meta;
 mod recovery_kit;
 mod restic_install;
 mod restic_status;

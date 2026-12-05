@@ -204,6 +204,7 @@ impl DaemonCore {
         self.source_availability.remove(&id);
         self.queued_backups.retain(|q| q != &id);
         self.runs_cache.retain(|r| r.backup_id() != Some(&id));
+        self.meta.remove_backup(&id);
         let _ = fs::remove_file(exclude_file_path(&self.state_dir, &id));
         if let Err(err) = self.clear_backup_state_cached(&id) {
             eprintln!("kestic-daemon: failed to clear history state for backup {id}: {err}");

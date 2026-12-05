@@ -339,6 +339,10 @@ pub struct BackupSummaryDto {
     /// Battery level while `on_battery` is listed.
     #[serde(default)]
     pub battery_percent: Option<u8>,
+    /// The destination does not hold the current metadata snapshot of this backup yet
+    /// («Metadaten ausstehend»).
+    #[serde(default)]
+    pub meta_pending: bool,
 }
 
 /// Enriched destination item returned in `DaemonStateDto`.

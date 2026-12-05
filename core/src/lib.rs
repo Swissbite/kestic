@@ -18,6 +18,7 @@ pub mod keys;
 pub mod maintenance;
 pub mod maintenance_form;
 pub mod manual_hint;
+pub mod meta_snapshot;
 pub mod migrations;
 pub mod model;
 pub mod mount;

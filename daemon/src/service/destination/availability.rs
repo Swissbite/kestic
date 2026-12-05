@@ -521,6 +521,7 @@ pub fn unlock_destination_async(
                 dest.name
             )));
         }
+        guard.refuse_while_meta(&dest)?;
 
         guard.claiming_destinations.insert(d_id.clone());
         (

@@ -21,6 +21,7 @@ use crate::service::error::{
     KesticServiceErr, localized_backup_run_error, localized_failure_summary,
     localized_source_check_reason,
 };
+use crate::service::meta::recheck_after_backup;
 use crate::service::restore::runner::start_pending_restores;
 use crate::service::run::errors::{
     run_blocks_schedule, run_recovery_action, unreadable_items_from_lines,
@@ -579,6 +580,10 @@ fn execute_backup_worker(args: BackupWorkerArgs) {
     );
     if let Some(jv) = supervision.job_view.take() {
         let _ = jv.terminate(outcome.jv_code, &outcome.jv_msg);
+    }
+
+    if matches!(outcome.final_status, RunStatus::Ok | RunStatus::Warning) {
+        recheck_after_backup(&shared_worker, &ctx.backup.id, &ctx.dest, &runtime);
     }
 
     finalize_backup_run_state(

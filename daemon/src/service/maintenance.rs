@@ -95,6 +95,7 @@ fn claim_maintenance_destination(
             dest.name
         )));
     }
+    guard.refuse_while_meta(&dest)?;
     let claim_guard = guard.claim_destination(shared, &dest, is_scheduled)?;
     Ok(MaintenanceClaimContext {
         dest,
@@ -922,7 +923,7 @@ fn record_start_all_pending_and_skipped(
                 ),
                 SkipReason::PermanentError | SkipReason::Error => {
                     if let Ok(mut meta_run) =
-                        Run::new_meta(guard.clock.as_ref(), backup.destination_id.clone())
+                        Run::new_meta(guard.clock.as_ref(), backup.destination_id.clone(), None)
                     {
                         meta_run.summary_message =
                             Some(i18n("%1: %2").subs(&[&backup.name, &note]));

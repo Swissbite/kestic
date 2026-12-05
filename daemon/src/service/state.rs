@@ -10,6 +10,7 @@ use super::backup::previews::PreviewEntry;
 use super::destination::availability::DestinationClaimGuard;
 use super::destination::host_keys::SftpSetups;
 use super::error::{KesticServiceErr, map_provider_err};
+use super::meta::MetaTracker;
 use super::restic_status::restic_status_with;
 use super::restore::runner::{PendingRestore, RestoreClaim};
 use super::restore::snapshot_queries::SharedResult;
@@ -148,6 +149,8 @@ pub struct DaemonRunConfig {
     /// A configuration file every ssh call of the daemon reads instead of the user's
     /// (see [`KnownHostsPaths::ssh_config`]); `None` reads the user's.
     pub ssh_config: Option<PathBuf>,
+    /// The scheduler writes the metadata snapshot of every backup to its destination.
+    pub enable_meta_snapshots: bool,
 }
 
 impl Default for DaemonRunConfig {
@@ -182,6 +185,7 @@ impl Default for DaemonRunConfig {
             query_limits: QueryLimits::default(),
             stop_signal: None,
             ssh_config: None,
+            enable_meta_snapshots: true,
         }
     }
 }
@@ -232,6 +236,15 @@ pub(super) struct ActiveRunEntry {
 impl ActiveRunEntry {
     pub(super) fn is_restore(&self) -> bool {
         matches!(self.run.kind, RunKind::Restore { .. })
+    }
+
+    pub(super) fn is_meta(&self) -> bool {
+        super::meta::is_meta_kind(&self.run.kind)
+    }
+
+    /// A metadata run outside its `forget` lets a backup start beside it.
+    pub(super) fn admits_backup(&self) -> bool {
+        self.is_restore() || (self.is_meta() && !self.exclusive)
     }
 }
 
@@ -323,6 +336,7 @@ pub struct DaemonCore {
     /// The flag of the `SIGTERM` handler, if one is installed.
     pub(super) stop_signal: Option<Arc<AtomicBool>>,
     pub(super) quit_tx: Option<mpsc::Sender<()>>,
+    pub(super) meta: MetaTracker,
 }
 
 impl DaemonCore {
@@ -358,6 +372,7 @@ impl DaemonCore {
             eprintln!("kestic-daemon: failed to mark interrupted runs on startup: {err}");
         }
         let runs_cache = history.list_runs().unwrap_or_default();
+        let meta = MetaTracker::load(run_config.enable_meta_snapshots, &history);
 
         let (config, has_config_file, config_load_error) = match load_optional_config(&config_path)
         {
@@ -449,6 +464,7 @@ impl DaemonCore {
             shutdown_flag: Arc::new(AtomicBool::new(false)),
             stop_signal: run_config.stop_signal.clone(),
             quit_tx: None,
+            meta,
         };
         core.load_state_caches();
         core.ensure_baselines();
@@ -526,14 +542,15 @@ impl DaemonCore {
         &self.history
     }
 
-    /// Whether a backup or maintenance run holds or claims `dest_id`. Restores keep their own
-    /// accounting: they run beside backups ([`Self::has_active_restore`]).
+    /// Whether a backup or maintenance run holds or claims `dest_id`. Restores and metadata
+    /// runs keep their own accounting: they run beside backups ([`Self::has_active_restore`],
+    /// [`Self::has_active_meta`]).
     pub(super) fn is_destination_busy(&self, dest_id: &DestinationId) -> bool {
         self.claiming_destinations.contains(dest_id)
             || self
                 .active_runs
                 .values()
-                .any(|e| &e.run.destination_id == dest_id && !e.is_restore())
+                .any(|e| &e.run.destination_id == dest_id && !e.admits_backup())
     }
 
     /// Whether a restore runs on `dest_id`; maintenance waits for it.
@@ -559,7 +576,7 @@ impl DaemonCore {
         run_id: &RunId,
         dest_id: &DestinationId,
     ) -> bool {
-        if self.has_active_restore(dest_id) {
+        if self.has_active_restore(dest_id) || self.has_active_meta(dest_id) {
             return false;
         }
         if let Some(entry) = self.active_runs.get_mut(run_id) {

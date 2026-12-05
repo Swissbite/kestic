@@ -1,0 +1,365 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Metadata snapshots (glossary: `MetaSnapshot`): one small JSON document per backup, written
+//! with `restic backup --stdin` under the single tag `kestic-meta:<backup-id>`, so another
+//! computer can take the backup over from the destination. The document holds the backup's
+//! name, source, exclude rules, schedule, retention and the IDs of the daily and the recovery
+//! key; never a password or a credential.
+
+use crate::backup::{BackupRunError, check_command_succeeded};
+use crate::destination::{DEFAULT_CONNECT_TIMEOUT, DestinationError, preflight_check_destination};
+use crate::excludes::{ExcludeRules, Source};
+use crate::keys::list::{KeyEntry, KeyList};
+use crate::model::{Backup, BackupId, Destination, RetentionPolicy, Schedule};
+use crate::provider::ResolvedRestic;
+use crate::restic::{CancelHandle, ResticCommandSpec, ResticExecutionResult, ResticRuntime};
+use crate::snapshot::META_TAG_PREFIX;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::path::Path;
+use std::sync::Arc;
+use thiserror::Error;
+
+/// Version of the document layout; a reader refuses a newer one.
+pub const META_FORMAT: u32 = 1;
+/// File name of the document inside the snapshot.
+pub const META_FILE_NAME: &str = "kestic-meta.json";
+/// Number of metadata snapshots kept per backup.
+pub const META_KEEP_LAST: u32 = 10;
+
+/// The document of a metadata snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MetaDocument {
+    pub format: u32,
+    pub backup: MetaBackup,
+    pub keys: MetaKeys,
+}
+
+/// The backup part of a [`MetaDocument`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MetaBackup {
+    pub id: BackupId,
+    pub name: String,
+    pub source: Source,
+    pub excludes: ExcludeRules,
+    pub schedule: Schedule,
+    pub retention: RetentionPolicy,
+}
+
+/// Key IDs of the destination, in the full form of `restic key list --json`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MetaKeys {
+    /// The key that opened the repository for the write, unless that is the recovery key.
+    pub daily_key_id: Option<String>,
+    /// The key of the recovery kit, when the repository still has it.
+    pub recovery_key_id: Option<String>,
+}
+
+/// Why a document was refused.
+#[derive(Debug, Error)]
+pub enum MetaDocumentError {
+    #[error("the metadata document is no valid JSON document: {0}")]
+    Malformed(#[from] serde_json::Error),
+    #[error("the metadata document has format {0}, newer than this version of Kestic reads")]
+    NewerFormat(u32),
+    #[error("the metadata document describes backup {found}, not {expected}")]
+    OtherBackup { expected: String, found: String },
+}
+
+impl MetaBackup {
+    /// The backup part of `backup` as the document holds it.
+    pub fn of(backup: &Backup) -> Self {
+        Self {
+            id: backup.id.clone(),
+            name: backup.name.clone(),
+            source: backup.source.clone(),
+            excludes: backup.excludes.clone(),
+            schedule: backup.schedule.clone(),
+            retention: backup.retention.clone(),
+        }
+    }
+}
+
+impl MetaDocument {
+    /// The document of `backup` with the key IDs `keys`.
+    pub fn new(backup: &Backup, keys: MetaKeys) -> Self {
+        Self {
+            format: META_FORMAT,
+            backup: MetaBackup::of(backup),
+            keys,
+        }
+    }
+
+    /// The bytes written to restic's standard input.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut bytes =
+            serde_json::to_vec_pretty(self).expect("a metadata document always serialises");
+        bytes.push(b'\n');
+        bytes
+    }
+}
+
+impl MetaKeys {
+    /// The key IDs for a write that opened the repository with the current key of `keys`.
+    /// `recovery_kit_key_id` is the recovery key Kestic recorded for the destination: when it
+    /// opened the repository (an instance connected with the recovery passphrase) there is no
+    /// daily key to name, and a recorded key that is no longer in the list is not named.
+    pub fn from_key_list(keys: &KeyList, recovery_kit_key_id: Option<&str>) -> Self {
+        let recovery_key_id = recovery_kit_key_id
+            .and_then(|id| keys.get(id))
+            .map(|entry| entry.id.clone());
+        let current = keys.current();
+        let daily_key_id =
+            (recovery_key_id.as_deref() != Some(current.id.as_str())).then(|| current.id.clone());
+        Self {
+            daily_key_id,
+            recovery_key_id,
+        }
+    }
+}
+
+/// SHA-256 (hex) over everything of the document that Kestic knows without restic: the backup
+/// part and the recorded recovery key. A metadata snapshot is due when the value stored for
+/// the backup's destination differs.
+pub fn meta_fingerprint(backup: &Backup, recovery_kit_key_id: Option<&str>) -> String {
+    let part = serde_json::to_vec(&(MetaBackup::of(backup), recovery_kit_key_id))
+        .expect("a metadata document always serialises");
+    let digest = Sha256::digest(&part);
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Reads a document dumped from a metadata snapshot of `expected`; a newer format and a
+/// document of another backup are refused.
+pub fn parse_meta_document(
+    bytes: &[u8],
+    expected: &BackupId,
+) -> Result<MetaDocument, MetaDocumentError> {
+    #[derive(Deserialize)]
+    struct Head {
+        format: u32,
+    }
+    let head: Head = serde_json::from_slice(bytes)?;
+    if head.format > META_FORMAT {
+        return Err(MetaDocumentError::NewerFormat(head.format));
+    }
+    let doc: MetaDocument = serde_json::from_slice(bytes)?;
+    if &doc.backup.id != expected {
+        return Err(MetaDocumentError::OtherBackup {
+            expected: expected.to_string(),
+            found: doc.backup.id.to_string(),
+        });
+    }
+    Ok(doc)
+}
+
+/// The old daily key an instance that opened the repository with the recovery passphrase can
+/// offer to remove: a daily key named by one of `documents` that `keys` still lists and that
+/// did not open the repository.
+pub fn old_daily_key<'a>(documents: &[MetaDocument], keys: &'a KeyList) -> Option<&'a KeyEntry> {
+    documents
+        .iter()
+        .filter_map(|doc| doc.keys.daily_key_id.as_deref())
+        .filter_map(|id| keys.get(id))
+        .find(|entry| !entry.current)
+}
+
+/// `restic key list --json`, read before a document is written.
+pub fn meta_key_list_spec(
+    destination: &Destination,
+    resolved: &ResolvedRestic,
+    kestic_binary: &Path,
+) -> ResticCommandSpec {
+    let mut spec = ResticCommandSpec::for_destination(
+        &resolved.binary,
+        kestic_binary,
+        destination,
+        vec!["key".to_string(), "list".to_string()],
+    );
+    spec.low_priority = false;
+    spec
+}
+
+/// `restic backup --stdin --stdin-filename kestic-meta.json --tag kestic-meta:<id> --group-by
+/// tags` with `document` on its standard input.
+pub fn meta_backup_spec(
+    backup_id: &BackupId,
+    destination: &Destination,
+    resolved: &ResolvedRestic,
+    kestic_binary: &Path,
+    document: &[u8],
+) -> ResticCommandSpec {
+    let args = vec![
+        "backup".to_string(),
+        "--stdin".to_string(),
+        "--stdin-filename".to_string(),
+        META_FILE_NAME.to_string(),
+        "--tag".to_string(),
+        format!("{META_TAG_PREFIX}{backup_id}"),
+        "--group-by".to_string(),
+        "tags".to_string(),
+    ];
+    let mut spec =
+        ResticCommandSpec::for_destination(&resolved.binary, kestic_binary, destination, args);
+    spec.stdin = Some(Arc::from(document));
+    spec
+}
+
+/// `restic forget --tag kestic-meta:<id> --group-by tags --keep-last 10`: one group per backup,
+/// whichever host wrote the snapshots.
+pub fn meta_forget_spec(
+    backup_id: &BackupId,
+    destination: &Destination,
+    resolved: &ResolvedRestic,
+    kestic_binary: &Path,
+) -> ResticCommandSpec {
+    let args = vec![
+        "forget".to_string(),
+        "--tag".to_string(),
+        format!("{META_TAG_PREFIX}{backup_id}"),
+        "--group-by".to_string(),
+        "tags".to_string(),
+        "--keep-last".to_string(),
+        META_KEEP_LAST.to_string(),
+    ];
+    ResticCommandSpec::for_destination(&resolved.binary, kestic_binary, destination, args)
+}
+
+/// `backup --stdin` ends with exit code 3 when it read nothing and stores an empty snapshot; only
+/// exit code 0 means the document is in the snapshot.
+fn check_document_stored(res: &ResticExecutionResult) -> Result<(), BackupRunError> {
+    if res.exit_code == 0 {
+        return Ok(());
+    }
+    Err(BackupRunError::Destination(
+        DestinationError::CommandFailed {
+            exit_code: res.exit_code,
+            message: res.presentation.detail_or_summary(),
+            kind: res.presentation.kind.clone(),
+        },
+    ))
+}
+
+/// One metadata write: `key list`, `backup --stdin`, then `forget` when it may run.
+#[derive(Debug, Default)]
+pub struct MetaWriteRun {
+    /// The restic calls in the order they ran.
+    pub results: Vec<ResticExecutionResult>,
+    /// The document as written; `None` when `backup` did not succeed.
+    pub written: Option<MetaDocument>,
+    /// `forget` ran and failed after the document was written.
+    pub forget_failed: bool,
+    /// `forget` did not run because another run held the destination.
+    pub forget_skipped: bool,
+    pub cancelled: bool,
+    /// Why the write stopped before `backup` succeeded.
+    pub error: Option<BackupRunError>,
+}
+
+/// What a metadata write needs besides the backup and its destination.
+pub struct MetaWriteAccess<'a> {
+    pub runtime: &'a ResticRuntime<'a>,
+    pub cancel: Option<&'a CancelHandle>,
+    pub extra_env: &'a [(&'a str, &'a str)],
+    /// The recovery key Kestic recorded for the destination.
+    pub recovery_kit_key_id: Option<&'a str>,
+    /// Asked right before `forget`: whether the run may take the exclusive lock now.
+    pub may_forget: &'a dyn Fn() -> bool,
+}
+
+/// Writes the metadata snapshot of `backup` to `destination`. Every error is kept in the
+/// returned run, so the calls that ran stay on record.
+pub fn execute_meta_write(
+    backup: &Backup,
+    destination: &Destination,
+    access: &MetaWriteAccess<'_>,
+) -> MetaWriteRun {
+    let mut run = MetaWriteRun::default();
+    if let Err(err) = write_document(backup, destination, access, &mut run) {
+        if matches!(err, BackupRunError::Cancelled) {
+            run.cancelled = true;
+        } else {
+            run.error = Some(err);
+        }
+    }
+    run
+}
+
+fn write_document(
+    backup: &Backup,
+    destination: &Destination,
+    access: &MetaWriteAccess<'_>,
+    run: &mut MetaWriteRun,
+) -> Result<(), BackupRunError> {
+    let runtime = access.runtime;
+    let call = |spec: ResticCommandSpec, run: &mut MetaWriteRun| {
+        if access.cancel.is_some_and(CancelHandle::is_cancelled) {
+            return Err(BackupRunError::Cancelled);
+        }
+        let spec = spec
+            .with_ssh_config(runtime.ssh_config)
+            .with_cache_dir(runtime.cache_dir);
+        let res = runtime.run(&spec, destination, access.cancel, access.extra_env, |_| {})?;
+        let cancelled = res.cancelled;
+        run.results.push(res);
+        if cancelled {
+            return Err(BackupRunError::Cancelled);
+        }
+        let last = run.results.last().expect("pushed above");
+        check_command_succeeded(last)?;
+        Ok(())
+    };
+
+    preflight_check_destination(destination, DEFAULT_CONNECT_TIMEOUT)?;
+    call(
+        meta_key_list_spec(destination, runtime.resolved, runtime.kestic_binary),
+        run,
+    )?;
+    let listing = run
+        .results
+        .last()
+        .and_then(|res| res.stdout_json_array.as_ref())
+        .map(|line| line.0.clone())
+        .unwrap_or_default();
+    let keys = KeyList::parse(&listing).map_err(|err| {
+        BackupRunError::InvalidModel(crate::model::ModelError::InvalidBackup(err.to_string()))
+    })?;
+    let document = MetaDocument::new(
+        backup,
+        MetaKeys::from_key_list(&keys, access.recovery_kit_key_id),
+    );
+    call(
+        meta_backup_spec(
+            &backup.id,
+            destination,
+            runtime.resolved,
+            runtime.kestic_binary,
+            &document.to_bytes(),
+        ),
+        run,
+    )?;
+    check_document_stored(run.results.last().expect("backup ran"))?;
+    run.written = Some(document);
+
+    if !(access.may_forget)() {
+        run.forget_skipped = true;
+        return Ok(());
+    }
+    match call(
+        meta_forget_spec(
+            &backup.id,
+            destination,
+            runtime.resolved,
+            runtime.kestic_binary,
+        ),
+        run,
+    ) {
+        Ok(()) => {}
+        Err(BackupRunError::Cancelled) => run.cancelled = true,
+        Err(_) => run.forget_failed = true,
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
