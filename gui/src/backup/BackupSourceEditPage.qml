@@ -19,6 +19,7 @@ EditorPage {
     property string sourcePath: ""
     property string detectedKindLabel: Texts.label("folder")
     property var nestedWarnings: []
+    property var otherRepoWarnings: []
     property bool hydrating: false
 
     dirty: initialData !== null && sourcePath.trim() !== initialData.sourcePath
@@ -29,6 +30,7 @@ EditorPage {
         if (trimmed === "") {
             detectedKindLabel = Texts.label("folder");
             nestedWarnings = [];
+            otherRepoWarnings = [];
             detectAnswer.pending = 0;
             nestedAnswer.pending = 0;
             return;
@@ -36,6 +38,12 @@ EditorPage {
         detectAnswer.track(appBackend.detectSource(trimmed));
         if (initialData) {
             nestedAnswer.track(appBackend.checkNestedSources(backupId, trimmed, initialData.destinationId));
+            otherRepoWarnings = rootWindow.parseJsonOr(
+                appBackend.sourceRepositoriesInPath(backupId, trimmed, initialData.destinationId, ""),
+                []
+            );
+        } else {
+            otherRepoWarnings = [];
         }
     }
 
@@ -206,6 +214,37 @@ EditorPage {
                 ? Texts.labelArgs("source_overlap", [page.nestedWarnings[0].other_backup_name,
                        page.nestedWarnings[0].other_source_path])
                 : ""
+        }
+
+        Kirigami.InlineMessage {
+            id: sourceOtherRepoWarningBanner
+            objectName: "sourceOtherRepoWarningBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            visible: page.otherRepoWarnings.length > 0
+            text: page.otherRepoWarnings.length > 0
+                ? Texts.labelArgs("source_contains_repo", [page.otherRepoWarnings[0].destination_name])
+                : ""
+            actions: [
+                Kirigami.Action {
+                    objectName: "sourceExcludeOtherRepoAction"
+                    text: Texts.label("exclude")
+                    enabled: appBackend.blocking_kind !== "daemon_unreachable"
+                    onTriggered: {
+                        if (page.otherRepoWarnings.length === 0) return;
+                        var rule = page.otherRepoWarnings[0].normalized_rule;
+                        rootWindow.afterDaemonCall(
+                            appBackend.addExcludeFolderToBackup(backupId, rule, page.revision),
+                            function(ok) {
+                                if (ok) {
+                                    page.revision = appBackend.backupRevision(backupId);
+                                    page.refreshSourceMetadata();
+                                }
+                            }
+                        );
+                    }
+                }
+            ]
         }
 
         Kirigami.FormLayout {
