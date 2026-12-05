@@ -29,7 +29,8 @@ QtObject {
     property string host: ""
     property string port: "22"
     property string sftpPath: ""
-    // `HostKeyDto` of the last connection test that met an unknown server, else null.
+    // `HostKeyDto` of the last connection test that met an unknown server or a changed key in
+    // Kestic's known_hosts (then with `old_fingerprint_sha256`), else null.
     property var hostKey: null
     // Generic form (B2, Azure, Google Cloud, Swift, rclone): the repository URL is `location`;
     // the variables as rows `{name, secret, value, secretTouched}`. A row is changed in place, so
@@ -340,6 +341,23 @@ QtObject {
         }
     }
 
+    // Replaces the changed host key in Kestic's known_hosts with the one the last connection
+    // test showed, then tests again like trustHostKey().
+    function replaceHostKey() {
+        var id = hostKey ? hostKey.host_key_id : "";
+        hostKey = null;
+        pendingTrust = appBackend.replaceHostKey(id);
+        if (pendingTrust === 0) {
+            runConnectionTest();
+        }
+    }
+
+    // The offered host key belongs to the input the form holds now: after an edit of host or
+    // port the offer no longer applies.
+    readonly property bool hostKeyCurrent: hostKey !== null && testInput() === testedInput
+    // The offered key replaces a changed key instead of trusting a new server.
+    readonly property bool hostKeyReplaces: hostKeyCurrent && hostKey.old_fingerprint_sha256 !== undefined
+
     function showError(text) {
         testFeedbackOk = false;
         testFeedback = text;
@@ -391,7 +409,10 @@ QtObject {
         testFeedback = appBackend.connection_test_message;
         if (appBackend.connection_test_host_key !== "") {
             hostKey = JSON.parse(appBackend.connection_test_host_key);
-            hostKeyOffered();
+            // A changed key is an error first: its dialog opens only on request.
+            if (hostKey.old_fingerprint_sha256 === undefined) {
+                hostKeyOffered();
+            }
         }
     }
 }

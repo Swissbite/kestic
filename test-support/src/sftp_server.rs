@@ -199,6 +199,18 @@ impl SftpServerGuard {
         format!("{} {}", self.known_hosts_name(), public_key(&other))
     }
 
+    /// Restarts the server with a new host key of the same type, as after a reinstallation.
+    pub fn change_host_key(&mut self) {
+        self.child = None;
+        let host_key = self.dir.join("host_key");
+        for file in [host_key.clone(), host_key.with_extension("pub")] {
+            fs::remove_file(&file).expect("remove the old host key");
+        }
+        generate_key(&host_key);
+        self.host_key = public_key(&host_key);
+        self.spawn();
+    }
+
     /// Stops the server immediately.
     pub fn stop(&mut self) {
         self.child = None;

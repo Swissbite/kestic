@@ -251,6 +251,22 @@ impl qobject::KesticApp {
         )
     }
 
+    /// Replaces the changed SFTP host key in Kestic's known_hosts with the one the last
+    /// connection test showed (`ReplaceHostKey`).
+    pub fn replace_host_key(self: Pin<&mut Self>, host_key_id: &QString) -> i32 {
+        let key = host_key_id.to_string();
+        self.request_daemon(
+            Lane::settings(),
+            move |client| client.replace_host_key(&key),
+            |app, result| {
+                (
+                    app.finish_daemon_action(result, Finish::Plain).is_some(),
+                    String::new(),
+                )
+            },
+        )
+    }
+
     pub fn add_destination(
         mut self: Pin<&mut Self>,
         fields_json: &QString,

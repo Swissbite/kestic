@@ -9,6 +9,7 @@ use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
 
 #[test]
 fn retry_duration_is_not_read_as_http_status() {
@@ -873,7 +874,9 @@ fn host_key_error_texts_start_with_their_markers() {
             .starts_with(crate::restic::HOST_KEY_UNKNOWN_MARKER),
         "{unknown}"
     );
-    let changed = DestinationError::HostKeyChanged(PathBuf::from("/home/u/.ssh/known_hosts"));
+    let changed = DestinationError::HostKeyChanged(ChangedHostKey::in_file(Path::new(
+        "/home/u/.ssh/known_hosts",
+    )));
     assert!(
         changed
             .to_string()
@@ -966,7 +969,9 @@ fn host_key_errors_that_stop_at_the_key() {
         program: "ssh-keyscan".to_string(),
         secs: 10,
     });
-    let changed = DestinationError::HostKeyChanged(PathBuf::from("/home/u/.ssh/known_hosts"));
+    let changed = DestinationError::HostKeyChanged(ChangedHostKey::in_file(Path::new(
+        "/home/u/.ssh/known_hosts",
+    )));
     assert!(jump.stops_at_host_key(), "jump host");
     assert!(tool.stops_at_host_key(), "failing tool");
     assert!(changed.stops_at_host_key(), "changed key");

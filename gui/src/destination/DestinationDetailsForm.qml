@@ -161,7 +161,7 @@ ColumnLayout {
 
                 Controls.Label {
                     objectName: form.namePrefix + "HostKeyServer"
-                    Kirigami.FormData.label: i18n("Server:")
+                    Kirigami.FormData.label: Texts.label("server_label")
                     text: form.draft.hostKey ? form.draft.hostKey.host + (form.draft.hostKey.port === 22 ? "" : ":" + form.draft.hostKey.port) : ""
                 }
 
@@ -204,6 +204,12 @@ ColumnLayout {
                 Layout.fillWidth: true
             }
         }
+    }
+
+    HostKeyReplaceDialog {
+        id: hostKeyReplaceDialog
+        draft: form.draft
+        namePrefix: form.namePrefix
     }
 
     Connections {
@@ -939,7 +945,7 @@ ColumnLayout {
         Layout.fillWidth: true
         // An unknown server is a question, not an error; a changed host key stays an error.
         type: form.draft.testFeedbackOk ? Kirigami.MessageType.Positive
-            : form.draft.hostKey !== null ? Kirigami.MessageType.Information
+            : form.draft.hostKeyCurrent && !form.draft.hostKeyReplaces ? Kirigami.MessageType.Information
             : Kirigami.MessageType.Error
         visible: form.draft.testFeedback !== ""
         text: form.draft.testFeedback
@@ -950,8 +956,15 @@ ColumnLayout {
                 objectName: form.namePrefix + "ShowHostKeyAction"
                 icon.name: "security-high-symbolic"
                 text: i18n("Trust Server…")
-                visible: !form.draft.testFeedbackOk && form.draft.hostKey !== null
+                visible: !form.draft.testFeedbackOk && form.draft.hostKeyCurrent && !form.draft.hostKeyReplaces
                 onTriggered: hostKeyDialog.open()
+            },
+            Kirigami.Action {
+                objectName: form.namePrefix + "ConfirmHostKeyAgainAction"
+                icon.name: "security-medium-symbolic"
+                text: i18n("Confirm Key Again…")
+                visible: !form.draft.testFeedbackOk && form.draft.hostKeyReplaces
+                onTriggered: hostKeyReplaceDialog.open()
             },
             Kirigami.Action {
                 objectName: form.namePrefix + "SwitchToInitAction"

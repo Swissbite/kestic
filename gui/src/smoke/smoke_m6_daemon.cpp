@@ -1307,6 +1307,9 @@ void run_m6_smoke_scenario(
         { "m6-sftp-parent", [](QQuickWindow* w, QObject*, const auto& warn, const QString& out, const QString& l, qint64) {
             run_sftp_parent_scene(w, warn, out, l);
         } },
+        { "m6-host-key-replace", [](QQuickWindow* w, QObject*, const auto& warn, const QString& out, const QString& l, qint64) {
+            run_host_key_replace_scene(w, warn, out, l);
+        } },
         { "m6-keys-close", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString&, qint64) {
             run_close_keys_scene(w, b, warn, out);
         } },

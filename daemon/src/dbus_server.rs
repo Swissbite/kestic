@@ -15,13 +15,14 @@ use crate::service::{
     list_adoptable_backups_unlocked, list_backup_snapshots_unlocked,
     list_destination_snapshots_unlocked, preview_destination_maintenance_unlocked,
     refresh_availability_unlocked, refresh_probe_unlocked, remove_app_managed_restic,
-    remove_destination_unlocked, remove_key_unlocked, repository_summary_unlocked,
-    run_destination_maintenance_async, set_restic_provider_unlocked, start_all_backups_async,
-    start_backup_async, start_backup_dry_run_async, start_backup_override_async,
-    start_restic_install_async, start_restore_async, start_retention_preview_async,
-    start_snapshot_query_async, test_destination_connection_unlocked,
-    trigger_background_availability_probe, trust_host_key_unlocked, unlock_destination_async,
-    update_destination_password_unlocked, update_destination_unlocked, window_closed,
+    remove_destination_unlocked, remove_key_unlocked, replace_host_key_unlocked,
+    repository_summary_unlocked, run_destination_maintenance_async, set_restic_provider_unlocked,
+    start_all_backups_async, start_backup_async, start_backup_dry_run_async,
+    start_backup_override_async, start_restic_install_async, start_restore_async,
+    start_retention_preview_async, start_snapshot_query_async,
+    test_destination_connection_unlocked, trigger_background_availability_probe,
+    trust_host_key_unlocked, unlock_destination_async, update_destination_password_unlocked,
+    update_destination_unlocked, window_closed,
 };
 use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
 
@@ -347,6 +348,14 @@ impl KesticDbusV1Service {
     async fn trust_host_key(&self, host_key_id: &str) -> Result<(), KesticDbusError> {
         let id = host_key_id.to_string();
         self.blocking(move |core| trust_host_key_unlocked(core, &id))
+            .await??;
+        Ok(())
+    }
+
+    #[zbus(name = "ReplaceHostKey")]
+    async fn replace_host_key(&self, host_key_id: &str) -> Result<(), KesticDbusError> {
+        let id = host_key_id.to_string();
+        self.blocking(move |core| replace_host_key_unlocked(core, &id))
             .await??;
         Ok(())
     }

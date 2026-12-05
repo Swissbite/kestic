@@ -208,7 +208,7 @@ pub(super) fn map_destination_err(err: DestinationError) -> KesticServiceErr {
             KesticServiceErr::HostKeyUnknown(err.to_string())
         }
         DestinationError::HostKeyChanged(file) => {
-            KesticServiceErr::HostKeyChanged(file.to_string_lossy().into_owned())
+            KesticServiceErr::HostKeyChanged(file.file.to_string_lossy().into_owned())
         }
         DestinationError::NotWritable(m) => KesticServiceErr::NotWritable(m),
         DestinationError::Secret(e) => map_secret_err(e),
