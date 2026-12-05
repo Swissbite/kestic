@@ -74,10 +74,40 @@ pub enum HostKeyCheck {
     Known,
     /// No file knows the server; the key to ask the user about.
     Unknown(ScannedHostKey),
-    /// A file has another key of the same type for this server: that file.
-    Changed(PathBuf),
+    /// A file has another key of the same type for this server.
+    Changed(Box<ChangedHostKey>),
     /// The server showed no key (not reachable, no ssh server); `String` is the reason.
     NoKey(String),
+}
+
+/// A server whose key differs from the one a `known_hosts` file has for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangedHostKey {
+    /// The file with the old entry.
+    pub file: PathBuf,
+    /// What the user may confirm instead: only when the old entry is in Kestic's own file, no
+    /// other file knows the server and no key of it is revoked.
+    pub replacement: Option<HostKeyReplacement>,
+}
+
+impl ChangedHostKey {
+    /// A changed key that Kestic offers no replacement for.
+    pub fn in_file(file: &Path) -> Box<Self> {
+        Box::new(Self {
+            file: file.to_path_buf(),
+            replacement: None,
+        })
+    }
+}
+
+/// The key a server shows now, and the one Kestic's `known_hosts` file has for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostKeyReplacement {
+    pub new: ScannedHostKey,
+    pub old_key_type: String,
+    /// The old key in base64, as in `known_hosts`.
+    pub old_key: String,
+    pub old_fingerprint_sha256: String,
 }
 
 /// Why the host key could not be checked or written.
@@ -236,9 +266,17 @@ fn is_plain_name(name: &str) -> bool {
 /// The entries for `name` in `file` (`ssh-keygen -F`, which also finds hashed names). A missing
 /// file has none.
 fn lookup(name: &str, file: &Path) -> Result<Vec<KnownEntry>, HostKeyError> {
+    Ok(find(name, file)?
+        .map(|out| parse_entries(&out))
+        .unwrap_or_default())
+}
+
+/// What `ssh-keygen -F` prints for `name` in `file`; `None` when the file is missing or
+/// unreadable or has no line for it.
+fn find(name: &str, file: &Path) -> Result<Option<String>, HostKeyError> {
     // ssh skips a file it cannot read; so does Kestic.
     if !file.is_file() || fs::File::open(file).is_err() {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let out = run_tool(
         "ssh-keygen",
@@ -251,8 +289,8 @@ fn lookup(name: &str, file: &Path) -> Result<Vec<KnownEntry>, HostKeyError> {
         None,
     )?;
     match out.status.code() {
-        Some(0) => Ok(parse_entries(&String::from_utf8_lossy(&out.stdout))),
-        Some(1) => Ok(Vec::new()),
+        Some(0) => Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned())),
+        Some(1) => Ok(None),
         _ => Err(HostKeyError::Tool {
             program: "ssh-keygen -F".to_string(),
             detail: String::from_utf8_lossy(&out.stderr).trim().to_string(),
@@ -529,7 +567,7 @@ pub(super) fn check_host_key(
             .iter()
             .any(|(t, _)| entries.iter().any(|(_, e)| !e.revoked && e.key_type == *t))
     {
-        return Ok(HostKeyCheck::Changed(file.to_path_buf()));
+        return changed(file, &entries, &scanned, &target, paths);
     }
     let Some((first_type, first_key)) = scanned.first().cloned() else {
         return Ok(HostKeyCheck::NoKey(format!(
@@ -541,7 +579,7 @@ pub(super) fn check_host_key(
         let shown = scanned.iter().find(|(t, _)| *t == entry.key_type);
         match shown {
             Some((_, key)) if entry.revoked == (*key == entry.key) => {
-                return Ok(HostKeyCheck::Changed(file.to_path_buf()));
+                return changed(file, &entries, &scanned, &target, paths);
             }
             Some(_) if !entry.revoked => known = true,
             _ => {}
@@ -558,6 +596,163 @@ pub(super) fn check_host_key(
         key_type: first_type,
         key: first_key,
     }))
+}
+
+/// The changed key in `file`, with the replacement the user may confirm when the old entries
+/// are only in Kestic's own file and none of them is revoked.
+fn changed(
+    file: &Path,
+    entries: &[(&Path, KnownEntry)],
+    scanned: &[(String, String)],
+    target: &SshTarget,
+    paths: &KnownHostsPaths,
+) -> Result<HostKeyCheck, HostKeyError> {
+    let only_kestic = entries
+        .iter()
+        .all(|(f, e)| *f == paths.kestic.as_path() && !e.revoked);
+    let replacement = if only_kestic && file == paths.kestic.as_path() {
+        replacement(entries, scanned, target)?
+    } else {
+        None
+    };
+    Ok(HostKeyCheck::Changed(Box::new(ChangedHostKey {
+        file: file.to_path_buf(),
+        replacement,
+    })))
+}
+
+/// The key the server shows of the type Kestic's entry has (else the one it prefers), and that
+/// entry (else Kestic's first one).
+fn replacement(
+    entries: &[(&Path, KnownEntry)],
+    scanned: &[(String, String)],
+    target: &SshTarget,
+) -> Result<Option<HostKeyReplacement>, HostKeyError> {
+    // The entry whose type the server shows with another key; when the server shows none of
+    // the stored types, its preferred key replaces the first entry.
+    let conflict = entries.iter().find_map(|(_, e)| {
+        scanned
+            .iter()
+            .find(|(t, k)| *t == e.key_type && *k != e.key)
+            .map(|shown| (e, shown))
+    });
+    let Some((old, (new_type, new_key))) =
+        conflict.or_else(|| Some((&entries.first()?.1, scanned.first()?)))
+    else {
+        return Ok(None);
+    };
+    Ok(Some(HostKeyReplacement {
+        new: ScannedHostKey {
+            fingerprint_sha256: fingerprint(new_type, new_key)?,
+            name: target.known_hosts_name(),
+            host: target.hostname.clone(),
+            port: target.port,
+            key_type: new_type.clone(),
+            key: new_key.clone(),
+        },
+        old_fingerprint_sha256: fingerprint(&old.key_type, &old.key)?,
+        old_key_type: old.key_type.clone(),
+        old_key: old.key.clone(),
+    }))
+}
+
+/// Replaces the lines of the server in Kestic's `known_hosts` file with the key the user
+/// confirmed; the other files stay as they are. Looks the name up in all three files again
+/// first: an entry for the server in another file, a revoked entry, or an entry in Kestic's file
+/// that is neither the old nor the new key is a changed key, and nothing is written.
+/// Returns `Known` once written, `Changed` for such a conflict, and `Unknown` when Kestic's file
+/// no longer has the old key (the destination was removed meanwhile): the user then trusts the
+/// server as a new one.
+pub fn replace(
+    paths: &KnownHostsPaths,
+    replacement: &HostKeyReplacement,
+) -> Result<HostKeyCheck, HostKeyError> {
+    let new = &replacement.new;
+    if !is_plain_name(&new.name) {
+        return Err(HostKeyError::UnusableName(new.name.clone()));
+    }
+    let _guard = WRITE_LOCK.lock_unpoisoned();
+    for file in [&paths.user, &paths.system] {
+        if !lookup(&new.name, file)?.is_empty() {
+            return Ok(HostKeyCheck::Changed(ChangedHostKey::in_file(file)));
+        }
+    }
+    let found = lookup_lines(&new.name, &paths.kestic)?;
+    let is_old =
+        |e: &KnownEntry| e.key_type == replacement.old_key_type && e.key == replacement.old_key;
+    let is_new = |e: &KnownEntry| e.key_type == new.key_type && e.key == new.key;
+    if found
+        .iter()
+        .filter_map(|(_, e)| e.as_ref())
+        .any(|e| e.revoked || !(is_old(e) || is_new(e)))
+    {
+        return Ok(HostKeyCheck::Changed(ChangedHostKey::in_file(
+            &paths.kestic,
+        )));
+    }
+    if !found.iter().filter_map(|(_, e)| e.as_ref()).any(is_old) {
+        return Ok(HostKeyCheck::Unknown(new.clone()));
+    }
+    // Lines ssh cannot read as a key of the server (certificate authorities, broken keys) stay.
+    let remove: Vec<usize> = found
+        .iter()
+        .filter_map(|(n, e)| e.as_ref().map(|_| *n))
+        .collect();
+    let content = read_existing(&paths.kestic)?;
+    let mut next = Vec::new();
+    for (index, line) in content.split_inclusive(|&b| b == b'\n').enumerate() {
+        if remove.contains(&(index + 1)) {
+            next.extend_from_slice(&without_name(line, &new.name));
+        } else {
+            next.extend_from_slice(line);
+        }
+    }
+    if !next.is_empty() && !next.ends_with(b"\n") {
+        next.push(b'\n');
+    }
+    next.extend_from_slice(format!("{} {} {}\n", new.name, new.key_type, new.key).as_bytes());
+    write_atomically(&paths.kestic, &next)?;
+    Ok(HostKeyCheck::Known)
+}
+
+/// The line of `ssh-keygen -F` that names `name`: empty when it names no other host (a single or
+/// hashed name), else the line without `name`.
+fn without_name(line: &[u8], name: &str) -> Vec<u8> {
+    let text = String::from_utf8_lossy(line);
+    let Some((names, rest)) = text.split_once(char::is_whitespace) else {
+        return Vec::new();
+    };
+    if names.starts_with('|') || names.starts_with('@') {
+        return Vec::new();
+    }
+    let others: Vec<&str> = names
+        .split(',')
+        .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(name))
+        .collect();
+    if others.is_empty() || others.len() == names.split(',').count() {
+        return Vec::new();
+    }
+    format!("{} {rest}", others.join(",")).into_bytes()
+}
+
+/// The lines of `file` that `ssh-keygen -F` finds for `name`, by line number, each with its
+/// entry (`None` for a line whose key ssh cannot read).
+fn lookup_lines(name: &str, file: &Path) -> Result<Vec<(usize, Option<KnownEntry>)>, HostKeyError> {
+    let Some(out) = find(name, file)? else {
+        return Ok(Vec::new());
+    };
+    let mut lines = Vec::new();
+    let mut number = None;
+    for line in out.lines() {
+        if let Some(found) = line.trim().strip_prefix("# Host ") {
+            number = found
+                .rsplit_once("found: line ")
+                .and_then(|(_, n)| n.split_whitespace().next()?.parse::<usize>().ok());
+        } else if let Some(n) = number.take() {
+            lines.push((n, parse_entries(line).into_iter().next()));
+        }
+    }
+    Ok(lines)
 }
 
 /// Adds `key` to Kestic's `known_hosts` file, as one unhashed line. Looks the name up in all
@@ -579,7 +774,7 @@ pub fn trust(paths: &KnownHostsPaths, key: &ScannedHostKey) -> Result<HostKeyChe
                 continue;
             }
             if entry.revoked || entry.key != key.key {
-                return Ok(HostKeyCheck::Changed(file.to_path_buf()));
+                return Ok(HostKeyCheck::Changed(ChangedHostKey::in_file(file)));
             }
             known = true;
         }
@@ -943,7 +1138,7 @@ mod tests {
 
         assert_eq!(
             trust(&paths, &scanned("h.example", KEY_A)).expect("trust revoked"),
-            HostKeyCheck::Changed(paths.user.clone())
+            HostKeyCheck::Changed(ChangedHostKey::in_file(&paths.user))
         );
         assert!(!paths.kestic.exists(), "the revoked key is not written");
         assert_eq!(
@@ -1051,6 +1246,265 @@ mod tests {
                     .collect::<Vec<String>>()
             },
             Vec::is_empty,
+        );
+    }
+
+    /// A fresh public key of `key_type` (`ed25519`, `ecdsa`), in base64.
+    fn fresh_key(dir: &Path, key_type: &str) -> String {
+        let file = dir.join(format!(
+            "fresh-{key_type}-{}",
+            crate::model::RunId::generate().expect("id")
+        ));
+        let out = Command::new("ssh-keygen")
+            .args(["-q", "-t", key_type, "-N", "", "-f"])
+            .arg(&file)
+            .output()
+            .expect("ssh-keygen");
+        assert!(out.status.success(), "{out:?}");
+        let public = fs::read_to_string(file.with_extension("pub")).expect("public key");
+        public.split_whitespace().nth(1).expect("key").to_string()
+    }
+
+    fn replacement_of(name: &str, old: &str, new: &str) -> HostKeyReplacement {
+        HostKeyReplacement {
+            new: scanned(name, new),
+            old_key_type: "ssh-ed25519".to_string(),
+            old_key: old.to_string(),
+            old_fingerprint_sha256: String::new(),
+        }
+    }
+
+    fn target(name: &str) -> SshTarget {
+        SshTarget {
+            hostname: name.to_string(),
+            port: 22,
+            host_key_alias: None,
+        }
+    }
+
+    /// AC-M6-62-3: replacing the key of one server changes only its lines in Kestic's file: a
+    /// line of several servers keeps the others, a hashed and a differently written line of
+    /// the server go, everything else keeps its bytes and order, and the file stays `0600`.
+    #[test]
+    fn ac_m6_62_3_replace_touches_only_that_host() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let paths = temp_paths(dir.path());
+        let hashed_file = dir.path().join("hashed");
+        fs::write(&hashed_file, format!("h.example ssh-ed25519 {KEY_A}\n")).expect("write");
+        let out = Command::new("ssh-keygen")
+            .arg("-H")
+            .arg("-f")
+            .arg(&hashed_file)
+            .output()
+            .expect("ssh-keygen -H");
+        assert!(out.status.success(), "{out:?}");
+        let hashed = fs::read_to_string(&hashed_file).expect("hashed line");
+        assert!(hashed.starts_with("|1|"), "{hashed}");
+        let before: Vec<u8> = [
+            b"# my servers\n".to_vec(),
+            format!("other.example ssh-ed25519 {KEY_B}\n").into_bytes(),
+            format!("h.example,two.example ssh-ed25519 {KEY_A}\n").into_bytes(),
+            format!("[h.example]:2222 ssh-ed25519 {KEY_A}\n").into_bytes(),
+            b"# caf\xe9\n".to_vec(),
+            hashed.into_bytes(),
+            format!("H.Example ssh-ed25519 {KEY_A}\n").into_bytes(),
+            format!("@cert-authority h.example ssh-ed25519 {KEY_A}\n").into_bytes(),
+            format!("h.example ssh-ed25519 {KEY_A}\n").into_bytes(),
+            format!("last.example ecdsa-sha2-nistp256 {KEY_ECDSA}\n").into_bytes(),
+        ]
+        .concat();
+        fs::write(&paths.kestic, &before).expect("write");
+        fs::set_permissions(&paths.kestic, fs::Permissions::from_mode(0o600)).expect("chmod");
+
+        let replaced =
+            replace(&paths, &replacement_of("h.example", KEY_A, KEY_B)).expect("replace");
+        assert_eq!(replaced, HostKeyCheck::Known);
+
+        let after = fs::read(&paths.kestic).expect("read");
+        // (a) no old line of the server is left; ssh finds only the confirmed key.
+        let entries = lookup("h.example", &paths.kestic).expect("lookup");
+        assert_eq!(
+            entries,
+            vec![KnownEntry {
+                revoked: false,
+                key_type: "ssh-ed25519".to_string(),
+                key: KEY_B.to_string(),
+            }],
+            "only the confirmed key is left for the server"
+        );
+        // (b) exactly one new line, at the end.
+        let new_line = format!("h.example ssh-ed25519 {KEY_B}\n");
+        assert!(
+            after.ends_with(new_line.as_bytes()),
+            "{}",
+            String::from_utf8_lossy(&after)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&after).matches(&new_line).count(),
+            1,
+            "one line with the new key"
+        );
+        // (c) the other lines keep their bytes and order.
+        let expected: Vec<u8> = [
+            b"# my servers\n".to_vec(),
+            format!("other.example ssh-ed25519 {KEY_B}\n").into_bytes(),
+            format!("two.example ssh-ed25519 {KEY_A}\n").into_bytes(),
+            format!("[h.example]:2222 ssh-ed25519 {KEY_A}\n").into_bytes(),
+            b"# caf\xe9\n".to_vec(),
+            format!("@cert-authority h.example ssh-ed25519 {KEY_A}\n").into_bytes(),
+            format!("last.example ecdsa-sha2-nistp256 {KEY_ECDSA}\n").into_bytes(),
+            new_line.clone().into_bytes(),
+        ]
+        .concat();
+        assert_eq!(after, expected, "{}", String::from_utf8_lossy(&after));
+        // (d) only the owner can read the file.
+        let mode = fs::metadata(&paths.kestic)
+            .expect("metadata")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    /// AC-M6-62-4 (a), (b): a replacement is offered only when the old entries are all in
+    /// Kestic's own file and none of them is revoked; the offer names the type that conflicts.
+    #[test]
+    fn ac_m6_62_4_no_replacement_outside_kestics_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let paths = temp_paths(dir.path());
+        let old_ecdsa = fresh_key(dir.path(), "ecdsa");
+        let kestic = paths.kestic.as_path();
+        let entry = |key_type: &str, key: &str, revoked: bool| KnownEntry {
+            revoked,
+            key_type: key_type.to_string(),
+            key: key.to_string(),
+        };
+        let ed = "ssh-ed25519";
+        let ec = "ecdsa-sha2-nistp256";
+        let shown = vec![
+            (ed.to_string(), KEY_A.to_string()),
+            (ec.to_string(), KEY_ECDSA.to_string()),
+        ];
+        let offer = |entries: &[(&Path, KnownEntry)], file: &Path| match changed(
+            file,
+            entries,
+            &shown,
+            &target("h.example"),
+            &paths,
+        )
+        .expect("changed")
+        {
+            HostKeyCheck::Changed(c) => c,
+            other => panic!("{other:?}"),
+        };
+
+        // Only in Kestic's file: offered, for the type that conflicts (not the current ed25519).
+        let only_kestic = [
+            (kestic, entry(ed, KEY_A, false)),
+            (kestic, entry(ec, &old_ecdsa, false)),
+        ];
+        let offered = offer(&only_kestic, kestic);
+        let replacement = offered.replacement.expect("replacement offered");
+        assert_eq!(replacement.new.key_type, ec);
+        assert_eq!(replacement.new.key, KEY_ECDSA);
+        assert_eq!(replacement.new.name, "h.example");
+        assert_eq!(replacement.old_key, old_ecdsa);
+        assert_ne!(
+            replacement.old_fingerprint_sha256, replacement.new.fingerprint_sha256,
+            "the dialog shows two different fingerprints"
+        );
+        assert!(replacement.new.fingerprint_sha256.starts_with("SHA256:"));
+
+        // (a) also in the user's or the system file: no offer, that file is not Kestic's.
+        for other in [paths.user.as_path(), paths.system.as_path()] {
+            let both = [
+                (kestic, entry(ed, KEY_B, false)),
+                (other, entry(ed, KEY_B, false)),
+            ];
+            let found = offer(&both, kestic);
+            assert_eq!(found.file, kestic);
+            assert_eq!(found.replacement, None, "{}", other.display());
+            let elsewhere = [(other, entry(ed, KEY_B, false))];
+            assert_eq!(
+                offer(&elsewhere, other).replacement,
+                None,
+                "{}",
+                other.display()
+            );
+        }
+        // (b) a revoked key in any file: no offer.
+        let revoked = [
+            (kestic, entry(ed, KEY_B, false)),
+            (paths.user.as_path(), entry(ed, KEY_A, true)),
+        ];
+        assert_eq!(offer(&revoked, kestic).replacement, None);
+        let revoked_own = [(kestic, entry(ed, KEY_A, true))];
+        assert_eq!(offer(&revoked_own, kestic).replacement, None);
+
+        // A server that shows only other types now: its preferred key replaces the entry.
+        let old_rsa = fresh_key(dir.path(), "rsa");
+        let rsa_only = [(kestic, entry("ssh-rsa", &old_rsa, false))];
+        let shown_ed = vec![(ed.to_string(), KEY_B.to_string())];
+        let other_type = match changed(kestic, &rsa_only, &shown_ed, &target("h.example"), &paths)
+            .expect("changed")
+        {
+            HostKeyCheck::Changed(c) => c.replacement.expect("replacement offered"),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(other_type.new.key, KEY_B);
+        assert_eq!(other_type.old_key_type, "ssh-rsa");
+        assert_eq!(other_type.old_key, old_rsa);
+    }
+
+    /// AC-M6-62-4 (c), (d): when the files changed between the offer and the confirmation,
+    /// nothing is written.
+    #[test]
+    fn ac_m6_62_4_replace_refuses_what_changed_meanwhile() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let paths = temp_paths(dir.path());
+        let third = fresh_key(dir.path(), "ed25519");
+        let replacement = replacement_of("h.example", KEY_A, KEY_B);
+
+        // The user's file got an entry for the server.
+        fs::write(&paths.kestic, format!("h.example ssh-ed25519 {KEY_A}\n")).expect("write");
+        fs::write(&paths.user, format!("h.example ssh-ed25519 {third}\n")).expect("write");
+        assert_eq!(
+            replace(&paths, &replacement).expect("replace"),
+            HostKeyCheck::Changed(ChangedHostKey::in_file(&paths.user))
+        );
+        assert_eq!(
+            fs::read_to_string(&paths.kestic).expect("read"),
+            format!("h.example ssh-ed25519 {KEY_A}\n")
+        );
+        fs::remove_file(&paths.user).expect("remove");
+
+        // Kestic's file has a third key, or the old one revoked.
+        for line in [
+            format!("h.example ssh-ed25519 {third}\nh.example ssh-ed25519 {KEY_A}\n"),
+            format!("@revoked h.example ssh-ed25519 {KEY_B}\nh.example ssh-ed25519 {KEY_A}\n"),
+        ] {
+            fs::write(&paths.kestic, &line).expect("write");
+            assert_eq!(
+                replace(&paths, &replacement).expect("replace"),
+                HostKeyCheck::Changed(ChangedHostKey::in_file(&paths.kestic)),
+                "{line}"
+            );
+            assert_eq!(fs::read_to_string(&paths.kestic).expect("read"), line);
+        }
+
+        // The old line is gone (the destination was removed): the server is new again.
+        fs::write(
+            &paths.kestic,
+            "other.example ssh-ed25519 ".to_string() + KEY_A + "\n",
+        )
+        .expect("write");
+        assert_eq!(
+            replace(&paths, &replacement).expect("replace"),
+            HostKeyCheck::Unknown(replacement.new.clone())
+        );
+        assert_eq!(
+            fs::read_to_string(&paths.kestic).expect("read"),
+            format!("other.example ssh-ed25519 {KEY_A}\n")
         );
     }
 

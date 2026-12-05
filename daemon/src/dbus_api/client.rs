@@ -256,6 +256,10 @@ impl KesticClient {
         self.with_proxy(async |p| p.trust_host_key(host_key_id).await)
     }
 
+    pub fn replace_host_key(&self, host_key_id: &str) -> zbus::Result<()> {
+        self.with_proxy(async |p| p.replace_host_key(host_key_id).await)
+    }
+
     pub fn remove_destination(&self, dest_id: &str) -> zbus::Result<()> {
         self.with_proxy(async |p| p.remove_destination(dest_id).await)
     }
