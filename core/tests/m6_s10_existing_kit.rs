@@ -72,6 +72,7 @@ fn ac_m6_10_4_b_new_passphrase_proven_before_created() {
         c.cmd == "snapshots" && flag(c, "--key-hint") == Some(id(10))
     });
     let adds = positions(&rig, |c| c.cmd == "key add");
+    assert!(!adds.is_empty(), "(b) a key add ran");
     assert!(!proofs.is_empty(), "(b) snapshots with the new passphrase");
     assert!(
         adds.last() < proofs.first(),

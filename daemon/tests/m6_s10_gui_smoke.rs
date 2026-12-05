@@ -60,7 +60,8 @@ fn start(root: &Path) -> (M3Daemon, PathBuf) {
 
 /// AC-M6-10-1 (a): a destination connected without a kit is named in a warning on the
 /// overview, also with markup characters or a long name in it; «Create Kit…» is enabled and
-/// opens its kit page. «Later» hides the warning and keeps that in the GUI's state directory.
+/// opens its kit page; refreshing the overview keeps the same warning. «Later» hides the warning
+/// and keeps that in the GUI's state directory.
 #[test]
 fn ac_m6_10_1_missing_kit_in_overview() {
     run_isolated_test(
@@ -97,7 +98,10 @@ fn ac_m6_10_1_missing_kit_in_overview() {
             }
 
             let fixture = add_local_backup(&daemon.client, &bin, root, SUB, "Later", |_| {});
-            assert!(!snooze_file(root).exists(), "nothing put off yet");
+            assert!(
+                !snooze_file(root).exists(),
+                "nothing put off yet, also not by refreshing the overview"
+            );
             smoke(
                 root,
                 "m6-kit-hint-later",

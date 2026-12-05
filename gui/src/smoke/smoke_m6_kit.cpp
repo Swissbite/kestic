@@ -15,6 +15,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QMetaProperty>
+#include <QPointer>
 #include <QQuickItem>
 #include <QRegularExpression>
 #include <QUrl>
@@ -464,6 +465,16 @@ int kit_hint_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
         }, 3000), "«Later» leaves the hint shown");
         return shot(w, out_path, 16312);
     }
+    auto* overview = lookup<QObject>(w, "overviewPage");
+    CHECK(16317, overview != nullptr, "no overview page");
+    const QPointer<QQuickItem> shown(hint);
+    for (int i = 0; i < 3; ++i) {
+        QMetaObject::invokeMethod(overview, "refreshMissingKits");
+    }
+    finish_incubation(w);
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    CHECK(16318, shown && shown->isVisible(),
+        "a refresh with the same destinations rebuilds the hint");
     CHECK_RC(shot(w, out_path, 16313));
     CHECK(16314, click_ui_item(w, create, "Create Kit"), "«Create Kit…» does not take a click");
     CHECK(16315, wait_until([&] {

@@ -18,9 +18,17 @@ Kirigami.ScrollablePage {
 
     // Destinations without a recovery kit whose hint is not put off: id, name, reason.
     property var missingKits: []
+    property string missingKitsJson: "[]"
 
+    // Takes a new list only when it changed, so progress ticks never rebuild the messages and a
+    // focused button keeps its focus.
     function refreshMissingKits() {
-        missingKits = JSON.parse(appBackend.missingKits());
+        var json = appBackend.missingKits();
+        if (json === missingKitsJson) {
+            return;
+        }
+        missingKitsJson = json;
+        missingKits = JSON.parse(json);
     }
 
     function escapedMarkup(text) {
@@ -393,12 +401,14 @@ Kirigami.ScrollablePage {
                                     Kirigami.Heading {
                                         level: 4
                                         text: card.name
+                                        textFormat: Text.PlainText
                                         wrapMode: Text.WordWrap
                                         Layout.fillWidth: true
                                     }
 
                                     Controls.Label {
                                         text: i18n("%1 → %2", card.sourcePath, card.destinationName)
+                                        textFormat: Text.PlainText
                                         opacity: 0.75
                                         elide: Text.ElideMiddle
                                         Layout.fillWidth: true

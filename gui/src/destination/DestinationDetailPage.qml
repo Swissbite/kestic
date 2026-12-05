@@ -216,6 +216,7 @@ Kirigami.ScrollablePage {
             Controls.Label {
                 Kirigami.FormData.label: i18n("Location:")
                 text: currentData ? currentData.location : ""
+                textFormat: Text.PlainText
                 // A path or address has no spaces to break at; it wraps within the column.
                 Layout.fillWidth: true
                 wrapMode: Text.WrapAnywhere
