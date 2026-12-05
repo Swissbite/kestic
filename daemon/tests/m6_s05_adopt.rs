@@ -1113,8 +1113,9 @@ fn ac_m6_05_7_connect_own_snapshots_keeps_default() {
     );
 }
 
-/// AC-M6-05-7 (c): a password that is also a word of restic's snapshot JSON (`time`) does not
-/// spoil the listing: a repository with only this computer's snapshots keeps the default.
+/// AC-M6-05-7 (c): a password that is also a word of restic's snapshot JSON does not spoil the
+/// listing: a repository with only this computer's snapshots keeps the default. The word is the
+/// key that holds this computer's host name in restic's own output, read at runtime.
 #[test]
 fn ac_m6_05_7_connect_short_password_keeps_default() {
     run_isolated_test(
@@ -1124,17 +1125,32 @@ fn ac_m6_05_7_connect_short_password_keeps_default() {
             let _fakes = StdFakes::start();
             let variant = latest_variant();
             let b = rig(root, &variant, "M6057G");
-            let repo = Repo {
+            let mut repo = Repo {
                 bin: variant.bin,
                 dir: root.join("M6057G-short-repo"),
-                password: "time".to_string(),
+                password: kestic_test_support::password::strong_password(),
                 cache: root.join("M6057G-reader-cache"),
             };
             repo.output(&["init"]);
             let src = root.join("M6057G-src");
             std::fs::create_dir_all(&src).expect("source folder");
             std::fs::write(src.join("a.txt"), b"a").expect("source file");
-            repo.backup(&src, &current_local_hostname(), &["script"]);
+            let this_host = current_local_hostname();
+            repo.backup(&src, &this_host, &["script"]);
+
+            let snapshots = repo.all_snapshots();
+            let word = snapshots[0]
+                .as_object()
+                .expect("snapshot object")
+                .iter()
+                .find(|(_, value)| value.as_str() == Some(this_host.as_str()))
+                .map(|(key, _)| key.clone())
+                .expect("the key of the host name");
+            let new_password_file = root.join("M6057G-new-password");
+            std::fs::write(&new_password_file, &word).expect("new password file");
+            let new_password_path = new_password_file.to_string_lossy().into_owned();
+            repo.output(&["key", "passwd", "--new-password-file", &new_password_path]);
+            repo.password = word;
 
             let dest = Destination::new(
                 "Kurz",
@@ -1150,7 +1166,7 @@ fn ac_m6_05_7_connect_short_password_keeps_default() {
             assert_eq!(
                 maintenance(&b.daemon.client, &dest),
                 MaintenanceSchedule::default(),
-                "(c) password `time`, only own snapshots: default maintenance"
+                "(c) password that is a key of the snapshot JSON, only own snapshots: default maintenance"
             );
             b.daemon.stop();
         },
