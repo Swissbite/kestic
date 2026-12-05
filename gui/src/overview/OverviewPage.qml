@@ -259,9 +259,12 @@ Kirigami.ScrollablePage {
                     type: Kirigami.MessageType.Warning
                     visible: true
                     showCloseButton: true
-                    // Always rich text, so an escaped name shows as typed.
-                    text: "<p>" + i18n("For the destination ‘%1’ there is no recovery kit. Without the kit, the data cannot be read if the password is lost.", page.escapedMarkup(modelData.name)) + "</p>"
-                        + (modelData.reason !== "" ? "<p>" + page.escapedMarkup(modelData.reason) + "</p>" : "")
+                    // Rich text, so an escaped name shows as typed. The line break keeps the actions
+                    // below the text at every width: with them beside a single line, a narrowing
+                    // window flips the message between both layouts in a binding loop.
+                    text: page.escapedMarkup(i18n("For the destination ‘%1’ there is no recovery kit.", modelData.name))
+                        + "<br>" + page.escapedMarkup(i18n("Without the kit, the data cannot be read if the password is lost."))
+                        + (modelData.reason !== "" ? "<br>" + page.escapedMarkup(modelData.reason) : "")
                     actions: [
                         Kirigami.Action {
                             objectName: "kitHintCreateAction"

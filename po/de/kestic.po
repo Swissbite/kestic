@@ -5622,8 +5622,11 @@ msgstr "Zuerst Passwortspeicher entsperren"
 msgid "First update the stored password"
 msgstr "Zuerst gespeichertes Passwort aktualisieren"
 
-msgid "For the destination ‘%1’ there is no recovery kit. Without the kit, the data cannot be read if the password is lost."
-msgstr "Für das Ziel «%1» gibt es kein Wiederherstellungs-Kit. Ohne Kit sind die Daten bei Verlust des Passworts nicht mehr lesbar."
+msgid "For the destination ‘%1’ there is no recovery kit."
+msgstr "Für das Ziel «%1» gibt es kein Wiederherstellungs-Kit."
+
+msgid "Without the kit, the data cannot be read if the password is lost."
+msgstr "Ohne Kit sind die Daten bei Verlust des Passworts nicht mehr lesbar."
 
 msgid "Later"
 msgstr "Später"

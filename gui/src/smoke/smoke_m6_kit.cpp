@@ -439,10 +439,12 @@ int kit_hint_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
     }, 10000), "(a) the overview shows no hint for the missing kit");
     wait_message_shown(w, hint);
     const QString text = hint->property("text").toString();
-    const QString message = m3::loc(lang,
-        "For the destination ‘%1’ there is no recovery kit. Without the kit, the data cannot be read if the password is lost.",
-        "Für das Ziel «%1» gibt es kein Wiederherstellungs-Kit. Ohne Kit sind die Daten bei Verlust des Passworts nicht mehr lesbar.")
-        .arg(escaped_markup(name));
+    const QString message = escaped_markup(m3::loc(lang, "For the destination ‘%1’ there is no recovery kit.",
+                                               "Für das Ziel «%1» gibt es kein Wiederherstellungs-Kit.")
+                                               .arg(name))
+        + QStringLiteral("<br>")
+        + m3::loc(lang, "Without the kit, the data cannot be read if the password is lost.",
+            "Ohne Kit sind die Daten bei Verlust des Passworts nicht mehr lesbar.");
     CHECK(16302, text.contains(message), qPrintable(QStringLiteral("(a) the hint text: %1").arg(text)));
     QQuickItem* create = visible_button(hint, "Create Kit…|Kit erzeugen…");
     CHECK(16303, create != nullptr, "(a) the hint has no «Create Kit…»");
