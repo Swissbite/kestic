@@ -55,7 +55,7 @@ Projektspezifische Skills liegen agenten-neutral unter [.agents/skills/](.agents
 
 ## Prüfbefehl
 
-`just verify` = `cargo fmt --check` + `cargo clippy -D warnings` (zusätzlich `kestic-gui` mit Feature `test-harness`) + Tests mit `cargo nextest` (Test-Binary mit Feature `test-harness`; ein Test prüft, dass das `kestic` im `.deb` keinen Test-Harness enthält) + `cargo deny check` (Lizenzen + Advisories) + Integrationstests gegen restic 0.18.0 **und** die aktuelle Version + QML-Smoke + Offscreen-Screenshots pro Screen (Artefakt für die menschliche Abnahme) + `reuse lint` + Grössenprüfung gemäss [docs/spec/architecture.md](docs/spec/architecture.md) §Code-Struktur.
+`just verify` = `cargo fmt --check` + `cargo clippy -D warnings` (zusätzlich `kestic-gui` mit Feature `test-harness`) + Tests mit `cargo nextest` (Test-Binary mit Feature `test-harness`; ein Test prüft, dass das `kestic` im `.deb` keinen Test-Harness enthält) + `cargo deny check` (Lizenzen + Advisories) + Integrationstests gegen die aktuelle restic-Version, Tests mit versionsabhängigem Verhalten zusätzlich gegen 0.18.0 ([docs/spec/test-strategy.md](docs/spec/test-strategy.md) §restic-Versionen) + QML-Smoke + Offscreen-Screenshots pro Screen (Artefakt für die menschliche Abnahme) + `reuse lint` + Grössenprüfung gemäss [docs/spec/architecture.md](docs/spec/architecture.md) §Code-Struktur. Lokal laufen Schritte, die nicht voneinander abhängen, gleichzeitig (`scripts/verify-parallel.sh`).
 
 ## Harte Regeln
 

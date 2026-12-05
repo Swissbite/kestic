@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 mod common;
+use common::VersionDependent;
 
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{
@@ -20,7 +21,7 @@ use time::macros::datetime;
 
 #[test]
 fn ac_m1_06_1_06_3_06_4_06_7_local_destination_init_connect_and_missing() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("local-repo");
@@ -152,7 +153,7 @@ fn ac_m1_06_1_06_3_06_4_06_7_local_destination_init_connect_and_missing() {
 
 #[test]
 fn ac_m1_06_2_06_5_06_6_rest_destination_auth_and_unreachable_preflight() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ErrorText) {
         let dir = TempDir::new().expect("tempdir");
         let server_dir = dir.path().join("rest-data");
         let server = kestic_test_support::tools::RestServerGuard::start_with_auth(&server_dir);
@@ -268,7 +269,7 @@ fn ac_m1_06_2_06_5_06_6_rest_destination_auth_and_unreachable_preflight() {
 
 #[test]
 fn ac_m1_20_1_20_2_20_3_verify_and_update_password_without_key_mutation() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("repo");

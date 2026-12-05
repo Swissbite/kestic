@@ -5,6 +5,7 @@
 //! the repository ID in `history.db`, and the migration that adds it.
 
 mod common;
+use common::VersionDependent;
 
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::repo_identity::RepositoryId;
@@ -180,7 +181,7 @@ fn ac_m6_51_1_odd_stored_version_keeps_the_id() {
 /// `init --json` does not name it.
 #[test]
 fn ac_m6_51_1_init_reads_the_version() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::RepositoryFormat) {
         let dir = tempfile::tempdir().expect("tempdir");
         let repo_dir = dir.path().join("repo");
         std::fs::create_dir_all(&repo_dir).expect("mkdir");

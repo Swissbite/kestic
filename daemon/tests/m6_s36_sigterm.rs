@@ -9,13 +9,14 @@
 //! around restic can record what every restic process received.
 
 mod common;
+use common::VersionDependent;
 
 use common::revision::UpdateNow;
 
 use common::m3::{
     LocalBackupFixture, M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, StdFakes,
     add_folder_backup, add_local_backup, daemon_paths, latest_variant, notifications_for,
-    restic_cmd, restic_variants, runtime_state, seed_local_destination, send_signal,
+    restic_cmd, restic_variants_all, runtime_state, seed_local_destination, send_signal,
     spawn_m3_daemon, write_incompressible_dataset,
 };
 use common::m4::{RawSnapshot, backup_dir};
@@ -220,7 +221,8 @@ fn ac_m6_36_1_sigterm_ends_a_backup_cleanly() {
             let _sni = start_fake_sni_watcher();
             let (_notif_conn, notifications) = start_fake_notifications();
             let binary = find_kestic_binary();
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M6-36-1"))
+            {
                 let sub = variant.sub("S36A");
                 let bus = variant.bus_name("S36A");
                 let (backup, repo_dir, password) = seed_overdue_large_backup(root, &variant, &sub);

@@ -26,15 +26,24 @@ fn recipe(justfile: &str, name: &str) -> String {
         .join("\n")
 }
 
-/// AC-M6-23-2 (b): `just verify` builds the `.deb` with `just deb`, and that recipe validates the
-/// metainfo with `appstreamcli` (warnings fail it) before packaging it.
+/// AC-M6-23-2 (b): `just verify` builds the `.deb` with `just deb` (a step of
+/// `scripts/verify-parallel.sh`, which runs each step as `just <step>`), and that recipe validates
+/// the metainfo with `appstreamcli` (warnings fail it) before packaging it.
 #[test]
 fn ac_m6_23_2_just_verify_validates_metainfo() {
     let justfile = read("justfile");
     let verify = recipe(&justfile, "verify");
     let deb = recipe(&justfile, "deb");
     assert!(
-        verify.lines().any(|l| l.trim() == "just deb"),
+        verify
+            .trim_start()
+            .starts_with("scripts/verify-parallel.sh"),
+        "(b) `just verify` does not run its steps through scripts/verify-parallel.sh:\n{verify}"
+    );
+    assert!(
+        verify
+            .lines()
+            .any(|l| l.trim().trim_end_matches('\\').trim_end() == "deb"),
         "(b) `just verify` does not run `just deb`:\n{verify}"
     );
     let validate = deb

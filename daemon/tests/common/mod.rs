@@ -13,6 +13,7 @@ pub mod release;
 pub mod revision;
 
 pub use kestic_test_support::bus::PrivateDbusGuard;
+pub use kestic_test_support::restic_versions::{self, VersionDependent};
 pub use kestic_test_support::workspace::find_kestic_binary;
 use kestic_test_support::{gui, tools};
 use tools::{dev_tools_bin_dir, rest_server_binary};
@@ -41,9 +42,16 @@ pub fn connect_default_client() -> zbus::Result<kestic_daemon::dbus_api::KesticC
     )
 }
 
-/// Resolves restic 0.18.0 and latest test binaries (`AC-M1-Q-2`).
-pub fn restic_test_binaries() -> Vec<(&'static str, PathBuf)> {
-    tools::resolve_restic_binaries()
+/// `(label, path)` of the current restic only; see [`restic_versions`] for when a test runs
+/// against both versions instead ([`restic_binaries_all`]).
+pub fn restic_binaries_latest() -> Vec<(&'static str, PathBuf)> {
+    restic_versions::latest()
+}
+
+/// `(label, path)` of restic 0.18.0 and of the current restic for a test whose behaviour differs
+/// between them (`reason`).
+pub fn restic_binaries_all(reason: VersionDependent) -> Vec<(&'static str, PathBuf)> {
+    restic_versions::all(reason)
 }
 
 /// Re-execs the current test (`test_name --exact`) inside an isolated subprocess with its own
@@ -111,15 +119,6 @@ fn run_isolated(
     let dbus = PrivateDbusGuard::start();
     let _keyring = dirs.start_keyring(&dbus.address);
     let tools_dir = dev_tools_bin_dir();
-    let restic_bins = restic_test_binaries();
-    let restic_bin = |label: &str| {
-        restic_bins
-            .iter()
-            .find(|(l, _)| *l == label)
-            .unwrap_or_else(|| panic!("restic binary `{label}` resolved"))
-            .1
-            .clone()
-    };
     let rest_server = rest_server_binary();
 
     let current_exe = env::current_exe().expect("current test executable");
@@ -140,8 +139,7 @@ fn run_isolated(
         .env(ISOLATED_BUS_ENV, &dbus.address)
         .env("KESTIC_TEST_ROOT", &dirs.root)
         .env("KESTIC_TOOLS_DIR", &tools_dir)
-        .env("KESTIC_RESTIC_0_18", restic_bin("restic-0.18.0"))
-        .env("KESTIC_RESTIC_LATEST", restic_bin("restic-latest"))
+        .envs(restic_versions::child_process_env())
         .env("KESTIC_REST_SERVER", &rest_server)
         .env("LC_ALL", "C.UTF-8")
         .env("LANG", "C.UTF-8")

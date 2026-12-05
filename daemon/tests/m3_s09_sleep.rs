@@ -8,8 +8,8 @@ mod common;
 
 use common::fakes::{FakeLogindHandle, FakePortalInhibitHandle};
 use common::m3::{
-    LocalBackupFixture, M3Rig, ResticVariant, StdFakes, backup_summary, restic_variants, settle,
-    wait_for_state,
+    LocalBackupFixture, M3Rig, ResticVariant, StdFakes, backup_summary, restic_variants_latest,
+    settle, wait_for_state,
 };
 use common::run_isolated_test;
 use kestic_core::model::RunStatus;
@@ -46,7 +46,7 @@ fn ac_m3_09_1_run_holds_portal_and_logind_inhibitors_and_releases_them_at_end() 
             let _std_fakes = StdFakes::start();
             let logind = FakeLogindHandle::start();
             let portal = FakePortalInhibitHandle::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let portal_before = portal.recorder.inhibit_count.load(Ordering::SeqCst);
                 let closed_before = portal.recorder.closed_count.load(Ordering::SeqCst);
                 let logind_before = logind.inhibit_call_count();
@@ -138,7 +138,7 @@ fn ac_m3_09_2_prepare_for_sleep_terminates_restic_and_interrupts_run() {
             let _std_fakes = StdFakes::start();
             let logind = FakeLogindHandle::start();
             let _portal = FakePortalInhibitHandle::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (rig, fx) = start_rig(root, &variant, "M3S2");
                 let client = &rig.daemon.client;
                 rig.wrapper.hold("backup");
@@ -200,7 +200,7 @@ fn ac_m3_09_3_after_wake_up_interrupted_backup_is_pending_then_starts() {
             let std_fakes = StdFakes::start();
             let logind = FakeLogindHandle::start();
             let _portal = FakePortalInhibitHandle::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 std_fakes.upower.set_on_battery(false, 100.0);
                 let (rig, fx) = start_rig(root, &variant, "M3S3");
                 let client = &rig.daemon.client;

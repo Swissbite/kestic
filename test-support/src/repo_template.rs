@@ -380,7 +380,7 @@ fn create_template(restic: &Path, dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::resolve_restic_binaries;
+    use crate::restic_versions::{self, VersionDependent};
 
     /// restic's exit code for a wrong repository password.
     const EXIT_WRONG_PASSWORD: i32 = 12;
@@ -403,7 +403,7 @@ mod tests {
 
     #[test]
     fn template_copies_open_with_own_password_and_id_for_each_restic_version() {
-        for (label, restic) in resolve_restic_binaries() {
+        for (label, restic) in restic_versions::all(VersionDependent::RepositoryFormat) {
             let tmp = tempfile::tempdir().expect("tmp");
             let a = copy_template_repo(&restic, &tmp.path().join("a"));
             let b = copy_template_repo(&restic, &tmp.path().join("b"));
@@ -453,7 +453,7 @@ mod tests {
 
     #[test]
     fn concurrent_first_use_builds_one_template_and_leaves_no_staging() {
-        let (_, restic) = resolve_restic_binaries().pop().expect("restic");
+        let (_, restic) = restic_versions::latest().pop().expect("restic");
         let parent = tempfile::tempdir().expect("fixtures parent");
         let dir = parent.path().join("version");
         let passwords: Vec<String> = std::thread::scope(|scope| {

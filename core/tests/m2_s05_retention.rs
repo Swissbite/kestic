@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod common;
+use common::VersionDependent;
 
 use kestic_test_support::config::load_config;
 use kestic_test_support::runtime_dir::private_runtime_dir;
@@ -491,7 +492,7 @@ fn ac_m2_05_5_never_passes_unsafe_allow_remove_all() {
 
 #[test]
 fn ac_m2_05_6_forget_scoped_by_tag_and_leaves_other_backup_and_meta_untouched() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -616,7 +617,7 @@ fn ac_m2_05_6_forget_scoped_by_tag_and_leaves_other_backup_and_meta_untouched() 
 
 #[test]
 fn ac_m2_05_7_keep_daily_vs_keep_within_daily_across_gap() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("repo");
@@ -744,7 +745,7 @@ fn ac_m2_05_7_keep_daily_vs_keep_within_daily_across_gap() {
 
 #[test]
 fn ac_m2_05_8_keep_within_anchors_at_newest_snapshot_not_wall_clock_now() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -899,7 +900,7 @@ fn spawn_non_exclusive_lock_holder(
 #[test]
 fn ac_m2_06_2_and_06_6_retention_preview_uses_no_lock_with_reasons_while_backup_holds_non_exclusive_lock()
  {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -1041,7 +1042,7 @@ fn ac_m2_06_2_and_06_6_retention_preview_uses_no_lock_with_reasons_while_backup_
 /// rule with and without a duration.
 #[test]
 fn ac_m2_06_2_every_reason_of_restic_is_read() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("repo");

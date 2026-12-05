@@ -8,7 +8,7 @@ mod common;
 
 use common::m3::{
     LocalBackupFixture, M3Rig, StdFakes, backup_summary, latest_variant, notifications_for,
-    restic_variants, settle, wait_for_notifications, wait_for_state,
+    restic_variants_latest, settle, wait_for_notifications, wait_for_state,
 };
 use common::{
     click_dbusmenu_item, fetch_dbusmenu_items, read_sni_string_prop, read_sni_tooltip,
@@ -95,7 +95,7 @@ fn ac_m3_08_1_default_settings_notify_error_warning_overdue_once_and_ok_never() 
         |root| {
             let fakes = StdFakes::start_with_power(true, 70.0);
             let (notif, sni) = (&fakes.notif, &fakes.sni_conn);
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 notif.clear();
                 let rig = M3Rig::start(root, &variant, "M3M1", BEFORE_SLOT, |opts| {
                     opts.enable_scheduler = true
@@ -201,7 +201,7 @@ fn ac_m3_08_2_disabled_warning_notification_still_shows_warning_in_history_and_t
         |root| {
             let fakes = StdFakes::start_with_power(false, 70.0);
             let (notif, sni) = (&fakes.notif, &fakes.sni_conn);
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 notif.clear();
                 let rig = M3Rig::start(root, &variant, "M3M2", BEFORE_SLOT, |opts| {
                     opts.enable_scheduler = true
@@ -278,7 +278,7 @@ fn ac_m3_08_4_scheduled_run_without_gui_shows_tray_progress_and_lands_in_history
         |root| {
             let fakes = StdFakes::start_with_power(false, 70.0);
             let (_notif, sni) = (&fakes.notif, &fakes.sni_conn);
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = M3Rig::start(root, &variant, "M3M4", BEFORE_SLOT, |opts| {
                     opts.enable_scheduler = true
                 });

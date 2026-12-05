@@ -3,14 +3,15 @@
 
 #![forbid(unsafe_code)]
 
-//! M6-S02b over D-Bus with real restic (0.18.0 and latest): the calls «Ziel hinzufügen» makes
+//! M6-S02b over D-Bus with real restic: the calls «Ziel hinzufügen» makes
 //! when it finishes with the kit step (`AddDestination`, then `ActivateRecoveryKit` through
 //! `KesticClient::activate_kit`) give a new and a connected repository a recovery key that opens
 //! it, and the passphrase is stored and shown nowhere.
 
 mod common;
+use common::VersionDependent;
 
-use common::m3::{M3DaemonOpts, restic_variants, spawn_m3_daemon};
+use common::m3::{M3DaemonOpts, restic_variants_all, restic_variants_latest, spawn_m3_daemon};
 use common::{
     find_kestic_binary, isolated_secret_store, run_isolated_test, run_isolated_test_planted,
 };
@@ -100,7 +101,7 @@ fn ac_m6_02_1_new_repository_gets_a_recovery_key() {
         "ac_m6_02_1_new_repository_gets_a_recovery_key",
         "KESTIC_M6_02B_NEW_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::KeyList) {
                 let label = variant.label;
                 let sub = variant.sub("M6B1");
                 let daemon = spawn_m3_daemon(
@@ -142,7 +143,7 @@ fn ac_m6_02_2_connected_repository_gets_a_recovery_key() {
         "ac_m6_02_2_connected_repository_gets_a_recovery_key",
         "KESTIC_M6_02B_CONNECT_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::KeyList) {
                 let label = variant.label;
                 let sub = variant.sub("M6B2");
                 let daemon = spawn_m3_daemon(
@@ -185,7 +186,7 @@ fn ac_m6_02_3_passphrase_opens_the_repository() {
         "ac_m6_02_3_passphrase_opens_the_repository",
         "KESTIC_M6_02B_OPENS_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let label = variant.label;
                 let sub = variant.sub("M6B3");
                 let daemon = spawn_m3_daemon(
@@ -263,7 +264,7 @@ fn ac_m6_02_4_passphrase_is_stored_nowhere() {
         "KESTIC_M6_02B_NOWHERE_INNER",
         2,
         |root, planted| {
-            let variant = restic_variants().remove(0);
+            let variant = restic_variants_latest().remove(0);
             let sub = variant.sub("M6B4");
             let daemon = spawn_m3_daemon(
                 root,

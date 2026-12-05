@@ -112,7 +112,7 @@ fn run_direct_restic_dry_run(
 
 #[test]
 fn ac_m2_04_1_dry_run_matches_direct_restic_and_creates_zero_snapshots() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -244,7 +244,7 @@ fn ac_m2_04_1_dry_run_matches_direct_restic_and_creates_zero_snapshots() {
 
 #[test]
 fn ac_m2_04_2_dry_run_with_zero_prior_snapshots_reports_first_backup_estimate() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("repo");
@@ -317,7 +317,7 @@ fn ac_m2_04_3_stopped_rest_server_preflight_fails_within_15s_without_spawning_re
     let server = kestic_test_support::tools::RestServerGuard::start_with_auth(&server_dir);
     let server_url = server.url.clone();
 
-    let (_label, restic_bin) = common::restic_test_binaries()
+    let (_label, restic_bin) = common::restic_binaries_latest()
         .into_iter()
         .next()
         .expect("restic binary");

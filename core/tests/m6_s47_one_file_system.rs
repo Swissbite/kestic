@@ -22,7 +22,7 @@ use time::macros::datetime;
 type Fixture = (TempDir, ResticRig, Destination, Backup, Vec<String>);
 
 fn backup_with(one_file_system: bool, source: &Path) -> Fixture {
-    let (_label, restic_bin) = common::restic_test_binaries()
+    let (_label, restic_bin) = common::restic_binaries_latest()
         .into_iter()
         .next()
         .expect("restic binary");

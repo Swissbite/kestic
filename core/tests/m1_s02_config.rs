@@ -31,7 +31,7 @@ fn ac_m1_02_1_and_02_2_config_toml_roundtrip_contains_no_secrets() {
     // and land in the secret store, which is where they could leak into the saved config.
     let server =
         kestic_test_support::tools::RestServerGuard::start_with_auth(&dir.path().join("rest-data"));
-    let (_label, restic_bin) = common::restic_test_binaries()
+    let (_label, restic_bin) = common::restic_binaries_latest()
         .into_iter()
         .next()
         .expect("restic binary");
