@@ -40,6 +40,14 @@ impl DaemonCore {
     pub fn add_backup(&mut self, backup_json: &str) -> Result<String, KesticServiceErr> {
         let mut backup: Backup = serde_json::from_str(backup_json)
             .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid backup JSON: {e}")))?;
+        // Only taking a backup over records where it came from.
+        backup.adopted_from = None;
+        self.insert_backup(backup)
+    }
+
+    /// Saves the new backup `backup` (a fresh ID when its own is taken), with the source kind
+    /// detected again; returns its ID.
+    pub(super) fn insert_backup(&mut self, mut backup: Backup) -> Result<String, KesticServiceErr> {
         if self.config.backup(&backup.id).is_some() {
             backup.id = BackupId::generate_unique(self.config.backups.iter().map(|b| &b.id))
                 .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
@@ -107,6 +115,8 @@ impl DaemonCore {
             )));
         }
         let old_schedule = existing.schedule.clone();
+        // Where a backup came from is not the caller's to change.
+        updated.adopted_from = existing.adopted_from.clone();
         let detected = detect_source_with(
             &updated.source.path,
             home.as_deref(),

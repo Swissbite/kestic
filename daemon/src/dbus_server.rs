@@ -10,8 +10,9 @@ use crate::monitors::list_known_networks;
 use crate::removable_drives::list_removable_drives;
 use crate::service::{
     DaemonCore, KitRequest, activate_recovery_kit_unlocked, add_destination_unlocked,
-    add_exclude_rule_for_item_unlocked, detect_source_unlocked, drain_queued_backups_async,
-    format_exclude_rule_for_item, get_run_detail_unlocked, list_backup_snapshots_unlocked,
+    add_exclude_rule_for_item_unlocked, adopt_backups_async, detect_source_unlocked,
+    drain_queued_backups_async, format_exclude_rule_for_item, get_run_detail_unlocked,
+    list_adoptable_backups_unlocked, list_backup_snapshots_unlocked,
     list_destination_snapshots_unlocked, preview_destination_maintenance_unlocked,
     refresh_availability_unlocked, refresh_probe_unlocked, remove_app_managed_restic,
     remove_destination_unlocked, remove_key_unlocked, run_destination_maintenance_async,
@@ -139,6 +140,31 @@ impl KesticDbusV1Service {
             .blocking(move |core| list_destination_snapshots_unlocked(core, &id))
             .await??;
         to_json_arg(&snaps)
+    }
+
+    #[zbus(name = "ListAdoptableBackups")]
+    async fn list_adoptable_backups(
+        &self,
+        destination_id: &str,
+    ) -> Result<String, KesticDbusError> {
+        let id = destination_id.to_string();
+        let list = self
+            .blocking(move |core| list_adoptable_backups_unlocked(core, &id))
+            .await??;
+        to_json_arg(&list)
+    }
+
+    #[zbus(name = "AdoptBackups")]
+    async fn adopt_backups(
+        &self,
+        destination_id: &str,
+        backup_ids_json: &str,
+    ) -> Result<String, KesticDbusError> {
+        let id = destination_id.to_string();
+        let ids = backup_ids_json.to_string();
+        self.blocking(move |core| adopt_backups_async(core, &id, &ids))
+            .await?
+            .map_err(KesticDbusError::from)
     }
 
     #[zbus(name = "StartSnapshotQuery")]
