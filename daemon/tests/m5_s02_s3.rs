@@ -11,9 +11,11 @@
 
 mod common;
 
+use common::VersionDependent;
 use common::m3::{
     M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, assert_dbus_error_name, backup_summary,
-    dest_summary, latest_variant, restic_variants_latest, spawn_m3_daemon, wait_for_state,
+    dest_summary, latest_variant, restic_variants_all, restic_variants_latest, spawn_m3_daemon,
+    wait_for_state,
 };
 use common::{
     CapturedKesticSignal, KesticSignalCollector, isolated_secret_store, run_isolated_test,
@@ -111,7 +113,7 @@ fn files_in(dir: &Path) -> Vec<PathBuf> {
 /// AC-M5-02-1 (FR-01): with `rclone serve s3` (bucket and key pair), entering endpoint, bucket,
 /// access key and secret key and adding the destination (a) runs `init` successfully (the
 /// repository config lies in the bucket), and (b) a following backup creates a snapshot in the
-/// bucket. Runs with restic 0.18.0 and the latest restic.
+/// bucket.
 #[test]
 fn ac_m5_02_1_s3_destination_is_initialised_and_backup_creates_snapshot_in_bucket() {
     run_isolated_test(
@@ -277,7 +279,7 @@ fn ac_m5_02_3_wrong_secret_key_fails_with_action_and_creates_nothing() {
         "ac_m5_02_3_wrong_secret_key_fails_with_action_and_creates_nothing",
         "KESTIC_M5_02_3_INNER",
         |root| {
-            for variant in restic_variants_latest() {
+            for variant in restic_variants_all(VersionDependent::ErrorText) {
                 let rig = start_s3_rig(root, &variant, "M5S3C");
                 let dest = rig.destination("Cloud");
                 let wrong = BackendSecrets::s3(&rig.server.access_key, &s3_key(40));
@@ -525,7 +527,7 @@ fn m5_02_missing_bucket_is_named_before_adding_creates_it() {
         "m5_02_missing_bucket_is_named_before_adding_creates_it",
         "KESTIC_M5_02_BUCKET_INNER",
         |root| {
-            for variant in restic_variants_latest() {
+            for variant in restic_variants_all(VersionDependent::ErrorText) {
                 let rig = start_s3_rig(root, &variant, "M5S3E");
                 let new_bucket = "kestic-new-bucket";
                 let dest = Destination::new(

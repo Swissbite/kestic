@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 # SPDX-License-Identifier: BSD-2-Clause
 
-# Tune nextest concurrency so heavy multi-process GUI smoke and dual-restic
+# Tune nextest concurrency so heavy multi-process GUI smoke and restic
 # integration suites do not saturate all 20 CPU threads or exhaust workstation RAM.
 
 [profile.default]

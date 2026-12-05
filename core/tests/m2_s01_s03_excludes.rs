@@ -1170,7 +1170,7 @@ fn issue_379_path_test_takes_folder_names_literally() {
     assert!(included("/src/aXb"), "(d) aXb backed up");
 }
 
-/// Issue #379, with restic 0.18.0 and the current version: folder rules with `[ ] * ? \ $`,
+/// Issue #379: folder rules with `[ ] * ? \ $`,
 /// spaces and umlauts in the name exclude exactly those folders, (a) as absolute paths and
 /// (b) below `$HOME`; (c) folders that the unmasked brackets or wildcards would match are backed
 /// up, and (d) a file excluded through «exclude this item» with such a name is not in the

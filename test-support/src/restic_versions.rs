@@ -30,6 +30,8 @@ pub enum VersionDependent {
     /// Error text of restic or its backend that Kestic classifies (wrong login, missing SFTP
     /// subsystem, no write permission).
     ErrorText,
+    /// The progress lines of `backup --json` (0.18 sends many more with `seconds_remaining`).
+    BackupProgress,
     /// `key list` and its marker of the key in use.
     KeyList,
     /// The version check (`version --json`) and what Kestic shows for each version.

@@ -120,7 +120,7 @@ fn ac_m3_05_6_check_runs_without_read_data_and_succeeds() {
 
 #[test]
 fn ac_m3_05_7_and_05_8_prune_dry_run_uses_no_lock_during_active_backup() {
-    for (label, restic_bin) in common::restic_binaries_latest() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Prune) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("repo");

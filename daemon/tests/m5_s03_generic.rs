@@ -140,7 +140,7 @@ impl GenericRig {
 /// AC-M5-03-2 (FR-01, FR-08): a destination of the generic form with a variable marked secret,
 /// saved over D-Bus and backed up: (a) the secret value is in the Secret Service, (b) not in
 /// `config.toml`, and (c) restic gets it as environment variable (and never as argument), so the
-/// backup creates a snapshot. Runs with restic 0.18.0 and the latest restic.
+/// backup creates a snapshot.
 #[test]
 fn ac_m5_03_2_secret_variable_in_secret_service_and_restic_environment() {
     run_isolated_test(
@@ -261,7 +261,7 @@ fn ac_m5_03_3_rclone_missing_is_reported_and_restic_not_started() {
 /// not answer (the `cat` of the wrapper is held), Kestic (a) runs `restic cat config`, (b) stops
 /// the process after 15 s, (c) starts no `restic backup`, (d) sets the status to «nicht
 /// erreichbar», and (e) reports «Ziel nicht erreichbar» (`ManualRunBlocked`); (f) when restic
-/// answers within 15 s the run starts normally. Runs with restic 0.18.0 and the latest restic.
+/// answers within 15 s the run starts normally.
 #[test]
 fn ac_m5_03_5_unanswered_preflight_blocks_run_after_15_seconds() {
     run_isolated_test(

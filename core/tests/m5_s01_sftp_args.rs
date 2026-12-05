@@ -6,7 +6,7 @@
 //! M5-S01, how restic hands Kestic's ssh options to ssh (`architecture.md` «SFTP und
 //! Host-Schlüssel»): `sftp.args` with `known_hosts` paths and an ssh configuration that contain
 //! spaces, and an absolute repository path with a space (`sftp://u@h:p//abs%20path`), against a
-//! test `sshd`. Runs with restic 0.18.0 and the latest restic.
+//! test `sshd`.
 
 mod common;
 

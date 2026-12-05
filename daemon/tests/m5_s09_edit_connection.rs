@@ -347,8 +347,7 @@ fn ac_m5_05_5_copied_repository_keeps_its_id_and_parent() {
 /// AC-M5-05-7 (FR-56, P42): at the new path lies a repository of its own `init`, filled with
 /// `restic copy` from the destination's repository. Changing the connection to it (a) is not
 /// saved, (b) is reported as another backup destination; (c) the GUI offers «Als neues Ziel
-/// hinzufügen» with the entered values (GUI smoke). Runs with restic 0.18.0 and the latest
-/// restic.
+/// hinzufügen» with the entered values (GUI smoke).
 #[test]
 fn ac_m5_05_7_other_repository_is_refused() {
     run_isolated_test(
@@ -425,7 +424,7 @@ fn ac_m5_05_7_other_repository_is_refused() {
 /// AC-M5-09-3 (FR-56, P42): (a) with the old address gone the ID is compared with the stored one
 /// and (b) saved without a question; (c) a destination without a stored ID (from before M5) is
 /// compared with the ID read at its old address when that answers, else every new ID counts as
-/// another backup destination. Runs with restic 0.18.0 and the latest restic.
+/// another backup destination.
 #[test]
 fn ac_m5_09_3_stored_id_decides_when_old_address_is_gone() {
     run_isolated_test(
@@ -589,8 +588,7 @@ fn m5_09_saving_a_connection_keeps_the_maintenance_schedule() {
 
 /// AC-M5-09-1 (FR-56, P42): the `rest-server` of a REST destination serves the same repository
 /// on a new port; changing the URL (a) finds the same repository ID and (b) saves without a
-/// question, with the saved server password (same host). Runs with restic 0.18.0 and the latest
-/// restic.
+/// question, with the saved server password (same host).
 #[test]
 fn ac_m5_09_1_rest_server_on_new_port_is_the_same_repository() {
     run_isolated_test(
@@ -722,7 +720,7 @@ impl SftpRig {
 /// AC-M5-09-2 (FR-56, P42, P24): the repository of an SFTP destination is reachable under a new
 /// host name; changing the host (a) shows the host key first (nothing saved before it is
 /// trusted), (b) after trusting finds the same repository ID, and (c) saves without another
-/// question. Runs with restic 0.18.0 and the latest restic.
+/// question.
 #[test]
 fn ac_m5_09_2_sftp_new_host_asks_for_host_key_then_saves() {
     run_isolated_test(
@@ -923,8 +921,7 @@ fn ac_m5_01_6_sftp_path_change_is_checked_before_saving() {
 /// AC-M5-02-5 (FR-56, U18): an S3 destination whose bucket, keys or endpoint change. (a) The test
 /// against `rclone serve s3` and the ID check run first, (b) `UpdateDestination` saves only
 /// after them, (c) keys entered are only in the Secret Service, and (d) a wrong key saves
-/// nothing. Saved keys never go to another endpoint. Runs with restic 0.18.0 and the latest
-/// restic.
+/// nothing. Saved keys never go to another endpoint.
 #[test]
 fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
     run_isolated_test(
@@ -1130,8 +1127,7 @@ fn generic_kind(repo: &Path, plain: &str) -> DestinationKind {
 /// AC-M5-03-6 (FR-56, U18): a destination of the generic form whose URL or variables change. (a)
 /// The check runs `restic cat config` (15 s) and compares the repository ID, (b)
 /// `UpdateDestination` saves only after it, and (c) otherwise nothing changes. A changed variable
-/// that is not secret can name another server, so the secret values must be entered again. Runs
-/// with restic 0.18.0 and the latest restic.
+/// that is not secret can name another server, so the secret values must be entered again.
 #[test]
 fn ac_m5_03_6_generic_change_is_checked_before_saving() {
     run_isolated_test(

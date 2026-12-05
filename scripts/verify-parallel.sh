@@ -18,6 +18,11 @@ runner="${VERIFY_RUNNER:-just}"
 declare -a names=()
 declare -A deps=() state=() pid=() started=()
 
+if (($# == 0)); then
+    echo "verify: no steps given" >&2
+    exit 2
+fi
+
 for spec in "$@"; do
     name="${spec%%:*}"
     if [[ -z "$name" || -n "${state[$name]+x}" ]]; then
@@ -41,6 +46,34 @@ for name in "${names[@]}"; do
     done
 done
 
+# Every step must be reachable: a step that depends on itself, directly or through other steps,
+# would never start.
+declare -A reachable=()
+progress=1
+while ((progress)); do
+    progress=0
+    for name in "${names[@]}"; do
+        [[ -n "${reachable[$name]+x}" ]] && continue
+        IFS=, read -ra list <<< "${deps[$name]}"
+        all=1
+        for dep in "${list[@]}"; do
+            [[ -n "${reachable[$dep]+x}" ]] || all=0
+        done
+        if ((all)); then
+            reachable[$name]=1
+            progress=1
+        fi
+    done
+done
+if ((${#reachable[@]} < ${#names[@]})); then
+    cyclic=()
+    for name in "${names[@]}"; do
+        [[ -n "${reachable[$name]+x}" ]] || cyclic+=("$name")
+    done
+    echo "verify: dependency cycle, these steps could never start: ${cyclic[*]}" >&2
+    exit 2
+fi
+
 logs="$(mktemp -d)"
 cleanup() {
     for name in "${names[@]}"; do
@@ -52,7 +85,7 @@ cleanup() {
     rm -rf "$logs"
 }
 trap cleanup EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' INT TERM HUP QUIT PIPE
 
 # True when every dependency of step $1 has succeeded.
 ready() {
@@ -107,7 +140,10 @@ while :; do
             name="$candidate"
         fi
     done
-    [[ -n "$name" ]] || continue
+    if [[ -z "$name" ]]; then
+        echo "verify: wait returned status $status without naming a running step" >&2
+        exit 1
+    fi
     if ((status == 0)); then
         state[$name]=ok
         report "$name" ok

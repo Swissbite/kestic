@@ -77,7 +77,7 @@ fn ac_m6_38_1_password_check_table() {
 }
 
 /// AC-M6-38-4: a destination whose stored password has a space at both edges (a) still runs its
-/// backup through `kestic secret get` with restic 0.18.0 and the current version: nothing checks
+/// backup through `kestic secret get`: nothing checks
 /// or changes a stored password, and restic trims what the password command prints.
 #[test]
 fn ac_m6_38_4_stored_edge_space_still_backs_up() {
