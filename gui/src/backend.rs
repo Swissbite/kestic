@@ -239,6 +239,23 @@ pub mod qobject {
         fn removable_drives_json(self: Pin<&mut KesticApp>) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "adoptableBackupsJson"]
+        fn adoptable_backups_json(self: Pin<&mut KesticApp>, dest_id: &QString) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "adoptBackups"]
+        fn adopt_backups(self: Pin<&mut KesticApp>, dest_id: &QString, ids_json: &QString) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "adoptConfirmText"]
+        fn adopt_confirm_text(self: &KesticApp, snapshot_count: i32) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "adoptionProgressJson"]
+        fn adoption_progress_json(self: &KesticApp, dest_id: &QString, run_id: &QString)
+        -> QString;
+
+        #[qinvokable]
         #[cxx_name = "localFolderFromUrl"]
         fn local_folder_from_url(self: &KesticApp, url: &QString) -> QString;
 

@@ -31,6 +31,12 @@ Kirigami.ScrollablePage {
         rootWindow.pushSubPageAtDepth(recoveryKitComponent.createObject(rootWindow.pageStack, { destinationId: page.destinationId }), 2);
     }
 
+    // Opens the page «Take Backups Over» of this destination; «Back» returns to its row.
+    function openAdoptBackups() {
+        rootWindow.nextTriggerItem = adoptBackupsRow;
+        rootWindow.pushSubPageAtDepth(adoptBackupsComponent.createObject(rootWindow.pageStack, { destinationId: page.destinationId }), 2);
+    }
+
     function refreshFromModel() {
         currentData = rootWindow.findDestinationData(destinationId);
         kitStatus = JSON.parse(appBackend.recoveryKitStatus(destinationId));
@@ -325,11 +331,34 @@ Kirigami.ScrollablePage {
                     : i18n("Recovery kit · Key ID %1", page.kitStatus.key_id)
             onClicked: page.openRecoveryKit()
         }
+
+        Kirigami.Heading {
+            level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            text: i18n("More")
+        }
+
+        NavRow {
+            id: adoptBackupsRow
+            objectName: "adoptBackupsRow"
+            effect: i18n("Take backups over from this destination")
+            iconSource: "document-import-symbolic"
+            labelText: i18n("Take backups over from this destination")
+            onClicked: page.openAdoptBackups()
+        }
     }
 
     Component {
         id: recoveryKitComponent
         RecoveryKitPage {
+            rootWindow: page.rootWindow
+            appBackend: page.appBackend
+        }
+    }
+
+    Component {
+        id: adoptBackupsComponent
+        AdoptBackupsPage {
             rootWindow: page.rootWindow
             appBackend: page.appBackend
         }
