@@ -425,6 +425,9 @@ impl DaemonCore {
             pending_retry_at_unix: pending.retry_at_unix,
             missed_slots_count: eval.missed_slots_for_overdue,
             last_success_at_unix: last_success_at.map(OffsetDateTime::unix_timestamp),
+            last_snapshot_missing: self
+                .missing_snapshots
+                .is_missing(&self.runs_cache, &backup.id),
             has_unmet_run_condition: !pending.unmet_run_conditions.is_empty(),
             battery_percent: pending
                 .unmet_run_conditions
@@ -815,9 +818,10 @@ fn collect_overall_counts(
         warning_count: backups
             .iter()
             .filter(|b| {
-                b.last_run
-                    .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Warning)
+                b.last_snapshot_missing
+                    || b.last_run
+                        .as_ref()
+                        .is_some_and(|r| r.status == RunStatus::Warning)
             })
             .count(),
         running_count,

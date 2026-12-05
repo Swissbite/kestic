@@ -977,6 +977,10 @@ msgstr "Mit Warnung gesichert"
 msgid "Backed up · %1"
 msgstr "Gesichert · %1"
 
+#: gui/src/status_texts.rs:148
+msgid "Snapshot missing from the destination"
+msgstr "Snapshot fehlt im Ziel"
+
 #: gui/src/state_cache.rs:1105 gui/src/state_cache.rs:1194
 msgid "Cancelled"
 msgstr "Abgebrochen"

@@ -31,6 +31,7 @@ Eine Abbildung für Fenster, Tray, Benachrichtigung. Immer Icon **und** Text, Fa
 | Warnung: Teilerfolg (F4) | Gesichert, Aufbewahrung nicht ausgeführt / Backed up, retention not applied | `state-warning` | neutral | ja |
 | Fehler | Fehlgeschlagen: ‹Ursache› / Failed: ‹cause› | `state-error` | negativ | ja |
 | überfällig | Überfällig seit 3 Tagen / Overdue for 3 days | `alarm-symbolic` | negativ | ja |
+| Snapshot fehlt im Ziel (der Snapshot des letzten Erfolgs fehlt in der zuletzt gelesenen Snapshot-Liste, AC-M6-42-1) | Snapshot fehlt im Ziel / Snapshot missing from the destination | `state-warning` | neutral | nein; zählt im Gesamtstatus wie «Warnung» |
 | pausiert | Pausiert seit 13:00 (bis 15:00) / Paused since 13:00 (until 15:00) | `state-pause` | Text | nein |
 | abgebrochen | Abgebrochen / Cancelled | `process-stop` | Text | nein |
 | unterbrochen | Unterbrochen (Ruhezustand) / Interrupted (sleep) | `state-offline` | Text | nein; nächster Lauf holt nach |

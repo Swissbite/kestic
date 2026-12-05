@@ -9,6 +9,7 @@ pub mod diff;
 pub mod find;
 pub mod list;
 pub mod ls;
+pub mod presence;
 pub mod query_list;
 
 use serde::{Deserialize, Deserializer};

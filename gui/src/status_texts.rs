@@ -142,6 +142,15 @@ pub fn format_backup_status(
         return unavailable_status(&summary.backup.schedule, &summary.availability);
     }
 
+    // The history says «backed up», but the snapshot is gone from the destination.
+    if summary.last_snapshot_missing {
+        return (
+            i18n("Snapshot missing from the destination").to_string(),
+            "state-warning".to_string(),
+            "neutral".to_string(),
+        );
+    }
+
     let last_success = summary
         .last_success_at_unix
         .and_then(|ts| OffsetDateTime::from_unix_timestamp(ts).ok());

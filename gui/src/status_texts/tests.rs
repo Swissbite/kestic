@@ -267,3 +267,41 @@ fn ac_m6_45_1_a_run_detail_uses_the_same_sentence() {
     );
     assert!(!generic.contains("Snapshot incomplete"), "(a) old wording");
 }
+
+/// A summary of `backup` whose newest run `last_run` succeeded, with `missing` as
+/// `last_snapshot_missing`.
+fn backed_up_summary(backup: &Backup, last_run: &Run, missing: bool) -> BackupSummaryDto {
+    let mut summary = overdue_summary(backup, Some(last_run), last_run.finished_at);
+    summary.is_overdue = false;
+    summary.missed_slots_count = 0;
+    summary.last_snapshot_missing = missing;
+    summary
+}
+
+/// AC-M6-42-1 (e): a backup whose last-success snapshot is missing from the destination says
+/// so instead of «Backed up».
+#[test]
+fn ac_m6_42_1_e_card_shows_snapshot_missing_instead_of_backed_up() {
+    let backup = sample_backup();
+    let clock = kestic_core::clock::FakeClock::new(NOW - time::Duration::hours(2));
+    let mut run = Run::new_backup(&clock, &backup).expect("run");
+    run.status = RunStatus::Ok;
+    run.finished_at = Some(run.started_at);
+
+    let (text, icon, colour) =
+        format_backup_status(&backed_up_summary(&backup, &run, true), None, NOW, 7);
+    assert_eq!(
+        text, "Snapshot missing from the destination",
+        "(a) the line names the missing snapshot"
+    );
+    assert_eq!(icon, "state-warning", "(b) with the warning icon");
+    assert_eq!(colour, "neutral", "(c) in the warning colour");
+
+    let (present, present_icon, _) =
+        format_backup_status(&backed_up_summary(&backup, &run, false), None, NOW, 7);
+    assert_eq!(
+        present, "Backed up · 2 hours ago",
+        "(d) with the snapshot present the card still says «Backed up»"
+    );
+    assert_eq!(present_icon, "state-ok", "(e) and keeps the ok icon");
+}
