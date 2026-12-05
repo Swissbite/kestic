@@ -800,10 +800,11 @@ impl qobject::KesticApp {
     }
 
     /// The first configured destination, in config order, whose repository holds backups this
-    /// computer has not set up, as `{"key": …, "destinationId": …, "heading": …}` in the
-    /// request's result; `key` is [`Self::destination_ids_key`] of the destinations asked. ID and
-    /// heading are empty when no destination has such backups, or when the one found was removed
-    /// while the daemon was asked.
+    /// computer has not set up, as `{"key": …, "destinationId": …, "heading": …, "complete": …}`
+    /// in the request's result; `key` is [`Self::destination_ids_key`] of the destinations asked.
+    /// ID and heading are empty when no destination has such backups, or when the one found was
+    /// removed while the daemon was asked; `complete` is false when a destination asked, or the
+    /// daemon, could not answer.
     pub fn found_backups_json(self: Pin<&mut Self>) -> i32 {
         let ids = configured_destination_ids();
         let key = ids.join("\n");
@@ -812,7 +813,9 @@ impl qobject::KesticApp {
             move |client| first_with_found_backups(&ids, |id| client.list_adoptable_backups(id)),
             |_| false,
             move |_, found| {
-                let found = found.ok().flatten().and_then(|id| {
+                let (found, complete) =
+                    found.map_or((None, false), |f| (f.destination_id, f.complete));
+                let found = found.and_then(|id| {
                     with_cached_destination(&id, |d| found_backups_heading(&d.name))
                         .map(|heading| (id, heading))
                 });
@@ -821,6 +824,7 @@ impl qobject::KesticApp {
                     "key": key,
                     "destinationId": id,
                     "heading": heading,
+                    "complete": complete,
                 });
                 (true, answer.to_string())
             },

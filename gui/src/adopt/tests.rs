@@ -448,20 +448,34 @@ fn ac_m6_05_8_first_destination_with_found_backups() {
             _ => Ok(listing(vec![backup("b1", "2026-11-28T09:00:00Z", "alt")])),
         }
     });
-    assert_eq!(found.as_deref(), Some("d3"), "(a1), (a3), (a4)");
+    assert_eq!(
+        found.destination_id.as_deref(),
+        Some("d3"),
+        "(a1), (a3), (a4)"
+    );
     assert_eq!(asked, vec!["d1", "d2", "d3"], "(a2) d4 is not asked");
+    assert!(
+        !found.complete,
+        "(a3) an unreadable destination makes the answer incomplete"
+    );
     let failed = AdoptableBackupsDto {
         error_kind: Some(ErrorKind::DestinationUnreachable),
         ..listing(vec![backup("b1", "2026-11-28T09:00:00Z", "alt")])
     };
     assert_eq!(
         first_with_found_backups(&ids[..1], |_| Ok::<_, ()>(failed.clone())),
-        None,
+        FoundBackups {
+            destination_id: None,
+            complete: false,
+        },
         "(a3) a listing with an error"
     );
     assert_eq!(
         first_with_found_backups(&ids, |_| Ok::<_, ()>(listing(Vec::new()))),
-        None,
+        FoundBackups {
+            destination_id: None,
+            complete: true,
+        },
         "(a5)"
     );
     assert_eq!(

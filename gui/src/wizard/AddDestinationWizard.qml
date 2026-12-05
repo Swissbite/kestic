@@ -139,6 +139,12 @@ WizardPage {
                 kitSheet.kitText = "";
                 kitOutcomeDetail = appBackend.last_action_error;
                 kitOutcome = ok ? outcome : "possibly_not_active";
+                // The destination is saved either way: a connected repository still shows
+                // what it holds, below the outcome of the kit.
+                if (connectMode) {
+                    step = summaryStep;
+                    loadSummary();
+                }
             }
         });
     }

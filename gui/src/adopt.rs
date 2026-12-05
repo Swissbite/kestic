@@ -331,18 +331,37 @@ pub fn summary_view(
     }
 }
 
+/// What [`first_with_found_backups`] found: the destination, and whether every destination it
+/// asked answered, so that a lookup without a find can be asked again later.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundBackups {
+    pub destination_id: Option<String>,
+    pub complete: bool,
+}
+
 /// The first of `destination_ids`, in their order, whose repository holds a Kestic backup this
 /// computer has not set up; `listed` asks the daemon for one destination. A destination that
-/// cannot be read counts as one without backups, and the destinations after the first find are
-/// not asked.
+/// cannot be read counts as one without backups but makes the answer incomplete, and the
+/// destinations after the first find are not asked.
 pub fn first_with_found_backups<E>(
     destination_ids: &[String],
     mut listed: impl FnMut(&str) -> Result<AdoptableBackupsDto, E>,
-) -> Option<String> {
-    destination_ids
+) -> FoundBackups {
+    let mut complete = true;
+    let destination_id = destination_ids
         .iter()
-        .find(|id| listed(id).is_ok_and(|dto| dto.error_kind.is_none() && !dto.backups.is_empty()))
-        .cloned()
+        .find(|id| match listed(id) {
+            Ok(dto) if dto.error_kind.is_none() => !dto.backups.is_empty(),
+            _ => {
+                complete = false;
+                false
+            }
+        })
+        .cloned();
+    FoundBackups {
+        destination_id,
+        complete,
+    }
 }
 
 /// The heading of the overview of an instance without backups whose destination `name` holds

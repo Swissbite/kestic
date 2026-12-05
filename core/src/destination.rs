@@ -1009,11 +1009,13 @@ fn execute_probe_command(
         &stderr_raw,
     );
 
-    // Read before redaction: a short password could be part of the ID.
+    // Read before redaction: a short password could be part of the ID or of the
+    // snapshot JSON, and redacting it there would change what was listed.
+    let stdout_unredacted = String::from_utf8_lossy(&stdout_bytes);
     let repository_id = (exit_code == 0)
-        .then(|| RepositoryId::from_cat_config(&String::from_utf8_lossy(&stdout_bytes)).ok())
+        .then(|| RepositoryId::from_cat_config(&stdout_unredacted).ok())
         .flatten();
-    let json_array = stdout_raw
+    let json_array = stdout_unredacted
         .lines()
         .find(|line| line.trim_start().starts_with('['))
         .map(ToOwned::to_owned);

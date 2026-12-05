@@ -259,6 +259,8 @@ int kit_failure_checks(QQuickWindow* w, const QString& lang, const QString& out_
         "a general reason repeats the message of the failed kit");
     CHECK(16047, m3::count_visible(w, "wizDestKitText") == 0, "the kit is still shown");
     CHECK(16048, m3::count_visible(w, "wizardCancelButton") == 0, "«Cancel» is offered after saving");
+    CHECK(16523, wait_until([&] { return m3::count_visible(w, "wizDestSummaryRepository") == 1; }, 90000),
+        "AC-M6-05-7 the connected repository shows no summary below the outcome of the kit");
     send_key(w, Qt::Key_Escape);
     settle(w);
     CHECK(16049, !wizard_closed(w), "Escape closed the result");

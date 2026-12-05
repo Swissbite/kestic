@@ -1113,6 +1113,50 @@ fn ac_m6_05_7_connect_own_snapshots_keeps_default() {
     );
 }
 
+/// AC-M6-05-7 (c): a password that is also a word of restic's snapshot JSON (`time`) does not
+/// spoil the listing: a repository with only this computer's snapshots keeps the default.
+#[test]
+fn ac_m6_05_7_connect_short_password_keeps_default() {
+    run_isolated_test(
+        "ac_m6_05_7_connect_short_password_keeps_default",
+        "KESTIC_M6_05_7_SHORT_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let variant = latest_variant();
+            let b = rig(root, &variant, "M6057G");
+            let repo = Repo {
+                bin: variant.bin,
+                dir: root.join("M6057G-short-repo"),
+                password: "time".to_string(),
+                cache: root.join("M6057G-reader-cache"),
+            };
+            repo.output(&["init"]);
+            let src = root.join("M6057G-src");
+            std::fs::create_dir_all(&src).expect("source folder");
+            std::fs::write(src.join("a.txt"), b"a").expect("source file");
+            repo.backup(&src, &current_local_hostname(), &["script"]);
+
+            let dest = Destination::new(
+                "Kurz",
+                DestinationKind::Local {
+                    path: repo.dir.clone(),
+                },
+            )
+            .expect("dest");
+            b.daemon
+                .client
+                .add_destination(&dest, "connect", &repo.password, &BackendSecrets::default())
+                .expect("connect the destination");
+            assert_eq!(
+                maintenance(&b.daemon.client, &dest),
+                MaintenanceSchedule::default(),
+                "(c) password `time`, only own snapshots: default maintenance"
+            );
+            b.daemon.stop();
+        },
+    );
+}
+
 /// AC-M6-05-7 (c): when the snapshots cannot be listed after `cat config`, because restic fails
 /// or does not answer, the hosts are unknown: the destination is saved with prune and check
 /// «Manual only», and a listing that hangs ends within the time limit of a connection test.

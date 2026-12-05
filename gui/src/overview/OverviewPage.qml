@@ -60,9 +60,11 @@ Kirigami.ScrollablePage {
     }
 
     // The destination whose backups of other computers the overview offers while this computer
-    // has no backup of its own; asked once for each set of configured destinations.
+    // has no backup of its own; asked once for each set of configured destinations, and asked
+    // again on the next update while an answer without a find missed a destination.
     property string foundKey: ""
     property bool foundAsked: false
+    property bool foundIncomplete: false
     property bool foundLoading: false
     property int foundRequest: -1
     property string foundDestId: ""
@@ -76,13 +78,18 @@ Kirigami.ScrollablePage {
         if (appBackend.backups_count > 0) {
             // Once a backup exists, a later return to none asks again.
             foundAsked = false;
+            foundIncomplete = false;
             return;
         }
         var key = appBackend.destinationIdsKey();
-        if (foundAsked && key === foundKey) return;
+        // Asking again keeps the overview as it is until a find shows.
+        var retry = foundAsked && foundIncomplete && key === foundKey;
+        if (foundAsked && key === foundKey && !retry) return;
+        if (retry && foundRequest !== -1) return;
         appBackend.forgetDaemonCall(foundRequest);
         foundKey = key;
         foundAsked = true;
+        foundIncomplete = false;
         foundDestId = "";
         foundHeading = "";
         if (key === "") {
@@ -90,7 +97,7 @@ Kirigami.ScrollablePage {
             foundRequest = -1;
             return;
         }
-        foundLoading = true;
+        foundLoading = !retry;
         var request = appBackend.foundBackupsJson();
         foundRequest = request;
         rootWindow.afterDaemonCall(request, function(ok, result) {
@@ -102,6 +109,7 @@ Kirigami.ScrollablePage {
             if (found.key !== page.foundKey) return;
             page.foundDestId = found.destinationId;
             page.foundHeading = found.heading;
+            page.foundIncomplete = found.destinationId === "" && !found.complete;
         });
     }
 

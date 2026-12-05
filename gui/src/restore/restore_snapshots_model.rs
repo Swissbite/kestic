@@ -25,6 +25,7 @@ use kestic_core::snapshot::ls::start_dir;
 use kestic_core::snapshot::{BACKUP_TAG_PREFIX, SnapshotSize};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{DestinationSnapshotsDto, SnapshotSummaryDto};
+use std::collections::HashMap;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -337,12 +338,30 @@ fn group_rows(
 ) -> Vec<RestoreSnapshotRow> {
     let destinations = configured_destinations();
     let cache = restore_cache().lock_unpoisoned();
+    listed_group_rows(
+        &destinations,
+        &cache.destinations,
+        group,
+        described_backup,
+        now,
+    )
+}
+
+/// The rows of `group` over the `listed` snapshots of `destinations` (ID, name), in their
+/// order; with `described_backup` (destination, backup) only the snapshots of that backup.
+fn listed_group_rows(
+    destinations: &[(String, String)],
+    listed: &HashMap<String, Result<DestinationSnapshotsDto, String>>,
+    group: SnapshotGroup,
+    described_backup: Option<&(String, String)>,
+    now: OffsetDateTime,
+) -> Vec<RestoreSnapshotRow> {
     let mut out = Vec::new();
-    for (id, name) in &destinations {
+    for (id, name) in destinations {
         if described_backup.is_some_and(|(dest_id, _)| dest_id != id) {
             continue;
         }
-        if let Some(Ok(dto)) = cache.destinations.get(id)
+        if let Some(Ok(dto)) = listed.get(id)
             && dto.error_kind.is_none()
         {
             let only_backup = described_backup.map(|(_, backup_id)| backup_id.as_str());

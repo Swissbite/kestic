@@ -299,4 +299,34 @@ fn ac_m6_05_9_described_backup_lists_only_its_snapshots() {
     );
     let ids: Vec<&str> = rows.iter().map(|r| r.snapshot_id.as_str()).collect();
     assert_eq!(ids, vec!["s2"], "(1) only the snapshots of b2");
+
+    // A second destination holds a backup with the same ID.
+    let other = DestinationSnapshotsDto {
+        destination_id: "d2".to_string(),
+        described: vec![group("b2", "s9")],
+        ..dto.clone()
+    };
+    let destinations = vec![
+        ("d1".to_string(), "NAS".to_string()),
+        ("d2".to_string(), "USB".to_string()),
+    ];
+    let listed: std::collections::HashMap<String, Result<DestinationSnapshotsDto, String>> =
+        [("d1".to_string(), Ok(dto)), ("d2".to_string(), Ok(other))].into();
+    let chosen = ("d2".to_string(), "b2".to_string());
+    let rows = listed_group_rows(
+        &destinations,
+        &listed,
+        SnapshotGroup::Described,
+        Some(&chosen),
+        now,
+    );
+    let ids: Vec<&str> = rows.iter().map(|r| r.snapshot_id.as_str()).collect();
+    assert_eq!(
+        ids,
+        vec!["s9"],
+        "(2) only the snapshots of that destination"
+    );
+    let all = listed_group_rows(&destinations, &listed, SnapshotGroup::Described, None, now);
+    let ids: Vec<&str> = all.iter().map(|r| r.snapshot_id.as_str()).collect();
+    assert_eq!(ids, vec!["s1", "s2", "s9"], "(3) the whole group");
 }

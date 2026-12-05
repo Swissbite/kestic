@@ -90,7 +90,6 @@ impl qobject::KesticApp {
     /// the counts of the others.
     pub fn load_restore_overview(mut self: Pin<&mut Self>) {
         let dest_ids = configured_destination_ids();
-        let with_names = without_own_backup();
         let generation = {
             let mut cache = restore_cache().lock_unpoisoned();
             cache.overview_generation += 1;
@@ -113,9 +112,7 @@ impl qobject::KesticApp {
                         .list_destination_snapshots(&asked)
                         .map_err(|e| dbus_error_text(&e));
                     let names = match &listed {
-                        Ok(dto) if with_names && dto.error_kind.is_none() => {
-                            described_names(client, dto)
-                        }
+                        Ok(dto) if dto.error_kind.is_none() => described_names(client, dto),
                         _ => HashMap::new(),
                     };
                     (listed, names)
