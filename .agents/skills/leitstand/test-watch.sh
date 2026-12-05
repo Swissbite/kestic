@@ -204,24 +204,26 @@ echo 99999 > "$XDG_STATE_HOME/leitstand/test/pid"
 
 # --- Multi-instance tests: ownership, default owner, inbox dialog channel, handover ---
 
-# Fake agent-state helper reading per-agent state from $FAKE_STATES/<agent>.
+# Fake agent-state helper reading per-agent state from $FAKE_STATES/<agent> and logging calls.
 cat > "$tmp/bin/fake-agent-state" <<'STATE'
 #!/usr/bin/env bash
+[[ -n "${FAKE_STATE_LOG:-}" ]] && printf '%s\n' "$1" >> "$FAKE_STATE_LOG"
 file="$FAKE_STATES/$1"
 [[ -r "$file" ]] && cat "$file" || echo "off 0 0 ok 0"
 STATE
 chmod +x "$tmp/bin/fake-agent-state"
 export FAKE_STATES="$tmp/states"
+export FAKE_STATE_LOG="$tmp/state-calls.log"
 
 make_multi_env() {
-    local inst="$1" agents="$2" def="$3"
-    cat > "$tmp/config/leitstand/$inst.env" <<EOF
+    local inst="$1" agents="$2" def="${3-}"
+    {
+        cat <<EOF
 LEITSTAND_PROJECT=multi
 LEITSTAND_REPO=$tmp/repo
 LEITSTAND_MAINTAINER=Swissbite
 LEITSTAND_AGENTS="$agents"
 LEITSTAND_AGENT_STATE='fake-agent-state {agent}'
-LEITSTAND_DEFAULT_OWNER=$def
 LEITSTAND_TRUST_JQ=$trust
 LEITSTAND_CHECKS="verify"
 LEITSTAND_DISK_MIN_GB=0
@@ -229,6 +231,10 @@ LEITSTAND_PROMPT_PATTERN=
 LEITSTAND_LIMIT_PATTERN=
 LEITSTAND_SUBAGENT_PATTERN=
 EOF
+        if [[ -n "$def" ]]; then
+            echo "LEITSTAND_DEFAULT_OWNER=$def"
+        fi
+    } > "$tmp/config/leitstand/$inst.env"
 }
 
 run_inst() {
@@ -238,18 +244,18 @@ run_inst() {
 
 reset_multi() {
     reset
-    rm -rf "$XDG_STATE_HOME" "$FAKE_STATES"
+    rm -rf "$XDG_STATE_HOME" "$FAKE_STATES" "$FAKE_STATE_LOG"
     mkdir -p "$XDG_STATE_HOME/leitstand/multi" "$FAKE_STATES"
     make_multi_env inst-a "agent-a|m6|M6 Test" 1
     make_multi_env inst-b "agent-b|m6|M6 Test" 0
 }
 
-# 1. Two instances with separate agents: every agent, issue and PR event appears at exactly one instance.
+# 1. Two instances with separate agents: every agent, issue and PR event appears at exactly one
+#    instance, and neither instance runs LEITSTAND_AGENT_STATE on the other's agent.
 reset_multi
-cat > "$XDG_STATE_HOME/leitstand/multi/owners" <<'EOF'
-agent:agent-a | inst-a | aktiv | 2026-12-05T22:00:00Z
-agent:agent-b | inst-b | aktiv | 2026-12-05T22:00:00Z
-EOF
+LEITSTAND_INSTANCE=inst-a "$here/leitstand-msg.sh" own agent:agent-a inst-a active
+LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" own agent:agent-b inst-b active
+[[ "$(stat -c %a "$XDG_STATE_HOME/leitstand/multi/owners")" == 600 ]] || fail "own: owners file not mode 600"
 echo "stopped 5 100 ok 0" > "$FAKE_STATES/agent-a"
 echo "crashed 6 100 ok 0" > "$FAKE_STATES/agent-b"
 echo "[$(issue 5 "$M" "$held" 2026-12-05T22:00:00Z), $(issue 6 "$M" "$held" 2026-12-05T22:00:00Z)]" \
@@ -261,8 +267,14 @@ echo "[$(pull 21 "$A" Swissbite/kestic agent/issue-5), $(pull 22 "$A" Swissbite/
 echo "[$(checks 21 SUCCESS), $(checks 22 FAILURE)]" > "$fix/pr-list-m6"
 comments 22 "2026-12-05T21:20:00Z O"
 
-out_a=$(run_inst inst-a)
+# inst-b runs first (records agent-b's active issue without inst-a ever probing agent-b).
+: > "$FAKE_STATE_LOG"
 out_b=$(run_inst inst-b)
+! grep -qx "agent-a" "$FAKE_STATE_LOG" || fail "multi: inst-b ran agent-state on foreign agent-a"
+
+: > "$FAKE_STATE_LOG"
+out_a=$(run_inst inst-a)
+! grep -qx "agent-b" "$FAKE_STATE_LOG" || fail "multi: inst-a ran agent-state on foreign agent-b"
 
 grep -qx "state:agent-a:stopped_5_100_ok_0" <<< "$out_a" || fail "multi: inst-a missed agent-a state"
 grep -qx "question:m6:#5:2026-12-05T21:00:00Z" <<< "$out_a" || fail "multi: inst-a missed issue #5 question"
@@ -280,15 +292,13 @@ grep -qx "external:m6:#22:1" <<< "$out_b" || fail "multi: inst-b missed PR #22 e
 (
     exec 9>"$XDG_STATE_HOME/leitstand/multi/instances/inst-a/lock"
     flock -x 9
-    "$here/watch.sh" inst-b 1 > /dev/null 2>&1
+    "$here/watch.sh" inst-b 0 > /dev/null 2>&1
 ) || fail "multi: inst-a lock blocked inst-b"
 
 # 2. Unowned events appear only at the default-owner instance (LEITSTAND_DEFAULT_OWNER=1).
 reset_multi
-cat > "$XDG_STATE_HOME/leitstand/multi/owners" <<'EOF'
-agent:agent-a | inst-a | aktiv | 2026-12-05T22:00:00Z
-agent:agent-b | inst-b | aktiv | 2026-12-05T22:00:00Z
-EOF
+LEITSTAND_INSTANCE=inst-a "$here/leitstand-msg.sh" own agent:agent-a inst-a active
+LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" own agent:agent-b inst-b active
 echo "busy 5 100 ok 0" > "$FAKE_STATES/agent-a"
 echo "busy 6 100 ok 0" > "$FAKE_STATES/agent-b"
 echo "[$(issue 7 "$M" "$held" 2026-12-05T22:00:00Z)]" \
@@ -307,7 +317,31 @@ grep -qx "pr:m6:ready:23:abcdef0" <<< "$out_a" || fail "default-owner: inst-a mi
 grep -qx "pr:m6:red:24:abcdef0" <<< "$out_a" || fail "default-owner: inst-a missed non-issue PR #24"
 [[ -z "$out_b" ]] || fail "default-owner: non-default inst-b reported unowned events: $out_b"
 
-# 3. Dialog channel: message wakes only recipient, enforces 0600, disappears after done.
+# 2b. When owners exists and LEITSTAND_DEFAULT_OWNER is unset, the instance whose name equals
+#     the project stays the default owner unless LEITSTAND_DEFAULT_OWNER=0 is explicitly set.
+reset_multi
+make_multi_env multi "agent-a|m6|M6 Test"
+make_multi_env inst-b "agent-b|m6|M6 Test"
+LEITSTAND_INSTANCE=multi "$here/leitstand-msg.sh" own agent:agent-a multi active
+LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" own agent:agent-b inst-b active
+echo "busy 5 100 ok 0" > "$FAKE_STATES/agent-a"
+echo "busy 6 100 ok 0" > "$FAKE_STATES/agent-b"
+echo "[$(issue 7 "$M" "$held" 2026-12-05T22:00:00Z)]" \
+    > "$fix/issues_milestone_3_state_open_per_page_100"
+comments 7 "2026-12-05T21:00:00Z A"
+
+out_main=$(run_inst multi)
+out_b=$(run_inst inst-b)
+grep -qx "question:m6:#7:2026-12-05T21:00:00Z" <<< "$out_main" || fail "implicit-default: project-named instance missed unowned #7"
+[[ -z "$out_b" ]] || fail "implicit-default: secondary instance reported unowned #7: $out_b"
+
+make_multi_env multi "agent-a|m6|M6 Test" 0
+rm -f "$XDG_STATE_HOME/leitstand/multi/seen"
+out_main=$(run_inst multi)
+[[ -z "$out_main" ]] || fail "implicit-default: LEITSTAND_DEFAULT_OWNER=0 did not disable default ownership: $out_main"
+
+# 3. Dialog channel: message wakes only recipient, enforces 0600, disappears after done,
+#    and `send` works even for a recipient named after a subcommand (`list`).
 reset_multi
 echo "busy 5 100 ok 0" > "$FAKE_STATES/agent-a"
 echo "busy 6 100 ok 0" > "$FAKE_STATES/agent-b"
@@ -336,7 +370,11 @@ rm -f "$XDG_STATE_HOME/leitstand/multi/instances/inst-b/seen"
 out_b=$(run_inst inst-b)
 ! grep -q "msg:inst-a:$msg_id" <<< "$out_b" || fail "msg: re-reported after done"
 
-# 4. Handover: unconfirmed handover keeps ownership with sender; after confirmation only receiver reports.
+reserved_id=$(LEITSTAND_INSTANCE=inst-a "$here/leitstand-msg.sh" send list "Ping" <<< "hi")
+[[ -f "$XDG_STATE_HOME/leitstand/multi/inbox/list/$reserved_id" ]] || fail "msg: send failed for reserved recipient name"
+
+# 4. Handover via locked `leitstand-msg.sh own`: unconfirmed handover keeps ownership with sender;
+#    after confirmation only receiver reports. Also verifies German alias `übergabe` (4-col).
 reset_multi
 echo "stopped 5 100 ok 0" > "$FAKE_STATES/agent-a"
 echo "busy 6 100 ok 0" > "$FAKE_STATES/agent-b"
@@ -347,13 +385,15 @@ comments 8 "2026-12-05T21:05:00Z A"
 echo "[$(pull 21 "$A" Swissbite/kestic agent/issue-5)]" > "$fix/pulls_base_m6_state_open_per_page_100"
 echo "[$(checks 21 SUCCESS)]" > "$fix/pr-list-m6"
 
-# Pending handover (both 5-col explicit sender and 4-col fallback)
-cat > "$XDG_STATE_HOME/leitstand/multi/owners" <<'EOF'
-agent:agent-a | inst-b | übergabe | 2026-12-05T22:30:00Z | inst-a
-issue:5       | inst-b | übergabe | 2026-12-05T22:30:00Z | inst-a
-issue:8       | inst-b | übergabe | 2026-12-05T22:30:00Z
-agent:agent-b | inst-b | aktiv    | 2026-12-05T22:00:00Z
-EOF
+LEITSTAND_INSTANCE=inst-a "$here/leitstand-msg.sh" own agent:agent-a inst-a active
+LEITSTAND_INSTANCE=inst-a "$here/leitstand-msg.sh" own issue:5 inst-a active
+LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" own agent:agent-b inst-b active
+
+# A initiates handover to B (auto-preserves previous owner inst-a).
+LEITSTAND_INSTANCE=inst-a "$here/leitstand-msg.sh" own agent:agent-a inst-b handover
+LEITSTAND_INSTANCE=inst-a "$here/leitstand-msg.sh" own issue:5 inst-b handover
+# Also test a manual 4-col German handover line for #8.
+echo "issue:8 | inst-b | übergabe | 2026-12-05T22:30:00Z" >> "$XDG_STATE_HOME/leitstand/multi/owners"
 
 out_a=$(run_inst inst-a)
 out_b=$(run_inst inst-b)
@@ -363,13 +403,10 @@ grep -qx "pr:m6:ready:21:abcdef0" <<< "$out_a" || fail "handover pending: inst-a
 grep -qx "question:m6:#8:2026-12-05T21:05:00Z" <<< "$out_a" || fail "handover pending: inst-a lost 4-col #8 before confirmation"
 [[ -z "$out_b" ]] || fail "handover pending: inst-b reported events before confirmation: $out_b"
 
-# Confirmed handover: inst-b sets rows to aktiv (fresh seen to verify inst-a stays silent too).
-cat > "$XDG_STATE_HOME/leitstand/multi/owners" <<'EOF'
-agent:agent-a | inst-b | aktiv | 2026-12-05T22:31:00Z
-issue:5       | inst-b | aktiv | 2026-12-05T22:31:00Z
-issue:8       | inst-b | aktiv | 2026-12-05T22:31:00Z
-agent:agent-b | inst-b | aktiv | 2026-12-05T22:00:00Z
-EOF
+# B confirms handover by setting rows to active via `own`.
+LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" own agent:agent-a inst-b active
+LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" own issue:5 inst-b active
+LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" own issue:8 inst-b active
 rm -f "$XDG_STATE_HOME/leitstand/multi/instances/inst-a/seen" \
       "$XDG_STATE_HOME/leitstand/multi/instances/inst-b/seen"
 
@@ -380,6 +417,9 @@ grep -qx "state:agent-a:stopped_5_100_ok_0" <<< "$out_b" || fail "handover confi
 grep -qx "question:m6:#5:2026-12-05T21:00:00Z" <<< "$out_b" || fail "handover confirmed: inst-b missed #5"
 grep -qx "pr:m6:ready:21:abcdef0" <<< "$out_b" || fail "handover confirmed: inst-b missed PR #21"
 grep -qx "question:m6:#8:2026-12-05T21:05:00Z" <<< "$out_b" || fail "handover confirmed: inst-b missed #8"
+
+LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" own remove issue:8
+! LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" own list | grep -q "^issue:8 " || fail "own: remove did not delete issue:8"
 
 if ((failures > 0)); then
     echo "test-watch: $failures failure(s)" >&2

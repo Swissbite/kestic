@@ -59,6 +59,7 @@ else
 fi
 owners_file="$project_dir/owners"
 inbox_dir="$project_dir/inbox/$instance"
+agent_issues_dir="$project_dir/agent-issues"
 mkdir -p "$project_dir" "$state_dir"
 chmod 700 "$project_dir" "$state_dir"
 
@@ -107,10 +108,13 @@ multi_mode=0
 is_default_owner=1
 
 # Reads <project_dir>/owners:
-#   agent:<name> | <instance> | aktiv|übergabe | <time> [| <from>]
-#   issue:<num>  | <instance> | aktiv|übergabe | <time> [| <from>]
+#   agent:<name> | <instance> | active|handover | <time> [| <from>]
+#   issue:<num>  | <instance> | active|handover | <time> [| <from>]
+# German aliases aktiv|übergabe|uebergabe are accepted too.
 # Without an owners file, LEITSTAND_DEFAULT_OWNER and a distinct LEITSTAND_PROJECT, the loop
-# stays in single-instance mode and owns every event as before.
+# stays in single-instance mode and owns every event as before. When owners exists and
+# LEITSTAND_DEFAULT_OWNER is unset, the instance whose name equals the project stays the
+# default owner unless LEITSTAND_DEFAULT_OWNER=0 is explicitly set.
 load_owners() {
     OWNER_TARGET=()
     OWNER_STATUS=()
@@ -126,7 +130,11 @@ load_owners() {
         return 0
     fi
     is_default_owner=0
-    if [[ "${LEITSTAND_DEFAULT_OWNER:-0}" == 1 || "${LEITSTAND_DEFAULT_OWNER:-0}" == true ]]; then
+    if [[ -n "${LEITSTAND_DEFAULT_OWNER+x}" ]]; then
+        if [[ "$LEITSTAND_DEFAULT_OWNER" == 1 || "$LEITSTAND_DEFAULT_OWNER" == true ]]; then
+            is_default_owner=1
+        fi
+    elif [[ "$instance" == "$project" ]]; then
         is_default_owner=1
     fi
     [[ -r "$owners_file" ]] || return 0
@@ -147,8 +155,8 @@ load_owners() {
             continue
         fi
         case "$status" in
-            aktiv|active) norm_status=aktiv ;;
-            übergabe|uebergabe|handover) norm_status=übergabe ;;
+            active|aktiv) norm_status=active ;;
+            handover|übergabe|uebergabe) norm_status=handover ;;
             *) continue ;;
         esac
         OWNER_TARGET["$key"]="$target"
@@ -164,7 +172,7 @@ load_owners() {
 agent_effective_owner() {
     local key="agent:$1"
     if [[ -n "${OWNER_STATUS[$key]+x}" ]]; then
-        if [[ "${OWNER_STATUS[$key]}" == aktiv ]]; then
+        if [[ "${OWNER_STATUS[$key]}" == active ]]; then
             printf '%s' "${OWNER_TARGET[$key]}"
         elif [[ -n "${OWNER_FROM[$key]}" ]]; then
             printf '%s' "${OWNER_FROM[$key]}"
@@ -172,13 +180,31 @@ agent_effective_owner() {
     fi
 }
 
-# Succeeds if this instance currently owns agent $1. During handover (übergabe), ownership
-# stays with the previous owner until the receiver confirms and sets status to aktiv.
+# Records the current issue of an agent owned by this instance so other instances can read it
+# without invoking LEITSTAND_AGENT_STATE (which may have side effects such as token renewal).
+record_agent_issue() {
+    local agent="$1" st_issue="$2" file tmp
+    valid_name "$agent" || return 0
+    mkdir -p "$agent_issues_dir"
+    chmod 700 "$agent_issues_dir"
+    file="$agent_issues_dir/$agent"
+    if [[ "$st_issue" =~ ^[1-9][0-9]*$ ]]; then
+        tmp=$(mktemp "$agent_issues_dir/.tmp.XXXXXX")
+        printf '%s %s\n' "$st_issue" "$instance" >"$tmp"
+        chmod 600 "$tmp"
+        mv -- "$tmp" "$file"
+    else
+        rm -f -- "$file"
+    fi
+}
+
+# Succeeds if this instance currently owns agent $1. During handover, ownership stays with the
+# previous owner until the receiver confirms and sets status to active.
 is_my_agent() {
     local agent="$1" key="agent:$1"
     (( multi_mode == 0 )) && return 0
     if [[ -n "${OWNER_STATUS[$key]+x}" ]]; then
-        if [[ "${OWNER_STATUS[$key]}" == aktiv ]]; then
+        if [[ "${OWNER_STATUS[$key]}" == active ]]; then
             [[ "${OWNER_TARGET[$key]}" == "$instance" ]]
             return
         fi
@@ -203,7 +229,7 @@ is_my_issue() {
         return
     fi
     if [[ -n "${OWNER_STATUS[$key]+x}" ]]; then
-        if [[ "${OWNER_STATUS[$key]}" == aktiv ]]; then
+        if [[ "${OWNER_STATUS[$key]}" == active ]]; then
             [[ "${OWNER_TARGET[$key]}" == "$instance" ]]
             return
         fi
@@ -359,7 +385,7 @@ inbox_events() {
 }
 
 events() {
-    local entry agent branch milestone st st_word st_issue pane line m other_owner n free level
+    local entry agent branch milestone st st_word st_issue pane line m other_owner recorded_issue n free level
     local -a entries=() main_prs=()
     local -A seen_agents=() seen_branches=()
 
@@ -394,6 +420,9 @@ events() {
                 if [[ "${st_issue:-}" =~ ^[1-9][0-9]*$ ]]; then
                     DYNAMIC_ISSUE_OWNER["$st_issue"]="$instance"
                 fi
+                if (( multi_mode == 1 )); then
+                    record_agent_issue "$agent" "${st_issue:-}"
+                fi
             fi
             pane=$(for_agent "$LEITSTAND_AGENT_PANE" "$agent" | grep -v '^[[:space:]]*$' | tail -n 25)
             [[ -n "$LEITSTAND_PROMPT_PATTERN" ]] && grep -q -- "$LEITSTAND_PROMPT_PATTERN" <<<"$pane" \
@@ -407,14 +436,13 @@ events() {
                         && echo "subagent:$agent:over-${LEITSTAND_SUBAGENT_MAX_MIN}min:$(date +%Y%m%d%H)"
                 done
             fi
-        elif (( multi_mode == 1 )) && [[ "$LEITSTAND_AGENT_STATE" == *"{agent}"* ]]; then
-            # Inspect only the issue number of another instance's agent so unowned-issue
-            # detection never claims an issue that another agent is actively working on.
-            st=$(for_agent "$LEITSTAND_AGENT_STATE" "$agent" | head -1)
-            read -r _ st_issue _ <<<"$st"
-            if [[ "${st_issue:-}" =~ ^[1-9][0-9]*$ ]]; then
+        elif (( multi_mode == 1 )) && [[ -r "$agent_issues_dir/$agent" ]]; then
+            # Never invoke LEITSTAND_AGENT_STATE on foreign agents (avoid token-renewal side
+            # effects); read only the issue file published by the agent's owner.
+            read -r recorded_issue _ <"$agent_issues_dir/$agent"
+            if [[ "${recorded_issue:-}" =~ ^[1-9][0-9]*$ ]]; then
                 other_owner=$(agent_effective_owner "$agent")
-                DYNAMIC_ISSUE_OWNER["$st_issue"]="${other_owner:-__other__}"
+                DYNAMIC_ISSUE_OWNER["$recorded_issue"]="${other_owner:-__other__}"
             fi
         fi
     done

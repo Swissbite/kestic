@@ -1,26 +1,33 @@
 #!/usr/bin/env bash
 #
-# Local inbox channel between Leitstand instances sharing a project:
-#   leitstand-msg.sh [options] <to> <subject>   write a message (body from stdin); prints <id>
-#   leitstand-msg.sh [options] list             list unread messages in this instance's inbox
-#   leitstand-msg.sh [options] read <id>        print a message framed as untrusted input
-#   leitstand-msg.sh [options] done <id>        move a read message into done/
+# Local inbox channel and locked ownership table between Leitstand instances sharing a project:
+#   leitstand-msg.sh [options] [send] <to> <subject>  write a message (body from stdin); prints <id>
+#   leitstand-msg.sh [options] list                   list unread messages in this instance's inbox
+#   leitstand-msg.sh [options] read <id>              print a message framed as untrusted input
+#   leitstand-msg.sh [options] done <id>              move a read message into done/
+#   leitstand-msg.sh [options] own list               print <project-state>/owners
+#   leitstand-msg.sh [options] own <key> <inst> <active|handover> [<from>]
+#                                                     atomically update a row in owners (flocked)
+#   leitstand-msg.sh [options] own remove <key>       atomically remove a row from owners (flocked)
 #
 # Options (or environment variables):
 #   -i, --instance, -f, --from <name>   calling instance (LEITSTAND_INSTANCE)
 #   -p, --project <name>                shared project (LEITSTAND_PROJECT, or from <instance>.env)
 #
-# Messages live in ${XDG_STATE_HOME:-~/.local/state}/leitstand/<project>/inbox/<instance>/ with
-# mode 0600 (directories 0700). Never put secrets into messages.
+# Messages live in ${XDG_STATE_HOME:-~/.local/state}/leitstand/<project>/inbox/<instance>/ and
+# ownership in <project>/owners with mode 0600 (directories 0700). Never put secrets into messages.
 set -euo pipefail
 
 usage() {
     cat >&2 <<'EOF'
 usage:
-  leitstand-msg.sh [-i <instance>] [-p <project>] <to> <subject>  (body on stdin)
+  leitstand-msg.sh [-i <instance>] [-p <project>] [send] <to> <subject>  (body on stdin)
   leitstand-msg.sh [-i <instance>] [-p <project>] list
   leitstand-msg.sh [-i <instance>] [-p <project>] read <id>
   leitstand-msg.sh [-i <instance>] [-p <project>] done <id>
+  leitstand-msg.sh [-i <instance>] [-p <project>] own list
+  leitstand-msg.sh [-i <instance>] [-p <project>] own <key> <owner> <active|handover> [<from>]
+  leitstand-msg.sh [-i <instance>] [-p <project>] own remove <key>
 EOF
     exit 2
 }
@@ -29,9 +36,28 @@ valid_name() {
     [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
 }
 
+trim() {
+    local s="$1"
+    s="${s#"${s%%[![:space:]]*}"}"
+    s="${s%"${s##*[![:space:]]}"}"
+    printf '%s' "$s"
+}
+
 die() {
     echo "leitstand-msg: $*" >&2
     exit 1
+}
+
+normalize_key() {
+    local k="$1"
+    [[ "$k" =~ ^#([0-9]+)$ ]] && k="issue:${BASH_REMATCH[1]}"
+    if [[ "$k" =~ ^agent:([A-Za-z0-9][A-Za-z0-9._-]*)$ ]]; then
+        printf '%s' "$k"
+    elif [[ "$k" =~ ^issue:([0-9]+)$ ]]; then
+        printf '%s' "$k"
+    else
+        die "invalid owner key '$1' (expected agent:<name> or issue:<n>)"
+    fi
 }
 
 instance="${LEITSTAND_INSTANCE:-}"
@@ -85,6 +111,11 @@ valid_name "$project" || die "invalid project name: $project"
 umask 077
 project_dir="${XDG_STATE_HOME:-$HOME/.local/state}/leitstand/$project"
 
+ensure_project_dir() {
+    mkdir -p "$project_dir"
+    chmod 700 "$project_dir"
+}
+
 ensure_inbox() {
     local dir="$project_dir/inbox/$1"
     mkdir -p "$project_dir" "$project_dir/inbox" "$dir" "$dir/done"
@@ -92,8 +123,41 @@ ensure_inbox() {
     printf '%s' "$dir"
 }
 
+send_message() {
+    local to="$1" subject="$2" dir now ts_id rand id
+    valid_name "$to" || die "invalid recipient instance: $to"
+    [[ -n "$instance" ]] || die "sending requires LEITSTAND_INSTANCE or -i/-f <instance>"
+    subject=$(printf '%s' "$subject" | tr '\r\n' '  ')
+    [[ -n "$subject" ]] || die "subject must not be empty"
+
+    dir=$(ensure_inbox "$to")
+    now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    ts_id=$(date -u +%Y%m%dT%H%M%SZ)
+    rand=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
+    id="${ts_id}-${rand}"
+
+    tmp=$(mktemp "$dir/.tmp.XXXXXX")
+    trap 'rm -f -- "$tmp"' EXIT
+    {
+        printf 'From: %s\n' "$instance"
+        printf 'To: %s\n' "$to"
+        printf 'Time: %s\n' "$now"
+        printf 'Subject: %s\n' "$subject"
+        printf '\n'
+        cat
+    } >"$tmp"
+    chmod 600 "$tmp"
+    mv -- "$tmp" "$dir/$id"
+    trap - EXIT
+    printf '%s\n' "$id"
+}
+
 cmd="$1"
 case "$cmd" in
+    send)
+        [[ $# -eq 3 ]] || usage
+        send_message "$2" "$3"
+        ;;
     list)
         [[ $# -le 2 ]] || usage
         target="${2:-$instance}"
@@ -136,35 +200,94 @@ case "$cmd" in
         chmod 600 "$src"
         mv -- "$src" "$dir/done/$id"
         ;;
+    own)
+        shift
+        [[ $# -ge 1 ]] || usage
+        ensure_project_dir
+        owners_file="$project_dir/owners"
+        if [[ "$1" == list ]]; then
+            [[ $# -eq 1 ]] || usage
+            [[ -r "$owners_file" ]] && cat "$owners_file"
+            exit 0
+        fi
+        exec 8>>"$project_dir/owners.lock"
+        flock -x 8
+        if [[ "$1" == remove ]]; then
+            [[ $# -eq 2 ]] || usage
+            key=$(normalize_key "$2")
+            [[ -f "$owners_file" ]] || exit 0
+            tmp=$(mktemp "$project_dir/.owners.XXXXXX")
+            trap 'rm -f -- "$tmp"' EXIT
+            while IFS= read -r line || [[ -n "$line" ]]; do
+                trimmed=$(trim "$line")
+                if [[ -n "$trimmed" && "$trimmed" != \#* ]]; then
+                    IFS='|' read -r cur_key _ <<<"$trimmed"
+                    cur_key=$(trim "$cur_key")
+                    [[ "$cur_key" =~ ^#([0-9]+)$ ]] && cur_key="issue:${BASH_REMATCH[1]}"
+                    [[ "$cur_key" == "$key" ]] && continue
+                fi
+                printf '%s\n' "$line"
+            done <"$owners_file" >"$tmp"
+            chmod 600 "$tmp"
+            mv -- "$tmp" "$owners_file"
+            trap - EXIT
+            exit 0
+        fi
+        [[ $# -eq 3 || $# -eq 4 ]] || usage
+        key=$(normalize_key "$1")
+        target="$2"
+        raw_status="$3"
+        from="${4:-}"
+        valid_name "$target" || die "invalid owner instance: $target"
+        case "$raw_status" in
+            active|aktiv) status=active ;;
+            handover|übergabe|uebergabe) status=handover ;;
+            *) die "invalid status '$raw_status' (expected active or handover)" ;;
+        esac
+        if [[ -n "$from" ]]; then
+            valid_name "$from" || die "invalid sender instance: $from"
+        fi
+        now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+        prev_owner=""
+        tmp=$(mktemp "$project_dir/.owners.XXXXXX")
+        trap 'rm -f -- "$tmp"' EXIT
+        if [[ -f "$owners_file" ]]; then
+            while IFS= read -r line || [[ -n "$line" ]]; do
+                trimmed=$(trim "$line")
+                if [[ -n "$trimmed" && "$trimmed" != \#* ]]; then
+                    IFS='|' read -r cur_key cur_inst cur_st _ cur_from <<<"$trimmed"
+                    cur_key=$(trim "$cur_key")
+                    cur_inst=$(trim "$cur_inst")
+                    cur_st=$(trim "$cur_st")
+                    cur_from=$(trim "${cur_from:-}")
+                    [[ "$cur_key" =~ ^#([0-9]+)$ ]] && cur_key="issue:${BASH_REMATCH[1]}"
+                    if [[ "$cur_key" == "$key" ]]; then
+                        case "$cur_st" in
+                            active|aktiv) prev_owner="$cur_inst" ;;
+                            handover|übergabe|uebergabe) prev_owner="${cur_from:-}" ;;
+                        esac
+                        continue
+                    fi
+                fi
+                printf '%s\n' "$line"
+            done <"$owners_file" >"$tmp"
+        fi
+        if [[ "$status" == handover ]]; then
+            effective_from="${from:-${prev_owner:-$instance}}"
+            if [[ -n "$effective_from" ]]; then
+                printf '%s | %s | handover | %s | %s\n' "$key" "$target" "$now" "$effective_from" >>"$tmp"
+            else
+                printf '%s | %s | handover | %s\n' "$key" "$target" "$now" >>"$tmp"
+            fi
+        else
+            printf '%s | %s | active | %s\n' "$key" "$target" "$now" >>"$tmp"
+        fi
+        chmod 600 "$tmp"
+        mv -- "$tmp" "$owners_file"
+        trap - EXIT
+        ;;
     *)
         [[ $# -eq 2 ]] || usage
-        to="$1"
-        subject="$2"
-        valid_name "$to" || die "invalid recipient instance: $to"
-        [[ -n "$instance" ]] || die "sending requires LEITSTAND_INSTANCE or -i/-f <instance>"
-        # Keep the Subject header on one line.
-        subject=$(printf '%s' "$subject" | tr '\r\n' '  ')
-        [[ -n "$subject" ]] || die "subject must not be empty"
-
-        dir=$(ensure_inbox "$to")
-        now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-        ts_id=$(date -u +%Y%m%dT%H%M%SZ)
-        rand=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
-        id="${ts_id}-${rand}"
-
-        tmp=$(mktemp "$dir/.tmp.XXXXXX")
-        trap 'rm -f -- "$tmp"' EXIT
-        {
-            printf 'From: %s\n' "$instance"
-            printf 'To: %s\n' "$to"
-            printf 'Time: %s\n' "$now"
-            printf 'Subject: %s\n' "$subject"
-            printf '\n'
-            cat
-        } >"$tmp"
-        chmod 600 "$tmp"
-        mv -- "$tmp" "$dir/$id"
-        trap - EXIT
-        printf '%s\n' "$id"
+        send_message "$1" "$2"
         ;;
 esac
