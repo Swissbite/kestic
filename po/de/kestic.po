@@ -977,7 +977,7 @@ msgstr "Mit Warnung gesichert"
 msgid "Backed up · %1"
 msgstr "Gesichert · %1"
 
-#: gui/src/status_texts.rs:118
+#: gui/src/status_texts.rs:150
 msgid ""
 "Latest snapshot missing from the destination. The destination was changed "
 "outside Kestic. Kestic backs up again on the next run."

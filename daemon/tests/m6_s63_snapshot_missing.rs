@@ -9,7 +9,10 @@
 
 mod common;
 
-use common::m3::{M3Rig, ResticVariant, backup_summary, executed_runs, restic_cmd, wait_for_state};
+use common::m3::{
+    M3Rig, ResticVariant, StdFakes, backup_summary, executed_runs, restic_cmd, settle,
+    wait_for_state,
+};
 use common::m4::{VariantFixture, for_each_variant_with};
 use common::{CapturedKesticSignal, KesticSignalCollector, run_isolated_test};
 use kestic_core::model::{Backup, Destination, DestinationKind, RunStatus};
@@ -183,6 +186,7 @@ fn ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing() {
         "ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing",
         "KESTIC_AC_M6_42_1_D_INNER",
         |root| {
+            let fakes = StdFakes::start();
             for_each_variant_with(root, Fixture::start, |fx, v| {
                 let first = fx.back_up("first backup");
                 let listed = fx.list_backup();
@@ -211,6 +215,7 @@ fn ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing() {
                     KESTIC_OBJECT_PATH,
                     KESTIC_INTERFACE_V1,
                 );
+                let notified_before = fakes.notif.snapshot().len();
                 fx.forget_outside(&first);
                 assert!(
                     !fx.summary().last_snapshot_missing,
@@ -223,20 +228,16 @@ fn ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing() {
                     "{}: the forgotten snapshot is gone",
                     v.label
                 );
-                let announced = try_poll_within(Duration::from_secs(10), || {
-                    signals
-                        .snapshot()
-                        .iter()
-                        .any(|sig| {
-                            matches!(sig, CapturedKesticSignal::StatusChanged(json)
-                                if serde_json::from_str::<OverallStatusDto>(json)
-                                    .is_ok_and(|o| o.kind == OverallStatusKind::Warning))
-                        })
-                        .then_some(())
-                });
                 assert!(
-                    announced.is_some(),
+                    announced_warning(&signals),
                     "{}: (d) `StatusChanged` announces the changed overall status",
+                    v.label
+                );
+                settle();
+                assert_eq!(
+                    fakes.notif.snapshot().len(),
+                    notified_before,
+                    "{}: (e) the missing snapshot sends no notification",
                     v.label
                 );
                 let summary = fx.summary();
@@ -403,4 +404,20 @@ fn ac_m6_42_1_g_scheduler_backs_up_again_while_the_snapshot_is_missing() {
             );
         },
     );
+}
+
+/// Whether `StatusChanged` announced the overall status «Warning» within 10 seconds.
+fn announced_warning(signals: &KesticSignalCollector) -> bool {
+    try_poll_within(Duration::from_secs(10), || {
+        signals
+            .snapshot()
+            .iter()
+            .any(|sig| {
+                matches!(sig, CapturedKesticSignal::StatusChanged(json)
+                    if serde_json::from_str::<OverallStatusDto>(json)
+                        .is_ok_and(|o| o.kind == OverallStatusKind::Warning))
+            })
+            .then_some(())
+    })
+    .is_some()
 }

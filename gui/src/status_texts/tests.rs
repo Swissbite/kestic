@@ -326,4 +326,27 @@ fn ac_m6_42_1_e_card_shows_snapshot_missing_instead_of_backed_up() {
         format_exact_unix(run.finished_at.map(time::OffsetDateTime::unix_timestamp)),
         "(h) the tooltip gives the exact time of the newest snapshot still there"
     );
+
+    let mut paused = backed_up_summary(&backup, &run, true);
+    paused.is_paused = true;
+    let (_, paused_icon, _) = format_backup_status(&paused, None, NOW, 7);
+    assert_eq!(
+        paused_icon, "state-pause",
+        "(i) a paused backup keeps its pause line"
+    );
+    let mut waiting = backed_up_summary(&backup, &run, true);
+    waiting.pending_primary_code = Some(PendingReasonCode::OnBattery);
+    let (waiting_text, _, _) = format_backup_status(&waiting, None, NOW, 7);
+    assert_eq!(
+        waiting_text,
+        pending_reason_line(PendingReasonCode::OnBattery, None, NOW),
+        "(j) a waiting backup keeps the reason it waits"
+    );
+    let mut unavailable = backed_up_summary(&backup, &run, true);
+    unavailable.availability = unreachable_destination();
+    assert_eq!(
+        format_backup_status(&unavailable, None, NOW, 7),
+        unavailable_status(&backup.schedule, &unreachable_destination()),
+        "(k) a backup whose destination is unreachable keeps its availability line"
+    );
 }

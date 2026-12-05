@@ -602,12 +602,9 @@ bool save_hint_days(QQuickWindow* sw, QObject* backend, int days) {
     return wait_until([&] { return backend->property("manual_only_hint_days").toInt() == days; }, 10000);
 }
 
-// AC-M6-43-2, -5: «Manual» (manual only) was last backed up five days ago. With the default
-// threshold (a) of 7 days its card shows its last backup; the field «Manual only: hint after
-// days» in the settings is set to 3 (c), after which the card shows (a) «Not backed up for 5
-// days», (b) not «overdue», and the headline names nothing overdue.
-// AC-M6-42-1 (e): the last success's snapshot of «Home» was forgotten outside Kestic. The card
-// names it, (e) offers «Back Up Now», and the headline does not say «All data backed up».
+// AC-M6-42-1 (e, f): the newer of two snapshots of «Home» was forgotten outside Kestic. The card
+// names it with the time of the older one, offers «Back Up Now», and the headline does not say
+// «All data backed up».
 int snapshot_missing_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
     const int row = listed_row(w, 1, QStringLiteral("Home"));
     CHECK(4370, row >= 0, "the backup «Home» is listed");
@@ -633,6 +630,10 @@ int snapshot_missing_scene(QQuickWindow* w, QObject*, const QString& lang, const
     return shot(w, out_path, 4376);
 }
 
+// AC-M6-43-2, -5: «Manual» (manual only) was last backed up five days ago. With the default
+// threshold (a) of 7 days its card shows its last backup; the field «Manual only: hint after
+// days» in the settings is set to 3 (c), after which the card shows (a) «Not backed up for 5
+// days», (b) not «overdue», and the headline names nothing overdue.
 int manual_hint_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QString& out_path) {
     const int row = listed_row(w, 1, QStringLiteral("Manual"));
     CHECK(4310, row >= 0, "the backup «Manual» is listed");

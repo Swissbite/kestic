@@ -16,7 +16,10 @@ use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::model::{RunConditions, RunStatus};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
+use std::path::Path;
 use std::time::Duration;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use time::macros::datetime;
 
 /// AC-M6-42-1 (e, f): «Home» was backed up twice, then the newer snapshot was forgotten with restic
@@ -90,9 +93,18 @@ fn ac_m6_42_1_e_card_names_the_missing_snapshot_and_offers_back_up_now() {
                 summary.last_snapshot_missing,
                 "the daemon marked the snapshot missing"
             );
-            assert!(
-                summary.last_success_at_unix.is_some(),
-                "the older snapshot is still there and gives the time"
+            let shown = summary
+                .last_success_at_unix
+                .expect("(f) the older snapshot is still there and gives the time");
+            assert_eq!(
+                shown,
+                remaining_snapshot_time(&variant.bin, &repo, &password),
+                "(f) the time is that of the older snapshot, still in the destination"
+            );
+            assert_ne!(
+                shown,
+                datetime!(2026-12-05 10:00:00 UTC).unix_timestamp(),
+                "(f) not that of the run in the history (the daemon's clock)"
             );
 
             let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated bus");
@@ -115,4 +127,20 @@ fn ac_m6_42_1_e_card_names_the_missing_snapshot_and_offers_back_up_now() {
             rig.daemon.stop();
         },
     );
+}
+
+/// The time of the only snapshot left in `repo`, as restic lists it, in Unix seconds.
+fn remaining_snapshot_time(restic: &Path, repo: &Path, password: &str) -> i64 {
+    let out = restic_cmd(restic, repo, password)
+        .args(["snapshots", "--json", "--no-cache"])
+        .output()
+        .expect("run restic snapshots");
+    assert!(out.status.success(), "restic snapshots");
+    let listed: Vec<serde_json::Value> =
+        serde_json::from_slice(&out.stdout).expect("snapshot list JSON");
+    assert_eq!(listed.len(), 1, "one snapshot left");
+    let time = listed[0]["time"].as_str().expect("snapshot time");
+    OffsetDateTime::parse(time, &Rfc3339)
+        .expect("RFC 3339 snapshot time")
+        .unix_timestamp()
 }

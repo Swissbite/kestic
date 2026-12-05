@@ -399,4 +399,76 @@ fn ac_m6_42_1_g_backup_due_while_the_snapshot_is_missing() {
         None,
         "(f) a backup «manual only» does not start on its own"
     );
+    let future = MissingLastSnapshot {
+        newest_existing_at: Some(datetime!(2026-12-02 09:00:00 UTC)),
+    };
+    assert_eq!(
+        due(Some(future)),
+        Some(clock.now_utc()),
+        "(g) a snapshot dated in the future makes the backup due now, not later"
+    );
+}
+
+/// AC-M6-42-1 (g): a backup that is due because its snapshot is missing still waits for the run
+/// conditions, and «overdue» still follows the history.
+#[test]
+fn ac_m6_42_1_g_missing_snapshot_due_under_the_usual_run_conditions() {
+    use crate::run::history::BackupRuntimeState;
+    use crate::schedule::scheduler::{
+        BackupScheduleEvalInput, SystemEnvironment, TimezoneSpec, UnmetPrecondition,
+        evaluate_backup_schedule,
+    };
+
+    let mut docs = backup();
+    docs.schedule = crate::retention::Schedule::Daily {
+        hour: 12,
+        minute: 0,
+    };
+    docs.run_conditions.require_ac_power = true;
+    let rs = BackupRuntimeState {
+        baseline_at: Some(datetime!(2026-11-01 08:00:00 UTC)),
+        ..BackupRuntimeState::default()
+    };
+    let now = datetime!(2026-12-01 12:30:00 UTC);
+    let input = BackupScheduleEvalInput {
+        backup: &docs,
+        runtime_state: &rs,
+        last_success_at: Some(datetime!(2026-12-01 12:00:00 UTC)),
+        overdue_anchor_at: None,
+        global_pause: None,
+        global_overdue_threshold: 2,
+        source_available: true,
+        destination_reachable: true,
+        destination_busy: false,
+        has_permanent_error: false,
+        missing_last_snapshot: Some(MissingLastSnapshot {
+            newest_existing_at: Some(datetime!(2026-11-29 12:05:00 UTC)),
+        }),
+    };
+    let utc = TimezoneSpec::Named("UTC".to_string());
+    let on_battery = SystemEnvironment {
+        on_battery: true,
+        battery_percent: Some(50),
+        ..SystemEnvironment::desktop_connected()
+    };
+
+    let waiting = evaluate_backup_schedule(&input, &on_battery, now, &utc);
+    assert!(waiting.due_slot.is_some(), "(a) the backup is due");
+    assert!(
+        !waiting.should_start_now,
+        "(b) but does not start on battery"
+    );
+    assert!(
+        waiting
+            .unmet_preconditions
+            .contains(&UnmetPrecondition::OnBattery),
+        "(c) it waits for AC power"
+    );
+    assert!(
+        !waiting.is_overdue,
+        "(d) and is not overdue: the history has today's success"
+    );
+    let on_ac =
+        evaluate_backup_schedule(&input, &SystemEnvironment::desktop_connected(), now, &utc);
+    assert!(on_ac.should_start_now, "(e) on AC power it starts");
 }

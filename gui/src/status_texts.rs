@@ -111,23 +111,8 @@ pub fn format_backup_status(
         return (text, "state-error".to_string(), "negative".to_string());
     }
 
-    // The history says «backed up», but the snapshot is gone from the destination; the time is
-    // that of the newest snapshot still there.
-    if summary.last_snapshot_missing {
-        let missing = i18n(
-            "Latest snapshot missing from the destination. The destination was changed outside \
-             Kestic. Kestic backs up again on the next run.",
-        )
-        .to_string();
-        let last_success = format_last_success(summary.last_success_at_unix, now);
-        return (
-            GuiText::TwoParts.with_args(&[&missing, &last_success]),
-            "state-warning".to_string(),
-            "neutral".to_string(),
-        );
-    }
-
-    if summary.is_overdue {
+    // A missing snapshot makes the backup due anyway; its own line replaces «Overdue».
+    if summary.is_overdue && !summary.last_snapshot_missing {
         let overdue = if summary.missed_slots_count > 0 {
             i18n("Overdue (%1 missed)").subs(&[&summary.missed_slots_count.to_string()])
         } else {
@@ -156,6 +141,22 @@ pub fn format_backup_status(
 
     if !summary.availability.available {
         return unavailable_status(&summary.backup.schedule, &summary.availability);
+    }
+
+    // The history says «backed up», but the snapshot is gone from the destination; the time is
+    // that of the newest snapshot still there.
+    if summary.last_snapshot_missing {
+        let missing = i18n(
+            "Latest snapshot missing from the destination. The destination was changed outside \
+             Kestic. Kestic backs up again on the next run.",
+        )
+        .to_string();
+        let last_success = format_last_success(summary.last_success_at_unix, now);
+        return (
+            GuiText::TwoParts.with_args(&[&missing, &last_success]),
+            "state-warning".to_string(),
+            "neutral".to_string(),
+        );
     }
 
     let last_success = summary

@@ -452,7 +452,8 @@ pub fn catchup_due_slot(
         .last()
         .copied();
     match missing {
-        Some(_) if !matches!(schedule, Schedule::ManualOnly) => slot.or(Some(anchor)),
+        // A snapshot dated in the future (clock skew) must not make the slot lie ahead of now.
+        Some(_) if !matches!(schedule, Schedule::ManualOnly) => slot.or(Some(anchor.min(now))),
         _ => slot,
     }
 }
