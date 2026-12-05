@@ -5,7 +5,6 @@
 //! area, newest first, grouped by day, each with time, size and host; or the snapshots of one
 //! further group (unassigned, orphaned, not configured here) of all destinations.
 
-use super::restore_backups_model::snapshot_count_text;
 use super::restore_groups_model::SnapshotGroup;
 use crate::backend::restore::restore_cache;
 use crate::backup::summary_texts::{format_bytes, format_duration_ms};
@@ -17,7 +16,7 @@ use crate::state_cache::shared_state;
 use crate::time_texts::{
     cached_daemon_now, format_datetime_display, format_day_group, format_time_short, to_local,
 };
-use crate::ui_texts::GuiText;
+use crate::ui_texts::{GuiText, snapshot_count_text};
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use kestic_core::model::Destination;
@@ -276,7 +275,7 @@ fn push_group_rows(
         }
         SnapshotGroup::Described => {
             let head = i18n("Backup on ‘%1’").subs(&[dest_name]);
-            let not_configured = i18n("Backup not configured here").to_string();
+            let not_configured = GuiText::BackupNotConfiguredHere.text();
             for d in dto
                 .described
                 .iter()

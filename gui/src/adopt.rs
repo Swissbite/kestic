@@ -8,6 +8,7 @@
 use crate::i18n::{i18n, i18np};
 use crate::run::run_texts::run_status;
 use crate::time_texts::format_day_time;
+use crate::ui_texts::snapshot_count_text;
 use kestic_core::adopt::adoption_warning;
 use kestic_core::clock::Clock;
 use kestic_core::model::{MaintenanceEntrySchedule, MaintenanceSchedule, Run, RunKind, RunStatus};
@@ -310,7 +311,7 @@ pub fn summary_view(
                 lines.push(i18n("No Kestic backups").to_string());
             }
             (
-                i18np("%1 snapshot", "%1 snapshots", d.snapshot_count, &[]),
+                snapshot_count_text(d.snapshot_count),
                 lines,
                 i18np(
                     "%1 snapshot without a Kestic tag",

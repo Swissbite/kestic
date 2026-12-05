@@ -240,7 +240,7 @@ WizardPage {
 
                 Kirigami.Heading {
                     level: 2
-                    text: i18n("Summary")
+                    text: Texts.label("summary")
                 }
 
                 Controls.BusyIndicator {

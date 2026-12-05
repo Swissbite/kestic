@@ -10,7 +10,7 @@ import net.daester.kestic 1.0
 Kirigami.ScrollablePage {
     id: page
     objectName: "adoptBackupsPage"
-    title: i18n("Take Backups Over")
+    title: Texts.label("take_backups_over")
 
     required property var rootWindow
     required property var appBackend

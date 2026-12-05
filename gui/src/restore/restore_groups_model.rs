@@ -9,7 +9,7 @@ use super::restore_backups_model::destination_error_text;
 use crate::backend::restore::{restore_cache, without_own_backup};
 use crate::i18n::{i18n, i18np};
 use crate::state_cache::shared_state;
-use crate::ui_texts::GuiText;
+use crate::ui_texts::{GuiText, snapshot_count_text};
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QVariant};
 use kestic_core::sync::LockUnpoisoned;
@@ -213,13 +213,13 @@ fn described_backup_rows(
                         d.count,
                         &[host],
                     ),
-                    None => i18np("%1 snapshot", "%1 snapshots", d.count, &[]),
+                    None => snapshot_count_text(d.count),
                 };
                 RestoreGroupRow {
                     group: described_backup_code(&dto.destination_id, &d.backup_id),
                     name,
                     subtitle,
-                    explanation: i18n("Backup not configured here").to_string(),
+                    explanation: GuiText::BackupNotConfiguredHere.text(),
                     icon_name: SnapshotGroup::Described.icon_name().to_string(),
                 }
             })

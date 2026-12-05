@@ -6,6 +6,7 @@
 //! variant (`GuiText::Close.text()`). Texts that the tray shows too live in
 //! `kestic_i18n::messages::Label`.
 
+use crate::i18n::i18np;
 use kestic_i18n::messages::{Message, i18n_noop};
 
 macro_rules! gui_texts {
@@ -69,6 +70,7 @@ gui_texts! {
     AddNewDestinationEllipsis = "add_new_destination_ellipsis" => i18n_noop("Add New Destination…"),
     ChooseSourceFolderTitle = "choose_source_folder_title" => i18n_noop("Choose Source Folder"),
     ChooseSourceFolder = "choose_source_folder" => i18n_noop("Choose source folder"),
+    TakeBackupsOver = "take_backups_over" => i18n_noop("Take Backups Over"),
 
     // Areas and sections
     AboutKestic = "about_kestic" => i18n_noop("About Kestic"),
@@ -85,6 +87,7 @@ gui_texts! {
     RunConditions = "run_conditions" => i18n_noop("Run conditions"),
     Maintenance = "maintenance" => i18n_noop("Maintenance"),
     ExcludeRules = "exclude_rules" => i18n_noop("Exclude Rules"),
+    Summary = "summary" => i18n_noop("Summary"),
 
     // Field labels
     Name = "name" => i18n_noop("Name"),
@@ -117,6 +120,7 @@ gui_texts! {
     Rclone = "rclone" => i18n_noop("rclone"),
     ManualOnly = "manual_only" => i18n_noop("Manual only"),
     DeletedBackup = "deleted_backup" => i18n_noop("Deleted backup"),
+    BackupNotConfiguredHere = "backup_not_configured_here" => i18n_noop("Backup not configured here"),
     Interrupted = "interrupted" => i18n_noop("Interrupted"),
     NoRunsYet = "no_runs_yet" => i18n_noop("No runs yet"),
     Daily = "daily" => i18n_noop("Daily"),
@@ -189,4 +193,9 @@ impl GuiText {
     pub fn with_args(self, args: &[&str]) -> String {
         crate::i18n::tr(&Message::with_args(self.msgid(), args))
     }
+}
+
+/// «n snapshots».
+pub fn snapshot_count_text(count: u64) -> String {
+    i18np("%1 snapshot", "%1 snapshots", count, &[])
 }

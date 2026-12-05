@@ -309,7 +309,7 @@ Kirigami.ScrollablePage {
                 text: i18n("Take Backups Over…")
                 icon.name: "document-import-symbolic"
                 enabled: appBackend.blocking_kind === ""
-                Accessible.name: i18n("Take Backups Over")
+                Accessible.name: Texts.label("take_backups_over")
                 Layout.alignment: Qt.AlignHCenter
                 onClicked: page.openAdoptBackups(page.foundDestId)
             }
