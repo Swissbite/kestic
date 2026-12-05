@@ -846,7 +846,8 @@ pub struct ConnectionTestResultDto {
     /// The program that is not installed, with `program_missing`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
-    /// The host key to confirm, with `unknown_host_key`.
+    /// The host key to confirm, with `unknown_host_key`; with `host_key_changed` the new key
+    /// when only Kestic's own `known_hosts` has the old one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_key: Option<Box<HostKeyDto>>,
 }
@@ -860,7 +861,10 @@ pub struct DestinationUpdateResultDto {
 }
 
 /// Host key of an SFTP server that no `known_hosts` file knows yet (`unknown_host_key`);
-/// `TrustHostKey(host_key_id)` adds exactly this key to Kestic's `known_hosts`.
+/// `TrustHostKey(host_key_id)` adds exactly this key to Kestic's `known_hosts`. With
+/// `host_key_changed` it is the new key of a server whose old key only Kestic's `known_hosts`
+/// has (`old_key_type`, `old_fingerprint_sha256`); `ReplaceHostKey(host_key_id)` puts it in
+/// place of the old one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostKeyDto {
     pub host_key_id: String,
@@ -868,6 +872,10 @@ pub struct HostKeyDto {
     pub port: u16,
     pub key_type: String,
     pub fingerprint_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_key_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_fingerprint_sha256: Option<String>,
 }
 
 /// `backend_secrets_json` of `TestDestinationConnection`, `AddDestination` and

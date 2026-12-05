@@ -683,8 +683,21 @@ fn ac_m5_01_7_changed_host_key_stops_test_and_run_without_restic() {
                         "(a) message: {}",
                         message.english()
                     );
-                    // (b)
-                    assert_eq!(tested.host_key, None, "(b) a key to trust was offered");
+                    // (b) no key to trust; since M6-S62 an old entry only in Kestic's file is
+                    // offered for re-confirmation instead (AC-M6-62-1), and TrustHostKey refuses it.
+                    if changed_file == &p.kestic {
+                        let offer = tested.host_key.as_ref().expect("(b) replacement offered");
+                        assert!(
+                            offer.old_fingerprint_sha256.is_some(),
+                            "(b) a replacement, not a new key: {offer:?}"
+                        );
+                        assert!(
+                            client.trust_host_key(&offer.host_key_id).is_err(),
+                            "(b) TrustHostKey took the changed key"
+                        );
+                    } else {
+                        assert_eq!(tested.host_key, None, "(b) a key to trust was offered");
+                    }
 
                     let run_id = client
                         .start_backup(backup_id.as_str())
@@ -913,8 +926,22 @@ fn m5_01_server_with_only_a_new_key_type_counts_as_changed() {
                 p.kestic.to_string_lossy(),
                 "(a) the file with the old entry"
             );
-            // (b)
-            assert_eq!(tested.host_key, None, "(b) no key to trust");
+            // (b) no key to trust; since M6-S62 the old entry, only in Kestic's file, is offered
+            // for re-confirmation with both types (AC-M6-62-1).
+            let offer = tested.host_key.as_ref().expect("(b) replacement offered");
+            assert_eq!(offer.key_type, "ssh-ed25519", "(b) the new key type");
+            assert_eq!(
+                offer.old_key_type.as_deref(),
+                Some("ecdsa-sha2-nistp256"),
+                "(b) the stored key type"
+            );
+            assert!(
+                rig.daemon
+                    .client
+                    .trust_host_key(&offer.host_key_id)
+                    .is_err(),
+                "(b) TrustHostKey took the changed key"
+            );
             // (c)
             assert_eq!(read(&p.kestic), before, "(c) Kestic's file unchanged");
             // (d)

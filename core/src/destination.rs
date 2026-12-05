@@ -15,7 +15,9 @@ pub mod types;
 
 use crate::clock::Clock;
 use crate::destination::credentials::{BackendCredentials, PreviousSecrets};
-use crate::destination::known_hosts::{HostKeyCheck, HostKeyError, ScannedHostKey, check_host_key};
+use crate::destination::known_hosts::{
+    ChangedHostKey, HostKeyCheck, HostKeyError, ScannedHostKey, check_host_key,
+};
 use crate::destination::repo_identity::RepositoryId;
 use crate::destination::sftp::{KnownHostsPaths, SshFailure};
 use crate::keys::files::{KeyFilesError, KeyRuntimeDir};
@@ -32,7 +34,7 @@ use crate::secrets::{SecretError, SecretStore, SecretValue};
 use crate::snapshot::ResticSnapshot;
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, mpsc};
 use std::thread;
@@ -84,9 +86,9 @@ pub enum DestinationError {
     /// SFTP: no `known_hosts` file knows the server; the key the server shows.
     #[error("unknown SSH host key of {}", .0.name)]
     HostKeyUnknown(Box<ScannedHostKey>),
-    /// SFTP: a `known_hosts` file has another key of the same type for the server: that file.
-    #[error("SSH host key changed; the old entry is in {}", .0.display())]
-    HostKeyChanged(PathBuf),
+    /// SFTP: a `known_hosts` file has another key of the same type for the server.
+    #[error("SSH host key changed; the old entry is in {}", .0.file.display())]
+    HostKeyChanged(Box<ChangedHostKey>),
     /// SFTP: the server rejected the SSH key (ssh's line).
     #[error("the server rejected the SSH key: {0}")]
     SshKeyRejected(String),

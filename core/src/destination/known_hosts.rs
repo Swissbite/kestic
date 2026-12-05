@@ -74,10 +74,43 @@ pub enum HostKeyCheck {
     Known,
     /// No file knows the server; the key to ask the user about.
     Unknown(ScannedHostKey),
-    /// A file has another key of the same type for this server: that file.
-    Changed(PathBuf),
+    /// A file has another key of the same type for this server.
+    Changed(Box<ChangedHostKey>),
     /// The server showed no key (not reachable, no ssh server); `String` is the reason.
     NoKey(String),
+}
+
+/// A server whose key differs from the one a `known_hosts` file has for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangedHostKey {
+    /// The file with the old entry.
+    pub file: PathBuf,
+    /// What the user may confirm instead: only when the old entry is in Kestic's own file, no
+    /// other file knows the server and no key of it is revoked.
+    pub replacement: Option<HostKeyReplacement>,
+}
+
+impl ChangedHostKey {
+    /// A changed key that Kestic offers no replacement for.
+    pub fn in_file(file: &Path) -> Box<Self> {
+        Box::new(Self {
+            file: file.to_path_buf(),
+            replacement: None,
+        })
+    }
+}
+
+/// The key a server shows now, and the one Kestic's `known_hosts` file has for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostKeyReplacement {
+    pub new: ScannedHostKey,
+    pub old_key_type: String,
+    /// The old key in base64, as in `known_hosts`.
+    pub old_key: String,
+    pub old_fingerprint_sha256: String,
+    /// The other keys Kestic's file had for the server when the replacement was offered, as
+    /// type and base64 key; replacing removes their lines too.
+    pub kept: Vec<(String, String)>,
 }
 
 /// Why the host key could not be checked or written.
@@ -236,9 +269,15 @@ fn is_plain_name(name: &str) -> bool {
 /// The entries for `name` in `file` (`ssh-keygen -F`, which also finds hashed names). A missing
 /// file has none.
 fn lookup(name: &str, file: &Path) -> Result<Vec<KnownEntry>, HostKeyError> {
+    Ok(find(name, file)?.map_or_else(Vec::new, |out| parse_entries(&out)))
+}
+
+/// What `ssh-keygen -F` prints for `name` in `file`; `None` when the file is missing or
+/// unreadable or has no line for it.
+fn find(name: &str, file: &Path) -> Result<Option<String>, HostKeyError> {
     // ssh skips a file it cannot read; so does Kestic.
     if !file.is_file() || fs::File::open(file).is_err() {
-        return Ok(Vec::new());
+        return Ok(None);
     }
     let out = run_tool(
         "ssh-keygen",
@@ -251,8 +290,8 @@ fn lookup(name: &str, file: &Path) -> Result<Vec<KnownEntry>, HostKeyError> {
         None,
     )?;
     match out.status.code() {
-        Some(0) => Ok(parse_entries(&String::from_utf8_lossy(&out.stdout))),
-        Some(1) => Ok(Vec::new()),
+        Some(0) => Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned())),
+        Some(1) => Ok(None),
         _ => Err(HostKeyError::Tool {
             program: "ssh-keygen -F".to_string(),
             detail: String::from_utf8_lossy(&out.stderr).trim().to_string(),
@@ -529,7 +568,7 @@ pub(super) fn check_host_key(
             .iter()
             .any(|(t, _)| entries.iter().any(|(_, e)| !e.revoked && e.key_type == *t))
     {
-        return Ok(HostKeyCheck::Changed(file.to_path_buf()));
+        return changed(file, &entries, &scanned, &target, paths);
     }
     let Some((first_type, first_key)) = scanned.first().cloned() else {
         return Ok(HostKeyCheck::NoKey(format!(
@@ -541,7 +580,7 @@ pub(super) fn check_host_key(
         let shown = scanned.iter().find(|(t, _)| *t == entry.key_type);
         match shown {
             Some((_, key)) if entry.revoked == (*key == entry.key) => {
-                return Ok(HostKeyCheck::Changed(file.to_path_buf()));
+                return changed(file, &entries, &scanned, &target, paths);
             }
             Some(_) if !entry.revoked => known = true,
             _ => {}
@@ -558,6 +597,238 @@ pub(super) fn check_host_key(
         key_type: first_type,
         key: first_key,
     }))
+}
+
+/// The changed key in `file`, with the replacement the user may confirm when the old entries
+/// are only in Kestic's own file and none of them is revoked.
+fn changed(
+    file: &Path,
+    entries: &[(&Path, KnownEntry)],
+    scanned: &[(String, String)],
+    target: &SshTarget,
+    paths: &KnownHostsPaths,
+) -> Result<HostKeyCheck, HostKeyError> {
+    let only_kestic = entries
+        .iter()
+        .all(|(f, e)| *f == paths.kestic.as_path() && !e.revoked);
+    let name = target.known_hosts_name();
+    let replacement = if only_kestic
+        && file == paths.kestic.as_path()
+        && foreign_file(&name, paths)?.is_none()
+        && only_own_lines(&name, &paths.kestic)?
+    {
+        replacement(entries, scanned, target)
+    } else {
+        None
+    };
+    Ok(HostKeyCheck::Changed(Box::new(ChangedHostKey {
+        file: file.to_path_buf(),
+        replacement,
+    })))
+}
+
+/// The user's or the system file when ssh-keygen finds any line for `name` there, including
+/// one Kestic does not read as a key of the server (a certificate authority): those files are
+/// the user's, so Kestic offers nothing that would override them.
+fn foreign_file<'a>(
+    name: &str,
+    paths: &'a KnownHostsPaths,
+) -> Result<Option<&'a Path>, HostKeyError> {
+    for file in [&paths.user, &paths.system] {
+        if find(name, file)?.is_some() {
+            return Ok(Some(file.as_path()));
+        }
+    }
+    Ok(None)
+}
+
+/// Whether every line of `file` with a key for `name` names the server itself: a pattern line
+/// also stands for other servers, so Kestic does not rewrite it.
+fn only_own_lines(name: &str, file: &Path) -> Result<bool, HostKeyError> {
+    Ok(lookup_lines(name, file)?
+        .iter()
+        .all(|(_, entry, text)| entry.is_none() || names_server_itself(text, name)))
+}
+
+/// Whether a `known_hosts` line names the server itself, hashed or as one of its plain names,
+/// with no pattern beside it that ssh would match as well.
+fn names_server_itself(line: &str, name: &str) -> bool {
+    let mut fields = line.split_whitespace();
+    let mut names = fields.next().unwrap_or_default();
+    if names.starts_with('@') {
+        names = fields.next().unwrap_or_default();
+    }
+    if names.starts_with('|') {
+        return true;
+    }
+    let items: Vec<&str> = names.split(',').filter(|n| !n.is_empty()).collect();
+    items.iter().any(|n| n.eq_ignore_ascii_case(name))
+        && !items.iter().any(|n| n.contains(['*', '?', '!']))
+}
+
+/// The key the server shows of the type Kestic's entry has (else the one it prefers), and that
+/// entry (else Kestic's first one). `None` when ssh-keygen cannot print a fingerprint of either
+/// key: the key stays reported as changed, without an offer.
+fn replacement(
+    entries: &[(&Path, KnownEntry)],
+    scanned: &[(String, String)],
+    target: &SshTarget,
+) -> Option<HostKeyReplacement> {
+    // The entry whose type the server shows with another key; when the server shows none of
+    // the stored types, its preferred key replaces the first entry.
+    let conflict = entries.iter().find_map(|(_, e)| {
+        scanned
+            .iter()
+            .find(|(t, k)| *t == e.key_type && *k != e.key)
+            .map(|shown| (e, shown))
+    });
+    let (old, (new_type, new_key)) =
+        conflict.or_else(|| Some((&entries.first()?.1, scanned.first()?)))?;
+    let kept = entries
+        .iter()
+        .map(|(_, e)| e)
+        .filter(|e| *e != old)
+        .map(|e| (e.key_type.clone(), e.key.clone()))
+        .collect();
+    Some(HostKeyReplacement {
+        new: ScannedHostKey {
+            fingerprint_sha256: fingerprint(new_type, new_key).ok()?,
+            name: target.known_hosts_name(),
+            host: target.hostname.clone(),
+            port: target.port,
+            key_type: new_type.clone(),
+            key: new_key.clone(),
+        },
+        old_fingerprint_sha256: fingerprint(&old.key_type, &old.key).ok()?,
+        old_key_type: old.key_type.clone(),
+        old_key: old.key.clone(),
+        kept,
+    })
+}
+
+/// Replaces the lines of the server in Kestic's `known_hosts` file with the key the user
+/// confirmed; the other files stay as they are. Looks the name up in all three files again
+/// first: an entry for the server in another file, a revoked entry, an entry in Kestic's file
+/// that is none of the keys it had at the offer and not the new key, or a line that no longer
+/// is what ssh-keygen found for the server is a changed key, and nothing is written.
+/// Returns `Known` once written, `Changed` for such a conflict, and `Unknown` when Kestic's file
+/// no longer has the old key (the destination was removed meanwhile): the user then trusts the
+/// server as a new one.
+pub fn replace(
+    paths: &KnownHostsPaths,
+    replacement: &HostKeyReplacement,
+) -> Result<HostKeyCheck, HostKeyError> {
+    let new = &replacement.new;
+    if !is_plain_name(&new.name) {
+        return Err(HostKeyError::UnusableName(new.name.clone()));
+    }
+    let _guard = WRITE_LOCK.lock_unpoisoned();
+    if let Some(file) = foreign_file(&new.name, paths)? {
+        return Ok(HostKeyCheck::Changed(ChangedHostKey::in_file(file)));
+    }
+    let found = lookup_lines(&new.name, &paths.kestic)?;
+    let content = read_existing(&paths.kestic)?;
+    let lines: Vec<&[u8]> = content.split_inclusive(|&b| b == b'\n').collect();
+    let is_old =
+        |e: &KnownEntry| e.key_type == replacement.old_key_type && e.key == replacement.old_key;
+    let allowed = |e: &KnownEntry| {
+        is_old(e)
+            || (e.key_type == new.key_type && e.key == new.key)
+            || replacement
+                .kept
+                .iter()
+                .any(|(t, k)| *t == e.key_type && *k == e.key)
+    };
+    let mut remove = Vec::new();
+    let mut has_old = false;
+    // Lines ssh cannot read as a key of the server (certificate authorities, broken keys) stay.
+    for (number, entry, _) in &found {
+        let Some(entry) = entry else {
+            continue;
+        };
+        let line = number.checked_sub(1).and_then(|i| lines.get(i).copied());
+        if entry.revoked || !allowed(entry) || !still_the_entry(line, entry, &new.name) {
+            return Ok(HostKeyCheck::Changed(ChangedHostKey::in_file(
+                &paths.kestic,
+            )));
+        }
+        has_old |= is_old(entry);
+        remove.push(*number);
+    }
+    if !has_old {
+        return Ok(HostKeyCheck::Unknown(new.clone()));
+    }
+    let mut next = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        if remove.contains(&(index + 1)) {
+            next.extend_from_slice(&without_name(line, &new.name));
+        } else {
+            next.extend_from_slice(line);
+        }
+    }
+    if !next.is_empty() && !next.ends_with(b"\n") {
+        next.push(b'\n');
+    }
+    next.extend_from_slice(format!("{} {} {}\n", new.name, new.key_type, new.key).as_bytes());
+    write_atomically(&paths.kestic, &next)?;
+    Ok(HostKeyCheck::Known)
+}
+
+/// Whether `line` of the file still holds `entry` and names the server `name` itself: the file
+/// may have changed since ssh-keygen read it.
+fn still_the_entry(line: Option<&[u8]>, entry: &KnownEntry, name: &str) -> bool {
+    line.is_some_and(|line| {
+        let text = String::from_utf8_lossy(line);
+        parse_entries(&text).first() == Some(entry) && names_server_itself(&text, name)
+    })
+}
+
+/// A line that names the server `name` itself, without `name`: empty when it names no other host
+/// (a single or hashed name), else the same bytes with `name` taken out of its list of names.
+fn without_name(line: &[u8], name: &str) -> Vec<u8> {
+    let is_blank = |b: &u8| *b == b' ' || *b == b'\t';
+    let start = line.iter().position(|b| !is_blank(b)).unwrap_or(line.len());
+    let end = line[start..]
+        .iter()
+        .position(is_blank)
+        .map_or(line.len(), |n| start + n);
+    let names = &line[start..end];
+    let others: Vec<&[u8]> = names
+        .split(|&b| b == b',')
+        .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(name.as_bytes()))
+        .collect();
+    if names.starts_with(b"|") || others.is_empty() {
+        return Vec::new();
+    }
+    [
+        &line[..start],
+        others.join(&b","[..]).as_slice(),
+        &line[end..],
+    ]
+    .concat()
+}
+
+/// The lines of `file` that `ssh-keygen -F` finds for `name`, by line number, each with its
+/// entry (`None` for a line whose key ssh cannot read) and its text.
+fn lookup_lines(
+    name: &str,
+    file: &Path,
+) -> Result<Vec<(usize, Option<KnownEntry>, String)>, HostKeyError> {
+    let Some(out) = find(name, file)? else {
+        return Ok(Vec::new());
+    };
+    let mut lines = Vec::new();
+    let mut number = None;
+    for line in out.lines() {
+        if let Some(found) = line.trim().strip_prefix("# Host ") {
+            number = found
+                .rsplit_once("found: line ")
+                .and_then(|(_, n)| n.split_whitespace().next()?.parse::<usize>().ok());
+        } else if let Some(n) = number.take() {
+            lines.push((n, parse_entries(line).into_iter().next(), line.to_string()));
+        }
+    }
+    Ok(lines)
 }
 
 /// Adds `key` to Kestic's `known_hosts` file, as one unhashed line. Looks the name up in all
@@ -579,7 +850,7 @@ pub fn trust(paths: &KnownHostsPaths, key: &ScannedHostKey) -> Result<HostKeyChe
                 continue;
             }
             if entry.revoked || entry.key != key.key {
-                return Ok(HostKeyCheck::Changed(file.to_path_buf()));
+                return Ok(HostKeyCheck::Changed(ChangedHostKey::in_file(file)));
             }
             known = true;
         }
@@ -726,341 +997,4 @@ fn write_atomically(path: &Path, content: &[u8]) -> Result<(), HostKeyError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn known_hosts_names_follow_ssh() {
-        let target = |port, alias: Option<&str>| SshTarget {
-            hostname: "nas.local".to_string(),
-            port,
-            host_key_alias: alias.map(ToOwned::to_owned),
-        };
-        assert_eq!(target(22, None).known_hosts_name(), "nas.local");
-        assert_eq!(target(2222, None).known_hosts_name(), "[nas.local]:2222");
-        assert_eq!(target(2222, Some("mynas")).known_hosts_name(), "mynas");
-    }
-
-    #[test]
-    fn entries_of_ssh_keygen_find_output_are_parsed() {
-        let out = format!(
-            "# Host [h]:2222 found: line 1\n\
-             [h]:2222 ssh-ed25519 {KEY_A}\n\
-             |1|abc=|def= ecdsa-sha2-nistp256 {KEY_ECDSA} comment\n\
-             @cert-authority * ssh-ed25519 {KEY_A}\n\
-             @revoked [h]:2222 ssh-ed25519 {KEY_B}\n"
-        );
-        let entries = parse_entries(&out);
-        assert_eq!(entries.len(), 3);
-        assert_eq!(entries[0].key_type, "ssh-ed25519");
-        assert_eq!(entries[1].key, KEY_ECDSA);
-        assert!(entries[2].revoked);
-        assert_eq!(entries[2].key, KEY_B);
-    }
-
-    /// M5-S01: a `known_hosts` file Kestic cannot read is skipped, as ssh skips it, instead of
-    /// failing the check.
-    #[test]
-    fn m5_01_unreadable_known_hosts_file_is_skipped() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().expect("dir");
-        let file = dir.path().join("known_hosts");
-        fs::write(&file, format!("nas.local ssh-ed25519 {KEY_A}\n")).expect("write");
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).expect("chmod");
-        let found = lookup("nas.local", &file);
-        fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).expect("chmod back");
-        assert!(
-            matches!(&found, Ok(entries) if entries.is_empty()),
-            "{found:?}"
-        );
-        let readable = lookup("nas.local", &file).expect("readable file");
-        assert_eq!(readable.len(), 1, "the readable file is read");
-    }
-
-    /// M5-S01 (AC-M5-01-7): a line whose key ssh cannot read (cut off, no base64, the blob of
-    /// another type, nothing after the type) is no entry, as for ssh.
-    #[test]
-    fn m5_01_lines_with_an_unreadable_key_are_no_entries() {
-        let cut = &KEY_A[..KEY_A.len() - 8];
-        let type_only = "AAAAC3NzaC1lZDI1NTE5";
-        for (case, line) in [
-            ("cut off", format!("h ssh-ed25519 {cut}")),
-            ("no base64", "h ssh-ed25519 garbage!".to_string()),
-            ("other type", format!("h ssh-rsa {KEY_A}")),
-            ("type only", format!("h ssh-ed25519 {type_only}")),
-            ("revoked, cut off", format!("@revoked h ssh-ed25519 {cut}")),
-        ] {
-            assert!(parse_entries(&line).is_empty(), "{case}: {line}");
-        }
-    }
-
-    /// M5-S01 (AC-M5-01-7): a line for the host whose key ssh cannot read does not count as a
-    /// changed key; the key the server shows is trusted.
-    #[test]
-    fn m5_01_an_unreadable_key_line_is_no_changed_key() {
-        let cut = &KEY_A[..KEY_A.len() - 8];
-        for line in [
-            format!("h.example ssh-ed25519 {cut}\n"),
-            "h.example ssh-ed25519 garbage!\n".to_string(),
-        ] {
-            let dir = tempfile::tempdir().expect("tempdir");
-            let paths = temp_paths(dir.path());
-            fs::write(&paths.user, &line).expect("write user known_hosts");
-            assert_eq!(
-                trust(&paths, &scanned("h.example", KEY_B)).expect("trust"),
-                HostKeyCheck::Known,
-                "{line}"
-            );
-            assert_eq!(
-                fs::read_to_string(&paths.kestic).expect("read"),
-                format!("h.example ssh-ed25519 {KEY_B}\n"),
-                "the shown key is written"
-            );
-        }
-    }
-
-    #[test]
-    fn a_line_that_is_no_utf8_neither_blocks_nor_changes() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let paths = KnownHostsPaths {
-            kestic: dir.path().join("kestic").join("known_hosts"),
-            user: dir.path().join("known_hosts.user"),
-            system: dir.path().join("known_hosts.system"),
-            ssh_config: None,
-        };
-        fs::create_dir_all(dir.path().join("kestic")).expect("mkdir");
-        let keep = b"keep.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKeepKeepKeepKeepKeepKeepKeepKeepKeepKeepKe\n# caf\xe9\n";
-        let gone = b"gone.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGoneGoneGoneGoneGoneGoneGoneGoneGoneGoneGo\n";
-        fs::write(&paths.kestic, [&keep[..], &gone[..]].concat()).expect("write");
-        assert!(
-            forget(&paths, "gone.example").expect("forget"),
-            "line removed"
-        );
-        assert_eq!(fs::read(&paths.kestic).expect("read"), keep.to_vec());
-        let key = ScannedHostKey {
-            name: "new.example".to_string(),
-            host: "new.example".to_string(),
-            port: 22,
-            key_type: "ssh-ed25519".to_string(),
-            key: "AAAAC3NzaC1lZDI1NTE5AAAAINewNewNewNewNewNewNewNewNewNewNewNewNewNewNe"
-                .to_string(),
-            fingerprint_sha256: String::new(),
-        };
-        assert_eq!(trust(&paths, &key).expect("trust"), HostKeyCheck::Known);
-        let written = fs::read(&paths.kestic).expect("read");
-        assert!(
-            written.starts_with(keep),
-            "the other lines keep their bytes"
-        );
-        assert!(written.ends_with(b"new.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewNewNewNewNewNewNewNewNewNewNewNewNewNewNe\n"));
-    }
-
-    const KEY_A: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIDs3azM0A+L/eWx8w8fjCWEg9C28yO26W7PfAf94XvHq";
-    const KEY_B: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIKJIQrwuBBjZZ5pj4R9SRKB6ie3rmpih689TdvvKAeGQ";
-    const KEY_ECDSA: &str = "AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBHhEg4IZO4e7gCyzonrFu4UUPaxndtB0O5MABz3p9IwkTKD/kEBm7NH52lzDAh36YJlhaUXUPigG6NGlr619FKQ=";
-
-    fn temp_paths(dir: &Path) -> KnownHostsPaths {
-        fs::create_dir_all(dir.join("kestic")).expect("mkdir");
-        KnownHostsPaths {
-            kestic: dir.join("kestic").join("known_hosts"),
-            user: dir.join("known_hosts.user"),
-            system: dir.join("known_hosts.system"),
-            ssh_config: None,
-        }
-    }
-
-    fn scanned(name: &str, key: &str) -> ScannedHostKey {
-        ScannedHostKey {
-            name: name.to_string(),
-            host: "h.example".to_string(),
-            port: 22,
-            key_type: "ssh-ed25519".to_string(),
-            key: key.to_string(),
-            fingerprint_sha256: String::new(),
-        }
-    }
-
-    /// M5-S01 (AC-M5-01-4): a name from `ssh -G` that would be a pattern, a marker or a broken
-    /// line in `known_hosts` is refused before any key is scanned or written; a plain alias and
-    /// an IPv6 address pass.
-    #[test]
-    fn m5_01_names_from_the_ssh_configuration_must_be_plain() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let config = dir.path().join("ssh_config");
-        fs::write(
-            &config,
-            "Host star\n  HostKeyAlias *\n\
-             Host question\n  HostKeyAlias nas?\n\
-             Host negated\n  HostKeyAlias !nas\n\
-             Host list\n  HostKeyAlias a,b\n\
-             Host hashed\n  HostKeyAlias |1|abc\n\
-             Host spaced\n  HostKeyAlias \"a b\"\n\
-             Host marker\n  HostKeyAlias @revoked\n\
-             Host dash\n  HostName -oProxyCommand=x\n\
-             Host pipe\n  HostName a|b\n\
-             Host alias\n  HostName 127.0.0.1\n  HostKeyAlias mynas\n\
-             Host six\n  HostName ::1\n\
-             Host literal\n  HostName 127.0.0.1\n  HostKeyAlias none\n",
-        )
-        .expect("write ssh_config");
-        let config = Some(config.as_path());
-        for host in [
-            "star", "question", "negated", "list", "hashed", "spaced", "marker", "dash", "pipe",
-        ] {
-            let resolved = resolve_target(host, 22, "anna", config);
-            assert!(
-                matches!(resolved, Err(HostKeyError::UnusableName(_))),
-                "{host}: {resolved:?}"
-            );
-        }
-        let alias = resolve_target("alias", 22, "anna", config).expect("plain alias");
-        assert_eq!(alias.known_hosts_name(), "mynas");
-        let six = resolve_target("six", 2222, "anna", config).expect("IPv6 address");
-        assert_eq!(six.known_hosts_name(), "[::1]:2222");
-        // ssh takes the alias `none` literally; only a jump host is turned off by `none`.
-        let literal = resolve_target("literal", 22, "anna", config).expect("alias none");
-        assert_eq!(literal.known_hosts_name(), "none");
-
-        // Trust writes nothing for such a name either.
-        let paths = temp_paths(dir.path());
-        let refused = trust(&paths, &scanned("*", KEY_A));
-        assert!(
-            matches!(refused, Err(HostKeyError::UnusableName(_))),
-            "{refused:?}"
-        );
-        assert!(!paths.kestic.exists(), "nothing written");
-    }
-
-    /// M5-S01 (AC-M5-01-4, AC-M5-01-7): a revoked entry for another key of the server does not
-    /// stop trusting the key it shows, as in [`check_host_key`]; the revoked key itself stays a
-    /// changed key.
-    #[test]
-    fn m5_01_trust_reads_a_revoked_entry_like_the_check() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let paths = temp_paths(dir.path());
-        let revoked = format!("@revoked h.example ssh-ed25519 {KEY_A}\n");
-        fs::write(&paths.user, &revoked).expect("write user known_hosts");
-
-        assert_eq!(
-            trust(&paths, &scanned("h.example", KEY_A)).expect("trust revoked"),
-            HostKeyCheck::Changed(paths.user.clone())
-        );
-        assert!(!paths.kestic.exists(), "the revoked key is not written");
-        assert_eq!(
-            trust(&paths, &scanned("h.example", KEY_B)).expect("trust"),
-            HostKeyCheck::Known
-        );
-        assert_eq!(
-            fs::read_to_string(&paths.kestic).expect("read"),
-            format!("h.example ssh-ed25519 {KEY_B}\n"),
-            "the shown key is written"
-        );
-        assert_eq!(
-            fs::read_to_string(&paths.user).expect("read user"),
-            revoked,
-            "the user's file stays as it is"
-        );
-    }
-
-    /// M5-S01 (AC-M5-01-5 (c)): resolving the host name counts against the time of the key scan;
-    /// a resolver that does not answer leaves the name itself, at once after the limit.
-    #[test]
-    fn m5_01_name_resolution_stays_within_the_time_limit() {
-        fn hanging(_: &str, _: u16) -> Vec<std::net::IpAddr> {
-            // quiet window: a resolver that does not answer within the limit
-            std::thread::sleep(Duration::from_secs(30));
-            Vec::new()
-        }
-        fn twice(_: &str, _: u16) -> Vec<std::net::IpAddr> {
-            let ip = std::net::IpAddr::from([192, 0, 2, 7]);
-            vec![ip, ip, std::net::IpAddr::from([192, 0, 2, 8])]
-        }
-        let target = SshTarget {
-            hostname: "nas.example".to_string(),
-            port: 22,
-            host_key_alias: None,
-        };
-        let started = std::time::Instant::now();
-        let addresses = scan_addresses(&target, Duration::from_millis(300), hanging);
-        assert!(
-            started.elapsed() < Duration::from_secs(2),
-            "waited {:?}",
-            started.elapsed()
-        );
-        assert_eq!(addresses, vec!["nas.example".to_string()]);
-        assert_eq!(
-            scan_addresses(&target, Duration::from_secs(5), twice),
-            vec!["192.0.2.7".to_string(), "192.0.2.8".to_string()]
-        );
-    }
-
-    /// M5-S01 (AC-M5-01-5 (c)): a command of the user's configuration that ssh started in the
-    /// background and that holds ssh's output open does not hold up the check either.
-    #[test]
-    fn m5_01_a_background_command_of_the_configuration_does_not_hold_up_the_check() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let config = dir.path().join("ssh_config");
-        let marker = format!("kestic-match-bg-{}", std::process::id());
-        fs::write(
-            &config,
-            format!("Match exec \"(sleep 30; : {marker}) >&2 & true\"\n  HostKeyAlias slow\n"),
-        )
-        .expect("write");
-        let paths = temp_paths(dir.path()).with_ssh_config(Some(&config));
-        let started = std::time::Instant::now();
-        let checked = check_host_key("nas.example", 22, "anna", &paths, Duration::from_secs(1));
-        let elapsed = started.elapsed();
-        assert!(
-            matches!(checked, Err(HostKeyError::ConfigNoAnswer { .. })),
-            "{checked:?}"
-        );
-        assert!(elapsed < Duration::from_secs(3), "waited {elapsed:?}");
-    }
-
-    /// M5-S01 (AC-M5-01-5 (c)): `ssh -G`, which may run commands of the user's configuration
-    /// (`Match exec`), counts against the time of the host key check.
-    #[test]
-    fn m5_01_asking_ssh_counts_against_the_time_limit() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let config = dir.path().join("ssh_config");
-        let marker = format!("kestic-match-exec-{}", std::process::id());
-        fs::write(
-            &config,
-            format!("Match exec \"sleep 5; : {marker}\"\n  HostKeyAlias slow\n"),
-        )
-        .expect("write");
-        let paths = temp_paths(dir.path()).with_ssh_config(Some(&config));
-        let started = std::time::Instant::now();
-        let checked = check_host_key("nas.example", 22, "anna", &paths, Duration::from_secs(1));
-        let elapsed = started.elapsed();
-        assert!(
-            matches!(checked, Err(HostKeyError::ConfigNoAnswer { .. })),
-            "{checked:?}"
-        );
-        assert!(elapsed < Duration::from_secs(3), "waited {elapsed:?}");
-        // The command of the configuration ends with ssh.
-        kestic_test_support::wait::wait_for_value(
-            Duration::from_secs(5),
-            "no command of the configuration left running",
-            || {
-                fs::read_dir("/proc")
-                    .expect("/proc")
-                    .filter_map(|entry| fs::read(entry.ok()?.path().join("cmdline")).ok())
-                    .map(|cmdline| String::from_utf8_lossy(&cmdline).replace('\0', " "))
-                    .filter(|cmdline| cmdline.contains(&marker))
-                    .collect::<Vec<String>>()
-            },
-            Vec::is_empty,
-        );
-    }
-
-    #[test]
-    fn line_names_split_patterns_and_skip_markers() {
-        assert_eq!(
-            line_names("a,[b]:22 ssh-ed25519 K").collect::<Vec<_>>(),
-            vec!["a", "[b]:22"]
-        );
-        assert_eq!(line_names("@revoked a ssh-rsa K").count(), 0);
-        assert_eq!(line_names("# a").count(), 0);
-    }
-}
+mod tests;

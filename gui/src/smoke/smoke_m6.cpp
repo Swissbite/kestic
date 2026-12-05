@@ -834,35 +834,9 @@ int form_variables_checks(QQuickWindow* w, const QString& lang, const QString& o
 
 // AC-M6-30-6: the fingerprint of an unknown SSH server by keyboard.
 int form_host_key_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
-    const QString port = qEnvironmentVariable("KESTIC_SMOKE_SFTP_PORT");
-    const QString user = qEnvironmentVariable("KESTIC_SMOKE_SFTP_USER");
-    const QString path = qEnvironmentVariable("KESTIC_SMOKE_SFTP_PATH");
     const QString fingerprint = qEnvironmentVariable("KESTIC_SMOKE_SFTP_FINGERPRINT");
-    CHECK(2050, !port.isEmpty() && !user.isEmpty() && !path.isEmpty() && !fingerprint.isEmpty(), "KESTIC_SMOKE_SFTP_* not set");
-    QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QStringLiteral("init")));
-    QQuickItem* card = nullptr;
-    CHECK(2051, wait_until([&] {
-        finish_incubation(w);
-        return !pages_moving(w) && (card = lookup(w, "wizDestTypeCard_sftp")) != nullptr;
-    }, 3000), "SFTP card missing");
-    show_on_page(w, "addDestinationWizard", card);
-    CHECK(2052, click_ui_item(w, card, "SFTP card"), "click on the SFTP card failed");
-    QQuickItem* next = lookup(w, "wizDestNextButton");
-    CHECK(2053, wait_until([&] { return next && next->isEnabled(); }, 2000), "«Next» not enabled");
-    CHECK(2054, click_ui_item(w, next, "Next"), "click on «Next» failed");
-    CHECK(2055, wait_until([&] {
-        finish_incubation(w);
-        return !pages_moving(w) && m3::count_visible(w, "wizDestHostField") == 1;
-    }, 2000), "SFTP form did not open");
-    lookup(w, "wizDestNameField")->setProperty("text", QStringLiteral("NAS"));
-    lookup(w, "wizDestHostField")->setProperty("text", QStringLiteral("127.0.0.1"));
-    lookup(w, "wizDestPortField")->setProperty("text", port);
-    lookup(w, "wizDestSftpPathField")->setProperty("text", path);
-    lookup(w, "wizDestSftpUserField")->setProperty("text", user);
-    QQuickItem* test = lookup(w, "wizDestTestButton");
-    CHECK(2056, wait_until([&] { return test && test->isEnabled(); }, 2000), "«Test Connection» not enabled");
-    show_on_page(w, "addDestinationWizard", test);
-    CHECK(2057, click_ui_item(w, test, "Test Connection"), "click on «Test Connection» failed");
+    CHECK(2067, !fingerprint.isEmpty(), "KESTIC_SMOKE_SFTP_FINGERPRINT not set");
+    CHECK_RC(open_sftp_form_and_test(w, { 2050, 2051, 2052, 2053, 2054, 2055, 2056, 2057 }));
     QObject* dialog = lookup<QObject>(w, "wizDestHostKeyDialog");
     CHECK(2058, wait_until([&] { return is_open(dialog); }, 15000), "«Trust This Server?» did not open");
     wait_until([&] { return dialog->property("opacity").toDouble() >= 0.99; }, 1000);

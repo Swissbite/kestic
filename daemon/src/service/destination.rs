@@ -339,7 +339,7 @@ fn escape_control_chars(text: &str) -> String {
 }
 
 /// The connection test result of a failed restic probe; an unknown SFTP host key is kept for
-/// `TrustHostKey`.
+/// `TrustHostKey`, a changed one Kestic may replace for `ReplaceHostKey`.
 pub(super) fn destination_error_result(
     err: DestinationError,
     clock: &dyn Clock,
@@ -354,11 +354,17 @@ pub(super) fn destination_error_result(
                 ..test_failure(ConnectionTestCode::UnknownHostKey, key.name.clone())
             };
         }
-        DestinationError::HostKeyChanged(file) => {
-            return test_failure(
-                ConnectionTestCode::HostKeyChanged,
-                file.to_string_lossy().into_owned(),
-            );
+        DestinationError::HostKeyChanged(changed) => {
+            return ConnectionTestResultDto {
+                host_key: changed
+                    .replacement
+                    .as_ref()
+                    .map(|r| Box::new(self::host_keys::offer_replacement(r, clock))),
+                ..test_failure(
+                    ConnectionTestCode::HostKeyChanged,
+                    changed.file.to_string_lossy().into_owned(),
+                )
+            };
         }
         DestinationError::Runner(ResticRunError::CredentialsNotEntered { variables, .. }) => {
             return test_failure(ConnectionTestCode::CredentialsNotEntered, variables);
