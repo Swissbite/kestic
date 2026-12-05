@@ -96,7 +96,7 @@ Kirigami.ScrollablePage {
         if (stage === "explain") return nextButton;
         if (stage === "sheet") return kitSheet.storedCheckItem;
         if (stage === "result") return doneButton;
-        return kitStatus.has_kit ? renewButton : null;
+        return kitStatus.has_kit && renewButton.enabled ? renewButton : null;
     }
 
     onStageChanged: Qt.callLater(function() {
@@ -139,16 +139,20 @@ Kirigami.ScrollablePage {
                     text: i18n("Renew Kit…")
                     icon.name: "view-refresh-symbolic"
                     Accessible.name: text
+                    // Replacing the recovery key is not offered yet: a second kit would not
+                    // make the first one invalid.
+                    enabled: false
                     Accessible.description: renewHint.text
                     onClicked: page.startFlow()
                 }
 
                 Controls.Label {
                     id: renewHint
+                    objectName: "kitRenewHint"
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
                     opacity: 0.75
-                    text: i18n("Creates a new kit; the previous one stops working afterwards.")
+                    text: i18n("Renewing the kit is not possible yet. The current kit stays valid.")
                 }
             }
         }

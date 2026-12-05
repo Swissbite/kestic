@@ -5452,8 +5452,8 @@ msgstr "Mit dem Kit lassen sich die Daten auch ohne dieses Gerät und ohne das A
 msgid "Renew Kit…"
 msgstr "Kit erneuern…"
 
-msgid "Creates a new kit; the previous one stops working afterwards."
-msgstr "Erzeugt ein neues Kit; das bisherige wird danach ungültig."
+msgid "Renewing the kit is not possible yet. The current kit stays valid."
+msgstr "Das Kit lässt sich noch nicht erneuern. Das aktuelle Kit bleibt gültig."
 
 msgid "No Recovery Kit"
 msgstr "Kein Wiederherstellungs-Kit"
@@ -5569,3 +5569,7 @@ msgstr "Kestic kann die gesicherten Ordner noch nicht prüfen. Versuchen Sie es 
 
 msgid "The kit could not be saved: %1"
 msgstr "Das Kit konnte nicht gespeichert werden: %1"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "The destination is saved and its recovery kit is active. Only the backup is not saved yet; saving again adds it."
+msgstr "Das Ziel ist gespeichert und sein Wiederherstellungs-Kit ist aktiv. Nur das Backup ist noch nicht gespeichert; erneutes Speichern fügt es hinzu."

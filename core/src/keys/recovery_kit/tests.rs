@@ -458,3 +458,71 @@ fn kit_file_is_private_new_and_outside_the_sources() {
         "(c) a source of / covers everything"
     );
 }
+
+/// AC-M6-02-6 (b): option names for passwords, pre-shared keys, bearer tokens and cookies hide
+/// their value, one option name at a time; the path after the options stays.
+#[test]
+fn ac_m6_02_6_kit_address_hides_short_secret_option_names() {
+    for name in ["pw", "pwd", "psk", "bearer", "cookie"] {
+        let kind = DestinationKind::Generic {
+            url: format!("rclone::webdav,url=https://dav.example,{name}=PLANTED:/srv/repo"),
+            env: Vec::new(),
+        };
+        let address = kit_address(&kind);
+        assert!(
+            !address.contains("PLANTED"),
+            "(b) the value of `{name}` is hidden: {address}"
+        );
+        assert!(
+            address.ends_with(":/srv/repo"),
+            "(a) the path stays after `{name}`: {address}"
+        );
+    }
+}
+
+/// A kit file saved while a backup is being set up stays out of that backup's chosen source as
+/// well as out of the sources of saved backups, and nothing is written there.
+#[test]
+fn kit_file_is_refused_inside_the_source_of_a_backup_being_set_up() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().expect("canonical");
+    let saved_source = root.join("photos");
+    let chosen = root.join("home");
+    std::fs::create_dir_all(chosen.join("Documents")).expect("chosen source");
+    let destination = crate::model::DestinationId::generate().expect("destination id");
+    let saved = crate::model::Backup::new(
+        "Photos",
+        crate::model::Source::folder(saved_source.clone()),
+        destination,
+    )
+    .expect("backup");
+
+    let sources = kit_file_sources(std::slice::from_ref(&saved), &chosen.to_string_lossy());
+    assert_eq!(
+        sources,
+        vec![saved_source.clone(), chosen.clone()],
+        "the saved source and the chosen source"
+    );
+    let kit = chosen.join("Documents").join("kit.txt");
+    assert_eq!(
+        write_kit_file(&kit, "kit text", &sources),
+        Err(KitFileError::InsideBackupSource),
+        "refused inside the chosen source"
+    );
+    assert!(!kit.exists(), "nothing written in the chosen source");
+    let padded = format!("  {}  ", chosen.to_string_lossy());
+    assert_eq!(
+        write_kit_file(&kit, "kit text", &kit_file_sources(&[], &padded)),
+        Err(KitFileError::InsideBackupSource),
+        "refused inside the chosen source written with spaces around it"
+    );
+    assert!(
+        !kit.exists(),
+        "nothing written with spaces around the source"
+    );
+    assert_eq!(
+        kit_file_sources(std::slice::from_ref(&saved), " "),
+        vec![saved_source],
+        "no chosen source adds nothing"
+    );
+}

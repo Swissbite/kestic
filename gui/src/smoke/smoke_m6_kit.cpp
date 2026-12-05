@@ -11,7 +11,9 @@
 #include "src/smoke/smoke_m6.h"
 #include "src/smoke/smoke_m6_a11y.h"
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QMetaProperty>
 #include <QQuickItem>
 #include <QRegularExpression>
@@ -225,6 +227,8 @@ int kit_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     QQuickItem* renew = lookup(w, "kitRenewButton");
     CHECK2(16031, renew != nullptr, renew->isVisible(), "(c) no «Renew Kit…»");
     CHECK_EQ(16032, renew->property("text").toString(), m3::loc(lang, "Renew Kit…", "Kit erneuern…"), "(c) the renew button");
+    CHECK(16107, !renew->isEnabled(), "«Renew Kit…» is enabled, but renewing does not replace the kit yet");
+    CHECK(16108, m3::count_visible(w, "kitRenewHint") == 1, "«Renew Kit…» is disabled without a visible reason");
     return shot(w, out_path, 16033);
 }
 
@@ -249,6 +253,8 @@ int kit_failure_checks(QQuickWindow* w, const QString& lang, const QString& out_
     CHECK(16046, outcome->property("text").toString().startsWith(m3::loc(lang,
         "The destination is saved, but the recovery kit is not active",
         "Das Ziel ist gespeichert, aber das Wiederherstellungs-Kit ist nicht aktiv")), "the message names the missing kit");
+    CHECK(16109, m3::count_visible(w, "wizDestKitOutcomeDetail") == 0,
+        "a general reason repeats the message of the failed kit");
     CHECK(16047, m3::count_visible(w, "wizDestKitText") == 0, "the kit is still shown");
     CHECK(16048, m3::count_visible(w, "wizardCancelButton") == 0, "«Cancel» is offered after saving");
     send_key(w, Qt::Key_Escape);
@@ -348,6 +354,34 @@ int onboarding_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     const QString kit_text = sheet->property("kitText").toString();
     CHECK(16087, passphrase_in(kit_text).size() >= 22, qPrintable(QStringLiteral("no passphrase in the kit: %1").arg(kit_text)));
     CHECK(16088, !next->property("enabled").toBool(), "«Next» enabled before the confirmation");
+    // A kit file saved before the source changes may lie in the new source: back at the kit, a
+    // new kit has to be saved and confirmed.
+    const QString moved = file + QStringLiteral(".moved");
+    QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(moved).toString()));
+    settle(w);
+    CHECK_EQ(16112, sheet->property("saveError").toString(), QString(), "saving the kit before the source changes");
+    wizard->setProperty("stepIndex", 0);
+    wizard->setProperty("sourcePath", QFileInfo(moved).absolutePath());
+    wizard->setProperty("stepIndex", 4);
+    settle(w);
+    const QString renewed = passphrase_in(sheet->property("kitText").toString());
+    CHECK(16113, renewed.size() >= 22 && renewed != passphrase_in(kit_text),
+        "the kit keeps the passphrase of a file that may lie in the new source");
+    CHECK(16114, !sheet->property("saved").toBool() && !next->property("enabled").toBool(),
+        "the kit counts as saved and confirmed after the source changed");
+    wizard->setProperty("stepIndex", 0);
+    wizard->setProperty("sourcePath", source);
+    wizard->setProperty("stepIndex", 4);
+    settle(w);
+    // The backup is not saved yet, but its chosen source is already off limits for the kit file.
+    const QString in_source = QDir(source).filePath(QStringLiteral("kit.txt"));
+    QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(in_source).toString()));
+    settle(w);
+    CHECK_EQ(16110, sheet->property("saveError").toString(),
+        m3::loc(lang, "The kit cannot be saved in a folder that is backed up. Choose a separate, safe medium.",
+            "Das Kit kann nicht in einem gesicherten Ordner gespeichert werden. Wählen Sie ein getrenntes, sicheres Medium."),
+        "the kit file in the chosen source");
+    CHECK(16111, !QFileInfo::exists(in_source), "a kit file was written in the chosen source");
     QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(file).toString()));
     settle(w);
     CHECK_EQ(16089, sheet->property("saveError").toString(), QString(), "saving the kit");

@@ -19,6 +19,9 @@ ColumnLayout {
     // The text of the kit, the same that a saved file holds.
     property string kitText: ""
     property string namePrefix: "kit"
+    // The source of a backup that is being set up together with the destination: the kit file
+    // must not land in it either.
+    property string chosenSource: ""
     property alias stored: storedCheck.checked
     // The confirmation check box, for the focus after a page shows the kit.
     readonly property Item storedCheckItem: storedCheck
@@ -37,7 +40,7 @@ ColumnLayout {
 
     // Writes the kit to `url` (a `file://` URL from the save dialog).
     function saveTo(url) {
-        saveError = appBackend.saveRecoveryKitFile(url, kitText);
+        saveError = appBackend.saveRecoveryKitFile(url, kitText, chosenSource);
         saved = saveError === "";
     }
 

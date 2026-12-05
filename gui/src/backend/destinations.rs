@@ -25,7 +25,7 @@ use kestic_core::destination::local::{
 };
 use kestic_core::destination::types::cards_ready_first;
 use kestic_core::keys::recovery_kit::{
-    kit_created_date, kit_lines, new_kit_passphrase, short_key_id, write_kit_file,
+    kit_created_date, kit_file_sources, kit_lines, new_kit_passphrase, short_key_id, write_kit_file,
 };
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::mount::current_home_dir;
@@ -390,9 +390,15 @@ impl qobject::KesticApp {
         QString::from(&text.unwrap_or_default())
     }
 
-    /// Writes the kit `text` to the file the save dialog chose (`file://` URL). Returns the
-    /// error text, empty once the file is written.
-    pub fn save_recovery_kit_file(&self, url: &QString, text: &QString) -> QString {
+    /// Writes the kit `text` to the file the save dialog chose (`file://` URL), never inside a
+    /// backup source or `chosen_source` (the source of a backup still being set up, may be
+    /// empty). Returns the error text, empty once the file is written.
+    pub fn save_recovery_kit_file(
+        &self,
+        url: &QString,
+        text: &QString,
+        chosen_source: &QString,
+    ) -> QString {
         let path = match local_path_from_dialog_url(&url.to_string()) {
             Ok(path) => path,
             Err(err) => return QString::from(&err.to_string()),
@@ -401,14 +407,10 @@ impl qobject::KesticApp {
         // in a folder that is backed up.
         let sources: Option<Vec<PathBuf>> = {
             let guard = shared_state().lock_unpoisoned();
-            guard.state.as_ref().map(|state| {
-                state
-                    .config
-                    .backups
-                    .iter()
-                    .map(|backup| backup.source.path.clone())
-                    .collect()
-            })
+            guard
+                .state
+                .as_ref()
+                .map(|state| kit_file_sources(&state.config.backups, &chosen_source.to_string()))
         };
         let Some(sources) = sources else {
             return QString::from(&tr(&Message::new(messages::KIT_FILE_SOURCES_UNKNOWN)));
@@ -433,9 +435,9 @@ impl qobject::KesticApp {
             |mut app, result| {
                 let (outcome, error) = match result {
                     Ok(KitActivation::Active) => ("active", String::new()),
-                    Ok(KitActivation::NotActive(err)) => ("not_active", dbus_error_text(&err)),
+                    Ok(KitActivation::NotActive(err)) => ("not_active", kit_outcome_detail(&err)),
                     Ok(KitActivation::PossiblyNotActive(err)) => {
-                        ("possibly_not_active", dbus_error_text(&err))
+                        ("possibly_not_active", kit_outcome_detail(&err))
                     }
                     Err(_) => ("possibly_not_active", daemon_unavailable_text()),
                 };
@@ -595,6 +597,16 @@ fn update_refusal(outcome: DestinationUpdateOutcome) -> Option<ConnectionTestCod
     match outcome {
         DestinationUpdateOutcome::Saved => None,
         DestinationUpdateOutcome::OtherRepository => Some(ConnectionTestCode::OtherRepository),
+    }
+}
+
+/// The reason shown under a kit that is not active. A failed key change has only a general
+/// text, which says no more than the outcome message itself: then nothing.
+fn kit_outcome_detail(err: &KesticDbusError) -> String {
+    if matches!(err, KesticDbusError::KeyFlowFailed(_)) {
+        String::new()
+    } else {
+        dbus_error_text(err)
     }
 }
 

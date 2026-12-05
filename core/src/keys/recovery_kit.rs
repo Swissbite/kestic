@@ -152,10 +152,14 @@ pub fn kit_address(kind: &DestinationKind) -> String {
 
 /// Option names whose value is secret in an address such as `rclone::sftp,pass=…:/path` or
 /// `https://host/path?sig=…`.
-const SECRET_OPTION_PARTS: [&str; 8] = [
+const SECRET_OPTION_PARTS: [&str; 12] = [
     "pass",
+    "pw",
+    "psk",
     "secret",
     "token",
+    "bearer",
+    "cookie",
     "key",
     "sig",
     "sas",
@@ -314,6 +318,17 @@ fn resolved(path: &Path) -> PathBuf {
         (Some(parent), Some(name)) if parent != path => resolved(parent).join(name),
         _ => path.to_path_buf(),
     }
+}
+
+/// The folders a kit file must stay out of: the source of every saved backup and the source a
+/// wizard has chosen for a backup that is not saved yet (`chosen`, empty when there is none).
+pub fn kit_file_sources(backups: &[crate::model::Backup], chosen: &str) -> Vec<PathBuf> {
+    let mut sources: Vec<PathBuf> = backups.iter().map(|b| b.source.path.clone()).collect();
+    let chosen = chosen.trim();
+    if !chosen.is_empty() {
+        sources.push(PathBuf::from(chosen));
+    }
+    sources
 }
 
 /// Writes the kit text to a new file only the user can read (mode 0600). The file must not exist

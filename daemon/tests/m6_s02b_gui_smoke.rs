@@ -233,8 +233,9 @@ fn kit_not_active_is_reported_in_the_wizard_and_on_the_kit_page() {
 }
 
 /// AC-M6-02-1 (a), (b) and AC-M6-02-3 (a) through «Set up first backup»: the kit stage follows the
-/// password, and after saving (a) the repository has two keys, (b) the configuration records the
-/// recovery key, and the passphrase of the saved kit opens the repository.
+/// password, the kit file is refused inside the chosen source (the home folder), and after saving
+/// (a) the repository has two keys, (b) the configuration records the recovery key, and the
+/// passphrase of the saved kit opens the repository.
 #[test]
 fn ac_m6_02_1_first_backup_wizard_activates_the_kit() {
     run_isolated_test(
@@ -252,9 +253,9 @@ fn ac_m6_02_1_first_backup_wizard_activates_the_kit() {
             );
             let work = root.join("kit-work");
             let repo = work.join("repo");
-            let source = work.join("source");
+            // The default source of the wizard: the (isolated) home folder.
+            let source = kestic_test_support::gui::IsolatedEnv::adopt(root).home;
             fs::create_dir_all(&repo).expect("repository folder");
-            fs::create_dir_all(&source).expect("source folder");
             let kit_file = work.join("kit.txt");
             let password = strong_password();
             smoke(
@@ -301,6 +302,10 @@ fn ac_m6_02_1_first_backup_wizard_activates_the_kit() {
             assert!(
                 opens(&rig.variant.bin, &repo, kit_passphrase(&kit), &work),
                 "AC-M6-02-3 (a) the saved kit opens the repository"
+            );
+            assert!(
+                !source.join("kit.txt").exists(),
+                "no kit file in the source of the backup being set up"
             );
             rig.daemon.stop();
         },

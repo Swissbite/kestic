@@ -130,6 +130,15 @@ WizardPage {
         }
     }
 
+    // A kit file saved for the previous source may lie in the new one: that passphrase is
+    // dropped, and the kit stage shows a new kit that has to be saved and confirmed again.
+    onSourcePathChanged: {
+        if (passphrase === "" || kitActivationDone) return;
+        passphrase = "";
+        backupKitSheet.kitText = "";
+        backupKitSheet.stored = false;
+    }
+
     // Read by the offscreen smoke.
     readonly property alias draft: destDraft
 
@@ -493,6 +502,7 @@ WizardPage {
                 Layout.fillWidth: true
                 appBackend: page.appBackend
                 namePrefix: "wizBackupDest"
+                chosenSource: page.sourcePath
             }
 
             // Stage: Summary & Excludes
@@ -511,6 +521,17 @@ WizardPage {
                     outcome: page.kitOutcome
                     detail: page.kitOutcomeDetail
                     namePrefix: "wizBackupDest"
+                }
+
+                // The destination and its active kit are saved, only the backup is not: saving
+                // again adds just the backup.
+                Kirigami.InlineMessage {
+                    objectName: "wizBackupDestSavedNote"
+                    Layout.fillWidth: true
+                    type: Kirigami.MessageType.Information
+                    visible: page.createdDestId !== "" && page.kitActivationDone && page.kitOutcome === ""
+                        && page.saveErrorText !== ""
+                    text: i18n("The destination is saved and its recovery kit is active. Only the backup is not saved yet; saving again adds it.")
                 }
 
                 Kirigami.InlineMessage {

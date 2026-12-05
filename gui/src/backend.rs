@@ -328,10 +328,16 @@ pub mod qobject {
             passphrase: &QString,
         ) -> QString;
 
-        /// Saves the kit text to a new private file; returns the error text, empty on success.
+        /// Saves the kit text to a new private file outside every backup source and the chosen
+        /// source; returns the error text, empty on success.
         #[qinvokable]
         #[cxx_name = "saveRecoveryKitFile"]
-        fn save_recovery_kit_file(self: &KesticApp, url: &QString, text: &QString) -> QString;
+        fn save_recovery_kit_file(
+            self: &KesticApp,
+            url: &QString,
+            text: &QString,
+            chosen_source: &QString,
+        ) -> QString;
 
         /// Activates the confirmed kit; the request answers `active`, `not_active` or
         /// `possibly_not_active`.
