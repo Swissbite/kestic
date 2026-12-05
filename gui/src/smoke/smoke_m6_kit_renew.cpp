@@ -163,8 +163,11 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
     CHECK(16247, !lookup(w, "kitRenewButton")->isEnabled(), "«Renew Kit…» is enabled while the old kit is due");
     CHECK_EQ(16248, lookup(w, "kitRenewHint")->property("text").toString(),
         m3::loc(lang, "First invalidate the earlier kit.", "Zuerst das frühere Kit ungültig machen."), "the reason «Renew Kit…» is disabled");
-    QQuickItem* remove = lookup(w, "kitRemoveKeyButton");
-    CHECK(16249, wait_until([&] { return w->activeFocusItem() == remove; }, 3000), "the focus is not on «Invalidate Earlier Kit Now…»");
+    QQuickItem* remove = nullptr;
+    CHECK(16249, wait_until([&] {
+        remove = action_button(w, QStringLiteral("kitRemoveKeyAction"));
+        return remove && w->activeFocusItem() == remove;
+    }, 3000), "the focus is not on «Invalidate Earlier Kit Now…»");
     wait_message_shown(w, pending);
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-renew-kept-", "m6-kit-renew-pending-"), 16250));
 
@@ -192,7 +195,8 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
     CHECK(16262, wait_until([&] { return is_closed(question) && (error = lookup(w, "kitRemoveErrorMessage")) && error->isVisible(); }, 60000),
         "a failed removal says nothing");
     CHECK(16263, !error->property("text").toString().isEmpty(), "the message of the failed removal is empty");
-    CHECK(16264, pending->isVisible() && remove->isVisible(), "the earlier kit is no longer offered after a failed removal");
+    remove = action_button(w, QStringLiteral("kitRemoveKeyAction"));
+    CHECK(16264, pending->isVisible() && remove, "the earlier kit is no longer offered after a failed removal");
     wait_message_shown(w, error);
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-renew-kept-", "m6-kit-renew-remove-failed-"), 16265));
 

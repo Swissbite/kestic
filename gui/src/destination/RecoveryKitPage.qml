@@ -117,13 +117,43 @@ Kirigami.ScrollablePage {
         if (stage === "sheet") return kitSheet.storedCheckItem;
         if (stage === "result") return doneButton;
         if (kitStatus.has_kit && renewButton.enabled) return renewButton;
-        return keyPending ? removeKeyButton : null;
+        return keyPending ? actionButton(pendingMessage, removeKeyAction) : null;
     }
 
-    onStageChanged: Qt.callLater(function() {
-        var item = page.stageFocusItem();
-        if (item && item.visible) item.forceActiveFocus(Qt.TabFocusReason);
-    })
+    // The shown button that the message `item` draws for `act`.
+    function actionButton(item, act) {
+        if (!item || !item.visible) return null;
+        if (item.action === act && item.activeFocusOnTab && item.width > 0) return item;
+        var children = item.children ? item.children : [];
+        for (var i = 0; i < children.length; ++i) {
+            var found = actionButton(children[i], act);
+            if (found) return found;
+        }
+        return null;
+    }
+
+    onStageChanged: {
+        stageFocusTimer.remainingTicks = 20;
+        stageFocusTimer.restart();
+    }
+
+    // A message lays out its action buttons a few frames after it is shown, so the focus waits
+    // for them a little.
+    Timer {
+        id: stageFocusTimer
+        property int remainingTicks: 0
+        interval: 25
+        repeat: true
+        onTriggered: {
+            var item = page.stageFocusItem();
+            if (item && item.visible) {
+                item.forceActiveFocus(Qt.TabFocusReason);
+                stop();
+            } else if (--remainingTicks <= 0) {
+                stop();
+            }
+        }
+    }
 
     Kirigami.PromptDialog {
         id: renewDialog
@@ -171,11 +201,22 @@ Kirigami.ScrollablePage {
 
         // A key that should have been removed still opens the repository.
         Kirigami.InlineMessage {
+            id: pendingMessage
             objectName: "kitPendingMessage"
             Layout.fillWidth: true
             visible: page.stage === "status" && page.keyPending
             type: Kirigami.MessageType.Warning
             text: i18n("An earlier kit with Key ID %1 still opens the backups of this destination. The current kit stays valid.", page.kitStatus.pending_short_key_id)
+            actions: [
+                Kirigami.Action {
+                    id: removeKeyAction
+                    objectName: "kitRemoveKeyAction"
+                    icon.name: "edit-delete-symbolic"
+                    text: i18n("Invalidate Earlier Kit Now…")
+                    enabled: !page.removingKey
+                    onTriggered: removeKeyDialog.open()
+                }
+            ]
         }
 
         Kirigami.InlineMessage {
@@ -184,17 +225,6 @@ Kirigami.ScrollablePage {
             visible: page.stage === "status" && page.keyPending && page.removeError !== ""
             type: Kirigami.MessageType.Error
             text: page.removeError
-        }
-
-        Controls.Button {
-            id: removeKeyButton
-            objectName: "kitRemoveKeyButton"
-            visible: page.stage === "status" && page.keyPending
-            icon.name: "edit-delete-symbolic"
-            text: i18n("Invalidate Earlier Kit Now…")
-            Accessible.name: text
-            enabled: !page.removingKey
-            onClicked: removeKeyDialog.open()
         }
 
         // The kit as it is: key ID and creation day.
