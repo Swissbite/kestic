@@ -539,7 +539,7 @@ int shell_environment_checks(QQuickWindow* w, const QString& lang, const QString
                              ? QStringLiteral("# In eine eigene, neue Terminal-Sitzung einfügen.")
                              : QStringLiteral("# Paste into a new terminal session of its own.");
     CHECK_EQ(60611, lines.at(0), note, "(d) the comment line for a new terminal session first");
-    CHECK(60612, lines.at(1).startsWith(QStringLiteral("unset RESTIC_PASSWORD ")),
+    CHECK(60612, lines.at(1).startsWith(QStringLiteral("unset -v RESTIC_PASSWORD ")),
           qPrintable(QStringLiteral("(a) the unset line second: %1").arg(copied)));
     CHECK(60606, lines.at(2).startsWith(QStringLiteral("export RESTIC_REPOSITORY=")),
           qPrintable(QStringLiteral("(a) the repository after the unset line: %1").arg(copied)));

@@ -14,6 +14,7 @@ use crate::backup::{
 };
 use crate::destination::generic::secret_by_default;
 use crate::destination::{cat_config_args, init_args};
+use crate::keys::{KEY_CLEARED_PREFIX, KEY_CLEARED_VARIABLES};
 use crate::maintenance::{
     build_check_command_spec, build_prune_command_spec, cat_lock_args, list_locks_args,
 };
@@ -354,17 +355,30 @@ pub fn shell_environment(destination: &Destination, session_note: &str) -> Strin
     [note, unset_line()].into_iter().chain(exports).collect()
 }
 
-/// A line for `sh`, `bash` and `zsh` that unsets the restic variables Kestic always removes and
-/// every exported variable whose name starts with a prefix Kestic clears for any kind. The
-/// prefixes hold only `A-Z` and `_`. `command` skips aliases and functions of the user's shell,
-/// such as a `grep` that adds colours.
+/// A line for `sh`, `bash` and `zsh` that unsets the restic variables Kestic removes before any
+/// start of restic, and every exported variable whose name starts with a prefix Kestic clears for
+/// any kind or for the flows that change keys. `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_COMMAND` are left out,
+/// since the `export` lines set them. The prefixes hold only `A-Z` and `_`. `-v` keeps shell
+/// functions of the same name; `command` skips aliases and functions of the user's shell, such as
+/// a `grep` that adds colours.
 fn unset_line() -> String {
+    let mut names: Vec<&str> = INHERITED_RESTIC_ACCESS.to_vec();
+    for name in KEY_CLEARED_VARIABLES {
+        if !names.contains(&name) && !SET_BY_EXPORT.contains(&name) {
+            names.push(name);
+        }
+    }
+    let mut prefixes = DestinationKind::all_backend_env_cleared_prefixes();
+    prefixes.push(KEY_CLEARED_PREFIX);
     format!(
-        "unset {} $(command env | command grep -oE '^({})[A-Za-z0-9_]*=' | command tr -d =)\n",
-        INHERITED_RESTIC_ACCESS.join(" "),
-        DestinationKind::all_backend_env_cleared_prefixes().join("|")
+        "unset -v {} $(command env | command grep -oE '^({})[A-Za-z0-9_]*=' | command tr -d =)\n",
+        names.join(" "),
+        prefixes.join("|")
     )
 }
+
+/// The variables every text sets with its own `export` line.
+const SET_BY_EXPORT: [&str; 2] = ["RESTIC_REPOSITORY", "RESTIC_PASSWORD_COMMAND"];
 
 /// The text «Befehl anzeigen» shows for `kind`: one line to paste into a shell.
 pub fn show_command(kind: CommandKind, ctx: &CommandContext<'_>) -> Result<String, BackupRunError> {

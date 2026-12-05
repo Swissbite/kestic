@@ -18,11 +18,11 @@ const URL_PASSWORD: &str = "url-pw-Hs41";
 const NOTE: &str = "Paste into a new terminal session of its own.";
 
 /// The comment line and the `unset` line every text starts with: the variables of every prefix
-/// Kestic clears for any kind, and the five restic variables it always removes.
+/// Kestic clears for any kind or for the flows that change keys, and the restic variables it always removes.
 const HEAD: &str = "# Paste into a new terminal session of its own.\n\
-    unset RESTIC_PASSWORD RESTIC_PASSWORD_FILE RESTIC_REPOSITORY_FILE RESTIC_TLS_CLIENT_CERT \
-    RESTIC_CACERT $(command env | command grep -oE \
-    '^(AWS_|RESTIC_AWS_|MINIO_|RESTIC_REST_|B2_|AZURE_|IDENTITY_|MSI_|IMDS_|GOOGLE_|CLOUDSDK_|GCE_|OS_|ST_|RCLONE_)[A-Za-z0-9_]*=' \
+    unset -v RESTIC_PASSWORD RESTIC_PASSWORD_FILE RESTIC_REPOSITORY_FILE RESTIC_TLS_CLIENT_CERT \
+    RESTIC_CACERT RESTIC_KEY_HINT $(command env | command grep -oE \
+    '^(AWS_|RESTIC_AWS_|MINIO_|RESTIC_REST_|B2_|AZURE_|IDENTITY_|MSI_|IMDS_|GOOGLE_|CLOUDSDK_|GCE_|OS_|ST_|RCLONE_|RESTIC_FROM_)[A-Za-z0-9_]*=' \
     | command tr -d =)\n";
 
 fn rest() -> Destination {
@@ -361,7 +361,7 @@ fn ac_m6_60_2_a_a_then_b_leaves_none_of_a() {
         &local(),
         &local(),
         "export RESTIC_PASSWORD=a RESTIC_PASSWORD_FILE=/a RESTIC_REPOSITORY_FILE=/a \
-         RESTIC_TLS_CLIENT_CERT=/a RESTIC_CACERT=/a\n",
+         RESTIC_TLS_CLIENT_CERT=/a RESTIC_CACERT=/a RESTIC_KEY_HINT=a\n",
     );
     for name in [
         "RESTIC_PASSWORD",
@@ -369,6 +369,7 @@ fn ac_m6_60_2_a_a_then_b_leaves_none_of_a() {
         "RESTIC_REPOSITORY_FILE",
         "RESTIC_TLS_CLIENT_CERT",
         "RESTIC_CACERT",
+        "RESTIC_KEY_HINT",
     ] {
         assert!(
             !env.lines()
@@ -426,6 +427,41 @@ fn ac_m6_60_2_a_a_then_b_leaves_none_of_a() {
     assert!(
         env.contains("AZURE_ACCOUNT_KEY=stub"),
         "(a) generic: B's own variable is set: {env}"
+    );
+
+    let mut generic_from = generic();
+    generic_from.kind = DestinationKind::Generic {
+        url: "azure:from:/repo".into(),
+        env: vec![
+            EnvVar {
+                name: "RESTIC_FROM_PASSWORD".into(),
+                secret: true,
+                value: None,
+            },
+            EnvVar {
+                name: "RESTIC_FROM_REPOSITORY".into(),
+                secret: false,
+                value: Some("/x".into()),
+            },
+        ],
+    };
+    let env = exported_after(&generic_from, &local());
+    for name in ["RESTIC_FROM_PASSWORD", "RESTIC_FROM_REPOSITORY"] {
+        assert!(
+            !env.lines()
+                .any(|line| line.starts_with(&format!("{name}="))),
+            "(a) generic then Local: A's {name}, which the key flows clear, is gone: {env}"
+        );
+    }
+
+    let env = exported_after_in(
+        &local(),
+        &local(),
+        "RESTIC_PASSWORD() { :; }\nexport -f RESTIC_PASSWORD\n",
+    );
+    assert!(
+        env.contains("BASH_FUNC_RESTIC_PASSWORD%%="),
+        "(a) a shell function named like a cleared variable stays: {env}"
     );
 
     let env = exported_after_in(
