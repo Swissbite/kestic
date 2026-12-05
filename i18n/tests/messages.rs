@@ -701,3 +701,31 @@ fn rounded_percent_stays_between_zero_and_hundred() {
     assert_eq!(rounded_percent(250.0), 100);
     assert_eq!(rounded_percent(f64::NAN), 0);
 }
+
+/// AC-M6-42-1 (e): every warning, a missing snapshot as well as a run with a warning, gives a
+/// headline that names no run; (a) one backup, (b) several, (c) an error still comes first.
+#[test]
+fn ac_m6_42_1_e_warning_headline_says_needs_attention() {
+    let mut one = counts(OverallStatusKind::Warning);
+    one.warning = 1;
+    assert_eq!(
+        overall_headline(&one, None, None).english(),
+        "1 backup needs attention",
+        "(a) one backup"
+    );
+    let mut several = counts(OverallStatusKind::Warning);
+    several.warning = 3;
+    assert_eq!(
+        overall_headline(&several, None, None).english(),
+        "3 backups need attention",
+        "(b) several backups"
+    );
+    let mut with_error = counts(OverallStatusKind::Error);
+    with_error.warning = 2;
+    with_error.failed = 1;
+    assert_eq!(
+        overall_headline(&with_error, None, None).english(),
+        "1 backup failed",
+        "(c) an error comes before the warnings"
+    );
+}

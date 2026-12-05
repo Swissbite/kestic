@@ -44,6 +44,7 @@ use kestic_core::schedule::scheduler::{
     SystemEnvironment, TimezoneSpec, UnmetPrecondition, format_local_hhmm,
 };
 use kestic_core::secrets::{SecretError, SecretStore};
+use kestic_core::snapshot::presence::MissingSnapshots;
 use kestic_core::snapshot::query_list::{QueryLimits, QueryStore};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::time_text::slot_time;
@@ -291,6 +292,8 @@ pub struct DaemonCore {
     /// Unreadable items of finished backup runs, parsed from their logs outside the
     /// `DaemonCore` lock (startup / run worker), so state building never reads log files.
     pub(super) run_unreadable_cache: HashMap<RunId, Vec<String>>,
+    /// Last-success snapshots the latest snapshot list of their destination did not contain.
+    pub(crate) missing_snapshots: MissingSnapshots,
     pub(super) active_runs: HashMap<RunId, ActiveRunEntry>,
     pub(super) claiming_destinations: HashSet<DestinationId>,
     /// Destinations whose repository keys a key flow is changing; they cannot be edited or
@@ -429,6 +432,7 @@ impl DaemonCore {
             scheduled_dispatch: HashMap::new(),
             texts_day: None,
             run_unreadable_cache,
+            missing_snapshots: MissingSnapshots::default(),
             active_runs: HashMap::new(),
             claiming_destinations: HashSet::new(),
             key_flow_destinations: HashSet::new(),

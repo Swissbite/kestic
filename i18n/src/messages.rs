@@ -1033,10 +1033,12 @@ pub fn overall_headline(
             c => Message::with_args(i18n_noop("%1 backups overdue"), &[&n(c)]),
         };
     }
+    // A warning need not come from a run (a snapshot missing from the destination), so the
+    // headline names no run; the card says what it is.
     if counts.warning > 0 {
         return match counts.warning {
-            1 => Message::new(i18n_noop("1 backup finished with warning")),
-            c => Message::with_args(i18n_noop("%1 backups finished with warnings"), &[&n(c)]),
+            1 => Message::new(i18n_noop("1 backup needs attention")),
+            c => Message::with_args(i18n_noop("%1 backups need attention"), &[&n(c)]),
         };
     }
     if let Some(active) = active {

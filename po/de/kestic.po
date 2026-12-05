@@ -375,12 +375,12 @@ msgid "%1 backups overdue"
 msgstr "%1 Backups überfällig"
 
 #: i18n/src/messages.rs:1038
-msgid "1 backup finished with warning"
-msgstr "1 Backup mit Warnung abgeschlossen"
+msgid "1 backup needs attention"
+msgstr "1 Backup braucht Aufmerksamkeit"
 
 #: i18n/src/messages.rs:1039
-msgid "%1 backups finished with warnings"
-msgstr "%1 Backups mit Warnungen abgeschlossen"
+msgid "%1 backups need attention"
+msgstr "%1 Backups brauchen Aufmerksamkeit"
 
 #: i18n/src/messages.rs:994
 msgid "%1: backing up · %2"
@@ -976,6 +976,18 @@ msgstr "Mit Warnung gesichert"
 #: gui/src/state_cache.rs:1100
 msgid "Backed up · %1"
 msgstr "Gesichert · %1"
+
+#: gui/src/status_texts.rs:150
+msgid ""
+"Latest snapshot missing from the destination. The destination was changed "
+"outside Kestic. Kestic backs up again on the next run."
+msgstr ""
+"Letzter Snapshot fehlt im Ziel. Das Ziel wurde ausserhalb von Kestic "
+"verändert. Kestic sichert beim nächsten Lauf neu."
+
+#: gui/src/status_texts.rs:157
+msgid "Newest snapshot in the destination: %1"
+msgstr "Neuester Snapshot im Ziel: %1"
 
 #: gui/src/state_cache.rs:1105 gui/src/state_cache.rs:1194
 msgid "Cancelled"
