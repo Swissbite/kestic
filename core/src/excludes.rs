@@ -807,7 +807,11 @@ fn match_local_repo_in_source(
         return None;
     }
     let rel = resolved_repo.strip_prefix(&resolved_source).ok()?;
-    let base_source = normalize_lexical_path(source);
+    let base_source = if source.is_absolute() {
+        normalize_lexical_path(source)
+    } else {
+        resolved_source.clone()
+    };
     let rule_path = if rel.as_os_str().is_empty() {
         base_source
     } else {

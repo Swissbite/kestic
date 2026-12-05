@@ -413,4 +413,70 @@ fn ac_m6_46_4_relative_and_nested_dotdot_boundaries() {
             .is_none(),
         "(a) relative `missing/..` must not match an unrelated outside repository"
     );
+
+    // Positive relative-path matches must produce anchored rules (`$HOME/...` or `/...`).
+    let cwd = std::env::current_dir()
+        .expect("cwd")
+        .canonicalize()
+        .expect("canon cwd");
+    let cwd_repo = cwd.join("__nonexistent_repo__");
+    let dest_cwd_repo =
+        Destination::new("CwdRepo", DestinationKind::Local { path: cwd_repo }).unwrap();
+    assert_eq!(
+        own_repository_exclude_rule(std::path::Path::new("."), &dest_cwd_repo, Some(&cwd))
+            .as_deref(),
+        Some("$HOME/__nonexistent_repo__"),
+        "(a) relative `.` must produce anchored $HOME/... rule"
+    );
+    assert_eq!(
+        own_repository_exclude_rule(
+            std::path::Path::new("missing/.."),
+            &dest_cwd_repo,
+            Some(&cwd)
+        )
+        .as_deref(),
+        Some("$HOME/__nonexistent_repo__"),
+        "(a) relative `missing/..` must produce anchored $HOME/... rule"
+    );
+    let mut rules_with_home_rule = ExcludeRules::default();
+    rules_with_home_rule
+        .folders
+        .push("$HOME/__nonexistent_repo__".to_string());
+    assert!(
+        find_other_repositories_in_source(
+            std::path::Path::new("."),
+            None,
+            std::slice::from_ref(&dest_cwd_repo),
+            Some(&rules_with_home_rule),
+            Some(&cwd),
+        )
+        .is_empty(),
+        "(a) relative `.` must match existing $HOME/... exclude rule"
+    );
+
+    let cwd_parent = cwd.parent().expect("cwd parent");
+    let sibling_src = cwd_parent.join("__nonexistent_src__");
+    let sibling_repo = sibling_src.join("repo");
+    let dest_sibling_repo = Destination::new(
+        "SiblingRepo",
+        DestinationKind::Local {
+            path: sibling_repo.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        own_repository_exclude_rule(std::path::Path::new(".."), &dest_cwd_repo, None).as_deref(),
+        Some(cwd.join("__nonexistent_repo__").to_string_lossy().as_ref()),
+        "(a) relative `..` must produce anchored /... rule"
+    );
+    assert_eq!(
+        own_repository_exclude_rule(
+            std::path::Path::new("../__nonexistent_src__"),
+            &dest_sibling_repo,
+            None,
+        )
+        .as_deref(),
+        Some(sibling_repo.to_string_lossy().as_ref()),
+        "(a) relative `../__nonexistent_src__` must produce anchored /... rule"
+    );
 }

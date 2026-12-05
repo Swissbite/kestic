@@ -258,7 +258,10 @@ pub(crate) fn resolve_path(path: &Path) -> PathBuf {
     let mut cur = if path.is_absolute() {
         PathBuf::new()
     } else {
-        std::env::current_dir().unwrap_or_default()
+        let Ok(cwd) = std::env::current_dir() else {
+            return PathBuf::new();
+        };
+        cwd
     };
     for comp in path.components() {
         match comp {
@@ -513,10 +516,10 @@ mod tests {
             .expect("cwd")
             .canonicalize()
             .expect("canon cwd");
+        let parent = cwd.parent().expect("cwd parent");
         assert_eq!(resolve_path(Path::new(".")), cwd);
-        assert_eq!(
-            resolve_path(Path::new("../repo")),
-            cwd.parent().expect("cwd parent").join("repo")
-        );
+        assert_eq!(resolve_path(Path::new("missing/..")), cwd);
+        assert_eq!(resolve_path(Path::new("..")), parent);
+        assert_eq!(resolve_path(Path::new("../repo")), parent.join("repo"));
     }
 }
