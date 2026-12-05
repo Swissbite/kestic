@@ -307,6 +307,9 @@ impl AdoptWorker {
                 }
             }
         };
+        if status == RunStatus::Ok {
+            exit_code = Some(0);
+        }
         self.run.finish(self.deps.clock.as_ref(), status, exit_code);
     }
 

@@ -105,6 +105,24 @@ fn ac_m6_05_6_retag_spec() {
     );
 }
 
+// AC-M6-05-6 (a): a snapshot with a further `kestic:` tag, even one without an ID, is not moved,
+// or it would end with two backup tags.
+#[test]
+fn ac_m6_05_6_snapshot_with_an_empty_backup_tag_is_not_retagged() {
+    let snapshots = vec![
+        snap(
+            "s1",
+            "2026-12-01T10:00:00Z",
+            "alt",
+            &["kestic:aaaaaaaa", "kestic:"],
+        ),
+        snap("s2", "2026-12-02T10:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+    ];
+    let ids = snapshots_to_retag(&snapshots, &BackupId::parse(OLD).expect("id"));
+    // (a) only the snapshot whose single `kestic:` tag is the old one
+    assert_eq!(ids, vec!["s2".to_string()]);
+}
+
 fn resolved() -> ResolvedRestic {
     ResolvedRestic {
         binary: PathBuf::from("/usr/bin/restic"),
@@ -179,9 +197,9 @@ fn listed(entries: &[AdoptableBackup]) -> Vec<&str> {
     entries.iter().map(|e| e.candidate.id.as_str()).collect()
 }
 
-// AC-M6-05-5 (b), Q1 rule of #231
+// AC-M6-05-1 (a), AC-M6-05-5 (b)
 #[test]
-fn m6_05_adopted_source_is_not_listed_again() {
+fn ac_m6_05_1_adopted_source_is_not_listed_again() {
     let snapshots = repository();
     let elsewhere = described_backups(&snapshots, &[]);
     // (a) without a backup that is or came from it, the described backup is adoptable
@@ -211,9 +229,9 @@ fn m6_05_adopted_source_is_not_listed_again() {
     assert!(!elsewhere.iter().any(|c| c.id.as_str() == OTHER));
 }
 
-// Q1 rule of #231: the lineage of `adopted_from` hides related backups in both directions.
+// AC-M6-05-1 (a): the lineage of `adopted_from` hides related backups in both directions.
 #[test]
-fn m6_05_lineage_hides_related_backups() {
+fn ac_m6_05_1_lineage_hides_related_backups() {
     // (a) the computer that still holds the source does not see the backup taken over from it
     let on_source = adoptable(
         vec![entry(candidate(NEW, 2), Some(OLD))],
@@ -247,6 +265,15 @@ fn m6_05_lineage_hides_related_backups() {
         &[],
     );
     assert_eq!(listed(&both), vec![OLD, NEW]);
+    // (e) a source without snapshots left is hidden beside the listed backup taken over from it
+    let emptied = adoptable(
+        vec![
+            entry(candidate(OLD, 0), None),
+            entry(candidate(NEW, 2), Some(OLD)),
+        ],
+        &[],
+    );
+    assert_eq!(listed(&emptied), vec![NEW]);
 }
 
 // AC-M6-05-1: a document that does not validate is refused before anything is written.

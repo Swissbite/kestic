@@ -114,7 +114,8 @@ fn is_older(a: &ResticSnapshot, b: &ResticSnapshot) -> bool {
 /// The described backups this computer may take over. Hidden are, following the documents'
 /// `adopted_from` in both directions: a backup this computer holds, every backup it came from,
 /// and every backup taken over from one of those. Hidden as well is a backup without snapshots
-/// that was taken over from a backup still listed: the trace of an adoption whose `tag` failed.
+/// next to a listed backup of its lineage: the trace of an adoption whose `tag` failed, and the
+/// source whose snapshots all moved to a backup taken over from it.
 pub fn adoptable(entries: Vec<AdoptableBackup>, configured: &[Backup]) -> Vec<AdoptableBackup> {
     let mut hidden: BTreeSet<String> = configured
         .iter()
@@ -147,21 +148,35 @@ pub fn adoptable(entries: Vec<AdoptableBackup>, configured: &[Backup]) -> Vec<Ad
         .map(|e| e.candidate.id.as_str().to_string())
         .filter(|id| !hidden.contains(id))
         .collect();
+    let listed_parents: BTreeSet<String> = entries
+        .iter()
+        .filter(|e| listed.contains(e.candidate.id.as_str()))
+        .filter_map(parent)
+        .collect();
     entries
         .into_iter()
         .filter(|e| !hidden.contains(e.candidate.id.as_str()))
         .filter(|e| {
-            e.candidate.snapshot_count > 0 || parent(e).is_none_or(|from| !listed.contains(&from))
+            e.candidate.snapshot_count > 0
+                || (parent(e).is_none_or(|from| !listed.contains(&from))
+                    && !listed_parents.contains(e.candidate.id.as_str()))
         })
         .collect()
 }
 
-/// IDs of the backup snapshots whose only backup ID is `from`; metadata snapshots and snapshots
-/// tagged with several backup IDs are left alone.
+/// IDs of the backup snapshots whose only `kestic:` tag is the one of `from`; metadata
+/// snapshots and snapshots with any other `kestic:` tag, even one without an ID, are left alone.
 pub fn snapshots_to_retag(snapshots: &[ResticSnapshot], from: &BackupId) -> Vec<String> {
+    let own = format!("{BACKUP_TAG_PREFIX}{}", from.as_str());
     snapshots
         .iter()
         .filter(|s| !s.is_meta() && s.unique_backup_id() == Some(from.as_str()))
+        .filter(|s| {
+            s.tags
+                .iter()
+                .filter(|t| t.starts_with(BACKUP_TAG_PREFIX))
+                .all(|t| *t == own)
+        })
         .map(|s| s.id.clone())
         .collect()
 }
@@ -503,7 +518,8 @@ fn adopt_one(
         }
         let spec = spec.with_cache_dir(runtime.cache_dir);
         let res = runtime.run(&spec, destination, access.meta.cancel, &[], |_| {})?;
-        let cancelled = res.cancelled;
+        // A cancel that arrives after `tag` finished must not drop the snapshots it moved.
+        let cancelled = res.cancelled && res.exit_code != 0;
         run.results.push(res);
         if cancelled {
             return Err(BackupRunError::Cancelled);

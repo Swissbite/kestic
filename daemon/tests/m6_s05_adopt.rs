@@ -164,14 +164,11 @@ impl Repo {
 }
 
 fn tags(snapshot: &serde_json::Value) -> Vec<String> {
-    snapshot["tags"]
-        .as_array()
-        .map(|t| {
-            t.iter()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
+    snapshot["tags"].as_array().map_or_default(|t| {
+        t.iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect()
+    })
 }
 
 fn backup_tags(snapshot: &serde_json::Value) -> Vec<String> {
@@ -324,6 +321,20 @@ fn ac_m6_05_1_adopt_creates_a_new_backup_with_the_same_definition() {
                 let b2 = &adopted[0];
                 assert_ne!(b2.id, fx.backup.id, "{label}: (a) a new backup ID");
                 assert_eq!(
+                    b2.adopted_from.as_ref(),
+                    Some(&fx.backup.id),
+                    "{label}: (a) the config names where it came from"
+                );
+                let after = b
+                    .daemon
+                    .client
+                    .list_adoptable_backups(dest.id.as_str())
+                    .expect("ListAdoptableBackups");
+                assert!(
+                    after.backups.is_empty(),
+                    "{label}: (a) neither b1 nor b2 is offered afterwards: {after:?}"
+                );
+                assert_eq!(
                     b2.destination_id, dest.id,
                     "{label}: (a) on B's destination"
                 );
@@ -407,12 +418,12 @@ fn ac_m6_05_2_first_backup_finds_a_parent_and_one_retention_group() {
     );
 }
 
-/// Maintainer test of #231: A keeps backing up `b1` after B took it over as `b2`; the retention
-/// of `b2` (keep the last one) never removes A's new snapshot.
+/// AC-M6-05-2 (b): A keeps backing up `b1` after B took it over as `b2`; (a) the retention of
+/// `b2` (keep the last one) never removes A's new snapshot, and (b) it does run.
 #[test]
-fn m6_05_retention_of_b2_never_removes_new_b1_snapshots() {
+fn ac_m6_05_2_retention_of_b2_never_removes_new_b1_snapshots() {
     run_isolated_test(
-        "m6_05_retention_of_b2_never_removes_new_b1_snapshots",
+        "ac_m6_05_2_retention_of_b2_never_removes_new_b1_snapshots",
         "KESTIC_M6_05_R_INNER",
         |root| {
             let _fakes = StdFakes::start();
@@ -645,7 +656,8 @@ fn ac_m6_05_6_adopt_replaces_the_backup_tag() {
 }
 
 /// AC-M6-05-1: `AdoptBackups` refuses, before any run, (a) an empty list, (b) a backup named
-/// twice, (c) a backup that is configured here and (d) one a backup here was taken over from.
+/// twice, (c) a backup that is configured here and (d) one a backup here was taken over from;
+/// where a backup came from (e) stays through `UpdateBackup` and (f) is never set by `AddBackup`.
 #[test]
 fn ac_m6_05_1_adopt_refuses_invalid_requests() {
     run_isolated_test(
@@ -685,6 +697,35 @@ fn ac_m6_05_1_adopt_refuses_invalid_requests() {
                     adoption_runs, 1,
                     "{label}: no refused request started a run"
                 );
+
+                let current = state(client);
+                let summary = backup_summary(&current, &b2[0].id);
+                let mut changed = summary.backup.clone();
+                changed.name = "Umbenannt".to_string();
+                changed.adopted_from = None;
+                client
+                    .update_backup(&changed, &summary.revision)
+                    .expect("UpdateBackup");
+                let kept = backup_summary(&state(client), &b2[0].id)
+                    .backup
+                    .adopted_from
+                    .clone();
+                assert_eq!(
+                    kept.as_ref(),
+                    Some(&fx.backup.id),
+                    "{label}: (e) UpdateBackup keeps where it came from"
+                );
+                let mut added = own;
+                added.id = BackupId::generate().expect("id");
+                added.name = "Neu".to_string();
+                added.adopted_from = Some(fx.backup.id.clone());
+                let added_id = client.add_backup(&added).expect("AddBackup");
+                let stored =
+                    backup_summary(&state(client), &BackupId::parse(&added_id).expect("id"))
+                        .backup
+                        .adopted_from
+                        .clone();
+                assert_eq!(stored, None, "{label}: (f) AddBackup never sets it");
                 b.daemon.stop();
                 a.daemon.stop();
             }
