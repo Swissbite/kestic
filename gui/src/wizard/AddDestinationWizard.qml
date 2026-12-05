@@ -114,7 +114,7 @@ WizardPage {
 
     // The destination is saved; the kit the user confirmed becomes its recovery key.
     function activateKit() {
-        var request = appBackend.activateRecoveryKit(createdId, passphrase);
+        var request = appBackend.activateRecoveryKit(createdId, passphrase, "");
         rootWindow.afterDaemonCall(request, function(ok, outcome) {
             submitting = false;
             if (ok && outcome === "active") {

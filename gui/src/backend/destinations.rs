@@ -422,18 +422,24 @@ impl qobject::KesticApp {
         }
     }
 
-    /// Activates the kit of `dest_id` the user confirmed as stored safely. The answer is
+    /// Activates the kit of `dest_id` the user confirmed as stored safely, replacing the kit
+    /// `replaces_key_id` the page showed (its full ID, empty for a first kit). The answer is
     /// `active`, `active_old_kit_kept` (a renewal whose old key is still due for removal),
     /// `not_active` or `possibly_not_active`; the reason of a failure is the error line.
     pub fn activate_recovery_kit(
         self: Pin<&mut Self>,
         dest_id: &QString,
         passphrase: &QString,
+        replaces_key_id: &QString,
     ) -> i32 {
-        let (dest_id, passphrase) = (dest_id.to_string(), passphrase.to_string());
+        let (dest_id, passphrase, replaces) = (
+            dest_id.to_string(),
+            passphrase.to_string(),
+            replaces_key_id.to_string(),
+        );
         self.request_daemon(
             Lane::slow(&format!("recovery-kit:{dest_id}")),
-            move |client| client.activate_kit(&dest_id, &passphrase),
+            move |client| client.activate_kit(&dest_id, &passphrase, &replaces),
             |mut app, result| {
                 let (outcome, error) = match result {
                     Ok(KitActivation::Active) => ("active", String::new()),
@@ -650,6 +656,7 @@ fn kit_status_json(dest: &Destination) -> serde_json::Value {
     serde_json::json!({
         "has_kit": dest.has_recovery_kit(),
         "key_id": dest.recovery_kit_key().map_or_default(short_key_id),
+        "full_key_id": dest.recovery_kit_key().unwrap_or_default(),
         "created": created,
         "pending_key_id": dest
             .recovery_kit_pending_removal
@@ -724,6 +731,32 @@ mod tests {
             kit_status_json(&dest)["has_kit"],
             serde_json::json!(true),
             "a recorded key ID is a kit"
+        );
+    }
+
+    /// The kit page hands the full ID of the kit it shows to `ActivateRecoveryKit` as the kit it
+    /// replaces, so the daemon can refuse a renewal of a kit the page never showed; without a kit
+    /// it hands an empty ID.
+    #[test]
+    fn kit_page_knows_the_full_id_of_the_shown_kit() {
+        let mut dest = Destination::new(
+            "NAS",
+            DestinationKind::Local {
+                path: "/srv/repo".into(),
+            },
+        )
+        .expect("destination");
+        assert_eq!(
+            kit_status_json(&dest)["full_key_id"],
+            serde_json::json!(""),
+            "no kit: empty ID"
+        );
+        let full = "4f2a9c0b".repeat(8);
+        dest.recovery_kit_key_id = Some(full.clone());
+        assert_eq!(
+            kit_status_json(&dest)["full_key_id"],
+            serde_json::json!(full),
+            "the full recorded ID"
         );
     }
 }

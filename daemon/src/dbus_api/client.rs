@@ -199,14 +199,17 @@ impl KesticClient {
     }
 
     /// Creates or renews the recovery kit of `dest_id` with `passphrase` (`ActivateRecoveryKit`).
+    /// `replaces_key_id` is the full ID of the kit the caller showed, empty for a first kit; the
+    /// daemon refuses with `kit_exists` when it is not the recorded kit.
     pub fn activate_recovery_kit(
         &self,
         dest_id: &str,
         passphrase: &str,
         stored_safely: bool,
+        replaces_key_id: &str,
     ) -> zbus::Result<()> {
         self.with_proxy(async |p| {
-            p.activate_recovery_kit(dest_id, passphrase, stored_safely)
+            p.activate_recovery_kit(dest_id, passphrase, stored_safely, replaces_key_id)
                 .await
         })
     }
@@ -216,11 +219,17 @@ impl KesticClient {
         self.with_proxy(async |p| p.remove_key(dest_id, key_id).await)
     }
 
-    /// Activates the recovery kit the user confirmed as stored safely and says whether the shown
-    /// passphrase now opens the repository.
-    pub fn activate_kit(&self, dest_id: &str, passphrase: &str) -> KitActivation {
+    /// Activates the recovery kit the user confirmed as stored safely, replacing the kit
+    /// `replaces_key_id` (empty for a first kit), and says whether the shown passphrase now opens
+    /// the repository.
+    pub fn activate_kit(
+        &self,
+        dest_id: &str,
+        passphrase: &str,
+        replaces_key_id: &str,
+    ) -> KitActivation {
         KitActivation::from_reply(
-            self.activate_recovery_kit(dest_id, passphrase, true)
+            self.activate_recovery_kit(dest_id, passphrase, true, replaces_key_id)
                 .map_err(KesticDbusError::from),
         )
     }
@@ -548,6 +557,7 @@ impl KitActivation {
                         | KeyFlowCode::StoredPasswordWrong
                         | KeyFlowCode::RuntimeDirUnusable
                         | KeyFlowCode::OldKitPending
+                        | KeyFlowCode::KitExists
                 )
             ),
             // Refusals the daemon gives before it touches the repository.

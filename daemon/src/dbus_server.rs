@@ -9,7 +9,7 @@ use crate::dbus_api::{
 use crate::monitors::list_known_networks;
 use crate::removable_drives::list_removable_drives;
 use crate::service::{
-    DaemonCore, activate_recovery_kit_unlocked, add_destination_unlocked,
+    DaemonCore, KitRequest, activate_recovery_kit_unlocked, add_destination_unlocked,
     add_exclude_rule_for_item_unlocked, detect_source_unlocked, drain_queued_backups_async,
     format_exclude_rule_for_item, get_run_detail_unlocked, list_backup_snapshots_unlocked,
     list_destination_snapshots_unlocked, preview_destination_maintenance_unlocked,
@@ -254,19 +254,25 @@ impl KesticDbusV1Service {
     }
 
     /// Creates or renews the recovery kit of a destination; the GUI generated `passphrase` and
-    /// the user confirmed the kit as stored safely. The passphrase leaves the daemon with this
-    /// call.
+    /// the user confirmed the kit as stored safely. `replaces_key_id` is the kit the caller
+    /// showed as the one to replace, empty for a first kit. The passphrase leaves the daemon with
+    /// this call.
     #[zbus(name = "ActivateRecoveryKit")]
     async fn activate_recovery_kit(
         &self,
         dest_id: &str,
         passphrase: String,
         stored_safely: bool,
+        replaces_key_id: &str,
     ) -> Result<(), KesticDbusError> {
-        let id = dest_id.to_string();
+        let request = KitRequest {
+            dest_id: dest_id.to_string(),
+            stored_safely,
+            replaces_key_id: replaces_key_id.to_string(),
+        };
         let secret = SecretText::from_string(passphrase);
         let publication = self
-            .blocking(move |core| activate_recovery_kit_unlocked(core, &id, secret, stored_safely))
+            .blocking(move |core| activate_recovery_kit_unlocked(core, &request, secret))
             .await??;
         publication.publish_async().await;
         Ok(())

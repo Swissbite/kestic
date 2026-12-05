@@ -21,14 +21,16 @@ Kirigami.ScrollablePage {
 
     // `status`, `explain`, `sheet` (the new kit is shown) or `result`.
     property string stage: "status"
-    property var kitStatus: ({ has_kit: false, key_id: "", created: "", pending_key_id: "", pending_short_key_id: "" })
+    property var kitStatus: ({ has_kit: false, key_id: "", full_key_id: "", created: "", pending_key_id: "", pending_short_key_id: "" })
     // A key still due for removal: the kit is renewed only after it is gone.
     readonly property bool keyPending: (kitStatus.pending_key_id || "") !== ""
     property bool removingKey: false
     // Why the last removal of the key due for removal failed; empty after a success.
     property string removeError: ""
-    // Whether the flow replaces an existing kit; set when the flow starts.
+    // Whether the flow replaces an existing kit, and which one (full key ID); set when the flow
+    // starts, so a kit another window records meanwhile is never replaced unseen.
     property bool renewing: false
+    property string replacesKeyId: ""
     property string passphrase: ""
     property bool submitting: false
     // `active`, `active_old_kit_kept`, `not_active` or `possibly_not_active`.
@@ -41,6 +43,7 @@ Kirigami.ScrollablePage {
 
     function startFlow() {
         renewing = kitStatus.has_kit;
+        replacesKeyId = renewing ? (kitStatus.full_key_id || "") : "";
         stage = "explain";
     }
 
@@ -59,7 +62,7 @@ Kirigami.ScrollablePage {
     function activate() {
         if (!kitSheet.stored || kitSheet.kitText === "" || submitting) return;
         submitting = true;
-        var request = appBackend.activateRecoveryKit(destinationId, passphrase);
+        var request = appBackend.activateRecoveryKit(destinationId, passphrase, replacesKeyId);
         rootWindow.afterDaemonCall(request, function(ok, answer) {
             submitting = false;
             outcome = ok ? answer : "possibly_not_active";

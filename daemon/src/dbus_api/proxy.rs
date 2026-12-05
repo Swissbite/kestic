@@ -48,6 +48,7 @@ pub trait Kestic1 {
         dest_id: &str,
         passphrase: &str,
         stored_safely: bool,
+        replaces_key_id: &str,
     ) -> zbus::Result<()>;
     fn remove_key(&self, dest_id: &str, key_id: &str) -> zbus::Result<()>;
     fn trust_host_key(&self, host_key_id: &str) -> zbus::Result<()>;

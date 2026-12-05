@@ -81,7 +81,7 @@ impl Rig {
             matches!(
                 self.daemon
                     .client
-                    .activate_kit(dest.id.as_str(), passphrase),
+                    .activate_kit(dest.id.as_str(), passphrase, ""),
                 KitActivation::Active
             ),
             "the first kit of {name}"

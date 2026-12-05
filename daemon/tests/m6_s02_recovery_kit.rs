@@ -86,7 +86,7 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                 };
 
                 let err = client
-                    .activate_recovery_kit(dest.id.as_str(), &KIT, false)
+                    .activate_recovery_kit(dest.id.as_str(), &KIT, false, "")
                     .expect_err("unconfirmed");
                 assert_dbus_error_name(&err, "net.daester.Kestic.Error.InvalidInput");
                 for unusable in [
@@ -100,14 +100,14 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                     "x".repeat(1025),
                 ] {
                     let err = client
-                        .activate_recovery_kit(dest.id.as_str(), &unusable, true)
+                        .activate_recovery_kit(dest.id.as_str(), &unusable, true, "")
                         .expect_err("unusable passphrase");
                     assert_dbus_error_name(&err, "net.daester.Kestic.Error.InvalidInput");
                 }
                 assert_eq!(keys(&password).entries().len(), 1, "{label}: no key added");
 
                 client
-                    .activate_recovery_kit(dest.id.as_str(), &KIT, true)
+                    .activate_recovery_kit(dest.id.as_str(), &KIT, true, "")
                     .unwrap_or_else(|e| {
                         panic!("{label}: ActivateRecoveryKit: {}", dbus_error_kind(&e))
                     });
@@ -136,7 +136,7 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                 );
 
                 client
-                    .activate_recovery_kit(dest.id.as_str(), &OTHER_KIT, true)
+                    .activate_recovery_kit(dest.id.as_str(), &OTHER_KIT, true, &kit_id)
                     .unwrap_or_else(|e| panic!("{label}: second kit: {}", dbus_error_kind(&e)));
                 let listed = keys(&password);
                 assert_eq!(listed.entries().len(), 2, "{label}: no third key");
@@ -263,8 +263,9 @@ fn ac_m6_02_10_destination_held_by_key_flow_is_refused() {
 
             let flow_client = client.clone();
             let flow_id = dest.id.as_str().to_owned();
-            let flow =
-                std::thread::spawn(move || flow_client.activate_recovery_kit(&flow_id, &KIT, true));
+            let flow = std::thread::spawn(move || {
+                flow_client.activate_recovery_kit(&flow_id, &KIT, true, "")
+            });
             wait_until_within(Duration::from_secs(60), "restic reached key add", || {
                 in_add.exists()
             });
@@ -349,7 +350,7 @@ fn ac_m6_02_10_kit_that_cannot_be_recorded_is_taken_back() {
             let flow_client = client.clone();
             let flow_id = dest.id.as_str().to_owned();
             let flow = std::thread::spawn(move || {
-                flow_client.activate_recovery_kit(&flow_id, &OTHER_KIT, true)
+                flow_client.activate_recovery_kit(&flow_id, &OTHER_KIT, true, "")
             });
             wait_until_within(Duration::from_secs(60), "restic reached key add", || {
                 in_add.exists()
@@ -381,7 +382,7 @@ fn ac_m6_02_10_kit_that_cannot_be_recorded_is_taken_back() {
             assert_no_secret(&config_text, &OTHER_KIT, "(e) the configuration");
 
             client
-                .activate_recovery_kit(dest.id.as_str(), &KIT, true)
+                .activate_recovery_kit(dest.id.as_str(), &KIT, true, "")
                 .expect("(d) second attempt");
             assert_eq!(key_count(), before + 1, "(d) one key more");
             daemon.stop();
@@ -440,7 +441,7 @@ fn ac_m6_02_10_failed_kit_leaves_a_trace() {
 
             fs::write(&fail_snapshots, b"").expect("fail snapshots");
             let failed = client
-                .activate_recovery_kit(dest.id.as_str(), &OTHER_KIT, true)
+                .activate_recovery_kit(dest.id.as_str(), &OTHER_KIT, true, "")
                 .expect_err("proof fails");
             assert_dbus_error_name(&failed, "net.daester.Kestic.Error.KeyFlowFailed");
             fs::remove_file(&fail_snapshots).expect("snapshots work again");
@@ -455,7 +456,7 @@ fn ac_m6_02_10_failed_kit_leaves_a_trace() {
             assert_eq!(pending("(a)"), k1, "(a) key of the failed kit recorded");
 
             client
-                .activate_recovery_kit(dest.id.as_str(), &KIT, true)
+                .activate_recovery_kit(dest.id.as_str(), &KIT, true, "")
                 .expect("(b) later kit");
             assert_eq!(pending("(b)"), k1, "(b) record kept by the later kit");
 
@@ -464,7 +465,7 @@ fn ac_m6_02_10_failed_kit_leaves_a_trace() {
             fs::remove_file(&added).expect("reset marker");
             fs::write(&fail_list, b"").expect("fail the check after key add");
             let unknown = client
-                .activate_recovery_kit(other.id.as_str(), &OTHER_KIT, true)
+                .activate_recovery_kit(other.id.as_str(), &OTHER_KIT, true, "")
                 .expect_err("(c) check fails");
             assert_dbus_error_name(&unknown, "net.daester.Kestic.Error.KeyFlowFailed");
             let records = Path::new(&std::env::var_os("XDG_RUNTIME_DIR").expect("runtime dir"))
@@ -514,7 +515,7 @@ fn ac_m6_02_10_no_key_flow_during_password_update() {
                 in_cat.exists()
             });
             let refused = client
-                .activate_recovery_kit(dest.id.as_str(), &KIT, true)
+                .activate_recovery_kit(dest.id.as_str(), &KIT, true, "")
                 .expect_err("(a) kit refused");
             assert_dbus_error_name(&refused, "net.daester.Kestic.Error.AlreadyRunning");
             fs::remove_file(&hold).expect("release cat");
@@ -523,7 +524,7 @@ fn ac_m6_02_10_no_key_flow_during_password_update() {
                 .expect("update thread")
                 .expect("UpdateDestinationPassword");
             client
-                .activate_recovery_kit(dest.id.as_str(), &KIT, true)
+                .activate_recovery_kit(dest.id.as_str(), &KIT, true, "")
                 .expect("(b) kit after the update");
             daemon.stop();
         },
@@ -639,7 +640,7 @@ fn ac_m6_02_9_failing_steps_leak_no_passphrase() {
                     lock(dir);
                 }
                 let failed = client
-                    .activate_recovery_kit(dest.id.as_str(), &planted[i], true)
+                    .activate_recovery_kit(dest.id.as_str(), &planted[i], true, "")
                     .expect_err("the kit fails");
                 if let Some(dir) = locked {
                     fs::set_permissions(dir, fs::Permissions::from_mode(0o700))

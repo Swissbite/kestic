@@ -232,7 +232,7 @@ WizardPage {
     // is added whatever the outcome; a kit that is not active is reported before the wizard
     // closes.
     function activateKit(startImmediately) {
-        var request = appBackend.activateRecoveryKit(createdDestId, passphrase);
+        var request = appBackend.activateRecoveryKit(createdDestId, passphrase, "");
         rootWindow.afterDaemonCall(request, function(ok, outcome) {
             kitActivationDone = true;
             if (!ok || outcome !== "active") {
