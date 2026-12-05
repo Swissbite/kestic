@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 /// Variables restic would read a password, key hint or second repository from. Kestic's own
 /// destination settings are applied after they are removed.
-const CLEARED_VARIABLES: [&str; 8] = [
+pub(crate) const CLEARED_VARIABLES: [&str; 8] = [
     "RESTIC_PASSWORD",
     "RESTIC_PASSWORD_FILE",
     "RESTIC_PASSWORD_COMMAND",
@@ -33,7 +33,7 @@ const CLEARED_VARIABLES: [&str; 8] = [
     "RESTIC_CACERT",
     "RESTIC_TLS_CLIENT_CERT",
 ];
-const CLEARED_PREFIX: &str = "RESTIC_FROM_";
+pub(crate) const CLEARED_PREFIX: &str = "RESTIC_FROM_";
 
 /// How restic opens the repository for one step.
 #[derive(Clone, Copy)]

@@ -9,6 +9,7 @@ pub mod zurich;
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use std::env;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::keys::flow::KeyFlowError;
@@ -72,7 +73,10 @@ fn isolated_restic(real: &std::path::Path, tag: &str) -> PathBuf {
     if std::fs::read_to_string(&wrapper).is_ok_and(|existing| existing == script) {
         return wrapper;
     }
-    let tmp = root.join(format!("{tag}-isolated.sh.{}", std::process::id()));
+    // Tests of one binary run in parallel threads: each writes its own temp file.
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let tmp = root.join(format!("{tag}-isolated.sh.{}.{n}", std::process::id()));
     tools::write_executable(&tmp, &script);
     std::fs::rename(&tmp, &wrapper).expect("install restic isolation wrapper");
     wrapper

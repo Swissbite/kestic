@@ -119,6 +119,21 @@ impl DestinationKind {
         }
     }
 
+    /// The prefixes [`Self::backend_env_cleared_prefixes`] returns for any kind, each once.
+    pub fn all_backend_env_cleared_prefixes() -> Vec<&'static str> {
+        let mut prefixes: Vec<&'static str> = Vec::new();
+        for prefix in INHERITED_S3_PREFIXES
+            .into_iter()
+            .chain(INHERITED_REST_PREFIXES)
+            .chain(INHERITED_GENERIC_PREFIXES)
+        {
+            if !prefixes.contains(&prefix) {
+                prefixes.push(prefix);
+            }
+        }
+        prefixes
+    }
+
     /// The credential variables a generic destination lacks (see
     /// [`crate::destination::generic::missing_credentials`]), with the secret values from `creds`; `None`
     /// for every other kind.

@@ -67,6 +67,8 @@ Teil von [index.md](index.md) (§11–§13). Verbindlichkeit, Referenz-Datensatz
 | action.cancel_run | Cancel | Abbrechen |
 | action.show_command | Show Command | Befehl anzeigen |
 | action.copy_command | Copy Command | Befehl kopieren |
+| action.copy_shell_environment | Copy Shell Environment | Shell-Umgebung kopieren |
+| shell_environment.session_note | Paste into a new terminal session of its own. | In eine eigene, neue Terminal-Sitzung einfügen. |
 | action.create_kit | Create Recovery Kit… | Wiederherstellungs-Kit erzeugen… |
 | action.update_saved_password | Update Saved Password… | Gespeichertes Passwort aktualisieren… |
 | action.release_lock | Release Lock… | Sperre aufheben… |

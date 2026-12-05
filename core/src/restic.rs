@@ -737,23 +737,7 @@ impl ResticCommandSpec {
     ///
     /// Never includes plaintext secrets.
     pub fn to_transparent_shell_command(&self) -> String {
-        let mut parts: Vec<String> = Vec::new();
-        let pw_cmd = self
-            .password_command_override
-            .clone()
-            .unwrap_or_else(|| format!("kestic secret get {}", self.destination_id));
-        parts.push(format!("RESTIC_PASSWORD_COMMAND={}", quote_shell(&pw_cmd)));
-
-        for (name, value) in &self.backend_env {
-            parts.push(format!("{name}={}", quote_shell(value)));
-        }
-        for slot in &self.backend_secret_slots {
-            parts.push(format!(
-                "{}=\"$(kestic secret get {} {})\"",
-                slot.env_name, self.destination_id, slot.kind
-            ));
-        }
-
+        let mut parts = self.shell_assignments();
         if self.low_priority {
             parts.push("ionice".to_string());
             parts.push("-c".to_string());
@@ -768,6 +752,27 @@ impl ResticCommandSpec {
             parts.push(quote_shell(&arg));
         }
         parts.join(" ")
+    }
+
+    /// The variables restic needs besides its arguments, as shell assignments `NAME=value`: the
+    /// password command, the plain backend settings, and every backend credential read through
+    /// `kestic secret get <id> <name>` when the shell runs the line.
+    pub fn shell_assignments(&self) -> Vec<String> {
+        let pw_cmd = self
+            .password_command_override
+            .clone()
+            .unwrap_or_else(|| format!("kestic secret get {}", self.destination_id));
+        let mut parts = vec![format!("RESTIC_PASSWORD_COMMAND={}", quote_shell(&pw_cmd))];
+        for (name, value) in &self.backend_env {
+            parts.push(format!("{name}={}", quote_shell(value)));
+        }
+        for slot in &self.backend_secret_slots {
+            parts.push(format!(
+                "{}=\"$(kestic secret get {} {})\"",
+                slot.env_name, self.destination_id, slot.kind
+            ));
+        }
+        parts
     }
 
     /// Returns the argument vector passed directly to `restic`.
@@ -974,12 +979,19 @@ fn send_signal_to_tree(pid: u32, signal: &str) {
 /// certificate and CA certificate, which would send a key to, or trust, a server the user did
 /// not set up for this destination; a generic destination can set them itself.
 pub(crate) fn remove_inherited_restic_access(cmd: &mut Command) {
-    cmd.env_remove("RESTIC_PASSWORD")
-        .env_remove("RESTIC_PASSWORD_FILE")
-        .env_remove("RESTIC_REPOSITORY_FILE")
-        .env_remove("RESTIC_TLS_CLIENT_CERT")
-        .env_remove("RESTIC_CACERT");
+    for name in INHERITED_RESTIC_ACCESS {
+        cmd.env_remove(name);
+    }
 }
+
+/// The variables [`remove_inherited_restic_access`] removes.
+pub(crate) const INHERITED_RESTIC_ACCESS: [&str; 5] = [
+    "RESTIC_PASSWORD",
+    "RESTIC_PASSWORD_FILE",
+    "RESTIC_REPOSITORY_FILE",
+    "RESTIC_TLS_CLIENT_CERT",
+    "RESTIC_CACERT",
+];
 
 /// Result of executing a restic command via [`run_restic`].
 #[derive(Debug, Clone)]

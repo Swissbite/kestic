@@ -5,19 +5,22 @@
 //! call as Kestic starts it, built from the same argument functions and the same
 //! [`ResticCommandSpec`] as the run, with a placeholder where the call needs a value that only
 //! the moment of the run knows (a snapshot ID, a folder). Secrets never appear: the repository
-//! password comes through `kestic secret get`, backend credentials by variable name.
+//! password comes through `kestic secret get`, backend credentials as well, read when the shell
+//! runs the line.
 
 use crate::backup::{
     BackupRunError, build_backup_command_spec, build_backup_dry_run_command_spec,
     build_forget_plan_command_spec, forget_ids_args, snapshots_args,
 };
+use crate::destination::generic::secret_by_default;
 use crate::destination::{cat_config_args, init_args};
+use crate::keys::{KEY_CLEARED_PREFIX, KEY_CLEARED_VARIABLES};
 use crate::maintenance::{
     build_check_command_spec, build_prune_command_spec, cat_lock_args, list_locks_args,
 };
-use crate::model::{Backup, Destination, ModelError};
+use crate::model::{Backup, Destination, DestinationKind, ModelError};
 use crate::provider::ResolvedRestic;
-use crate::restic::{ResticCommandSpec, quote_shell};
+use crate::restic::{INHERITED_RESTIC_ACCESS, ResticCommandSpec, quote_shell};
 use crate::restore::preview::walk_args;
 use crate::restore::{RestoreCall, RestorePlan, restore_args};
 use crate::snapshot::diff::diff_args;
@@ -272,9 +275,15 @@ const VALUE_PLACEHOLDER: &str = "<value>";
 /// Shown instead of the password of an address with a login.
 const PASSWORD_PLACEHOLDER: &str = "<password>";
 
-/// Environment variables that Kestic itself sets from a plain setting and whose value is no
-/// credential.
-const PLAIN_SETTINGS: [&str; 2] = ["RESTIC_REST_USERNAME", "AWS_DEFAULT_REGION"];
+/// Whether the value of a backend variable counts as a secret and stays out of a shown text.
+///
+/// Credentials Kestic keeps in the password store never reach the text as a value; they are read
+/// through `kestic secret get` when the shell runs it. A value from the configuration counts as a
+/// secret when the name of its variable holds `KEY`, `SECRET`, `TOKEN`, `PASS`, `SAS` or
+/// `CREDENTIAL`, like a variable an older configuration saved with «Geheim» switched off.
+pub fn counts_as_secret(name: &str) -> bool {
+    secret_by_default(name)
+}
 
 /// `text` with the password of every `scheme://user:password@host` replaced.
 ///
@@ -310,17 +319,66 @@ pub fn redact_url_passwords(text: &str) -> String {
     out
 }
 
-/// `spec` as it is shown: no password inside the repository address, and the value of a backend
-/// variable only where it is a plain setting of Kestic.
+/// `spec` as it is shown: no password inside an address, and the value of a backend variable
+/// from the configuration only where it does not count as a secret.
 fn for_display(mut spec: ResticCommandSpec) -> ResticCommandSpec {
     spec.repository_uri = redact_url_passwords(&spec.repository_uri);
     for (name, value) in &mut spec.backend_env {
-        if !PLAIN_SETTINGS.contains(&name.as_str()) {
-            *value = VALUE_PLACEHOLDER.to_string();
-        }
+        *value = if counts_as_secret(name) {
+            VALUE_PLACEHOLDER.to_string()
+        } else {
+            redact_url_passwords(value)
+        };
     }
     spec
 }
+
+/// The text «Shell-Umgebung kopieren» puts on the clipboard for `destination`: first the first
+/// line of `session_note` as a comment, which tells the user to paste it into a new terminal
+/// session of its own; then one `unset` line that removes the variables Kestic clears before it
+/// starts restic for any kind and the restic variables it always removes, so the credentials of
+/// another destination pasted earlier do not reach this one; then one `export` line per variable
+/// restic needs to reach it (repository, password command, backend variables), in the same form
+/// as the shown command.
+pub fn shell_environment(destination: &Destination, session_note: &str) -> String {
+    let spec = for_display(ResticCommandSpec::for_destination(
+        "restic",
+        "kestic",
+        destination,
+        Vec::new(),
+    ));
+    let note = format!("# {}\n", session_note.lines().next().unwrap_or_default());
+    let repository = format!("RESTIC_REPOSITORY={}", quote_shell(&spec.repository_uri));
+    let exports = std::iter::once(repository)
+        .chain(spec.shell_assignments())
+        .map(|assignment| format!("export {assignment}\n"));
+    [note, unset_line()].into_iter().chain(exports).collect()
+}
+
+/// A line for `sh`, `bash` and `zsh` that unsets the restic variables Kestic removes before any
+/// start of restic, and every exported variable whose name starts with a prefix Kestic clears for
+/// any kind or for the flows that change keys. `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_COMMAND` are left out,
+/// since the `export` lines set them. The prefixes hold only `A-Z` and `_`. `-v` keeps shell
+/// functions of the same name; `command` skips aliases and functions of the user's shell, such as
+/// a `grep` that adds colours.
+fn unset_line() -> String {
+    let mut names: Vec<&str> = INHERITED_RESTIC_ACCESS.to_vec();
+    for name in KEY_CLEARED_VARIABLES {
+        if !names.contains(&name) && !SET_BY_EXPORT.contains(&name) {
+            names.push(name);
+        }
+    }
+    let mut prefixes = DestinationKind::all_backend_env_cleared_prefixes();
+    prefixes.push(KEY_CLEARED_PREFIX);
+    format!(
+        "unset -v {} $(command env | command grep -oE '^({})[A-Za-z0-9_]*=' | command tr -d =)\n",
+        names.join(" "),
+        prefixes.join("|")
+    )
+}
+
+/// The variables every text sets with its own `export` line.
+const SET_BY_EXPORT: [&str; 2] = ["RESTIC_REPOSITORY", "RESTIC_PASSWORD_COMMAND"];
 
 /// The text «Befehl anzeigen» shows for `kind`: one line to paste into a shell.
 pub fn show_command(kind: CommandKind, ctx: &CommandContext<'_>) -> Result<String, BackupRunError> {

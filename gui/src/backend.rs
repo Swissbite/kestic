@@ -483,6 +483,10 @@ pub mod qobject {
         ) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "getShellEnvironment"]
+        fn get_shell_environment(self: &KesticApp, destination_id: &QString) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "getRetentionCommandText"]
         fn get_retention_command_text(
             self: &KesticApp,

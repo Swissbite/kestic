@@ -5364,6 +5364,67 @@ msgstr "Unbekannter Befehl «%1»."
 msgid "Did you mean: %1"
 msgstr "Meinten Sie: %1"
 
+msgid "Repository password (also without a name)"
+msgstr "Repository-Passwort (auch ohne Namen)"
+
+msgid "Password of the REST server (%1)"
+msgstr "REST-Server-Passwort (%1)"
+
+msgid "S3 access key ID (%1)"
+msgstr "S3-Access-Key (%1)"
+
+msgid "S3 secret access key (%1)"
+msgstr "S3-Secret-Key (%1)"
+
+msgid "Secret variable %1 of a destination of another kind"
+msgstr "Geheime Variable %1 eines Ziels anderer Art"
+
+msgid "Usage: %1"
+msgstr "Aufruf: %1"
+
+msgid ""
+"Prints a secret that Kestic keeps for a destination in the password store. "
+"restic reads the repository password through %1. It reads a credential of "
+"the backend through its variable, for example %2."
+msgstr ""
+"Gibt ein Secret aus, das Kestic für ein Ziel im Passwortspeicher hält. "
+"restic liest das Repository-Passwort über %1. Zugangsdaten des Backends liest "
+"es über ihre Variable, zum Beispiel %2."
+
+msgid "Names:"
+msgstr "Namen:"
+
+msgid "Exit codes:"
+msgstr "Exit-Codes:"
+
+msgid "The secret is printed, without a line break at the end."
+msgstr "Das Secret wird ausgegeben, ohne Zeilenumbruch am Ende."
+
+msgid ""
+"No secret is saved under this destination ID and name, or the password store "
+"cannot be read."
+msgstr ""
+"Unter dieser Ziel-ID und diesem Namen ist kein Secret gespeichert, oder der "
+"Passwortspeicher lässt sich nicht lesen."
+
+msgid "Unknown name or wrong call; the secret is not printed."
+msgstr "Unbekannter Name oder falscher Aufruf; das Secret wird nicht ausgegeben."
+
+msgid "Unknown secret name ‘%1’."
+msgstr "Unbekannter Secret-Name «%1»."
+
+msgid "More: %1"
+msgstr "Mehr: %1"
+
+msgid "Copy Shell Environment"
+msgstr "Shell-Umgebung kopieren"
+
+msgid "Shell environment copied to clipboard"
+msgstr "Shell-Umgebung in die Zwischenablage kopiert"
+
+msgid "Paste into a new terminal session of its own."
+msgstr "In eine eigene, neue Terminal-Sitzung einfügen."
+
 msgid "Usage:"
 msgstr "Aufruf:"
 

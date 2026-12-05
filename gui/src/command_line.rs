@@ -144,6 +144,85 @@ pub fn unknown_argument_text(unknown: &UnknownArgument) -> String {
     lines.join("\n")
 }
 
+/// The call of `kestic secret get` as the usage names it.
+pub const SECRET_GET_USAGE: &str = "kestic secret get <destination-id> [<name>]";
+
+/// The names `kestic secret get` knows, with what each one is.
+fn secret_names() -> [(&'static str, String); 5] {
+    [
+        (
+            "repo",
+            i18n("Repository password (also without a name)").to_string(),
+        ),
+        (
+            "rest",
+            i18n("Password of the REST server (%1)").subs(&["RESTIC_REST_PASSWORD"]),
+        ),
+        (
+            "s3_access_key",
+            i18n("S3 access key ID (%1)").subs(&["AWS_ACCESS_KEY_ID"]),
+        ),
+        (
+            "s3_secret_key",
+            i18n("S3 secret access key (%1)").subs(&["AWS_SECRET_ACCESS_KEY"]),
+        ),
+        (
+            "env_<VARIABLE>",
+            i18n("Secret variable %1 of a destination of another kind").subs(&["<VARIABLE>"]),
+        ),
+    ]
+}
+
+/// The text of `kestic secret get --help`: the call, what it prints, the names and the exit
+/// codes.
+pub fn secret_get_help() -> String {
+    let mut lines = vec![
+        i18n("Usage: %1").subs(&[SECRET_GET_USAGE]),
+        String::new(),
+        i18n("Prints a secret that Kestic keeps for a destination in the password store. restic reads the repository password through %1. It reads a credential of the backend through its variable, for example %2.")
+            .subs(&[
+                "RESTIC_PASSWORD_COMMAND='kestic secret get <destination-id>'",
+                "RESTIC_REST_PASSWORD=\"$(kestic secret get <destination-id> rest)\"",
+            ]),
+        String::new(),
+        i18n("Names:").to_string(),
+    ];
+    let names = secret_names();
+    let width = names.iter().map(|(name, _)| name.len()).max().unwrap_or(0);
+    lines.extend(
+        names
+            .iter()
+            .map(|(name, what)| format!("  {name:<width$}  {what}")),
+    );
+    lines.push(String::new());
+    lines.push(i18n("Exit codes:").to_string());
+    lines.push(format!(
+        "  0  {}",
+        i18n("The secret is printed, without a line break at the end.")
+    ));
+    lines.push(format!(
+        "  1  {}",
+        i18n("No secret is saved under this destination ID and name, or the password store cannot be read.")
+    ));
+    lines.push(format!(
+        "  2  {}",
+        i18n("Unknown name or wrong call; the secret is not printed.")
+    ));
+    lines.join("\n")
+}
+
+/// The message for a wrong call of `kestic secret get`: the unknown name, if that is the
+/// mistake, and the usage.
+pub fn secret_get_usage_text(unknown_name: Option<&str>) -> String {
+    let mut lines = Vec::new();
+    if let Some(name) = unknown_name {
+        lines.push(i18n("Unknown secret name ‘%1’.").subs(&[&printable(name)]));
+    }
+    lines.push(i18n("Usage: %1").subs(&[SECRET_GET_USAGE]));
+    lines.push(i18n("More: %1").subs(&["kestic secret get --help"]));
+    lines.join("\n")
+}
+
 /// `text` with its control characters escaped, so a typed argument cannot steer the terminal.
 fn printable(text: &str) -> String {
     text.chars()

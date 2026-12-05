@@ -243,3 +243,72 @@ fn unknown_argument_suggests_by_its_text() {
     );
     assert_eq!(UnknownArgument::Command("frob".into()).suggestion(), None);
 }
+
+/// AC-M6-60-4: `kestic secret get` (a) shows its help for `--help` and `-h`, (b) reports a name
+/// no secret of Kestic has, and (c) reads every known name, `repo` without one; a call without
+/// an ID or with too many arguments is a wrong call.
+#[test]
+fn ac_m6_60_4_secret_get_arguments() {
+    assert_eq!(
+        parse_secret_get(&args(&["get", "--help"])),
+        SecretGet::Help,
+        "(a) --help"
+    );
+    assert_eq!(
+        parse_secret_get(&args(&["get", "-h"])),
+        SecretGet::Help,
+        "(a) -h"
+    );
+    for name in [
+        "password",
+        "REST",
+        "env_",
+        "env_lower",
+        "env_PATH",
+        "s3_key",
+        "",
+    ] {
+        assert_eq!(
+            parse_secret_get(&args(&["get", "k7m2q9xa", name])),
+            SecretGet::UnknownName(name),
+            "(b) unknown name {name:?}"
+        );
+    }
+    assert_eq!(
+        parse_secret_get(&args(&["get", "k7m2q9xa"])),
+        SecretGet::Secret {
+            destination_id: "k7m2q9xa",
+            name: "repo"
+        },
+        "(c) no name reads the repository password"
+    );
+    for name in [
+        "repo",
+        "rest",
+        "s3_access_key",
+        "s3_secret_key",
+        "env_B2_ACCOUNT_KEY",
+        "env_AZURE_ACCOUNT_SAS",
+    ] {
+        assert_eq!(
+            parse_secret_get(&args(&["get", "k7m2q9xa", name])),
+            SecretGet::Secret {
+                destination_id: "k7m2q9xa",
+                name
+            },
+            "(c) known name {name}"
+        );
+    }
+    for wrong in [
+        &["get"][..],
+        &["get", ""],
+        &["get", "--verbose"],
+        &["get", "k7m2q9xa", "rest", "extra"],
+    ] {
+        assert_eq!(
+            parse_secret_get(&args(wrong)),
+            SecretGet::Usage,
+            "wrong call {wrong:?}"
+        );
+    }
+}

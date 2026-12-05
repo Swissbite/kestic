@@ -180,8 +180,8 @@ int present_scene_checks(QQuickWindow* w, const QString& scene, const QString& l
 // scene.
 int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path);
 
-// AC-M6-40-1: the scene `m6-forms-edit-pages`; AC-M6-38-2: the scene `m6-forms-password-rule`
-// (in smoke_m6_forms.cpp).
+// AC-M6-40-1: the scene `m6-forms-edit-pages`; AC-M6-38-2: the scene `m6-forms-password-rule`;
+// AC-M6-60-2 (a): the scene `m6-forms-shell-environment` (in smoke_m6_forms.cpp).
 void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
