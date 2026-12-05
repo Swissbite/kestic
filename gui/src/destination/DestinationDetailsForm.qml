@@ -161,7 +161,7 @@ ColumnLayout {
 
                 Controls.Label {
                     objectName: form.namePrefix + "HostKeyServer"
-                    Kirigami.FormData.label: i18n("Server:")
+                    Kirigami.FormData.label: Texts.label("server_label")
                     text: form.draft.hostKey ? form.draft.hostKey.host + (form.draft.hostKey.port === 22 ? "" : ":" + form.draft.hostKey.port) : ""
                 }
 

@@ -57,7 +57,7 @@ Kirigami.PromptDialog {
 
             Controls.Label {
                 objectName: dialog.namePrefix + "HostKeyReplaceServer"
-                Kirigami.FormData.label: i18n("Server:")
+                Kirigami.FormData.label: Texts.label("server_label")
                 text: dialog.key ? dialog.key.host + (dialog.key.port === 22 ? "" : ":" + dialog.key.port) : ""
             }
 

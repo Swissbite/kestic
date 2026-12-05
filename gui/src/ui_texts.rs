@@ -92,6 +92,7 @@ gui_texts! {
     RequiredNameLabel = "required_name_label" => i18n_noop("Name*:"),
     UsernameLabel = "username_label" => i18n_noop("Username:"),
     StatusLabel = "status_label" => i18n_noop("Status:"),
+    ServerLabel = "server_label" => i18n_noop("Server:"),
     FrequencyLabel = "frequency_label" => i18n_noop("Frequency:"),
     TimeLabel = "time_label" => i18n_noop("Time:"),
     RepositoryPassword = "repository_password" => i18n_noop("Repository password"),
