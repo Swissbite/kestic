@@ -299,7 +299,7 @@ void scene_keyboard_navigation(const Scene& s) {
     // A page that goes away while QML still builds part of it asynchronously (the overview's
     // kit hints, list delegates) leaves that creation unfinished, and the engine warns about it
     // when it is destroyed. Opening a page can replace another, so every step below that opens,
-    // replaces or closes a page, wizard or dialog first finishes those creations.
+    // replaces or closes a page, a wizard or the settings window first finishes those creations.
 
     // 1. OverviewPage -> Tab reaches overviewBackupCard -> Return opens BackupDetailPage
     SMOKE_CHECK("M1 keyboard", 167, finish_incubation(window),
