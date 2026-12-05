@@ -566,7 +566,13 @@ void scene_drive_unmounted_nested_and_full_config(const Scene& s) {
     const QString nested_bid = backup_id_at(window, 1);
     SMOKE_CHECK2("M2", 280, !drive_bid.isEmpty(), !nested_bid.isEmpty(), "expected at least 2 backups for drive + nested smoke");
 
+    // A page that goes away while QML still builds part of it asynchronously leaves that
+    // creation unfinished, and the engine warns about it when it is destroyed. So every step
+    // below that opens, replaces or closes a page first finishes those creations.
+
     // AC-M2-09-1: Unmounted drive backup disables Back Up Now & displays reason
+    SMOKE_CHECK("M2", 297, finish_incubation(window),
+        "asynchronous QML creation did not finish before the drive backup replaces the overview");
     QMetaObject::invokeMethod(window, "openBackupDetailById", Q_ARG(QVariant, drive_bid));
     wait_until([&] { return action_button(window, QStringLiteral("detailBackupNowAction")) != nullptr; }, 2000);
     QObject* detail_act = child_object(window, "detailBackupNowAction");
@@ -605,6 +611,8 @@ void scene_drive_unmounted_nested_and_full_config(const Scene& s) {
     }
 
     // AC-M2-10-1: Nested source warning visible on BackupDetailPage and BackupSourceEditPage
+    SMOKE_CHECK("M2", 297, finish_incubation(window),
+        "asynchronous QML creation did not finish before the nested backup replaces the drive backup");
     QMetaObject::invokeMethod(window, "openBackupDetailById", Q_ARG(QVariant, nested_bid));
     wait_until([&] {
         QQuickItem* shown = find_visual_item(window, QStringLiteral("nestedSourceWarningBanner"));
@@ -612,6 +620,8 @@ void scene_drive_unmounted_nested_and_full_config(const Scene& s) {
     }, 2000);
     QQuickItem* nested_banner = find_visual_item(window, QStringLiteral("nestedSourceWarningBanner"));
     SMOKE_CHECK_VISIBLE("M2", 284, nested_banner, "nestedSourceWarningBanner not visible on BackupDetailPage");
+    SMOKE_CHECK("M2", 297, finish_incubation(window),
+        "asynchronous QML creation did not finish before BackupSourceEditPage opens");
     QMetaObject::invokeMethod(window, "openBackupSourcePage", Q_ARG(QVariant, nested_bid));
     // The nested-source check arrives from the daemon.
     wait_until([&] {
@@ -622,7 +632,11 @@ void scene_drive_unmounted_nested_and_full_config(const Scene& s) {
     SMOKE_CHECK_VISIBLE("M2", 285, src_nested_banner, "sourceNestedWarningBanner not visible on BackupSourceEditPage");
 
     // AC-M2-11-1 & AC-M2-11-2: Full Configuration page shows all details and NO plaintext secrets
+    SMOKE_CHECK("M2", 297, finish_incubation(window),
+        "asynchronous QML creation did not finish before BackupSourceEditPage closes");
     press_until(window, Qt::Key_Escape, [&] { return !child_item(window, "backupSourceEditPage"); }, 1000);
+    SMOKE_CHECK("M2", 297, finish_incubation(window),
+        "asynchronous QML creation did not finish before BackupFullConfigPage opens");
     QMetaObject::invokeMethod(window, "openBackupFullConfigPage", Q_ARG(QVariant, nested_bid));
     wait_until([&] { return child_item(window, "backupFullConfigPage") != nullptr; }, 2000);
     QQuickItem* full_page = child_item(window, "backupFullConfigPage");
@@ -647,6 +661,8 @@ void scene_drive_unmounted_nested_and_full_config(const Scene& s) {
         SMOKE_CHECK("M2", 12057, !it->property("text").toString().contains(repo_password),
             "plaintext password leaked on BackupFullConfigPage");
     }
+    SMOKE_CHECK("M2", 298, finish_incubation(window),
+        "asynchronous QML creation did not finish before the screenshot and the end of the run");
     smoke_finish("M2", warnings.get(), window, out_path);
 }
 
