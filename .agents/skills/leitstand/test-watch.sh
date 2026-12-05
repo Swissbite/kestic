@@ -238,8 +238,9 @@ EOF
 }
 
 run_inst() {
-    local inst="$1"
-    "$here/watch.sh" "$inst" 0 | grep -v '^[0-9][0-9]:[0-9][0-9] ' | grep -v '^disk:' || true
+    local inst="$1" raw
+    raw=$("$here/watch.sh" "$inst" 0) || return $?
+    grep -v '^[0-9][0-9]:[0-9][0-9] ' <<< "$raw" | grep -v '^disk:' || true
 }
 
 reset_multi() {
@@ -279,14 +280,14 @@ out_a=$(run_inst inst-a)
 grep -qx "state:agent-a:stopped_5_100_ok_0" <<< "$out_a" || fail "multi: inst-a missed agent-a state"
 grep -qx "question:m6:#5:2026-12-05T21:00:00Z" <<< "$out_a" || fail "multi: inst-a missed issue #5 question"
 grep -qx "pr:m6:ready:21:abcdef0" <<< "$out_a" || fail "multi: inst-a missed PR #21 ready"
-! grep -q "agent-b\|#6\|:22:" <<< "$out_a" || fail "multi: inst-a reported inst-b event: $out_a"
+! grep -qE "agent-b|#6|:22:" <<< "$out_a" || fail "multi: inst-a reported inst-b event: $out_a"
 
 grep -qx "state:agent-b:crashed_6_100_ok_0" <<< "$out_b" || fail "multi: inst-b missed agent-b state"
 grep -qx "question:m6:#6:2026-12-05T21:10:00Z" <<< "$out_b" || fail "multi: inst-b missed issue #6 question"
 grep -qx "external:m6:#6:1" <<< "$out_b" || fail "multi: inst-b missed issue #6 external"
 grep -qx "pr:m6:red:22:abcdef0" <<< "$out_b" || fail "multi: inst-b missed PR #22 red"
 grep -qx "external:m6:#22:1" <<< "$out_b" || fail "multi: inst-b missed PR #22 external"
-! grep -q "agent-a\|#5\|:21:" <<< "$out_b" || fail "multi: inst-b reported inst-a event: $out_b"
+! grep -qE "agent-a|#5|:21:" <<< "$out_b" || fail "multi: inst-b reported inst-a event: $out_b"
 
 # Per-instance locks are independent: holding inst-a's lock does not block inst-b.
 (
@@ -395,8 +396,12 @@ LEITSTAND_INSTANCE=inst-a "$here/leitstand-msg.sh" own issue:5 inst-b handover
 # Also test a manual 4-col German handover line for #8.
 echo "issue:8 | inst-b | übergabe | 2026-12-05T22:30:00Z" >> "$XDG_STATE_HOME/leitstand/multi/owners"
 
+: > "$FAKE_STATE_LOG"
 out_a=$(run_inst inst-a)
+! grep -qx "agent-b" "$FAKE_STATE_LOG" || fail "handover pending: inst-a ran agent-state on agent-b"
+: > "$FAKE_STATE_LOG"
 out_b=$(run_inst inst-b)
+! grep -qx "agent-a" "$FAKE_STATE_LOG" || fail "handover pending: inst-b ran agent-state on agent-a before confirmation"
 grep -qx "state:agent-a:stopped_5_100_ok_0" <<< "$out_a" || fail "handover pending: inst-a lost agent-a before confirmation"
 grep -qx "question:m6:#5:2026-12-05T21:00:00Z" <<< "$out_a" || fail "handover pending: inst-a lost #5 before confirmation"
 grep -qx "pr:m6:ready:21:abcdef0" <<< "$out_a" || fail "handover pending: inst-a lost PR #21 before confirmation"
@@ -410,8 +415,12 @@ LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" own issue:8 inst-b active
 rm -f "$XDG_STATE_HOME/leitstand/multi/instances/inst-a/seen" \
       "$XDG_STATE_HOME/leitstand/multi/instances/inst-b/seen"
 
+: > "$FAKE_STATE_LOG"
 out_a=$(run_inst inst-a)
+! grep -qx "agent-a" "$FAKE_STATE_LOG" || fail "handover confirmed: inst-a still ran agent-state on agent-a"
+: > "$FAKE_STATE_LOG"
 out_b=$(run_inst inst-b)
+grep -qx "agent-a" "$FAKE_STATE_LOG" || fail "handover confirmed: inst-b did not poll handed-over agent-a"
 [[ -z "$out_a" ]] || fail "handover confirmed: inst-a still reported handed-over events: $out_a"
 grep -qx "state:agent-a:stopped_5_100_ok_0" <<< "$out_b" || fail "handover confirmed: inst-b missed agent-a"
 grep -qx "question:m6:#5:2026-12-05T21:00:00Z" <<< "$out_b" || fail "handover confirmed: inst-b missed #5"
@@ -420,6 +429,66 @@ grep -qx "question:m6:#8:2026-12-05T21:05:00Z" <<< "$out_b" || fail "handover co
 
 LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" own remove issue:8
 ! LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" own list | grep -q "^issue:8 " || fail "own: remove did not delete issue:8"
+
+# 5. Security & hardening: malformed owners keys, symlinks, empty LEITSTAND_DEFAULT_OWNER,
+#    header/body boundary, framing without trailing newline, and agent-issues cleanup.
+reset_multi
+echo "busy 5 100 ok 0" > "$FAKE_STATES/agent-a"
+echo "busy 6 100 ok 0" > "$FAKE_STATES/agent-b"
+cat > "$XDG_STATE_HOME/leitstand/multi/owners" <<EOF
+agent:foo;touch $tmp/pwned | inst-a | active | 2026-12-05T22:00:00Z
+agent:../../escape | inst-a | active | 2026-12-05T22:00:00Z
+agent: | inst-a | active | 2026-12-05T22:00:00Z
+agent:agent-a | inst-a | active | 2026-12-05T22:00:00Z
+EOF
+out_a=$(run_inst inst-a)
+[[ ! -e "$tmp/pwned" ]] || fail "security: command injection via owners agent key"
+
+# Symlink in inbox must be ignored by watch.sh and refused by read/done without chmodding target.
+mkdir -p "$XDG_STATE_HOME/leitstand/multi/inbox/inst-b"
+printf 'secret' > "$tmp/outside-secret"
+chmod 644 "$tmp/outside-secret"
+ln -s "$tmp/outside-secret" "$XDG_STATE_HOME/leitstand/multi/inbox/inst-b/evil-link"
+out_b=$(run_inst inst-b)
+! grep -q "evil-link" <<< "$out_b" || fail "security: watch.sh reported symlinked inbox entry"
+! LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" read evil-link >/dev/null 2>&1 || fail "security: read followed symlink"
+! LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" done evil-link >/dev/null 2>&1 || fail "security: done followed symlink"
+[[ "$(stat -c %a "$tmp/outside-secret")" == 644 ]] || fail "security: done changed symlink target permissions"
+rm -f "$XDG_STATE_HOME/leitstand/multi/inbox/inst-b/evil-link"
+
+# Body line starting with "From:" after blank line must not be parsed as From header;
+# body without trailing newline must keep END marker on its own line; read works after done.
+printf 'To: inst-b\n\nFrom: spoofed\n' > "$XDG_STATE_HOME/leitstand/multi/inbox/inst-b/no-from-msg"
+chmod 600 "$XDG_STATE_HOME/leitstand/multi/inbox/inst-b/no-from-msg"
+out_b=$(run_inst inst-b)
+grep -qx "msg:unknown:no-from-msg" <<< "$out_b" || fail "security: body From: parsed as header ($out_b)"
+rm -f "$XDG_STATE_HOME/leitstand/multi/inbox/inst-b/no-from-msg"
+
+no_nl_id=$(printf 'no-newline-body' | LEITSTAND_INSTANCE=inst-a "$here/leitstand-msg.sh" inst-b "Framing")
+framed=$(LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" read "$no_nl_id")
+grep -qx "no-newline-body" <<< "$framed" || fail "framing: body line merged with END marker"
+grep -q "^=== END LEITSTAND MESSAGE " <<< "$framed" || fail "framing: END marker not on its own line"
+LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" done "$no_nl_id"
+LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" read "$no_nl_id" | grep -qx "no-newline-body" || fail "msg: read from done/ failed"
+
+# Empty LEITSTAND_DEFAULT_OWNER= in legacy single-instance env must NOT drop unowned events.
+reset
+rm -rf "$XDG_STATE_HOME"
+echo "LEITSTAND_DEFAULT_OWNER=" >> "$tmp/config/leitstand/test.env"
+echo "[$(issue 5 "$M" "$held" 2026-11-27T10:00:00Z)]" > "$fix/issues_milestone_3_state_open_per_page_100"
+comments 5 "2026-11-27T09:00:00Z A"
+out=$(run_inst test)
+grep -qx "question:m6:#5:2026-11-27T09:00:00Z" <<< "$out" || fail "default-owner: empty LEITSTAND_DEFAULT_OWNER dropped events"
+
+# agent-issues file is removed when the owned agent stops working on an issue.
+reset_multi
+LEITSTAND_INSTANCE=inst-a "$here/leitstand-msg.sh" own agent:agent-a inst-a active
+echo "busy 5 100 ok 0" > "$FAKE_STATES/agent-a"
+run_inst inst-a >/dev/null
+[[ -f "$XDG_STATE_HOME/leitstand/multi/agent-issues/agent-a" ]] || fail "agent-issues: not created for busy agent"
+echo "off 0 0 ok 0" > "$FAKE_STATES/agent-a"
+run_inst inst-a >/dev/null
+[[ ! -e "$XDG_STATE_HOME/leitstand/multi/agent-issues/agent-a" ]] || fail "agent-issues: not cleaned up when agent went off"
 
 if ((failures > 0)); then
     echo "test-watch: $failures failure(s)" >&2
