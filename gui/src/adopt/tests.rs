@@ -3,6 +3,7 @@
 
 use super::*;
 use kestic_core::clock::FakeClock;
+use kestic_i18n::codes::ErrorKind;
 use time::macros::datetime;
 
 const NOW: OffsetDateTime = datetime!(2026-12-01 09:00:00 UTC);
@@ -324,5 +325,162 @@ fn ac_m6_05_10_unreadable_backup_cannot_be_selected() {
     assert!(
         !rows[1].selectable,
         "(a) an unreadable backup cannot be ticked"
+    );
+}
+
+fn summary_dto() -> RepositorySummaryDto {
+    RepositorySummaryDto {
+        destination_id: "d1".to_string(),
+        error_kind: None,
+        error_detail: None,
+        repository_id: Some("1a2b3c4d5e6f7a8b".to_string()),
+        snapshot_count: 6,
+        hosts: vec![
+            kestic_daemon::dbus_api::RepositoryHostDto {
+                hostname: "alt".to_string(),
+                backup_count: 2,
+                this_computer: false,
+            },
+            kestic_daemon::dbus_api::RepositoryHostDto {
+                hostname: "neu".to_string(),
+                backup_count: 1,
+                this_computer: true,
+            },
+        ],
+        untagged_count: 2,
+    }
+}
+
+fn manual_only() -> MaintenanceSchedule {
+    MaintenanceSchedule {
+        prune: MaintenanceEntrySchedule::ManualOnly,
+        check: MaintenanceEntrySchedule::ManualOnly,
+        ..MaintenanceSchedule::default()
+    }
+}
+
+/// AC-M6-05-7 (a): the step «Summary» shows (a1) the short repository ID, (a2) the number of
+/// snapshots, (a3) the Kestic backups per computer with this computer marked and (a4) the
+/// snapshots without a Kestic tag.
+#[test]
+fn ac_m6_05_7_summary_view_lines() {
+    let view = summary_view(Some(&summary_dto()), None, String::new());
+    assert_eq!(view.repository_text, "Repository ID: 1a2b3c4d", "(a1)");
+    assert_eq!(view.snapshots_text, "6 snapshots", "(a2)");
+    assert_eq!(
+        view.host_lines,
+        vec![
+            "‘alt’: 2 Kestic backups".to_string(),
+            "‘neu’ (this computer): 1 Kestic backup".to_string()
+        ],
+        "(a3)"
+    );
+    assert_eq!(
+        view.untagged_text, "2 snapshots without a Kestic tag",
+        "(a4)"
+    );
+}
+
+/// AC-M6-05-7 (c): the maintenance line comes from the saved destination: (c1) «Manual only»
+/// for prune and check shows it, (c2) the default shows nothing, (c3) only one of them by hand
+/// shows nothing, (c4) a destination not in the state shows nothing.
+#[test]
+fn ac_m6_05_7_summary_maintenance_from_saved_destination() {
+    let dto = summary_dto();
+    let line = |m: Option<&MaintenanceSchedule>| summary_view(Some(&dto), m, String::new());
+    assert_eq!(
+        line(Some(&manual_only())).maintenance_text,
+        "Maintenance: Manual only",
+        "(c1)"
+    );
+    assert_eq!(
+        line(Some(&MaintenanceSchedule::default())).maintenance_text,
+        "",
+        "(c2)"
+    );
+    let half = MaintenanceSchedule {
+        check: MaintenanceSchedule::default().check,
+        ..manual_only()
+    };
+    assert_eq!(line(Some(&half)).maintenance_text, "", "(c3)");
+    assert_eq!(line(None).maintenance_text, "", "(c4)");
+}
+
+/// AC-M6-05-7 (a), (c): when the snapshots cannot be listed, (1) the counts are left out
+/// instead of showing 0, (2) the reason is shown, (3) the maintenance line stays, and (4) an
+/// unknown repository ID says so; (5) an empty host is an unknown computer.
+#[test]
+fn ac_m6_05_7_summary_view_without_listing() {
+    let mut dto = summary_dto();
+    dto.repository_id = None;
+    let view = summary_view(Some(&dto), Some(&manual_only()), "No answer".to_string());
+    assert_eq!(view.snapshots_text, "", "(1) snapshots");
+    assert!(
+        view.host_lines.is_empty(),
+        "(1) hosts: {:?}",
+        view.host_lines
+    );
+    assert_eq!(view.untagged_text, "", "(1) untagged");
+    assert_eq!(view.error_text, "No answer", "(2)");
+    assert_eq!(view.maintenance_text, "Maintenance: Manual only", "(3)");
+    assert_eq!(view.repository_text, "Repository ID unknown", "(4)");
+    dto.hosts[0].hostname = String::new();
+    let view = summary_view(Some(&dto), None, String::new());
+    assert_eq!(
+        view.host_lines[0], "Unknown computer: 2 Kestic backups",
+        "(5)"
+    );
+}
+
+/// AC-M6-05-8 (a): the overview of an instance without backups names (a1) the first destination
+/// in config order whose repository holds backups of other computers, (a2) without asking the
+/// destinations after it; (a3) a destination that cannot be read or (a4) holds no such backup
+/// is passed over, and (a5) none is found when no destination has any.
+#[test]
+fn ac_m6_05_8_first_destination_with_found_backups() {
+    let ids: Vec<String> = ["d1", "d2", "d3", "d4"].map(String::from).into();
+    let mut asked = Vec::new();
+    let found = first_with_found_backups(&ids, |id| {
+        asked.push(id.to_string());
+        match id {
+            "d1" => Err("unreachable"),
+            "d2" => Ok(listing(Vec::new())),
+            _ => Ok(listing(vec![backup("b1", "2026-11-28T09:00:00Z", "alt")])),
+        }
+    });
+    assert_eq!(
+        found.destination_id.as_deref(),
+        Some("d3"),
+        "(a1), (a3), (a4)"
+    );
+    assert_eq!(asked, vec!["d1", "d2", "d3"], "(a2) d4 is not asked");
+    assert!(
+        !found.complete,
+        "(a3) an unreadable destination makes the answer incomplete"
+    );
+    let failed = AdoptableBackupsDto {
+        error_kind: Some(ErrorKind::DestinationUnreachable),
+        ..listing(vec![backup("b1", "2026-11-28T09:00:00Z", "alt")])
+    };
+    assert_eq!(
+        first_with_found_backups(&ids[..1], |_| Ok::<_, ()>(failed.clone())),
+        FoundBackups {
+            destination_id: None,
+            complete: false,
+        },
+        "(a3) a listing with an error"
+    );
+    assert_eq!(
+        first_with_found_backups(&ids, |_| Ok::<_, ()>(listing(Vec::new()))),
+        FoundBackups {
+            destination_id: None,
+            complete: true,
+        },
+        "(a5)"
+    );
+    assert_eq!(
+        found_backups_heading("NAS"),
+        "Backups found on ‘NAS’",
+        "(a) heading"
     );
 }

@@ -15,13 +15,13 @@ use crate::service::{
     list_adoptable_backups_unlocked, list_backup_snapshots_unlocked,
     list_destination_snapshots_unlocked, preview_destination_maintenance_unlocked,
     refresh_availability_unlocked, refresh_probe_unlocked, remove_app_managed_restic,
-    remove_destination_unlocked, remove_key_unlocked, run_destination_maintenance_async,
-    set_restic_provider_unlocked, start_all_backups_async, start_backup_async,
-    start_backup_dry_run_async, start_backup_override_async, start_restic_install_async,
-    start_restore_async, start_retention_preview_async, start_snapshot_query_async,
-    test_destination_connection_unlocked, trigger_background_availability_probe,
-    trust_host_key_unlocked, unlock_destination_async, update_destination_password_unlocked,
-    update_destination_unlocked, window_closed,
+    remove_destination_unlocked, remove_key_unlocked, repository_summary_unlocked,
+    run_destination_maintenance_async, set_restic_provider_unlocked, start_all_backups_async,
+    start_backup_async, start_backup_dry_run_async, start_backup_override_async,
+    start_restic_install_async, start_restore_async, start_retention_preview_async,
+    start_snapshot_query_async, test_destination_connection_unlocked,
+    trigger_background_availability_probe, trust_host_key_unlocked, unlock_destination_async,
+    update_destination_password_unlocked, update_destination_unlocked, window_closed,
 };
 use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
 
@@ -152,6 +152,18 @@ impl KesticDbusV1Service {
             .blocking(move |core| list_adoptable_backups_unlocked(core, &id))
             .await??;
         to_json_arg(&list)
+    }
+
+    #[zbus(name = "GetRepositorySummary")]
+    async fn get_repository_summary(
+        &self,
+        destination_id: &str,
+    ) -> Result<String, KesticDbusError> {
+        let id = destination_id.to_string();
+        let summary = self
+            .blocking(move |core| repository_summary_unlocked(core, &id))
+            .await??;
+        to_json_arg(&summary)
     }
 
     #[zbus(name = "AdoptBackups")]

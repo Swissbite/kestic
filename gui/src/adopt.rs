@@ -10,8 +10,10 @@ use crate::run::run_texts::run_status;
 use crate::time_texts::format_day_time;
 use kestic_core::adopt::adoption_warning;
 use kestic_core::clock::Clock;
-use kestic_core::model::{Run, RunKind, RunStatus};
-use kestic_daemon::dbus_api::{AdoptableBackupDto, AdoptableBackupsDto, DestinationSnapshotsDto};
+use kestic_core::model::{MaintenanceEntrySchedule, MaintenanceSchedule, Run, RunKind, RunStatus};
+use kestic_daemon::dbus_api::{
+    AdoptableBackupDto, AdoptableBackupsDto, DestinationSnapshotsDto, RepositorySummaryDto,
+};
 use serde::Serialize;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -221,6 +223,151 @@ pub fn adoption_progress(runs: &[Run], dest_id: &str, run_id: &str) -> AdoptProg
             }
         }
     }
+}
+
+/// What the step «Summary» of a connected repository shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SummaryView {
+    /// «Repository ID: 1a2b3c4d»; «Repository ID unknown» when none is recorded.
+    pub repository_text: String,
+    /// «6 snapshots»; empty when the snapshots could not be listed.
+    pub snapshots_text: String,
+    /// One line per computer with Kestic backups, this computer marked.
+    pub host_lines: Vec<String>,
+    /// «2 snapshots without a Kestic tag»; empty when the snapshots could not be listed.
+    pub untagged_text: String,
+    /// «Maintenance: Manual only» when the saved destination prunes and checks only by hand.
+    pub maintenance_text: String,
+    /// Why the snapshots could not be listed; empty when they were.
+    pub error_text: String,
+}
+
+/// The short form of a repository ID, as `restic` prints it.
+fn short_repository_id(id: &str) -> &str {
+    id.get(..8).unwrap_or(id)
+}
+
+fn host_line(hostname: &str, backup_count: u64, this_computer: bool) -> String {
+    if hostname.is_empty() {
+        return i18np(
+            "Unknown computer: %1 Kestic backup",
+            "Unknown computer: %1 Kestic backups",
+            backup_count,
+            &[],
+        );
+    }
+    if this_computer {
+        return i18np(
+            "‘%2’ (this computer): %1 Kestic backup",
+            "‘%2’ (this computer): %1 Kestic backups",
+            backup_count,
+            &[hostname],
+        );
+    }
+    i18np(
+        "‘%2’: %1 Kestic backup",
+        "‘%2’: %1 Kestic backups",
+        backup_count,
+        &[hostname],
+    )
+}
+
+/// «Maintenance: Manual only» when `maintenance` neither prunes nor checks on a schedule.
+pub fn manual_maintenance_text(maintenance: Option<&MaintenanceSchedule>) -> String {
+    let manual = maintenance.is_some_and(|m| {
+        m.prune == MaintenanceEntrySchedule::ManualOnly
+            && m.check == MaintenanceEntrySchedule::ManualOnly
+    });
+    if manual {
+        i18n("Maintenance: Manual only").to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// The step «Summary» for `dto`; `error_text` says why the snapshots could not be listed, and
+/// `maintenance` is the maintenance of the saved destination.
+pub fn summary_view(
+    dto: Option<&RepositorySummaryDto>,
+    maintenance: Option<&MaintenanceSchedule>,
+    error_text: String,
+) -> SummaryView {
+    let repository_text = match dto.and_then(|d| d.repository_id.as_deref()) {
+        Some(id) if !id.is_empty() => i18n("Repository ID: %1").subs(&[short_repository_id(id)]),
+        _ => i18n("Repository ID unknown").to_string(),
+    };
+    let listed = dto.filter(|_| error_text.is_empty());
+    let (snapshots_text, host_lines, untagged_text) = match listed {
+        None => (String::new(), Vec::new(), String::new()),
+        Some(d) => {
+            let mut lines: Vec<String> = d
+                .hosts
+                .iter()
+                .map(|h| host_line(&h.hostname, h.backup_count, h.this_computer))
+                .collect();
+            if lines.is_empty() {
+                lines.push(i18n("No Kestic backups").to_string());
+            }
+            (
+                i18np("%1 snapshot", "%1 snapshots", d.snapshot_count, &[]),
+                lines,
+                i18np(
+                    "%1 snapshot without a Kestic tag",
+                    "%1 snapshots without a Kestic tag",
+                    d.untagged_count,
+                    &[],
+                ),
+            )
+        }
+    };
+    SummaryView {
+        repository_text,
+        snapshots_text,
+        host_lines,
+        untagged_text,
+        maintenance_text: manual_maintenance_text(maintenance),
+        error_text,
+    }
+}
+
+/// What [`first_with_found_backups`] found: the destination, and whether every destination it
+/// asked answered, so that a lookup without a find can be asked again later.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundBackups {
+    pub destination_id: Option<String>,
+    pub complete: bool,
+}
+
+/// The first of `destination_ids`, in their order, whose repository holds a Kestic backup this
+/// computer has not set up; `listed` asks the daemon for one destination. A destination that
+/// cannot be read counts as one without backups but makes the answer incomplete, and the
+/// destinations after the first find are not asked.
+pub fn first_with_found_backups<E>(
+    destination_ids: &[String],
+    mut listed: impl FnMut(&str) -> Result<AdoptableBackupsDto, E>,
+) -> FoundBackups {
+    let mut complete = true;
+    let destination_id = destination_ids
+        .iter()
+        .find(|id| match listed(id) {
+            Ok(dto) if dto.error_kind.is_none() => !dto.backups.is_empty(),
+            _ => {
+                complete = false;
+                false
+            }
+        })
+        .cloned();
+    FoundBackups {
+        destination_id,
+        complete,
+    }
+}
+
+/// The heading of the overview of an instance without backups whose destination `name` holds
+/// backups of other computers.
+pub fn found_backups_heading(name: &str) -> String {
+    i18n("Backups found on ‘%1’").subs(&[name])
 }
 
 #[cfg(test)]

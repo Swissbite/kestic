@@ -209,6 +209,18 @@ int scenario_foreign(const Ctx& c) {
         loc(c.lang, "1 backup without description", "1 Backup ohne Beschreibung"), "orphaned count");
     CHECK_EQ(5706, role_value(groups, 2, "group").toString(), QStringLiteral("described"),
         "the backup not configured here is shown, not hidden");
+    CHECK_EQ(16520, role_value(groups, 0, "explanation").toString(),
+        loc(c.lang, "Snapshots without a unique Kestic tag, e.g. from a script",
+            "Snapshots ohne eindeutigen Kestic-Tag, z. B. aus einem Skript"),
+        "AC-M6-05-9 (b) unassigned explains its term");
+    CHECK_EQ(16521, role_value(groups, 1, "explanation").toString(),
+        loc(c.lang, "Kestic snapshots of a backup that no longer exists anywhere",
+            "Kestic-Snapshots eines Backups, das es nirgends mehr gibt"),
+        "AC-M6-05-9 (b) orphaned explains its term");
+    CHECK_EQ(16522, role_value(groups, 2, "explanation").toString(),
+        loc(c.lang, "Backups of other computers that you can take over",
+            "Backups anderer Rechner, die Sie übernehmen können"),
+        "AC-M6-05-9 (b) not configured here explains its term");
 
     QQuickItem* group_row = tab_to(w, "restoreGroupListItem", 40);
     CHECK(10510, group_row != nullptr, "Tab reaches the further groups");

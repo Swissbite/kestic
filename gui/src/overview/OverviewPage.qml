@@ -59,7 +59,74 @@ Kirigami.ScrollablePage {
         }
     }
 
-    Component.onCompleted: refreshMissingKits()
+    // The destination whose backups of other computers the overview offers while this computer
+    // has no backup of its own; asked once for each set of configured destinations, and asked
+    // again on the next update while an answer without a find missed a destination.
+    property string foundKey: ""
+    property bool foundAsked: false
+    property bool foundIncomplete: false
+    property bool foundLoading: false
+    property int foundRequest: -1
+    property string foundDestId: ""
+    property string foundHeading: ""
+    readonly property bool withoutBackups: appBackend.has_config_file && appBackend.backups_count === 0
+        && !appBackend.state_loading
+    readonly property bool foundShown: withoutBackups && !foundLoading && foundDestId !== ""
+
+    function refreshFound() {
+        if (appBackend.state_loading) return;
+        if (appBackend.backups_count > 0) {
+            // Once a backup exists, a later return to none asks again.
+            foundAsked = false;
+            foundIncomplete = false;
+            return;
+        }
+        var key = appBackend.destinationIdsKey();
+        // Asking again keeps the overview as it is until a find shows.
+        var retry = foundAsked && foundIncomplete && key === foundKey;
+        if (foundAsked && key === foundKey && !retry) return;
+        if (retry && foundRequest !== -1) return;
+        appBackend.forgetDaemonCall(foundRequest);
+        foundKey = key;
+        foundAsked = true;
+        foundIncomplete = false;
+        foundDestId = "";
+        foundHeading = "";
+        if (key === "") {
+            foundLoading = false;
+            foundRequest = -1;
+            return;
+        }
+        foundLoading = !retry;
+        var request = appBackend.foundBackupsJson();
+        foundRequest = request;
+        rootWindow.afterDaemonCall(request, function(ok, result) {
+            if (request !== page.foundRequest) return;
+            page.foundRequest = -1;
+            page.foundLoading = false;
+            var found = JSON.parse(result);
+            // An answer for destinations that changed meanwhile is not shown.
+            if (found.key !== page.foundKey) return;
+            page.foundDestId = found.destinationId;
+            page.foundHeading = found.heading;
+            page.foundIncomplete = found.destinationId === "" && !found.complete;
+        });
+    }
+
+    function openAdoptBackups(destId) {
+        rootWindow.openDestinationDetailById(destId);
+        var detail = rootWindow.pageStack.depth >= 2 ? rootWindow.pageStack.get(1) : null;
+        if (detail && detail.objectName === "destinationDetailPage" && detail.destinationId === destId) {
+            detail.openAdoptBackups();
+        }
+    }
+
+    Component.onCompleted: {
+        refreshMissingKits();
+        refreshFound();
+    }
+
+    Component.onDestruction: appBackend.forgetDaemonCall(foundRequest)
 
     // Set when the application quits: a warning still being built is then finished at once,
     // before the engine goes away.
@@ -76,6 +143,7 @@ Kirigami.ScrollablePage {
         target: page.appBackend
         function onModelsUpdated() {
             page.refreshMissingKits();
+            page.refreshFound();
         }
     }
 
@@ -190,13 +258,70 @@ Kirigami.ScrollablePage {
             text: appBackend.blocking_kind === "daemon_starting" ? appBackend.blocking_message : Texts.label("loading")
         }
 
+        // The destinations are asked for backups of other computers.
+        Kirigami.LoadingPlaceholder {
+            objectName: "foundBackupsLoading"
+            Layout.fillWidth: true
+            Layout.topMargin: Kirigami.Units.gridUnit * 4
+            visible: page.withoutBackups && page.foundLoading
+            text: Texts.label("loading")
+        }
+
+        // A destination holds backups of other computers, and this computer has none.
+        ColumnLayout {
+            objectName: "foundBackupsView"
+            visible: page.foundShown
+            Layout.fillWidth: true
+            Layout.topMargin: rootWindow.narrowMode ? Kirigami.Units.smallSpacing : Kirigami.Units.gridUnit * 2
+            spacing: rootWindow.narrowMode ? Kirigami.Units.mediumSpacing : Kirigami.Units.largeSpacing
+
+            Kirigami.Icon {
+                source: "kestic"
+                fallback: "kestic-symbolic"
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: rootWindow.narrowMode ? 72 : 96
+                Layout.preferredHeight: rootWindow.narrowMode ? 72 : 96
+            }
+
+            Kirigami.Heading {
+                objectName: "foundBackupsHeading"
+                level: 1
+                text: page.foundHeading
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignHCenter
+                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: true
+            }
+
+            Controls.Button {
+                objectName: "foundRestoreButton"
+                text: i18n("Restore Files")
+                icon.name: "document-revert-symbolic"
+                highlighted: true
+                Accessible.name: text
+                Layout.alignment: Qt.AlignHCenter
+                onClicked: rootWindow.switchTab(4)
+            }
+
+            Controls.Button {
+                objectName: "foundAdoptButton"
+                text: i18n("Take Backups Over…")
+                icon.name: "document-import-symbolic"
+                enabled: appBackend.blocking_kind === ""
+                Accessible.name: i18n("Take Backups Over")
+                Layout.alignment: Qt.AlignHCenter
+                onClicked: page.openAdoptBackups(page.foundDestId)
+            }
+        }
+
         // Welcome view when no config exists
         ColumnLayout {
             id: welcomeView
             objectName: "welcomeView"
             // While the state loads, nothing is known about a configuration yet.
             visible: (!appBackend.has_config_file || appBackend.backups_count === 0)
-                && !appBackend.state_loading
+                && !appBackend.state_loading && !page.foundShown && !(page.withoutBackups && page.foundLoading)
             Layout.fillWidth: true
             Layout.topMargin: rootWindow.narrowMode ? Kirigami.Units.smallSpacing : Kirigami.Units.gridUnit * 2
             spacing: rootWindow.narrowMode ? Kirigami.Units.mediumSpacing : Kirigami.Units.largeSpacing

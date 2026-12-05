@@ -29,6 +29,7 @@ use crate::restic::{
     SECRET_KIND_REPO,
 };
 use crate::secrets::{SecretError, SecretStore, SecretValue};
+use crate::snapshot::ResticSnapshot;
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -510,6 +511,35 @@ pub fn setup_destination(
     }
 }
 
+/// Lists the snapshots of the existing repository of `dest` with `repo_password`, within the time
+/// limit of a connection test. Output without a JSON list is a failure, not an empty repository.
+pub fn list_snapshots_with_password(
+    dest: &Destination,
+    repo_password: &SecretValue,
+    backend: &BackendCredentials,
+    runtime: &ResticRuntime<'_>,
+) -> Result<Vec<ResticSnapshot>, DestinationError> {
+    let out = run_with_temp_repo_password_file(
+        dest,
+        crate::backup::snapshots_args(&[]),
+        repo_password,
+        backend,
+        ProbeRuntime::connection_test(runtime),
+    )?;
+    if out.result.exit_code != 0 {
+        return Err(map_execution_failure(dest, &out.result));
+    }
+    let unreadable = |message: String| DestinationError::CommandFailed {
+        exit_code: 0,
+        message,
+        kind: ResticFailureKind::GenericFailure,
+    };
+    let line = out
+        .json_array
+        .ok_or_else(|| unreadable("restic printed no snapshot list".to_string()))?;
+    serde_json::from_str(line.trim()).map_err(|e| unreadable(format!("snapshot list: {e}")))
+}
+
 /// Connection test of an existing repository: checks reachability, the backend login and
 /// `repo_password` with `restic cat --no-lock config`, within `CONNECTION_TEST_TIMEOUT`, and
 /// returns the repository ID. Saves nothing.
@@ -688,6 +718,8 @@ impl<'a> ProbeRuntime<'a> {
 struct ProbeOutput {
     result: ResticExecutionResult,
     repository_id: Option<RepositoryId>,
+    /// The first line of standard output that starts a JSON list.
+    json_array: Option<String>,
 }
 
 fn run_with_temp_repo_password_file(
@@ -977,10 +1009,16 @@ fn execute_probe_command(
         &stderr_raw,
     );
 
-    // Read before redaction: a short password could be part of the ID.
+    // Read before redaction: a short password could be part of the ID or of the
+    // snapshot JSON, and redacting it there would change what was listed.
+    let stdout_unredacted = String::from_utf8_lossy(&stdout_bytes);
     let repository_id = (exit_code == 0)
-        .then(|| RepositoryId::from_cat_config(&String::from_utf8_lossy(&stdout_bytes)).ok())
+        .then(|| RepositoryId::from_cat_config(&stdout_unredacted).ok())
         .flatten();
+    let json_array = stdout_unredacted
+        .lines()
+        .find(|line| line.trim_start().starts_with('['))
+        .map(ToOwned::to_owned);
     let mut log_lines: Vec<String> = stdout_raw.lines().map(ToOwned::to_owned).collect();
     log_lines.extend(stderr_lines);
     let log_times = vec![finished_at; log_lines.len()];
@@ -1006,6 +1044,7 @@ fn execute_probe_command(
     Ok(ProbeOutput {
         result,
         repository_id,
+        json_array,
     })
 }
 

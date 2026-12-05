@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // M6-S02b smoke scenes: the recovery kit as the last step of «Add Destination», the «Security»
-// row of a destination and its recovery kit page, and the result when the kit cannot be
-// activated. The scenes of renewing a kit are in smoke_m6_kit_renew.cpp.
+// row of a destination and its recovery kit page, the result when the kit cannot be activated,
+// the summary of a connected repository, and the overview and restore area of an instance
+// without backups whose destination holds backups of another computer. The scenes of renewing a kit are in smoke_m6_kit_renew.cpp.
 
 #include "src/smoke/smoke_common.h"
 #include "src/smoke/smoke_helper.h"
 #include "src/smoke/smoke_m3_util.h"
+#include "src/smoke/smoke_m4_util.h"
 #include "src/smoke/smoke_m6.h"
 #include "src/smoke/smoke_m6_a11y.h"
 #include <QCoreApplication>
@@ -257,6 +259,8 @@ int kit_failure_checks(QQuickWindow* w, const QString& lang, const QString& out_
         "a general reason repeats the message of the failed kit");
     CHECK(16047, m3::count_visible(w, "wizDestKitText") == 0, "the kit is still shown");
     CHECK(16048, m3::count_visible(w, "wizardCancelButton") == 0, "«Cancel» is offered after saving");
+    CHECK(16523, wait_until([&] { return m3::count_visible(w, "wizDestSummaryRepository") == 1; }, 90000),
+        "AC-M6-05-7 the connected repository shows no summary below the outcome of the kit");
     send_key(w, Qt::Key_Escape);
     settle(w);
     CHECK(16049, !wizard_closed(w), "Escape closed the result");
@@ -534,6 +538,154 @@ int kit_hint_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
     return shot(w, other_shot(out_path, "m6-kit-hint-", "m6-kit-hint-page-"), 16316);
 }
 
+// AC-M6-05-7: connecting a repository with Kestic backups of another computer and a snapshot
+// without a Kestic tag ends with the step «Summary»: (a) the repository ID, the number of
+// snapshots, the backups per computer and the snapshots without a tag, (b) the sentence that
+// Kestic never removes them, and (c) «Manual only» maintenance. «Close» leaves the wizard.
+int connect_summary_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString name = qEnvironmentVariable("KESTIC_SMOKE_DEST_NAME");
+    const QString repo_id = qEnvironmentVariable("KESTIC_SMOKE_SUMMARY_REPO");
+    const QString host = qEnvironmentVariable("KESTIC_SMOKE_SUMMARY_HOST");
+    CHECK(16500, !name.isEmpty() && !repo_id.isEmpty() && !host.isEmpty(), "KESTIC_SMOKE_* not set");
+    QObject* wizard = open_kit_wizard(w, "connect", name, qEnvironmentVariable("KESTIC_SMOKE_FOLDER"));
+    CHECK(16501, wizard != nullptr, "«Add Destination» did not open to connect");
+    wizard->property("draft").value<QObject*>()->setProperty("repoPassword", qEnvironmentVariable("KESTIC_SMOKE_REPO_PASSWORD"));
+    wizard->setProperty("step", 3);
+    settle(w);
+    QQuickItem* stored = lookup(w, "wizDestStoredCheck");
+    CHECK(16502, stored && click_ui_item(w, stored, "stored check"), "the kit step of a connected repository");
+    CHECK(16503, click_ui_item(w, lookup(w, "wizDestNextButton"), "Save Destination"), "«Save Destination» does not take a click");
+    QQuickItem* repository = nullptr;
+    CHECK(16504, wait_until([&] {
+        return (repository = lookup(w, "wizDestSummaryRepository")) && repository->isVisible();
+    }, 90000), qPrintable(QStringLiteral("no summary after saving: outcome «%1»").arg(wizard->property("kitOutcome").toString())));
+    CHECK(16505, wizard->property("step").toInt() == 4, "the summary is not the fourth step");
+    const auto text_of = [&](const char* object) {
+        QQuickItem* item = lookup(w, object);
+        return item && item->isVisible() ? item->property("text").toString() : QString();
+    };
+    CHECK_EQ(16506, text_of("wizDestSummaryRepository"),
+        m3::loc(lang, "Repository ID: %1", "Repository-ID: %1").arg(repo_id), "(a) the repository ID");
+    CHECK_EQ(16507, text_of("wizDestSummarySnapshots"), m3::loc(lang, "4 snapshots", "4 Snapshots"), "(a) the snapshots");
+    CHECK_EQ(16508, text_of("wizDestSummaryHost_0"),
+        m3::loc(lang, "‘%1’: 2 Kestic backups", "«%1»: 2 Kestic-Backups").arg(host), "(a) the backups of the other computer");
+    CHECK(16509, lookup(w, "wizDestSummaryHost_1") == nullptr, "a computer without Kestic backups is listed");
+    CHECK_EQ(16510, text_of("wizDestSummaryUntagged"),
+        m3::loc(lang, "1 snapshot without a Kestic tag", "1 Snapshot ohne Kestic-Tag"), "(a) the snapshots without a tag");
+    CHECK_EQ(16511, text_of("wizDestSummaryNeverRemoves"),
+        m3::loc(lang, "Kestic never removes snapshots without its own tag.", "Kestic entfernt nie Snapshots ohne eigenen Tag."),
+        "(b) the sentence");
+    CHECK_EQ(16512, text_of("wizDestSummaryMaintenance"),
+        m3::loc(lang, "Maintenance: Manual only", "Wartung: Nur manuell"), "(c) the maintenance");
+    // A host name is shown as written, never as markup.
+    CHECK(16513, lookup(w, "wizDestSummaryHost_0")->property("textFormat").toInt() == int(Qt::PlainText),
+        "the host line is not plain text");
+    CHECK(16514, m3::count_visible(w, "wizDestNextButton") == 0 && m3::count_visible(w, "wizardCancelButton") == 0,
+        "«Save Destination» or «Cancel» is offered after saving");
+    CHECK(16515, m3::count_visible(w, "wizDestSummaryError") == 0, "the summary shows an error");
+    show_on_page(w, "addDestinationWizard", lookup(w, "wizDestSummaryMaintenance"));
+    CHECK_RC(shot(w, out_path, 16516));
+    CHECK(16517, click_ui_item(w, lookup(w, "wizDestCloseButton"), "Close"), "«Close» does not take a click");
+    CHECK(16518, wait_until([&] { return wizard_closed(w); }, 3000), "«Close» did not close the wizard");
+    return 0;
+}
+
+// Waits until the overview has asked the destinations for backups of other computers.
+bool found_answered(QQuickWindow* w) {
+    return wait_until([&] {
+        QQuickItem* page = lookup(w, "overviewPage");
+        return page && !page->property("foundLoading").toBool() && page->property("foundAsked").toBool()
+            && m3::count_visible(w, "stateLoadingPlaceholder") == 0;
+    }, 30000);
+}
+
+// AC-M6-05-8, negative case: a destination without backups of other computers leaves the
+// overview of an instance without backups at the welcome view.
+int found_none_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    CHECK(16530, found_answered(w), "the overview did not ask the destinations");
+    CHECK(16531, m3::count_visible(w, "foundBackupsView") == 0, "found backups are shown without any");
+    CHECK(16532, m3::count_visible(w, "welcomeView") == 1, "no welcome view without found backups");
+    CHECK_RC(shot(w, out_path, 16533));
+    return 0;
+}
+
+// AC-M6-05-9 (c): the restore area lists the backups of computer «alt» on top, the one with a
+// description by name, the other with the text for an unreadable one; a row opens only the
+// snapshots of its backup.
+int found_restore_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString dest = qEnvironmentVariable("KESTIC_SMOKE_FOUND_DEST");
+    const QString named = qEnvironmentVariable("KESTIC_SMOKE_FOUND_NAMED");
+    const QString unnamed = qEnvironmentVariable("KESTIC_SMOKE_FOUND_UNNAMED");
+    QObject* backend = child_object(w, "appBackend");
+    CHECK(16545, wait_until([&] {
+        return w->property("activeTab").toInt() == 4 && !backend->property("restore_overview_loading").toBool()
+            && m4::model_rows(w, "restoreGroupsModel") == 3;
+    }, 30000), qPrintable(QStringLiteral("the restore area does not list 3 groups: %1")
+                              .arg(m4::model_rows(w, "restoreGroupsModel"))));
+    QAbstractItemModel* groups = model_named(w, "restoreGroupsModel");
+    const auto row_of_code = [&](const QString& code) {
+        for (int r = 0; r < groups->rowCount(); ++r) {
+            if (role_value(groups, r, "group").toString() == code) {
+                return r;
+            }
+        }
+        return -1;
+    };
+    const int named_row = row_of_code(QStringLiteral("described:%1:%2").arg(dest, named));
+    const int unnamed_row = row_of_code(QStringLiteral("described:%1:%2").arg(dest, unnamed));
+    CHECK(16546, named_row >= 0 && named_row < 2, "(c) the backup with a description is not on top");
+    CHECK(16547, unnamed_row >= 0 && unnamed_row < 2, "(c) the backup without a description is not on top");
+    CHECK_EQ(16548, role_value(groups, 2, "group").toString(), QStringLiteral("unassigned"),
+        "the unassigned snapshots follow the backups");
+    CHECK_EQ(16549, role_value(groups, named_row, "name").toString(), QStringLiteral("Dokumente"), "(c) the name");
+    CHECK_EQ(16550, role_value(groups, unnamed_row, "name").toString(),
+        m3::loc(lang, "Backup without a readable description", "Backup ohne lesbare Beschreibung"),
+        "(c) the backup without a readable description");
+    CHECK_EQ(16551, role_value(groups, named_row, "subtitle").toString(),
+        m3::loc(lang, "2 snapshots from computer ‘alt’", "2 Snapshots von Rechner «alt»"), "(c) count and computer");
+    CHECK_EQ(16552, role_value(groups, named_row, "explanation").toString(),
+        m3::loc(lang, "Backup not configured here", "Backup hier nicht angelegt"), "(b) the explanation");
+    CHECK_RC(shot(w, out_path, 16553));
+    QMetaObject::invokeMethod(w, "openRestoreGroup",
+        Q_ARG(QVariant, QStringLiteral("described:%1:%2").arg(dest, named)), Q_ARG(QVariant, QStringLiteral("Dokumente")));
+    CHECK(16554, m4::wait_for_group(w, backend, QStringLiteral("Dokumente"), 2),
+        "(c) the row does not open the two snapshots of its backup");
+    return 0;
+}
+
+// AC-M6-05-8 (a), (b): the overview of an instance without backups whose destination «NAS»
+// holds backups of another computer shows «Backups found on ‘NAS’» instead of the welcome view;
+// «Restore Files» opens the restore area and «Take Backups Over…» the page of that destination.
+int found_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString dest = qEnvironmentVariable("KESTIC_SMOKE_FOUND_DEST");
+    CHECK(16534, !dest.isEmpty(), "KESTIC_SMOKE_FOUND_DEST not set");
+    CHECK(16535, found_answered(w), "the overview did not ask the destinations");
+    CHECK(16536, m3::count_visible(w, "foundBackupsView") == 1, "(a) no found backups");
+    CHECK_EQ(16537, lookup(w, "foundBackupsHeading")->property("text").toString(),
+        m3::loc(lang, "Backups found on ‘NAS’", "Backups auf «NAS» gefunden"), "(a) the heading");
+    CHECK(16538, m3::count_visible(w, "welcomeView") == 0, "(b) the welcome view is shown");
+    QQuickItem* restore = lookup(w, "foundRestoreButton");
+    QQuickItem* adopt = lookup(w, "foundAdoptButton");
+    CHECK_EQ(16539, restore->property("text").toString(),
+        m3::loc(lang, "Restore Files", "Dateien wiederherstellen"), "(a) [Restore Files]");
+    CHECK_EQ(16540, adopt->property("text").toString(),
+        m3::loc(lang, "Take Backups Over…", "Backups übernehmen…"), "(a) [Take Backups Over…]");
+    CHECK_RC(shot(w, out_path, 16541));
+    CHECK(16542, click_ui_item(w, restore, "Restore Files"), "«Restore Files» does not take a click");
+    QString restore_shot = out_path;
+    restore_shot.replace(QLatin1String("m6-kit-found-backups"), QLatin1String("m6-kit-found-restore"));
+    CHECK_RC(found_restore_checks(w, lang, restore_shot));
+    QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 0));
+    CHECK(16543, wait_until([&] { return m3::count_visible(w, "foundAdoptButton") == 1; }, 5000),
+        "the overview does not come back with its found backups");
+    CHECK(16544, click_ui_item(w, lookup(w, "foundAdoptButton"), "Take Backups Over"), "«Take Backups Over…» does not take a click");
+    CHECK(16555, wait_until([&] {
+        QQuickItem* page = lookup(w, "adoptBackupsPage");
+        return page && page->property("destinationId").toString() == dest;
+    }, 5000), "«Take Backups Over…» does not open the page of «NAS»");
+    return 0;
+}
+
 } // namespace
 
 void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
@@ -544,6 +696,9 @@ void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared
         { "m6-kit-onboarding", onboarding_checks },
         { "m6-kit-renew-cancel", kit_renew_cancel_checks },
         { "m6-kit-renew-kept", kit_renew_kept_checks },
+        { "m6-kit-connect-summary", connect_summary_checks },
+        { "m6-kit-found-none", found_none_checks },
+        { "m6-kit-found-backups", found_checks },
     };
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {
