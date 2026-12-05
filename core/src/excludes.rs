@@ -803,6 +803,9 @@ fn match_local_repo_in_source(
 ) -> Option<(PathBuf, String)> {
     let resolved_source = resolve_path(source);
     let resolved_repo = resolve_path(repo_path);
+    if resolved_source.as_os_str().is_empty() || resolved_repo.as_os_str().is_empty() {
+        return None;
+    }
     let rel = resolved_repo.strip_prefix(&resolved_source).ok()?;
     let base_source = normalize_lexical_path(source);
     let rule_path = if rel.as_os_str().is_empty() {

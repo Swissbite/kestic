@@ -345,12 +345,35 @@ fn ac_m6_46_4_symlinks_dotdot_boundaries_and_network_destinations() {
         "(a) missing/../link_out/repo resolving through outside symlink must NOT match"
     );
 
-    // (a) Symlink followed by `..` after a collapsed `missing/..` must resolve the symlink first.
+    // (b) Network destinations are not checked.
+    assert!(
+        own_repository_exclude_rule(&real_src, &dest_net, None).is_none(),
+        "(b) network destination must not match own_repository_exclude_rule"
+    );
+    let others =
+        find_other_repositories_in_source(&real_src, None, &[dest_net, dest_out_link], None, None);
+    assert!(
+        others.is_empty(),
+        "(b) network and outside-symlink destinations must not appear in other-repo matches: {others:?}"
+    );
+}
+
+/// AC-M6-46-4 (a): relative inputs (`.`, `missing/..`) and `missing/../symlink/../repo` resolve
+/// symlinks and `..` boundaries accurately.
+#[test]
+fn ac_m6_46_4_relative_and_nested_dotdot_boundaries() {
+    let dir = TempDir::new().expect("tempdir");
+    let root = dir.path();
+    let real_src = root.join("real_src");
+    let real_sub = real_src.join("sub");
+    let outside = root.join("outside_repo");
     let outside_deep_nested = outside.join("deep/nested");
     let outside_deep_repo = outside.join("deep/repo");
+    fs::create_dir_all(&real_sub).expect("mkdir real_sub");
+    fs::create_dir_all(real_src.join("repo")).expect("mkdir real_src/repo");
     fs::create_dir_all(&outside_deep_nested).expect("mkdir deep nested");
     fs::create_dir_all(&outside_deep_repo).expect("mkdir deep repo");
-    fs::create_dir_all(real_src.join("repo")).expect("mkdir real_src/repo");
+
     let link_deep_out = real_src.join("link_deep_out");
     symlink(&outside_deep_nested, &link_deep_out).expect("symlink deep out");
     let link_into_src = outside.join("link_into_src");
@@ -379,15 +402,15 @@ fn ac_m6_46_4_symlinks_dotdot_boundaries_and_network_destinations() {
         "(a) missing/../link_deep_out/../repo must resolve link_deep_out outside real_src"
     );
 
-    // (b) Network destinations are not checked.
+    let dest_outside =
+        Destination::new("Outside", DestinationKind::Local { path: outside }).unwrap();
     assert!(
-        own_repository_exclude_rule(&real_src, &dest_net, None).is_none(),
-        "(b) network destination must not match own_repository_exclude_rule"
+        own_repository_exclude_rule(std::path::Path::new("."), &dest_outside, None).is_none(),
+        "(a) relative `.` must not match an unrelated outside repository"
     );
-    let others =
-        find_other_repositories_in_source(&real_src, None, &[dest_net, dest_out_link], None, None);
     assert!(
-        others.is_empty(),
-        "(b) network and outside-symlink destinations must not appear in other-repo matches: {others:?}"
+        own_repository_exclude_rule(std::path::Path::new("missing/.."), &dest_outside, None)
+            .is_none(),
+        "(a) relative `missing/..` must not match an unrelated outside repository"
     );
 }

@@ -252,12 +252,23 @@ pub fn code_usable(code: RestoreTargetCode) -> bool {
 /// `path` with symbolic links resolved; for a path that does not exist yet, its deepest
 /// existing folder resolved and the rest appended.
 pub(crate) fn resolve_path(path: &Path) -> PathBuf {
-    let mut cur = PathBuf::new();
+    if path.as_os_str().is_empty() {
+        return PathBuf::new();
+    }
+    let mut cur = if path.is_absolute() {
+        PathBuf::new()
+    } else {
+        std::env::current_dir().unwrap_or_default()
+    };
     for comp in path.components() {
         match comp {
             Component::Prefix(p) => cur.push(p.as_os_str()),
             Component::RootDir => cur.push(comp.as_os_str()),
-            Component::CurDir => {}
+            Component::CurDir => {
+                if let Ok(canon) = std::fs::canonicalize(&cur) {
+                    cur = canon;
+                }
+            }
             Component::ParentDir => {
                 if let Ok(canon) = std::fs::canonicalize(&cur) {
                     cur = canon;
@@ -494,5 +505,18 @@ mod tests {
         assert!(!is_clean_absolute("/a/../b"));
         assert!(!is_clean_absolute(""));
         assert!(!is_clean_absolute("/a\0"));
+    }
+
+    #[test]
+    fn resolve_path_anchors_relative_paths() {
+        let cwd = std::env::current_dir()
+            .expect("cwd")
+            .canonicalize()
+            .expect("canon cwd");
+        assert_eq!(resolve_path(Path::new(".")), cwd);
+        assert_eq!(
+            resolve_path(Path::new("../repo")),
+            cwd.parent().expect("cwd parent").join("repo")
+        );
     }
 }
