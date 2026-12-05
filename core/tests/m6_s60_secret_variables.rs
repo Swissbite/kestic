@@ -122,7 +122,7 @@ fn ac_m6_60_3_shell_environment_per_kind() {
     assert_eq!(
         shell_environment(&dest),
         format!(
-            "unset $(env | grep -oE '^(RESTIC_REST_)[A-Za-z0-9_]*=' | tr -d =)\n\
+            "unset $(command env | command grep -oE '^(RESTIC_REST_)[A-Za-z0-9_]*=' | command tr -d =)\n\
              export RESTIC_REPOSITORY=rest:https://rest.example.org:8000/repo\n\
              export RESTIC_PASSWORD_COMMAND='kestic secret get {id}'\n\
              export RESTIC_REST_USERNAME=alice\n\
@@ -136,7 +136,7 @@ fn ac_m6_60_3_shell_environment_per_kind() {
     assert_eq!(
         shell_environment(&dest),
         format!(
-            "unset $(env | grep -oE '^(AWS_|RESTIC_AWS_|MINIO_)[A-Za-z0-9_]*=' | tr -d =)\n\
+            "unset $(command env | command grep -oE '^(AWS_|RESTIC_AWS_|MINIO_)[A-Za-z0-9_]*=' | command tr -d =)\n\
              export RESTIC_REPOSITORY=s3:https://s3.example.org/bucket\n\
              export RESTIC_PASSWORD_COMMAND='kestic secret get {id}'\n\
              export AWS_DEFAULT_REGION=eu-central-1\n\
@@ -260,8 +260,13 @@ fn ac_m6_60_3_b_password_in_a_plain_address_is_replaced() {
 /// Runs the shell environment of `first`, then of `second`, in one `bash` with a stub for
 /// `kestic`, and returns the exported variables afterwards.
 fn exported_after(first: &Destination, second: &Destination) -> String {
+    exported_after_in(first, second, "")
+}
+
+/// [`exported_after`] with `preamble` (aliases, functions of the user's shell) run first.
+fn exported_after_in(first: &Destination, second: &Destination, preamble: &str) -> String {
     let script = format!(
-        "kestic() {{ echo stub; }}\n{}{}env\n",
+        "{preamble}kestic() {{ echo stub; }}\n{}{}/usr/bin/env\n",
         shell_environment(first),
         shell_environment(second)
     );
@@ -340,5 +345,16 @@ fn ac_m6_60_2_a_a_then_b_leaves_none_of_a() {
     assert!(
         env.contains("AZURE_ACCOUNT_KEY=stub"),
         "(a) generic: B's own variable is set: {env}"
+    );
+
+    let env = exported_after_in(
+        &rest(),
+        &rest_b,
+        "shopt -s expand_aliases\nalias grep='grep --color=always'\nalias tr=false\n\
+         env() { echo RESTIC_REST_X=1; }\n",
+    );
+    assert!(
+        !env.contains("RESTIC_REST_PASSWORD="),
+        "(a) aliases and functions of the user's shell do not stop the unset line: {env}"
     );
 }

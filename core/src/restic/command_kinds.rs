@@ -355,11 +355,12 @@ pub fn shell_environment(destination: &Destination) -> String {
 }
 
 /// A line for `sh`, `bash` and `zsh` that unsets every exported variable whose name starts with
-/// one of `prefixes`; `None` without prefixes. The prefixes hold only `A-Z` and `_`.
+/// one of `prefixes`; `None` without prefixes. The prefixes hold only `A-Z` and `_`. `command`
+/// skips aliases and functions of the user's shell, such as a `grep` that adds colours.
 fn unset_line(prefixes: &[&str]) -> Option<String> {
     (!prefixes.is_empty()).then(|| {
         format!(
-            "unset $(env | grep -oE '^({})[A-Za-z0-9_]*=' | tr -d =)\n",
+            "unset $(command env | command grep -oE '^({})[A-Za-z0-9_]*=' | command tr -d =)\n",
             prefixes.join("|")
         )
     })
