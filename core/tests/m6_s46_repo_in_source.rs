@@ -345,6 +345,40 @@ fn ac_m6_46_4_symlinks_dotdot_boundaries_and_network_destinations() {
         "(a) missing/../link_out/repo resolving through outside symlink must NOT match"
     );
 
+    // (a) Symlink followed by `..` after a collapsed `missing/..` must resolve the symlink first.
+    let outside_deep_nested = outside.join("deep/nested");
+    let outside_deep_repo = outside.join("deep/repo");
+    fs::create_dir_all(&outside_deep_nested).expect("mkdir deep nested");
+    fs::create_dir_all(&outside_deep_repo).expect("mkdir deep repo");
+    fs::create_dir_all(real_src.join("repo")).expect("mkdir real_src/repo");
+    let link_deep_out = real_src.join("link_deep_out");
+    symlink(&outside_deep_nested, &link_deep_out).expect("symlink deep out");
+    let link_into_src = outside.join("link_into_src");
+    symlink(&real_sub, &link_into_src).expect("symlink into src");
+
+    let dest_into_src = Destination::new(
+        "IntoSrc",
+        DestinationKind::Local {
+            path: outside.join("missing/../link_into_src/../repo"),
+        },
+    )
+    .unwrap();
+    let dest_deep_out = Destination::new(
+        "DeepOut",
+        DestinationKind::Local {
+            path: real_src.join("missing/../link_deep_out/../repo"),
+        },
+    )
+    .unwrap();
+    assert!(
+        own_repository_exclude_rule(&real_src, &dest_into_src, None).is_some(),
+        "(a) missing/../link_into_src/../repo must resolve link_into_src and match inside real_src"
+    );
+    assert!(
+        own_repository_exclude_rule(&real_src, &dest_deep_out, None).is_none(),
+        "(a) missing/../link_deep_out/../repo must resolve link_deep_out outside real_src"
+    );
+
     // (b) Network destinations are not checked.
     assert!(
         own_repository_exclude_rule(&real_src, &dest_net, None).is_none(),

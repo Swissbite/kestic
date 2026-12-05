@@ -252,44 +252,27 @@ pub fn code_usable(code: RestoreTargetCode) -> bool {
 /// `path` with symbolic links resolved; for a path that does not exist yet, its deepest
 /// existing folder resolved and the rest appended.
 pub(crate) fn resolve_path(path: &Path) -> PathBuf {
-    let mut current = path.to_path_buf();
-    for _ in 0..16 {
-        let resolved = resolve_deepest_existing(&current);
-        let normalized = crate::mount::normalize_lexical_path(&resolved);
-        if normalized == resolved {
-            return normalized;
-        }
-        current = normalized;
-    }
-    crate::mount::normalize_lexical_path(&current)
-}
-
-fn resolve_deepest_existing(path: &Path) -> PathBuf {
-    let mut existing = path.to_path_buf();
-    let mut rest: Vec<std::ffi::OsString> = Vec::new();
-    loop {
-        if let Ok(resolved) = std::fs::canonicalize(&existing) {
-            let mut out = resolved;
-            for part in rest.iter().rev() {
-                out.push(part);
+    let mut cur = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::Prefix(p) => cur.push(p.as_os_str()),
+            Component::RootDir => cur.push(comp.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if let Ok(canon) = std::fs::canonicalize(&cur) {
+                    cur = canon;
+                }
+                cur.pop();
             }
-            return out;
-        }
-        match existing.components().next_back() {
-            Some(Component::Normal(name)) => {
-                rest.push(name.to_os_string());
-                existing.pop();
+            Component::Normal(name) => {
+                cur.push(name);
+                if let Ok(canon) = std::fs::canonicalize(&cur) {
+                    cur = canon;
+                }
             }
-            Some(Component::ParentDir) => {
-                rest.push(std::ffi::OsString::from(".."));
-                existing.pop();
-            }
-            Some(Component::CurDir) => {
-                existing.pop();
-            }
-            _ => return path.to_path_buf(),
         }
     }
+    cur
 }
 
 /// Checks the target folder of `target`: a missing original location is never created, a file
