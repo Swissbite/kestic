@@ -4,15 +4,18 @@
 //! M6-S04 metadata snapshots written by the daemon's scheduler: the document, no secrets, the
 //! flag «Metadaten ausstehend» with an unreachable destination, one series per backup, hidden from
 //! the snapshot lists, backups from before the update, the run in the history and the queue,
-//! pause, an external `forget` and a changed SFTP host key (`AC-M6-04-1`, `-2`, `-5` to `-8`,
-//! `-10` to `-12`).
+//! pause, an external `forget`, a changed SFTP host key, a changed destination password, the
+//! check after a backup run and a skipped `forget` (`AC-M6-04-1`, `-2`, `-5` to `-8`, `-10` to
+//! `-12`).
 
 mod common;
 
 use common::m3::{
-    LocalBackupFixture, M3Rig, ResticVariant, ResticWrapper, StdFakes, backup_summary,
-    connect_rest_repo, restic_repo_cmd, restic_variants, wait_for_state,
+    LocalBackupFixture, M3Rig, ResticVariant, ResticWrapper, StdFakes, assert_dbus_error_name,
+    backup_summary, connect_rest_repo, restic_repo_cmd, restic_variants, settle, wait_for_state,
 };
+use common::m4::small_tree;
+use common::m4_restore::RestoreFixture;
 use common::run_isolated_test;
 use kestic_core::destination::sftp::KnownHostsPaths;
 use kestic_core::keys::list::KeyList;
@@ -22,7 +25,9 @@ use kestic_core::model::{
     Schedule,
 };
 use kestic_core::schedule::scheduler::PauseDuration;
-use kestic_daemon::dbus_api::{BackendSecrets, DaemonStateDto, KesticClient, KitActivation};
+use kestic_daemon::dbus_api::{
+    BackendSecrets, DaemonStateDto, KesticClient, KitActivation, RestoreOverwrite, RestoreTarget,
+};
 use kestic_i18n::codes::ErrorKind;
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::sftp_server::SftpServerGuard;
@@ -613,9 +618,13 @@ fn ac_m6_04_10_metadata_run_in_history_and_queue() {
                 rig.wrapper.clear_fail("forget");
                 rig.wrapper.hold("forget");
                 let forgets = rig.wrapper.of('S', "forget").len();
-                client
-                    .run_destination_maintenance(fx.dest.id.as_str())
-                    .expect("RunDestinationMaintenance");
+                // The check of the metadata snapshots after the backup run holds the destination
+                // for a moment; maintenance starts once it is free.
+                wait_until_within(WRITE_TIMEOUT, "maintenance accepted", || {
+                    client
+                        .run_destination_maintenance(fx.dest.id.as_str())
+                        .is_ok()
+                });
                 rig.wrapper
                     .wait_for('S', "forget", forgets + 1, WRITE_TIMEOUT);
                 let writes_before = meta_backup_starts(&rig.wrapper).len();
@@ -910,6 +919,136 @@ fn m6_04_password_change_rewrites_the_document_with_the_new_daily_key() {
                     "(a) the document names the new daily key"
                 );
                 rig.daemon.stop();
+            }
+        },
+    );
+}
+
+/// The check after a backup run that the metadata snapshots of the backup are still there
+/// (a) holds the destination, so maintenance is refused while it lists, and (b) waits while the
+/// destination is held: for a backup whose run ended meanwhile it runs later and writes the
+/// metadata snapshot removed outside Kestic again.
+#[test]
+fn m6_04_check_after_a_backup_holds_the_destination() {
+    run_isolated_test(
+        "m6_04_check_after_a_backup_holds_the_destination",
+        "KESTIC_M6_04_CHECK_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            for variant in restic_variants() {
+                let rig = meta_rig(root, &variant, "M604C");
+                let client = &rig.daemon.client;
+                let fx = rig.add_backup("b1", |_| {});
+                let b2 = rig.add_backup_to(&fx.dest, "b2", |_| {});
+                wait_meta_written(client, &fx.backup.id);
+                wait_meta_written(client, &b2.id);
+                let repo = Repo::of(&rig, &fx);
+                let b1_tag = fx.backup.meta_tag();
+                let ids: Vec<String> = repo
+                    .snapshots(&b1_tag)
+                    .iter()
+                    .filter_map(|s| s["id"].as_str().map(str::to_string))
+                    .collect();
+                let mut forget = vec!["forget"];
+                forget.extend(ids.iter().map(String::as_str));
+                repo.output(&forget);
+
+                let listings_of = |tag: &str| {
+                    rig.wrapper
+                        .of('S', "snapshots")
+                        .into_iter()
+                        .filter(|e| e.detail.split_whitespace().any(|a| a == tag))
+                        .count()
+                };
+                rig.wrapper.hold("snapshots");
+                run_backup(client, &b2.id);
+                let b2_tag = b2.meta_tag();
+                wait_until_within(WRITE_TIMEOUT, "the check of b2 lists", || {
+                    listings_of(&b2_tag) == 1
+                });
+                let refused = client
+                    .run_destination_maintenance(fx.dest.id.as_str())
+                    .expect_err("(a) maintenance refused while the check lists");
+                assert_dbus_error_name(&refused, "net.daester.Kestic.Error.AlreadyRunning");
+
+                run_backup(client, &fx.backup.id);
+                settle();
+                assert_eq!(
+                    listings_of(&b1_tag),
+                    0,
+                    "(b) the check of b1 waits while the destination is held"
+                );
+                rig.wrapper.release("snapshots");
+                wait_until_within(WRITE_TIMEOUT, "the metadata snapshot of b1 is back", || {
+                    !repo.snapshots(&b1_tag).is_empty()
+                });
+                assert_eq!(
+                    repo.snapshots(&b1_tag).len(),
+                    1,
+                    "(b) the later check wrote the metadata snapshot of b1 again"
+                );
+                rig.daemon.stop();
+            }
+        },
+    );
+}
+
+/// A metadata write whose `forget` is skipped because a restore uses the destination (a) leaves
+/// the older metadata snapshots alone while the restore runs, and (b) runs that `forget` once,
+/// after the restore has ended.
+#[test]
+fn m6_04_skipped_forget_runs_once_the_destination_is_free() {
+    run_isolated_test(
+        "m6_04_skipped_forget_runs_once_the_destination_is_free",
+        "KESTIC_M6_04_FORGET_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            for variant in restic_variants() {
+                let fx = RestoreFixture::start(root, &variant, "M604R", small_tree, |o| {
+                    o.enable_scheduler = true;
+                    o.enable_meta_snapshots = true;
+                });
+                let client = &fx.rig.daemon.client;
+                wait_meta_written(client, &fx.backup.id);
+                let meta_tag = fx.backup.meta_tag();
+                let meta_forgets = || {
+                    fx.rig
+                        .wrapper
+                        .of('S', "forget")
+                        .into_iter()
+                        .filter(|e| e.detail.split_whitespace().any(|a| a == meta_tag))
+                        .count()
+                };
+                let before = meta_forgets();
+
+                fx.rig.wrapper.hold("restore");
+                let target = RestoreTarget::NewFolder {
+                    dir: fx.new_dir("out").to_string_lossy().into_owned(),
+                };
+                let run_id = fx
+                    .start_restore(&[], target, RestoreOverwrite::Never, None)
+                    .expect("StartRestore");
+                fx.rig.wrapper.wait_for('S', "restore", 1, WRITE_TIMEOUT);
+                change_backup(client, &fx.backup, |b| b.name = "Home changed".to_string());
+                wait_meta_written(client, &fx.backup.id);
+                assert_eq!(
+                    meta_forgets(),
+                    before,
+                    "(a) no forget of the metadata snapshots while the restore runs"
+                );
+
+                fx.rig.wrapper.release("restore");
+                fx.wait_run(&run_id);
+                wait_until_within(WRITE_TIMEOUT, "the skipped forget", || {
+                    meta_forgets() > before
+                });
+                settle();
+                assert_eq!(
+                    meta_forgets(),
+                    before + 1,
+                    "(b) the skipped forget ran once"
+                );
+                fx.rig.daemon.stop();
             }
         },
     );

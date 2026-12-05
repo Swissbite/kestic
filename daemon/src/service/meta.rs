@@ -6,8 +6,14 @@
 //!
 //! A metadata run waits for every other run on its destination to end, but a backup may start
 //! beside it: both only take restic's shared lock. Its own `forget` needs the exclusive lock, so
-//! it runs only while nothing else uses the destination and is skipped otherwise; the next
-//! metadata run catches up.
+//! it runs only while nothing else uses the destination and is skipped otherwise; a metadata run
+//! with only that `forget` catches up once the destination is free (after a restart of the
+//! daemon, the next write's `forget` does).
+//!
+//! After a backup run ended well, the daemon checks that the destination still holds the
+//! metadata snapshots of that backup. The check holds the destination like a metadata run, so
+//! maintenance and key flows wait for it; while something else uses the destination, the
+//! scheduler runs it later.
 
 use super::backup::runner::{failed_run_exit_code, load_dest_secrets, secret_strs};
 use super::destination::availability::drain_queued_backups_async;
@@ -20,7 +26,7 @@ use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use kestic_core::backup::{BackupRunError, SnapshotListAccess, list_meta_snapshots_for_backup};
 use kestic_core::destination::DestinationError;
 use kestic_core::meta_snapshot::{
-    MetaWriteAccess, MetaWriteRun, execute_meta_write, meta_fingerprint,
+    MetaWriteAccess, MetaWriteRun, execute_meta_forget, execute_meta_write, meta_fingerprint,
 };
 use kestic_core::model::{Backup, BackupId, Destination, DestinationId, Run, RunKind, RunStatus};
 use kestic_core::provider::ResolvedRestic;
@@ -42,8 +48,12 @@ pub(super) struct MetaTracker {
     /// Backups whose last metadata run failed; they wait for the next contact with the
     /// destination.
     retry_gates: HashMap<BackupId, RetryGate>,
-    /// Destinations whose metadata run is being started on a worker thread.
+    /// Destinations a metadata worker holds: a run being started, or a check of the listing.
     dispatching: HashSet<DestinationId>,
+    /// Written documents whose `forget` was skipped.
+    forget_due: HashSet<(BackupId, DestinationId)>,
+    /// Backups whose check of the listing after a backup run waits for the destination.
+    recheck_due: HashSet<(BackupId, DestinationId)>,
 }
 
 /// A failed metadata run of one document.
@@ -73,6 +83,8 @@ impl MetaTracker {
             written,
             retry_gates: HashMap::new(),
             dispatching: HashSet::new(),
+            forget_due: HashSet::new(),
+            recheck_due: HashSet::new(),
         }
     }
 
@@ -85,13 +97,27 @@ impl MetaTracker {
     pub(super) fn remove_backup(&mut self, id: &BackupId) {
         self.written.retain(|(backup, _), _| backup != id);
         self.retry_gates.remove(id);
+        self.forget_due.retain(|(backup, _)| backup != id);
+        self.recheck_due.retain(|(backup, _)| backup != id);
     }
 }
 
-/// A metadata run the scheduler chose; it starts on a worker thread.
+/// What a metadata worker does for one backup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MetaWork {
+    /// Writes the current document (and runs its `forget` when it may).
+    Write,
+    /// Checks that the destination still holds a metadata snapshot of the backup.
+    Recheck,
+    /// Runs the `forget` a write skipped.
+    Forget,
+}
+
+/// Metadata work the scheduler chose; it runs on a worker thread.
 pub(super) struct MetaDispatch {
     backup_id: BackupId,
     destination_id: DestinationId,
+    work: MetaWork,
 }
 
 impl DaemonCore {
@@ -184,18 +210,18 @@ impl DaemonCore {
                 .is_some_and(|a| a.reachable))
     }
 
-    /// Whether a metadata run of `backup` may start now (pause, other runs, a failed earlier
-    /// attempt). A destination last seen unreachable waits for the next successful contact; one
-    /// not checked yet is tried, and the run itself finds out whether it answers.
-    fn meta_may_start(
+    /// The metadata work for `backup` that may start now, if any. Pause, other runs on the
+    /// destination and a destination last seen unreachable hold every kind back; one not checked
+    /// yet is tried, and the work itself finds out whether it answers. A pending document comes
+    /// first, unless a failed earlier attempt waits for contact; a skipped `forget` also waits
+    /// for restores to end, since it takes the exclusive lock.
+    fn meta_work(
         &self,
         backup: &Backup,
         global_pause: Option<&PauseState>,
         now: OffsetDateTime,
-    ) -> bool {
-        let Some(dest) = self.config.destination(&backup.destination_id) else {
-            return false;
-        };
+    ) -> Option<MetaWork> {
+        let dest = self.config.destination(&backup.destination_id)?;
         if is_pause_active(global_pause, now)
             || is_pause_active(self.backup_runtime_state(&backup.id).pause.as_ref(), now)
             || self.meta_destination_busy(&dest.id)
@@ -204,15 +230,26 @@ impl DaemonCore {
                 .get(&dest.id)
                 .is_some_and(|a| !a.reachable)
         {
-            return false;
+            return None;
         }
+        let key = (backup.id.clone(), dest.id.clone());
         let fingerprint = fingerprint_of(backup, dest);
         let pending = self
             .meta
             .written
-            .get(&(backup.id.clone(), dest.id.clone()))
+            .get(&key)
             .is_none_or(|written| *written != fingerprint);
-        pending && !self.meta_retry_blocked(backup, &fingerprint)
+        if pending {
+            return (!self.meta_retry_blocked(backup, &fingerprint)).then_some(MetaWork::Write);
+        }
+        if self.meta.recheck_due.contains(&key) {
+            return Some(MetaWork::Recheck);
+        }
+        let alone = !self
+            .active_runs
+            .values()
+            .any(|e| e.run.destination_id == dest.id);
+        (self.meta.forget_due.contains(&key) && alone).then_some(MetaWork::Forget)
     }
 }
 
@@ -234,7 +271,7 @@ fn fingerprint_of(backup: &Backup, dest: &Destination) -> String {
     meta_fingerprint(backup, dest.recovery_kit_key_id.as_deref())
 }
 
-/// Chooses the metadata runs to start in this scheduler tick: at most one per destination.
+/// Chooses the metadata work to start in this scheduler tick: at most one per destination.
 /// Run conditions and «manual only» do not hold them back; pause, a locked password store, an
 /// unreachable destination and every other run on it do.
 pub(super) fn plan_meta_writes(
@@ -251,15 +288,17 @@ pub(super) fn plan_meta_writes(
     }
     let mut chosen = Vec::new();
     for backup in &guard.config.backups {
-        if guard.meta.dispatching.contains(&backup.destination_id)
-            || !guard.meta_may_start(backup, global_pause, now)
-        {
+        if guard.meta.dispatching.contains(&backup.destination_id) {
             continue;
         }
+        let Some(work) = guard.meta_work(backup, global_pause, now) else {
+            continue;
+        };
         guard.meta.dispatching.insert(backup.destination_id.clone());
         chosen.push(MetaDispatch {
             backup_id: backup.id.clone(),
             destination_id: backup.destination_id.clone(),
+            work,
         });
     }
     chosen
@@ -275,6 +314,7 @@ pub(super) fn dispatch_meta_writes(shared: &Arc<Mutex<DaemonCore>>, writes: Vec<
 
 /// A registered metadata run and what its worker needs.
 struct MetaStart {
+    work: MetaWork,
     run: Run,
     backup: Backup,
     dest: Destination,
@@ -301,10 +341,46 @@ fn run_meta_write(shared: &Arc<Mutex<DaemonCore>>, dispatch: &MetaDispatch) {
             return;
         }
     };
+    if dispatch.work == MetaWork::Recheck {
+        run_deferred_recheck(shared, dispatch, &resolved);
+        return;
+    }
     let Some(start) = register_meta_run(shared, dispatch) else {
         return;
     };
     execute_meta_run(shared, start, &resolved);
+}
+
+/// Runs a check of the listing that waited for the destination, unless the situation changed.
+fn run_deferred_recheck(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dispatch: &MetaDispatch,
+    resolved: &ResolvedRestic,
+) {
+    let (dest, deps) = {
+        let mut guard = shared.lock_unpoisoned();
+        guard.meta.dispatching.remove(&dispatch.destination_id);
+        let now = guard.clock.now_utc();
+        let global_pause = guard.global_pause_cached();
+        let Some(backup) = guard.config.backup(&dispatch.backup_id).cloned() else {
+            return;
+        };
+        if backup.destination_id != dispatch.destination_id
+            || guard.stopping()
+            || guard.sleep_in_progress
+            || guard.meta_work(&backup, global_pause.as_ref(), now) != Some(MetaWork::Recheck)
+        {
+            return;
+        }
+        let Some(dest) = guard.config.destination(&backup.destination_id).cloned() else {
+            return;
+        };
+        guard.meta.recheck_due.remove(&(backup.id, dest.id.clone()));
+        guard.meta.dispatching.insert(dest.id.clone());
+        (dest, guard.restic_deps())
+    };
+    let runtime = deps.runtime(resolved);
+    recheck_listing(shared, &dispatch.backup_id, &dest, &runtime);
 }
 
 /// Records the run and makes it active, unless the situation changed since the tick chose it.
@@ -320,7 +396,7 @@ fn register_meta_run(
     if backup.destination_id != dispatch.destination_id
         || guard.stopping()
         || guard.sleep_in_progress
-        || !guard.meta_may_start(&backup, global_pause.as_ref(), now)
+        || guard.meta_work(&backup, global_pause.as_ref(), now) != Some(dispatch.work)
     {
         return None;
     }
@@ -347,7 +423,15 @@ fn register_meta_run(
         },
         None,
     );
+    // A `forget` alone takes the exclusive lock from the start; `meta_work` chose it only while
+    // no other run uses the destination.
+    if dispatch.work == MetaWork::Forget
+        && let Some(entry) = guard.active_runs.get_mut(&run.id)
+    {
+        entry.exclusive = true;
+    }
     Some(MetaStart {
+        work: dispatch.work,
         run,
         backup,
         dest,
@@ -359,6 +443,7 @@ fn register_meta_run(
 
 fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved: &ResolvedRestic) {
     let MetaStart {
+        work,
         mut run,
         backup,
         dest,
@@ -375,19 +460,19 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
             .lock_unpoisoned()
             .claim_meta_forget(&run_id, &dest.id)
     };
-    let outcome = execute_meta_write(
-        &backup,
-        &dest,
-        &MetaWriteAccess {
-            runtime: &runtime,
-            cancel: Some(&cancel),
-            extra_env: &[],
-            recovery_kit_key_id: dest.recovery_kit_key_id.as_deref(),
-            may_forget: &may_forget,
-        },
-    );
+    let access = MetaWriteAccess {
+        runtime: &runtime,
+        cancel: Some(&cancel),
+        extra_env: &[],
+        recovery_kit_key_id: dest.recovery_kit_key_id.as_deref(),
+        may_forget: &may_forget,
+    };
+    let outcome = match work {
+        MetaWork::Forget => execute_meta_forget(&backup.id, &dest, &access),
+        MetaWork::Write | MetaWork::Recheck => execute_meta_write(&backup, &dest, &access),
+    };
     let interruption = shared.lock_unpoisoned().run_interruption(&run_id);
-    let status = meta_run_status(&outcome, interruption, cancel.is_cancelled());
+    let status = meta_run_status(work, &outcome, interruption, cancel.is_cancelled());
     let mut logs = Vec::new();
     for res in &outcome.results {
         run.commands.push(res.command_record.clone());
@@ -423,7 +508,11 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
         _ => exit_code,
     };
     run.finish(deps.clock.as_ref(), status, exit_code);
-    finalize_meta_run(shared, &run, &backup, &dest, &outcome, &secrets);
+    if work == MetaWork::Forget {
+        finalize_meta_forget(shared, &run, &backup, &dest, &secrets);
+    } else {
+        finalize_meta_run(shared, &run, &backup, &dest, &outcome, &secrets);
+    }
     if let Some(conn) = &conn_opt {
         let state = shared.lock_unpoisoned().push_tray_state();
         emit_run_updated(conn, &run);
@@ -433,13 +522,19 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
     drain_queued_backups_async(shared);
 }
 
-/// A written document counts even when the run was stopped during its `forget`.
+/// A written document counts even when the run was stopped during its `forget`; a `forget` alone
+/// succeeds without writing one.
 fn meta_run_status(
+    work: MetaWork,
     outcome: &MetaWriteRun,
     interruption: Option<Interruption>,
     cancelled: bool,
 ) -> RunStatus {
-    if outcome.written.is_some() {
+    let done = match work {
+        MetaWork::Forget => outcome.error.is_none() && !outcome.cancelled && !cancelled,
+        MetaWork::Write | MetaWork::Recheck => outcome.written.is_some(),
+    };
+    if done {
         if outcome.forget_failed {
             RunStatus::Warning
         } else {
@@ -487,10 +582,14 @@ fn finalize_meta_run(
             );
         }
         guard.meta.retry_gates.remove(&backup.id);
-        guard
-            .meta
-            .written
-            .insert((row.backup_id, row.destination_id), row.written_sha256);
+        let key = (row.backup_id, row.destination_id);
+        guard.meta.recheck_due.remove(&key);
+        if outcome.forget_skipped {
+            guard.meta.forget_due.insert(key.clone());
+        } else {
+            guard.meta.forget_due.remove(&key);
+        }
+        guard.meta.written.insert(key, row.written_sha256);
     } else if outcome.written.is_none()
         && still_configured
         && matches!(run.status, RunStatus::Error | RunStatus::Cancelled)
@@ -525,6 +624,29 @@ fn finalize_meta_run(
     }
 }
 
+/// Records a run of a skipped `forget`. Whatever its result, the next write's own `forget`
+/// takes over, so a failing one is not repeated on every tick.
+fn finalize_meta_forget(
+    shared: &Arc<Mutex<DaemonCore>>,
+    run: &Run,
+    backup: &Backup,
+    dest: &Destination,
+    secrets: &[&str],
+) {
+    let mut guard = shared.lock_unpoisoned();
+    guard.active_runs.remove(&run.id);
+    guard
+        .meta
+        .forget_due
+        .remove(&(backup.id.clone(), dest.id.clone()));
+    if let Err(err) = guard.upsert_run_cached(run, secrets) {
+        eprintln!(
+            "kestic-daemon: failed to record metadata run {} in history: {err}",
+            run.id
+        );
+    }
+}
+
 /// After a backup run on `dest` that ended well: failed metadata runs there may retry, and a
 /// recorded document that is no longer on the destination (removed outside Kestic) is written
 /// again.
@@ -534,18 +656,32 @@ pub(super) fn recheck_after_backup(
     dest: &Destination,
     runtime: &ResticRuntime<'_>,
 ) {
-    let recorded = {
+    {
         let mut guard = shared.lock_unpoisoned();
         guard.meta.contact(&dest.id);
-        guard.meta.enabled
-            && guard
-                .meta
-                .written
-                .contains_key(&(backup_id.clone(), dest.id.clone()))
-    };
-    if !recorded {
-        return;
+        let key = (backup_id.clone(), dest.id.clone());
+        if !guard.meta.enabled || guard.stopping() || !guard.meta.written.contains_key(&key) {
+            return;
+        }
+        if guard.meta_destination_busy(&dest.id) {
+            guard.meta.recheck_due.insert(key);
+            return;
+        }
+        guard.meta.recheck_due.remove(&key);
+        guard.meta.dispatching.insert(dest.id.clone());
     }
+    recheck_listing(shared, backup_id, dest, runtime);
+}
+
+/// Lists the metadata snapshots of `backup_id` on `dest` while holding the destination in
+/// `dispatching`, then releases it. When none is left, the recorded document is forgotten, so
+/// it is written again.
+fn recheck_listing(
+    shared: &Arc<Mutex<DaemonCore>>,
+    backup_id: &BackupId,
+    dest: &Destination,
+    runtime: &ResticRuntime<'_>,
+) {
     let listing = list_meta_snapshots_for_backup(
         backup_id,
         &SnapshotListAccess {
@@ -559,10 +695,11 @@ pub(super) fn recheck_after_backup(
             ssh_config: runtime.ssh_config,
         },
     );
+    let mut guard = shared.lock_unpoisoned();
+    guard.meta.dispatching.remove(&dest.id);
     if !listing.is_ok_and(|snapshots| snapshots.is_empty()) {
         return;
     }
-    let mut guard = shared.lock_unpoisoned();
     match guard.history.delete_meta_state(backup_id, &dest.id) {
         Ok(()) => {
             guard
@@ -584,6 +721,7 @@ pub(super) fn reset_destination(shared: &Arc<Mutex<DaemonCore>>, dest_id: &Desti
         eprintln!("kestic-daemon: failed to reset the metadata snapshot state of {dest_id}: {err}");
     }
     guard.meta.written.retain(|(_, dest), _| dest != dest_id);
+    guard.meta.recheck_due.retain(|(_, dest)| dest != dest_id);
 }
 
 /// Whether `kind` is a metadata run.

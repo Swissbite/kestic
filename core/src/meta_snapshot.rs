@@ -294,6 +294,63 @@ pub fn execute_meta_write(
     run
 }
 
+/// Runs one restic call of a metadata run and keeps its result; a cancel before or during it, or
+/// a failing exit code, ends the run with that error.
+fn meta_call(
+    spec: ResticCommandSpec,
+    destination: &Destination,
+    access: &MetaWriteAccess<'_>,
+    run: &mut MetaWriteRun,
+) -> Result<(), BackupRunError> {
+    let runtime = access.runtime;
+    if access.cancel.is_some_and(CancelHandle::is_cancelled) {
+        return Err(BackupRunError::Cancelled);
+    }
+    let spec = spec
+        .with_ssh_config(runtime.ssh_config)
+        .with_cache_dir(runtime.cache_dir);
+    let res = runtime.run(&spec, destination, access.cancel, access.extra_env, |_| {})?;
+    let cancelled = res.cancelled;
+    run.results.push(res);
+    if cancelled {
+        return Err(BackupRunError::Cancelled);
+    }
+    check_command_succeeded(run.results.last().expect("pushed above"))
+}
+
+/// Removes the metadata snapshots of `backup_id` beyond the newest ten, for a write whose own
+/// `forget` was skipped. `may_forget` is not asked: the caller holds the destination alone.
+pub fn execute_meta_forget(
+    backup_id: &BackupId,
+    destination: &Destination,
+    access: &MetaWriteAccess<'_>,
+) -> MetaWriteRun {
+    let mut run = MetaWriteRun::default();
+    let runtime = access.runtime;
+    let result = preflight_check_destination(destination, DEFAULT_CONNECT_TIMEOUT)
+        .and_then(|()| verify_sftp_host_key(destination, runtime.ssh_config))
+        .map_err(BackupRunError::from)
+        .and_then(|()| {
+            meta_call(
+                meta_forget_spec(
+                    backup_id,
+                    destination,
+                    runtime.resolved,
+                    runtime.kestic_binary,
+                ),
+                destination,
+                access,
+                &mut run,
+            )
+        });
+    match result {
+        Ok(()) => {}
+        Err(BackupRunError::Cancelled) => run.cancelled = true,
+        Err(err) => run.error = Some(err),
+    }
+    run
+}
+
 fn write_document(
     backup: &Backup,
     destination: &Destination,
@@ -301,23 +358,8 @@ fn write_document(
     run: &mut MetaWriteRun,
 ) -> Result<(), BackupRunError> {
     let runtime = access.runtime;
-    let call = |spec: ResticCommandSpec, run: &mut MetaWriteRun| {
-        if access.cancel.is_some_and(CancelHandle::is_cancelled) {
-            return Err(BackupRunError::Cancelled);
-        }
-        let spec = spec
-            .with_ssh_config(runtime.ssh_config)
-            .with_cache_dir(runtime.cache_dir);
-        let res = runtime.run(&spec, destination, access.cancel, access.extra_env, |_| {})?;
-        let cancelled = res.cancelled;
-        run.results.push(res);
-        if cancelled {
-            return Err(BackupRunError::Cancelled);
-        }
-        let last = run.results.last().expect("pushed above");
-        check_command_succeeded(last)?;
-        Ok(())
-    };
+    let call =
+        |spec: ResticCommandSpec, run: &mut MetaWriteRun| meta_call(spec, destination, access, run);
 
     preflight_check_destination(destination, DEFAULT_CONNECT_TIMEOUT)?;
     verify_sftp_host_key(destination, runtime.ssh_config)?;
