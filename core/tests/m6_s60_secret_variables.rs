@@ -11,6 +11,7 @@ use kestic_core::restic::command_kinds::{
     CommandContext, CommandKind, counts_as_secret, shell_environment, show_command,
 };
 use std::path::Path;
+use std::process::Command;
 
 const LEGACY_VALUE: &str = "legacy-k3y-Pq72";
 const URL_PASSWORD: &str = "url-pw-Hs41";
@@ -121,7 +122,8 @@ fn ac_m6_60_3_shell_environment_per_kind() {
     assert_eq!(
         shell_environment(&dest),
         format!(
-            "export RESTIC_REPOSITORY=rest:https://rest.example.org:8000/repo\n\
+            "unset $(env | grep -oE '^(RESTIC_REST_)[A-Za-z0-9_]*=' | tr -d =)\n\
+             export RESTIC_REPOSITORY=rest:https://rest.example.org:8000/repo\n\
              export RESTIC_PASSWORD_COMMAND='kestic secret get {id}'\n\
              export RESTIC_REST_USERNAME=alice\n\
              export RESTIC_REST_PASSWORD=\"$(kestic secret get {id} rest)\"\n"
@@ -134,7 +136,8 @@ fn ac_m6_60_3_shell_environment_per_kind() {
     assert_eq!(
         shell_environment(&dest),
         format!(
-            "export RESTIC_REPOSITORY=s3:https://s3.example.org/bucket\n\
+            "unset $(env | grep -oE '^(AWS_|RESTIC_AWS_|MINIO_)[A-Za-z0-9_]*=' | tr -d =)\n\
+             export RESTIC_REPOSITORY=s3:https://s3.example.org/bucket\n\
              export RESTIC_PASSWORD_COMMAND='kestic secret get {id}'\n\
              export AWS_DEFAULT_REGION=eu-central-1\n\
              export AWS_ACCESS_KEY_ID=\"$(kestic secret get {id} s3_access_key)\"\n\
@@ -189,10 +192,13 @@ fn ac_m6_60_2_a_same_form_as_the_command() {
         };
         let command = show_command(CommandKind::Snapshots, &ctx).expect("command");
         let environment = shell_environment(&dest);
-        let lines: Vec<&str> = environment.lines().collect();
+        let lines: Vec<&str> = environment
+            .lines()
+            .skip_while(|line| line.starts_with("unset "))
+            .collect();
         assert!(
             lines.iter().all(|line| line.starts_with("export ")),
-            "(a) {}: only export lines: {environment}",
+            "(a) {}: after the unset line only export lines: {environment}",
             dest.name
         );
         for line in lines.iter().skip(1) {
@@ -249,4 +255,90 @@ fn ac_m6_60_3_b_password_in_a_plain_address_is_replaced() {
         "(b) the address stays readable without its password: {text}"
     );
     assert!(!text.contains(URL_PASSWORD), "no password: {text}");
+}
+
+/// Runs the shell environment of `first`, then of `second`, in one `bash` with a stub for
+/// `kestic`, and returns the exported variables afterwards.
+fn exported_after(first: &Destination, second: &Destination) -> String {
+    let script = format!(
+        "kestic() {{ echo stub; }}\n{}{}env\n",
+        shell_environment(first),
+        shell_environment(second)
+    );
+    let out = Command::new("bash")
+        .arg("--noprofile")
+        .arg("--norc")
+        .arg("-c")
+        .arg(&script)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .output()
+        .expect("bash");
+    assert!(out.status.success(), "bash: {out:?}");
+    String::from_utf8(out.stdout).expect("utf-8")
+}
+
+/// AC-M6-60-2 (a): the text starts with one `unset` line for the prefixes Kestic clears for the
+/// kind, so after the environment of destination A and then of destination B of the same kind
+/// none of A's variables that B does not set itself is left.
+#[test]
+fn ac_m6_60_2_a_a_then_b_leaves_none_of_a() {
+    let text = shell_environment(&rest());
+    let first = text.lines().next().expect("first line");
+    assert!(first.starts_with("unset "), "(a) unset first: {text}");
+    assert!(
+        text.lines().skip(1).all(|line| line.starts_with("export ")),
+        "(a) then only export lines: {text}"
+    );
+
+    let mut rest_b = rest();
+    rest_b.kind = DestinationKind::Rest {
+        url: "https://other.example.org:8000/repo".into(),
+        username: None,
+    };
+    let env = exported_after(&rest(), &rest_b);
+    assert!(
+        !env.contains("RESTIC_REST_USERNAME="),
+        "(a) REST: A's user name is gone: {env}"
+    );
+    assert!(
+        !env.contains("RESTIC_REST_PASSWORD="),
+        "(a) REST: A's password is gone: {env}"
+    );
+
+    let mut s3_b = s3();
+    s3_b.kind = DestinationKind::S3 {
+        endpoint: "https://other.example.org".into(),
+        bucket: "other".into(),
+        path: None,
+        region: None,
+    };
+    let env = exported_after(&s3(), &s3_b);
+    assert!(
+        !env.contains("AWS_DEFAULT_REGION="),
+        "(a) S3: A's region is gone: {env}"
+    );
+
+    let mut generic_b = generic();
+    generic_b.kind = DestinationKind::Generic {
+        url: "azure:other:/repo".into(),
+        env: vec![EnvVar {
+            name: "AZURE_ACCOUNT_KEY".into(),
+            secret: true,
+            value: None,
+        }],
+    };
+    let env = exported_after(&generic(), &generic_b);
+    assert!(
+        !env.contains("AZURE_ACCOUNT_NAME="),
+        "(a) generic: A's plain variable is gone: {env}"
+    );
+    assert!(
+        !env.contains("AZURE_ACCOUNT_SAS="),
+        "(a) generic: A's legacy variable is gone: {env}"
+    );
+    assert!(
+        env.contains("AZURE_ACCOUNT_KEY=stub"),
+        "(a) generic: B's own variable is set: {env}"
+    );
 }

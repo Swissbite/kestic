@@ -507,7 +507,8 @@ int copy_snapshot_id_checks(QQuickWindow* w, const QString& lang, const QString&
 }
 
 // AC-M6-60-2 (a): «Copy Shell Environment» in the menu of a destination puts one `export` line
-// per variable on the clipboard: the repository first, then the password command.
+// per variable on the clipboard: the repository first, then the password command. A local
+// destination has no backend variables, so its text has no `unset` line.
 int shell_environment_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000);
     const QString did = destination_id_at(w, 0);

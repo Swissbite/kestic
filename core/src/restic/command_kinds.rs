@@ -332,9 +332,11 @@ fn for_display(mut spec: ResticCommandSpec) -> ResticCommandSpec {
     spec
 }
 
-/// The text «Shell-Umgebung kopieren» puts on the clipboard for `destination`: one `export` line
-/// per variable restic needs to reach it (repository, password command, backend variables), in
-/// the same form as the shown command.
+/// The text «Shell-Umgebung kopieren» puts on the clipboard for `destination`: first one `unset`
+/// line that removes the exported variables with the prefixes Kestic clears before it starts
+/// restic for this kind, so the credentials of another destination pasted earlier do not reach
+/// this one; then one `export` line per variable restic needs to reach it (repository, password
+/// command, backend variables), in the same form as the shown command.
 pub fn shell_environment(destination: &Destination) -> String {
     let spec = for_display(ResticCommandSpec::for_destination(
         "restic",
@@ -343,10 +345,24 @@ pub fn shell_environment(destination: &Destination) -> String {
         Vec::new(),
     ));
     let repository = format!("RESTIC_REPOSITORY={}", quote_shell(&spec.repository_uri));
-    std::iter::once(repository)
+    let exports = std::iter::once(repository)
         .chain(spec.shell_assignments())
-        .map(|assignment| format!("export {assignment}\n"))
+        .map(|assignment| format!("export {assignment}\n"));
+    unset_line(&spec.backend_env_cleared_prefixes)
+        .into_iter()
+        .chain(exports)
         .collect()
+}
+
+/// A line for `sh`, `bash` and `zsh` that unsets every exported variable whose name starts with
+/// one of `prefixes`; `None` without prefixes. The prefixes hold only `A-Z` and `_`.
+fn unset_line(prefixes: &[&str]) -> Option<String> {
+    (!prefixes.is_empty()).then(|| {
+        format!(
+            "unset $(env | grep -oE '^({})[A-Za-z0-9_]*=' | tr -d =)\n",
+            prefixes.join("|")
+        )
+    })
 }
 
 /// The text «Befehl anzeigen» shows for `kind`: one line to paste into a shell.
