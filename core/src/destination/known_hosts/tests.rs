@@ -764,3 +764,52 @@ fn ac_m6_62_1_unprintable_old_key_stays_a_changed_key() {
         HostKeyCheck::Changed(ChangedHostKey::in_file(kestic))
     );
 }
+
+/// AC-M6-62-4 (a): a certificate authority line for the server in the user's or the system
+/// file counts as an entry there: no offer, and a replacement writes nothing.
+#[test]
+fn ac_m6_62_4_cert_authority_outside_kestics_file_stops_the_offer() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let paths = temp_paths(dir.path());
+    let kestic = paths.kestic.as_path();
+    let own = format!("h.example ssh-ed25519 {KEY_A}\n");
+    let old = KnownEntry {
+        revoked: false,
+        key_type: "ssh-ed25519".to_string(),
+        key: KEY_A.to_string(),
+    };
+    let shown = vec![("ssh-ed25519".to_string(), KEY_B.to_string())];
+    for other in [paths.user.clone(), paths.system.clone()] {
+        fs::write(kestic, &own).expect("write");
+        fs::write(
+            &other,
+            format!("@cert-authority h.example ssh-ed25519 {KEY_B}\n"),
+        )
+        .expect("write");
+        let offered = match changed(
+            kestic,
+            &[(kestic, old.clone())],
+            &shown,
+            &target("h.example"),
+            &paths,
+        )
+        .expect("changed")
+        {
+            HostKeyCheck::Changed(c) => c,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(offered.replacement, None, "no offer: {}", other.display());
+        assert_eq!(
+            replace(&paths, &replacement_of("h.example", KEY_A, KEY_B)).expect("replace"),
+            HostKeyCheck::Changed(ChangedHostKey::in_file(&other)),
+            "{}",
+            other.display()
+        );
+        assert_eq!(
+            fs::read_to_string(kestic).expect("read"),
+            own,
+            "nothing written"
+        );
+        fs::remove_file(&other).expect("remove");
+    }
+}

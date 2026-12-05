@@ -611,9 +611,11 @@ fn changed(
     let only_kestic = entries
         .iter()
         .all(|(f, e)| *f == paths.kestic.as_path() && !e.revoked);
+    let name = target.known_hosts_name();
     let replacement = if only_kestic
         && file == paths.kestic.as_path()
-        && only_own_lines(&target.known_hosts_name(), &paths.kestic)?
+        && foreign_file(&name, paths)?.is_none()
+        && only_own_lines(&name, &paths.kestic)?
     {
         replacement(entries, scanned, target)
     } else {
@@ -623,6 +625,21 @@ fn changed(
         file: file.to_path_buf(),
         replacement,
     })))
+}
+
+/// The user's or the system file when ssh-keygen finds any line for `name` there, including
+/// one Kestic does not read as a key of the server (a certificate authority): those files are
+/// the user's, so Kestic offers nothing that would override them.
+fn foreign_file<'a>(
+    name: &str,
+    paths: &'a KnownHostsPaths,
+) -> Result<Option<&'a Path>, HostKeyError> {
+    for file in [&paths.user, &paths.system] {
+        if find(name, file)?.is_some() {
+            return Ok(Some(file.as_path()));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether every line of `file` with a key for `name` names the server itself: a pattern line
@@ -706,10 +723,8 @@ pub fn replace(
         return Err(HostKeyError::UnusableName(new.name.clone()));
     }
     let _guard = WRITE_LOCK.lock_unpoisoned();
-    for file in [&paths.user, &paths.system] {
-        if !lookup(&new.name, file)?.is_empty() {
-            return Ok(HostKeyCheck::Changed(ChangedHostKey::in_file(file)));
-        }
+    if let Some(file) = foreign_file(&new.name, paths)? {
+        return Ok(HostKeyCheck::Changed(ChangedHostKey::in_file(file)));
     }
     let found = lookup_lines(&new.name, &paths.kestic)?;
     let content = read_existing(&paths.kestic)?;
