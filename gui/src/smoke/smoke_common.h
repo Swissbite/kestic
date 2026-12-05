@@ -164,11 +164,11 @@ inline QString locale_date_time(int year, int month, int day, const QString& hhm
 }
 
 // Finishes pending asynchronous QML creations (e.g. ListView cache delegates). Nothing drives
-// them between events in an offscreen run.
-void finish_incubation(QQmlEngine* engine);
+// them between events in an offscreen run. Returns whether none is left.
+bool finish_incubation(QQmlEngine* engine);
 
 // Same for the engine that created `window`.
-void finish_incubation(QQuickWindow* window);
+bool finish_incubation(QQuickWindow* window);
 
 // Finishes pending asynchronous QML creations once the event loop has quit, before the engine
 // is destroyed. Otherwise a smoke run that exits mid-incubation makes ~QQmlEngine warn on stderr.
