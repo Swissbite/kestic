@@ -279,13 +279,6 @@ impl ExcludeRules {
         auto_folder: Option<&str>,
     ) -> String {
         let mut out = String::new();
-        if let Some(auto_raw) = auto_folder {
-            let norm = normalize_folder_rule(auto_raw, home_dir);
-            if !norm.is_empty() {
-                out.push_str(&folder_rule_line(&norm));
-                out.push('\n');
-            }
-        }
         for folder in &self.folders {
             let norm = normalize_folder_rule(folder, home_dir);
             if !norm.is_empty() {
@@ -303,6 +296,15 @@ impl ExcludeRules {
             let trimmed = line.trim();
             if !trimmed.is_empty() {
                 out.push_str(trimmed);
+                out.push('\n');
+            }
+        }
+        // Emit the automatic own-repository rule last so user `!` negations (e.g. `!*`) cannot
+        // re-include the repository.
+        if let Some(auto_raw) = auto_folder {
+            let norm = normalize_folder_rule(auto_raw, home_dir);
+            if !norm.is_empty() {
+                out.push_str(&folder_rule_line(&norm));
                 out.push('\n');
             }
         }

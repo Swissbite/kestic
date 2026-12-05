@@ -262,12 +262,19 @@ pub(crate) fn resolve_path(path: &Path) -> PathBuf {
             }
             return crate::mount::normalize_lexical_path(&out);
         }
-        match (existing.file_name(), existing.parent()) {
-            (Some(name), Some(parent)) => {
+        match existing.components().next_back() {
+            Some(Component::Normal(name)) => {
                 rest.push(name.to_os_string());
-                existing = parent.to_path_buf();
+                existing.pop();
             }
-            _ => return path.to_path_buf(),
+            Some(Component::ParentDir) => {
+                rest.push(std::ffi::OsString::from(".."));
+                existing.pop();
+            }
+            Some(Component::CurDir) => {
+                existing.pop();
+            }
+            _ => return crate::mount::normalize_lexical_path(path),
         }
     }
 }

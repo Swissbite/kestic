@@ -117,6 +117,38 @@ fn ac_m6_46_1_own_repository_in_source_is_excluded_in_file_snapshot_and_command(
         shown.contains("--exclude-file") && shown.contains(excl_path.to_string_lossy().as_ref()),
         "(c) «Show Command» must reference the exclude file containing the rule: {shown}"
     );
+
+    // AC-M6-46-1: user `!` negation rules (e.g. `!*`) must NOT re-include the own repository.
+    let mut negated_backup =
+        Backup::new("HomeNegated", Source::folder(&home), dest.id.clone()).expect("backup");
+    negated_backup.excludes.lines = vec!["!*".to_string()];
+    let neg_res = execute_backup_with_inspector(
+        &negated_backup,
+        &dest,
+        &runtime,
+        &BackupExecutionContext {
+            state_dir: &state_dir,
+            home_dir: Some(&home),
+            inspector: &SystemMountInspector,
+            cancel: None,
+            extra_env: &[("HOME", &home_str)],
+        },
+        |_| {},
+    )
+    .expect("run negated backup");
+    let neg_snap = neg_res.stats.expect("stats").snapshot_id.expect("snap id");
+    let neg_ls = Command::new(&rig.resolved.binary)
+        .args(["-r", &repo_dir.to_string_lossy(), "ls", &neg_snap])
+        .env("RESTIC_PASSWORD", &pw)
+        .env("RESTIC_CACHE_DIR", &rig.cache_dir)
+        .output()
+        .expect("restic ls");
+    assert!(neg_ls.status.success(), "negated restic ls failed");
+    let neg_ls_text = String::from_utf8_lossy(&neg_ls.stdout);
+    assert!(
+        !neg_ls_text.contains("Backups/repo"),
+        "(b) snapshot with `!*` expert rule must still exclude own repository: {neg_ls_text}"
+    );
 }
 
 /// AC-M6-46-2 (c): the automatic exclude rule is never stored in the user's saved `ExcludeRules`
@@ -232,8 +264,13 @@ fn ac_m6_46_4_symlinks_dotdot_boundaries_and_network_destinations() {
         },
     )
     .unwrap();
-    let dest_out_link =
-        Destination::new("OutLink", DestinationKind::Local { path: link_outside }).unwrap();
+    let dest_out_link = Destination::new(
+        "OutLink",
+        DestinationKind::Local {
+            path: link_outside.clone(),
+        },
+    )
+    .unwrap();
     let dest_net = Destination::new(
         "REST",
         DestinationKind::Rest {
@@ -259,6 +296,41 @@ fn ac_m6_46_4_symlinks_dotdot_boundaries_and_network_destinations() {
     assert!(
         own_repository_exclude_rule(&real_src, &dest_out_link, None).is_none(),
         "(a) symlink inside source pointing outside must NOT match"
+    );
+
+    // (a) Non-existent segments before `..` must still resolve symlinks and `..` boundaries.
+    let dest_link_src_missing_dotdot = Destination::new(
+        "LinkSrcMissingDotDot",
+        DestinationKind::Local {
+            path: link_src.join("missing/../sub/repo"),
+        },
+    )
+    .unwrap();
+    let dest_out_link_missing_dotdot = Destination::new(
+        "OutLinkMissingDotDot",
+        DestinationKind::Local {
+            path: link_outside.join("missing/../repo"),
+        },
+    )
+    .unwrap();
+    let dest_missing_escape_outside = Destination::new(
+        "MissingEscapeOutside",
+        DestinationKind::Local {
+            path: real_src.join("missing/../../outside_repo"),
+        },
+    )
+    .unwrap();
+    assert!(
+        own_repository_exclude_rule(&real_src, &dest_link_src_missing_dotdot, None).is_some(),
+        "(a) symlinked source with missing/../sub/repo must match"
+    );
+    assert!(
+        own_repository_exclude_rule(&real_src, &dest_out_link_missing_dotdot, None).is_none(),
+        "(a) outside symlink with missing/../repo must NOT match"
+    );
+    assert!(
+        own_repository_exclude_rule(&real_src, &dest_missing_escape_outside, None).is_none(),
+        "(a) missing/../../outside_repo escaping source must NOT match"
     );
 
     // (b) Network destinations are not checked.
