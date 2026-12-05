@@ -84,7 +84,7 @@ fn key_ids(restic: &Path, repo: &Path, password: &str, work: &Path) -> Vec<Strin
 fn repo_of(dest: &Destination) -> &Path {
     match &dest.kind {
         DestinationKind::Local { path } => path,
-        other => panic!("local destination expected: {other:?}"),
+        _ => panic!("local destination expected"),
     }
 }
 
