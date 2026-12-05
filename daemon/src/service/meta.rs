@@ -9,7 +9,7 @@
 //! it runs only while nothing else uses the destination and is skipped otherwise; the next
 //! metadata run catches up.
 
-use super::backup::runner::{load_dest_secrets, secret_strs};
+use super::backup::runner::{failed_run_exit_code, load_dest_secrets, secret_strs};
 use super::destination::availability::drain_queued_backups_async;
 use super::error::{KesticServiceErr, localized_backup_run_error};
 use super::restore::runner::start_pending_restores;
@@ -412,11 +412,15 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
             }
         }
     };
-    // A destination that did not answer leaves no restic exit code worth showing.
-    let exit_code = if outcome.error.as_ref().is_some_and(is_unreachable) {
-        None
-    } else {
-        exit_code
+    // A destination that did not answer leaves no restic exit code worth showing; an error found
+    // before or between the restic calls is recorded like that of a backup run, so the run's
+    // detail reads its cause.
+    let exit_code = match &outcome.error {
+        Some(err) if is_unreachable(err) => None,
+        Some(err) if status == RunStatus::Error && matches!(exit_code, None | Some(0)) => {
+            failed_run_exit_code(err)
+        }
+        _ => exit_code,
     };
     run.finish(deps.clock.as_ref(), status, exit_code);
     finalize_meta_run(shared, &run, &backup, &dest, &outcome, &secrets);
@@ -474,19 +478,19 @@ fn finalize_meta_run(
             written_sha256: fingerprint,
             written_at: run.finished_at.unwrap_or(run.started_at),
         };
-        match guard.history.set_meta_state(&row) {
-            Ok(()) => {
-                guard.meta.retry_gates.remove(&backup.id);
-                guard
-                    .meta
-                    .written
-                    .insert((row.backup_id, row.destination_id), row.written_sha256);
-            }
-            Err(err) => eprintln!(
+        // The snapshot is in the repository either way; without the database row it is
+        // written again only after a restart, not on every tick.
+        if let Err(err) = guard.history.set_meta_state(&row) {
+            eprintln!(
                 "kestic-daemon: failed to record the metadata snapshot of {}: {err}",
                 backup.id
-            ),
+            );
         }
+        guard.meta.retry_gates.remove(&backup.id);
+        guard
+            .meta
+            .written
+            .insert((row.backup_id, row.destination_id), row.written_sha256);
     } else if outcome.written.is_none()
         && still_configured
         && matches!(run.status, RunStatus::Error | RunStatus::Cancelled)

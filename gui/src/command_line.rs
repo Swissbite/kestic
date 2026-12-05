@@ -72,6 +72,8 @@ const DAEMON_FLAGS: &[&str] = &[
     "--no-scheduler",
     #[cfg(feature = "test-harness")]
     "--no-binary-watch",
+    #[cfg(feature = "test-harness")]
+    "--no-meta-snapshots",
 ];
 
 const DAEMON_VALUED: &[&str] = &[

@@ -314,6 +314,7 @@ fn run_daemon_subcommand(args: &[String]) -> ExitCode {
         enable_system_monitors: !args.iter().any(|a| a == "--no-monitors"),
         enable_scheduler: !args.iter().any(|a| a == "--no-scheduler"),
         enable_binary_watch: !args.iter().any(|a| a == "--no-binary-watch"),
+        enable_meta_snapshots: !args.iter().any(|a| a == "--no-meta-snapshots"),
         simulated_status,
         stop_signal,
         ssh_config,

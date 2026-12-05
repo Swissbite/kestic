@@ -4,15 +4,17 @@
 //! M6-S04 metadata snapshots written by the daemon's scheduler: the document, no secrets, the
 //! flag «Metadaten ausstehend» with an unreachable destination, one series per backup, hidden from
 //! the snapshot lists, backups from before the update, the run in the history and the queue,
-//! pause and an external `forget` (`AC-M6-04-1`, `-2`, `-5` to `-8`, `-10` to `-12`).
+//! pause, an external `forget` and a changed SFTP host key (`AC-M6-04-1`, `-2`, `-5` to `-8`,
+//! `-10` to `-12`).
 
 mod common;
 
 use common::m3::{
     LocalBackupFixture, M3Rig, ResticVariant, ResticWrapper, StdFakes, backup_summary,
-    connect_rest_repo, latest_variant, restic_repo_cmd, restic_variants, wait_for_state,
+    connect_rest_repo, restic_repo_cmd, restic_variants, wait_for_state,
 };
 use common::run_isolated_test;
+use kestic_core::destination::sftp::KnownHostsPaths;
 use kestic_core::keys::list::KeyList;
 use kestic_core::keys::recovery_kit::new_kit_passphrase;
 use kestic_core::meta_snapshot::{MetaDocument, parse_meta_document};
@@ -21,7 +23,10 @@ use kestic_core::model::{
     Schedule,
 };
 use kestic_core::schedule::scheduler::PauseDuration;
-use kestic_daemon::dbus_api::{DaemonStateDto, KesticClient, KitActivation};
+use kestic_daemon::dbus_api::{BackendSecrets, DaemonStateDto, KesticClient, KitActivation};
+use kestic_i18n::codes::ErrorKind;
+use kestic_test_support::password::strong_password;
+use kestic_test_support::sftp_server::SftpServerGuard;
 use kestic_test_support::tools::RestServerGuard;
 use kestic_test_support::wait::wait_until_within;
 use std::path::{Path, PathBuf};
@@ -240,7 +245,7 @@ fn ac_m6_04_1_new_backup_gets_a_metadata_snapshot() {
                 );
                 assert_eq!(
                     repo.dump(&saved),
-                    MetaDocument::new(&saved, doc.keys.clone()).to_bytes(),
+                    MetaDocument::new(&saved, doc.keys).to_bytes(),
                     "{label}: (b) the stored document is the serialised one, byte for byte"
                 );
                 assert!(
@@ -357,50 +362,52 @@ fn ac_m6_04_5_unreachable_destination_keeps_the_flag_until_contact() {
         "KESTIC_M6_04_5_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            let variant = latest_variant();
-            let rig = meta_rig(root, &variant, "M604E");
-            let mut rest = RestServerGuard::start_no_auth(&rig.root.join(&rig.sub).join("rest"));
-            let dest = Destination::new(
-                "Rest",
-                DestinationKind::Rest {
-                    url: rest.url.clone(),
-                    username: None,
-                },
-            )
-            .expect("rest destination");
-            let password = connect_rest_repo(&rig.daemon.client, &variant.bin, &rest, &dest);
-            let backup = rig.add_backup_to(&dest, "b1", |_| {});
-            let client = &rig.daemon.client;
-            wait_meta_written(client, &backup.id);
+            for variant in restic_variants() {
+                let rig = meta_rig(root, &variant, "M604E");
+                let mut rest =
+                    RestServerGuard::start_no_auth(&rig.root.join(&rig.sub).join("rest"));
+                let dest = Destination::new(
+                    "Rest",
+                    DestinationKind::Rest {
+                        url: rest.url.clone(),
+                        username: None,
+                    },
+                )
+                .expect("rest destination");
+                let password = connect_rest_repo(&rig.daemon.client, &variant.bin, &rest, &dest);
+                let backup = rig.add_backup_to(&dest, "b1", |_| {});
+                let client = &rig.daemon.client;
+                wait_meta_written(client, &backup.id);
 
-            rest.stop();
-            let changed = change_backup(client, &backup, |b| b.name = "b1 renamed".to_string());
-            assert!(
-                meta_pending(client, &backup.id),
-                "(a) flag set after the change"
-            );
-            wait_until_within(WRITE_TIMEOUT, "the failed metadata run", || {
-                meta_runs(client, &backup.id)
-                    .iter()
-                    .any(|r| r.status == RunStatus::Error)
-            });
-            rig.clock.wait_ticks(3);
-            assert!(
-                meta_pending(client, &backup.id),
-                "(a) the flag stays while the destination is unreachable"
-            );
+                rest.stop();
+                let changed = change_backup(client, &backup, |b| b.name = "b1 renamed".to_string());
+                assert!(
+                    meta_pending(client, &backup.id),
+                    "(a) flag set after the change"
+                );
+                wait_until_within(WRITE_TIMEOUT, "the failed metadata run", || {
+                    meta_runs(client, &backup.id)
+                        .iter()
+                        .any(|r| r.status == RunStatus::Error)
+                });
+                rig.clock.wait_ticks(3);
+                assert!(
+                    meta_pending(client, &backup.id),
+                    "(a) the flag stays while the destination is unreachable"
+                );
 
-            rest = rest.restart();
-            client.check_availability(true).expect("CheckAvailability");
-            wait_meta_written(client, &backup.id);
-            let repo = Repo::new(&rig, &rest.repo_dir(), &password);
-            assert_eq!(
-                repo.document(&backup).backup.name,
-                changed.name,
-                "(b) the changed document is written"
-            );
-            assert!(!meta_pending(client, &backup.id), "(b) the flag is cleared");
-            rig.daemon.stop();
+                rest = rest.restart();
+                client.check_availability(true).expect("CheckAvailability");
+                wait_meta_written(client, &backup.id);
+                let repo = Repo::new(&rig, &rest.repo_dir(), &password);
+                assert_eq!(
+                    repo.document(&backup).backup.name,
+                    changed.name,
+                    "(b) the changed document is written"
+                );
+                assert!(!meta_pending(client, &backup.id), "(b) the flag is cleared");
+                rig.daemon.stop();
+            }
         },
     );
 }
@@ -414,33 +421,35 @@ fn ac_m6_04_6_each_backup_has_its_own_series() {
         "KESTIC_M6_04_6_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            let rig = meta_rig(root, &latest_variant(), "M604F");
-            let client = &rig.daemon.client;
-            let fx = rig.add_backup("b1", |_| {});
-            let b2 = rig.add_backup_to(&fx.dest, "b2", |_| {});
-            wait_meta_written(client, &fx.backup.id);
-            wait_meta_written(client, &b2.id);
-            let b1_new = change_backup(client, &fx.backup, |b| b.name = "b1 new".to_string());
-            let b2_new = change_backup(client, &b2, |b| b.name = "b2 new".to_string());
-            wait_meta_written(client, &fx.backup.id);
-            wait_meta_written(client, &b2.id);
+            for variant in restic_variants() {
+                let rig = meta_rig(root, &variant, "M604F");
+                let client = &rig.daemon.client;
+                let fx = rig.add_backup("b1", |_| {});
+                let b2 = rig.add_backup_to(&fx.dest, "b2", |_| {});
+                wait_meta_written(client, &fx.backup.id);
+                wait_meta_written(client, &b2.id);
+                let b1_new = change_backup(client, &fx.backup, |b| b.name = "b1 new".to_string());
+                let b2_new = change_backup(client, &b2, |b| b.name = "b2 new".to_string());
+                wait_meta_written(client, &fx.backup.id);
+                wait_meta_written(client, &b2.id);
 
-            let repo = Repo::of(&rig, &fx);
-            let series_b1 = repo.snapshots(&fx.backup.meta_tag());
-            let series_b2 = repo.snapshots(&b2.meta_tag());
-            assert_eq!(series_b1.len(), 2, "(a) two snapshots in series b1");
-            assert_eq!(series_b2.len(), 2, "(a) two snapshots in series b2");
-            assert_eq!(
-                repo.document(&fx.backup).backup.name,
-                b1_new.name,
-                "(a) series b1 holds b1"
-            );
-            assert_eq!(
-                repo.document(&b2).backup.name,
-                b2_new.name,
-                "(a) series b2 holds b2"
-            );
-            rig.daemon.stop();
+                let repo = Repo::of(&rig, &fx);
+                let series_b1 = repo.snapshots(&fx.backup.meta_tag());
+                let series_b2 = repo.snapshots(&b2.meta_tag());
+                assert_eq!(series_b1.len(), 2, "(a) two snapshots in series b1");
+                assert_eq!(series_b2.len(), 2, "(a) two snapshots in series b2");
+                assert_eq!(
+                    repo.document(&fx.backup).backup.name,
+                    b1_new.name,
+                    "(a) series b1 holds b1"
+                );
+                assert_eq!(
+                    repo.document(&b2).backup.name,
+                    b2_new.name,
+                    "(a) series b2 holds b2"
+                );
+                rig.daemon.stop();
+            }
         },
     );
 }
@@ -454,51 +463,53 @@ fn ac_m6_04_7_metadata_snapshots_stay_out_of_the_lists() {
         "KESTIC_M6_04_7_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            let rig = meta_rig(root, &latest_variant(), "M604G");
-            let client = &rig.daemon.client;
-            let fx = rig.add_backup("b1", |_| {});
-            wait_meta_written(client, &fx.backup.id);
-            run_backup(client, &fx.backup.id);
-            let meta_tag = fx.backup.meta_tag();
-            assert_eq!(
-                Repo::of(&rig, &fx).snapshots(&meta_tag).len(),
-                1,
-                "the destination holds the metadata snapshot"
-            );
+            for variant in restic_variants() {
+                let rig = meta_rig(root, &variant, "M604G");
+                let client = &rig.daemon.client;
+                let fx = rig.add_backup("b1", |_| {});
+                wait_meta_written(client, &fx.backup.id);
+                run_backup(client, &fx.backup.id);
+                let meta_tag = fx.backup.meta_tag();
+                assert_eq!(
+                    Repo::of(&rig, &fx).snapshots(&meta_tag).len(),
+                    1,
+                    "the destination holds the metadata snapshot"
+                );
 
-            let listed = client
-                .list_backup_snapshots(fx.backup.id.as_str())
-                .expect("ListBackupSnapshots");
-            assert_eq!(
-                listed.current_snapshots.len(),
-                1,
-                "the backup snapshot is listed"
-            );
-            assert!(
-                listed
-                    .current_snapshots
-                    .iter()
-                    .all(|s| !s.tags.contains(&meta_tag)),
-                "(a) not in the snapshot list of the backup"
-            );
-            let dest = client
-                .list_destination_snapshots(fx.dest.id.as_str())
-                .expect("ListDestinationSnapshots");
-            assert!(
-                dest.unassigned.iter().all(|s| !s.tags.contains(&meta_tag)),
-                "(a) not among the unassigned snapshots"
-            );
-            assert!(dest.orphaned.is_empty(), "(a) no orphaned backup");
-            assert!(
-                dest.described.is_empty(),
-                "(a) no backup described elsewhere"
-            );
-            assert_eq!(
-                dest.backups.iter().map(|b| b.count).sum::<u64>(),
-                1,
-                "(a) the destination counts the backup snapshot only"
-            );
-            rig.daemon.stop();
+                let listed = client
+                    .list_backup_snapshots(fx.backup.id.as_str())
+                    .expect("ListBackupSnapshots");
+                assert_eq!(
+                    listed.current_snapshots.len(),
+                    1,
+                    "the backup snapshot is listed"
+                );
+                assert!(
+                    listed
+                        .current_snapshots
+                        .iter()
+                        .all(|s| !s.tags.contains(&meta_tag)),
+                    "(a) not in the snapshot list of the backup"
+                );
+                let dest = client
+                    .list_destination_snapshots(fx.dest.id.as_str())
+                    .expect("ListDestinationSnapshots");
+                assert!(
+                    dest.unassigned.iter().all(|s| !s.tags.contains(&meta_tag)),
+                    "(a) not among the unassigned snapshots"
+                );
+                assert!(dest.orphaned.is_empty(), "(a) no orphaned backup");
+                assert!(
+                    dest.described.is_empty(),
+                    "(a) no backup described elsewhere"
+                );
+                assert_eq!(
+                    dest.backups.iter().map(|b| b.count).sum::<u64>(),
+                    1,
+                    "(a) the destination counts the backup snapshot only"
+                );
+                rig.daemon.stop();
+            }
         },
     );
 }
@@ -513,41 +524,53 @@ fn ac_m6_04_8_backups_from_before_the_update_get_their_snapshots() {
         "KESTIC_M6_04_8_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            let variant = latest_variant();
-            let old = M3Rig::start(root, &variant, "M604H", START, |_| {});
-            let fx = old.add_backup("b1", |_| {});
-            let b2 = old.add_backup_to(&fx.dest, "b2", |_| {});
-            let (sub, bus) = (old.sub.clone(), variant.bus_name("M604H"));
-            old.daemon.stop();
+            for variant in restic_variants() {
+                let old = M3Rig::start(root, &variant, "M604H", START, |_| {});
+                let fx = old.add_backup("b1", |_| {});
+                let b2 = old.add_backup_to(&fx.dest, "b2", |_| {});
+                run_backup(&old.daemon.client, &fx.backup.id);
+                run_backup(&old.daemon.client, &b2.id);
+                let (sub, bus) = (old.sub.clone(), variant.bus_name("M604H"));
+                old.daemon.stop();
 
-            let wrapper = ResticWrapper::create(&root.join(&sub).join("wrapper"), &variant.bin);
-            wrapper.hold("backup");
-            let rig = M3Rig::start_on(root, &variant, &sub, &bus, START, |opts| {
-                opts.enable_meta_snapshots = true;
-            });
-            let client = &rig.daemon.client;
-            assert!(meta_pending(client, &fx.backup.id), "(a) b1 flagged");
-            assert!(meta_pending(client, &b2.id), "(a) b2 flagged");
+                let wrapper = ResticWrapper::create(&root.join(&sub).join("wrapper"), &variant.bin);
+                wrapper.hold("backup");
+                let rig = M3Rig::start_on(root, &variant, &sub, &bus, START, |opts| {
+                    opts.enable_meta_snapshots = true;
+                });
+                let client = &rig.daemon.client;
+                assert!(meta_pending(client, &fx.backup.id), "(a) b1 flagged");
+                assert!(meta_pending(client, &b2.id), "(a) b2 flagged");
 
-            wrapper.release("backup");
-            wait_meta_written(client, &fx.backup.id);
-            wait_meta_written(client, &b2.id);
-            let repo = Repo::of(&rig, &fx);
-            assert_eq!(
-                repo.snapshots(&fx.backup.meta_tag()).len(),
-                1,
-                "(b) b1 written"
-            );
-            assert_eq!(repo.snapshots(&b2.meta_tag()).len(), 1, "(b) b2 written");
+                wrapper.release("backup");
+                wait_meta_written(client, &fx.backup.id);
+                wait_meta_written(client, &b2.id);
+                let repo = Repo::of(&rig, &fx);
+                assert_eq!(
+                    repo.snapshots(&fx.backup.meta_tag()).len(),
+                    1,
+                    "(b) b1 written"
+                );
+                assert_eq!(repo.snapshots(&b2.meta_tag()).len(), 1, "(b) b2 written");
 
-            let listed = client
-                .list_destination_snapshots(fx.dest.id.as_str())
-                .expect("ListDestinationSnapshots");
-            assert!(
-                listed.orphaned.is_empty(),
-                "(c) nothing orphaned: {listed:?}"
-            );
-            rig.daemon.stop();
+                let listed = client
+                    .list_destination_snapshots(fx.dest.id.as_str())
+                    .expect("ListDestinationSnapshots");
+                assert!(
+                    listed.orphaned.is_empty(),
+                    "(c) nothing orphaned: {listed:?}"
+                );
+                assert!(
+                    listed.unassigned.is_empty(),
+                    "(c) no snapshot without its backup: {listed:?}"
+                );
+                assert_eq!(
+                    listed.backups.iter().map(|b| b.count).sum::<u64>(),
+                    2,
+                    "(c) both backup snapshots count with their backups"
+                );
+                rig.daemon.stop();
+            }
         },
     );
 }
@@ -562,78 +585,80 @@ fn ac_m6_04_10_metadata_run_in_history_and_queue() {
         "KESTIC_M6_04_10_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            let rig = meta_rig(root, &latest_variant(), "M604J");
-            let client = &rig.daemon.client;
-            let fx = rig.add_backup("b1", |b| {
-                b.retention = RetentionPolicy {
-                    keep_last: Some(KeepCount::Count(3)),
-                    ..RetentionPolicy::empty()
-                };
-            });
-            wait_meta_written(client, &fx.backup.id);
-            let runs = meta_runs(client, &fx.backup.id);
-            assert_eq!(runs.len(), 1, "(a) one metadata run in the history");
-            assert_eq!(
-                runs[0].destination_id, fx.dest.id,
-                "(a) run of the destination"
-            );
-            assert_eq!(runs[0].status, RunStatus::Ok, "(a) the run ended ok");
+            for variant in restic_variants() {
+                let rig = meta_rig(root, &variant, "M604J");
+                let client = &rig.daemon.client;
+                let fx = rig.add_backup("b1", |b| {
+                    b.retention = RetentionPolicy {
+                        keep_last: Some(KeepCount::Count(3)),
+                        ..RetentionPolicy::empty()
+                    };
+                });
+                wait_meta_written(client, &fx.backup.id);
+                let runs = meta_runs(client, &fx.backup.id);
+                assert_eq!(runs.len(), 1, "(a) one metadata run in the history");
+                assert_eq!(
+                    runs[0].destination_id, fx.dest.id,
+                    "(a) run of the destination"
+                );
+                assert_eq!(runs[0].status, RunStatus::Ok, "(a) the run ended ok");
 
-            // A manual maintenance run catches up the retention a backup run could not apply;
-            // its `forget` is held here.
-            rig.wrapper.fail("forget", 1, "forget fails");
-            client
-                .start_backup(fx.backup.id.as_str())
-                .expect("StartBackup");
-            wait_for_state(client, WRITE_TIMEOUT, "forget left pending", |s| {
-                let b = backup_summary(s, &fx.backup.id);
-                b.pending_forget && b.active_run.is_none()
-            });
-            rig.wrapper.clear_fail("forget");
-            rig.wrapper.hold("forget");
-            let forgets = rig.wrapper.of('S', "forget").len();
-            client
-                .run_destination_maintenance(fx.dest.id.as_str())
-                .expect("RunDestinationMaintenance");
-            rig.wrapper
-                .wait_for('S', "forget", forgets + 1, WRITE_TIMEOUT);
-            let writes_before = meta_backup_starts(&rig.wrapper).len();
-            change_backup(client, &fx.backup, |b| {
-                b.name = "b1 during maintenance".to_string()
-            });
-            rig.clock.wait_ticks(3);
-            assert_eq!(
-                meta_backup_starts(&rig.wrapper).len(),
-                writes_before,
-                "(b) no metadata write during the maintenance run"
-            );
-            assert!(
-                meta_pending(client, &fx.backup.id),
-                "(b) the document waits"
-            );
+                // A manual maintenance run catches up the retention a backup run could not apply;
+                // its `forget` is held here.
+                rig.wrapper.fail("forget", 1, "forget fails");
+                client
+                    .start_backup(fx.backup.id.as_str())
+                    .expect("StartBackup");
+                wait_for_state(client, WRITE_TIMEOUT, "forget left pending", |s| {
+                    let b = backup_summary(s, &fx.backup.id);
+                    b.pending_forget && b.active_run.is_none()
+                });
+                rig.wrapper.clear_fail("forget");
+                rig.wrapper.hold("forget");
+                let forgets = rig.wrapper.of('S', "forget").len();
+                client
+                    .run_destination_maintenance(fx.dest.id.as_str())
+                    .expect("RunDestinationMaintenance");
+                rig.wrapper
+                    .wait_for('S', "forget", forgets + 1, WRITE_TIMEOUT);
+                let writes_before = meta_backup_starts(&rig.wrapper).len();
+                change_backup(client, &fx.backup, |b| {
+                    b.name = "b1 during maintenance".to_string()
+                });
+                rig.clock.wait_ticks(3);
+                assert_eq!(
+                    meta_backup_starts(&rig.wrapper).len(),
+                    writes_before,
+                    "(b) no metadata write during the maintenance run"
+                );
+                assert!(
+                    meta_pending(client, &fx.backup.id),
+                    "(b) the document waits"
+                );
 
-            let held_at = rig.wrapper.entries().len();
-            rig.wrapper.release("forget");
-            wait_meta_written(client, &fx.backup.id);
-            // Ordered by log position: the wrapper's clock readings may step.
-            let after = &rig.wrapper.entries()[held_at..];
-            let maintenance_end = after
-                .iter()
-                .position(|e| e.kind == 'E' && e.sub == "forget")
-                .expect("the maintenance forget ended");
-            let write_start = after
-                .iter()
-                .position(|e| {
-                    e.kind == 'S'
-                        && e.sub == "backup"
-                        && e.detail.split_whitespace().any(|a| a == "--stdin")
-                })
-                .expect("the metadata write started");
-            assert!(
-                write_start > maintenance_end,
-                "(b) the metadata write started after the maintenance run"
-            );
-            rig.daemon.stop();
+                let held_at = rig.wrapper.entries().len();
+                rig.wrapper.release("forget");
+                wait_meta_written(client, &fx.backup.id);
+                // Ordered by log position: the wrapper's clock readings may step.
+                let after = &rig.wrapper.entries()[held_at..];
+                let maintenance_end = after
+                    .iter()
+                    .position(|e| e.kind == 'E' && e.sub == "forget")
+                    .expect("the maintenance forget ended");
+                let write_start = after
+                    .iter()
+                    .position(|e| {
+                        e.kind == 'S'
+                            && e.sub == "backup"
+                            && e.detail.split_whitespace().any(|a| a == "--stdin")
+                    })
+                    .expect("the metadata write started");
+                assert!(
+                    write_start > maintenance_end,
+                    "(b) the metadata write started after the maintenance run"
+                );
+                rig.daemon.stop();
+            }
         },
     );
 }
@@ -647,64 +672,66 @@ fn ac_m6_04_11_pause_holds_the_metadata_snapshot_back() {
         "KESTIC_M6_04_11_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            let rig = meta_rig(root, &latest_variant(), "M604K");
-            let client = &rig.daemon.client;
-            let fx = rig.add_backup("b1", |_| {});
-            wait_meta_written(client, &fx.backup.id);
-            let repo = Repo::of(&rig, &fx);
-            let writes_before = meta_backup_starts(&rig.wrapper).len();
+            for variant in restic_variants() {
+                let rig = meta_rig(root, &variant, "M604K");
+                let client = &rig.daemon.client;
+                let fx = rig.add_backup("b1", |_| {});
+                wait_meta_written(client, &fx.backup.id);
+                let repo = Repo::of(&rig, &fx);
+                let writes_before = meta_backup_starts(&rig.wrapper).len();
 
-            client
-                .pause_global(&PauseDuration::Indefinite)
-                .expect("PauseGlobal");
-            change_backup(client, &fx.backup, |b| b.name = "b1 paused".to_string());
-            rig.clock.wait_ticks(3);
-            assert_eq!(
-                meta_backup_starts(&rig.wrapper).len(),
-                writes_before,
-                "(a) no metadata write while paused"
-            );
-            assert!(meta_pending(client, &fx.backup.id), "(a) the flag stays");
+                client
+                    .pause_global(&PauseDuration::Indefinite)
+                    .expect("PauseGlobal");
+                change_backup(client, &fx.backup, |b| b.name = "b1 paused".to_string());
+                rig.clock.wait_ticks(3);
+                assert_eq!(
+                    meta_backup_starts(&rig.wrapper).len(),
+                    writes_before,
+                    "(a) no metadata write while paused"
+                );
+                assert!(meta_pending(client, &fx.backup.id), "(a) the flag stays");
 
-            client.resume_global().expect("ResumeGlobal");
-            wait_meta_written(client, &fx.backup.id);
-            rig.clock.wait_ticks(3);
-            assert_eq!(
-                meta_backup_starts(&rig.wrapper).len(),
-                writes_before + 1,
-                "(b) written exactly once after the pause"
-            );
-            assert_eq!(
-                repo.snapshots(&fx.backup.meta_tag()).len(),
-                2,
-                "(b) one more metadata snapshot"
-            );
+                client.resume_global().expect("ResumeGlobal");
+                wait_meta_written(client, &fx.backup.id);
+                rig.clock.wait_ticks(3);
+                assert_eq!(
+                    meta_backup_starts(&rig.wrapper).len(),
+                    writes_before + 1,
+                    "(b) written exactly once after the pause"
+                );
+                assert_eq!(
+                    repo.snapshots(&fx.backup.meta_tag()).len(),
+                    2,
+                    "(b) one more metadata snapshot"
+                );
 
-            let writes_before = meta_backup_starts(&rig.wrapper).len();
-            client
-                .pause_backup(fx.backup.id.as_str(), &PauseDuration::Indefinite)
-                .expect("PauseBackup");
-            change_backup(client, &fx.backup, |b| {
-                b.name = "b1 paused alone".to_string()
-            });
-            rig.clock.wait_ticks(3);
-            assert_eq!(
-                meta_backup_starts(&rig.wrapper).len(),
-                writes_before,
-                "(a) no metadata write while the backup is paused"
-            );
-            assert!(meta_pending(client, &fx.backup.id), "(a) the flag stays");
-            client
-                .resume_backup(fx.backup.id.as_str())
-                .expect("ResumeBackup");
-            wait_meta_written(client, &fx.backup.id);
-            rig.clock.wait_ticks(3);
-            assert_eq!(
-                meta_backup_starts(&rig.wrapper).len(),
-                writes_before + 1,
-                "(b) written exactly once after the pause of the backup"
-            );
-            rig.daemon.stop();
+                let writes_before = meta_backup_starts(&rig.wrapper).len();
+                client
+                    .pause_backup(fx.backup.id.as_str(), &PauseDuration::Indefinite)
+                    .expect("PauseBackup");
+                change_backup(client, &fx.backup, |b| {
+                    b.name = "b1 paused alone".to_string()
+                });
+                rig.clock.wait_ticks(3);
+                assert_eq!(
+                    meta_backup_starts(&rig.wrapper).len(),
+                    writes_before,
+                    "(a) no metadata write while the backup is paused"
+                );
+                assert!(meta_pending(client, &fx.backup.id), "(a) the flag stays");
+                client
+                    .resume_backup(fx.backup.id.as_str())
+                    .expect("ResumeBackup");
+                wait_meta_written(client, &fx.backup.id);
+                rig.clock.wait_ticks(3);
+                assert_eq!(
+                    meta_backup_starts(&rig.wrapper).len(),
+                    writes_before + 1,
+                    "(b) written exactly once after the pause of the backup"
+                );
+                rig.daemon.stop();
+            }
         },
     );
 }
@@ -718,36 +745,125 @@ fn ac_m6_04_12_external_forget_is_repaired_after_the_next_backup() {
         "KESTIC_M6_04_12_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            let rig = meta_rig(root, &latest_variant(), "M604L");
-            let client = &rig.daemon.client;
-            let fx = rig.add_backup("b1", |_| {});
-            wait_meta_written(client, &fx.backup.id);
-            let repo = Repo::of(&rig, &fx);
-            let meta_tag = fx.backup.meta_tag();
-            let ids: Vec<String> = repo
-                .snapshots(&meta_tag)
-                .iter()
-                .filter_map(|s| s["id"].as_str().map(str::to_string))
-                .collect();
-            let mut forget = vec!["forget"];
-            forget.extend(ids.iter().map(String::as_str));
-            repo.output(&forget);
-            assert!(
-                repo.snapshots(&meta_tag).is_empty(),
-                "removed outside kestic"
-            );
+            for variant in restic_variants() {
+                let rig = meta_rig(root, &variant, "M604L");
+                let client = &rig.daemon.client;
+                let fx = rig.add_backup("b1", |_| {});
+                wait_meta_written(client, &fx.backup.id);
+                let repo = Repo::of(&rig, &fx);
+                let meta_tag = fx.backup.meta_tag();
+                let ids: Vec<String> = repo
+                    .snapshots(&meta_tag)
+                    .iter()
+                    .filter_map(|s| s["id"].as_str().map(str::to_string))
+                    .collect();
+                let mut forget = vec!["forget"];
+                forget.extend(ids.iter().map(String::as_str));
+                repo.output(&forget);
+                assert!(
+                    repo.snapshots(&meta_tag).is_empty(),
+                    "removed outside kestic"
+                );
 
-            run_backup(client, &fx.backup.id);
-            wait_until_within(WRITE_TIMEOUT, "the second metadata run", || {
-                meta_runs(client, &fx.backup.id).len() >= 2
-            });
-            wait_meta_written(client, &fx.backup.id);
-            assert_eq!(
-                repo.snapshots(&meta_tag).len(),
-                1,
-                "(a) the metadata snapshot is back"
-            );
-            rig.daemon.stop();
+                run_backup(client, &fx.backup.id);
+                wait_until_within(WRITE_TIMEOUT, "the second metadata run", || {
+                    meta_runs(client, &fx.backup.id).len() >= 2
+                });
+                wait_meta_written(client, &fx.backup.id);
+                assert_eq!(
+                    repo.snapshots(&meta_tag).len(),
+                    1,
+                    "(a) the metadata snapshot is back"
+                );
+                rig.daemon.stop();
+            }
+        },
+    );
+}
+
+/// AC-M6-04-5: like a backup run, the metadata write to an SFTP destination whose server shows a
+/// changed host key stops at the key check: the run ends with «host key changed», restic is not
+/// started, and the flag stays.
+#[test]
+fn m6_04_changed_host_key_stops_the_metadata_write_before_restic() {
+    run_isolated_test(
+        "m6_04_changed_host_key_stops_the_metadata_write_before_restic",
+        "KESTIC_M6_04_HOSTKEY_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            for variant in restic_variants() {
+                let dir = root.join(variant.sub("M604M"));
+                let server = SftpServerGuard::start(&dir.join("sshd"));
+                let rig = M3Rig::start(root, &variant, "M604M", START, |opts| {
+                    opts.enable_meta_snapshots = true;
+                    opts.ssh_config = Some(server.ssh_config.clone());
+                });
+                let client = &rig.daemon.client;
+                let dest = Destination::new(
+                    "NAS",
+                    DestinationKind::Sftp {
+                        host: "127.0.0.1".to_string(),
+                        port: server.port,
+                        user: server.user.clone(),
+                        path: dir.join("repo").to_string_lossy().into_owned(),
+                    },
+                )
+                .expect("SFTP destination");
+                let tested = client
+                    .test_destination_connection(&dest, "init", "", &BackendSecrets::default())
+                    .expect("TestDestinationConnection");
+                let key = tested.host_key.expect("host key of the unknown server");
+                client
+                    .trust_host_key(&key.host_key_id)
+                    .expect("TrustHostKey");
+                client
+                    .add_destination(
+                        &dest,
+                        "init",
+                        &strong_password(),
+                        &BackendSecrets::default(),
+                    )
+                    .expect("AddDestination");
+
+                let paths = KnownHostsPaths::from_env().expect("known_hosts paths of the test");
+                std::fs::write(&paths.kestic, format!("{}\n", server.other_key_line()))
+                    .expect("write the other key");
+                let restic_before = rig.wrapper.started_repo_count();
+                let backup = rig.add_backup_to(&dest, "Docs", |_| {});
+                wait_until_within(WRITE_TIMEOUT, "the failed metadata run", || {
+                    meta_runs(client, &backup.id)
+                        .iter()
+                        .any(|r| r.status == RunStatus::Error)
+                });
+
+                let run = meta_runs(client, &backup.id)
+                    .into_iter()
+                    .find(|r| r.status == RunStatus::Error)
+                    .expect("the failed metadata run");
+                let detail = client
+                    .get_run_detail(run.id.as_str())
+                    .expect("GetRunDetail");
+                assert_eq!(
+                    detail.error_kind,
+                    Some(ErrorKind::HostKeyChanged),
+                    "{}: the run stops at the key: {:?}",
+                    variant.label,
+                    detail.error_raw_detail
+                );
+                assert_eq!(
+                    rig.wrapper.started_repo_count(),
+                    restic_before,
+                    "{}: restic started: {:?}",
+                    variant.label,
+                    rig.wrapper.entries()
+                );
+                assert!(
+                    meta_pending(client, &backup.id),
+                    "{}: the flag stays",
+                    variant.label
+                );
+                rig.daemon.stop();
+            }
         },
     );
 }

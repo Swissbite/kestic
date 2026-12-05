@@ -8,7 +8,9 @@
 //! key; never a password or a credential.
 
 use crate::backup::{BackupRunError, check_command_succeeded};
-use crate::destination::{DEFAULT_CONNECT_TIMEOUT, DestinationError, preflight_check_destination};
+use crate::destination::{
+    DEFAULT_CONNECT_TIMEOUT, DestinationError, preflight_check_destination, verify_sftp_host_key,
+};
 use crate::excludes::{ExcludeRules, Source};
 use crate::keys::list::{KeyEntry, KeyList};
 use crate::model::{Backup, BackupId, Destination, RetentionPolicy, Schedule};
@@ -155,11 +157,18 @@ pub fn parse_meta_document(
 
 /// The old daily key an instance that opened the repository with the recovery passphrase can
 /// offer to remove: a daily key named by one of `documents` that `keys` still lists and that
-/// did not open the repository.
+/// did not open the repository. A key any document names as the recovery key is never offered,
+/// even where another document, written while that key opened the repository, names it as daily.
 pub fn old_daily_key<'a>(documents: &[MetaDocument], keys: &'a KeyList) -> Option<&'a KeyEntry> {
+    let recovery = |id: &str| {
+        documents
+            .iter()
+            .any(|doc| doc.keys.recovery_key_id.as_deref() == Some(id))
+    };
     documents
         .iter()
         .filter_map(|doc| doc.keys.daily_key_id.as_deref())
+        .filter(|id| !recovery(id))
         .filter_map(|id| keys.get(id))
         .find(|entry| !entry.current)
 }
@@ -311,6 +320,7 @@ fn write_document(
     };
 
     preflight_check_destination(destination, DEFAULT_CONNECT_TIMEOUT)?;
+    verify_sftp_host_key(destination, runtime.ssh_config)?;
     call(
         meta_key_list_spec(destination, runtime.resolved, runtime.kestic_binary),
         run,
@@ -319,8 +329,7 @@ fn write_document(
         .results
         .last()
         .and_then(|res| res.stdout_json_array.as_ref())
-        .map(|line| line.0.clone())
-        .unwrap_or_default();
+        .map_or_default(|line| line.0.clone());
     let keys = KeyList::parse(&listing).map_err(|err| {
         BackupRunError::InvalidModel(crate::model::ModelError::InvalidBackup(err.to_string()))
     })?;

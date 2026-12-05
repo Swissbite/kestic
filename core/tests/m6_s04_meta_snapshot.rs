@@ -5,7 +5,7 @@
 
 //! M6-S04: metadata snapshots in a real repository (restic 0.18.0 and latest, temp
 //! repositories): the retention of the metadata series across computers, the backup retention
-//! leaving it alone, and the key IDs in the document.
+//! leaving it alone, the key IDs in the document, and the history database from before.
 
 mod common;
 
@@ -15,9 +15,12 @@ use kestic_core::meta_snapshot::{
     MetaDocument, MetaWriteAccess, MetaWriteRun, execute_meta_write, old_daily_key,
     parse_meta_document,
 };
+use kestic_core::migrations::{history_migrations, run_migrations};
 use kestic_core::model::{Backup, Destination, KeepCount, RetentionPolicy, Source};
 use kestic_core::provider::ResolvedRestic;
+use kestic_core::run::history::RunHistory;
 use kestic_test_support::tools::{assert_has_flag_pair, install_args_spy, write_executable};
+use rusqlite::Connection;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -371,4 +374,49 @@ fn ac_m6_04_1_empty_read_is_no_written_document() {
         );
         assert!(run.error.is_some(), "{label}: (b) the failure is reported");
     }
+}
+
+/// AC-M6-04-8 (a): a history database from before the metadata snapshots (schema version 7, a
+/// destination state) is migrated: (a) it records no written document, so every backup counts as
+/// «Metadaten ausstehend», and the other data stays.
+#[test]
+fn ac_m6_04_8_old_history_database_records_no_written_document() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let dest = "abcd2345";
+    {
+        let mut conn = Connection::open(dir.path().join("history.db")).expect("open");
+        run_migrations(&mut conn, &history_migrations()[..7]).expect("old schema");
+        let tables: Vec<String> = conn
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .expect("tables")
+            .query_map([], |r| r.get(0))
+            .expect("rows")
+            .map(|t| t.expect("name"))
+            .collect();
+        assert!(
+            !tables.contains(&"meta_state".to_string()),
+            "the old schema has no meta_state: {tables:?}"
+        );
+        conn.execute(
+            "INSERT INTO destination_state (destination_id, last_prune_at_unix) VALUES (?1, 1234)",
+            [dest],
+        )
+        .expect("old row");
+    }
+
+    let history = RunHistory::open(dir.path()).expect("migrate");
+    assert_eq!(
+        history.meta_states().expect("meta states"),
+        Vec::new(),
+        "(a) no written document recorded"
+    );
+    let conn = Connection::open(dir.path().join("history.db")).expect("open");
+    let prune: i64 = conn
+        .query_row(
+            "SELECT last_prune_at_unix FROM destination_state WHERE destination_id = ?1",
+            [dest],
+            |r| r.get(0),
+        )
+        .expect("old row kept");
+    assert_eq!(prune, 1234, "the other data stays");
 }

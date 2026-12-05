@@ -106,6 +106,33 @@ fn old_daily_key_is_a_listed_daily_key_that_is_not_current() {
 }
 
 #[test]
+fn old_daily_key_is_never_a_key_named_as_recovery_key() {
+    let b = backup();
+    let written_with_recovery_key = MetaDocument::new(
+        &b,
+        MetaKeys {
+            daily_key_id: Some(RECOVERY.into()),
+            recovery_key_id: None,
+        },
+    );
+    let written_with_daily_key = MetaDocument::new(
+        &b,
+        MetaKeys {
+            daily_key_id: Some(DAILY.into()),
+            recovery_key_id: Some(RECOVERY.into()),
+        },
+    );
+    let listed = keys(DAILY, &[DAILY, RECOVERY]);
+    assert_eq!(
+        old_daily_key(
+            &[written_with_recovery_key, written_with_daily_key],
+            &listed
+        ),
+        None
+    );
+}
+
+#[test]
 fn transparent_command_feeds_the_document_through_printf() {
     let b = backup();
     let dest = crate::model::Destination::new(
