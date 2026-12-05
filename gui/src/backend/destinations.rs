@@ -468,8 +468,9 @@ impl qobject::KesticApp {
     }
 
     /// The kit of `dest_id` as the kit page shows it, as JSON: `has_kit`, `key_id` (shortened),
-    /// `created` (the short locale date, empty when unknown) and `pending_key_id` (the full ID of
-    /// a key due for removal, empty when there is none).
+    /// `created` (the short locale date, empty when unknown), `pending_key_id` (the full ID of
+    /// a key due for removal, empty when there is none) and `pending_short_key_id` (that ID
+    /// shortened).
     pub fn recovery_kit_status(&self, dest_id: &QString) -> QString {
         let status = with_cached_destination(&dest_id.to_string(), |dest| {
             let created = dest

@@ -156,7 +156,8 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
     CHECK(16253, question && wait_until([&] { return is_open(question); }, 3000), "invalidating does not ask first");
     const QString short_id = lookup<QObject>(w, "recoveryKitPage")->property("kitStatus").toMap()
         .value(QStringLiteral("pending_short_key_id")).toString();
-    CHECK(16259, QRegularExpression(QStringLiteral("^[0-9a-f]{8}…$")).match(short_id).hasMatch(),
+    static const QRegularExpression short_id_shape(QStringLiteral("^[0-9a-f]{8}…$"));
+    CHECK(16259, short_id_shape.match(short_id).hasMatch(),
         qPrintable(QStringLiteral("the key due for removal has no short ID: %1").arg(short_id)));
     CHECK_EQ(16260, pending->property("text").toString(),
         m3::loc(lang, "An earlier kit with Key ID %1 still opens the backups of this destination. The current kit stays valid.",
