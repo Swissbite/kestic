@@ -241,7 +241,12 @@ Kirigami.ScrollablePage {
 
                 width: ListView.view.width
                 focusPolicy: Qt.ClickFocus
-                highlighted: ListView.isCurrentItem
+                // The checkbox shows what is selected; the current row is marked only while
+                // the keyboard is in the list.
+                highlighted: ListView.isCurrentItem && ListView.view.activeFocus
+                // A backup that cannot be selected looks inactive and does not react to hover.
+                hoverEnabled: modelData.selectable
+                opacity: modelData.selectable ? 1 : 0.6
                 Accessible.name: modelData.name
                 Accessible.description: modelData.warningText !== ""
                     ? modelData.warningText
