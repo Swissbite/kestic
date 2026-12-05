@@ -251,7 +251,7 @@ pub fn code_usable(code: RestoreTargetCode) -> bool {
 
 /// `path` with symbolic links resolved; for a path that does not exist yet, its deepest
 /// existing folder resolved and the rest appended.
-fn resolve_path(path: &Path) -> PathBuf {
+pub(crate) fn resolve_path(path: &Path) -> PathBuf {
     let mut existing = path.to_path_buf();
     let mut rest: Vec<std::ffi::OsString> = Vec::new();
     loop {
@@ -260,7 +260,7 @@ fn resolve_path(path: &Path) -> PathBuf {
             for part in rest.iter().rev() {
                 out.push(part);
             }
-            return out;
+            return crate::mount::normalize_lexical_path(&out);
         }
         match (existing.file_name(), existing.parent()) {
             (Some(name), Some(parent)) => {

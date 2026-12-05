@@ -267,7 +267,24 @@ impl ExcludeRules {
     /// Serializes all exclude file entries for `$XDG_STATE_HOME/kestic/excludes/<backup-id>.txt`
     /// (verbatim expert syntax without regex conversion).
     pub fn to_exclude_file_contents_with_home(&self, home_dir: Option<&Path>) -> String {
+        self.to_exclude_file_contents_with_auto(home_dir, None)
+    }
+
+    /// Serializes all exclude file entries plus an optional automatic exclude folder rule
+    /// (for example, the backup's own local repository when it lies inside the source).
+    pub fn to_exclude_file_contents_with_auto(
+        &self,
+        home_dir: Option<&Path>,
+        auto_folder: Option<&str>,
+    ) -> String {
         let mut out = String::new();
+        if let Some(auto_raw) = auto_folder {
+            let norm = normalize_folder_rule(auto_raw, home_dir);
+            if !norm.is_empty() {
+                out.push_str(&folder_rule_line(&norm));
+                out.push('\n');
+            }
+        }
         for folder in &self.folders {
             let norm = normalize_folder_rule(folder, home_dir);
             if !norm.is_empty() {
@@ -759,4 +776,88 @@ pub fn evaluate_exclude_path(
         matched_line: state.matched_line,
         matched_source: state.matched_source,
     }
+}
+
+/// A local Kestic destination whose repository lies inside a backup source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceRepoMatch {
+    pub destination_id: crate::model::DestinationId,
+    pub destination_name: String,
+    pub repo_path: PathBuf,
+    /// Normalized folder rule (`$HOME/...` or `/...`) to add to [`ExcludeRules::folders`].
+    pub normalized_rule: String,
+}
+
+/// Resolves `source` and `repo_path` with [`crate::restore::target::resolve_path`] and, if
+/// `resolved_repo` lies inside or equals `resolved_source`, returns the path relative to
+/// `normalize_lexical_path(source)` plus its normalized folder rule (`$HOME/...` or `/...`).
+fn match_local_repo_in_source(
+    source: &Path,
+    repo_path: &Path,
+    home_dir: Option<&Path>,
+) -> Option<(PathBuf, String)> {
+    let resolved_source = crate::restore::target::resolve_path(source);
+    let resolved_repo = crate::restore::target::resolve_path(repo_path);
+    let rel = resolved_repo.strip_prefix(&resolved_source).ok()?;
+    let base_source = normalize_lexical_path(source);
+    let rule_path = if rel.as_os_str().is_empty() {
+        base_source
+    } else {
+        base_source.join(rel)
+    };
+    let normalized_rule = normalize_folder_rule(&rule_path.to_string_lossy(), home_dir);
+    if normalized_rule.is_empty() {
+        return None;
+    }
+    Some((rule_path, normalized_rule))
+}
+
+/// Returns the automatic normalized folder exclude rule when `destination` is a local destination
+/// whose repository lies inside (or equals) `source` after resolving symbolic links and `..`.
+pub fn own_repository_exclude_rule(
+    source: &Path,
+    destination: &crate::model::Destination,
+    home_dir: Option<&Path>,
+) -> Option<String> {
+    let crate::model::DestinationKind::Local { path } = &destination.kind else {
+        return None;
+    };
+    match_local_repo_in_source(source, path, home_dir).map(|(_, norm)| norm)
+}
+
+/// Returns all other local Kestic destinations whose repository lies inside (or equals) `source`
+/// and is not already excluded by `excludes`.
+pub fn find_other_repositories_in_source(
+    source: &Path,
+    own_destination_id: Option<&crate::model::DestinationId>,
+    destinations: &[crate::model::Destination],
+    excludes: Option<&ExcludeRules>,
+    home_dir: Option<&Path>,
+) -> Vec<SourceRepoMatch> {
+    let mut matches = Vec::new();
+    for dest in destinations {
+        if own_destination_id == Some(&dest.id) {
+            continue;
+        }
+        let crate::model::DestinationKind::Local { path } = &dest.kind else {
+            continue;
+        };
+        let Some((rule_path, normalized_rule)) = match_local_repo_in_source(source, path, home_dir)
+        else {
+            continue;
+        };
+        if let Some(rules) = excludes {
+            let eval = evaluate_exclude_path(rules, source, home_dir, &rule_path.to_string_lossy());
+            if !eval.included {
+                continue;
+            }
+        }
+        matches.push(SourceRepoMatch {
+            destination_id: dest.id.clone(),
+            destination_name: dest.name.clone(),
+            repo_path: path.clone(),
+            normalized_rule,
+        });
+    }
+    matches
 }

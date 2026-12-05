@@ -52,6 +52,7 @@ WizardPage {
     // Backup state
     property string sourcePath: appBackend.homeDir()
     property string selectedDestId: ""
+    onSelectedDestIdChanged: refreshSourceMetadata()
     property string selectedDestName: ""
     property string backupName: ""
     property string excludesText: ""
@@ -60,6 +61,7 @@ WizardPage {
     property string detectedSourceKind: "folder"
     property string detectedDriveLabel: ""
     property var nestedWarnings: []
+    property var otherRepoWarnings: []
 
     function refreshSourceMetadata() {
         var trimmed = sourcePath.trim();
@@ -67,11 +69,20 @@ WizardPage {
             detectedSourceKind = "folder";
             detectedDriveLabel = "";
             nestedWarnings = [];
+            otherRepoWarnings = [];
             detectAnswer.pending = 0;
             nestedAnswer.pending = 0;
             return;
         }
         detectAnswer.track(appBackend.detectSource(trimmed));
+        var ownDest = integratedDestFlow ? "" : selectedDestId;
+        var excludesJson = JSON.stringify({
+            lines: excludesText === "" ? [] : excludesText.split("\n")
+        });
+        otherRepoWarnings = rootWindow.parseJsonOr(
+            appBackend.sourceRepositoriesInPath("", trimmed, ownDest, excludesJson),
+            []
+        );
         if (!integratedDestFlow && selectedDestId !== "") {
             nestedAnswer.track(appBackend.checkNestedSources("", trimmed, selectedDestId));
         } else {
@@ -382,6 +393,33 @@ WizardPage {
                     text: page.detectedDriveLabel !== ""
                         ? i18n("External drive ‘%1’ detected — backed up only when plugged in.", page.detectedDriveLabel)
                         : i18n("External drive detected — backed up only when plugged in.")
+                }
+
+                Kirigami.InlineMessage {
+                    id: wizOtherRepoWarningBanner
+                    objectName: "wizOtherRepoWarningBanner"
+                    Layout.fillWidth: true
+                    type: Kirigami.MessageType.Warning
+                    visible: page.otherRepoWarnings.length > 0
+                    text: page.otherRepoWarnings.length > 0
+                        ? Texts.labelArgs("source_contains_repo", [page.otherRepoWarnings[0].destination_name])
+                        : ""
+                    actions: [
+                        Kirigami.Action {
+                            objectName: "wizExcludeOtherRepoAction"
+                            text: Texts.label("exclude")
+                            onTriggered: {
+                                if (page.otherRepoWarnings.length === 0) return;
+                                var rule = page.otherRepoWarnings[0].normalized_rule;
+                                var lines = page.excludesText === "" ? [] : page.excludesText.split("\n");
+                                if (lines.indexOf(rule) === -1) {
+                                    lines.push(rule);
+                                    page.excludesText = lines.join("\n");
+                                }
+                                page.refreshSourceMetadata();
+                            }
+                        }
+                    ]
                 }
             }
 

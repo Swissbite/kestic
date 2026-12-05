@@ -47,6 +47,7 @@ gui_texts! {
     Close = "close" => i18n_noop("Close"),
     Copy = "copy" => i18n_noop("Copy"),
     CreateKitEllipsis = "create_kit_ellipsis" => i18n_noop("Create Kit…"),
+    Exclude = "exclude" => i18n_noop("Exclude"),
     HideDetails = "hide_details" => i18n_noop("Hide Details"),
     Next = "next" => i18n_noop("Next"),
     OpenExcludeRules = "open_exclude_rules" => i18n_noop("Open Exclude Rules…"),
@@ -176,6 +177,7 @@ gui_texts! {
     NothingCreatedYet = "nothing_created_yet" => i18n_noop("No repository or configuration has been created yet."),
     RemoveFromKesticQuestion = "remove_from_kestic_question" => i18n_noop("Remove ‘%1’ from Kestic?"),
     SourceOverlap = "source_overlap" => i18n_noop("This source overlaps with backup ‘%1’ (%2) on the same destination. Some files may be saved twice or with other exclude rules."),
+    SourceContainsRepo = "source_contains_repo" => i18n_noop("This source contains the repository of destination ‘%1’. Exclude it so you do not back up a repository into another."),
 }
 
 impl GuiText {

@@ -5824,3 +5824,19 @@ msgstr "Dateien wiederherstellen"
 #: gui/src/overview/OverviewPage.qml
 msgid "Take Backups Over…"
 msgstr "Backups übernehmen…"
+
+#: gui/src/ui_texts.rs
+msgid "Exclude"
+msgstr "Ausschliessen"
+
+#: gui/src/ui_texts.rs
+msgid ""
+"This source contains the repository of destination ‘%1’. Exclude it so you "
+"do not back up a repository into another."
+msgstr ""
+"Diese Quelle enthält das Repository des Ziels «%1». Schliessen Sie es aus, "
+"damit kein Repository in ein anderes gesichert wird."
+
+#: gui/src/backup/BackupExcludesEditPage.qml
+msgid "Repository of this destination (automatic)"
+msgstr "Repository dieses Ziels (automatisch)"
