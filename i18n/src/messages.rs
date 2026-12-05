@@ -1203,5 +1203,9 @@ pub const KIT_FILE_IN_SOURCE: &str = i18n_noop(
 pub const KIT_FILE_EXISTS: &str =
     i18n_noop("A file with this name already exists. Choose another name.");
 
+/// Refusal to save a recovery kit before Kestic knows the backup sources it must stay out of.
+pub const KIT_FILE_SOURCES_UNKNOWN: &str =
+    i18n_noop("Kestic cannot check the backed-up folders yet. Try again in a moment.");
+
 /// A recovery kit file that could not be written, with the reason.
 pub const KIT_FILE_FAILED: &str = i18n_noop("The kit could not be saved: %1");

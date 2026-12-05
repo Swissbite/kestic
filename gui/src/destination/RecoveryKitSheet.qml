@@ -20,12 +20,20 @@ ColumnLayout {
     property string kitText: ""
     property string namePrefix: "kit"
     property alias stored: storedCheck.checked
+    // The confirmation check box, for the focus after a page shows the kit.
+    readonly property Item storedCheckItem: storedCheck
 
     spacing: Kirigami.Units.largeSpacing
 
     // The last result of «Save as File…»: empty, or the error text.
     property string saveError: ""
     property bool saved: false
+
+    // A new passphrase or address makes another kit: a file saved before holds the old one.
+    onKitTextChanged: {
+        saveError = "";
+        saved = false;
+    }
 
     // Writes the kit to `url` (a `file://` URL from the save dialog).
     function saveTo(url) {
@@ -47,9 +55,10 @@ ColumnLayout {
             width: parent.width
             text: sheet.kitText
             textFormat: Text.PlainText
-            wrapMode: Text.WrapAnywhere
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             font: Kirigami.Theme.fixedWidthFont
             Accessible.name: i18n("Recovery kit")
+            Accessible.description: text
         }
     }
 

@@ -37,7 +37,15 @@ fn ac_m6_02_5_a_entropy_is_at_least_128_bits() {
 #[test]
 fn ac_m6_02_5_b_only_the_os_random_generator() {
     let source = include_str!("../recovery_kit.rs");
-    let code = source.split("#[cfg(test)]").next().expect("code part");
+    // The generator is the code before the password check.
+    let code = source
+        .split("pub fn password_problem")
+        .next()
+        .expect("generator part");
+    assert!(
+        code.contains("pub fn generate_passphrase"),
+        "(b) the generator is scanned"
+    );
     assert!(
         code.contains("getrandom::fill(random.as_mut_slice()).map_err("),
         "(b) getrandom::fill with its error passed on"
@@ -300,6 +308,56 @@ fn ac_m6_02_6_kit_address_hides_query_secrets_and_url_passwords() {
     };
     let address = kit_address(&rest);
     assert!(!address.contains("p@ss"), "(a) password with @: {address}");
+}
+
+/// AC-M6-02-6 (a), (b): a query secret holding `:` and a quoted connection string secret holding
+/// `,` are hidden whole; a folder name that looks like an option and a `key_file` path stay, as
+/// restic needs them to open the repository.
+#[test]
+fn ac_m6_02_6_kit_address_hides_whole_secret_values_and_keeps_paths() {
+    let query = DestinationKind::Generic {
+        url: "rest:https://host/repo?token=ab:PLANTEDtail&mode=x".into(),
+        env: Vec::new(),
+    };
+    let address = kit_address(&query);
+    assert!(
+        !address.contains("PLANTEDtail"),
+        "(b) query value with ':': {address}"
+    );
+    assert!(
+        address.contains("&mode=x"),
+        "(a) the next query option stays: {address}"
+    );
+    let quoted = DestinationKind::Generic {
+        url: r#"rclone::sftp,pass="a,PLANTED""q",user=me:/srv/repo"#.into(),
+        env: Vec::new(),
+    };
+    let address = kit_address(&quoted);
+    assert!(
+        !address.contains("PLANTED"),
+        "(b) quoted value with ',': {address}"
+    );
+    assert!(
+        address.ends_with(",user=me:/srv/repo"),
+        "(a) the rest of the address stays: {address}"
+    );
+    let key_file = DestinationKind::Generic {
+        url: "rclone::sftp,key_file=/home/me/.ssh/id:/srv/repo".into(),
+        env: Vec::new(),
+    };
+    assert_eq!(
+        kit_address(&key_file),
+        "rclone::sftp,key_file=/home/me/.ssh/id:/srv/repo",
+        "(a) a key file path stays"
+    );
+    let folder = DestinationKind::Local {
+        path: "/media/disk/backup,pass=1".into(),
+    };
+    assert_eq!(
+        kit_address(&folder),
+        "/media/disk/backup,pass=1",
+        "(a) a folder name stays as is"
+    );
 }
 
 /// The kit page shows the first 8 characters of the key ID and «…», and a short ID as is.

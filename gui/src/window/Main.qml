@@ -275,7 +275,17 @@ Kirigami.ApplicationWindow {
         syncNavChecked();
     }
 
+    // A wizard that is saving or shows the outcome of its save stays until it is closed.
+    function wizardLocked() {
+        var wiz = wizardPageStack.depth > 0 ? wizardPageStack.currentItem : null;
+        return !!(wiz && wiz.locked);
+    }
+
     function switchTab(idx) {
+        if (wizardLocked()) {
+            syncNavChecked();
+            return;
+        }
         if (guardDirtyNavigation(function() { performSwitchTab(idx); })) return;
         performSwitchTab(idx);
     }
@@ -601,6 +611,7 @@ Kirigami.ApplicationWindow {
     }
 
     function showRestoreSnapshots(backupId, group, title) {
+        if (wizardLocked()) return;
         if (activeTab !== 4) {
             performSwitchTab(4);
         }

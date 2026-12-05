@@ -37,6 +37,7 @@ use kestic_daemon::dbus_api::{
 use kestic_i18n::codes::{
     ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ServiceErrorCode,
 };
+use kestic_i18n::messages::{self, Message};
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -396,9 +397,11 @@ impl qobject::KesticApp {
             Ok(path) => path,
             Err(err) => return QString::from(&err.to_string()),
         };
-        let sources: Vec<PathBuf> = {
+        // Without the daemon's state the backup sources are unknown, and the kit could end up
+        // in a folder that is backed up.
+        let sources: Option<Vec<PathBuf>> = {
             let guard = shared_state().lock_unpoisoned();
-            guard.state.as_ref().map_or_else(Vec::new, |state| {
+            guard.state.as_ref().map(|state| {
                 state
                     .config
                     .backups
@@ -406,6 +409,9 @@ impl qobject::KesticApp {
                     .map(|backup| backup.source.path.clone())
                     .collect()
             })
+        };
+        let Some(sources) = sources else {
+            return QString::from(&tr(&Message::new(messages::KIT_FILE_SOURCES_UNKNOWN)));
         };
         match write_kit_file(&path, &text.to_string(), &sources) {
             Ok(()) => QString::default(),

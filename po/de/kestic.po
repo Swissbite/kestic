@@ -5473,8 +5473,8 @@ msgstr "Das Wiederherstellungs-Kit ist aktiv."
 msgid "The new kit is not active and does not open the backups. The previous kit stays valid."
 msgstr "Das neue Kit ist nicht aktiv und öffnet die Backups nicht. Das bisherige Kit bleibt gültig."
 
-msgid "The kit is not active and does not open the backups."
-msgstr "Das Kit ist nicht aktiv und öffnet die Backups nicht."
+msgid "The kit is not active and does not open the backups. Create a new kit."
+msgstr "Das Kit ist nicht aktiv und öffnet die Backups nicht. Erzeugen Sie ein neues Kit."
 
 msgid "Kestic could not check whether the new kit is active. Do not rely on it; the previous kit may still be valid."
 msgstr "Kestic konnte nicht prüfen, ob das neue Kit aktiv ist. Verlassen Sie sich nicht darauf; das bisherige Kit ist möglicherweise noch gültig."
@@ -5563,6 +5563,9 @@ msgstr "Das Kit kann nicht in einem gesicherten Ordner gespeichert werden. Wähl
 
 msgid "A file with this name already exists. Choose another name."
 msgstr "Eine Datei mit diesem Namen existiert bereits. Wählen Sie einen anderen Namen."
+
+msgid "Kestic cannot check the backed-up folders yet. Try again in a moment."
+msgstr "Kestic kann die gesicherten Ordner noch nicht prüfen. Versuchen Sie es gleich nochmals."
 
 msgid "The kit could not be saved: %1"
 msgstr "Das Kit konnte nicht gespeichert werden: %1"

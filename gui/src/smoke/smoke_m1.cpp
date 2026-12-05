@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QQmlContext>
 #include <QQmlExpression>
 #include <QLocale>
@@ -118,7 +119,17 @@ void scene_e2e_wizard_backup(const Scene& s) {
             QQuickWindow* w = s.window;
             SMOKE_ENTER_TEXT("E2E", 58, w, child_item(w, "wizDestPasswordField"), repo_password, "Repo Password");
             SMOKE_ENTER_TEXT("E2E", 12245, w, child_item(w, "wizDestPasswordConfirmField"), repo_password, "Repeat Password");
-            SMOKE_CLICK("E2E", 59, w, child_item(w, "wizDestNextButton"), "E2E Save Destination");
+            SMOKE_CLICK("E2E", 59, w, child_item(w, "wizDestNextButton"), "E2E Dest Step 3 Next");
+        }},
+        {80, [s] {
+            QQuickWindow* w = s.window;
+            // The last step shows the recovery kit; saving needs the confirmation that it is stored.
+            SMOKE_CHECK("E2E", 16100, wait_until([w] {
+                QQuickItem* stored = child_item(w, "wizDestStoredCheck");
+                return stored && stored->isVisible();
+            }, 15000), "the kit step of AddDestinationWizard did not open");
+            SMOKE_CLICK("E2E", 16101, w, child_item(w, "wizDestStoredCheck"), "E2E Kit stored");
+            SMOKE_CLICK("E2E", 16102, w, child_item(w, "wizDestNextButton"), "E2E Save Destination");
         }},
         {400, [s] {
             QQuickWindow* w = s.window;
@@ -199,7 +210,20 @@ void scene_e2e_first_backup(const Scene& s) {
         }},
         {80, [s] {
             QQuickWindow* w = s.window;
+            SMOKE_CLICK("E2E first-backup", 16070, w, child_item(w, "wizBackupDestStoredCheck"), "First Backup Kit Stored");
+            SMOKE_CLICK("E2E first-backup", 16071, w, child_item(w, "wizBackupNextButton"), "First Backup Kit Next");
+        }},
+        {80, [s] {
+            QQuickWindow* w = s.window;
+            QPointer<QObject> wizard = child_item(w, "newBackupWizard");
             SMOKE_CLICK("E2E first-backup", 86, w, child_item(w, "wizBackupStartNowButton"), "First Backup Back Up Now");
+            // Saving creates the repository and activates the recovery kit before the backup.
+            if (!wait_until([w] { return !w->property("inWizardLayer").toBool(); }, 60000)) {
+                SMOKE_CHECK("E2E first-backup", 16079, false,
+                    QStringLiteral("the wizard stays open, kit outcome «%1»: %2")
+                        .arg(wizard ? wizard->property("kitOutcome").toString() : QString(),
+                            wizard ? wizard->property("kitOutcomeDetail").toString() : QString()));
+            }
             poll_backup_run(w, "E2E first-backup", 87, 89, [s] {
                 QQuickItem* ov = child_item(s.window, "overviewContent");
                 SMOKE_CHECK_VISIBLE("E2E first-backup", 88, ov, "overviewContent not visible");

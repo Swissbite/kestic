@@ -142,7 +142,12 @@ pub fn backend_access(kind: &DestinationKind) -> BackendAccess {
 /// The repository address on the kit: the address restic opens, with a password in a URL
 /// replaced.
 pub fn kit_address(kind: &DestinationKind) -> String {
-    redact_option_secrets(&redact_url_passwords(&kind.repository_uri()))
+    let address = kind.repository_uri();
+    match kind {
+        // A folder name is never an option list; it stays as restic needs it.
+        DestinationKind::Local { .. } => address,
+        _ => redact_option_secrets(&redact_url_passwords(&address)),
+    }
 }
 
 /// Option names whose value is secret in an address such as `rclone::sftp,pass=…:/path` or
@@ -158,8 +163,9 @@ const SECRET_OPTION_PARTS: [&str; 8] = [
     "credential",
 ];
 
-/// `address` with the value of every `name=value` option whose name looks secret replaced. An
-/// option starts after `,`, `?`, `&` or `;` and its value runs to the next one of these or `:`.
+/// `address` with the value of every `name=value` option whose name looks secret replaced. A
+/// query option (after `?` or `&`) runs to the next `&` or `#`; a connection string option (after
+/// `,` or `;`) runs to the next `,`, `;` or `:`, or to the closing quote of a quoted value.
 fn redact_option_secrets(address: &str) -> String {
     const STARTS: [char; 4] = [',', '?', '&', ';'];
     let mut out = String::with_capacity(address.len());
@@ -167,10 +173,9 @@ fn redact_option_secrets(address: &str) -> String {
     while let Some(pos) = rest.find(STARTS) {
         let (head, tail) = rest.split_at(pos + 1);
         out.push_str(head);
-        let (option, after) = match tail.find(|c| STARTS.contains(&c) || c == ':') {
-            Some(end) => tail.split_at(end),
-            None => (tail, ""),
-        };
+        let query = matches!(head.chars().last(), Some('?' | '&'));
+        let end = option_end(tail, query);
+        let (option, after) = tail.split_at(end);
         match option.split_once('=') {
             Some((name, _)) if is_secret_option(name) => {
                 out.push_str(name);
@@ -185,9 +190,36 @@ fn redact_option_secrets(address: &str) -> String {
     out
 }
 
+/// Where the option at the start of `tail` ends: see `redact_option_secrets`.
+fn option_end(tail: &str, query: bool) -> usize {
+    if query {
+        return tail.find(['&', '#']).unwrap_or(tail.len());
+    }
+    let value_start = tail.find('=').map_or(tail.len(), |eq| eq + 1);
+    let ends = |c: char| matches!(c, ',' | ';' | ':' | '?' | '&');
+    match tail.get(value_start..) {
+        Some(value) if value.starts_with('"') => {
+            // rclone writes a quote inside a quoted value as `""`.
+            let mut chars = value.char_indices().skip(1).peekable();
+            while let Some((i, c)) = chars.next() {
+                if c == '"' {
+                    if chars.peek().is_some_and(|&(_, next)| next == '"') {
+                        chars.next();
+                    } else {
+                        return value_start + i + 1;
+                    }
+                }
+            }
+            tail.len()
+        }
+        _ => tail.find(ends).unwrap_or(tail.len()),
+    }
+}
+
 fn is_secret_option(name: &str) -> bool {
     let name = name.trim().to_ascii_lowercase();
-    SECRET_OPTION_PARTS.iter().any(|part| name.contains(part))
+    // `key_file` and the like name a path, which the kit needs to open the repository.
+    !name.ends_with("_file") && SECRET_OPTION_PARTS.iter().any(|part| name.contains(part))
 }
 
 /// The key ID as the kit page shows it: the first 8 characters and «…».
@@ -270,6 +302,11 @@ impl KitFileError {
 
 /// The path with symbolic links of its existing part resolved; a missing rest is appended as is.
 fn resolved(path: &Path) -> PathBuf {
+    if !path.is_absolute()
+        && let Ok(absolute) = std::path::absolute(path)
+    {
+        return resolved(&absolute);
+    }
     if let Ok(real) = path.canonicalize() {
         return real;
     }

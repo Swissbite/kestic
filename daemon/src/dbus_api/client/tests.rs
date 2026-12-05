@@ -94,4 +94,11 @@ fn kit_activation_unknown_outcomes_are_possibly_not_active() {
         ),
         "an internal error is open"
     );
+    assert!(
+        matches!(
+            KitActivation::from_reply(Err(KesticDbusError::Conflict(String::new()))),
+            KitActivation::PossiblyNotActive(_)
+        ),
+        "an error that is no refusal before `key add` is open"
+    );
 }

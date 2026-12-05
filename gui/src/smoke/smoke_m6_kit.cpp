@@ -16,13 +16,11 @@
 #include <QQuickItem>
 #include <QRegularExpression>
 #include <QUrl>
+#include <utility>
 
 namespace kestic::smoke {
 
 namespace {
-
-// How long Kirigami takes to fade a message in.
-constexpr int kMessageFadeMs = 400;
 
 using a11y::call;
 using a11y::settle;
@@ -54,9 +52,10 @@ QObject* open_kit_wizard(QQuickWindow* w, const char* mode, const QString& name,
 
 // Waits until the message `item` has finished appearing (Kirigami fades it in) and stands still.
 void wait_message_shown(QQuickWindow* w, QQuickItem* item) {
-    wait_until([&] { return item->opacity() >= 1.0 && item->height() > 0.0; }, 2000);
+    wait_until([&] {
+        return item->opacity() >= 1.0 && item->height() > 0.0 && item->height() >= item->implicitHeight();
+    }, 2000);
     wait_settled(w, item);
-    wait_ms(kMessageFadeMs);
 }
 
 bool wizard_closed(QQuickWindow* w) {
@@ -83,7 +82,7 @@ QStringList holders_of(QQuickWindow* w, const QString& secret) {
         items.append(children);
     }
     QStringList found;
-    for (QObject* o : objects) {
+    for (QObject* o : std::as_const(objects)) {
         const QMetaObject* meta = o->metaObject();
         for (int i = 0; i < meta->propertyCount(); ++i) {
             const QMetaProperty prop = meta->property(i);
@@ -99,7 +98,8 @@ QStringList holders_of(QQuickWindow* w, const QString& secret) {
 
 // Opens the detail page of `dest_id` and waits until its «Security» row stops saying «Kit
 // missing» when `with_kit`, or says it otherwise.
-int open_detail_with_kit_row(QQuickWindow* w, const QString& lang, const QString& dest_id, bool with_kit, int code) {
+int open_detail_with_kit_row(QQuickWindow* w, const QString& lang, const QString& dest_id, bool with_kit, int code,
+    int row_code) {
     QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
     CHECK(code, wait_until([&] {
         finish_incubation(w);
@@ -107,7 +107,7 @@ int open_detail_with_kit_row(QQuickWindow* w, const QString& lang, const QString
     }, 5000), "no destination detail");
     const QString missing = m3::loc(lang, "Kit missing", "Kit fehlt");
     QQuickItem* row = nullptr;
-    CHECK(code + 1, wait_until([&] {
+    CHECK(row_code, wait_until([&] {
         row = lookup(w, "recoveryKitRow");
         return row && (row->property("labelText").toString() == missing) != with_kit;
     }, 30000), qPrintable(QStringLiteral("the «Security» row: %1").arg(row ? row->property("labelText").toString() : QString())));
@@ -129,8 +129,10 @@ int kit_step_checks(QQuickWindow* w, QObject* wizard, const QString& name, const
     CHECK(16005, passphrase.size() >= 22, qPrintable(QStringLiteral("no passphrase in the kit: %1").arg(kit_text)));
     CHECK(16006, !next->property("enabled").toBool(), "«Save Destination» enabled before the confirmation");
     // Enter activates the focused control: on the confirmation it ticks it, and the step stays.
-    settle(w);
-    wait_ms(200);
+    // The step gives the focus to its first control; once it has, the focus stays put.
+    QQuickItem* save_file = lookup(w, "wizDestSaveFileButton");
+    CHECK(16035, wait_until([&] { return w->activeFocusItem() == save_file; }, 3000),
+        "the kit step does not focus its first control");
     stored->forceActiveFocus(Qt::TabFocusReason);
     CHECK(16034, w->activeFocusItem() == stored, "the confirmation does not take the focus");
     send_key(w, Qt::Key_Return);
@@ -148,6 +150,21 @@ int kit_step_checks(QQuickWindow* w, QObject* wizard, const QString& name, const
     CHECK_EQ(16013, sheet->property("kitText").toString(), kit_text, "the kit after going back");
 
     const QString file = qEnvironmentVariable("KESTIC_SMOKE_KIT_FILE");
+    // A file saved before the name changed holds another kit: its message goes with it.
+    QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(file + QStringLiteral(".old")).toString()));
+    settle(w);
+    CHECK(16072, m3::count_visible(w, "wizDestSaveMessage") == 1, "no message after the first save");
+    QObject* draft = wizard->property("draft").value<QObject*>();
+    wizard->setProperty("step", 3);
+    draft->setProperty("name", name + QStringLiteral(" 2"));
+    wizard->setProperty("step", 4);
+    settle(w);
+    CHECK(16073, sheet->property("kitText").toString() != kit_text, "another name makes another kit");
+    CHECK(16074, m3::count_visible(w, "wizDestSaveMessage") == 0, "the message of the earlier kit stays");
+    wizard->setProperty("step", 3);
+    draft->setProperty("name", name);
+    wizard->setProperty("step", 4);
+    settle(w);
     QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(file).toString()));
     settle(w);
     CHECK_EQ(16014, sheet->property("saveError").toString(), QString(), "saving the kit");
@@ -185,7 +202,7 @@ int kit_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     CHECK(16021, wait_until([&] { return wizard_closed(w); }, 90000), "«Add Destination» did not close after saving");
     const QString dest_id = a11y::destination_id(w, name);
     CHECK(16022, !dest_id.isEmpty(), "the destination is not listed");
-    CHECK_RC(open_detail_with_kit_row(w, lang, dest_id, true, 16023));
+    CHECK_RC(open_detail_with_kit_row(w, lang, dest_id, true, 16023, 16036));
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-", "m6-kit-detail-"), 16025));
 
     QQuickItem* row = lookup(w, "recoveryKitRow");
@@ -243,7 +260,7 @@ int kit_failure_checks(QQuickWindow* w, const QString& lang, const QString& out_
     CHECK(16052, wait_until([&] { return wizard_closed(w); }, 3000), "«Close» did not close the wizard");
     const QString dest_id = a11y::destination_id(w, name);
     CHECK(16053, !dest_id.isEmpty(), "the destination is not saved");
-    CHECK_RC(open_detail_with_kit_row(w, lang, dest_id, false, 16054));
+    CHECK_RC(open_detail_with_kit_row(w, lang, dest_id, false, 16054, 16055));
 
     QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, other_id));
     settle(w);
@@ -258,6 +275,23 @@ int kit_failure_checks(QQuickWindow* w, const QString& lang, const QString& out_
     trigger(create);
     settle(w);
     CHECK(16058, click_ui_item(w, lookup(w, "kitNextButton"), "Next"), "the explanation has no «Next»");
+    // A kit saved and then cancelled is not the kit of the next attempt.
+    QObject* page_sheet = lookup<QObject>(w, "kitPageKitSheet");
+    QMetaObject::invokeMethod(page_sheet, "saveTo",
+        Q_ARG(QVariant, QUrl::fromLocalFile(qEnvironmentVariable("KESTIC_SMOKE_KIT_FILE")).toString()));
+    settle(w);
+    CHECK(16075, m3::count_visible(w, "kitPageSaveMessage") == 1, "no message after saving on the kit page");
+    CHECK(16076, click_ui_item(w, lookup(w, "kitCancelButton"), "Cancel"), "«Cancel» does not take a click");
+    settle(w);
+    trigger(create);
+    settle(w);
+    CHECK(16077, click_ui_item(w, lookup(w, "kitNextButton"), "Next"), "the explanation has no «Next» the second time");
+    settle(w);
+    CHECK(16078, m3::count_visible(w, "kitPageSaveMessage") == 0, "the message of the cancelled kit stays");
+    CHECK(16065, wait_until([&] {
+        QQuickItem* check = lookup(w, "kitPageStoredCheck");
+        return check && check->hasActiveFocus();
+    }, 5000), "the kit page does not move the focus to the confirmation");
     QQuickItem* activate = lookup(w, "kitActivateButton");
     CHECK(16059, activate && !activate->property("enabled").toBool(), "«Activate Kit» enabled before the confirmation");
     CHECK(16060, click_ui_item(w, lookup(w, "kitPageStoredCheck"), "stored check"), "the confirmation of the kit page");
@@ -266,10 +300,75 @@ int kit_failure_checks(QQuickWindow* w, const QString& lang, const QString& out_
     CHECK(16062, wait_until([&] { return (result = lookup(w, "kitResultMessage")) && result->isVisible(); }, 90000),
         "no result on the kit page");
     CHECK_EQ(16063, result->property("text").toString(),
-        m3::loc(lang, "The kit is not active and does not open the backups.", "Das Kit ist nicht aktiv und öffnet die Backups nicht."),
+        m3::loc(lang, "The kit is not active and does not open the backups. Create a new kit.",
+            "Das Kit ist nicht aktiv und öffnet die Backups nicht. Erzeugen Sie ein neues Kit."),
         "the result of the kit page");
     wait_message_shown(w, result);
     return shot(w, out_path, 16064);
+}
+
+// «Set up first backup» without a destination: the kit stage follows the password, «Next» waits
+// for the confirmation, and saving activates the kit and closes the wizard.
+int onboarding_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString name = qEnvironmentVariable("KESTIC_SMOKE_DEST_NAME");
+    const QString file = qEnvironmentVariable("KESTIC_SMOKE_KIT_FILE");
+    const QString source = qEnvironmentVariable("KESTIC_SMOKE_SOURCE");
+    CHECK(16080, !name.isEmpty() && !file.isEmpty() && !source.isEmpty(), "KESTIC_SMOKE_* not set");
+    call(w, "openNewBackupWizard", { true });
+    QObject* wizard = nullptr;
+    CHECK(16081, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && (wizard = lookup<QObject>(w, "newBackupWizard")) != nullptr;
+    }, 5000), "«Set up first backup» did not open");
+    CHECK(16082, wizard->property("integratedDestFlow").toBool(), "no destination step without destinations");
+    wizard->setProperty("sourcePath", source);
+    wizard->setProperty("stepIndex", 1);
+    QQuickItem* card = nullptr;
+    CHECK(16083, wait_until([&] {
+        finish_incubation(w);
+        return (card = lookup(w, "wizBackupDestTypeCard_folder")) && card->isVisible();
+    }, 3000) && click_ui_item(w, card, "folder card"), "the folder card");
+    QObject* draft = wizard->property("draft").value<QObject*>();
+    wizard->setProperty("stepIndex", 2);
+    draft->setProperty("name", name);
+    draft->setProperty("location", qEnvironmentVariable("KESTIC_SMOKE_FOLDER"));
+    draft->setProperty("connectionVerified", true);
+    wizard->setProperty("stepIndex", 3);
+    const QString password = qEnvironmentVariable("KESTIC_SMOKE_NEW_PASSWORD");
+    draft->setProperty("repoPassword", password);
+    draft->setProperty("repoPasswordConfirm", password);
+    settle(w);
+    QQuickItem* next = lookup(w, "wizBackupNextButton");
+    CHECK(16084, next && click_ui_item(w, next, "Next"), "«Next» at the password");
+    QQuickItem* stored = nullptr;
+    CHECK(16085, wait_until([&] { return (stored = lookup(w, "wizBackupDestStoredCheck")) && stored->isVisible(); }, 3000),
+        "the kit stage does not follow the password");
+    CHECK_EQ(16086, wizard->property("currentStage").toString(), QStringLiteral("dest_kit"), "the stage after the password");
+    QObject* sheet = lookup<QObject>(w, "wizBackupDestKitSheet");
+    const QString kit_text = sheet->property("kitText").toString();
+    CHECK(16087, passphrase_in(kit_text).size() >= 22, qPrintable(QStringLiteral("no passphrase in the kit: %1").arg(kit_text)));
+    CHECK(16088, !next->property("enabled").toBool(), "«Next» enabled before the confirmation");
+    QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(file).toString()));
+    settle(w);
+    CHECK_EQ(16089, sheet->property("saveError").toString(), QString(), "saving the kit");
+    show_on_page(w, "newBackupWizard", stored);
+    CHECK(16090, click_ui_item(w, stored, "stored check"), "the confirmation does not take a click");
+    CHECK(16091, next->property("enabled").toBool(), "«Next» stays disabled after the confirmation");
+    wait_message_shown(w, lookup(w, "wizBackupDestSaveMessage"));
+    CHECK_RC(shot(w, other_shot(out_path, "m6-kit-onboarding-", "m6-kit-onboarding-kit-"), 16092));
+    CHECK(16093, click_ui_item(w, next, "Next"), "«Next» at the kit");
+    QQuickItem* save = nullptr;
+    CHECK(16094, wait_until([&] { return (save = lookup(w, "wizBackupSaveLaterButton")) && save->isVisible(); }, 3000),
+        "no summary after the kit");
+    CHECK(16095, click_ui_item(w, save, "Save, Back Up Later"), "«Save, Back Up Later» does not take a click");
+    CHECK(16096, wait_until([&] {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        return !w->property("inWizardLayer").toBool() && lookup(w, "newBackupWizard") == nullptr;
+    }, 90000), "the wizard did not close after saving");
+    const QString dest_id = a11y::destination_id(w, name);
+    CHECK(16097, !dest_id.isEmpty(), "the destination is not listed");
+    CHECK_RC(open_detail_with_kit_row(w, lang, dest_id, true, 16068, 16069));
+    return shot(w, out_path, 16098);
 }
 
 } // namespace
@@ -279,6 +378,7 @@ void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared
     static const NamedScenario<int (*)(QQuickWindow*, const QString&, const QString&)> kScenarios[] = {
         { "m6-kit-flow", kit_checks },
         { "m6-kit-failure", kit_failure_checks },
+        { "m6-kit-onboarding", onboarding_checks },
     };
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {

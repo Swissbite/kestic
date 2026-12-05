@@ -42,7 +42,7 @@ WizardPage {
         if (step === 1) return typeChooser.choiceValid;
         if (step === 2) return detailsReady;
         if (step < kitStep) return destDraft.detailsValid && destDraft.passwordsMatch && appBackend.blocking_kind === "";
-        return detailsReady && (destDraft.setupMode === "connect" || destDraft.passwordsMatch) && passphrase !== "" && kitSheet.stored && appBackend.blocking_kind === "";
+        return detailsReady && (destDraft.setupMode === "connect" || destDraft.passwordsMatch) && passphrase !== "" && kitSheet.kitText !== "" && kitSheet.stored && appBackend.blocking_kind === "";
     }
 
     // The recovery passphrase, made once when the kit step is first reached and kept while the
@@ -54,6 +54,8 @@ WizardPage {
     property string kitOutcome: ""
     property string kitOutcomeDetail: ""
     property string createdId: ""
+    // Why the destination could not be saved, shown on the kit step.
+    property string saveError: ""
 
     onStepChanged: {
         if (step === kitStep) {
@@ -64,6 +66,7 @@ WizardPage {
         } else {
             // A changed address or type makes another kit: it has to be confirmed again.
             kitSheet.stored = false;
+            saveError = "";
         }
     }
 
@@ -90,6 +93,7 @@ WizardPage {
     function finishWizard() {
         if (!canAdvance || submitting) return;
         submitting = true;
+        saveError = "";
         var request = appBackend.addDestination(
             destDraft.fieldsJson(),
             destDraft.setupMode,
@@ -102,7 +106,8 @@ WizardPage {
                 activateKit();
             } else {
                 submitting = false;
-                destDraft.showError(appBackend.last_action_error);
+                saveError = appBackend.last_action_error;
+                destDraft.showError(saveError);
             }
         });
     }
@@ -180,22 +185,18 @@ WizardPage {
             }
 
             Kirigami.InlineMessage {
-                objectName: "wizDestKitOutcome"
+                objectName: "wizDestSaveError"
                 Layout.fillWidth: true
-                visible: page.kitOutcome !== ""
-                type: page.kitOutcome === "not_active" ? Kirigami.MessageType.Error : Kirigami.MessageType.Warning
-                text: page.kitOutcome === "not_active"
-                    ? i18n("The destination is saved, but the recovery kit is not active: the kit shown does not open the backups. Create a new kit on the destination's recovery kit page.")
-                    : i18n("The destination is saved, but the recovery kit is possibly not active: Kestic could not check it. Do not rely on the kit shown; create a new kit on the destination's recovery kit page.")
+                visible: page.step === page.kitStep && page.saveError !== "" && page.kitOutcome === ""
+                type: Kirigami.MessageType.Error
+                text: page.saveError
             }
 
-            Controls.Label {
-                objectName: "wizDestKitOutcomeDetail"
+            KitOutcomeMessage {
                 Layout.fillWidth: true
-                visible: page.kitOutcome !== "" && page.kitOutcomeDetail !== ""
-                wrapMode: Text.WordWrap
-                color: Kirigami.Theme.disabledTextColor
-                text: page.kitOutcomeDetail
+                outcome: page.kitOutcome
+                detail: page.kitOutcomeDetail
+                namePrefix: "wizDest"
             }
         }
     }

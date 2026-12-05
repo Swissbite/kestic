@@ -46,11 +46,13 @@ Kirigami.ScrollablePage {
         if (passphrase === "") return;
         kitSheet.stored = false;
         kitSheet.kitText = appBackend.destinationKitText(destinationId, passphrase);
+        // Without a kit text there is nothing the user could store.
+        if (kitSheet.kitText === "") return;
         stage = "sheet";
     }
 
     function activate() {
-        if (!kitSheet.stored || submitting) return;
+        if (!kitSheet.stored || kitSheet.kitText === "" || submitting) return;
         submitting = true;
         var request = appBackend.activateRecoveryKit(destinationId, passphrase);
         rootWindow.afterDaemonCall(request, function(ok, answer) {
@@ -79,6 +81,28 @@ Kirigami.ScrollablePage {
     }
 
     Component.onCompleted: refreshStatus()
+
+    // While the activation runs, the page stays: its result is only shown here.
+    onBackRequested: function(event) {
+        if (submitting) event.accepted = true;
+    }
+
+    function handleEscape() {
+        return submitting;
+    }
+
+    // The control that takes the focus when the stage changes, so the keyboard stays in the flow.
+    function stageFocusItem() {
+        if (stage === "explain") return nextButton;
+        if (stage === "sheet") return kitSheet.storedCheckItem;
+        if (stage === "result") return doneButton;
+        return kitStatus.has_kit ? renewButton : null;
+    }
+
+    onStageChanged: Qt.callLater(function() {
+        var item = page.stageFocusItem();
+        if (item && item.visible) item.forceActiveFocus(Qt.TabFocusReason);
+    })
 
     ColumnLayout {
         width: parent.width
@@ -110,6 +134,7 @@ Kirigami.ScrollablePage {
                 spacing: Kirigami.Units.largeSpacing
 
                 Controls.Button {
+                    id: renewButton
                     objectName: "kitRenewButton"
                     text: i18n("Renew Kit…")
                     icon.name: "view-refresh-symbolic"
@@ -185,7 +210,7 @@ Kirigami.ScrollablePage {
                 if (page.outcome === "not_active") {
                     return page.renewing
                         ? i18n("The new kit is not active and does not open the backups. The previous kit stays valid.")
-                        : i18n("The kit is not active and does not open the backups.");
+                        : i18n("The kit is not active and does not open the backups. Create a new kit.");
                 }
                 return page.renewing
                     ? i18n("Kestic could not check whether the new kit is active. Do not rely on it; the previous kit may still be valid.")
@@ -213,6 +238,7 @@ Kirigami.ScrollablePage {
             Item { Layout.fillWidth: true }
 
             Controls.Button {
+                id: nextButton
                 objectName: "kitNextButton"
                 visible: page.stage === "explain"
                 text: Texts.label("next")
@@ -226,12 +252,13 @@ Kirigami.ScrollablePage {
                 visible: page.stage === "sheet"
                 text: i18n("Activate Kit")
                 highlighted: true
-                enabled: kitSheet.stored && !page.submitting
+                enabled: kitSheet.stored && kitSheet.kitText !== "" && !page.submitting
                 Accessible.name: text
                 onClicked: page.activate()
             }
 
             Controls.Button {
+                id: doneButton
                 objectName: "kitDoneButton"
                 visible: page.stage === "result"
                 text: Texts.label("close")

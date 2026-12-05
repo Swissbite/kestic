@@ -526,7 +526,6 @@ impl KitActivation {
             Err(e) => e,
         };
         let certain = match &err {
-            KesticDbusError::ZBus(_) | KesticDbusError::Internal(_) => false,
             KesticDbusError::KeyFlowFailed(code) => matches!(
                 KeyFlowCode::parse(code),
                 Some(
@@ -538,7 +537,19 @@ impl KitActivation {
                         | KeyFlowCode::KitExists
                 )
             ),
-            _ => true,
+            // Refusals the daemon gives before it touches the repository.
+            KesticDbusError::InvalidInput(_)
+            | KesticDbusError::NotFound(_)
+            | KesticDbusError::AlreadyRunning(_)
+            | KesticDbusError::SecretStoreLocked(_)
+            | KesticDbusError::DestinationUnreachable(_)
+            | KesticDbusError::WrongPassword(_)
+            | KesticDbusError::AuthFailed(_)
+            | KesticDbusError::ResticUnavailable(_)
+            | KesticDbusError::LockInUse(_)
+            | KesticDbusError::HostKeyUnknown(_)
+            | KesticDbusError::HostKeyChanged(_) => true,
+            _ => false,
         };
         if certain {
             Self::NotActive(err)
