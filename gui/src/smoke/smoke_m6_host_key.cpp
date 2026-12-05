@@ -10,6 +10,10 @@
 #include "src/smoke/smoke_helper.h"
 #include "src/smoke/smoke_m3_util.h"
 #include "src/smoke/smoke_m6.h"
+#include <QClipboard>
+#include <QFont>
+#include <QFontInfo>
+#include <QGuiApplication>
 #include <QQuickItem>
 
 namespace kestic::smoke {
@@ -75,6 +79,7 @@ int host_key_replace_checks(QQuickWindow* w, const QString& lang, const QString&
 
     QObject* dialog = lookup<QObject>(w, "wizDestHostKeyReplaceDialog");
     CHECK(17637, dialog != nullptr, "wizDestHostKeyReplaceDialog missing");
+    CHECK(17658, !is_open(dialog), "(a) «Accept the Server's New Key?» opened by itself");
     QMetaObject::invokeMethod(again, "trigger");
     CHECK(17638, wait_until([&] { return is_open(dialog); }, 2000), "(b) «Confirm Key Again…» does not open the dialog");
     wait_until([&] { return dialog->property("opacity").toDouble() >= 0.99; }, 1000);
@@ -108,6 +113,20 @@ int host_key_replace_checks(QQuickWindow* w, const QString& lang, const QString&
 
     QMetaObject::invokeMethod(again, "trigger");
     CHECK(17652, wait_until([&] { return is_open(dialog); }, 2000), "the dialog does not open again");
+    // (b) both fingerprints are monospace and can be selected and copied.
+    auto* old_item = qobject_cast<QQuickItem*>(old_area);
+    auto* new_item = qobject_cast<QQuickItem*>(new_area);
+    CHECK2(17659, old_item != nullptr, new_item != nullptr, "(b) fingerprint areas are no items");
+    CHECK(17660, QFontInfo(old_area->property("font").value<QFont>()).fixedPitch(), "(b) the stored fingerprint is not monospace");
+    CHECK(17661, QFontInfo(new_area->property("font").value<QFont>()).fixedPitch(), "(b) the new fingerprint is not monospace");
+    old_item->forceActiveFocus();
+    send_key(w, Qt::Key_A, Qt::ControlModifier, QStringLiteral("a"));
+    send_key(w, Qt::Key_C, Qt::ControlModifier, QStringLiteral("c"));
+    CHECK_EQ(17662, QGuiApplication::clipboard()->text(), old_print, "(b) the stored fingerprint cannot be selected and copied");
+    new_item->forceActiveFocus();
+    send_key(w, Qt::Key_A, Qt::ControlModifier, QStringLiteral("a"));
+    send_key(w, Qt::Key_C, Qt::ControlModifier, QStringLiteral("c"));
+    CHECK_EQ(17663, QGuiApplication::clipboard()->text(), new_print, "(b) the new fingerprint cannot be selected and copied");
     QObject* accept = lookup<QObject>(w, "wizDestReplaceHostKeyAction");
     CHECK(17653, accept != nullptr, "«Accept New Key» missing");
     CHECK_EQ(17654, accept->property("text").toString(), loc(lang, "Accept New Key", "Neuen Schlüssel übernehmen"), "button text");

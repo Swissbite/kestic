@@ -108,6 +108,9 @@ pub struct HostKeyReplacement {
     /// The old key in base64, as in `known_hosts`.
     pub old_key: String,
     pub old_fingerprint_sha256: String,
+    /// The other keys Kestic's file had for the server when the replacement was offered, as
+    /// type and base64 key; replacing removes their lines too.
+    pub kept: Vec<(String, String)>,
 }
 
 /// Why the host key could not be checked or written.
@@ -608,8 +611,11 @@ fn changed(
     let only_kestic = entries
         .iter()
         .all(|(f, e)| *f == paths.kestic.as_path() && !e.revoked);
-    let replacement = if only_kestic && file == paths.kestic.as_path() {
-        replacement(entries, scanned, target)?
+    let replacement = if only_kestic
+        && file == paths.kestic.as_path()
+        && only_own_lines(&target.known_hosts_name(), &paths.kestic)?
+    {
+        replacement(entries, scanned, target)
     } else {
         None
     };
@@ -619,13 +625,38 @@ fn changed(
     })))
 }
 
+/// Whether every line of `file` with a key for `name` names the server itself: a pattern line
+/// also stands for other servers, so Kestic does not rewrite it.
+fn only_own_lines(name: &str, file: &Path) -> Result<bool, HostKeyError> {
+    Ok(lookup_lines(name, file)?
+        .iter()
+        .all(|(_, entry, text)| entry.is_none() || names_server_itself(text, name)))
+}
+
+/// Whether a `known_hosts` line names the server itself, hashed or as one of its plain names,
+/// with no pattern beside it that ssh would match as well.
+fn names_server_itself(line: &str, name: &str) -> bool {
+    let mut fields = line.split_whitespace();
+    let mut names = fields.next().unwrap_or_default();
+    if names.starts_with('@') {
+        names = fields.next().unwrap_or_default();
+    }
+    if names.starts_with('|') {
+        return true;
+    }
+    let items: Vec<&str> = names.split(',').filter(|n| !n.is_empty()).collect();
+    items.iter().any(|n| n.eq_ignore_ascii_case(name))
+        && !items.iter().any(|n| n.contains(['*', '?', '!']))
+}
+
 /// The key the server shows of the type Kestic's entry has (else the one it prefers), and that
-/// entry (else Kestic's first one).
+/// entry (else Kestic's first one). `None` when ssh-keygen cannot print a fingerprint of either
+/// key: the key stays reported as changed, without an offer.
 fn replacement(
     entries: &[(&Path, KnownEntry)],
     scanned: &[(String, String)],
     target: &SshTarget,
-) -> Result<Option<HostKeyReplacement>, HostKeyError> {
+) -> Option<HostKeyReplacement> {
     // The entry whose type the server shows with another key; when the server shows none of
     // the stored types, its preferred key replaces the first entry.
     let conflict = entries.iter().find_map(|(_, e)| {
@@ -634,30 +665,35 @@ fn replacement(
             .find(|(t, k)| *t == e.key_type && *k != e.key)
             .map(|shown| (e, shown))
     });
-    let Some((old, (new_type, new_key))) =
-        conflict.or_else(|| Some((&entries.first()?.1, scanned.first()?)))
-    else {
-        return Ok(None);
-    };
-    Ok(Some(HostKeyReplacement {
+    let (old, (new_type, new_key)) =
+        conflict.or_else(|| Some((&entries.first()?.1, scanned.first()?)))?;
+    let kept = entries
+        .iter()
+        .map(|(_, e)| e)
+        .filter(|e| *e != old)
+        .map(|e| (e.key_type.clone(), e.key.clone()))
+        .collect();
+    Some(HostKeyReplacement {
         new: ScannedHostKey {
-            fingerprint_sha256: fingerprint(new_type, new_key)?,
+            fingerprint_sha256: fingerprint(new_type, new_key).ok()?,
             name: target.known_hosts_name(),
             host: target.hostname.clone(),
             port: target.port,
             key_type: new_type.clone(),
             key: new_key.clone(),
         },
-        old_fingerprint_sha256: fingerprint(&old.key_type, &old.key)?,
+        old_fingerprint_sha256: fingerprint(&old.key_type, &old.key).ok()?,
         old_key_type: old.key_type.clone(),
         old_key: old.key.clone(),
-    }))
+        kept,
+    })
 }
 
 /// Replaces the lines of the server in Kestic's `known_hosts` file with the key the user
 /// confirmed; the other files stay as they are. Looks the name up in all three files again
-/// first: an entry for the server in another file, a revoked entry, or an entry in Kestic's file
-/// that is neither the old nor the new key is a changed key, and nothing is written.
+/// first: an entry for the server in another file, a revoked entry, an entry in Kestic's file
+/// that is none of the keys it had at the offer and not the new key, or a line that no longer
+/// is what ssh-keygen found for the server is a changed key, and nothing is written.
 /// Returns `Known` once written, `Changed` for such a conflict, and `Unknown` when Kestic's file
 /// no longer has the old key (the destination was removed meanwhile): the user then trusts the
 /// server as a new one.
@@ -676,29 +712,39 @@ pub fn replace(
         }
     }
     let found = lookup_lines(&new.name, &paths.kestic)?;
+    let content = read_existing(&paths.kestic)?;
+    let lines: Vec<&[u8]> = content.split_inclusive(|&b| b == b'\n').collect();
     let is_old =
         |e: &KnownEntry| e.key_type == replacement.old_key_type && e.key == replacement.old_key;
-    let is_new = |e: &KnownEntry| e.key_type == new.key_type && e.key == new.key;
-    if found
-        .iter()
-        .filter_map(|(_, e)| e.as_ref())
-        .any(|e| e.revoked || !(is_old(e) || is_new(e)))
-    {
-        return Ok(HostKeyCheck::Changed(ChangedHostKey::in_file(
-            &paths.kestic,
-        )));
+    let allowed = |e: &KnownEntry| {
+        is_old(e)
+            || (e.key_type == new.key_type && e.key == new.key)
+            || replacement
+                .kept
+                .iter()
+                .any(|(t, k)| *t == e.key_type && *k == e.key)
+    };
+    let mut remove = Vec::new();
+    let mut has_old = false;
+    // Lines ssh cannot read as a key of the server (certificate authorities, broken keys) stay.
+    for (number, entry, _) in &found {
+        let Some(entry) = entry else {
+            continue;
+        };
+        let line = number.checked_sub(1).and_then(|i| lines.get(i).copied());
+        if entry.revoked || !allowed(entry) || !still_the_entry(line, entry, &new.name) {
+            return Ok(HostKeyCheck::Changed(ChangedHostKey::in_file(
+                &paths.kestic,
+            )));
+        }
+        has_old |= is_old(entry);
+        remove.push(*number);
     }
-    if !found.iter().filter_map(|(_, e)| e.as_ref()).any(is_old) {
+    if !has_old {
         return Ok(HostKeyCheck::Unknown(new.clone()));
     }
-    // Lines ssh cannot read as a key of the server (certificate authorities, broken keys) stay.
-    let remove: Vec<usize> = found
-        .iter()
-        .filter_map(|(n, e)| e.as_ref().map(|_| *n))
-        .collect();
-    let content = read_existing(&paths.kestic)?;
     let mut next = Vec::new();
-    for (index, line) in content.split_inclusive(|&b| b == b'\n').enumerate() {
+    for (index, line) in lines.iter().enumerate() {
         if remove.contains(&(index + 1)) {
             next.extend_from_slice(&without_name(line, &new.name));
         } else {
@@ -713,29 +759,46 @@ pub fn replace(
     Ok(HostKeyCheck::Known)
 }
 
-/// The line of `ssh-keygen -F` that names `name`: empty when it names no other host (a single or
-/// hashed name), else the line without `name`.
+/// Whether `line` of the file still holds `entry` and names the server `name` itself: the file
+/// may have changed since ssh-keygen read it.
+fn still_the_entry(line: Option<&[u8]>, entry: &KnownEntry, name: &str) -> bool {
+    line.is_some_and(|line| {
+        let text = String::from_utf8_lossy(line);
+        parse_entries(&text).first() == Some(entry) && names_server_itself(&text, name)
+    })
+}
+
+/// A line that names the server `name` itself, without `name`: empty when it names no other host
+/// (a single or hashed name), else the same bytes with `name` taken out of its list of names.
 fn without_name(line: &[u8], name: &str) -> Vec<u8> {
-    let text = String::from_utf8_lossy(line);
-    let Some((names, rest)) = text.split_once(char::is_whitespace) else {
-        return Vec::new();
-    };
-    if names.starts_with('|') || names.starts_with('@') {
-        return Vec::new();
-    }
-    let others: Vec<&str> = names
-        .split(',')
-        .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(name))
+    let is_blank = |b: &u8| *b == b' ' || *b == b'\t';
+    let start = line.iter().position(|b| !is_blank(b)).unwrap_or(line.len());
+    let end = line[start..]
+        .iter()
+        .position(is_blank)
+        .map_or(line.len(), |n| start + n);
+    let names = &line[start..end];
+    let others: Vec<&[u8]> = names
+        .split(|&b| b == b',')
+        .filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(name.as_bytes()))
         .collect();
-    if others.is_empty() || others.len() == names.split(',').count() {
+    if names.starts_with(b"|") || others.is_empty() {
         return Vec::new();
     }
-    format!("{} {rest}", others.join(",")).into_bytes()
+    [
+        &line[..start],
+        others.join(&b","[..]).as_slice(),
+        &line[end..],
+    ]
+    .concat()
 }
 
 /// The lines of `file` that `ssh-keygen -F` finds for `name`, by line number, each with its
-/// entry (`None` for a line whose key ssh cannot read).
-fn lookup_lines(name: &str, file: &Path) -> Result<Vec<(usize, Option<KnownEntry>)>, HostKeyError> {
+/// entry (`None` for a line whose key ssh cannot read) and its text.
+fn lookup_lines(
+    name: &str,
+    file: &Path,
+) -> Result<Vec<(usize, Option<KnownEntry>, String)>, HostKeyError> {
     let Some(out) = find(name, file)? else {
         return Ok(Vec::new());
     };
@@ -747,7 +810,7 @@ fn lookup_lines(name: &str, file: &Path) -> Result<Vec<(usize, Option<KnownEntry
                 .rsplit_once("found: line ")
                 .and_then(|(_, n)| n.split_whitespace().next()?.parse::<usize>().ok());
         } else if let Some(n) = number.take() {
-            lines.push((n, parse_entries(line).into_iter().next()));
+            lines.push((n, parse_entries(line).into_iter().next(), line.to_string()));
         }
     }
     Ok(lines)

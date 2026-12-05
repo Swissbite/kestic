@@ -349,6 +349,7 @@ fn replacement_of(name: &str, old: &str, new: &str) -> HostKeyReplacement {
         old_key_type: "ssh-ed25519".to_string(),
         old_key: old.to_string(),
         old_fingerprint_sha256: String::new(),
+        kept: Vec::new(),
     }
 }
 
@@ -594,4 +595,172 @@ fn line_names_split_patterns_and_skip_markers() {
     );
     assert_eq!(line_names("@revoked a ssh-rsa K").count(), 0);
     assert_eq!(line_names("# a").count(), 0);
+}
+
+/// AC-M6-62-3 (a) and (c): a pattern line for the server also stands for other servers, so it
+/// is neither offered for replacement nor rewritten; an indented line and one with a comment
+/// that is not UTF-8 keep the bytes of their other servers.
+#[test]
+fn ac_m6_62_3_replace_keeps_patterns_indented_and_non_utf8_lines() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let paths = temp_paths(dir.path());
+    let replacement = replacement_of("h.example", KEY_A, KEY_B);
+    let kestic = paths.kestic.as_path();
+    let old = KnownEntry {
+        revoked: false,
+        key_type: "ssh-ed25519".to_string(),
+        key: KEY_A.to_string(),
+    };
+    let shown = vec![("ssh-ed25519".to_string(), KEY_B.to_string())];
+
+    for pattern in [
+        format!("*.example ssh-ed25519 {KEY_A}\n"),
+        format!("h.example,*.example ssh-ed25519 {KEY_A}\n"),
+    ] {
+        fs::write(kestic, &pattern).expect("write");
+        let offered = match changed(
+            kestic,
+            &[(kestic, old.clone())],
+            &shown,
+            &target("h.example"),
+            &paths,
+        )
+        .expect("changed")
+        {
+            HostKeyCheck::Changed(c) => c,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(offered.replacement, None, "(a) no offer for {pattern}");
+        assert_eq!(
+            replace(&paths, &replacement).expect("replace"),
+            HostKeyCheck::Changed(ChangedHostKey::in_file(kestic)),
+            "{pattern}"
+        );
+        assert_eq!(
+            fs::read_to_string(kestic).expect("read"),
+            pattern,
+            "(c) pattern line kept"
+        );
+    }
+
+    fs::write(
+        kestic,
+        format!("  h.example,two.example ssh-ed25519 {KEY_A}\n"),
+    )
+    .expect("write");
+    assert_eq!(
+        replace(&paths, &replacement).expect("replace"),
+        HostKeyCheck::Known
+    );
+    assert_eq!(
+        fs::read_to_string(kestic).expect("read"),
+        format!("  two.example ssh-ed25519 {KEY_A}\nh.example ssh-ed25519 {KEY_B}\n"),
+        "(c) indented line keeps its other server"
+    );
+
+    let mut non_utf8 = format!("h.example,two.example ssh-ed25519 {KEY_A} caf").into_bytes();
+    non_utf8.extend_from_slice(b"\xe9\n");
+    fs::write(kestic, &non_utf8).expect("write");
+    assert_eq!(
+        replace(&paths, &replacement).expect("replace"),
+        HostKeyCheck::Known
+    );
+    let mut expected = format!("two.example ssh-ed25519 {KEY_A} caf").into_bytes();
+    expected.extend_from_slice(b"\xe9\n");
+    expected.extend_from_slice(format!("h.example ssh-ed25519 {KEY_B}\n").as_bytes());
+    assert_eq!(
+        fs::read(kestic).expect("read"),
+        expected,
+        "(c) comment bytes kept"
+    );
+}
+
+/// AC-M6-62-4 (c): the offer for the conflicting type of two stored types can be confirmed;
+/// afterwards the file has only the confirmed key for the server.
+#[test]
+fn ac_m6_62_4_offer_for_one_of_two_types_can_be_confirmed() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let paths = temp_paths(dir.path());
+    let old_ecdsa = fresh_key(dir.path(), "ecdsa");
+    let kestic = paths.kestic.as_path();
+    let ed = "ssh-ed25519";
+    let ec = "ecdsa-sha2-nistp256";
+    fs::write(
+        kestic,
+        format!("h.example {ed} {KEY_A}\nh.example {ec} {old_ecdsa}\n"),
+    )
+    .expect("write");
+    let entries: Vec<(&Path, KnownEntry)> = lookup("h.example", kestic)
+        .expect("lookup")
+        .into_iter()
+        .map(|e| (kestic, e))
+        .collect();
+    let shown = vec![
+        (ed.to_string(), KEY_A.to_string()),
+        (ec.to_string(), KEY_ECDSA.to_string()),
+    ];
+    let offer =
+        match changed(kestic, &entries, &shown, &target("h.example"), &paths).expect("changed") {
+            HostKeyCheck::Changed(c) => c.replacement.expect("replacement offered"),
+            other => panic!("{other:?}"),
+        };
+    assert_eq!(offer.old_key_type, ec);
+
+    assert_eq!(
+        replace(&paths, &offer).expect("replace"),
+        HostKeyCheck::Known
+    );
+    let keys: Vec<String> = lookup("h.example", kestic)
+        .expect("lookup")
+        .into_iter()
+        .map(|e| e.key)
+        .collect();
+    assert_eq!(keys, vec![KEY_ECDSA.to_string()]);
+}
+
+/// AC-M6-62-4 (d): a line that ssh-keygen found for the server but that the file no longer has
+/// there is not removed.
+#[test]
+fn ac_m6_62_4_a_moved_line_is_not_taken_for_the_server() {
+    let entry = KnownEntry {
+        revoked: false,
+        key_type: "ssh-ed25519".to_string(),
+        key: KEY_A.to_string(),
+    };
+    let own = format!("h.example ssh-ed25519 {KEY_A}\n");
+    let other = format!("other.example ssh-ed25519 {KEY_A}\n");
+    assert!(still_the_entry(Some(own.as_bytes()), &entry, "h.example"));
+    assert!(!still_the_entry(
+        Some(other.as_bytes()),
+        &entry,
+        "h.example"
+    ));
+    assert!(!still_the_entry(None, &entry, "h.example"));
+}
+
+/// AC-M6-62-1: a stored key ssh-keygen cannot print a fingerprint of still ends as a changed
+/// key, only without an offer.
+#[test]
+fn ac_m6_62_1_unprintable_old_key_stays_a_changed_key() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let paths = temp_paths(dir.path());
+    let kestic = paths.kestic.as_path();
+    let broken = KnownEntry {
+        revoked: false,
+        key_type: "ssh-ed25519".to_string(),
+        key: "AAAA".to_string(),
+    };
+    let shown = vec![("ssh-ed25519".to_string(), KEY_B.to_string())];
+    let found = changed(
+        kestic,
+        &[(kestic, broken)],
+        &shown,
+        &target("h.example"),
+        &paths,
+    )
+    .expect("a changed key, not a tool error");
+    assert_eq!(
+        found,
+        HostKeyCheck::Changed(ChangedHostKey::in_file(kestic))
+    );
 }
