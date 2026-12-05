@@ -650,7 +650,8 @@ int found_restore_checks(QQuickWindow* w, const QString& lang, const QString& ou
     send_mouse(w, QPointF(1, 1), Qt::NoButton, QEvent::MouseMove, 20);
     const auto rows_with = [&](const char* property) {
         int n = 0;
-        for (QObject* row : m3::objects_named(w, "restoreGroupListItem")) {
+        const auto rows = m3::objects_named(w, "restoreGroupListItem");
+        for (QObject* row : rows) {
             auto* item = qobject_cast<QQuickItem*>(row);
             if (item && item->isVisible() && item->property(property).toBool()) {
                 ++n;
