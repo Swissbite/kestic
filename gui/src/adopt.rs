@@ -8,7 +8,7 @@
 use crate::i18n::{i18n, i18np};
 use crate::run::run_texts::run_status;
 use crate::time_texts::format_day_time;
-use kestic_core::adopt::offer::adoption_warning;
+use kestic_core::adopt::adoption_warning;
 use kestic_core::clock::Clock;
 use kestic_core::model::{Run, RunKind, RunStatus};
 use kestic_daemon::dbus_api::{AdoptableBackupDto, AdoptableBackupsDto, DestinationSnapshotsDto};

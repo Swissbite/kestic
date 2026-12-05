@@ -224,74 +224,111 @@ Kirigami.ScrollablePage {
             text: i18n("Taking backups over…")
         }
 
-        Repeater {
+        // One Tab stop; Up/Down move between the backups, Space or a click selects one.
+        KeyboardList {
+            objectName: "adoptBackupsList"
+            Layout.fillWidth: true
+            Layout.preferredHeight: contentHeight
+            interactive: false
             model: page.rows
+            spacing: Kirigami.Units.smallSpacing
 
-            delegate: ColumnLayout {
+            delegate: Controls.ItemDelegate {
                 id: row
                 objectName: "adoptRow_" + modelData.backupId
                 required property var modelData
-                Layout.fillWidth: true
-                spacing: Kirigami.Units.smallSpacing
+                required property int index
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: Kirigami.Units.mediumSpacing
+                width: ListView.view.width
+                focusPolicy: Qt.ClickFocus
+                highlighted: ListView.isCurrentItem
+                Accessible.name: modelData.name
+                Accessible.description: modelData.warningText !== ""
+                    ? modelData.warningText
+                    : (modelData.unreadableText !== "" ? modelData.unreadableText : modelData.latestText)
 
-                    Controls.CheckBox {
-                        id: check
-                        objectName: "adoptCheck_" + row.modelData.backupId
-                        Layout.alignment: Qt.AlignTop
-                        enabled: !page.waiting && row.modelData.selectable
-                        checked: page.isSelected(row.modelData.backupId)
-                        Accessible.name: row.modelData.name
-                        Accessible.description: row.modelData.warningText
-                        onToggled: page.setSelected(row.modelData.backupId, checked)
-                    }
+                function toggle() {
+                    if (page.waiting || !modelData.selectable) return;
+                    page.setSelected(modelData.backupId, !page.isSelected(modelData.backupId));
+                }
 
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 2
-                        Controls.Label {
-                            Layout.fillWidth: true
-                            text: row.modelData.name
-                            textFormat: Text.PlainText
-                            font.bold: true
-                            wrapMode: Text.Wrap
-                        }
-                        Controls.Label {
-                            Layout.fillWidth: true
-                            visible: text !== ""
-                            text: row.modelData.sourceText
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                        }
-                        Controls.Label {
-                            objectName: "adoptLatest_" + row.modelData.backupId
-                            Layout.fillWidth: true
-                            visible: text !== ""
-                            text: row.modelData.latestText
-                            textFormat: Text.PlainText
-                            opacity: 0.75
-                            wrapMode: Text.Wrap
-                        }
-                        Controls.Label {
-                            Layout.fillWidth: true
-                            visible: text !== ""
-                            text: row.modelData.unreadableText
-                            textFormat: Text.PlainText
-                            opacity: 0.75
-                            wrapMode: Text.Wrap
-                        }
+                onClicked: {
+                    ListView.view.currentIndex = index;
+                    toggle();
+                }
+
+                Keys.onPressed: function(event) {
+                    if (event.key === Qt.Key_Space) {
+                        row.toggle();
+                        event.accepted = true;
                     }
                 }
 
-                Kirigami.InlineMessage {
-                    objectName: "adoptWarning_" + row.modelData.backupId
-                    Layout.fillWidth: true
-                    visible: row.modelData.warningText !== ""
-                    type: Kirigami.MessageType.Warning
-                    text: row.modelData.warningText
+                FocusRing {
+                    target: row
+                }
+
+                contentItem: ColumnLayout {
+                    spacing: Kirigami.Units.smallSpacing
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.mediumSpacing
+
+                        Controls.CheckBox {
+                            objectName: "adoptCheck_" + row.modelData.backupId
+                            Layout.alignment: Qt.AlignTop
+                            focusPolicy: Qt.NoFocus
+                            enabled: !page.waiting && row.modelData.selectable
+                            checked: page.isSelected(row.modelData.backupId)
+                            Accessible.name: row.modelData.name
+                            onToggled: page.setSelected(row.modelData.backupId, checked)
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+                            Controls.Label {
+                                Layout.fillWidth: true
+                                text: row.modelData.name
+                                textFormat: Text.PlainText
+                                font.bold: true
+                                wrapMode: Text.Wrap
+                            }
+                            Controls.Label {
+                                Layout.fillWidth: true
+                                visible: text !== ""
+                                text: row.modelData.sourceText
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                            }
+                            Controls.Label {
+                                objectName: "adoptLatest_" + row.modelData.backupId
+                                Layout.fillWidth: true
+                                visible: text !== ""
+                                text: row.modelData.latestText
+                                textFormat: Text.PlainText
+                                opacity: 0.75
+                                wrapMode: Text.Wrap
+                            }
+                            Controls.Label {
+                                Layout.fillWidth: true
+                                visible: text !== ""
+                                text: row.modelData.unreadableText
+                                textFormat: Text.PlainText
+                                opacity: 0.75
+                                wrapMode: Text.Wrap
+                            }
+                        }
+                    }
+
+                    Kirigami.InlineMessage {
+                        objectName: "adoptWarning_" + row.modelData.backupId
+                        Layout.fillWidth: true
+                        visible: row.modelData.warningText !== ""
+                        type: Kirigami.MessageType.Warning
+                        text: row.modelData.warningText
+                    }
                 }
             }
         }

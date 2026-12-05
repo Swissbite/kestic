@@ -9,6 +9,7 @@
 //! other computers still see the old backup as adoptable.
 
 use crate::backup::{BackupRunError, check_command_succeeded, snapshots_args};
+use crate::clock::Clock;
 use crate::destination::{
     DEFAULT_CONNECT_TIMEOUT, preflight_check_destination, verify_sftp_host_key,
 };
@@ -26,10 +27,8 @@ use crate::snapshot::{BACKUP_TAG_PREFIX, ResticSnapshot};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
-use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
-
-pub mod offer;
+use time::{Duration, OffsetDateTime};
 
 /// Upper bound of a metadata document read back from a destination; a real one is a few KiB.
 const META_DOCUMENT_LIMIT: u64 = 1024 * 1024;
@@ -626,6 +625,30 @@ fn ids_in_repository(snapshots: &[ResticSnapshot]) -> BTreeSet<String> {
         .flat_map(|s| s.backup_ids().chain(s.meta_backup_ids()))
         .map(str::to_string)
         .collect()
+}
+
+// A backup another computer still runs should not be taken over by mistake, so a young snapshot
+// of another host warns before it is taken over.
+/// A latest snapshot younger than this, from another host, means the other computer probably
+/// still runs the backup.
+pub const ADOPTION_RECENT: Duration = Duration::days(7);
+
+/// Whether taking over a backup whose newest snapshot was written at `latest_time` by
+/// `latest_hostname` warns that the other computer should stop running it: the snapshot is
+/// younger than [`ADOPTION_RECENT`] by `clock` (a time ahead of the clock counts as young) and its host
+/// is not `this_hostname` (an unknown host counts as another one). Without a time there is
+/// nothing to judge, so no warning.
+pub fn adoption_warning(
+    latest_time: Option<OffsetDateTime>,
+    latest_hostname: Option<&str>,
+    this_hostname: &str,
+    clock: &dyn Clock,
+) -> bool {
+    let Some(latest) = latest_time else {
+        return false;
+    };
+    let other_host = latest_hostname.is_none_or(|host| host.is_empty() || host != this_hostname);
+    other_host && clock.now_utc() - latest < ADOPTION_RECENT
 }
 
 #[cfg(test)]

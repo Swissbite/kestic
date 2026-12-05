@@ -859,7 +859,6 @@ pub mod qobject {
     impl cxx_qt::Threading for KesticApp {}
 }
 
-mod adopt;
 mod backups;
 mod daemon_call;
 pub use daemon_call::finish_pending_calls;
