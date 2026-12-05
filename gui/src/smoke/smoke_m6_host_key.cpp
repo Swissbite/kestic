@@ -15,6 +15,7 @@
 #include <QFontInfo>
 #include <QGuiApplication>
 #include <QQuickItem>
+#include <utility>
 
 namespace kestic::smoke {
 
@@ -83,7 +84,7 @@ int host_key_replace_checks(QQuickWindow* w, const QString& lang, const QString&
         todo << item->childItems();
     }
     QQuickItem* again_button = nullptr;
-    for (QQuickItem* item : banner_items) {
+    for (QQuickItem* item : std::as_const(banner_items)) {
         if (item->isVisible() && item->inherits("QQuickAbstractButton")
             && item->property("text").toString().remove(QLatin1Char('&')) == again->property("text").toString()) {
             again_button = item;
