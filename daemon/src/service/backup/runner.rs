@@ -939,6 +939,8 @@ fn run_post_backup_forget(
                 if backup_exit == 0 {
                     *out.summary = Some(if is_forget_lock_failure(f_res) {
                         i18n("Backed up; destination was locked, retention runs later").into()
+                    } else if f_res.presentation.kind == ResticFailureKind::AppendOnly {
+                        tr(&ErrorKind::AppendOnly.message(None, false))
                     } else {
                         tr(&ErrorKind::RetentionPending.message(None, false))
                     });

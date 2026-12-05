@@ -268,6 +268,12 @@ fn every_error_kind_maps_to_its_msgid() {
             E::RetentionPending,
             Some("Backed up, retention not applied yet"),
         ),
+        (
+            E::AppendOnly,
+            Some(
+                "The destination only allows appending. Retention cannot remove old snapshots here.",
+            ),
+        ),
         (E::Cancelled, Some("Cancelled by user")),
         (
             E::SecretStoreLocked,
@@ -281,6 +287,12 @@ fn every_error_kind_maps_to_its_msgid() {
         (
             E::HostKeyChanged,
             Some("The server identifies itself differently than before"),
+        ),
+        (
+            E::CertificateUntrusted,
+            Some(
+                "The server's certificate is not trusted. Install the server's certificate authority in the system.",
+            ),
         ),
         (
             E::PathNotInSnapshot,
@@ -431,7 +443,7 @@ fn every_restic_blocking_and_action_code_maps_to_its_msgid() {
 }
 
 #[test]
-fn every_connection_test_and_note_code_maps_to_its_msgid() {
+fn every_connection_test_code_maps_to_its_msgid() {
     use ConnectionTestCode as C;
     let connection = [
         (C::InvalidInput, None),
@@ -508,6 +520,12 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
             ),
         ),
         (
+            C::CertificateUntrusted,
+            Some(
+                "The server's certificate is not trusted. Install the server's certificate authority in the system.",
+            ),
+        ),
+        (
             C::SshKeyRejected,
             Some(
                 "The server rejected the login with your SSH key. Copy your public key to the server with ssh-copy-id, or load the key into the ssh-agent. Then test again.",
@@ -565,7 +583,10 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
         ),
     ];
     assert_table(&C::ALL, &connection, |c| c.text("x"));
+}
 
+#[test]
+fn every_connection_note_code_maps_to_its_msgid() {
     let notes = [
         (
             ConnectionNoteCode::CifsShare,

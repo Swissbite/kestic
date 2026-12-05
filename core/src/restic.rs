@@ -95,11 +95,14 @@ pub enum ResticFailureKind {
     GenericFailure,
     RepositoryMissing,
     RepositoryLocked,
+    AppendOnly,
     WrongPassword,
     /// SFTP: the server's host key is not in any `known_hosts` file.
     HostKeyUnknown,
     /// SFTP: a `known_hosts` file has another host key of the same type for the server.
     HostKeyChanged,
+    /// HTTPS/TLS: the server's certificate is not trusted by the system.
+    CertificateUntrusted,
     Unknown {
         exit_code: i32,
     },
@@ -118,6 +121,7 @@ impl ResticFailureKind {
                 | Self::BackendAuthFailed
                 | Self::HostKeyUnknown
                 | Self::HostKeyChanged
+                | Self::CertificateUntrusted
         )
     }
 
@@ -130,12 +134,14 @@ impl ResticFailureKind {
             Self::WrongPassword => ErrorKind::WrongPassword,
             Self::RepositoryMissing => ErrorKind::RepoMissing,
             Self::RepositoryLocked => ErrorKind::Locked,
+            Self::AppendOnly => ErrorKind::AppendOnly,
             Self::DestinationUnreachable | Self::DnsResolutionFailed => {
                 ErrorKind::DestinationUnreachable
             }
             Self::BackendAuthFailed => ErrorKind::AuthFailed,
             Self::HostKeyUnknown => ErrorKind::HostKeyUnknown,
             Self::HostKeyChanged => ErrorKind::HostKeyChanged,
+            Self::CertificateUntrusted => ErrorKind::CertificateUntrusted,
             Self::IncompleteSnapshot { .. } => ErrorKind::IncompleteSnapshot,
             Self::Cancelled => ErrorKind::Cancelled,
             Self::None | Self::GenericFailure | Self::Unknown { .. } => ErrorKind::Unknown,
@@ -389,6 +395,16 @@ pub fn classify_exit_for(
         };
     }
 
+    let stderr_lower = raw_stderr.to_lowercase();
+    if is_append_only_refusal(&detail_lower, &stderr_lower) {
+        return ErrorPresentation {
+            status: RunStatus::Error,
+            kind: ResticFailureKind::AppendOnly,
+            action: None,
+            raw_detail,
+        };
+    }
+
     match exit_code {
         0 => ErrorPresentation {
             status: RunStatus::Ok,
@@ -396,12 +412,24 @@ pub fn classify_exit_for(
             action: None,
             raw_detail,
         },
-        3 => ErrorPresentation {
-            status: RunStatus::Warning,
-            kind: ResticFailureKind::IncompleteSnapshot { unreadable_items },
-            action: Some(RecoveryAction::AddToExcludes),
-            raw_detail,
-        },
+        3 => {
+            let stderr_lower = raw_stderr.to_lowercase();
+            if is_append_only_refusal(&stderr_lower, &detail_lower) {
+                ErrorPresentation {
+                    status: RunStatus::Error,
+                    kind: ResticFailureKind::AppendOnly,
+                    action: None,
+                    raw_detail,
+                }
+            } else {
+                ErrorPresentation {
+                    status: RunStatus::Warning,
+                    kind: ResticFailureKind::IncompleteSnapshot { unreadable_items },
+                    action: Some(RecoveryAction::AddToExcludes),
+                    raw_detail,
+                }
+            }
+        }
         10 => ErrorPresentation {
             status: RunStatus::Error,
             kind: ResticFailureKind::RepositoryMissing,
@@ -420,65 +448,61 @@ pub fn classify_exit_for(
             action: Some(RecoveryAction::UpdateStoredPassword),
             raw_detail,
         },
-        1 => {
-            if detail_lower.contains("no such host")
-                || detail_lower.contains("temporary failure in name resolution")
-                || detail_lower.contains("name or service not known")
-                || detail_lower.contains("lookup ")
-            {
-                ErrorPresentation {
-                    status: RunStatus::Error,
-                    kind: ResticFailureKind::DnsResolutionFailed,
-                    action: None,
-                    raw_detail,
-                }
-            } else if is_backend_auth_failure(&detail_lower)
-                || transport == Transport::Sftp && ssh_rejected_key(&detail_lower)
-            {
-                ErrorPresentation {
-                    status: RunStatus::Error,
-                    kind: ResticFailureKind::BackendAuthFailed,
-                    action: None,
-                    raw_detail,
-                }
-            } else if detail_lower.contains("connection refused")
-                || detail_lower.contains("connection reset")
-                || detail_lower.contains("connection closed")
-                || detail_lower.contains("broken pipe")
-                || detail_lower.contains("unexpected eof")
-                || detail_lower.contains("use of closed network connection")
-                || detail_lower.contains("network is unreachable")
-                || detail_lower.contains("no route to host")
-                || detail_lower.contains("i/o timeout")
-                || detail_lower.contains("timed out")
-                || detail_lower.contains("handshake timeout")
-                || detail_lower.contains("context deadline exceeded")
-                // ssh ended before the SFTP session started and named no login or host key
-                // failure: the server was not reached.
-                || transport == Transport::Sftp
-                    && detail_lower.contains(SFTP_SESSION_NOT_STARTED)
-            {
-                ErrorPresentation {
-                    status: RunStatus::Error,
-                    kind: ResticFailureKind::DestinationUnreachable,
-                    action: None,
-                    raw_detail,
-                }
-            } else {
-                ErrorPresentation {
-                    status: RunStatus::Error,
-                    kind: ResticFailureKind::GenericFailure,
-                    action: None,
-                    raw_detail,
-                }
-            }
-        }
+        1 => classify_exit_1(transport, &detail_lower, &stderr_lower, raw_detail),
         other => ErrorPresentation {
             status: RunStatus::Error,
             kind: ResticFailureKind::Unknown { exit_code: other },
             action: None,
             raw_detail,
         },
+    }
+}
+
+fn classify_exit_1(
+    transport: Transport,
+    detail_lower: &str,
+    stderr_lower: &str,
+    raw_detail: Option<String>,
+) -> ErrorPresentation {
+    let kind = if detail_lower.contains("x509: certificate signed by unknown authority") {
+        ResticFailureKind::CertificateUntrusted
+    } else if is_append_only_refusal(stderr_lower, detail_lower) {
+        ResticFailureKind::AppendOnly
+    } else if detail_lower.contains("no such host")
+        || detail_lower.contains("temporary failure in name resolution")
+        || detail_lower.contains("name or service not known")
+        || detail_lower.contains("lookup ")
+    {
+        ResticFailureKind::DnsResolutionFailed
+    } else if is_backend_auth_failure(detail_lower)
+        || transport == Transport::Sftp && ssh_rejected_key(detail_lower)
+    {
+        ResticFailureKind::BackendAuthFailed
+    } else if detail_lower.contains("connection refused")
+        || detail_lower.contains("connection reset")
+        || detail_lower.contains("connection closed")
+        || detail_lower.contains("broken pipe")
+        || detail_lower.contains("unexpected eof")
+        || detail_lower.contains("use of closed network connection")
+        || detail_lower.contains("network is unreachable")
+        || detail_lower.contains("no route to host")
+        || detail_lower.contains("i/o timeout")
+        || detail_lower.contains("timed out")
+        || detail_lower.contains("handshake timeout")
+        || detail_lower.contains("context deadline exceeded")
+        // ssh ended before the SFTP session started and named no login or host key
+        // failure: the server was not reached.
+        || transport == Transport::Sftp && detail_lower.contains(SFTP_SESSION_NOT_STARTED)
+    {
+        ResticFailureKind::DestinationUnreachable
+    } else {
+        ResticFailureKind::GenericFailure
+    };
+    ErrorPresentation {
+        status: RunStatus::Error,
+        kind,
+        action: None,
+        raw_detail,
     }
 }
 
@@ -529,6 +553,23 @@ fn ssh_rejected_key(detail_lower: &str) -> bool {
     ssh_lines(detail_lower).any(|rest| {
         rest.contains("permission denied (") || rest.contains("too many authentication failures")
     })
+}
+
+/// Whether restic's output shows that the destination refused `forget` or `prune` because it
+/// only allows appending (e.g. `rest-server --append-only` returning 403 on `Remove(...)`).
+fn is_append_only_refusal(stderr_lower: &str, detail_lower: &str) -> bool {
+    if stderr_lower.contains("append-only") || detail_lower.contains("append-only") {
+        return true;
+    }
+    let is_removal = stderr_lower.contains("remove(")
+        || stderr_lower.contains("unable to remove")
+        || detail_lower.contains("failed to remove one or more snapshots");
+    let is_denied = stderr_lower.contains("403")
+        || stderr_lower.contains("forbidden")
+        || stderr_lower.contains("access denied")
+        || stderr_lower.contains("immutable")
+        || stderr_lower.contains("object lock");
+    is_removal && is_denied
 }
 
 /// Whether the lowercase restic message says the backend rejected the login: HTTP 401/403 or

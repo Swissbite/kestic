@@ -470,6 +470,9 @@ fn run_maintenance_operations(
                     });
                 } else {
                     out.forget_failed = true;
+                    if res.presentation.kind == kestic_core::restic::ResticFailureKind::AppendOnly {
+                        out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
+                    }
                     if is_forget_lock_failure(res)
                         && let Ok(lock_class) = detect_stale_locks(dest, runtime, &[])
                     {

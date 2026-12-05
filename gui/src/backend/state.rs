@@ -15,7 +15,7 @@ use crate::overview::overall_text::{
     back_up_all_hint, localized_blocking_message, overall_headline, overall_subtitle,
 };
 use crate::settings::restic_section_view::restic_section_view;
-use crate::state_cache::{DetailRequest, lookup_backup_summary, shared_state};
+use crate::state_cache::{BlockedAction, DetailRequest, lookup_backup_summary, shared_state};
 use crate::status_texts::{
     format_overall_visual, localized_condition_override_message, localized_manual_block_message,
     localized_unmet_conditions,
@@ -405,10 +405,46 @@ impl qobject::KesticApp {
         // The daemon waits for the user to answer the password prompt.
         self.call_daemon_with(
             Lane::slow("unlock-password-store"),
-            |client| client.unlock_secret_store().is_ok(),
+            |client| client.unlock_secret_store().unwrap_or(false),
             |_| false,
-            |_, _| request_refresh(),
+            |app, outcome| {
+                request_refresh();
+                let action = shared_state().lock_unpoisoned().blocked_action.take();
+                if matches!(outcome, Ok(true))
+                    && let Some(action) = action
+                {
+                    app.resume_blocked_action(action);
+                }
+            },
         );
+    }
+
+    fn resume_blocked_action(self: Pin<&mut Self>, action: BlockedAction) {
+        match action {
+            BlockedAction::StartBackup {
+                backup_id,
+                override_conditions: false,
+            } => self.start_backup(&QString::from(&backup_id)),
+            BlockedAction::StartBackup {
+                backup_id,
+                override_conditions: true,
+            } => self.start_backup_override(&QString::from(&backup_id)),
+            BlockedAction::StartAllBackups => self.start_all_backups(),
+            BlockedAction::TestDestination {
+                fields_json,
+                mode,
+                repo_pw,
+                backend_secrets_json,
+            } => self.retry_test_destination(&fields_json, &mode, &repo_pw, &backend_secrets_json),
+            BlockedAction::ActivateKit {
+                dest_id,
+                passphrase,
+                replaces_key_id,
+            } => self.retry_activate_recovery_kit(&dest_id, &passphrase, &replaces_key_id),
+            BlockedAction::RemoveKey { dest_id, key_id } => {
+                self.retry_remove_key(&dest_id, &key_id);
+            }
+        }
     }
 
     pub fn window_active(self: Pin<&mut Self>, active: bool, page: &QString) {

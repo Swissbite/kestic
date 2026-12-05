@@ -198,9 +198,9 @@ pub(super) fn map_destination_err(err: DestinationError) -> KesticServiceErr {
         DestinationError::AuthFailed(m) | DestinationError::SshKeyRejected(m) => {
             KesticServiceErr::AuthFailed(m)
         }
-        DestinationError::Unreachable(m) | DestinationError::NotResponding(m) => {
-            KesticServiceErr::DestinationUnreachable(m)
-        }
+        DestinationError::Unreachable(m)
+        | DestinationError::NotResponding(m)
+        | DestinationError::CertificateUntrusted(m) => KesticServiceErr::DestinationUnreachable(m),
         DestinationError::HostKeyCheck(err) if err.is_no_answer() => {
             KesticServiceErr::DestinationUnreachable(err.to_string())
         }
@@ -260,6 +260,7 @@ fn destination_failure(err: &DestinationError) -> Option<ResticFailureKind> {
         DestinationError::SshKeyRejected(_) => Some(ResticFailureKind::BackendAuthFailed),
         DestinationError::HostKeyUnknown(_) => Some(ResticFailureKind::HostKeyUnknown),
         DestinationError::HostKeyChanged(_) => Some(ResticFailureKind::HostKeyChanged),
+        DestinationError::CertificateUntrusted(_) => Some(ResticFailureKind::CertificateUntrusted),
         DestinationError::RepositoryMissing(_) => Some(ResticFailureKind::RepositoryMissing),
         DestinationError::CommandFailed { kind, .. } => Some(kind.clone()),
         _ => None,

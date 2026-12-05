@@ -130,6 +130,14 @@ msgstr "Gesichert; Ziel war gesperrt, Aufbewahrung läuft später"
 msgid "Backed up, retention not applied yet"
 msgstr "Gesichert, Aufbewahrung noch nicht angewendet"
 
+#: i18n/src/messages.rs
+msgid ""
+"The destination only allows appending. Retention cannot remove old snapshots "
+"here."
+msgstr ""
+"Das Ziel erlaubt nur Anhängen. Die Aufbewahrung kann hier keine alten "
+"Snapshots entfernen."
+
 #: i18n/src/messages.rs:40
 msgid "%1: Backup failed"
 msgstr "%1: Backup fehlgeschlagen"
@@ -5872,3 +5880,19 @@ msgstr "Dateien wiederherstellen"
 #: gui/src/overview/OverviewPage.qml
 msgid "Take Backups Over…"
 msgstr "Backups übernehmen…"
+
+#: i18n/src/messages.rs
+msgid ""
+"The server's certificate is not trusted. Install the server's certificate "
+"authority in the system."
+msgstr ""
+"Dem Zertifikat des Servers wird nicht vertraut. Installieren Sie die "
+"Zertifizierungsstelle des Servers im System."
+
+#: i18n/src/messages.rs
+msgid ""
+"The destination only allows appending. Retention cannot remove old snapshots "
+"on this destination."
+msgstr ""
+"Das Ziel erlaubt nur das Anhängen. Die Aufbewahrung kann auf diesem Ziel "
+"keine alten Snapshots entfernen."

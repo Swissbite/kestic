@@ -95,6 +95,9 @@ pub enum DestinationError {
     /// SFTP: the host key could not be checked (jump host, missing tool, unusable paths).
     #[error(transparent)]
     HostKeyCheck(#[from] HostKeyError),
+    /// HTTPS/TLS: the server's certificate is not trusted by the system.
+    #[error("server certificate is not trusted: {0}")]
+    CertificateUntrusted(String),
 }
 
 impl DestinationError {
@@ -274,11 +277,19 @@ fn http_reachable(url: &str, connect_timeout: Duration) -> Result<(), Destinatio
         .build();
     let agent = ureq::Agent::new_with_config(config);
 
-    agent
-        .get(url)
-        .call()
-        .map(|_| ())
-        .map_err(|err| DestinationError::Unreachable(err.to_string()))
+    agent.get(url).call().map(|_| ()).map_err(|err| {
+        let msg = err.to_string();
+        let lower = msg.to_lowercase();
+        if lower.contains("certificate verify failed")
+            || lower.contains("unknown issuer")
+            || lower.contains("self-signed certificate")
+            || lower.contains("x509: certificate signed by unknown authority")
+        {
+            DestinationError::CertificateUntrusted(msg)
+        } else {
+            DestinationError::Unreachable(msg)
+        }
+    })
 }
 
 /// Whether a repository exists at a destination (see [`probe_repository`]).
@@ -643,6 +654,7 @@ fn map_execution_failure(dest: &Destination, res: &ResticExecutionResult) -> Des
             DestinationError::SshKeyRejected(detail)
         }
         ResticFailureKind::BackendAuthFailed => DestinationError::AuthFailed(detail),
+        ResticFailureKind::CertificateUntrusted => DestinationError::CertificateUntrusted(detail),
         ResticFailureKind::DestinationUnreachable | ResticFailureKind::DnsResolutionFailed => {
             DestinationError::Unreachable(detail)
         }

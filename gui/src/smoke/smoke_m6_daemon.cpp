@@ -281,6 +281,47 @@ void run_quit_running_scene(QQuickWindow* window, QObject* backend,
         [=]() { smoke_finish("M6", warnings.get(), window, out_path); });
 }
 
+// AC-M6-11-3 (a)-(c): locked password store blocks a manual backup start with the canonical
+// text, offers «Unlock…», and once unlocked runs the blocked backup without restarting Kestic.
+void run_secret_store_unlock_scene(QQuickWindow* window, QObject* backend,
+    const std::shared_ptr<QStringList>& warnings, const QString& out_path) {
+    const QString bid = qEnvironmentVariable("KESTIC_TEST_BACKUP_ID");
+    SMOKE_CHECK("M6", 12260, !bid.isEmpty(), "precondition: backup id");
+    wait_then(window, 30000, 12261, QStringLiteral("locked banner never arrived"),
+        [=]() {
+            return backend->property("daemon_reachable").toBool()
+                && backend->property("blocking_kind").toString() == QStringLiteral("secret_store_locked");
+        },
+        [=]() {
+            const QString expected = QStringLiteral(
+                "The password store (KWallet) is locked. Kestic cannot access the destinations.");
+            const QString shown = backend->property("blocking_message").toString();
+            SMOKE_CHECK("M6", 12262, shown == expected, "locked blocking banner text");
+            QQuickItem* banner = child_item(window, "blockingStatusBanner");
+            SMOKE_CHECK("M6", 12263, banner != nullptr && banner->isVisible(),
+                "blockingStatusBanner must be visible");
+            QMetaObject::invokeMethod(backend, "startBackup", Q_ARG(QString, bid));
+            wait_then(window, 15000, 12264, QStringLiteral("blocked start message never arrived"),
+                [=]() { return !backend->property("manual_run_blocked_message").toString().isEmpty(); },
+                [=]() {
+                    const QString refused = backend->property("manual_run_blocked_message").toString();
+                    if (!refused.contains(expected)) {
+                        smoke_fail("M6", 12265,
+                            QStringLiteral("refused start reads '%1'").arg(refused));
+                        return;
+                    }
+                    QMetaObject::invokeMethod(backend, "unlockSecretStore");
+                    wait_then(window, 15000, 12266,
+                        QStringLiteral("blocked backup did not resume after unlock"),
+                        [=]() {
+                            return backend->property("blocking_kind").toString().isEmpty()
+                                && backend->property("manual_run_blocked_message").toString().isEmpty();
+                        },
+                        [=]() { smoke_finish("M6", warnings.get(), window, out_path); });
+                });
+        });
+}
+
 // AC-M6-33-1: the password prompt of the daemon (UnlockSecretStore, held back 30 s) does not hold
 // back the user's other actions: pausing and switching expert mode.
 void run_prompt_alone_scene(QQuickWindow* window, QObject* backend,
@@ -1276,6 +1317,9 @@ void run_m6_smoke_scenario(
         } },
         { "m6-prompt-alone", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString&, qint64) {
             run_prompt_alone_scene(w, b, warn, out);
+        } },
+        { "m6-secret-store-unlock", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString&, qint64) {
+            run_secret_store_unlock_scene(w, b, warn, out);
         } },
         { "m6-close-window", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString&, qint64) {
             run_close_window_scene(w, b, warn, out);
