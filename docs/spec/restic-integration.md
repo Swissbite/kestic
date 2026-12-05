@@ -62,6 +62,8 @@ Folgen für Kestic:
 - `backup` (Parent-Suche) und `forget` gruppieren per Default nach `host,paths`. Nach einem Hostname-Wechsel: `no parent snapshot found, will read all files` (vollständiges Neueinlesen) und `forget` bildet getrennte Gruppen → alte Snapshots werden nie mehr bereinigt.
 - `forget` gruppiert per Default **nicht** nach Tags.
 - Robustes Muster: pro Snapshot-Reihe ein eindeutiger Tag und `--group-by tags` für `backup` und `forget`.
+- `tag --remove <alt> --add <neu> <ids>` ändert die Tags in einem Aufruf; jeder geänderte Snapshot erhält eine neue ID, die alte steht im Feld `original`. Ohne Snapshot-IDs ändert `tag` **alle** Snapshots des Repos: Kestic ruft es nie ohne IDs auf. `tag` nimmt den exklusiven Lock. `--group-by tags` gruppiert nach dem ganzen Tag-Satz: ein umgetaggter Snapshot mit weiteren Tags bildet eine eigene Gruppe.
+- `dump --no-lock <snapshot-id> /kestic-meta.json` liest das Dokument eines Metadaten-Snapshots (FR-49).
 
 ### Repo-Identität und Umzug
 

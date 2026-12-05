@@ -524,6 +524,34 @@ pub struct DestinationSnapshotsDto {
     pub described: Vec<DescribedBackupDto>,
 }
 
+/// A backup of another computer that `ListAdoptableBackups` offers to take over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdoptableBackupDto {
+    pub backup_id: String,
+    /// Name from the metadata snapshot; `null` when it cannot be read.
+    pub name: Option<String>,
+    /// Source folder as the other computer saved it.
+    pub source: Option<String>,
+    /// Source folder on this computer (mapped to the user's home where it lay in another one).
+    pub mapped_source: Option<String>,
+    /// Snapshots whose only backup ID is this backup's.
+    pub snapshot_count: u64,
+    pub latest_time: Option<String>,
+    pub latest_hostname: Option<String>,
+    /// Why the metadata snapshot cannot be read; such a backup cannot be taken over.
+    pub unreadable: Option<String>,
+}
+
+/// Result of `ListAdoptableBackups`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdoptableBackupsDto {
+    pub destination_id: String,
+    /// Why the destination could not be read; detail: `error_detail`.
+    pub error_kind: Option<ErrorKind>,
+    pub error_detail: Option<String>,
+    pub backups: Vec<AdoptableBackupDto>,
+}
+
 /// Earlier snapshots on a previously assigned, still configured destination.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PreviousDestinationSnapshotsDto {

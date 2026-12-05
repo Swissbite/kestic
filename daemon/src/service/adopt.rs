@@ -1,0 +1,369 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Taking backups of another computer over from a destination: the list of adoptable backups,
+//! and the metadata run that takes the chosen ones over. The run holds the destination
+//! exclusively, since `restic tag` takes restic's exclusive lock.
+
+use super::backup::runner::{failed_run_exit_code, load_dest_secrets, secret_strs};
+use super::destination::availability::{DestinationClaimGuard, drain_queued_backups_async};
+use super::error::{
+    KesticServiceErr, backup_run_error_kind, localized_backup_run_error, map_provider_err,
+};
+use super::meta::record_written;
+use super::restore::runner::start_pending_restores;
+use super::state::summary::NewActiveRun;
+use super::state::{DaemonCore, ResticDeps, probe_before_run};
+use crate::dbus_api::{AdoptableBackupDto, AdoptableBackupsDto};
+use crate::dbus_server::{emit_run_updated, emit_status_changed};
+use kestic_core::adopt::{
+    AdoptAccess, AdoptRun, AdoptableBackup, execute_adoption, list_adoptable_backups, mapped_source,
+};
+use kestic_core::meta_snapshot::MetaWriteAccess;
+use kestic_core::model::{Backup, BackupId, Destination, DestinationId, Run, RunStatus};
+use kestic_core::mount::current_home_dir;
+use kestic_core::provider::{ResolvedRestic, resolve_and_check};
+use kestic_core::restic::gate::ResticBinaryGate;
+use kestic_core::restic::{CancelHandle, redact_secrets};
+use kestic_core::run::log::kestic_error_line;
+use kestic_core::sync::LockUnpoisoned;
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use zbus::Connection;
+
+use super::state::Interruption;
+
+/// The backups of `destination_id` this computer may take over.
+pub(crate) fn list_adoptable_backups_unlocked(
+    shared: &Arc<Mutex<DaemonCore>>,
+    destination_id: &str,
+) -> Result<AdoptableBackupsDto, KesticServiceErr> {
+    // Held for the whole call, so the app-managed restic is not replaced between its restic
+    // processes.
+    let mut run_lease = ResticBinaryGate::global().read();
+    let d_id = DestinationId::parse(destination_id)
+        .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+    let (dest, configured, deps) = {
+        let guard = shared.lock_unpoisoned();
+        let dest = guard
+            .config
+            .destination(&d_id)
+            .cloned()
+            .ok_or_else(|| KesticServiceErr::NotFound(destination_id.to_string()))?;
+        (dest, guard.config.backups.clone(), guard.restic_deps())
+    };
+    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    run_lease.bind(&resolved.binary);
+    let mut dto = AdoptableBackupsDto {
+        destination_id: dest.id.as_str().to_string(),
+        error_kind: None,
+        error_detail: None,
+        backups: Vec::new(),
+    };
+    match list_adoptable_backups(&dest, &deps.runtime(&resolved), &configured) {
+        Ok(entries) => {
+            let home = current_home_dir();
+            dto.backups = entries
+                .iter()
+                .map(|entry| adoptable_dto(entry, home.as_deref()))
+                .collect();
+        }
+        Err(err) => {
+            dto.error_kind = Some(backup_run_error_kind(&err));
+            dto.error_detail = Some(err.to_string());
+        }
+    }
+    Ok(dto)
+}
+
+fn adoptable_dto(entry: &AdoptableBackup, home: Option<&std::path::Path>) -> AdoptableBackupDto {
+    let candidate = &entry.candidate;
+    let document = entry.document.as_ref().ok();
+    let path = |p: &std::path::Path| p.to_string_lossy().into_owned();
+    AdoptableBackupDto {
+        backup_id: candidate.id.as_str().to_string(),
+        name: document.map(|d| d.name.clone()),
+        source: document.map(|d| path(&d.source.path)),
+        mapped_source: document
+            .map(|d| path(&mapped_source(d, candidate.latest_username.as_deref(), home).path)),
+        snapshot_count: candidate.snapshot_count as u64,
+        latest_time: candidate.latest_time.clone(),
+        latest_hostname: candidate.latest_hostname.clone(),
+        unreadable: entry.document.as_ref().err().cloned(),
+    }
+}
+
+/// The IDs of `backup_ids_json`: a JSON array of distinct backup IDs, at least one.
+fn requested_ids(backup_ids_json: &str) -> Result<Vec<BackupId>, KesticServiceErr> {
+    let invalid = |reason: String| KesticServiceErr::InvalidInput(reason);
+    let raw: Vec<String> = serde_json::from_str(backup_ids_json)
+        .map_err(|e| invalid(format!("invalid backup ID list: {e}")))?;
+    if raw.is_empty() {
+        return Err(invalid("no backup to take over".to_string()));
+    }
+    let mut seen = BTreeSet::new();
+    raw.iter()
+        .map(|id| {
+            let id = BackupId::parse(id).map_err(|e| invalid(e.to_string()))?;
+            if !seen.insert(id.clone()) {
+                return Err(invalid(format!("backup {id} is named twice")));
+            }
+            Ok(id)
+        })
+        .collect()
+}
+
+/// Refuses IDs that are configured here or that a backup here was taken over from.
+fn refuse_known(guard: &DaemonCore, ids: &[BackupId]) -> Result<(), KesticServiceErr> {
+    for id in ids {
+        let known = guard
+            .config
+            .backups
+            .iter()
+            .any(|b| &b.id == id || b.adopted_from.as_ref() == Some(id));
+        if known {
+            return Err(KesticServiceErr::InvalidInput(format!(
+                "backup {id} is already on this computer"
+            )));
+        }
+    }
+    Ok(())
+}
+
+struct AdoptStart {
+    dest: Destination,
+    deps: ResticDeps,
+    claim: DestinationClaimGuard,
+}
+
+fn claim_for_adoption(
+    shared: &Arc<Mutex<DaemonCore>>,
+    d_id: &DestinationId,
+    ids: &[BackupId],
+) -> Result<AdoptStart, KesticServiceErr> {
+    let mut guard = shared.lock_unpoisoned();
+    let dest = guard
+        .config
+        .destination(d_id)
+        .cloned()
+        .ok_or_else(|| KesticServiceErr::NotFound(d_id.as_str().to_string()))?;
+    refuse_known(&guard, ids)?;
+    guard.refuse_while_restoring(d_id)?;
+    guard.refuse_while_key_flow(d_id)?;
+    guard.refuse_while_meta(&dest)?;
+    let claim = guard.claim_destination(shared, &dest, false)?;
+    Ok(AdoptStart {
+        dest,
+        deps: guard.restic_deps(),
+        claim,
+    })
+}
+
+/// Starts the run that takes the backups `backup_ids_json` (a JSON array of IDs) over from
+/// `destination_id`; returns its run ID.
+pub fn adopt_backups_async(
+    shared: &Arc<Mutex<DaemonCore>>,
+    destination_id: &str,
+    backup_ids_json: &str,
+) -> Result<String, KesticServiceErr> {
+    let d_id = DestinationId::parse(destination_id)
+        .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+    let ids = requested_ids(backup_ids_json)?;
+    // Held until the run has ended, so the app-managed restic is not replaced between its
+    // restic processes.
+    let mut run_lease = ResticBinaryGate::global().read();
+    let mut start = claim_for_adoption(shared, &d_id, &ids)?;
+    let (probe, resolved) = probe_before_run(
+        shared,
+        &start.deps.provider,
+        start.deps.secret_store.as_ref(),
+        &d_id,
+        &mut start.claim,
+    )?;
+    run_lease.bind(&resolved.binary);
+
+    let (run, activated) = {
+        let mut guard = shared.lock_unpoisoned();
+        guard.record_probe(probe);
+        let run = Run::new_meta(guard.clock.as_ref(), d_id.clone(), None)
+            .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
+        guard
+            .upsert_run_cached(&run, &[])
+            .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
+        let activated = guard.activate_run(
+            NewActiveRun {
+                run: &run,
+                backup_id: None,
+                display_name: &start.dest.name,
+                dest_id: &d_id,
+            },
+            Some(&mut start.claim),
+        );
+        // `restic tag` takes the exclusive lock: nothing else starts on the destination.
+        if let Some(entry) = guard.active_runs.get_mut(&run.id) {
+            entry.exclusive = true;
+        }
+        (run, activated)
+    };
+    let run_id = run.id.as_str().to_string();
+    let worker = AdoptWorker {
+        shared: Arc::clone(shared),
+        run,
+        dest: start.dest,
+        deps: start.deps,
+        resolved,
+        ids,
+        cancel: activated.cancel,
+        conn_opt: activated.conn_opt,
+    };
+    thread::spawn(move || {
+        let _run_lease = run_lease;
+        worker.run();
+    });
+    Ok(run_id)
+}
+
+struct AdoptWorker {
+    shared: Arc<Mutex<DaemonCore>>,
+    run: Run,
+    dest: Destination,
+    deps: ResticDeps,
+    resolved: ResolvedRestic,
+    ids: Vec<BackupId>,
+    cancel: CancelHandle,
+    conn_opt: Option<Connection>,
+}
+
+impl AdoptWorker {
+    fn run(mut self) {
+        let shared = Arc::clone(&self.shared);
+        let runtime = self.deps.runtime(&self.resolved);
+        let secrets_owned = load_dest_secrets(&self.dest, self.deps.secret_store.as_ref());
+        let secrets = secret_strs(&secrets_owned);
+        let configured = shared.lock_unpoisoned().config.backups.clone();
+        let home = current_home_dir();
+        // The run holds the destination exclusively, so the document's own `forget` may run.
+        let may_forget = || true;
+        let dest = self.dest.clone();
+        let mut on_adopted = |backup: &Backup| save_adopted(&shared, backup, &dest);
+        let mut access = AdoptAccess {
+            meta: MetaWriteAccess {
+                runtime: &runtime,
+                cancel: Some(&self.cancel),
+                extra_env: &[],
+                recovery_kit_key_id: self.dest.recovery_kit_key_id.as_deref(),
+                may_forget: &may_forget,
+            },
+            configured: &configured,
+            home: home.as_deref(),
+            on_adopted: &mut on_adopted,
+        };
+        let outcome = execute_adoption(&self.ids, &self.dest, &mut access);
+        let interruption = shared.lock_unpoisoned().run_interruption(&self.run.id);
+        let status = adopt_run_status(
+            &outcome,
+            self.ids.len(),
+            interruption,
+            self.cancel.is_cancelled(),
+        );
+        self.record(&outcome, status, interruption, &secrets);
+        self.finish(&secrets);
+    }
+
+    /// Records the restic calls, the log and the outcome on the run.
+    fn record(
+        &mut self,
+        outcome: &AdoptRun,
+        status: RunStatus,
+        interruption: Option<Interruption>,
+        secrets: &[&str],
+    ) {
+        let mut logs = Vec::new();
+        for res in &outcome.results {
+            self.run.commands.push(res.command_record.clone());
+            logs.extend(res.timed_log_lines());
+        }
+        let mut exit_code = outcome.results.last().map(|res| res.exit_code);
+        if let Some(err) = &outcome.error {
+            let message = redact_secrets(&localized_backup_run_error(err), secrets);
+            logs.push(kestic_error_line(self.deps.clock.now_utc(), &message));
+            self.run.summary_message = Some(message);
+            if matches!(exit_code, None | Some(0)) {
+                exit_code = failed_run_exit_code(err);
+            }
+        }
+        if let Some(reason) = interruption.filter(|_| status == RunStatus::Interrupted) {
+            self.run.summary_message = Some(reason.summary());
+        }
+        let run_id = self.run.id.clone();
+        self.run.log_path = {
+            let guard = self.shared.lock_unpoisoned();
+            match guard.history.write_redacted_log(&run_id, &logs, secrets) {
+                Ok(path) => Some(path),
+                Err(err) => {
+                    eprintln!("kestic-daemon: failed to write adoption run log {run_id}: {err}");
+                    None
+                }
+            }
+        };
+        self.run.finish(self.deps.clock.as_ref(), status, exit_code);
+    }
+
+    fn finish(self, secrets: &[&str]) {
+        {
+            let mut guard = self.shared.lock_unpoisoned();
+            guard.active_runs.remove(&self.run.id);
+            if let Err(err) = guard.upsert_run_cached(&self.run, secrets) {
+                eprintln!(
+                    "kestic-daemon: failed to record adoption run {} in history: {err}",
+                    self.run.id
+                );
+            }
+        }
+        if let Some(conn) = &self.conn_opt {
+            let state = self.shared.lock_unpoisoned().push_tray_state();
+            emit_run_updated(conn, &self.run);
+            emit_status_changed(conn, &state);
+        }
+        start_pending_restores(&self.shared, &self.dest.id);
+        drain_queued_backups_async(&self.shared);
+    }
+}
+
+/// Saves a backup whose snapshots now carry its ID; its metadata snapshot is already written.
+fn save_adopted(
+    shared: &Arc<Mutex<DaemonCore>>,
+    backup: &Backup,
+    dest: &Destination,
+) -> Result<(), String> {
+    let mut guard = shared.lock_unpoisoned();
+    // The snapshots carry this ID: saving it under another one would orphan them.
+    if guard.config.backup(&backup.id).is_some() {
+        return Err(format!("backup ID {} is taken meanwhile", backup.id));
+    }
+    guard
+        .insert_backup(backup.clone())
+        .map_err(|e| e.to_string())?;
+    let now = guard.clock.now_utc();
+    record_written(&mut guard, backup, dest, now);
+    Ok(())
+}
+
+/// Ok when every requested backup was taken over; otherwise why the run stopped.
+fn adopt_run_status(
+    outcome: &AdoptRun,
+    requested: usize,
+    interruption: Option<Interruption>,
+    cancelled: bool,
+) -> RunStatus {
+    if outcome.error.is_none() && !outcome.cancelled && outcome.adopted.len() == requested {
+        RunStatus::Ok
+    } else if interruption.is_some() {
+        RunStatus::Interrupted
+    } else if cancelled || outcome.cancelled {
+        RunStatus::Cancelled
+    } else {
+        RunStatus::Error
+    }
+}
