@@ -162,13 +162,8 @@ fn ac_m6_46_3_other_local_destination_warning_and_one_click_exclude() {
     fs::create_dir_all(&other_repo).expect("mkdir other");
 
     let own_dest = Destination::new("External", DestinationKind::Local { path: own_repo }).unwrap();
-    let other_dest = Destination::new(
-        "Other Local",
-        DestinationKind::Local {
-            path: other_repo.clone(),
-        },
-    )
-    .unwrap();
+    let other_dest =
+        Destination::new("Other Local", DestinationKind::Local { path: other_repo }).unwrap();
     let destinations = vec![own_dest.clone(), other_dest.clone()];
 
     let mut rules = ExcludeRules::default();
@@ -222,13 +217,7 @@ fn ac_m6_46_4_symlinks_dotdot_boundaries_and_network_destinations() {
     let link_sub = real_src.join("link_sub");
     symlink(&real_sub, &link_sub).expect("symlink sub");
 
-    let dest_real = Destination::new(
-        "Real",
-        DestinationKind::Local {
-            path: real_repo.clone(),
-        },
-    )
-    .unwrap();
+    let dest_real = Destination::new("Real", DestinationKind::Local { path: real_repo }).unwrap();
     let dest_dotdot = Destination::new(
         "DotDot",
         DestinationKind::Local {
