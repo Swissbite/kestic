@@ -9,7 +9,7 @@
 
 mod common;
 
-use common::m3::{M3Rig, ResticVariant, backup_summary, restic_cmd, wait_for_state};
+use common::m3::{M3Rig, ResticVariant, backup_summary, executed_runs, restic_cmd, wait_for_state};
 use common::m4::{VariantFixture, for_each_variant_with};
 use common::{CapturedKesticSignal, KesticSignalCollector, run_isolated_test};
 use kestic_core::model::{Backup, Destination, DestinationKind, RunStatus};
@@ -23,22 +23,29 @@ use std::time::Duration;
 use time::OffsetDateTime;
 use time::macros::datetime;
 
-/// A daemon (scheduler off) with one local destination and the backup «Home» on it.
+/// A daemon with one local destination and the backup «Home» (daily at 12:00) on it.
 struct Fixture {
     rig: M3Rig,
     dest: Destination,
     password: String,
     home: Backup,
+    /// The scheduler runs; the fake clock then stays at 10:00, before the day's slot.
+    scheduler: bool,
 }
 
 impl Fixture {
+    /// Without the scheduler, the daemon's clock follows the real time at each backup.
     fn start(root: &Path, variant: &ResticVariant) -> Self {
+        Self::start_with(root, variant, false)
+    }
+
+    fn start_with(root: &Path, variant: &ResticVariant, scheduler: bool) -> Self {
         let rig = M3Rig::start(
             root,
             variant,
             "M6S63",
             datetime!(2026-12-05 10:00:00 UTC),
-            |o| o.enable_scheduler = false,
+            |o| o.enable_scheduler = scheduler,
         );
         let repo_dir = root.join(&rig.sub).join("repo");
         let (dest, password) = common::m3::add_local_destination(
@@ -58,6 +65,7 @@ impl Fixture {
             dest,
             password,
             home,
+            scheduler,
         }
     }
 
@@ -77,7 +85,9 @@ impl Fixture {
     fn back_up(&self, label: &str) -> String {
         let before = self.summary().last_run.map(|r| r.id);
         // The run times come from the daemon's clock, the snapshot time from restic's.
-        self.rig.clock.set(OffsetDateTime::now_utc());
+        if !self.scheduler {
+            self.rig.clock.set(OffsetDateTime::now_utc());
+        }
         self.rig
             .daemon
             .client
@@ -235,9 +245,14 @@ fn ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing() {
                     "{}: (d) the backup's snapshot list marks the last success's snapshot missing",
                     v.label
                 );
+                assert!(
+                    last_success.is_some(),
+                    "{}: a last success before the outside change",
+                    v.label
+                );
                 assert_eq!(
-                    summary.last_success_at_unix, last_success,
-                    "{}: (a) the time from the history stays",
+                    summary.last_success_at_unix, None,
+                    "{}: (f) without a remaining snapshot the backup counts as never backed up",
                     v.label
                 );
                 let state = fx.rig.daemon.client.get_state().expect("GetState");
@@ -314,6 +329,78 @@ fn ac_m6_42_1_d_outside_forget_marks_last_snapshot_missing() {
                     v.label
                 );
             });
+        },
+    );
+}
+
+/// AC-M6-42-1 (g): once a snapshot list showed the last success's snapshot missing, the scheduler
+/// starts the backup at its next tick although no slot is due (fake clock at 10:00, slot at
+/// 12:00), and the successful run clears the mark.
+#[test]
+fn ac_m6_42_1_g_scheduler_backs_up_again_while_the_snapshot_is_missing() {
+    run_isolated_test(
+        "ac_m6_42_1_g_scheduler_backs_up_again_while_the_snapshot_is_missing",
+        "KESTIC_AC_M6_42_1_G_INNER",
+        |root| {
+            for_each_variant_with(
+                root,
+                |r, v| Fixture::start_with(r, v, true),
+                |fx, v| {
+                    let first = fx.back_up("first backup");
+                    fx.forget_outside(&first);
+                    // Later the same morning, still before the day's slot at 12:00.
+                    fx.rig.clock.set(datetime!(2026-12-05 10:30:00 UTC));
+                    fx.rig.clock.wait_ticks(3);
+                    let state = fx.rig.daemon.client.get_state().expect("GetState");
+                    assert_eq!(
+                        executed_runs(&state, &fx.home.id),
+                        1,
+                        "{}: (g) no run before Kestic knows that the snapshot is missing",
+                        v.label
+                    );
+
+                    let before = fx.summary().last_run.map(|r| r.id);
+                    fx.list_backup();
+                    let state = wait_for_state(
+                        &fx.rig.daemon.client,
+                        Duration::from_secs(60),
+                        "the scheduler's catch-up run",
+                        |s| {
+                            backup_summary(s, &fx.home.id)
+                                .last_run
+                                .as_ref()
+                                .is_some_and(|r| {
+                                    Some(&r.id) != before.as_ref() && r.status == RunStatus::Ok
+                                })
+                        },
+                    );
+                    assert_eq!(
+                        executed_runs(&state, &fx.home.id),
+                        2,
+                        "{}: (g) the scheduler started the backup without a due slot",
+                        v.label
+                    );
+                    let summary = backup_summary(&state, &fx.home.id);
+                    assert!(
+                        !summary.last_snapshot_missing,
+                        "{}: (g) the successful run clears the mark",
+                        v.label
+                    );
+                    assert!(
+                        summary.last_success_at_unix.is_some(),
+                        "{}: (g) and the backup counts as backed up again",
+                        v.label
+                    );
+                    fx.rig.clock.wait_ticks(3);
+                    let state = fx.rig.daemon.client.get_state().expect("GetState");
+                    assert_eq!(
+                        executed_runs(&state, &fx.home.id),
+                        2,
+                        "{}: (g) no further run after that",
+                        v.label
+                    );
+                },
+            );
         },
     );
 }

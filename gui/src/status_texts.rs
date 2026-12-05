@@ -111,6 +111,22 @@ pub fn format_backup_status(
         return (text, "state-error".to_string(), "negative".to_string());
     }
 
+    // The history says «backed up», but the snapshot is gone from the destination; the time is
+    // that of the newest snapshot still there.
+    if summary.last_snapshot_missing {
+        let missing = i18n(
+            "Latest snapshot missing from the destination. The destination was changed outside \
+             Kestic. Kestic backs up again on the next run.",
+        )
+        .to_string();
+        let last_success = format_last_success(summary.last_success_at_unix, now);
+        return (
+            GuiText::TwoParts.with_args(&[&missing, &last_success]),
+            "state-warning".to_string(),
+            "neutral".to_string(),
+        );
+    }
+
     if summary.is_overdue {
         let overdue = if summary.missed_slots_count > 0 {
             i18n("Overdue (%1 missed)").subs(&[&summary.missed_slots_count.to_string()])
@@ -140,15 +156,6 @@ pub fn format_backup_status(
 
     if !summary.availability.available {
         return unavailable_status(&summary.backup.schedule, &summary.availability);
-    }
-
-    // The history says «backed up», but the snapshot is gone from the destination.
-    if summary.last_snapshot_missing {
-        return (
-            i18n("Snapshot missing from the destination").to_string(),
-            "state-warning".to_string(),
-            "neutral".to_string(),
-        );
     }
 
     let last_success = summary
@@ -231,9 +238,12 @@ pub fn format_backup_status(
 }
 
 /// The exact time behind the relative part of a backup's status line, for its tooltip:
-/// the end of the last run for «Backed up · 2 hours ago», the last success when overdue, else
-/// empty. `status_icon` is the icon [`format_backup_status`] returned with the line.
+/// the end of the last run for «Backed up · 2 hours ago», the last success when overdue or when
+/// the last snapshot is missing, else empty. `status_icon` is the icon [`format_backup_status`] returned with the line.
 pub fn backup_status_tooltip(summary: &BackupSummaryDto, status_icon: &str) -> String {
+    if summary.last_snapshot_missing {
+        return format_exact_unix(summary.last_success_at_unix);
+    }
     match status_icon {
         "state-ok" => summary.last_run.as_ref().map_or_else(String::new, |run| {
             format_exact_time(run.finished_at.unwrap_or(run.started_at))

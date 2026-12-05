@@ -606,6 +606,33 @@ bool save_hint_days(QQuickWindow* sw, QObject* backend, int days) {
 // threshold (a) of 7 days its card shows its last backup; the field «Manual only: hint after
 // days» in the settings is set to 3 (c), after which the card shows (a) «Not backed up for 5
 // days», (b) not «overdue», and the headline names nothing overdue.
+// AC-M6-42-1 (e): the last success's snapshot of «Home» was forgotten outside Kestic. The card
+// names it, (e) offers «Back Up Now», and the headline does not say «All data backed up».
+int snapshot_missing_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
+    const int row = listed_row(w, 1, QStringLiteral("Home"));
+    CHECK(4370, row >= 0, "the backup «Home» is listed");
+    switch_tab(w, 0);
+    QAbstractItemModel* backups = model_named(w, "backupsModel");
+    const QString expected = loc(lang,
+        "Latest snapshot missing from the destination. The destination was changed outside Kestic. "
+        "Kestic backs up again on the next run. · Last successful: ",
+        "Letzter Snapshot fehlt im Ziel. Das Ziel wurde ausserhalb von Kestic verändert. "
+        "Kestic sichert beim nächsten Lauf neu. · Zuletzt erfolgreich: ");
+    CHECK(4371, wait_until([&] { return role_value(backups, row, "statusText").toString().startsWith(expected); }, 10000),
+        qPrintable(QStringLiteral("(e, f) the card reads «%1», expected it to start with «%2»")
+            .arg(role_value(backups, row, "statusText").toString(), expected)));
+    settle(w);
+    CHECK(4372, has_visible_text(w->contentItem(), role_value(backups, row, "statusText").toString()),
+        "(e) the text is shown on the card");
+    const QList<QQuickItem*> buttons = shown_named(w, "overviewBackUpNowButton");
+    CHECK(4373, buttons.size() == 1, "(e) the card shows «Back Up Now»");
+    CHECK(4374, buttons.constFirst()->isEnabled(), "(e) «Back Up Now» can be clicked");
+    const QString all_safe = loc(lang, "All data backed up", "Alle Daten gesichert");
+    CHECK(4375, !headline(w).startsWith(all_safe),
+        qPrintable(QStringLiteral("(e) the headline «%1» says all data is backed up").arg(headline(w))));
+    return shot(w, out_path, 4376);
+}
+
 int manual_hint_scene(QQuickWindow* w, QObject* backend, const QString& lang, const QString& out_path) {
     const int row = listed_row(w, 1, QStringLiteral("Manual"));
     CHECK(4310, row >= 0, "the backup «Manual» is listed");
@@ -752,6 +779,7 @@ void run_header_scene(QQuickWindow* window, QObject* backend, const QString& sce
         { "m6-header-browse", browse_scene },
         { "m6-overview-last-safe", last_safe_scene },
         { "m6-overview-manual-hint", manual_hint_scene },
+        { "m6-overview-snapshot-missing", snapshot_missing_scene },
         { "m6-overview-reasons", reasons_scene },
         { "m6-overview-start-all", start_all_scene },
     };

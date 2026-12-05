@@ -226,7 +226,7 @@ fn ac_m6_42_1_d_missing_snapshot_recorded_and_cleared() {
     let want = [expected(&docs, FULL)];
     let mut missing = MissingSnapshots::default();
     assert!(
-        !missing.is_missing(&runs, &docs.id, &dest),
+        missing.missing(&runs, &docs.id, &dest).is_none(),
         "(a) nothing counts as missing before a list was read"
     );
 
@@ -237,7 +237,7 @@ fn ac_m6_42_1_d_missing_snapshot_recorded_and_cleared() {
         "(b) marking it missing is a change"
     );
     assert!(
-        missing.is_missing(&runs, &docs.id, &dest),
+        missing.missing(&runs, &docs.id, &dest).is_some(),
         "(c) the snapshot is missing from the backup's own snapshots"
     );
     assert!(
@@ -245,7 +245,7 @@ fn ac_m6_42_1_d_missing_snapshot_recorded_and_cleared() {
         "(d) reading the same list again changes nothing"
     );
     assert!(
-        !missing.is_missing(&runs, &docs.id, &nas()),
+        missing.missing(&runs, &docs.id, &nas()).is_none(),
         "(e) after a change of destination the mark no longer counts"
     );
 
@@ -254,7 +254,7 @@ fn ac_m6_42_1_d_missing_snapshot_recorded_and_cleared() {
         run(&docs, 10, RunStatus::Ok, Some(FULL)),
     ];
     assert!(
-        !missing.is_missing(&newer, &docs.id, &dest),
+        missing.missing(&newer, &docs.id, &dest).is_none(),
         "(f) a newer success with another snapshot is not missing"
     );
 
@@ -263,7 +263,140 @@ fn ac_m6_42_1_d_missing_snapshot_recorded_and_cleared() {
         "(g) a list with the snapshot clears it, a change"
     );
     assert!(
-        !missing.is_missing(&runs, &docs.id, &dest),
+        missing.missing(&runs, &docs.id, &dest).is_none(),
         "(h) after the list with the snapshot it is no longer missing"
+    );
+}
+
+fn tagged_at(id: &str, backup: &Backup, time: &str) -> ResticSnapshot {
+    let mut snap = tagged(id, backup);
+    snap.time = time.to_string();
+    snap
+}
+
+/// AC-M6-42-1 (f): while the last success's snapshot is missing, the state comes from the newest
+/// snapshot of the backup that the list still holds; without one the backup counts as never
+/// backed up.
+#[test]
+fn ac_m6_42_1_f_state_from_the_newest_existing_snapshot() {
+    let docs = backup();
+    let other = Backup::new(
+        "Other",
+        Source::folder(PathBuf::from("/o")),
+        docs.destination_id.clone(),
+    )
+    .expect("other");
+    let dest = docs.destination_id.clone();
+    let configured = [docs.id.as_str(), other.id.as_str()];
+    let runs = vec![run(&docs, 10, RunStatus::Ok, Some(FULL))];
+    let want = [expected(&docs, FULL)];
+    let mut missing = MissingSnapshots::default();
+
+    let older = vec![
+        tagged_at(OTHER, &docs, "2026-11-28T12:00:00Z"),
+        tagged_at(&"7".repeat(64), &docs, "2026-11-30T12:00:00Z"),
+        tagged_at(&"8".repeat(64), &other, "2026-12-01T11:00:00Z"),
+    ];
+    missing.record(&want, &older, &configured);
+    assert_eq!(
+        missing.missing(&runs, &docs.id, &dest),
+        Some(MissingLastSnapshot {
+            newest_existing_at: Some(datetime!(2026-11-30 12:00:00 UTC)),
+        }),
+        "(a) the newest of the backup's own remaining snapshots, not another backup's"
+    );
+
+    assert!(
+        missing.record(
+            &want,
+            &[tagged_at(OTHER, &docs, "2026-11-28T12:00:00Z")],
+            &configured
+        ),
+        "(b) another newest remaining snapshot is a change"
+    );
+    missing.record(&want, &[tagged(FULL, &other)], &configured);
+    assert_eq!(
+        missing.missing(&runs, &docs.id, &dest),
+        Some(MissingLastSnapshot {
+            newest_existing_at: None
+        }),
+        "(c) without a remaining snapshot there is no time: never backed up"
+    );
+}
+
+/// AC-M6-42-1 (g): while the last success's snapshot is missing, the backup is due at once and
+/// counts from the newest remaining snapshot; a backup «manual only» never starts on its own.
+#[test]
+fn ac_m6_42_1_g_backup_due_while_the_snapshot_is_missing() {
+    use crate::clock::Clock;
+    use crate::retention::Schedule;
+    use crate::schedule::scheduler::{TimezoneSpec, catchup_due_slot};
+
+    let utc = TimezoneSpec::Named("UTC".to_string());
+    let daily = Schedule::Daily {
+        hour: 12,
+        minute: 0,
+    };
+    // The last success ran at today's slot; the outside forget came right after.
+    let clock = FakeClock::new(datetime!(2026-12-01 12:30:00 UTC));
+    let last_success = Some(datetime!(2026-12-01 12:00:00 UTC));
+    let baseline = Some(datetime!(2026-11-01 08:00:00 UTC));
+    let due = |missing| {
+        catchup_due_slot(
+            &daily,
+            last_success,
+            missing,
+            baseline,
+            clock.now_utc(),
+            &utc,
+        )
+    };
+
+    assert_eq!(
+        due(None),
+        None,
+        "(a) with the snapshot there, nothing is due before tomorrow"
+    );
+    let older = MissingLastSnapshot {
+        newest_existing_at: Some(datetime!(2026-11-29 12:05:00 UTC)),
+    };
+    assert_eq!(
+        due(Some(older)),
+        Some(datetime!(2026-12-01 12:00:00 UTC)),
+        "(b) missing: due for the latest slot since the newest remaining snapshot"
+    );
+    let recent = MissingLastSnapshot {
+        newest_existing_at: Some(datetime!(2026-12-01 12:10:00 UTC)),
+    };
+    assert_eq!(
+        due(Some(recent)),
+        Some(datetime!(2026-12-01 12:10:00 UTC)),
+        "(c) missing without a slot since the newest remaining snapshot: due all the same"
+    );
+    let none_left = MissingLastSnapshot {
+        newest_existing_at: None,
+    };
+    assert_eq!(
+        due(Some(none_left)),
+        Some(datetime!(2026-12-01 12:00:00 UTC)),
+        "(d) no snapshot left: counts as never backed up, from the registration on"
+    );
+    clock.set(datetime!(2026-12-01 12:40:00 UTC));
+    assert_eq!(
+        due(Some(none_left)),
+        Some(datetime!(2026-12-01 12:00:00 UTC)),
+        "(e) stays due as time goes on until a run succeeds"
+    );
+    assert_eq!(
+        catchup_due_slot(
+            &Schedule::ManualOnly,
+            last_success,
+            Some(none_left),
+            baseline,
+            clock.now_utc(),
+            &utc
+        ),
+        None,
+        "(f) a backup «manual only» does not start on its own"
     );
 }

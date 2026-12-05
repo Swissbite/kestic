@@ -77,12 +77,27 @@ pub fn expected_snapshots<'a>(
         .collect()
 }
 
+/// The snapshot of a backup's last success is missing from its destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MissingLastSnapshot {
+    /// Time of the newest snapshot of the backup that the list still contained; `None` when
+    /// none is left.
+    pub newest_existing_at: Option<OffsetDateTime>,
+}
+
+/// A missing last-success snapshot as recorded from a list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Recorded {
+    destination_id: DestinationId,
+    snapshot_id: String,
+    missing: MissingLastSnapshot,
+}
+
 /// Last-success snapshots a snapshot list of their destination did not contain, per backup.
 /// Kept in memory only: after a restart nothing counts as missing until the next list.
 #[derive(Debug, Default)]
 pub struct MissingSnapshots {
-    /// Destination and ID of the missing snapshot.
-    by_backup: HashMap<BackupId, (DestinationId, String)>,
+    by_backup: HashMap<BackupId, Recorded>,
 }
 
 impl MissingSnapshots {
@@ -105,7 +120,16 @@ impl MissingSnapshots {
             if snapshot_listed(e, &own) {
                 changed |= self.by_backup.remove(&e.backup_id).is_some();
             } else {
-                let missing = (e.destination_id.clone(), e.snapshot_id.clone());
+                let missing = Recorded {
+                    destination_id: e.destination_id.clone(),
+                    snapshot_id: e.snapshot_id.clone(),
+                    missing: MissingLastSnapshot {
+                        newest_existing_at: own
+                            .iter()
+                            .filter_map(ResticSnapshot::parsed_time)
+                            .max(),
+                    },
+                };
                 changed |= self
                     .by_backup
                     .insert(e.backup_id.clone(), missing.clone())
@@ -117,18 +141,19 @@ impl MissingSnapshots {
     }
 
     /// Whether the snapshot of the last success of `backup_id` (newest-first `runs`) was
-    /// missing from the latest list of `destination`, the backup's current destination.
-    pub fn is_missing(
+    /// missing from the latest list of `destination`, the backup's current destination, and
+    /// what that list still held of the backup.
+    pub fn missing(
         &self,
         runs: &[Run],
         backup_id: &BackupId,
         destination: &DestinationId,
-    ) -> bool {
-        self.by_backup.get(backup_id).is_some_and(|(dest, id)| {
-            dest == destination
-                && last_successful_snapshot(runs, backup_id)
-                    .is_some_and(|e| &e.destination_id == dest && &e.snapshot_id == id)
-        })
+    ) -> Option<MissingLastSnapshot> {
+        let recorded = self.by_backup.get(backup_id)?;
+        let still_last = last_successful_snapshot(runs, backup_id).is_some_and(|e| {
+            e.destination_id == recorded.destination_id && e.snapshot_id == recorded.snapshot_id
+        });
+        (&recorded.destination_id == destination && still_last).then_some(recorded.missing)
     }
 }
 
