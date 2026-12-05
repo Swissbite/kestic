@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Test tools shared by the integration tests: the dev-tools directory, a local `rest-server`, free
-//! loopback ports, restic lock-file lookup, restic binary resolution and argument-list assertions.
+//! loopback ports, restic lock-file lookup and argument-list assertions.
 
 use std::env;
 use std::fs;
@@ -39,43 +39,6 @@ pub fn dev_tools_bin_dir() -> PathBuf {
         .join("share")
         .join("kestic-dev")
         .join("bin")
-}
-
-/// Resolves `(label, path)` of restic 0.18.0 and of the latest restic (`AC-M1-Q-2`): the
-/// `KESTIC_RESTIC_0_18` / `KESTIC_RESTIC_LATEST` overrides, the dev-tools directory
-/// (`restic-latest`, `restic-0.20.0`), `/usr/local/bin/restic`, then `$PATH`.
-pub fn resolve_restic_binaries() -> Vec<(&'static str, PathBuf)> {
-    let dir = dev_tools_bin_dir();
-    let v018 = env::var_os("KESTIC_RESTIC_0_18")
-        .filter(|v| !v.is_empty())
-        .map_or_else(|| dir.join("restic-0.18.0"), PathBuf::from);
-
-    let vlatest = env::var_os("KESTIC_RESTIC_LATEST")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .filter(|p| p.is_file())
-        .or_else(|| {
-            let p = dir.join("restic-latest");
-            p.is_file().then_some(p)
-        })
-        .or_else(|| {
-            let p = dir.join("restic-0.20.0");
-            p.is_file().then_some(p)
-        })
-        .or_else(|| {
-            let p = PathBuf::from("/usr/local/bin/restic");
-            p.is_file().then_some(p)
-        })
-        .or_else(|| find_in_path("restic"))
-        .expect("latest restic binary (0.20.0 / restic-latest / PATH) must exist");
-
-    assert!(
-        v018.is_file(),
-        "restic-0.18.0 missing at {} (run scripts/bootstrap.sh)",
-        v018.display()
-    );
-
-    vec![("restic-0.18.0", v018), ("restic-latest", vlatest)]
 }
 
 /// Temporary directory directly below `/tmp`: short enough for Unix socket paths (108 bytes),
@@ -134,7 +97,7 @@ pub fn install_args_spy(dir: &Path, name: &str, real_restic: &Path) -> (PathBuf,
     (script, log)
 }
 
-fn find_in_path(exe: &str) -> Option<PathBuf> {
+pub(crate) fn find_in_path(exe: &str) -> Option<PathBuf> {
     let path_var = env::var_os("PATH")?;
     for dir in env::split_paths(&path_var) {
         let candidate = dir.join(exe);

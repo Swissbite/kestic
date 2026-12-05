@@ -11,7 +11,7 @@ use common::m3::{
 };
 use common::{
     CapturedKesticSignal, KesticSignalCollector, connect_default_client, find_kestic_binary,
-    isolated_secret_store, restic_test_binaries, run_isolated_test, sandbox_run_config,
+    isolated_secret_store, restic_binaries_latest, run_isolated_test, sandbox_run_config,
     start_fake_notifications,
 };
 use kestic_core::model::{
@@ -42,7 +42,7 @@ fn ac_m1_09_1_single_instance_lock_exits_cleanly_as_already_running() {
         "ac_m1_09_1_single_instance_lock_exits_cleanly_as_already_running",
         "KESTIC_M1_S09_SINGLE",
         |root| {
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
             let daemon = spawn_m3_daemon(
                 root,
                 M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
@@ -85,7 +85,7 @@ fn ac_m1_09_2_09_3_09_4_crud_validation_config_persistence_and_signals() {
         "ac_m1_09_2_09_3_09_4_crud_validation_config_persistence_and_signals",
         "KESTIC_M1_S09_CRUD",
         |root| {
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
             let daemon = spawn_m3_daemon(
                 root,
                 M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
@@ -203,7 +203,7 @@ fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_notifies() {
         "KESTIC_M1_S09_BLOCKED",
         |root| {
             let (_notif_conn, notif_capture) = start_fake_notifications();
-            let (_, real_restic) = restic_test_binaries().pop().expect("restic binary");
+            let (_, real_restic) = restic_binaries_latest().pop().expect("restic binary");
 
             // Spy wrapper that records if any non-`version` restic invocation happens.
             let (spy_script, spy_marker) = install_marker_spy(root, "restic-spy", &real_restic);
@@ -329,7 +329,7 @@ fn ac_m1_19_1_19_4_19_6_rename_in_use_and_verify_connection() {
         "ac_m1_19_1_19_4_19_6_rename_in_use_and_verify_connection",
         "KESTIC_M1_S09_RENAME",
         |root| {
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
             let daemon = spawn_m3_daemon(
                 root,
                 M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
@@ -414,7 +414,7 @@ fn ac_m1_20_1_20_2_20_3_update_password_verifies_without_changing_keys() {
         "ac_m1_20_1_20_2_20_3_update_password_verifies_without_changing_keys",
         "KESTIC_M1_S09_PASSWORD",
         |root| {
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
             let daemon = spawn_m3_daemon(
                 root,
                 M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
@@ -522,7 +522,7 @@ fn duplicate_destination_location_rejected_and_edit_reinit_empty_folder() {
         "duplicate_destination_location_rejected_and_edit_reinit_empty_folder",
         "KESTIC_M1_S09_DUP_REINIT",
         |root| {
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
             let daemon = spawn_m3_daemon(
                 root,
                 M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
@@ -685,7 +685,7 @@ fn unlock_secret_store_over_dbus_clears_blocking_and_emits_status_changed() {
         "unlock_secret_store_over_dbus_clears_blocking_and_emits_status_changed",
         "KESTIC_M1_S09_UNLOCK_INNER",
         |root| {
-            let (_, restic_bin) = restic_test_binaries()
+            let (_, restic_bin) = restic_binaries_latest()
                 .into_iter()
                 .next()
                 .expect("restic binary");
@@ -787,7 +787,7 @@ fn reply_under_way_at_shutdown_reaches_its_caller() {
         "reply_under_way_at_shutdown_reaches_its_caller",
         "KESTIC_M1_S09_SHUTDOWN_REPLY",
         |root| {
-            let (_, restic_bin) = restic_test_binaries()
+            let (_, restic_bin) = restic_binaries_latest()
                 .into_iter()
                 .next()
                 .expect("restic binary");

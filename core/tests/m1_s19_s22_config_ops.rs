@@ -63,7 +63,7 @@ fn list_meta_snapshots(
 
 #[test]
 fn ac_m1_19_2_remove_backup_keeps_snapshots() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -145,7 +145,7 @@ fn ac_m1_19_2_remove_backup_keeps_snapshots() {
 
 #[test]
 fn ac_m1_19_3_remove_unused_destination_deletes_secrets_keeps_repo() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cfg_path = dir.path().join("config.toml");
@@ -334,7 +334,7 @@ fn ac_m1_19_5_aborting_removal_leaves_config_and_secrets_untouched() {
 
 #[test]
 fn ac_m1_22_1_reassign_backup_starts_fresh_chain_on_b_keeps_snapshots_on_a() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -554,7 +554,7 @@ fn ac_m1_22_2_old_destination_a_can_be_removed_after_reassign() {
 
 #[test]
 fn ac_m1_22_3_meta_snapshots_preserved_in_a_on_reassign() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_a = dir.path().join("repo-a");

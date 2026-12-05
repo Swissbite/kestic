@@ -8,6 +8,7 @@
 //! (AC-M6-02-13), and a full add → prove → secure → remove leaves a proven key (AC-M6-02-14).
 
 mod common;
+use common::VersionDependent;
 
 use common::ResticRig;
 use kestic_core::keys::files::{FlowKind, KeyRuntimeDir};
@@ -119,7 +120,7 @@ fn kit(text: &str) -> SecretText {
 /// key keeps its ID and data, and `--key-hint <kit>` with the passphrase marks it current.
 #[test]
 fn ac_m6_02_7_passphrase_survives_key_passwd() {
-    for (label, restic) in common::restic_test_binaries() {
+    for (label, restic) in common::restic_binaries_all(VersionDependent::KeyList) {
         let r = repo(&restic);
         let first_text = strong_password();
         let passphrase = kit(&first_text);
@@ -167,7 +168,9 @@ fn ac_m6_02_7_passphrase_survives_key_passwd() {
 /// both versions, and the recorded `created` of a new key is plausible against a fresh list.
 #[test]
 fn ac_m6_02_13_current_marker_in_both_versions() {
-    for (label, restic) in common::restic_test_binaries() {
+    for (label, restic) in
+        common::restic_binaries_all(VersionDependent::AcceptanceCriterion("AC-M6-02-13"))
+    {
         let r = repo(&restic);
         let marker_text = strong_password();
         let passphrase = kit(&marker_text);
@@ -201,7 +204,7 @@ fn ac_m6_02_13_current_marker_in_both_versions() {
 /// passphrase gives exit 12 and the new one opens.
 #[test]
 fn ac_m6_02_14_real_restic_remove_leaves_proven_key() {
-    for (label, restic) in common::restic_test_binaries() {
+    for (label, restic) in common::restic_binaries_all(VersionDependent::KeyList) {
         let r = repo(&restic);
         let old_text = strong_password();
         let old = kit(&old_text);
@@ -272,7 +275,7 @@ fn ac_m6_02_14_real_restic_remove_leaves_proven_key() {
 /// password is proven, so the old kit goes and the twin stays.
 #[test]
 fn ac_m6_02_14_staying_proof_is_bound_to_key_identity() {
-    for (label, restic) in common::restic_test_binaries() {
+    for (label, restic) in common::restic_binaries_all(VersionDependent::KeyList) {
         let r = repo(&restic);
         let old_text = strong_password();
         let old = kit(&old_text);
@@ -372,7 +375,7 @@ fn ac_m6_02_14_staying_proof_is_bound_to_key_identity() {
 /// `key add` (keys sharing a password would make `current` ambiguous across versions).
 #[test]
 fn ac_m6_02_10_shared_password_is_refused() {
-    for (label, restic) in common::restic_test_binaries() {
+    for (label, restic) in common::restic_binaries_latest() {
         let r = repo(&restic);
         let result = r.flow().add_key(
             &SecretText::from_string(r.password.clone()),

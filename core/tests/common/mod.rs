@@ -13,14 +13,26 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::keys::flow::KeyFlowError;
+pub use kestic_test_support::restic_versions::{self, VersionDependent};
 use kestic_test_support::tools;
 
-/// Returns `(label, binary_path)` pairs for both restic 0.18.0 and latest (`AC-M1-Q-2`).
+/// `(label, binary_path)` of the current restic only; see [`restic_versions`] for when a test
+/// runs against both versions instead ([`restic_binaries_all`]).
 ///
 /// Each path is an isolation wrapper (see [`isolated_restic`]): restic child processes always run
 /// with `HOME` and all `XDG_*` directories inside `target/tmp`, never in the real user profile.
-pub fn restic_test_binaries() -> Vec<(&'static str, PathBuf)> {
-    tools::resolve_restic_binaries()
+pub fn restic_binaries_latest() -> Vec<(&'static str, PathBuf)> {
+    isolated(restic_versions::latest())
+}
+
+/// `(label, binary_path)` of restic 0.18.0 and of the current restic for a test whose behaviour
+/// differs between them (`reason`); isolation wrappers like [`restic_binaries_latest`].
+pub fn restic_binaries_all(reason: VersionDependent) -> Vec<(&'static str, PathBuf)> {
+    isolated(restic_versions::all(reason))
+}
+
+fn isolated(binaries: Vec<(&'static str, PathBuf)>) -> Vec<(&'static str, PathBuf)> {
+    binaries
         .into_iter()
         .map(|(label, real)| (label, isolated_restic(&real, label)))
         .collect()
@@ -28,11 +40,14 @@ pub fn restic_test_binaries() -> Vec<(&'static str, PathBuf)> {
 
 /// The wrapped latest restic, for scenarios that need only one binary.
 pub fn latest_restic() -> PathBuf {
-    restic_test_binaries()
-        .into_iter()
-        .last()
-        .expect("restic binary")
-        .1
+    isolated_restic(
+        &restic_versions::latest()
+            .into_iter()
+            .last()
+            .expect("restic binary")
+            .1,
+        restic_versions::LABEL_LATEST,
+    )
 }
 
 /// Writes (once, atomically) a shell wrapper that points `HOME`, `XDG_CONFIG_HOME`,

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 mod common;
+use common::VersionDependent;
 
 use common::revision::UpdateNow;
 
@@ -10,8 +11,9 @@ use common::m3::{
     connect_rest_repo, spawn_m3_daemon,
 };
 use common::{
-    CapturedKesticSignal, KesticSignalCollector, fetch_dbusmenu_items, restic_test_binaries,
-    run_isolated_test, start_fake_notifications, start_fake_sni_watcher, wait_for_sni_service,
+    CapturedKesticSignal, KesticSignalCollector, fetch_dbusmenu_items, restic_binaries_all,
+    restic_binaries_latest, run_isolated_test, start_fake_notifications, start_fake_sni_watcher,
+    wait_for_sni_service,
 };
 use kestic_core::backup::exclude_file_path;
 use kestic_core::model::{
@@ -237,7 +239,7 @@ fn ac_m2_02_5_and_02_6_update_backup_validates_writes_config_and_regenerates_exc
         "ac_m2_02_5_and_02_6_update_backup_validates_writes_config_and_regenerates_excludes",
         "KESTIC_M2_S02_EXCLUDES",
         |root| {
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
             let daemon = spawn_daemon_on_bus(root, root, KESTIC_BUS_NAME, &restic_bin, None, true);
             let client = &daemon.client;
 
@@ -537,7 +539,7 @@ fn ac_m2_04_1_and_04_3_dry_run_over_dbus_and_stopped_rest_server_preflight_dual_
         "ac_m2_04_1_and_04_3_dry_run_over_dbus_and_stopped_rest_server_preflight_dual_restic",
         "KESTIC_M2_S04_DRYRUN",
         |root| {
-            for (label, restic_bin) in restic_test_binaries() {
+            for (label, restic_bin) in restic_binaries_latest() {
                 run_dry_run_and_stopped_server_case(root, label, &restic_bin);
             }
         },
@@ -713,7 +715,7 @@ fn ac_m2_06_6_and_06_7_preview_retention_with_non_exclusive_lock_and_update_dual
         "KESTIC_M2_S06_RETENTION",
         |root| {
             let _notif_guard = start_fake_notifications();
-            for (label, restic_bin) in restic_test_binaries() {
+            for (label, restic_bin) in restic_binaries_latest() {
                 run_retention_preview_and_update_case(root, label, &restic_bin);
             }
         },
@@ -727,7 +729,7 @@ fn ac_m2_07_1_backup_exit_0_runs_automatic_forget_and_prunes_dual_restic() {
         "KESTIC_M2_S07_EXIT0",
         |root| {
             let _notif_guard = start_fake_notifications();
-            for (label, restic_bin) in restic_test_binaries() {
+            for (label, restic_bin) in restic_binaries_latest() {
                 let sub = root.join(label);
                 let repo_dir = sub.join("repo");
                 let src_dir = sub.join("src");
@@ -1051,7 +1053,7 @@ fn ac_m2_07_2_exit_3_still_runs_forget_dual_restic() {
         "KESTIC_M2_S07_EXIT3",
         |root| {
             let _notif_guard = start_fake_notifications();
-            for (label, restic_bin) in restic_test_binaries() {
+            for (label, restic_bin) in restic_binaries_all(VersionDependent::ExitCodes) {
                 run_exit_3_case(root, label, &restic_bin, verify_forget_runs_after_exit_3);
             }
         },
@@ -1070,7 +1072,7 @@ fn ac_m2_08_1_08_2_exit_3_lists_unreadable_files_and_add_to_excludes_dual_restic
         "KESTIC_M2_S08_EXIT3",
         |root| {
             let _notif_guard = start_fake_notifications();
-            for (label, restic_bin) in restic_test_binaries() {
+            for (label, restic_bin) in restic_binaries_all(VersionDependent::ExitCodes) {
                 run_exit_3_case(
                     root,
                     label,
@@ -1296,7 +1298,7 @@ fn ac_m2_07_3_and_07_4_non_exclusive_lock_forget_exit_11_pending_forget_and_catc
         "KESTIC_M2_S07_LOCK11",
         |root| {
             let _notif_guard = start_fake_notifications();
-            for (label, restic_bin) in restic_test_binaries() {
+            for (label, restic_bin) in restic_binaries_all(VersionDependent::ExitCodes) {
                 run_lock11_case(root, label, &restic_bin);
             }
         },
@@ -1310,7 +1312,7 @@ fn ac_m2_07_5_backup_exit_1_does_not_run_forget_and_ends_error_dual_restic() {
         "KESTIC_M2_S07_EXIT1",
         |root| {
             let _notif_guard = start_fake_notifications();
-            for (label, restic_bin) in restic_test_binaries() {
+            for (label, restic_bin) in restic_binaries_latest() {
                 let sub = root.join(label);
                 let repo_dir = sub.join("repo");
                 let src_dir = sub.join("src");
@@ -1601,7 +1603,7 @@ fn ac_m2_09_1_and_09_2_drive_source_availability_and_manual_run_blocked() {
             let (_notif_conn, notif_capture) = start_fake_notifications();
             let client_conn = block_on(Connection::session()).expect("session conn");
 
-            let (_, real_restic) = restic_test_binaries().pop().expect("restic binary");
+            let (_, real_restic) = restic_binaries_latest().pop().expect("restic binary");
 
             let repo_dir = root.join("repo-drive");
             let drive_mount = root.join("mnt").join("usb_drive");

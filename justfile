@@ -12,15 +12,18 @@ fixtures_dir := absolute_path(env_var_or_default("CARGO_TARGET_DIR", "target")) 
 default:
     @just --list
 
-# The CI runs the same recipes in parallel jobs (.github/workflows/verify.yml).
+# The CI runs the same recipes in parallel jobs (.github/workflows/verify.yml). Locally, steps
+# that do not depend on each other run at the same time (scripts/verify-parallel.sh); each step's
+# output is printed as one block once it ends, and the first failing step stops the run.
 # Full suite pass (fmt, file sizes, deny, reuse, clippy, deb build, smoke, nextest)
 verify:
-    just _static-checks
-    just _clippy
-    just deb
-    just _build-test-harness
-    just _smoke-run
-    just _nextest
+    scripts/verify-parallel.sh \
+        _static-checks \
+        _clippy \
+        deb \
+        _build-test-harness \
+        _smoke-run:_build-test-harness \
+        _nextest:_build-test-harness,deb
 
 # Checks that build nothing: formatting, file sizes, the clazy and clang-tidy scripts, licenses
 # and advisories, REUSE, hidden Unicode characters in tracked files, the merge rule, the watcher,
@@ -31,6 +34,7 @@ _static-checks:
     cargo fmt --all -- --check
     just _check-file-sizes
     scripts/test-check-file-sizes.sh
+    scripts/test-verify-parallel.sh
     scripts/test-clazy.sh
     scripts/test-clang-tidy.sh
     cargo deny check

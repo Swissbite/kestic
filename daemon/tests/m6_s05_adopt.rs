@@ -6,10 +6,11 @@
 //! adoptable backup IDs, and the replaced backup tag (`AC-M6-05-1`, `-2`, `-5`, `-6`).
 
 mod common;
+use common::VersionDependent;
 
 use common::m3::{
     LocalBackupFixture, M3Rig, ResticVariant, StdFakes, backup_summary, restic_repo_cmd,
-    restic_variants, wait_for_state,
+    restic_variants_all, restic_variants_latest, wait_for_state,
 };
 use common::run_isolated_test;
 use kestic_core::excludes::Source;
@@ -295,7 +296,7 @@ fn ac_m6_05_1_adopt_creates_a_new_backup_with_the_same_definition() {
         "KESTIC_M6_05_1_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let label = variant.label;
                 let (a, fx) = computer_a(root, &variant, "M6051A", 3);
                 run_backup(&a.daemon.client, &fx.backup.id);
@@ -378,7 +379,7 @@ fn ac_m6_05_2_first_backup_finds_a_parent_and_one_retention_group() {
         "KESTIC_M6_05_2_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let label = variant.label;
                 let (a, fx) = computer_a(root, &variant, "M6052A", 10);
                 let repo = Repo::of(&a, &fx);
@@ -427,7 +428,7 @@ fn ac_m6_05_2_retention_of_b2_never_removes_new_b1_snapshots() {
         "KESTIC_M6_05_R_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let label = variant.label;
                 let (a, fx) = computer_a(root, &variant, "M605RA", 1);
                 run_backup(&a.daemon.client, &fx.backup.id);
@@ -517,7 +518,7 @@ fn ac_m6_05_5_orphaned_and_adoptable() {
         "KESTIC_M6_05_5_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let label = variant.label;
                 let f = foreign(root, &variant, "M6055");
                 let client = &f.b.daemon.client;
@@ -589,7 +590,7 @@ fn ac_m6_05_6_adopt_replaces_the_backup_tag() {
         "KESTIC_M6_05_6_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let label = variant.label;
                 let f = foreign(root, &variant, "M6056");
                 let longer = f.repo.backup(&f.fx.src_dir, "alt", &["kestic:xxxx22220"]);
@@ -679,7 +680,7 @@ fn ac_m6_05_1_adopt_refuses_invalid_requests() {
         "KESTIC_M6_05_1R_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let label = variant.label;
                 let (a, fx) = computer_a(root, &variant, "M6051RA", 3);
                 let b = rig(root, &variant, "M6051RB");
@@ -791,7 +792,7 @@ fn ac_m6_05_1_interrupted_adoption_resumes_to_the_same_backup() {
         "KESTIC_M6_05_1I_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let label = variant.label;
                 let f = foreign(root, &variant, "M6051I");
                 let second = f.repo.backup(&f.fx.src_dir, "alt", &["kestic:xxxx2222"]);
@@ -875,7 +876,7 @@ fn ac_m6_05_6_snapshot_removed_before_tag_is_skipped() {
         "KESTIC_M6_05_6S_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::Tag) {
                 let label = variant.label;
                 let f = foreign(root, &variant, "M6056S");
                 let second = f.repo.backup(&f.fx.src_dir, "alt", &["kestic:xxxx2222"]);
@@ -923,7 +924,7 @@ fn ac_m6_05_1_adopting_b1_twice_never_touches_b2() {
         "KESTIC_M6_05_1T_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let label = variant.label;
                 let (a, fx) = computer_a(root, &variant, "M6051TA", 10);
                 let repo = Repo::of(&a, &fx);

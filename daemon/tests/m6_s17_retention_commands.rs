@@ -3,14 +3,14 @@
 
 #![forbid(unsafe_code)]
 
-//! M6-S17 over D-Bus against real restic (0.18.0 and latest): the retention of a backup run
+//! M6-S17 over D-Bus against real restic: the retention of a backup run
 //! shows both restic calls, the plan and the `forget <id…>`, in the run detail («Show Command»)
 //! and in the run history.
 
 mod common;
 
 use common::m3::{
-    M3DaemonOpts, add_folder_backup, add_local_destination, daemon_paths, restic_variants,
+    M3DaemonOpts, add_folder_backup, add_local_destination, daemon_paths, restic_variants_latest,
     spawn_m3_daemon, wait_for_state,
 };
 use common::run_isolated_test;
@@ -63,7 +63,7 @@ fn ac_m6_17_4_run_detail_shows_plan_and_forget() {
         "ac_m6_17_4_run_detail_shows_plan_and_forget",
         "KESTIC_M6_17_4_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let label = variant.label;
                 let sub = variant.sub("M6R4");
                 let bus = variant.bus_name("M6R4");

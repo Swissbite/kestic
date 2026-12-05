@@ -7,6 +7,7 @@
 //! restic temp repository; screenshots in English and German under `target/smoke-artifacts/`.
 
 mod common;
+use common::VersionDependent;
 
 use common::m3::{
     FakeSetup, M3Rig, ResticVariant, StdFakes, add_local_destination, latest_variant,
@@ -899,7 +900,9 @@ fn ac_m4_05_22_settings_recommend_the_tested_restic() {
         "ac_m4_05_22_settings_recommend_the_tested_restic",
         "KESTIC_AC_M4_05_22_SMOKE_INNER",
         |root| {
-            for variant in common::m3::restic_variants() {
+            for variant in common::m3::restic_variants_all(VersionDependent::AcceptanceCriterion(
+                "AC-M4-05-22",
+            )) {
                 let recommended = if variant.label.contains("0.18.0") {
                     "1"
                 } else {

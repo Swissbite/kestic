@@ -11,10 +11,11 @@
 //! restic; `~/.ssh` and every `known_hosts` file live in the test's temp `HOME`/`XDG_DATA_HOME`.
 
 mod common;
+use common::VersionDependent;
 
 use common::m3::{
     M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, assert_dbus_error_name, backup_summary,
-    dest_summary, restic_variants, spawn_m3_daemon, wait_for_state,
+    dest_summary, restic_variants_all, restic_variants_latest, spawn_m3_daemon, wait_for_state,
 };
 use common::{CapturedKesticSignal, KesticSignalCollector, run_isolated_test};
 use kestic_core::destination::sftp::KnownHostsPaths;
@@ -230,7 +231,7 @@ fn ac_m5_01_1_connection_test_succeeds_and_only_adding_runs_init() {
         "ac_m5_01_1_connection_test_succeeds_and_only_adding_runs_init",
         "KESTIC_M5_01_1_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let rig = start_sftp_rig(root, &variant, "M5SftpA");
                 let dest = rig.destination("NAS", "repo");
                 let client = &rig.daemon.client;
@@ -308,14 +309,14 @@ fn ac_m5_01_1_connection_test_succeeds_and_only_adding_runs_init() {
 
 /// AC-M5-01-2 (FR-01): the same server with an existing repository and the right password: (a)
 /// the repository is connected, not initialised, and (b) ssh uses only the `known_hosts` paths
-/// Kestic passes. Runs with restic 0.18.0 and the latest restic.
+/// Kestic passes.
 #[test]
 fn ac_m5_01_2_existing_repository_is_connected_with_only_the_given_known_hosts() {
     run_isolated_test(
         "ac_m5_01_2_existing_repository_is_connected_with_only_the_given_known_hosts",
         "KESTIC_M5_01_2_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_sftp_rig(root, &variant, "M5SftpB");
                 let repo = copy_template_repo(&variant.bin, &rig.repo_dir("existing"));
                 let dest = rig.destination("NAS", "existing");
@@ -370,7 +371,7 @@ fn ac_m5_01_3_rejected_ssh_key_is_explained_and_nothing_is_added() {
         "ac_m5_01_3_rejected_ssh_key_is_explained_and_nothing_is_added",
         "KESTIC_M5_01_3_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_sftp_rig(root, &variant, "M5SftpC");
                 let dest = rig.destination("NAS", "repo");
                 let client = &rig.daemon.client;
@@ -424,15 +425,14 @@ fn ac_m5_01_3_rejected_ssh_key_is_explained_and_nothing_is_added() {
 /// AC-M5-01-4 (FR-01, P24): an unknown host key: the test (a) shows key type and SHA256
 /// fingerprint and asks, (b) only the confirmation puts exactly this key into Kestic's
 /// `known_hosts` under `XDG_DATA_HOME`, (c) without it the file stays unchanged and no destination
-/// is created, and (d) `~/.ssh/known_hosts` never changes. Runs with restic 0.18.0 and the latest
-/// restic.
+/// is created, and (d) `~/.ssh/known_hosts` never changes.
 #[test]
 fn ac_m5_01_4_unknown_host_key_is_trusted_only_into_kestics_file() {
     run_isolated_test(
         "ac_m5_01_4_unknown_host_key_is_trusted_only_into_kestics_file",
         "KESTIC_M5_01_4_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_sftp_rig(root, &variant, "M5SftpD");
                 let p = paths();
                 fs::create_dir_all(p.user.parent().expect("~/.ssh")).expect("mkdir ~/.ssh");
@@ -520,14 +520,14 @@ fn ac_m5_01_4_unknown_host_key_is_trusted_only_into_kestics_file() {
 /// says reachable; «Back Up Now» (a) fails the pre-check (`restic cat config` through
 /// `sftp.args`), (b) starts no `restic backup`, (c) reports `ManualRunBlocked` «destination
 /// unreachable» within 15 s, (d) sets the status to unreachable, and (e) disables «Back Up Now»
-/// with that reason. Runs with restic 0.18.0 and the latest restic.
+/// with that reason.
 #[test]
 fn ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds() {
     run_isolated_test(
         "ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds",
         "KESTIC_M5_01_5_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let mut rig = start_sftp_rig(root, &variant, "M5SftpE");
                 let dest = rig.destination("NAS", "repo");
                 rig.add_new(&dest);
@@ -626,14 +626,14 @@ fn ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds() {
 /// AC-M5-01-7 (FR-01, P24): Kestic's file or `~/.ssh/known_hosts` holds another key of the same
 /// type for the server; the connection test and a run (a) stop with «the server identifies itself
 /// differently» naming the file with the old entry, (b) offer no trust, (c) leave both files
-/// unchanged, and (d) start no restic. Runs with restic 0.18.0 and the latest restic.
+/// unchanged, and (d) start no restic.
 #[test]
 fn ac_m5_01_7_changed_host_key_stops_test_and_run_without_restic() {
     run_isolated_test(
         "ac_m5_01_7_changed_host_key_stops_test_and_run_without_restic",
         "KESTIC_M5_01_7_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_sftp_rig(root, &variant, "M5SftpF");
                 let p = paths();
                 let dest = rig.destination("NAS", "repo");
@@ -763,7 +763,7 @@ fn ac_m5_01_8_host_line_goes_with_the_last_destination_on_the_server() {
         "ac_m5_01_8_host_line_goes_with_the_last_destination_on_the_server",
         "KESTIC_M5_01_8_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_sftp_rig(root, &variant, "M5SftpG");
                 let p = paths();
                 let first = rig.destination("NAS", "first");
@@ -1098,7 +1098,7 @@ fn m5_01_rejected_key_in_a_run_is_a_login_error() {
 /// M5-S01 (AC-M5-01-7 with the permanent errors of `architecture.md` F2): scheduled maintenance
 /// on an SFTP destination whose host key changed ends with `host_key_changed` without restic,
 /// raises the alert «Maintenance failed», and is not retried: after the backoff times have
-/// passed, no second maintenance run starts. Runs with restic 0.18.0 and the latest restic.
+/// passed, no second maintenance run starts.
 #[test]
 fn m5_01_scheduled_maintenance_with_a_changed_key_is_a_permanent_error() {
     // Friday 2026-12-04 11:59:30 Europe/Zurich; prune (every Sunday) is due on Sunday 12:00.
@@ -1109,7 +1109,7 @@ fn m5_01_scheduled_maintenance_with_a_changed_key_is_a_permanent_error() {
         "KESTIC_M5_01_SCHEDMAINT_INNER",
         |root| {
             let fakes = common::m3::StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let sub = variant.sub("M5SftpK");
                 let server = SftpServerGuard::start(&root.join(&sub).join("sshd"));
                 let ssh_config = server.ssh_config.clone();

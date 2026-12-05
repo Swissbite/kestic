@@ -5,7 +5,7 @@ mod common;
 
 use common::m3::{M3DaemonOpts, connect_local_repo, spawn_m3_daemon, write_incompressible_dataset};
 use common::{
-    CapturedKesticSignal, KesticSignalCollector, restic_test_binaries, run_isolated_test,
+    CapturedKesticSignal, KesticSignalCollector, restic_binaries_latest, run_isolated_test,
     sandbox_run_config, wait_for_file,
 };
 use kestic_core::clock::SystemClock;
@@ -147,7 +147,7 @@ fn ac_m1_10_1_and_10_3_cancel_run_sends_sigterm_and_leaves_zero_locks_dual_resti
         "ac_m1_10_1_and_10_3_cancel_run_sends_sigterm_and_leaves_zero_locks_dual_restic",
         "KESTIC_M1_S10_CANCEL",
         |root| {
-            for (label, restic_bin) in restic_test_binaries() {
+            for (label, restic_bin) in restic_binaries_latest() {
                 run_cancel_check_for_restic(root, label, &restic_bin);
             }
         },

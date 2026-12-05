@@ -9,10 +9,12 @@
 //! `-12`).
 
 mod common;
+use common::VersionDependent;
 
 use common::m3::{
     LocalBackupFixture, M3Rig, ResticVariant, ResticWrapper, StdFakes, assert_dbus_error_name,
-    backup_summary, connect_rest_repo, restic_repo_cmd, restic_variants, settle, wait_for_state,
+    backup_summary, connect_rest_repo, restic_repo_cmd, restic_variants_all,
+    restic_variants_latest, settle, wait_for_state,
 };
 use common::m4::small_tree;
 use common::m4_restore::RestoreFixture;
@@ -206,7 +208,7 @@ fn ac_m6_04_1_new_backup_gets_a_metadata_snapshot() {
         "KESTIC_M6_04_1_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let label = variant.label;
                 let rig = meta_rig(root, &variant, "M604A");
                 let fx = rig.add_backup("'; touch X; '%s\\n$(id) Ünïcødé 🗂", |b| {
@@ -272,7 +274,7 @@ fn ac_m6_04_2_metadata_snapshot_holds_no_secrets() {
         "KESTIC_M6_04_2_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::KeyList) {
                 let label = variant.label;
                 let rig = meta_rig(root, &variant, "M604B");
                 let rest = RestServerGuard::start_with_auth(&rig.root.join(&rig.sub).join("rest"));
@@ -364,7 +366,7 @@ fn ac_m6_04_5_unreachable_destination_keeps_the_flag_until_contact() {
         "KESTIC_M6_04_5_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = meta_rig(root, &variant, "M604E");
                 let mut rest =
                     RestServerGuard::start_no_auth(&rig.root.join(&rig.sub).join("rest"));
@@ -423,7 +425,7 @@ fn ac_m6_04_6_each_backup_has_its_own_series() {
         "KESTIC_M6_04_6_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = meta_rig(root, &variant, "M604F");
                 let client = &rig.daemon.client;
                 let fx = rig.add_backup("b1", |_| {});
@@ -465,7 +467,7 @@ fn ac_m6_04_7_metadata_snapshots_stay_out_of_the_lists() {
         "KESTIC_M6_04_7_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = meta_rig(root, &variant, "M604G");
                 let client = &rig.daemon.client;
                 let fx = rig.add_backup("b1", |_| {});
@@ -526,7 +528,7 @@ fn ac_m6_04_8_backups_from_before_the_update_get_their_snapshots() {
         "KESTIC_M6_04_8_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let old = M3Rig::start(root, &variant, "M604H", START, |_| {});
                 let fx = old.add_backup("b1", |_| {});
                 let b2 = old.add_backup_to(&fx.dest, "b2", |_| {});
@@ -587,7 +589,7 @@ fn ac_m6_04_10_metadata_run_in_history_and_queue() {
         "KESTIC_M6_04_10_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = meta_rig(root, &variant, "M604J");
                 let client = &rig.daemon.client;
                 let fx = rig.add_backup("b1", |b| {
@@ -678,7 +680,7 @@ fn ac_m6_04_11_pause_holds_the_metadata_snapshot_back() {
         "KESTIC_M6_04_11_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = meta_rig(root, &variant, "M604K");
                 let client = &rig.daemon.client;
                 let fx = rig.add_backup("b1", |_| {});
@@ -751,7 +753,7 @@ fn ac_m6_04_12_external_forget_is_repaired_after_the_next_backup() {
         "KESTIC_M6_04_12_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = meta_rig(root, &variant, "M604L");
                 let client = &rig.daemon.client;
                 let fx = rig.add_backup("b1", |_| {});
@@ -797,7 +799,7 @@ fn m6_04_changed_host_key_stops_the_metadata_write_before_restic() {
         "KESTIC_M6_04_HOSTKEY_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let dir = root.join(variant.sub("M604M"));
                 let server = SftpServerGuard::start(&dir.join("sshd"));
                 let rig = M3Rig::start(root, &variant, "M604M", START, |opts| {
@@ -883,7 +885,7 @@ fn m6_04_password_change_rewrites_the_document_with_the_new_daily_key() {
         "KESTIC_M6_04_PW_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::KeyList) {
                 let rig = meta_rig(root, &variant, "M604P");
                 let client = &rig.daemon.client;
                 let fx = rig.add_backup("b1", |_| {});
@@ -935,7 +937,7 @@ fn m6_04_check_after_a_backup_holds_the_destination() {
         "KESTIC_M6_04_CHECK_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = meta_rig(root, &variant, "M604C");
                 let client = &rig.daemon.client;
                 let fx = rig.add_backup("b1", |_| {});
@@ -1003,7 +1005,7 @@ fn m6_04_skipped_forget_runs_once_the_destination_is_free() {
         "KESTIC_M6_04_FORGET_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let fx = RestoreFixture::start(root, &variant, "M604R", small_tree, |o| {
                     o.enable_scheduler = true;
                     o.enable_meta_snapshots = true;

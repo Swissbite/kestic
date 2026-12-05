@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-//! M4-S04 searching the snapshots of a backup against real restic (0.18.0 and latest) with temp
+//! M4-S04 searching the snapshots of a backup against real restic with temp
 //! repos: `StartSnapshotQuery` (kind `find`) and `GetSnapshotQueryStatus` over D-Bus.
 
 mod common;

@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-//! M4-S03 browsing a snapshot against real restic (0.18.0 and latest) with temp repos:
+//! M4-S03 browsing a snapshot against real restic with temp repos:
 //! `StartSnapshotQuery` (kind `ls`), `GetSnapshotQueryStatus` and its pages over D-Bus.
 
 mod common;

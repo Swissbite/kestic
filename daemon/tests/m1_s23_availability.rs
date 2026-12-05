@@ -5,7 +5,7 @@ mod common;
 
 use common::m3::connect_rest_repo;
 use common::{
-    fetch_dbusmenu_items, restic_test_binaries, run_isolated_test, sandbox_run_config,
+    fetch_dbusmenu_items, restic_binaries_latest, run_isolated_test, sandbox_run_config,
     start_fake_notifications, start_fake_sni_watcher, wait_for_file, wait_for_sni_service,
 };
 use kestic_core::clock::FakeClock;
@@ -46,7 +46,7 @@ fn ac_m1_23_3_daemon_core_availability_cache_respects_60s_fake_clock_ttl() {
             .expect("dest");
             let backup =
                 Backup::new("Docs", Source::folder(&src_dir), dest.id.clone()).expect("backup");
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
 
             save_config(
                 &cfg_path,
@@ -129,7 +129,7 @@ fn ac_m1_23_1_23_2_23_3_23_4_dbus_and_tray_availability_updates_with_rest_server
 
             let src_dir = root.join("src-avail");
             fs::create_dir_all(&src_dir).expect("mkdir src");
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
 
             let clock = Arc::new(FakeClock::new(datetime!(2026-11-16 14:00:00 UTC)));
             let ready_file = root.join("daemon.ready");

@@ -40,7 +40,7 @@ FR-01 (Lokal, REST), FR-08, FR-13b, FR-15, FR-18, FR-21, FR-28, FR-33 (nur Erken
 
 ## Akzeptanzkriterien
 
-Test-Isolation gemäss [test-strategy.md](../test-strategy.md); Temp-Repos, lokaler `rest-server` auf Zufallsport; SSH zusätzlich mit `-F <Test-ssh_config>` und `-o IdentitiesOnly=yes` (AC-M1-Q-1). «Integration» = gegen restic 0.18.0 **und** aktuell (Q2).
+Test-Isolation gemäss [test-strategy.md](../test-strategy.md); Temp-Repos, lokaler `rest-server` auf Zufallsport; SSH zusätzlich mit `-F <Test-ssh_config>` und `-o IdentitiesOnly=yes` (AC-M1-Q-1). «Integration» = gegen echtes restic in der aktuellen Version, bei versionsabhängigem Verhalten auch in 0.18.0 (Q2, [test-strategy.md](../test-strategy.md) §restic-Versionen).
 
 ### M1-S01 Domänenmodell
 - **AC-M1-01-1** (F15) – *Gegeben* neues Backup und neues Ziel, *wenn* angelegt, *dann* erhält jedes eine ID aus 8 Zeichen Base32 (`[a-z2-7]{8}`); zwei nacheinander erzeugte IDs sind verschieden · Test: Unit
@@ -193,7 +193,7 @@ Test-Isolation gemäss [test-strategy.md](../test-strategy.md); Temp-Repos, loka
 
 ### Querschnitt
 - **AC-M1-Q-1** (NFR-07) – *Gegeben* gesamte Testsuite, *wenn* `just verify` läuft, *dann*: `~/.config/kestic`, `~/.local/state/kestic`, `~/.local/share/kestic`, `~/.config/autostart` und `~/.ssh/known_hosts` des ausführenden Benutzers (Home aus `/etc/passwd`) bleiben unverändert; jeder SSH-Aufruf von Kestic enthält `-o UserKnownHostsFile=` mit Pfad im Test-Tempdir, in Tests zusätzlich `-F <Test-ssh_config>` und `-o IdentitiesOnly=yes` (weder echtes `~/.ssh/config` noch echte Schlüssel werden gelesen); `XDG_RUNTIME_DIR` zeigt auf ein Tempdir; kein Test läuft als root · Test: Unit (Test-Harness vergleicht vorher/nachher, prüft SSH-Argumente)
-- **AC-M1-Q-2** (Q2) – *Gegeben* `just verify`, *dann* laufen die Integrationstests je einmal gegen restic 0.18.0 und aktuell · Test: Integration
+- **AC-M1-Q-2** (Q2) – *Gegeben* `just verify`, *dann* laufen die Integrationstests gegen die aktuelle restic-Version und die Tests mit versionsabhängigem Verhalten zusätzlich gegen 0.18.0 · Test: Integration
 
 ## Exit-Kriterien
 

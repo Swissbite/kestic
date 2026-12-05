@@ -5,6 +5,7 @@
 //! version is read, and the migration of `config.toml` from version 3 to 4.
 
 mod common;
+use common::VersionDependent;
 
 use kestic_core::config::{AppConfig, load_optional_config, parse_config_str, save_config};
 use kestic_core::model::ResticProvider;
@@ -319,7 +320,7 @@ fn ac_m5_07_8_text_fallback_without_version_message() {
 #[test]
 fn ac_m5_07_9_real_restic_uses_version_json() {
     let dir = TempDir::new().expect("tempdir");
-    for (label, real) in common::restic_test_binaries() {
+    for (label, real) in common::restic_binaries_all(VersionDependent::VersionDetection) {
         let log = dir.path().join(format!("{label}.log"));
         let wrapper = dir.path().join(format!("{label}-restic"));
         write_executable(

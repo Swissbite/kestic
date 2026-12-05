@@ -8,9 +8,10 @@
 //! and the latest restic.
 
 mod common;
+use common::VersionDependent;
 
 use common::m3::{
-    M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, restic_variants, spawn_m3_daemon,
+    M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, restic_variants_all, spawn_m3_daemon,
 };
 use common::run_isolated_test;
 use kestic_core::model::{Destination, DestinationKind};
@@ -103,7 +104,7 @@ fn ac_m6_21_1_sftp_init_not_writable_reports_not_writable() {
         "ac_m6_21_1_sftp_init_not_writable_reports_not_writable",
         "KESTIC_M6_21_1_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ErrorText) {
                 let rig = start_rig(root, &variant, "M6S21Init");
                 let writable = rig.dir.join("writable-anchor");
                 fs::create_dir_all(&writable).expect("mkdir writable");
@@ -187,7 +188,7 @@ fn ac_m6_21_2_sftp_connection_test_checks_writability_without_leaving_files() {
         "ac_m6_21_2_sftp_connection_test_checks_writability_without_leaving_files",
         "KESTIC_M6_21_2_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ErrorText) {
                 let rig = start_rig(root, &variant, "M6S21Probe");
                 let writable_dir = rig.dir.join("writable");
                 fs::create_dir_all(&writable_dir).expect("mkdir writable");
