@@ -552,6 +552,33 @@ pub struct AdoptableBackupsDto {
     pub backups: Vec<AdoptableBackupDto>,
 }
 
+/// The Kestic backups of one host in `GetRepositorySummary`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryHostDto {
+    pub hostname: String,
+    /// Backups whose newest snapshot the host wrote.
+    pub backup_count: u64,
+    /// The host is the computer the daemon runs on.
+    pub this_computer: bool,
+}
+
+/// Result of `GetRepositorySummary`: what the repository of a destination holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositorySummaryDto {
+    pub destination_id: String,
+    /// Why the snapshots could not be listed; detail: `error_detail`. The counts are then 0.
+    pub error_kind: Option<ErrorKind>,
+    pub error_detail: Option<String>,
+    /// The repository ID Kestic recorded for the destination; `null` when none is known.
+    pub repository_id: Option<String>,
+    /// Snapshots without Kestic's metadata snapshots.
+    pub snapshot_count: u64,
+    /// Hosts with at least one Kestic backup, sorted by host name.
+    pub hosts: Vec<RepositoryHostDto>,
+    /// Snapshots without exactly one Kestic backup ID.
+    pub untagged_count: u64,
+}
+
 /// Earlier snapshots on a previously assigned, still configured destination.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PreviousDestinationSnapshotsDto {

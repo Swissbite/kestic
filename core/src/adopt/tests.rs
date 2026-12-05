@@ -496,3 +496,159 @@ fn ac_m6_05_4_old_or_own_snapshot_does_not_warn() {
         "no time, nothing to judge"
     );
 }
+
+/// AC-M6-05-7 (a): the summary counts the snapshots without metadata snapshots, the Kestic
+/// backups per host and the snapshots without exactly one Kestic backup ID.
+#[test]
+fn ac_m6_05_7_summary_counts() {
+    let snapshots = vec![
+        snap("s1", "2026-11-01T03:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+        snap("s2", "2026-11-02T03:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+        snap("s3", "2026-11-03T03:00:00Z", "alt", &["kestic:bbbbbbbb"]),
+        snap(
+            "s4",
+            "2026-11-03T03:00:00Z",
+            "alt",
+            &["kestic-meta:aaaaaaaa"],
+        ),
+        snap("s5", "2026-11-04T03:00:00Z", "neu", &["kestic:cccccccc"]),
+        snap("s6", "2026-11-05T03:00:00Z", "alt", &[]),
+        snap("s7", "2026-11-06T03:00:00Z", "neu", &["script"]),
+    ];
+    let summary = summarize_repository(&snapshots);
+    assert_eq!(
+        summary.snapshot_count, 6,
+        "(a) snapshots without the metadata snapshot"
+    );
+    assert_eq!(
+        summary.hosts,
+        vec![
+            HostBackups {
+                hostname: "alt".to_string(),
+                backup_count: 2,
+            },
+            HostBackups {
+                hostname: "neu".to_string(),
+                backup_count: 1,
+            },
+        ],
+        "(a) Kestic backups per host"
+    );
+    assert_eq!(
+        summary.untagged_count, 2,
+        "(a) snapshots without a Kestic tag"
+    );
+    assert_eq!(
+        summarize_repository(&[]),
+        RepositorySummary::default(),
+        "an empty repository"
+    );
+}
+
+/// AC-M6-05-7 (a): every class of tags counts in exactly one place: a metadata snapshot
+/// nowhere, one backup ID for that backup, several IDs, an empty `kestic:` tag or foreign tags
+/// as without a Kestic tag.
+#[test]
+fn ac_m6_05_7_summary_tag_classes() {
+    let snapshots = vec![
+        snap("s1", "2026-11-01T03:00:00Z", "alt", &[]),
+        snap("s2", "2026-11-01T03:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+        snap(
+            "s3",
+            "2026-11-01T03:00:00Z",
+            "alt",
+            &["kestic:aaaaaaaa", "kestic:bbbbbbbb"],
+        ),
+        snap("s4", "2026-11-01T03:00:00Z", "alt", &["kestic:"]),
+        snap(
+            "s5",
+            "2026-11-01T03:00:00Z",
+            "alt",
+            &["kestic-meta:aaaaaaaa"],
+        ),
+        snap(
+            "s6",
+            "2026-11-01T03:00:00Z",
+            "alt",
+            &["kestic:aaaaaaaa", "kestic-meta:bbbbbbbb"],
+        ),
+        snap("s7", "2026-11-01T03:00:00Z", "alt", &["restic-user-tag"]),
+    ];
+    let summary = summarize_repository(&snapshots);
+    assert_eq!(
+        summary.snapshot_count, 5,
+        "two metadata snapshots do not count"
+    );
+    assert_eq!(
+        summary.untagged_count, 4,
+        "no, several, empty or foreign tags"
+    );
+    assert_eq!(
+        summary.hosts,
+        vec![HostBackups {
+            hostname: "alt".to_string(),
+            backup_count: 1,
+        }],
+        "one backup with a unique ID"
+    );
+}
+
+/// AC-M6-05-7 (a): a backup taken over keeps its older snapshots of the other computer; it
+/// counts once, under the host of its newest snapshot.
+#[test]
+fn ac_m6_05_7_summary_counts_a_backup_once() {
+    let snapshots = vec![
+        snap("s1", "2026-11-01T03:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+        snap("s2", "2026-11-09T03:00:00Z", "neu", &["kestic:aaaaaaaa"]),
+        snap("s3", "2026-11-05T03:00:00Z", "alt", &["kestic:aaaaaaaa"]),
+    ];
+    assert_eq!(
+        summarize_repository(&snapshots).hosts,
+        vec![HostBackups {
+            hostname: "neu".to_string(),
+            backup_count: 1,
+        }],
+        "counted once, for the host of the newest snapshot"
+    );
+}
+
+/// AC-M6-05-7 (c): any snapshot of another host, also an untagged or metadata one, one without a
+/// host name or with a host differing only in case, makes the repository shared; only own
+/// snapshots do not.
+#[test]
+fn ac_m6_05_7_other_host_detected() {
+    let own = snap("s1", "2026-11-01T03:00:00Z", "neu", &["kestic:aaaaaaaa"]);
+    let untagged_alt = snap("s2", "2026-11-01T03:00:00Z", "alt", &[]);
+    let meta_alt = snap(
+        "s3",
+        "2026-11-01T03:00:00Z",
+        "alt",
+        &["kestic-meta:aaaaaaaa"],
+    );
+    let nameless = snap("s4", "2026-11-01T03:00:00Z", "", &["kestic:aaaaaaaa"]);
+    let upper = snap("s5", "2026-11-01T03:00:00Z", "NEU", &["kestic:aaaaaaaa"]);
+    let mut hostless = own.clone();
+    hostless.hostname = None;
+    assert!(!has_other_host(&[], "neu"), "an empty repository");
+    assert!(!has_other_host(&[own.clone()], "neu"), "only own snapshots");
+    assert!(
+        has_other_host(&[own.clone(), untagged_alt], "neu"),
+        "an untagged snapshot of another host"
+    );
+    assert!(
+        has_other_host(&[own.clone(), meta_alt], "neu"),
+        "a metadata snapshot of another host"
+    );
+    assert!(
+        has_other_host(&[own.clone(), nameless], "neu"),
+        "a snapshot with an empty host name"
+    );
+    assert!(
+        has_other_host(&[own.clone(), hostless], "neu"),
+        "a snapshot without a host name"
+    );
+    assert!(
+        has_other_host(&[own, upper], "neu"),
+        "a host differing in case"
+    );
+}
