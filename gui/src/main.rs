@@ -6,6 +6,7 @@
 #[macro_use]
 mod shared;
 
+mod adopt;
 mod backend;
 mod backup;
 mod build_info;
