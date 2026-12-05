@@ -74,7 +74,33 @@ int host_key_replace_checks(QQuickWindow* w, const QString& lang, const QString&
     QObject* trust_dialog = lookup<QObject>(w, "wizDestHostKeyDialog");
     CHECK(17635, trust_dialog != nullptr && !is_open(trust_dialog), "(a) «Trust This Server?» opened for a changed key");
     show_on_page(w, "addDestinationWizard", banner);
-    wait_until([&] { return banner->property("opacity").toDouble() >= 0.99; }, 2000);
+    // The message fades its content in after the message itself: wait until the button of the
+    // action is drawn at full opacity, counting every item above it.
+    QList<QQuickItem*> banner_items;
+    for (QList<QQuickItem*> todo = banner->childItems(); !todo.isEmpty();) {
+        QQuickItem* item = todo.takeFirst();
+        banner_items << item;
+        todo << item->childItems();
+    }
+    QQuickItem* again_button = nullptr;
+    for (QQuickItem* item : banner_items) {
+        if (item->isVisible() && item->inherits("QQuickAbstractButton")
+            && item->property("text").toString().remove(QLatin1Char('&')) == again->property("text").toString()) {
+            again_button = item;
+        }
+    }
+    CHECK(17664, again_button != nullptr, "(a) no button shows «Confirm Key Again…»");
+    const auto drawn_opacity = [](const QQuickItem* item) {
+        qreal opacity = 1.0;
+        for (; item; item = item->parentItem()) {
+            opacity *= item->opacity();
+        }
+        return opacity;
+    };
+    CHECK(17665, wait_until([&] { return drawn_opacity(again_button) >= 0.99; }, 3000),
+          "(a) the result line does not fade in completely");
+    CHECK(17666, again->property("enabled").toBool(), "(a) «Confirm Key Again…» is disabled");
+    CHECK(17667, again_button->isEnabled(), "(a) the button of «Confirm Key Again…» is disabled");
     CHECK_RC(shot(w, other_shot(out_path, "m6-host-key-replace", "m6-host-key-changed"), 17636));
 
     QObject* dialog = lookup<QObject>(w, "wizDestHostKeyReplaceDialog");
