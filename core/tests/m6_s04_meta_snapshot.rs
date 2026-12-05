@@ -19,6 +19,7 @@ use kestic_core::migrations::{history_migrations, run_migrations};
 use kestic_core::model::{Backup, Destination, KeepCount, RetentionPolicy, Source};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::run::history::RunHistory;
+use kestic_test_support::password::strong_password;
 use kestic_test_support::tools::{assert_has_flag_pair, install_args_spy, write_executable};
 use rusqlite::Connection;
 use std::collections::BTreeSet;
@@ -319,8 +320,8 @@ fn ac_m6_04_9_meta_snapshot_names_daily_and_recovery_key() {
     for (label, restic_bin) in common::restic_test_binaries() {
         let sc = Scenario::new(label, &restic_bin);
         let daily_id = sc.key_list(&sc.password).current().id.clone();
-        let recovery_password = "correct horse battery staple recovery";
-        let recovery_id = sc.add_key(recovery_password);
+        let recovery_password = strong_password();
+        let recovery_id = sc.add_key(&recovery_password);
 
         let run = sc.write_meta(&sc.rig.resolved, Some(&recovery_id), true);
         assert_written(&run, label);
@@ -336,7 +337,7 @@ fn ac_m6_04_9_meta_snapshot_names_daily_and_recovery_key() {
             "{label}: (a) the recovery key ID"
         );
 
-        let seen_by_b = sc.key_list(recovery_password);
+        let seen_by_b = sc.key_list(&recovery_password);
         let old = old_daily_key(std::slice::from_ref(&document), &seen_by_b)
             .map(|entry| entry.id.clone());
         assert_eq!(

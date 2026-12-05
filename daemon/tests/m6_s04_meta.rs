@@ -16,7 +16,6 @@ use common::m3::{
 use common::run_isolated_test;
 use kestic_core::destination::sftp::KnownHostsPaths;
 use kestic_core::keys::list::KeyList;
-use kestic_core::keys::recovery_kit::new_kit_passphrase;
 use kestic_core::meta_snapshot::{MetaDocument, parse_meta_document};
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationKind, KeepCount, RetentionPolicy, RunKind, RunStatus,
@@ -25,7 +24,7 @@ use kestic_core::model::{
 use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_daemon::dbus_api::{BackendSecrets, DaemonStateDto, KesticClient, KitActivation};
 use kestic_i18n::codes::ErrorKind;
-use kestic_test_support::password::strong_password;
+use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::sftp_server::SftpServerGuard;
 use kestic_test_support::tools::RestServerGuard;
 use kestic_test_support::wait::wait_until_within;
@@ -282,7 +281,7 @@ fn ac_m6_04_2_metadata_snapshot_holds_no_secrets() {
                 )
                 .expect("rest destination");
                 let password = connect_rest_repo(&rig.daemon.client, &variant.bin, &rest, &dest);
-                let passphrase = new_kit_passphrase().expect("passphrase");
+                let passphrase = strong_password();
                 let outcome = rig
                     .daemon
                     .client
@@ -297,22 +296,20 @@ fn ac_m6_04_2_metadata_snapshot_holds_no_secrets() {
                 let repo = Repo::new(&rig, &rest.repo_dir(), &password);
                 let bytes = repo.dump(&backup);
                 let text = String::from_utf8_lossy(&bytes);
-                let bare_passphrase: String = passphrase.chars().filter(|c| *c != '-').collect();
-                assert!(
-                    !text.contains(&password),
-                    "{label}: (a) no repository password"
+                assert_no_secret(
+                    &text,
+                    &password,
+                    &format!("{label}: (a) the repository password"),
                 );
-                assert!(
-                    !text.contains(passphrase.as_str()),
-                    "{label}: (a) no recovery passphrase"
+                assert_no_secret(
+                    &text,
+                    &passphrase,
+                    &format!("{label}: (a) the recovery passphrase"),
                 );
-                assert!(
-                    !text.contains(&bare_passphrase),
-                    "{label}: (a) no recovery passphrase without dashes"
-                );
-                assert!(
-                    !text.contains(rest.password()),
-                    "{label}: (a) no server password"
+                assert_no_secret(
+                    &text,
+                    rest.password(),
+                    &format!("{label}: (a) the server password"),
                 );
 
                 let json: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
