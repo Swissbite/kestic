@@ -867,3 +867,53 @@ fn m6_04_changed_host_key_stops_the_metadata_write_before_restic() {
         },
     );
 }
+
+/// Switching the stored password of the destination to another key replaces the daily key, so the
+/// metadata snapshot is written again and (a) its document names the new daily key.
+#[test]
+fn m6_04_password_change_rewrites_the_document_with_the_new_daily_key() {
+    run_isolated_test(
+        "m6_04_password_change_rewrites_the_document_with_the_new_daily_key",
+        "KESTIC_M6_04_PW_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            for variant in restic_variants() {
+                let rig = meta_rig(root, &variant, "M604P");
+                let client = &rig.daemon.client;
+                let fx = rig.add_backup("b1", |_| {});
+                wait_meta_written(client, &fx.backup.id);
+                let repo = Repo::of(&rig, &fx);
+                let old_key = repo.keys().current().id.clone();
+
+                let second = strong_password();
+                let file = root.join(&rig.sub).join("second-password");
+                std::fs::write(&file, &second).expect("write password file");
+                let mut add = repo.cmd();
+                add.args(["key", "add", "--new-password-file"]).arg(&file);
+                let added = add.output().expect("restic key add");
+                assert!(added.status.success(), "restic key add failed");
+                std::fs::remove_file(&file).expect("remove password file");
+
+                client
+                    .update_destination_password(fx.dest.id.as_str(), &second)
+                    .expect("UpdateDestinationPassword");
+                wait_until_within(WRITE_TIMEOUT, "the second metadata run", || {
+                    meta_runs(client, &fx.backup.id).len() >= 2
+                });
+                wait_meta_written(client, &fx.backup.id);
+                let new_key = Repo::new(&rig, &fx.repo_dir, &second)
+                    .keys()
+                    .current()
+                    .id
+                    .clone();
+                assert_ne!(new_key, old_key, "the second password opens another key");
+                assert_eq!(
+                    repo.document(&fx.backup).keys.daily_key_id,
+                    Some(new_key),
+                    "(a) the document names the new daily key"
+                );
+                rig.daemon.stop();
+            }
+        },
+    );
+}

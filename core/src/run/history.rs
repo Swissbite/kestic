@@ -1074,6 +1074,18 @@ impl RunHistory {
         Ok(())
     }
 
+    /// Forgets every row of `destination_id`, so the metadata snapshots of its backups are due.
+    pub fn delete_meta_states_of_destination(
+        &self,
+        destination_id: &DestinationId,
+    ) -> Result<(), HistoryError> {
+        self.conn.execute(
+            "DELETE FROM meta_state WHERE destination_id = ?1",
+            params![destination_id.as_str()],
+        )?;
+        Ok(())
+    }
+
     /// Forgets every row of `backup_id`.
     pub fn delete_meta_states_of_backup(&self, backup_id: &BackupId) -> Result<(), HistoryError> {
         self.conn.execute(

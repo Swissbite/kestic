@@ -576,6 +576,16 @@ pub(super) fn recheck_after_backup(
     }
 }
 
+/// Marks the metadata snapshots of every backup on `dest_id` as due: the repository may now be
+/// opened with another daily key, which the documents name.
+pub(super) fn reset_destination(shared: &Arc<Mutex<DaemonCore>>, dest_id: &DestinationId) {
+    let mut guard = shared.lock_unpoisoned();
+    if let Err(err) = guard.history.delete_meta_states_of_destination(dest_id) {
+        eprintln!("kestic-daemon: failed to reset the metadata snapshot state of {dest_id}: {err}");
+    }
+    guard.meta.written.retain(|(_, dest), _| dest != dest_id);
+}
+
 /// Whether `kind` is a metadata run.
 pub(super) fn is_meta_kind(kind: &RunKind) -> bool {
     matches!(kind, RunKind::Meta { .. })

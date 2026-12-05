@@ -689,6 +689,7 @@ pub(crate) fn update_destination_password_unlocked(
     if let Some(id) = &repository_id {
         self::update::remember_repository_id(shared, &dest, id);
     }
+    super::meta::reset_destination(shared, &dest.id);
 
     Ok(shared.lock_unpoisoned().state_publication())
 }
