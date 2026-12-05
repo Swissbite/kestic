@@ -300,6 +300,8 @@ impl Drop for PasswordFile {
 #[serde(rename_all = "snake_case")]
 pub enum FlowKind {
     CreateRecoveryKit,
+    /// A new recovery key that replaces the recorded one.
+    RenewRecoveryKit,
 }
 
 /// A running key flow, without any secret.

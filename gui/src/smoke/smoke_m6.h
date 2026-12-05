@@ -185,8 +185,19 @@ int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& la
 void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
-// AC-M6-02-8 and the kit step of «Add Destination»: the scenes `m6-kit-flow` and `m6-kit-failure`
-// (in smoke_m6_kit.cpp).
+// Waits until the message `item` has finished appearing (Kirigami fades it in) and stands still.
+void wait_message_shown(QQuickWindow* w, QQuickItem* item);
+
+// AC-M6-03-3, -4: «Renew Kit…» asks first, «Cancel» and Escape change nothing, and the new kit
+// carries the warning for its file (in smoke_m6_kit_renew.cpp).
+int kit_renew_cancel_checks(QQuickWindow* w, const QString& lang, const QString& out_path);
+
+// A renewal whose old key cannot be removed: the result says so, the page offers to invalidate
+// the old kit and holds back renewing until it is gone (in smoke_m6_kit_renew.cpp).
+int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& out_path);
+
+// AC-M6-02-8 and the kit step of «Add Destination»: the scenes `m6-kit-flow` and `m6-kit-failure`,
+// and the renewal scenes `m6-kit-renew-cancel` and `m6-kit-renew-kept` (in smoke_m6_kit.cpp).
 void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 

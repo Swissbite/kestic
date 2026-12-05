@@ -326,8 +326,11 @@ code_enum! {
         RemovalRefused => "removal_refused",
         NotRemoved => "not_removed",
         StayingKeyLost => "staying_key_lost",
-        /// The destination already has a recovery kit (renewing it is a separate action).
-        KitExists => "kit_exists",
+        /// A key is still due for removal; the kit is renewed only after it is gone.
+        OldKitPending => "old_kit_pending",
+        /// The new kit is active, but the key of the previous kit could not be removed and stays
+        /// due for removal.
+        OldKitKept => "old_kit_kept",
         /// The destination was changed or removed while the flow ran; nothing was recorded.
         DestinationChanged => "destination_changed",
         Failed => "failed",

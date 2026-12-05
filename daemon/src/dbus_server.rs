@@ -14,10 +14,10 @@ use crate::service::{
     format_exclude_rule_for_item, get_run_detail_unlocked, list_backup_snapshots_unlocked,
     list_destination_snapshots_unlocked, preview_destination_maintenance_unlocked,
     refresh_availability_unlocked, refresh_probe_unlocked, remove_app_managed_restic,
-    remove_destination_unlocked, run_destination_maintenance_async, set_restic_provider_unlocked,
-    start_all_backups_async, start_backup_async, start_backup_dry_run_async,
-    start_backup_override_async, start_restic_install_async, start_restore_async,
-    start_retention_preview_async, start_snapshot_query_async,
+    remove_destination_unlocked, remove_key_unlocked, run_destination_maintenance_async,
+    set_restic_provider_unlocked, start_all_backups_async, start_backup_async,
+    start_backup_dry_run_async, start_backup_override_async, start_restic_install_async,
+    start_restore_async, start_retention_preview_async, start_snapshot_query_async,
     test_destination_connection_unlocked, trigger_background_availability_probe,
     trust_host_key_unlocked, unlock_destination_async, update_destination_password_unlocked,
     update_destination_unlocked, window_closed,
@@ -253,8 +253,9 @@ impl KesticDbusV1Service {
         serde_json::to_string(&result).map_err(|e| KesticDbusError::Internal(e.to_string()))
     }
 
-    /// Creates the recovery kit of a destination; the GUI generated `passphrase` and the user
-    /// confirmed the kit as stored safely. The passphrase leaves the daemon with this call.
+    /// Creates or renews the recovery kit of a destination; the GUI generated `passphrase` and
+    /// the user confirmed the kit as stored safely. The passphrase leaves the daemon with this
+    /// call.
     #[zbus(name = "ActivateRecoveryKit")]
     async fn activate_recovery_kit(
         &self,
@@ -266,6 +267,18 @@ impl KesticDbusV1Service {
         let secret = SecretText::from_string(passphrase);
         let publication = self
             .blocking(move |core| activate_recovery_kit_unlocked(core, &id, secret, stored_safely))
+            .await??;
+        publication.publish_async().await;
+        Ok(())
+    }
+
+    /// Removes the key a destination has recorded as due for removal.
+    #[zbus(name = "RemoveKey")]
+    async fn remove_key(&self, dest_id: &str, key_id: &str) -> Result<(), KesticDbusError> {
+        let id = dest_id.to_string();
+        let key = key_id.to_string();
+        let publication = self
+            .blocking(move |core| remove_key_unlocked(core, &id, &key))
             .await??;
         publication.publish_async().await;
         Ok(())

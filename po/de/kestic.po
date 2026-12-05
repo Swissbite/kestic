@@ -5452,8 +5452,41 @@ msgstr "Mit dem Kit lassen sich die Daten auch ohne dieses Gerät und ohne das A
 msgid "Renew Kit…"
 msgstr "Kit erneuern…"
 
-msgid "Renewing the kit is not possible yet. The current kit stays valid."
-msgstr "Das Kit lässt sich noch nicht erneuern. Das aktuelle Kit bleibt gültig."
+msgid "Creates a new kit; the previous one becomes invalid afterwards."
+msgstr "Erzeugt ein neues Kit; das bisherige wird danach ungültig."
+
+msgid "First invalidate the earlier kit."
+msgstr "Zuerst das frühere Kit ungültig machen."
+
+msgid "Renew Kit?"
+msgstr "Kit erneuern?"
+
+msgid "The previous recovery kit becomes invalid."
+msgstr "Das bisherige Wiederherstellungs-Kit wird ungültig."
+
+msgid "Renew Kit"
+msgstr "Kit erneuern"
+
+msgid "Invalidate Earlier Kit Now?"
+msgstr "Früheres Kit jetzt ungültig machen?"
+
+msgid "The kit with Key ID %1 will no longer open the backups of this destination. The current kit stays valid."
+msgstr "Das Kit mit Key-ID %1 öffnet die Backups dieses Ziels danach nicht mehr. Das aktuelle Kit bleibt gültig."
+
+msgid "Invalidate Earlier Kit"
+msgstr "Früheres Kit ungültig machen"
+
+msgid "An earlier kit with Key ID %1 still opens the backups of this destination. The current kit stays valid."
+msgstr "Ein früheres Kit mit Key-ID %1 öffnet die Backups dieses Ziels noch. Das aktuelle Kit bleibt gültig."
+
+msgid "Invalidate Earlier Kit Now…"
+msgstr "Früheres Kit jetzt ungültig machen…"
+
+msgid "The earlier kit no longer opens the backups."
+msgstr "Das frühere Kit öffnet die Backups nicht mehr."
+
+msgid "The new kit is active. The previous kit could not be invalidated yet and still opens the backups. After «Close», invalidate it with «Invalidate Earlier Kit Now…»."
+msgstr "Das neue Kit ist aktiv. Das bisherige Kit liess sich noch nicht ungültig machen und öffnet die Backups weiterhin. Machen Sie es nach «Schliessen» mit «Früheres Kit jetzt ungültig machen…» ungültig."
 
 msgid "No Recovery Kit"
 msgstr "Kein Wiederherstellungs-Kit"

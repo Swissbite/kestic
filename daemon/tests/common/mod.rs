@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod fakes;
+pub mod key_flow;
 pub mod m3;
 pub mod m4;
 pub mod m4_restore;

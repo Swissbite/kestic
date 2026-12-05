@@ -3,7 +3,7 @@
 
 // M6-S02b smoke scenes: the recovery kit as the last step of «Add Destination», the «Security»
 // row of a destination and its recovery kit page, and the result when the kit cannot be
-// activated.
+// activated. The scenes of renewing a kit are in smoke_m6_kit_renew.cpp.
 
 #include "src/smoke/smoke_common.h"
 #include "src/smoke/smoke_helper.h"
@@ -21,6 +21,13 @@
 #include <utility>
 
 namespace kestic::smoke {
+
+void wait_message_shown(QQuickWindow* w, QQuickItem* item) {
+    wait_until([&] {
+        return item->opacity() >= 1.0 && item->height() > 0.0 && item->height() >= item->implicitHeight();
+    }, 2000);
+    wait_settled(w, item);
+}
 
 namespace {
 
@@ -50,14 +57,6 @@ QObject* open_kit_wizard(QQuickWindow* w, const char* mode, const QString& name,
     draft->setProperty("connectionVerified", true);
     settle(w);
     return wizard;
-}
-
-// Waits until the message `item` has finished appearing (Kirigami fades it in) and stands still.
-void wait_message_shown(QQuickWindow* w, QQuickItem* item) {
-    wait_until([&] {
-        return item->opacity() >= 1.0 && item->height() > 0.0 && item->height() >= item->implicitHeight();
-    }, 2000);
-    wait_settled(w, item);
 }
 
 bool wizard_closed(QQuickWindow* w) {
@@ -227,8 +226,8 @@ int kit_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     QQuickItem* renew = lookup(w, "kitRenewButton");
     CHECK2(16031, renew != nullptr, renew->isVisible(), "(c) no «Renew Kit…»");
     CHECK_EQ(16032, renew->property("text").toString(), m3::loc(lang, "Renew Kit…", "Kit erneuern…"), "(c) the renew button");
-    CHECK(16107, !renew->isEnabled(), "«Renew Kit…» is enabled, but renewing does not replace the kit yet");
-    CHECK(16108, m3::count_visible(w, "kitRenewHint") == 1, "«Renew Kit…» is disabled without a visible reason");
+    CHECK(16107, renew->isEnabled(), "«Renew Kit…» is disabled without a key due for removal");
+    CHECK(16108, m3::count_visible(w, "kitRenewHint") == 1, "«Renew Kit…» does not say what it does");
     return shot(w, out_path, 16033);
 }
 
@@ -413,6 +412,8 @@ void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared
         { "m6-kit-flow", kit_checks },
         { "m6-kit-failure", kit_failure_checks },
         { "m6-kit-onboarding", onboarding_checks },
+        { "m6-kit-renew-cancel", kit_renew_cancel_checks },
+        { "m6-kit-renew-kept", kit_renew_kept_checks },
     };
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {

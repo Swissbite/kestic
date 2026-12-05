@@ -198,7 +198,7 @@ impl KesticClient {
         self.with_proxy(async |p| p.update_destination_password(dest_id, new_password).await)
     }
 
-    /// Creates the recovery kit of `dest_id` with `passphrase` (`ActivateRecoveryKit`).
+    /// Creates or renews the recovery kit of `dest_id` with `passphrase` (`ActivateRecoveryKit`).
     pub fn activate_recovery_kit(
         &self,
         dest_id: &str,
@@ -209,6 +209,11 @@ impl KesticClient {
             p.activate_recovery_kit(dest_id, passphrase, stored_safely)
                 .await
         })
+    }
+
+    /// Removes the key `dest_id` has recorded as due for removal (`RemoveKey`).
+    pub fn remove_key(&self, dest_id: &str, key_id: &str) -> zbus::Result<()> {
+        self.with_proxy(async |p| p.remove_key(dest_id, key_id).await)
     }
 
     /// Activates the recovery kit the user confirmed as stored safely and says whether the shown
@@ -510,6 +515,9 @@ fn to_failure_arg<T: Serialize>(what: &str, value: &T) -> zbus::Result<String> {
 pub enum KitActivation {
     /// The recovery key was added, proven and recorded.
     Active,
+    /// The new recovery key is active, but the key of the previous kit could not be removed: the
+    /// previous kit still opens the repository until `RemoveKey` removes it.
+    ActiveOldKitKept(KesticDbusError),
     /// It is certain that no recovery key for the shown passphrase was recorded.
     NotActive(KesticDbusError),
     /// The outcome is unknown: a check could not decide, or the reply was lost. The shown kit
@@ -525,6 +533,11 @@ impl KitActivation {
             Ok(()) => return Self::Active,
             Err(e) => e,
         };
+        if let KesticDbusError::KeyFlowFailed(code) = &err
+            && KeyFlowCode::parse(code) == Some(KeyFlowCode::OldKitKept)
+        {
+            return Self::ActiveOldKitKept(err);
+        }
         let certain = match &err {
             KesticDbusError::KeyFlowFailed(code) => matches!(
                 KeyFlowCode::parse(code),
@@ -534,7 +547,7 @@ impl KitActivation {
                         | KeyFlowCode::PasswordInUse
                         | KeyFlowCode::StoredPasswordWrong
                         | KeyFlowCode::RuntimeDirUnusable
-                        | KeyFlowCode::KitExists
+                        | KeyFlowCode::OldKitPending
                 )
             ),
             // Refusals the daemon gives before it touches the repository.

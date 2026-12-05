@@ -5,7 +5,7 @@
 
 //! M6-S02a over D-Bus with real restic (0.18.0 and latest): `ActivateRecoveryKit` adds and
 //! records a recovery key, refuses an unconfirmed kit and unusable passphrases before restic,
-//! refuses a second kit; the daemon cleans up after an earlier daemon and protects its memory.
+//! renews a kit; the daemon cleans up after an earlier daemon and protects its memory.
 
 mod common;
 
@@ -61,7 +61,7 @@ fn restic(
 /// AC-M6-02-5, AC-M6-02-12 and the create path of the kit over D-Bus: an unconfirmed kit and an
 /// unusable passphrase are refused with `InvalidInput` before any key change; a confirmed kit
 /// adds a key that opens the repository and records its ID, creation time and `user@host`; a
-/// second kit is refused with `KeyFlowFailed` (`kit_exists`).
+/// second kit replaces the first one (the renewal of M6-S03), so there are still two keys.
 #[test]
 fn ac_m6_02_activate_recovery_kit_over_dbus() {
     run_isolated_test(
@@ -135,11 +135,15 @@ fn ac_m6_02_activate_recovery_kit_over_dbus() {
                     "the configuration",
                 );
 
-                let err = client
+                client
                     .activate_recovery_kit(dest.id.as_str(), &OTHER_KIT, true)
-                    .expect_err("second kit");
-                assert_dbus_error_name(&err, "net.daester.Kestic.Error.KeyFlowFailed");
-                assert_eq!(keys(&password).entries().len(), 2, "{label}: no third key");
+                    .unwrap_or_else(|e| panic!("{label}: second kit: {}", dbus_error_kind(&e)));
+                let listed = keys(&password);
+                assert_eq!(listed.entries().len(), 2, "{label}: no third key");
+                assert!(
+                    listed.get(&kit_id).is_none(),
+                    "{label}: the first kit is replaced"
+                );
                 daemon.stop();
             }
         },

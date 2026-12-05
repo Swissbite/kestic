@@ -21,12 +21,17 @@ Kirigami.ScrollablePage {
 
     // `status`, `explain`, `sheet` (the new kit is shown) or `result`.
     property string stage: "status"
-    property var kitStatus: ({ has_kit: false, key_id: "", created: "" })
+    property var kitStatus: ({ has_kit: false, key_id: "", created: "", pending_key_id: "", pending_short_key_id: "" })
+    // A key still due for removal: the kit is renewed only after it is gone.
+    readonly property bool keyPending: (kitStatus.pending_key_id || "") !== ""
+    property bool removingKey: false
+    // Why the last removal of the key due for removal failed; empty after a success.
+    property string removeError: ""
     // Whether the flow replaces an existing kit; set when the flow starts.
     property bool renewing: false
     property string passphrase: ""
     property bool submitting: false
-    // `active`, `not_active` or `possibly_not_active`.
+    // `active`, `active_old_kit_kept`, `not_active` or `possibly_not_active`.
     property string outcome: ""
     property string outcomeDetail: ""
 
@@ -66,6 +71,21 @@ Kirigami.ScrollablePage {
         });
     }
 
+    // Removes the key due for removal; the result shows on this page.
+    function removePendingKey() {
+        if (!keyPending || removingKey) return;
+        removingKey = true;
+        removeError = "";
+        var request = appBackend.removeKey(destinationId, kitStatus.pending_key_id);
+        rootWindow.afterDaemonCall(request, function(ok) {
+            removingKey = false;
+            removeError = ok ? "" : appBackend.last_action_error;
+            removeKeyDialog.close();
+            refreshStatus();
+            if (ok) rootWindow.showToast(i18n("The earlier kit no longer opens the backups."));
+        });
+    }
+
     function finishFlow() {
         outcome = "";
         outcomeDetail = "";
@@ -84,11 +104,11 @@ Kirigami.ScrollablePage {
 
     // While the activation runs, the page stays: its result is only shown here.
     onBackRequested: function(event) {
-        if (submitting) event.accepted = true;
+        if (submitting || removingKey) event.accepted = true;
     }
 
     function handleEscape() {
-        return submitting;
+        return submitting || removingKey;
     }
 
     // The control that takes the focus when the stage changes, so the keyboard stays in the flow.
@@ -96,17 +116,116 @@ Kirigami.ScrollablePage {
         if (stage === "explain") return nextButton;
         if (stage === "sheet") return kitSheet.storedCheckItem;
         if (stage === "result") return doneButton;
-        return kitStatus.has_kit && renewButton.enabled ? renewButton : null;
+        if (kitStatus.has_kit && renewButton.enabled) return renewButton;
+        return keyPending ? actionButton(pendingMessage, removeKeyAction) : null;
     }
 
-    onStageChanged: Qt.callLater(function() {
-        var item = page.stageFocusItem();
-        if (item && item.visible) item.forceActiveFocus(Qt.TabFocusReason);
-    })
+    // The shown button that the message `item` draws for `act`.
+    function actionButton(item, act) {
+        if (!item || !item.visible) return null;
+        if (item.action === act && item.activeFocusOnTab && item.width > 0) return item;
+        var children = item.children ? item.children : [];
+        for (var i = 0; i < children.length; ++i) {
+            var found = actionButton(children[i], act);
+            if (found) return found;
+        }
+        return null;
+    }
+
+    onStageChanged: {
+        stageFocusTimer.remainingTicks = 20;
+        stageFocusTimer.restart();
+    }
+
+    // A message lays out its action buttons a few frames after it is shown, so the focus waits
+    // for them a little.
+    Timer {
+        id: stageFocusTimer
+        property int remainingTicks: 0
+        interval: 25
+        repeat: true
+        onTriggered: {
+            var item = page.stageFocusItem();
+            if (item && item.visible) {
+                item.forceActiveFocus(Qt.TabFocusReason);
+                stop();
+            } else if (--remainingTicks <= 0) {
+                stop();
+            }
+        }
+    }
+
+    Kirigami.PromptDialog {
+        id: renewDialog
+        objectName: "kitRenewDialog"
+        title: i18n("Renew Kit?")
+        subtitle: i18n("The previous recovery kit becomes invalid.")
+        standardButtons: Kirigami.Dialog.Cancel
+        readonly property bool cancelTakesFocus: true
+        customFooterActions: [
+            DialogAction {
+                objectName: "kitRenewConfirmAction"
+                icon.name: "view-refresh-symbolic"
+                text: i18n("Renew Kit")
+                onTriggered: {
+                    renewDialog.close();
+                    if (page.stage === "status") page.startFlow();
+                }
+            }
+        ]
+        footer: DialogFooter { dialog: renewDialog }
+    }
+
+    Kirigami.PromptDialog {
+        id: removeKeyDialog
+        objectName: "kitRemoveKeyDialog"
+        title: i18n("Invalidate Earlier Kit Now?")
+        subtitle: i18n("The kit with Key ID %1 will no longer open the backups of this destination. The current kit stays valid.", page.kitStatus.pending_short_key_id)
+        standardButtons: Kirigami.Dialog.Cancel
+        readonly property bool cancelTakesFocus: true
+        customFooterActions: [
+            DialogAction {
+                objectName: "kitRemoveKeyConfirmAction"
+                icon.name: "edit-delete-symbolic"
+                text: i18n("Invalidate Earlier Kit")
+                enabled: !page.removingKey
+                onTriggered: page.removePendingKey()
+            }
+        ]
+        footer: DialogFooter { dialog: removeKeyDialog }
+    }
 
     ColumnLayout {
         width: parent.width
         spacing: Kirigami.Units.largeSpacing
+
+        // A key that should have been removed still opens the repository.
+        Kirigami.InlineMessage {
+            id: pendingMessage
+            objectName: "kitPendingMessage"
+            Layout.fillWidth: true
+            visible: page.stage === "status" && page.keyPending
+            type: Kirigami.MessageType.Warning
+            text: i18n("An earlier kit with Key ID %1 still opens the backups of this destination. The current kit stays valid.", page.kitStatus.pending_short_key_id)
+            actions: [
+                Kirigami.Action {
+                    id: removeKeyAction
+                    objectName: "kitRemoveKeyAction"
+                    icon.name: "edit-delete-symbolic"
+                    text: i18n("Invalidate Earlier Kit Now…")
+                    enabled: !page.removingKey
+                    onTriggered: removeKeyDialog.open()
+                }
+            ]
+        }
+
+        Kirigami.InlineMessage {
+            objectName: "kitRemoveErrorMessage"
+            Layout.fillWidth: true
+            visible: page.stage === "status" && page.keyPending && page.removeError !== ""
+            type: Kirigami.MessageType.Error
+            text: page.removeError
+        }
 
         // The kit as it is: key ID and creation day.
         ColumnLayout {
@@ -139,11 +258,10 @@ Kirigami.ScrollablePage {
                     text: i18n("Renew Kit…")
                     icon.name: "view-refresh-symbolic"
                     Accessible.name: text
-                    // Replacing the recovery key is not offered yet: a second kit would not
-                    // make the first one invalid.
-                    enabled: false
+                    // One key due for removal at a time: the old kit goes first.
+                    enabled: !page.keyPending
                     Accessible.description: renewHint.text
-                    onClicked: page.startFlow()
+                    onClicked: renewDialog.open()
                 }
 
                 Controls.Label {
@@ -152,7 +270,9 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
                     opacity: 0.75
-                    text: i18n("Renewing the kit is not possible yet. The current kit stays valid.")
+                    text: page.keyPending
+                        ? i18n("First invalidate the earlier kit.")
+                        : i18n("Creates a new kit; the previous one becomes invalid afterwards.")
                 }
             }
         }
@@ -208,9 +328,13 @@ Kirigami.ScrollablePage {
             visible: page.stage === "result"
             type: page.outcome === "active"
                 ? Kirigami.MessageType.Positive
+                : page.outcome === "active_old_kit_kept" ? Kirigami.MessageType.Warning
                 : page.outcome === "not_active" ? Kirigami.MessageType.Error : Kirigami.MessageType.Warning
             text: {
                 if (page.outcome === "active") return i18n("The recovery kit is active.");
+                if (page.outcome === "active_old_kit_kept") {
+                    return i18n("The new kit is active. The previous kit could not be invalidated yet and still opens the backups. After «Close», invalidate it with «Invalidate Earlier Kit Now…».");
+                }
                 if (page.outcome === "not_active") {
                     return page.renewing
                         ? i18n("The new kit is not active and does not open the backups. The previous kit stays valid.")
