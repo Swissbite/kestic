@@ -147,8 +147,7 @@ pub fn format_backup_status(
     // that of the newest snapshot still there.
     if summary.last_snapshot_missing {
         let missing = i18n(
-            "Latest snapshot missing from the destination. The destination was changed outside \
-             Kestic. Kestic backs up again on the next run.",
+            "Latest snapshot missing from the destination. The destination was changed outside Kestic. Kestic backs up again on the next run.",
         )
         .to_string();
         let last_success = format_last_success(summary.last_success_at_unix, now);
