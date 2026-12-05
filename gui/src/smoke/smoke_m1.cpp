@@ -298,7 +298,8 @@ void scene_keyboard_navigation(const Scene& s) {
 
     // A page that goes away while QML still builds part of it asynchronously (the overview's
     // kit hints, list delegates) leaves that creation unfinished, and the engine warns about it
-    // when it is destroyed. So every step below that removes a page first finishes them.
+    // when it is destroyed. Opening a page can replace another, so every step below that opens,
+    // replaces or closes a page, wizard or dialog first finishes those creations.
 
     // 1. OverviewPage -> Tab reaches overviewBackupCard -> Return opens BackupDetailPage
     SMOKE_CHECK("M1 keyboard", 167, finish_incubation(window),
@@ -307,6 +308,8 @@ void scene_keyboard_navigation(const Scene& s) {
     QCoreApplication::processEvents();
     QQuickItem* card = tab_to(window, "overviewBackupCard", 20);
     SMOKE_CHECK("M1 keyboard", 101, card, "Tab did not reach overviewBackupCard on OverviewPage");
+    SMOKE_CHECK("M1 keyboard", 177, finish_incubation(window),
+        "asynchronous QML creation did not finish before the backup card replaces the overview");
     send_key(window, Qt::Key_Return);
     SMOKE_CHECK("M1 keyboard", 102, child_item(window, "backupDetailPage"),
         "Return on overviewBackupCard did not open BackupDetailPage");
@@ -325,6 +328,8 @@ void scene_keyboard_navigation(const Scene& s) {
     }
     QQuickItem* snap_btn = tab_to(window, "showSnapshotsButton", 25);
     SMOKE_CHECK("M1 keyboard", 104, snap_btn, "Could not Tab back to showSnapshotsButton");
+    SMOKE_CHECK("M1 keyboard", 178, finish_incubation(window),
+        "asynchronous QML creation did not finish before BackupSnapshotsPage opens");
     send_key(window, Qt::Key_Return);
     SMOKE_CHECK("M1 keyboard", 105, child_item(window, "backupSnapshotsPage"),
         "Return on showSnapshotsButton did not open BackupSnapshotsPage");
@@ -337,6 +342,8 @@ void scene_keyboard_navigation(const Scene& s) {
     // 3. BackupExcludesEditPage -> Simple Mode CheckBox toggles once on Return, dirty Esc -> unsaved dialog -> Esc, then Expert Mode TextArea Tab escape
     QQuickItem* excl_row = tab_to(window, "editExcludesRow", 25);
     SMOKE_CHECK("M1 keyboard", 107, excl_row, "Could not Tab to editExcludesRow");
+    SMOKE_CHECK("M1 keyboard", 179, finish_incubation(window),
+        "asynchronous QML creation did not finish before BackupExcludesEditPage opens");
     send_key(window, Qt::Key_Return);
     wait_until([&] { return child_item(window, "backupExcludesEditPage") != nullptr; }, 1000);
     QQuickItem* excl_page = child_item(window, "backupExcludesEditPage");
@@ -406,6 +413,8 @@ void scene_keyboard_navigation(const Scene& s) {
         "Second Return did not restore historyIssuesChip");
     QQuickItem* run_row = tab_to(window, "runListItem", 25);
     SMOKE_CHECK("M1 keyboard", 124, run_row, "Tab did not reach runListItem on HistoryPage");
+    SMOKE_CHECK("M1 keyboard", 180, finish_incubation(window),
+        "asynchronous QML creation did not finish before RunDetailPage opens");
     send_key(window, Qt::Key_Return);
     SMOKE_CHECK("M1 keyboard", 125, wait_until([&] { return child_item(window, "runDetailPage") != nullptr; }, 2000),
         "Return on runListItem did not open RunDetailPage");
@@ -464,6 +473,8 @@ void scene_keyboard_navigation(const Scene& s) {
     }
 
     // 5. Wizards: NewBackupWizard Step 3 TextArea Tab escape + Esc, AddDestinationWizard clean & dirty Esc
+    SMOKE_CHECK("M1 keyboard", 181, finish_incubation(window),
+        "asynchronous QML creation did not finish before NewBackupWizard opens");
     QMetaObject::invokeMethod(window, "openNewBackupWizard", Q_ARG(QVariant, false));
     wait_until([&] { return child_object(window, "newBackupWizard") != nullptr; }, 1000);
     if (QObject* nbw = child_object(window, "newBackupWizard")) {
@@ -482,6 +493,8 @@ void scene_keyboard_navigation(const Scene& s) {
     press_until(window, Qt::Key_Escape, [&] { return !window->property("inWizardLayer").toBool(); }, 1000);
     SMOKE_CHECK("M1 keyboard", 140, !window->property("inWizardLayer").toBool(), "Esc did not close clean NewBackupWizard");
 
+    SMOKE_CHECK("M1 keyboard", 182, finish_incubation(window),
+        "asynchronous QML creation did not finish before AddDestinationWizard opens");
     QMetaObject::invokeMethod(window, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
     wait_until([&] { return window->property("inWizardLayer").toBool(); }, 1000);
     SMOKE_CHECK("M1 keyboard", 141, window->property("inWizardLayer").toBool(), "AddDestinationWizard did not open");
@@ -489,6 +502,8 @@ void scene_keyboard_navigation(const Scene& s) {
         "asynchronous QML creation did not finish before the clean AddDestinationWizard closes");
     press_until(window, Qt::Key_Escape, [&] { return !window->property("inWizardLayer").toBool(); }, 1000);
     SMOKE_CHECK("M1 keyboard", 142, !window->property("inWizardLayer").toBool(), "Esc did not close clean AddDestinationWizard");
+    SMOKE_CHECK("M1 keyboard", 183, finish_incubation(window),
+        "asynchronous QML creation did not finish before AddDestinationWizard opens again");
     QMetaObject::invokeMethod(window, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
     wait_until([&] { return child_object(window, "addDestinationWizard") != nullptr; }, 1000);
     QObject* wiz = child_object(window, "addDestinationWizard");
@@ -506,6 +521,8 @@ void scene_keyboard_navigation(const Scene& s) {
     wait_until([&] { return !window->property("inWizardLayer").toBool(); }, 1000);
 
     // 6. SettingsDialog: Tab -> expertModeSwitch single toggle on Return -> resticSourceDialog -> Esc closes dialog, second Esc closes SettingsWindow
+    SMOKE_CHECK("M1 keyboard", 184, finish_incubation(window),
+        "asynchronous QML creation did not finish before SettingsDialog opens");
     QMetaObject::invokeMethod(window, "openSettingsWindow");
     auto* sw = window->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"));
     wait_until([&] { return sw && sw->isVisible(); }, 1000);
