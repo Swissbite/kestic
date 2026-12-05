@@ -16,7 +16,7 @@ use common::revision::UpdateNow;
 
 use common::m3::{
     M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, assert_dbus_error_name, backup_summary,
-    dest_summary, latest_variant, restic_variants, spawn_m3_daemon, wait_for_state,
+    dest_summary, latest_variant, restic_variants_latest, spawn_m3_daemon, wait_for_state,
 };
 use common::{
     CapturedKesticSignal, KesticSignalCollector, isolated_secret_store, run_isolated_test,
@@ -140,14 +140,14 @@ impl GenericRig {
 /// AC-M5-03-2 (FR-01, FR-08): a destination of the generic form with a variable marked secret,
 /// saved over D-Bus and backed up: (a) the secret value is in the Secret Service, (b) not in
 /// `config.toml`, and (c) restic gets it as environment variable (and never as argument), so the
-/// backup creates a snapshot. Runs with restic 0.18.0 and the latest restic.
+/// backup creates a snapshot.
 #[test]
 fn ac_m5_03_2_secret_variable_in_secret_service_and_restic_environment() {
     run_isolated_test(
         "ac_m5_03_2_secret_variable_in_secret_service_and_restic_environment",
         "KESTIC_M5_03_2_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_rig(root, &variant, "M5G2", true);
                 let token = strong_password();
                 let (dest, backup_id) = rig.add_destination_and_backup(root, &token);
@@ -261,14 +261,14 @@ fn ac_m5_03_3_rclone_missing_is_reported_and_restic_not_started() {
 /// not answer (the `cat` of the wrapper is held), Kestic (a) runs `restic cat config`, (b) stops
 /// the process after 15 s, (c) starts no `restic backup`, (d) sets the status to «nicht
 /// erreichbar», and (e) reports «Ziel nicht erreichbar» (`ManualRunBlocked`); (f) when restic
-/// answers within 15 s the run starts normally. Runs with restic 0.18.0 and the latest restic.
+/// answers within 15 s the run starts normally.
 #[test]
 fn ac_m5_03_5_unanswered_preflight_blocks_run_after_15_seconds() {
     run_isolated_test(
         "ac_m5_03_5_unanswered_preflight_blocks_run_after_15_seconds",
         "KESTIC_M5_03_5_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_rig(root, &variant, "M5G5", true);
                 let (dest, backup_id) = rig.add_destination_and_backup(root, &strong_password());
                 let client = rig.daemon.client.clone();

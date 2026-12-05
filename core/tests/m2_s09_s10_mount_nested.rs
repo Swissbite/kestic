@@ -433,7 +433,7 @@ fn ac_m2_09_4_drive_preflight_blocks_manual_run_with_zero_restic_invocations() {
 
 #[test]
 fn ac_m2_09_5_empty_unmounted_drive_mountpoint_creates_zero_snapshots_and_runs_no_backup() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -527,7 +527,7 @@ fn ac_m2_09_5_empty_unmounted_drive_mountpoint_creates_zero_snapshots_and_runs_n
 
 #[test]
 fn ac_m2_09_6_empty_folder_on_home_filesystem_runs_backup_normally() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();

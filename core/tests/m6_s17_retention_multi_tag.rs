@@ -4,10 +4,11 @@
 #![forbid(unsafe_code)]
 
 //! M6-S17: the retention of a backup never removes a snapshot that carries the `kestic:` tags of
-//! more than one backup. Real restic (0.18.0 and latest) with temp repositories; snapshots with
+//! more than one backup. Real restic with temp repositories; snapshots with
 //! two backup tags are written by hand, Kestic never writes them.
 
 mod common;
+use common::VersionDependent;
 
 use kestic_core::backup::{
     RetentionRun, SnapshotListAccess, execute_forget_dry_run_with, execute_retention,
@@ -220,7 +221,9 @@ fn forget_call_ids(call: &[String]) -> BTreeSet<String> {
 /// `b1` (a) keeps both snapshots with two tags, and (b) neither is on the remove list.
 #[test]
 fn ac_m6_17_1_multi_tag_snapshots_survive_retention() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in
+        common::restic_binaries_all(VersionDependent::AcceptanceCriterion("AC-M6-17-1"))
+    {
         let sc = Scenario::new(label, &restic_bin);
         let own_old = sc.snapshot(&[&sc.b1.tag()], "2026-11-08 12:00:00");
         let own_new = sc.snapshot(&[&sc.b1.tag()], "2026-11-09 12:00:00");
@@ -262,7 +265,7 @@ fn ac_m6_17_1_multi_tag_snapshots_survive_retention() {
 /// remaining IDs; (d) with an empty list no `forget` runs.
 #[test]
 fn ac_m6_17_2_plan_then_one_forget_with_ids() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
         let sc = Scenario::new(label, &restic_bin);
         let own_old = sc.snapshot(&[&sc.b1.tag()], "2026-11-07 12:00:00");
         let own_mid = sc.snapshot(&[&sc.b1.tag()], "2026-11-08 12:00:00");
@@ -346,7 +349,7 @@ fn ac_m6_17_2_plan_then_one_forget_with_ids() {
 /// «keep», and (b) its remove list is the one the retention run passes to `forget`.
 #[test]
 fn ac_m6_17_3_preview_and_run_share_the_remove_list() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
         let sc = Scenario::new(label, &restic_bin);
         sc.snapshot(&[&sc.b1.tag()], "2026-11-08 12:00:00");
         sc.snapshot(&[&sc.b1.tag()], "2026-11-09 12:00:00");
@@ -414,7 +417,9 @@ fn ac_m6_17_3_preview_and_run_share_the_remove_list() {
 /// removed either; the backup's own old snapshot still is.
 #[test]
 fn ac_m6_17_1_duplicate_empty_and_meta_tags_are_kept() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in
+        common::restic_binaries_all(VersionDependent::AcceptanceCriterion("AC-M6-17-1"))
+    {
         let sc = Scenario::new(label, &restic_bin);
         let own = sc.b1.tag();
         let meta = sc.b1.meta_tag();
@@ -473,7 +478,7 @@ fn ac_m6_17_1_duplicate_empty_and_meta_tags_are_kept() {
 /// and the retention is done.
 #[test]
 fn ac_m6_17_2_no_snapshots_runs_only_the_plan() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let sc = Scenario::new(label, &restic_bin);
         let (spy, log) = sc.spy();
         let run = sc.run_retention(&spy);
@@ -489,7 +494,7 @@ fn ac_m6_17_2_no_snapshots_runs_only_the_plan() {
 /// retention is not done, and every snapshot remains.
 #[test]
 fn ac_m6_17_2_cancelled_retention_runs_no_forget() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let sc = Scenario::new(label, &restic_bin);
         sc.snapshot(&[&sc.b1.tag()], "2026-11-08 12:00:00");
         sc.snapshot(&[&sc.b1.tag()], "2026-11-09 12:00:00");

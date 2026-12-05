@@ -8,7 +8,7 @@ mod common;
 use common::fakes::FakeJobViewHandle;
 use common::m3::{
     LocalBackupFixture, M3Rig, ResticVariant, StdFakes, backup_summary, latest_variant,
-    restic_variants, wait_for_state,
+    restic_variants_latest, wait_for_state,
 };
 use common::{CapturedKesticSignal, KesticSignalCollector, run_isolated_test};
 use kestic_core::model::{Run, RunStatus};
@@ -47,7 +47,7 @@ fn ac_m3_12_1_run_is_announced_with_progress_and_completion_status() {
             let job_view = FakeJobViewHandle::start(JOB_VIEW_DEST);
             let _fakes = StdFakes::start();
             let rec = &job_view.recorder;
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let requests_before = rec.request_count.load(Ordering::SeqCst);
                 let terminations_before = rec.terminations.lock().expect("lock").len();
                 rec.updates.lock().expect("lock").clear();

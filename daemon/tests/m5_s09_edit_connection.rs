@@ -10,13 +10,14 @@
 //! generic form (an rclone remote on the local disk).
 
 mod common;
+use common::VersionDependent;
 
 use common::revision::UpdateNow;
 
 use common::m3::{
     M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, add_folder_backup, add_local_destination,
-    assert_dbus_error_name, latest_variant, restic_variants, seed_local_destination,
-    spawn_m3_daemon, wait_for_state,
+    assert_dbus_error_name, latest_variant, restic_variants_all, restic_variants_latest,
+    seed_local_destination, spawn_m3_daemon, wait_for_state,
 };
 use common::{isolated_secret_store, run_isolated_test};
 use kestic_core::destination::credentials::{SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY};
@@ -195,7 +196,7 @@ fn ac_m5_05_4_local_path_change_checks_password_and_repository_id() {
         "ac_m5_05_4_local_path_change_checks_password_and_repository_id",
         "KESTIC_M5_09_054_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let (daemon, _wrapper, sub) = spawn(root, &variant, "M5E054");
                 let dir = root.join(&sub);
                 let client = &daemon.client;
@@ -290,7 +291,7 @@ fn ac_m5_05_5_copied_repository_keeps_its_id_and_parent() {
         "ac_m5_05_5_copied_repository_keeps_its_id_and_parent",
         "KESTIC_M5_09_055_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (daemon, wrapper, sub) = spawn(root, &variant, "M5E055");
                 let dir = root.join(&sub);
                 let client = &daemon.client;
@@ -346,15 +347,14 @@ fn ac_m5_05_5_copied_repository_keeps_its_id_and_parent() {
 /// AC-M5-05-7 (FR-56, P42): at the new path lies a repository of its own `init`, filled with
 /// `restic copy` from the destination's repository. Changing the connection to it (a) is not
 /// saved, (b) is reported as another backup destination; (c) the GUI offers «Als neues Ziel
-/// hinzufügen» with the entered values (GUI smoke). Runs with restic 0.18.0 and the latest
-/// restic.
+/// hinzufügen» with the entered values (GUI smoke).
 #[test]
 fn ac_m5_05_7_other_repository_is_refused() {
     run_isolated_test(
         "ac_m5_05_7_other_repository_is_refused",
         "KESTIC_M5_09_057_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (daemon, _wrapper, sub) = spawn(root, &variant, "M5E057");
                 let dir = root.join(&sub);
                 let client = &daemon.client;
@@ -424,14 +424,14 @@ fn ac_m5_05_7_other_repository_is_refused() {
 /// AC-M5-09-3 (FR-56, P42): (a) with the old address gone the ID is compared with the stored one
 /// and (b) saved without a question; (c) a destination without a stored ID (from before M5) is
 /// compared with the ID read at its old address when that answers, else every new ID counts as
-/// another backup destination. Runs with restic 0.18.0 and the latest restic.
+/// another backup destination.
 #[test]
 fn ac_m5_09_3_stored_id_decides_when_old_address_is_gone() {
     run_isolated_test(
         "ac_m5_09_3_stored_id_decides_when_old_address_is_gone",
         "KESTIC_M5_09_093_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let sub = variant.sub("M5E093");
                 let dir = root.join(&sub);
                 fs::create_dir_all(&dir).expect("mkdir");
@@ -588,15 +588,14 @@ fn m5_09_saving_a_connection_keeps_the_maintenance_schedule() {
 
 /// AC-M5-09-1 (FR-56, P42): the `rest-server` of a REST destination serves the same repository
 /// on a new port; changing the URL (a) finds the same repository ID and (b) saves without a
-/// question, with the saved server password (same host). Runs with restic 0.18.0 and the latest
-/// restic.
+/// question, with the saved server password (same host).
 #[test]
 fn ac_m5_09_1_rest_server_on_new_port_is_the_same_repository() {
     run_isolated_test(
         "ac_m5_09_1_rest_server_on_new_port_is_the_same_repository",
         "KESTIC_M5_09_091_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (daemon, _wrapper, sub) = spawn(root, &variant, "M5E091");
                 let dir = root.join(&sub);
                 let client = &daemon.client;
@@ -721,14 +720,14 @@ impl SftpRig {
 /// AC-M5-09-2 (FR-56, P42, P24): the repository of an SFTP destination is reachable under a new
 /// host name; changing the host (a) shows the host key first (nothing saved before it is
 /// trusted), (b) after trusting finds the same repository ID, and (c) saves without another
-/// question. Runs with restic 0.18.0 and the latest restic.
+/// question.
 #[test]
 fn ac_m5_09_2_sftp_new_host_asks_for_host_key_then_saves() {
     run_isolated_test(
         "ac_m5_09_2_sftp_new_host_asks_for_host_key_then_saves",
         "KESTIC_M5_09_092_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_sftp(root, &variant, "M5E092");
                 let client = &rig.daemon.client;
                 let (dest, _) = rig.add(&variant, "repo");
@@ -849,7 +848,7 @@ fn ac_m5_01_6_sftp_path_change_is_checked_before_saving() {
         "ac_m5_01_6_sftp_path_change_is_checked_before_saving",
         "KESTIC_M5_09_016_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let rig = start_sftp(root, &variant, "M5E016");
                 let client = &rig.daemon.client;
                 let (dest, password) = rig.add(&variant, "repo");
@@ -922,15 +921,14 @@ fn ac_m5_01_6_sftp_path_change_is_checked_before_saving() {
 /// AC-M5-02-5 (FR-56, U18): an S3 destination whose bucket, keys or endpoint change. (a) The test
 /// against `rclone serve s3` and the ID check run first, (b) `UpdateDestination` saves only
 /// after them, (c) keys entered are only in the Secret Service, and (d) a wrong key saves
-/// nothing. Saved keys never go to another endpoint. Runs with restic 0.18.0 and the latest
-/// restic.
+/// nothing. Saved keys never go to another endpoint.
 #[test]
 fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
     run_isolated_test(
         "ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service",
         "KESTIC_M5_09_025_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (daemon, wrapper, sub) = spawn(root, &variant, "M5E025");
                 let client = &daemon.client;
                 let mut server = S3ServerGuard::start(&root.join(&sub).join("s3-data"), "one");
@@ -1129,15 +1127,14 @@ fn generic_kind(repo: &Path, plain: &str) -> DestinationKind {
 /// AC-M5-03-6 (FR-56, U18): a destination of the generic form whose URL or variables change. (a)
 /// The check runs `restic cat config` (15 s) and compares the repository ID, (b)
 /// `UpdateDestination` saves only after it, and (c) otherwise nothing changes. A changed variable
-/// that is not secret can name another server, so the secret values must be entered again. Runs
-/// with restic 0.18.0 and the latest restic.
+/// that is not secret can name another server, so the secret values must be entered again.
 #[test]
 fn ac_m5_03_6_generic_change_is_checked_before_saving() {
     run_isolated_test(
         "ac_m5_03_6_generic_change_is_checked_before_saving",
         "KESTIC_M5_09_036_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (daemon, wrapper, dir) = spawn_generic(root, &variant, "M5E036");
                 let client = &daemon.client;
                 let token = strong_password();

@@ -9,8 +9,9 @@
 //! `kestic secret get` with `--help`, an unknown name and a name without a saved secret.
 
 mod common;
+use common::VersionDependent;
 
-use common::{find_kestic_binary, isolated_secret_store, restic_test_binaries, run_isolated_test};
+use common::{find_kestic_binary, isolated_secret_store, restic_binaries_all, run_isolated_test};
 use kestic_core::destination::credentials::{
     SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
 };
@@ -171,7 +172,9 @@ fn ac_m6_60_1_and_2_commands_and_environment_run_as_copied() {
             let source = root.join("source");
             fs::create_dir_all(&source).expect("source");
             fs::write(source.join("note.txt"), "S60").expect("file");
-            for (label, restic) in restic_test_binaries() {
+            for (label, restic) in
+                restic_binaries_all(VersionDependent::AcceptanceCriterion("AC-M6-60-1"))
+            {
                 let rest_password = strong_password();
                 let rest = RestServerGuard::start_on_port(
                     &root.join(format!("rest-{label}")),

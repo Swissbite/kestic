@@ -9,7 +9,7 @@ use common::fakes::FakeNetworkManagerHandle;
 use common::m3::{
     FakeSetup, LocalBackupFixture, M3Daemon, M3DaemonOpts, ResticVariant, StdFakes,
     add_local_backup, assert_dbus_error_name, backup_summary, executed_runs, latest_variant,
-    notifications_for, restic_variants, settle, spawn_m3_daemon, wait_for_notifications,
+    notifications_for, restic_variants_latest, settle, spawn_m3_daemon, wait_for_notifications,
     wait_for_state,
 };
 use common::run_isolated_test;
@@ -94,7 +94,7 @@ fn ac_m3_03_2_on_battery_pending_then_starts_on_ac_power() {
         "KESTIC_M3_03_2_INNER",
         |root| {
             let fakes = StdFakes::start_with_power(true, 60.0);
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 fakes.upower.set_on_battery(true, 60.0);
                 let rig = Rig::start(root, &variant, "M3C2", |_| {});
 
@@ -153,7 +153,7 @@ fn ac_m3_03_3_metered_connection_pending_then_starts_when_unmetered() {
                 metered: true,
                 ..FakeSetup::default()
             });
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 fakes.nm.update(true, true, Some("Heim"));
                 let rig = Rig::start(root, &variant, "M3C3", |b| {
                     b.run_conditions.skip_on_metered_network = true;
@@ -209,7 +209,7 @@ fn ac_m3_03_4_allowed_network_pending_then_starts_on_home_network() {
                 known_networks: &["Heim", "Cafe"],
                 ..FakeSetup::default()
             });
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 fakes.nm.update(true, false, Some("Cafe"));
                 let rig = Rig::start(root, &variant, "M3C4", |b| {
                     b.run_conditions.allowed_networks = vec!["Heim".to_string()];
@@ -342,7 +342,7 @@ fn ac_m3_03_7_manual_override_applies_to_one_run_only() {
         "KESTIC_M3_03_7_INNER",
         |root| {
             let fakes = StdFakes::start_with_power(true, 55.0);
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 fakes.upower.set_on_battery(true, 55.0);
                 let rig = Rig::start(root, &variant, "M3C7", |_| {});
                 let client = &rig.daemon.client;

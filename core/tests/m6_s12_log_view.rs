@@ -8,6 +8,7 @@
 //! and from real `prune` runs of restic 0.18.0 and the current version.
 
 mod common;
+use common::VersionDependent;
 
 use common::execute_backup;
 use kestic_core::clock::{Clock, FakeClock};
@@ -384,7 +385,7 @@ fn ac_m6_12_4_c_no_table_without_prune_json() {
 /// restic 0.18.0 does not.
 #[test]
 fn ac_m6_12_4_prune_table_from_real_prune() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Prune) {
         let dir = TempDir::new().expect("tempdir");
         let src_dir = dir.path().join("src");
         fs::create_dir_all(&src_dir).expect("mkdir src");

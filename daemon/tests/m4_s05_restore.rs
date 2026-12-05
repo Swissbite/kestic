@@ -3,16 +3,19 @@
 
 #![forbid(unsafe_code)]
 
-//! M4-S05 restoring files against real restic (0.18.0 and latest) with temp repositories:
+//! M4-S05 restoring files against real restic with temp repositories:
 //! the preview (`StartSnapshotQuery` kind `restore_preview`), `StartRestore` and the run.
 
 mod common;
+use common::VersionDependent;
 
 use common::revision::UpdateNow;
 
-use common::m3::{ResticVariant, restic_variants};
+use common::m3::{ResticVariant, restic_variants_all, restic_variants_latest};
 use common::m4::{big_page, small_tree};
-use common::m4_restore::{RestoreFixture, for_each_variant, set_mtime, tree_contents};
+use common::m4_restore::{
+    RestoreFixture, for_each_variant, for_variants, set_mtime, tree_contents,
+};
 use common::run_isolated_test;
 use kestic_core::model::{RunKind, RunStatus};
 use kestic_core::run::history::RunHistory;
@@ -679,7 +682,7 @@ fn ac_m4_05_16_notes_for_owner_hard_links_and_symlinks() {
         "ac_m4_05_16_notes_for_owner_hard_links_and_symlinks",
         "KESTIC_AC_M4_05_16_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let mut fx = RestoreFixture::start(root, &variant, "M4R16", linked_tree, |_| {});
                 let v = &variant;
                 fs::write(fx.src.join("a.txt"), "changed").expect("change a.txt");
@@ -945,60 +948,71 @@ fn ac_m4_05_18_special_names_restore_exactly_the_chosen_file() {
         "ac_m4_05_18_special_names_restore_exactly_the_chosen_file",
         "KESTIC_AC_M4_05_18_INNER",
         |root| {
-            for_each_variant(root, "M4R18", special_tree, |fx, v| {
-                for (i, name) in SPECIAL_NAMES.iter().enumerate() {
-                    let target = fx.new_dir(&format!("special-{i}"));
+            for_variants(
+                restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M4-05-18")),
+                root,
+                "M4R18",
+                special_tree,
+                |fx, v| {
+                    for (i, name) in SPECIAL_NAMES.iter().enumerate() {
+                        let target = fx.new_dir(&format!("special-{i}"));
+                        let run_id = fx
+                            .start_restore(
+                                &[name],
+                                new_folder(&target),
+                                RestoreOverwrite::Never,
+                                None,
+                            )
+                            .expect("StartRestore");
+                        let args = restore_args(fx, &run_id);
+                        let restored = tree_contents(&target);
+                        assert_eq!(
+                            restored.keys().collect::<Vec<_>>(),
+                            vec![*name],
+                            "(a) {}: only {name:?}",
+                            v.label
+                        );
+                        assert_eq!(
+                            restored.get(*name).map(String::as_str),
+                            Some(format!("content of {name}").as_str()),
+                            "(a) {}: content of {name:?}",
+                            v.label
+                        );
+                        let escaped = kestic_core::restore::escape_glob(name);
+                        assert!(
+                            args.contains(&format!("--include=/{escaped}")),
+                            "(c) {}: {name:?} as include in {args:?}",
+                            v.label
+                        );
+                    }
+                    let target = fx.new_dir("special-dir");
                     let run_id = fx
-                        .start_restore(&[name], new_folder(&target), RestoreOverwrite::Never, None)
+                        .start_restore(
+                            &["[dir]*"],
+                            new_folder(&target),
+                            RestoreOverwrite::Never,
+                            None,
+                        )
                         .expect("StartRestore");
                     let args = restore_args(fx, &run_id);
-                    let restored = tree_contents(&target);
-                    assert_eq!(
-                        restored.keys().collect::<Vec<_>>(),
-                        vec![*name],
-                        "(a) {}: only {name:?}",
-                        v.label
-                    );
-                    assert_eq!(
-                        restored.get(*name).map(String::as_str),
-                        Some(format!("content of {name}").as_str()),
-                        "(a) {}: content of {name:?}",
-                        v.label
-                    );
-                    let escaped = kestic_core::restore::escape_glob(name);
                     assert!(
-                        args.contains(&format!("--include=/{escaped}")),
-                        "(c) {}: {name:?} as include in {args:?}",
+                        args.contains(&format!("{}:{}", fx.snapshot_id, fx.path("[dir]*"))),
+                        "(b) {}: folder literally in {args:?}",
                         v.label
                     );
-                }
-                let target = fx.new_dir("special-dir");
-                let run_id = fx
-                    .start_restore(
-                        &["[dir]*"],
-                        new_folder(&target),
-                        RestoreOverwrite::Never,
-                        None,
-                    )
-                    .expect("StartRestore");
-                let args = restore_args(fx, &run_id);
-                assert!(
-                    args.contains(&format!("{}:{}", fx.snapshot_id, fx.path("[dir]*"))),
-                    "(b) {}: folder literally in {args:?}",
-                    v.label
-                );
-                assert!(
-                    !args.iter().any(|a| a.starts_with("--include")),
-                    "(b) {}: no include for a single folder: {args:?}",
-                    v.label
-                );
-                assert_eq!(
-                    tree_contents(&target).keys().collect::<Vec<_>>(),
-                    vec!["inner.txt"],
-                    "(b) {}",
-                    v.label
-                );
-            });
+                    assert!(
+                        !args.iter().any(|a| a.starts_with("--include")),
+                        "(b) {}: no include for a single folder: {args:?}",
+                        v.label
+                    );
+                    assert_eq!(
+                        tree_contents(&target).keys().collect::<Vec<_>>(),
+                        vec!["inner.txt"],
+                        "(b) {}",
+                        v.label
+                    );
+                },
+            );
         },
     );
 }
@@ -1079,7 +1093,7 @@ fn ac_m4_05_22_restore_runs_with_restic_0_18_0() {
         "ac_m4_05_22_restore_runs_with_restic_0_18_0",
         "KESTIC_AC_M4_05_22_INNER",
         |root| {
-            let variant = restic_variants()
+            let variant = restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M4-05-22"))
                 .into_iter()
                 .find(|v| v.label.contains("0.18.0"))
                 .expect("restic 0.18.0 variant");
@@ -1299,7 +1313,7 @@ fn ac_m4_05_10_restore_waits_for_running_maintenance() {
         "KESTIC_AC_M4_05_10_INNER",
         |root| {
             let _fakes = common::m3::StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let fx = scheduled_fixture(root, &variant, "M4R10");
                 let v = &variant;
                 fx.rig.wrapper.hold("prune");
@@ -1365,7 +1379,7 @@ fn ac_m4_05_20_maintenance_waits_for_running_restore() {
         "KESTIC_AC_M4_05_20_INNER",
         |root| {
             let _fakes = common::m3::StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let fx = scheduled_fixture(root, &variant, "M4R20");
                 let v = &variant;
                 let locks = fx.repo.join("locks");
@@ -2349,7 +2363,7 @@ fn ac_m4_05_15_target_holding_a_repository_reached_by_the_selection_is_refused()
         "ac_m4_05_15_target_holding_a_repository_reached_by_the_selection_is_refused",
         "KESTIC_AC_M4_05_15_REPO_BELOW_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let mut fx = RestoreFixture::start(root, &variant, "M4RH", small_tree, |_| {});
                 let v = &variant;
                 let before = fx.snapshot_id.clone();

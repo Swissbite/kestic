@@ -3,13 +3,13 @@
 
 #![forbid(unsafe_code)]
 
-//! M4-S07 foreign and orphaned snapshots against real restic (0.18.0 and latest) with temp
+//! M4-S07 foreign and orphaned snapshots against real restic with temp
 //! repositories: their place in `ListDestinationSnapshots`, browsing, comparing, searching and
 //! restoring them, and the restic commands Kestic runs on them.
 
 mod common;
 
-use common::m3::{restic_cmd, restic_variants};
+use common::m3::{restic_cmd, restic_variants_latest};
 use common::m4::{RawSnapshot, backup_dir, big_page, restic_ls_nodes, small_tree};
 use common::m4_restore::{RestoreFixture, for_each_tagged_variant, set_mtime, tree_contents};
 use common::run_isolated_test;
@@ -482,7 +482,7 @@ fn ac_m4_07_3_metadata_and_backup_snapshots_are_not_unassigned() {
         "ac_m4_07_3_metadata_and_backup_snapshots_are_not_unassigned",
         "KESTIC_AC_M4_07_3_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let fx = RestoreFixture::start(root, &variant, "M4F3", small_tree, |_| {});
                 let meta_tag = format!("kestic-meta:{}", fx.backup.id);
                 let meta = extra_snapshot(&fx, &meta_tag, "2026-11-15 12:05:00");

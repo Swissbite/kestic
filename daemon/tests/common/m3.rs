@@ -5,7 +5,9 @@
 //! injectable clock, restic wrapper with call log, state polling, and notification assertions.
 
 use super::fakes::{FakeNetworkManagerHandle, FakeUPowerHandle};
-use super::{CapturedNotification, NotificationCapture, find_kestic_binary, wait_for_file};
+use super::{
+    CapturedNotification, NotificationCapture, VersionDependent, find_kestic_binary, wait_for_file,
+};
 use kestic_core::clock::{Clock, FakeClock, SystemClock};
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{DestinationSetupMode, setup_destination};
@@ -44,7 +46,7 @@ use std::thread::{self, ThreadId};
 use std::time::{Duration, Instant};
 use time::macros::datetime;
 
-/// One restic binary under test (`AC-M1-Q-2`: 0.18.0 and latest).
+/// One restic binary under test (`AC-M1-Q-2`).
 #[derive(Debug, Clone)]
 pub struct ResticVariant {
     pub index: usize,
@@ -64,18 +66,29 @@ impl ResticVariant {
     }
 }
 
-/// Both restic versions (`restic 0.18.0` and latest) for tests that execute restic.
-pub fn restic_variants() -> Vec<ResticVariant> {
-    super::restic_test_binaries()
+/// The current restic only (both versions with `KESTIC_TEST_ALL_RESTIC_VERSIONS=1`), for tests
+/// whose behaviour does not depend on the restic version.
+pub fn restic_variants_latest() -> Vec<ResticVariant> {
+    variants(super::restic_binaries_latest())
+}
+
+/// restic 0.18.0 and the current restic, for tests whose behaviour differs between them
+/// (`reason`).
+pub fn restic_variants_all(reason: VersionDependent) -> Vec<ResticVariant> {
+    variants(super::restic_binaries_all(reason))
+}
+
+fn variants(binaries: Vec<(&'static str, PathBuf)>) -> Vec<ResticVariant> {
+    binaries
         .into_iter()
         .enumerate()
         .map(|(index, (label, bin))| ResticVariant { index, label, bin })
         .collect()
 }
 
-/// Latest restic only, for tests whose behaviour does not depend on the restic version.
+/// The current restic as a single variant.
 pub fn latest_variant() -> ResticVariant {
-    restic_variants()
+    variants(super::restic_versions::latest())
         .pop()
         .expect("latest restic variant must exist")
 }

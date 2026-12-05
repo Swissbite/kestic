@@ -9,7 +9,7 @@ mod common;
 use common::m3::{
     M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, StdFakes, assert_dbus_error_name,
     backup_summary, connect_rest_repo, dest_summary, latest_variant, notifications_for,
-    restic_variants, runtime_state, settle, spawn_m3_daemon, wait_for_backoff_attempt,
+    restic_variants_latest, runtime_state, settle, spawn_m3_daemon, wait_for_backoff_attempt,
     wait_for_notifications, wait_for_state,
 };
 use common::{
@@ -260,7 +260,7 @@ fn ac_m3_04_2_network_change_retries_unreachable_destination_immediately() {
         |root| {
             let fakes = StdFakes::start();
             let nm = &fakes.nm;
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 nm.update(true, false, Some("Heim"));
                 let mut rig = start_rest_rig(root, &variant, "M3U2", BEFORE_SLOT);
                 rig.rest.stop();

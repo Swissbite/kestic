@@ -3,11 +3,12 @@
 
 #![forbid(unsafe_code)]
 
-//! M6-S04: metadata snapshots in a real repository (restic 0.18.0 and latest, temp
+//! M6-S04: metadata snapshots in a real repository (temp
 //! repositories): the retention of the metadata series across computers, the backup retention
 //! leaving it alone, the key IDs in the document, and the history database from before.
 
 mod common;
+use common::VersionDependent;
 
 use kestic_core::backup::{BackupRunError, execute_retention};
 use kestic_core::keys::list::KeyList;
@@ -249,7 +250,7 @@ fn assert_written(run: &MetaWriteRun, label: &str) -> MetaDocument {
 /// holds `--group-by tags`.
 #[test]
 fn ac_m6_04_3_meta_retention_keeps_last_ten_across_hosts() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let sc = Scenario::new(label, &restic_bin);
         for day in 1..=6 {
             sc.foreign_meta_snapshot("alt", &format!("2026-11-{day:02} 10:00:00"));
@@ -282,7 +283,7 @@ fn ac_m6_04_3_meta_retention_keeps_last_ten_across_hosts() {
 /// keep the last snapshot) leaves every metadata snapshot of `b1` in place.
 #[test]
 fn ac_m6_04_4_backup_retention_spares_meta_snapshots() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let mut sc = Scenario::new(label, &restic_bin);
         sc.b1.retention = RetentionPolicy {
             keep_last: Some(KeepCount::Count(1)),
@@ -317,7 +318,7 @@ fn ac_m6_04_4_backup_retention_spares_meta_snapshots() {
 /// old daily key, so it can be told apart from the other keys.
 #[test]
 fn ac_m6_04_9_meta_snapshot_names_daily_and_recovery_key() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::KeyList) {
         let sc = Scenario::new(label, &restic_bin);
         let daily_id = sc.key_list(&sc.password).current().id.clone();
         let recovery_password = strong_password();
@@ -352,7 +353,7 @@ fn ac_m6_04_9_meta_snapshot_names_daily_and_recovery_key() {
 /// snapshot), the write (a) does not count as written and (b) reports the failure.
 #[test]
 fn ac_m6_04_1_empty_read_is_no_written_document() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let sc = Scenario::new(label, &restic_bin);
         let closed = sc.dir.path().join("restic-closed-stdin");
         write_executable(

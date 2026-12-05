@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-//! M4-S02 differences between two snapshots against real restic (0.18.0 and latest) with temp
+//! M4-S02 differences between two snapshots against real restic with temp
 //! repos: `StartSnapshotQuery` (kind `diff`) and `GetSnapshotQueryStatus` over D-Bus.
 
 mod common;
