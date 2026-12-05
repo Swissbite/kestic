@@ -10,6 +10,7 @@
 
 mod common;
 
+use common::key_flow::logging_restic;
 use common::m3::{
     M3Daemon, M3DaemonOpts, add_local_destination, assert_dbus_error_name, dbus_error_kind,
     restic_variants, spawn_m3_daemon,
@@ -18,11 +19,9 @@ use common::run_isolated_test;
 use kestic_core::config::save_config;
 use kestic_core::keys::list::KeyList;
 use kestic_core::model::{Destination, DestinationId};
-use kestic_core::restic::quote_shell;
 use kestic_daemon::dbus_api::KitActivation;
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::strong_password;
-use kestic_test_support::tools::write_executable;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -138,33 +137,6 @@ impl Rig {
     }
 }
 
-/// A restic wrapper that logs the arguments of every call and fails on marker files:
-/// `fail-add` (`key add`, before storing), `fail-proof` (every `snapshots` with a password
-/// file), `fail-remove` (`key remove`).
-fn logging_restic(work: &Path, bin: &Path) -> PathBuf {
-    let wrapper = work.join("logging-restic");
-    let marker = |name: &str| quote_shell(&work.join(name).to_string_lossy());
-    write_executable(
-        &wrapper,
-        &format!(
-            "#!/bin/sh\n\
-             printf '%s\\n' \"$*\" >> {log}\n\
-             case \" $* \" in\n\
-             \x20 *\" snapshots \"*\" --password-file \"*|*\" --password-file \"*\" snapshots \"*) [ -f {proof} ] && exit 1 ;;\n\
-             \x20 *\" key remove \"*) [ -f {remove} ] && exit 1 ;;\n\
-             \x20 *\" key add \"*) [ -f {add} ] && {{ echo 'injected failure' >&2; exit 1; }} ;;\n\
-             esac\n\
-             exec {bin} \"$@\"\n",
-            log = marker("calls.log"),
-            proof = marker("fail-proof"),
-            remove = marker("fail-remove"),
-            add = marker("fail-add"),
-            bin = quote_shell(&bin.to_string_lossy()),
-        ),
-    );
-    wrapper
-}
-
 /// The `KeyFlowCode` of a `KeyFlowFailed` reply.
 fn key_flow_code(err: &zbus::Error) -> String {
     assert_dbus_error_name(err, "net.daester.Kestic.Error.KeyFlowFailed");
@@ -272,40 +244,39 @@ fn ac_m6_03_2_failed_add_keeps_the_old_kit() {
                 );
                 let k1 = rig.kit_id();
                 let keys_before = rig.key_ids();
-                for marker in ["fail-add"] {
-                    let before = rig.calls().len();
-                    rig.fail(marker);
-                    let outcome = rig.activate(&NEW_KIT);
-                    rig.heal(marker);
-                    assert!(
-                        !matches!(
-                            outcome,
-                            KitActivation::Active | KitActivation::ActiveOldKitKept(_)
-                        ),
-                        "{label} {marker}: the renewal failed"
-                    );
-                    assert!(
-                        rig.key_ids().contains(&k1),
-                        "{label} {marker}: (a) K1 stays listed"
-                    );
-                    assert_eq!(
-                        rig.opens(&OLD_KIT),
-                        Some(0),
-                        "{label} {marker}: (a) K1 opens"
-                    );
-                    assert_eq!(rig.kit_id(), k1, "{label} {marker}: (a) K1 stays the kit");
-                    assert!(
-                        !rig.calls()[before..]
-                            .iter()
-                            .any(|c| c.contains("key remove") && c.contains(&k1)),
-                        "{label} {marker}: (a) no key remove of K1"
-                    );
-                    assert_eq!(
-                        rig.key_ids(),
-                        keys_before,
-                        "{label} {marker}: a stored K2 is taken back"
-                    );
-                }
+                let marker = "fail-add";
+                let before = rig.calls().len();
+                rig.fail(marker);
+                let outcome = rig.activate(&NEW_KIT);
+                rig.heal(marker);
+                assert!(
+                    !matches!(
+                        outcome,
+                        KitActivation::Active | KitActivation::ActiveOldKitKept(_)
+                    ),
+                    "{label} {marker}: the renewal failed"
+                );
+                assert!(
+                    rig.key_ids().contains(&k1),
+                    "{label} {marker}: (a) K1 stays listed"
+                );
+                assert_eq!(
+                    rig.opens(&OLD_KIT),
+                    Some(0),
+                    "{label} {marker}: (a) K1 opens"
+                );
+                assert_eq!(rig.kit_id(), k1, "{label} {marker}: (a) K1 stays the kit");
+                assert!(
+                    !rig.calls()[before..]
+                        .iter()
+                        .any(|c| c.contains("key remove") && c.contains(&k1)),
+                    "{label} {marker}: (a) no key remove of K1"
+                );
+                assert_eq!(
+                    rig.key_ids(),
+                    keys_before,
+                    "{label} {marker}: a stored K2 is taken back"
+                );
                 rig.daemon.stop();
             }
         },

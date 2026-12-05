@@ -422,7 +422,8 @@ impl qobject::KesticApp {
     }
 
     /// Activates the kit of `dest_id` the user confirmed as stored safely. The answer is
-    /// `active`, `not_active` or `possibly_not_active`; the reason of a failure is the error line.
+    /// `active`, `active_old_kit_kept` (a renewal whose old key is still due for removal),
+    /// `not_active` or `possibly_not_active`; the reason of a failure is the error line.
     pub fn activate_recovery_kit(
         self: Pin<&mut Self>,
         dest_id: &QString,
@@ -435,6 +436,9 @@ impl qobject::KesticApp {
             |mut app, result| {
                 let (outcome, error) = match result {
                     Ok(KitActivation::Active) => ("active", String::new()),
+                    Ok(KitActivation::ActiveOldKitKept(err)) => {
+                        ("active_old_kit_kept", kit_outcome_detail(&err))
+                    }
                     Ok(KitActivation::NotActive(err)) => ("not_active", kit_outcome_detail(&err)),
                     Ok(KitActivation::PossiblyNotActive(err)) => {
                         ("possibly_not_active", kit_outcome_detail(&err))
@@ -447,8 +451,25 @@ impl qobject::KesticApp {
         )
     }
 
-    /// The kit of `dest_id` as the kit page shows it, as JSON: `has_kit`, `key_id` (shortened)
-    /// and `created` (the short locale date, empty when unknown).
+    /// Removes the key `dest_id` has recorded as due for removal (`key_id`, the full ID).
+    pub fn remove_key(self: Pin<&mut Self>, dest_id: &QString, key_id: &QString) -> i32 {
+        let (dest_id, key_id) = (dest_id.to_string(), key_id.to_string());
+        self.request_daemon(
+            Lane::slow(&format!("recovery-kit:{dest_id}")),
+            move |client| client.remove_key(&dest_id, &key_id),
+            |mut app, result| {
+                let removed = app
+                    .as_mut()
+                    .finish_daemon_action(result, Finish::Plain)
+                    .is_some();
+                (removed, String::new())
+            },
+        )
+    }
+
+    /// The kit of `dest_id` as the kit page shows it, as JSON: `has_kit`, `key_id` (shortened),
+    /// `created` (the short locale date, empty when unknown) and `pending_key_id` (the full ID of
+    /// a key due for removal, empty when there is none).
     pub fn recovery_kit_status(&self, dest_id: &QString) -> QString {
         let status = with_cached_destination(&dest_id.to_string(), |dest| {
             let created = dest
@@ -460,6 +481,10 @@ impl qobject::KesticApp {
                 "has_kit": dest.recovery_kit_key_id.is_some(),
                 "key_id": dest.recovery_kit_key_id.as_deref().map_or_default(short_key_id),
                 "created": created,
+                "pending_key_id": dest
+                    .recovery_kit_pending_removal
+                    .as_ref()
+                    .map_or_default(|p| p.key_id.clone()),
             })
         });
         QString::from(
