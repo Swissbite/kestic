@@ -49,6 +49,10 @@ pub struct AdoptionCandidate {
     pub latest_hostname: Option<String>,
     /// User that wrote the newest of those snapshots.
     pub latest_username: Option<String>,
+    /// Time of the oldest of those snapshots (RFC 3339).
+    pub oldest_time: Option<String>,
+    /// Time of the oldest metadata snapshot of the backup (RFC 3339).
+    pub first_meta_time: Option<String>,
 }
 
 /// A described backup with the document of its newest metadata snapshot.
@@ -67,19 +71,22 @@ pub fn described_backups(
     configured: &[Backup],
 ) -> Vec<AdoptionCandidate> {
     let configured: BTreeSet<&str> = configured.iter().map(|b| b.id.as_str()).collect();
-    let mut newest_meta: BTreeMap<&str, &ResticSnapshot> = BTreeMap::new();
+    let mut metas: BTreeMap<&str, (&ResticSnapshot, &ResticSnapshot)> = BTreeMap::new();
     for snap in snapshots {
         for id in snap.meta_backup_ids() {
-            let entry = newest_meta.entry(id).or_insert(snap);
-            if !is_older(snap, entry) {
-                *entry = snap;
+            let (oldest, newest) = metas.entry(id).or_insert((snap, snap));
+            if !is_older(snap, newest) {
+                *newest = snap;
+            }
+            if is_older(snap, oldest) {
+                *oldest = snap;
             }
         }
     }
-    newest_meta
+    metas
         .into_iter()
         .filter(|(id, _)| !configured.contains(id))
-        .filter_map(|(id, meta)| {
+        .filter_map(|(id, (first_meta, meta))| {
             let id = BackupId::parse(id).ok()?;
             let own: Vec<&ResticSnapshot> = snapshots
                 .iter()
@@ -89,7 +96,13 @@ pub fn described_backups(
                 .iter()
                 .copied()
                 .reduce(|a, b| if is_older(b, a) { a } else { b });
+            let oldest = own
+                .iter()
+                .copied()
+                .reduce(|a, b| if is_older(b, a) { b } else { a });
             Some(AdoptionCandidate {
+                oldest_time: oldest.map(|s| s.time.clone()),
+                first_meta_time: Some(first_meta.time.clone()),
                 meta_snapshot_id: meta.id.clone(),
                 snapshot_count: own.len(),
                 latest_time: latest.map(|s| s.time.clone()),
@@ -111,11 +124,32 @@ fn is_older(a: &ResticSnapshot, b: &ResticSnapshot) -> bool {
     }
 }
 
+/// Whether `child` is an adoption of `parent` whose move did not finish: its document names
+/// `parent` as origin, and `parent` still has a snapshot from before the first metadata snapshot
+/// of `child`. An adoption writes that metadata snapshot first and then moves every older
+/// snapshot, so a finished one leaves none behind.
+pub fn is_unfinished_adoption(child: &AdoptableBackup, parent: &AdoptionCandidate) -> bool {
+    let from_parent = child
+        .document
+        .as_ref()
+        .is_ok_and(|d| d.adopted_from.as_ref() == Some(&parent.id));
+    let parse = |t: &Option<String>| {
+        t.as_deref()
+            .and_then(|t| OffsetDateTime::parse(t, &Rfc3339).ok())
+    };
+    from_parent
+        && matches!(
+            (parse(&parent.oldest_time), parse(&child.candidate.first_meta_time)),
+            (Some(oldest), Some(first_meta)) if oldest < first_meta
+        )
+}
+
 /// The described backups this computer may take over. Hidden are, following the documents'
 /// `adopted_from` in both directions: a backup this computer holds, every backup it came from,
 /// and every backup taken over from one of those. Hidden as well is a backup without snapshots
 /// next to a listed backup of its lineage: the trace of an adoption whose `tag` failed, and the
-/// source whose snapshots all moved to a backup taken over from it.
+/// source whose snapshots all moved to a backup taken over from it. An unfinished adoption
+/// ([`is_unfinished_adoption`]) is hidden, too: taking its origin over finishes it.
 pub fn adoptable(entries: Vec<AdoptableBackup>, configured: &[Backup]) -> Vec<AdoptableBackup> {
     let mut hidden: BTreeSet<String> = configured
         .iter()
@@ -143,6 +177,16 @@ pub fn adoptable(entries: Vec<AdoptableBackup>, configured: &[Backup]) -> Vec<Ad
             break;
         }
     }
+    let unfinished: BTreeSet<String> = entries
+        .iter()
+        .filter(|child| {
+            entries
+                .iter()
+                .any(|parent| is_unfinished_adoption(child, &parent.candidate))
+        })
+        .map(|e| e.candidate.id.as_str().to_string())
+        .collect();
+    hidden.extend(unfinished);
     let listed: BTreeSet<String> = entries
         .iter()
         .map(|e| e.candidate.id.as_str().to_string())
@@ -354,8 +398,8 @@ fn list_snapshots(
     Ok((snapshots, res))
 }
 
-/// Lists the snapshots of `destination` and reads the document of every described backup;
-/// every restic call is added to `results`.
+/// Lists the snapshots of `destination` and reads the document of every described backup,
+/// adoptable or not; every restic call is added to `results`.
 fn read_destination(
     destination: &Destination,
     runtime: &ResticRuntime<'_>,
@@ -376,7 +420,7 @@ fn read_destination(
             document,
         });
     }
-    Ok((snapshots, adoptable(entries, configured)))
+    Ok((snapshots, entries))
 }
 
 /// The backups of `destination` this computer may take over, with their documents.
@@ -386,7 +430,8 @@ pub fn list_adoptable_backups(
     configured: &[Backup],
 ) -> Result<Vec<AdoptableBackup>, BackupRunError> {
     let mut results = Vec::new();
-    read_destination(destination, runtime, configured, None, &mut results).map(|(_, e)| e)
+    read_destination(destination, runtime, configured, None, &mut results)
+        .map(|(_, entries)| adoptable(entries, configured))
 }
 
 /// One adoption run over several backups of one destination.
@@ -451,10 +496,11 @@ fn adopt_all(
         cancel,
         &mut run.results,
     )?;
+    let listed = adoptable(entries.clone(), access.configured);
     let mut taken: BTreeSet<String> = ids_in_repository(&snapshots);
     taken.extend(access.configured.iter().map(|b| b.id.as_str().to_string()));
     for old in from {
-        let entry = entries
+        let entry = listed
             .iter()
             .find(|e| &e.candidate.id == old)
             .ok_or_else(|| not_adoptable(old, "not listed as adoptable"))?;
@@ -462,13 +508,19 @@ fn adopt_all(
             .document
             .as_ref()
             .map_err(|reason| not_adoptable(old, reason))?;
-        let new_id = BackupId::generate_unique(
-            taken
-                .iter()
-                .filter_map(|id| BackupId::parse(id.as_str()).ok())
-                .collect::<Vec<_>>()
-                .iter(),
-        )?;
+        let new_id = match entries
+            .iter()
+            .find(|child| is_unfinished_adoption(child, &entry.candidate))
+        {
+            Some(unfinished) => unfinished.candidate.id.clone(),
+            None => BackupId::generate_unique(
+                taken
+                    .iter()
+                    .filter_map(|id| BackupId::parse(id.as_str()).ok())
+                    .collect::<Vec<_>>()
+                    .iter(),
+            )?,
+        };
         taken.insert(new_id.as_str().to_string());
         let backup = adopted_backup(
             document,
@@ -479,18 +531,19 @@ fn adopt_all(
                 home: access.home,
             },
         )?;
-        adopt_one(old, &backup, &snapshots, destination, access, run)?;
+        adopt_one(old, &backup, destination, access, run)?;
         (access.on_adopted)(&backup).map_err(|reason| not_adoptable(old, &reason))?;
         run.adopted.push(backup);
     }
     Ok(())
 }
 
-/// Writes the metadata snapshot of `backup`, then moves the snapshots of `old` to it.
+/// Writes the metadata snapshot of `backup`, then moves the snapshots of `old` to it. The
+/// snapshots are listed again after the metadata snapshot is written, so every snapshot older
+/// than it moves.
 fn adopt_one(
     old: &BackupId,
     backup: &Backup,
-    snapshots: &[ResticSnapshot],
     destination: &Destination,
     access: &AdoptAccess<'_>,
     run: &mut AdoptRun,
@@ -503,28 +556,63 @@ fn adopt_one(
     if let Some(err) = meta.error {
         return Err(err);
     }
+    let (snapshots, res) = list_snapshots(destination, access.meta.runtime, access.meta.cancel)?;
+    run.results.push(res);
+    for chunk in snapshots_to_retag(&snapshots, old).chunks(RETAG_CHUNK) {
+        retag_chunk(old, &backup.id, chunk.to_vec(), destination, access, run)?;
+    }
+    Ok(())
+}
+
+/// Moves the snapshots `ids` from `old` to `new`. When `tag` fails because a snapshot was
+/// removed meanwhile (restic 0.20 then changes none of them), it runs again for the ones still
+/// there; it fails when no snapshot went missing.
+fn retag_chunk(
+    old: &BackupId,
+    new: &BackupId,
+    mut ids: Vec<String>,
+    destination: &Destination,
+    access: &AdoptAccess<'_>,
+    run: &mut AdoptRun,
+) -> Result<(), BackupRunError> {
     let runtime = access.meta.runtime;
-    let ids = snapshots_to_retag(snapshots, old);
-    for spec in retag_specs(
-        old,
-        &backup.id,
-        &ids,
-        destination,
-        runtime.resolved,
-        runtime.kestic_binary,
-    ) {
-        if access.meta.cancel.is_some_and(CancelHandle::is_cancelled) {
+    let cancel = access.meta.cancel;
+    while !ids.is_empty() {
+        if cancel.is_some_and(CancelHandle::is_cancelled) {
             return Err(BackupRunError::Cancelled);
         }
-        let spec = spec.with_cache_dir(runtime.cache_dir);
-        let res = runtime.run(&spec, destination, access.meta.cancel, &[], |_| {})?;
+        let spec = retag_specs(
+            old,
+            new,
+            &ids,
+            destination,
+            runtime.resolved,
+            runtime.kestic_binary,
+        )
+        .remove(0)
+        .with_cache_dir(runtime.cache_dir);
+        let res = runtime.run(&spec, destination, cancel, &[], |_| {})?;
         // A cancel that arrives after `tag` finished must not drop the snapshots it moved.
         let cancelled = res.cancelled && res.exit_code != 0;
         run.results.push(res);
         if cancelled {
             return Err(BackupRunError::Cancelled);
         }
-        check_command_succeeded(run.results.last().expect("pushed above"))?;
+        let Err(failed) = check_command_succeeded(run.results.last().expect("pushed above")) else {
+            return Ok(());
+        };
+        let (snapshots, res) = list_snapshots(destination, runtime, cancel)?;
+        run.results.push(res);
+        let remaining: BTreeSet<String> = snapshots_to_retag(&snapshots, old).into_iter().collect();
+        let still: Vec<String> = ids
+            .iter()
+            .filter(|id| remaining.contains(*id))
+            .cloned()
+            .collect();
+        if still.len() == ids.len() {
+            return Err(failed);
+        }
+        ids = still;
     }
     Ok(())
 }

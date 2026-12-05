@@ -580,7 +580,8 @@ fn ac_m6_05_5_orphaned_and_adoptable() {
 
 /// AC-M6-05-6: taking `FOREIGN` over as `b2` (a) leaves every affected snapshot with exactly the
 /// backup tag `kestic:b2` and its other tags; (b) through one `restic tag --remove --add` call;
-/// (c) lists the snapshots under `b2`, and no retention of `kestic:FOREIGN` selects them.
+/// (c) lists the snapshots under `b2`, and no retention of `kestic:FOREIGN` selects them. A
+/// snapshot tagged `kestic:<FOREIGN>0` keeps its tag and its ID.
 #[test]
 fn ac_m6_05_6_adopt_replaces_the_backup_tag() {
     run_isolated_test(
@@ -591,6 +592,7 @@ fn ac_m6_05_6_adopt_replaces_the_backup_tag() {
             for variant in restic_variants() {
                 let label = variant.label;
                 let f = foreign(root, &variant, "M6056");
+                let longer = f.repo.backup(&f.fx.src_dir, "alt", &["kestic:xxxx22220"]);
                 f.repo.write_meta(&foreign_backup(&f.fx));
                 let adopted = adopt(&f.b, &f.dest, &[FOREIGN]);
                 let b2 = &adopted[0];
@@ -647,6 +649,18 @@ fn ac_m6_05_6_adopt_replaces_the_backup_tag() {
                 assert!(
                     f.repo.forget_groups(&removed).is_empty(),
                     "{label}: (c) the retention of the old ID selects nothing"
+                );
+                let untouched: Vec<Vec<String>> = f
+                    .repo
+                    .all_snapshots()
+                    .iter()
+                    .filter(|s| s["id"] == longer.as_str())
+                    .map(tags)
+                    .collect();
+                assert_eq!(
+                    untouched,
+                    vec![vec!["kestic:xxxx22220".to_string()]],
+                    "{label}: (a) a tag the old one is a prefix of stays untouched"
                 );
                 f.b.daemon.stop();
                 f.a.daemon.stop();
@@ -727,6 +741,228 @@ fn ac_m6_05_1_adopt_refuses_invalid_requests() {
                         .clone();
                 assert_eq!(stored, None, "{label}: (f) AddBackup never sets it");
                 b.daemon.stop();
+                a.daemon.stop();
+            }
+        },
+    );
+}
+
+/// IDs of the backups `repo` has metadata snapshots of.
+fn meta_ids(repo: &Repo) -> Vec<String> {
+    let mut ids: Vec<String> = repo
+        .all_snapshots()
+        .iter()
+        .flat_map(tags)
+        .filter_map(|t| t.strip_prefix("kestic-meta:").map(str::to_string))
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+fn adoptable_ids(b: &M3Rig, dest: &Destination) -> Vec<String> {
+    b.daemon
+        .client
+        .list_adoptable_backups(dest.id.as_str())
+        .expect("ListAdoptableBackups")
+        .backups
+        .into_iter()
+        .map(|x| x.backup_id)
+        .collect()
+}
+
+fn configured_from(b: &M3Rig, from: &str) -> Vec<BackupId> {
+    state(&b.daemon.client)
+        .backups
+        .into_iter()
+        .filter(|s| s.backup.adopted_from.as_ref().map(BackupId::as_str) == Some(from))
+        .map(|s| s.backup.id)
+        .collect()
+}
+
+/// AC-M6-05-1, AC-M6-05-6: the move of `FOREIGN` stops after part of its snapshots, as when a
+/// later `tag` chunk fails: (a) the run ends with an error and (b) the config is unchanged;
+/// (c) only `FOREIGN` is offered, not the half-moved backup; taking it over again (d) finishes
+/// the move to the same backup, (e) moves every snapshot and (f) writes no third backup ID.
+#[test]
+fn ac_m6_05_1_interrupted_adoption_resumes_to_the_same_backup() {
+    run_isolated_test(
+        "ac_m6_05_1_interrupted_adoption_resumes_to_the_same_backup",
+        "KESTIC_M6_05_1I_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            for variant in restic_variants() {
+                let label = variant.label;
+                let f = foreign(root, &variant, "M6051I");
+                let second = f.repo.backup(&f.fx.src_dir, "alt", &["kestic:xxxx2222"]);
+                f.repo.write_meta(&foreign_backup(&f.fx));
+                let before = meta_ids(&f.repo);
+
+                f.b.wrapper.fail("tag", 1, "Fatal: interrupted");
+                let run_id =
+                    f.b.daemon
+                        .client
+                        .adopt_backups(f.dest.id.as_str(), &[FOREIGN])
+                        .expect("AdoptBackups");
+                assert_eq!(
+                    wait_run(&f.b.daemon.client, &run_id),
+                    RunStatus::Error,
+                    "{label}: (a) the run ends with an error"
+                );
+                assert!(
+                    configured_from(&f.b, FOREIGN).is_empty(),
+                    "{label}: (b) no backup in the config"
+                );
+                let started: Vec<String> = meta_ids(&f.repo)
+                    .into_iter()
+                    .filter(|id| !before.contains(id))
+                    .collect();
+                assert_eq!(started.len(), 1, "{label}: kestic-meta:b2 was written");
+                let b2 = started[0].clone();
+                // The first chunk moved, the second did not.
+                f.repo.output(&[
+                    "tag",
+                    "--remove",
+                    "kestic:xxxx2222",
+                    "--add",
+                    &format!("kestic:{b2}"),
+                    &second,
+                ]);
+                let offered = adoptable_ids(&f.b, &f.dest);
+                assert!(
+                    offered.contains(&FOREIGN.to_string()),
+                    "{label}: (c) the origin is offered: {offered:?}"
+                );
+                assert!(
+                    !offered.contains(&b2),
+                    "{label}: (c) the half-moved backup is not offered: {offered:?}"
+                );
+
+                f.b.wrapper.clear_fail("tag");
+                let adopted = adopt(&f.b, &f.dest, &[FOREIGN]);
+                assert_eq!(
+                    adopted.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(),
+                    vec![b2.as_str()],
+                    "{label}: (d) the same backup, finished"
+                );
+                assert!(
+                    f.repo.snapshots("kestic:xxxx2222").is_empty(),
+                    "{label}: (e) no snapshot left under the old ID"
+                );
+                assert_eq!(
+                    f.repo.snapshots(&format!("kestic:{b2}")).len(),
+                    2,
+                    "{label}: (e) both snapshots under b2"
+                );
+                assert_eq!(
+                    meta_ids(&f.repo).len(),
+                    before.len() + 1,
+                    "{label}: (f) no third backup ID"
+                );
+                f.b.daemon.stop();
+                f.a.daemon.stop();
+            }
+        },
+    );
+}
+
+/// AC-M6-05-6: a snapshot another computer removes after the adoption listed it, right before
+/// `tag`, (a) does not fail the run; (b) the backup is saved and (c) the other snapshots move.
+#[test]
+fn ac_m6_05_6_snapshot_removed_before_tag_is_skipped() {
+    run_isolated_test(
+        "ac_m6_05_6_snapshot_removed_before_tag_is_skipped",
+        "KESTIC_M6_05_6S_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            for variant in restic_variants() {
+                let label = variant.label;
+                let f = foreign(root, &variant, "M6056S");
+                let second = f.repo.backup(&f.fx.src_dir, "alt", &["kestic:xxxx2222"]);
+                f.repo.write_meta(&foreign_backup(&f.fx));
+
+                f.b.wrapper.hold("tag");
+                let run_id =
+                    f.b.daemon
+                        .client
+                        .adopt_backups(f.dest.id.as_str(), &[FOREIGN])
+                        .expect("AdoptBackups");
+                f.b.wrapper.wait_for('S', "tag", 1, TIMEOUT);
+                f.repo.output(&["forget", &second]);
+                f.b.wrapper.release("tag");
+                assert_eq!(
+                    wait_run(&f.b.daemon.client, &run_id),
+                    RunStatus::Ok,
+                    "{label}: (a) the run ends ok"
+                );
+                let saved = configured_from(&f.b, FOREIGN);
+                assert_eq!(saved.len(), 1, "{label}: (b) the backup is saved");
+                let moved = f.repo.snapshots(&format!("kestic:{}", saved[0].as_str()));
+                assert_eq!(
+                    moved
+                        .iter()
+                        .map(|s| s["original"].as_str().unwrap_or_default())
+                        .collect::<Vec<_>>(),
+                    vec![f.snapshot.as_str()],
+                    "{label}: (c) the remaining snapshot moved"
+                );
+                f.b.daemon.stop();
+                f.a.daemon.stop();
+            }
+        },
+    );
+}
+
+/// AC-M6-05-1, AC-M6-05-6: after B took `b1` over as `b2` and A wrote a new `b1` snapshot,
+/// computer C takes `b1` over: (a) C offers both; (b) C's backup gets a third ID, (c) it holds
+/// A's new snapshot and (d) `b2`'s snapshots stay untouched.
+#[test]
+fn ac_m6_05_1_adopting_b1_twice_never_touches_b2() {
+    run_isolated_test(
+        "ac_m6_05_1_adopting_b1_twice_never_touches_b2",
+        "KESTIC_M6_05_1T_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            for variant in restic_variants() {
+                let label = variant.label;
+                let (a, fx) = computer_a(root, &variant, "M6051TA", 10);
+                let repo = Repo::of(&a, &fx);
+                repo.backup(&fx.src_dir, "alt", &[&fx.backup.tag()]);
+                let b = rig(root, &variant, "M6051TB");
+                let dest_b = connect(&b, &fx);
+                let b2 = adopt(&b, &dest_b, &[fx.backup.id.as_str()])[0].clone();
+                let b2_snapshots = repo.snapshots(&b2.tag());
+                let new_b1 = repo.backup(&fx.src_dir, "alt", &[&fx.backup.tag()]);
+                b.daemon.stop();
+
+                let c = rig(root, &variant, "M6051TC");
+                let dest_c = connect(&c, &fx);
+                let mut offered = adoptable_ids(&c, &dest_c);
+                offered.sort();
+                let mut expected = vec![
+                    fx.backup.id.as_str().to_string(),
+                    b2.id.as_str().to_string(),
+                ];
+                expected.sort();
+                assert_eq!(offered, expected, "{label}: (a) C offers b1 and b2");
+                let b3 = adopt(&c, &dest_c, &[fx.backup.id.as_str()])[0].clone();
+                assert_ne!(b3.id, b2.id, "{label}: (b) not b2's ID");
+                assert_ne!(b3.id, fx.backup.id, "{label}: (b) not b1's ID");
+                let moved = repo.snapshots(&b3.tag());
+                assert_eq!(
+                    moved
+                        .iter()
+                        .map(|s| s["original"].as_str().unwrap_or_default())
+                        .collect::<Vec<_>>(),
+                    vec![new_b1.as_str()],
+                    "{label}: (c) b3 holds A's new snapshot"
+                );
+                assert_eq!(
+                    repo.snapshots(&b2.tag()),
+                    b2_snapshots,
+                    "{label}: (d) b2 untouched"
+                );
+                c.daemon.stop();
                 a.daemon.stop();
             }
         },

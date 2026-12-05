@@ -61,23 +61,30 @@ pub(crate) fn list_adoptable_backups_unlocked(
         error_detail: None,
         backups: Vec::new(),
     };
+    let secrets_owned = load_dest_secrets(&dest, deps.secret_store.as_ref());
+    let secrets = secret_strs(&secrets_owned);
     match list_adoptable_backups(&dest, &deps.runtime(&resolved), &configured) {
         Ok(entries) => {
             let home = current_home_dir();
             dto.backups = entries
                 .iter()
-                .map(|entry| adoptable_dto(entry, home.as_deref()))
+                .map(|entry| adoptable_dto(entry, home.as_deref(), &secrets))
                 .collect();
         }
         Err(err) => {
             dto.error_kind = Some(backup_run_error_kind(&err));
-            dto.error_detail = Some(err.to_string());
+            dto.error_detail = Some(redact_secrets(&err.to_string(), &secrets));
         }
     }
     Ok(dto)
 }
 
-fn adoptable_dto(entry: &AdoptableBackup, home: Option<&std::path::Path>) -> AdoptableBackupDto {
+/// The DTO of `entry`; restic output in the reason of an unreadable document is redacted.
+fn adoptable_dto(
+    entry: &AdoptableBackup,
+    home: Option<&std::path::Path>,
+    secrets: &[&str],
+) -> AdoptableBackupDto {
     let candidate = &entry.candidate;
     let document = entry.document.as_ref().ok();
     let path = |p: &std::path::Path| p.to_string_lossy().into_owned();
@@ -90,7 +97,11 @@ fn adoptable_dto(entry: &AdoptableBackup, home: Option<&std::path::Path>) -> Ado
         snapshot_count: candidate.snapshot_count as u64,
         latest_time: candidate.latest_time.clone(),
         latest_hostname: candidate.latest_hostname.clone(),
-        unreadable: entry.document.as_ref().err().cloned(),
+        unreadable: entry
+            .document
+            .as_ref()
+            .err()
+            .map(|reason| redact_secrets(reason, secrets)),
     }
 }
 

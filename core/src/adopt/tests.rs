@@ -190,6 +190,16 @@ fn candidate(id: &str, count: usize) -> AdoptionCandidate {
         latest_time: None,
         latest_hostname: None,
         latest_username: None,
+        oldest_time: None,
+        first_meta_time: None,
+    }
+}
+
+fn timed(id: &str, count: usize, oldest: &str, first_meta: &str) -> AdoptionCandidate {
+    AdoptionCandidate {
+        oldest_time: Some(oldest.to_string()),
+        first_meta_time: Some(first_meta.to_string()),
+        ..candidate(id, count)
     }
 }
 
@@ -360,4 +370,40 @@ fn ac_m6_05_1_adopted_backup_keeps_the_definition() {
     assert_eq!(adopted.excludes, source.excludes);
     assert_eq!(adopted.schedule, source.schedule);
     assert_eq!(adopted.retention, source.retention);
+}
+
+// AC-M6-05-1 (a): an adoption whose move stopped half way is finished through its origin.
+#[test]
+fn ac_m6_05_1_unfinished_adoption_is_offered_through_its_origin() {
+    // OLD still has a snapshot from before NEW's first metadata snapshot: the move did not finish
+    let split = vec![
+        entry(
+            timed(OLD, 2, "2026-12-01T10:00:00Z", "2026-11-01T10:00:00Z"),
+            None,
+        ),
+        entry(
+            timed(NEW, 3, "2026-12-01T09:00:00Z", "2026-12-04T10:00:00Z"),
+            Some(OLD),
+        ),
+    ];
+    // (a) detected as unfinished
+    assert!(is_unfinished_adoption(&split[1], &split[0].candidate));
+    // (b) only the origin is offered, not the half-moved backup beside it
+    assert_eq!(listed(&adoptable(split, &[])), vec![OLD]);
+    // (c) a finished adoption elsewhere (OLD's snapshots all newer) stays listed beside OLD
+    let finished = vec![
+        entry(
+            timed(OLD, 1, "2026-12-05T10:00:00Z", "2026-11-01T10:00:00Z"),
+            None,
+        ),
+        entry(
+            timed(NEW, 3, "2026-12-01T09:00:00Z", "2026-12-04T10:00:00Z"),
+            Some(OLD),
+        ),
+    ];
+    assert!(!is_unfinished_adoption(
+        &finished[1],
+        &finished[0].candidate
+    ));
+    assert_eq!(listed(&adoptable(finished, &[])), vec![OLD, NEW]);
 }
