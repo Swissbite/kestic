@@ -109,6 +109,27 @@ void run_sftp_parent_scene(QQuickWindow* window, const std::shared_ptr<QStringLi
 void run_form_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
+// Failure codes of `open_sftp_form_and_test`, in the order of its steps.
+struct SftpFormCodes {
+    int env;
+    int card;
+    int click_card;
+    int next;
+    int click_next;
+    int form;
+    int test;
+    int click_test;
+};
+
+// Opens «Add Destination», fills the SFTP form from `KESTIC_SMOKE_SFTP_PORT`, `_USER` and `_PATH`
+// with the host 127.0.0.1 and clicks «Test Connection» (in smoke_m6_host_key.cpp).
+int open_sftp_form_and_test(QQuickWindow* w, const SftpFormCodes& fc);
+
+// AC-M6-62-5: the scene `m6-host-key-replace` of a changed SFTP host key (in
+// smoke_m6_host_key.cpp).
+void run_host_key_replace_scene(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang);
+
 // Scrolls the page `page_name` so that `item` is in view.
 void show_on_page(QQuickWindow* w, const char* page_name, QQuickItem* item);
 

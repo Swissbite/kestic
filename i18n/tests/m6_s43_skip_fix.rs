@@ -76,7 +76,7 @@ fn ac_m6_43_3_skip_reason_names_fix() {
     );
     assert_eq!(
         fix(SkipReason::PermanentError, Some(ErrorKind::HostKeyChanged)),
-        "test the connection with ‘Edit Connection…’ on the destination and trust the server",
+        "test the connection with ‘Edit Connection…’ on the destination and check the server’s new key",
         "server identifies itself differently"
     );
     assert_eq!(

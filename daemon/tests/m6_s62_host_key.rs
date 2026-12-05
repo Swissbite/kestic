@@ -284,7 +284,7 @@ fn ac_m6_62_2_confirmed_key_lets_the_next_run_work() {
     );
 }
 
-/// AC-M6-62-4 (d) (FR-01, P24): `ReplaceHostKey` refuses with `NotFound` and writes nothing for
+/// AC-M6-62-4 (e) (FR-01, P24): `ReplaceHostKey` refuses with `NotFound` and writes nothing for
 /// an unknown id, the id of an unknown server's key, an id it already used, and an id older than
 /// ten minutes; `TrustHostKey` refuses the id of a replacement.
 #[test]

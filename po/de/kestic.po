@@ -5230,6 +5230,14 @@ msgstr ""
 "beim Ziel mit «Verbindung bearbeiten…» die Verbindung testen und dem Server "
 "vertrauen"
 
+#: i18n/src/messages.rs
+msgid ""
+"test the connection with ‘Edit Connection…’ on the destination and check the "
+"server’s new key"
+msgstr ""
+"beim Ziel mit «Verbindung bearbeiten…» die Verbindung testen und den neuen "
+"Schlüssel des Servers prüfen"
+
 msgid "Standard"
 msgstr "Standard"
 
@@ -5742,3 +5750,47 @@ msgstr "Weitere"
 #: gui/src/destination/DestinationDetailPage.qml
 msgid "Take backups over from this destination"
 msgstr "Backups von diesem Ziel übernehmen"
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Confirm Key Again…"
+msgstr "Schlüssel neu bestätigen…"
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid "Accept the Server's New Key?"
+msgstr "Den neuen Schlüssel des Servers übernehmen?"
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid "Accept New Key"
+msgstr "Neuen Schlüssel übernehmen"
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid ""
+"Only confirm if you know why the key changed. Otherwise ask the operator of "
+"the server."
+msgstr ""
+"Bestätigen Sie nur, wenn Sie wissen, warum sich der Schlüssel geändert hat. "
+"Sonst fragen Sie den Betreiber des Servers."
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid "Stored key:"
+msgstr "Gespeicherter Schlüssel:"
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid "Stored fingerprint:"
+msgstr "Gespeicherter Fingerprint:"
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid "New key:"
+msgstr "Neuer Schlüssel:"
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid "New fingerprint:"
+msgstr "Neuer Fingerprint:"
+
+#: gui/src/destination/HostKeyReplaceDialog.qml
+msgid ""
+"Kestic replaces only the stored key of this server, and only in its own "
+"known_hosts file."
+msgstr ""
+"Kestic ersetzt nur den gespeicherten Schlüssel dieses Servers, und nur in "
+"seiner eigenen known_hosts-Datei."

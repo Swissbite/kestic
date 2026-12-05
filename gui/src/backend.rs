@@ -401,6 +401,10 @@ pub mod qobject {
         fn trust_host_key(self: Pin<&mut KesticApp>, host_key_id: &QString) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "replaceHostKey"]
+        fn replace_host_key(self: Pin<&mut KesticApp>, host_key_id: &QString) -> i32;
+
+        #[qinvokable]
         #[cxx_name = "removeDestination"]
         fn remove_destination(self: Pin<&mut KesticApp>, dest_id: &QString) -> i32;
 
