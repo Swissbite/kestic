@@ -6,7 +6,7 @@
 //! configured here, each over all destinations.
 
 use super::restore_backups_model::destination_error_text;
-use crate::backend::restore::restore_cache;
+use crate::backend::restore::{restore_cache, without_own_backup};
 use crate::i18n::{i18n, i18np};
 use crate::state_cache::shared_state;
 use crate::ui_texts::GuiText;
@@ -14,6 +14,7 @@ use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QVariant};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::DestinationSnapshotsDto;
+use std::collections::HashMap;
 
 /// A group of further snapshots; its code is the `group` of the snapshot list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,7 +37,7 @@ impl SnapshotGroup {
         }
     }
 
-    fn code(self) -> &'static str {
+    pub(crate) fn code(self) -> &'static str {
         match self {
             Self::Unassigned => "unassigned",
             Self::Orphaned => "orphaned",
@@ -93,12 +94,28 @@ impl SnapshotGroup {
             ),
         }
     }
+
+    /// The second line of the group's row: what its term means.
+    fn explanation(self) -> String {
+        match self {
+            Self::Unassigned => {
+                i18n("Snapshots without a unique Kestic tag, e.g. from a script").to_string()
+            }
+            Self::Orphaned => {
+                i18n("Kestic snapshots of a backup that no longer exists anywhere").to_string()
+            }
+            Self::Described => {
+                i18n("Backups of other computers that you can take over").to_string()
+            }
+        }
+    }
 }
 
 model_row!(RestoreGroupRow {
     group: String => "group",
     name: String => "name",
     subtitle: String => "subtitle",
+    explanation: String => "explanation",
     icon_name: String => "iconName",
 });
 
@@ -107,47 +124,107 @@ pub struct RestoreGroupsModelRust {
     rows: Vec<RestoreGroupRow>,
 }
 
-/// The rows of the groups for the destinations `loaded` (`None`: not answered yet). Without
-/// destinations there are none; backups not configured here only show when there are some.
-pub(crate) fn group_rows(
-    loaded: &[Option<&Result<DestinationSnapshotsDto, String>>],
-) -> Vec<(SnapshotGroup, String)> {
+/// What one destination answered: its ID, its listing (`None`: not answered yet) and the names
+/// of its backups that are not configured here.
+struct LoadedDestination<'a> {
+    listed: Option<&'a Result<DestinationSnapshotsDto, String>>,
+    names: Option<&'a HashMap<String, String>>,
+}
+
+/// The `group` code of the snapshot list for the backup `backup_id` of another computer on
+/// destination `dest_id`.
+pub(crate) fn described_backup_code(dest_id: &str, backup_id: &str) -> String {
+    format!("described:{dest_id}:{backup_id}")
+}
+
+/// The rows of «Other snapshots» for the destinations `loaded`, in the order of the
+/// configuration. Without destinations there are none. A group shows only when it has entries,
+/// or while that is not known yet: during loading, or when a destination could not be listed.
+/// Backups not configured here only show when there are some; while `without_own_backup`, each
+/// of them is a row of its own at the top, with its name and computer.
+fn group_rows(loaded: &[LoadedDestination<'_>], without_own_backup: bool) -> Vec<RestoreGroupRow> {
     if loaded.is_empty() {
         return Vec::new();
     }
-    let loading = loaded.iter().any(Option::is_none);
-    let listed: Vec<&DestinationSnapshotsDto> = loaded
+    let loading = loaded.iter().any(|d| d.listed.is_none());
+    let listed: Vec<(&DestinationSnapshotsDto, Option<&HashMap<String, String>>)> = loaded
         .iter()
-        .flatten()
-        .filter_map(|r| r.as_ref().ok())
-        .filter(|dto| dto.error_kind.is_none())
+        .filter_map(|d| match d.listed {
+            Some(Ok(dto)) if dto.error_kind.is_none() => Some((dto, d.names)),
+            _ => None,
+        })
         .collect();
-    // Without any listed destination a count of 0 would be wrong: say why instead.
-    let failure = (!loading && listed.is_empty())
-        .then(|| loaded.iter().flatten().find_map(|r| failure_text(r)))
-        .flatten();
-    let count = |group: SnapshotGroup| listed.iter().map(|dto| group.count_in(dto)).sum();
-    [
+    let failure = loaded
+        .iter()
+        .filter_map(|d| d.listed)
+        .find_map(failure_text);
+    let count = |group: SnapshotGroup| listed.iter().map(|(dto, _)| group.count_in(dto)).sum();
+    let mut rows = Vec::new();
+    if without_own_backup && !loading {
+        rows.extend(described_backup_rows(&listed));
+    }
+    for group in [
         SnapshotGroup::Unassigned,
         SnapshotGroup::Orphaned,
         SnapshotGroup::Described,
-    ]
-    .into_iter()
-    .filter_map(|group| {
+    ] {
         let n: usize = count(group);
-        if group == SnapshotGroup::Described && (loading || n == 0) {
-            return None;
-        }
         let subtitle = if loading {
             GuiText::LoadingSnapshots.text()
+        } else if n > 0 {
+            group.count_text(n)
         } else if let Some(text) = &failure {
             text.clone()
         } else {
-            group.count_text(n)
+            continue;
         };
-        Some((group, subtitle))
-    })
-    .collect()
+        if group == SnapshotGroup::Described && (loading || n == 0 || without_own_backup) {
+            continue;
+        }
+        rows.push(RestoreGroupRow {
+            group: group.code().to_string(),
+            name: group.name(),
+            subtitle,
+            explanation: group.explanation(),
+            icon_name: group.icon_name().to_string(),
+        });
+    }
+    rows
+}
+
+/// One row per backup of another computer in the destinations `listed`, named after its
+/// metadata snapshot.
+fn described_backup_rows(
+    listed: &[(&DestinationSnapshotsDto, Option<&HashMap<String, String>>)],
+) -> Vec<RestoreGroupRow> {
+    listed
+        .iter()
+        .flat_map(|(dto, names)| {
+            dto.described.iter().filter(|d| d.count > 0).map(move |d| {
+                let name = names
+                    .and_then(|n| n.get(&d.backup_id))
+                    .filter(|n| !n.is_empty())
+                    .cloned()
+                    .unwrap_or_else(|| i18n("Backup without a readable description").to_string());
+                let subtitle = match d.latest_hostname.as_deref().filter(|h| !h.is_empty()) {
+                    Some(host) => i18np(
+                        "%1 snapshot from computer ‘%2’",
+                        "%1 snapshots from computer ‘%2’",
+                        d.count,
+                        &[host],
+                    ),
+                    None => i18np("%1 snapshot", "%1 snapshots", d.count, &[]),
+                };
+                RestoreGroupRow {
+                    group: described_backup_code(&dto.destination_id, &d.backup_id),
+                    name,
+                    subtitle,
+                    explanation: i18n("Backup not configured here").to_string(),
+                    icon_name: SnapshotGroup::Described.icon_name().to_string(),
+                }
+            })
+        })
+        .collect()
 }
 
 /// Why a destination could not be listed; `None` when it was.
@@ -172,23 +249,16 @@ impl RestoreGroupsModelRust {
                         .map(|d| d.id.as_str().to_string())
                         .collect()
                 });
-        let groups = {
-            let cache = restore_cache().lock_unpoisoned();
-            let loaded: Vec<_> = dest_ids
-                .iter()
-                .map(|id| cache.destinations.get(id))
-                .collect();
-            group_rows(&loaded)
-        };
-        groups
-            .into_iter()
-            .map(|(group, subtitle)| RestoreGroupRow {
-                group: group.code().to_string(),
-                name: group.name(),
-                subtitle,
-                icon_name: group.icon_name().to_string(),
+        let without_own = without_own_backup();
+        let cache = restore_cache().lock_unpoisoned();
+        let loaded: Vec<LoadedDestination<'_>> = dest_ids
+            .iter()
+            .map(|id| LoadedDestination {
+                listed: cache.destinations.get(id),
+                names: cache.described_names.get(id),
             })
-            .collect()
+            .collect();
+        group_rows(&loaded, without_own)
     }
 }
 
@@ -201,3 +271,6 @@ list_model!(
     index: index_restore_groups,
     changed: data_changed_restore_groups,
 );
+
+#[cfg(test)]
+mod tests;

@@ -630,7 +630,10 @@ fn ac_m6_05_7_other_host_detected() {
     let mut hostless = own.clone();
     hostless.hostname = None;
     assert!(!has_other_host(&[], "neu"), "an empty repository");
-    assert!(!has_other_host(&[own.clone()], "neu"), "only own snapshots");
+    assert!(
+        !has_other_host(std::slice::from_ref(&own), "neu"),
+        "only own snapshots"
+    );
     assert!(
         has_other_host(&[own.clone(), untagged_alt], "neu"),
         "an untagged snapshot of another host"

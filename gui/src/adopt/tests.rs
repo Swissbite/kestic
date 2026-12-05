@@ -3,6 +3,7 @@
 
 use super::*;
 use kestic_core::clock::FakeClock;
+use kestic_i18n::codes::ErrorKind;
 use time::macros::datetime;
 
 const NOW: OffsetDateTime = datetime!(2026-12-01 09:00:00 UTC);
@@ -428,5 +429,44 @@ fn ac_m6_05_7_summary_view_without_listing() {
     assert_eq!(
         view.host_lines[0], "Unknown computer: 2 Kestic backups",
         "(5)"
+    );
+}
+
+/// AC-M6-05-8 (a): the overview of an instance without backups names (a1) the first destination
+/// in config order whose repository holds backups of other computers, (a2) without asking the
+/// destinations after it; (a3) a destination that cannot be read or (a4) holds no such backup
+/// is passed over, and (a5) none is found when no destination has any.
+#[test]
+fn ac_m6_05_8_first_destination_with_found_backups() {
+    let ids: Vec<String> = ["d1", "d2", "d3", "d4"].map(String::from).into();
+    let mut asked = Vec::new();
+    let found = first_with_found_backups(&ids, |id| {
+        asked.push(id.to_string());
+        match id {
+            "d1" => Err("unreachable"),
+            "d2" => Ok(listing(Vec::new())),
+            _ => Ok(listing(vec![backup("b1", "2026-11-28T09:00:00Z", "alt")])),
+        }
+    });
+    assert_eq!(found.as_deref(), Some("d3"), "(a1), (a3), (a4)");
+    assert_eq!(asked, vec!["d1", "d2", "d3"], "(a2) d4 is not asked");
+    let failed = AdoptableBackupsDto {
+        error_kind: Some(ErrorKind::DestinationUnreachable),
+        ..listing(vec![backup("b1", "2026-11-28T09:00:00Z", "alt")])
+    };
+    assert_eq!(
+        first_with_found_backups(&ids[..1], |_| Ok::<_, ()>(failed.clone())),
+        None,
+        "(a3) a listing with an error"
+    );
+    assert_eq!(
+        first_with_found_backups(&ids, |_| Ok::<_, ()>(listing(Vec::new()))),
+        None,
+        "(a5)"
+    );
+    assert_eq!(
+        found_backups_heading("NAS"),
+        "Backups found on ‘NAS’",
+        "(a) heading"
     );
 }

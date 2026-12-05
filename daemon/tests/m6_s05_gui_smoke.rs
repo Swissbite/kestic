@@ -10,7 +10,7 @@
 
 mod common;
 
-use common::m3::{M3Rig, StdFakes, latest_variant, restic_repo_cmd};
+use common::m3::{M3Rig, StdFakes, add_local_destination, latest_variant, restic_repo_cmd};
 use common::run_isolated_test;
 use kestic_core::excludes::Source;
 use kestic_core::meta_snapshot::{MetaDocument, MetaKeys};
@@ -330,6 +330,89 @@ fn ac_m6_05_7_connect_summary_step() {
                     saved.maintenance.check,
                     MaintenanceEntrySchedule::ManualOnly,
                     "(c) check of {name}"
+                );
+            }
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-05-8 (a), (b), AC-M6-05-9 (b), (c): an instance without backups has the destinations
+/// «Leer», without backups of other computers, and «NAS», with the backup «Dokumente» of
+/// computer «alt» (two snapshots and its description), a second backup of «alt» whose
+/// description cannot be read and one snapshot without a Kestic tag. While only «Leer» exists, the overview
+/// stays at the welcome view; then it shows «Backups found on ‘NAS’», the restore area lists both
+/// backups of «alt» on top, and «Take Backups Over…» opens the page of «NAS».
+#[test]
+fn ac_m6_05_8_9_found_backups() {
+    run_isolated_test(
+        "ac_m6_05_8_9_found_backups",
+        "KESTIC_M6_05_8_GUI_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-01 09:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            rig.add_destination("Leer", |_| {});
+            smoke(root, "m6-kit-found-none", ("wide", "en"), &[]);
+
+            let repo = root.join("repo-NAS");
+            let (nas, password) =
+                add_local_destination(&rig.daemon.client, &rig.variant.bin, &repo, "NAS", |_| {});
+            let alt = Alt {
+                bin: rig.variant.bin.clone(),
+                repo,
+                password,
+                cache: root.join("alt-cache"),
+                host: Some("alt"),
+            };
+            let src = root.join("found-src");
+            std::fs::create_dir_all(&src).expect("source folder");
+            std::fs::write(src.join("a.txt"), "a").expect("source file");
+            let foreign = |id: &str, name: &str| {
+                Backup::with_id(
+                    BackupId::parse(id).expect("id"),
+                    name,
+                    Source::folder(PathBuf::from(format!("/home/owner/{name}"))),
+                    nas.id.clone(),
+                )
+                .expect("backup")
+            };
+            let named = foreign(RECENT, "Dokumente");
+            alt.backup(&named, &src, "2026-11-27 21:00:00");
+            alt.backup(&named, &src, "2026-11-28 03:00:00");
+            alt.write_meta(&named);
+            let unreadable = foreign(OLD, "Musik");
+            alt.backup(&unreadable, &src, "2026-11-23 03:00:00");
+            alt.write_meta_bytes(&unreadable, b"not a description");
+            let out = alt
+                .cmd()
+                .args(["backup", "--json"])
+                .arg(&src)
+                .output()
+                .expect("spawn restic");
+            assert!(out.status.success(), "snapshot without a tag");
+
+            for layout_lang in [
+                ("wide", "en"),
+                ("wide", "de"),
+                ("narrow", "en"),
+                ("narrow", "de"),
+            ] {
+                smoke(
+                    root,
+                    "m6-kit-found-backups",
+                    layout_lang,
+                    &[
+                        ("KESTIC_SMOKE_FOUND_DEST", nas.id.as_str()),
+                        ("KESTIC_SMOKE_FOUND_NAMED", RECENT),
+                        ("KESTIC_SMOKE_FOUND_UNNAMED", OLD),
+                    ],
                 );
             }
             rig.daemon.stop();

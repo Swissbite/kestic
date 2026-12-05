@@ -122,7 +122,7 @@ fn m4_s07_two_orphaned_backups_get_their_own_group() {
     };
     let now = OffsetDateTime::parse("2026-11-15T14:32:00Z", &Rfc3339).expect("time");
     let mut rows = Vec::new();
-    push_group_rows(&mut rows, SnapshotGroup::Orphaned, &dto, "NAS", now);
+    push_group_rows(&mut rows, SnapshotGroup::Orphaned, &dto, "NAS", now, None);
     assert_eq!(rows.len(), 2, "one row per snapshot");
     assert_ne!(
         rows[0].section_name, rows[1].section_name,
@@ -175,6 +175,7 @@ fn m4_s07_destinations_with_the_same_name_get_their_own_heading() {
         &dto(&labels[0].0),
         &labels[0].1,
         now,
+        None,
     );
     push_group_rows(
         &mut rows,
@@ -182,6 +183,7 @@ fn m4_s07_destinations_with_the_same_name_get_their_own_heading() {
         &dto(&labels[1].0),
         &labels[1].1,
         now,
+        None,
     );
     assert_ne!(
         rows.first().map(|r| &r.section_name),
@@ -242,4 +244,59 @@ fn ac_m6_50_2_b_dto_carries_the_duration_and_defaults_to_none() {
         .remove("duration_seconds");
     let old: SnapshotSummaryDto = serde_json::from_value(json).expect("DTO without the field");
     assert_eq!(old.duration_seconds, None, "(b) the field defaults to none");
+}
+
+/// AC-M6-05-9 (c): a row of one backup of another computer lists (1) that backup only, (2) of
+/// its destination only; (3) the plain group codes keep listing the whole group.
+#[test]
+fn ac_m6_05_9_described_backup_lists_only_its_snapshots() {
+    use kestic_daemon::dbus_api::OrphanedBackupDto;
+    assert_eq!(
+        parse_group_code("described:d1:b1"),
+        (
+            Some(SnapshotGroup::Described),
+            Some(("d1".to_string(), "b1".to_string()))
+        ),
+        "(1), (2) the code names destination and backup"
+    );
+    assert_eq!(
+        parse_group_code("described"),
+        (Some(SnapshotGroup::Described), None),
+        "(3)"
+    );
+    let snap = |id: &str| {
+        let mut dtos = fixture_dtos(include_str!(
+            "../../../../core/tests/fixtures/snapshot_pre_0_17_no_summary.json"
+        ));
+        dtos[0].id = id.to_string();
+        dtos.remove(0)
+    };
+    let group = |backup_id: &str, snap_id: &str| OrphanedBackupDto {
+        backup_id: backup_id.to_string(),
+        count: 1,
+        latest_time: Some("2026-10-02T18:00:00Z".to_string()),
+        latest_hostname: Some("alt".to_string()),
+        snapshots: vec![snap(snap_id)],
+    };
+    let dto = DestinationSnapshotsDto {
+        destination_id: "d1".to_string(),
+        error_kind: None,
+        error_detail: None,
+        backups: Vec::new(),
+        unassigned: Vec::new(),
+        orphaned: Vec::new(),
+        described: vec![group("b1", "s1"), group("b2", "s2")],
+    };
+    let now = OffsetDateTime::parse("2026-11-15T14:32:00Z", &Rfc3339).expect("time");
+    let mut rows = Vec::new();
+    push_group_rows(
+        &mut rows,
+        SnapshotGroup::Described,
+        &dto,
+        "NAS",
+        now,
+        Some("b2"),
+    );
+    let ids: Vec<&str> = rows.iter().map(|r| r.snapshot_id.as_str()).collect();
+    assert_eq!(ids, vec!["s2"], "(1) only the snapshots of b2");
 }

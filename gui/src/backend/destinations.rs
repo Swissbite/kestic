@@ -5,13 +5,14 @@
 //! taking backups over from a destination for [`super::qobject::KesticApp`].
 
 use super::daemon_call::Lane;
+use super::restore::configured_destination_ids;
 use super::revisions::{
     CONFLICT_ANSWER, cached_destination_revision, is_conflict_reply, record_own, sent_revision,
 };
 use super::{Finish, dbus_error_text, qobject};
 use crate::adopt::{
-    DaemonClock, adopt_rows, adoption_progress, confirm_text, orphaned_count, orphaned_text,
-    summary_view,
+    DaemonClock, adopt_rows, adoption_progress, confirm_text, first_with_found_backups,
+    found_backups_heading, orphaned_count, orphaned_text, summary_view,
 };
 use crate::destination::destination_input::{
     self, DestinationInputError, build_destination, connection_test_input,
@@ -788,6 +789,40 @@ impl qobject::KesticApp {
                     Err(_) => summary_view(None, None, daemon_unavailable_text()),
                 };
                 (true, serde_json::to_string(&view).unwrap_or_default())
+            },
+        )
+    }
+
+    /// The configured destinations in their order, as one text that changes whenever one is
+    /// added or removed.
+    pub fn destination_ids_key(&self) -> QString {
+        QString::from(configured_destination_ids().join("\n"))
+    }
+
+    /// The first configured destination, in config order, whose repository holds backups this
+    /// computer has not set up, as `{"key": …, "destinationId": …, "heading": …}` in the
+    /// request's result; `key` is [`Self::destination_ids_key`] of the destinations asked. ID and
+    /// heading are empty when no destination has such backups, or when the one found was removed
+    /// while the daemon was asked.
+    pub fn found_backups_json(self: Pin<&mut Self>) -> i32 {
+        let ids = configured_destination_ids();
+        let key = ids.join("\n");
+        self.request_daemon_with(
+            Lane::slow("found-backups"),
+            move |client| first_with_found_backups(&ids, |id| client.list_adoptable_backups(id)),
+            |_| false,
+            move |_, found| {
+                let found = found.ok().flatten().and_then(|id| {
+                    with_cached_destination(&id, |d| found_backups_heading(&d.name))
+                        .map(|heading| (id, heading))
+                });
+                let (id, heading) = found.unwrap_or_default();
+                let answer = serde_json::json!({
+                    "key": key,
+                    "destinationId": id,
+                    "heading": heading,
+                });
+                (true, answer.to_string())
             },
         )
     }

@@ -331,5 +331,25 @@ pub fn summary_view(
     }
 }
 
+/// The first of `destination_ids`, in their order, whose repository holds a Kestic backup this
+/// computer has not set up; `listed` asks the daemon for one destination. A destination that
+/// cannot be read counts as one without backups, and the destinations after the first find are
+/// not asked.
+pub fn first_with_found_backups<E>(
+    destination_ids: &[String],
+    mut listed: impl FnMut(&str) -> Result<AdoptableBackupsDto, E>,
+) -> Option<String> {
+    destination_ids
+        .iter()
+        .find(|id| listed(id).is_ok_and(|dto| dto.error_kind.is_none() && !dto.backups.is_empty()))
+        .cloned()
+}
+
+/// The heading of the overview of an instance without backups whose destination `name` holds
+/// backups of other computers.
+pub fn found_backups_heading(name: &str) -> String {
+    i18n("Backups found on ‘%1’").subs(&[name])
+}
+
 #[cfg(test)]
 mod tests;

@@ -186,13 +186,14 @@ Kirigami.ScrollablePage {
                     required property string group
                     required property string name
                     required property string subtitle
+                    required property string explanation
                     required property string iconName
 
                     width: ListView.view.width
                     focusPolicy: Qt.ClickFocus
                     highlighted: page.selectedGroup === group
                     Accessible.name: name
-                    Accessible.description: subtitle
+                    Accessible.description: subtitle + ". " + explanation
 
                     onClicked: {
                         ListView.view.currentIndex = index;
@@ -220,6 +221,7 @@ Kirigami.ScrollablePage {
                                 objectName: "restoreGroupTitle"
                                 level: 4
                                 text: groupRow.name
+                                textFormat: Text.PlainText
                                 font.weight: groupRow.highlighted ? Font.Bold : Font.Normal
                                 color: groupRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                                 elide: Text.ElideRight
@@ -236,13 +238,28 @@ Kirigami.ScrollablePage {
                                     source: groupRow.iconName
                                     onSelection: groupRow.highlighted
                                 }
-                                Controls.Label {
-                                    objectName: "restoreGroupSubtitle"
-                                    text: groupRow.subtitle
-                                    color: groupRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                    opacity: 0.8
-                                    wrapMode: Text.Wrap
+                                ColumnLayout {
                                     Layout.fillWidth: true
+                                    spacing: 0
+
+                                    Controls.Label {
+                                        objectName: "restoreGroupSubtitle"
+                                        text: groupRow.subtitle
+                                        textFormat: Text.PlainText
+                                        color: groupRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                        opacity: 0.8
+                                        wrapMode: Text.Wrap
+                                        Layout.fillWidth: true
+                                    }
+                                    Controls.Label {
+                                        objectName: "restoreGroupExplanation"
+                                        text: groupRow.explanation
+                                        color: groupRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                        opacity: 0.7
+                                        font: Kirigami.Theme.smallFont
+                                        wrapMode: Text.Wrap
+                                        Layout.fillWidth: true
+                                    }
                                 }
                             }
                         }
