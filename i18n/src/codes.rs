@@ -328,6 +328,9 @@ code_enum! {
         StayingKeyLost => "staying_key_lost",
         /// A key is still due for removal; the kit is renewed only after it is gone.
         OldKitPending => "old_kit_pending",
+        /// The kit the caller meant to replace (or none, for a first kit) is not the recorded
+        /// kit: another client created or renewed it meanwhile. Nothing was changed.
+        KitExists => "kit_exists",
         /// The new kit is active, but the key of the previous kit could not be removed and stays
         /// due for removal.
         OldKitKept => "old_kit_kept",

@@ -79,7 +79,7 @@ fn finish_wizard(
     client
         .add_destination(dest, mode, password, &BackendSecrets::default())
         .expect("AddDestination");
-    client.activate_kit(dest.id.as_str(), passphrase)
+    client.activate_kit(dest.id.as_str(), passphrase, "")
 }
 
 /// The recorded kit key of `dest`: it is listed, and it is not the key the saved password opens.

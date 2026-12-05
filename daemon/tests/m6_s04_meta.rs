@@ -290,7 +290,7 @@ fn ac_m6_04_2_metadata_snapshot_holds_no_secrets() {
                 let outcome = rig
                     .daemon
                     .client
-                    .activate_kit(dest.id.as_str(), &passphrase);
+                    .activate_kit(dest.id.as_str(), &passphrase, "");
                 assert!(
                     matches!(outcome, KitActivation::Active),
                     "{label}: kit active: {outcome:?}"

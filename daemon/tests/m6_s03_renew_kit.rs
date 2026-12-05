@@ -19,7 +19,8 @@ use common::run_isolated_test;
 use kestic_core::config::save_config;
 use kestic_core::keys::list::KeyList;
 use kestic_core::model::{Destination, DestinationId};
-use kestic_daemon::dbus_api::KitActivation;
+use kestic_core::restic::quote_shell;
+use kestic_daemon::dbus_api::{KESTIC_OBJECT_PATH, KesticClient, KitActivation};
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::strong_password;
 use std::fs;
@@ -132,8 +133,17 @@ impl Rig {
         fs::remove_file(self.work.join(marker)).expect("remove marker");
     }
 
+    /// The recorded kit, empty when there is none: what a client that shows it sends as the kit
+    /// it replaces.
+    fn recorded_kit(&self) -> String {
+        self.saved().recovery_kit_key_id.unwrap_or_default()
+    }
+
+    /// Activates a kit from a client that shows the recorded kit.
     fn activate(&self, passphrase: &str) -> KitActivation {
-        self.daemon.client.activate_kit(self.id(), passphrase)
+        self.daemon
+            .client
+            .activate_kit(self.id(), passphrase, &self.recorded_kit())
     }
 }
 
@@ -323,7 +333,7 @@ fn renewal_refused_before_add_when_k1_cannot_be_removed() {
                 let err = rig
                     .daemon
                     .client
-                    .activate_recovery_kit(rig.id(), &NEW_KIT, true)
+                    .activate_recovery_kit(rig.id(), &NEW_KIT, true, &rig.recorded_kit())
                     .expect_err("refused");
                 assert_eq!(key_flow_code(&err), "removal_refused", "{what}: code");
                 assert!(
@@ -349,6 +359,28 @@ fn restart_with(
     bin: &Path,
     edit: impl FnOnce(&mut Destination),
 ) -> Rig {
+    let id = rig.dest.id.clone();
+    restart_after(rig, root, sub, bus, bin, |config_path| {
+        let mut config = load_config(config_path).expect("config");
+        let target = config
+            .destinations
+            .iter_mut()
+            .find(|d| d.id == id)
+            .expect("destination");
+        edit(target);
+        save_config(config_path, &config).expect("save config");
+    })
+}
+
+/// Stops the daemon of `rig`, runs `prepare` with the configuration path and starts it again.
+fn restart_after(
+    rig: Rig,
+    root: &Path,
+    sub: &str,
+    bus: &str,
+    bin: &Path,
+    prepare: impl FnOnce(&Path),
+) -> Rig {
     let Rig {
         daemon,
         dest,
@@ -359,14 +391,7 @@ fn restart_with(
     } = rig;
     let config_path = daemon.config_path.clone();
     daemon.stop();
-    let mut config = load_config(&config_path).expect("config");
-    let target = config
-        .destinations
-        .iter_mut()
-        .find(|d| d.id == dest.id)
-        .expect("destination");
-    edit(target);
-    save_config(&config_path, &config).expect("save config");
+    prepare(&config_path);
     let wrapper = work.join("logging-restic");
     let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(sub, bus, &wrapper));
     Rig {
@@ -423,7 +448,7 @@ fn old_kit_kept_when_removal_fails() {
             let err = rig
                 .daemon
                 .client
-                .activate_recovery_kit(rig.id(), &third, true)
+                .activate_recovery_kit(rig.id(), &third, true, &k2)
                 .expect_err("renewal while K1 is due");
             assert_eq!(key_flow_code(&err), "old_kit_pending", "refused");
             assert!(
@@ -578,6 +603,193 @@ fn remove_key_removes_a_left_over_key_and_keeps_the_kit() {
             assert_eq!(rig.key_ids(), expected, "only K2' is gone");
             assert_eq!(rig.opens(&OLD_KIT), Some(0), "K1 still opens");
             assert_eq!(rig.kit_id(), k1, "K1 stays the kit");
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-03-7: kit K1 is recorded and a second client still shows no kit (or an older kit):
+/// (a) its call with `replaces_key_id` `""` is refused with `kit_exists`, (b) no restic call
+/// runs, the keys stay as they were and the configuration is unchanged, (c) K1 still opens and
+/// stays the kit, and (d) an ID that is not the recorded kit is refused the same way, also when
+/// no kit is recorded. The recorded ID then still renews: the refusals leave nothing held.
+#[test]
+fn ac_m6_03_7_stale_kit_call_is_refused() {
+    run_isolated_test(
+        "ac_m6_03_7_stale_kit_call_is_refused",
+        "KESTIC_M6_03_STALE_INNER",
+        |root| {
+            for variant in restic_variants() {
+                let label = variant.label;
+                let rig = Rig::start(
+                    root,
+                    &variant.sub("M6R7"),
+                    &variant.bus_name("M6R7"),
+                    &variant.bin,
+                );
+                let other = KesticClient::connect(&rig.daemon.bus_name, KESTIC_OBJECT_PATH)
+                    .expect("second client");
+                let stored = rig.stored_id();
+                let err = other
+                    .activate_recovery_kit(rig.id(), &NEW_KIT, true, &stored)
+                    .expect_err("an ID while no kit is recorded");
+                assert_eq!(
+                    key_flow_code(&err),
+                    "kit_exists",
+                    "{label}: (d) an ID without a recorded kit"
+                );
+                assert_eq!(rig.key_ids(), vec![stored], "{label}: (d) no key added");
+
+                assert!(
+                    matches!(rig.activate(&OLD_KIT), KitActivation::Active),
+                    "{label}: K1 from the first client"
+                );
+                let k1 = rig.kit_id();
+                let keys_before = rig.key_ids();
+                let config_before = fs::read(&rig.daemon.config_path).expect("config");
+                let calls_before = rig.calls().len();
+                let stale = [
+                    ("(a)", String::new()),
+                    ("(d)", rig.stored_id()),
+                    ("(d)", k1[..12].to_owned()),
+                    ("(d)", k1.to_uppercase()),
+                ];
+                for (part, replaces) in stale {
+                    let err = other
+                        .activate_recovery_kit(rig.id(), &NEW_KIT, true, &replaces)
+                        .expect_err("stale call refused");
+                    assert_eq!(
+                        key_flow_code(&err),
+                        "kit_exists",
+                        "{label}: {part} refused for {replaces:?}"
+                    );
+                    assert_eq!(
+                        rig.calls().len(),
+                        calls_before,
+                        "{label}: (b) no restic call for {replaces:?}"
+                    );
+                    assert_eq!(
+                        rig.key_ids(),
+                        keys_before,
+                        "{label}: (b) keys unchanged for {replaces:?}"
+                    );
+                    assert_eq!(
+                        fs::read(&rig.daemon.config_path).expect("config"),
+                        config_before,
+                        "{label}: (b) configuration unchanged for {replaces:?}"
+                    );
+                }
+                assert_eq!(rig.opens(&OLD_KIT), Some(0), "{label}: (c) K1 opens");
+                assert_eq!(rig.kit_id(), k1, "{label}: (c) K1 stays the kit");
+                assert_eq!(rig.opens(&NEW_KIT), Some(12), "{label}: (b) no K2");
+
+                assert!(
+                    matches!(
+                        KitActivation::from_reply(
+                            other
+                                .activate_recovery_kit(rig.id(), &NEW_KIT, true, &k1)
+                                .map_err(Into::into)
+                        ),
+                        KitActivation::Active
+                    ),
+                    "{label}: the recorded ID renews"
+                );
+                assert_eq!(rig.opens(&NEW_KIT), Some(0), "{label}: K2 opens");
+                assert_eq!(rig.opens(&OLD_KIT), Some(12), "{label}: K1 removed");
+                rig.daemon.stop();
+            }
+        },
+    );
+}
+
+/// M6-S03: the daemon dies after it recorded K2 as the kit and K1 as due for removal, before
+/// `key remove` K1. The crash is simulated: right before `key remove` the restic wrapper saves the
+/// configuration and the flow records, the removal fails, and the saved files are put back before
+/// the daemon starts again. After the restart the flow record is dropped, a renewal from a window that
+/// still shows K1 or no kit is refused with `kit_exists`, one that shows K2 with
+/// `old_kit_pending`, and `RemoveKey` K1 removes K1 while K2 still opens.
+#[test]
+fn renewal_crash_before_key_remove_then_remove_key() {
+    run_isolated_test(
+        "renewal_crash_before_key_remove_then_remove_key",
+        "KESTIC_M6_03_CRASH_INNER",
+        |root| {
+            let variant = restic_variants().remove(0);
+            let (sub, bus) = (variant.sub("M6R8"), variant.bus_name("M6R8"));
+            let rig = Rig::start(root, &sub, &bus, &variant.bin);
+            assert!(
+                matches!(rig.activate(&OLD_KIT), KitActivation::Active),
+                "K1"
+            );
+            let k1 = rig.kit_id();
+            let flows = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("runtime dir"))
+                .join("kestic/key-flows");
+            let saved = rig.work.join("at-crash");
+            fs::create_dir_all(saved.join("key-flows")).expect("crash dir");
+            // Saves what a daemon killed right before `key remove` leaves on disk.
+            fs::write(
+                rig.work.join("on-remove"),
+                format!(
+                    "cp {config} {saved}/config.toml && cp -a {flows}/. {saved}/key-flows/ && exit 1\n",
+                    config = quote_shell(&rig.daemon.config_path.to_string_lossy()),
+                    saved = quote_shell(&saved.to_string_lossy()),
+                    flows = quote_shell(&flows.to_string_lossy()),
+                ),
+            )
+            .expect("crash hook");
+            assert_eq!(kit_code(&rig.activate(&NEW_KIT)), "old_kit_kept", "renewal");
+            fs::remove_file(rig.work.join("on-remove")).expect("remove crash hook");
+            let k2 = rig.kit_id();
+            let rig = restart_after(rig, root, &sub, &bus, &variant.bin, |config_path| {
+                fs::copy(saved.join("config.toml"), config_path).expect("config at the crash");
+                fs::remove_dir_all(&flows).expect("clear flow records");
+                fs::create_dir_all(&flows).expect("flow records dir");
+                for entry in fs::read_dir(saved.join("key-flows")).expect("saved records") {
+                    let entry = entry.expect("saved record");
+                    fs::copy(entry.path(), flows.join(entry.file_name())).expect("flow record");
+                }
+            });
+            let at_crash = rig.saved();
+            assert_eq!(
+                at_crash.recovery_kit_key_id,
+                Some(k2.clone()),
+                "K2 recorded"
+            );
+            assert_eq!(
+                at_crash.recovery_kit_pending_removal.map(|p| p.key_id),
+                Some(k1.clone()),
+                "K1 due for removal"
+            );
+            assert!(rig.key_ids().contains(&k1), "K1 still listed");
+            assert_eq!(
+                fs::read_dir(&flows).expect("flow records").count(),
+                0,
+                "the record of the interrupted flow is dropped at start"
+            );
+
+            let client = &rig.daemon.client;
+            for stale in [String::new(), k1.clone()] {
+                let err = client
+                    .activate_recovery_kit(rig.id(), &NEW_KIT, true, &stale)
+                    .expect_err("stale renewal");
+                assert_eq!(key_flow_code(&err), "kit_exists", "stale {stale:?}");
+            }
+            let err = client
+                .activate_recovery_kit(rig.id(), &strong_password(), true, &k2)
+                .expect_err("renewal while K1 is due");
+            assert_eq!(key_flow_code(&err), "old_kit_pending", "K2 shown");
+
+            client
+                .remove_key(rig.id(), &k1)
+                .unwrap_or_else(|e| panic!("RemoveKey: {}", dbus_error_kind(&e)));
+            assert_eq!(rig.opens(&OLD_KIT), Some(12), "K1 removed");
+            assert_eq!(rig.opens(&NEW_KIT), Some(0), "K2 still opens");
+            assert_eq!(rig.kit_id(), k2, "K2 stays the kit");
+            assert_eq!(
+                rig.saved().recovery_kit_pending_removal,
+                None,
+                "nothing due for removal"
+            );
             rig.daemon.stop();
         },
     );

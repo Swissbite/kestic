@@ -26,6 +26,7 @@ fn kit_activation_refusals_are_not_active() {
         KeyFlowCode::StoredPasswordWrong,
         KeyFlowCode::RuntimeDirUnusable,
         KeyFlowCode::OldKitPending,
+        KeyFlowCode::KitExists,
     ] {
         assert!(
             matches!(

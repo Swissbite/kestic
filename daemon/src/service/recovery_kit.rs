@@ -245,18 +245,41 @@ fn kit_to_replace(
     }))
 }
 
-/// Creates or renews the recovery kit of `dest_id` with `passphrase`, confirmed as stored
-/// safely: adds and proves the key, then records its ID, creation time and `user@host` with the
-/// destination. A renewal then removes the key of the previous kit.
+/// A call of `ActivateRecoveryKit` without its passphrase.
+pub(crate) struct KitRequest {
+    pub(crate) dest_id: String,
+    /// The user confirmed the kit as stored safely.
+    pub(crate) stored_safely: bool,
+    /// The full key ID of the kit the caller showed as the one to replace; empty for a first kit.
+    pub(crate) replaces_key_id: String,
+}
+
+/// Refuses a kit request made for another kit than the recorded one: a caller that still shows
+/// no kit, or an older kit, would otherwise replace a kit another client has just shown.
+fn refuse_unseen_kit(dest: &Destination, replaces_key_id: &str) -> Result<(), KesticServiceErr> {
+    let recorded = dest.recovery_kit_key().unwrap_or_default();
+    if recorded == replaces_key_id {
+        return Ok(());
+    }
+    Err(KesticServiceErr::KeyFlowFailed(
+        KeyFlowCode::KitExists,
+        format!(
+            "the caller meant to replace kit {replaces_key_id:?}, but kit {recorded:?} is recorded"
+        ),
+    ))
+}
+
+/// Creates or renews the recovery kit of the requested destination with `passphrase`, confirmed
+/// as stored safely: adds and proves the key, then records its ID, creation time and `user@host`
+/// with the destination. A renewal then removes the key of the previous kit.
 pub(crate) fn activate_recovery_kit_unlocked(
     shared: &Arc<Mutex<DaemonCore>>,
-    dest_id: &str,
+    request: &KitRequest,
     passphrase: SecretText,
-    stored_safely: bool,
 ) -> Result<StatePublication, KesticServiceErr> {
-    let id =
-        DestinationId::parse(dest_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
-    if !stored_safely {
+    let id = DestinationId::parse(request.dest_id.as_str())
+        .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+    if !request.stored_safely {
         return Err(KesticServiceErr::InvalidInput(
             "the recovery kit must be confirmed as stored safely".to_owned(),
         ));
@@ -266,7 +289,9 @@ pub(crate) fn activate_recovery_kit_unlocked(
             "the passphrase cannot be used: {problem:?}"
         )));
     }
-    let (session, runtime_dir) = KeyFlowSession::open(shared, &id, |_| Ok(()))?;
+    let (session, runtime_dir) = KeyFlowSession::open(shared, &id, |dest| {
+        refuse_unseen_kit(dest, &request.replaces_key_id)
+    })?;
     let dest = &session.dest;
     let left_over = left_over_key(&runtime_dir, dest);
     let flow = session.flow(runtime_dir)?;

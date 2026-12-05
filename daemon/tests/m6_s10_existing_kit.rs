@@ -184,10 +184,12 @@ fn ac_m6_10_2_kit_for_existing_destination() {
                 let before = key_ids(&variant.bin, repo_of(&dest), &password, &work);
                 let passphrase = new_kit_passphrase().expect("passphrase");
 
-                let refused =
-                    rig.daemon
-                        .client
-                        .activate_recovery_kit(dest.id.as_str(), &passphrase, false);
+                let refused = rig.daemon.client.activate_recovery_kit(
+                    dest.id.as_str(),
+                    &passphrase,
+                    false,
+                    "",
+                );
                 assert!(refused.is_err(), "{}: not confirmed", variant.label);
                 let state = rig.daemon.client.get_state().expect("state");
                 assert_eq!(
@@ -200,7 +202,7 @@ fn ac_m6_10_2_kit_for_existing_destination() {
                 let activation = rig
                     .daemon
                     .client
-                    .activate_kit(dest.id.as_str(), &passphrase);
+                    .activate_kit(dest.id.as_str(), &passphrase, "");
                 assert!(
                     matches!(activation, KitActivation::Active),
                     "{}: the kit is created: {activation:?}",
@@ -359,7 +361,7 @@ fn ac_m6_10_4_c_config_only_after_confirmation() {
             assert!(
                 rig.daemon
                     .client
-                    .activate_recovery_kit(dest.id.as_str(), &passphrase, false)
+                    .activate_recovery_kit(dest.id.as_str(), &passphrase, false, "")
                     .is_err(),
                 "(c) refused without the confirmation"
             );
@@ -375,7 +377,7 @@ fn ac_m6_10_4_c_config_only_after_confirmation() {
             let activation = rig
                 .daemon
                 .client
-                .activate_kit(dest.id.as_str(), &passphrase);
+                .activate_kit(dest.id.as_str(), &passphrase, "");
             assert!(
                 !matches!(activation, KitActivation::Active),
                 "(c) the kit is not active when the proof fails: {activation:?}"

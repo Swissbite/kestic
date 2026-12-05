@@ -339,14 +339,16 @@ pub mod qobject {
             chosen_source: &QString,
         ) -> QString;
 
-        /// Activates the confirmed kit; the request answers `active`, `active_old_kit_kept`,
-        /// `not_active` or `possibly_not_active`.
+        /// Activates the confirmed kit in place of the kit `replaces_key_id` (empty for a first
+        /// kit); the request answers `active`, `active_old_kit_kept`, `not_active` or
+        /// `possibly_not_active`.
         #[qinvokable]
         #[cxx_name = "activateRecoveryKit"]
         fn activate_recovery_kit(
             self: Pin<&mut KesticApp>,
             dest_id: &QString,
             passphrase: &QString,
+            replaces_key_id: &QString,
         ) -> i32;
 
         /// Removes the key `dest_id` has recorded as due for removal.
