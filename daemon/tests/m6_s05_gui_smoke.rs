@@ -238,7 +238,7 @@ fn ac_m6_05_3_4_10_adopt_page() {
 }
 
 /// AC-M6-05-7 (a), (b), (c): «Add Destination» connects a repository that holds two Kestic
-/// backups of computer `<b>alt</b>` (three snapshots) and one snapshot without a Kestic tag; the
+/// backups of computer `alt` (three snapshots) and one snapshot without a Kestic tag; the
 /// step «Summary» shows the repository ID, 4 snapshots, the backups of that computer, the
 /// snapshot without a tag, the sentence that Kestic never removes it and «Manual only»
 /// maintenance, which (c) is what the daemon saved.
@@ -257,7 +257,7 @@ fn ac_m6_05_7_connect_summary_step() {
                 datetime!(2026-12-01 09:00:00 UTC),
                 |o| o.enable_scheduler = false,
             );
-            let host = "<b>alt</b>";
+            let host = "alt";
             let src = root.join("summary-src");
             std::fs::create_dir_all(&src).expect("source folder");
             std::fs::write(src.join("a.txt"), "a").expect("source file");

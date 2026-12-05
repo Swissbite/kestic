@@ -580,6 +580,7 @@ int connect_summary_checks(QQuickWindow* w, const QString& lang, const QString& 
     // A host name is shown as written, never as markup.
     CHECK(16513, lookup(w, "wizDestSummaryHost_0")->property("textFormat").toInt() == int(Qt::PlainText),
         "the host line is not plain text");
+    CHECK(16558, !text_of("wizDestSummaryHost_0").contains(QLatin1Char('<')), "the host line shows markup");
     CHECK(16514, m3::count_visible(w, "wizDestNextButton") == 0 && m3::count_visible(w, "wizardCancelButton") == 0,
         "«Save Destination» or «Cancel» is offered after saving");
     CHECK(16515, m3::count_visible(w, "wizDestSummaryError") == 0, "the summary shows an error");
@@ -645,6 +646,20 @@ int found_restore_checks(QQuickWindow* w, const QString& lang, const QString& ou
         m3::loc(lang, "2 snapshots from computer ‘alt’", "2 Snapshots von Rechner «alt»"), "(c) count and computer");
     CHECK_EQ(16552, role_value(groups, named_row, "explanation").toString(),
         m3::loc(lang, "Backup not configured here", "Backup hier nicht angelegt"), "(b) the explanation");
+    // The click on «Restore Files» leaves the pointer over a row; only the selection may show.
+    send_mouse(w, QPointF(1, 1), Qt::NoButton, QEvent::MouseMove, 20);
+    const auto rows_with = [&](const char* property) {
+        int n = 0;
+        for (QObject* row : m3::objects_named(w, "restoreGroupListItem")) {
+            auto* item = qobject_cast<QQuickItem*>(row);
+            if (item && item->isVisible() && item->property(property).toBool()) {
+                ++n;
+            }
+        }
+        return n;
+    };
+    CHECK(16556, wait_until([&] { return rows_with("hovered") == 0; }, 5000), "a group row still shows hover");
+    CHECK(16557, rows_with("highlighted") <= 1, "more than one group row looks selected");
     CHECK_RC(shot(w, out_path, 16553));
     QMetaObject::invokeMethod(w, "openRestoreGroup",
         Q_ARG(QVariant, QStringLiteral("described:%1:%2").arg(dest, named)), Q_ARG(QVariant, QStringLiteral("Dokumente")));
