@@ -572,3 +572,30 @@ fn ac_m6_03_5_kit_file_outside_the_sources() {
         "(b) the kit text is written"
     );
 }
+
+/// AC-M6-03-5: with a backup whose source is the home folder, (a) a kit file below
+/// `Dokumente/` in it is refused and nothing is written, and (b) a path outside all sources is
+/// accepted.
+#[test]
+fn ac_m6_03_5_kit_export_refused_inside_the_home_source() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().expect("canonical");
+    let home = root.join("home");
+    let outside = root.join("usb");
+    std::fs::create_dir_all(home.join("Dokumente")).expect("home");
+    std::fs::create_dir_all(&outside).expect("outside");
+
+    let inside = home.join("Dokumente/kit.txt");
+    assert_eq!(
+        write_kit_file(&inside, "kit", std::slice::from_ref(&home)),
+        Err(KitFileError::InsideBackupSource),
+        "(a) refused inside the home source"
+    );
+    assert!(!inside.exists(), "(a) nothing written");
+    let kit = outside.join("kit.txt");
+    assert_eq!(
+        write_kit_file(&kit, "kit", std::slice::from_ref(&home)),
+        Ok(()),
+        "(b) accepted outside all sources"
+    );
+}
