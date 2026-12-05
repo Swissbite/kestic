@@ -109,17 +109,18 @@ pub fn save_window_geometry(
     write_replacing(&window_state_path(state_dir), text.as_bytes())
 }
 
-fn write_replacing(path: &Path, content: &[u8]) -> std::io::Result<()> {
+/// Replaces the state file `path` with `content` in one step (private temp file, then rename).
+pub(crate) fn write_replacing(path: &Path, content: &[u8]) -> std::io::Result<()> {
     let dir = path
         .parent()
-        .ok_or_else(|| std::io::Error::other("window state path has no folder"))?;
+        .ok_or_else(|| std::io::Error::other("state file path has no folder"))?;
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
         .create(dir)?;
     let nonce =
         crate::model::RunId::generate().map_err(|e| std::io::Error::other(e.to_string()))?;
-    let temp = dir.join(format!(".window.{nonce}.tmp"));
+    let temp = dir.join(format!(".state.{nonce}.tmp"));
     let written = (|| -> std::io::Result<()> {
         let mut file = fs::OpenOptions::new()
             .write(true)

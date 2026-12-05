@@ -13,9 +13,12 @@ use crate::keys::secret_text::SecretText;
 use crate::model::DestinationKind;
 use crate::restic::command_kinds::{PASSWORD_PLACEHOLDER, redact_url_passwords};
 use kestic_i18n::messages::{self, Message};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use zeroize::Zeroizing;
 
 /// The 32 characters: digits 2–9 and lower-case letters without `l` and `o`, so none of
@@ -359,6 +362,149 @@ pub fn write_kit_file(path: &Path, text: &str, sources: &[PathBuf]) -> Result<()
         std::fs::remove_file(path).ok();
         KitFileError::Failed(e.to_string())
     })
+}
+
+/// Why «Create Kit…» cannot start for a destination without a kit: creating it needs the
+/// repository opened with the stored password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KitBlock {
+    /// The destination is not reachable.
+    Unreachable,
+    /// The password store is locked, so the stored password cannot be read.
+    SecretStoreLocked,
+    /// The stored password does not open the repository (restic exit 12).
+    PasswordRejected,
+}
+
+impl KitBlock {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unreachable => "unreachable",
+            Self::SecretStoreLocked => "secret_store_locked",
+            Self::PasswordRejected => "password_rejected",
+        }
+    }
+
+    /// The reason beside the disabled action, the same in the overview and the tray.
+    pub fn message(self) -> Message {
+        Message::new(match self {
+            Self::Unreachable => messages::KIT_BLOCK_UNREACHABLE,
+            Self::SecretStoreLocked => messages::KIT_BLOCK_SECRET_STORE_LOCKED,
+            Self::PasswordRejected => messages::KIT_BLOCK_PASSWORD_REJECTED,
+        })
+    }
+}
+
+/// What Kestic knows about a destination when it decides whether to offer «Create Kit…».
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KitHintInput<'a> {
+    /// The recorded key ID of the recovery kit, if any.
+    pub recovery_kit_key_id: Option<&'a str>,
+    pub reachable: bool,
+    pub secret_store_locked: bool,
+    pub password_rejected: bool,
+}
+
+/// Whether a destination needs the «kit missing» hint and whether «Create Kit…» can start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KitHint {
+    /// The destination has a kit.
+    HasKit,
+    /// No kit, and the kit can be created now.
+    Missing,
+    /// No kit, and creating it is blocked for the given reason.
+    Blocked(KitBlock),
+}
+
+/// The hint for one destination. With several reasons the first one the user has to fix is
+/// named: reach the destination, then unlock the password store, then update the password.
+pub fn kit_hint(input: &KitHintInput<'_>) -> KitHint {
+    if input
+        .recovery_kit_key_id
+        .is_some_and(|id| !id.trim().is_empty())
+    {
+        return KitHint::HasKit;
+    }
+    if !input.reachable {
+        KitHint::Blocked(KitBlock::Unreachable)
+    } else if input.secret_store_locked {
+        KitHint::Blocked(KitBlock::SecretStoreLocked)
+    } else if input.password_rejected {
+        KitHint::Blocked(KitBlock::PasswordRejected)
+    } else {
+        KitHint::Missing
+    }
+}
+
+/// The one «Create Recovery Kit…» entry of the tray over all destinations: enabled when any
+/// destination without a kit can get one now (`Missing`); otherwise the first blocked
+/// destination gives the reason; with no destination lacking a kit it is `HasKit` (disabled,
+/// without a reason).
+pub fn combined_kit_hint(hints: impl IntoIterator<Item = KitHint>) -> KitHint {
+    let mut first_block = None;
+    for hint in hints {
+        match hint {
+            KitHint::Missing => return KitHint::Missing,
+            KitHint::Blocked(block) => {
+                first_block.get_or_insert(block);
+            }
+            KitHint::HasKit => {}
+        }
+    }
+    first_block.map_or(KitHint::HasKit, KitHint::Blocked)
+}
+
+/// How long «Later» or × hides the overview hint of one destination without a kit.
+pub const KIT_HINT_LATER: time::Duration = time::Duration::days(7);
+
+/// Upper bound for the file read by [`load_kit_hint_snoozes`].
+const MAX_SNOOZE_FILE_BYTES: u64 = 64 * 1024;
+
+/// When the overview hint was put off, per destination ID.
+pub type KitHintSnoozes = BTreeMap<String, OffsetDateTime>;
+
+/// The file in the state directory that keeps [`KitHintSnoozes`] between starts.
+pub fn kit_hint_snooze_path(state_dir: &Path) -> PathBuf {
+    state_dir.join("kit-hint-later.json")
+}
+
+/// The kept [`KitHintSnoozes`]; a missing, oversized or unreadable file puts nothing off.
+pub fn load_kit_hint_snoozes(state_dir: &Path) -> KitHintSnoozes {
+    let path = kit_hint_snooze_path(state_dir);
+    let fits = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_SNOOZE_FILE_BYTES);
+    let Some(text) = fits.then(|| std::fs::read_to_string(&path).ok()).flatten() else {
+        return KitHintSnoozes::new();
+    };
+    let Ok(raw) = serde_json::from_str::<BTreeMap<String, String>>(&text) else {
+        return KitHintSnoozes::new();
+    };
+    raw.into_iter()
+        .filter_map(|(id, at)| OffsetDateTime::parse(&at, &Rfc3339).ok().map(|at| (id, at)))
+        .collect()
+}
+
+/// Whether the hint for `dest_id` is still put off at `now`: from the moment of «Later» for
+/// [`KIT_HINT_LATER`]. A moment after `now` (the clock was set back) puts nothing off.
+pub fn kit_hint_snoozed(snoozes: &KitHintSnoozes, dest_id: &str, now: OffsetDateTime) -> bool {
+    snoozes
+        .get(dest_id)
+        .is_some_and(|at| *at <= now && now < *at + KIT_HINT_LATER)
+}
+
+/// Keeps «Later» for `dest_id` at `now`, beside the entries of other destinations.
+pub fn save_kit_hint_snooze(
+    state_dir: &Path,
+    dest_id: &str,
+    now: OffsetDateTime,
+) -> std::io::Result<()> {
+    let mut snoozes = load_kit_hint_snoozes(state_dir);
+    snoozes.insert(dest_id.to_owned(), now);
+    let raw: BTreeMap<&str, String> = snoozes
+        .iter()
+        .filter_map(|(id, at)| at.format(&Rfc3339).ok().map(|at| (id.as_str(), at)))
+        .collect();
+    let text = serde_json::to_string(&raw).map_err(std::io::Error::other)?;
+    crate::window_state::write_replacing(&kit_hint_snooze_path(state_dir), text.as_bytes())
 }
 
 #[cfg(test)]

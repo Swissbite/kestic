@@ -599,3 +599,149 @@ fn ac_m6_03_5_kit_export_refused_inside_the_home_source() {
         "(b) accepted outside all sources"
     );
 }
+
+fn hint(key: Option<&str>, reachable: bool, locked: bool, rejected: bool) -> KitHint {
+    kit_hint(&KitHintInput {
+        recovery_kit_key_id: key,
+        reachable,
+        secret_store_locked: locked,
+        password_rejected: rejected,
+    })
+}
+
+/// AC-M6-10-1 (a): a destination without a recorded recovery key ID needs the hint, and «Create
+/// Kit…» can start when nothing blocks it; a recorded key ID needs no hint, an empty one counts
+/// as none.
+#[test]
+fn ac_m6_10_1_missing_kit_is_offered() {
+    assert_eq!(
+        hint(None, true, false, false),
+        KitHint::Missing,
+        "(a) no key ID"
+    );
+    assert_eq!(
+        hint(Some(" "), true, false, false),
+        KitHint::Missing,
+        "(a) an empty key ID is no kit"
+    );
+    assert_eq!(
+        hint(Some("4f2a9c"), false, true, true),
+        KitHint::HasKit,
+        "(a) a recorded kit needs no hint, whatever else holds"
+    );
+}
+
+/// AC-M6-10-3 (a, b): an unreachable destination, a locked password store and a rejected stored
+/// password each block «Create Kit…» with their own reason; with several, the first to fix is
+/// named (reach the destination, unlock the store, update the password).
+#[test]
+fn ac_m6_10_3_kit_hint_blocked_reasons() {
+    assert_eq!(
+        hint(None, false, false, false),
+        KitHint::Blocked(KitBlock::Unreachable),
+        "(a) unreachable"
+    );
+    assert_eq!(
+        hint(None, true, true, false),
+        KitHint::Blocked(KitBlock::SecretStoreLocked),
+        "(a) password store locked"
+    );
+    assert_eq!(
+        hint(None, true, false, true),
+        KitHint::Blocked(KitBlock::PasswordRejected),
+        "(a) stored password rejected"
+    );
+    assert_eq!(
+        hint(None, false, true, true),
+        KitHint::Blocked(KitBlock::Unreachable),
+        "(b) unreachable comes first"
+    );
+    assert_eq!(
+        hint(None, true, true, true),
+        KitHint::Blocked(KitBlock::SecretStoreLocked),
+        "(b) a locked store comes before the password"
+    );
+    assert_eq!(
+        KitBlock::PasswordRejected.as_str(),
+        "password_rejected",
+        "(b) the reason code"
+    );
+    assert_eq!(
+        KitBlock::PasswordRejected.message().msgid,
+        "First update the stored password",
+        "(b) the visible reason"
+    );
+}
+
+/// AC-M6-10-3: the single tray entry over several destinations is enabled when any destination
+/// can get its kit now, otherwise names the first blocked destination's reason, and is disabled
+/// without a reason when no kit is missing.
+#[test]
+fn ac_m6_10_3_tray_entry_over_several_destinations() {
+    let blocked = KitHint::Blocked(KitBlock::Unreachable);
+    let rejected = KitHint::Blocked(KitBlock::PasswordRejected);
+    assert_eq!(
+        combined_kit_hint([KitHint::HasKit, blocked, KitHint::Missing]),
+        KitHint::Missing,
+        "(a) one destination can get its kit: enabled"
+    );
+    assert_eq!(
+        combined_kit_hint([KitHint::HasKit, rejected, blocked]),
+        rejected,
+        "(b) all blocked: the first blocked destination's reason"
+    );
+    assert_eq!(
+        combined_kit_hint([KitHint::HasKit, KitHint::HasKit]),
+        KitHint::HasKit,
+        "(a) no kit missing: no entry to enable"
+    );
+    assert_eq!(combined_kit_hint([]), KitHint::HasKit, "(a) no destination");
+}
+
+/// M6-S10, UI spec §7 overview: «Later» and × hide the hint of one destination for 7 days,
+/// kept across starts in the state directory; after that, or for another destination, it shows
+/// again. A missing, broken or future entry hides nothing.
+#[test]
+fn m6_s10_kit_hint_later_hides_for_seven_days() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let now = time::macros::datetime!(2026-12-01 13:00:00 UTC);
+    let snoozes = load_kit_hint_snoozes(dir.path());
+    assert!(
+        !kit_hint_snoozed(&snoozes, "nas", now),
+        "nothing hidden without the file"
+    );
+
+    save_kit_hint_snooze(dir.path(), "nas", now).expect("save");
+    let snoozes = load_kit_hint_snoozes(dir.path());
+    assert!(
+        kit_hint_snoozed(&snoozes, "nas", now + time::Duration::days(6)),
+        "hidden within 7 days after a new start"
+    );
+    assert!(
+        !kit_hint_snoozed(&snoozes, "nas", now + time::Duration::days(7)),
+        "shown again after 7 days"
+    );
+    assert!(
+        !kit_hint_snoozed(&snoozes, "usb", now),
+        "another destination stays shown"
+    );
+    assert!(
+        !kit_hint_snoozed(&snoozes, "nas", now - time::Duration::hours(1)),
+        "an entry in the future (clock set back) hides nothing"
+    );
+
+    save_kit_hint_snooze(dir.path(), "usb", now).expect("save a second one");
+    let snoozes = load_kit_hint_snoozes(dir.path());
+    assert!(
+        kit_hint_snoozed(&snoozes, "nas", now),
+        "the first entry is kept"
+    );
+    assert!(kit_hint_snoozed(&snoozes, "usb", now), "the second entry");
+
+    std::fs::write(kit_hint_snooze_path(dir.path()), "{not json").expect("break the file");
+    let snoozes = load_kit_hint_snoozes(dir.path());
+    assert!(
+        !kit_hint_snoozed(&snoozes, "nas", now),
+        "a broken file hides nothing"
+    );
+}
