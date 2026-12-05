@@ -49,7 +49,7 @@ fn ac_m6_46_1_own_repository_in_source_is_excluded_in_file_snapshot_and_command(
         &rig.helper,
         Some(&home),
     )
-    .expect("spec");
+    .expect("command spec");
 
     let excl_path = exclude_file_path(&state_dir, &backup.id);
     let excl_contents = fs::read_to_string(&excl_path).expect("exclude file written");
