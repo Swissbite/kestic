@@ -198,7 +198,7 @@ impl KesticClient {
         self.with_proxy(async |p| p.update_destination_password(dest_id, new_password).await)
     }
 
-    /// Creates the recovery kit of `dest_id` with `passphrase` (`ActivateRecoveryKit`).
+    /// Creates or renews the recovery kit of `dest_id` with `passphrase` (`ActivateRecoveryKit`).
     pub fn activate_recovery_kit(
         &self,
         dest_id: &str,

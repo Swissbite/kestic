@@ -192,8 +192,9 @@ fn ac_m6_03_3_renew_asks_and_cancel_changes_nothing() {
 }
 
 /// A renewal through the page whose `key remove` fails: the page says that the new kit is active
-/// and the old one still opens the backups, holds back «Renew Kit…» and offers «Invalidate Old Kit
-/// Now…»; once the cause is gone, that removes the old key. The repository then has the stored
+/// and the old one still opens the backups, holds back «Renew Kit…» and offers «Invalidate Earlier Kit
+/// Now…»; while the removal still fails, the page says so, and once the cause is gone, that
+/// removes the old key. The repository then has the stored
 /// key and the new kit only, the old passphrase no longer opens it, and nothing stays due.
 #[test]
 fn renewal_with_kept_old_kit_offers_to_invalidate_it() {

@@ -485,6 +485,10 @@ impl qobject::KesticApp {
                     .recovery_kit_pending_removal
                     .as_ref()
                     .map_or_default(|p| p.key_id.clone()),
+                "pending_short_key_id": dest
+                    .recovery_kit_pending_removal
+                    .as_ref()
+                    .map_or_default(|p| short_key_id(&p.key_id)),
             })
         });
         QString::from(

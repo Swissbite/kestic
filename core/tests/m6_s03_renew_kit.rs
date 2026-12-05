@@ -66,6 +66,7 @@ fn ac_m6_03_6_a_add_before_remove() {
     remove_old(&flow, &renewed, &id(2), &old_kit_role()).expect("K1 removed");
     let adds = position(&rig, |c| c.cmd == "key add");
     let removes = position(&rig, |c| c.cmd == "key remove");
+    assert!(!adds.is_empty(), "(a) a key add");
     assert_eq!(removes.len(), 1, "(a) one key remove");
     assert!(
         adds.last() < removes.first(),

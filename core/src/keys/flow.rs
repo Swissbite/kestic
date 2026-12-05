@@ -231,9 +231,9 @@ pub struct RecoveryKeyRenewed {
     grant: RemovalGrant,
 }
 
-/// Whether `target` could be removed as the recovery key with `role`, judged from `keys`, the
-/// list read with the stored password: it is listed, it is not the key of the stored password,
-/// and its user, host and creation time match. Changes nothing; the removal checks again.
+/// Whether `target` could be removed as the recovery key of `user_name`@`host_name` created at
+/// `created`, judged from `keys`, the list read with the stored password: it is listed, it is not
+/// the key of the stored password, and its user, host and creation time match. Changes nothing; the removal checks again.
 pub fn recovery_key_removable(
     keys: &KeyList,
     target: &str,

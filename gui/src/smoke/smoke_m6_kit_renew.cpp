@@ -11,6 +11,7 @@
 #include "src/smoke/smoke_m6_a11y.h"
 #include <QFile>
 #include <QQuickItem>
+#include <QRegularExpression>
 
 namespace kestic::smoke {
 
@@ -122,15 +123,17 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
     QObject* dialog = nullptr;
     CHECK_RC(open_renew_dialog(w, dialog, 16234));
     CHECK_RC(confirm_to_sheet(w, dialog, 16236));
-    CHECK(16240, click_ui_item(w, lookup(w, "kitPageStoredCheck"), "stored check"), "the confirmation does not take a click");
+    QQuickItem* stored = lookup(w, "kitPageStoredCheck");
+    show_on_page(w, "recoveryKitPage", stored);
+    CHECK(16240, click_ui_item(w, stored, "stored check"), "the confirmation does not take a click");
     CHECK(16241, click_ui_item(w, lookup(w, "kitActivateButton"), "Activate Kit"), "«Activate Kit» does not take a click");
     QQuickItem* result = nullptr;
     CHECK(16242, wait_until([&] { return (result = lookup(w, "kitResultMessage")) && result->isVisible(); }, 90000),
         "no result of the renewal");
     CHECK_EQ(16243, result->property("text").toString(),
         m3::loc(lang,
-            "The new kit is active. The previous kit could not be invalidated and still opens the backups; invalidate it on this page.",
-            "Das neue Kit ist aktiv. Das bisherige Kit liess sich nicht ungültig machen und öffnet die Backups weiterhin; machen Sie es auf dieser Seite ungültig."),
+            "The new kit is active. The previous kit could not be invalidated yet and still opens the backups. After «Close», invalidate it with «Invalidate Earlier Kit Now…».",
+            "Das neue Kit ist aktiv. Das bisherige Kit liess sich noch nicht ungültig machen und öffnet die Backups weiterhin. Machen Sie es nach «Schliessen» mit «Früheres Kit jetzt ungültig machen…» ungültig."),
         "the result when the old key stays");
     wait_message_shown(w, result);
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-renew-kept-", "m6-kit-renew-kept-result-"), 16244));
@@ -141,27 +144,51 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
         "the page does not say that the old kit still opens the backups");
     CHECK(16247, !lookup(w, "kitRenewButton")->isEnabled(), "«Renew Kit…» is enabled while the old kit is due");
     CHECK_EQ(16248, lookup(w, "kitRenewHint")->property("text").toString(),
-        m3::loc(lang, "First invalidate the old kit.", "Zuerst das alte Kit ungültig machen."), "the reason «Renew Kit…» is disabled");
+        m3::loc(lang, "First invalidate the earlier kit.", "Zuerst das frühere Kit ungültig machen."), "the reason «Renew Kit…» is disabled");
     QQuickItem* remove = lookup(w, "kitRemoveKeyButton");
-    CHECK(16249, wait_until([&] { return w->activeFocusItem() == remove; }, 3000), "the focus is not on «Invalidate Old Kit Now…»");
+    CHECK(16249, wait_until([&] { return w->activeFocusItem() == remove; }, 3000), "the focus is not on «Invalidate Earlier Kit Now…»");
     wait_message_shown(w, pending);
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-renew-kept-", "m6-kit-renew-pending-"), 16250));
 
-    // The cause is gone: the old key can be removed now.
-    CHECK(16251, QFile::remove(fail_remove), "the injected failure stays");
-    CHECK(16252, click_ui_item(w, remove, "Invalidate Old Kit Now"), "«Invalidate Old Kit Now…» does not take a click");
+    // The removal still fails: the page says why and keeps offering it.
+    CHECK(16252, click_ui_item(w, remove, "Invalidate Earlier Kit Now"), "«Invalidate Earlier Kit Now…» does not take a click");
     QObject* question = lookup<QObject>(w, "kitRemoveKeyDialog");
     CHECK(16253, question && wait_until([&] { return is_open(question); }, 3000), "invalidating does not ask first");
+    const QString short_id = lookup<QObject>(w, "recoveryKitPage")->property("kitStatus").toMap()
+        .value(QStringLiteral("pending_short_key_id")).toString();
+    CHECK(16259, QRegularExpression(QStringLiteral("^[0-9a-f]{8}…$")).match(short_id).hasMatch(),
+        qPrintable(QStringLiteral("the key due for removal has no short ID: %1").arg(short_id)));
+    CHECK_EQ(16260, pending->property("text").toString(),
+        m3::loc(lang, "An earlier kit with Key ID %1 still opens the backups of this destination. The current kit stays valid.",
+            "Ein früheres Kit mit Key-ID %1 öffnet die Backups dieses Ziels noch. Das aktuelle Kit bleibt gültig.").arg(short_id),
+        "the notice names the earlier kit");
     CHECK_EQ(16254, question->property("subtitle").toString(),
-        m3::loc(lang, "The previous recovery kit will no longer open the backups of this destination.",
-            "Das bisherige Wiederherstellungs-Kit öffnet die Backups dieses Ziels danach nicht mehr."),
-        "the question names the consequence");
+        m3::loc(lang, "The kit with Key ID %1 will no longer open the backups of this destination. The current kit stays valid.",
+            "Das Kit mit Key-ID %1 öffnet die Backups dieses Ziels danach nicht mehr. Das aktuelle Kit bleibt gültig.").arg(short_id),
+        "the question names the kit and the consequence");
     settle(w);
-    CHECK(16255, click_ui_item(w, dialog_button(question, "Invalidate Old Kit|Altes Kit ungültig machen"), "Invalidate Old Kit"),
-        "the question has no «Invalidate Old Kit»");
+    CHECK(16261, click_ui_item(w, dialog_button(question, "Invalidate Earlier Kit|Früheres Kit ungültig machen"), "Invalidate Earlier Kit"),
+        "the question has no «Invalidate Earlier Kit»");
+    QQuickItem* error = nullptr;
+    CHECK(16262, wait_until([&] { return is_closed(question) && (error = lookup(w, "kitRemoveErrorMessage")) && error->isVisible(); }, 60000),
+        "a failed removal says nothing");
+    CHECK(16263, !error->property("text").toString().isEmpty(), "the message of the failed removal is empty");
+    CHECK(16264, pending->isVisible() && remove->isVisible(), "the earlier kit is no longer offered after a failed removal");
+    wait_message_shown(w, error);
+    CHECK_RC(shot(w, other_shot(out_path, "m6-kit-renew-kept-", "m6-kit-renew-remove-failed-"), 16265));
+
+    // The cause is gone: the old key can be removed now.
+    CHECK(16251, QFile::remove(fail_remove), "the injected failure stays");
+    show_on_page(w, "recoveryKitPage", remove);
+    CHECK(16266, click_ui_item(w, remove, "Invalidate Earlier Kit Now"), "«Invalidate Earlier Kit Now…» does not take a click again");
+    CHECK(16267, wait_until([&] { return is_open(question); }, 3000), "invalidating does not ask again");
+    settle(w);
+    CHECK(16255, click_ui_item(w, dialog_button(question, "Invalidate Earlier Kit|Früheres Kit ungültig machen"), "Invalidate Earlier Kit"),
+        "the question has no «Invalidate Earlier Kit»");
     CHECK(16256, wait_until([&] { return is_closed(question) && m3::count_visible(w, "kitPendingMessage") == 0; }, 60000),
         "the old kit is still due after invalidating it");
     CHECK(16257, lookup(w, "kitRenewButton")->isEnabled(), "«Renew Kit…» stays disabled after the old kit is gone");
+    CHECK(16268, m3::count_visible(w, "kitRemoveErrorMessage") == 0, "the message of the failed removal stays");
     return shot(w, out_path, 16258);
 }
 

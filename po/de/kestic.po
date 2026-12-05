@@ -5455,8 +5455,8 @@ msgstr "Kit erneuern…"
 msgid "Creates a new kit; the previous one becomes invalid afterwards."
 msgstr "Erzeugt ein neues Kit; das bisherige wird danach ungültig."
 
-msgid "First invalidate the old kit."
-msgstr "Zuerst das alte Kit ungültig machen."
+msgid "First invalidate the earlier kit."
+msgstr "Zuerst das frühere Kit ungültig machen."
 
 msgid "Renew Kit?"
 msgstr "Kit erneuern?"
@@ -5467,26 +5467,26 @@ msgstr "Das bisherige Wiederherstellungs-Kit wird ungültig."
 msgid "Renew Kit"
 msgstr "Kit erneuern"
 
-msgid "Invalidate Old Kit Now?"
-msgstr "Altes Kit jetzt ungültig machen?"
+msgid "Invalidate Earlier Kit Now?"
+msgstr "Früheres Kit jetzt ungültig machen?"
 
-msgid "The previous recovery kit will no longer open the backups of this destination."
-msgstr "Das bisherige Wiederherstellungs-Kit öffnet die Backups dieses Ziels danach nicht mehr."
+msgid "The kit with Key ID %1 will no longer open the backups of this destination. The current kit stays valid."
+msgstr "Das Kit mit Key-ID %1 öffnet die Backups dieses Ziels danach nicht mehr. Das aktuelle Kit bleibt gültig."
 
-msgid "Invalidate Old Kit"
-msgstr "Altes Kit ungültig machen"
+msgid "Invalidate Earlier Kit"
+msgstr "Früheres Kit ungültig machen"
 
-msgid "An earlier recovery kit still opens the backups of this destination."
-msgstr "Ein früheres Wiederherstellungs-Kit öffnet die Backups dieses Ziels noch."
+msgid "An earlier kit with Key ID %1 still opens the backups of this destination. The current kit stays valid."
+msgstr "Ein früheres Kit mit Key-ID %1 öffnet die Backups dieses Ziels noch. Das aktuelle Kit bleibt gültig."
 
-msgid "Invalidate Old Kit Now…"
-msgstr "Altes Kit jetzt ungültig machen…"
+msgid "Invalidate Earlier Kit Now…"
+msgstr "Früheres Kit jetzt ungültig machen…"
 
-msgid "The previous kit no longer opens the backups."
-msgstr "Das bisherige Kit öffnet die Backups nicht mehr."
+msgid "The earlier kit no longer opens the backups."
+msgstr "Das frühere Kit öffnet die Backups nicht mehr."
 
-msgid "The new kit is active. The previous kit could not be invalidated and still opens the backups; invalidate it on this page."
-msgstr "Das neue Kit ist aktiv. Das bisherige Kit liess sich nicht ungültig machen und öffnet die Backups weiterhin; machen Sie es auf dieser Seite ungültig."
+msgid "The new kit is active. The previous kit could not be invalidated yet and still opens the backups. After «Close», invalidate it with «Invalidate Earlier Kit Now…»."
+msgstr "Das neue Kit ist aktiv. Das bisherige Kit liess sich noch nicht ungültig machen und öffnet die Backups weiterhin. Machen Sie es nach «Schliessen» mit «Früheres Kit jetzt ungültig machen…» ungültig."
 
 msgid "No Recovery Kit"
 msgstr "Kein Wiederherstellungs-Kit"
