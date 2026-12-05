@@ -8,41 +8,59 @@
 use crate::model::{BackupId, DestinationId, Run, RunKind, RunStatus};
 use crate::snapshot::ResticSnapshot;
 use std::collections::HashMap;
+use time::{Duration, OffsetDateTime};
 
-/// Destination and snapshot ID recorded by the newest Ok or Warning backup run of `backup_id`
-/// (the run behind `last_successful_backup_at`); `None` without such a run or when that run
-/// recorded no snapshot ID.
+/// How far a snapshot's time may lie outside its run and still belong to it: restic and Kestic
+/// read the system clock at different moments, and the clock may be adjusted during a run.
+const RUN_TIME_TOLERANCE: Duration = Duration::minutes(2);
+
+/// The snapshot a backup's last successful run made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpectedSnapshot {
+    pub backup_id: BackupId,
+    pub destination_id: DestinationId,
+    pub snapshot_id: String,
+    /// Start of the run that made it.
+    pub run_started_at: OffsetDateTime,
+    /// End of that run (its start while it has none).
+    pub run_finished_at: OffsetDateTime,
+}
+
+/// The snapshot recorded by the newest Ok or Warning backup run of `backup_id` (the run behind
+/// `last_successful_backup_at`); `None` without such a run or when that run recorded no
+/// snapshot ID.
 ///
 /// `runs` must be ordered newest first.
-pub fn last_successful_snapshot<'a>(
-    runs: &'a [Run],
-    backup_id: &BackupId,
-) -> Option<(&'a DestinationId, &'a str)> {
+pub fn last_successful_snapshot(runs: &[Run], backup_id: &BackupId) -> Option<ExpectedSnapshot> {
     let run = runs.iter().find(|r| {
         matches!(&r.kind, RunKind::Backup { backup_id: id } if id == backup_id)
             && matches!(r.status, RunStatus::Ok | RunStatus::Warning)
     })?;
     let id = run.stats.as_ref()?.snapshot_id.as_deref()?;
-    Some((&run.destination_id, id))
+    (!id.is_empty()).then(|| ExpectedSnapshot {
+        backup_id: backup_id.clone(),
+        destination_id: run.destination_id.clone(),
+        snapshot_id: id.to_string(),
+        run_started_at: run.started_at,
+        run_finished_at: run.finished_at.unwrap_or(run.started_at),
+    })
 }
 
-/// Whether `snapshot_id` is among `listed`: as a snapshot ID (`snapshot_id` may be abbreviated)
-/// or as the `original` of a snapshot `restic rewrite` made from it.
-pub fn snapshot_listed(snapshot_id: &str, listed: &[ResticSnapshot]) -> bool {
-    !snapshot_id.is_empty()
+/// Whether the snapshot `expected` is among `listed`: by its ID (which may be abbreviated), as
+/// the `original` of a snapshot `restic rewrite` made from it, or as a rewritten snapshot whose
+/// time lies in the run (a second rewrite names only the first rewrite as `original`, but keeps
+/// the time).
+pub fn snapshot_listed(expected: &ExpectedSnapshot, listed: &[ResticSnapshot]) -> bool {
+    let id = expected.snapshot_id.as_str();
+    let from = expected.run_started_at - RUN_TIME_TOLERANCE;
+    let until = expected.run_finished_at + RUN_TIME_TOLERANCE;
+    !id.is_empty()
         && listed.iter().any(|s| {
-            s.id.starts_with(snapshot_id)
-                || s.original
-                    .as_deref()
-                    .is_some_and(|o| o.starts_with(snapshot_id))
+            s.id.starts_with(id)
+                || s.original.as_deref().is_some_and(|o| o.starts_with(id))
+                || (s.original.is_some()
+                    && s.parsed_time().is_some_and(|t| from <= t && t <= until))
         })
-}
-
-/// The snapshot of a backup's last success to look for in a snapshot list of its destination.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ExpectedSnapshot {
-    pub backup_id: BackupId,
-    pub snapshot_id: String,
 }
 
 /// The snapshots to look for when the list of `destination` is read: for each of `backups`, the
@@ -54,13 +72,8 @@ pub fn expected_snapshots<'a>(
 ) -> Vec<ExpectedSnapshot> {
     backups
         .into_iter()
-        .filter_map(|backup_id| {
-            let (dest, snapshot_id) = last_successful_snapshot(runs, backup_id)?;
-            (dest == destination).then(|| ExpectedSnapshot {
-                backup_id: backup_id.clone(),
-                snapshot_id: snapshot_id.to_string(),
-            })
-        })
+        .filter_map(|backup_id| last_successful_snapshot(runs, backup_id))
+        .filter(|e| &e.destination_id == destination)
         .collect()
 }
 
@@ -68,7 +81,8 @@ pub fn expected_snapshots<'a>(
 /// Kept in memory only: after a restart nothing counts as missing until the next list.
 #[derive(Debug, Default)]
 pub struct MissingSnapshots {
-    by_backup: HashMap<BackupId, String>,
+    /// Destination and ID of the missing snapshot.
+    by_backup: HashMap<BackupId, (DestinationId, String)>,
 }
 
 impl MissingSnapshots {
@@ -88,24 +102,32 @@ impl MissingSnapshots {
                 .filter(|s| s.assigned_backup(configured) == Some(e.backup_id.as_str()))
                 .cloned()
                 .collect();
-            if snapshot_listed(&e.snapshot_id, &own) {
+            if snapshot_listed(e, &own) {
                 changed |= self.by_backup.remove(&e.backup_id).is_some();
             } else {
+                let missing = (e.destination_id.clone(), e.snapshot_id.clone());
                 changed |= self
                     .by_backup
-                    .insert(e.backup_id.clone(), e.snapshot_id.clone())
+                    .insert(e.backup_id.clone(), missing.clone())
                     .as_ref()
-                    != Some(&e.snapshot_id);
+                    != Some(&missing);
             }
         }
         changed
     }
 
     /// Whether the snapshot of the last success of `backup_id` (newest-first `runs`) was
-    /// missing from the latest list of its destination.
-    pub fn is_missing(&self, runs: &[Run], backup_id: &BackupId) -> bool {
-        self.by_backup.get(backup_id).is_some_and(|missing| {
-            last_successful_snapshot(runs, backup_id).is_some_and(|(_, id)| id == missing)
+    /// missing from the latest list of `destination`, the backup's current destination.
+    pub fn is_missing(
+        &self,
+        runs: &[Run],
+        backup_id: &BackupId,
+        destination: &DestinationId,
+    ) -> bool {
+        self.by_backup.get(backup_id).is_some_and(|(dest, id)| {
+            dest == destination
+                && last_successful_snapshot(runs, backup_id)
+                    .is_some_and(|e| &e.destination_id == dest && &e.snapshot_id == id)
         })
     }
 }

@@ -42,9 +42,13 @@ fn run(backup: &Backup, minutes: i64, status: RunStatus, snapshot_id: Option<&st
 }
 
 fn snap(id: &str, original: Option<&str>) -> ResticSnapshot {
+    snap_at(id, original, "2026-12-01T12:00:00Z")
+}
+
+fn snap_at(id: &str, original: Option<&str>, time: &str) -> ResticSnapshot {
     serde_json::from_value(serde_json::json!({
         "id": id,
-        "time": "2026-12-01T12:00:00Z",
+        "time": time,
         "paths": ["/home/u/Docs"],
         "tags": ["kestic:x"],
         "original": original,
@@ -52,8 +56,19 @@ fn snap(id: &str, original: Option<&str>) -> ResticSnapshot {
     .expect("snapshot")
 }
 
-/// AC-M6-42-1 (d1): the snapshot to check, and its destination, are the ones of the newest Ok or Warning
-/// backup run.
+/// The expected snapshot of a run of `backup` from 12:10 to 12:11.
+fn expected(backup: &Backup, snapshot_id: &str) -> ExpectedSnapshot {
+    ExpectedSnapshot {
+        backup_id: backup.id.clone(),
+        destination_id: backup.destination_id.clone(),
+        snapshot_id: snapshot_id.to_string(),
+        run_started_at: datetime!(2026-12-01 12:10:00 UTC),
+        run_finished_at: datetime!(2026-12-01 12:11:00 UTC),
+    }
+}
+
+/// AC-M6-42-1 (d): the snapshot to check, and its destination, are the ones of the newest Ok or
+/// Warning backup run.
 #[test]
 fn ac_m6_42_1_d_last_successful_snapshot_is_the_newest_success() {
     let backup = backup();
@@ -67,12 +82,12 @@ fn ac_m6_42_1_d_last_successful_snapshot_is_the_newest_success() {
     let runs = vec![
         run(&other, 50, RunStatus::Ok, Some(OTHER)),
         run(&backup, 40, RunStatus::Error, None),
-        run(&backup, 30, RunStatus::Warning, Some(FULL)),
-        run(&backup, 20, RunStatus::Ok, Some(OTHER)),
+        run(&backup, 10, RunStatus::Warning, Some(FULL)),
+        run(&backup, 5, RunStatus::Ok, Some(OTHER)),
     ];
     assert_eq!(
         last_successful_snapshot(&runs, &backup.id),
-        Some((&backup.destination_id, FULL)),
+        Some(expected(&backup, FULL)),
         "(a) a newer failed run and another backup's run are skipped, a warning counts"
     );
     let without_id = vec![
@@ -89,38 +104,55 @@ fn ac_m6_42_1_d_last_successful_snapshot_is_the_newest_success() {
         None,
         "(c) none without a successful run"
     );
+    assert_eq!(
+        last_successful_snapshot(&[run(&backup, 30, RunStatus::Ok, Some(""))], &backup.id),
+        None,
+        "(d) an empty recorded ID gives none"
+    );
 }
 
-/// AC-M6-42-1 (d1): a snapshot counts as listed by its full or abbreviated ID, or as the
-/// original of a rewritten snapshot.
+/// AC-M6-42-1 (d): a snapshot counts as listed by its full or abbreviated ID, or as the
+/// original of a rewritten snapshot, also after a second rewrite.
 #[test]
-fn ac_m6_42_1_d_snapshot_listed_by_id_or_original() {
-    let listed = vec![snap(OTHER, None)];
-    assert!(snapshot_listed(OTHER, &listed), "(a) the full ID is listed");
+fn ac_m6_42_1_d_snapshot_listed_by_id_or_rewrite() {
+    let docs = backup();
+    let want = expected(&docs, FULL);
     assert!(
-        snapshot_listed(&OTHER[..8], &listed),
+        snapshot_listed(&want, &[snap(FULL, None)]),
+        "(a) the full ID is listed"
+    );
+    assert!(
+        snapshot_listed(&expected(&docs, &FULL[..8]), &[snap(FULL, None)]),
         "(b) an abbreviated ID is listed"
     );
     assert!(
-        !snapshot_listed(FULL, &listed),
+        !snapshot_listed(&want, &[snap(OTHER, None)]),
         "(c) a forgotten snapshot is not listed"
     );
-    let rewritten = vec![snap(OTHER, Some(FULL))];
     assert!(
-        snapshot_listed(FULL, &rewritten),
+        snapshot_listed(&want, &[snap(OTHER, Some(FULL))]),
         "(d) a snapshot rewritten from it counts as listed"
     );
     assert!(
-        !snapshot_listed("", &listed),
+        !snapshot_listed(&expected(&docs, ""), &[snap(FULL, None)]),
         "(e) an empty ID never matches"
     );
-}
-
-fn expected(backup: &Backup, snapshot_id: &str) -> ExpectedSnapshot {
-    ExpectedSnapshot {
-        backup_id: backup.id.clone(),
-        snapshot_id: snapshot_id.to_string(),
-    }
+    // A second rewrite names the first rewrite as original, but keeps the time of the run.
+    let twice = snap_at(OTHER, Some(&"9".repeat(64)), "2026-12-01T12:10:30Z");
+    assert!(
+        snapshot_listed(&want, &[twice]),
+        "(f) a rewritten snapshot from the time of the run counts as listed"
+    );
+    let late = snap_at(OTHER, Some(&"9".repeat(64)), "2026-12-01T12:20:00Z");
+    assert!(
+        !snapshot_listed(&want, &[late]),
+        "(g) a rewritten snapshot from another time does not"
+    );
+    let plain = snap_at(OTHER, None, "2026-12-01T12:10:30Z");
+    assert!(
+        !snapshot_listed(&want, &[plain]),
+        "(h) a snapshot from the time of the run that is no rewrite does not"
+    );
 }
 
 fn tagged(id: &str, backup: &Backup) -> ResticSnapshot {
@@ -133,23 +165,23 @@ fn tagged(id: &str, backup: &Backup) -> ResticSnapshot {
     .expect("snapshot")
 }
 
-/// AC-M6-42-1 (d1): only last successes that wrote to the listed destination are looked for.
+fn nas() -> DestinationId {
+    Destination::new(
+        "NAS",
+        DestinationKind::Local {
+            path: PathBuf::from("/mnt/nas/repo"),
+        },
+    )
+    .expect("dest")
+    .id
+}
+
+/// AC-M6-42-1 (d): only last successes that wrote to the listed destination are looked for.
 #[test]
 fn ac_m6_42_1_d_expected_snapshots_only_for_the_listed_destination() {
     let docs = backup();
-    let elsewhere = Backup::new(
-        "Elsewhere",
-        Source::folder(PathBuf::from("/e")),
-        Destination::new(
-            "NAS",
-            DestinationKind::Local {
-                path: PathBuf::from("/mnt/nas/repo"),
-            },
-        )
-        .expect("dest")
-        .id,
-    )
-    .expect("backup");
+    let elsewhere =
+        Backup::new("Elsewhere", Source::folder(PathBuf::from("/e")), nas()).expect("backup");
     let never = Backup::new(
         "Never",
         Source::folder(PathBuf::from("/n")),
@@ -166,14 +198,19 @@ fn ac_m6_42_1_d_expected_snapshots_only_for_the_listed_destination() {
         &docs.destination_id,
     );
     assert_eq!(
+        found.iter().map(|e| &e.backup_id).collect::<Vec<_>>(),
+        vec![&docs.id],
+        "(a) the backup on this destination, not one on another destination or without a success"
+    );
+    assert_eq!(
         found,
         vec![expected(&docs, FULL)],
-        "(a) the backup on this destination, (b) not the one on another destination, (c) not one without a success"
+        "(b) with ID and run times"
     );
 }
 
-/// AC-M6-42-1 (d2)/(d3): a list without the last-success snapshot marks it missing; a list
-/// with it or a newer success clears it.
+/// AC-M6-42-1 (d): a list without the last-success snapshot marks it missing; a list with it or
+/// a newer success clears it; the mark holds only for the destination it was read from.
 #[test]
 fn ac_m6_42_1_d_missing_snapshot_recorded_and_cleared() {
     let docs = backup();
@@ -183,12 +220,13 @@ fn ac_m6_42_1_d_missing_snapshot_recorded_and_cleared() {
         docs.destination_id.clone(),
     )
     .expect("other");
+    let dest = docs.destination_id.clone();
     let configured = [docs.id.as_str(), other.id.as_str()];
     let runs = vec![run(&docs, 10, RunStatus::Ok, Some(FULL))];
     let want = [expected(&docs, FULL)];
     let mut missing = MissingSnapshots::default();
     assert!(
-        !missing.is_missing(&runs, &docs.id),
+        !missing.is_missing(&runs, &docs.id, &dest),
         "(a) nothing counts as missing before a list was read"
     );
 
@@ -199,12 +237,16 @@ fn ac_m6_42_1_d_missing_snapshot_recorded_and_cleared() {
         "(b) marking it missing is a change"
     );
     assert!(
-        missing.is_missing(&runs, &docs.id),
+        missing.is_missing(&runs, &docs.id, &dest),
         "(c) the snapshot is missing from the backup's own snapshots"
     );
     assert!(
         !missing.record(&want, &forgotten, &configured),
         "(d) reading the same list again changes nothing"
+    );
+    assert!(
+        !missing.is_missing(&runs, &docs.id, &nas()),
+        "(e) after a change of destination the mark no longer counts"
     );
 
     let newer = vec![
@@ -212,16 +254,16 @@ fn ac_m6_42_1_d_missing_snapshot_recorded_and_cleared() {
         run(&docs, 10, RunStatus::Ok, Some(FULL)),
     ];
     assert!(
-        !missing.is_missing(&newer, &docs.id),
-        "(e) a newer success with another snapshot is not missing"
+        !missing.is_missing(&newer, &docs.id, &dest),
+        "(f) a newer success with another snapshot is not missing"
     );
 
     assert!(
         missing.record(&want, &[tagged(FULL, &docs)], &configured),
-        "(f) a list with the snapshot clears it, a change"
+        "(g) a list with the snapshot clears it, a change"
     );
     assert!(
-        !missing.is_missing(&runs, &docs.id),
-        "(g) after the list with the snapshot it is no longer missing"
+        !missing.is_missing(&runs, &docs.id, &dest),
+        "(h) after the list with the snapshot it is no longer missing"
     );
 }

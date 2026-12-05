@@ -425,9 +425,11 @@ impl DaemonCore {
             pending_retry_at_unix: pending.retry_at_unix,
             missed_slots_count: eval.missed_slots_for_overdue,
             last_success_at_unix: last_success_at.map(OffsetDateTime::unix_timestamp),
-            last_snapshot_missing: self
-                .missing_snapshots
-                .is_missing(&self.runs_cache, &backup.id),
+            last_snapshot_missing: self.missing_snapshots.is_missing(
+                &self.runs_cache,
+                &backup.id,
+                &backup.destination_id,
+            ),
             has_unmet_run_condition: !pending.unmet_run_conditions.is_empty(),
             battery_percent: pending
                 .unmet_run_conditions
