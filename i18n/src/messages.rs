@@ -1159,3 +1159,49 @@ impl RestoreTargetCode {
 pub fn nothing_restored_message() -> Message {
     Message::new(i18n_noop("Nothing restored"))
 }
+
+/// First line of a recovery kit, with the name of the destination.
+pub const KIT_TITLE: &str = i18n_noop("Kestic recovery kit for ‘%1’");
+
+/// The repository address on a recovery kit, without a password that a URL might carry.
+pub const KIT_ADDRESS: &str = i18n_noop("Repository address: %1");
+
+/// The recovery passphrase on a recovery kit.
+pub const KIT_PASSPHRASE: &str = i18n_noop("Recovery passphrase: %1");
+
+/// Access to a REST server with a login, with the user name; the server password is not on the
+/// kit.
+pub const KIT_ACCESS_LOGIN: &str = i18n_noop("Server access: user name %1 and the server password");
+
+/// Access to an SFTP server, with the user name; the SSH key is not on the kit.
+pub const KIT_ACCESS_SSH_KEY: &str = i18n_noop("Server access: user %1 with your SSH key");
+
+/// Access to S3 storage; the keys are not on the kit.
+pub const KIT_ACCESS_KEYS: &str =
+    i18n_noop("Storage access: your S3 access key ID and secret access key");
+
+/// Access through environment variables, with their names; the values are not on the kit.
+pub const KIT_ACCESS_VARIABLES: &str =
+    i18n_noop("Storage access: the values of these variables: %1");
+
+/// What the kit is for and how to use it with restic alone, with the repository address.
+pub const KIT_USAGE: &str = i18n_noop(
+    "With this passphrase, the backups can be read without this computer and without the saved password, also with restic alone: restic -r %1 snapshots",
+);
+
+/// Warning on a recovery kit and when saving it as a file.
+pub const KIT_PLAIN_TEXT: &str = i18n_noop(
+    "Contains the password in plain text – print it or keep it on a separate, safe medium, not in a backed-up folder.",
+);
+
+/// Refusal to save a recovery kit inside the source of a backup.
+pub const KIT_FILE_IN_SOURCE: &str = i18n_noop(
+    "The kit cannot be saved in a folder that is backed up. Choose a separate, safe medium.",
+);
+
+/// Refusal to save a recovery kit over an existing file.
+pub const KIT_FILE_EXISTS: &str =
+    i18n_noop("A file with this name already exists. Choose another name.");
+
+/// A recovery kit file that could not be written, with the reason.
+pub const KIT_FILE_FAILED: &str = i18n_noop("The kit could not be saved: %1");

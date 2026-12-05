@@ -25,7 +25,7 @@ Seite «Wiederherstellungs-Kit»: Statuszeile «Kit vorhanden · erzeugt am 01.1
 
 - Ohne Kit: `PlaceholderMessage` «Kein Wiederherstellungs-Kit» + `[Kit erzeugen…]`.
 - «Kit erzeugen/erneuern» braucht Zugriff auf das Repo (`key add`): deaktiviert mit sichtbarem Grund, wenn das Ziel nicht erreichbar ist («Zuerst Ziel erreichbar machen»), der Passwortspeicher gesperrt ist (§6.1, «Zuerst Passwortspeicher entsperren») oder das gespeicherte Passwort nicht passt («Zuerst gespeichertes Passwort aktualisieren», §8.4); gilt gleich in Übersicht und Tray.
-- «Kit erzeugen…»/«Kit erneuern…» → linearer Ablauf: (1) Erklärung, (2) Kit anzeigen (Adresse, Passphrase in Monospace, Hinweis F8), `[Drucken…]`, `[Als Datei speichern…]` (Speichern in eine Backup-Quelle wird abgewiesen) und Pflicht-Checkbox «Wiederherstellungs-Kit sicher aufbewahrt»; `[Kit aktivieren]` (erst nach der Checkbox aktiv) führt `key add` aus (bei Erneuern danach `key remove` des alten), (3) Ergebnis. Scheitert es, bleibt das alte Kit gültig (P26) und die Meldung sagt das.
+- «Kit erzeugen…»/«Kit erneuern…» → linearer Ablauf: (1) Erklärung, (2) Kit anzeigen (Adresse, Passphrase in Monospace, Hinweis F8), `[Als Datei speichern…]` (Drucken erst nach dem MVP, FR-35, [nach-mvp.md](../milestones/nach-mvp.md)) (Speichern in eine Backup-Quelle wird abgewiesen) und Pflicht-Checkbox «Wiederherstellungs-Kit sicher aufbewahrt»; `[Kit aktivieren]` (erst nach der Checkbox aktiv) führt `key add` aus (bei Erneuern danach `key remove` des alten), (3) Ergebnis. Scheitert es, bleibt das alte Kit gültig (P26) und die Meldung sagt das.
 
 ### 8.3 Backups übernehmen (FR-49, E13, P20)
 

@@ -57,8 +57,8 @@ pub const KESTIC_INTERFACE_V1: &str = "net.daester.Kestic1";
 
 mod client;
 pub mod proxy;
-pub use client::KesticClient;
 pub(crate) use client::to_json_arg;
+pub use client::{KesticClient, KitActivation};
 
 /// D-Bus error hierarchy under `net.daester.Kestic.Error.*`.
 #[derive(DBusError, Debug, Clone)]
