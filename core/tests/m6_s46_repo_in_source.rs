@@ -333,6 +333,18 @@ fn ac_m6_46_4_symlinks_dotdot_boundaries_and_network_destinations() {
         "(a) missing/../../outside_repo escaping source must NOT match"
     );
 
+    let dest_missing_dotdot_out_link = Destination::new(
+        "MissingDotDotOutLink",
+        DestinationKind::Local {
+            path: real_src.join("missing/../link_out/repo"),
+        },
+    )
+    .unwrap();
+    assert!(
+        own_repository_exclude_rule(&real_src, &dest_missing_dotdot_out_link, None).is_none(),
+        "(a) missing/../link_out/repo resolving through outside symlink must NOT match"
+    );
+
     // (b) Network destinations are not checked.
     assert!(
         own_repository_exclude_rule(&real_src, &dest_net, None).is_none(),
