@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // M6-S02b smoke scenes: the recovery kit as the last step of «Add Destination», the «Security»
-// row of a destination and its recovery kit page, and the result when the kit cannot be
-// activated. The scenes of renewing a kit are in smoke_m6_kit_renew.cpp.
+// row of a destination and its recovery kit page, the result when the kit cannot be activated,
+// and the summary of a connected repository. The scenes of renewing a kit are in smoke_m6_kit_renew.cpp.
 
 #include "src/smoke/smoke_common.h"
 #include "src/smoke/smoke_helper.h"
@@ -534,6 +534,58 @@ int kit_hint_checks(QQuickWindow* w, const QString& lang, const QString& out_pat
     return shot(w, other_shot(out_path, "m6-kit-hint-", "m6-kit-hint-page-"), 16316);
 }
 
+// AC-M6-05-7: connecting a repository with Kestic backups of another computer and a snapshot
+// without a Kestic tag ends with the step «Summary»: (a) the repository ID, the number of
+// snapshots, the backups per computer and the snapshots without a tag, (b) the sentence that
+// Kestic never removes them, and (c) «Manual only» maintenance. «Close» leaves the wizard.
+int connect_summary_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString name = qEnvironmentVariable("KESTIC_SMOKE_DEST_NAME");
+    const QString repo_id = qEnvironmentVariable("KESTIC_SMOKE_SUMMARY_REPO");
+    const QString host = qEnvironmentVariable("KESTIC_SMOKE_SUMMARY_HOST");
+    CHECK(16500, !name.isEmpty() && !repo_id.isEmpty() && !host.isEmpty(), "KESTIC_SMOKE_* not set");
+    QObject* wizard = open_kit_wizard(w, "connect", name, qEnvironmentVariable("KESTIC_SMOKE_FOLDER"));
+    CHECK(16501, wizard != nullptr, "«Add Destination» did not open to connect");
+    wizard->property("draft").value<QObject*>()->setProperty("repoPassword", qEnvironmentVariable("KESTIC_SMOKE_REPO_PASSWORD"));
+    wizard->setProperty("step", 3);
+    settle(w);
+    QQuickItem* stored = lookup(w, "wizDestStoredCheck");
+    CHECK(16502, stored && click_ui_item(w, stored, "stored check"), "the kit step of a connected repository");
+    CHECK(16503, click_ui_item(w, lookup(w, "wizDestNextButton"), "Save Destination"), "«Save Destination» does not take a click");
+    QQuickItem* repository = nullptr;
+    CHECK(16504, wait_until([&] {
+        return (repository = lookup(w, "wizDestSummaryRepository")) && repository->isVisible();
+    }, 90000), qPrintable(QStringLiteral("no summary after saving: outcome «%1»").arg(wizard->property("kitOutcome").toString())));
+    CHECK(16505, wizard->property("step").toInt() == 4, "the summary is not the fourth step");
+    const auto text_of = [&](const char* object) {
+        QQuickItem* item = lookup(w, object);
+        return item && item->isVisible() ? item->property("text").toString() : QString();
+    };
+    CHECK_EQ(16506, text_of("wizDestSummaryRepository"),
+        m3::loc(lang, "Repository ID: %1", "Repository-ID: %1").arg(repo_id), "(a) the repository ID");
+    CHECK_EQ(16507, text_of("wizDestSummarySnapshots"), m3::loc(lang, "4 snapshots", "4 Snapshots"), "(a) the snapshots");
+    CHECK_EQ(16508, text_of("wizDestSummaryHost_0"),
+        m3::loc(lang, "‘%1’: 2 Kestic backups", "«%1»: 2 Kestic-Backups").arg(host), "(a) the backups of the other computer");
+    CHECK(16509, lookup(w, "wizDestSummaryHost_1") == nullptr, "a computer without Kestic backups is listed");
+    CHECK_EQ(16510, text_of("wizDestSummaryUntagged"),
+        m3::loc(lang, "1 snapshot without a Kestic tag", "1 Snapshot ohne Kestic-Tag"), "(a) the snapshots without a tag");
+    CHECK_EQ(16511, text_of("wizDestSummaryNeverRemoves"),
+        m3::loc(lang, "Kestic never removes snapshots without its own tag.", "Kestic entfernt nie Snapshots ohne eigenen Tag."),
+        "(b) the sentence");
+    CHECK_EQ(16512, text_of("wizDestSummaryMaintenance"),
+        m3::loc(lang, "Maintenance: Manual only", "Wartung: Nur manuell"), "(c) the maintenance");
+    // A host name is shown as written, never as markup.
+    CHECK(16513, lookup(w, "wizDestSummaryHost_0")->property("textFormat").toInt() == int(Qt::PlainText),
+        "the host line is not plain text");
+    CHECK(16514, m3::count_visible(w, "wizDestNextButton") == 0 && m3::count_visible(w, "wizardCancelButton") == 0,
+        "«Save Destination» or «Cancel» is offered after saving");
+    CHECK(16515, m3::count_visible(w, "wizDestSummaryError") == 0, "the summary shows an error");
+    show_on_page(w, "addDestinationWizard", lookup(w, "wizDestSummaryMaintenance"));
+    CHECK_RC(shot(w, out_path, 16516));
+    CHECK(16517, click_ui_item(w, lookup(w, "wizDestCloseButton"), "Close"), "«Close» does not take a click");
+    CHECK(16518, wait_until([&] { return wizard_closed(w); }, 3000), "«Close» did not close the wizard");
+    return 0;
+}
+
 } // namespace
 
 void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
@@ -544,6 +596,7 @@ void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared
         { "m6-kit-onboarding", onboarding_checks },
         { "m6-kit-renew-cancel", kit_renew_cancel_checks },
         { "m6-kit-renew-kept", kit_renew_kept_checks },
+        { "m6-kit-connect-summary", connect_summary_checks },
     };
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {

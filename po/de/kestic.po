@@ -5730,3 +5730,51 @@ msgstr "Weitere"
 #: gui/src/destination/DestinationDetailPage.qml
 msgid "Take backups over from this destination"
 msgstr "Backups von diesem Ziel übernehmen"
+
+#: gui/src/adopt.rs
+msgid "Repository ID: %1"
+msgstr "Repository-ID: %1"
+
+#: gui/src/adopt.rs
+msgid "Repository ID unknown"
+msgstr "Repository-ID unbekannt"
+
+#: gui/src/adopt.rs
+msgid "‘%2’: %1 Kestic backup"
+msgid_plural "‘%2’: %1 Kestic backups"
+msgstr[0] "«%2»: %1 Kestic-Backup"
+msgstr[1] "«%2»: %1 Kestic-Backups"
+
+#: gui/src/adopt.rs
+msgid "‘%2’ (this computer): %1 Kestic backup"
+msgid_plural "‘%2’ (this computer): %1 Kestic backups"
+msgstr[0] "«%2» (dieser Rechner): %1 Kestic-Backup"
+msgstr[1] "«%2» (dieser Rechner): %1 Kestic-Backups"
+
+#: gui/src/adopt.rs
+msgid "Unknown computer: %1 Kestic backup"
+msgid_plural "Unknown computer: %1 Kestic backups"
+msgstr[0] "Unbekannter Rechner: %1 Kestic-Backup"
+msgstr[1] "Unbekannter Rechner: %1 Kestic-Backups"
+
+#: gui/src/adopt.rs
+msgid "No Kestic backups"
+msgstr "Keine Kestic-Backups"
+
+#: gui/src/adopt.rs
+msgid "%1 snapshot without a Kestic tag"
+msgid_plural "%1 snapshots without a Kestic tag"
+msgstr[0] "%1 Snapshot ohne Kestic-Tag"
+msgstr[1] "%1 Snapshots ohne Kestic-Tag"
+
+#: gui/src/adopt.rs
+msgid "Maintenance: Manual only"
+msgstr "Wartung: Nur manuell"
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "Reading the repository…"
+msgstr "Repository wird gelesen…"
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "Kestic never removes snapshots without its own tag."
+msgstr "Kestic entfernt nie Snapshots ohne eigenen Tag."

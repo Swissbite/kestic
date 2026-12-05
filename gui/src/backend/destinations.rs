@@ -11,6 +11,7 @@ use super::revisions::{
 use super::{Finish, dbus_error_text, qobject};
 use crate::adopt::{
     DaemonClock, adopt_rows, adoption_progress, confirm_text, orphaned_count, orphaned_text,
+    summary_view,
 };
 use crate::destination::destination_input::{
     self, DestinationInputError, build_destination, connection_test_input,
@@ -37,7 +38,7 @@ use kestic_core::mount::current_home_dir;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::time_text::{DateLength, TimeFormat};
 use kestic_daemon::dbus_api::{
-    AdoptableBackupsDto, BackendSecrets, ConnectionTestResultDto, KesticDbusError, KitActivation,
+    BackendSecrets, ConnectionTestResultDto, KesticDbusError, KitActivation,
 };
 use kestic_i18n::codes::{
     ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ErrorKind, ServiceErrorCode,
@@ -698,10 +699,12 @@ fn kit_outcome_detail(err: &KesticDbusError) -> String {
     }
 }
 
-fn listing_error_text(dto: &AdoptableBackupsDto) -> String {
-    match dto.error_kind {
+/// Why a listing of the daemon failed: the message of `kind`, or the daemon's own detail when
+/// the kind is unknown; empty without a failure.
+fn listing_error_text(kind: Option<ErrorKind>, detail: Option<&str>) -> String {
+    match kind {
         None => String::new(),
-        Some(ErrorKind::Unknown) => dto.error_detail.clone().unwrap_or_default(),
+        Some(ErrorKind::Unknown) => detail.unwrap_or_default().to_string(),
         Some(kind) => tr(&kind.message(None, false)),
     }
 }
@@ -733,7 +736,11 @@ impl qobject::KesticApp {
                     Ok((Ok(dto), orphaned)) => {
                         let clock = DaemonClock(cached_daemon_now());
                         let rows = adopt_rows(&dto, &current_local_hostname(), &clock);
-                        (rows, orphaned, listing_error_text(&dto))
+                        (
+                            rows,
+                            orphaned,
+                            listing_error_text(dto.error_kind, dto.error_detail.as_deref()),
+                        )
                     }
                     Ok((Err(err), _)) => (Vec::new(), 0, dbus_error_text(&err)),
                     Err(_) => (Vec::new(), 0, daemon_unavailable_text()),
@@ -745,6 +752,42 @@ impl qobject::KesticApp {
                     "errorText": error,
                 });
                 (ok, answer.to_string())
+            },
+        )
+    }
+
+    /// What the repository of destination `dest_id` holds, as a [`crate::adopt::SummaryView`] in
+    /// the request's result. The maintenance line is read from the destination as the daemon
+    /// saved it, fetched with the summary.
+    pub fn repository_summary_json(self: Pin<&mut Self>, dest_id: &QString) -> i32 {
+        let dest_id = dest_id.to_string();
+        self.request_daemon_with(
+            Lane::slow(&format!("summary:{dest_id}")),
+            move |client| {
+                let summary = client.get_repository_summary(&dest_id);
+                let maintenance = client.get_state().ok().and_then(|state| {
+                    state
+                        .config
+                        .destinations
+                        .into_iter()
+                        .find(|d| d.id.as_str() == dest_id)
+                        .map(|d| d.maintenance)
+                });
+                (summary, maintenance)
+            },
+            |_| false,
+            |_, fetched| {
+                let view = match fetched {
+                    Ok((Ok(dto), maintenance)) => {
+                        let error = listing_error_text(dto.error_kind, dto.error_detail.as_deref());
+                        summary_view(Some(&dto), maintenance.as_ref(), error)
+                    }
+                    Ok((Err(err), maintenance)) => {
+                        summary_view(None, maintenance.as_ref(), dbus_error_text(&err))
+                    }
+                    Err(_) => summary_view(None, None, daemon_unavailable_text()),
+                };
+                (true, serde_json::to_string(&view).unwrap_or_default())
             },
         )
     }

@@ -243,6 +243,10 @@ pub mod qobject {
         fn adoptable_backups_json(self: Pin<&mut KesticApp>, dest_id: &QString) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "repositorySummaryJson"]
+        fn repository_summary_json(self: Pin<&mut KesticApp>, dest_id: &QString) -> i32;
+
+        #[qinvokable]
         #[cxx_name = "adoptBackups"]
         fn adopt_backups(self: Pin<&mut KesticApp>, dest_id: &QString, ids_json: &QString) -> i32;
 

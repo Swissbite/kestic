@@ -326,3 +326,107 @@ fn ac_m6_05_10_unreadable_backup_cannot_be_selected() {
         "(a) an unreadable backup cannot be ticked"
     );
 }
+
+fn summary_dto() -> RepositorySummaryDto {
+    RepositorySummaryDto {
+        destination_id: "d1".to_string(),
+        error_kind: None,
+        error_detail: None,
+        repository_id: Some("1a2b3c4d5e6f7a8b".to_string()),
+        snapshot_count: 6,
+        hosts: vec![
+            kestic_daemon::dbus_api::RepositoryHostDto {
+                hostname: "alt".to_string(),
+                backup_count: 2,
+                this_computer: false,
+            },
+            kestic_daemon::dbus_api::RepositoryHostDto {
+                hostname: "neu".to_string(),
+                backup_count: 1,
+                this_computer: true,
+            },
+        ],
+        untagged_count: 2,
+    }
+}
+
+fn manual_only() -> MaintenanceSchedule {
+    MaintenanceSchedule {
+        prune: MaintenanceEntrySchedule::ManualOnly,
+        check: MaintenanceEntrySchedule::ManualOnly,
+        ..MaintenanceSchedule::default()
+    }
+}
+
+/// AC-M6-05-7 (a): the step «Summary» shows (a1) the short repository ID, (a2) the number of
+/// snapshots, (a3) the Kestic backups per computer with this computer marked and (a4) the
+/// snapshots without a Kestic tag.
+#[test]
+fn ac_m6_05_7_summary_view_lines() {
+    let view = summary_view(Some(&summary_dto()), None, String::new());
+    assert_eq!(view.repository_text, "Repository ID: 1a2b3c4d", "(a1)");
+    assert_eq!(view.snapshots_text, "6 snapshots", "(a2)");
+    assert_eq!(
+        view.host_lines,
+        vec![
+            "‘alt’: 2 Kestic backups".to_string(),
+            "‘neu’ (this computer): 1 Kestic backup".to_string()
+        ],
+        "(a3)"
+    );
+    assert_eq!(
+        view.untagged_text, "2 snapshots without a Kestic tag",
+        "(a4)"
+    );
+}
+
+/// AC-M6-05-7 (c): the maintenance line comes from the saved destination: (c1) «Manual only»
+/// for prune and check shows it, (c2) the default shows nothing, (c3) only one of them by hand
+/// shows nothing, (c4) a destination not in the state shows nothing.
+#[test]
+fn ac_m6_05_7_summary_maintenance_from_saved_destination() {
+    let dto = summary_dto();
+    let line = |m: Option<&MaintenanceSchedule>| summary_view(Some(&dto), m, String::new());
+    assert_eq!(
+        line(Some(&manual_only())).maintenance_text,
+        "Maintenance: Manual only",
+        "(c1)"
+    );
+    assert_eq!(
+        line(Some(&MaintenanceSchedule::default())).maintenance_text,
+        "",
+        "(c2)"
+    );
+    let half = MaintenanceSchedule {
+        check: MaintenanceSchedule::default().check,
+        ..manual_only()
+    };
+    assert_eq!(line(Some(&half)).maintenance_text, "", "(c3)");
+    assert_eq!(line(None).maintenance_text, "", "(c4)");
+}
+
+/// AC-M6-05-7 (a), (c): when the snapshots cannot be listed, (1) the counts are left out
+/// instead of showing 0, (2) the reason is shown, (3) the maintenance line stays, and (4) an
+/// unknown repository ID says so; (5) an empty host is an unknown computer.
+#[test]
+fn ac_m6_05_7_summary_view_without_listing() {
+    let mut dto = summary_dto();
+    dto.repository_id = None;
+    let view = summary_view(Some(&dto), Some(&manual_only()), "No answer".to_string());
+    assert_eq!(view.snapshots_text, "", "(1) snapshots");
+    assert!(
+        view.host_lines.is_empty(),
+        "(1) hosts: {:?}",
+        view.host_lines
+    );
+    assert_eq!(view.untagged_text, "", "(1) untagged");
+    assert_eq!(view.error_text, "No answer", "(2)");
+    assert_eq!(view.maintenance_text, "Maintenance: Manual only", "(3)");
+    assert_eq!(view.repository_text, "Repository ID unknown", "(4)");
+    dto.hosts[0].hostname = String::new();
+    let view = summary_view(Some(&dto), None, String::new());
+    assert_eq!(
+        view.host_lines[0], "Unknown computer: 2 Kestic backups",
+        "(5)"
+    );
+}
