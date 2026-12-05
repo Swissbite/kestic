@@ -459,6 +459,52 @@ fn kit_file_is_private_new_and_outside_the_sources() {
     );
 }
 
+/// AC-M6-03-8: (a) under umask 022 the new kit file has mode 0600, also under umask 0277; (b) an
+/// existing file of that name with mode 0644 is not overwritten, and its content and mode stay
+/// as they were. The umask belongs to the whole process: the test runs in a child process of its
+/// own, so the other tests of this binary never create files under these umasks.
+#[test]
+fn ac_m6_03_8_kit_file_mode_0600_and_existing_file_kept() {
+    kestic_test_support::gui::run_with_temp_home(
+        "keys::recovery_kit::tests::ac_m6_03_8_kit_file_mode_0600_and_existing_file_kept",
+        "KESTIC_CORE_M6_03_8_UMASK_INNER",
+        |_| kit_file_under_umask(),
+    );
+}
+
+fn kit_file_under_umask() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let kit = dir.path().join("kit.txt");
+    let narrow = dir.path().join("narrow.txt");
+    let existing = dir.path().join("existing.txt");
+    std::fs::write(&existing, "earlier text").expect("existing file");
+    std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o644)).expect("0644");
+
+    let previous = rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o022));
+    let written = write_kit_file(&kit, "kit text", &[]);
+    let refused = write_kit_file(&existing, "kit text", &[]);
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o277));
+    let narrow_written = write_kit_file(&narrow, "kit text", &[]);
+    rustix::process::umask(previous);
+
+    assert_eq!(written, Ok(()), "(a) written");
+    assert_eq!(file_mode(&kit), 0o600, "(a) mode 0600 under umask 022");
+    assert_eq!(narrow_written, Ok(()), "(a) written under umask 0277");
+    assert_eq!(file_mode(&narrow), 0o600, "(a) mode 0600 under umask 0277");
+    assert_eq!(
+        refused,
+        Err(KitFileError::Exists),
+        "(b) existing file refused"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&existing).expect("read"),
+        "earlier text",
+        "(b) existing content kept"
+    );
+    assert_eq!(file_mode(&existing), 0o644, "(b) existing mode kept");
+}
+
 /// AC-M6-02-6 (b): option names for passwords, pre-shared keys, bearer tokens and cookies hide
 /// their value, one option name at a time; the path after the options stays.
 #[test]

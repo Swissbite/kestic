@@ -144,6 +144,7 @@ fn main() {
         "src/destination/DestinationDetailsForm.qml",
         "src/destination/DestinationPasswordForm.qml",
         "src/destination/RecoveryKitSheet.qml",
+        "src/destination/AdoptBackupsPage.qml",
         "src/destination/RecoveryKitPage.qml",
         "src/destination/KitOutcomeMessage.qml",
         "src/wizard/WizardPage.qml",

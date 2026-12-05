@@ -15,7 +15,7 @@ use crate::restic::command_kinds::{PASSWORD_PLACEHOLDER, redact_url_passwords};
 use kestic_i18n::messages::{self, Message};
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -334,7 +334,7 @@ pub fn kit_file_sources(backups: &[crate::model::Backup], chosen: &str) -> Vec<P
     sources
 }
 
-/// Writes the kit text to a new file only the user can read (mode 0600). The file must not exist
+/// Writes the kit text to a new file only the user can read (mode 0600, whatever the umask). The file must not exist
 /// yet (no link is followed, nothing is replaced) and must not lie inside one of `sources`.
 pub fn write_kit_file(path: &Path, text: &str, sources: &[PathBuf]) -> Result<(), KitFileError> {
     let target = resolved(path);
@@ -353,8 +353,11 @@ pub fn write_kit_file(path: &Path, text: &str, sources: &[PathBuf]) -> Result<()
             std::io::ErrorKind::AlreadyExists => KitFileError::Exists,
             _ => KitFileError::Failed(e.to_string()),
         })?;
+    // The umask can take bits away from the mode at creation; set it again so the user can
+    // always read and write the kit, and nobody else can.
     let written = file
-        .write_all(text.as_bytes())
+        .set_permissions(std::fs::Permissions::from_mode(0o600))
+        .and_then(|()| file.write_all(text.as_bytes()))
         .and_then(|()| file.sync_all());
     drop(file);
     written.map_err(|e| {

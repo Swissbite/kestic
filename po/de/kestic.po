@@ -5638,3 +5638,103 @@ msgstr "Ohne Kit sind die Daten bei Verlust des Passworts nicht mehr lesbar."
 
 msgid "Later"
 msgstr "Später"
+
+#: gui/src/adopt.rs
+msgid "The description cannot be read."
+msgstr "Die Beschreibung lässt sich nicht lesen."
+
+#: gui/src/adopt.rs
+msgid "Source %1 → %2"
+msgstr "Quelle %1 → %2"
+
+#: gui/src/adopt.rs
+msgid "Source %1"
+msgstr "Quelle %1"
+
+#: gui/src/adopt.rs
+msgid "Last snapshot %1 from computer ‘%2’"
+msgstr "Letzter Snapshot %1 von Rechner «%2»"
+
+#: gui/src/adopt.rs
+msgid "Last snapshot %1"
+msgstr "Letzter Snapshot %1"
+
+#: gui/src/adopt.rs
+msgid "Last snapshot %1 day ago from computer ‘%2’"
+msgid_plural "Last snapshot %1 days ago from computer ‘%2’"
+msgstr[0] "Letzter Snapshot vor %1 Tag von Rechner «%2»"
+msgstr[1] "Letzter Snapshot vor %1 Tagen von Rechner «%2»"
+
+#: gui/src/adopt.rs
+msgid "Last snapshot %1 day ago"
+msgid_plural "Last snapshot %1 days ago"
+msgstr[0] "Letzter Snapshot vor %1 Tag"
+msgstr[1] "Letzter Snapshot vor %1 Tagen"
+
+#: gui/src/adopt.rs
+msgid ""
+"Younger than 7 days and from another computer. Taking it over means: the "
+"other computer should no longer run this backup."
+msgstr ""
+"Jünger als 7 Tage und von einem anderen Rechner. Übernehmen heisst: Der "
+"andere Rechner soll dieses Backup nicht mehr ausführen."
+
+#: gui/src/adopt.rs
+msgid "%1 snapshot gets a new ID."
+msgid_plural "%1 snapshots get new IDs."
+msgstr[0] "%1 Snapshot erhält eine neue ID."
+msgstr[1] "%1 Snapshots erhalten neue IDs."
+
+#: gui/src/adopt.rs
+msgid ""
+"Orphaned: %1 backup without a description – searchable under ‘Restore › "
+"Orphaned’."
+msgid_plural ""
+"Orphaned: %1 backups without a description – searchable under ‘Restore › "
+"Orphaned’."
+msgstr[0] ""
+"Verwaist: %1 Backup ohne Beschreibung – unter «Wiederherstellen › Verwaist» "
+"durchsuchbar."
+msgstr[1] ""
+"Verwaist: %1 Backups ohne Beschreibung – unter «Wiederherstellen › Verwaist» "
+"durchsuchbar."
+
+#: gui/src/destination/AdoptBackupsPage.qml
+msgid "Take Backups Over"
+msgstr "Backups übernehmen"
+
+#: gui/src/destination/AdoptBackupsPage.qml
+msgid "Take Backups Over?"
+msgstr "Backups übernehmen?"
+
+#: gui/src/destination/AdoptBackupsPage.qml
+msgid "Take Over"
+msgstr "Übernehmen"
+
+#: gui/src/destination/AdoptBackupsPage.qml
+msgid "Take Over Selected"
+msgstr "Ausgewählte übernehmen"
+
+#: gui/src/destination/AdoptBackupsPage.qml
+msgid "Kestic found backups on this destination that are not set up on this computer."
+msgstr "Kestic hat auf diesem Ziel Backups gefunden, die auf diesem Rechner nicht angelegt sind."
+
+#: gui/src/destination/AdoptBackupsPage.qml
+msgid "No further backups on this destination"
+msgstr "Keine weiteren Backups auf diesem Ziel"
+
+#: gui/src/destination/AdoptBackupsPage.qml
+msgid "Taking backups over…"
+msgstr "Backups werden übernommen…"
+
+#: gui/src/destination/AdoptBackupsPage.qml
+msgid "Backups taken over"
+msgstr "Backups übernommen"
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "More"
+msgstr "Weitere"
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Take backups over from this destination"
+msgstr "Backups von diesem Ziel übernehmen"
