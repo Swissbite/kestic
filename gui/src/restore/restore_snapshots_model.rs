@@ -5,7 +5,6 @@
 //! area, newest first, grouped by day, each with time, size and host; or the snapshots of one
 //! further group (unassigned, orphaned, not configured here) of all destinations.
 
-use super::restore_backups_model::snapshot_count_text;
 use super::restore_groups_model::SnapshotGroup;
 use crate::backend::restore::restore_cache;
 use crate::backup::summary_texts::{format_bytes, format_duration_ms};
@@ -17,7 +16,7 @@ use crate::state_cache::shared_state;
 use crate::time_texts::{
     cached_daemon_now, format_datetime_display, format_day_group, format_time_short, to_local,
 };
-use crate::ui_texts::GuiText;
+use crate::ui_texts::{GuiText, snapshot_count_text};
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use kestic_core::model::Destination;
@@ -25,6 +24,7 @@ use kestic_core::snapshot::ls::start_dir;
 use kestic_core::snapshot::{BACKUP_TAG_PREFIX, SnapshotSize};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{DestinationSnapshotsDto, SnapshotSummaryDto};
+use std::collections::HashMap;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -54,6 +54,22 @@ pub struct RestoreSnapshotsModelRust {
     rows: Vec<RestoreSnapshotRow>,
     /// The further group listed instead of the loaded backup.
     group: Option<SnapshotGroup>,
+    /// Within the backups not configured here, only this one: (destination ID, backup ID).
+    described_backup: Option<(String, String)>,
+}
+
+/// The further group of the `group` code of a snapshot list, and for one backup of another
+/// computer (`described:<destination ID>:<backup ID>`) that backup.
+pub(crate) fn parse_group_code(code: &str) -> (Option<SnapshotGroup>, Option<(String, String)>) {
+    if let Some(rest) = code.strip_prefix("described:")
+        && let Some((dest_id, backup_id)) = rest.split_once(':')
+    {
+        return (
+            Some(SnapshotGroup::Described),
+            Some((dest_id.to_string(), backup_id.to_string())),
+        );
+    }
+    (SnapshotGroup::parse(code), None)
 }
 
 /// Size of a snapshot: the newly written data («312 MB new»), the processed data when the
@@ -214,13 +230,15 @@ fn backup_section(head: &str, backup: &BackupGroup<'_>) -> String {
     format!("{head}\n{}", GuiText::TwoParts.with_args(&[&details, &id]))
 }
 
-/// Rows of `group` in the destination `dto` called `dest_name`.
+/// Rows of `group` in the destination `dto` called `dest_name`; of the backups not configured
+/// here only `only_backup` when given.
 fn push_group_rows(
     out: &mut Vec<RestoreSnapshotRow>,
     group: SnapshotGroup,
     dto: &DestinationSnapshotsDto,
     dest_name: &str,
     now: OffsetDateTime,
+    only_backup: Option<&str>,
 ) {
     let not_managed = i18n("Not managed by Kestic").to_string();
     match group {
@@ -257,8 +275,12 @@ fn push_group_rows(
         }
         SnapshotGroup::Described => {
             let head = i18n("Backup on ‘%1’").subs(&[dest_name]);
-            let not_configured = i18n("Backup not configured here").to_string();
-            for d in &dto.described {
+            let not_configured = GuiText::BackupNotConfiguredHere.text();
+            for d in dto
+                .described
+                .iter()
+                .filter(|d| only_backup.is_none_or(|id| id == d.backup_id))
+            {
                 let section = backup_section(
                     &head,
                     &BackupGroup {
@@ -306,16 +328,43 @@ pub(crate) fn destination_labels(destinations: &[Destination]) -> Vec<(String, S
         .collect()
 }
 
-/// Rows of `group` over all destinations whose snapshots are loaded.
-fn group_rows(group: SnapshotGroup, now: OffsetDateTime) -> Vec<RestoreSnapshotRow> {
+/// Rows of `group` over all destinations whose snapshots are loaded; with `described_backup`
+/// only that backup of that destination.
+fn group_rows(
+    group: SnapshotGroup,
+    described_backup: Option<&(String, String)>,
+    now: OffsetDateTime,
+) -> Vec<RestoreSnapshotRow> {
     let destinations = configured_destinations();
     let cache = restore_cache().lock_unpoisoned();
+    listed_group_rows(
+        &destinations,
+        &cache.destinations,
+        group,
+        described_backup,
+        now,
+    )
+}
+
+/// The rows of `group` over the `listed` snapshots of `destinations` (ID, name), in their
+/// order; with `described_backup` (destination, backup) only the snapshots of that backup.
+fn listed_group_rows(
+    destinations: &[(String, String)],
+    listed: &HashMap<String, Result<DestinationSnapshotsDto, String>>,
+    group: SnapshotGroup,
+    described_backup: Option<&(String, String)>,
+    now: OffsetDateTime,
+) -> Vec<RestoreSnapshotRow> {
     let mut out = Vec::new();
-    for (id, name) in &destinations {
-        if let Some(Ok(dto)) = cache.destinations.get(id)
+    for (id, name) in destinations {
+        if described_backup.is_some_and(|(dest_id, _)| dest_id != id) {
+            continue;
+        }
+        if let Some(Ok(dto)) = listed.get(id)
             && dto.error_kind.is_none()
         {
-            push_group_rows(&mut out, group, dto, name, now);
+            let only_backup = described_backup.map(|(_, backup_id)| backup_id.as_str());
+            push_group_rows(&mut out, group, dto, name, now, only_backup);
         }
     }
     out
@@ -325,7 +374,7 @@ impl RestoreSnapshotsModelRust {
     fn compute_rows(&self) -> Vec<RestoreSnapshotRow> {
         let now = cached_daemon_now();
         if let Some(group) = self.group {
-            return group_rows(group, now);
+            return group_rows(group, self.described_backup.as_ref(), now);
         }
         let current_dest_id = |backup_id: &str| {
             crate::state_cache::shared_state()
@@ -384,7 +433,10 @@ impl qobject::RestoreSnapshotsModel {
     }
 
     pub fn set_group(self: std::pin::Pin<&mut Self>, group: &QString) {
-        self.rust_mut().group = SnapshotGroup::parse(&group.to_string());
+        let (group, described_backup) = parse_group_code(&group.to_string());
+        let mut this = self.rust_mut();
+        this.group = group;
+        this.described_backup = described_backup;
     }
 
     pub fn group_error(&self) -> QString {

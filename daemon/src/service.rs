@@ -23,7 +23,7 @@ mod shutdown;
 mod state;
 
 pub use adopt::adopt_backups_async;
-pub(crate) use adopt::list_adoptable_backups_unlocked;
+pub(crate) use adopt::{list_adoptable_backups_unlocked, repository_summary_unlocked};
 pub(crate) use backup::previews::preview_destination_maintenance_unlocked;
 pub use backup::previews::{start_backup_dry_run_async, start_retention_preview_async};
 pub use backup::runner::{start_backup_async, start_backup_override_async};
