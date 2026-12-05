@@ -305,6 +305,49 @@ pub mod qobject {
         #[cxx_name = "destinationRevision"]
         fn destination_revision(self: &KesticApp, dest_id: &QString) -> QString;
 
+        /// A new recovery passphrase; empty when the random generator failed.
+        #[qinvokable]
+        #[cxx_name = "newRecoveryPassphrase"]
+        fn new_recovery_passphrase(self: Pin<&mut KesticApp>) -> QString;
+
+        /// The kit text for the destination of the form fields and `passphrase`.
+        #[qinvokable]
+        #[cxx_name = "recoveryKitText"]
+        fn recovery_kit_text(
+            self: &KesticApp,
+            fields_json: &QString,
+            passphrase: &QString,
+        ) -> QString;
+
+        /// The kit text for the saved destination `dest_id` and `passphrase`.
+        #[qinvokable]
+        #[cxx_name = "destinationKitText"]
+        fn destination_kit_text(
+            self: &KesticApp,
+            dest_id: &QString,
+            passphrase: &QString,
+        ) -> QString;
+
+        /// Saves the kit text to a new private file; returns the error text, empty on success.
+        #[qinvokable]
+        #[cxx_name = "saveRecoveryKitFile"]
+        fn save_recovery_kit_file(self: &KesticApp, url: &QString, text: &QString) -> QString;
+
+        /// Activates the confirmed kit; the request answers `active`, `not_active` or
+        /// `possibly_not_active`.
+        #[qinvokable]
+        #[cxx_name = "activateRecoveryKit"]
+        fn activate_recovery_kit(
+            self: Pin<&mut KesticApp>,
+            dest_id: &QString,
+            passphrase: &QString,
+        ) -> i32;
+
+        /// The kit of `dest_id` for the kit page, as JSON.
+        #[qinvokable]
+        #[cxx_name = "recoveryKitStatus"]
+        fn recovery_kit_status(self: &KesticApp, dest_id: &QString) -> QString;
+
         #[qinvokable]
         #[cxx_name = "updateDestinationPassword"]
         fn update_destination_password(

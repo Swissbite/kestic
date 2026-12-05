@@ -18,6 +18,9 @@ Kirigami.ScrollablePage {
     // Something is entered that closing the wizard would lose.
     property bool hasInput: false
     property bool canGoBack: false
+    // While the wizard saves, or once it shows the result of saving, it cannot be left by Back,
+    // Cancel or Escape: the wizard's own buttons end it.
+    property bool locked: false
     property string discardTitle: ""
     property string discardObjectName: ""
     property alias footerButtons: stepButtons.data
@@ -62,7 +65,9 @@ Kirigami.ScrollablePage {
     }
 
     onBackRequested: function(event) {
-        if (hasInput) {
+        if (locked) {
+            event.accepted = true;
+        } else if (hasInput) {
             event.accepted = true;
             discardDialog.open();
         }
@@ -70,6 +75,7 @@ Kirigami.ScrollablePage {
 
     function handleEscape() {
         if (rootWindow.closeIfOpen(discardDialog)) return true;
+        if (locked) return true;
         if (hasInput) {
             discardDialog.open();
             return true;
@@ -111,7 +117,7 @@ Kirigami.ScrollablePage {
 
             Controls.Button {
                 text: Texts.label("back")
-                visible: wizard.canGoBack
+                visible: wizard.canGoBack && !wizard.locked
                 Accessible.name: text
                 onClicked: wizard.backClicked()
             }
@@ -124,6 +130,7 @@ Kirigami.ScrollablePage {
             Controls.Button {
                 objectName: "wizardCancelButton"
                 text: Texts.label("cancel")
+                visible: !wizard.locked
                 Accessible.name: text
                 onClicked: {
                     if (wizard.hasInput) {

@@ -1,0 +1,402 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::*;
+use crate::keys::password;
+use std::collections::BTreeSet;
+use std::os::unix::fs::symlink;
+
+fn text(s: &str) -> SecretText {
+    SecretText::from_string(s.to_owned())
+}
+
+/// AC-M6-02-5 (a): length × log2(alphabet) ≥ 128 bits over a real alphabet: 32 distinct
+/// characters without look-alikes, and a mapping that favours none of them.
+#[test]
+fn ac_m6_02_5_a_entropy_is_at_least_128_bits() {
+    let distinct: BTreeSet<u8> = PASSPHRASE_ALPHABET.iter().copied().collect();
+    assert_eq!(distinct.len(), 32, "(a) 32 distinct characters");
+    for look_alike in b"0O1lI" {
+        assert!(
+            !distinct.contains(look_alike),
+            "(a) look-alike {} in the alphabet",
+            char::from(*look_alike)
+        );
+    }
+    assert!(passphrase_bits() >= 128, "(a) at least 128 bits");
+    let mut hits = std::collections::BTreeMap::new();
+    for byte in 0..=u8::MAX {
+        *hits.entry(passphrase_char(byte)).or_insert(0u32) += 1;
+    }
+    assert_eq!(hits.len(), 32, "(a) every character reachable");
+    assert!(hits.values().all(|&n| n == 8), "(a) unbiased");
+}
+
+/// AC-M6-02-5 (b): the characters come from the operating system's random generator; its
+/// error is passed on, never replaced by a default, and no seedable generator is used.
+#[test]
+fn ac_m6_02_5_b_only_the_os_random_generator() {
+    let source = include_str!("../recovery_kit.rs");
+    let code = source.split("#[cfg(test)]").next().expect("code part");
+    assert!(
+        code.contains("getrandom::fill(random.as_mut_slice()).map_err("),
+        "(b) getrandom::fill with its error passed on"
+    );
+    for forbidden in [
+        "rand::",
+        "fastrand",
+        "SmallRng",
+        "StdRng",
+        "oorandom",
+        "unwrap_or(",
+    ] {
+        assert!(
+            !code.contains(forbidden),
+            "(b) {forbidden} in the generator"
+        );
+    }
+    let manifest = include_str!("../../../Cargo.toml");
+    assert!(
+        !manifest
+            .lines()
+            .any(|l| l.starts_with("rand ") || l.starts_with("rand=")),
+        "(b) no seedable generator crate"
+    );
+}
+
+/// AC-M6-02-5 (c): two passphrases differ; 1000 of them all have the format, are distinct and
+/// together use every character, and every one passes the password check.
+#[test]
+fn ac_m6_02_5_c_passphrases_differ() {
+    let first = generate_passphrase().expect("passphrase");
+    let second = generate_passphrase().expect("passphrase");
+    assert!(!first.same_as(&second), "(c) two passphrases differ");
+
+    let mut seen = BTreeSet::new();
+    let mut used = BTreeSet::new();
+    for i in 0..1000 {
+        let p = generate_passphrase().expect("passphrase");
+        let s = std::str::from_utf8(p.expose()).expect("ASCII").to_owned();
+        let groups: Vec<&str> = s.split('-').collect();
+        assert_eq!(groups.len(), PASSPHRASE_GROUPS, "passphrase {i}: groups");
+        assert!(
+            groups.iter().all(|g| g.len() == PASSPHRASE_GROUP_LEN),
+            "passphrase {i}: group length"
+        );
+        assert!(
+            s.bytes()
+                .filter(|b| *b != b'-')
+                .all(|b| PASSPHRASE_ALPHABET.contains(&b)),
+            "passphrase {i}: alphabet"
+        );
+        used.extend(s.bytes().filter(|b| *b != b'-'));
+        assert_eq!(
+            password_problem(&p),
+            None,
+            "passphrase {i} passes the check"
+        );
+        seen.insert(s);
+    }
+    assert_eq!(seen.len(), 1000, "(c) all distinct");
+    assert_eq!(used.len(), 32, "every character appears");
+}
+
+/// AC-M6-38-1: the passphrase of the kit generator always passes the check of entered
+/// passwords, so the GUI never blocks a passphrase Kestic made itself.
+#[test]
+fn ac_m6_38_1_generated_passphrases_pass_the_password_check() {
+    for i in 0..1000 {
+        let p = generate_passphrase().expect("passphrase");
+        let s = std::str::from_utf8(p.expose()).expect("ASCII");
+        assert_eq!(
+            password::check_password(s),
+            Ok(()),
+            "AC-M6-38-1: passphrase {i} passes the check"
+        );
+    }
+}
+
+/// A password with an edge blank, a control character, too many bytes or none at all never
+/// reaches restic.
+#[test]
+fn unusable_passwords_are_named() {
+    assert_eq!(password_problem(&text("")), Some(PasswordProblem::Empty));
+    assert_eq!(
+        password_problem(&text(" x")),
+        Some(PasswordProblem::BlankAtEdge)
+    );
+    assert_eq!(
+        password_problem(&text("x ")),
+        Some(PasswordProblem::BlankAtEdge)
+    );
+    assert_eq!(
+        password_problem(&text("x\u{3000}")),
+        Some(PasswordProblem::BlankAtEdge)
+    );
+    assert_eq!(
+        password_problem(&text("\u{feff}abc def")),
+        Some(PasswordProblem::BlankAtEdge),
+        "restic strips a leading byte order mark from a password file"
+    );
+    assert_eq!(
+        password_problem(&text("a\nb")),
+        Some(PasswordProblem::ControlCharacter)
+    );
+    assert_eq!(
+        password_problem(&text("a\0b")),
+        Some(PasswordProblem::ControlCharacter)
+    );
+    assert_eq!(
+        password_problem(&text("a\tb")),
+        Some(PasswordProblem::ControlCharacter)
+    );
+    assert_eq!(
+        password_problem(&text("a\u{85}b")),
+        Some(PasswordProblem::ControlCharacter)
+    );
+    assert_eq!(
+        password_problem(&text(&"x".repeat(MAX_PASSWORD_BYTES + 1))),
+        Some(PasswordProblem::TooLong)
+    );
+    assert_eq!(
+        password_problem(&SecretText::from_bytes(vec![0xff, 0x41])),
+        Some(PasswordProblem::NotUtf8)
+    );
+    assert_eq!(password_problem(&text("a b-ü")), None);
+}
+fn kit_text(name: &str, kind: &DestinationKind, passphrase: &str) -> String {
+    kit_lines(name, kind, passphrase)
+        .iter()
+        .map(Message::english)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// AC-M6-02-6 (a), (b): every kind of destination: the kit holds the repository address and
+/// the passphrase, and for the backend only a hint, never a secret value nor the value of a
+/// plain variable.
+#[test]
+fn ac_m6_02_6_kit_text_has_address_passphrase_and_access_hint() {
+    use crate::destination::generic::EnvVar;
+    use kestic_test_support::password::{assert_no_secret, s3_key, strong_password};
+
+    let passphrase = generate_passphrase().expect("passphrase");
+    let passphrase = std::str::from_utf8(passphrase.expose())
+        .expect("ASCII")
+        .to_owned();
+    // An address holds only URL-safe characters, so the planted values do as well.
+    let url_password = s3_key(24);
+    let option_secret = s3_key(24);
+    let env_secret = strong_password();
+    let plain_value = strong_password();
+
+    let local = DestinationKind::Local {
+        path: PathBuf::from("/media/disk/backup"),
+    };
+    let text = kit_text("Disk", &local, &passphrase);
+    assert!(text.contains("/media/disk/backup"), "(a) local address");
+    assert!(text.contains(&passphrase), "(a) local passphrase");
+    assert!(!text.contains("access:"), "(b) local needs no access hint");
+
+    let rest = DestinationKind::Rest {
+        url: format!("https://anna:{url_password}@backup.example.org:8000/anna/"),
+        username: Some("anna".into()),
+    };
+    let text = kit_text("Server", &rest, &passphrase);
+    assert!(
+        text.contains("rest:https://anna:<password>@backup.example.org:8000/anna/"),
+        "(a) REST address with its password replaced: {text}"
+    );
+    assert!(text.contains(&passphrase), "(a) REST passphrase");
+    assert!(
+        text.contains("user name anna and the server password"),
+        "(b) REST hint names the user"
+    );
+    assert!(
+        !text.contains(&url_password),
+        "(b) REST kit holds the URL password"
+    );
+
+    let sftp = DestinationKind::Sftp {
+        host: "nas.local".into(),
+        port: 22,
+        user: "berta".into(),
+        path: "/volume1/backup".into(),
+    };
+    let text = kit_text("NAS", &sftp, &passphrase);
+    assert!(text.contains("sftp:"), "(a) SFTP address: {text}");
+    assert!(text.contains("nas.local"), "(a) SFTP host");
+    assert!(text.contains(&passphrase), "(a) SFTP passphrase");
+    assert!(
+        text.contains("user berta with your SSH key"),
+        "(b) SFTP hint names user and SSH key"
+    );
+
+    let s3 = DestinationKind::S3 {
+        endpoint: "https://s3.example.com".into(),
+        bucket: "kestic".into(),
+        path: Some("laptop".into()),
+        region: None,
+    };
+    let text = kit_text("Cloud", &s3, &passphrase);
+    assert!(
+        text.contains("s3:https://s3.example.com/kestic/laptop"),
+        "(a) S3 address: {text}"
+    );
+    assert!(text.contains(&passphrase), "(a) S3 passphrase");
+    assert!(
+        text.contains("S3 access key ID and secret access key"),
+        "(b) S3 hint names the access keys"
+    );
+
+    let generic = DestinationKind::Generic {
+        url: format!("rclone::sftp,host=h,user=u,pass={option_secret}:/backup"),
+        env: vec![
+            EnvVar {
+                name: "B2_ACCOUNT_KEY".into(),
+                secret: true,
+                value: Some(env_secret.clone()),
+            },
+            EnvVar {
+                name: "RCLONE_CONFIG_DIR".into(),
+                secret: false,
+                value: Some(plain_value.clone()),
+            },
+        ],
+    };
+    let text = kit_text("Other", &generic, &passphrase);
+    assert!(
+        text.contains("rclone::sftp,host=h,user=u,pass=<password>:/backup"),
+        "(a) generic address with its option secret replaced: {text}"
+    );
+    assert!(text.contains(&passphrase), "(a) generic passphrase");
+    assert!(
+        text.contains("these variables: B2_ACCOUNT_KEY, RCLONE_CONFIG_DIR"),
+        "(b) generic hint names the variables"
+    );
+    assert!(
+        !text.contains(&option_secret),
+        "(b) generic kit holds the address option secret"
+    );
+    assert_no_secret(&text, &env_secret, "(b) generic secret variable");
+    assert_no_secret(&text, &plain_value, "(b) generic plain variable");
+}
+
+/// AC-M6-02-6 (a): a secret in a query string of an address, and a URL password with `@`
+/// in it, never reach the kit.
+#[test]
+fn ac_m6_02_6_kit_address_hides_query_secrets_and_url_passwords() {
+    let token = "PLANTEDtoken1234";
+    let generic = DestinationKind::Generic {
+        url: format!("rest:https://host/repo?token={token}&mode=x"),
+        env: Vec::new(),
+    };
+    let address = kit_address(&generic);
+    assert!(!address.contains(token), "(a) query token: {address}");
+    assert!(address.contains("mode=x"), "(a) plain options stay");
+    let rest = DestinationKind::Rest {
+        url: "https://u:p@ss@host/repo".into(),
+        username: Some("u".into()),
+    };
+    let address = kit_address(&rest);
+    assert!(!address.contains("p@ss"), "(a) password with @: {address}");
+}
+
+/// The kit page shows the first 8 characters of the key ID and «…», and a short ID as is.
+#[test]
+fn kit_page_key_id_is_shortened() {
+    assert_eq!(short_key_id("4f2a9c0d1e2f3a4b"), "4f2a9c0d…");
+    assert_eq!(short_key_id("4f2a9c0d"), "4f2a9c0d");
+    assert_eq!(short_key_id("4f2a"), "4f2a");
+    assert_eq!(short_key_id(""), "");
+}
+
+/// The creation day comes from `key list`'s local time as written, for both formats restic
+/// prints; a malformed value gives no date.
+#[test]
+fn kit_page_creation_day_is_read_as_written() {
+    let day = crate::time_text::Date::new(2026, 11, 1).ok();
+    assert_eq!(kit_created_date("2026-11-01 23:59:59"), day);
+    assert_eq!(kit_created_date("2026-11-01T00:00:01+14:00"), day);
+    assert_eq!(kit_created_date(""), None);
+    assert_eq!(kit_created_date("01.11.2026"), None);
+    assert_eq!(kit_created_date("2026-13-01 10:00:00"), None);
+}
+
+fn file_mode(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(path)
+        .expect("metadata")
+        .permissions()
+        .mode()
+        & 0o777
+}
+
+/// The kit file: (a) mode 0600 whatever the umask; (b) an existing file or a dangling link
+/// is refused and left as it is; (c) a file inside a backup source, also through `..` or a
+/// linked folder, is refused and nothing is written.
+#[test]
+fn kit_file_is_private_new_and_outside_the_sources() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().expect("canonical");
+    let source = root.join("home");
+    let outside = root.join("usb");
+    std::fs::create_dir_all(source.join("docs")).expect("source");
+    std::fs::create_dir_all(&outside).expect("outside");
+
+    let previous = rustix::process::umask(rustix::fs::Mode::empty());
+    let kit = outside.join("kit.txt");
+    let written = write_kit_file(&kit, "kit text", std::slice::from_ref(&source));
+    rustix::process::umask(previous);
+    assert_eq!(written, Ok(()), "(a) written");
+    assert_eq!(file_mode(&kit), 0o600, "(a) mode 0600 under umask 000");
+    assert_eq!(std::fs::read_to_string(&kit).expect("read"), "kit text");
+
+    assert_eq!(
+        write_kit_file(&kit, "other", &[]),
+        Err(KitFileError::Exists),
+        "(b) existing file refused"
+    );
+    assert_eq!(std::fs::read_to_string(&kit).expect("read"), "kit text");
+    let link = outside.join("link.txt");
+    symlink(outside.join("target.txt"), &link).expect("link");
+    assert_eq!(
+        write_kit_file(&link, "other", &[]),
+        Err(KitFileError::Exists),
+        "(b) dangling link refused"
+    );
+    assert!(
+        !outside.join("target.txt").exists(),
+        "(b) link not followed"
+    );
+
+    let inside = source.join("docs/kit.txt");
+    assert_eq!(
+        write_kit_file(&inside, "kit", std::slice::from_ref(&source)),
+        Err(KitFileError::InsideBackupSource),
+        "(c) inside a source"
+    );
+    assert!(!inside.exists(), "(c) nothing written");
+    let dotted = outside.join("../home/docs/kit2.txt");
+    assert_eq!(
+        write_kit_file(&dotted, "kit", std::slice::from_ref(&source)),
+        Err(KitFileError::InsideBackupSource),
+        "(c) inside a source through .."
+    );
+    let linked = root.join("linked");
+    symlink(&source, &linked).expect("folder link");
+    assert_eq!(
+        write_kit_file(
+            &linked.join("kit3.txt"),
+            "kit",
+            std::slice::from_ref(&source)
+        ),
+        Err(KitFileError::InsideBackupSource),
+        "(c) inside a source through a linked folder"
+    );
+    assert_eq!(
+        write_kit_file(&outside.join("kit4.txt"), "kit", &[PathBuf::from("/")]),
+        Err(KitFileError::InsideBackupSource),
+        "(c) a source of / covers everything"
+    );
+}

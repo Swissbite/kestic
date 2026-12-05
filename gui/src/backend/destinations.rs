@@ -17,16 +17,23 @@ use crate::destination::destination_input::{
 };
 use crate::i18n::{daemon_unavailable_text, i18n, i18np, tr, tr_text};
 use crate::state_cache::shared_state;
+use crate::time_texts::GuiTimeFormat;
 use cxx_qt_lib::QString;
 use kestic_core::destination::generic;
 use kestic_core::destination::local::{
     NotALocalPath, folder_dialog_start, local_path_from_dialog_url,
 };
 use kestic_core::destination::types::cards_ready_first;
-use kestic_core::model::DestinationKind;
+use kestic_core::keys::recovery_kit::{
+    kit_created_date, kit_lines, new_kit_passphrase, short_key_id, write_kit_file,
+};
+use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::mount::current_home_dir;
 use kestic_core::sync::LockUnpoisoned;
-use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto, KesticDbusError};
+use kestic_core::time_text::{DateLength, TimeFormat};
+use kestic_daemon::dbus_api::{
+    BackendSecrets, ConnectionTestResultDto, KesticDbusError, KitActivation,
+};
 use kestic_i18n::codes::{
     ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ServiceErrorCode,
 };
@@ -353,6 +360,107 @@ impl qobject::KesticApp {
         )
     }
 
+    /// A new recovery passphrase from the operating system's random generator; empty, with the
+    /// error shown, when the generator fails.
+    pub fn new_recovery_passphrase(self: Pin<&mut Self>) -> QString {
+        match new_kit_passphrase() {
+            Ok(passphrase) => QString::from(passphrase.as_str()),
+            Err(err) => {
+                self.show_action_error(&err.to_string());
+                QString::default()
+            }
+        }
+    }
+
+    /// The text of the recovery kit for the destination of the form fields (`fieldsJson()`),
+    /// the same for the sheet on screen and the saved file.
+    pub fn recovery_kit_text(&self, fields_json: &QString, passphrase: &QString) -> QString {
+        match build_destination(None, &fields_json.to_string()) {
+            Ok(dest) => QString::from(&kit_text(&dest.name, &dest.kind, &passphrase.to_string())),
+            Err(_) => QString::default(),
+        }
+    }
+
+    /// The text of the recovery kit for the saved destination `dest_id`.
+    pub fn destination_kit_text(&self, dest_id: &QString, passphrase: &QString) -> QString {
+        let text = with_cached_destination(&dest_id.to_string(), |dest| {
+            kit_text(&dest.name, &dest.kind, &passphrase.to_string())
+        });
+        QString::from(&text.unwrap_or_default())
+    }
+
+    /// Writes the kit `text` to the file the save dialog chose (`file://` URL). Returns the
+    /// error text, empty once the file is written.
+    pub fn save_recovery_kit_file(&self, url: &QString, text: &QString) -> QString {
+        let path = match local_path_from_dialog_url(&url.to_string()) {
+            Ok(path) => path,
+            Err(err) => return QString::from(&err.to_string()),
+        };
+        let sources: Vec<PathBuf> = {
+            let guard = shared_state().lock_unpoisoned();
+            guard.state.as_ref().map_or_else(Vec::new, |state| {
+                state
+                    .config
+                    .backups
+                    .iter()
+                    .map(|backup| backup.source.path.clone())
+                    .collect()
+            })
+        };
+        match write_kit_file(&path, &text.to_string(), &sources) {
+            Ok(()) => QString::default(),
+            Err(err) => QString::from(&tr(&err.message())),
+        }
+    }
+
+    /// Activates the kit of `dest_id` the user confirmed as stored safely. The answer is
+    /// `active`, `not_active` or `possibly_not_active`; the reason of a failure is the error line.
+    pub fn activate_recovery_kit(
+        self: Pin<&mut Self>,
+        dest_id: &QString,
+        passphrase: &QString,
+    ) -> i32 {
+        let (dest_id, passphrase) = (dest_id.to_string(), passphrase.to_string());
+        self.request_daemon(
+            Lane::slow(&format!("recovery-kit:{dest_id}")),
+            move |client| client.activate_kit(&dest_id, &passphrase),
+            |mut app, result| {
+                let (outcome, error) = match result {
+                    Ok(KitActivation::Active) => ("active", String::new()),
+                    Ok(KitActivation::NotActive(err)) => ("not_active", dbus_error_text(&err)),
+                    Ok(KitActivation::PossiblyNotActive(err)) => {
+                        ("possibly_not_active", dbus_error_text(&err))
+                    }
+                    Err(_) => ("possibly_not_active", daemon_unavailable_text()),
+                };
+                app.as_mut().show_action_error(&error);
+                (true, outcome.to_owned())
+            },
+        )
+    }
+
+    /// The kit of `dest_id` as the kit page shows it, as JSON: `has_kit`, `key_id` (shortened)
+    /// and `created` (the short locale date, empty when unknown).
+    pub fn recovery_kit_status(&self, dest_id: &QString) -> QString {
+        let status = with_cached_destination(&dest_id.to_string(), |dest| {
+            let created = dest
+                .recovery_kit_created
+                .as_deref()
+                .and_then(kit_created_date)
+                .map_or_default(|date| GuiTimeFormat.date(date, DateLength::Short));
+            serde_json::json!({
+                "has_kit": dest.recovery_kit_key_id.is_some(),
+                "key_id": dest.recovery_kit_key_id.as_deref().map_or_default(short_key_id),
+                "created": created,
+            })
+        });
+        QString::from(
+            &status
+                .unwrap_or_else(|| serde_json::json!({"has_kit": false}))
+                .to_string(),
+        )
+    }
+
     pub fn destination_revision(&self, dest_id: &QString) -> QString {
         QString::from(&cached_destination_revision(&dest_id.to_string()))
     }
@@ -457,6 +565,22 @@ impl qobject::KesticApp {
             },
         );
     }
+}
+
+/// The lines of the kit in the GUI language, one per line.
+fn kit_text(name: &str, kind: &DestinationKind, passphrase: &str) -> String {
+    kit_lines(name, kind, passphrase)
+        .iter()
+        .map(tr)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `f` applied to the cached destination `dest_id`, if the window knows it.
+fn with_cached_destination<T>(dest_id: &str, f: impl FnOnce(&Destination) -> T) -> Option<T> {
+    let id = DestinationId::parse(dest_id.to_owned()).ok()?;
+    let guard = shared_state().lock_unpoisoned();
+    guard.state.as_ref()?.config.destination(&id).map(f)
 }
 
 /// The connection-test code under which the edit page shows a refused `UpdateDestination`, or

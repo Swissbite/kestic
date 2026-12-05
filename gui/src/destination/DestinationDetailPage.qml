@@ -22,8 +22,12 @@ Kirigami.ScrollablePage {
     readonly property string focusDescription: currentData ? currentData.statusText : ""
     readonly property string removeBlockedText: Texts.label("remove_backups_first")
 
+    // The recovery kit as the «Security» row shows it: `has_kit`, `key_id`, `created`.
+    property var kitStatus: ({ has_kit: false, key_id: "", created: "" })
+
     function refreshFromModel() {
         currentData = rootWindow.findDestinationData(destinationId);
+        kitStatus = JSON.parse(appBackend.recoveryKitStatus(destinationId));
     }
 
     Connections {
@@ -295,6 +299,36 @@ Kirigami.ScrollablePage {
                 rootWindow.nextTriggerItem = editMaintenanceRow;
                 rootWindow.openDestinationMaintenancePage(destinationId);
             }
+        }
+
+        Kirigami.Heading {
+            level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            text: i18n("Security")
+        }
+
+        NavRow {
+            id: recoveryKitRow
+            objectName: "recoveryKitRow"
+            effect: i18n("Open the recovery kit")
+            iconSource: "dialog-password-symbolic"
+            labelText: !page.kitStatus.has_kit
+                ? i18n("Kit missing")
+                : page.kitStatus.created !== ""
+                    ? i18n("Recovery kit · created on %1", page.kitStatus.created)
+                    : i18n("Recovery kit · Key ID %1", page.kitStatus.key_id)
+            onClicked: {
+                rootWindow.nextTriggerItem = recoveryKitRow;
+                rootWindow.pushSubPageAtDepth(recoveryKitComponent.createObject(rootWindow.pageStack, { destinationId: page.destinationId }), 2);
+            }
+        }
+    }
+
+    Component {
+        id: recoveryKitComponent
+        RecoveryKitPage {
+            rootWindow: page.rootWindow
+            appBackend: page.appBackend
         }
     }
 }
