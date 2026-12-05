@@ -267,3 +267,86 @@ fn ac_m6_45_1_a_run_detail_uses_the_same_sentence() {
     );
     assert!(!generic.contains("Snapshot incomplete"), "(a) old wording");
 }
+
+/// A summary of `backup` whose newest run `last_run` succeeded, with `missing` as
+/// `last_snapshot_missing`.
+fn backed_up_summary(backup: &Backup, last_run: &Run, missing: bool) -> BackupSummaryDto {
+    let mut summary = overdue_summary(backup, Some(last_run), last_run.finished_at);
+    summary.is_overdue = false;
+    summary.missed_slots_count = 0;
+    summary.last_snapshot_missing = missing;
+    summary
+}
+
+/// AC-M6-42-1 (e): a backup whose last-success snapshot is missing from the destination says
+/// so instead of «Backed up».
+#[test]
+fn ac_m6_42_1_e_card_shows_snapshot_missing_instead_of_backed_up() {
+    let backup = sample_backup();
+    let clock = kestic_core::clock::FakeClock::new(NOW - time::Duration::hours(2));
+    let mut run = Run::new_backup(&clock, &backup).expect("run");
+    run.status = RunStatus::Ok;
+    run.finished_at = Some(run.started_at);
+
+    let (text, icon, colour) =
+        format_backup_status(&backed_up_summary(&backup, &run, true), None, NOW, 7);
+    assert_eq!(
+        text,
+        "Latest snapshot missing from the destination. The destination was changed outside Kestic. Kestic backs up again on the next run. · Last successful: 2 hours ago",
+        "(a) the line names the missing snapshot and the time of the newest snapshot still there"
+    );
+    assert_eq!(icon, "state-warning", "(b) with the warning icon");
+    assert_eq!(colour, "neutral", "(c) in the warning colour");
+
+    let (present, present_icon, _) =
+        format_backup_status(&backed_up_summary(&backup, &run, false), None, NOW, 7);
+    assert_eq!(
+        present, "Backed up · 2 hours ago",
+        "(d) with the snapshot present the card still says «Backed up»"
+    );
+    assert_eq!(present_icon, "state-ok", "(e) and keeps the ok icon");
+
+    let mut overdue = backed_up_summary(&backup, &run, true);
+    overdue.is_overdue = true;
+    let (overdue_text, _, _) = format_backup_status(&overdue, None, NOW, 7);
+    assert_eq!(
+        overdue_text, text,
+        "(f) the missing snapshot also replaces «Overdue», since the backup is due anyway"
+    );
+
+    let mut none_left = backed_up_summary(&backup, &run, true);
+    none_left.last_success_at_unix = None;
+    let (none_left_text, _, _) = format_backup_status(&none_left, None, NOW, 7);
+    assert!(
+        none_left_text.ends_with(" · Never backed up successfully"),
+        "(g) with no snapshot left the card says it was never backed up: {none_left_text}"
+    );
+    assert_eq!(
+        backup_status_tooltip(&backed_up_summary(&backup, &run, true), &icon),
+        format_exact_unix(run.finished_at.map(time::OffsetDateTime::unix_timestamp)),
+        "(h) the tooltip gives the exact time of the newest snapshot still there"
+    );
+
+    let mut paused = backed_up_summary(&backup, &run, true);
+    paused.is_paused = true;
+    let (_, paused_icon, _) = format_backup_status(&paused, None, NOW, 7);
+    assert_eq!(
+        paused_icon, "state-pause",
+        "(i) a paused backup keeps its pause line"
+    );
+    let mut waiting = backed_up_summary(&backup, &run, true);
+    waiting.pending_primary_code = Some(PendingReasonCode::OnBattery);
+    let (waiting_text, _, _) = format_backup_status(&waiting, None, NOW, 7);
+    assert_eq!(
+        waiting_text,
+        pending_reason_line(PendingReasonCode::OnBattery, None, NOW),
+        "(j) a waiting backup keeps the reason it waits"
+    );
+    let mut unavailable = backed_up_summary(&backup, &run, true);
+    unavailable.availability = unreachable_destination();
+    assert_eq!(
+        format_backup_status(&unavailable, None, NOW, 7),
+        unavailable_status(&backup.schedule, &unreachable_destination()),
+        "(k) a backup whose destination is unreachable keeps its availability line"
+    );
+}

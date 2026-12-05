@@ -9,6 +9,7 @@ pub mod diff;
 pub mod find;
 pub mod list;
 pub mod ls;
+pub mod presence;
 pub mod query_list;
 
 use serde::{Deserialize, Deserializer};
@@ -154,7 +155,7 @@ impl ResticSnapshot {
         self.meta_backup_ids().next().is_some()
     }
 
-    fn parsed_time(&self) -> Option<OffsetDateTime> {
+    pub(crate) fn parsed_time(&self) -> Option<OffsetDateTime> {
         OffsetDateTime::parse(&self.time, &Rfc3339).ok()
     }
 }

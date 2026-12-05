@@ -11,6 +11,7 @@ use crate::model::{
 use crate::run::history::{
     BackoffKind, BackupRuntimeState, DestinationMaintenanceState, PauseState,
 };
+use crate::snapshot::presence::MissingLastSnapshot;
 use jiff::Timestamp;
 use jiff::civil::{Date, Time};
 use jiff::tz::{AmbiguousOffset, TimeZone};
@@ -432,6 +433,31 @@ pub fn catchup_anchor(
     }
 }
 
+/// The slot a backup is due for at `now` (the latest slot since its catch-up anchor), if any.
+///
+/// While the snapshot of the last success is missing from the destination (`missing`), the
+/// backup counts from the newest snapshot that is still there and is due even without a slot
+/// since then; a backup «manual only» still never starts on its own.
+pub fn catchup_due_slot(
+    schedule: &Schedule,
+    last_success_at: Option<OffsetDateTime>,
+    missing: Option<MissingLastSnapshot>,
+    baseline_at: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+    tz_spec: &TimezoneSpec,
+) -> Option<OffsetDateTime> {
+    let counted_from = missing.map_or(last_success_at, |m| m.newest_existing_at);
+    let anchor = catchup_anchor(counted_from, baseline_at, now);
+    let slot = backup_slots_between(schedule, anchor, now, tz_spec)
+        .last()
+        .copied();
+    match missing {
+        // A snapshot dated in the future (clock skew) must not make the slot lie ahead of now.
+        Some(_) if !matches!(schedule, Schedule::ManualOnly) => slot.or(Some(anchor.min(now))),
+        _ => slot,
+    }
+}
+
 /// Anchors from which due prune and check slots count: the later of the last run of each kind
 /// and the time its schedule was last set, else the registration baseline, else `now`.
 pub fn maintenance_anchors(
@@ -671,6 +697,8 @@ pub struct BackupScheduleEvalInput<'a> {
     pub destination_reachable: bool,
     pub destination_busy: bool,
     pub has_permanent_error: bool,
+    /// The snapshot of the last success is missing from the destination: the backup is due.
+    pub missing_last_snapshot: Option<MissingLastSnapshot>,
 }
 
 /// Result of evaluating a backup's schedule at `now`.
@@ -723,8 +751,14 @@ pub fn evaluate_backup_schedule(
 
     let catchup_anchor = catchup_anchor(input.last_success_at, rs.baseline_at, now);
 
-    let due_slots = backup_slots_between(&backup.schedule, catchup_anchor, now, tz_spec);
-    let due_slot = due_slots.last().copied();
+    let due_slot = catchup_due_slot(
+        &backup.schedule,
+        input.last_success_at,
+        input.missing_last_snapshot,
+        rs.baseline_at,
+        now,
+        tz_spec,
+    );
 
     // Overdue anchor resets after an expired or resumed pause and after success.
     let mut overdue_anchor = catchup_anchor;

@@ -331,6 +331,11 @@ pub struct BackupSummaryDto {
     /// made its snapshot); `None` without one. Read from the run history.
     #[serde(default)]
     pub last_success_at_unix: Option<i64>,
+    /// The snapshot of that last success was missing from the latest snapshot list of the
+    /// destination (`ListBackupSnapshots`, `ListDestinationSnapshots`), e.g. after a `forget`
+    /// from outside; `false` until such a list was read since the daemon started.
+    #[serde(default)]
+    pub last_snapshot_missing: bool,
     #[serde(default)]
     pub has_unmet_run_condition: bool,
     /// Run conditions not met right now (`on_battery` | `no_network` | `metered` |
