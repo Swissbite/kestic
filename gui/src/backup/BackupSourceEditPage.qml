@@ -234,9 +234,12 @@ EditorPage {
                         if (page.otherRepoWarnings.length === 0) return;
                         var rule = page.otherRepoWarnings[0].normalized_rule;
                         rootWindow.afterDaemonCall(
-                            appBackend.addExcludeFolderToBackup(backupId, rule, appBackend.backupRevision(backupId)),
+                            appBackend.addExcludeFolderToBackup(backupId, rule, page.revision),
                             function(ok) {
-                                if (ok) page.refreshSourceMetadata();
+                                if (ok) {
+                                    page.revision = appBackend.backupRevision(backupId);
+                                    page.refreshSourceMetadata();
+                                }
                             }
                         );
                     }

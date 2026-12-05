@@ -3,8 +3,9 @@
 
 //! Backup source types, exclude rules, linting, and path evaluation.
 
-use crate::model::ModelError;
+use crate::model::{Destination, DestinationId, DestinationKind, ModelError};
 use crate::mount::normalize_lexical_path;
+use crate::restore::target::resolve_path;
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::path::{Path, PathBuf};
@@ -781,14 +782,16 @@ pub fn evaluate_exclude_path(
 /// A local Kestic destination whose repository lies inside a backup source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceRepoMatch {
-    pub destination_id: crate::model::DestinationId,
+    pub destination_id: DestinationId,
     pub destination_name: String,
     pub repo_path: PathBuf,
     /// Normalized folder rule (`$HOME/...` or `/...`) to add to [`ExcludeRules::folders`].
     pub normalized_rule: String,
+    /// Escaped restic exclude line for expert syntax (`ExcludeRules::lines`).
+    pub expert_line: String,
 }
 
-/// Resolves `source` and `repo_path` with [`crate::restore::target::resolve_path`] and, if
+/// Resolves `source` and `repo_path` with [`resolve_path`] and, if
 /// `resolved_repo` lies inside or equals `resolved_source`, returns the path relative to
 /// `normalize_lexical_path(source)` plus its normalized folder rule (`$HOME/...` or `/...`).
 fn match_local_repo_in_source(
@@ -796,8 +799,8 @@ fn match_local_repo_in_source(
     repo_path: &Path,
     home_dir: Option<&Path>,
 ) -> Option<(PathBuf, String)> {
-    let resolved_source = crate::restore::target::resolve_path(source);
-    let resolved_repo = crate::restore::target::resolve_path(repo_path);
+    let resolved_source = resolve_path(source);
+    let resolved_repo = resolve_path(repo_path);
     let rel = resolved_repo.strip_prefix(&resolved_source).ok()?;
     let base_source = normalize_lexical_path(source);
     let rule_path = if rel.as_os_str().is_empty() {
@@ -816,10 +819,10 @@ fn match_local_repo_in_source(
 /// whose repository lies inside (or equals) `source` after resolving symbolic links and `..`.
 pub fn own_repository_exclude_rule(
     source: &Path,
-    destination: &crate::model::Destination,
+    destination: &Destination,
     home_dir: Option<&Path>,
 ) -> Option<String> {
-    let crate::model::DestinationKind::Local { path } = &destination.kind else {
+    let DestinationKind::Local { path } = &destination.kind else {
         return None;
     };
     match_local_repo_in_source(source, path, home_dir).map(|(_, norm)| norm)
@@ -829,8 +832,8 @@ pub fn own_repository_exclude_rule(
 /// and is not already excluded by `excludes`.
 pub fn find_other_repositories_in_source(
     source: &Path,
-    own_destination_id: Option<&crate::model::DestinationId>,
-    destinations: &[crate::model::Destination],
+    own_destination_id: Option<&DestinationId>,
+    destinations: &[Destination],
     excludes: Option<&ExcludeRules>,
     home_dir: Option<&Path>,
 ) -> Vec<SourceRepoMatch> {
@@ -839,7 +842,7 @@ pub fn find_other_repositories_in_source(
         if own_destination_id == Some(&dest.id) {
             continue;
         }
-        let crate::model::DestinationKind::Local { path } = &dest.kind else {
+        let DestinationKind::Local { path } = &dest.kind else {
             continue;
         };
         let Some((rule_path, normalized_rule)) = match_local_repo_in_source(source, path, home_dir)
@@ -852,11 +855,13 @@ pub fn find_other_repositories_in_source(
                 continue;
             }
         }
+        let expert_line = folder_rule_line(&normalized_rule);
         matches.push(SourceRepoMatch {
             destination_id: dest.id.clone(),
             destination_name: dest.name.clone(),
             repo_path: path.clone(),
             normalized_rule,
+            expert_line,
         });
     }
     matches

@@ -410,7 +410,7 @@ WizardPage {
                             text: Texts.label("exclude")
                             onTriggered: {
                                 if (page.otherRepoWarnings.length === 0) return;
-                                var rule = page.otherRepoWarnings[0].normalized_rule;
+                                var rule = page.otherRepoWarnings[0].expert_line;
                                 var lines = page.excludesText === "" ? [] : page.excludesText.split("\n");
                                 if (lines.indexOf(rule) === -1) {
                                     lines.push(rule);
