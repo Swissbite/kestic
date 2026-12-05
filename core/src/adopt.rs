@@ -29,6 +29,8 @@ use std::path::{Path, PathBuf};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+pub mod offer;
+
 /// Upper bound of a metadata document read back from a destination; a real one is a few KiB.
 const META_DOCUMENT_LIMIT: u64 = 1024 * 1024;
 /// Snapshot IDs per `restic tag` call: 1000 full IDs stay far below the argument limit, and a

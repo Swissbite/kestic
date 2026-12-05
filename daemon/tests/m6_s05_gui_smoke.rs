@@ -1,0 +1,193 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#![forbid(unsafe_code)]
+
+//! M6-S05 against an in-process daemon on an isolated session bus: the page «Take Backups Over»
+//! with two backups of computer «alt», 3 and 8 days old, and its confirmation (offscreen,
+//! English and German, wide and narrow).
+
+mod common;
+
+use common::m3::{M3Rig, StdFakes, latest_variant, restic_repo_cmd};
+use common::run_isolated_test;
+use kestic_core::excludes::Source;
+use kestic_core::meta_snapshot::{MetaDocument, MetaKeys};
+use kestic_core::model::{Backup, BackupId, RunKind};
+use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use time::macros::datetime;
+
+/// Backup IDs no daemon of this test generates by chance.
+const RECENT: &str = "xxxx3333";
+const OLD: &str = "xxxx4444";
+
+fn smoke(root: &Path, (layout, lang): (&str, &str), env: &[(&str, &str)]) {
+    let scene = "m6-forms-adopt-page";
+    let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+    let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+    kestic_test_support::gui::SmokeContext {
+        kestic_bin: &common::find_kestic_binary(),
+        iso: &iso,
+        dbus_addr: &dbus_addr,
+    }
+    .run_with_env(
+        scene,
+        layout,
+        lang,
+        &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
+        &[],
+        env,
+    );
+}
+
+/// Writes snapshots into the repository the way computer «alt» would.
+struct Alt {
+    bin: PathBuf,
+    repo: PathBuf,
+    password: String,
+    cache: PathBuf,
+}
+
+impl Alt {
+    fn cmd(&self) -> Command {
+        let mut cmd = restic_repo_cmd(&self.bin, &self.repo, &self.password, &self.cache);
+        cmd.args(["--host", "alt"]);
+        cmd
+    }
+
+    /// A snapshot of `dir` for `backup` at local time `when` (`YYYY-MM-DD hh:mm:ss`).
+    fn backup(&self, backup: &Backup, dir: &Path, when: &str) {
+        let out = self
+            .cmd()
+            .args(["backup", "--json", "--time", when, "--tag", &backup.tag()])
+            .arg(dir)
+            .output()
+            .expect("spawn restic");
+        assert!(
+            out.status.success(),
+            "restic backup: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// The metadata document of `backup`, so that it can be taken over.
+    fn write_meta(&self, backup: &Backup) {
+        let mut child = self
+            .cmd()
+            .args(["backup", "--stdin", "--stdin-filename", "kestic-meta.json"])
+            .args(["--tag", &backup.meta_tag()])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("spawn restic");
+        child
+            .stdin
+            .take()
+            .expect("stdin")
+            .write_all(&MetaDocument::new(backup, MetaKeys::default()).to_bytes())
+            .expect("write document");
+        assert!(child.wait().expect("restic").success(), "metadata written");
+    }
+}
+
+/// AC-M6-05-3 (a), (b), AC-M6-05-4, AC-M6-05-10 (a), (b): the page lists the backup of «alt»
+/// from 3 days ago with host, time and warning and the one from 8 days ago without a warning; the
+/// confirmation names the number of snapshots; Escape and Cancel close it and (b) the daemon has
+/// no new backup and no adoption run afterwards.
+#[test]
+fn ac_m6_05_3_4_10_adopt_page() {
+    run_isolated_test(
+        "ac_m6_05_3_4_10_adopt_page",
+        "KESTIC_M6_05_GUI_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-01 09:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let fx = rig.add_backup("Fotos", |_| {});
+            let client = &rig.daemon.client;
+            let alt = Alt {
+                bin: rig.variant.bin.clone(),
+                repo: fx.repo_dir.clone(),
+                password: fx.password.clone(),
+                cache: root.join("alt-cache"),
+            };
+            let foreign = |id: &str, name: &str| {
+                Backup::with_id(
+                    BackupId::parse(id).expect("id"),
+                    name,
+                    Source::folder(PathBuf::from(format!("/home/owner/{name}"))),
+                    fx.dest.id.clone(),
+                )
+                .expect("backup")
+            };
+            let recent = foreign(RECENT, "Dokumente");
+            let old = foreign(OLD, "Musik");
+            // Hours away from a whole day, so the time zone of `--time` changes no day count.
+            alt.backup(&recent, &fx.src_dir, "2026-11-27 21:00:00");
+            alt.backup(&recent, &fx.src_dir, "2026-11-28 03:00:00");
+            alt.backup(&old, &fx.src_dir, "2026-11-23 03:00:00");
+            alt.write_meta(&recent);
+            alt.write_meta(&old);
+
+            let listed = client
+                .list_adoptable_backups(fx.dest.id.as_str())
+                .expect("ListAdoptableBackups");
+            let count = |id: &str| {
+                listed
+                    .backups
+                    .iter()
+                    .find(|b| b.backup_id == id)
+                    .map(|b| b.snapshot_count)
+            };
+            assert_eq!(count(RECENT), Some(2), "two snapshots of the young backup");
+            assert_eq!(count(OLD), Some(1), "one snapshot of the old backup");
+            let before = client.get_state().expect("GetState");
+
+            for layout_lang in [
+                ("wide", "en"),
+                ("wide", "de"),
+                ("narrow", "en"),
+                ("narrow", "de"),
+            ] {
+                smoke(
+                    root,
+                    layout_lang,
+                    &[
+                        ("KESTIC_SMOKE_ADOPT_RECENT", RECENT),
+                        ("KESTIC_SMOKE_ADOPT_OLD", OLD),
+                        ("KESTIC_SMOKE_ADOPT_SNAPSHOTS", "3"),
+                    ],
+                );
+            }
+
+            let after = client.get_state().expect("GetState");
+            assert_eq!(
+                after.backups.len(),
+                before.backups.len(),
+                "AC-M6-05-10 (b) no backup taken over"
+            );
+            let adoptions = |state: &kestic_daemon::dbus_api::DaemonStateDto| {
+                state
+                    .recent_runs
+                    .iter()
+                    .filter(|r| matches!(r.kind, RunKind::Meta { backup_id: None }))
+                    .count()
+            };
+            assert_eq!(
+                adoptions(&after),
+                adoptions(&before),
+                "AC-M6-05-10 (b) no adoption run"
+            );
+            rig.daemon.stop();
+        },
+    );
+}

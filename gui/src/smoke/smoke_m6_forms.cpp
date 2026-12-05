@@ -9,6 +9,7 @@
 #include "src/smoke/smoke_common.h"
 #include "src/smoke/smoke_helper.h"
 #include "src/smoke/smoke_m3_util.h"
+#include "src/smoke/smoke_m4_util.h"
 #include "src/smoke/smoke_m6.h"
 #include "src/smoke/smoke_m6_a11y.h"
 #include <QAbstractItemModel>
@@ -578,6 +579,82 @@ int destination_repository_checks(QQuickWindow* w, const QString& lang, const QS
 }
 
 
+// AC-M6-05-3, AC-M6-05-4, AC-M6-05-10 on «Take Backups Over» of the first destination: the
+// backup `KESTIC_SMOKE_ADOPT_RECENT` (3 days old, from computer «alt») names host and time and
+// warns; `KESTIC_SMOKE_ADOPT_OLD` (8 days old) does not. «Take Over Selected» asks with the number
+// of snapshots of both (`KESTIC_SMOKE_ADOPT_SNAPSHOTS`); Escape and Cancel close it and take
+// nothing over (the Rust test checks the daemon state afterwards).
+int adopt_page_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const bool de = lang == QLatin1String("de");
+    const QString recent = qEnvironmentVariable("KESTIC_SMOKE_ADOPT_RECENT");
+    const QString old = qEnvironmentVariable("KESTIC_SMOKE_ADOPT_OLD");
+    const int snapshots = qEnvironmentVariableIntValue("KESTIC_SMOKE_ADOPT_SNAPSHOTS");
+    wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000);
+    QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, destination_id_at(w, 0)));
+    CHECK(16400, wait_until([&] { return lookup(w, "destinationDetailPage") != nullptr; }, 5000), "no destination detail");
+    settle(w);
+    QQuickItem* adopt_row = lookup(w, "adoptBackupsRow");
+    m4::scroll_into_view(adopt_row);
+    settle(w);
+    CHECK(16401, click_ui_item(w, adopt_row, "Take backups over"), "the row «Take backups over» takes no click");
+    CHECK(16402, wait_until([&] { return lookup(w, "adoptBackupsPage") != nullptr; }, 5000), "no page «Take Backups Over»");
+    const QByteArray recent_latest = QStringLiteral("adoptLatest_%1").arg(recent).toUtf8();
+    const QByteArray old_latest = QStringLiteral("adoptLatest_%1").arg(old).toUtf8();
+    CHECK(16403, wait_until([&] { return lookup(w, recent_latest.constData()) && lookup(w, old_latest.constData()); }, 20000),
+        "the two backups of computer «alt» are not listed");
+    settle(w);
+
+    const QString recent_text = lookup(w, recent_latest.constData())->property("text").toString();
+    const QString recent_expected = de ? QStringLiteral("Letzter Snapshot vor 3 Tagen von Rechner «alt»")
+                                       : QStringLiteral("Last snapshot 3 days ago from computer ‘alt’");
+    CHECK_EQ(16404, recent_text, recent_expected, "AC-M6-05-3 (a) host and time of the young backup");
+    QQuickItem* recent_warning = lookup(w, QStringLiteral("adoptWarning_%1").arg(recent).toUtf8().constData());
+    CHECK(16405, recent_warning && recent_warning->isVisible(), "AC-M6-05-3 (b) no warning on the young backup");
+    const QString warning_phrase = de ? QStringLiteral("Übernehmen heisst: Der andere Rechner soll dieses Backup nicht mehr ausführen")
+                                      : QStringLiteral("Taking it over means: the other computer should no longer run this backup");
+    CHECK(16406, recent_warning->property("text").toString().contains(warning_phrase),
+        qPrintable(QStringLiteral("AC-M6-05-3 (b) the warning: %1").arg(recent_warning->property("text").toString())));
+
+    const QString old_text = lookup(w, old_latest.constData())->property("text").toString();
+    const QString old_expected = de ? QStringLiteral("Letzter Snapshot vor 8 Tagen von Rechner «alt»")
+                                    : QStringLiteral("Last snapshot 8 days ago from computer ‘alt’");
+    CHECK_EQ(16407, old_text, old_expected, "AC-M6-05-4 the old backup names its time");
+    QQuickItem* old_warning = lookup(w, QStringLiteral("adoptWarning_%1").arg(old).toUtf8().constData());
+    CHECK(16408, old_warning && !old_warning->isVisible(), "AC-M6-05-4 a warning on the 8 days old backup");
+
+    QObject* action = lookup<QObject>(w, "adoptSelectedAction");
+    CHECK(16409, action && !action->property("enabled").toBool(), "«Take Over Selected» enabled with nothing selected");
+    for (const QString& id : { recent, old }) {
+        QQuickItem* check = lookup(w, QStringLiteral("adoptCheck_%1").arg(id).toUtf8().constData());
+        m4::scroll_into_view(check);
+        settle(w);
+        CHECK(16410, click_ui_item(w, check, "backup checkbox"), "a backup checkbox takes no click");
+    }
+    CHECK(16411, wait_until([&] { return action->property("enabled").toBool(); }, 2000), "«Take Over Selected» stays disabled");
+    m4::scroll_into_view(lookup(w, recent_latest.constData()));
+    settle(w);
+    CHECK_RC(shot(w, out_path, 16412));
+
+    QObject* dialog = lookup<QObject>(w, "confirmAdoptDialog");
+    trigger(action);
+    CHECK(16413, wait_until([&] { return is_open(dialog); }, 2000), "AC-M6-05-10 no confirmation");
+    const QString count_text = de ? QStringLiteral("%1 Snapshots erhalten neue IDs.").arg(snapshots)
+                                  : QStringLiteral("%1 snapshots get new IDs.").arg(snapshots);
+    CHECK_EQ(16414, dialog->property("subtitle").toString(), count_text, "AC-M6-05-10 (a) the number of snapshots");
+    CHECK_RC(shot(w, QString(out_path).replace(QStringLiteral(".png"), QStringLiteral("-confirm.png")), 16415));
+
+    send_key(w, Qt::Key_Escape);
+    CHECK(16416, wait_until([&] { return is_closed(dialog); }, 2000), "AC-M6-05-10 (b) Escape leaves the confirmation open");
+    trigger(action);
+    CHECK(16417, wait_until([&] { return is_open(dialog); }, 2000), "the confirmation does not open again");
+    QMetaObject::invokeMethod(dialog, "reject");
+    CHECK(16418, wait_until([&] { return is_closed(dialog); }, 2000), "AC-M6-05-10 (b) Cancel leaves the confirmation open");
+    settle(w);
+    CHECK(16419, lookup(w, "adoptBackupsPage") && m3::count_visible(w, "adoptWaitingMessage") == 0,
+        "AC-M6-05-10 (b) the page waits for a run after Cancel");
+    return 0;
+}
+
 struct RuleCodes {
     int c_shown;
     int c_text;
@@ -781,6 +858,7 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
         { "m6-forms-browse-header", browse_header_checks },
         { "m6-forms-copy-snapshot-id", copy_snapshot_id_checks },
         { "m6-forms-destination-repository", destination_repository_checks },
+        { "m6-forms-adopt-page", adopt_page_checks },
         { "m6-forms-password-rule", password_rule_checks },
         { "m6-forms-shell-environment", shell_environment_checks },
     };
