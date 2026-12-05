@@ -58,7 +58,7 @@ fn m5_01_sftp_args_with_spaces_reach_ssh_unsplit() {
     let password_file = root.join("pw");
     fs::write(&password_file, "kestic-sftp-test").expect("write password file");
 
-    for (label, bin) in common::restic_test_binaries() {
+    for (label, bin) in common::restic_binaries_latest() {
         let repo_dir = root.join(format!("repo {label}"));
         let repo = DestinationKind::Sftp {
             host: "127.0.0.1".to_string(),

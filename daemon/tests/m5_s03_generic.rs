@@ -16,7 +16,7 @@ use common::revision::UpdateNow;
 
 use common::m3::{
     M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, assert_dbus_error_name, backup_summary,
-    dest_summary, latest_variant, restic_variants, spawn_m3_daemon, wait_for_state,
+    dest_summary, latest_variant, restic_variants_latest, spawn_m3_daemon, wait_for_state,
 };
 use common::{
     CapturedKesticSignal, KesticSignalCollector, isolated_secret_store, run_isolated_test,
@@ -147,7 +147,7 @@ fn ac_m5_03_2_secret_variable_in_secret_service_and_restic_environment() {
         "ac_m5_03_2_secret_variable_in_secret_service_and_restic_environment",
         "KESTIC_M5_03_2_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_rig(root, &variant, "M5G2", true);
                 let token = strong_password();
                 let (dest, backup_id) = rig.add_destination_and_backup(root, &token);
@@ -268,7 +268,7 @@ fn ac_m5_03_5_unanswered_preflight_blocks_run_after_15_seconds() {
         "ac_m5_03_5_unanswered_preflight_blocks_run_after_15_seconds",
         "KESTIC_M5_03_5_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_rig(root, &variant, "M5G5", true);
                 let (dest, backup_id) = rig.add_destination_and_backup(root, &strong_password());
                 let client = rig.daemon.client.clone();

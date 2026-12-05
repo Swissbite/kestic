@@ -8,8 +8,9 @@
 //! without `Subsystem sftp` (test `sshd`) each get their own code.
 
 mod common;
+use common::VersionDependent;
 
-use common::m3::{M3Rig, assert_dbus_error_name, latest_variant, restic_variants};
+use common::m3::{M3Rig, assert_dbus_error_name, latest_variant, restic_variants_all};
 use common::run_isolated_test;
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
@@ -213,7 +214,7 @@ fn ac_m6_20_3_sftp_without_subsystem() {
         "KESTIC_M6_20_3_INNER",
         |root| {
             let server = SftpServerGuard::start_without_sftp(&root.join("sshd"));
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ErrorText) {
                 let rig = rig_on(root, &variant, "M6S20C", Some(&server.ssh_config));
                 let client = &rig.daemon.client;
                 let dest = sftp("127.0.0.1", server.port, &server.user, &root.join("repo"));

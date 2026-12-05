@@ -10,13 +10,14 @@
 //! generic form (an rclone remote on the local disk).
 
 mod common;
+use common::VersionDependent;
 
 use common::revision::UpdateNow;
 
 use common::m3::{
     M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, add_folder_backup, add_local_destination,
-    assert_dbus_error_name, latest_variant, restic_variants, seed_local_destination,
-    spawn_m3_daemon, wait_for_state,
+    assert_dbus_error_name, latest_variant, restic_variants_all, restic_variants_latest,
+    seed_local_destination, spawn_m3_daemon, wait_for_state,
 };
 use common::{isolated_secret_store, run_isolated_test};
 use kestic_core::destination::credentials::{SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY};
@@ -195,7 +196,7 @@ fn ac_m5_05_4_local_path_change_checks_password_and_repository_id() {
         "ac_m5_05_4_local_path_change_checks_password_and_repository_id",
         "KESTIC_M5_09_054_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let (daemon, _wrapper, sub) = spawn(root, &variant, "M5E054");
                 let dir = root.join(&sub);
                 let client = &daemon.client;
@@ -290,7 +291,7 @@ fn ac_m5_05_5_copied_repository_keeps_its_id_and_parent() {
         "ac_m5_05_5_copied_repository_keeps_its_id_and_parent",
         "KESTIC_M5_09_055_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (daemon, wrapper, sub) = spawn(root, &variant, "M5E055");
                 let dir = root.join(&sub);
                 let client = &daemon.client;
@@ -354,7 +355,7 @@ fn ac_m5_05_7_other_repository_is_refused() {
         "ac_m5_05_7_other_repository_is_refused",
         "KESTIC_M5_09_057_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (daemon, _wrapper, sub) = spawn(root, &variant, "M5E057");
                 let dir = root.join(&sub);
                 let client = &daemon.client;
@@ -431,7 +432,7 @@ fn ac_m5_09_3_stored_id_decides_when_old_address_is_gone() {
         "ac_m5_09_3_stored_id_decides_when_old_address_is_gone",
         "KESTIC_M5_09_093_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let sub = variant.sub("M5E093");
                 let dir = root.join(&sub);
                 fs::create_dir_all(&dir).expect("mkdir");
@@ -596,7 +597,7 @@ fn ac_m5_09_1_rest_server_on_new_port_is_the_same_repository() {
         "ac_m5_09_1_rest_server_on_new_port_is_the_same_repository",
         "KESTIC_M5_09_091_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (daemon, _wrapper, sub) = spawn(root, &variant, "M5E091");
                 let dir = root.join(&sub);
                 let client = &daemon.client;
@@ -728,7 +729,7 @@ fn ac_m5_09_2_sftp_new_host_asks_for_host_key_then_saves() {
         "ac_m5_09_2_sftp_new_host_asks_for_host_key_then_saves",
         "KESTIC_M5_09_092_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_sftp(root, &variant, "M5E092");
                 let client = &rig.daemon.client;
                 let (dest, _) = rig.add(&variant, "repo");
@@ -849,7 +850,7 @@ fn ac_m5_01_6_sftp_path_change_is_checked_before_saving() {
         "ac_m5_01_6_sftp_path_change_is_checked_before_saving",
         "KESTIC_M5_09_016_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let rig = start_sftp(root, &variant, "M5E016");
                 let client = &rig.daemon.client;
                 let (dest, password) = rig.add(&variant, "repo");
@@ -930,7 +931,7 @@ fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
         "ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service",
         "KESTIC_M5_09_025_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (daemon, wrapper, sub) = spawn(root, &variant, "M5E025");
                 let client = &daemon.client;
                 let mut server = S3ServerGuard::start(&root.join(&sub).join("s3-data"), "one");
@@ -1137,7 +1138,7 @@ fn ac_m5_03_6_generic_change_is_checked_before_saving() {
         "ac_m5_03_6_generic_change_is_checked_before_saving",
         "KESTIC_M5_09_036_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (daemon, wrapper, dir) = spawn_generic(root, &variant, "M5E036");
                 let client = &daemon.client;
                 let token = strong_password();

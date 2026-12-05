@@ -4,10 +4,11 @@
 #![forbid(unsafe_code)]
 
 //! M6-S29: the retention simulation of the timeline matches `restic forget`, and the preview of
-//! a destination becomes the same timeline. Real restic (0.18.0 and latest) with temp
+//! a destination becomes the same timeline. Real restic with temp
 //! repositories and backdated snapshots (`restic backup --time`) in Europe/Zurich.
 
 mod common;
+use common::VersionDependent;
 
 use kestic_core::backup::execute_forget_dry_run_with;
 use kestic_core::model::{Backup, Destination, ForgetReason, KeepCount, RetentionPolicy, Source};
@@ -332,7 +333,9 @@ const FOLD_TIMES: [&str; 5] = [
 /// oldest snapshot.
 #[test]
 fn ac_m6_29_2_simulation_matches_restic_at_the_dst_fold() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in
+        common::restic_binaries_all(VersionDependent::AcceptanceCriterion("AC-M6-29-2"))
+    {
         let sc = Scenario::new(label, &restic_bin);
         for time in FOLD_TIMES {
             sc.snapshot(time);
@@ -371,7 +374,9 @@ fn ac_m6_29_2_simulation_matches_restic_at_the_dst_fold() {
 /// every kept snapshot the reasons restic gives, for rules by count and by period.
 #[test]
 fn ac_m6_29_2_simulation_matches_restic_forget() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in
+        common::restic_binaries_all(VersionDependent::AcceptanceCriterion("AC-M6-29-2"))
+    {
         let sc = Scenario::new(label, &restic_bin);
         for time in TIMES {
             sc.snapshot(time);
@@ -409,7 +414,7 @@ fn ac_m6_29_2_simulation_matches_restic_forget() {
 /// previews its rules before they are saved.
 #[test]
 fn ac_m6_29_3_preview_timeline_from_forget() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let mut sc = Scenario::new(label, &restic_bin);
         for time in &TIMES[..12] {
             sc.snapshot(time);

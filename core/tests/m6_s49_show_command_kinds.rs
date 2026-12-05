@@ -201,7 +201,7 @@ fn destinations() -> Vec<Fixture> {
 /// every credential of a backend come from `kestic secret get <id>` (b).
 #[test]
 fn ac_m6_49_3_no_kind_shows_a_secret() {
-    let (_label, restic_bin) = common::restic_test_binaries()
+    let (_label, restic_bin) = common::restic_binaries_latest()
         .into_iter()
         .next()
         .expect("restic binary");
@@ -284,7 +284,7 @@ fn ac_m6_49_3_no_kind_shows_a_secret() {
 /// removal, and the check of a destination.
 #[test]
 fn ac_m6_49_1_retention_and_destination_sites_show_the_call() {
-    let (_label, restic_bin) = common::restic_test_binaries()
+    let (_label, restic_bin) = common::restic_binaries_latest()
         .into_iter()
         .next()
         .expect("restic binary");

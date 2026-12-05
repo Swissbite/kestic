@@ -114,7 +114,7 @@ fn ac_m1_q1_non_root_and_real_home_directories_stay_untouched() {
     fs::create_dir_all(&src_dir).expect("mkdir src");
     fs::write(src_dir.join("hello.txt"), b"isolated test").expect("write src");
 
-    let (_label, restic_bin) = common::restic_test_binaries()
+    let (_label, restic_bin) = common::restic_binaries_latest()
         .into_iter()
         .next()
         .expect("restic binary");

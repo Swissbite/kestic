@@ -11,7 +11,7 @@ use common::revision::UpdateNow;
 
 use common::m3::{
     M3DaemonOpts, M3Rig, ResticVariant, ResticWrapper, StdFakes, backup_summary, daemon_paths,
-    notifications_for, restic_variants, seed_local_destination, settle, spawn_m3_daemon,
+    notifications_for, restic_variants_latest, seed_local_destination, settle, spawn_m3_daemon,
     wait_for_notifications, wait_for_state,
 };
 use common::run_isolated_test;
@@ -101,7 +101,7 @@ fn ac_m3_10_1_daemon_start_catches_up_overdue_backup_once_and_notifies() {
         "KESTIC_M3_10_1_INNER",
         |root| {
             let fakes = StdFakes::start_with_power(false, 80.0);
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 fakes.notif.clear();
                 fakes.upower.set_on_battery(false, 80.0);
                 let sub = variant.sub("M3T1");
@@ -250,7 +250,7 @@ fn ac_m3_01_8_saved_schedules_count_from_the_change() {
         "KESTIC_AC_M3_01_8_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            let variant = restic_variants().pop().expect("latest restic");
+            let variant = restic_variants_latest().pop().expect("latest restic");
             let rig = M3Rig::start(
                 root,
                 &variant,

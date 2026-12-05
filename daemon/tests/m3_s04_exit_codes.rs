@@ -5,13 +5,14 @@
 //! warning, and wrong password (Exit 12) as permanent error (`AC-M3-04-4`, `-5`, `-8`).
 
 mod common;
+use common::VersionDependent;
 
 use common::revision::UpdateNow;
 
 use common::m3::{
     LocalBackupFixture, M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, StdFakes,
     add_local_backup, backup_summary, dest_summary, hold_repo_lock, notifications_for,
-    restic_repo_cmd, restic_variants, runtime_state, send_signal, settle, spawn_m3_daemon,
+    restic_repo_cmd, restic_variants_all, runtime_state, send_signal, settle, spawn_m3_daemon,
     wait_for_backoff_attempt, wait_for_notifications, wait_for_state, write_incompressible_dataset,
 };
 use common::run_isolated_test;
@@ -103,7 +104,7 @@ fn ac_m3_04_4_exclusive_lock_exit_11_backoff_5_15_60_without_notification() {
         "KESTIC_M3_04_4_INNER",
         |root| {
             let fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let rig = start_lock_rig(root, &variant, "M3E4", 16);
                 let client = &rig.daemon.client;
                 let bid = &rig.fixture.backup.id;
@@ -240,7 +241,7 @@ fn ac_m3_04_5_wrong_password_exit_12_is_permanent_error_without_retry() {
         "KESTIC_M3_04_5_INNER",
         |root| {
             let fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let rig = start_lock_rig(root, &variant, "M3E5", 1);
                 let client = &rig.daemon.client;
                 let bid = &rig.fixture.backup.id;
@@ -310,7 +311,7 @@ fn ac_m3_04_8_forget_exit_11_under_non_exclusive_lock_is_warning_without_backoff
         "KESTIC_M3_04_8_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let rig = start_lock_rig(root, &variant, "M3E8", 1);
                 let client = &rig.daemon.client;
                 let bid = &rig.fixture.backup.id;

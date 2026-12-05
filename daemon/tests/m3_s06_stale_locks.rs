@@ -6,13 +6,14 @@
 //! `core/tests/m3_s04_s05_s06_restic.rs`.
 
 mod common;
+use common::VersionDependent;
 
 use common::revision::UpdateNow;
 
 use common::m3::{
     LocalBackupFixture, M3Rig, ResticVariant, StdFakes, backup_summary, dest_summary,
-    hold_repo_lock, restic_repo_cmd, restic_variants, send_signal, wait_for_state,
-    write_incompressible_dataset,
+    hold_repo_lock, restic_repo_cmd, restic_variants_all, restic_variants_latest, send_signal,
+    wait_for_state, write_incompressible_dataset,
 };
 use common::run_isolated_test;
 use kestic_core::model::{KeepCount, RetentionPolicy, RunStatus};
@@ -81,7 +82,7 @@ fn ac_m3_06_1_stale_own_host_lock_is_recognised_and_unlock_offered() {
         "KESTIC_M3_06_1_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let (rig, fx) = start_rig(root, &variant, "M3L1");
                 let client = &rig.daemon.client;
                 let bid = &fx.backup.id;
@@ -178,7 +179,7 @@ fn ac_m3_06_2_lock_of_running_backup_is_not_stale_and_not_unlocked() {
         "KESTIC_M3_06_2_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (rig, fx) = start_rig(root, &variant, "M3L2");
                 let client = &rig.daemon.client;
                 let dest_id = &fx.dest.id;

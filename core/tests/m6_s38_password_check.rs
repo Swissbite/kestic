@@ -81,7 +81,7 @@ fn ac_m6_38_1_password_check_table() {
 /// or changes a stored password, and restic trims what the password command prints.
 #[test]
 fn ac_m6_38_4_stored_edge_space_still_backs_up() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let src = dir.path().join("src");
         fs::create_dir_all(&src).expect("mkdir src");

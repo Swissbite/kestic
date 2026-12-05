@@ -135,7 +135,7 @@ fn write_file(base: &Path, rel: &str, bytes: &[u8]) {
 
 #[test]
 fn ac_m2_01_1_exclude_file_path_and_cli_flag() {
-    let (_label, restic_bin) = common::restic_test_binaries()
+    let (_label, restic_bin) = common::restic_binaries_latest()
         .into_iter()
         .next()
         .expect("restic binary");
@@ -193,7 +193,7 @@ fn ac_m2_01_1_exclude_file_path_and_cli_flag() {
 
 #[test]
 fn ac_m2_01_2_unanchored_git_pattern_excludes_nested_git_dirs() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let env = ResticTestEnv::new(&restic_bin);
         let src = env.root().join("src");
         write_file(&src, "a/.git/x", b"git-obj-a");
@@ -230,7 +230,7 @@ fn ac_m2_01_2_unanchored_git_pattern_excludes_nested_git_dirs() {
 
 #[test]
 fn ac_m2_01_3_double_star_build_excludes_nested_build_dirs_keeps_build_txt() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let env = ResticTestEnv::new(&restic_bin);
         let src = env.root().join("src");
         write_file(&src, "build/out.o", b"obj1");
@@ -276,7 +276,7 @@ fn ac_m2_01_3_double_star_build_excludes_nested_build_dirs_keeps_build_txt() {
 
 #[test]
 fn ac_m2_01_4_env_var_expansion_in_exclude_file() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let env = ResticTestEnv::new(&restic_bin);
         let src = env.root().join("workspace");
         write_file(&src, "src/excl/secret.dat", b"excluded");
@@ -318,7 +318,7 @@ fn ac_m2_01_4_env_var_expansion_in_exclude_file() {
 
 #[test]
 fn ac_m2_01_5_wildcard_with_negation_keeps_dir_inner() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let env = ResticTestEnv::new(&restic_bin);
         let src = env.root().join("src");
         write_file(&src, "dir/inner/kept.txt", b"inner-keep");
@@ -359,7 +359,7 @@ fn ac_m2_01_5_wildcard_with_negation_keeps_dir_inner() {
 
 #[test]
 fn ac_m2_01_6_negative_regex_not_treated_as_regex_or_converted_to_glob() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let env = ResticTestEnv::new(&restic_bin);
         let src = env.root().join("src");
         write_file(&src, "notes.txt", b"keep-1");
@@ -457,7 +457,7 @@ fn ac_m2_01_7_and_01_9_simple_folder_rule_home_relative_vs_outside_home() {
 
 #[test]
 fn ac_m2_01_10_portable_home_exclude_generated_under_alt_used_under_neu() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let env = ResticTestEnv::new(&restic_bin);
         let home_alt = env.root().join("home_alt");
         let home_neu = env.root().join("home_neu");
@@ -527,7 +527,7 @@ fn ac_m2_01_10_portable_home_exclude_generated_under_alt_used_under_neu() {
 
 #[test]
 fn ac_m2_01_8_expert_rule_with_comma_or_space_preserved_verbatim() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let env = ResticTestEnv::new(&restic_bin);
         let src = env.root().join("src");
         write_file(&src, "folder with spaces/skip me, please.txt", b"skip-1");
@@ -809,7 +809,7 @@ fn exclude_options_validation_and_command_flags() {
 
 #[test]
 fn exclude_options_integration_size_trash_ignore_case_and_if_present() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let env = ResticTestEnv::new(&restic_bin);
         let fake_home = env.root().join("home_user");
 
@@ -895,7 +895,7 @@ fn exclude_options_integration_size_trash_ignore_case_and_if_present() {
 
 #[test]
 fn dry_run_preview_uses_isolated_temp_exclude_file_and_cleans_up() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let env = ResticTestEnv::new(&restic_bin);
         let src = env.root().join("src");
         write_file(&src, "keep.txt", b"keep");
@@ -966,7 +966,7 @@ fn dry_run_preview_uses_isolated_temp_exclude_file_and_cleans_up() {
 
 #[test]
 fn differential_evaluate_exclude_path_matches_restic_dry_run() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         for ignore_case in [false, true] {
             let env = ResticTestEnv::new(&restic_bin);
             let fake_home = env.root().join("home_diff");
@@ -1185,7 +1185,7 @@ fn issue_379_backup_excludes_folders_with_pattern_characters() {
         "x]y",
         "Grüne Ordner",
     ];
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         for below_home in [false, true] {
             let case = if below_home { "(b)" } else { "(a)" };
             let env = ResticTestEnv::new(&restic_bin);

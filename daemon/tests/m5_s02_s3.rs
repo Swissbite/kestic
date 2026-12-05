@@ -13,7 +13,7 @@ mod common;
 
 use common::m3::{
     M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, assert_dbus_error_name, backup_summary,
-    dest_summary, latest_variant, restic_variants, spawn_m3_daemon, wait_for_state,
+    dest_summary, latest_variant, restic_variants_latest, spawn_m3_daemon, wait_for_state,
 };
 use common::{
     CapturedKesticSignal, KesticSignalCollector, isolated_secret_store, run_isolated_test,
@@ -118,7 +118,7 @@ fn ac_m5_02_1_s3_destination_is_initialised_and_backup_creates_snapshot_in_bucke
         "ac_m5_02_1_s3_destination_is_initialised_and_backup_creates_snapshot_in_bucket",
         "KESTIC_M5_02_1_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_s3_rig(root, &variant, "M5S3A");
                 let dest = rig.destination("Cloud");
                 let client = &rig.daemon.client;
@@ -189,7 +189,7 @@ fn ac_m5_02_2_keys_only_in_secret_service_and_never_in_restic_arguments() {
         "ac_m5_02_2_keys_only_in_secret_service_and_never_in_restic_arguments",
         "KESTIC_M5_02_2_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_s3_rig(root, &variant, "M5S3B");
                 let (dest, backup_id) = rig.add_destination_and_backup(root);
                 rig.daemon
@@ -277,7 +277,7 @@ fn ac_m5_02_3_wrong_secret_key_fails_with_action_and_creates_nothing() {
         "ac_m5_02_3_wrong_secret_key_fails_with_action_and_creates_nothing",
         "KESTIC_M5_02_3_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_s3_rig(root, &variant, "M5S3C");
                 let dest = rig.destination("Cloud");
                 let wrong = BackendSecrets::s3(&rig.server.access_key, &s3_key(40));
@@ -363,7 +363,7 @@ fn ac_m5_02_4_stopped_s3_server_blocks_manual_run_within_15_seconds() {
         "ac_m5_02_4_stopped_s3_server_blocks_manual_run_within_15_seconds",
         "KESTIC_M5_02_4_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let mut rig = start_s3_rig(root, &variant, "M5S3D");
                 manual_run_blocked_within_15_seconds(root, &mut rig, |rig| rig.server.stop());
                 rig.daemon.stop();
@@ -525,7 +525,7 @@ fn m5_02_missing_bucket_is_named_before_adding_creates_it() {
         "m5_02_missing_bucket_is_named_before_adding_creates_it",
         "KESTIC_M5_02_BUCKET_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_s3_rig(root, &variant, "M5S3E");
                 let new_bucket = "kestic-new-bucket";
                 let dest = Destination::new(

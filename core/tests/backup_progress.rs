@@ -169,7 +169,7 @@ const MIN_LINES_WITH_SECONDS_REMAINING: usize = 10;
 /// `seconds_remaining`, and the shown percentage never falls.
 #[test]
 fn real_restic_backup_progress_follows_seconds_remaining_and_never_falls() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let tmp = TempDir::new().expect("tempdir");
         let repo = tmp.path().join("repo");
         let src = tmp.path().join("src");

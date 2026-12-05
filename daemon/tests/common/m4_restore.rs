@@ -4,10 +4,12 @@
 //! Shared fixture of the M4-S05 restore tests: a daemon behind the restic wrapper with one local
 //! destination, one backup «Home» and one snapshot of a folder, written directly with restic.
 
-use super::m3::{M3DaemonOpts, M3Rig, ResticVariant, add_local_destination};
+use super::m3::{
+    M3DaemonOpts, M3Rig, ResticVariant, add_local_destination, restic_variants_latest,
+};
 use super::m4::{
-    RawSnapshot, VariantFixture, backup_dir, big_page, for_each_variant_with, small_tree,
-    wait_query,
+    RawSnapshot, VariantFixture, backup_dir, big_page, for_each_variant_with, for_variants_with,
+    small_tree, wait_query,
 };
 use kestic_core::model::{Backup, Destination, RunStatus, Schedule};
 use kestic_daemon::dbus_api::{
@@ -263,15 +265,27 @@ impl VariantFixture for RestoreFixture {
     }
 }
 
-/// Runs `body` once per restic version with a [`RestoreFixture`] (scheduler off) whose snapshot
-/// of the folder `make_tree` creates carries the tag of the backup «Home».
+/// Runs `body` against the current restic with a [`RestoreFixture`] (scheduler off) whose
+/// snapshot of the folder `make_tree` creates carries the tag of the backup «Home».
 pub fn for_each_variant(
     root: &Path,
     base: &str,
     make_tree: fn(&Path) -> PathBuf,
     body: impl Fn(&RestoreFixture, &ResticVariant),
 ) {
-    for_each_variant_with(
+    for_variants(restic_variants_latest(), root, base, make_tree, body);
+}
+
+/// Like [`for_each_variant`], once per variant of `variants`.
+pub fn for_variants(
+    variants: Vec<ResticVariant>,
+    root: &Path,
+    base: &str,
+    make_tree: fn(&Path) -> PathBuf,
+    body: impl Fn(&RestoreFixture, &ResticVariant),
+) {
+    for_variants_with(
+        variants,
         root,
         |root, variant| RestoreFixture::start(root, variant, base, make_tree, |_| {}),
         body,

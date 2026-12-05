@@ -5,7 +5,7 @@ mod common;
 
 use common::m3::connect_local_repo;
 use common::{
-    find_kestic_binary, restic_test_binaries, run_isolated_test, start_fake_sni_watcher,
+    find_kestic_binary, restic_binaries_latest, run_isolated_test, start_fake_sni_watcher,
     wait_for_file, wait_for_sni_service,
 };
 use kestic_core::model::{Backup, Destination, DestinationKind, ResticProvider, Source};
@@ -23,7 +23,7 @@ fn ac_m1_12_1_12_2_12_3_daemon_autostart_lifecycle() {
         "KESTIC_M1_S12_AUTOSTART",
         |root| {
             let kestic_bin = find_kestic_binary();
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
             let cfg_path = root.join("cfg").join("kestic").join("config.toml");
 
             // AC-M1-12-1: No config.toml + `kestic daemon --autostart` -> exits 0 immediately without claiming bus name.

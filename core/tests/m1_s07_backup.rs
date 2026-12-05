@@ -133,7 +133,7 @@ fn verify_snapshots_ls_and_transparent_shell(
 
 #[test]
 fn ac_m1_07_1_to_07_4_backup_tags_group_by_excludes_and_isolation() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let repo_dir = dir.path().join("repo");
         let state_dir = dir.path().join("state");
@@ -230,7 +230,7 @@ fn ac_m1_07_1_to_07_4_backup_tags_group_by_excludes_and_isolation() {
 
 #[test]
 fn ac_m1_10_1_and_10_3_cancel_sends_sigterm_and_releases_restic_lock() {
-    let (_label, restic_bin) = common::restic_test_binaries()
+    let (_label, restic_bin) = common::restic_binaries_latest()
         .into_iter()
         .next()
         .expect("restic binary");

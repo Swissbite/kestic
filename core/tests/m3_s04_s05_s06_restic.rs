@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod common;
+use common::VersionDependent;
 
 use common::execute_backup;
 
@@ -57,7 +58,7 @@ fn ac_m3_04_9_no_command_spec_contains_retry_lock() {
         dest.id.clone(),
     )
     .expect("backup");
-    let (_, restic_bin) = common::restic_test_binaries()
+    let (_, restic_bin) = common::restic_binaries_latest()
         .into_iter()
         .next()
         .expect("bin");
@@ -87,7 +88,7 @@ fn ac_m3_04_9_no_command_spec_contains_retry_lock() {
 
 #[test]
 fn ac_m3_05_6_check_runs_without_read_data_and_succeeds() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let repo_dir = dir.path().join("repo");
         let state_dir = dir.path().join("state");
@@ -119,7 +120,7 @@ fn ac_m3_05_6_check_runs_without_read_data_and_succeeds() {
 
 #[test]
 fn ac_m3_05_7_and_05_8_prune_dry_run_uses_no_lock_during_active_backup() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("repo");
@@ -255,7 +256,7 @@ fn ac_m3_06_1_to_06_3_stale_lock_detection_sigterm_active_and_foreign_host() {
     assert!(!cls_unit.has_stale_local_lock);
     assert_eq!(cls_unit.foreign_host_locks.len(), 1);
 
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("repo");

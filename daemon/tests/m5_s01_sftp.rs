@@ -11,10 +11,11 @@
 //! restic; `~/.ssh` and every `known_hosts` file live in the test's temp `HOME`/`XDG_DATA_HOME`.
 
 mod common;
+use common::VersionDependent;
 
 use common::m3::{
     M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, assert_dbus_error_name, backup_summary,
-    dest_summary, restic_variants, spawn_m3_daemon, wait_for_state,
+    dest_summary, restic_variants_all, restic_variants_latest, spawn_m3_daemon, wait_for_state,
 };
 use common::{CapturedKesticSignal, KesticSignalCollector, run_isolated_test};
 use kestic_core::destination::sftp::KnownHostsPaths;
@@ -230,7 +231,7 @@ fn ac_m5_01_1_connection_test_succeeds_and_only_adding_runs_init() {
         "ac_m5_01_1_connection_test_succeeds_and_only_adding_runs_init",
         "KESTIC_M5_01_1_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let rig = start_sftp_rig(root, &variant, "M5SftpA");
                 let dest = rig.destination("NAS", "repo");
                 let client = &rig.daemon.client;
@@ -315,7 +316,7 @@ fn ac_m5_01_2_existing_repository_is_connected_with_only_the_given_known_hosts()
         "ac_m5_01_2_existing_repository_is_connected_with_only_the_given_known_hosts",
         "KESTIC_M5_01_2_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_sftp_rig(root, &variant, "M5SftpB");
                 let repo = copy_template_repo(&variant.bin, &rig.repo_dir("existing"));
                 let dest = rig.destination("NAS", "existing");
@@ -370,7 +371,7 @@ fn ac_m5_01_3_rejected_ssh_key_is_explained_and_nothing_is_added() {
         "ac_m5_01_3_rejected_ssh_key_is_explained_and_nothing_is_added",
         "KESTIC_M5_01_3_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_sftp_rig(root, &variant, "M5SftpC");
                 let dest = rig.destination("NAS", "repo");
                 let client = &rig.daemon.client;
@@ -432,7 +433,7 @@ fn ac_m5_01_4_unknown_host_key_is_trusted_only_into_kestics_file() {
         "ac_m5_01_4_unknown_host_key_is_trusted_only_into_kestics_file",
         "KESTIC_M5_01_4_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_sftp_rig(root, &variant, "M5SftpD");
                 let p = paths();
                 fs::create_dir_all(p.user.parent().expect("~/.ssh")).expect("mkdir ~/.ssh");
@@ -527,7 +528,7 @@ fn ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds() {
         "ac_m5_01_5_stopped_sshd_blocks_manual_run_within_15_seconds",
         "KESTIC_M5_01_5_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let mut rig = start_sftp_rig(root, &variant, "M5SftpE");
                 let dest = rig.destination("NAS", "repo");
                 rig.add_new(&dest);
@@ -633,7 +634,7 @@ fn ac_m5_01_7_changed_host_key_stops_test_and_run_without_restic() {
         "ac_m5_01_7_changed_host_key_stops_test_and_run_without_restic",
         "KESTIC_M5_01_7_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_sftp_rig(root, &variant, "M5SftpF");
                 let p = paths();
                 let dest = rig.destination("NAS", "repo");
@@ -763,7 +764,7 @@ fn ac_m5_01_8_host_line_goes_with_the_last_destination_on_the_server() {
         "ac_m5_01_8_host_line_goes_with_the_last_destination_on_the_server",
         "KESTIC_M5_01_8_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_sftp_rig(root, &variant, "M5SftpG");
                 let p = paths();
                 let first = rig.destination("NAS", "first");
@@ -1109,7 +1110,7 @@ fn m5_01_scheduled_maintenance_with_a_changed_key_is_a_permanent_error() {
         "KESTIC_M5_01_SCHEDMAINT_INNER",
         |root| {
             let fakes = common::m3::StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let sub = variant.sub("M5SftpK");
                 let server = SftpServerGuard::start(&root.join(&sub).join("sshd"));
                 let ssh_config = server.ssh_config.clone();
