@@ -5422,6 +5422,9 @@ msgstr "Shell-Umgebung kopieren"
 msgid "Shell environment copied to clipboard"
 msgstr "Shell-Umgebung in die Zwischenablage kopiert"
 
+msgid "Paste into a new terminal session of its own."
+msgstr "In eine eigene, neue Terminal-Sitzung einfügen."
+
 msgid "Usage:"
 msgstr "Aufruf:"
 

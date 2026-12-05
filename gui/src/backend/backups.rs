@@ -477,10 +477,12 @@ impl qobject::KesticApp {
 
     /// The `export` lines for the destination `destination_id`; empty when it is unknown.
     pub fn get_shell_environment(&self, destination_id: &QString) -> QString {
+        let note = i18n("Paste into a new terminal session of its own.").to_string();
         let guard = shared_state().lock_unpoisoned();
         let text = guard.state.as_ref().and_then(|state| {
             let id = DestinationId::parse(destination_id.to_string()).ok()?;
-            state.config.destination(&id).map(shell_environment)
+            let destination = state.config.destination(&id)?;
+            Some(shell_environment(destination, &note))
         });
         QString::from(&text.unwrap_or_default())
     }

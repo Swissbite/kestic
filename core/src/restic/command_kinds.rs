@@ -17,9 +17,9 @@ use crate::destination::{cat_config_args, init_args};
 use crate::maintenance::{
     build_check_command_spec, build_prune_command_spec, cat_lock_args, list_locks_args,
 };
-use crate::model::{Backup, Destination, ModelError};
+use crate::model::{Backup, Destination, DestinationKind, ModelError};
 use crate::provider::ResolvedRestic;
-use crate::restic::{ResticCommandSpec, quote_shell};
+use crate::restic::{INHERITED_RESTIC_ACCESS, ResticCommandSpec, quote_shell};
 use crate::restore::preview::walk_args;
 use crate::restore::{RestoreCall, RestorePlan, restore_args};
 use crate::snapshot::diff::diff_args;
@@ -332,38 +332,38 @@ fn for_display(mut spec: ResticCommandSpec) -> ResticCommandSpec {
     spec
 }
 
-/// The text «Shell-Umgebung kopieren» puts on the clipboard for `destination`: first one `unset`
-/// line that removes the exported variables with the prefixes Kestic clears before it starts
-/// restic for this kind, so the credentials of another destination pasted earlier do not reach
-/// this one; then one `export` line per variable restic needs to reach it (repository, password
-/// command, backend variables), in the same form as the shown command.
-pub fn shell_environment(destination: &Destination) -> String {
+/// The text «Shell-Umgebung kopieren» puts on the clipboard for `destination`: first the first
+/// line of `session_note` as a comment, which tells the user to paste it into a new terminal
+/// session of its own; then one `unset` line that removes the variables Kestic clears before it
+/// starts restic for any kind and the restic variables it always removes, so the credentials of
+/// another destination pasted earlier do not reach this one; then one `export` line per variable
+/// restic needs to reach it (repository, password command, backend variables), in the same form
+/// as the shown command.
+pub fn shell_environment(destination: &Destination, session_note: &str) -> String {
     let spec = for_display(ResticCommandSpec::for_destination(
         "restic",
         "kestic",
         destination,
         Vec::new(),
     ));
+    let note = format!("# {}\n", session_note.lines().next().unwrap_or_default());
     let repository = format!("RESTIC_REPOSITORY={}", quote_shell(&spec.repository_uri));
     let exports = std::iter::once(repository)
         .chain(spec.shell_assignments())
         .map(|assignment| format!("export {assignment}\n"));
-    unset_line(&spec.backend_env_cleared_prefixes)
-        .into_iter()
-        .chain(exports)
-        .collect()
+    [note, unset_line()].into_iter().chain(exports).collect()
 }
 
-/// A line for `sh`, `bash` and `zsh` that unsets every exported variable whose name starts with
-/// one of `prefixes`; `None` without prefixes. The prefixes hold only `A-Z` and `_`. `command`
-/// skips aliases and functions of the user's shell, such as a `grep` that adds colours.
-fn unset_line(prefixes: &[&str]) -> Option<String> {
-    (!prefixes.is_empty()).then(|| {
-        format!(
-            "unset $(command env | command grep -oE '^({})[A-Za-z0-9_]*=' | command tr -d =)\n",
-            prefixes.join("|")
-        )
-    })
+/// A line for `sh`, `bash` and `zsh` that unsets the restic variables Kestic always removes and
+/// every exported variable whose name starts with a prefix Kestic clears for any kind. The
+/// prefixes hold only `A-Z` and `_`. `command` skips aliases and functions of the user's shell,
+/// such as a `grep` that adds colours.
+fn unset_line() -> String {
+    format!(
+        "unset {} $(command env | command grep -oE '^({})[A-Za-z0-9_]*=' | command tr -d =)\n",
+        INHERITED_RESTIC_ACCESS.join(" "),
+        DestinationKind::all_backend_env_cleared_prefixes().join("|")
+    )
 }
 
 /// The text «Befehl anzeigen» shows for `kind`: one line to paste into a shell.

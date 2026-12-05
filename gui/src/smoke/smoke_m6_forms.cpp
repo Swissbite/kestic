@@ -506,9 +506,10 @@ int copy_snapshot_id_checks(QQuickWindow* w, const QString& lang, const QString&
     return 0;
 }
 
-// AC-M6-60-2 (a): «Copy Shell Environment» in the menu of a destination puts one `export` line
-// per variable on the clipboard: the repository first, then the password command. A local
-// destination has no backend variables, so its text has no `unset` line.
+// AC-M6-60-2 (a), (d): «Copy Shell Environment» in the menu of a destination puts on the
+// clipboard a translated comment line for a new terminal session, one `unset` line (also for a
+// local destination, which clears the variables of other kinds), then one `export` line per
+// variable: the repository first, then the password command.
 int shell_environment_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000);
     const QString did = destination_id_at(w, 0);
@@ -533,11 +534,19 @@ int shell_environment_checks(QQuickWindow* w, const QString& lang, const QString
         return !copied.isEmpty();
     }, 2000), "nothing on the clipboard");
     const QStringList lines = copied.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
-    CHECK(60606, lines.size() >= 2 && lines.first().startsWith(QStringLiteral("export RESTIC_REPOSITORY=")),
-          qPrintable(QStringLiteral("(a) the repository first: %1").arg(copied)));
-    CHECK_EQ(60607, lines.at(1), QStringLiteral("export RESTIC_PASSWORD_COMMAND='kestic secret get %1'").arg(did),
+    CHECK(60610, lines.size() >= 4, qPrintable(QStringLiteral("(a) too few lines: %1").arg(copied)));
+    const QString note = lang == QLatin1String("de")
+                             ? QStringLiteral("# In eine eigene, neue Terminal-Sitzung einfügen.")
+                             : QStringLiteral("# Paste into a new terminal session of its own.");
+    CHECK_EQ(60611, lines.at(0), note, "(d) the comment line for a new terminal session first");
+    CHECK(60612, lines.at(1).startsWith(QStringLiteral("unset RESTIC_PASSWORD ")),
+          qPrintable(QStringLiteral("(a) the unset line second: %1").arg(copied)));
+    CHECK(60606, lines.at(2).startsWith(QStringLiteral("export RESTIC_REPOSITORY=")),
+          qPrintable(QStringLiteral("(a) the repository after the unset line: %1").arg(copied)));
+    CHECK_EQ(60607, lines.at(3), QStringLiteral("export RESTIC_PASSWORD_COMMAND='kestic secret get %1'").arg(did),
              "(a) the password command");
-    for (const QString& line : lines) {
+    const QStringList exports = lines.mid(2);
+    for (const QString& line : exports) {
         CHECK(60608, line.startsWith(QStringLiteral("export ")),
               qPrintable(QStringLiteral("(a) not an export line: %1").arg(line)));
     }

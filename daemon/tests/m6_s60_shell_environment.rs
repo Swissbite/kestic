@@ -122,7 +122,8 @@ fn run_as_copied(saved: &Saved, restic: &Path, source: &Path, what: &str) {
     };
     let init = show_command(CommandKind::Init, &ctx).expect("init command");
     let snapshots = show_command(CommandKind::Snapshots, &ctx).expect("snapshots command");
-    let environment = shell_environment(&saved.dest);
+    let environment =
+        shell_environment(&saved.dest, "Paste into a new terminal session of its own.");
     for secret in &saved.secrets {
         assert_none_of(&init, secret, &format!("AC-M6-60-1 (c) {what}: init"));
         assert_none_of(

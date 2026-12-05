@@ -15,6 +15,15 @@ use std::process::Command;
 
 const LEGACY_VALUE: &str = "legacy-k3y-Pq72";
 const URL_PASSWORD: &str = "url-pw-Hs41";
+const NOTE: &str = "Paste into a new terminal session of its own.";
+
+/// The comment line and the `unset` line every text starts with: the variables of every prefix
+/// Kestic clears for any kind, and the five restic variables it always removes.
+const HEAD: &str = "# Paste into a new terminal session of its own.\n\
+    unset RESTIC_PASSWORD RESTIC_PASSWORD_FILE RESTIC_REPOSITORY_FILE RESTIC_TLS_CLIENT_CERT \
+    RESTIC_CACERT $(command env | command grep -oE \
+    '^(AWS_|RESTIC_AWS_|MINIO_|RESTIC_REST_|B2_|AZURE_|IDENTITY_|MSI_|IMDS_|GOOGLE_|CLOUDSDK_|GCE_|OS_|ST_|RCLONE_)[A-Za-z0-9_]*=' \
+    | command tr -d =)\n";
 
 fn rest() -> Destination {
     Destination::new(
@@ -120,10 +129,9 @@ fn ac_m6_60_3_shell_environment_per_kind() {
     let dest = rest();
     let id = dest.id.as_str().to_owned();
     assert_eq!(
-        shell_environment(&dest),
+        shell_environment(&dest, NOTE),
         format!(
-            "unset $(command env | command grep -oE '^(RESTIC_REST_)[A-Za-z0-9_]*=' | command tr -d =)\n\
-             export RESTIC_REPOSITORY=rest:https://rest.example.org:8000/repo\n\
+            "{HEAD}export RESTIC_REPOSITORY=rest:https://rest.example.org:8000/repo\n\
              export RESTIC_PASSWORD_COMMAND='kestic secret get {id}'\n\
              export RESTIC_REST_USERNAME=alice\n\
              export RESTIC_REST_PASSWORD=\"$(kestic secret get {id} rest)\"\n"
@@ -134,10 +142,9 @@ fn ac_m6_60_3_shell_environment_per_kind() {
     let dest = s3();
     let id = dest.id.as_str().to_owned();
     assert_eq!(
-        shell_environment(&dest),
+        shell_environment(&dest, NOTE),
         format!(
-            "unset $(command env | command grep -oE '^(AWS_|RESTIC_AWS_|MINIO_)[A-Za-z0-9_]*=' | command tr -d =)\n\
-             export RESTIC_REPOSITORY=s3:https://s3.example.org/bucket\n\
+            "{HEAD}export RESTIC_REPOSITORY=s3:https://s3.example.org/bucket\n\
              export RESTIC_PASSWORD_COMMAND='kestic secret get {id}'\n\
              export AWS_DEFAULT_REGION=eu-central-1\n\
              export AWS_ACCESS_KEY_ID=\"$(kestic secret get {id} s3_access_key)\"\n\
@@ -148,7 +155,7 @@ fn ac_m6_60_3_shell_environment_per_kind() {
 
     let dest = generic();
     let id = dest.id.as_str().to_owned();
-    let text = shell_environment(&dest);
+    let text = shell_environment(&dest, NOTE);
     assert!(
         text.contains(&format!(
             "export AZURE_ACCOUNT_KEY=\"$(kestic secret get {id} env_AZURE_ACCOUNT_KEY)\"\n"
@@ -166,7 +173,7 @@ fn ac_m6_60_3_shell_environment_per_kind() {
     assert!(!text.contains(LEGACY_VALUE), "(c) no legacy value: {text}");
 
     let dest = rest_with_login();
-    let text = shell_environment(&dest);
+    let text = shell_environment(&dest, NOTE);
     assert!(
         text.contains("rest:https://alice:<password>@rest.example.org:8000/repo"),
         "(c) the password in the address is replaced: {text}"
@@ -191,14 +198,14 @@ fn ac_m6_60_2_a_same_form_as_the_command() {
             state_dir: Path::new("/tmp/state"),
         };
         let command = show_command(CommandKind::Snapshots, &ctx).expect("command");
-        let environment = shell_environment(&dest);
+        let environment = shell_environment(&dest, NOTE);
         let lines: Vec<&str> = environment
             .lines()
-            .skip_while(|line| line.starts_with("unset "))
+            .skip_while(|line| line.starts_with('#') || line.starts_with("unset "))
             .collect();
         assert!(
             lines.iter().all(|line| line.starts_with("export ")),
-            "(a) {}: after the unset line only export lines: {environment}",
+            "(a) {}: after the comment and unset lines only export lines: {environment}",
             dest.name
         );
         for line in lines.iter().skip(1) {
@@ -249,7 +256,7 @@ fn ac_m6_60_3_b_password_in_a_plain_address_is_replaced() {
             )),
         }],
     };
-    let text = shell_environment(&dest);
+    let text = shell_environment(&dest, NOTE);
     assert!(
         text.contains("export OS_AUTH_URL='https://alice:<password>@keystone.example.org/v3'\n"),
         "(b) the address stays readable without its password: {text}"
@@ -267,8 +274,8 @@ fn exported_after(first: &Destination, second: &Destination) -> String {
 fn exported_after_in(first: &Destination, second: &Destination, preamble: &str) -> String {
     let script = format!(
         "{preamble}kestic() {{ echo stub; }}\n{}{}/usr/bin/env\n",
-        shell_environment(first),
-        shell_environment(second)
+        shell_environment(first, NOTE),
+        shell_environment(second, NOTE)
     );
     let out = Command::new("bash")
         .arg("--noprofile")
@@ -283,18 +290,92 @@ fn exported_after_in(first: &Destination, second: &Destination, preamble: &str) 
     String::from_utf8(out.stdout).expect("utf-8")
 }
 
-/// AC-M6-60-2 (a): the text starts with one `unset` line for the prefixes Kestic clears for the
-/// kind, so after the environment of destination A and then of destination B of the same kind
-/// none of A's variables that B does not set itself is left.
+fn local() -> Destination {
+    Destination::new(
+        "Local",
+        DestinationKind::Local {
+            path: "/media/backup/repo".into(),
+        },
+    )
+    .expect("local")
+}
+
+/// AC-M6-60-2 (d): the first line is a comment that the text is meant for a new terminal session
+/// of its own, for every kind.
+#[test]
+fn ac_m6_60_2_d_session_comment_first() {
+    for dest in [local(), rest(), s3(), generic()] {
+        let text = shell_environment(&dest, NOTE);
+        assert_eq!(
+            text.lines().next(),
+            Some("# Paste into a new terminal session of its own."),
+            "(d) {}: the comment line first: {text}",
+            dest.name
+        );
+    }
+    let text = shell_environment(&local(), "first\nsecond");
+    assert_eq!(
+        text.lines().next(),
+        Some("# first"),
+        "(d) a note never adds a line that runs: {text}"
+    );
+    assert!(!text.contains("second"), "(d) only the first line: {text}");
+}
+
+/// AC-M6-60-2 (a): after the text of destination A and then of destination B, none of A's
+/// variables with a prefix or name Kestic clears is left, whatever the kinds of A and B.
 #[test]
 fn ac_m6_60_2_a_a_then_b_leaves_none_of_a() {
-    let text = shell_environment(&rest());
-    let first = text.lines().next().expect("first line");
-    assert!(first.starts_with("unset "), "(a) unset first: {text}");
+    let text = shell_environment(&rest(), NOTE);
+    let mut lines = text.lines().skip(1);
     assert!(
-        text.lines().skip(1).all(|line| line.starts_with("export ")),
+        lines.next().is_some_and(|line| line.starts_with("unset ")),
+        "(a) unset after the comment: {text}"
+    );
+    assert!(
+        lines.all(|line| line.starts_with("export ")),
         "(a) then only export lines: {text}"
     );
+
+    let env = exported_after(&s3(), &local());
+    for name in [
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_DEFAULT_REGION",
+    ] {
+        assert!(
+            !env.contains(&format!("{name}=")),
+            "(a) S3 then Local: A's {name} is gone: {env}"
+        );
+    }
+
+    let env = exported_after(&rest(), &s3());
+    for name in ["RESTIC_REST_USERNAME", "RESTIC_REST_PASSWORD"] {
+        assert!(
+            !env.contains(&format!("{name}=")),
+            "(a) REST then S3: A's {name} is gone: {env}"
+        );
+    }
+
+    let env = exported_after_in(
+        &local(),
+        &local(),
+        "export RESTIC_PASSWORD=a RESTIC_PASSWORD_FILE=/a RESTIC_REPOSITORY_FILE=/a \
+         RESTIC_TLS_CLIENT_CERT=/a RESTIC_CACERT=/a\n",
+    );
+    for name in [
+        "RESTIC_PASSWORD",
+        "RESTIC_PASSWORD_FILE",
+        "RESTIC_REPOSITORY_FILE",
+        "RESTIC_TLS_CLIENT_CERT",
+        "RESTIC_CACERT",
+    ] {
+        assert!(
+            !env.lines()
+                .any(|line| line.starts_with(&format!("{name}="))),
+            "(a) {name}, which Kestic always removes, is gone: {env}"
+        );
+    }
 
     let mut rest_b = rest();
     rest_b.kind = DestinationKind::Rest {

@@ -979,12 +979,19 @@ fn send_signal_to_tree(pid: u32, signal: &str) {
 /// certificate and CA certificate, which would send a key to, or trust, a server the user did
 /// not set up for this destination; a generic destination can set them itself.
 pub(crate) fn remove_inherited_restic_access(cmd: &mut Command) {
-    cmd.env_remove("RESTIC_PASSWORD")
-        .env_remove("RESTIC_PASSWORD_FILE")
-        .env_remove("RESTIC_REPOSITORY_FILE")
-        .env_remove("RESTIC_TLS_CLIENT_CERT")
-        .env_remove("RESTIC_CACERT");
+    for name in INHERITED_RESTIC_ACCESS {
+        cmd.env_remove(name);
+    }
 }
+
+/// The variables [`remove_inherited_restic_access`] removes.
+pub(crate) const INHERITED_RESTIC_ACCESS: [&str; 5] = [
+    "RESTIC_PASSWORD",
+    "RESTIC_PASSWORD_FILE",
+    "RESTIC_REPOSITORY_FILE",
+    "RESTIC_TLS_CLIENT_CERT",
+    "RESTIC_CACERT",
+];
 
 /// Result of executing a restic command via [`run_restic`].
 #[derive(Debug, Clone)]

@@ -32,9 +32,10 @@ fn smoke(root: &Path, scene: &str, lang: &str) {
     );
 }
 
-/// AC-M6-60-2 (a): «Copy Shell Environment» in the menu of a destination puts the `export`
-/// lines on the clipboard, the repository first, then the password command of the destination.
-/// English and German.
+/// AC-M6-60-2 (a), (d): «Copy Shell Environment» in the menu of a destination puts on the
+/// clipboard the translated comment line for a new terminal session, the `unset` line, then the
+/// `export` lines, the repository first, then the password command of the destination. English
+/// and German.
 #[test]
 fn ac_m6_60_2_a_copy_shell_environment_fills_the_clipboard() {
     run_isolated_test(

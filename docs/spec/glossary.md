@@ -37,7 +37,7 @@ Verbindliche Begriffe für UI, Spec und Code. Nicht verwenden: «Profil», «Job
 | Gespeichertes Passwort | Saved password | `SECRET_KIND_REPO` | Repository-Passwort, das Kestic im Passwortspeicher hält (nicht «stored password») |
 | Systemabschnitt | System Tray | – | Plasma-Bereich für Status-Symbole (StatusNotifierItem), in dem der Kestic-Tray-Eintrag erscheint |
 | Expertenmodus | Expert mode | `expert_mode` | – (ein einziger Schalter; Darstellungsart in-place; E16, K2). Einzige Definition, die Glossar, K2, die Frage beim Einschalten und «Kestic einrichten» wörtlich nennen: «restic-Syntax, restic-Begriffe, IDs und Tags, Expertenoptionen» |
-| Shell-Umgebung | Shell environment | `shell_environment` | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_COMMAND` und die Backend-Variablen eines Ziels als `export`-Zeilen nach einer Zeile `unset` für die Variablen anderer Ziele derselben Art; Secrets über `kestic secret get` (FR-34, NFR-02) |
+| Shell-Umgebung | Shell environment | `shell_environment` | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_COMMAND` und die Backend-Variablen eines Ziels als `export`-Zeilen nach einer Kommentarzeile (für eine eigene, neue Terminal-Sitzung) und einer Zeile `unset` für die Variablen, die Kestic für alle Ziel-Arten leert; Secrets über `kestic secret get` (FR-34, NFR-02) |
 | Metadaten-Snapshot | Metadata snapshot | `MetaSnapshot` | Snapshot mit Tag `kestic-meta:<backup-id>` (E10, FR-49) |
 | überfällig | overdue | `is_overdue` | – (zwei Termine des Zeitplans ohne erfolgreichen Lauf verpasst; Anzahl einstellbar) |
 | verwaist | orphaned | – | Snapshots mit Tag `kestic:<id>`, deren Backup-ID weder in der Config noch in einem Metadaten-Snapshot des Ziels vorkommt (eine Definition für FR-49, M4, M6) |
