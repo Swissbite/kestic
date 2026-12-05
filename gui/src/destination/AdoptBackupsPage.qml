@@ -25,6 +25,7 @@ Kirigami.ScrollablePage {
     property bool loading: true
     // Only the answer to the latest listing counts.
     property int listRequest: -1
+    property int adoptRequest: -1
     property var selectedIds: []
 
     // What the confirmation asks about, fixed when it opens.
@@ -47,6 +48,8 @@ Kirigami.ScrollablePage {
     }
 
     function load() {
+        // The run holds the destination; the list follows once it ended.
+        if (waiting) return;
         loading = true;
         selectedIds = [];
         var request = appBackend.adoptableBackupsJson(destinationId);
@@ -75,7 +78,7 @@ Kirigami.ScrollablePage {
         var ids = selectedIds.slice();
         var snapshots = 0;
         for (var i = 0; i < rows.length; ++i) {
-            if (ids.indexOf(rows[i].backupId) >= 0) snapshots += rows[i].snapshotCount;
+            if (rows[i].selectable && ids.indexOf(rows[i].backupId) >= 0) snapshots += rows[i].snapshotCount;
         }
         confirmIds = ids;
         confirmSnapshots = snapshots;
@@ -86,13 +89,17 @@ Kirigami.ScrollablePage {
         starting = true;
         runErrorText = "";
         confirmAdoptDialog.close();
-        rootWindow.afterDaemonCall(appBackend.adoptBackups(destinationId, JSON.stringify(confirmIds)), function(ok, result) {
+        var request = appBackend.adoptBackups(destinationId, JSON.stringify(confirmIds));
+        adoptRequest = request;
+        rootWindow.afterDaemonCall(request, function(ok, result) {
+            page.adoptRequest = -1;
             page.starting = false;
             if (ok) {
                 page.runId = result;
                 page.followRun();
             } else {
                 page.runErrorText = result;
+                page.load();
             }
         });
     }
@@ -124,6 +131,12 @@ Kirigami.ScrollablePage {
     Component.onCompleted: {
         followRun();
         load();
+    }
+
+    // Answers that arrive after the page closed go nowhere.
+    Component.onDestruction: {
+        appBackend.forgetDaemonCall(listRequest);
+        appBackend.forgetDaemonCall(adoptRequest);
     }
 
     // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
@@ -229,7 +242,7 @@ Kirigami.ScrollablePage {
                         id: check
                         objectName: "adoptCheck_" + row.modelData.backupId
                         Layout.alignment: Qt.AlignTop
-                        enabled: !page.waiting
+                        enabled: !page.waiting && row.modelData.selectable
                         checked: page.isSelected(row.modelData.backupId)
                         Accessible.name: row.modelData.name
                         Accessible.description: row.modelData.warningText

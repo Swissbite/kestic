@@ -23,6 +23,9 @@ use time::macros::datetime;
 /// Backup IDs no daemon of this test generates by chance.
 const RECENT: &str = "xxxx3333";
 const OLD: &str = "xxxx4444";
+const OWN: &str = "xxxx5555";
+const UNREADABLE: &str = "xxxx6666";
+const ORPHANED: &str = "xxxx7777";
 
 fn smoke(root: &Path, (layout, lang): (&str, &str), env: &[(&str, &str)]) {
     let scene = "m6-forms-adopt-page";
@@ -43,18 +46,21 @@ fn smoke(root: &Path, (layout, lang): (&str, &str), env: &[(&str, &str)]) {
     );
 }
 
-/// Writes snapshots into the repository the way computer «alt» would.
+/// Writes snapshots into the repository the way computer `host` would; `None` is this computer.
 struct Alt {
     bin: PathBuf,
     repo: PathBuf,
     password: String,
     cache: PathBuf,
+    host: Option<&'static str>,
 }
 
 impl Alt {
     fn cmd(&self) -> Command {
         let mut cmd = restic_repo_cmd(&self.bin, &self.repo, &self.password, &self.cache);
-        cmd.args(["--host", "alt"]);
+        if let Some(host) = self.host {
+            cmd.args(["--host", host]);
+        }
         cmd
     }
 
@@ -75,6 +81,14 @@ impl Alt {
 
     /// The metadata document of `backup`, so that it can be taken over.
     fn write_meta(&self, backup: &Backup) {
+        self.write_meta_bytes(
+            backup,
+            &MetaDocument::new(backup, MetaKeys::default()).to_bytes(),
+        );
+    }
+
+    /// `bytes` as the metadata document of `backup`.
+    fn write_meta_bytes(&self, backup: &Backup, bytes: &[u8]) {
         let mut child = self
             .cmd()
             .args(["backup", "--stdin", "--stdin-filename", "kestic-meta.json"])
@@ -87,7 +101,7 @@ impl Alt {
             .stdin
             .take()
             .expect("stdin")
-            .write_all(&MetaDocument::new(backup, MetaKeys::default()).to_bytes())
+            .write_all(bytes)
             .expect("write document");
         assert!(child.wait().expect("restic").success(), "metadata written");
     }
@@ -119,6 +133,14 @@ fn ac_m6_05_3_4_10_adopt_page() {
                 repo: fx.repo_dir.clone(),
                 password: fx.password.clone(),
                 cache: root.join("alt-cache"),
+                host: Some("alt"),
+            };
+            let this = Alt {
+                bin: rig.variant.bin.clone(),
+                repo: fx.repo_dir.clone(),
+                password: fx.password.clone(),
+                cache: root.join("this-cache"),
+                host: None,
             };
             let foreign = |id: &str, name: &str| {
                 Backup::with_id(
@@ -137,6 +159,17 @@ fn ac_m6_05_3_4_10_adopt_page() {
             alt.backup(&old, &fx.src_dir, "2026-11-23 03:00:00");
             alt.write_meta(&recent);
             alt.write_meta(&old);
+            let own = foreign(OWN, "Projekte");
+            this.backup(&own, &fx.src_dir, "2026-11-28 03:00:00");
+            this.write_meta(&own);
+            let unreadable = foreign(UNREADABLE, "Kaputt");
+            alt.backup(&unreadable, &fx.src_dir, "2026-11-20 03:00:00");
+            alt.write_meta_bytes(&unreadable, b"not a description");
+            alt.backup(
+                &foreign(ORPHANED, "Verwaist"),
+                &fx.src_dir,
+                "2026-11-20 03:00:00",
+            );
 
             let listed = client
                 .list_adoptable_backups(fx.dest.id.as_str())
@@ -150,6 +183,13 @@ fn ac_m6_05_3_4_10_adopt_page() {
             };
             assert_eq!(count(RECENT), Some(2), "two snapshots of the young backup");
             assert_eq!(count(OLD), Some(1), "one snapshot of the old backup");
+            assert!(
+                listed
+                    .backups
+                    .iter()
+                    .any(|b| b.backup_id == UNREADABLE && b.unreadable.is_some()),
+                "the broken description is unreadable: {listed:?}"
+            );
             let before = client.get_state().expect("GetState");
 
             for layout_lang in [
@@ -165,6 +205,8 @@ fn ac_m6_05_3_4_10_adopt_page() {
                         ("KESTIC_SMOKE_ADOPT_RECENT", RECENT),
                         ("KESTIC_SMOKE_ADOPT_OLD", OLD),
                         ("KESTIC_SMOKE_ADOPT_SNAPSHOTS", "3"),
+                        ("KESTIC_SMOKE_ADOPT_OWN", OWN),
+                        ("KESTIC_SMOKE_ADOPT_UNREADABLE", UNREADABLE),
                     ],
                 );
             }

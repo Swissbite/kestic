@@ -31,6 +31,8 @@ pub struct AdoptRow {
     pub snapshot_count: u64,
     /// Why the backup cannot be taken over; empty when it can.
     pub unreadable_text: String,
+    /// The backup can be ticked: its description could be read.
+    pub selectable: bool,
 }
 
 /// The rows of `dto`, in its order, judged on the computer `this_hostname` at `clock`.
@@ -64,6 +66,7 @@ fn adopt_row(backup: &AdoptableBackupDto, this_hostname: &str, clock: &dyn Clock
         }),
         warning_text: if warn { warning_text() } else { String::new() },
         snapshot_count: backup.snapshot_count,
+        selectable: backup.unreadable.is_none(),
         unreadable_text: backup
             .unreadable
             .as_ref()
@@ -207,7 +210,14 @@ pub fn adoption_progress(runs: &[Run], dest_id: &str, run_id: &str) -> AdoptProg
                 waiting: false,
                 ended: true,
                 ok,
-                error_text: if ok { String::new() } else { run_status(run).0 },
+                error_text: if ok {
+                    String::new()
+                } else {
+                    run.summary_message
+                        .clone()
+                        .filter(|m| !m.is_empty())
+                        .unwrap_or_else(|| run_status(run).0)
+                },
             }
         }
     }

@@ -238,9 +238,9 @@ fn meta_run(dest: &str, status: RunStatus) -> Run {
     run
 }
 
-/// AC-M6-05-10: after «Take Over» the page waits for its run: (a) while it is not listed yet or
-/// still runs; (b) it ends ok, or with the status of a failed run; (c) the page opened during an
-/// adoption on its destination waits for that run, not for one of another destination or a
+/// After «Take Over» the page waits for its run while it is not listed yet or still runs; it
+/// ends ok, or with the reason of a failed run (its status without one); the page opened during
+/// an adoption on its destination waits for that run, not for one of another destination or a
 /// metadata run of one backup.
 #[test]
 fn m6_05_page_waits_for_the_adoption_run() {
@@ -248,11 +248,11 @@ fn m6_05_page_waits_for_the_adoption_run() {
     let id = running.id.as_str().to_string();
     assert!(
         adoption_progress(&[], "dddddddd", &id).waiting,
-        "(a) not listed yet"
+        "not listed yet"
     );
     assert!(
         adoption_progress(std::slice::from_ref(&running), "dddddddd", &id).waiting,
-        "(a) running"
+        "running"
     );
 
     let mut ok = running.clone();
@@ -260,25 +260,36 @@ fn m6_05_page_waits_for_the_adoption_run() {
     let progress = adoption_progress(&[ok], "dddddddd", &id);
     assert!(
         !progress.waiting && progress.ended && progress.ok,
-        "(b) ended ok: {progress:?}"
+        "ended ok: {progress:?}"
     );
     let mut failed = running.clone();
     failed.status = RunStatus::Error;
     let progress = adoption_progress(&[failed], "dddddddd", &id);
     assert!(
         !progress.waiting && progress.ended && !progress.ok,
-        "(b) ended with an error"
+        "ended with an error"
     );
-    assert_ne!(progress.error_text, "", "(b) the status of the failed run");
+    assert_ne!(
+        progress.error_text, "",
+        "the status of a failed run without a reason"
+    );
+    let mut explained = running.clone();
+    explained.status = RunStatus::Error;
+    explained.summary_message = Some("the destination is locked".to_string());
+    assert_eq!(
+        adoption_progress(&[explained], "dddddddd", &id).error_text,
+        "the destination is locked",
+        "the reason of a failed run"
+    );
 
     assert_eq!(
         adoption_progress(std::slice::from_ref(&running), "dddddddd", "").run_id,
         id,
-        "(c) the adoption that runs on the destination"
+        "the adoption that runs on the destination"
     );
     assert!(
         !adoption_progress(&[running], "eeeeeeee", "").waiting,
-        "(c) another destination"
+        "another destination"
     );
     let mut one_backup = meta_run("dddddddd", RunStatus::Running);
     one_backup.kind = RunKind::Meta {
@@ -286,6 +297,25 @@ fn m6_05_page_waits_for_the_adoption_run() {
     };
     assert!(
         !adoption_progress(&[one_backup], "dddddddd", "").waiting,
-        "(c) metadata of one backup"
+        "metadata of one backup"
+    );
+}
+
+/// AC-M6-05-10 (a): a backup whose description cannot be read cannot be ticked, so the
+/// confirmation never counts its snapshots; a readable one can.
+#[test]
+fn ac_m6_05_10_unreadable_backup_cannot_be_selected() {
+    let clock = FakeClock::new(NOW);
+    let mut broken = backup("b2", "2026-11-28T09:00:00Z", "alt");
+    broken.unreadable = Some("bad json".to_string());
+    let rows = adopt_rows(
+        &listing(vec![backup("b1", "2026-11-28T09:00:00Z", "alt"), broken]),
+        "neu",
+        &clock,
+    );
+    assert!(rows[0].selectable, "(a) a readable backup can be ticked");
+    assert!(
+        !rows[1].selectable,
+        "(a) an unreadable backup cannot be ticked"
     );
 }

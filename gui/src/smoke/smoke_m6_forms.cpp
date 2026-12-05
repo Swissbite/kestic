@@ -583,12 +583,16 @@ int destination_repository_checks(QQuickWindow* w, const QString& lang, const QS
 // backup `KESTIC_SMOKE_ADOPT_RECENT` (3 days old, from computer «alt») names host and time and
 // warns; `KESTIC_SMOKE_ADOPT_OLD` (8 days old) does not. «Take Over Selected» asks with the number
 // of snapshots of both (`KESTIC_SMOKE_ADOPT_SNAPSHOTS`); Escape and Cancel close it and take
-// nothing over (the Rust test checks the daemon state afterwards).
+// nothing over (the Rust test checks the daemon state afterwards). A backup of this computer
+// (`KESTIC_SMOKE_ADOPT_OWN`, 3 days old) does not warn; one whose description cannot be read
+// (`KESTIC_SMOKE_ADOPT_UNREADABLE`) cannot be ticked; the orphaned backup has its line.
 int adopt_page_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     const bool de = lang == QLatin1String("de");
     const QString recent = qEnvironmentVariable("KESTIC_SMOKE_ADOPT_RECENT");
     const QString old = qEnvironmentVariable("KESTIC_SMOKE_ADOPT_OLD");
     const int snapshots = qEnvironmentVariableIntValue("KESTIC_SMOKE_ADOPT_SNAPSHOTS");
+    const QString own = qEnvironmentVariable("KESTIC_SMOKE_ADOPT_OWN");
+    const QString unreadable = qEnvironmentVariable("KESTIC_SMOKE_ADOPT_UNREADABLE");
     wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000);
     QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, destination_id_at(w, 0)));
     CHECK(16400, wait_until([&] { return lookup(w, "destinationDetailPage") != nullptr; }, 5000), "no destination detail");
@@ -622,6 +626,17 @@ int adopt_page_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     QQuickItem* old_warning = lookup(w, QStringLiteral("adoptWarning_%1").arg(old).toUtf8().constData());
     CHECK(16408, old_warning && !old_warning->isVisible(), "AC-M6-05-4 a warning on the 8 days old backup");
 
+    QQuickItem* own_latest = lookup(w, QStringLiteral("adoptLatest_%1").arg(own).toUtf8().constData());
+    QQuickItem* own_warning = lookup(w, QStringLiteral("adoptWarning_%1").arg(own).toUtf8().constData());
+    CHECK2(16420, own_latest && own_latest->property("text").toString().contains(de ? QStringLiteral("vor 3 Tagen") : QStringLiteral("3 days ago")),
+        own_warning && !own_warning->isVisible(), "AC-M6-05-4 a 3 days old backup of this computer warns");
+    QQuickItem* unreadable_check = lookup(w, QStringLiteral("adoptCheck_%1").arg(unreadable).toUtf8().constData());
+    CHECK(16421, unreadable_check && !unreadable_check->property("enabled").toBool(),
+        "AC-M6-05-10 (a) a backup whose description cannot be read can be ticked");
+    QQuickItem* orphaned = lookup(w, "adoptOrphanedLine");
+    CHECK(16422, orphaned && orphaned->isVisible() && orphaned->property("text").toString().startsWith(de ? QStringLiteral("Verwaist: 1 Backup") : QStringLiteral("Orphaned: 1 backup")),
+        "no line for the orphaned backup");
+
     QObject* action = lookup<QObject>(w, "adoptSelectedAction");
     CHECK(16409, action && !action->property("enabled").toBool(), "«Take Over Selected» enabled with nothing selected");
     for (const QString& id : { recent, old }) {
@@ -638,6 +653,7 @@ int adopt_page_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     QObject* dialog = lookup<QObject>(w, "confirmAdoptDialog");
     trigger(action);
     CHECK(16413, wait_until([&] { return is_open(dialog); }, 2000), "AC-M6-05-10 no confirmation");
+    settle(w);
     const QString count_text = de ? QStringLiteral("%1 Snapshots erhalten neue IDs.").arg(snapshots)
                                   : QStringLiteral("%1 snapshots get new IDs.").arg(snapshots);
     CHECK_EQ(16414, dialog->property("subtitle").toString(), count_text, "AC-M6-05-10 (a) the number of snapshots");
