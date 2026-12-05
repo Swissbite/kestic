@@ -25,6 +25,12 @@ Kirigami.ScrollablePage {
     // The recovery kit as the «Security» row shows it: `has_kit`, `key_id`, `created`.
     property var kitStatus: ({ has_kit: false, key_id: "", created: "" })
 
+    // Opens the kit page of this destination; «Back» returns to the kit row.
+    function openRecoveryKit() {
+        rootWindow.nextTriggerItem = recoveryKitRow;
+        rootWindow.pushSubPageAtDepth(recoveryKitComponent.createObject(rootWindow.pageStack, { destinationId: page.destinationId }), 2);
+    }
+
     function refreshFromModel() {
         currentData = rootWindow.findDestinationData(destinationId);
         kitStatus = JSON.parse(appBackend.recoveryKitStatus(destinationId));
@@ -317,10 +323,7 @@ Kirigami.ScrollablePage {
                 : page.kitStatus.created !== ""
                     ? i18n("Recovery kit · created on %1", page.kitStatus.created)
                     : i18n("Recovery kit · Key ID %1", page.kitStatus.key_id)
-            onClicked: {
-                rootWindow.nextTriggerItem = recoveryKitRow;
-                rootWindow.pushSubPageAtDepth(recoveryKitComponent.createObject(rootWindow.pageStack, { destinationId: page.destinationId }), 2);
-            }
+            onClicked: page.openRecoveryKit()
         }
     }
 

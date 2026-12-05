@@ -359,6 +359,16 @@ pub mod qobject {
         #[cxx_name = "recoveryKitStatus"]
         fn recovery_kit_status(self: &KesticApp, dest_id: &QString) -> QString;
 
+        /// Destinations without a recovery kit for the overview hint, as JSON.
+        #[qinvokable]
+        #[cxx_name = "missingKits"]
+        fn missing_kits(self: &KesticApp) -> QString;
+
+        /// Hides the overview kit hint of `dest_id` for a while («Later»).
+        #[qinvokable]
+        #[cxx_name = "putOffKitHint"]
+        fn put_off_kit_hint(self: &KesticApp, dest_id: &QString) -> bool;
+
         #[qinvokable]
         #[cxx_name = "updateDestinationPassword"]
         fn update_destination_password(

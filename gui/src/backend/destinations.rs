@@ -17,15 +17,17 @@ use crate::destination::destination_input::{
 };
 use crate::i18n::{daemon_unavailable_text, i18n, i18np, tr, tr_text};
 use crate::state_cache::shared_state;
-use crate::time_texts::GuiTimeFormat;
+use crate::time_texts::{GuiTimeFormat, cached_daemon_now, daemon_now};
 use cxx_qt_lib::QString;
+use kestic_core::backup::default_state_dir;
 use kestic_core::destination::generic;
 use kestic_core::destination::local::{
     NotALocalPath, folder_dialog_start, local_path_from_dialog_url,
 };
 use kestic_core::destination::types::cards_ready_first;
 use kestic_core::keys::recovery_kit::{
-    kit_created_date, kit_file_sources, kit_lines, new_kit_passphrase, short_key_id, write_kit_file,
+    KitHint, kit_created_date, kit_file_sources, kit_hint_snoozed, kit_lines,
+    load_kit_hint_snoozes, new_kit_passphrase, save_kit_hint_snooze, short_key_id, write_kit_file,
 };
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::mount::current_home_dir;
@@ -497,6 +499,45 @@ impl qobject::KesticApp {
                 .unwrap_or_else(|| serde_json::json!({"has_kit": false}))
                 .to_string(),
         )
+    }
+
+    /// The overview hints for destinations without a recovery kit, as a JSON list of `id`,
+    /// `name` and `reason` (empty when the kit can be created now, otherwise why not). Hints put
+    /// off with «Later» are left out until that time is over.
+    pub fn missing_kits(&self) -> QString {
+        let snoozes = default_state_dir().map_or_default(|dir| load_kit_hint_snoozes(&dir));
+        let state = shared_state().lock_unpoisoned().state.clone();
+        let hints: Vec<serde_json::Value> = state.as_ref().map_or_default(|state| {
+            let now = daemon_now(state);
+            state
+                .destinations
+                .iter()
+                .filter(|d| !kit_hint_snoozed(&snoozes, d.destination.id.as_str(), now))
+                .filter_map(|d| {
+                    let reason = match d.kit_hint(state.secret_store_status.locked) {
+                        KitHint::HasKit => return None,
+                        KitHint::Missing => String::new(),
+                        KitHint::Blocked(block) => tr(&block.message()),
+                    };
+                    Some(serde_json::json!({
+                        "id": d.destination.id.as_str(),
+                        "name": d.destination.name,
+                        "reason": reason,
+                    }))
+                })
+                .collect()
+        });
+        QString::from(&serde_json::Value::from(hints).to_string())
+    }
+
+    /// Puts off the overview hint of `dest_id` («Later» or ×); false when it could not be kept.
+    pub fn put_off_kit_hint(&self, dest_id: &QString) -> bool {
+        let Ok(dir) = default_state_dir() else {
+            return false;
+        };
+        save_kit_hint_snooze(&dir, &dest_id.to_string(), cached_daemon_now())
+            .inspect_err(|err| eprintln!("kestic: cannot keep «Later» for the kit hint: {err}"))
+            .is_ok()
     }
 
     pub fn destination_revision(&self, dest_id: &QString) -> QString {

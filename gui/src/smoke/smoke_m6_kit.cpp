@@ -404,6 +404,78 @@ int onboarding_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     return shot(w, out_path, 16098);
 }
 
+// The reason the overview names beside a disabled «Create Kit…», from KESTIC_SMOKE_KIT_BLOCK.
+QString kit_block_reason(const QString& lang, const QString& block) {
+    if (block == QLatin1String("unreachable")) {
+        return m3::loc(lang, "First make the destination reachable", "Zuerst Ziel erreichbar machen");
+    }
+    if (block == QLatin1String("password_rejected")) {
+        return m3::loc(lang, "First update the stored password", "Zuerst gespeichertes Passwort aktualisieren");
+    }
+    return QString();
+}
+
+QString escaped_markup(QString text) {
+    return text.replace(QLatin1Char('&'), QLatin1String("&amp;"))
+        .replace(QLatin1Char('<'), QLatin1String("&lt;"))
+        .replace(QLatin1Char('>'), QLatin1String("&gt;"));
+}
+
+// AC-M6-10-1, -3: the overview warns about the destination KESTIC_SMOKE_KIT_NAME without a kit,
+// with its name as typed. `m6-kit-hint`: «Create Kit…» is enabled and opens the kit page of
+// KESTIC_SMOKE_DEST_ID; `m6-kit-hint-later`: «Later» hides the warning; `m6-kit-hint-blocked`:
+// «Create Kit…» is disabled and the reason from KESTIC_SMOKE_KIT_BLOCK is shown.
+int kit_hint_checks(QQuickWindow* w, const QString& lang, const QString& out_path, const QString& scene) {
+    const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+    const QString name = qEnvironmentVariable("KESTIC_SMOKE_KIT_NAME");
+    const QString reason = kit_block_reason(lang, qEnvironmentVariable("KESTIC_SMOKE_KIT_BLOCK"));
+    const bool blocked = scene == QLatin1String("m6-kit-hint-blocked");
+    CHECK(16300, !dest_id.isEmpty() && !name.isEmpty() && (!blocked || !reason.isEmpty()), "KESTIC_SMOKE_* not set");
+    QQuickItem* hint = nullptr;
+    CHECK(16301, wait_until([&] {
+        finish_incubation(w);
+        return (hint = lookup(w, "kitHint")) && hint->isVisible();
+    }, 10000), "(a) the overview shows no hint for the missing kit");
+    wait_message_shown(w, hint);
+    const QString text = hint->property("text").toString();
+    const QString message = m3::loc(lang,
+        "For the destination ‘%1’ there is no recovery kit. Without the kit, the data cannot be read if the password is lost.",
+        "Für das Ziel «%1» gibt es kein Wiederherstellungs-Kit. Ohne Kit sind die Daten bei Verlust des Passworts nicht mehr lesbar.")
+        .arg(escaped_markup(name));
+    CHECK(16302, text.contains(message), qPrintable(QStringLiteral("(a) the hint text: %1").arg(text)));
+    QQuickItem* create = visible_button(hint, "Create Kit…|Kit erzeugen…");
+    CHECK(16303, create != nullptr, "(a) the hint has no «Create Kit…»");
+    QQuickItem* later = visible_button(hint, "Later|Später");
+    CHECK(16304, later != nullptr, "the hint has no «Later»");
+    if (blocked) {
+        CHECK(16305, !create->isEnabled(), "(a) «Create Kit…» is enabled while blocked");
+        CHECK(16306, text.contains(reason), qPrintable(QStringLiteral("(b) no reason «%1» in: %2").arg(reason, text)));
+        return shot(w, out_path, 16307);
+    }
+    CHECK(16308, create->isEnabled(), "(a) «Create Kit…» is disabled");
+    CHECK(16309, !text.contains(QLatin1String("Zuerst")) && !text.contains(QLatin1String("First ")),
+        "a reason is shown although the kit can be created");
+    if (scene == QLatin1String("m6-kit-hint-later")) {
+        CHECK(16310, click_ui_item(w, later, "Later"), "«Later» does not take a click");
+        CHECK(16311, wait_until([&] {
+            finish_incubation(w);
+            QQuickItem* left = lookup(w, "kitHint");
+            return !left || !left->isVisible();
+        }, 3000), "«Later» leaves the hint shown");
+        return shot(w, out_path, 16312);
+    }
+    CHECK_RC(shot(w, out_path, 16313));
+    CHECK(16314, click_ui_item(w, create, "Create Kit"), "«Create Kit…» does not take a click");
+    CHECK(16315, wait_until([&] {
+        finish_incubation(w);
+        auto* page = lookup<QObject>(w, "recoveryKitPage");
+        QQuickItem* missing = lookup(w, "kitMissingPlaceholder");
+        return !pages_moving(w) && page && page->property("destinationId").toString() == dest_id && missing
+            && missing->isVisible();
+    }, 5000), "«Create Kit…» does not open the kit page of the destination");
+    return shot(w, other_shot(out_path, "m6-kit-hint-", "m6-kit-hint-page-"), 16316);
+}
+
 } // namespace
 
 void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
@@ -418,6 +490,8 @@ void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared
     int rc = -1;
     if (auto* fn = find_scenario(kScenarios, scene)) {
         rc = fn(window, lang, out_path);
+    } else if (scene.startsWith(QLatin1String("m6-kit-hint"))) {
+        rc = kit_hint_checks(window, lang, out_path, scene);
     }
     exit_scenario("M6", scene, rc, 16099, *warnings);
 }

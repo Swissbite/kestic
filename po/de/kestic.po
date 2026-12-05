@@ -5606,3 +5606,24 @@ msgstr "Das Kit konnte nicht gespeichert werden: %1"
 #: gui/src/wizard/NewBackupWizard.qml
 msgid "The destination is saved and its recovery kit is active. Only the backup is not saved yet; saving again adds it."
 msgstr "Das Ziel ist gespeichert und sein Wiederherstellungs-Kit ist aktiv. Nur das Backup ist noch nicht gespeichert; erneutes Speichern fügt es hinzu."
+
+msgid "Create Recovery Kit…"
+msgstr "Wiederherstellungs-Kit erzeugen…"
+
+msgid "Create Recovery Kit… (%1)"
+msgstr "Wiederherstellungs-Kit erzeugen… (%1)"
+
+msgid "First make the destination reachable"
+msgstr "Zuerst Ziel erreichbar machen"
+
+msgid "First unlock the password store"
+msgstr "Zuerst Passwortspeicher entsperren"
+
+msgid "First update the stored password"
+msgstr "Zuerst gespeichertes Passwort aktualisieren"
+
+msgid "For the destination ‘%1’ there is no recovery kit. Without the kit, the data cannot be read if the password is lost."
+msgstr "Für das Ziel «%1» gibt es kein Wiederherstellungs-Kit. Ohne Kit sind die Daten bei Verlust des Passworts nicht mehr lesbar."
+
+msgid "Later"
+msgstr "Später"
