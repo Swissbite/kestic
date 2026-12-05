@@ -14,11 +14,15 @@ use super::meta::record_written;
 use super::restore::runner::start_pending_restores;
 use super::state::summary::NewActiveRun;
 use super::state::{DaemonCore, ResticDeps, probe_before_run};
-use crate::dbus_api::{AdoptableBackupDto, AdoptableBackupsDto};
+use crate::dbus_api::{
+    AdoptableBackupDto, AdoptableBackupsDto, RepositoryHostDto, RepositorySummaryDto,
+};
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use kestic_core::adopt::{
-    AdoptAccess, AdoptRun, AdoptableBackup, execute_adoption, list_adoptable_backups, mapped_source,
+    AdoptAccess, AdoptRun, AdoptableBackup, execute_adoption, list_adoptable_backups,
+    list_repository_snapshots, mapped_source, summarize_repository,
 };
+use kestic_core::maintenance::current_local_hostname;
 use kestic_core::meta_snapshot::MetaWriteAccess;
 use kestic_core::model::{Backup, BackupId, Destination, DestinationId, Run, RunStatus};
 use kestic_core::mount::current_home_dir;
@@ -74,6 +78,68 @@ pub(crate) fn list_adoptable_backups_unlocked(
         Err(err) => {
             dto.error_kind = Some(backup_run_error_kind(&err));
             dto.error_detail = Some(redact_secrets(&err.to_string(), &secrets));
+        }
+    }
+    Ok(dto)
+}
+
+/// What the repository of `destination_id` holds; a listing failure is reported in the result.
+pub(crate) fn repository_summary_unlocked(
+    shared: &Arc<Mutex<DaemonCore>>,
+    destination_id: &str,
+) -> Result<RepositorySummaryDto, KesticServiceErr> {
+    let mut run_lease = ResticBinaryGate::global().read();
+    let d_id = DestinationId::parse(destination_id)
+        .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+    let (dest, repository_id, deps) = {
+        let guard = shared.lock_unpoisoned();
+        let dest = guard
+            .config
+            .destination(&d_id)
+            .cloned()
+            .ok_or_else(|| KesticServiceErr::NotFound(destination_id.to_string()))?;
+        let repository_id = guard
+            .history
+            .repository_id(&d_id)
+            .ok()
+            .flatten()
+            .map(|id| id.as_str().to_string());
+        (dest, repository_id, guard.restic_deps())
+    };
+    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    run_lease.bind(&resolved.binary);
+    let mut dto = RepositorySummaryDto {
+        destination_id: dest.id.as_str().to_string(),
+        error_kind: None,
+        error_detail: None,
+        repository_id,
+        snapshot_count: 0,
+        hosts: Vec::new(),
+        untagged_count: 0,
+    };
+    match list_repository_snapshots(&dest, &deps.runtime(&resolved)) {
+        Ok(snapshots) => {
+            let summary = summarize_repository(&snapshots);
+            let this = current_local_hostname();
+            dto.snapshot_count = summary.snapshot_count;
+            dto.untagged_count = summary.untagged_count;
+            dto.hosts = summary
+                .hosts
+                .into_iter()
+                .map(|h| RepositoryHostDto {
+                    this_computer: !h.hostname.is_empty() && h.hostname == this,
+                    hostname: h.hostname,
+                    backup_count: h.backup_count,
+                })
+                .collect();
+        }
+        Err(err) => {
+            let secrets_owned = load_dest_secrets(&dest, deps.secret_store.as_ref());
+            dto.error_kind = Some(backup_run_error_kind(&err));
+            dto.error_detail = Some(redact_secrets(
+                &err.to_string(),
+                &secret_strs(&secrets_owned),
+            ));
         }
     }
     Ok(dto)

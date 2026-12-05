@@ -3,21 +3,23 @@
 
 //! M6-S05 taking backups of another computer over from a destination: a new backup with the
 //! same definition, the parent and the retention group of its first backup, orphaned and
-//! adoptable backup IDs, and the replaced backup tag (`AC-M6-05-1`, `-2`, `-5`, `-6`).
+//! adoptable backup IDs, the replaced backup tag, and the summary of a connected repository
+//! with its maintenance (`AC-M6-05-1`, `-2`, `-5`, `-6`, `-7`).
 
 mod common;
 use common::VersionDependent;
 
 use common::m3::{
-    LocalBackupFixture, M3Rig, ResticVariant, StdFakes, backup_summary, restic_repo_cmd,
-    restic_variants_all, restic_variants_latest, wait_for_state,
+    LocalBackupFixture, M3Rig, ResticVariant, StdFakes, backup_summary, latest_variant,
+    restic_repo_cmd, restic_variants_all, restic_variants_latest, wait_for_state,
 };
 use common::run_isolated_test;
 use kestic_core::excludes::Source;
+use kestic_core::maintenance::current_local_hostname;
 use kestic_core::meta_snapshot::{MetaDocument, MetaKeys, parse_meta_document};
 use kestic_core::model::{
-    Backup, BackupId, Destination, DestinationKind, KeepCount, RetentionPolicy, RunKind, RunStatus,
-    Schedule,
+    Backup, BackupId, Destination, DestinationKind, KeepCount, MaintenanceEntrySchedule,
+    MaintenanceSchedule, RetentionPolicy, RunKind, RunStatus, Schedule,
 };
 use kestic_daemon::dbus_api::{BackendSecrets, DaemonStateDto, KesticClient, KesticDbusError};
 use std::io::Write;
@@ -966,6 +968,260 @@ fn ac_m6_05_1_adopting_b1_twice_never_touches_b2() {
                 c.daemon.stop();
                 a.daemon.stop();
             }
+        },
+    );
+}
+
+/// The maintenance of destination `dest` as daemon `client` saved it.
+fn maintenance(client: &KesticClient, dest: &Destination) -> MaintenanceSchedule {
+    state(client)
+        .config
+        .destinations
+        .into_iter()
+        .find(|d| d.id == dest.id)
+        .expect("the destination")
+        .maintenance
+}
+
+/// AC-M6-05-7 (a), (c): a repository with Kestic backups of this computer and of `alt` and with
+/// snapshots without a Kestic tag: (a) `GetRepositorySummary` names the repository ID, the
+/// snapshots without metadata snapshots, the Kestic backups per host and the untagged
+/// snapshots; (c) connecting it saves prune and check «Manual only», also after a restart.
+#[test]
+fn ac_m6_05_7_repository_summary_and_manual_only() {
+    run_isolated_test(
+        "ac_m6_05_7_repository_summary_and_manual_only",
+        "KESTIC_M6_05_7_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let this = current_local_hostname();
+            for variant in restic_variants_latest() {
+                let label = variant.label;
+                let (a, fx) = computer_a(root, &variant, "M6057A", 3);
+                run_backup(&a.daemon.client, &fx.backup.id);
+                let repo = Repo::of(&a, &fx);
+                repo.backup(&fx.src_dir, "alt", &["kestic:xxxx3333"]);
+                repo.backup(&fx.src_dir, "alt", &["kestic:xxxx3333"]);
+                repo.backup(&fx.src_dir, "alt", &["kestic:xxxx4444", "fotos"]);
+                repo.backup(&fx.src_dir, "alt", &["script"]);
+                repo.backup(&fx.src_dir, &this, &[]);
+                let b = rig(root, &variant, "M6057B");
+                let dest = connect(&b, &fx);
+
+                let summary = b
+                    .daemon
+                    .client
+                    .get_repository_summary(dest.id.as_str())
+                    .expect("GetRepositorySummary");
+                assert_eq!(summary.error_kind, None, "{label}: listed: {summary:?}");
+                let config: serde_json::Value =
+                    serde_json::from_slice(&repo.output(&["cat", "config", "--no-lock"]))
+                        .expect("config json");
+                assert_eq!(
+                    summary.repository_id.as_deref(),
+                    config["id"].as_str(),
+                    "{label}: (a) repository ID"
+                );
+                assert_eq!(
+                    summary.snapshot_count, 6,
+                    "{label}: (a) snapshots without metadata snapshots"
+                );
+                let mut hosts: Vec<(String, u64, bool)> = summary
+                    .hosts
+                    .iter()
+                    .map(|h| (h.hostname.clone(), h.backup_count, h.this_computer))
+                    .collect();
+                hosts.sort();
+                let mut expected = vec![("alt".to_string(), 2, false), (this.clone(), 1, true)];
+                expected.sort();
+                assert_eq!(hosts, expected, "{label}: (a) Kestic backups per host");
+                assert_eq!(
+                    summary.untagged_count, 2,
+                    "{label}: (a) snapshots without a Kestic tag"
+                );
+
+                let manual = MaintenanceSchedule {
+                    prune: MaintenanceEntrySchedule::ManualOnly,
+                    check: MaintenanceEntrySchedule::ManualOnly,
+                    ..MaintenanceSchedule::default()
+                };
+                assert_eq!(
+                    maintenance(&b.daemon.client, &dest),
+                    manual,
+                    "{label}: (c) maintenance manual only"
+                );
+                b.daemon.stop();
+                let b = rig(root, &variant, "M6057B");
+                assert_eq!(
+                    maintenance(&b.daemon.client, &dest),
+                    manual,
+                    "{label}: (c) still manual only after a restart"
+                );
+                b.daemon.stop();
+                a.daemon.stop();
+            }
+        },
+    );
+}
+
+/// AC-M6-05-7 (c): without snapshots of another host the default maintenance stays, when
+/// connecting a repository with only this computer's snapshots, an empty one, or a new one.
+#[test]
+fn ac_m6_05_7_connect_own_snapshots_keeps_default() {
+    run_isolated_test(
+        "ac_m6_05_7_connect_own_snapshots_keeps_default",
+        "KESTIC_M6_05_7_OWN_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let variant = latest_variant();
+            let (a, fx) = computer_a(root, &variant, "M6057C", 3);
+            run_backup(&a.daemon.client, &fx.backup.id);
+            Repo::of(&a, &fx).backup(&fx.src_dir, &current_local_hostname(), &["script"]);
+            let b = rig(root, &variant, "M6057D");
+            let dest = connect(&b, &fx);
+            assert_eq!(
+                maintenance(&b.daemon.client, &dest),
+                MaintenanceSchedule::default(),
+                "(c) only own snapshots: default maintenance"
+            );
+            let empty = b.add_destination("Leer", |_| {});
+            assert_eq!(
+                maintenance(&b.daemon.client, &empty),
+                MaintenanceSchedule::default(),
+                "(c) empty repository: default maintenance"
+            );
+            let new_repo_dir = root.join("M6057D-new-repo");
+            std::fs::create_dir_all(&new_repo_dir).expect("folder of the new repository");
+            let new_repo = Destination::new("Neu", DestinationKind::Local { path: new_repo_dir })
+                .expect("dest");
+            b.daemon
+                .client
+                .add_destination(
+                    &new_repo,
+                    "init",
+                    &kestic_test_support::password::strong_password(),
+                    &BackendSecrets::default(),
+                )
+                .expect("init the destination");
+            assert_eq!(
+                maintenance(&b.daemon.client, &new_repo),
+                MaintenanceSchedule::default(),
+                "(c) new repository: default maintenance"
+            );
+            b.daemon.stop();
+            a.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-05-7 (c): a password that is also a word of restic's snapshot JSON does not spoil the
+/// listing: a repository with only this computer's snapshots keeps the default. The word is the
+/// key that holds this computer's host name in restic's own output, read at runtime.
+#[test]
+fn ac_m6_05_7_connect_short_password_keeps_default() {
+    run_isolated_test(
+        "ac_m6_05_7_connect_short_password_keeps_default",
+        "KESTIC_M6_05_7_SHORT_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let variant = latest_variant();
+            let b = rig(root, &variant, "M6057G");
+            let mut repo = Repo {
+                bin: variant.bin,
+                dir: root.join("M6057G-short-repo"),
+                password: kestic_test_support::password::strong_password(),
+                cache: root.join("M6057G-reader-cache"),
+            };
+            repo.output(&["init"]);
+            let src = root.join("M6057G-src");
+            std::fs::create_dir_all(&src).expect("source folder");
+            std::fs::write(src.join("a.txt"), b"a").expect("source file");
+            let this_host = current_local_hostname();
+            repo.backup(&src, &this_host, &["script"]);
+
+            let snapshots = repo.all_snapshots();
+            let word = snapshots[0]
+                .as_object()
+                .expect("snapshot object")
+                .iter()
+                .find(|(_, value)| value.as_str() == Some(this_host.as_str()))
+                .map(|(key, _)| key.clone())
+                .expect("the key of the host name");
+            let new_password_file = root.join("M6057G-new-password");
+            std::fs::write(&new_password_file, &word).expect("new password file");
+            let new_password_path = new_password_file.to_string_lossy().into_owned();
+            repo.output(&["key", "passwd", "--new-password-file", &new_password_path]);
+            repo.password = word;
+
+            let dest = Destination::new(
+                "Kurz",
+                DestinationKind::Local {
+                    path: repo.dir.clone(),
+                },
+            )
+            .expect("dest");
+            b.daemon
+                .client
+                .add_destination(&dest, "connect", &repo.password, &BackendSecrets::default())
+                .expect("connect the destination");
+            assert_eq!(
+                maintenance(&b.daemon.client, &dest),
+                MaintenanceSchedule::default(),
+                "(c) password that is a key of the snapshot JSON, only own snapshots: default maintenance"
+            );
+            b.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-05-7 (c): when the snapshots cannot be listed after `cat config`, because restic fails
+/// or does not answer, the hosts are unknown: the destination is saved with prune and check
+/// «Manual only», and a listing that hangs ends within the time limit of a connection test.
+#[test]
+fn ac_m6_05_7_connect_listing_fails_is_manual_only() {
+    run_isolated_test(
+        "ac_m6_05_7_connect_listing_fails_is_manual_only",
+        "KESTIC_M6_05_7_FAIL_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let variant = latest_variant();
+            let (a, fx) = computer_a(root, &variant, "M6057E", 3);
+            let b = rig(root, &variant, "M6057F");
+            let manual = MaintenanceSchedule {
+                prune: MaintenanceEntrySchedule::ManualOnly,
+                check: MaintenanceEntrySchedule::ManualOnly,
+                ..MaintenanceSchedule::default()
+            };
+
+            b.wrapper
+                .fail("snapshots", 1, "Fatal: unable to list snapshots");
+            let failed = connect(&b, &fx);
+            assert_eq!(
+                maintenance(&b.daemon.client, &failed),
+                manual,
+                "(c) listing failed: manual only"
+            );
+            b.wrapper.clear_fail("snapshots");
+            b.daemon
+                .client
+                .remove_destination(failed.id.as_str())
+                .expect("RemoveDestination");
+
+            b.wrapper.hold("snapshots");
+            let started = std::time::Instant::now();
+            let hung = connect(&b, &fx);
+            let took = started.elapsed();
+            assert!(
+                took < Duration::from_secs(40),
+                "(c) a hanging listing ends within the limit: {took:?}"
+            );
+            assert_eq!(
+                maintenance(&b.daemon.client, &hung),
+                manual,
+                "(c) listing hung: manual only"
+            );
+            b.daemon.stop();
+            a.daemon.stop();
         },
     );
 }

@@ -651,5 +651,79 @@ pub fn adoption_warning(
     other_host && clock.now_utc() - latest < ADOPTION_RECENT
 }
 
+/// What a repository holds, for the summary after connecting it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RepositorySummary {
+    /// Snapshots without the Kestic metadata snapshots.
+    pub snapshot_count: u64,
+    /// The hosts with at least one Kestic backup, sorted by host name.
+    pub hosts: Vec<HostBackups>,
+    /// Snapshots (without metadata snapshots) without exactly one Kestic backup ID.
+    pub untagged_count: u64,
+}
+
+/// The Kestic backups of one host in a repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostBackups {
+    pub hostname: String,
+    /// Backups whose newest snapshot the host wrote.
+    pub backup_count: u64,
+}
+
+/// Counts what `snapshots` hold. Metadata snapshots are Kestic's own bookkeeping and count
+/// nowhere. A snapshot with exactly one Kestic backup ID belongs to that backup; any other one
+/// (no ID, several IDs, an empty `kestic:` tag) counts as without a Kestic tag, like an
+/// unassigned snapshot. Each backup counts once, under the host of its newest snapshot, so a
+/// backup taken over from another computer is not counted for both.
+pub fn summarize_repository(snapshots: &[ResticSnapshot]) -> RepositorySummary {
+    let mut summary = RepositorySummary::default();
+    let mut newest: BTreeMap<&str, &ResticSnapshot> = BTreeMap::new();
+    for snapshot in snapshots.iter().filter(|s| !s.is_meta()) {
+        summary.snapshot_count += 1;
+        let Some(id) = snapshot.unique_backup_id() else {
+            summary.untagged_count += 1;
+            continue;
+        };
+        let entry = newest.entry(id).or_insert(snapshot);
+        if is_older(entry, snapshot) {
+            *entry = snapshot;
+        }
+    }
+    let mut per_host: BTreeMap<&str, u64> = BTreeMap::new();
+    for snapshot in newest.values() {
+        *per_host
+            .entry(snapshot.hostname.as_deref().unwrap_or_default())
+            .or_default() += 1;
+    }
+    summary.hosts = per_host
+        .into_iter()
+        .map(|(hostname, backup_count)| HostBackups {
+            hostname: hostname.to_string(),
+            backup_count,
+        })
+        .collect();
+    summary
+}
+
+/// Whether any of `snapshots` was written by a host other than `this_hostname`; a snapshot
+/// without a host name counts as another host's.
+pub fn has_other_host(snapshots: &[ResticSnapshot], this_hostname: &str) -> bool {
+    snapshots.iter().any(|s| {
+        s.hostname
+            .as_deref()
+            .is_none_or(|h| h.is_empty() || h != this_hostname)
+    })
+}
+
+/// Lists every snapshot of `destination` after checking that it is reachable.
+pub fn list_repository_snapshots(
+    destination: &Destination,
+    runtime: &ResticRuntime<'_>,
+) -> Result<Vec<ResticSnapshot>, BackupRunError> {
+    preflight_check_destination(destination, DEFAULT_CONNECT_TIMEOUT)?;
+    verify_sftp_host_key(destination, runtime.ssh_config)?;
+    list_snapshots(destination, runtime, None).map(|(snapshots, _)| snapshots)
+}
+
 #[cfg(test)]
 mod tests;

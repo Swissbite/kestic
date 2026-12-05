@@ -512,8 +512,8 @@ int scenario_foreign_restore(const Ctx& c) {
     CHECK(6702, wait_until([&] {
         return w->property("activeTab").toInt() == 4
             && !c.backend->property("restore_overview_loading").toBool()
-            && model_rows(w, "restoreGroupsModel") == 2;
-    }, 20000), "the restore area lists the unassigned and the orphaned snapshots");
+            && model_rows(w, "restoreGroupsModel") == 1;
+    }, 20000), "AC-M6-05-9 (a) the restore area lists only the unassigned snapshots, no empty group");
     finish_incubation(w);
     QAbstractItemModel* groups = model_named(w, "restoreGroupsModel");
     CHECK_EQ(6703, role_value(groups, 0, "group").toString(), QStringLiteral("unassigned"), "first group");

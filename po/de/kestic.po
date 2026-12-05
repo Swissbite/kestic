@@ -4733,6 +4733,28 @@ msgid "Backups not configured here"
 msgstr "Hier nicht angelegte Backups"
 
 #: gui/src/restore/restore_groups_model.rs
+msgid "Snapshots without a unique Kestic tag, e.g. from a script"
+msgstr "Snapshots ohne eindeutigen Kestic-Tag, z. B. aus einem Skript"
+
+#: gui/src/restore/restore_groups_model.rs
+msgid "Kestic snapshots of a backup that no longer exists anywhere"
+msgstr "Kestic-Snapshots eines Backups, das es nirgends mehr gibt"
+
+#: gui/src/restore/restore_groups_model.rs
+msgid "Backups of other computers that you can take over"
+msgstr "Backups anderer Rechner, die Sie übernehmen können"
+
+#: gui/src/restore/restore_groups_model.rs
+msgid "Backup without a readable description"
+msgstr "Backup ohne lesbare Beschreibung"
+
+#: gui/src/restore/restore_groups_model.rs
+msgid "%1 snapshot from computer ‘%2’"
+msgid_plural "%1 snapshots from computer ‘%2’"
+msgstr[0] "%1 Snapshot von Rechner «%2»"
+msgstr[1] "%1 Snapshots von Rechner «%2»"
+
+#: gui/src/restore/restore_groups_model.rs
 msgid "%1 snapshot without a unique Kestic tag"
 msgid_plural "%1 snapshots without a unique Kestic tag"
 msgstr[0] "%1 Snapshot ohne eindeutigen Kestic-Tag"
@@ -5794,3 +5816,63 @@ msgid ""
 msgstr ""
 "Kestic ersetzt nur den gespeicherten Schlüssel dieses Servers, und nur in "
 "seiner eigenen known_hosts-Datei."
+
+#: gui/src/adopt.rs
+msgid "Repository ID: %1"
+msgstr "Repository-ID: %1"
+
+#: gui/src/adopt.rs
+msgid "Repository ID unknown"
+msgstr "Repository-ID unbekannt"
+
+#: gui/src/adopt.rs
+msgid "‘%2’: %1 Kestic backup"
+msgid_plural "‘%2’: %1 Kestic backups"
+msgstr[0] "«%2»: %1 Kestic-Backup"
+msgstr[1] "«%2»: %1 Kestic-Backups"
+
+#: gui/src/adopt.rs
+msgid "‘%2’ (this computer): %1 Kestic backup"
+msgid_plural "‘%2’ (this computer): %1 Kestic backups"
+msgstr[0] "«%2» (dieser Rechner): %1 Kestic-Backup"
+msgstr[1] "«%2» (dieser Rechner): %1 Kestic-Backups"
+
+#: gui/src/adopt.rs
+msgid "Unknown computer: %1 Kestic backup"
+msgid_plural "Unknown computer: %1 Kestic backups"
+msgstr[0] "Unbekannter Rechner: %1 Kestic-Backup"
+msgstr[1] "Unbekannter Rechner: %1 Kestic-Backups"
+
+#: gui/src/adopt.rs
+msgid "No Kestic backups"
+msgstr "Keine Kestic-Backups"
+
+#: gui/src/adopt.rs
+msgid "%1 snapshot without a Kestic tag"
+msgid_plural "%1 snapshots without a Kestic tag"
+msgstr[0] "%1 Snapshot ohne Kestic-Tag"
+msgstr[1] "%1 Snapshots ohne Kestic-Tag"
+
+#: gui/src/adopt.rs
+msgid "Maintenance: Manual only"
+msgstr "Wartung: Nur manuell"
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "Reading the repository…"
+msgstr "Repository wird gelesen…"
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "Kestic never removes snapshots without its own tag."
+msgstr "Kestic entfernt nie Snapshots ohne eigenen Tag."
+
+#: gui/src/adopt.rs
+msgid "Backups found on ‘%1’"
+msgstr "Backups auf «%1» gefunden"
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Restore Files"
+msgstr "Dateien wiederherstellen"
+
+#: gui/src/overview/OverviewPage.qml
+msgid "Take Backups Over…"
+msgstr "Backups übernehmen…"

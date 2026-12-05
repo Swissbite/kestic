@@ -9,7 +9,7 @@ use super::qobject;
 use crate::i18n::{daemon_unavailable_text, dbus_error_text, tr};
 use crate::state_cache::shared_state;
 use kestic_core::sync::LockUnpoisoned;
-use kestic_daemon::dbus_api::{BackupSnapshotsDto, DestinationSnapshotsDto};
+use kestic_daemon::dbus_api::{BackupSnapshotsDto, DestinationSnapshotsDto, KesticClient};
 use kestic_i18n::codes::ErrorKind;
 use std::collections::HashMap;
 use std::pin::Pin;
@@ -20,6 +20,9 @@ use std::sync::{Mutex, OnceLock};
 pub struct RestoreCache {
     /// All snapshots per destination ID, or the error text of the call.
     pub destinations: HashMap<String, Result<DestinationSnapshotsDto, String>>,
+    /// Per destination ID, the names of its backups that are not configured here, by backup
+    /// ID; asked for only while this computer has no backup of its own.
+    pub described_names: HashMap<String, HashMap<String, String>>,
     /// The backup whose snapshots are loaded, and the result.
     pub backup_snapshots: Option<(String, Result<BackupSnapshotsDto, String>)>,
     overview_generation: u64,
@@ -37,7 +40,40 @@ pub fn restore_cache() -> &'static Mutex<RestoreCache> {
     CACHE.get_or_init(Mutex::default)
 }
 
-fn configured_destination_ids() -> Vec<String> {
+/// Whether this computer has no backup of its own.
+pub fn without_own_backup() -> bool {
+    shared_state()
+        .lock_unpoisoned()
+        .state
+        .as_ref()
+        .is_some_and(|s| s.backups.is_empty())
+}
+
+/// The names of the backups of `dto` that are not configured here, by backup ID, as their
+/// metadata snapshots give them.
+fn described_names(
+    client: &KesticClient,
+    dto: &DestinationSnapshotsDto,
+) -> HashMap<String, String> {
+    if dto.described.is_empty() {
+        return HashMap::new();
+    }
+    client
+        .list_adoptable_backups(&dto.destination_id)
+        .map_or_else(
+            |_| HashMap::new(),
+            |listed| {
+                listed
+                    .backups
+                    .into_iter()
+                    .filter_map(|b| Some((b.backup_id, b.name?)))
+                    .collect()
+            },
+        )
+}
+
+/// The IDs of the configured destinations, in config order.
+pub(super) fn configured_destination_ids() -> Vec<String> {
     let guard = shared_state().lock_unpoisoned();
     guard.state.as_ref().map_or_else(Vec::new, |s| {
         s.config
@@ -61,6 +97,7 @@ impl qobject::KesticApp {
             cache.overview_done = dest_ids.is_empty();
             cache.overview_changed = false;
             cache.destinations.clear();
+            cache.described_names.clear();
             cache.overview_generation
         };
         self.as_mut()
@@ -71,14 +108,21 @@ impl qobject::KesticApp {
             self.as_mut().call_daemon(
                 Lane::Alone,
                 move |client| {
-                    client
+                    let listed = client
                         .list_destination_snapshots(&asked)
-                        .map_err(|e| dbus_error_text(&e))
+                        .map_err(|e| dbus_error_text(&e));
+                    let names = match &listed {
+                        Ok(dto) if dto.error_kind.is_none() => described_names(client, dto),
+                        _ => HashMap::new(),
+                    };
+                    (listed, names)
                 },
                 move |app, listed| {
-                    let result = listed.unwrap_or_else(|_| Err(daemon_unavailable_text()));
+                    let (result, names) =
+                        listed.unwrap_or_else(|_| (Err(daemon_unavailable_text()), HashMap::new()));
                     let mut cache = restore_cache().lock_unpoisoned();
                     if cache.overview_generation == generation {
+                        cache.described_names.insert(id.clone(), names);
                         cache.destinations.insert(id, result);
                         cache.overview_pending -= 1;
                         cache.overview_changed = true;

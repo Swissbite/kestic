@@ -220,7 +220,8 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
 
 // AC-M6-02-8 and the kit step of «Add Destination»: the scenes `m6-kit-flow` and `m6-kit-failure`,
 // the renewal scenes `m6-kit-renew-cancel` and `m6-kit-renew-kept`, and the overview hint scenes
-// `m6-kit-hint`, `m6-kit-hint-later`, `m6-kit-hint-close` and `m6-kit-hint-blocked` (in smoke_m6_kit.cpp).
+// `m6-kit-hint`, `m6-kit-hint-later`, `m6-kit-hint-close` and `m6-kit-hint-blocked`, and the summary
+// of a connected repository `m6-kit-connect-summary` (in smoke_m6_kit.cpp).
 void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 

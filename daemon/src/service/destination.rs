@@ -15,6 +15,7 @@ use super::error::{
 use super::state::DaemonCore;
 use super::state::summary::StatePublication;
 use crate::dbus_api::{BackendSecrets, ConnectionTestResultDto};
+use kestic_core::adopt::has_other_host;
 use kestic_core::clock::Clock;
 use kestic_core::config::ConfigError;
 use kestic_core::destination::credentials::BackendCredentials;
@@ -25,12 +26,14 @@ use kestic_core::destination::repo_identity::connection_changed;
 use kestic_core::destination::sftp::KnownHostsPathError;
 use kestic_core::destination::{
     DEFAULT_CONNECT_TIMEOUT, DestinationError, DestinationSetupMode, RepositoryProbe,
-    check_existing_repository, local, preflight_check_destination, probe_new_repository,
-    probe_repository, remove_destination_secrets, setup_destination,
+    check_existing_repository, list_snapshots_with_password, local, preflight_check_destination,
+    probe_new_repository, probe_repository, remove_destination_secrets, setup_destination,
     verify_and_update_stored_password,
 };
+use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{
-    Destination, DestinationId, DestinationKind, MaintenanceSchedule, ModelError, ResticProvider,
+    Destination, DestinationId, DestinationKind, MaintenanceEntrySchedule, MaintenanceSchedule,
+    ModelError, ResticProvider,
 };
 use kestic_core::provider::resolve_and_check;
 use kestic_core::restic::gate::ResticBinaryGate;
@@ -39,6 +42,7 @@ use kestic_core::restic::{
 };
 use kestic_core::schedule::scheduler;
 use kestic_core::secrets::{InMemorySecretStore, SecretError, SecretStore, SecretValue};
+use kestic_core::snapshot::ResticSnapshot;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{ConnectionNoteCode, ConnectionTestCode};
 use std::ffi::OsStr;
@@ -624,6 +628,11 @@ pub(crate) fn add_destination_unlocked(
         &deps.runtime(&resolved),
     )
     .map_err(map_destination_err)?;
+    if setup_mode == DestinationSetupMode::ConnectExisting {
+        let listed =
+            list_snapshots_with_password(&dest, &repo_pw, &backend, &deps.runtime(&resolved));
+        manual_maintenance_when_shared(&mut dest, listed);
+    }
 
     let mut guard = shared.lock_unpoisoned();
     let saved = match guard.config.find_duplicate_destination(&dest.kind, None) {
@@ -645,6 +654,29 @@ pub(crate) fn add_destination_unlocked(
     let new_id = dest.id.as_str().to_string();
     guard.ensure_baselines();
     Ok((new_id, guard.state_publication()))
+}
+
+/// Sets prune and check of `dest` to «Manual only» when its repository holds snapshots of
+/// another host: automatic maintenance there could prune data another computer still writes.
+/// When the snapshots cannot be listed, the hosts are unknown, so the same holds.
+fn manual_maintenance_when_shared(
+    dest: &mut Destination,
+    listed: Result<Vec<ResticSnapshot>, DestinationError>,
+) {
+    let shared = match listed {
+        Ok(snapshots) => has_other_host(&snapshots, &current_local_hostname()),
+        Err(err) => {
+            eprintln!(
+                "kestic-daemon: snapshots of the connected destination {} not listed: {err}",
+                dest.id
+            );
+            true
+        }
+    };
+    if shared {
+        dest.maintenance.prune = MaintenanceEntrySchedule::ManualOnly;
+        dest.maintenance.check = MaintenanceEntrySchedule::ManualOnly;
+    }
 }
 
 /// `RemoveDestination`: removes the destination, then the lines of its SFTP server from Kestic's

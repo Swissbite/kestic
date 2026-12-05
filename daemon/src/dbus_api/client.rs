@@ -112,6 +112,15 @@ impl KesticClient {
         self.call_json(async |p| p.list_adoptable_backups(destination_id).await)
     }
 
+    /// What the repository of the destination holds: snapshots, Kestic backups per host and
+    /// snapshots without a Kestic tag.
+    pub fn get_repository_summary(
+        &self,
+        destination_id: &str,
+    ) -> Result<RepositorySummaryDto, KesticDbusError> {
+        self.call_json(async |p| p.get_repository_summary(destination_id).await)
+    }
+
     /// Starts taking the backups `backup_ids` over from the destination; returns the run ID.
     pub fn adopt_backups(
         &self,

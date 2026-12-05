@@ -16,6 +16,7 @@ pub trait Kestic1 {
     fn list_backup_snapshots(&self, backup_id: &str) -> zbus::Result<String>;
     fn list_destination_snapshots(&self, destination_id: &str) -> zbus::Result<String>;
     fn list_adoptable_backups(&self, destination_id: &str) -> zbus::Result<String>;
+    fn get_repository_summary(&self, destination_id: &str) -> zbus::Result<String>;
     fn adopt_backups(&self, destination_id: &str, backup_ids_json: &str) -> zbus::Result<String>;
     fn start_snapshot_query(&self, request_json: &str) -> zbus::Result<String>;
     fn start_restore(&self, request_json: &str) -> zbus::Result<String>;

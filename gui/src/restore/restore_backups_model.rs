@@ -5,11 +5,11 @@
 //! backup?») with the number of snapshots on their destination.
 
 use crate::backend::restore::restore_cache;
-use crate::i18n::{i18np, tr};
+use crate::i18n::tr;
 use crate::models::qobject;
 use crate::shared::rows::{id_at, row_of};
 use crate::state_cache::shared_state;
-use crate::ui_texts::GuiText;
+use crate::ui_texts::{GuiText, snapshot_count_text};
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 use kestic_core::sync::LockUnpoisoned;
@@ -25,11 +25,6 @@ model_row!(RestoreBackupRow {
 #[derive(Default)]
 pub struct RestoreBackupsModelRust {
     rows: Vec<RestoreBackupRow>,
-}
-
-/// «n snapshots».
-pub(crate) fn snapshot_count_text(count: u64) -> String {
-    i18np("%1 snapshot", "%1 snapshots", count, &[])
 }
 
 /// Why the snapshots of a destination could not be listed; `None` when they were.
