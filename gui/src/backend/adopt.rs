@@ -31,6 +31,8 @@ impl qobject::KesticApp {
     /// The backups on destination `dest_id` that this computer has not set up, as
     /// `{"rows": [AdoptRow…], "orphanedText": "…", "errorText": "…"}` in the request's result.
     /// The orphaned line is left empty when the snapshots of the destination cannot be listed.
+    /// The daemon state is fetched with the list, so the age of each snapshot is judged against
+    /// the daemon's current time, not one that is days old.
     pub fn adoptable_backups_json(self: Pin<&mut Self>, dest_id: &QString) -> i32 {
         let dest_id = dest_id.to_string();
         self.request_daemon_with(
@@ -46,7 +48,7 @@ impl qobject::KesticApp {
                     .map_or(0, |dto| orphaned_count(&dto));
                 (adoptable, orphaned)
             },
-            |_| false,
+            |_| true,
             |_, listed| {
                 let (rows, orphaned, error) = match listed {
                     Ok((Ok(dto), orphaned)) => {
