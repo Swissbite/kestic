@@ -6,6 +6,7 @@
 
 use crate::dbus_api::{ActiveRunProgressDto, OverallStatusKind, RunKindCode};
 use crate::i18n::{i18n, tr};
+use kestic_core::keys::recovery_kit::{KitBlock, KitHint};
 use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_i18n::messages::{Label, active_run_message, all_backed_up_message};
 use ksni::blocking::TrayMethods;
@@ -117,6 +118,11 @@ pub fn compute_tray_presentation(
     }
 }
 
+/// Why «Create Recovery Kit…» is disabled, as the overview names it too.
+fn kit_block_text(block: KitBlock) -> String {
+    tr(&block.message())
+}
+
 /// Snapshot of tray metadata and menu state presented via `org.kde.StatusNotifierItem`.
 #[derive(Debug, Clone)]
 pub struct KesticTrayState {
@@ -135,6 +141,8 @@ pub struct KesticTrayState {
     pub blocking_active: bool,
     /// At least one destination is configured: «Restore Files…» is enabled.
     pub has_destinations: bool,
+    /// «Create Recovery Kit…» over all destinations (see [`combined_kit_hint`]).
+    pub recovery_kit: KitHint,
 }
 
 impl Default for KesticTrayState {
@@ -154,6 +162,7 @@ impl Default for KesticTrayState {
             backups: Vec::new(),
             blocking_active: false,
             has_destinations: false,
+            recovery_kit: KitHint::HasKit,
         }
     }
 }
@@ -444,12 +453,36 @@ impl KesticTray {
         .into()
     }
 
+    /// «Create Recovery Kit…»: enabled when a destination without a kit can get one now; it
+    /// opens the window, whose overview leads to the kit. Blocked, it names the reason; with no
+    /// kit missing it is disabled without one.
+    fn build_kit_item(&self) -> MenuItem<Self> {
+        let label = match self.state.recovery_kit {
+            KitHint::Blocked(block) => {
+                i18n("Create Recovery Kit… (%1)").subs(&[&kit_block_text(block)])
+            }
+            KitHint::Missing | KitHint::HasKit => i18n("Create Recovery Kit…").to_string(),
+        };
+        StandardItem {
+            label,
+            icon_name: "dialog-password".to_string(),
+            enabled: self.state.recovery_kit == KitHint::Missing,
+            activate: Box::new(|this: &mut Self| {
+                this.emit(TrayAction::OpenWindow);
+            }),
+            ..Default::default()
+        }
+        .into()
+    }
+
     fn build_menu(&self) -> Vec<MenuItem<Self>> {
         let mut items = self.build_status_header_items();
         items.push(MenuItem::Separator);
         items.push(self.build_backup_now_submenu());
         items.push(self.build_schedule_pause_item());
         items.push(self.build_cancel_item());
+        items.push(MenuItem::Separator);
+        items.push(self.build_kit_item());
         items.push(MenuItem::Separator);
         items.push(
             StandardItem {

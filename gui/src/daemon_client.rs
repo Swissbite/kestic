@@ -6,7 +6,10 @@
 
 use crate::daemon_events;
 use crate::i18n::i18n;
-use crate::state_cache::shared_state;
+use crate::state_cache::{
+    load_kit_hint_snoozes_once, prune_cached_kit_hint_snoozes, save_kit_hint_snoozes_now,
+    shared_state,
+};
 use kestic_core::model::{Run, RunStatus};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{
@@ -194,7 +197,8 @@ pub fn refresh_state_now() {
 
     match client.get_state() {
         Ok(state) => {
-            let (became_reachable, listening) = {
+            load_kit_hint_snoozes_once();
+            let (became_reachable, listening, snoozes_changed) = {
                 let mut guard = shared_state().lock_unpoisoned();
                 let was_reachable = guard.daemon_reachable;
                 guard.daemon_reachable = true;
@@ -206,10 +210,14 @@ pub fn refresh_state_now() {
                     state.overall.active_run_progress.as_ref(),
                 );
                 guard.state = Some(state);
+                let snoozes_changed = prune_cached_kit_hint_snoozes(&mut guard);
                 guard.first_fetch_pending = false;
                 guard.state_fetched = true;
-                (!was_reachable, guard.listening)
+                (!was_reachable, guard.listening, snoozes_changed)
             };
+            if snoozes_changed {
+                save_kit_hint_snoozes_now();
+            }
             // A daemon that (re)appeared learns that this GUI is open; before the listener
             // receives signals, the listener registers the GUI itself.
             if became_reachable && listening {

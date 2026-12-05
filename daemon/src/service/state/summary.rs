@@ -14,6 +14,7 @@ use crate::i18n::{DaemonTimeFormat, i18n, tr};
 use crate::service::destination::availability::DestinationClaimGuard;
 use crate::service::run::errors::{self, extract_last_run_error_info};
 use crate::tray::{KesticTrayState, TrayBackupItem, TrayHandle, compute_tray_presentation};
+use kestic_core::keys::recovery_kit::combined_kit_hint;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, NestedSourceConflict, Run, RunId, RunKind,
     RunStatus, Schedule, find_nested_source_warnings, lint_exclude_rules,
@@ -78,6 +79,8 @@ struct PendingReasonsSummary {
 #[derive(Clone, Copy)]
 struct TrayInput<'a> {
     backups: &'a [BackupSummaryDto],
+    destinations: &'a [DestinationSummaryDto],
+    secret_store_locked: bool,
     overall: &'a OverallStatusDto,
     blocking: Option<&'a BlockingStateDto>,
     restic_status: &'a ResticStatusDto,
@@ -278,6 +281,8 @@ impl DaemonCore {
 
         let tray_state = self.build_tray_state(TrayInput {
             backups: &backup_summaries,
+            destinations: &dest_summaries,
+            secret_store_locked: secret_store_status.locked,
             overall: &overall,
             blocking: blocking.as_ref(),
             restic_status: &restic_status,
@@ -617,6 +622,8 @@ impl DaemonCore {
     fn build_tray_state(&self, input: TrayInput<'_>) -> KesticTrayState {
         let TrayInput {
             backups,
+            destinations,
+            secret_store_locked,
             overall,
             blocking,
             restic_status,
@@ -683,6 +690,9 @@ impl DaemonCore {
             backups: tray_backups,
             blocking_active: blocking.is_some(),
             has_destinations: !self.config.destinations.is_empty(),
+            recovery_kit: combined_kit_hint(
+                destinations.iter().map(|d| d.kit_hint(secret_store_locked)),
+            ),
         }
     }
 

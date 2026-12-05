@@ -694,7 +694,22 @@ pub struct PendingKeyRemoval {
     pub created: String,
 }
 
+/// The recorded recovery key ID that counts as a kit: an empty or blank entry is no kit.
+pub fn recorded_kit_key(recovery_kit_key_id: Option<&str>) -> Option<&str> {
+    recovery_kit_key_id.filter(|id| !id.trim().is_empty())
+}
+
 impl Destination {
+    /// The ID of the recovery key whose kit was recorded, if the destination has a kit.
+    pub fn recovery_kit_key(&self) -> Option<&str> {
+        recorded_kit_key(self.recovery_kit_key_id.as_deref())
+    }
+
+    /// Whether a recovery kit is recorded for this destination.
+    pub fn has_recovery_kit(&self) -> bool {
+        self.recovery_kit_key().is_some()
+    }
+
     /// Forgets the recovery kit and everything recorded with it.
     pub fn clear_recovery_kit(&mut self) {
         self.recovery_kit_key_id = None;

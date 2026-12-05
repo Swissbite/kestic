@@ -599,3 +599,235 @@ fn ac_m6_03_5_kit_export_refused_inside_the_home_source() {
         "(b) accepted outside all sources"
     );
 }
+
+fn hint(key: Option<&str>, reachable: bool, locked: bool, rejected: bool) -> KitHint {
+    kit_hint(&KitHintInput {
+        recovery_kit_key_id: key,
+        reachable,
+        secret_store_locked: locked,
+        password_rejected: rejected,
+    })
+}
+
+/// AC-M6-10-1 (a): a destination without a recorded recovery key ID needs the hint, and «Create
+/// Kit…» can start when nothing blocks it; a recorded key ID needs no hint, an empty one counts
+/// as none.
+#[test]
+fn ac_m6_10_1_missing_kit_is_offered() {
+    assert_eq!(
+        hint(None, true, false, false),
+        KitHint::Missing,
+        "(a) no key ID"
+    );
+    assert_eq!(
+        hint(Some(" "), true, false, false),
+        KitHint::Missing,
+        "(a) an empty key ID is no kit"
+    );
+    assert_eq!(
+        hint(Some("4f2a9c"), false, true, true),
+        KitHint::HasKit,
+        "(a) a recorded kit needs no hint, whatever else holds"
+    );
+}
+
+/// M6-S10: the overview and tray hint and the kit page decide «has a kit» the same way; an
+/// empty or blank recorded key ID is no kit on both sides.
+#[test]
+fn m6_s10_one_definition_of_has_a_kit() {
+    let mut dest = crate::model::Destination::new(
+        "NAS",
+        DestinationKind::Local {
+            path: "/srv/repo".into(),
+        },
+    )
+    .expect("destination");
+    for (key, has_kit) in [
+        (None, false),
+        (Some(""), false),
+        (Some("  "), false),
+        (Some("4f2a9c"), true),
+    ] {
+        dest.recovery_kit_key_id = key.map(str::to_owned);
+        assert_eq!(
+            dest.has_recovery_kit(),
+            has_kit,
+            "kit page and «Security» row for {key:?}"
+        );
+        assert_eq!(
+            hint(dest.recovery_kit_key_id.as_deref(), true, false, false) == KitHint::HasKit,
+            has_kit,
+            "overview and tray for {key:?}"
+        );
+    }
+}
+
+/// AC-M6-10-3 (a, b): an unreachable destination, a locked password store and a rejected stored
+/// password each block «Create Kit…» with their own reason; with several, the first to fix is
+/// named (reach the destination, unlock the store, update the password).
+#[test]
+fn ac_m6_10_3_kit_hint_blocked_reasons() {
+    assert_eq!(
+        hint(None, false, false, false),
+        KitHint::Blocked(KitBlock::Unreachable),
+        "(a) unreachable"
+    );
+    assert_eq!(
+        hint(None, true, true, false),
+        KitHint::Blocked(KitBlock::SecretStoreLocked),
+        "(a) password store locked"
+    );
+    assert_eq!(
+        hint(None, true, false, true),
+        KitHint::Blocked(KitBlock::PasswordRejected),
+        "(a) stored password rejected"
+    );
+    assert_eq!(
+        hint(None, false, true, true),
+        KitHint::Blocked(KitBlock::Unreachable),
+        "(b) unreachable comes first"
+    );
+    assert_eq!(
+        hint(None, true, true, true),
+        KitHint::Blocked(KitBlock::SecretStoreLocked),
+        "(b) a locked store comes before the password"
+    );
+    assert_eq!(
+        KitBlock::PasswordRejected.as_str(),
+        "password_rejected",
+        "(b) the reason code"
+    );
+    assert_eq!(
+        KitBlock::PasswordRejected.message().msgid,
+        "First update the stored password",
+        "(b) the visible reason"
+    );
+}
+
+/// AC-M6-10-3: the single tray entry over several destinations is enabled when any destination
+/// can get its kit now, otherwise names the first blocked destination's reason, and is disabled
+/// without a reason when no kit is missing.
+#[test]
+fn ac_m6_10_3_tray_entry_over_several_destinations() {
+    let blocked = KitHint::Blocked(KitBlock::Unreachable);
+    let rejected = KitHint::Blocked(KitBlock::PasswordRejected);
+    assert_eq!(
+        combined_kit_hint([KitHint::HasKit, blocked, KitHint::Missing]),
+        KitHint::Missing,
+        "(a) one destination can get its kit: enabled"
+    );
+    assert_eq!(
+        combined_kit_hint([KitHint::HasKit, rejected, blocked]),
+        rejected,
+        "(b) all blocked: the first blocked destination's reason"
+    );
+    assert_eq!(
+        combined_kit_hint([KitHint::HasKit, KitHint::HasKit]),
+        KitHint::HasKit,
+        "(a) no kit missing: no entry to enable"
+    );
+    assert_eq!(combined_kit_hint([]), KitHint::HasKit, "(a) no destination");
+}
+
+/// M6-S10, UI spec §7 overview: «Later» and × hide the hint of one destination for 7 days,
+/// kept across starts in the state directory; after that, or for another destination, it shows
+/// again. A missing, broken or future entry hides nothing.
+#[test]
+fn m6_s10_kit_hint_later_hides_for_seven_days() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let now = time::macros::datetime!(2026-12-01 13:00:00 UTC);
+    let snoozes = load_kit_hint_snoozes(dir.path());
+    assert!(
+        !kit_hint_snoozed(&snoozes, "nas", now),
+        "nothing hidden without the file"
+    );
+
+    let mut kept = KitHintSnoozes::new();
+    kept.insert("nas".to_owned(), now);
+    save_kit_hint_snoozes(dir.path(), &kept).expect("save");
+    let snoozes = load_kit_hint_snoozes(dir.path());
+    assert!(
+        kit_hint_snoozed(&snoozes, "nas", now + time::Duration::days(6)),
+        "hidden within 7 days after a new start"
+    );
+    assert!(
+        !kit_hint_snoozed(&snoozes, "nas", now + time::Duration::days(7)),
+        "shown again after 7 days"
+    );
+    assert!(
+        !kit_hint_snoozed(&snoozes, "usb", now),
+        "another destination stays shown"
+    );
+    assert!(
+        !kit_hint_snoozed(&snoozes, "nas", now - time::Duration::hours(1)),
+        "an entry in the future (clock set back) hides nothing"
+    );
+
+    kept.insert("usb".to_owned(), now);
+    save_kit_hint_snoozes(dir.path(), &kept).expect("save a second one");
+    let snoozes = load_kit_hint_snoozes(dir.path());
+    assert!(
+        kit_hint_snoozed(&snoozes, "nas", now),
+        "the first entry is kept"
+    );
+    assert!(kit_hint_snoozed(&snoozes, "usb", now), "the second entry");
+
+    std::fs::write(kit_hint_snooze_path(dir.path()), "{not json").expect("break the file");
+    let snoozes = load_kit_hint_snoozes(dir.path());
+    assert!(
+        !kit_hint_snoozed(&snoozes, "nas", now),
+        "a broken file hides nothing"
+    );
+}
+
+/// M6-S10: «Later» is dropped for a destination whose kit is recorded and for a removed one, so
+/// a kit lost later (RemoveKey) shows the hint again; «Later» of a destination still without a
+/// kit stays.
+#[test]
+fn m6_s10_later_is_dropped_once_the_kit_is_recorded() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let now = time::macros::datetime!(2026-12-01 13:00:00 UTC);
+    let mut snoozes: KitHintSnoozes = ["nas", "usb", "gone"]
+        .into_iter()
+        .map(|id| (id.to_owned(), now))
+        .collect();
+
+    // The kit of «nas» is recorded and «gone» was removed; only «usb» still lacks a kit.
+    assert!(
+        prune_kit_hint_snoozes(&mut snoozes, &["usb"]),
+        "dropping entries asks for the file to be written"
+    );
+    assert!(
+        kit_hint_snoozed(&snoozes, "usb", now),
+        "a destination still without a kit stays put off"
+    );
+    assert!(
+        !snoozes.contains_key("nas"),
+        "dropped once its kit is recorded"
+    );
+    assert!(
+        !snoozes.contains_key("gone"),
+        "dropped once the destination is removed"
+    );
+    save_kit_hint_snoozes(dir.path(), &snoozes).expect("save");
+    let stored = load_kit_hint_snoozes(dir.path());
+    assert!(
+        !stored.contains_key("nas"),
+        "the file no longer puts off a destination with a kit"
+    );
+    assert!(
+        stored.contains_key("usb"),
+        "the file keeps a destination still without a kit"
+    );
+    assert!(
+        !prune_kit_hint_snoozes(&mut snoozes, &["usb"]),
+        "nothing dropped, nothing to write"
+    );
+
+    // RemoveKey later takes the kit away again: the hint shows at once, within the seven days.
+    prune_kit_hint_snoozes(&mut snoozes, &["usb", "nas"]);
+    assert!(
+        !kit_hint_snoozed(&snoozes, "nas", now + time::Duration::days(1)),
+        "a kit lost later shows the hint again"
+    );
+}

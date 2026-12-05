@@ -286,7 +286,7 @@ Kirigami.ScrollablePage {
             helpfulAction: Kirigami.Action {
                 objectName: "kitCreateAction"
                 icon.name: "list-add-symbolic"
-                text: i18n("Create Kit…")
+                text: Texts.label("create_kit_ellipsis")
                 onTriggered: page.startFlow()
             }
         }

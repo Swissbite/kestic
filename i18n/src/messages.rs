@@ -1099,6 +1099,15 @@ pub fn overall_subtitle(
     })
 }
 
+/// Why a recovery kit cannot be created now: the destination is not reachable.
+pub const KIT_BLOCK_UNREACHABLE: &str = i18n_noop("First make the destination reachable");
+
+/// Why a recovery kit cannot be created now: the password store is locked.
+pub const KIT_BLOCK_SECRET_STORE_LOCKED: &str = i18n_noop("First unlock the password store");
+
+/// Why a recovery kit cannot be created now: restic rejected the stored password.
+pub const KIT_BLOCK_PASSWORD_REJECTED: &str = i18n_noop("First update the stored password");
+
 impl RestoreOutcome {
     /// What happens to a file in a restore, as the preview lists and filters it.
     pub fn message(self) -> Message {

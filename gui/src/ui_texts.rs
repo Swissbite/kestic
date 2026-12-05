@@ -45,6 +45,7 @@ gui_texts! {
     Choose = "choose" => i18n_noop("Choose…"),
     Close = "close" => i18n_noop("Close"),
     Copy = "copy" => i18n_noop("Copy"),
+    CreateKitEllipsis = "create_kit_ellipsis" => i18n_noop("Create Kit…"),
     HideDetails = "hide_details" => i18n_noop("Hide Details"),
     Next = "next" => i18n_noop("Next"),
     OpenExcludeRules = "open_exclude_rules" => i18n_noop("Open Exclude Rules…"),
