@@ -19,8 +19,8 @@ ColumnLayout {
     // The text of the kit, the same that a saved file holds.
     property string kitText: ""
     property string namePrefix: "kit"
-    // The source of a backup that is being set up together with the destination: the kit file
-    // must not land in it either.
+    // The source of a backup that is being set up together with the destination: saving the kit
+    // file inside it triggers the same warning as saved backup sources.
     property string chosenSource: ""
     property alias stored: storedCheck.checked
     // The confirmation check box, for the focus after a page shows the kit.
@@ -28,20 +28,39 @@ ColumnLayout {
 
     spacing: Kirigami.Units.largeSpacing
 
-    // The last result of «Save as File…»: empty, or the error text.
+    // The last result of «Save as File…»: error text, inside-source warning, or plain save.
     property string saveError: ""
+    property string saveWarning: ""
     property bool saved: false
 
     // A new passphrase or address makes another kit: a file saved before holds the old one.
     onKitTextChanged: {
         saveError = "";
+        saveWarning = "";
         saved = false;
     }
 
     // Writes the kit to `url` (a `file://` URL from the save dialog).
     function saveTo(url) {
-        saveError = appBackend.saveRecoveryKitFile(url, kitText, chosenSource);
-        saved = saveError === "";
+        var res;
+        try {
+            res = JSON.parse(appBackend.saveRecoveryKitFile(url, kitText, chosenSource));
+        } catch (e) {
+            res = { status: "error", message: String(e) };
+        }
+        if (res && res.status === "saved") {
+            saveError = "";
+            saveWarning = "";
+            saved = true;
+        } else if (res && res.status === "saved_in_source") {
+            saveError = "";
+            saveWarning = res.message || "";
+            saved = true;
+        } else {
+            saveError = (res && res.message) ? res.message : "";
+            saveWarning = "";
+            saved = false;
+        }
     }
 
     Controls.Label {
@@ -82,9 +101,13 @@ ColumnLayout {
     Kirigami.InlineMessage {
         objectName: sheet.namePrefix + "SaveMessage"
         Layout.fillWidth: true
-        visible: sheet.saveError !== "" || sheet.saved
-        type: sheet.saveError !== "" ? Kirigami.MessageType.Error : Kirigami.MessageType.Positive
-        text: sheet.saveError !== "" ? sheet.saveError : i18n("Recovery kit saved.")
+        visible: sheet.saveError !== "" || sheet.saveWarning !== "" || sheet.saved
+        type: sheet.saveError !== ""
+            ? Kirigami.MessageType.Error
+            : (sheet.saveWarning !== "" ? Kirigami.MessageType.Warning : Kirigami.MessageType.Positive)
+        text: sheet.saveError !== ""
+            ? sheet.saveError
+            : (sheet.saveWarning !== "" ? sheet.saveWarning : i18n("Recovery kit saved."))
     }
 
     Controls.CheckBox {
