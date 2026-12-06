@@ -68,7 +68,6 @@ Kirigami.ScrollablePage {
             objectName: "backupSnapshotsShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
-            displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: backupId !== ""
             onTriggered: rootWindow.openShowCommandDialog(
                 appBackend.getCommandText("snapshots", backupId, ""),

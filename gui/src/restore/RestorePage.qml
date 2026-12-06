@@ -76,8 +76,7 @@ Kirigami.ScrollablePage {
                 objectName: "restorePageShowCommandAction"
                 icon.name: "utilities-terminal-symbolic"
                 text: Texts.label("show_command")
-                displayHint: Kirigami.DisplayHint.AlwaysHide
-                visible: rootWindow.pageStack.lastItem === page
+                visible: rootWindow.pageStack.lastItem === page && !rootWindow.narrowMode
                 enabled: page.selectedBackupId !== "" || page.selectedGroup !== ""
                 onTriggered: {
                     var described = page.selectedGroup === "described" || page.selectedGroup.indexOf("described:") === 0;

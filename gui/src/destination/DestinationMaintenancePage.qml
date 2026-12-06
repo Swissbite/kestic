@@ -184,7 +184,6 @@ EditorPage {
             objectName: "maintenanceShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
-            displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: destinationId !== "" && (page.pruneKind !== "manual_only" || page.checkKind !== "manual_only")
             onTriggered: rootWindow.openShowCommandDialog(
                 appBackend.getCommandText(

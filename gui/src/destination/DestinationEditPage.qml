@@ -116,7 +116,6 @@ EditorPage {
             objectName: "destEditShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
-            displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: destinationId !== ""
             onTriggered: rootWindow.openShowCommandDialog(
                 appBackend.getWizardCommandText(

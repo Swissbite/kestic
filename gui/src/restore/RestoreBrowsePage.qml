@@ -223,7 +223,7 @@ Kirigami.ScrollablePage {
             objectName: "restoreBrowseShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
-            displayHint: Kirigami.DisplayHint.AlwaysHide
+            visible: rootWindow.pageStack.lastItem === page
             enabled: page.destinationId !== ""
             onTriggered: rootWindow.openShowCommandDialog(
                 appBackend.getCommandText("ls", "", page.destinationId),

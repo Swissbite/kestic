@@ -129,7 +129,6 @@ Kirigami.ScrollablePage {
             objectName: "recoveryKitShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
-            displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: page.destinationId !== ""
             onTriggered: rootWindow.openShowCommandDialog(
                 appBackend.getCommandText("key_list,key_add,key_remove", "", page.destinationId),
