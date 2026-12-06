@@ -10,12 +10,14 @@
 
 use crate::backup::{BackupRunError, check_command_succeeded, snapshots_args};
 use crate::clock::Clock;
+use crate::destination::credentials::BackendCredentials;
 use crate::destination::{
-    DEFAULT_CONNECT_TIMEOUT, preflight_check_destination, verify_sftp_host_key,
+    DEFAULT_CONNECT_TIMEOUT, dump_with_password, preflight_check_destination, verify_sftp_host_key,
 };
 use crate::excludes::{Source, SourceKind};
 use crate::meta_snapshot::{
-    META_FILE_NAME, MetaBackup, MetaWriteAccess, execute_meta_write, parse_meta_document,
+    META_FILE_NAME, MetaBackup, MetaDocument, MetaWriteAccess, execute_meta_write,
+    parse_meta_document,
 };
 use crate::model::{Backup, BackupId, Destination, DestinationId, ModelError};
 use crate::provider::ResolvedRestic;
@@ -23,6 +25,7 @@ use crate::restic::{
     CancelHandle, ResticCommandSpec, ResticExecutionResult, ResticRuntime, run_restic_reading,
 };
 use crate::restore::target::{HomeMapping, map_to_home};
+use crate::secrets::SecretValue;
 use crate::snapshot::{BACKUP_TAG_PREFIX, ResticSnapshot};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Read};
@@ -65,13 +68,9 @@ pub struct AdoptableBackup {
     pub document: Result<MetaBackup, String>,
 }
 
-/// The backups `snapshots` describe with a metadata snapshot that `configured` does not hold
-/// under the same ID, sorted by ID.
-pub fn described_backups(
+fn newest_and_oldest_meta(
     snapshots: &[ResticSnapshot],
-    configured: &[Backup],
-) -> Vec<AdoptionCandidate> {
-    let configured: BTreeSet<&str> = configured.iter().map(|b| b.id.as_str()).collect();
+) -> BTreeMap<&str, (&ResticSnapshot, &ResticSnapshot)> {
     let mut metas: BTreeMap<&str, (&ResticSnapshot, &ResticSnapshot)> = BTreeMap::new();
     for snap in snapshots {
         for id in snap.meta_backup_ids() {
@@ -85,6 +84,16 @@ pub fn described_backups(
         }
     }
     metas
+}
+
+/// The backups `snapshots` describe with a metadata snapshot that `configured` does not hold
+/// under the same ID, sorted by ID.
+pub fn described_backups(
+    snapshots: &[ResticSnapshot],
+    configured: &[Backup],
+) -> Vec<AdoptionCandidate> {
+    let configured: BTreeSet<&str> = configured.iter().map(|b| b.id.as_str()).collect();
+    newest_and_oldest_meta(snapshots)
         .into_iter()
         .filter(|(id, _)| !configured.contains(id))
         .filter_map(|(id, (first_meta, meta))| {
@@ -368,6 +377,42 @@ fn read_meta_document(
             .map_err(|err| err.to_string()),
     };
     Ok((document, res))
+}
+
+/// Reads the newest valid metadata document per backup in `snapshots` using `password` and
+/// `backend` without requiring anything to be stored in the password store. Corrupt,
+/// oversized, or newer-format metadata snapshots are skipped.
+pub fn read_meta_documents_with_password(
+    dest: &Destination,
+    snapshots: &[ResticSnapshot],
+    password: &SecretValue,
+    backend: &BackendCredentials,
+    runtime: &ResticRuntime<'_>,
+) -> Vec<MetaDocument> {
+    let mut docs = Vec::new();
+    for (raw_id, (_, newest)) in newest_and_oldest_meta(snapshots) {
+        let Ok(backup_id) = BackupId::parse(raw_id) else {
+            continue;
+        };
+        let args = vec![
+            "dump".to_string(),
+            "--no-lock".to_string(),
+            newest.id.clone(),
+            format!("/{META_FILE_NAME}"),
+        ];
+        let Ok(bytes) =
+            dump_with_password(dest, args, password, backend, runtime, META_DOCUMENT_LIMIT)
+        else {
+            continue;
+        };
+        if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > META_DOCUMENT_LIMIT {
+            continue;
+        }
+        if let Ok(doc) = parse_meta_document(&bytes, &backup_id) {
+            docs.push(doc);
+        }
+    }
+    docs
 }
 
 /// Lists every snapshot of `destination` (backup, metadata and foreign ones alike).

@@ -143,6 +143,7 @@ pub mod qobject {
         #[qproperty(QString, consequence_text)]
         #[qproperty(bool, overwrites)]
         #[qproperty(QString, notes_text)]
+        #[qproperty(QString, mount_warning_text)]
         #[qproperty(bool, can_restore)]
         #[qproperty(i32, matched)]
         #[qproperty(bool, too_large)]

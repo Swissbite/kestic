@@ -8,6 +8,7 @@ use super::destination::availability::{
     drain_queued_backups_async, refresh_availability_unlocked,
     trigger_background_availability_probe,
 };
+use super::destination::connect::prune_expired_offers_locked;
 use super::maintenance::start_all_backups_async;
 use super::restore::runner;
 use super::schedule::tick_scheduler_async;
@@ -240,9 +241,12 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> LoopExit {
             }
         }
 
-        if config.enable_scheduler && state.last_sched_tick.elapsed() >= Duration::from_secs(1) {
+        if state.last_sched_tick.elapsed() >= Duration::from_secs(1) {
             state.last_sched_tick = Instant::now();
-            tick_scheduler_async(core);
+            prune_expired_offers_locked(core);
+            if config.enable_scheduler {
+                tick_scheduler_async(core);
+            }
         }
 
         if let Some(bin_id) = bin_identity

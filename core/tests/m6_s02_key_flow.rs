@@ -334,10 +334,16 @@ fn ac_m6_02_12_new_secret_secured_before_remove() {
             .add_key(&new_daily, FlowKind::CreateRecoveryKit, 0)
             .expect("added");
         let result = flow.secure_stored(&added, &new_daily);
-        assert!(
-            matches!(result, Err(KeyFlowError::SecretNotSecured(_))),
-            "(b) {mode}: not secured"
-        );
+        match mode {
+            "locked_set" | "locked_get" | "set_fails_after_write" => assert!(
+                matches!(result, Err(KeyFlowError::SecretStoreLocked(_))),
+                "(b) {mode}: secret store locked"
+            ),
+            _ => assert!(
+                matches!(result, Err(KeyFlowError::SecretNotSecured(_))),
+                "(b) {mode}: not secured"
+            ),
+        }
         if mode == "set_fails_after_write" {
             assert_eq!(
                 store.value.lock().expect("lock").as_deref(),

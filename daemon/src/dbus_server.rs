@@ -10,12 +10,13 @@ use crate::monitors::list_known_networks;
 use crate::removable_drives::list_removable_drives;
 use crate::service::{
     DaemonCore, KitRequest, activate_recovery_kit_unlocked, add_destination_unlocked,
-    add_exclude_rule_for_item_unlocked, adopt_backups_async, detect_source_unlocked,
-    drain_queued_backups_async, format_exclude_rule_for_item, get_run_detail_unlocked,
-    list_adoptable_backups_unlocked, list_backup_snapshots_unlocked,
-    list_destination_snapshots_unlocked, preview_destination_maintenance_unlocked,
-    refresh_availability_unlocked, refresh_probe_unlocked, remove_app_managed_restic,
-    remove_destination_unlocked, remove_key_unlocked, replace_host_key_unlocked,
+    add_exclude_rule_for_item_unlocked, adopt_backups_async, connect_destination_unlocked,
+    detect_source_unlocked, dismiss_old_daily_key_offer_unlocked, drain_queued_backups_async,
+    format_exclude_rule_for_item, get_run_detail_unlocked, list_adoptable_backups_unlocked,
+    list_backup_snapshots_unlocked, list_destination_snapshots_unlocked,
+    preview_destination_maintenance_unlocked, refresh_availability_unlocked,
+    refresh_probe_unlocked, remove_app_managed_restic, remove_destination_unlocked,
+    remove_key_unlocked, remove_old_daily_key_unlocked, replace_host_key_unlocked,
     repository_summary_unlocked, run_destination_maintenance_async, set_restic_provider_unlocked,
     start_all_backups_async, start_backup_async, start_backup_dry_run_async,
     start_backup_override_async, start_draft_backup_dry_run_async, start_restic_install_async,
@@ -261,6 +262,62 @@ impl KesticDbusV1Service {
             .await??;
         publication.publish_async().await;
         Ok(new_id)
+    }
+
+    #[zbus(name = "ConnectDestination")]
+    async fn connect_destination(
+        &self,
+        dest_json: &str,
+        repo_password: String,
+        backend_secrets_json: &str,
+        as_recovery_passphrase: bool,
+    ) -> Result<String, KesticDbusError> {
+        let dest_json = dest_json.to_string();
+        let backend_secrets_json = backend_secrets_json.to_string();
+        let entered = SecretText::from_string(repo_password);
+        let (result, publication) = self
+            .blocking(move |core| {
+                connect_destination_unlocked(
+                    core,
+                    &dest_json,
+                    entered,
+                    &backend_secrets_json,
+                    as_recovery_passphrase,
+                )
+            })
+            .await??;
+        publication.publish_async().await;
+        to_json_arg(&result)
+    }
+
+    #[zbus(name = "RemoveOldDailyKey")]
+    async fn remove_old_daily_key(
+        &self,
+        dest_id: &str,
+        key_id: &str,
+        removal_token: &str,
+    ) -> Result<(), KesticDbusError> {
+        let dest_id = dest_id.to_string();
+        let key_id = key_id.to_string();
+        let removal_token = removal_token.to_string();
+        let publication = self
+            .blocking(move |core| {
+                remove_old_daily_key_unlocked(core, &dest_id, &key_id, &removal_token)
+            })
+            .await??;
+        publication.publish_async().await;
+        Ok(())
+    }
+
+    #[zbus(name = "DismissOldDailyKeyOffer")]
+    async fn dismiss_old_daily_key_offer(
+        &self,
+        removal_token: &str,
+    ) -> Result<(), KesticDbusError> {
+        let removal_token = removal_token.to_string();
+        self.blocking(move |core| dismiss_old_daily_key_offer_unlocked(core, &removal_token))
+            .await?;
+        Ok(())
     }
 
     #[zbus(name = "UpdateDestination")]

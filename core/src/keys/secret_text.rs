@@ -47,8 +47,13 @@ impl SecretText {
         self.0.as_slice() == stored.as_bytes()
     }
 
+    /// Runs `f` on the text when it is valid UTF-8, without cloning or exposing raw bytes.
+    pub fn with_str<T>(&self, f: impl FnOnce(&str) -> T) -> Result<T, std::str::Utf8Error> {
+        std::str::from_utf8(&self.0).map(f)
+    }
+
     /// A copy for the password store, which keeps its own zeroed buffer.
-    pub(super) fn to_secret_value(&self) -> SecretValue {
+    pub fn to_secret_value(&self) -> SecretValue {
         SecretValue::from_bytes(self.0.to_vec())
     }
 }

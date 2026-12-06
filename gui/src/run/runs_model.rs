@@ -85,6 +85,7 @@ impl RunsModelRust {
             if !query_lower.is_empty()
                 && !title.to_lowercase().contains(&query_lower)
                 && !dest_name.to_lowercase().contains(&query_lower)
+                && !backup_name.is_some_and(|n| n.to_lowercase().contains(&query_lower))
                 && !summary_text.to_lowercase().contains(&query_lower)
             {
                 continue;

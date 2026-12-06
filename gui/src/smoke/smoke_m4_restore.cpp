@@ -1017,6 +1017,49 @@ int scenario_restore_network_folder(const Ctx& c) {
     return 0;
 }
 
+/// AC-M6-59-2, AC-M6-59-3: restoring into a new folder shows no mount warning; at the original
+/// location with a mount below a restored path, the dialog warns naming the mount and keeps
+/// «Restore Now» enabled.
+int scenario_restore_mount_warning(const Ctx& c) {
+    QQuickWindow* w = c.window;
+    if (int rc = open_restore_snapshots(c, 1)) {
+        return rc;
+    }
+    if (int rc = open_browser_at(c, 0)) {
+        return rc;
+    }
+    QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");
+    const QString top = role_value(snaps, 0, "startDir").toString();
+    CHECK(15901, wait_for_dir(w, top), "the snapshot opens in its folder");
+    if (int rc = open_restore_dialog_for(c, QStringLiteral("docs"))) {
+        return rc;
+    }
+    Restore r = restore_dialog(w);
+    QObject* original_radio = lookup<QObject>(w, "restoreOriginalRadio");
+    QObject* restore_now = lookup<QObject>(w, "restoreNowAction");
+    QObject* mount_warn = lookup<QObject>(w, "restoreMountWarningMessage");
+    CHECK(15902, original_radio && restore_now && mount_warn, "dialog controls exist");
+    CHECK(15903, wait_for_preview(r.model), "the preview of the new folder is done");
+    CHECK(15904, !mount_warn->property("visible").toBool(),
+        "AC-M6-59-2 (a) no mount warning for a new folder");
+
+    CHECK(15905, click_ui_item(w, qobject_cast<QQuickItem*>(original_radio), "original location"),
+        "the original location could not be chosen");
+    CHECK(15906, wait_until([&] { return r.model->property("target_original").toBool(); }, 3000),
+        "the original location is chosen");
+    CHECK(15907, wait_for_preview(r.model), "the preview at the original location is done");
+    CHECK(15908, wait_until([&] { return mount_warn->property("visible").toBool(); }, 3000),
+        "AC-M6-59-3 (a) mount warning is shown");
+    const QString warn_text = mount_warn->property("plainText").toString();
+    CHECK(15909, warn_text.contains(QStringLiteral("nas")),
+        qPrintable(QStringLiteral("AC-M6-59-3 (a) warning names the mount: ") + warn_text));
+    CHECK(15910, restore_now->property("enabled").toBool(),
+        "AC-M6-59-3 (b) «Restore Now» stays enabled");
+    repaint_fully(w);
+    CHECK(15911, save_screenshot(w, c.out_path), "screenshot failed");
+    return 0;
+}
+
 const Scenario kScenarios[] = {
     {"m4-restore-dialog", scenario_restore_dialog},
     {"m4-restore-chips", scenario_restore_chips},
@@ -1030,6 +1073,7 @@ const Scenario kScenarios[] = {
     {"m4-restore-dialog-tab", scenario_restore_dialog_tab},
     {"m4-restore-banner", scenario_restore_banner},
     {"m4-restore-network-folder", scenario_restore_network_folder},
+    {"m4-restore-mount-warning", scenario_restore_mount_warning},
 };
 
 } // namespace

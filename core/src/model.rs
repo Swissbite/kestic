@@ -14,6 +14,7 @@ use crate::snapshot::{BACKUP_TAG_PREFIX, META_TAG_PREFIX};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
+use std::ops::Not;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use thiserror::Error;
@@ -682,6 +683,13 @@ pub struct Destination {
     /// An old recovery key that still has to be removed after its kit was renewed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery_kit_pending_removal: Option<PendingKeyRemoval>,
+    /// Server-owned flag set when connecting to a read-only or append-only repository.
+    #[serde(default, skip_serializing_if = "Not::not")]
+    pub read_only: bool,
+    /// Server-owned flag set when a read-only destination's password has edge whitespace and must
+    /// reach restic via `RESTIC_PASSWORD`.
+    #[serde(default, skip_serializing_if = "Not::not")]
+    pub password_via_env: bool,
     #[serde(default)]
     pub maintenance: MaintenanceSchedule,
 }
@@ -750,6 +758,8 @@ impl Destination {
             recovery_kit_created: None,
             recovery_kit_user_host: None,
             recovery_kit_pending_removal: None,
+            read_only: false,
+            password_via_env: false,
             maintenance: MaintenanceSchedule::default(),
         };
         dest.validate()?;

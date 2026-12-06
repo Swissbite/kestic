@@ -788,6 +788,7 @@ impl ServiceErrorCode {
             Self::InvalidPassword => i18n_noop(
                 "The password must not start or end with a space or contain control characters (line break, tab).",
             ),
+            Self::ReadOnlyDestination => i18n_noop("This destination is read-only."),
             Self::Internal => i18n_noop("Internal error in the background service."),
             Self::DaemonUnreachable => i18n_noop("Background service unavailable."),
         };

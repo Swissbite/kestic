@@ -39,6 +39,10 @@ pub(crate) use destination::availability::{
     drain_queued_backups_async, refresh_availability_unlocked,
     trigger_background_availability_probe,
 };
+pub(crate) use destination::connect::{
+    connect_destination_unlocked, dismiss_old_daily_key_offer_unlocked,
+    remove_old_daily_key_unlocked,
+};
 pub(crate) use destination::host_keys::{replace_host_key_unlocked, trust_host_key_unlocked};
 pub(crate) use destination::update::update_destination_unlocked;
 pub(crate) use destination::{

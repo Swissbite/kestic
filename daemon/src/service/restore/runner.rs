@@ -54,7 +54,7 @@ use zbus::Connection;
 
 /// A restore waiting for maintenance of its destination to end.
 pub(crate) struct PendingRestore {
-    run: Run,
+    pub(in crate::service) run: Run,
     setup: RestoreSetup,
 }
 

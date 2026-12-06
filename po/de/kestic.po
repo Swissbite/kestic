@@ -5877,6 +5877,10 @@ msgstr ""
 "Dem Zertifikat des Servers wird nicht vertraut. Installieren Sie die "
 "Zertifizierungsstelle des Servers im System."
 
+#: i18n/src/messages.rs
+msgid "This destination is read-only."
+msgstr "Dieses Ziel ist nur lesbar."
+
 #: gui/src/ui_texts.rs
 msgid "Exclude"
 msgstr "Ausschliessen"
@@ -5991,3 +5995,33 @@ msgid ""
 msgstr ""
 "Ohne dieses Passwort lassen sich die Backups nicht mehr öffnen – auch nicht "
 "von Kestic."
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "Another file system is mounted at ‘%1’. The restore will also write there."
+msgstr ""
+"Unter ‹%1› ist ein anderes Dateisystem eingehängt. Die Wiederherstellung "
+"schreibt auch dorthin."
+
+#: gui/src/ui_texts.rs
+msgid "Metadata pending"
+msgstr "Metadaten ausstehend"
+
+#: gui/src/ui_texts.rs
+msgid "Metadata pending: backup description will be saved on next contact"
+msgstr "Metadaten ausstehend: Backup-Beschreibung wird beim nächsten Kontakt gespeichert"
+
+#: gui/src/status_texts.rs
+msgid "Saved"
+msgstr "Gespeichert"
+
+#: gui/src/status_texts.rs
+msgid "Backup description saved"
+msgstr "Backup-Beschreibung gespeichert"
+
+#: gui/src/status_texts.rs
+msgid "Backup description"
+msgstr "Backup-Beschreibung"
+
+#: gui/src/run/run_texts.rs
+msgid "Description on %1"
+msgstr "Beschreibung vom %1"

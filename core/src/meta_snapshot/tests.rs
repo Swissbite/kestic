@@ -132,6 +132,87 @@ fn old_daily_key_is_never_a_key_named_as_recovery_key() {
     );
 }
 
+/// #414: `old_daily_key` requires `keys.current()` to be named as `recovery_key_id` in the
+/// document: connecting with an everyday key or with a key written without a recorded kit
+/// never offers another key for removal.
+#[test]
+fn old_daily_key_requires_current_to_be_recovery_key() {
+    let b = backup();
+    let doc_with_kit = MetaDocument::new(
+        &b,
+        MetaKeys {
+            daily_key_id: Some(OTHER.into()),
+            recovery_key_id: Some(RECOVERY.into()),
+        },
+    );
+    // Connecting with an everyday key (`DAILY` current) must never offer `OTHER`.
+    let daily_current = keys(DAILY, &[DAILY, RECOVERY, OTHER]);
+    assert_eq!(
+        old_daily_key(std::slice::from_ref(&doc_with_kit), &daily_current),
+        None
+    );
+
+    // An instance without a recorded kit wrote `RECOVERY` as `daily_key_id` and no
+    // `recovery_key_id`: connecting with `OTHER` or `RECOVERY` must not treat `doc` as naming an
+    // old daily key.
+    let doc_without_kit = MetaDocument::new(
+        &b,
+        MetaKeys {
+            daily_key_id: Some(OTHER.into()),
+            recovery_key_id: None,
+        },
+    );
+    let recovery_current = keys(RECOVERY, &[RECOVERY, OTHER]);
+    assert_eq!(old_daily_key(&[doc_without_kit], &recovery_current), None);
+}
+
+/// Cross-backup spoofing (`doc1` names `RECOVERY`, `doc2` lacks `recovery_key_id` and names
+/// `OTHER`) and conflicting `daily_key_id` values across backups must return `None`.
+#[test]
+fn old_daily_key_cross_backup_spoof_and_ambiguous_daily_keys() {
+    let b = backup();
+    let doc_recovery = MetaDocument::new(
+        &b,
+        MetaKeys {
+            daily_key_id: Some(RECOVERY.into()),
+            recovery_key_id: Some(RECOVERY.into()),
+        },
+    );
+    let doc_untrusted = MetaDocument::new(
+        &b,
+        MetaKeys {
+            daily_key_id: Some(OTHER.into()),
+            recovery_key_id: None,
+        },
+    );
+    let listed = keys(RECOVERY, &[DAILY, RECOVERY, OTHER]);
+    assert_eq!(
+        old_daily_key(&[doc_recovery, doc_untrusted], &listed),
+        None,
+        "doc without matching recovery_key_id cannot supply daily_key_id"
+    );
+
+    let doc_a = MetaDocument::new(
+        &b,
+        MetaKeys {
+            daily_key_id: Some(DAILY.into()),
+            recovery_key_id: Some(RECOVERY.into()),
+        },
+    );
+    let doc_b = MetaDocument::new(
+        &b,
+        MetaKeys {
+            daily_key_id: Some(OTHER.into()),
+            recovery_key_id: Some(RECOVERY.into()),
+        },
+    );
+    assert_eq!(
+        old_daily_key(&[doc_a, doc_b], &listed),
+        None,
+        "ambiguous distinct daily keys across backups return None"
+    );
+}
+
 #[test]
 fn transparent_command_feeds_the_document_through_printf() {
     let b = backup();

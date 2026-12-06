@@ -213,6 +213,14 @@ Kirigami.ScrollablePage {
         }
 
         Kirigami.InlineMessage {
+            objectName: "backupDetailMetaPendingBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Information
+            visible: currentData !== null && currentData.metaPending
+            text: Texts.label("metadata_pending_detail")
+        }
+
+        Kirigami.InlineMessage {
             objectName: "backupDetailErrorBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
@@ -470,7 +478,7 @@ Kirigami.ScrollablePage {
             objectName: "editDestinationRow"
             effect: i18n("Assign destination")
             iconSource: "network-server-symbolic"
-            labelText: i18n("Destination: %1", currentData ? currentData.destinationName : "")
+            labelText: Texts.labelArgs("destination_colon", [currentData ? currentData.destinationName : ""])
             onClicked: {
                 rootWindow.nextTriggerItem = editDestinationRow;
                 rootWindow.openBackupReassignPage(backupId);

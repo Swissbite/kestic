@@ -147,6 +147,7 @@ Kirigami.ScrollablePage {
             required property string nextScheduledAtTooltip
             required property string statusTooltip
             required property bool isRunning
+            required property bool metaPending
             // Keyboard focus opens one tooltip: the next backup's, else the status line's.
             readonly property bool focusShowsNext: !isRunning && nextScheduledAtText !== ""
                 && nextScheduledAtTooltip !== ""
@@ -155,7 +156,9 @@ Kirigami.ScrollablePage {
             focusPolicy: Qt.ClickFocus
             highlighted: page.selectedBackupId === backupId
             Accessible.name: name
-            Accessible.description: statusText
+            Accessible.description: row.metaPending
+                ? Texts.labelArgs("two_parts", [statusText, Texts.label("metadata_pending")])
+                : statusText
             Accessible.selectable: true
             Accessible.selected: highlighted
 
@@ -240,6 +243,16 @@ Kirigami.ScrollablePage {
                         Controls.ToolTip.text: row.nextScheduledAtTooltip
                         Controls.ToolTip.visible: (rowNextHover.hovered || row.visualFocus) && row.focusShowsNext
                         Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    }
+
+                    Controls.Label {
+                        objectName: "backupRowMetaPendingLabel"
+                        visible: row.metaPending
+                        text: Texts.label("metadata_pending")
+                        color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                        opacity: 0.75
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
                     }
                 }
 
