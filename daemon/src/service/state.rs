@@ -8,6 +8,7 @@ pub(super) mod summary;
 
 use super::backup::previews::PreviewEntry;
 use super::destination::availability::DestinationClaimGuard;
+use super::destination::connect::OldDailyKeyOffer;
 use super::destination::host_keys::SftpSetups;
 use super::error::{KesticServiceErr, map_provider_err};
 use super::meta::MetaTracker;
@@ -51,7 +52,7 @@ use kestic_core::time_text::slot_time;
 use kestic_i18n::codes::{BlockingKind, PendingReasonCode};
 use kestic_i18n::messages::{interrupted_by_sleep_message, interrupted_by_stop_message};
 use kestic_i18n::messages::{pause_message, unmet_conditions_message};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -299,6 +300,12 @@ pub struct DaemonCore {
     /// Destinations whose repository keys a key flow is changing; they cannot be edited or
     /// removed until the flow has ended.
     pub(super) key_flow_destinations: HashSet<DestinationId>,
+    /// Candidate destination IDs currently being connected so concurrent `ConnectDestination`
+    /// calls never collide before `config.toml` is written.
+    pub(super) connecting_dest_ids: HashSet<DestinationId>,
+    /// Short-lived single-use offers to remove an old everyday key after connecting with a
+    /// recovery passphrase.
+    pub(super) old_daily_key_offers: BTreeMap<String, OldDailyKeyOffer>,
     pub(super) queued_backups: VecDeque<BackupId>,
     /// Restores waiting for maintenance of their destination to end.
     pub(super) pending_restores: Vec<PendingRestore>,
@@ -436,6 +443,8 @@ impl DaemonCore {
             active_runs: HashMap::new(),
             claiming_destinations: HashSet::new(),
             key_flow_destinations: HashSet::new(),
+            connecting_dest_ids: HashSet::new(),
+            old_daily_key_offers: BTreeMap::new(),
             queued_backups: VecDeque::new(),
             pending_restores: Vec::new(),
             restore_claims: HashMap::new(),
@@ -564,13 +573,14 @@ impl DaemonCore {
             .any(|e| &e.run.destination_id == dest_id && e.is_restore())
     }
 
-    /// Whether a run on `dest_id` holds the exclusive lock (maintenance, or a backup in its
-    /// `forget`); a restore waits for it.
+    /// Whether a run or key flow on `dest_id` holds the exclusive lock (key flow, maintenance,
+    /// or a backup in its `forget`); a restore waits for it.
     pub(super) fn has_exclusive_run(&self, dest_id: &DestinationId) -> bool {
-        self.active_runs.values().any(|e| {
-            &e.run.destination_id == dest_id
-                && (e.exclusive || matches!(e.run.kind, RunKind::Maintenance))
-        })
+        self.key_flow_destinations.contains(dest_id)
+            || self.active_runs.values().any(|e| {
+                &e.run.destination_id == dest_id
+                    && (e.exclusive || matches!(e.run.kind, RunKind::Maintenance))
+            })
     }
 
     /// Marks run `run_id` as holding the exclusive lock unless a restore runs on `dest_id`;

@@ -34,8 +34,8 @@ use kestic_i18n::codes::{
     SourceStatus,
 };
 pub use kestic_i18n::codes::{
-    OverallStatusKind, RestoreNoteCode, RestoreOutcome, RestoreOverwrite, RestoreTargetCode,
-    RunKindCode, RunProgressPhase, SnapshotChange, SnapshotQueryKind,
+    KeyRole, OverallStatusKind, RestoreNoteCode, RestoreOutcome, RestoreOverwrite,
+    RestoreTargetCode, RunKindCode, RunProgressPhase, SnapshotChange, SnapshotQueryKind,
 };
 use kestic_i18n::messages::{ActiveRunInfo, Message, OverallCounts, ResticStatusParams};
 
@@ -87,6 +87,7 @@ pub enum KesticDbusError {
     Conflict(String),
     NotWritable(String),
     InvalidPassword(String),
+    ReadOnlyDestination(String),
     Internal(String),
 }
 
@@ -115,6 +116,7 @@ impl KesticDbusError {
             Self::Conflict(_) => ServiceErrorCode::Conflict,
             Self::NotWritable(_) => ServiceErrorCode::NotWritable,
             Self::InvalidPassword(_) => ServiceErrorCode::InvalidPassword,
+            Self::ReadOnlyDestination(_) => ServiceErrorCode::ReadOnlyDestination,
             Self::Internal(_) => ServiceErrorCode::Internal,
         }
     }
@@ -871,6 +873,30 @@ pub struct ConnectionTestResultDto {
 pub struct DestinationUpdateResultDto {
     pub outcome: DestinationUpdateOutcome,
     pub revision: String,
+}
+
+/// One repository key entry returned by `ConnectDestination` (`ConnectDestinationResultDto.keys`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyEntryDto {
+    pub id: String,
+    pub user_name: String,
+    pub host_name: String,
+    pub created: String,
+    pub current: bool,
+    pub role: KeyRole,
+}
+
+/// Result of `ConnectDestination` for connecting an existing repository on a new computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectDestinationResultDto {
+    pub destination_id: String,
+    pub used_recovery_passphrase: bool,
+    pub new_daily_key_added: bool,
+    pub read_only: bool,
+    pub password_via_env: bool,
+    pub old_daily_key: Option<KeyEntryDto>,
+    pub keys: Vec<KeyEntryDto>,
+    pub removal_token: Option<String>,
 }
 
 /// Host key of an SFTP server that no `known_hosts` file knows yet (`unknown_host_key`);

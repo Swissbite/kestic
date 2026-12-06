@@ -6,10 +6,11 @@
 //! when it starts.
 
 use super::destination::availability::DestinationClaimGuard;
+use super::destination::connect::clear_offers_for;
 use super::error::KesticServiceErr;
 use super::state::summary::StatePublication;
 use super::state::{DaemonCore, ResticDeps};
-use kestic_core::keys::files::{FlowRecord, KeyRuntimeDir};
+use kestic_core::keys::files::{FlowKind, FlowRecord, KeyRuntimeDir};
 use kestic_core::keys::flow::{
     ExpectedRole, KeyFlow, KeyFlowDeps, KeyFlowError, KeyFlowLimits, recovery_key_removable,
 };
@@ -24,7 +25,7 @@ use kestic_i18n::codes::KeyFlowCode;
 use std::sync::{Arc, Mutex};
 
 /// The code and detail of a failed key flow, for the D-Bus error.
-pub(super) fn key_flow_err(err: &KeyFlowError) -> KesticServiceErr {
+pub(in crate::service) fn key_flow_err(err: &KeyFlowError) -> KesticServiceErr {
     let code = match err {
         KeyFlowError::RuntimeDir(_) => KeyFlowCode::RuntimeDirUnusable,
         KeyFlowError::PasswordUnusable(_) => KeyFlowCode::PasswordUnusable,
@@ -71,10 +72,21 @@ impl KeyFlowMark {
 
 impl Drop for KeyFlowMark {
     fn drop(&mut self) {
-        self.shared
-            .lock_unpoisoned()
-            .key_flow_destinations
-            .remove(&self.dest_id);
+        let has_pending = {
+            let mut guard = self.shared.lock_unpoisoned();
+            guard.key_flow_destinations.remove(&self.dest_id);
+            guard
+                .pending_restores
+                .iter()
+                .any(|p| p.run.destination_id == self.dest_id)
+        };
+        if has_pending {
+            let shared = Arc::clone(&self.shared);
+            let dest_id = self.dest_id.clone();
+            std::thread::spawn(move || {
+                super::restore::runner::start_pending_restores(&shared, &dest_id);
+            });
+        }
     }
 }
 
@@ -98,8 +110,8 @@ pub(super) fn kit_still_applies(original: &Destination, current: Option<&Destina
 
 /// What a key flow on one destination holds while it runs: the destination as it was at the
 /// start, the claim that keeps runs and other key flows off it, and the checked restic binary.
-pub(super) struct KeyFlowSession {
-    pub(super) dest: Destination,
+pub(in crate::service) struct KeyFlowSession {
+    pub(in crate::service) dest: Destination,
     deps: ResticDeps,
     resolved: ResolvedRestic,
     _claim: (DestinationClaimGuard, KeyFlowMark),
@@ -109,7 +121,7 @@ pub(super) struct KeyFlowSession {
 impl KeyFlowSession {
     /// Claims `id` for a key flow: refused while a restore, a run or another key flow uses it.
     /// `check` sees the destination before the claim and may refuse it.
-    pub(super) fn open(
+    pub(in crate::service) fn open(
         shared: &Arc<Mutex<DaemonCore>>,
         id: &DestinationId,
         check: impl FnOnce(&Destination) -> Result<(), KesticServiceErr>,
@@ -146,7 +158,10 @@ impl KeyFlowSession {
         Ok((session, runtime_dir))
     }
 
-    pub(super) fn flow(&self, runtime_dir: KeyRuntimeDir) -> Result<KeyFlow<'_>, KesticServiceErr> {
+    pub(in crate::service) fn flow(
+        &self,
+        runtime_dir: KeyRuntimeDir,
+    ) -> Result<KeyFlow<'_>, KesticServiceErr> {
         KeyFlow::new(
             KeyFlowDeps {
                 resolved: &self.resolved,
@@ -299,7 +314,10 @@ pub(crate) fn activate_recovery_kit_unlocked(
     let left_over = left_over_key(&runtime_dir, dest);
     let flow = session.flow(runtime_dir)?;
     let keys = flow.stored_keys().map_err(|e| key_flow_err(&e))?;
-    if let Some(entry) = left_over.as_deref().and_then(|left| keys.get(left))
+    if let Some(entry) = left_over
+        .as_deref()
+        .and_then(|left| keys.get(left))
+        .filter(|entry| !entry.current)
         && !record_pending_removal(shared, dest, entry)
     {
         return Err(KesticServiceErr::KeyFlowFailed(
@@ -315,6 +333,17 @@ pub(crate) fn activate_recovery_kit_unlocked(
         Some(old) => renew_kit(shared, &flow, dest, &passphrase, &old),
     };
     drop(passphrase);
+    let kit_updated = matches!(
+        result,
+        Ok(())
+            | Err(KesticServiceErr::KeyFlowFailed(
+                KeyFlowCode::OldKitKept | KeyFlowCode::StayingKeyLost,
+                _
+            ))
+    );
+    if kit_updated {
+        clear_offers_for(&mut shared.lock_unpoisoned(), &id);
+    }
     result?;
     // The key is recorded; a failure to delete the record only leaves a notice for the next
     // start, which drops records whose key is the recorded kit.
@@ -463,13 +492,18 @@ fn record_kit(
     })
 }
 
-/// The key an earlier, unfinished flow of this daemon added to `dest` and did not record.
+/// The key an earlier, unfinished kit flow of this daemon added to `dest` and did not record.
 fn left_over_key(dir: &KeyRuntimeDir, dest: &Destination) -> Option<String> {
     dir.read_records()
         .into_iter()
         .find(|found| found.destination == dest.id)
         .and_then(|found| found.record)
-        .filter(|record| !record.owner_runs())
+        .filter(|record| {
+            matches!(
+                record.kind,
+                FlowKind::CreateRecoveryKit | FlowKind::RenewRecoveryKit
+            ) && !record.owner_runs()
+        })
         .and_then(|record| record.new_id)
         .filter(|new_id| Some(new_id.as_str()) != dest.recovery_kit_key_id.as_deref())
 }
@@ -555,11 +589,25 @@ pub(crate) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
         let kit = config
             .destination(&found.destination)
             .and_then(|d| d.recovery_kit_key_id.as_deref());
-        let finished = record
-            .and_then(|r| r.new_id.as_deref())
-            .is_some_and(|new_id| Some(new_id) == kit);
+        let finished = match record {
+            Some(rec) if rec.kind == FlowKind::ConnectRecoveryPassphrase => {
+                config.destination(&found.destination).is_some()
+            }
+            Some(rec) => rec
+                .new_id
+                .as_deref()
+                .is_some_and(|new_id| Some(new_id) == kit),
+            None => false,
+        };
         if finished {
             let _ = dir.remove_record(&found.destination);
+            continue;
+        }
+        if record.is_some_and(|r| r.kind == FlowKind::ConnectRecoveryPassphrase) {
+            eprintln!(
+                "kestic-daemon: a connect key flow on destination {} was interrupted before completion",
+                found.destination.as_str()
+            );
             continue;
         }
         eprintln!(

@@ -5889,6 +5889,10 @@ msgstr ""
 "Dem Zertifikat des Servers wird nicht vertraut. Installieren Sie die "
 "Zertifizierungsstelle des Servers im System."
 
+#: i18n/src/messages.rs
+msgid "This destination is read-only."
+msgstr "Dieses Ziel ist nur lesbar."
+
 #: gui/src/ui_texts.rs
 msgid "Exclude"
 msgstr "Ausschliessen"
