@@ -13,11 +13,12 @@ use common::run_isolated_test;
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use time::macros::datetime;
 
-/// AC-M6-38-2: the password of a new repository and of an existing one in «Add Destination», the
-/// password on the edit page and in «Update Saved Password…»: a password with a space at an edge,
-/// a tab or a line break (a) shows the warning below the field, and (b) keeps «Next», «Save» or
-/// «Verify and Save» disabled; an accepted password hides the warning. The C++ scene checks each
-/// part; screenshots in English and German, wide and narrow. Nothing is saved.
+/// AC-M6-38-2: the password of a new repository in «Add Destination» and «New Backup» (a) shows
+/// the warning below the field and (b) keeps «Next» disabled for a space at an edge, a tab or a
+/// line break, while an accepted password hides the warning. Existing-repository password fields in
+/// «Add Destination», «New Backup», the edit page and «Update Saved Password…» accept those
+/// passwords without warning and keep «Next», «Save» or «Verify and Save» enabled. Screenshots in
+/// English and German, wide and narrow. Nothing is saved.
 #[test]
 fn ac_m6_38_2_gui_password_warning() {
     run_isolated_test(

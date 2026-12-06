@@ -46,6 +46,7 @@ model_row!(DestinationRow {
     maintenance_status_text: String => "maintenanceStatusText",
     repository_id: String => "repositoryId",
     repository_format_version: i32 => "repositoryFormatVersion",
+    read_only: bool => "readOnly",
 });
 
 #[derive(Default)]
@@ -152,6 +153,7 @@ fn build_destination_row(
             d.maintenance_retry_at_unix,
             now,
         ),
+        read_only: d.destination.read_only,
         repository_id: d.repository_id.clone().unwrap_or_default(),
         repository_format_version: d.repository_format_version.map_or(0, i32::from),
     }

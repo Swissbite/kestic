@@ -1414,6 +1414,9 @@ void run_m6_smoke_scenario(
         { "m6-kit-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
             run_kit_scene(w, s, warn, out, l);
         } },
+        { "m6-connect-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
+            run_connect_scene(w, s, warn, out, l);
+        } },
         { "m6-log-", [](QQuickWindow* w, const QString& s, const auto& warn, const QString& out, const QString& l) {
             run_log_scene(w, s, warn, out, l);
         } },

@@ -12,7 +12,7 @@ WizardPage {
     objectName: "addDestinationWizard"
     title: i18n("Add Destination")
     hasInput: destDraft.hasAnyInput
-    canGoBack: step > 1 && step !== summaryStep
+    canGoBack: step > 1 && step !== summaryStep && createdId === ""
     locked: submitting || kitOutcome !== "" || step === summaryStep
     discardTitle: i18n("Discard new destination?")
     discardObjectName: "discardDestDialog"
@@ -26,6 +26,9 @@ WizardPage {
 
     required property var appBackend
     property var destinationCreatedCallback: null
+    property string routeAfterConnect: ""
+    property bool readOnlyConnect: false
+    property bool usedRecoveryConnect: false
 
     property int step: 1
     // `setupMode` is set by `Main.qml`, `destName` by the offscreen smoke.
@@ -94,7 +97,13 @@ WizardPage {
         id: destDraft
         appBackend: page.appBackend
         onAdvanceRequested: {
-            if (page.step === 2) page.step += 1;
+            if (page.step === 2) {
+                if (page.connectMode) {
+                    page.connectExistingDestination(true);
+                } else {
+                    page.step += 1;
+                }
+            }
         }
     }
 
@@ -110,8 +119,63 @@ WizardPage {
     // The destination is on its way to the daemon; finishing waits for it.
     property bool submitting: false
 
+    function connectExistingDestination(advanceAfterConnect) {
+        if (submitting) return;
+        submitting = true;
+        saveError = "";
+        var request = appBackend.connectDestination(
+            destDraft.fieldsJson(),
+            destDraft.repoPassword,
+            destDraft.backendSecretsJson(),
+            destDraft.asRecoveryPassphrase
+        );
+        rootWindow.afterDaemonCall(request, function(ok, result) {
+            if (!ok) {
+                submitting = false;
+                saveError = appBackend.last_action_error;
+                destDraft.showError(saveError);
+                return;
+            }
+            var res = {};
+            try {
+                res = JSON.parse(result);
+            } catch (e) {
+                res = {};
+            }
+            createdId = res.destination_id || "";
+            readOnlyConnect = !!res.read_only;
+            usedRecoveryConnect = !!res.used_recovery_passphrase;
+            if (readOnlyConnect || usedRecoveryConnect) {
+                submitting = false;
+                passphrase = "";
+                kitSheet.kitText = "";
+                rootWindow.showToast(Texts.label("destination_saved"));
+                step = summaryStep;
+                loadSummary();
+                if (!readOnlyConnect && res.old_daily_key && res.removal_token) {
+                    oldDailyKeyDialog.openOffer(createdId, res.old_daily_key, res.keys || [], res.removal_token);
+                }
+            } else if (advanceAfterConnect) {
+                submitting = false;
+                step = kitStep;
+            } else {
+                activateKit();
+            }
+        });
+    }
+
     function finishWizard() {
         if (!canAdvance || submitting) return;
+        if (connectMode) {
+            if (createdId === "") {
+                connectExistingDestination(false);
+            } else {
+                submitting = true;
+                saveError = "";
+                activateKit();
+            }
+            return;
+        }
         submitting = true;
         saveError = "";
         var request = appBackend.addDestination(
@@ -177,10 +241,22 @@ WizardPage {
     Component.onDestruction: appBackend.forgetDaemonCall(summaryRequest)
 
     function closeWizard() {
+        var route = routeAfterConnect;
+        var hasOther = summary && summary.hasOtherHostBackups;
         rootWindow.closeWizardLayer();
         if (typeof destinationCreatedCallback === "function") {
             destinationCreatedCallback(createdId, destDraft.name.trim());
+        } else if (route === "restore") {
+            rootWindow.switchTab(4);
+        } else if (route === "auto") {
+            rootWindow.switchTab(hasOther ? 0 : 4);
         }
+    }
+
+    OldDailyKeyDialog {
+        id: oldDailyKeyDialog
+        rootWindow: page.rootWindow
+        appBackend: page.appBackend
     }
 
     ColumnLayout {
@@ -212,6 +288,7 @@ WizardPage {
                 Layout.fillWidth: true
                 draft: destDraft
                 namePrefix: "wizDest"
+                allowRecoveryPassphrase: page.connectMode
             }
 
             DestinationPasswordForm {
@@ -329,6 +406,16 @@ WizardPage {
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                 }
+
+                Kirigami.InlineMessage {
+                    objectName: "wizDestSummaryReadOnlyNotice"
+                    Layout.fillWidth: true
+                    visible: page.readOnlyConnect
+                    type: Kirigami.MessageType.Information
+                    text: page.usedRecoveryConnect
+                        ? i18n("This destination is read-only. Your recovery passphrase was saved without adding a new backup password or recovery kit.")
+                        : i18n("This destination is read-only. You can restore files from it, but backups and maintenance are disabled.")
+                }
             }
         }
     }
@@ -360,6 +447,8 @@ WizardPage {
             onClicked: {
                 if (page.step === 2 && !destDraft.connectionAccepted) {
                     destDraft.runConnectionTestAndAdvance();
+                } else if (page.step === 2 && page.connectMode && page.createdId === "") {
+                    page.connectExistingDestination(true);
                 } else if (!page.isFinalStep) {
                     page.step += 1;
                 } else {

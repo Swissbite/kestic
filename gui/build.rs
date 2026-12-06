@@ -49,6 +49,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_m6_states.cpp",
     "src/smoke/smoke_m6_kit.cpp",
     "src/smoke/smoke_m6_kit_renew.cpp",
+    "src/smoke/smoke_m6_connect.cpp",
     "src/smoke/smoke_m6_host_key.cpp",
 ];
 
@@ -102,6 +103,7 @@ fn main() {
         "src/window/Main.qml",
         "src/shared/DaemonAnswer.qml",
         "src/window/MainHeaderArea.qml",
+        "src/window/MainDialogs.qml",
         "src/window/MainAboutPage.qml",
         "src/window/AboutWindow.qml",
         "src/window/PageFocusManager.qml",
@@ -144,6 +146,7 @@ fn main() {
         "src/destination/DestinationTypeChooser.qml",
         "src/destination/DestinationDetailsForm.qml",
         "src/destination/HostKeyReplaceDialog.qml",
+        "src/destination/OldDailyKeyDialog.qml",
         "src/destination/DestinationPasswordForm.qml",
         "src/destination/RecoveryKitSheet.qml",
         "src/destination/AdoptBackupsPage.qml",

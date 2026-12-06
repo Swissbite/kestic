@@ -143,8 +143,11 @@ ColumnLayout {
     onVisibleChanged: if (visible) reload()
 
     Kirigami.Heading {
+        objectName: chooser.namePrefix + "TypeHeading"
         level: 2
-        text: i18n("Where should encrypted backups be stored?")
+        text: chooser.draft.setupMode === "connect"
+            ? i18n("Where is your existing backup?")
+            : i18n("Where should encrypted backups be stored?")
     }
 
     Kirigami.InlineMessage {

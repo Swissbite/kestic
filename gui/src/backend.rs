@@ -336,6 +336,29 @@ pub mod qobject {
         ) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "connectDestination"]
+        fn connect_destination(
+            self: Pin<&mut KesticApp>,
+            fields_json: &QString,
+            repo_pw: &QString,
+            backend_secrets_json: &QString,
+            as_recovery_passphrase: bool,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "removeOldDailyKey"]
+        fn remove_old_daily_key(
+            self: Pin<&mut KesticApp>,
+            dest_id: &QString,
+            key_id: &QString,
+            removal_token: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "dismissOldDailyKeyOffer"]
+        fn dismiss_old_daily_key_offer(self: Pin<&mut KesticApp>, removal_token: &QString) -> i32;
+
+        #[qinvokable]
         #[cxx_name = "updateDestination"]
         fn update_destination(
             self: Pin<&mut KesticApp>,

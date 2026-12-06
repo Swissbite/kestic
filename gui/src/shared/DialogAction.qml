@@ -11,4 +11,5 @@ import net.daester.kestic 1.0
 // with `RejectRole` rejects the dialog, so its action does nothing else.
 Kirigami.Action {
     property int buttonRole: Controls.DialogButtonBox.AcceptRole
+    property bool highlighted: false
 }

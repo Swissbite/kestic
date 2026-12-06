@@ -18,6 +18,8 @@ ColumnLayout {
     required property string namePrefix
     // Edit page: no required-field stars, empty passwords keep the saved ones.
     property bool editing: false
+    // Only «Add Destination» in connect mode supports connecting with a recovery passphrase.
+    property bool allowRecoveryPassphrase: false
     // Whether the user typed in the name field or tried to go on with Return.
     property bool nameTouched: false
     property bool triedToAdvance: false
@@ -930,6 +932,16 @@ ColumnLayout {
             field: repoPasswordField
             visible: repoPasswordField.visible && text.length > 0
             text: form.draft.repoPasswordProblem
+        }
+
+        Controls.CheckBox {
+            id: recoveryPassphraseCheck
+            objectName: form.namePrefix + "RecoveryPassphraseCheck"
+            visible: !form.editing && form.draft.setupMode === "connect" && form.allowRecoveryPassphrase
+            checked: form.draft.asRecoveryPassphrase
+            onToggled: form.draft.asRecoveryPassphrase = checked
+            text: i18n("This is a recovery passphrase")
+            Accessible.name: text
         }
 
         Controls.Button {

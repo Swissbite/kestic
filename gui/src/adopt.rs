@@ -247,6 +247,8 @@ pub struct SummaryView {
     pub maintenance_text: String,
     /// Why the snapshots could not be listed; empty when they were.
     pub error_text: String,
+    /// True when the destination holds at least one Kestic backup of another computer.
+    pub has_other_host_backups: bool,
 }
 
 /// The short form of a repository ID, as `restic` prints it.
@@ -334,6 +336,11 @@ pub fn summary_view(
         untagged_text,
         maintenance_text: manual_maintenance_text(maintenance),
         error_text,
+        has_other_host_backups: listed.is_some_and(|d| {
+            d.hosts
+                .iter()
+                .any(|h| !h.this_computer && h.backup_count > 0)
+        }),
     }
 }
 

@@ -37,10 +37,11 @@ fn restore_entry(items: &[TrayMenuEntry]) -> TrayMenuEntry {
         .unwrap_or_else(|| panic!("no «Restore Files…» entry: {items:?}"))
 }
 
-/// AC-M4-05-24: the tray entry «Restore Files…» is (a) enabled with a destination that holds
-/// only snapshots without a Kestic tag, (b) disabled with its reason without any destination,
-/// and (c) a click opens the main window on the tab «Restore» (`ShowWindowRequested`, then
-/// `ShowRestoreRequested`; without a GUI it starts one with `--show-restore`).
+/// AC-M4-05-24 + AC-M6-06-6 (a): the tray entry «Restore Files…» is (a) enabled even without
+/// a configured destination (replacing AC-M4-05-24 (b)) and with a destination that holds only
+/// snapshots without a Kestic tag, and (c) a click opens the main window on the tab «Restore»
+/// (`ShowWindowRequested`, then `ShowRestoreRequested`; without a GUI it starts one with
+/// `--show-restore`).
 #[test]
 fn ac_m4_05_24_tray_entry_restore_files() {
     run_isolated_test(
@@ -68,10 +69,10 @@ fn ac_m4_05_24_tray_entry_restore_files() {
                 .expect("set provider");
 
             let entry = restore_entry(&fetch_dbusmenu_items(&client_conn, &sni));
-            assert!(!entry.enabled, "(b) disabled without destination");
+            assert!(entry.enabled, "AC-M6-06-6 (a): enabled without destination");
             assert_eq!(
-                entry.label, "Restore Files… (no destination connected)",
-                "(b) with its reason"
+                entry.label, "Restore Files…",
+                "AC-M6-06-6 (a): plain label without destination"
             );
 
             let repo = root.join("repo-foreign");
