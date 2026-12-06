@@ -634,18 +634,13 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
         "backupSnapshotsShowCommandAction");
     QMetaObject::invokeMethod(window, "popSubPage");
 
-    // 5. Restore pages (`RestorePage`, `RestoreSnapshotsPage`, `RestoreBrowsePage`,
+    // 5. Restore pages (`RestoreSnapshotsPage`, `RestoreBrowsePage`,
     //    `RestoreSearchPage`, `RestoreComparePage`) and `RestoreDialog`.
     a11y::switch_tab(window, 4);
-    QObject* restore_page = nullptr;
     SMOKE_CHECK("M6", 17731, wait_until([&] {
         finish_incubation(window);
-        restore_page = window->findChild<QObject*>(QStringLiteral("restorePage"));
-        return restore_page != nullptr && !pages_moving(window);
+        return window->findChild<QObject*>(QStringLiteral("restorePage")) != nullptr && !pages_moving(window);
     }, 10000), "restorePage missing");
-    restore_page->setProperty("selectedBackupId", backup_id);
-    trigger_and_check(17732, 17733, 17734, window->findChild<QObject*>(QStringLiteral("restorePageShowCommandAction")),
-        "trigger", { QStringLiteral(" snapshots") }, "restorePageShowCommandAction");
 
     QMetaObject::invokeMethod(window, "openRestoreSnapshots", Q_ARG(QVariant, backup_id));
     QObject* r_snap_action = nullptr;

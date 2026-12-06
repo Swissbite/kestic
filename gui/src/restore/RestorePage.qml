@@ -71,26 +71,6 @@ Kirigami.ScrollablePage {
                 visible: rootWindow.pageStack.lastItem === page
                 enabled: !appBackend.restore_overview_loading
                 onTriggered: appBackend.loadRestoreOverview()
-            },
-            Kirigami.Action {
-                objectName: "restorePageShowCommandAction"
-                icon.name: "utilities-terminal-symbolic"
-                text: Texts.label("show_command")
-                displayHint: Kirigami.DisplayHint.IconOnly
-                visible: rootWindow.pageStack.lastItem === page && !rootWindow.narrowMode
-                enabled: page.selectedBackupId !== "" || page.selectedGroup !== ""
-                onTriggered: {
-                    var described = page.selectedGroup === "described" || page.selectedGroup.indexOf("described:") === 0;
-                    var destId = page.selectedGroup.indexOf("described:") === 0 ? (page.selectedGroup.split(":")[1] || "") : "";
-                    rootWindow.openShowCommandDialog(
-                        appBackend.getCommandText(
-                            described ? "snapshots,dump" : "snapshots",
-                            page.selectedBackupId,
-                            destId
-                        ),
-                        ""
-                    );
-                }
             }
         ]
     }
