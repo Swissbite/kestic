@@ -211,13 +211,13 @@ fn key_entry_dto(entry: &KeyEntry, role: KeyRole) -> KeyEntryDto {
 }
 
 fn key_list_dtos(
-    list: &KeyList,
+    entries: &[KeyEntry],
     daily_id: Option<&str>,
     recovery_id: Option<&str>,
     old_daily_id: Option<&str>,
     used_recovery: bool,
 ) -> Vec<KeyEntryDto> {
-    list.entries()
+    entries
         .iter()
         .map(|entry| {
             let role = if recovery_id == Some(entry.id.as_str()) {
@@ -233,6 +233,25 @@ fn key_list_dtos(
             key_entry_dto(entry, role)
         })
         .collect()
+}
+
+/// Fallback key entries when the final `stored_keys()` check transiently fails right after
+/// adding and proving `new_daily_entry`: marks `new_daily_entry` as current and clears stale
+/// `current` flags on `initial_keys`.
+fn recovery_fallback_entries(initial: &KeyList, new_daily: &KeyEntry) -> Vec<KeyEntry> {
+    let mut entries = Vec::with_capacity(initial.entries().len() + 1);
+    let mut current_daily = new_daily.clone();
+    current_daily.current = true;
+    entries.push(current_daily);
+    for entry in initial.entries() {
+        if entry.id == new_daily.id {
+            continue;
+        }
+        let mut past = entry.clone();
+        past.current = false;
+        entries.push(past);
+    }
+    entries
 }
 
 fn persist_destination_under_lock(
@@ -307,7 +326,7 @@ fn finish_daily_connect(
                 return Err(err);
             }
         };
-    let keys = key_list_dtos(&ctx.initial_keys, None, None, None, false);
+    let keys = key_list_dtos(ctx.initial_keys.entries(), None, None, None, false);
     Ok((
         ConnectDestinationResultDto {
             destination_id: ctx.dest.id.as_str().to_string(),
@@ -376,8 +395,11 @@ fn finish_recovery_connect(
         eprintln!("kestic-daemon: could not remove connect key flow record: {err}");
     }
     let candidate_id = old_daily_key(&ctx.meta_docs, &ctx.initial_keys).map(|e| e.id.clone());
-    let keys_after = flow.stored_keys().unwrap_or(ctx.initial_keys);
-    let candidate = candidate_id.and_then(|id| keys_after.get(&id).cloned());
+    let keys_entries: Vec<KeyEntry> = match flow.stored_keys() {
+        Ok(keys) => keys.entries().to_vec(),
+        Err(_) => recovery_fallback_entries(&ctx.initial_keys, &new_daily_entry),
+    };
+    let candidate = candidate_id.and_then(|id| keys_entries.iter().find(|e| e.id == id).cloned());
     let (old_daily_dto, removal_token) = store_old_daily_offer(
         ctx.shared,
         &ctx.dest,
@@ -388,7 +410,7 @@ fn finish_recovery_connect(
         grant,
     );
     let keys = key_list_dtos(
-        &keys_after,
+        &keys_entries,
         Some(&new_daily_entry.id),
         Some(&recovery_entry.id),
         old_daily_dto.as_ref().map(|k| k.id.as_str()),
@@ -430,6 +452,11 @@ fn store_old_daily_offer(
     let token = token_id.as_str().to_string();
     let dto = key_entry_dto(&old, KeyRole::Daily);
     let mut guard = shared.lock_unpoisoned();
+    if !guard.config.destination(&dest.id).is_some_and(|d| {
+        d.kind == dest.kind && d.recovery_kit_key_id.as_deref() == Some(recovery_key_id)
+    }) {
+        return (None, None);
+    }
     let now = guard.clock.now_utc();
     prune_expired_offers(&mut guard, now);
     guard.old_daily_key_offers.insert(

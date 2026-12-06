@@ -329,7 +329,11 @@ pub(crate) fn activate_recovery_kit_unlocked(
     drop(passphrase);
     let kit_updated = matches!(
         result,
-        Ok(()) | Err(KesticServiceErr::KeyFlowFailed(KeyFlowCode::OldKitKept, _))
+        Ok(())
+            | Err(KesticServiceErr::KeyFlowFailed(
+                KeyFlowCode::OldKitKept | KeyFlowCode::StayingKeyLost,
+                _
+            ))
     );
     if kit_updated {
         clear_offers_for(&mut shared.lock_unpoisoned(), &id);

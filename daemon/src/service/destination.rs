@@ -34,8 +34,8 @@ use kestic_core::destination::{
 };
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{
-    Destination, DestinationId, DestinationKind, MaintenanceEntrySchedule, MaintenanceSchedule,
-    ModelError, ResticProvider,
+    Destination, DestinationId, DestinationKind, DestinationSecretRefs, MaintenanceEntrySchedule,
+    MaintenanceSchedule, ModelError, ResticProvider,
 };
 use kestic_core::provider::resolve_and_check;
 use kestic_core::restic::gate::ResticBinaryGate;
@@ -599,11 +599,16 @@ pub(crate) fn add_destination_unlocked(
         )));
     }
 
+    dest.secrets = DestinationSecretRefs::for_destination(&dest.id, &dest.kind);
+    dest.read_only = false;
+    dest.password_via_env = false;
+    dest.clear_recovery_kit();
+    dest.validate_input()
+        .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+
     let (deps, _id_guard, _setup) = {
         let mut guard = shared.lock_unpoisoned();
         let id_guard = claim_new_destination(shared, &mut guard, &mut dest)?;
-        dest.validate_input()
-            .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
         // The host key checked below stays in Kestic's `known_hosts` until the destination is
         // saved, even when another destination on the server is removed meanwhile.
         let setup = SftpSetupGuard::begin(shared, &mut guard, &dest);

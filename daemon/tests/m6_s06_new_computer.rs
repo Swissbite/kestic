@@ -833,6 +833,15 @@ fn verify_add_and_connect_id_race_and_forged_recovery(ctx: &AddConnectRaceCtx<'_
     ctx.client
         .remove_destination(d_rec.id.as_str())
         .expect("rm rec");
+
+    // Invalid destination input (empty name) returns InvalidInput without deadlocking.
+    let mut bad_dest = forged_rec;
+    bad_dest.name.clear();
+    let bad_err = ctx
+        .client
+        .add_destination(&bad_dest, "connect", &DAILY_PW, &BackendSecrets::default())
+        .expect_err("empty destination name refused without deadlock");
+    assert_dbus_error_name(&bad_err, "net.daester.Kestic.Error.InvalidInput");
 }
 
 /// AC-M6-06-2: Given a wrong passphrase/password, when connecting via `ConnectDestination`,
@@ -876,10 +885,8 @@ fn ac_m6_06_2_wrong_passphrase_saves_nothing() {
                 state.destinations.is_empty(),
                 "(c) no destination saved in state"
             );
-            if daemon.config_path.exists() {
-                let cfg = load_test_config(&daemon.config_path).expect("config");
-                assert!(cfg.destinations.is_empty(), "(c) no destination in config");
-            }
+            let cfg = load_test_config(&daemon.config_path).expect("config");
+            assert!(cfg.destinations.is_empty(), "(c) no destination in config");
             assert_eq!(
                 stored_repo_password(dest.id.as_str()),
                 None,
@@ -2526,13 +2533,6 @@ fn verify_post_removal_staying_guards(ctx: &ProofCheckCtx<'_>, work: &Path) {
         .connect_destination(ctx.dest, &KIT_PW, &BackendSecrets::default(), false)
         .expect("connect nr");
     let tok_nr = res_nr.removal_token.expect("tok nr");
-    let new_daily_nr = res_nr
-        .keys
-        .iter()
-        .find(|k| k.role == KeyRole::Daily && k.id != ctx.old_id)
-        .expect("new daily nr")
-        .id
-        .clone();
     ctx.wrapper.set_marker("hook-remove", "exit 0\n");
     let nr_err = ctx
         .client
@@ -2546,17 +2546,8 @@ fn verify_post_removal_staying_guards(ctx: &ProofCheckCtx<'_>, work: &Path) {
         ctx.label
     );
 
-    // 4) Simulate `StayingKeyLost` (fake `key remove` + post-removal `key list` drops `kit_id`).
+    // 4) Simulate `StayingKeyLost` (fake `key remove` + post-removal `key list` drops only `kit_id`).
     let rm_flag = work.join("rm-ran");
-    let list_drop = serde_json::json!([
-        {"current": true, "id": new_daily_nr, "userName": "u", "hostName": "h", "created": "2026-12-01 09:00:00"}
-    ])
-    .to_string();
-    let lost_hook = format!(
-        "if [ -f {flag} ]; then printf '%s\\n' {json}; exit 0; fi\n",
-        flag = quote_shell(&rm_flag.to_string_lossy()),
-        json = quote_shell(&list_drop),
-    );
     ctx.client
         .remove_destination(ctx.dest.id.as_str())
         .expect("rm nr");
@@ -2565,6 +2556,22 @@ fn verify_post_removal_staying_guards(ctx: &ProofCheckCtx<'_>, work: &Path) {
         .connect_destination(ctx.dest, &KIT_PW, &BackendSecrets::default(), false)
         .expect("connect sk");
     let tok_sk = res_sk.removal_token.expect("tok sk");
+    let new_daily_sk = res_sk
+        .keys
+        .iter()
+        .find(|k| k.role == KeyRole::Daily && k.id != ctx.old_id)
+        .expect("new daily sk")
+        .id
+        .clone();
+    let list_drop = serde_json::json!([
+        {"current": true, "id": new_daily_sk, "userName": "u", "hostName": "h", "created": "2026-12-01 09:00:00"}
+    ])
+    .to_string();
+    let lost_hook = format!(
+        "if [ -f {flag} ]; then printf '%s\\n' {json}; exit 0; fi\n",
+        flag = quote_shell(&rm_flag.to_string_lossy()),
+        json = quote_shell(&list_drop),
+    );
     ctx.wrapper.set_marker(
         "hook-remove",
         &format!(
