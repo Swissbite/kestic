@@ -229,7 +229,7 @@ Verbindliche Ablage neuer und aufgeteilter Module √ºber alle Meilensteine. Begr√
 | Bereich | Module in `daemon/src/service/<bereich>/` |
 | --- | --- |
 | `backup` | `previews`, `runner` |
-| `destination` | `availability`, `host_keys`, `update` |
+| `destination` | `availability`, `connect`, `host_keys`, `update` |
 | `restore` | `preview`, `runner`, `snapshot_queries`, `snapshots` |
 | `run` | `errors`, `progress`, `supervision` |
 | `state` | `cache`, `summary` |

@@ -191,6 +191,41 @@ impl KesticClient {
         })
     }
 
+    pub fn connect_destination(
+        &self,
+        dest: &Destination,
+        repo_password: &str,
+        backend: &BackendSecrets,
+        as_recovery_passphrase: bool,
+    ) -> zbus::Result<ConnectDestinationResultDto> {
+        let json = to_failure_arg("dest", dest)?;
+        let secrets = to_failure_arg("backend secrets", backend)?;
+        let raw: String = self.with_proxy(async |p| {
+            p.connect_destination(
+                json.as_str(),
+                repo_password,
+                secrets.as_str(),
+                as_recovery_passphrase,
+            )
+            .await
+        })?;
+        serde_json::from_str(&raw)
+            .map_err(|e| zbus::Error::Failure(format!("ConnectDestination reply: {e}")))
+    }
+
+    pub fn remove_old_daily_key(
+        &self,
+        dest_id: &str,
+        key_id: &str,
+        removal_token: &str,
+    ) -> zbus::Result<()> {
+        self.with_proxy(async |p| p.remove_old_daily_key(dest_id, key_id, removal_token).await)
+    }
+
+    pub fn dismiss_old_daily_key_offer(&self, removal_token: &str) -> zbus::Result<()> {
+        self.with_proxy(async |p| p.dismiss_old_daily_key_offer(removal_token).await)
+    }
+
     pub fn update_destination(
         &self,
         dest: &Destination,

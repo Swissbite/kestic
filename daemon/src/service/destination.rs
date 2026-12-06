@@ -4,6 +4,7 @@
 //! Destination CRUD, connection testing, password updates and repository unlock.
 
 pub(super) mod availability;
+pub(super) mod connect;
 pub(super) mod host_keys;
 pub(super) mod update;
 
@@ -32,8 +33,8 @@ use kestic_core::destination::{
 };
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{
-    Destination, DestinationId, DestinationKind, MaintenanceEntrySchedule, MaintenanceSchedule,
-    ModelError, ResticProvider,
+    Destination, DestinationId, DestinationKind, DestinationSecretRefs, MaintenanceEntrySchedule,
+    MaintenanceSchedule, ModelError, ResticProvider,
 };
 use kestic_core::provider::resolve_and_check;
 use kestic_core::restic::gate::ResticBinaryGate;
@@ -82,6 +83,7 @@ impl DaemonCore {
         })?;
 
         self.persist_config(next)?;
+        super::destination::connect::clear_offers_for(self, &id);
         remove_destination_secrets(&removed, self.secret_store.as_ref()).map_err(map_secret_err)?;
         self.dest_availability.remove(&id);
         self.dest_stale_locks.remove(&id);
@@ -311,7 +313,7 @@ pub(super) fn refuse_missing_credentials(
 
 /// The first S3 key or secret variable that is missing; the REST password stays optional because a REST server may
 /// accept a user name without one.
-fn missing_login(creds: &BackendCredentials, kind: &DestinationKind) -> Option<String> {
+pub(super) fn missing_login(creds: &BackendCredentials, kind: &DestinationKind) -> Option<String> {
     if matches!(
         kind,
         DestinationKind::S3 { .. } | DestinationKind::Generic { .. }
@@ -598,13 +600,22 @@ pub(crate) fn add_destination_unlocked(
 
     let (deps, _setup) = {
         let mut guard = shared.lock_unpoisoned();
-        if guard.config.destination(&dest.id).is_some() {
-            dest.id =
-                DestinationId::generate_unique(guard.config.destinations.iter().map(|d| &d.id))
-                    .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
-            dest.secrets =
-                kestic_core::model::DestinationSecretRefs::for_destination(&dest.id, &dest.kind);
+        if guard.config.destination(&dest.id).is_some()
+            || guard.connecting_dest_ids.contains(&dest.id)
+        {
+            dest.id = DestinationId::generate_unique(
+                guard
+                    .config
+                    .destinations
+                    .iter()
+                    .map(|d| &d.id)
+                    .chain(guard.connecting_dest_ids.iter()),
+            )
+            .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
         }
+        dest.secrets = DestinationSecretRefs::for_destination(&dest.id, &dest.kind);
+        dest.read_only = false;
+        dest.password_via_env = false;
         dest.validate_input()
             .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
         refuse_missing_program(&dest.kind, &guard)?;
@@ -631,7 +642,7 @@ pub(crate) fn add_destination_unlocked(
     if setup_mode == DestinationSetupMode::ConnectExisting {
         let listed =
             list_snapshots_with_password(&dest, &repo_pw, &backend, &deps.runtime(&resolved));
-        manual_maintenance_when_shared(&mut dest, listed);
+        manual_maintenance_when_shared(&mut dest, listed.as_deref());
     }
 
     let mut guard = shared.lock_unpoisoned();
@@ -659,12 +670,12 @@ pub(crate) fn add_destination_unlocked(
 /// Sets prune and check of `dest` to «Manual only» when its repository holds snapshots of
 /// another host: automatic maintenance there could prune data another computer still writes.
 /// When the snapshots cannot be listed, the hosts are unknown, so the same holds.
-fn manual_maintenance_when_shared(
+pub(super) fn manual_maintenance_when_shared(
     dest: &mut Destination,
-    listed: Result<Vec<ResticSnapshot>, DestinationError>,
+    listed: Result<&[ResticSnapshot], &DestinationError>,
 ) {
     let shared = match listed {
-        Ok(snapshots) => has_other_host(&snapshots, &current_local_hostname()),
+        Ok(snapshots) => has_other_host(snapshots, &current_local_hostname()),
         Err(err) => {
             eprintln!(
                 "kestic-daemon: snapshots of the connected destination {} not listed: {err}",
@@ -727,6 +738,7 @@ pub(crate) fn update_destination_password_unlocked(
     if let Some(id) = &repository_id {
         self::update::remember_repository_id(shared, &dest, id);
     }
+    self::connect::clear_offers_for(&mut shared.lock_unpoisoned(), &dest.id);
     super::meta::reset_destination(shared, &dest.id);
 
     Ok(shared.lock_unpoisoned().state_publication())

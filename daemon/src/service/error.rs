@@ -89,6 +89,8 @@ pub enum KesticServiceErr {
     NotWritable(String),
     /// An entered password starts or ends with whitespace or contains a control character.
     InvalidPassword(String),
+    /// A write operation was refused because the destination is read-only.
+    ReadOnlyDestination(String),
     Internal(String),
 }
 
@@ -113,6 +115,7 @@ impl std::fmt::Display for KesticServiceErr {
             | Self::Conflict(m)
             | Self::NotWritable(m)
             | Self::InvalidPassword(m)
+            | Self::ReadOnlyDestination(m)
             | Self::Internal(m) => f.write_str(m),
             Self::ManualRunBlocked(reason) => f.write_str(reason.as_str()),
             Self::KeyFlowFailed(code, detail) => write!(f, "{}: {detail}", code.as_str()),
@@ -160,6 +163,7 @@ impl From<KesticServiceErr> for KesticDbusError {
             KesticServiceErr::Conflict(m) => KesticDbusError::Conflict(m),
             KesticServiceErr::NotWritable(m) => KesticDbusError::NotWritable(m),
             KesticServiceErr::InvalidPassword(m) => KesticDbusError::InvalidPassword(m),
+            KesticServiceErr::ReadOnlyDestination(m) => KesticDbusError::ReadOnlyDestination(m),
             KesticServiceErr::Internal(m) => KesticDbusError::Internal(m),
         }
     }

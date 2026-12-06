@@ -63,17 +63,18 @@ impl StepOutput {
         !self.timed_out && self.exit_code == Some(12)
     }
 
-    /// The last line restic wrote to stderr, for the error message.
-    pub(super) fn last_error(&self) -> String {
+    /// The last line restic wrote to stderr, with any known secrets redacted.
+    pub(super) fn last_error_redacted(&self, secrets: &[&str]) -> String {
         if self.timed_out {
             return "restic did not finish within the time limit".to_owned();
         }
-        self.stderr
+        let raw = self
+            .stderr
             .lines()
             .rev()
             .find(|l| !l.trim().is_empty())
-            .unwrap_or("restic failed without a message")
-            .to_owned()
+            .unwrap_or("restic failed without a message");
+        crate::restic::redact_secrets(raw, secrets)
     }
 }
 

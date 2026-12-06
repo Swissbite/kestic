@@ -5876,3 +5876,7 @@ msgstr "Dateien wiederherstellen"
 #: gui/src/overview/OverviewPage.qml
 msgid "Take Backups Over…"
 msgstr "Backups übernehmen…"
+
+#: i18n/src/messages.rs
+msgid "This destination is read-only."
+msgstr "Dieses Ziel ist nur lesbar."

@@ -216,6 +216,29 @@ pub enum ExpectedRole<'a> {
     },
     /// Another key of this flow that opens with the new password.
     DuplicateOf(&'a SecretText),
+    /// An old everyday key recorded in metadata, offered for removal after connecting with a
+    /// recovery passphrase.
+    OldDailyKey {
+        user_name: &'a str,
+        host_name: &'a str,
+        created: &'a str,
+    },
+}
+
+/// An everyday key added during recovery-passphrase connect, together with the recovery key
+/// that opened the repository and the unforgeable grant required to remove the old daily key.
+pub struct DailyKeyConnected {
+    pub entry: KeyEntry,
+    pub recovery_entry: KeyEntry,
+    grant: RemovalGrant,
+}
+
+impl DailyKeyConnected {
+    /// Consumes this result into its key entries and the grant required by
+    /// [`KeyFlow::remove_old_daily_key`].
+    pub fn into_parts(self) -> (KeyEntry, KeyEntry, RemovalGrant) {
+        (self.entry, self.recovery_entry, self.grant)
+    }
 }
 
 /// The recovery key a flow created.
@@ -259,6 +282,13 @@ enum ListResult {
     WrongPassword,
 }
 
+#[derive(Clone, Copy)]
+struct AddAuth<'a> {
+    access: StepAccess<'a>,
+    hint: Option<&'a str>,
+    redact: &'a [&'a SecretText],
+}
+
 /// One key flow on one destination.
 pub struct KeyFlow<'a> {
     deps: KeyFlowDeps<'a>,
@@ -300,6 +330,23 @@ impl<'a> KeyFlow<'a> {
         })
     }
 
+    /// Prepares a flow on `destination` using explicitly supplied `backend` credentials instead
+    /// of reading them from the password store (used before a new destination is persisted).
+    pub fn with_backend(
+        deps: KeyFlowDeps<'a>,
+        destination: &Destination,
+        backend: BackendCredentials,
+    ) -> Result<Self, KeyFlowError> {
+        Ok(Self {
+            deps,
+            destination: destination.clone(),
+            backend,
+            flow: flow_nonce()?,
+            added: RefCell::new(Vec::new()),
+            stored_id: RefCell::new(None),
+        })
+    }
+
     fn spec(&self, args: Vec<String>) -> ResticCommandSpec {
         let mut spec = ResticCommandSpec::for_destination(
             self.deps.resolved.binary.clone(),
@@ -312,6 +359,18 @@ impl<'a> KeyFlow<'a> {
         spec.json_output = false;
         spec.low_priority = false;
         spec
+    }
+
+    fn redact_error(&self, output: &StepOutput, extra: &[&SecretText]) -> String {
+        let mut secrets = self.backend.redaction_values();
+        for s in extra {
+            if let Ok(text) = std::str::from_utf8(s.expose())
+                && !text.is_empty()
+            {
+                secrets.push(text);
+            }
+        }
+        output.last_error_redacted(&secrets)
     }
 
     fn step(
@@ -345,6 +404,7 @@ impl<'a> KeyFlow<'a> {
         access: StepAccess<'_>,
         hint: Option<&str>,
         step: KeyStep,
+        extra_redact: &[&SecretText],
     ) -> Result<ListResult, KeyFlowError> {
         let mut args = vec!["key".to_owned(), "list".to_owned(), "--json".to_owned()];
         args.push("--no-lock".to_owned());
@@ -358,7 +418,7 @@ impl<'a> KeyFlow<'a> {
         if !out.succeeded() {
             return Err(KeyFlowError::Unverifiable {
                 step,
-                message: out.last_error(),
+                message: self.redact_error(&out, extra_redact),
             });
         }
         KeyList::parse(&out.stdout)
@@ -372,7 +432,7 @@ impl<'a> KeyFlow<'a> {
     /// The key list as the stored password sees it.
     fn list_stored(&self, step: KeyStep) -> Result<KeyList, KeyFlowError> {
         let hint = self.stored_id.borrow().clone();
-        match self.list(StepAccess::Stored, hint.as_deref(), step)? {
+        match self.list(StepAccess::Stored, hint.as_deref(), step, &[])? {
             ListResult::Listed(list) => {
                 *self.stored_id.borrow_mut() = Some(list.current().id.clone());
                 Ok(list)
@@ -393,7 +453,12 @@ impl<'a> KeyFlow<'a> {
     fn opens(&self, id: &str, secret: &SecretText) -> Result<bool, KeyFlowError> {
         let file = self.password_file(secret)?;
         Ok(
-            match self.list(StepAccess::File(file.path()), Some(id), KeyStep::ProveKey) {
+            match self.list(
+                StepAccess::File(file.path()),
+                Some(id),
+                KeyStep::ProveKey,
+                &[secret],
+            ) {
                 Ok(ListResult::Listed(list)) => list.current().id == id,
                 Ok(ListResult::WrongPassword) | Err(KeyFlowError::Unverifiable { .. }) => false,
                 Err(e) => return Err(e),
@@ -427,10 +492,31 @@ impl<'a> KeyFlow<'a> {
         Ok(self.deps.runtime_dir.remove_record(&self.destination.id)?)
     }
 
-    /// Adds a key with password `new`, opened with the stored password, with at most `retries`
-    /// further attempts when a reconciliation proves that nothing was stored.
     pub fn add_key(
         &self,
+        new: &SecretText,
+        kind: FlowKind,
+        retries: u32,
+    ) -> Result<KeyAdded, KeyFlowError> {
+        let before = self.list_stored(KeyStep::ListKeys)?;
+        let hint = self.stored_id.borrow().clone();
+        self.add_key_with(
+            AddAuth {
+                access: StepAccess::Stored,
+                hint: hint.as_deref(),
+                redact: &[new],
+            },
+            &before,
+            new,
+            kind,
+            retries,
+        )
+    }
+
+    fn add_key_with(
+        &self,
+        auth: AddAuth<'_>,
+        before: &KeyList,
         new: &SecretText,
         kind: FlowKind,
         retries: u32,
@@ -440,40 +526,35 @@ impl<'a> KeyFlow<'a> {
         }
         let new_file = self.password_file(new)?;
         let new_path = new_file.path().to_path_buf();
-        self.require_unused(&new_path)?;
-        let before = self.list_stored(KeyStep::ListKeys)?;
+        self.require_unused(&new_path, new)?;
         self.deps
             .runtime_dir
-            .write_record(&self.record(kind, &before, None))?;
+            .write_record(&self.record(kind, before, None))?;
         let mut attempt = 0;
         loop {
-            let saved_id = self.attempt_add(&new_path)?;
+            let saved_id = self.attempt_add(auth, &new_path)?;
             if let Some(id) = saved_id.as_deref() {
-                // The record names the key restic reported before any check can stop the flow.
-                // A failed write shows again at the write after the check, which returns it.
                 let _ = self
                     .deps
                     .runtime_dir
-                    .write_record(&self.record(kind, &before, Some(id)));
+                    .write_record(&self.record(kind, before, Some(id)));
             }
-            match self.reconcile(new, &new_path, &before, saved_id.as_deref())? {
+            match self.reconcile(auth, new, &new_path, before, saved_id.as_deref())? {
                 Some(added) => {
-                    // Known before the record is written, so a caller can take the keys back
-                    // even when that write fails.
                     *self.added.borrow_mut() = std::iter::once(&added.entry)
                         .chain(&added.duplicates)
                         .cloned()
                         .collect();
                     self.deps.runtime_dir.write_record(&self.record(
                         kind,
-                        &before,
+                        before,
                         Some(&added.entry.id),
                     ))?;
                     return Ok(added);
                 }
                 None if attempt < retries => {
                     attempt += 1;
-                    self.require_unused(&new_path)?;
+                    self.require_unused(&new_path, new)?;
                 }
                 None => {
                     self.finish()?;
@@ -484,8 +565,13 @@ impl<'a> KeyFlow<'a> {
     }
 
     /// No key may open with the new password yet: `key list` with it must exit 12.
-    fn require_unused(&self, new_path: &Path) -> Result<(), KeyFlowError> {
-        match self.list(StepAccess::File(new_path), None, KeyStep::CheckNewPassword)? {
+    fn require_unused(&self, new_path: &Path, new: &SecretText) -> Result<(), KeyFlowError> {
+        match self.list(
+            StepAccess::File(new_path),
+            None,
+            KeyStep::CheckNewPassword,
+            &[new],
+        )? {
             ListResult::WrongPassword => Ok(()),
             ListResult::Listed(_) => Err(KeyFlowError::PasswordInUse),
         }
@@ -493,22 +579,21 @@ impl<'a> KeyFlow<'a> {
 
     /// One `key add`; returns the ID of restic's line `saved new key with ID <id>`, if any. Its
     /// exit code does not decide anything: the reconciliation does.
-    fn attempt_add(&self, new_path: &Path) -> Result<Option<String>, KeyFlowError> {
+    fn attempt_add(
+        &self,
+        auth: AddAuth<'_>,
+        new_path: &Path,
+    ) -> Result<Option<String>, KeyFlowError> {
         let mut args = vec![
             "key".to_owned(),
             "add".to_owned(),
             "--new-password-file".to_owned(),
             new_path.to_string_lossy().into_owned(),
         ];
-        if let Some(id) = self.stored_id.borrow().as_deref() {
+        if let Some(id) = auth.hint {
             args.extend(["--key-hint".to_owned(), id.to_owned()]);
         }
-        let out = self.step(
-            KeyStep::AddKey,
-            args,
-            StepAccess::Stored,
-            self.deps.limits.change,
-        )?;
+        let out = self.step(KeyStep::AddKey, args, auth.access, self.deps.limits.change)?;
         Ok(format!("{}\n{}", out.stdout, out.stderr)
             .lines()
             .find_map(|l| l.trim().strip_prefix("saved new key with ID "))
@@ -521,12 +606,18 @@ impl<'a> KeyFlow<'a> {
     /// so a retry is safe. A check that cannot decide stops the flow with the record kept.
     fn reconcile(
         &self,
+        auth: AddAuth<'_>,
         new: &SecretText,
         new_path: &Path,
         before: &KeyList,
         saved_id: Option<&str>,
     ) -> Result<Option<KeyAdded>, KeyFlowError> {
-        match self.list(StepAccess::File(new_path), saved_id, KeyStep::AddKey)? {
+        match self.list(
+            StepAccess::File(new_path),
+            saved_id,
+            KeyStep::AddKey,
+            auth.redact,
+        )? {
             ListResult::WrongPassword if saved_id.is_some() => {
                 return Err(KeyFlowError::Unverifiable {
                     step: KeyStep::AddKey,
@@ -536,7 +627,10 @@ impl<'a> KeyFlow<'a> {
             ListResult::WrongPassword => return Ok(None),
             ListResult::Listed(_) => {}
         }
-        let after = self.list_stored(KeyStep::AddKey)?;
+        let after = match self.list(auth.access, auth.hint, KeyStep::AddKey, auth.redact)? {
+            ListResult::Listed(list) => list,
+            ListResult::WrongPassword => return Err(KeyFlowError::StoredPasswordWrong),
+        };
         let mut ours = Vec::new();
         for entry in after.new_since(before) {
             if self.opens(&entry.id, new)? {
@@ -574,10 +668,15 @@ impl<'a> KeyFlow<'a> {
 
     fn prove_key(&self, id: &str, secret: &SecretText) -> Result<(), KeyFlowError> {
         let file = self.password_file(secret)?;
-        self.prove_with(id, StepAccess::File(file.path()))
+        self.prove_with(id, StepAccess::File(file.path()), &[secret])
     }
 
-    fn prove_with(&self, id: &str, access: StepAccess<'_>) -> Result<(), KeyFlowError> {
+    fn prove_with(
+        &self,
+        id: &str,
+        access: StepAccess<'_>,
+        extra_redact: &[&SecretText],
+    ) -> Result<(), KeyFlowError> {
         let args = [
             "snapshots",
             "--json",
@@ -596,10 +695,10 @@ impl<'a> KeyFlow<'a> {
         if !out.succeeded() {
             return Err(KeyFlowError::Unverifiable {
                 step: KeyStep::ProveKey,
-                message: out.last_error(),
+                message: self.redact_error(&out, extra_redact),
             });
         }
-        match self.list(access, Some(id), KeyStep::ProveKey)? {
+        match self.list(access, Some(id), KeyStep::ProveKey, extra_redact)? {
             ListResult::Listed(list) if list.current().id == id => Ok(()),
             _ => Err(KeyFlowError::ProofFailed),
         }
@@ -692,19 +791,33 @@ impl<'a> KeyFlow<'a> {
     /// [`Self::remove_key`]. Without such keys there is nothing to do; a key that cannot be
     /// removed stops the withdrawal and stays in [`Self::added_keys`].
     pub fn withdraw_added_key(&self, passphrase: &SecretText) -> Result<(), KeyFlowError> {
+        if self.added.borrow().is_empty() {
+            return Ok(());
+        }
+        let stored = self.list_stored(KeyStep::RemoveKey)?.current().id.clone();
+        self.withdraw_with(
+            &Staying {
+                id: stored,
+                access: StayingAccess::Stored,
+            },
+            passphrase,
+        )
+    }
+
+    fn withdraw_with(
+        &self,
+        staying: &Staying<'_>,
+        duplicate_secret: &SecretText,
+    ) -> Result<(), KeyFlowError> {
         let keys = self.added_keys();
         if keys.is_empty() {
             return Ok(());
         }
-        let stored = self.list_stored(KeyStep::RemoveKey)?.current().id.clone();
         for entry in keys.iter().rev() {
             self.remove_checked(
                 &entry.id,
-                &ExpectedRole::DuplicateOf(passphrase),
-                &[Staying {
-                    id: stored.clone(),
-                    access: StayingAccess::Stored,
-                }],
+                &ExpectedRole::DuplicateOf(duplicate_secret),
+                std::slice::from_ref(staying),
                 &[],
             )?;
             self.forget_added(&entry.id);
@@ -728,27 +841,36 @@ impl<'a> KeyFlow<'a> {
         }
         // The first staying key opens the repository for the list and the removal.
         let mut files: Vec<(String, Option<PasswordFile>)> = Vec::new();
+        let mut extra_redact: Vec<&SecretText> = Vec::new();
         for key in staying {
             let file = match key.access {
                 StayingAccess::Stored => None,
-                StayingAccess::Secret(secret) => Some(self.password_file(secret)?),
+                StayingAccess::Secret(secret) => {
+                    extra_redact.push(secret);
+                    Some(self.password_file(secret)?)
+                }
             };
             files.push((key.id.clone(), file));
         }
 
         for (id, file) in &files {
-            self.prove_with(id, Self::access_of(file.as_ref()))?;
+            self.prove_with(id, Self::access_of(file.as_ref()), &extra_redact)?;
         }
         let (main_id, main_file) = &files[0];
         let main = Self::access_of(main_file.as_ref());
-        let fresh = match self.list(main, Some(main_id), KeyStep::RemoveKey)? {
+        let fresh = match self.list(main, Some(main_id), KeyStep::RemoveKey, &extra_redact)? {
             ListResult::Listed(list) => list,
             ListResult::WrongPassword => return Err(KeyFlowError::ProofFailed),
         };
         let Some(entry) = fresh.get(target) else {
             return refuse(RemovalRefusal::NotListed);
         };
-        if entry.current || self.list_stored(KeyStep::RemoveKey)?.current().id == target {
+        let has_stored = staying
+            .iter()
+            .any(|s| matches!(s.access, StayingAccess::Stored));
+        if entry.current
+            || (has_stored && self.list_stored(KeyStep::RemoveKey)?.current().id == target)
+        {
             return refuse(RemovalRefusal::CurrentKey);
         }
         let must_stay = staying
@@ -761,11 +883,10 @@ impl<'a> KeyFlow<'a> {
         if !self.role_matches(entry, role)? {
             return refuse(RemovalRefusal::RoleMismatch);
         }
-        let args = vec!["key".to_owned(), "remove".to_owned(), target.to_owned()];
-        let mut args = args;
+        let mut args = vec!["key".to_owned(), "remove".to_owned(), target.to_owned()];
         args.extend(["--key-hint".to_owned(), main_id.clone()]);
         self.step(KeyStep::RemoveKey, args, main, self.deps.limits.change)?;
-        let after = match self.list(main, Some(main_id), KeyStep::RemoveKey)? {
+        let after = match self.list(main, Some(main_id), KeyStep::RemoveKey, &extra_redact)? {
             ListResult::Listed(list) => list,
             ListResult::WrongPassword => return Err(KeyFlowError::StayingKeyLost),
         };
@@ -785,6 +906,11 @@ impl<'a> KeyFlow<'a> {
     ) -> Result<bool, KeyFlowError> {
         Ok(match role {
             ExpectedRole::RecoveryKey {
+                user_name,
+                host_name,
+                created,
+            }
+            | ExpectedRole::OldDailyKey {
                 user_name,
                 host_name,
                 created,
@@ -853,7 +979,7 @@ impl<'a> KeyFlow<'a> {
         }
         // The stored Alltags key is untouched and still opens the repository.
         let stored_current = self.list_stored(KeyStep::ProveKey)?.current().id.clone();
-        self.prove_with(&stored_current, StepAccess::Stored)?;
+        self.prove_with(&stored_current, StepAccess::Stored, &[passphrase])?;
         Ok((added.entry, grant))
     }
 
@@ -904,6 +1030,138 @@ impl<'a> KeyFlow<'a> {
                 access: StayingAccess::Stored,
             }],
             present,
+        )
+    }
+
+    /// The key list as opened by `passphrase` via a private runtime password file.
+    pub fn list_with_passphrase(&self, passphrase: &SecretText) -> Result<KeyList, KeyFlowError> {
+        let file = self.password_file(passphrase)?;
+        match self.list(
+            StepAccess::File(file.path()),
+            None,
+            KeyStep::ListKeys,
+            &[passphrase],
+        )? {
+            ListResult::Listed(list) => Ok(list),
+            ListResult::WrongPassword => Err(KeyFlowError::StoredPasswordWrong),
+        }
+    }
+
+    /// Adds a new everyday key with `new_daily` using `recovery`, proves both the new daily key
+    /// and the recovery key, stores only `new_daily` in the password store, and removes any
+    /// duplicate keys created by retries of this flow.
+    pub fn add_daily_key_with_passphrase(
+        &self,
+        recovery: &SecretText,
+        new_daily: &SecretText,
+    ) -> Result<DailyKeyConnected, KeyFlowError> {
+        let rec_file = self.password_file(recovery)?;
+        let rec_path = rec_file.path().to_path_buf();
+        let before = match self.list(
+            StepAccess::File(&rec_path),
+            None,
+            KeyStep::ListKeys,
+            &[recovery],
+        )? {
+            ListResult::Listed(list) => list,
+            ListResult::WrongPassword => return Err(KeyFlowError::StoredPasswordWrong),
+        };
+        let recovery_entry = before.current().clone();
+        let redact = [recovery, new_daily];
+        let auth = AddAuth {
+            access: StepAccess::File(&rec_path),
+            hint: Some(&recovery_entry.id),
+            redact: &redact,
+        };
+        let added = self.add_key_with(
+            auth,
+            &before,
+            new_daily,
+            FlowKind::ConnectRecoveryPassphrase,
+            1,
+        )?;
+        let proven = self.prove(&added, new_daily)?;
+        self.prove_with(&recovery_entry.id, StepAccess::File(&rec_path), &redact)?;
+        let secured = self.secure_stored(&added, new_daily)?;
+        let grant = RemovalGrant::new(&added, &proven, &secured).ok_or(
+            KeyFlowError::RemovalRefused(RemovalRefusal::OtherDestination),
+        )?;
+        for duplicate in &added.duplicates {
+            self.remove_key(
+                &grant,
+                &duplicate.id,
+                &ExpectedRole::DuplicateOf(new_daily),
+                &[
+                    Staying {
+                        id: added.entry.id.clone(),
+                        access: StayingAccess::Stored,
+                    },
+                    Staying {
+                        id: recovery_entry.id.clone(),
+                        access: StayingAccess::Secret(recovery),
+                    },
+                ],
+                &[],
+            )?;
+            self.forget_added(&duplicate.id);
+        }
+        Ok(DailyKeyConnected {
+            entry: added.entry,
+            recovery_entry,
+            grant,
+        })
+    }
+
+    /// Withdraws any keys added by this flow using `recovery` instead of the stored password
+    /// (used when persisting a newly connected destination fails before completion).
+    pub fn withdraw_added_key_with_passphrase(
+        &self,
+        recovery: &SecretText,
+        new_daily: &SecretText,
+    ) -> Result<(), KeyFlowError> {
+        if self.added.borrow().is_empty() {
+            return Ok(());
+        }
+        let recovery_id = self.list_with_passphrase(recovery)?.current().id.clone();
+        self.withdraw_with(
+            &Staying {
+                id: recovery_id,
+                access: StayingAccess::Secret(recovery),
+            },
+            new_daily,
+        )
+    }
+
+    /// Removes `target` as an old everyday key under all five key-write-path rules, proving both
+    /// the stored `new_daily_id` key and the `recovery_id` key right before removal.
+    pub fn remove_old_daily_key(
+        &self,
+        grant: &RemovalGrant,
+        recovery: &SecretText,
+        recovery_id: &str,
+        new_daily_id: &str,
+        target: &str,
+        role: &ExpectedRole<'_>,
+    ) -> Result<(), KeyFlowError> {
+        if grant.destination != self.destination.id {
+            return Err(KeyFlowError::RemovalRefused(
+                RemovalRefusal::OtherDestination,
+            ));
+        }
+        self.remove_checked(
+            target,
+            role,
+            &[
+                Staying {
+                    id: new_daily_id.to_owned(),
+                    access: StayingAccess::Stored,
+                },
+                Staying {
+                    id: recovery_id.to_owned(),
+                    access: StayingAccess::Secret(recovery),
+                },
+            ],
+            &[],
         )
     }
 

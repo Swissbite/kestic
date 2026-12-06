@@ -161,6 +161,7 @@ fn connection_test_kills_restic_that_ignores_sigterm() {
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
+            max_stdout_bytes: None,
             ssh_config: None,
         },
     );
@@ -224,6 +225,7 @@ fn connection_test_stops_processes_below_restic() {
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
+            max_stdout_bytes: None,
             ssh_config: None,
         },
     );
@@ -287,6 +289,7 @@ fn connection_test_does_not_wait_for_output_held_after_restic_ended() {
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
+            max_stdout_bytes: None,
             ssh_config: None,
         },
     );
@@ -457,6 +460,7 @@ fn connection_test_stops_restic_that_does_not_answer() {
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
+            max_stdout_bytes: None,
             ssh_config: None,
         },
     );
@@ -682,6 +686,7 @@ fn connection_test_reads_on_after_a_line_that_is_no_utf8() {
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
+            max_stdout_bytes: None,
             ssh_config: None,
         },
     );
@@ -739,6 +744,7 @@ fn probe_with_script(
             timeout: Some(Duration::from_secs(1)),
             stop_on_unreachable: true,
             host_key_checked: false,
+            max_stdout_bytes: None,
             ssh_config: None,
         },
     )

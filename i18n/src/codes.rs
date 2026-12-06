@@ -277,6 +277,15 @@ code_enum! {
 }
 
 code_enum! {
+    /// Role of a repository key in `ConnectDestinationResultDto` (`KeyEntryDto.role`).
+    KeyRole {
+        Daily => "daily",
+        Recovery => "recovery",
+        Unknown => "unknown",
+    }
+}
+
+code_enum! {
     /// Note of a successful connection test that the user confirms before the destination is
     /// added (`ConnectionTestResultDto.notes`).
     ConnectionNoteCode {
@@ -378,6 +387,8 @@ code_enum! {
         NotWritable => "NotWritable",
         /// An entered password starts or ends with whitespace or contains a control character.
         InvalidPassword => "InvalidPassword",
+        /// A write operation was refused because the destination is read-only.
+        ReadOnlyDestination => "ReadOnlyDestination",
         Internal => "Internal",
         /// No D-Bus error name: the daemon could not be reached (transport error, set by the GUI).
         DaemonUnreachable => "DaemonUnreachable",
@@ -671,6 +682,10 @@ mod tests {
         }
         for v in RestoreNoteCode::ALL {
             assert_eq!(RestoreNoteCode::parse(v.as_str()), Some(v));
+        }
+        for v in KeyRole::ALL {
+            assert_eq!(KeyRole::parse(v.as_str()), Some(v));
+            assert_eq!(KeyRole::parse("nope"), None);
         }
     }
 }

@@ -648,6 +648,10 @@ fn every_service_error_code_maps_to_its_msgid() {
             ),
         ),
         (
+            S::ReadOnlyDestination,
+            Some("This destination is read-only."),
+        ),
+        (
             S::Internal,
             Some("Internal error in the background service."),
         ),
