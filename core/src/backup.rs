@@ -667,13 +667,7 @@ where
         if !trailing_excludes.is_empty() {
             let mut f = OpenOptions::new().append(true).open(&exclude_file)?;
             for rule in &trailing_excludes {
-                let line = match rule.strip_prefix("$HOME/") {
-                    Some(rest) => {
-                        format!("$HOME/{}", crate::excludes::literal_exclude_pattern(rest))
-                    }
-                    None => crate::excludes::literal_exclude_pattern(rule),
-                };
-                writeln!(f, "{line}")?;
+                writeln!(f, "{}", crate::excludes::folder_rule_line(rule))?;
             }
         }
     }

@@ -207,7 +207,7 @@ pub fn literal_exclude_pattern(path: &str) -> String {
 
 /// The exclude-file line of a normalized folder rule: the folder taken literally, with the
 /// `$HOME` prefix Kestic writes itself left a variable.
-fn folder_rule_line(norm: &str) -> String {
+pub(crate) fn folder_rule_line(norm: &str) -> String {
     if norm == "$HOME" {
         return norm.to_string();
     }

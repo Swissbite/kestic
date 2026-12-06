@@ -230,13 +230,17 @@ fn test_destination_connection_impl(inputs: DestinationTestInputs<'_>) -> Connec
             if let Err(err) = preflight_check_destination(inputs.dest, DEFAULT_CONNECT_TIMEOUT) {
                 return test_failure(ConnectionTestCode::DestinationUnreachable, err.to_string());
             }
-            return self::update::test_edited_connection(
+            let mut res = self::update::test_edited_connection(
                 edit.shared,
                 edit.saved,
                 inputs.dest,
                 inputs.backend,
                 edit.deps,
             );
+            if res.ok {
+                res.detected_mode = Some(DetectedSetupMode::Connect);
+            }
+            return res;
         }
         // A new repository has a new ID: at another address it is another destination.
         if inputs.mode.trim() == "init" && connection_changed(&edit.saved.kind, &inputs.dest.kind) {
