@@ -120,8 +120,8 @@ fn ac_m6_01_9_save_later_creates_without_running() {
                 fs::create_dir_all(&repo).expect("repo");
                 fs::write(src.join("doc.txt"), b"hello").expect("doc");
 
-                let dest = Destination::new("Local", DestinationKind::Local { path: repo.clone() })
-                    .expect("dest");
+                let dest =
+                    Destination::new("Local", DestinationKind::Local { path: repo }).expect("dest");
                 let password = strong_password();
                 let passphrase = new_kit_passphrase().expect("passphrase");
 
