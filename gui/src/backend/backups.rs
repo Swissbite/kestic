@@ -255,10 +255,8 @@ impl qobject::KesticApp {
     pub fn onboarding_default_excludes_json(&self) -> QString {
         let home = std::env::var_os("HOME").map(PathBuf::from);
         let xdg_cfg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
-        let rules = kestic_core::excludes::onboarding_default_excludes(
-            home.as_deref(),
-            xdg_cfg.as_deref(),
-        );
+        let rules =
+            kestic_core::excludes::onboarding_default_excludes(home.as_deref(), xdg_cfg.as_deref());
         QString::from(&json_or(&rules, "{}"))
     }
 

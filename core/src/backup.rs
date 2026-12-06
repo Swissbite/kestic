@@ -629,12 +629,8 @@ where
         },
     )
     .map_err(|e| std::io::Error::other(e.to_string()))?;
-    let mut backup = Backup::new(
-        "Draft",
-        Source::folder(source_path),
-        destination.id.clone(),
-    )
-    .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let mut backup = Backup::new("Draft", Source::folder(source_path), destination.id.clone())
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
     backup.excludes = excludes;
 
     check_source_available_with(&backup, ctx.home_dir, ctx.inspector)?;
@@ -671,7 +667,6 @@ fn run_dry_run_spec<F>(
 where
     F: FnMut(&ResticStreamEvent) + Send,
 {
-
     let transparent_command = format!(
         "{} {}",
         spec.restic_binary.display(),

@@ -39,20 +39,20 @@ fn ac_m6_01_8_cancel_before_finish_creates_nothing() {
                 let work = root.join(&sub);
                 let repo = work.join("repo");
                 fs::create_dir_all(&repo).expect("repo folder");
-                let dest = Destination::new(
-                    "Local",
-                    DestinationKind::Local {
-                        path: repo.clone(),
-                    },
-                )
-                .expect("dest");
+                let dest = Destination::new("Local", DestinationKind::Local { path: repo.clone() })
+                    .expect("dest");
                 let password = strong_password();
                 let cfg_before = fs::read_to_string(&daemon.config_path).ok();
 
                 // Step 3: connection test only (no init, no config write).
                 let test_res = daemon
                     .client
-                    .test_destination_connection(&dest, "init", &password, &BackendSecrets::default())
+                    .test_destination_connection(
+                        &dest,
+                        "init",
+                        &password,
+                        &BackendSecrets::default(),
+                    )
                     .expect("test connection");
                 assert!(test_res.ok, "connection test ok");
 
@@ -83,8 +83,14 @@ fn ac_m6_01_8_cancel_before_finish_creates_nothing() {
                     matches!(outcome, KitActivation::Active),
                     "(b) recovery key created on completion: {outcome:?}"
                 );
-                assert!(repo.join("config").exists(), "(b) repo initialized on completion");
-                assert!(daemon.config_path.exists(), "(b) config.toml written on completion");
+                assert!(
+                    repo.join("config").exists(),
+                    "(b) repo initialized on completion"
+                );
+                assert!(
+                    daemon.config_path.exists(),
+                    "(b) config.toml written on completion"
+                );
 
                 daemon.stop();
             }
@@ -113,13 +119,8 @@ fn ac_m6_01_9_save_later_creates_without_running() {
                 fs::create_dir_all(&repo).expect("repo");
                 fs::write(src.join("doc.txt"), b"hello").expect("doc");
 
-                let dest = Destination::new(
-                    "Local",
-                    DestinationKind::Local {
-                        path: repo.clone(),
-                    },
-                )
-                .expect("dest");
+                let dest = Destination::new("Local", DestinationKind::Local { path: repo.clone() })
+                    .expect("dest");
                 let password = strong_password();
                 let passphrase = new_kit_passphrase().expect("passphrase");
 
@@ -199,7 +200,10 @@ fn ac_m6_01_4_rest_server_probe_detects_connect_and_init() {
                     .client
                     .test_destination_connection(&empty_dest, "probe", "", &empty_secrets)
                     .expect("probe empty");
-                assert!(probe_empty.ok, "(b) {label}: probe empty ok: {probe_empty:?}");
+                assert!(
+                    probe_empty.ok,
+                    "(b) {label}: probe empty ok: {probe_empty:?}"
+                );
                 assert_eq!(
                     probe_empty.detected_mode,
                     Some(DetectedSetupMode::Init),
@@ -284,10 +288,16 @@ fn ac_m6_01_5_summary_dry_run_size_estimate() {
                     if st.state != "running" {
                         break st;
                     }
-                    assert!(Instant::now() < deadline, "{label}: draft dry-run timed out");
+                    assert!(
+                        Instant::now() < deadline,
+                        "{label}: draft dry-run timed out"
+                    );
                     std::thread::sleep(Duration::from_millis(100));
                 };
-                assert_eq!(final_status.state, "done", "(a) {label}: dry-run done: {final_status:?}");
+                assert_eq!(
+                    final_status.state, "done",
+                    "(a) {label}: dry-run done: {final_status:?}"
+                );
                 let result = final_status.result.expect("(a) dry-run result present");
                 assert!(
                     result.total_bytes >= 4096,

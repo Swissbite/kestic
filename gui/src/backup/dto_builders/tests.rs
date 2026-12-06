@@ -97,15 +97,9 @@ fn ac_m6_47_1_c_onboarding_sets_one_file_system() {
     };
     let dest_id = sample_backup().destination_id.as_str().to_string();
 
-    let backup = build_new_backup_with_excludes(
-        "Home",
-        "/home/u",
-        &dest_id,
-        excludes,
-        None,
-        Some(&local),
-    )
-    .expect("onboarding backup");
+    let backup =
+        build_new_backup_with_excludes("Home", "/home/u", &dest_id, excludes, None, Some(&local))
+            .expect("onboarding backup");
 
     assert!(backup.excludes.one_file_system, "(c) one_file_system set");
     assert!(backup.excludes.exclude_caches, "(d) exclude_caches set");

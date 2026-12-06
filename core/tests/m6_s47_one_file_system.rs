@@ -286,7 +286,9 @@ fn ac_m6_47_1_c_onboarding_sets_one_file_system() {
     )
     .expect("spec");
     assert!(
-        spec.subcommand_args.iter().any(|a| a == "--one-file-system"),
+        spec.subcommand_args
+            .iter()
+            .any(|a| a == "--one-file-system"),
         "(c) onboarding backup command includes --one-file-system"
     );
 }

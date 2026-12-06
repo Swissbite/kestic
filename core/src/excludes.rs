@@ -878,7 +878,10 @@ pub fn find_other_repositories_in_source(
 
 /// Resolves the user's download directory from `user-dirs.dirs` (`XDG_DOWNLOAD_DIR`),
 /// falling back to `$HOME/Downloads` when `user-dirs.dirs` is absent or has no entry.
-pub fn user_downloads_dir(home_dir: Option<&Path>, xdg_config_home: Option<&Path>) -> Option<PathBuf> {
+pub fn user_downloads_dir(
+    home_dir: Option<&Path>,
+    xdg_config_home: Option<&Path>,
+) -> Option<PathBuf> {
     let cfg_dir = xdg_config_home
         .map(Path::to_path_buf)
         .or_else(|| home_dir.map(|h| h.join(".config")));
