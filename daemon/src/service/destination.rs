@@ -249,7 +249,7 @@ fn test_destination_connection_impl(inputs: DestinationTestInputs<'_>) -> Connec
     }
 
     if let Err(err) = preflight_check_destination(inputs.dest, DEFAULT_CONNECT_TIMEOUT) {
-        return test_failure(ConnectionTestCode::DestinationUnreachable, err.to_string());
+        return destination_error_result(err, inputs.clock);
     }
 
     if let Some(edit) = &inputs.edit
@@ -467,6 +467,7 @@ pub(super) fn destination_error_result(
         DestinationError::SshKeyRejected(_) => ConnectionTestCode::SshKeyRejected,
         DestinationError::WrongPassword => ConnectionTestCode::WrongPassword,
         DestinationError::AuthFailed(_) => ConnectionTestCode::AuthFailed,
+        DestinationError::UntrustedTls(_) => ConnectionTestCode::CertificateUntrusted,
         DestinationError::RepositoryMissing(_) => ConnectionTestCode::RepositoryMissing,
         DestinationError::Unreachable(_) => ConnectionTestCode::DestinationUnreachable,
         DestinationError::NotResponding(_) => ConnectionTestCode::NotResponding,

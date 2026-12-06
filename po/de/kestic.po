@@ -79,8 +79,12 @@ msgid "Release Lock…"
 msgstr "Sperre aufheben…"
 
 #: i18n/src/messages.rs:219
-msgid "Password store is locked"
-msgstr "Passwortspeicher ist gesperrt"
+msgid ""
+"The password store (KWallet) is locked. Kestic cannot access the "
+"destinations."
+msgstr ""
+"Der Passwortspeicher (KWallet) ist gesperrt. Kestic kann nicht auf die Ziele "
+"zugreifen."
 
 #: i18n/src/messages.rs:758
 msgid "Cannot release the lock: another program still uses the repository."
@@ -125,6 +129,14 @@ msgstr "Gesichert; Ziel war gesperrt, Aufbewahrung läuft später"
 #: i18n/src/messages.rs:217
 msgid "Backed up, retention not applied yet"
 msgstr "Gesichert, Aufbewahrung noch nicht angewendet"
+
+#: i18n/src/messages.rs
+msgid ""
+"The destination only allows appending. Retention cannot remove old snapshots "
+"here."
+msgstr ""
+"Das Ziel erlaubt nur Anhängen. Die Aufbewahrung kann hier keine alten "
+"Snapshots entfernen."
 
 #: i18n/src/messages.rs:40
 msgid "%1: Backup failed"
@@ -317,14 +329,6 @@ msgstr "Eigener restic-Pfad ist ungültig: %1 ist keine Datei"
 #: i18n/src/messages.rs:586
 msgid "Cannot read the restic version (%1)"
 msgstr "restic-Version kann nicht gelesen werden (%1)"
-
-#: i18n/src/messages.rs:598
-msgid ""
-"The system password store (Secret Service / KWallet) is locked. Kestic "
-"cannot access destinations."
-msgstr ""
-"Der System-Passwortspeicher (Secret Service / KWallet) ist gesperrt. Kestic "
-"kann nicht auf Ziele zugreifen."
 
 #: i18n/src/messages.rs
 msgid "Next backup: %1"
@@ -5876,6 +5880,14 @@ msgstr "Dateien wiederherstellen"
 #: gui/src/overview/OverviewPage.qml
 msgid "Take Backups Over…"
 msgstr "Backups übernehmen…"
+
+#: i18n/src/messages.rs
+msgid ""
+"The server's certificate is not trusted. Install the server's certificate "
+"authority in the system."
+msgstr ""
+"Dem Zertifikat des Servers wird nicht vertraut. Installieren Sie die "
+"Zertifizierungsstelle des Servers im System."
 
 #: gui/src/ui_texts.rs
 msgid "Exclude"

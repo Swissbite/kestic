@@ -16,7 +16,9 @@ use crate::backup::dto_builders::{
 use crate::daemon_events::request_refresh;
 use crate::i18n::{daemon_unavailable_text, i18n, not_found_text};
 use crate::overview::announcements::{Announcement, refused_start};
-use crate::state_cache::{cached_destination_kind, lookup_backup_summary, shared_state};
+use crate::state_cache::{
+    BlockedAction, cached_destination_kind, lookup_backup_summary, shared_state,
+};
 use crate::status_texts::{
     localized_condition_override_message, localized_manual_block_message,
     localized_start_all_summary, localized_unmet_conditions,
@@ -31,13 +33,14 @@ use kestic_core::restic::command_kinds::{
 use kestic_core::restic::quote_shell;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{KesticClient, KesticDbusError};
-use kestic_i18n::codes::{BlockedReason, ServiceErrorCode};
+use kestic_i18n::codes::{BlockedReason, ErrorKind, ServiceErrorCode, SkipReason};
 use std::env;
 use std::path::PathBuf;
 use std::pin::Pin;
 
 impl qobject::KesticApp {
     pub fn start_backup(self: Pin<&mut Self>, backup_id: &QString) {
+        shared_state().lock_unpoisoned().blocked_action = None;
         let b_id = backup_id.to_string();
         let unreached_id = b_id.clone();
         // A refused start is explained from the state as it is after the refusal.
@@ -87,6 +90,13 @@ impl qobject::KesticApp {
         let err_reason = typed.blocked_reason();
         self.as_mut().apply_cached_state();
         if !is_blocked {
+            if typed.code() == ServiceErrorCode::SecretStoreLocked {
+                shared_state().lock_unpoisoned().blocked_action =
+                    Some(BlockedAction::StartBackup {
+                        backup_id: b_id.to_string(),
+                        override_conditions: false,
+                    });
+            }
             let msg = dbus_error_text(err);
             self.as_mut().show_action_error(&msg);
             self.show_refused_start(b_id, &msg);
@@ -156,11 +166,13 @@ impl qobject::KesticApp {
     }
 
     pub fn start_backup_override(self: Pin<&mut Self>, backup_id: &QString) {
+        shared_state().lock_unpoisoned().blocked_action = None;
         let b_id = backup_id.to_string();
+        let blocked_id = b_id.clone();
         self.call_daemon(
             Lane::slow(&format!("start:{b_id}")),
             move |client| client.start_backup_override(&b_id),
-            |mut app, result| {
+            move |mut app, result| {
                 if matches!(result, Ok(Ok(_))) {
                     app.as_mut()
                         .set_condition_override_backup_id(QString::from(""));
@@ -168,6 +180,15 @@ impl qobject::KesticApp {
                         .set_condition_override_backup_name(QString::from(""));
                     app.as_mut()
                         .set_condition_override_message(QString::from(""));
+                } else if let Ok(Err(err)) = &result
+                    && KesticDbusError::from(err.clone()).code()
+                        == ServiceErrorCode::SecretStoreLocked
+                {
+                    shared_state().lock_unpoisoned().blocked_action =
+                        Some(BlockedAction::StartBackup {
+                            backup_id: blocked_id,
+                            override_conditions: true,
+                        });
                 }
                 app.finish_daemon_action(result, Finish::NotifyOnError);
             },
@@ -175,11 +196,19 @@ impl qobject::KesticApp {
     }
 
     pub fn start_all_backups(self: Pin<&mut Self>) {
+        shared_state().lock_unpoisoned().blocked_action = None;
         self.call_daemon(
             Lane::slow("start-all"),
             |client| client.start_all_backups(),
             |mut app, result| match result {
                 Ok(Ok(res)) => {
+                    if res.skipped.iter().any(|s| {
+                        s.reason == SkipReason::Error
+                            && s.error_kind == Some(ErrorKind::SecretStoreLocked)
+                    }) {
+                        shared_state().lock_unpoisoned().blocked_action =
+                            Some(BlockedAction::StartAllBackups);
+                    }
                     let msg = localized_start_all_summary(&res).unwrap_or_default();
                     app.as_mut()
                         .set_start_all_skipped_message(QString::from(&msg));
@@ -188,9 +217,14 @@ impl qobject::KesticApp {
                     }
                     request_refresh();
                 }
-                Ok(Err(err)) => app
-                    .as_mut()
-                    .passive_notification(QString::from(&dbus_error_text(&err))),
+                Ok(Err(err)) => {
+                    if err.code() == ServiceErrorCode::SecretStoreLocked {
+                        shared_state().lock_unpoisoned().blocked_action =
+                            Some(BlockedAction::StartAllBackups);
+                    }
+                    app.as_mut()
+                        .passive_notification(QString::from(&dbus_error_text(&err)));
+                }
                 Err(_) => app
                     .as_mut()
                     .passive_notification(QString::from(&daemon_unavailable_text())),

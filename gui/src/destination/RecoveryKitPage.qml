@@ -101,6 +101,18 @@ Kirigami.ScrollablePage {
         function onModelsUpdated() {
             page.refreshStatus();
         }
+        function onKitActivationRetried(destId, outcomeValue, detailText) {
+            if (destId !== page.destinationId) return;
+            page.outcome = outcomeValue;
+            page.outcomeDetail = outcomeValue === "active" ? "" : detailText;
+            page.stage = "result";
+        }
+        function onKeyRemovalRetried(destId, ok, errorText) {
+            if (destId !== page.destinationId) return;
+            page.removeError = ok ? "" : errorText;
+            page.refreshStatus();
+            if (ok) rootWindow.showToast(i18n("The earlier kit no longer opens the backups."));
+        }
     }
 
     Component.onCompleted: refreshStatus()
