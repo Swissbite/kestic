@@ -220,8 +220,8 @@ fn ac_m6_61_4_manual_acceptance_entries_unticked() {
             .find(|l| l.contains(needle))
             .unwrap_or_else(|| panic!("{label} manual-acceptance.md must contain {needle}"));
         assert!(
-            line.starts_with("- [ ] ") || line.starts_with("- [x] "),
-            "{label} entry must be a checklist item: {line}"
+            line.starts_with("- [ ] "),
+            "{label} entry must be an unticked checklist item: {line}"
         );
     }
 }

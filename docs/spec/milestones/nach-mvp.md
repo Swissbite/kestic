@@ -30,6 +30,7 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 | #211 | M6-Kickoff | Zeitplan: häufigere Optionen als täglich (stündlich, alle n Stunden) |
 | #222 | M6-Kickoff | UI-Spec-Lücken für die Zeit nach 1.0 (Hinweise auf veraltete Daten, Datums-Tooltips, Verlaufs-Chip, Tray ausblenden, Log folgen) |
 | – (U-Tasten) | M6-Kickoff | Ctrl+R und F5 (Aktualisieren): die GUI aktualisiert über Signale des Daemons |
+| B13 (iii) | UX-Review (#107) | Ziele, die nur Anhängen erlauben (append-only, unveränderlich; #387): ein Schalter, der `forget` und `prune` auslässt (in M6 eine bekannte Einschränkung im README, AC-M6-13-9) |
 | B15 | UX-Review (#107) | Grund verpasster Termine (Rechner aus, Ruhezustand, Ziel nicht erreichbar, Laufbedingungen) auf der Karte und in der Benachrichtigung «überfällig» («4 Termine verpasst – Rechner war aus»); braucht eine Aufzeichnung je Termin im Planer (in M6 nur «Zuletzt erfolgreich», S42) |
 | B19 | UX-Review (#107) | Filter «Gelöschte Dateien» im Bereich «Wiederherstellen»: vergleicht den neuesten Snapshot mit der Platte und listet, was dort fehlt |
 | M6-S13 (#402) | Aus M6 verschoben | Handbuch auf der Website, F1 und «Handbuch» im Menü, Kapitel; im MVP bleiben `kestic --help` und `kestic(1)` (M6-S13). Ort der Hilfe (Website, KHelpCenter, GitHub-Wiki) und Aufteilung (Erklärung, Anleitungen, Fehlerbehebung und FAQ) entscheidet der Maintainer neu; Deutsch: #389. Auch die Handbuchseite `kestic(1)` ist in M6 auf Englisch und wird nach dem MVP ins Deutsche übersetzt, sobald die Texte stabil sind (#239) |
@@ -48,12 +49,11 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 | FR-16 | P2 | Ausschluss-Regeln rückwirkend anwenden (`rewrite --forget`) |
 | FR-20 | P2 | Pre/Post-Hooks |
 | FR-40 | P2 | `check --read-data-subset` |
-| FR-41 | P2 | Key-Management im GUI |
+| FR-41 | P2 | Key-Management |
 | FR-43 | P2 | Bandbreitenlimits |
 | FR-46 | P2 | Snapshot dauerhaft behalten |
 | FR-47 | P2 | Expertenoptionen für `prune` |
 | B13 (ii) | UX-Review (#107) | «Mit restic prüfen» bei «Pfad testen»: `backup --dry-run -vv` auf genau diesen Pfad, damit auch Marker-Dateien und Grössenregeln geprüft sind (in M6 nennt «Pfad testen» nur, was es nicht prüft, AC-M6-47-3) |
-| B13 (iii) | UX-Review (#107) | Ziele, die nur Anhängen erlauben (append-only, unveränderlich): ein Schalter, der `forget` und `prune` auslässt (in M6 eine bekannte Einschränkung im README, AC-M6-13-9) |
 | B13 (iv) | UX-Review (#107) | `--iexclude` je Regel (Gross- und Kleinschreibung ignorieren); mehrere Marker-Dateien je Backup |
 
 ## Gestrichen
@@ -62,14 +62,13 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 | --- | --- | --- |
 | M6-S07 (#233) | Aus M6 verschoben | Export als Shell-Script (FR-24); im MVP deckt die Shell-Umgebung (M6-S60, #380) den Shell-Weg ab |
 
-## Infrastruktur, Spec und Querschnitt (Einordnung offen)
+## Infrastruktur & Qualität
 
 | ID / Kennung | Herkunft | Inhalt |
 | --- | --- | --- |
 | FR-50 | P2 | Diagnose-Export |
 | FR-52 | P3 | Daemon als eigenes Binary ohne Qt |
 | – | P2 | Flatpak ([architecture.md](../architecture.md) «Packaging», «Secrets») |
-| – | P2 | Projekt-Website auf GitHub Pages (inkl. automatisch generierter & aktualisierter GUI-Screenshots aus den QML-Offscreen-Smoke-Tests, optional über `kestic.daester.net` / GitHub Pages) |
 | #195 | M6-Kickoff | SFTP: weniger Host-Schlüssel-Prüfungen pro Lauf, gleichzeitige Erreichbarkeitsprüfungen (erst messen) |
 | #194 | M6-Kickoff | Refactorings und Tests aus den Resten von M5 |
 | #216 | M6-Kickoff | i18n: Deutsch mit Eszett in `po/de`, Schweizer Deutsch als `de_CH` erzeugen, neue Sprache als Pull Request mit einer Datei |
