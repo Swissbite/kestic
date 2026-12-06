@@ -322,6 +322,19 @@ fn check_secret_store_available(store: &dyn SecretStore) -> Result<(), KeyFlowEr
     })
 }
 
+pub(crate) fn key_add_args(new_password_file: &Path, key_hint: Option<&str>) -> Vec<String> {
+    let mut args = vec![
+        "key".to_owned(),
+        "add".to_owned(),
+        "--new-password-file".to_owned(),
+        new_password_file.to_string_lossy().into_owned(),
+    ];
+    if let Some(id) = key_hint {
+        args.extend(["--key-hint".to_owned(), id.to_owned()]);
+    }
+    args
+}
+
 impl<'a> KeyFlow<'a> {
     /// Prepares a flow on `destination`; loads its backend credentials.
     pub fn new(deps: KeyFlowDeps<'a>, destination: &Destination) -> Result<Self, KeyFlowError> {
@@ -600,15 +613,7 @@ impl<'a> KeyFlow<'a> {
         auth: AddAuth<'_>,
         new_path: &Path,
     ) -> Result<Option<String>, KeyFlowError> {
-        let mut args = vec![
-            "key".to_owned(),
-            "add".to_owned(),
-            "--new-password-file".to_owned(),
-            new_path.to_string_lossy().into_owned(),
-        ];
-        if let Some(id) = auth.hint {
-            args.extend(["--key-hint".to_owned(), id.to_owned()]);
-        }
+        let args = key_add_args(new_path, auth.hint);
         let out = self.step(KeyStep::AddKey, args, auth.access, self.deps.limits.change)?;
         Ok(format!("{}\n{}", out.stdout, out.stderr)
             .lines()

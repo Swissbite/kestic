@@ -897,6 +897,8 @@ Kirigami.ApplicationWindow {
     RestoreDialog {
         id: restoreDialog
         model: restorePreviewModel
+        rootWindow: root
+        appBackend: root.backendRef
     }
 
     PageFocusManager {

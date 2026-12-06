@@ -14,7 +14,7 @@ use crate::backup::{
 };
 use crate::destination::generic::secret_by_default;
 use crate::destination::{cat_config_args, init_args};
-use crate::keys::{KEY_CLEARED_PREFIX, KEY_CLEARED_VARIABLES};
+use crate::keys::{KEY_CLEARED_PREFIX, KEY_CLEARED_VARIABLES, flow::key_add_args};
 use crate::maintenance::{
     build_check_command_spec, build_prune_command_spec, cat_lock_args, list_locks_args,
 };
@@ -39,6 +39,8 @@ const TARGET_PLACEHOLDER: &str = "<target-folder>";
 const LOCK_ID_PLACEHOLDER: &str = "<lock-id>";
 /// Shown where a search needs its pattern.
 const PATTERN_PLACEHOLDER: &str = "<pattern>";
+/// Shown where `key add` reads the new password from a temporary file.
+const PASSWORD_FILE_PLACEHOLDER: &str = "<password-file>";
 
 /// A kind of restic call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -65,6 +67,8 @@ pub enum CommandKind {
     CatLock,
     /// `restic init`.
     Init,
+    /// `restic key add`.
+    KeyAdd,
     /// `restic cat config`, which the check of a destination runs.
     CatConfig,
     /// `restic restore`.
@@ -87,7 +91,7 @@ pub enum CommandKind {
 
 impl CommandKind {
     /// Every kind, in the order of the list above.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Backup,
         Self::BackupDryRun,
         Self::ForgetPlan,
@@ -99,6 +103,7 @@ impl CommandKind {
         Self::ListLocks,
         Self::CatLock,
         Self::Init,
+        Self::KeyAdd,
         Self::CatConfig,
         Self::Restore,
         Self::RestoreDryRun,
@@ -124,6 +129,7 @@ impl CommandKind {
             Self::ListLocks => "list_locks",
             Self::CatLock => "cat_lock",
             Self::Init => "init",
+            Self::KeyAdd => "key_add",
             Self::CatConfig => "cat_config",
             Self::Restore => "restore",
             Self::RestoreDryRun => "restore_dry_run",
@@ -141,6 +147,41 @@ impl CommandKind {
         Self::ALL.into_iter().find(|kind| kind.name() == name)
     }
 }
+
+/// A UI site where «Befehl anzeigen» offers a [`CommandKind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandSite {
+    pub kind: CommandKind,
+    /// Relative path under `gui/src/`.
+    pub qml_file: &'static str,
+    /// `objectName` of the QML action or button.
+    pub action_object_name: &'static str,
+}
+
+/// Every UI site offering «Befehl anzeigen», used to verify `CommandKind` completeness.
+pub const COMMAND_SITES: &[CommandSite] = &[
+    CommandSite { kind: CommandKind::Backup, qml_file: "backup/BackupDetailPage.qml", action_object_name: "backupDetailShowCommandAction" },
+    CommandSite { kind: CommandKind::BackupDryRun, qml_file: "backup/BackupPreviewPage.qml", action_object_name: "previewShowCommandAction" },
+    CommandSite { kind: CommandKind::ForgetPlan, qml_file: "backup/BackupPreviewPage.qml", action_object_name: "showRetentionCommandAction" },
+    CommandSite { kind: CommandKind::ForgetSnapshots, qml_file: "backup/BackupPreviewPage.qml", action_object_name: "showRetentionCommandAction" },
+    CommandSite { kind: CommandKind::Prune, qml_file: "destination/DestinationMaintenancePage.qml", action_object_name: "maintenanceShowCommandAction" },
+    CommandSite { kind: CommandKind::PruneDryRun, qml_file: "destination/DestinationMaintenancePage.qml", action_object_name: "prunePreviewShowCommandAction" },
+    CommandSite { kind: CommandKind::Check, qml_file: "destination/DestinationMaintenancePage.qml", action_object_name: "maintenanceShowCommandAction" },
+    CommandSite { kind: CommandKind::Unlock, qml_file: "destination/DestinationDetailPage.qml", action_object_name: "destLockShowCommandAction" },
+    CommandSite { kind: CommandKind::ListLocks, qml_file: "destination/DestinationDetailPage.qml", action_object_name: "destLockShowCommandAction" },
+    CommandSite { kind: CommandKind::CatLock, qml_file: "destination/DestinationDetailPage.qml", action_object_name: "destLockShowCommandAction" },
+    CommandSite { kind: CommandKind::Init, qml_file: "wizard/AddDestinationWizard.qml", action_object_name: "wizDestShowCommandButton" },
+    CommandSite { kind: CommandKind::KeyAdd, qml_file: "wizard/AddDestinationWizard.qml", action_object_name: "wizDestShowCommandButton" },
+    CommandSite { kind: CommandKind::CatConfig, qml_file: "destination/DestinationDetailPage.qml", action_object_name: "destShowCommandAction" },
+    CommandSite { kind: CommandKind::Restore, qml_file: "restore/RestoreDialog.qml", action_object_name: "restoreShowCommandAction" },
+    CommandSite { kind: CommandKind::RestoreDryRun, qml_file: "restore/RestoreDialog.qml", action_object_name: "restoreShowCommandAction" },
+    CommandSite { kind: CommandKind::LsRecursive, qml_file: "restore/RestoreDialog.qml", action_object_name: "restoreShowCommandAction" },
+    CommandSite { kind: CommandKind::Snapshots, qml_file: "backup/BackupSnapshotsPage.qml", action_object_name: "backupSnapshotsShowCommandAction" },
+    CommandSite { kind: CommandKind::Ls, qml_file: "restore/RestoreBrowsePage.qml", action_object_name: "restoreBrowseShowCommandAction" },
+    CommandSite { kind: CommandKind::Find, qml_file: "restore/RestoreSearchPage.qml", action_object_name: "restoreSearchShowCommandButton" },
+    CommandSite { kind: CommandKind::Diff, qml_file: "restore/RestoreComparePage.qml", action_object_name: "restoreCompareShowCommandButton" },
+    CommandSite { kind: CommandKind::Version, qml_file: "settings/SettingsDialog.qml", action_object_name: "resticShowCommandButton" },
+];
 
 /// What the text of a call is built from.
 pub struct CommandContext<'a> {
@@ -232,6 +273,11 @@ fn command_spec(
         CommandKind::ListLocks => plain(list_locks_args(), false, false),
         CommandKind::CatLock => plain(cat_lock_args(LOCK_ID_PLACEHOLDER), false, false),
         CommandKind::Init => plain(init_args(), false, true),
+        CommandKind::KeyAdd => plain(
+            key_add_args(Path::new(PASSWORD_FILE_PLACEHOLDER), None),
+            false,
+            false,
+        ),
         CommandKind::CatConfig => plain(cat_config_args(), false, true),
         CommandKind::Restore => plain(
             restore_args(
@@ -380,13 +426,18 @@ fn unset_line() -> String {
 /// The variables every text sets with its own `export` line.
 const SET_BY_EXPORT: [&str; 2] = ["RESTIC_REPOSITORY", "RESTIC_PASSWORD_COMMAND"];
 
+/// The text «Befehl anzeigen» shows for [`CommandKind::Version`], which names no destination.
+pub fn show_version_command(resolved: &ResolvedRestic) -> String {
+    format!(
+        "{} version --json",
+        quote_shell(&resolved.binary.to_string_lossy())
+    )
+}
+
 /// The text «Befehl anzeigen» shows for `kind`: one line to paste into a shell.
 pub fn show_command(kind: CommandKind, ctx: &CommandContext<'_>) -> Result<String, BackupRunError> {
     Ok(match command_spec(kind, ctx)? {
         Some(spec) => for_display(spec).to_transparent_shell_command(),
-        None => format!(
-            "{} version --json",
-            quote_shell(&ctx.resolved.binary.to_string_lossy())
-        ),
+        None => show_version_command(ctx.resolved),
     })
 }

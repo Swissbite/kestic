@@ -5,6 +5,7 @@
 //! for [`super::qobject::KesticApp`].
 
 use super::daemon_call::Lane;
+use crate::destination::destination_input::build_destination;
 use super::revisions::{
     CONFLICT_ANSWER, cached_backup_revision, is_conflict, record_own, sent_revision,
 };
@@ -26,11 +27,12 @@ use crate::status_texts::{
 use cxx_qt_lib::QString;
 use kestic_core::config::AppConfig;
 use kestic_core::model::{
-    Backup, BackupId, DestinationId, ExcludeRules, RetentionPolicy, Schedule,
+    Backup, BackupId, DestinationId, ExcludeRules, RetentionPolicy, Schedule, Source,
 };
-use kestic_core::provider::resolved_from_report;
+use kestic_core::provider::{ResolvedRestic, resolved_from_report};
 use kestic_core::restic::command_kinds::{
     CommandContext, CommandKind, redact_url_passwords, shell_environment, show_command,
+    show_version_command,
 };
 use kestic_core::restic::quote_shell;
 use kestic_core::schedule::scheduler::{TimezoneSpec, next_backup_slots};
@@ -597,20 +599,45 @@ impl qobject::KesticApp {
         })
     }
 
-    /// The command of `kind` (a [`CommandKind::name`]) for a backup or a destination; empty
-    /// when the kind, the backup or the destination is unknown.
+    /// The command(s) of `kind` (one or comma-separated [`CommandKind::name`]s) for a backup or a
+    /// destination; empty when a kind, the backup or the destination is unknown.
     pub fn get_command_text(
         &self,
         kind: &QString,
         backup_id: &QString,
         destination_id: &QString,
     ) -> QString {
-        let Some(kind) = CommandKind::from_name(&kind.to_string()) else {
+        let Some(kinds) = parse_command_kinds(&kind.to_string()) else {
             return QString::default();
         };
         let backup = (!backup_id.is_empty()).then_some(backup_id);
         let destination = (!destination_id.is_empty()).then_some(destination_id);
-        QString::from(&command_texts(&[kind], backup, destination, None))
+        QString::from(&command_texts(&kinds, backup, destination, None))
+    }
+
+    /// The command(s) for a wizard summary, using either a saved `destination_id` or draft
+    /// `fields_json` and an optional `backup_draft_json`.
+    pub fn get_wizard_command_text(
+        &self,
+        kinds: &QString,
+        destination_id: &QString,
+        fields_json: &QString,
+        backup_draft_json: &QString,
+    ) -> QString {
+        let Some(kinds) = parse_command_kinds(&kinds.to_string()) else {
+            return QString::default();
+        };
+        let draft: WizardBackupDraft = if backup_draft_json.is_empty() {
+            WizardBackupDraft::default()
+        } else {
+            serde_json::from_str(&backup_draft_json.to_string()).unwrap_or_default()
+        };
+        QString::from(&wizard_command_texts(
+            &kinds,
+            &destination_id.to_string(),
+            &fields_json.to_string(),
+            &draft,
+        ))
     }
 
     /// The `export` lines for the destination `destination_id`; empty when it is unknown.
@@ -671,6 +698,16 @@ fn with_cached_backup(
     QString::from(&found.unwrap_or_default())
 }
 
+fn parse_command_kinds(raw: &str) -> Option<Vec<CommandKind>> {
+    let kinds: Vec<CommandKind> = raw
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(CommandKind::from_name)
+        .collect::<Option<Vec<_>>>()?;
+    (!kinds.is_empty()).then_some(kinds)
+}
+
 /// The commands of `kinds` for the cached backup `backup_id` or the destination
 /// `destination_id`, one per line; empty when restic, the backup or the destination is unknown.
 ///
@@ -686,12 +723,24 @@ fn command_texts(
     let Some(state) = guard.state.as_ref() else {
         return String::new();
     };
-    let Some(resolved) = Some(&state.restic_status)
+    let resolved = Some(&state.restic_status)
         .filter(|status| status.valid)
         .and_then(|status| {
             resolved_from_report(status.binary_path.as_deref()?, status.version.as_deref()?)
-        })
-    else {
+        });
+    if kinds == [CommandKind::Version] {
+        if let Some(resolved) = resolved.as_ref() {
+            return show_version_command(resolved);
+        }
+        let binary = state
+            .restic_status
+            .binary_path
+            .as_deref()
+            .filter(|p| !p.is_empty())
+            .unwrap_or("restic");
+        return format!("{} version --json", quote_shell(binary));
+    }
+    let Some(resolved) = resolved else {
         return String::new();
     };
     let backup = backup_id
@@ -721,6 +770,90 @@ fn command_texts(
         kestic_binary: &exe,
         state_dir: &state_dir,
     };
+    kinds
+        .iter()
+        .filter_map(|kind| show_command(*kind, &ctx).ok())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[derive(Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct WizardBackupDraft {
+    name: String,
+    source_path: String,
+    excludes_input: String,
+    one_file_system: bool,
+}
+
+fn wizard_command_texts(
+    kinds: &[CommandKind],
+    destination_id: &str,
+    fields_json: &str,
+    draft: &WizardBackupDraft,
+) -> String {
+    let guard = shared_state().lock_unpoisoned();
+    let Some(state) = guard.state.as_ref() else {
+        return String::new();
+    };
+    let Some(resolved) = Some(&state.restic_status)
+        .filter(|status| status.valid)
+        .and_then(|status| {
+            resolved_from_report(status.binary_path.as_deref()?, status.version.as_deref()?)
+        })
+    else {
+        return String::new();
+    };
+    let draft_dest = if destination_id.trim().is_empty() {
+        build_destination(None, fields_json).ok()
+    } else {
+        None
+    };
+    let destination = if !destination_id.trim().is_empty() {
+        DestinationId::parse(destination_id.trim())
+            .ok()
+            .and_then(|id| state.config.destination(&id))
+    } else {
+        draft_dest.as_ref()
+    };
+    let Some(destination) = destination else {
+        return String::new();
+    };
+    let draft_backup = if !draft.source_path.trim().is_empty() {
+        let source = Source::folder(PathBuf::from(draft.source_path.trim()));
+        let name = if draft.name.trim().is_empty() {
+            "Backup"
+        } else {
+            draft.name.trim()
+        };
+        let mut backup = match Backup::new(name, source, destination.id.clone()) {
+            Ok(b) => b,
+            Err(_) => return String::new(),
+        };
+        let trimmed_excludes = draft.excludes_input.trim();
+        backup.excludes = if trimmed_excludes.starts_with('{') {
+            serde_json::from_str(trimmed_excludes).unwrap_or_default()
+        } else {
+            ExcludeRules::from_text(&draft.excludes_input)
+        };
+        if draft.one_file_system {
+            backup.excludes.one_file_system = true;
+        }
+        Some(backup)
+    } else {
+        None
+    };
+    let state_dir = kestic_core::backup::default_state_dir()
+        .unwrap_or_else(|_| PathBuf::from("~/.local/state/kestic"));
+    let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("kestic"));
+    let ctx = CommandContext {
+        destination,
+        backup: draft_backup.as_ref(),
+        resolved: &resolved,
+        kestic_binary: &exe,
+        state_dir: &state_dir,
+    };
+    let _: &ResolvedRestic = &resolved;
     kinds
         .iter()
         .filter_map(|kind| show_command(*kind, &ctx).ok())

@@ -13,6 +13,9 @@ Kirigami.Dialog {
     title: dialog.cmdTitle !== "" ? i18n("Command · %1", dialog.cmdTitle) : i18n("Command")
     standardButtons: Kirigami.Dialog.Close
     padding: Kirigami.Units.largeSpacing
+    // Centred by its content height: positioning the popup may adjust `height`, which the
+    // default binding of `y` reads.
+    y: parent ? Math.max(0, Math.round((parent.height - implicitHeight) / 2)) : 0
 
     required property var rootWindow
     required property var appBackend

@@ -158,6 +158,15 @@ Kirigami.ScrollablePage {
                     text: Texts.label("unlock_ellipsis")
                     enabled: appBackend.blocking_kind === ""
                     onTriggered: appBackend.unlockDestination(destinationId)
+                },
+                Kirigami.Action {
+                    objectName: "destLockShowCommandAction"
+                    icon.name: "utilities-terminal-symbolic"
+                    text: Texts.label("show_command")
+                    onTriggered: if (currentData) rootWindow.openShowCommandDialog(
+                        appBackend.getCommandText("list_locks,cat_lock,unlock", "", destinationId),
+                        currentData.name
+                    )
                 }
             ]
         }

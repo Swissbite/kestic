@@ -181,6 +181,17 @@ EditorPage {
             onTriggered: page.requestSave(false)
         },
         Kirigami.Action {
+            objectName: "maintenanceShowCommandAction"
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: destinationId !== ""
+            onTriggered: rootWindow.openShowCommandDialog(
+                appBackend.getCommandText("prune,check", "", destinationId),
+                page.initialData ? page.initialData.name : ""
+            )
+        },
+        Kirigami.Action {
             id: closeMaintenanceAction
             objectName: "closeMaintenanceAction"
             icon.name: "window-close-symbolic"
@@ -199,6 +210,15 @@ EditorPage {
         padding: Kirigami.Units.largeSpacing
 
         customFooterActions: [
+            DialogAction {
+                objectName: "prunePreviewShowCommandAction"
+                icon.name: "utilities-terminal-symbolic"
+                text: Texts.label("show_command")
+                onTriggered: rootWindow.openShowCommandDialog(
+                    appBackend.getCommandText("prune_dry_run", "", destinationId),
+                    page.initialData ? page.initialData.name : ""
+                )
+            },
             DialogAction {
                 id: confirmPruneSaveAction
                 objectName: "confirmPruneSaveAction"

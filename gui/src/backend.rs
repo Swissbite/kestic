@@ -642,6 +642,16 @@ pub mod qobject {
         ) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "getWizardCommandText"]
+        fn get_wizard_command_text(
+            self: &KesticApp,
+            kinds: &QString,
+            destination_id: &QString,
+            fields_json: &QString,
+            backup_draft_json: &QString,
+        ) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "getShellEnvironment"]
         fn get_shell_environment(self: &KesticApp, destination_id: &QString) -> QString;
 

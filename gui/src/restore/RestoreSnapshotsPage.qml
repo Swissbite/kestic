@@ -182,6 +182,17 @@ Kirigami.ScrollablePage {
                     appBackend.loadRestoreOverview();
                 }
             }
+        },
+        Kirigami.Action {
+            objectName: "restoreSnapshotsShowCommandAction"
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: page.backupId !== ""
+            onTriggered: rootWindow.openShowCommandDialog(
+                appBackend.getCommandText("snapshots", page.backupId, ""),
+                page.backupName
+            )
         }
     ]
 
