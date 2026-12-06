@@ -228,6 +228,21 @@ impl qobject::KesticApp {
         })
     }
 
+    pub fn start_draft_backup_dry_run(
+        self: Pin<&mut Self>,
+        source_path: &QString,
+        excludes_json: &QString,
+        destination_local_path: &QString,
+    ) -> i32 {
+        let src = source_path.to_string();
+        let excludes = excludes_json.to_string();
+        let dest_local = destination_local_path.to_string();
+        let lane = Lane::slow("dry-run:draft");
+        self.start_preview(&DRY_RUN, lane, move |client| {
+            client.start_draft_backup_dry_run(&src, &excludes, &dest_local)
+        })
+    }
+
     pub fn poll_backup_dry_run(self: Pin<&mut Self>, preview_id: &QString) -> i32 {
         self.poll_preview(
             &DRY_RUN,

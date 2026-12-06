@@ -77,6 +77,7 @@ fn failed_test(code: ConnectionTestCode, detail: String) -> ConnectionTestResult
         notes: Vec::new(),
         program: None,
         host_key: None,
+        detected_mode: None,
     }
 }
 

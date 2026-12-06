@@ -487,7 +487,7 @@ pub fn execute_backup_dry_run_with<F>(
     destination: &Destination,
     runtime: &ResticRuntime<'_>,
     ctx: &BackupExecutionContext<'_>,
-    mut on_event: F,
+    on_event: F,
 ) -> Result<BackupDryRunResult, BackupRunError>
 where
     F: FnMut(&ResticStreamEvent) + Send,
@@ -531,6 +531,174 @@ where
     .with_cache_dir(runtime.cache_dir);
     spec.low_priority = false;
 
+    run_dry_run_spec(backup, destination, runtime, ctx, &spec, on_event)
+}
+
+/// Runs `restic backup --dry-run -vv --json` for an unsaved onboarding draft against an
+/// ephemeral local repository under `$XDG_RUNTIME_DIR/kestic/` (mode `0700`, throwaway password
+/// file `0600`, cleaned up on `Drop`). Never touches any real destination or `config.toml`.
+pub fn execute_ephemeral_backup_dry_run<F>(
+    source_path: &Path,
+    excludes: crate::model::ExcludeRules,
+    destination_local_path: Option<&Path>,
+    runtime: &ResticRuntime<'_>,
+    ctx: &BackupExecutionContext<'_>,
+    on_event: F,
+) -> Result<BackupDryRunResult, BackupRunError>
+where
+    F: FnMut(&ResticStreamEvent) + Send,
+{
+    use crate::excludes::own_repository_exclude_rule;
+    use crate::keys::files::KeyRuntimeDir;
+    use crate::keys::recovery_kit::new_kit_passphrase;
+    use crate::model::{DestinationKind, Source};
+    use crate::restic::remove_inherited_restic_access;
+    use std::fs::OpenOptions;
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+
+    struct EphemeralDirGuard(PathBuf);
+    impl Drop for EphemeralDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    excludes.validate()?;
+
+    if ctx.cancel.is_some_and(CancelHandle::is_cancelled) {
+        return Ok(BackupDryRunResult {
+            cancelled: true,
+            ..Default::default()
+        });
+    }
+
+    let key_rt = KeyRuntimeDir::open(runtime.runtime_dir.map(Path::as_os_str))
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let parent_dir = key_rt
+        .password_dir()
+        .parent()
+        .ok_or_else(|| std::io::Error::other("missing kestic runtime dir"))?;
+
+    let nonce = RunId::generate().map_err(|e| std::io::Error::other(e.to_string()))?;
+    let ephemeral_root = parent_dir.join(format!("kestic-draft-{nonce}"));
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&ephemeral_root)?;
+    let _ephemeral_guard = EphemeralDirGuard(ephemeral_root.clone());
+
+    let repo_dir = ephemeral_root.join("repo");
+    let cache_dir = ephemeral_root.join("cache");
+    let pw_file = ephemeral_root.join("pw");
+    let exclude_file = ephemeral_root.join("excludes.txt");
+
+    let passphrase = new_kit_passphrase().map_err(|e| std::io::Error::other(e.to_string()))?;
+    {
+        let mut f = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&pw_file)?;
+        f.write_all(passphrase.as_bytes())?;
+    }
+
+    let mut init_cmd = std::process::Command::new(&runtime.resolved.binary);
+    init_cmd
+        .arg("init")
+        .arg("-r")
+        .arg(&repo_dir)
+        .arg("--password-file")
+        .arg(&pw_file)
+        .env("RESTIC_CACHE_DIR", &cache_dir);
+    remove_inherited_restic_access(&mut init_cmd);
+    init_cmd.env_remove("RESTIC_PASSWORD_COMMAND");
+    let init_out = init_cmd.output()?;
+    if !init_out.status.success() {
+        return Err(std::io::Error::other(format!(
+            "ephemeral restic init failed: {}",
+            String::from_utf8_lossy(&init_out.stderr).trim()
+        ))
+        .into());
+    }
+
+    if ctx.cancel.is_some_and(CancelHandle::is_cancelled) {
+        return Ok(BackupDryRunResult {
+            cancelled: true,
+            ..Default::default()
+        });
+    }
+
+    let mut trailing_excludes = Vec::new();
+    if let Some(local_dest) = destination_local_path {
+        let local_d = Destination::new(
+            "Local",
+            DestinationKind::Local {
+                path: local_dest.to_path_buf(),
+            },
+        )
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        if let Some(norm) = own_repository_exclude_rule(source_path, &local_d, ctx.home_dir) {
+            trailing_excludes.push(norm);
+        }
+    }
+    let ephemeral_d = Destination::new(
+        "EphemeralRoot",
+        DestinationKind::Local {
+            path: ephemeral_root,
+        },
+    )
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+    if let Some(norm) = own_repository_exclude_rule(source_path, &ephemeral_d, ctx.home_dir) {
+        trailing_excludes.push(norm);
+    }
+
+    let destination = Destination::new("Ephemeral", DestinationKind::Local { path: repo_dir })
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let mut backup = Backup::new("Draft", Source::folder(source_path), destination.id.clone())
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    backup.excludes = excludes;
+
+    check_source_available_with(&backup, ctx.home_dir, ctx.inspector)?;
+
+    let has_auto_exclude = !trailing_excludes.is_empty();
+    let has_entries = backup.excludes.has_exclude_file_entries() || has_auto_exclude;
+    if has_entries {
+        write_exclude_file_at(&exclude_file, &backup, Some(&destination), ctx.home_dir)?;
+        if !trailing_excludes.is_empty() {
+            let mut f = OpenOptions::new().append(true).open(&exclude_file)?;
+            for rule in &trailing_excludes {
+                writeln!(f, "{}", crate::excludes::folder_rule_line(rule))?;
+            }
+        }
+    }
+
+    let mut spec = build_backup_command_spec_for_exclude_path(
+        &backup,
+        &destination,
+        runtime.resolved,
+        runtime.kestic_binary,
+        &exclude_file,
+        true,
+        has_auto_exclude,
+    )
+    .with_cache_dir(Some(cache_dir.as_path()));
+    spec.low_priority = false;
+    spec.password_file_override = Some(pw_file);
+
+    run_dry_run_spec(&backup, &destination, runtime, ctx, &spec, on_event)
+}
+
+fn run_dry_run_spec<F>(
+    backup: &Backup,
+    destination: &Destination,
+    runtime: &ResticRuntime<'_>,
+    ctx: &BackupExecutionContext<'_>,
+    spec: &ResticCommandSpec,
+    mut on_event: F,
+) -> Result<BackupDryRunResult, BackupRunError>
+where
+    F: FnMut(&ResticStreamEvent) + Send,
+{
     let transparent_command = format!(
         "{} {}",
         spec.restic_binary.display(),
@@ -541,7 +709,7 @@ where
     let mut scan_total_files = 0u64;
     let mut scan_total_bytes = 0u64;
 
-    let res = runtime.run(&spec, destination, ctx.cancel, ctx.extra_env, |ev| {
+    let res = runtime.run(spec, destination, ctx.cancel, ctx.extra_env, |ev| {
         if let ResticStreamEvent::VerboseStatus(vs) = ev {
             if vs.action == "scan_finished" {
                 if let Some(tf) = vs.total_files {

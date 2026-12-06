@@ -12,7 +12,7 @@ use crate::service::state::{
 };
 use kestic_core::backup::{
     BackupDryRunResult, BackupExecutionContext, BackupRunError, ForgetPreviewResult,
-    execute_backup_dry_run_with, execute_forget_dry_run_with,
+    execute_backup_dry_run_with, execute_ephemeral_backup_dry_run, execute_forget_dry_run_with,
 };
 use kestic_core::maintenance::{PrunePreviewSummary, execute_prune_dry_run};
 use kestic_core::model::{DestinationId, ExcludeRules, RetentionPolicy, RunId};
@@ -252,6 +252,83 @@ pub fn start_backup_dry_run_async(
             extra_env: &[],
         };
         execute_backup_dry_run_with(&backup, &dest, runtime, &dry_ctx, |_| {})
+    };
+    launch_preview(
+        shared,
+        |core| &mut core.dry_runs,
+        PreviewLaunch {
+            preview_id,
+            deps,
+            cancel,
+            work,
+            finish: |entry, res| entry.finish(res, |dry: &BackupDryRunResult| dry.cancelled),
+        },
+    )
+}
+
+/// Starts an asynchronous dry-run preview for an unsaved onboarding draft against an ephemeral
+/// local repository (`restic backup --dry-run -vv`).
+pub fn start_draft_backup_dry_run_async(
+    shared: &Arc<Mutex<DaemonCore>>,
+    source_path: &str,
+    excludes_json: &str,
+    destination_local_path: &str,
+) -> Result<String, KesticServiceErr> {
+    let trimmed_source = source_path.trim();
+    if trimmed_source.is_empty() {
+        return Err(KesticServiceErr::InvalidInput(
+            "source_path must not be empty".to_string(),
+        ));
+    }
+    let excludes = if excludes_json.trim().is_empty() {
+        ExcludeRules::default()
+    } else {
+        let mut ex: ExcludeRules = serde_json::from_str(excludes_json)
+            .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid excludes JSON: {e}")))?;
+        ex.normalize_folders(current_home_dir().as_deref());
+        ex.validate()
+            .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+        ex
+    };
+    let dest_local = {
+        let t = destination_local_path.trim();
+        if t.is_empty() {
+            None
+        } else {
+            Some(std::path::PathBuf::from(t))
+        }
+    };
+    let source = std::path::PathBuf::from(trimmed_source);
+
+    let (deps, state_dir, mount_inspector, preview_id, cancel) = {
+        let mut guard = shared.lock_unpoisoned();
+        let (preview_id, cancel) = register_preview(&mut guard.dry_runs)?;
+        (
+            guard.restic_deps(),
+            guard.state_dir.clone(),
+            Arc::clone(&guard.mount_inspector),
+            preview_id,
+            cancel,
+        )
+    };
+
+    let work = move |runtime: &ResticRuntime<'_>, cancel: &CancelHandle| {
+        let home = current_home_dir();
+        let dry_ctx = BackupExecutionContext {
+            state_dir: &state_dir,
+            home_dir: home.as_deref(),
+            inspector: mount_inspector.as_ref(),
+            cancel: Some(cancel),
+            extra_env: &[],
+        };
+        execute_ephemeral_backup_dry_run(
+            &source,
+            excludes,
+            dest_local.as_deref(),
+            runtime,
+            &dry_ctx,
+            |_| {},
+        )
     };
     launch_preview(
         shared,
