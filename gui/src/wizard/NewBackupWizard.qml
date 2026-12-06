@@ -396,12 +396,14 @@ WizardPage {
 
     // A save is on its way to the daemon; the finish buttons wait for it.
     property bool submitting: false
+    property bool submittingStartImmediately: false
 
     // Saves the destination (integrated flow) and the backup, one after the other once the
     // daemon has answered, then starts the backup when asked to.
     function submitBackup(startImmediately) {
         if (!summaryValid || submitting) return;
         saveErrorText = "";
+        submittingStartImmediately = startImmediately;
         submitting = true;
         if (integratedDestFlow && createdDestId === "") {
             var request = appBackend.addDestination(
@@ -794,6 +796,39 @@ WizardPage {
                     text: Texts.label("summary")
                 }
 
+                RowLayout {
+                    objectName: "wizBackupSubmittingRow"
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+                    visible: page.submitting
+
+                    Controls.BusyIndicator {
+                        objectName: "wizBackupSubmittingIndicator"
+                        running: parent.visible
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                        Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                        Accessible.name: wizBackupSubmittingLabel.text
+                    }
+
+                    Controls.Label {
+                        id: wizBackupSubmittingLabel
+                        objectName: "wizBackupSubmittingLabel"
+                        Layout.fillWidth: true
+                        wrapMode: Text.WordWrap
+                        text: {
+                            if (page.integratedDestFlow && !page.kitActivationDone) {
+                                return page.submittingStartImmediately
+                                    ? i18n("Creating destination and starting backup…")
+                                    : i18n("Creating destination and saving backup…");
+                            }
+                            return page.submittingStartImmediately
+                                ? i18n("Saving and starting backup…")
+                                : i18n("Saving backup…");
+                        }
+                        Accessible.name: text
+                    }
+                }
+
                 KitOutcomeMessage {
                     Layout.fillWidth: true
                     outcome: page.kitOutcome
@@ -839,6 +874,7 @@ WizardPage {
                         id: wizBackupNameField
                         objectName: "wizBackupNameField"
                         Kirigami.FormData.label: Texts.label("required_name_label")
+                        enabled: !page.locked
                         text: page.backupName
                         onTextEdited: {
                             page.nameManuallyEdited = true;
@@ -903,6 +939,7 @@ WizardPage {
                         Controls.Button {
                             objectName: "wizSummaryExcludesChangeButton"
                             text: i18n("Change…")
+                            enabled: !page.locked
                             Accessible.name: text
                             onClicked: excludeFoldersDialog.open()
                         }
@@ -917,6 +954,7 @@ WizardPage {
                         TabNavTextArea {
                             id: wizBackupExcludesArea
                             objectName: "wizBackupExcludesArea"
+                            enabled: !page.locked
                             font: Kirigami.Theme.fixedWidthFont
                             text: page.excludesText
                             onTextChanged: page.excludesText = text
@@ -1032,6 +1070,7 @@ WizardPage {
         Controls.Button {
             objectName: "wizBackupShowCommandButton"
             visible: page.currentStage === "summary" && !page.finished
+            enabled: !page.submitting
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             Accessible.name: text
