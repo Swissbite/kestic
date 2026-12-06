@@ -409,10 +409,12 @@ impl qobject::KesticApp {
             |_| false,
             |app, outcome| {
                 request_refresh();
-                let action = shared_state().lock_unpoisoned().blocked_action.take();
-                if matches!(outcome, Ok(true))
-                    && let Some(action) = action
-                {
+                let action = if matches!(outcome, Ok(true)) {
+                    shared_state().lock_unpoisoned().blocked_action.take()
+                } else {
+                    None
+                };
+                if let Some(action) = action {
                     app.resume_blocked_action(action);
                 }
             },
@@ -435,12 +437,20 @@ impl qobject::KesticApp {
                 mode,
                 repo_pw,
                 backend_secrets_json,
-            } => self.retry_test_destination(&fields_json, &mode, &repo_pw, &backend_secrets_json),
+            } => {
+                let pw = std::str::from_utf8(repo_pw.as_bytes()).unwrap_or_default();
+                let backend =
+                    std::str::from_utf8(backend_secrets_json.as_bytes()).unwrap_or_default();
+                self.retry_test_destination(&fields_json, &mode, pw, backend);
+            }
             BlockedAction::ActivateKit {
                 dest_id,
                 passphrase,
                 replaces_key_id,
-            } => self.retry_activate_recovery_kit(&dest_id, &passphrase, &replaces_key_id),
+            } => {
+                let pass = std::str::from_utf8(passphrase.as_bytes()).unwrap_or_default();
+                self.retry_activate_recovery_kit(&dest_id, pass, &replaces_key_id);
+            }
             BlockedAction::RemoveKey { dest_id, key_id } => {
                 self.retry_remove_key(&dest_id, &key_id);
             }

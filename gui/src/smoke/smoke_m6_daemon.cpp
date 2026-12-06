@@ -310,7 +310,25 @@ void run_secret_store_unlock_scene(QQuickWindow* window, QObject* backend,
                             QStringLiteral("refused start reads '%1'").arg(refused));
                         return;
                     }
-                    QMetaObject::invokeMethod(backend, "unlockSecretStore");
+                    QObject* unlockAction = QQmlExpression(qmlContext(banner), banner,
+                        QStringLiteral("actions[1]")).evaluate().value<QObject*>();
+                    if (!unlockAction) {
+                        smoke_fail("M6", 12267, QStringLiteral("unlockSecretStoreAction missing"));
+                        return;
+                    }
+                    if (!unlockAction->property("visible").toBool()) {
+                        smoke_fail("M6", 12268, QStringLiteral("unlockSecretStoreAction must be visible"));
+                        return;
+                    }
+                    const QString actionText = unlockAction->property("text").toString();
+                    if (actionText != QStringLiteral("Unlock…")) {
+                        smoke_fail("M6", 12269,
+                            QStringLiteral("unlockSecretStoreAction label is '%1'").arg(actionText));
+                        return;
+                    }
+                    if (!QMetaObject::invokeMethod(unlockAction, "trigger")) {
+                        QMetaObject::invokeMethod(unlockAction, "triggered");
+                    }
                     wait_then(window, 15000, 12266,
                         QStringLiteral("blocked backup did not resume after unlock"),
                         [=]() {

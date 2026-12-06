@@ -540,16 +540,24 @@ fn run_single_maintenance_step(
                     out.stats.checked = true;
                 }
             } else if !input.cancel.is_cancelled() {
-                out.prune_or_check_failed = true;
-                let detail = redact_secrets(
-                    &step_res.presentation.detail_or_summary(),
-                    input.secret_strs,
-                );
-                out.failure_detail = Some(detail);
-                if step_res.exit_code == 11
-                    && let Ok(lock_class) = detect_stale_locks(input.dest, input.runtime, &[])
+                if is_prune
+                    && step_res.presentation.kind
+                        == kestic_core::restic::ResticFailureKind::AppendOnly
                 {
-                    out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
+                    out.forget_failed = true;
+                    out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
+                } else {
+                    out.prune_or_check_failed = true;
+                    let detail = redact_secrets(
+                        &step_res.presentation.detail_or_summary(),
+                        input.secret_strs,
+                    );
+                    out.failure_detail = Some(detail);
+                    if step_res.exit_code == 11
+                        && let Ok(lock_class) = detect_stale_locks(input.dest, input.runtime, &[])
+                    {
+                        out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
+                    }
                 }
             }
         }

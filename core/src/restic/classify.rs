@@ -329,14 +329,6 @@ pub fn classify_exit_for(
     }
 
     let stderr_lower = raw_stderr.to_lowercase();
-    if is_append_only_refusal(&detail_lower, &stderr_lower) {
-        return ErrorPresentation {
-            status: RunStatus::Error,
-            kind: ResticFailureKind::AppendOnly,
-            action: None,
-            raw_detail,
-        };
-    }
 
     match exit_code {
         0 => ErrorPresentation {
@@ -346,10 +338,9 @@ pub fn classify_exit_for(
             raw_detail,
         },
         3 => {
-            let stderr_lower = raw_stderr.to_lowercase();
-            if is_append_only_refusal(&stderr_lower, &detail_lower) {
+            if unreadable_items.is_empty() && is_append_only_refusal(&stderr_lower, &detail_lower) {
                 ErrorPresentation {
-                    status: RunStatus::Error,
+                    status: RunStatus::Warning,
                     kind: ResticFailureKind::AppendOnly,
                     action: None,
                     raw_detail,
@@ -431,8 +422,13 @@ fn classify_exit_1(
     } else {
         ResticFailureKind::GenericFailure
     };
+    let status = if kind == ResticFailureKind::AppendOnly {
+        RunStatus::Warning
+    } else {
+        RunStatus::Error
+    };
     ErrorPresentation {
-        status: RunStatus::Error,
+        status,
         kind,
         action: None,
         raw_detail,
@@ -491,7 +487,7 @@ fn ssh_rejected_key(detail_lower: &str) -> bool {
 /// Whether restic's output shows that the destination refused `forget` or `prune` because it
 /// only allows appending (e.g. `rest-server --append-only` returning 403 on `Remove(...)`).
 fn is_append_only_refusal(stderr_lower: &str, detail_lower: &str) -> bool {
-    if stderr_lower.contains("append-only") || detail_lower.contains("append-only") {
+    if stderr_lower.contains("append-only mode") || detail_lower.contains("append-only mode") {
         return true;
     }
     let is_removal = stderr_lower.contains("remove(")

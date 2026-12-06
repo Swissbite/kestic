@@ -36,6 +36,7 @@ use kestic_core::keys::recovery_kit::{
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::mount::current_home_dir;
+use kestic_core::secrets::SecretValue;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::time_text::{DateLength, TimeFormat};
 use kestic_daemon::dbus_api::{
@@ -200,8 +201,8 @@ impl qobject::KesticApp {
                         Some(BlockedAction::TestDestination {
                             fields_json: fields.clone(),
                             mode: blocked_mode,
-                            repo_pw: blocked_pw,
-                            backend_secrets_json: backend_json,
+                            repo_pw: SecretValue::from_str_secret(blocked_pw),
+                            backend_secrets_json: SecretValue::from_str_secret(backend_json),
                         });
                 }
                 app.show_connection_test(&res, &fields);
@@ -509,7 +510,7 @@ impl qobject::KesticApp {
                     shared_state().lock_unpoisoned().blocked_action =
                         Some(BlockedAction::ActivateKit {
                             dest_id: blocked_dest,
-                            passphrase: blocked_pw,
+                            passphrase: SecretValue::from_str_secret(blocked_pw),
                             replaces_key_id: blocked_replaces,
                         });
                 }

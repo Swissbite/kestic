@@ -232,7 +232,6 @@ fn ac_m6_11_3_a_b_c_connection_test_and_kit_unlock() {
                 matches!(
                     kit_res,
                     KitActivation::NotActive(KesticDbusError::SecretStoreLocked(_))
-                        | KitActivation::PossiblyNotActive(KesticDbusError::SecretStoreLocked(_))
                 ),
                 "(a) kit activation reports SecretStoreLocked, got {kit_res:?}"
             );

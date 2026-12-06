@@ -9,6 +9,7 @@ use kestic_core::keys::recovery_kit::{
     KitHint, KitHintSnoozes, load_kit_hint_snoozes, prune_kit_hint_snoozes, save_kit_hint_snoozes,
 };
 use kestic_core::model::{BackupId, DestinationKind};
+use kestic_core::secrets::SecretValue;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{
     ActiveRunProgressDto, BackupSnapshotsDto, BackupSummaryDto, DaemonStateDto, KESTIC_BUS_NAME,
@@ -101,7 +102,6 @@ pub struct SharedGuiState {
 
 /// One user action that failed with `secret_store_locked` and can run again once after
 /// `UnlockSecretStore` succeeds.
-#[derive(Debug, Clone)]
 pub enum BlockedAction {
     StartBackup {
         backup_id: String,
@@ -111,12 +111,12 @@ pub enum BlockedAction {
     TestDestination {
         fields_json: String,
         mode: String,
-        repo_pw: String,
-        backend_secrets_json: String,
+        repo_pw: SecretValue,
+        backend_secrets_json: SecretValue,
     },
     ActivateKit {
         dest_id: String,
-        passphrase: String,
+        passphrase: SecretValue,
         replaces_key_id: String,
     },
     RemoveKey {

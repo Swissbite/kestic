@@ -5888,11 +5888,3 @@ msgid ""
 msgstr ""
 "Dem Zertifikat des Servers wird nicht vertraut. Installieren Sie die "
 "Zertifizierungsstelle des Servers im System."
-
-#: i18n/src/messages.rs
-msgid ""
-"The destination only allows appending. Retention cannot remove old snapshots "
-"on this destination."
-msgstr ""
-"Das Ziel erlaubt nur das Anhängen. Die Aufbewahrung kann auf diesem Ziel "
-"keine alten Snapshots entfernen."

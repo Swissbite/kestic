@@ -9,6 +9,7 @@
 //! (keyword matching) and `ResticFailureKind::{is_permanent, error_kind}`; this module only
 //! maps a stored [`Run`] onto it.
 
+use crate::i18n::tr;
 use kestic_core::config::AppConfig;
 use kestic_core::model::{DestinationId, PendingReason, Run, RunStatus};
 use kestic_core::restic::{
@@ -68,6 +69,22 @@ pub(in crate::service) fn run_recovery_action(
 /// `transport` is that of its destination.
 fn classify_run(run: &Run, exit_code: i32, transport: Transport) -> ErrorPresentation {
     let raw_detail = run.summary_message.as_deref().unwrap_or("");
+    if raw_detail == tr(&ErrorKind::CertificateUntrusted.message(None, false)) {
+        return ErrorPresentation {
+            status: RunStatus::Error,
+            kind: ResticFailureKind::CertificateUntrusted,
+            action: None,
+            raw_detail: Some(raw_detail.to_string()),
+        };
+    }
+    if raw_detail == tr(&ErrorKind::AppendOnly.message(None, false)) {
+        return ErrorPresentation {
+            status: RunStatus::Warning,
+            kind: ResticFailureKind::AppendOnly,
+            action: None,
+            raw_detail: Some(raw_detail.to_string()),
+        };
+    }
     classify_exit_for(transport, exit_code, None, Vec::new(), raw_detail)
 }
 
@@ -158,6 +175,10 @@ pub(in crate::service) fn extract_last_run_error_info(
             if run.exit_code == Some(3) || !info.unreadable_files.is_empty() {
                 info.error_action = Some(RecoveryAction::AddToExcludes);
                 info.error_kind = Some(ErrorKind::IncompleteSnapshot);
+            } else if run.summary_message.as_deref()
+                == Some(tr(&ErrorKind::AppendOnly.message(None, false)).as_str())
+            {
+                info.error_kind = Some(ErrorKind::AppendOnly);
             } else if pending_forget {
                 info.error_kind = Some(ErrorKind::RetentionPending);
             } else {

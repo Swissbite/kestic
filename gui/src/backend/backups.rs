@@ -33,7 +33,7 @@ use kestic_core::restic::command_kinds::{
 use kestic_core::restic::quote_shell;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{KesticClient, KesticDbusError};
-use kestic_i18n::codes::{BlockedReason, ServiceErrorCode};
+use kestic_i18n::codes::{BlockedReason, ErrorKind, ServiceErrorCode, SkipReason};
 use std::env;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -202,6 +202,13 @@ impl qobject::KesticApp {
             |client| client.start_all_backups(),
             |mut app, result| match result {
                 Ok(Ok(res)) => {
+                    if res.skipped.iter().any(|s| {
+                        s.reason == SkipReason::Error
+                            && s.error_kind == Some(ErrorKind::SecretStoreLocked)
+                    }) {
+                        shared_state().lock_unpoisoned().blocked_action =
+                            Some(BlockedAction::StartAllBackups);
+                    }
                     let msg = localized_start_all_summary(&res).unwrap_or_default();
                     app.as_mut()
                         .set_start_all_skipped_message(QString::from(&msg));

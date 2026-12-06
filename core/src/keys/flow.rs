@@ -285,6 +285,17 @@ fn flow_nonce() -> Result<u64, KeyFlowError> {
 impl<'a> KeyFlow<'a> {
     /// Prepares a flow on `destination`; loads its backend credentials.
     pub fn new(deps: KeyFlowDeps<'a>, destination: &Destination) -> Result<Self, KeyFlowError> {
+        deps.secret_store
+            .check_availability()
+            .map_err(|e| match e {
+                crate::secrets::SecretError::LockedOrPromptRequired(msg) => {
+                    KeyFlowError::SecretStoreLocked(msg)
+                }
+                other => KeyFlowError::Failed {
+                    step: KeyStep::ListKeys,
+                    message: other.to_string(),
+                },
+            })?;
         let backend = BackendCredentials::load_stored(destination, deps.secret_store).map_err(
             |e| match e {
                 crate::secrets::SecretError::LockedOrPromptRequired(msg) => {

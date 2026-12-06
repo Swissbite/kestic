@@ -18,7 +18,9 @@ use kestic_core::model::{
     Backup, Destination, DestinationKind, KeepCount, ResticProvider, RetentionPolicy, Source,
 };
 use kestic_core::provider::resolve_and_check;
-use kestic_core::restic::{RecoveryAction, ResticFailureKind, SECRET_KIND_REPO};
+use kestic_core::restic::{
+    RecoveryAction, ResticFailureKind, SECRET_KIND_REPO, Transport, classify_exit_for,
+};
 use kestic_core::secrets::{SecretStore, SecretValue};
 use kestic_i18n::codes::ErrorKind;
 use kestic_test_support::password::strong_password;
@@ -165,10 +167,28 @@ fn ac_m6_11_4_untrusted_tls_certificate_in_connection_test_and_run() {
         "Dem Zertifikat des Servers wird nicht vertraut. Installieren Sie die Zertifizierungsstelle des Servers im System.",
         "(a)/(b) DE message"
     );
+
+    let x509_pres = classify_exit_for(
+        Transport::Other,
+        1,
+        Some("Fatal: unable to open repository: x509: certificate signed by unknown authority"),
+        Vec::new(),
+        "",
+    );
+    assert_eq!(
+        x509_pres.kind,
+        ResticFailureKind::CertificateUntrusted,
+        "(a) restic x509 stderr classified as CertificateUntrusted"
+    );
+    assert_eq!(
+        x509_pres.action, None,
+        "(b) no Open Guide action on CertificateUntrusted"
+    );
 }
 
-/// Maintainer decision 02.12.2026: `rest-server --append-only` refuses `forget`; Kestic maps
-/// that to `ResticFailureKind::AppendOnly` / `ErrorKind::AppendOnly` with its own DE/EN message.
+/// `rest-server --append-only` refuses `forget`; Kestic maps that to `ResticFailureKind::AppendOnly`
+/// / `ErrorKind::AppendOnly` with its own DE/EN message, while an unreadable file in a folder
+/// named `append-only` stays `IncompleteSnapshot`.
 #[test]
 fn m6_s11_append_only_refuses_forget() {
     let tmp = TempDir::new().expect("tempdir");
@@ -264,6 +284,23 @@ fn m6_s11_append_only_refuses_forget() {
     assert!(
         !msg.english().is_empty() && !german(msg.msgid).is_empty(),
         "AppendOnly has DE and EN messages"
+    );
+
+    let decoy = classify_exit_for(
+        Transport::Other,
+        3,
+        None,
+        vec!["/data/append-only/secret.txt".to_string()],
+        "open /data/append-only/secret.txt: permission denied",
+    );
+    assert!(
+        matches!(decoy.kind, ResticFailureKind::IncompleteSnapshot { .. }),
+        "folder named append-only with unreadable file stays IncompleteSnapshot"
+    );
+    assert_eq!(
+        decoy.action,
+        Some(RecoveryAction::AddToExcludes),
+        "IncompleteSnapshot keeps AddToExcludes"
     );
 }
 
@@ -436,11 +473,8 @@ fn check_remote_and_fake_failures(
     let silent_err = probe_repository(&dest_silent, &BackendCredentials::default(), &runtime)
         .expect_err("silent TCP listener must fail");
     assert!(
-        matches!(
-            silent_err,
-            DestinationError::Unreachable(_) | DestinationError::NotResponding(_)
-        ),
-        "[{label}] silent TCP -> Unreachable/NotResponding, got {silent_err:?}"
+        matches!(silent_err, DestinationError::Unreachable(_)),
+        "[{label}] silent TCP -> Unreachable, got {silent_err:?}"
     );
     drop(listener);
 

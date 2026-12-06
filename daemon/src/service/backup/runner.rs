@@ -929,7 +929,8 @@ fn run_post_backup_forget(
                 }
             } else {
                 let f_res = retention.last();
-                *out.primary_forget_state = Some(true);
+                let is_append_only = f_res.presentation.kind == ResticFailureKind::AppendOnly;
+                *out.primary_forget_state = Some(!is_append_only);
                 *out.status = RunStatus::Warning;
                 if is_forget_lock_failure(f_res)
                     && let Ok(lock_class) = detect_stale_locks(dest, runtime, &[])

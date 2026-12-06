@@ -221,6 +221,16 @@ fn ac_m6_43_3_start_all_summary_names_reason_and_fix() {
     );
 }
 
+#[test]
+fn m6_s11_append_only_warning_shows_append_only_message() {
+    let mut s = warning_summary(&[]);
+    s.error_kind = Some(ErrorKind::AppendOnly);
+    let (text, icon, tone) = format_backup_status(&s, None, NOW, 30);
+    assert_eq!(text, tr(&ErrorKind::AppendOnly.message(None, false)));
+    assert_eq!(icon, "state-warning");
+    assert_eq!(tone, "neutral");
+}
+
 /// A summary whose newest run finished with a warning and left `unreadable` files out.
 fn warning_summary(unreadable: &[&str]) -> BackupSummaryDto {
     let backup = sample_backup();

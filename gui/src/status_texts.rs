@@ -190,6 +190,8 @@ pub fn format_backup_status(
                 let count = summary.unreadable_files.len();
                 let text = if count > 0 {
                     unreadable_files_text(count)
+                } else if summary.error_kind == Some(ErrorKind::AppendOnly) {
+                    tr(&ErrorKind::AppendOnly.message(None, false))
                 } else if summary.pending_forget {
                     tr(&ErrorKind::RetentionPending.message(None, false))
                 } else {

@@ -134,7 +134,7 @@ impl DestinationError {
 /// itself stops at the key and reports why.
 pub fn reachability(result: Result<(), DestinationError>) -> Result<(), DestinationError> {
     result.or_else(|err| {
-        if err.stops_at_host_key() {
+        if err.stops_at_host_key() || matches!(err, DestinationError::CertificateUntrusted(_)) {
             Ok(())
         } else {
             Err(err)
