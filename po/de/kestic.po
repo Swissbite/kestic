@@ -6109,3 +6109,19 @@ msgstr "Nur lesen · %1"
 #: gui/src/status_texts.rs
 msgid "Read-only · last checked %1"
 msgstr "Nur lesen · zuletzt geprüft %1"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Creating destination and starting backup…"
+msgstr "Ziel wird angelegt und Backup wird gestartet…"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Creating destination and saving backup…"
+msgstr "Ziel wird angelegt und Backup wird gespeichert…"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Saving and starting backup…"
+msgstr "Backup wird gespeichert und gestartet…"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Saving backup…"
+msgstr "Backup wird gespeichert…"

@@ -1165,18 +1165,96 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     CHECK(171597, list->property("count").toInt() == count_before,
         "AC-M6-01-14(b): non-local URL rejected");
     CHECK(17160, QMetaObject::invokeMethod(excl_dlg, "close"), "close folder list dialog");
+    CHECK(171600, wait_until([&] { return !excl_dlg->property("visible").toBool(); }, 3000),
+        "folder list dialog finishes closing");
     CHECK(171601, !excl_label->property("text").toString().contains(QLatin1String("Downloads")),
         "AC-M6-01-14(b): summary excludes label updated after removal");
 
     QQuickItem* start_now = lookup(w, "wizBackupStartNowButton");
+    QQuickItem* save_later = lookup(w, "wizBackupSaveLaterButton");
+    QQuickItem* show_cmd_btn = lookup(w, "wizBackupShowCommandButton");
+    QQuickItem* backup_name_field = lookup(w, "wizBackupNameField");
+    QQuickItem* excl_change = lookup(w, "wizSummaryExcludesChangeButton");
+    QQuickItem* submitting_row = lookup(w, "wizBackupSubmittingRow");
+    QQuickItem* submitting_indicator = lookup(w, "wizBackupSubmittingIndicator");
+    QQuickItem* submitting_label = lookup(w, "wizBackupSubmittingLabel");
+    CHECK(171602, submitting_row && !submitting_row->isVisible(),
+        "NewBackupWizard summary: busy row hidden when idle");
+    CHECK(171603, submitting_indicator && !submitting_indicator->property("running").toBool(),
+        "NewBackupWizard summary: busy indicator not running when idle");
+    CHECK(171604, show_cmd_btn && show_cmd_btn->isEnabled(),
+        "NewBackupWizard summary: Show Command enabled when idle");
+
+    // Verify busy indicator & disabled footer/inputs while submitting («Save, Back Up Later») and
+    // clean hiding on error.
+    wizard->setProperty("submittingStartImmediately", false);
+    wizard->setProperty("submitting", true);
+    m4::scroll_into_view(submitting_row);
+    CHECK(171605, wait_until([&] {
+        return submitting_row->isVisible()
+            && submitting_indicator->isVisible()
+            && submitting_indicator->property("running").toBool()
+            && !show_cmd_btn->isEnabled()
+            && !start_now->isEnabled()
+            && save_later && !save_later->isEnabled()
+            && backup_name_field && !backup_name_field->isEnabled()
+            && excl_change && !excl_change->isEnabled();
+    }, 3000), "NewBackupWizard summary: busy indicator visible and controls disabled while submitting");
+    const QString save_later_text = m3::loc(lang,
+        "Creating destination and saving backup\u2026",
+        "Ziel wird angelegt und Backup wird gespeichert\u2026");
+    CHECK_EQ(171606, submitting_label ? submitting_label->property("text").toString() : QString(),
+        save_later_text, "NewBackupWizard summary: submitting status text for Save, Back Up Later");
+    CHECK_EQ(171607, m3::accessible_name(submitting_indicator), save_later_text,
+        "NewBackupWizard summary: BusyIndicator Accessible.name matches status text");
+    m4::scroll_into_view(submitting_row);
+    settle(w);
+    CHECK(171608, save_screenshot(w, m4::screenshot_variant(out_path, "-submitting")),
+        "submitting busy indicator screenshot");
+
+    // Also verify post-kit-activation status texts («Saving backup…» / «Saving and starting backup…»).
+    wizard->setProperty("kitActivationDone", true);
+    CHECK_EQ(1716081, submitting_label ? submitting_label->property("text").toString() : QString(),
+        m3::loc(lang, "Saving backup\u2026", "Backup wird gespeichert\u2026"),
+        "NewBackupWizard summary: post-kit status text for Save, Back Up Later");
+    wizard->setProperty("submittingStartImmediately", true);
+    CHECK_EQ(1716082, submitting_label ? submitting_label->property("text").toString() : QString(),
+        m3::loc(lang, "Saving and starting backup\u2026", "Backup wird gespeichert und gestartet\u2026"),
+        "NewBackupWizard summary: post-kit status text for Back Up Now");
+    wizard->setProperty("kitActivationDone", false);
+
+    wizard->setProperty("saveErrorText", QStringLiteral("Simulated error"));
+    wizard->setProperty("submitting", false);
+    CHECK(171609, wait_until([&] {
+        return !submitting_row->isVisible()
+            && !submitting_indicator->property("running").toBool()
+            && show_cmd_btn->isEnabled()
+            && backup_name_field->isEnabled()
+            && excl_change->isEnabled();
+    }, 3000), "NewBackupWizard summary: busy indicator hides and controls re-enable on error");
+    wizard->setProperty("saveErrorText", QString());
+
     CHECK(17161, start_now && start_now->isEnabled() && click_ui_item(w, start_now, "Back Up Now"),
         "AC-M6-01-17: click Back Up Now");
+    CHECK(171611, wait_until([&] {
+        return submitting_row->isVisible()
+            && submitting_indicator->isVisible()
+            && submitting_indicator->property("running").toBool()
+            && !show_cmd_btn->isEnabled();
+    }, 3000), "NewBackupWizard summary: busy indicator visible while Back Up Now submits");
+    const QString start_now_text = m3::loc(lang,
+        "Creating destination and starting backup\u2026",
+        "Ziel wird angelegt und Backup wird gestartet\u2026");
+    CHECK_EQ(171612, submitting_label ? submitting_label->property("text").toString() : QString(),
+        start_now_text, "NewBackupWizard summary: submitting status text for Back Up Now");
     QQuickItem* closing_screen = nullptr;
     CHECK(17162, wait_until([&] {
         finish_incubation(w);
         closing_screen = lookup(w, "wizClosingRunningScreen");
         return closing_screen && closing_screen->isVisible();
     }, 30000), "AC-M6-01-17(a): closing screen First backup is running visible");
+    CHECK(171620, !submitting_row->isVisible() && !submitting_indicator->property("running").toBool(),
+        "NewBackupWizard summary: busy indicator hidden after transition to closing screen");
     QQuickItem* closing_heading = lookup(w, "wizClosingRunningHeading");
     CHECK_EQ(171621, closing_heading ? closing_heading->property("text").toString() : QString(),
         m3::loc(lang, "First Backup Is Running", "Erstes Backup läuft"),
