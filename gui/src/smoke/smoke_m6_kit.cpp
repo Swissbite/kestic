@@ -726,19 +726,48 @@ int s01_onboarding_checks(QQuickWindow* w, const QString& lang, const QString& o
     settle(w);
     CHECK(16207, save_screenshot(w, m4::screenshot_variant(out_path, "-step1")), "step 1 screenshot");
 
+    const bool is_wide = w->width() >= 700;
     QQuickItem* next = lookup(w, "wizBackupNextButton");
     CHECK(16208, next && click_ui_item(w, next, "Step 1 Next"), "advance to step 2");
+    QQuickItem* drive_card = nullptr;
     QQuickItem* folder_card = nullptr;
+    QQuickItem* sftp_card = nullptr;
+    QQuickItem* rest_card = nullptr;
+    QQuickItem* cloud_card = nullptr;
     QQuickItem* rclone_card = nullptr;
+    QQuickItem* needs_section = nullptr;
     CHECK(16209, wait_until([&] {
         finish_incubation(w);
+        drive_card = lookup(w, "wizBackupDestTypeCard_drive");
         folder_card = lookup(w, "wizBackupDestTypeCard_folder");
+        sftp_card = lookup(w, "wizBackupDestTypeCard_sftp");
+        rest_card = lookup(w, "wizBackupDestTypeCard_rest");
+        cloud_card = lookup(w, "wizBackupDestTypeCard_cloud");
         rclone_card = lookup(w, "wizBackupDestTypeCard_rclone");
-        return folder_card && folder_card->isVisible() && rclone_card && rclone_card->isVisible();
+        needs_section = lookup(w, "wizBackupDestNeedsInstallationSection");
+        return drive_card && folder_card && sftp_card && rest_card && cloud_card
+            && rclone_card && rclone_card->isVisible() && needs_section && needs_section->isVisible();
     }, 5000), "step 2 target type cards visible");
-    const QPointF folder_pos = folder_card->mapToScene(QPointF(0, 0));
-    const QPointF rclone_pos = rclone_card->mapToScene(QPointF(0, 0));
-    CHECK(16210, folder_pos.y() < rclone_pos.y(), "AC-M6-01-3(a): ready card appears before rclone");
+    const qreal needs_y = needs_section->mapToScene(QPointF(0, 0)).y();
+    CHECK(16210,
+        drive_card->mapToScene(QPointF(0, 0)).y() < needs_y
+            && folder_card->mapToScene(QPointF(0, 0)).y() < needs_y
+            && sftp_card->mapToScene(QPointF(0, 0)).y() < needs_y
+            && rest_card->mapToScene(QPointF(0, 0)).y() < needs_y
+            && cloud_card->mapToScene(QPointF(0, 0)).y() < needs_y
+            && rclone_card->mapToScene(QPointF(0, 0)).y() > needs_y,
+        "AC-M6-01-3(a): all ready cards appear before Needs Installation and rclone");
+    m4::scroll_into_view(rclone_card);
+    settle(w);
+    CHECK(16210, click_ui_item(w, rclone_card, "rclone card"), "select rclone card");
+    QQuickItem* pkg_label = nullptr;
+    CHECK(16210, wait_until([&] {
+        finish_incubation(w);
+        pkg_label = lookup(w, "wizBackupDestInstallPackageLabel");
+        return pkg_label && pkg_label->isVisible()
+            && pkg_label->property("text").toString().contains(QLatin1String("rclone"));
+    }, 3000), "AC-M6-01-3(b): rclone shows package name rclone");
+    m4::scroll_into_view(folder_card);
     settle(w);
     CHECK(16211, save_screenshot(w, m4::screenshot_variant(out_path, "-step2")), "step 2 screenshot");
     CHECK(16212, click_ui_item(w, folder_card, "folder card"), "select folder card");
@@ -778,6 +807,7 @@ int s01_onboarding_checks(QQuickWindow* w, const QString& lang, const QString& o
     CHECK(16223, wait_until([&] { return next->isEnabled(); }, 3000), "Next enabled after kit confirmation");
     settle(w);
     CHECK(16224, save_screenshot(w, m4::screenshot_variant(out_path, "-step4")), "step 4 screenshot");
+    CHECK(16224, !QFile::exists(folder + QStringLiteral("/config")), "AC-M6-01-8(a): no repo created at step 4");
     CHECK(16225, click_ui_item(w, next, "Step 4 Next"), "advance to step 5");
 
     CHECK(16226, wait_until([&] {
@@ -795,12 +825,89 @@ int s01_onboarding_checks(QQuickWindow* w, const QString& lang, const QString& o
             && !estimate->property("text").toString().isEmpty();
     }, 15000), "AC-M6-01-5: dry-run size estimate displayed");
     settle(w);
+    if (is_wide) {
+        QQuickItem* cancel_btn = lookup(w, "wizardCancelButton");
+        CHECK(16230, cancel_btn && qAbs(save_later->mapToScene(QPointF(0, 0)).y() - cancel_btn->mapToScene(QPointF(0, 0)).y()) < 2.0,
+            "wide layout keeps footer buttons on one row");
+    }
     CHECK(16230, save_screenshot(w, m4::screenshot_variant(out_path, "-step5")), "step 5 screenshot");
     CHECK(16231, click_ui_item(w, save_later, "Save, Back Up Later"), "click Save, Back Up Later");
     CHECK(16232, wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 30000), "wizard closes after save");
     settle(w);
     CHECK(16233, save_screenshot(w, out_path), "overview screenshot");
     Q_UNUSED(lang);
+    return 0;
+}
+
+int s01_cancel_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    Q_UNUSED(lang);
+    const QString name = qEnvironmentVariable("KESTIC_SMOKE_DEST_NAME");
+    const QString folder = qEnvironmentVariable("KESTIC_SMOKE_FOLDER");
+    const QString password = qEnvironmentVariable("KESTIC_SMOKE_NEW_PASSWORD");
+    CHECK(16240, !name.isEmpty() && !folder.isEmpty() && !password.isEmpty(), "KESTIC_SMOKE_* not set");
+
+    QQuickItem* setup_btn = nullptr;
+    CHECK(16241, wait_until([&] {
+        finish_incubation(w);
+        return (setup_btn = lookup(w, "setupFirstBackupButton")) && setup_btn->isVisible();
+    }, 5000), "welcome setupFirstBackupButton not visible");
+    CHECK(16242, click_ui_item(w, setup_btn, "Set Up First Backup"), "click setupFirstBackupButton");
+
+    QObject* wizard = nullptr;
+    CHECK(16243, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && (wizard = lookup<QObject>(w, "newBackupWizard")) != nullptr;
+    }, 5000), "newBackupWizard did not open");
+    QQuickItem* next = lookup(w, "wizBackupNextButton");
+    CHECK(16244, next && click_ui_item(w, next, "Step 1 Next"), "advance to step 2");
+    QQuickItem* folder_card = nullptr;
+    CHECK(16245, wait_until([&] {
+        finish_incubation(w);
+        return (folder_card = lookup(w, "wizBackupDestTypeCard_folder")) && folder_card->isVisible();
+    }, 5000), "folder card visible");
+    m4::scroll_into_view(folder_card);
+    settle(w);
+    CHECK(16246, click_ui_item(w, folder_card, "folder card"), "select folder card");
+    CHECK(16247, click_ui_item(w, next, "Step 2 Next"), "advance to step 3");
+
+    CHECK(16248, wait_until([&] {
+        finish_incubation(w);
+        return wizard->property("currentStage").toString() == QLatin1String("dest_details");
+    }, 3000), "step 3 dest_details");
+    QQuickItem* name_field = lookup(w, "wizBackupDestNameField");
+    QQuickItem* loc_field = lookup(w, "wizBackupDestLocationField");
+    QQuickItem* test_btn = lookup(w, "wizBackupDestTestButton");
+    CHECK(16249, enter_text_field(w, name_field, name, "Dest Name"), "enter Dest Name");
+    CHECK(16250, enter_text_field(w, loc_field, folder, "Dest Location"), "enter Dest Location");
+    CHECK(16251, click_ui_item(w, test_btn, "Test Connection"), "run connection test");
+    CHECK(16252, wait_until([&] { return next->isEnabled(); }, 10000), "connection test enables Next");
+    CHECK(16253, click_ui_item(w, next, "Step 3 Next"), "advance to step 4");
+
+    CHECK(16254, wait_until([&] {
+        finish_incubation(w);
+        return wizard->property("currentStage").toString() == QLatin1String("dest_security");
+    }, 3000), "step 4 dest_security");
+    QQuickItem* pw_field = lookup(w, "wizBackupDestPasswordField");
+    QQuickItem* pw_confirm = lookup(w, "wizBackupDestPasswordConfirmField");
+    QQuickItem* stored = lookup(w, "wizBackupDestStoredCheck");
+    CHECK(16255, enter_text_field(w, pw_field, password, "Backup Password"), "enter Backup Password");
+    CHECK(16256, enter_text_field(w, pw_confirm, password, "Repeat Password"), "enter Repeat Password");
+    m4::scroll_into_view(stored);
+    settle(w);
+    CHECK(16257, click_ui_item(w, stored, "Stored Check"), "confirm kit stored");
+
+    QQuickItem* cancel_btn = lookup(w, "wizardCancelButton");
+    CHECK(16258, cancel_btn && click_ui_item(w, cancel_btn, "Cancel"), "click Cancel at step 4");
+    QObject* dlg = nullptr;
+    CHECK(16259, wait_until([&] {
+        finish_incubation(w);
+        dlg = lookup<QObject>(w, "discardBackupDialog");
+        return dlg && dlg->property("opened").toBool();
+    }, 3000), "discard dialog visible");
+    CHECK(16260, QMetaObject::invokeMethod(dlg, "discarded"), "invoke discarded");
+    CHECK(16261, wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 5000), "wizard closed after discard");
+    settle(w);
+    CHECK(16262, save_screenshot(w, out_path), "cancel overview screenshot");
     return 0;
 }
 
@@ -813,6 +920,7 @@ void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared
         { "m6-kit-failure", kit_failure_checks },
         { "m6-kit-onboarding", onboarding_checks },
         { "m6-kit-s01-onboarding", s01_onboarding_checks },
+        { "m6-kit-s01-cancel", s01_cancel_checks },
         { "m6-kit-renew-cancel", kit_renew_cancel_checks },
         { "m6-kit-renew-kept", kit_renew_kept_checks },
         { "m6-kit-connect-summary", connect_summary_checks },

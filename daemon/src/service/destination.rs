@@ -226,6 +226,28 @@ fn test_destination_connection_impl(inputs: DestinationTestInputs<'_>) -> Connec
         return test_failure(ConnectionTestCode::DestinationUnreachable, err.to_string());
     }
 
+    if let Some(edit) = &inputs.edit {
+        if inputs.mode.trim() == "probe" {
+            if connection_changed(&edit.saved.kind, &inputs.dest.kind) {
+                return test_failure(ConnectionTestCode::OtherRepository, String::new());
+            }
+            return probe_destination_mode(&inputs);
+        }
+        // A new repository has a new ID: at another address it is another destination.
+        if inputs.mode.trim() == "init" && connection_changed(&edit.saved.kind, &inputs.dest.kind) {
+            return test_failure(ConnectionTestCode::OtherRepository, String::new());
+        }
+        if inputs.mode.trim() == "connect" {
+            return self::update::test_edited_connection(
+                edit.shared,
+                edit.saved,
+                inputs.dest,
+                inputs.backend,
+                edit.deps,
+            );
+        }
+    }
+
     if inputs.mode.trim() == "probe" {
         return probe_destination_mode(&inputs);
     }
@@ -236,24 +258,6 @@ fn test_destination_connection_impl(inputs: DestinationTestInputs<'_>) -> Connec
             return test_failure(ConnectionTestCode::InvalidInput, e.to_string());
         }
     };
-
-    if let Some(edit) = &inputs.edit {
-        // A new repository has a new ID: at another address it is another destination.
-        if setup_mode == DestinationSetupMode::InitNew
-            && connection_changed(&edit.saved.kind, &inputs.dest.kind)
-        {
-            return test_failure(ConnectionTestCode::OtherRepository, String::new());
-        }
-        if setup_mode == DestinationSetupMode::ConnectExisting {
-            return self::update::test_edited_connection(
-                edit.shared,
-                edit.saved,
-                inputs.dest,
-                inputs.backend,
-                edit.deps,
-            );
-        }
-    }
 
     if matches!(setup_mode, DestinationSetupMode::InitNew) {
         let local_result = check_init_new_destination(

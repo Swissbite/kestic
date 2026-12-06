@@ -3,8 +3,8 @@
 
 #![forbid(unsafe_code)]
 
-//! M6-S01a offscreen GUI smoke test (`AC-M6-01-1`, `AC-M6-01-2`, `AC-M6-01-3`, `AC-M6-01-5`,
-//! `AC-M6-01-6`, `AC-M6-01-9`, `AC-M6-47-1 (c)`) in English and German.
+//! M6-S01a offscreen GUI smoke tests (`AC-M6-01-1`, `AC-M6-01-2`, `AC-M6-01-3`, `AC-M6-01-5`,
+//! `AC-M6-01-6`, `AC-M6-01-8`, `AC-M6-01-9`, `AC-M6-47-1 (c)`) in English and German.
 
 mod common;
 
@@ -161,13 +161,79 @@ fn m6_s01_onboarding_gui_smoke() {
                     state.recent_runs.is_empty(),
                     "AC-M6-01-9(b): no run started"
                 );
-                assert!(
-                    state.backups[0].next_scheduled_at_unix.is_some(),
-                    "AC-M6-01-9(c): next run scheduled"
+                assert_eq!(
+                    state.backups[0].next_scheduled_at_unix,
+                    Some(datetime!(2026-12-05 11:00:00 UTC).unix_timestamp()),
+                    "AC-M6-01-9(c): next run scheduled for 12:00 Europe/Zurich"
                 );
 
                 rig.daemon.stop();
             }
+        },
+    );
+}
+
+/// AC-M6-01-8 (a): cancelling the onboarding wizard at Step 4 in the GUI leaves no repository,
+/// no recovery key, and no saved destinations/backups.
+#[test]
+fn m6_s01_onboarding_cancel_gui_smoke() {
+    run_isolated_test(
+        "m6_s01_onboarding_cancel_gui_smoke",
+        "KESTIC_M6_S01_CANCEL_INNER",
+        |root| {
+            let home = root.join("home");
+            let xdg_cfg = root.join("xdg-config");
+            let repo = root.join("repo");
+            fs::create_dir_all(&home).expect("home");
+            fs::create_dir_all(&xdg_cfg).expect("xdg_cfg");
+            fs::create_dir_all(&repo).expect("repo");
+
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-05 10:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let cfg_before = fs::read_to_string(&rig.daemon.config_path).ok();
+
+            let pw = strong_password();
+            let repo_str = repo.to_string_lossy().into_owned();
+            let home_str = home.to_string_lossy().into_owned();
+            let cfg_str = xdg_cfg.to_string_lossy().into_owned();
+
+            smoke(
+                root,
+                "m6-kit-s01-cancel",
+                ("wide", "en"),
+                &[
+                    ("HOME", &home_str),
+                    ("XDG_CONFIG_HOME", &cfg_str),
+                    ("KESTIC_SMOKE_DEST_NAME", "Cancelled Vault"),
+                    ("KESTIC_SMOKE_FOLDER", &repo_str),
+                    ("KESTIC_SMOKE_NEW_PASSWORD", &pw),
+                ],
+            );
+
+            assert!(
+                !repo.join("config").exists(),
+                "AC-M6-01-8(a): no repository initialized after cancel"
+            );
+            assert_eq!(
+                fs::read_to_string(&rig.daemon.config_path).ok(),
+                cfg_before,
+                "AC-M6-01-8(a): config.toml unchanged after cancel"
+            );
+            let state = rig.daemon.client.get_state().expect("get_state");
+            assert!(
+                state.destinations.is_empty(),
+                "AC-M6-01-8(a): no destinations"
+            );
+            assert!(state.backups.is_empty(), "AC-M6-01-8(a): no backups");
+
+            rig.daemon.stop();
         },
     );
 }

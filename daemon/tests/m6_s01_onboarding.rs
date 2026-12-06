@@ -152,9 +152,10 @@ fn ac_m6_01_9_save_later_creates_without_running() {
                     "(a) recovery kit key recorded"
                 );
                 assert!(state.recent_runs.is_empty(), "(b) no run started");
-                assert!(
-                    state.backups[0].next_scheduled_at_unix.is_some(),
-                    "(c) next run follows schedule: {:?}",
+                assert_eq!(
+                    state.backups[0].next_scheduled_at_unix,
+                    Some(datetime!(2026-12-05 12:00:00 UTC).unix_timestamp()),
+                    "(c) next run follows daily 12:00 UTC schedule: {:?}",
                     state.backups[0]
                 );
 
@@ -243,6 +244,28 @@ fn ac_m6_01_4_rest_server_probe_detects_connect_and_init() {
                     "(a) {label}: existing repo detected as connect"
                 );
 
+                // Saved destination with altered URL and mode = "probe" must refuse with OtherRepository.
+                let mut altered_dest = existing_dest.clone();
+                altered_dest.kind = DestinationKind::Rest {
+                    url: empty_srv.url.clone(),
+                    username: Some("alice".to_string()),
+                };
+                let probe_altered = daemon
+                    .client
+                    .test_destination_connection(
+                        &altered_dest,
+                        "probe",
+                        "",
+                        &BackendSecrets::default(),
+                    )
+                    .expect("probe altered saved dest");
+                assert!(!probe_altered.ok, "{label}: altered saved dest refused");
+                assert_eq!(
+                    probe_altered.error_kind,
+                    Some(kestic_i18n::codes::ConnectionTestCode::OtherRepository),
+                    "{label}: altered saved dest returns OtherRepository without probing new server"
+                );
+
                 daemon.stop();
             }
         },
@@ -299,15 +322,65 @@ fn ac_m6_01_5_summary_dry_run_size_estimate() {
                     "(a) {label}: dry-run done: {final_status:?}"
                 );
                 let result = final_status.result.expect("(a) dry-run result present");
-                assert!(
-                    result.total_bytes >= 4096,
-                    "(a) {label}: total_bytes >= 4096, got {}",
+                assert_eq!(
+                    result.total_bytes, 4096,
+                    "(a) {label}: exact total_bytes == 4096, got {}",
                     result.total_bytes
+                );
+                assert_eq!(
+                    result.total_files, 1,
+                    "(a) {label}: exact total_files == 1, got {}",
+                    result.total_files
                 );
                 assert_eq!(
                     fs::read_to_string(&daemon.config_path).ok(),
                     cfg_before,
                     "(a) {label}: config.toml unchanged by draft dry-run"
+                );
+
+                // Symlinked destination_local_path inside source must still be excluded.
+                let link_src = work.join("link_src");
+                std::os::unix::fs::symlink(&src, &link_src).expect("symlink src");
+                let symlinked_vault = link_src.join("vault");
+                fs::create_dir_all(&symlinked_vault).expect("vault dir");
+                fs::write(symlinked_vault.join("ignored.bin"), vec![b'z'; 50_000])
+                    .expect("vault payload");
+                let symlink_preview_id = daemon
+                    .client
+                    .start_draft_backup_dry_run(
+                        &src.to_string_lossy(),
+                        &excludes_json,
+                        &symlinked_vault.to_string_lossy(),
+                    )
+                    .expect("start_draft_backup_dry_run symlinked");
+                let symlink_deadline = Instant::now() + Duration::from_secs(30);
+                let symlink_status = loop {
+                    let st = daemon
+                        .client
+                        .get_backup_dry_run_status(&symlink_preview_id)
+                        .expect("get_backup_dry_run_status symlinked");
+                    if st.state != "running" {
+                        break st;
+                    }
+                    assert!(
+                        Instant::now() < symlink_deadline,
+                        "{label}: symlinked draft dry-run timed out"
+                    );
+                    std::thread::sleep(Duration::from_millis(100));
+                };
+                assert_eq!(
+                    symlink_status.state, "done",
+                    "{label}: symlinked dry-run done"
+                );
+                let symlink_res = symlink_status.result.expect("symlinked result");
+                assert_eq!(
+                    symlink_res.total_bytes, 4096,
+                    "{label}: symlinked local destination excluded (got {})",
+                    symlink_res.total_bytes
+                );
+                assert_eq!(
+                    symlink_res.total_files, 1,
+                    "{label}: symlinked local destination file count == 1"
                 );
 
                 daemon.stop();

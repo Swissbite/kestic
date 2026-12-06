@@ -132,8 +132,12 @@ WizardPage {
             if (request === page.draftDryRunStartRequest) {
                 page.draftDryRunStartRequest = 0;
                 if (ok && result !== "") {
-                    page.draftPreviewId = result;
-                    draftPollTimer.start();
+                    if (page.currentStage !== "summary") {
+                        appBackend.cancelBackupDryRun(result);
+                    } else {
+                        page.draftPreviewId = result;
+                        draftPollTimer.start();
+                    }
                 } else {
                     page.draftDryRunState = "error";
                 }
@@ -228,6 +232,7 @@ WizardPage {
 
     onCurrentStageChanged: {
         if (currentStage === "dest_security") {
+            cancelSummaryDryRun();
             if (passphrase === "") {
                 passphrase = appBackend.newRecoveryPassphrase();
             }
@@ -399,6 +404,8 @@ WizardPage {
         }
         preselectFirstDestinationIfNeeded();
     }
+
+    Component.onDestruction: cancelSummaryDryRun()
 
     Connections {
         target: appBackend
@@ -750,9 +757,9 @@ WizardPage {
                                 return i18n("Calculating backup size…");
                             }
                             if (page.draftDryRunState === "done") {
-                                return i18n("%1 (%2 files)",
-                                    page.appBackend.formatBytes(page.draftDryRunBytes),
-                                    page.draftDryRunFiles);
+                                return i18np("%2 (%1 file)", "%2 (%1 files)",
+                                    page.draftDryRunFiles,
+                                    page.appBackend.formatBytes(page.draftDryRunBytes));
                             }
                             return i18n("Size estimate unavailable");
                         }

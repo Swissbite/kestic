@@ -548,9 +548,10 @@ pub fn execute_ephemeral_backup_dry_run<F>(
 where
     F: FnMut(&ResticStreamEvent) + Send,
 {
-    use crate::excludes::normalize_folder_rule;
+    use crate::excludes::{normalize_folder_rule, own_repository_exclude_rule};
     use crate::keys::recovery_kit::new_kit_passphrase;
     use crate::model::{DestinationKind, Source};
+    use crate::restic::remove_inherited_restic_access;
     use std::fs::OpenOptions;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
@@ -563,14 +564,20 @@ where
 
     excludes.validate()?;
 
-    let parent_dir = match runtime.runtime_dir {
-        Some(dir) => dir.to_path_buf(),
-        None => ctx.state_dir.join("tmp"),
-    };
+    if ctx.cancel.is_some_and(CancelHandle::is_cancelled) {
+        return Ok(BackupDryRunResult {
+            cancelled: true,
+            ..Default::default()
+        });
+    }
+
+    let parent_dir = runtime
+        .runtime_dir
+        .ok_or_else(|| std::io::Error::other("$XDG_RUNTIME_DIR is not set"))?;
     std::fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
-        .create(&parent_dir)?;
+        .create(parent_dir)?;
 
     let nonce = RunId::generate().map_err(|e| std::io::Error::other(e.to_string()))?;
     let ephemeral_root = parent_dir.join(format!("kestic-draft-{nonce}"));
@@ -595,14 +602,16 @@ where
         f.write_all(passphrase.as_bytes())?;
     }
 
-    let init_out = std::process::Command::new(&runtime.resolved.binary)
+    let mut init_cmd = std::process::Command::new(&runtime.resolved.binary);
+    init_cmd
         .arg("init")
         .arg("-r")
         .arg(&repo_dir)
         .arg("--password-file")
         .arg(&pw_file)
-        .env("RESTIC_CACHE_DIR", &cache_dir)
-        .output()?;
+        .env("RESTIC_CACHE_DIR", &cache_dir);
+    remove_inherited_restic_access(&mut init_cmd);
+    let init_out = init_cmd.output()?;
     if !init_out.status.success() {
         return Err(std::io::Error::other(format!(
             "ephemeral restic init failed: {}",
@@ -611,24 +620,34 @@ where
         .into());
     }
 
+    if ctx.cancel.is_some_and(CancelHandle::is_cancelled) {
+        return Ok(BackupDryRunResult {
+            cancelled: true,
+            ..Default::default()
+        });
+    }
+
     if let Some(local_dest) = destination_local_path {
-        let norm = normalize_folder_rule(&local_dest.to_string_lossy(), ctx.home_dir);
-        if !norm.is_empty() && norm != "$HOME" && !excludes.folders.contains(&norm) {
+        let local_d = Destination::new(
+            "Local",
+            DestinationKind::Local {
+                path: local_dest.to_path_buf(),
+            },
+        )
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+        if let Some(norm) = own_repository_exclude_rule(source_path, &local_d, ctx.home_dir)
+            && !excludes.folders.contains(&norm)
+        {
             excludes.folders.push(norm);
         }
     }
-    let repo_norm = normalize_folder_rule(&repo_dir.to_string_lossy(), ctx.home_dir);
-    if !repo_norm.is_empty() && !excludes.folders.contains(&repo_norm) {
-        excludes.folders.push(repo_norm);
+    let root_norm = normalize_folder_rule(&ephemeral_root.to_string_lossy(), ctx.home_dir);
+    if !root_norm.is_empty() && !excludes.folders.contains(&root_norm) {
+        excludes.folders.push(root_norm);
     }
 
-    let destination = Destination::new(
-        "Ephemeral",
-        DestinationKind::Local {
-            path: repo_dir.clone(),
-        },
-    )
-    .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let destination = Destination::new("Ephemeral", DestinationKind::Local { path: repo_dir })
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
     let mut backup = Backup::new("Draft", Source::folder(source_path), destination.id.clone())
         .map_err(|e| std::io::Error::other(e.to_string()))?;
     backup.excludes = excludes;

@@ -5911,8 +5911,10 @@ msgid "Calculating backup size…"
 msgstr "Backup-Grösse wird berechnet…"
 
 #: gui/src/wizard/NewBackupWizard.qml
-msgid "%1 (%2 files)"
-msgstr "%1 (%2 Dateien)"
+msgid "%2 (%1 file)"
+msgid_plural "%2 (%1 files)"
+msgstr[0] "%2 (%1 Datei)"
+msgstr[1] "%2 (%1 Dateien)"
 
 #: gui/src/wizard/NewBackupWizard.qml
 msgid "Size estimate unavailable"
