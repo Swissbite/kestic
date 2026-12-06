@@ -77,6 +77,7 @@ Kirigami.ScrollablePage {
                 icon.name: "utilities-terminal-symbolic"
                 text: Texts.label("show_command")
                 displayHint: Kirigami.DisplayHint.AlwaysHide
+                visible: rootWindow.pageStack.lastItem === page
                 enabled: page.selectedBackupId !== "" || page.selectedGroup !== ""
                 onTriggered: {
                     var described = page.selectedGroup === "described" || page.selectedGroup.indexOf("described:") === 0;
