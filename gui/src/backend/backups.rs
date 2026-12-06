@@ -823,9 +823,21 @@ fn command_texts(
     let state_dir = kestic_core::backup::default_state_dir()
         .unwrap_or_else(|_| PathBuf::from("~/.local/state/kestic"));
     let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("kestic"));
+    let effective_backup = with_retention.as_ref().or(backup).or_else(|| {
+        kinds
+            .contains(&CommandKind::ForgetPlan)
+            .then(|| {
+                state
+                    .config
+                    .backups
+                    .iter()
+                    .find(|b| b.destination_id == destination.id)
+            })
+            .flatten()
+    });
     let ctx = CommandContext {
         destination,
-        backup: with_retention.as_ref().or(backup),
+        backup: effective_backup,
         resolved: &resolved,
         kestic_binary: &exe,
         state_dir: &state_dir,
@@ -883,17 +895,20 @@ fn wizard_command_texts_for(
     fields_json: &str,
     draft: &WizardBackupDraft,
 ) -> String {
-    let draft_dest = if destination_id.trim().is_empty() {
-        build_destination(None, fields_json).ok()
+    let parsed_dest_id = (!destination_id.trim().is_empty())
+        .then(|| DestinationId::parse(destination_id.trim()).ok())
+        .flatten();
+    let draft_dest = if !fields_json.trim().is_empty() {
+        build_destination(parsed_dest_id.as_ref(), fields_json).ok()
     } else {
         None
     };
-    let destination = if !destination_id.trim().is_empty() {
-        DestinationId::parse(destination_id.trim())
-            .ok()
-            .and_then(|id| config.destination(&id))
+    let destination = if let Some(draft) = draft_dest.as_ref() {
+        Some(draft)
     } else {
-        draft_dest.as_ref()
+        parsed_dest_id
+            .as_ref()
+            .and_then(|id| config.destination(id))
     };
     let Some(destination) = destination else {
         return String::new();

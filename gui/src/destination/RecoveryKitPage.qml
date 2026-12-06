@@ -117,6 +117,13 @@ Kirigami.ScrollablePage {
 
     Component.onCompleted: refreshStatus()
 
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    header: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+    }
+
     actions: [
         Kirigami.Action {
             objectName: "recoveryKitShowCommandAction"

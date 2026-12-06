@@ -189,14 +189,18 @@ Kirigami.ScrollablePage {
             text: Texts.label("show_command")
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: page.backupId !== "" || page.group !== ""
-            onTriggered: rootWindow.openShowCommandDialog(
-                appBackend.getCommandText(
-                    page.group === "described" ? "snapshots,dump" : "snapshots",
-                    page.backupId,
-                    ""
-                ),
-                page.backupName
-            )
+            onTriggered: {
+                var described = page.group.indexOf("described:") === 0;
+                var destId = described ? (page.group.split(":")[1] || "") : "";
+                rootWindow.openShowCommandDialog(
+                    appBackend.getCommandText(
+                        described ? "snapshots,dump" : "snapshots",
+                        page.backupId,
+                        destId
+                    ),
+                    page.backupName
+                );
+            }
         }
     ]
 

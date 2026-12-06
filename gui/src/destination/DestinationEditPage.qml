@@ -119,7 +119,12 @@ EditorPage {
             displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: destinationId !== ""
             onTriggered: rootWindow.openShowCommandDialog(
-                appBackend.getCommandText("cat_config,init", "", destinationId),
+                appBackend.getWizardCommandText(
+                    destDraft.setupMode === "connect" ? "cat_config" : "init",
+                    destinationId,
+                    destDraft.fieldsJson(),
+                    ""
+                ),
                 destDraft.name.trim()
             )
         },
