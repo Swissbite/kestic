@@ -8,7 +8,7 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 
 | ID / Kennung | Herkunft | Anforderung |
 | --- | --- | --- |
-| FR-14 | P2 | `restic copy` zwischen Zielen; dazu ein umgezogenes Repo mit neuer Repo-ID übernehmen (Abgleich der Snapshots über `original`, Bestätigung, neues Kit; früher M5-S09; Erkennung umgezogener Repos beim Bearbeiten einer Verbindung) |
+| FR-14 | P2 | `restic copy` zwischen Zielen; dazu ein umgezogenes Repo mit neuer Repo-ID übernehmen (Abgleich der Snapshots über `original`, Bestätigung, neues Kit; früher M5-S09). Erkennung umgezogener Repos beim Bearbeiten einer Verbindung (Abgleich der bekannten Snapshots, Hinweis «Umgezogenes Repository erkannt», Zustand «Kit fehlt» nach dem Umzug, Feld «Passwort des neuen Repositorys»): im MVP vergleicht Kestic nur die Repo-ID (FR-56) |
 | FR-22 | P2 | Trigger «externe Disk eingesteckt» |
 | FR-23 | P2 | Import bestehender Konfiguration |
 | FR-27 | P2 | Linter für Ausschluss-Regeln |
@@ -39,7 +39,7 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 | M6-S48 (#266) | Aus M6 verschoben | Sperre eines anderen Rechners: Halter zeigen, veraltete fremde Sperre aufheben |
 | M6-S52 (#275) | Aus M6 verschoben | «Über Kestic» erklärt den Namen |
 | M6-S64 (#384) | Aus M6 verschoben | Aufbewahrung: Hinweis bei Regeln pro Stunde und einem selteneren Zeitplan |
-| M6-S66 (#207) | Aus M6 verschoben | CA- und Client-Zertifikatsfelder für HTTP-Ziele (bis dahin: Zertifikatsspeicher des Systems und eine Meldung, die sagt, was zu tun ist, AC-M6-11-4) |
+| M6-S66 (#207) | Aus M6 verschoben | CA- und Client-Zertifikatsfelder für HTTP-Ziele (bis dahin: Zertifikatsspeicher des Systems und eine Meldung, die sagt, was zu tun ist, AC-M6-11-4; die Anleitung wird ein Eintrag der Hilfe, AC-M6-13-5) |
 
 ## Shell-Weg
 
@@ -48,37 +48,35 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 | FR-16 | P2 | Ausschluss-Regeln rückwirkend anwenden (`rewrite --forget`) |
 | FR-20 | P2 | Pre/Post-Hooks |
 | FR-40 | P2 | `check --read-data-subset` |
-| FR-41 | P2 | Key-Management im GUI *(Zuordnung GUI vs. Shell-Weg im PR zur Klärung markiert)* |
+| FR-41 | P2 | Key-Management im GUI |
 | FR-43 | P2 | Bandbreitenlimits |
 | FR-46 | P2 | Snapshot dauerhaft behalten |
 | FR-47 | P2 | Expertenoptionen für `prune` |
-| B13 (ii) | UX-Review (#107) | «Mit restic prüfen» bei «Pfad testen»: `backup --dry-run -vv` auf genau diesen Pfad, damit auch Marker-Dateien und Grössenregeln geprüft sind (in M6 nennt «Pfad testen» nur, was es nicht prüft, AC-M6-47-3) *(Zuordnung im PR zur Klärung markiert)* |
-| B13 (iii) | UX-Review (#107) | Ziele, die nur Anhängen erlauben (append-only, unveränderlich): ein Schalter, der `forget` und `prune` auslässt (in M6 eine bekannte Einschränkung im README, AC-M6-13-9) *(Zuordnung im PR zur Klärung markiert)* |
-| B13 (iv) | UX-Review (#107) | `--iexclude` je Regel (Gross- und Kleinschreibung ignorieren); mehrere Marker-Dateien je Backup *(Zuordnung im PR zur Klärung markiert)* |
+| B13 (ii) | UX-Review (#107) | «Mit restic prüfen» bei «Pfad testen»: `backup --dry-run -vv` auf genau diesen Pfad, damit auch Marker-Dateien und Grössenregeln geprüft sind (in M6 nennt «Pfad testen» nur, was es nicht prüft, AC-M6-47-3) |
+| B13 (iii) | UX-Review (#107) | Ziele, die nur Anhängen erlauben (append-only, unveränderlich): ein Schalter, der `forget` und `prune` auslässt (in M6 eine bekannte Einschränkung im README, AC-M6-13-9) |
+| B13 (iv) | UX-Review (#107) | `--iexclude` je Regel (Gross- und Kleinschreibung ignorieren); mehrere Marker-Dateien je Backup |
 
 ## Gestrichen
 
 | ID / Kennung | Herkunft | Anforderung |
 | --- | --- | --- |
-| M6-S07 (#233) | Aus M6 verschoben | Export als Shell-Script (FR-24); im MVP deckt die Shell-Umgebung (M6-S60, #380) den Shell-Weg ab *(im PR zur Bestätigung markiert)* |
-| – (F2) | M6-Kickoff | AC für «übrige Fehler» nachtragen: Platte voll und unbekannte Exit-Codes sperren den fälligen Termin nicht dauerhaft (bereits gebaut und getestet) |
-| – (P5) | M6-Kickoff | AC für die Fortschrittsregeln nachtragen (bereits gebaut und getestet) |
+| M6-S07 (#233) | Aus M6 verschoben | Export als Shell-Script (FR-24); im MVP deckt die Shell-Umgebung (M6-S60, #380) den Shell-Weg ab |
 
-## Infrastruktur und Querschnitt (Einordnung offen)
-
-Folgende Punkte betreffen nicht die Wahl «GUI vs. Shell-Weg» und bleiben bis zur Einordnung durch den Maintainer hier gesammelt:
+## Infrastruktur, Spec und Querschnitt (Einordnung offen)
 
 | ID / Kennung | Herkunft | Inhalt |
 | --- | --- | --- |
 | FR-50 | P2 | Diagnose-Export |
 | FR-52 | P3 | Daemon als eigenes Binary ohne Qt |
 | – | P2 | Flatpak ([architecture.md](../architecture.md) «Packaging», «Secrets») |
-| – | P2 | Projekt-Website auf GitHub Pages (inkl. automatisch generierter & aktualisierter GUI-Screenshots) |
+| – | P2 | Projekt-Website auf GitHub Pages (inkl. automatisch generierter & aktualisierter GUI-Screenshots aus den QML-Offscreen-Smoke-Tests, optional über `kestic.daester.net` / GitHub Pages) |
 | #195 | M6-Kickoff | SFTP: weniger Host-Schlüssel-Prüfungen pro Lauf, gleichzeitige Erreichbarkeitsprüfungen (erst messen) |
 | #194 | M6-Kickoff | Refactorings und Tests aus den Resten von M5 |
 | #216 | M6-Kickoff | i18n: Deutsch mit Eszett in `po/de`, Schweizer Deutsch als `de_CH` erzeugen, neue Sprache als Pull Request mit einer Datei |
 | #217 | M6-Kickoff | Website: Englisch, Deutsch und Schweizer Deutsch nach Browser-Sprache |
 | #83 | M6-Kickoff | Spec bereinigen und ins Englische übersetzen |
+| – (F2) | M6-Kickoff | AC für «übrige Fehler» nachtragen: Platte voll und unbekannte Exit-Codes sperren den fälligen Termin nicht dauerhaft (gebaut und getestet, Nachvollziehbarkeit) |
+| – (P5) | M6-Kickoff | AC für die Fortschrittsregeln nachtragen (gebaut und getestet, Nachvollziehbarkeit) |
 
 ---
 

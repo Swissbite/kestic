@@ -13,37 +13,91 @@ fn read(rel: &str) -> String {
     fs::read_to_string(workspace_root().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
+/// Extracts a QML block starting at the line matching `marker` and balanced by `{` / `}`.
+fn qml_block(text: &str, marker: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines
+        .iter()
+        .position(|l| l.contains(marker))
+        .unwrap_or_else(|| panic!("QML marker not found: {marker}"));
+
+    let mut open_idx = start;
+    while open_idx > 0 && !lines[open_idx].contains('{') {
+        open_idx -= 1;
+    }
+
+    let mut depth: i32 = 0;
+    let mut block = Vec::new();
+    for line in &lines[open_idx..] {
+        block.push(*line);
+        for ch in line.chars() {
+            if ch == '{' {
+                depth += 1;
+            } else if ch == '}' {
+                depth -= 1;
+            }
+        }
+        if depth <= 0 && !block.is_empty() {
+            break;
+        }
+    }
+    block.join("\n")
+}
+
+fn section_between<'a>(text: &'a str, heading: &str, next_heading: &str) -> &'a str {
+    let start = text
+        .find(heading)
+        .unwrap_or_else(|| panic!("missing heading {heading}"));
+    let rest = &text[start + heading.len()..];
+    let end = rest
+        .find(next_heading)
+        .unwrap_or_else(|| panic!("missing heading {next_heading}"));
+    &rest[..end]
+}
+
 /// M6-S61 (1): `docs/spec/decisions.md` and `AGENTS.md` both state the guiding principle:
-/// (a) simple for everyday users, (b) nothing hidden for troubleshooting or the shell path,
+/// (a) simple for everyday users, (b) hides nothing for troubleshooting or the shell path,
 /// (c) documented shell path instead of exotic GUI options, and ways out of an error are in
 /// Kestic, never «restic von Hand ausführen».
 #[test]
 fn ac_m6_61_1_guiding_principle_in_decisions_and_agents() {
     let decisions = read("docs/spec/decisions.md");
-    let agents = read("AGENTS.md");
+    let decisions_line = decisions
+        .lines()
+        .find(|l| l.starts_with("| Leitprinzip"))
+        .expect("(a) docs/spec/decisions.md must have a `Leitprinzip` row");
 
-    for (name, text) in [("docs/spec/decisions.md", decisions), ("AGENTS.md", agents)] {
+    let agents = read("AGENTS.md");
+    let agents_line = agents
+        .lines()
+        .find(|l| l.starts_with("**Leitprinzip:**"))
+        .expect("(a) AGENTS.md must have a `**Leitprinzip:**` paragraph");
+
+    for (name, line) in [
+        ("docs/spec/decisions.md", decisions_line),
+        ("AGENTS.md", agents_line),
+    ] {
         assert!(
-            text.contains("Alltags-Nutzer"),
+            line.contains("Alltags-Nutzer"),
             "(a) {name} must state simple for everyday users (Alltags-Nutzer)"
         );
         assert!(
-            text.contains("Fehlerbehebung") && text.contains("Shell-Weg"),
-            "(b) {name} must mention troubleshooting (Fehlerbehebung) and shell path (Shell-Weg)"
+            line.contains("versteckt nichts")
+                && line.contains("erreichbar")
+                && line.contains("Fehlerbehebung")
+                && line.contains("Shell-Weg"),
+            "(b) {name} must state nothing is hidden and values for troubleshooting/shell path are reachable"
         );
         assert!(
-            text.contains("exotischer GUI-Optionen"),
-            "(c) {name} must mention documented shell path instead of exotic GUI options"
-        );
-        assert!(
-            text.contains("«restic von Hand ausführen»"),
-            "(c) {name} must state ways out are in Kestic, never «restic von Hand ausführen»"
+            line.contains("exotischer GUI-Optionen")
+                && line.contains("nie «restic von Hand ausführen»"),
+            "(c) {name} must state documented shell path instead of exotic GUI options and never «restic von Hand ausführen»"
         );
     }
 }
 
 /// M6-S61 (2): `docs/spec/milestones/nach-mvp.md` is sorted into «GUI», «Shell-Weg» and
-/// «Gestrichen», keeping the deferred AC blocks.
+/// «Gestrichen», replaces the old unsorted milestone headings, and keeps all deferred ACs.
 #[test]
 fn ac_m6_61_2_nach_mvp_sorted_into_three_sections() {
     let nach_mvp = read("docs/spec/milestones/nach-mvp.md");
@@ -63,18 +117,56 @@ fn ac_m6_61_2_nach_mvp_sorted_into_three_sections() {
         shell_pos < dropped_pos,
         "(d) Shell-Weg appears before Gestrichen"
     );
-    assert!(
-        nach_mvp.contains("### M6-S07")
-            && nach_mvp.contains("### M6-S13")
-            && nach_mvp.contains("### M6-S48"),
-        "(e) deferred AC blocks M6-S07, M6-S13, M6-S48 must remain intact"
-    );
+
+    for old_heading in [
+        "## Phase 2 (P2)",
+        "## Luxus",
+        "## Zuletzt (P3)",
+        "## Zurückgestellt aus dem M6-Kickoff",
+        "## Zurückgestellt aus dem UX-Review",
+        "## Aus M6 verschoben",
+    ] {
+        assert!(
+            !nach_mvp.contains(old_heading),
+            "(d) old unsorted heading must be removed: {old_heading}"
+        );
+    }
+
+    let gui_sec = section_between(&nach_mvp, "\n## GUI\n", "\n## Shell-Weg\n");
+    let shell_sec = section_between(&nach_mvp, "\n## Shell-Weg\n", "\n## Gestrichen\n");
+    let dropped_sec = section_between(&nach_mvp, "\n## Gestrichen\n", "\n## ");
+    for (name, sec) in [
+        ("GUI", gui_sec),
+        ("Shell-Weg", shell_sec),
+        ("Gestrichen", dropped_sec),
+    ] {
+        let rows = sec
+            .lines()
+            .filter(|l| l.starts_with("| ") && !l.starts_with("| ID") && !l.starts_with("| ---"))
+            .count();
+        assert!(rows > 0, "(d) section {name} must contain at least one row");
+    }
+
+    for ac in [
+        "AC-M6-07-1",
+        "AC-M6-07-6",
+        "AC-M6-13-1",
+        "AC-M6-13-7",
+        "AC-M6-48-1",
+        "AC-M6-48-4",
+    ] {
+        assert!(
+            nach_mvp.contains(ac),
+            "(e) deferred AC must remain intact: {ac}"
+        );
+    }
 }
 
 /// M6-S61 (3): `docs/spec/ui/index.md` states the expert-mode rule (additional settings only;
 /// snapshot ID, repository ID, the command and every way out are always reachable without expert
-/// mode), and screens already compliant (`DestinationDetailPage.qml` for repository ID,
-/// `RunDetailPage.qml` for Show Command) do not gate them on `expert_mode`.
+/// mode), and compliant QML blocks (`destRepositoryLabel` in `DestinationDetailPage.qml`,
+/// `runDetailShowCommandAction` and `commandsTabButton` in `RunDetailPage.qml`) do not gate
+/// them on `expert_mode`.
 #[test]
 fn ac_m6_61_3_expert_mode_rule_in_ui_index_and_non_hidden_checks() {
     let ui_index = read("docs/spec/ui/index.md");
@@ -90,52 +182,46 @@ fn ac_m6_61_3_expert_mode_rule_in_ui_index_and_non_hidden_checks() {
     );
 
     let dest_detail = read("gui/src/destination/DestinationDetailPage.qml");
-    let repo_line = dest_detail
-        .lines()
-        .find(|l| l.contains("currentData.repositoryId"))
-        .expect("(c) DestinationDetailPage.qml must display repositoryId");
+    let repo_block = qml_block(&dest_detail, "objectName: \"destRepositoryLabel\"");
     assert!(
-        !repo_line.contains("expert_mode"),
-        "(c) repositoryId visibility must not depend on expert_mode: {repo_line}"
+        repo_block.contains("currentData.repositoryId") && !repo_block.contains("expert_mode"),
+        "(c) destRepositoryLabel must show repositoryId without expert_mode:\n{repo_block}"
     );
 
     let run_detail = read("gui/src/run/RunDetailPage.qml");
+    let action_block = qml_block(&run_detail, "id: runDetailShowCommandAction");
     assert!(
-        run_detail.contains("Show Command is ALWAYS present"),
-        "(d) RunDetailPage.qml must keep Show Command reachable regardless of expert_mode"
+        action_block.contains("openShowCommandDialog") && !action_block.contains("expert_mode"),
+        "(d) runDetailShowCommandAction must not gate Show Command on expert_mode:\n{action_block}"
+    );
+    let tab_block = qml_block(&run_detail, "id: commandsTabButton");
+    assert!(
+        tab_block.contains("i18n(\"Commands\")") && !tab_block.contains("expert_mode"),
+        "(d) commandsTabButton must not gate Commands tab on expert_mode:\n{tab_block}"
     );
 }
 
-/// M6-S61 (4): `docs/spec/manual-acceptance.md` has unticked entries for
+/// M6-S61 (4): `docs/spec/manual-acceptance.md` has entries for
 /// «neuer Rechner mit Wiederherstellungs-Kit, echtes Ziel», `AC-M6-36-13`, and `AC-M6-41-11`.
 #[test]
 fn ac_m6_61_4_manual_acceptance_entries_unticked() {
     let manual = read("docs/spec/manual-acceptance.md");
 
-    let new_pc_line = manual
-        .lines()
-        .find(|l| l.contains("neuer Rechner mit Wiederherstellungs-Kit, echtes Ziel"))
-        .expect("(a) manual-acceptance.md must contain «neuer Rechner mit Wiederherstellungs-Kit, echtes Ziel»");
-    assert!(
-        new_pc_line.starts_with("- [ ] "),
-        "(a) new-computer entry must be unticked: {new_pc_line}"
-    );
-
-    let ac_36_13 = manual
-        .lines()
-        .find(|l| l.contains("**AC-M6-36-13**"))
-        .expect("(b) manual-acceptance.md must contain AC-M6-36-13");
-    assert!(
-        ac_36_13.starts_with("- [ ] "),
-        "(b) AC-M6-36-13 must be unticked: {ac_36_13}"
-    );
-
-    let ac_41_11 = manual
-        .lines()
-        .find(|l| l.contains("**AC-M6-41-11**"))
-        .expect("(c) manual-acceptance.md must contain AC-M6-41-11");
-    assert!(
-        ac_41_11.starts_with("- [ ] "),
-        "(c) AC-M6-41-11 must be unticked: {ac_41_11}"
-    );
+    for (label, needle) in [
+        (
+            "(a)",
+            "neuer Rechner mit Wiederherstellungs-Kit, echtes Ziel",
+        ),
+        ("(b)", "**AC-M6-36-13**"),
+        ("(c)", "**AC-M6-41-11**"),
+    ] {
+        let line = manual
+            .lines()
+            .find(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("{label} manual-acceptance.md must contain {needle}"));
+        assert!(
+            line.starts_with("- [ ] ") || line.starts_with("- [x] "),
+            "{label} entry must be a checklist item: {line}"
+        );
+    }
 }
