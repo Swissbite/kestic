@@ -180,9 +180,7 @@ WizardPage {
         }
         detectAnswer.track(appBackend.detectSource(trimmed));
         var ownDest = integratedDestFlow ? "" : selectedDestId;
-        var excludesJson = JSON.stringify({
-            lines: excludesText === "" ? [] : excludesText.split("\n")
-        });
+        var excludesJson = JSON.stringify(effectiveExcludesObj());
         otherRepoWarnings = rootWindow.parseJsonOr(
             appBackend.sourceRepositoriesInPath("", trimmed, ownDest, excludesJson),
             []
@@ -227,9 +225,77 @@ WizardPage {
     // `not_active` or `possibly_not_active` when the kit could not be activated.
     property string kitOutcome: ""
     property string kitOutcomeDetail: ""
-    // Both are saved, but the kit is not active: the wizard waits for «Close».
+    // Both are saved, but the kit is not active, or the closing running screen is shown:
+    // the wizard waits for its closing button.
     property bool finished: false
+    property bool closingRunningScreen: false
+    property string closingNextBackupText: ""
+    property int excludesRevision: 0
     locked: submitting || finished
+
+    function currentStepName() {
+        switch (currentStage) {
+        case "source": return Texts.label("source");
+        case "choose_dest": return Texts.label("destination");
+        case "dest_type": return Texts.label("destination_type");
+        case "dest_details": return Texts.label("destination_details");
+        case "dest_security":
+            return destDraft.setupMode === "connect"
+                ? Texts.label("recovery_kit")
+                : Texts.label("password_and_recovery_kit");
+        default: return Texts.label("summary");
+        }
+    }
+
+    function summaryExcludesText() {
+        if (excludesRevision < 0) return "";
+        if (!onboardingExcludes) {
+            return Texts.label("none");
+        }
+        var items = [];
+        var hasCache = false;
+        var folders = onboardingExcludes.folders || [];
+        for (var i = 0; i < folders.length; ++i) {
+            var f = folders[i];
+            if (f === "$HOME/.cache" || f.endsWith("/.cache")) {
+                hasCache = true;
+            } else {
+                var trimmed = f.replace(/\/+$/, "");
+                var idx = trimmed.lastIndexOf("/");
+                items.push(idx >= 0 ? trimmed.slice(idx + 1) : trimmed);
+            }
+        }
+        if (onboardingExcludes.exclude_trash) {
+            items.push(i18n("Trash"));
+        }
+        if (hasCache || onboardingExcludes.exclude_caches) {
+            items.push(i18n("Cache"));
+        }
+        if (items.length === 0) {
+            return Texts.label("none");
+        }
+        return items.join(" · ");
+    }
+
+    function addExcludedFolder(folderPath) {
+        if (!onboardingExcludes) {
+            onboardingExcludes = { folders: [], lines: [], exclude_caches: true, exclude_trash: true, one_file_system: true };
+        }
+        var folders = onboardingExcludes.folders ? onboardingExcludes.folders.slice() : [];
+        if (folders.indexOf(folderPath) === -1) {
+            folders.push(folderPath);
+            onboardingExcludes.folders = folders;
+            excludesRevision += 1;
+        }
+    }
+
+    function removeExcludedFolder(index) {
+        if (!onboardingExcludes || !onboardingExcludes.folders) return;
+        var folders = onboardingExcludes.folders.slice();
+        folders.splice(index, 1);
+        onboardingExcludes.folders = folders;
+        excludesRevision += 1;
+    }
 
     readonly property bool kitReady: kitActivationDone || (passphrase !== "" && backupKitSheet.kitText !== "" && backupKitSheet.stored)
 
@@ -264,9 +330,15 @@ WizardPage {
     DestinationDraft {
         id: destDraft
         appBackend: page.appBackend
+        onAdvanceRequested: {
+            if (page.currentStage === "dest_details") {
+                page.stepIndex += 1;
+            }
+        }
     }
 
-    readonly property bool destDetailsValid: destDraft.detailsValid && (destDraft.setupMode !== "connect" || (destDraft.repoPassword.length > 0 && destDraft.repoPasswordAccepted))
+    readonly property bool destDetailsFieldsValid: destDraft.detailsValid && (destDraft.setupMode !== "connect" || (destDraft.repoPassword.length > 0 && destDraft.repoPasswordAccepted))
+    readonly property bool destDetailsValid: destDetailsFieldsValid && destDraft.connectionAccepted
     readonly property bool sourceValid: sourcePath.trim().length > 0
     readonly property bool destValid: selectedDestId.length > 0
     readonly property bool hasAnyDestInput: integratedDestFlow && destDraft.hasAnyInput
@@ -274,7 +346,7 @@ WizardPage {
     readonly property bool summaryValid: {
         if (backupName.trim().length === 0 || !sourceValid) return false;
         if (integratedDestFlow) {
-            return destDetailsValid && destDraft.connectionAccepted && destDraft.passwordsMatch && kitReady;
+            return destDetailsValid && destDraft.passwordsMatch && kitReady;
         }
         return destValid;
     }
@@ -288,7 +360,7 @@ WizardPage {
         case "dest_type":
             return typeChooser.choiceValid;
         case "dest_details":
-            return destDetailsValid && destDraft.connectionAccepted;
+            return destDetailsFieldsValid && !destDraft.testing && appBackend.blocking_kind === "";
         case "dest_security":
             return destDraft.passwordsMatch && kitReady && appBackend.blocking_kind === "";
         default:
@@ -386,13 +458,21 @@ WizardPage {
             submitting = false;
             if (ok && createdId !== "") {
                 rootWindow.showToast(i18n("Backup saved"));
-                if (kitOutcome === "") {
+                if (startImmediately) {
+                    appBackend.startBackup(createdId);
+                    if (integratedDestFlow && kitOutcome === "") {
+                        closingNextBackupText = appBackend.onboardingNextBackupText(createdId);
+                        closingRunningScreen = true;
+                        finished = true;
+                    } else if (kitOutcome === "") {
+                        rootWindow.closeWizardLayer();
+                    } else {
+                        finished = true;
+                    }
+                } else if (kitOutcome === "") {
                     rootWindow.closeWizardLayer();
                 } else {
                     finished = true;
-                }
-                if (startImmediately) {
-                    appBackend.startBackup(createdId);
                 }
             } else {
                 saveErrorText = appBackend.last_action_error;
@@ -406,12 +486,18 @@ WizardPage {
             onboardingExcludes = rootWindow.parseJsonOr(appBackend.onboardingDefaultExcludesJson(), null);
         }
         preselectFirstDestinationIfNeeded();
+        refreshSourceMetadata();
     }
 
     Component.onDestruction: cancelSummaryDryRun()
 
     Connections {
         target: appBackend
+        function onBlocking_kindChanged() {
+            if (page.currentStage === "summary" && page.appBackend.blocking_kind === "" && page.draftDryRunState === "") {
+                page.startSummaryDryRun();
+            }
+        }
         function onModelsUpdated() {
             page.preselectFirstDestinationIfNeeded();
         }
@@ -457,7 +543,19 @@ WizardPage {
             WizardProgress {
                 step: page.displayStep
                 totalSteps: page.totalSteps
+                stepName: page.currentStepName()
                 labelObjectName: "wizBackupStepLabel"
+            }
+
+            OnboardingResticBanner {
+                id: wizResticBanner
+                appBackend: page.appBackend
+                inlineObjectName: "wizResticBanner"
+                downloadActionObjectName: "wizDownloadResticAction"
+                visible: (page.currentStage === "dest_type" || page.currentStage === "dest_details" || page.currentStage === "summary")
+                    && ((!page.appBackend.restic_valid && page.appBackend.daemon_reachable)
+                        || page.appBackend.restic_install_state === "running"
+                        || page.appBackend.restic_install_state === "error")
             }
 
             // Stage: Source
@@ -529,10 +627,14 @@ WizardPage {
                             onTriggered: {
                                 if (page.otherRepoWarnings.length === 0) return;
                                 var rule = page.otherRepoWarnings[0].expert_line;
-                                var lines = page.excludesText === "" ? [] : page.excludesText.split("\n");
-                                if (lines.indexOf(rule) === -1) {
-                                    lines.push(rule);
-                                    page.excludesText = lines.join("\n");
+                                if (page.integratedDestFlow && !page.appBackend.expert_mode) {
+                                    page.addExcludedFolder(rule);
+                                } else {
+                                    var lines = page.excludesText === "" ? [] : page.excludesText.split("\n");
+                                    if (lines.indexOf(rule) === -1) {
+                                        lines.push(rule);
+                                        page.excludesText = lines.join("\n");
+                                    }
                                 }
                                 page.refreshSourceMetadata();
                             }
@@ -668,7 +770,7 @@ WizardPage {
 
             // Stage: Summary & Excludes
             ColumnLayout {
-                visible: page.currentStage === "summary"
+                visible: page.currentStage === "summary" && !page.closingRunningScreen
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.mediumSpacing
 
@@ -769,8 +871,31 @@ WizardPage {
                         wrapMode: Text.WordWrap
                     }
 
+                    RowLayout {
+                        objectName: "wizSummaryExcludesRow"
+                        Kirigami.FormData.label: i18n("Not backed up:")
+                        Layout.fillWidth: true
+                        visible: page.integratedDestFlow
+                        spacing: Kirigami.Units.smallSpacing
+
+                        Controls.Label {
+                            objectName: "wizSummaryExcludesLabel"
+                            text: page.summaryExcludesText()
+                            wrapMode: Text.WordWrap
+                            Layout.fillWidth: true
+                        }
+
+                        Controls.Button {
+                            objectName: "wizSummaryExcludesChangeButton"
+                            text: i18n("Change…")
+                            Accessible.name: text
+                            onClicked: excludeFoldersDialog.open()
+                        }
+                    }
+
                     Controls.ScrollView {
                         Kirigami.FormData.label: i18n("Exclude rules:")
+                        visible: page.appBackend.expert_mode
                         Layout.fillWidth: true
                         Layout.preferredHeight: Kirigami.Units.gridUnit * 7
 
@@ -789,6 +914,91 @@ WizardPage {
                         }
                     }
                 }
+
+                Controls.Label {
+                    objectName: "wizSummaryResticDisabledReason"
+                    visible: page.appBackend.blocking_kind !== ""
+                    text: page.appBackend.onboarding_restic_message !== ""
+                        ? page.appBackend.onboarding_restic_message
+                        : page.appBackend.blocking_message
+                    opacity: 0.75
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+            }
+
+            // Closing screen after «Back up now» at the end of onboarding
+            ColumnLayout {
+                objectName: "wizClosingRunningScreen"
+                visible: page.closingRunningScreen
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.mediumSpacing
+
+                Kirigami.Heading {
+                    level: 2
+                    text: i18n("First backup is running")
+                }
+
+                Controls.Label {
+                    objectName: "wizClosingNextBackupLabel"
+                    visible: page.closingNextBackupText !== ""
+                    text: page.closingNextBackupText
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+            }
+        }
+    }
+
+    Kirigami.Dialog {
+        id: excludeFoldersDialog
+        objectName: "wizExcludeFoldersDialog"
+        title: Texts.label("exclude_rules")
+        standardButtons: Kirigami.Dialog.Close
+        onClosed: {
+            if (page.currentStage === "summary") {
+                page.startSummaryDryRun();
+            }
+        }
+
+        ColumnLayout {
+            spacing: Kirigami.Units.mediumSpacing
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 24
+
+            Repeater {
+                model: page.onboardingExcludes && page.onboardingExcludes.folders ? page.onboardingExcludes.folders : []
+                delegate: RowLayout {
+                    Layout.fillWidth: true
+                    Controls.Label {
+                        text: modelData
+                        Layout.fillWidth: true
+                        elide: Text.ElideMiddle
+                    }
+                    Controls.ToolButton {
+                        icon.name: "list-remove-symbolic"
+                        Accessible.name: Texts.label("remove")
+                        onClicked: page.removeExcludedFolder(index)
+                    }
+                }
+            }
+
+            Controls.Button {
+                objectName: "wizExcludeAddFolderButton"
+                icon.name: "folder-new-symbolic"
+                text: Texts.label("add_folder_ellipsis")
+                Accessible.name: text
+                onClicked: excludeAddFolderDialog.open()
+            }
+        }
+    }
+
+    FolderDialog {
+        id: excludeAddFolderDialog
+        title: i18n("Exclude Folder")
+        onAccepted: {
+            var local = selectedFolder.toString().replace(/^file:\/\//, "");
+            if (local.length > 0) {
+                page.addExcludedFolder(local);
             }
         }
     }
@@ -801,7 +1011,13 @@ WizardPage {
             highlighted: true
             enabled: page.canAdvance
             Accessible.name: Texts.label("next")
-            onClicked: page.stepIndex += 1
+            onClicked: {
+                if (page.currentStage === "dest_details" && !destDraft.connectionAccepted) {
+                    destDraft.runConnectionTest(true);
+                } else {
+                    page.stepIndex += 1;
+                }
+            }
         },
         Controls.Button {
             objectName: "wizBackupSaveLaterButton"
@@ -824,10 +1040,15 @@ WizardPage {
         Controls.Button {
             objectName: "wizBackupCloseButton"
             visible: page.finished
-            text: Texts.label("close")
+            text: page.closingRunningScreen ? i18n("Go to Overview") : Texts.label("close")
             highlighted: true
             Accessible.name: text
-            onClicked: page.rootWindow.closeWizardLayer()
+            onClicked: {
+                if (page.closingRunningScreen) {
+                    page.rootWindow.activeTab = 0;
+                }
+                page.rootWindow.closeWizardLayer();
+            }
         }
     ]
 }

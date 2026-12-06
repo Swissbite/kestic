@@ -154,7 +154,7 @@ fn secret_names() -> [(&'static str, String); 5] {
     [
         (
             "repo",
-            i18n("Repository password (also without a name)").to_string(),
+            i18n("Backup password (also without a name)").to_string(),
         ),
         (
             "rest",
@@ -181,7 +181,7 @@ pub fn secret_get_help() -> String {
     let mut lines = vec![
         i18n("Usage: %1").subs(&[SECRET_GET_USAGE]),
         String::new(),
-        i18n("Prints a secret that Kestic keeps for a destination in the password store. restic reads the repository password through %1. It reads a credential of the backend through its variable, for example %2.")
+        i18n("Prints a secret that Kestic keeps for a destination in the password store. restic reads the backup password through %1. It reads a credential of the backend through its variable, for example %2.")
             .subs(&[
                 "RESTIC_PASSWORD_COMMAND='kestic secret get <destination-id>'",
                 "RESTIC_REST_PASSWORD=\"$(kestic secret get <destination-id> rest)\"",

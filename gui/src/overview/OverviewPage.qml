@@ -351,6 +351,17 @@ Kirigami.ScrollablePage {
                 Layout.fillWidth: true
             }
 
+            OnboardingResticBanner {
+                id: welcomeResticBanner
+                appBackend: page.appBackend
+                inlineObjectName: "welcomeResticInfoBanner"
+                downloadActionObjectName: "welcomeDownloadResticAction"
+                bannerText: Texts.label("welcome_restic_needed")
+                extraText: ""
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 32
+                Layout.alignment: Qt.AlignHCenter
+            }
+
             Controls.Button {
                 id: setupFirstBackupButton
                 objectName: "setupFirstBackupButton"
@@ -371,6 +382,20 @@ Kirigami.ScrollablePage {
                 Accessible.name: i18n("Connect Existing Backup")
                 Layout.alignment: Qt.AlignHCenter
                 onClicked: rootWindow.openAddDestinationWizard(null, "connect")
+            }
+
+            Controls.Label {
+                objectName: "connectExistingDisabledReason"
+                visible: !connectExistingButton.enabled && appBackend.blocking_kind !== ""
+                text: appBackend.blocking_kind === "restic_unavailable"
+                    ? Texts.label("welcome_restic_needed")
+                    : appBackend.blocking_message
+                opacity: 0.75
+                wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignHCenter
+                Layout.alignment: Qt.AlignHCenter
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 28
+                Layout.fillWidth: true
             }
         }
 

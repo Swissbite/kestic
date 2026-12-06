@@ -30,11 +30,18 @@ ColumnLayout {
 
     Kirigami.Heading {
         level: 2
-        text: i18n("Backup Encryption Password")
+        text: i18n("Backup Password")
     }
 
     Controls.Label {
         text: i18n("Your backups are encrypted with this password. Kestic stores it securely in your password store.")
+        wrapMode: Text.WordWrap
+        Layout.fillWidth: true
+    }
+
+    Controls.Label {
+        objectName: form.namePrefix + "PasswordWarningLabel"
+        text: i18n("Without this password the backups cannot be opened again – not even by Kestic.")
         wrapMode: Text.WordWrap
         Layout.fillWidth: true
     }
@@ -52,12 +59,12 @@ ColumnLayout {
         Kirigami.PasswordField {
             id: passwordField
             objectName: form.namePrefix + "PasswordField"
-            Kirigami.FormData.label: i18n("Backup password*:")
+            Kirigami.FormData.label: Texts.label("required_backup_password_label")
             // The label says what to enter; Kirigami's own placeholder is not translated here.
             placeholderText: ""
             text: form.draft.repoPassword
             onTextChanged: form.draft.repoPassword = text
-            Accessible.name: i18n("Backup password")
+            Accessible.name: Texts.label("backup_password")
         }
 
         FieldError {

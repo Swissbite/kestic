@@ -464,7 +464,7 @@ fn every_connection_test_code_maps_to_its_msgid() {
         ),
         (
             C::MissingPassword,
-            Some("No repository password entered or saved."),
+            Some("No backup password entered or saved."),
         ),
         (
             C::SecretStoreLocked,
@@ -480,7 +480,7 @@ fn every_connection_test_code_maps_to_its_msgid() {
             C::AuthFailed,
             Some("The destination rejected the login. Check the access data and test again."),
         ),
-        (C::RepositoryMissing, Some("Repository is missing")),
+        (C::RepositoryMissing, Some("No backup here.")),
         (C::CommandFailed, None),
         (C::DaemonUnreachable, None),
         (

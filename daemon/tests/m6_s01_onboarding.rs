@@ -212,6 +212,33 @@ fn ac_m6_01_4_rest_server_probe_detects_connect_and_init() {
                     Some(DetectedSetupMode::Init),
                     "(b) {label}: empty path detected as init"
                 );
+                // AC-M6-01-12 (d): connect mode on empty repo returns RepositoryMissing ("No backup here.")
+                let connect_empty = daemon
+                    .client
+                    .test_destination_connection(
+                        &empty_dest,
+                        "connect",
+                        &strong_password(),
+                        &empty_secrets,
+                    )
+                    .expect("connect empty");
+                assert!(
+                    !connect_empty.ok,
+                    "AC-M6-01-12(d) {label}: connect mode on empty path fails"
+                );
+                assert_eq!(
+                    connect_empty.error_kind,
+                    Some(kestic_i18n::codes::ConnectionTestCode::RepositoryMissing),
+                    "AC-M6-01-12(d) {label}: RepositoryMissing"
+                );
+                let msg = match connect_empty.error_kind.unwrap().text("") {
+                    kestic_i18n::messages::UiText::Message(m) => m.english(),
+                    kestic_i18n::messages::UiText::Raw(r) => r,
+                };
+                assert_eq!(
+                    msg, "No backup here.",
+                    "AC-M6-01-12(d) {label}: message text"
+                );
 
                 // (a) Existing repo on rest-server -> detected_mode == Connect
                 let existing_srv = RestServerGuard::start_with_auth(&work.join("existing"));

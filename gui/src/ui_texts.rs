@@ -89,6 +89,17 @@ gui_texts! {
     Maintenance = "maintenance" => i18n_noop("Maintenance"),
     ExcludeRules = "exclude_rules" => i18n_noop("Exclude Rules"),
     Summary = "summary" => i18n_noop("Summary"),
+    DestinationType = "destination_type" => i18n_noop("Destination Type"),
+    DestinationDetails = "destination_details" => i18n_noop("Destination Details"),
+    RecoveryKit = "recovery_kit" => i18n_noop("Recovery Kit"),
+    PasswordAndRecoveryKit = "password_and_recovery_kit" => i18n_noop("Password and Recovery Kit"),
+    DownloadRestic = "download_restic" => i18n_noop("Download restic"),
+    ResticExplainMinimum = "restic_explain_minimum" => i18n_noop(
+        "Kestic needs restic %1 or newer: older versions do not report errors and check results in a form Kestic can read.",
+    ),
+    WelcomeResticNeeded = "welcome_restic_needed" => i18n_noop(
+        "Kestic needs the helper program restic in version 0.18 or newer.",
+    ),
 
     // Field labels
     Name = "name" => i18n_noop("Name"),
@@ -99,7 +110,9 @@ gui_texts! {
     ServerLabel = "server_label" => i18n_noop("Server:"),
     FrequencyLabel = "frequency_label" => i18n_noop("Frequency:"),
     TimeLabel = "time_label" => i18n_noop("Time:"),
-    RepositoryPassword = "repository_password" => i18n_noop("Repository password"),
+    BackupPassword = "backup_password" => i18n_noop("Backup password"),
+    RequiredBackupPasswordLabel = "required_backup_password_label" => i18n_noop("Backup password*:"),
+    AddFolderEllipsis = "add_folder_ellipsis" => i18n_noop("Add Folder…"),
     SourceFolderPath = "source_folder_path" => i18n_noop("Source folder path"),
     ExcludeTrash = "exclude_trash" => i18n_noop("Exclude trash folders"),
     ExcludeRulesSyntax = "exclude_rules_syntax" => i18n_noop("Exclude rules in restic syntax"),

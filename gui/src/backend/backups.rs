@@ -298,6 +298,32 @@ impl qobject::KesticApp {
         QString::from(&json_or(&rules, "{}"))
     }
 
+    pub fn onboarding_next_backup_text(&self, backup_id: &QString) -> QString {
+        let id = backup_id.to_string();
+        let guard = crate::state_cache::shared_state().lock_unpoisoned();
+        let Some(state) = guard.state.as_ref() else {
+            return QString::default();
+        };
+        let now = crate::time_texts::daemon_now(state);
+        let next_unix = state
+            .backups
+            .iter()
+            .find(|b| b.backup.id.as_str() == id)
+            .and_then(|b| b.next_scheduled_at_unix)
+            .or_else(|| {
+                kestic_core::schedule::scheduler::next_backup_slots(
+                    &kestic_core::model::Schedule::default_scheduled(),
+                    now,
+                    1,
+                    &kestic_core::schedule::scheduler::TimezoneSpec::System,
+                )
+                .into_iter()
+                .next()
+                .map(|dt| dt.unix_timestamp())
+            });
+        QString::from(&crate::time_texts::format_next_backup_unix(next_unix, now))
+    }
+
     pub fn add_backup_with_excludes(
         mut self: Pin<&mut Self>,
         name: &QString,

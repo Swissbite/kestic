@@ -124,3 +124,59 @@ fn ac_m6_01_3_target_types_sorted_and_package() {
         "(b) rclone shows needs installation with package name rclone"
     );
 }
+
+#[test]
+fn ac_m6_01_13_backup_password_terminology_and_glossary() {
+    let root = kestic_test_support::gui::workspace_root();
+    let glossary = fs::read_to_string(root.join("docs/spec/glossary.md")).expect("read glossary");
+    let po = fs::read_to_string(root.join("po/de/kestic.po")).expect("read po/de/kestic.po");
+
+    // (a) Glossary defines Backup-Passwort / Backup password, keeps Gespeichertes Passwort,
+    // and notes that Alltags-Passwort refers to Backup-Passwort.
+    assert!(
+        glossary.contains("Backup-Passwort") && glossary.contains("Backup password"),
+        "(a) glossary must define Backup-Passwort / Backup password"
+    );
+    assert!(
+        glossary.contains("Gespeichertes Passwort"),
+        "(a) glossary must keep Gespeichertes Passwort"
+    );
+    assert!(
+        glossary.contains("Alltags-Passwort"),
+        "(a) glossary must explain that Alltags-Passwort is Backup-Passwort"
+    );
+
+    // (b) Forbidden legacy terms must not appear in any msgstr in po/de/kestic.po
+    let msgstr_text: String = po
+        .lines()
+        .filter(|l| l.starts_with("msgstr ") || l.starts_with('"'))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for forbidden in [
+        "Verschlüsselungspasswort",
+        "Repository-Passwort",
+        "Passwort des bestehenden Repositorys",
+    ] {
+        assert!(
+            !msgstr_text.contains(forbidden),
+            "(b) forbidden term {forbidden:?} found in po/de/kestic.po"
+        );
+    }
+    assert!(
+        msgstr_text.contains("Backup-Passwort"),
+        "(a) Backup-Passwort must appear in po/de/kestic.po"
+    );
+
+    // (c) Password warning sentence in po/de/kestic.po (joining wrapped PO lines)
+    let unwrapped_po = po.replace("\"\n\"", "");
+    assert!(
+        unwrapped_po.contains(
+            "Without this password the backups cannot be opened again – not even by Kestic."
+        ),
+        "(c) English password warning msgid missing in po/de/kestic.po"
+    );
+    assert!(
+        unwrapped_po.contains("Ohne dieses Passwort lassen sich die Backups nicht mehr öffnen – auch nicht von Kestic."),
+        "(c) German password warning msgstr missing in po/de/kestic.po"
+    );
+}

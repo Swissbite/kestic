@@ -9,11 +9,14 @@
 mod common;
 
 use common::m3::{M3Rig, StdFakes, latest_variant};
-use common::run_isolated_test;
-use kestic_core::model::{KeepCount, Schedule};
+use common::release::serve;
+use common::{SYSTEM_PROGRAMS_DIR, run_isolated_test, run_isolated_test_with_system_programs};
+use kestic_core::model::{Destination, DestinationKind, KeepCount, Schedule};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::strong_password;
+use kestic_test_support::release_mock::{ReleaseFiles, TestSigningKey};
+use kestic_test_support::tools::write_executable;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -233,6 +236,249 @@ fn m6_s01_onboarding_cancel_gui_smoke() {
             );
             assert!(state.backups.is_empty(), "AC-M6-01-8(a): no backups");
 
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-01-10, AC-M6-01-11, AC-M6-01-15: outdated (0.16.4) and missing restic in Welcome and
+/// Onboarding, non-blocking wizard steps, visible disabled reasons, and in-place download.
+#[test]
+fn ac_m6_01_10_11_15_outdated_and_missing_restic_gui_smoke() {
+    run_isolated_test_with_system_programs(
+        "ac_m6_01_10_11_15_outdated_and_missing_restic_gui_smoke",
+        "KESTIC_M6_S01_RESTIC_SMOKE_INNER",
+        |root| {
+            let sys_bin = root.join(SYSTEM_PROGRAMS_DIR);
+            fs::create_dir_all(&sys_bin).expect("sys_bin");
+            let old_restic = sys_bin.join("restic");
+
+            // (1) Outdated restic 0.16.4 (narrow/de before download, wide/en with in-place download)
+            for (idx, (layout, lang, do_dl)) in [("narrow", "de", false), ("wide", "en", true)]
+                .iter()
+                .enumerate()
+            {
+                write_executable(
+                    &old_restic,
+                    "#!/bin/sh\nif [ \"$1\" = \"version\" ]; then echo '{\"message_type\":\"version\",\"version\":\"0.16.4\"}'; exit 0; fi\nexit 1\n",
+                );
+                let sub_root = root.join(format!("outdated-{idx}"));
+                let home = sub_root.join("home");
+                let xdg_cfg = sub_root.join("xdg-config");
+                let repo = sub_root.join("repo");
+                fs::create_dir_all(&home).expect("home");
+                fs::create_dir_all(&xdg_cfg).expect("xdg_cfg");
+                fs::create_dir_all(&repo).expect("repo");
+
+                let key = TestSigningKey::generate("kestic-test-release");
+                let files = ReleaseFiles::signed("0.99.0", &key);
+                let _mock = serve(&files, &key, Vec::new());
+
+                let _fakes = StdFakes::start();
+                let rig = M3Rig::start_on(
+                    &sub_root,
+                    &latest_variant(),
+                    "",
+                    KESTIC_BUS_NAME,
+                    datetime!(2026-12-05 10:00:00 UTC),
+                    |o| {
+                        o.enable_scheduler = false;
+                        o.set_restic_provider = false;
+                    },
+                );
+
+                let repo_str = repo.to_string_lossy().into_owned();
+                let home_str = home.to_string_lossy().into_owned();
+                let cfg_str = xdg_cfg.to_string_lossy().into_owned();
+                let dl_flag = if *do_dl { "1" } else { "0" };
+                smoke(
+                    &sub_root,
+                    "m6-kit-s01-restic-outdated",
+                    (layout, lang),
+                    &[
+                        ("HOME", &home_str),
+                        ("XDG_CONFIG_HOME", &cfg_str),
+                        ("KESTIC_SMOKE_FOLDER", &repo_str),
+                        ("KESTIC_SMOKE_RESTIC_DOWNLOAD", dl_flag),
+                    ],
+                );
+                rig.daemon.stop();
+            }
+
+            // (2) Missing restic (remove stand-in and any app-managed restic) -> AC-M6-01-15 + AC-M6-01-10
+            let _ = fs::remove_file(&old_restic);
+            if let Some(data_dir) = kestic_core::restic::install::kestic_data_dir(
+                std::env::var_os("HOME").as_deref(),
+                std::env::var_os("XDG_DATA_HOME").as_deref(),
+            ) {
+                let _ =
+                    fs::remove_file(kestic_core::restic::install::app_managed_binary(&data_dir));
+            }
+            let miss_root = root.join("missing");
+            let home = miss_root.join("home");
+            let xdg_cfg = miss_root.join("xdg-config");
+            let repo = miss_root.join("repo");
+            fs::create_dir_all(&home).expect("home");
+            fs::create_dir_all(&xdg_cfg).expect("xdg_cfg");
+            fs::create_dir_all(&repo).expect("repo");
+
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start_on(
+                &miss_root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-05 10:00:00 UTC),
+                |o| {
+                    o.enable_scheduler = false;
+                    o.set_restic_provider = false;
+                },
+            );
+            let repo_str = repo.to_string_lossy().into_owned();
+            let home_str = home.to_string_lossy().into_owned();
+            let cfg_str = xdg_cfg.to_string_lossy().into_owned();
+            smoke(
+                &miss_root,
+                "m6-kit-s01-restic-outdated",
+                ("wide", "en"),
+                &[
+                    ("HOME", &home_str),
+                    ("XDG_CONFIG_HOME", &cfg_str),
+                    ("KESTIC_SMOKE_FOLDER", &repo_str),
+                    ("KESTIC_SMOKE_RESTIC_MISSING", "1"),
+                ],
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-01-12, AC-M6-01-13 (c), AC-M6-01-14, AC-M6-01-16, AC-M6-01-17:
+/// UX refinements in onboarding (auto-test on Next, prefilled name, step names, password warning,
+/// simple summary excludes, expert mode raw text, other-repo warning, closing running screen).
+#[test]
+fn ac_m6_01_12_13_14_16_17_ux_refinements_gui_smoke() {
+    run_isolated_test(
+        "ac_m6_01_12_13_14_16_17_ux_refinements_gui_smoke",
+        "KESTIC_M6_S01_UX_SMOKE_INNER",
+        |root| {
+            for (idx, (layout, lang, expert)) in [("wide", "en", false), ("narrow", "de", true)]
+                .iter()
+                .enumerate()
+            {
+                let sub_root = root.join(format!("ux-{idx}"));
+                let home = sub_root.join("home");
+                let xdg_cfg = sub_root.join("xdg-config");
+                let other_repo = home.join("other-kestic-repo");
+                let repo = sub_root.join("MyVault");
+                fs::create_dir_all(&home).expect("home");
+                fs::create_dir_all(&xdg_cfg).expect("xdg_cfg");
+                fs::create_dir_all(&other_repo).expect("other_repo");
+                fs::create_dir_all(&repo).expect("repo");
+                fs::write(home.join("doc.txt"), vec![b'k'; 2048]).expect("seed file");
+                fs::write(
+                    xdg_cfg.join("user-dirs.dirs"),
+                    "XDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\n",
+                )
+                .expect("user-dirs.dirs");
+
+                let _fakes = StdFakes::start();
+                let rig = M3Rig::start_on(
+                    &sub_root,
+                    &latest_variant(),
+                    "",
+                    KESTIC_BUS_NAME,
+                    datetime!(2026-12-05 10:00:00 UTC),
+                    |o| o.enable_scheduler = false,
+                );
+                if *expert {
+                    rig.daemon
+                        .client
+                        .set_expert_mode(true)
+                        .expect("enable expert_mode");
+                }
+
+                let pw = strong_password();
+                let repo_str = repo.to_string_lossy().into_owned();
+                let home_str = home.to_string_lossy().into_owned();
+                let cfg_str = xdg_cfg.to_string_lossy().into_owned();
+                smoke(
+                    &sub_root,
+                    "m6-kit-s01-ux-refinements",
+                    (layout, lang),
+                    &[
+                        ("HOME", &home_str),
+                        ("XDG_CONFIG_HOME", &cfg_str),
+                        ("KESTIC_SMOKE_FOLDER", &repo_str),
+                        ("KESTIC_SMOKE_NEW_PASSWORD", &pw),
+                        ("KESTIC_SMOKE_OTHER_REPO", "0"),
+                        ("KESTIC_SMOKE_EXPERT", if *expert { "1" } else { "0" }),
+                    ],
+                );
+                rig.daemon.stop();
+            }
+        },
+    );
+}
+
+/// AC-M6-01-16: source step automatically excludes own local destination and warns with one-click
+/// exclude for another Kestic destination inside the source.
+#[test]
+fn ac_m6_01_16_source_step_excludes_own_and_warns_other_repo_gui_smoke() {
+    run_isolated_test(
+        "ac_m6_01_16_source_step_excludes_own_and_warns_other_repo_gui_smoke",
+        "KESTIC_M6_S01_16_SMOKE_INNER",
+        |root| {
+            let home = root.join("home");
+            let xdg_cfg = root.join("xdg-config");
+            let own_repo = home.join("own-kestic-repo");
+            let other_repo = home.join("other-kestic-repo");
+            fs::create_dir_all(&home).expect("home");
+            fs::create_dir_all(&xdg_cfg).expect("xdg_cfg");
+            fs::create_dir_all(&own_repo).expect("own_repo");
+            fs::create_dir_all(&other_repo).expect("other_repo");
+
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-05 10:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let own_dest = Destination::new(
+                "OwnRepo",
+                DestinationKind::Local {
+                    path: own_repo.clone(),
+                },
+            )
+            .expect("own dest");
+            rig.daemon
+                .client
+                .add_destination(&own_dest, "init", &strong_password(), &Default::default())
+                .expect("add own dest");
+
+            let other_dest = Destination::new(
+                "OtherRepo",
+                DestinationKind::Local {
+                    path: other_repo.clone(),
+                },
+            )
+            .expect("other dest");
+            rig.daemon
+                .client
+                .add_destination(&other_dest, "init", &strong_password(), &Default::default())
+                .expect("add other dest");
+
+            let home_str = home.to_string_lossy().into_owned();
+            let cfg_str = xdg_cfg.to_string_lossy().into_owned();
+            smoke(
+                root,
+                "m6-kit-s01-source-other-repo",
+                ("wide", "en"),
+                &[("HOME", &home_str), ("XDG_CONFIG_HOME", &cfg_str)],
+            );
             rig.daemon.stop();
         },
     );

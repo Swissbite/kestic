@@ -66,8 +66,8 @@ Kirigami.Dialog {
         Kirigami.PasswordField {
             id: updatePasswordField
             objectName: "updatePasswordField"
-            placeholderText: Texts.label("repository_password")
-            Accessible.name: Texts.label("repository_password")
+            placeholderText: Texts.label("backup_password")
+            Accessible.name: Texts.label("backup_password")
             Layout.fillWidth: true
             onAccepted: {
                 if (text.length > 0 && dialog.passwordProblem === "") dialog.save(text);

@@ -321,6 +321,21 @@ impl qobject::KesticApp {
             .set_restic_provider_kind(QString::from(provider_kind));
         self.as_mut()
             .show_restic_section(&restic_section_view(&state.restic_status));
+        let onboarding_restic_msg = if state.restic_status.valid {
+            String::new()
+        } else {
+            crate::settings::restic_install_view::onboarding_restic_version_message(
+                state
+                    .restic_status
+                    .found_version
+                    .as_deref()
+                    .or(state.restic_status.version.as_deref())
+                    .unwrap_or(""),
+                &kestic_core::provider::MIN_RESTIC_VERSION.to_string(),
+            )
+        };
+        self.as_mut()
+            .set_onboarding_restic_message(QString::from(&onboarding_restic_msg));
         self.as_mut().update_restic_offer();
 
         // Blocking order: Daemon -> SecretStore -> restic (Daemon checked above)
