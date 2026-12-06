@@ -975,6 +975,7 @@ WizardPage {
                 model: page.excludesRevision >= 0 && page.onboardingExcludes && page.onboardingExcludes.folders ? page.onboardingExcludes.folders : []
                 delegate: Controls.ItemDelegate {
                     width: ListView.view.width
+                    focusPolicy: Qt.ClickFocus
                     text: modelData
                     highlighted: ListView.isCurrentItem
                     Accessible.name: modelData
