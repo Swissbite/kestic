@@ -159,6 +159,7 @@ pub struct ResticCommandSpec {
     pub backend_secret_slots: Vec<BackendSecretSlot>,
     pub low_priority: bool,
     pub json_output: bool,
+    pub password_via_env: bool,
     pub password_command_override: Option<String>,
     pub password_file_override: Option<PathBuf>,
     pub cache_dir: Option<PathBuf>,
@@ -187,6 +188,7 @@ impl ResticCommandSpec {
             backend_secret_slots: destination.kind.backend_secret_slots(),
             low_priority: true,
             json_output: true,
+            password_via_env: destination.password_via_env,
             password_command_override: None,
             password_file_override: None,
             cache_dir: None,
@@ -256,14 +258,24 @@ impl ResticCommandSpec {
     }
 
     /// The variables restic needs besides its arguments, as shell assignments `NAME=value`: the
-    /// password command, the plain backend settings, and every backend credential read through
-    /// `kestic secret get <id> <name>` when the shell runs the line.
+    /// password command (or `RESTIC_PASSWORD` helper for `password_via_env`), the plain backend
+    /// settings, and every backend credential read through `kestic secret get <id> <name>` when
+    /// the shell runs the line.
     pub fn shell_assignments(&self) -> Vec<String> {
-        let pw_cmd = self
-            .password_command_override
-            .clone()
-            .unwrap_or_else(|| format!("kestic secret get {}", self.destination_id));
-        let mut parts = vec![format!("RESTIC_PASSWORD_COMMAND={}", quote_shell(&pw_cmd))];
+        let mut parts = if self.password_via_env && self.password_command_override.is_none() {
+            // Kept literally in `$(...)` form as required for pasted shell snippets; Kestic's own
+            // process runs pass the raw secret via `Command::env("RESTIC_PASSWORD", ...)`.
+            vec![format!(
+                "RESTIC_PASSWORD=\"$(kestic secret get {})\"",
+                self.destination_id
+            )]
+        } else {
+            let pw_cmd = self
+                .password_command_override
+                .clone()
+                .unwrap_or_else(|| format!("kestic secret get {}", self.destination_id));
+            vec![format!("RESTIC_PASSWORD_COMMAND={}", quote_shell(&pw_cmd))]
+        };
         for (name, value) in &self.backend_env {
             parts.push(format!("{name}={}", quote_shell(value)));
         }
@@ -630,6 +642,7 @@ pub(crate) fn apply_backend_env(
 fn build_restic_command(
     spec: &ResticCommandSpec,
     backend: &BackendCredentials,
+    repo_password: Option<&SecretValue>,
     extra_env: &[(&str, &str)],
 ) -> Result<PreparedCommand, ResticRunError> {
     let pw_command = spec.password_command_override.clone().unwrap_or_else(|| {
@@ -658,6 +671,19 @@ fn build_restic_command(
         cmd.env_remove("RESTIC_PASSWORD_COMMAND");
         cmd.env("RESTIC_PASSWORD_FILE", pw_file);
         env_keys.push("RESTIC_PASSWORD_FILE".to_string());
+    } else if spec.password_via_env
+        && let Some(pw) = repo_password
+    {
+        let pw_str = pw.as_str()?;
+        if pw_str.contains('\0') {
+            return Err(ResticRunError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "repository password contains NUL",
+            )));
+        }
+        cmd.env_remove("RESTIC_PASSWORD_COMMAND");
+        cmd.env("RESTIC_PASSWORD", pw_str);
+        env_keys.push("RESTIC_PASSWORD".to_string());
     } else {
         cmd.env("RESTIC_PASSWORD_COMMAND", &pw_command);
         env_keys.push("RESTIC_PASSWORD_COMMAND".to_string());
@@ -838,7 +864,12 @@ where
     } = *access;
     let started_at = clock.now_utc();
     let secrets = resolve_restic_secrets(destination, secret_store)?;
-    let mut prepared = build_restic_command(spec, &secrets.backend, extra_env)?;
+    let mut prepared = build_restic_command(
+        spec,
+        &secrets.backend,
+        secrets.repo_password_for_redaction.as_ref(),
+        extra_env,
+    )?;
 
     let mut secrets_to_redact: Vec<&str> = Vec::new();
     if let Some(s) = secrets.repo_password_for_redaction.as_ref() {

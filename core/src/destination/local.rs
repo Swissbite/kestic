@@ -185,6 +185,25 @@ fn is_on_cifs_share(path: &Path, inspector: &dyn MountInspector) -> bool {
     })
 }
 
+/// Whether a local repository's directory or `locks/` subdirectory is unwritable (`EACCES`,
+/// `EROFS`, or `EPERM`), e.g. when `restic cat config` exited 11 due to an active exclusive lock.
+pub(crate) fn is_local_repo_unwritable(dest: &Destination) -> bool {
+    let DestinationKind::Local { path } = &dest.kind else {
+        return false;
+    };
+    let locks = path.join("locks");
+    let dirs = [
+        Some(path.as_path()),
+        locks.is_dir().then_some(locks.as_path()),
+    ];
+    dirs.into_iter().flatten().any(|dir| {
+        matches!(
+            rustix::fs::access(dir, rustix::fs::Access::WRITE_OK),
+            Err(rustix::io::Errno::ACCESS | rustix::io::Errno::ROFS | rustix::io::Errno::PERM)
+        )
+    })
+}
+
 /// Notes the user confirms before `dest` is added, e.g. a folder on a CIFS/SMB share.
 pub fn connection_notes(
     dest: &Destination,
@@ -246,5 +265,27 @@ mod tests {
             local_path_from_dialog_url("file://nas/share"),
             Err(NotALocalPath("file://nas/share".to_string()))
         );
+    }
+
+    #[test]
+    fn unwritable_local_repo_is_detected_for_dir_and_locks() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let repo = tmp.path().join("repo");
+        let locks = repo.join("locks");
+        std::fs::create_dir_all(&locks).expect("mkdir");
+        let dest =
+            Destination::new("Local", DestinationKind::Local { path: repo.clone() }).expect("dest");
+        assert!(!is_local_repo_unwritable(&dest));
+
+        std::fs::set_permissions(&locks, std::fs::Permissions::from_mode(0o555)).expect("chmod");
+        let locked_unwritable = is_local_repo_unwritable(&dest);
+        std::fs::set_permissions(&locks, std::fs::Permissions::from_mode(0o755)).ok();
+        assert!(locked_unwritable);
+
+        std::fs::set_permissions(&repo, std::fs::Permissions::from_mode(0o555)).expect("chmod");
+        let dir_unwritable = is_local_repo_unwritable(&dest);
+        std::fs::set_permissions(&repo, std::fs::Permissions::from_mode(0o755)).ok();
+        assert!(dir_unwritable);
     }
 }

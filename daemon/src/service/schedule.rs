@@ -277,6 +277,13 @@ fn plan_scheduler_tick(guard: &mut DaemonCore) -> TickPlan {
     let mut overdue_notices: Vec<OverdueNotice> = Vec::new();
 
     for backup in &backups_snapshot {
+        if guard
+            .config
+            .destination(&backup.destination_id)
+            .is_some_and(|d| d.read_only)
+        {
+            continue;
+        }
         // The start of this backup is already being dispatched on a worker thread.
         if guard
             .scheduled_dispatch
@@ -542,6 +549,18 @@ fn evaluate_scheduled_maintenance_tick(
     busy_dests: &HashSet<DestinationId>,
     now: OffsetDateTime,
 ) -> DestinationMaintenanceNeed {
+    if dest.read_only {
+        return DestinationMaintenanceNeed {
+            destination_id: dest.id.clone(),
+            has_pending_forget: false,
+            prune_due: false,
+            check_due: false,
+            next_prune_at: None,
+            next_check_at: None,
+            in_backoff: false,
+            due_now: false,
+        };
+    }
     let mut ds = guard.load_destination_maintenance_state(&dest.id);
     if let Some(failed_at) = ds.last_maintenance_failure_at
         && (ds.maintenance_backoff_attempt > 0 || ds.maintenance_backoff_until.is_some())

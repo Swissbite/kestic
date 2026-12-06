@@ -48,6 +48,15 @@ impl DaemonCore {
     /// Saves the new backup `backup` (a fresh ID when its own is taken), with the source kind
     /// detected again; returns its ID.
     pub(super) fn insert_backup(&mut self, mut backup: Backup) -> Result<String, KesticServiceErr> {
+        if self
+            .config
+            .destination(&backup.destination_id)
+            .is_some_and(|d| d.read_only)
+        {
+            return Err(KesticServiceErr::ReadOnlyDestination(
+                backup.destination_id.as_str().to_string(),
+            ));
+        }
         if self.config.backup(&backup.id).is_some() {
             backup.id = BackupId::generate_unique(self.config.backups.iter().map(|b| &b.id))
                 .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
@@ -114,6 +123,15 @@ impl DaemonCore {
                 "backup {} was changed meanwhile",
                 updated.id
             )));
+        }
+        if self
+            .config
+            .destination(&updated.destination_id)
+            .is_some_and(|d| d.read_only)
+        {
+            return Err(KesticServiceErr::ReadOnlyDestination(
+                updated.destination_id.as_str().to_string(),
+            ));
         }
         let old_schedule = existing.schedule.clone();
         // Where a backup came from is not the caller's to change.
@@ -191,6 +209,11 @@ impl DaemonCore {
         let b_id = parse_backup_id(backup_id)?;
         let d_id = DestinationId::parse(new_dest_id)
             .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
+        if self.config.destination(&d_id).is_some_and(|d| d.read_only) {
+            return Err(KesticServiceErr::ReadOnlyDestination(
+                d_id.as_str().to_string(),
+            ));
+        }
         let mut next = self.config.clone();
         next.reassign_backup(&b_id, &d_id)
             .map_err(|err| match err {

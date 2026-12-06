@@ -403,6 +403,7 @@ impl KitBlock {
 pub struct KitHintInput<'a> {
     /// The recorded key ID of the recovery kit, if any.
     pub recovery_kit_key_id: Option<&'a str>,
+    pub read_only: bool,
     pub reachable: bool,
     pub secret_store_locked: bool,
     pub password_rejected: bool,
@@ -422,7 +423,7 @@ pub enum KitHint {
 /// The hint for one destination. With several reasons the first one the user has to fix is
 /// named: reach the destination, then unlock the password store, then update the password.
 pub fn kit_hint(input: &KitHintInput<'_>) -> KitHint {
-    if recorded_kit_key(input.recovery_kit_key_id).is_some() {
+    if input.read_only || recorded_kit_key(input.recovery_kit_key_id).is_some() {
         return KitHint::HasKit;
     }
     if !input.reachable {

@@ -649,6 +649,7 @@ fn ac_m6_03_5_kit_export_refused_inside_the_home_source() {
 fn hint(key: Option<&str>, reachable: bool, locked: bool, rejected: bool) -> KitHint {
     kit_hint(&KitHintInput {
         recovery_kit_key_id: key,
+        read_only: false,
         reachable,
         secret_store_locked: locked,
         password_rejected: rejected,
@@ -875,5 +876,42 @@ fn m6_s10_later_is_dropped_once_the_kit_is_recorded() {
     assert!(
         !kit_hint_snoozed(&snoozes, "nas", now + time::Duration::days(1)),
         "a kit lost later shows the hint again"
+    );
+}
+
+/// AC-M6-06-10 (a): a read-only destination without a recorded recovery kit suppresses the
+/// «missing recovery kit» hint in overview and tray (`KitHint::HasKit`), even when unreachable,
+/// with a locked password store, or with a rejected password.
+#[test]
+fn ac_m6_06_10_read_only_hides_kit_hint() {
+    for (reachable, locked, rejected) in [
+        (true, false, false),
+        (false, false, false),
+        (true, true, false),
+        (true, false, true),
+        (false, true, true),
+    ] {
+        assert_eq!(
+            kit_hint(&KitHintInput {
+                recovery_kit_key_id: None,
+                read_only: true,
+                reachable,
+                secret_store_locked: locked,
+                password_rejected: rejected,
+            }),
+            KitHint::HasKit,
+            "AC-M6-06-10 (a): read-only hides missing-kit hint (reachable={reachable}, locked={locked}, rejected={rejected})"
+        );
+    }
+    assert_eq!(
+        combined_kit_hint([kit_hint(&KitHintInput {
+            recovery_kit_key_id: None,
+            read_only: true,
+            reachable: false,
+            secret_store_locked: true,
+            password_rejected: true,
+        })]),
+        KitHint::HasKit,
+        "AC-M6-06-10 (a): tray hides Create Recovery Kit when only read-only destinations exist"
     );
 }

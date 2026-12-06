@@ -49,6 +49,7 @@ Folgen für Kestic:
 - `backup` nimmt einen nicht-exklusiven Lock (mehrere Backups ins selbe Repo gleichzeitig möglich); `forget`, `prune`, `check` nehmen einen exklusiven und brechen bei laufendem Backup mit Exit 11 ab.
 - Lock-Verhalten (geprüft 2026-11-15, restic 0.19.1): SIGTERM → restic räumt auf und gibt den Lock frei; SIGKILL → Lock bleibt liegen, `restic unlock` entfernt ihn (Prozess auf demselben Host läuft nicht mehr). Ein so liegengebliebener **exklusiver** Lock (z. B. von `check`) blockiert danach `backup` und `forget` mit Exit 11, bis `unlock` läuft. Die Lock-Datei enthält System-Hostname, Benutzer, PID und `exclusive`; `RESTIC_HOST`/`--host` ändern nur den Snapshot-Host, nicht den Lock.
 - `forget --dry-run` und `prune --dry-run` nehmen ebenfalls einen Lock und scheitern während eines Backups mit Exit 11; mit `--no-lock` laufen sie. `restore --dry-run` läuft während eines Backups.
+- `restore` auf einem nur lesbaren Ziel (`read_only = true`) übergibt `--no-lock`, weil ein schreibgeschütztes Repository keine Lock-Datei anlegen kann; auf beschreibbaren Zielen bleibt der nicht-exklusive Lock erhalten.
 
 ### Exit-Codes & fehlende Quellen
 

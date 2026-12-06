@@ -312,11 +312,12 @@ pub fn resolve_plan(
     Ok((snapshot, plan))
 }
 
-/// A dry run (preview: nothing is written, no lock) or the restore itself.
+/// A dry run (preview: nothing is written, no lock) or the restore itself (with or without lock).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RestoreCall {
     DryRun,
     Run,
+    RunNoLock,
 }
 
 /// The arguments of `restic restore` (`--json` comes from the command spec). `--overwrite` is
@@ -337,9 +338,15 @@ pub fn restore_args(
         overwrite_arg(overwrite).to_string(),
     ];
     args.extend(plan.includes.iter().cloned());
-    if call == RestoreCall::DryRun {
-        args.push("--dry-run".to_string());
-        args.push("--no-lock".to_string());
+    match call {
+        RestoreCall::DryRun => {
+            args.push("--dry-run".to_string());
+            args.push("--no-lock".to_string());
+        }
+        RestoreCall::RunNoLock => {
+            args.push("--no-lock".to_string());
+        }
+        RestoreCall::Run => {}
     }
     // One line per entry, so a preview can classify each file and a run can count them.
     args.push("-vv".to_string());
@@ -544,7 +551,12 @@ pub fn execute_restore(
     on_status: &mut dyn FnMut(&ResticStatusMessage),
 ) -> Result<RestoreRun, BackupRunError> {
     preflight_check_destination(access.destination, DEFAULT_CONNECT_TIMEOUT)?;
-    let args = restore_args(plan, target, overwrite, RestoreCall::Run);
+    let call = if access.destination.read_only {
+        RestoreCall::RunNoLock
+    } else {
+        RestoreCall::Run
+    };
+    let args = restore_args(plan, target, overwrite, call);
     let mut result = RestoreRunResult::default();
     let mut summary: Option<RestoreSummary> = None;
     // Each item is counted when restic reports it (the file is written by then), so a restore

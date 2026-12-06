@@ -13,28 +13,29 @@ use super::{
 use crate::dbus_api::{BackendSecrets, ConnectDestinationResultDto, KeyEntryDto};
 use crate::service::error::{
     KesticServiceErr, map_destination_err, map_provider_err, map_secret_err,
-    refuse_invalid_password,
 };
 use crate::service::recovery_kit::{KeyFlowSession, key_flow_err};
 use crate::service::state::summary::StatePublication;
 use crate::service::state::{DaemonCore, ResticDeps};
-use kestic_core::adopt::read_meta_documents_with_password;
+use kestic_core::adopt::read_meta_documents_with_password_delivery;
 use kestic_core::destination::credentials::{BackendCredentials, PreviousSecrets};
 use kestic_core::destination::repo_identity::RepositoryId;
 use kestic_core::destination::{
-    DestinationSetupMode, list_snapshots_with_password, prepare_repository,
-    remove_destination_secrets,
+    is_repository_write_refused, list_snapshots_with_password_delivery,
+    prepare_connect_with_fallback, remove_destination_secrets,
 };
 use kestic_core::keys::files::KeyRuntimeDir;
 use kestic_core::keys::flow::{
-    ExpectedRole, KeyFlow, KeyFlowDeps, KeyFlowError, KeyFlowLimits, RemovalGrant,
+    ExpectedRole, KeyFlow, KeyFlowDeps, KeyFlowError, KeyFlowLimits, RemovalGrant, Staying,
+    StayingAccess,
 };
 use kestic_core::keys::list::{KeyEntry, KeyList};
 use kestic_core::keys::recovery_kit::generate_passphrase;
 use kestic_core::keys::secret_text::SecretText;
 use kestic_core::meta_snapshot::{MetaDocument, old_daily_key};
 use kestic_core::model::{
-    Destination, DestinationId, DestinationKind, DestinationSecretRefs, RunId,
+    Destination, DestinationId, DestinationKind, DestinationSecretRefs, MaintenanceEntrySchedule,
+    RunId,
 };
 use kestic_core::provider::{ResolvedRestic, resolve_and_check};
 use kestic_core::restic::SECRET_KIND_REPO;
@@ -55,6 +56,7 @@ pub(in crate::service) struct OldDailyKeyOffer {
     new_daily_key_id: String,
     recovery_key_id: String,
     recovery_passphrase: SecretText,
+    recovery_via_env: bool,
     old_daily_key: KeyEntry,
     grant: RemovalGrant,
     expires_at: OffsetDateTime,
@@ -143,7 +145,12 @@ fn parse_connect_input(
                     "repository password must not be empty".to_string(),
                 ));
             }
-            refuse_invalid_password(pw)
+            if pw.contains('\0') {
+                return Err(KesticServiceErr::InvalidInput(
+                    "repository password must not contain NUL".to_string(),
+                ));
+            }
+            Ok(())
         })
         .map_err(|_| KesticServiceErr::InvalidInput("password must be valid UTF-8".to_string()))?;
     check?;
@@ -267,6 +274,7 @@ struct PreparedOldDailyOffer {
     token: String,
     new_daily_key_id: String,
     recovery_key_id: String,
+    recovery_via_env: bool,
     old_daily_key: KeyEntry,
     grant: RemovalGrant,
 }
@@ -275,6 +283,7 @@ fn prepare_old_daily_offer(
     candidate: Option<KeyEntry>,
     new_daily_key_id: &str,
     recovery_key_id: &str,
+    recovery_via_env: bool,
     grant: RemovalGrant,
 ) -> Option<PreparedOldDailyOffer> {
     let old = candidate?;
@@ -288,6 +297,7 @@ fn prepare_old_daily_offer(
         token,
         new_daily_key_id: new_daily_key_id.to_string(),
         recovery_key_id: recovery_key_id.to_string(),
+        recovery_via_env,
         old_daily_key: old,
         grant,
     })
@@ -343,6 +353,7 @@ fn persist_destination_and_offer_under_lock(
                     new_daily_key_id: prep.new_daily_key_id,
                     recovery_key_id: prep.recovery_key_id,
                     recovery_passphrase: passphrase,
+                    recovery_via_env: prep.recovery_via_env,
                     old_daily_key: prep.old_daily_key,
                     grant: prep.grant,
                     expires_at: now + OFFER_LIFETIME,
@@ -371,18 +382,22 @@ fn persist_destination_under_lock(
 fn cleanup_failed_recovery_connect(
     flow: &KeyFlow<'_>,
     dest: &Destination,
-    recovery_passphrase: &SecretText,
+    entered_password: &SecretText,
     new_daily: &SecretText,
+    via_env: bool,
     secret_store: &dyn SecretStore,
 ) {
     let _ = remove_destination_secrets(dest, secret_store);
     if flow.added_key().is_none() {
         return;
     }
-    if let Err(err) = flow.withdraw_added_key_with_passphrase(recovery_passphrase, new_daily) {
+    if let Err(err) =
+        flow.withdraw_added_key_with_entered_password(entered_password, new_daily, via_env)
+    {
         eprintln!(
-            "kestic-daemon: could not withdraw added key during failed connect of {}: {err}",
-            dest.id
+            "kestic-daemon: could not withdraw added key during failed connect of {} ({})",
+            dest.id,
+            err.kind_name()
         );
     } else {
         let _ = flow.finish();
@@ -396,6 +411,7 @@ struct ConnectContext<'a> {
     deps: &'a ResticDeps,
     entered_password: SecretText,
     entered_val: SecretValue,
+    used_env_password: bool,
     initial_keys: KeyList,
     meta_docs: Vec<MetaDocument>,
     repository_id: Option<RepositoryId>,
@@ -437,25 +453,83 @@ fn finish_daily_connect(
     ))
 }
 
-fn finish_recovery_connect(
+fn finish_read_only_connect(
+    mut ctx: ConnectContext<'_>,
+    used_recovery: bool,
+) -> Result<(ConnectDestinationResultDto, StatePublication), KesticServiceErr> {
+    ctx.dest.read_only = true;
+    ctx.dest.password_via_env = ctx.used_env_password;
+    ctx.dest.maintenance.prune = MaintenanceEntrySchedule::ManualOnly;
+    ctx.dest.maintenance.check = MaintenanceEntrySchedule::ManualOnly;
+    ctx.dest.clear_recovery_kit();
+
+    let store = ctx.deps.secret_store.as_ref();
+    let mut previous = PreviousSecrets::new(&ctx.dest);
+    previous
+        .replace(store, SECRET_KIND_REPO, &ctx.entered_val)
+        .map_err(map_secret_err)?;
+    if let Err(err) = ctx.backend.persist(&ctx.dest, store) {
+        previous.restore(store);
+        return Err(map_secret_err(err));
+    }
+    let publication =
+        match persist_destination_under_lock(ctx.shared, &ctx.dest, ctx.repository_id.as_ref()) {
+            Ok(pub_state) => pub_state,
+            Err(err) => {
+                let _ = remove_destination_secrets(&ctx.dest, store);
+                return Err(err);
+            }
+        };
+    let keys = key_list_dtos(
+        ctx.initial_keys.entries(),
+        None,
+        used_recovery.then_some(ctx.initial_keys.current().id.as_str()),
+        None,
+        used_recovery,
+    );
+    Ok((
+        ConnectDestinationResultDto {
+            destination_id: ctx.dest.id.as_str().to_string(),
+            used_recovery_passphrase: used_recovery,
+            new_daily_key_added: false,
+            read_only: true,
+            password_via_env: ctx.used_env_password,
+            old_daily_key: None,
+            keys,
+            removal_token: None,
+        },
+        publication,
+    ))
+}
+
+fn finish_key_add_connect(
     mut ctx: ConnectContext<'_>,
     flow: &KeyFlow<'_>,
+    used_recovery: bool,
 ) -> Result<(ConnectDestinationResultDto, StatePublication), KesticServiceErr> {
     let new_daily = generate_passphrase().map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
-    let connected = match flow.add_daily_key_with_passphrase(&ctx.entered_password, &new_daily) {
+    let connected = match flow.add_daily_key_with_entered_password(
+        &ctx.entered_password,
+        &new_daily,
+        ctx.used_env_password,
+    ) {
         Ok(c) => c,
+        Err(KeyFlowError::ReadOnlyRepository(_)) => {
+            return finish_read_only_connect(ctx, used_recovery);
+        }
         Err(err) => {
             cleanup_failed_recovery_connect(
                 flow,
                 &ctx.dest,
                 &ctx.entered_password,
                 &new_daily,
+                ctx.used_env_password,
                 ctx.deps.secret_store.as_ref(),
             );
             return Err(key_flow_err(&err));
         }
     };
-    let (new_daily_entry, recovery_entry, grant) = connected.into_parts();
+    let (new_daily_entry, entered_entry, grant) = connected.into_parts();
     if let Err(err) = ctx
         .backend
         .persist(&ctx.dest, ctx.deps.secret_store.as_ref())
@@ -465,21 +539,34 @@ fn finish_recovery_connect(
             &ctx.dest,
             &ctx.entered_password,
             &new_daily,
+            ctx.used_env_password,
             ctx.deps.secret_store.as_ref(),
         );
         return Err(map_secret_err(err));
     }
-    ctx.dest.recovery_kit_key_id = Some(recovery_entry.id.clone());
-    ctx.dest.recovery_kit_created = Some(recovery_entry.created.clone());
-    ctx.dest.recovery_kit_user_host = Some(recovery_entry.user_host());
-    let candidate_id = old_daily_key(&ctx.meta_docs, &ctx.initial_keys).map(|e| e.id.clone());
     let keys_entries: Vec<KeyEntry> = match flow.stored_keys() {
         Ok(keys) => keys.entries().to_vec(),
         Err(_) => recovery_fallback_entries(&ctx.initial_keys, &new_daily_entry),
     };
-    let candidate = candidate_id.and_then(|id| keys_entries.iter().find(|e| e.id == id).cloned());
-    let prepared_offer =
-        prepare_old_daily_offer(candidate, &new_daily_entry.id, &recovery_entry.id, grant);
+    let (prepared_offer, recovery_id_for_dto) = if used_recovery {
+        ctx.dest.recovery_kit_key_id = Some(entered_entry.id.clone());
+        ctx.dest.recovery_kit_created = Some(entered_entry.created.clone());
+        ctx.dest.recovery_kit_user_host = Some(entered_entry.user_host());
+        let candidate_id = old_daily_key(&ctx.meta_docs, &ctx.initial_keys).map(|e| e.id.clone());
+        let candidate =
+            candidate_id.and_then(|id| keys_entries.iter().find(|e| e.id == id).cloned());
+        let offer = prepare_old_daily_offer(
+            candidate,
+            &new_daily_entry.id,
+            &entered_entry.id,
+            ctx.used_env_password,
+            grant,
+        );
+        (offer, Some(entered_entry.id))
+    } else {
+        ctx.dest.clear_recovery_kit();
+        (None, None)
+    };
     let PersistDestinationOutcome {
         publication,
         offer: offer_result,
@@ -492,12 +579,13 @@ fn finish_recovery_connect(
     ) {
         Ok(res) => res,
         Err(failure) => {
-            if let Some(recovery_passphrase) = failure.recovery_passphrase {
+            if let Some(entered_secret) = failure.recovery_passphrase {
                 cleanup_failed_recovery_connect(
                     flow,
                     &ctx.dest,
-                    &recovery_passphrase,
+                    &entered_secret,
                     &new_daily,
+                    ctx.used_env_password,
                     ctx.deps.secret_store.as_ref(),
                 );
             }
@@ -512,14 +600,14 @@ fn finish_recovery_connect(
     let keys = key_list_dtos(
         &keys_entries,
         Some(&new_daily_entry.id),
-        Some(&recovery_entry.id),
+        recovery_id_for_dto.as_deref(),
         old_daily_dto.as_ref().map(|k| k.id.as_str()),
-        true,
+        used_recovery,
     );
     Ok((
         ConnectDestinationResultDto {
             destination_id: ctx.dest.id.as_str().to_string(),
-            used_recovery_passphrase: true,
+            used_recovery_passphrase: used_recovery,
             new_daily_key_added: true,
             read_only: false,
             password_via_env: false,
@@ -548,20 +636,26 @@ pub(crate) fn connect_destination_unlocked(
         .map_err(|e| key_flow_err(&e.into()))?;
     let entered_val = entered_password.to_secret_value();
     let runtime = deps.runtime(&resolved);
-    let prepared = prepare_repository(
+    let prepared = prepare_connect_with_fallback(&dest, &entered_val, &backend, &runtime)
+        .map_err(map_destination_err)?;
+    let used_env_password = prepared.used_env_password;
+    let snapshots = list_snapshots_with_password_delivery(
         &dest,
-        DestinationSetupMode::ConnectExisting,
         &entered_val,
         &backend,
         &runtime,
-    )
-    .map_err(map_destination_err)?;
-    let snapshots = list_snapshots_with_password(&dest, &entered_val, &backend, &runtime);
+        used_env_password,
+    );
     manual_maintenance_when_shared(&mut dest, snapshots.as_deref());
     let meta_docs = match &snapshots {
-        Ok(snaps) => {
-            read_meta_documents_with_password(&dest, snaps, &entered_val, &backend, &runtime)
-        }
+        Ok(snaps) => read_meta_documents_with_password_delivery(
+            &dest,
+            snaps,
+            &entered_val,
+            &backend,
+            &runtime,
+            used_env_password,
+        ),
         Err(_) => Vec::new(),
     };
     let flow = KeyFlow::with_backend(
@@ -571,7 +665,7 @@ pub(crate) fn connect_destination_unlocked(
     )
     .map_err(|e| key_flow_err(&e))?;
     let initial_keys = flow
-        .list_with_passphrase(&entered_password)
+        .list_with_entered_password(&entered_password, used_env_password)
         .map_err(|e| map_list_err(&e))?;
     let in_meta = meta_docs
         .iter()
@@ -584,12 +678,15 @@ pub(crate) fn connect_destination_unlocked(
         deps: &deps,
         entered_password,
         entered_val,
+        used_env_password,
         initial_keys,
         meta_docs,
         repository_id: prepared.repository_id,
     };
-    if used_recovery {
-        finish_recovery_connect(ctx, &flow)
+    if used_recovery || used_env_password {
+        finish_key_add_connect(ctx, &flow, used_recovery)
+    } else if is_repository_write_refused(&ctx.dest, &ctx.entered_val, &backend, &runtime, false) {
+        finish_read_only_connect(ctx, false)
     } else {
         finish_daily_connect(&ctx)
     }
@@ -675,10 +772,13 @@ pub(crate) fn remove_old_daily_key_unlocked(
         host_name: &offer.old_daily_key.host_name,
         created: &offer.old_daily_key.created,
     };
-    flow.remove_old_daily_key(
+    let recovery_staying = Staying {
+        id: offer.recovery_key_id.clone(),
+        access: StayingAccess::for_entered(&offer.recovery_passphrase, offer.recovery_via_env),
+    };
+    flow.remove_old_daily_key_with_staying(
         &offer.grant,
-        &offer.recovery_passphrase,
-        &offer.recovery_key_id,
+        &recovery_staying,
         &offer.new_daily_key_id,
         &offer.old_daily_key.id,
         &role,

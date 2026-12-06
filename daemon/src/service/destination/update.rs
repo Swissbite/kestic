@@ -23,7 +23,8 @@ use kestic_core::destination::repo_identity::{
     RepositoryId, RepositoryMatch, connection_changed, decide, same_server,
 };
 use kestic_core::destination::{
-    DestinationError, DestinationSetupMode, check_existing_repository, local, prepare_repository,
+    DestinationError, DestinationSetupMode, RepoPasswordDelivery,
+    check_existing_repository_with_delivery, local, prepare_repository,
 };
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::provider::{ResticProviderError, resolve_and_check};
@@ -170,9 +171,14 @@ pub(in crate::service) fn check_edited_connection(
 ) -> Result<EditVerdict, EditError> {
     let credentials = edit_credentials(check)?;
     let changed = connection_changed(&check.saved.kind, &check.edited.kind);
-    if changed {
+    if changed && !check.saved.read_only {
         check_writable(&check.edited.kind)?;
     }
+    let delivery = if check.saved.password_via_env {
+        RepoPasswordDelivery::Env
+    } else {
+        RepoPasswordDelivery::Command
+    };
     let store = check.deps.secret_store.as_ref();
     let password = store
         .get_secret(check.saved.id.as_str(), SECRET_KIND_REPO)?
@@ -188,7 +194,15 @@ pub(in crate::service) fn check_edited_connection(
         runtime_dir: check.deps.runtime_dir.as_deref(),
         ssh_config: check.deps.ssh_config.as_deref(),
     };
-    let read_edited = || check_existing_repository(check.edited, &password, &credentials, &runtime);
+    let read_edited = || {
+        check_existing_repository_with_delivery(
+            check.edited,
+            &password,
+            &credentials,
+            &runtime,
+            delivery,
+        )
+    };
     if !changed {
         // Another repository at the saved address (the folder was swapped) is not the
         // destination's own; only creating a new repository in place replaces the known ID.
@@ -220,11 +234,12 @@ pub(in crate::service) fn check_edited_connection(
                         runtime_dir: check.deps.runtime_dir.as_deref(),
                         ssh_config: check.deps.ssh_config.as_deref(),
                     };
-                    check_existing_repository(
+                    check_existing_repository_with_delivery(
                         check.saved,
                         &password,
                         &saved_credentials,
                         &saved_runtime,
+                        delivery,
                     )
                     .ok()
                 });
@@ -359,7 +374,6 @@ pub(crate) fn update_destination_unlocked(
     // Held for the whole call, so the app-managed restic is not replaced between its restic
     // processes.
     let _run_lease = ResticBinaryGate::global().read();
-    refuse_invalid_password(repo_password)?;
     let updated: Destination = serde_json::from_str(dest_json)
         .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid destination JSON: {e}")))?;
     let entered = BackendSecrets::parse(backend_secrets_json)
@@ -369,6 +383,13 @@ pub(crate) fn update_destination_unlocked(
         .validate_input()
         .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
     let setup_mode = parse_setup_mode(mode)?;
+    if setup_mode == DestinationSetupMode::InitNew {
+        refuse_invalid_password(repo_password)?;
+    } else if repo_password.contains('\0') {
+        return Err(KesticServiceErr::InvalidInput(
+            "repository password must not contain NUL".to_string(),
+        ));
+    }
 
     let (saved, stored_id, deps, changed, _setup) = {
         let mut guard = shared.lock_unpoisoned();
@@ -566,12 +587,16 @@ fn init_in_place(
 ) -> Result<Accepted, KesticServiceErr> {
     let store = deps.secret_store.as_ref();
     let password = if repo_password.is_empty() {
-        store
+        let stored = store
             .get_secret(dest.id.as_str(), SECRET_KIND_REPO)
             .map_err(map_secret_err)?
             .ok_or_else(|| {
                 KesticServiceErr::InvalidInput("missing stored repository password".to_string())
-            })?
+            })?;
+        if let Ok(pw_str) = stored.as_str() {
+            refuse_invalid_password(pw_str)?;
+        }
+        stored
     } else {
         SecretValue::from_str_secret(repo_password)
     };

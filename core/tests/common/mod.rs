@@ -282,6 +282,7 @@ pub fn flow_error_kind(err: &KeyFlowError) -> &'static str {
         KeyFlowError::NotRemoved => "NotRemoved",
         KeyFlowError::StayingKeyLost => "StayingKeyLost",
         KeyFlowError::SecretStoreLocked(_) => "SecretStoreLocked",
+        KeyFlowError::ReadOnlyRepository(_) => "ReadOnlyRepository(..)",
         KeyFlowError::Failed { .. } => "Failed { .. }",
     }
 }

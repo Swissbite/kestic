@@ -403,6 +403,7 @@ impl DestinationSummaryDto {
     pub fn kit_hint(&self, secret_store_locked: bool) -> KitHint {
         kit_hint(&KitHintInput {
             recovery_kit_key_id: self.destination.recovery_kit_key_id.as_deref(),
+            read_only: self.destination.read_only,
             reachable: self.availability.reachable,
             secret_store_locked,
             password_rejected: self.password_rejected,

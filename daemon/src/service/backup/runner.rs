@@ -141,6 +141,11 @@ fn claim_backup_destination(
 ) -> Result<BackupClaimContext, KesticServiceErr> {
     let mut guard = shared.lock_unpoisoned();
     let (backup, dest) = guard.backup_with_destination(b_id)?;
+    if dest.read_only {
+        return Err(KesticServiceErr::ReadOnlyDestination(
+            dest.id.as_str().to_string(),
+        ));
+    }
     let claim_guard = guard.claim_destination(shared, &dest, is_scheduled)?;
     Ok(BackupClaimContext {
         backup,

@@ -17,11 +17,18 @@ pub enum PasswordProblem {
     ControlCharacter,
 }
 
+/// Whether `password` begins or ends with whitespace (which restic trims from `--password-file`
+/// and `RESTIC_PASSWORD_COMMAND`), or starts with a UTF-8 BOM (`\u{feff}`), which restic
+/// additionally strips from `--password-file`.
+pub fn has_edge_whitespace(password: &str) -> bool {
+    password.starts_with(char::is_whitespace)
+        || password.starts_with('\u{feff}')
+        || password.ends_with(char::is_whitespace)
+}
+
 /// Checks an entered password; an empty one passes (whether one is needed is decided elsewhere).
 pub fn check_password(password: &str) -> Result<(), PasswordProblem> {
-    let starts_or_ends_blank =
-        password.starts_with(char::is_whitespace) || password.ends_with(char::is_whitespace);
-    if starts_or_ends_blank {
+    if has_edge_whitespace(password) {
         return Err(PasswordProblem::EdgeWhitespace);
     }
     if password.chars().any(char::is_control) {

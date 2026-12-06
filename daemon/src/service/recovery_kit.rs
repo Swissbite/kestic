@@ -44,6 +44,7 @@ pub(in crate::service) fn key_flow_err(err: &KeyFlowError) -> KesticServiceErr {
         KeyFlowError::SecretStoreLocked(msg) => {
             return KesticServiceErr::SecretStoreLocked(msg.clone());
         }
+        KeyFlowError::ReadOnlyRepository(_) => KeyFlowCode::NotAdded,
         KeyFlowError::Failed { .. } => KeyFlowCode::Failed,
     };
     KesticServiceErr::KeyFlowFailed(code, err.to_string())
@@ -134,6 +135,11 @@ impl KeyFlowSession {
                 .destination(id)
                 .cloned()
                 .ok_or_else(|| KesticServiceErr::NotFound(id.as_str().to_owned()))?;
+            if dest.read_only {
+                return Err(KesticServiceErr::ReadOnlyDestination(
+                    dest.id.as_str().to_owned(),
+                ));
+            }
             check(&dest)?;
             guard.refuse_while_restoring(id)?;
             guard.refuse_while_key_flow(id)?;
@@ -551,8 +557,9 @@ fn take_back(
     }
     if let Err(e) = flow.withdraw_added_key(passphrase) {
         eprintln!(
-            "kestic-daemon: the key added for the recovery kit of destination {} could not be removed: {e}",
-            dest.id.as_str()
+            "kestic-daemon: the key added for the recovery kit of destination {} could not be removed ({})",
+            dest.id.as_str(),
+            e.kind_name()
         );
     }
     let left = flow.added_keys();

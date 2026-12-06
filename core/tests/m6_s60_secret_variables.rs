@@ -517,3 +517,64 @@ fn ac_m6_60_2_a_a_then_b_leaves_none_of_a() {
         "(a) aliases and functions of the user's shell do not stop the unset line: {env}"
     );
 }
+
+/// AC-M6-06-11 (c) + AC-M6-06-10 (c): a destination with `password_via_env = true` and
+/// `read_only = true` renders `RESTIC_PASSWORD="$(kestic secret get <id>)"` in «Show Command»
+/// and `shell_environment` (while unsetting any prior `RESTIC_PASSWORD_COMMAND`), passes
+/// `--no-lock` on `CommandKind::Restore` for `read_only = true`, and leaves `RESTIC_PASSWORD`
+/// working after switching from a normal destination in a real shell.
+#[test]
+fn ac_m6_06_11_c_password_via_env_command_and_shell_env() {
+    let mut ro_dest = rest();
+    ro_dest.read_only = true;
+    ro_dest.password_via_env = true;
+    let id = ro_dest.id.as_str().to_owned();
+    let resolved = ResolvedRestic {
+        binary: Path::new("/usr/bin/restic").to_path_buf(),
+        version: semver::Version::new(0, 20, 0),
+    };
+    let ctx = CommandContext {
+        destination: &ro_dest,
+        backup: None,
+        resolved: &resolved,
+        kestic_binary: Path::new("/usr/bin/kestic"),
+        state_dir: Path::new("/tmp/state"),
+    };
+
+    let restore_cmd = show_command(CommandKind::Restore, &ctx).expect("restore command");
+    let expected_pw = format!("RESTIC_PASSWORD=\"$(kestic secret get {id})\"");
+    assert!(
+        restore_cmd.contains(&expected_pw),
+        "AC-M6-06-11 (c): Show Command uses RESTIC_PASSWORD helper: {restore_cmd}"
+    );
+    assert!(
+        !restore_cmd.contains("RESTIC_PASSWORD_COMMAND="),
+        "AC-M6-06-11 (c): Show Command must not emit RESTIC_PASSWORD_COMMAND: {restore_cmd}"
+    );
+    assert!(
+        restore_cmd.contains("--no-lock"),
+        "AC-M6-06-10 (c): read-only restore Show Command includes --no-lock: {restore_cmd}"
+    );
+
+    let env_text = shell_environment(&ro_dest, NOTE);
+    assert!(
+        env_text.contains(&format!("export {expected_pw}\n")),
+        "AC-M6-06-11 (c): shell_environment exports RESTIC_PASSWORD helper: {env_text}"
+    );
+    assert!(
+        !env_text.contains("export RESTIC_PASSWORD_COMMAND="),
+        "AC-M6-06-11 (c): shell_environment must not export RESTIC_PASSWORD_COMMAND: {env_text}"
+    );
+
+    let after_normal = exported_after(&rest(), &ro_dest);
+    assert!(
+        after_normal.lines().any(|l| l == "RESTIC_PASSWORD=stub"),
+        "AC-M6-06-11 (c): RESTIC_PASSWORD is exported after switching from normal destination: {after_normal}"
+    );
+    assert!(
+        !after_normal
+            .lines()
+            .any(|l| l.starts_with("RESTIC_PASSWORD_COMMAND=")),
+        "AC-M6-06-11 (c): prior RESTIC_PASSWORD_COMMAND is unset: {after_normal}"
+    );
+}

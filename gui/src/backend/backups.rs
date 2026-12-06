@@ -591,9 +591,16 @@ impl qobject::KesticApp {
         }
         with_cached_backup(backup_id, |config, backup| {
             let dest = config.destination(&backup.destination_id)?;
+            let pw_assign = if dest.password_via_env {
+                format!("RESTIC_PASSWORD=\"$(kestic secret get {})\"", dest.id)
+            } else {
+                format!(
+                    "RESTIC_PASSWORD_COMMAND={}",
+                    quote_shell(&format!("kestic secret get {}", dest.id))
+                )
+            };
             Some(format!(
-                "RESTIC_PASSWORD_COMMAND={} restic -r {} backup {}",
-                quote_shell(&format!("kestic secret get {}", dest.id)),
+                "{pw_assign} restic -r {} backup {}",
                 quote_shell(&redact_url_passwords(&dest.kind.repository_uri())),
                 quote_shell(&backup.source.path.to_string_lossy())
             ))

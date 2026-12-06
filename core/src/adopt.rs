@@ -12,7 +12,7 @@ use crate::backup::{BackupRunError, check_command_succeeded, snapshots_args};
 use crate::clock::Clock;
 use crate::destination::credentials::BackendCredentials;
 use crate::destination::{
-    DEFAULT_CONNECT_TIMEOUT, dump_with_password, preflight_check_destination, verify_sftp_host_key,
+    DEFAULT_CONNECT_TIMEOUT, preflight_check_destination, verify_sftp_host_key,
 };
 use crate::excludes::{Source, SourceKind};
 use crate::meta_snapshot::{
@@ -388,12 +388,13 @@ fn read_meta_document(
 /// Reads the newest valid metadata document per backup in `snapshots` using `password` and
 /// `backend` without requiring anything to be stored in the password store. Corrupt,
 /// oversized, or newer-format metadata snapshots are skipped.
-pub fn read_meta_documents_with_password(
+pub fn read_meta_documents_with_password_delivery(
     dest: &Destination,
     snapshots: &[ResticSnapshot],
     password: &SecretValue,
     backend: &BackendCredentials,
     runtime: &ResticRuntime<'_>,
+    via_env: bool,
 ) -> Vec<MetaDocument> {
     let mut docs = Vec::new();
     for (raw_id, (_, newest)) in newest_and_oldest_meta(snapshots) {
@@ -406,9 +407,15 @@ pub fn read_meta_documents_with_password(
             newest.id.clone(),
             format!("/{META_FILE_NAME}"),
         ];
-        let Ok(bytes) =
-            dump_with_password(dest, args, password, backend, runtime, META_DOCUMENT_LIMIT)
-        else {
+        let Ok(bytes) = crate::destination::dump_with_password_delivery(
+            dest,
+            args,
+            password,
+            backend,
+            runtime,
+            META_DOCUMENT_LIMIT,
+            via_env,
+        ) else {
             continue;
         };
         if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > META_DOCUMENT_LIMIT {
@@ -419,6 +426,18 @@ pub fn read_meta_documents_with_password(
         }
     }
     docs
+}
+
+/// Reads the newest valid metadata document per backup in `snapshots` using `password` via
+/// `--password-file`.
+pub fn read_meta_documents_with_password(
+    dest: &Destination,
+    snapshots: &[ResticSnapshot],
+    password: &SecretValue,
+    backend: &BackendCredentials,
+    runtime: &ResticRuntime<'_>,
+) -> Vec<MetaDocument> {
+    read_meta_documents_with_password_delivery(dest, snapshots, password, backend, runtime, false)
 }
 
 /// Lists every snapshot of `destination` (backup, metadata and foreign ones alike).
