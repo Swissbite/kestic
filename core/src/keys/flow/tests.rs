@@ -35,6 +35,8 @@ fn ac_m6_06_10_write_refusal_classification() {
         "Fatal: unable to open repo sftp:u@h:/readonly/repo: unable to start the sftp session, error: ssh: handshake failed: permission denied",
         "Fatal: open /mnt/readonly/repo/keys/1234: no space left on device",
         "Fatal: open /tmp/my \"readonly\" dir/repo/keys/1234: no space left on device",
+        "write /tmp/read-only-backup/data: no space left on device",
+        "rename /tmp/readonly-dest/a /tmp/readonly-dest/b: no space left on device",
         "Save(<key/1234>) failed: Put \"https://readonly.example.test/keys/1234\": dial tcp 127.0.0.1:9000: connect: connection refused",
         "Fatal: dial tcp 127.0.0.1:9000: connect: connection refused",
         "",

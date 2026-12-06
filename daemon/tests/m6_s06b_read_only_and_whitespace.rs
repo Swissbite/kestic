@@ -608,8 +608,82 @@ fn ac_m6_06_10_read_only_connect_fallback_and_restore() {
 
                 // 3. HTTP 405 Method Not Allowed REST proxy & local repo path containing `"`.
                 verify_ro_405_and_quoted_path(root, &variant, &work, &src, &daily_pw, &kit_pw);
+
+                // 4. Local read-only repo that also carries an active exclusive lock (cat config exits 11).
+                verify_ro_locked_local_repo(
+                    root, &variant, &work, &src, &daily_pw, &kit_pw, &expected,
+                );
             }
         },
+    );
+}
+
+fn verify_ro_locked_local_repo(
+    root: &Path,
+    variant: &ResticVariant,
+    work: &Path,
+    src: &Path,
+    daily_pw: &str,
+    kit_pw: &str,
+    expected: &[u8],
+) {
+    let big_src = work.join("locked-src");
+    fs::create_dir_all(&big_src).expect("mkdir locked-src");
+    fs::copy(src.join("a.txt"), big_src.join("a.txt")).expect("copy a.txt");
+    let mut noise = vec![0u8; 8 * 1024 * 1024];
+    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
+    for chunk in noise.as_chunks_mut::<8>().0 {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        *chunk = state.to_le_bytes();
+    }
+    fs::write(big_src.join("blob.bin"), &noise).expect("write noise");
+
+    let locked_repo = work.join("local-locked-ro");
+    seed_repo_with_snapshot_and_kit(&variant.bin, &locked_repo, &big_src, daily_pw, kit_pw, work);
+    let repo_s = locked_repo.to_string_lossy().into_owned();
+    let locks_dir = locked_repo.join("locks");
+    let mut child = Command::new(&variant.bin)
+        .args(["-r", &repo_s, "check", "--read-data"])
+        .env("RESTIC_PASSWORD", daily_pw)
+        .env("RESTIC_CACHE_DIR", work.join("cache-lock"))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn restic check");
+    wait_until_within(
+        Duration::from_secs(10),
+        "exclusive lock file created",
+        || {
+            fs::read_dir(&locks_dir)
+                .ok()
+                .into_iter()
+                .flatten()
+                .filter_map(Result::ok)
+                .any(|e| e.metadata().is_ok_and(|m| m.len() > 0))
+        },
+    );
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(
+        fs::read_dir(&locks_dir)
+            .expect("locks dir")
+            .any(|e| e.is_ok_and(|f| f.metadata().is_ok_and(|m| m.len() > 0))),
+        "AC-M6-06-10: stale exclusive lock remains in locks/"
+    );
+
+    chmod_recursive_readonly(&locked_repo);
+    let _ro_guard = ReadOnlyGuard(locked_repo.clone());
+    let dest = local_dest("LocalLockedRO", &locked_repo);
+    verify_ro_connect_and_restore(
+        root,
+        variant,
+        "S06B10Lock",
+        &dest,
+        daily_pw,
+        false,
+        expected,
     );
 }
 
@@ -1031,53 +1105,116 @@ fn check_writable_edge_whitespace_connect(
 }
 
 fn check_writable_bom_connect(client: &KesticClient, variant: &ResticVariant, work: &Path) {
-    let bom_repo = work.join("repo-bom-ws");
-    fs::create_dir_all(&bom_repo).expect("mkdir bom repo");
-    let bom_repo_s = bom_repo.to_string_lossy().into_owned();
-    let bom_pw = format!("\u{feff}{}", strong_password());
-    assert!(
-        restic_env(&variant.bin, &bom_repo_s, &bom_pw, &["init"], work)
-            .status
-            .success()
-    );
-    let res = client
-        .connect_destination(
-            &local_dest("BomWS", &bom_repo),
-            &bom_pw,
-            &BackendSecrets::default(),
-            false,
-        )
-        .expect("connect with leading UTF-8 BOM password succeeds via RESTIC_PASSWORD fallback");
-    assert!(res.new_daily_key_added && !res.password_via_env && !res.read_only);
-    let stored = stored_repo_password(&res.destination_id).expect("stored pw");
-    assert!(
-        is_acceptable_password(&stored) && !stored.starts_with('\u{feff}'),
-        "AC-M6-06-11 (b): BOM password replaced by rule-conforming everyday password"
-    );
-
-    // Pure-whitespace and BOM-only passwords (`--password-file` exits 1 "empty password is not
-    // allowed") also fall back to RESTIC_PASSWORD and rotate to a clean everyday password.
-    for (idx, empty_after_trim) in ["   ", "\u{feff}"].iter().enumerate() {
-        let ws_repo = work.join(format!("repo-only-ws-{idx}"));
-        fs::create_dir_all(&ws_repo).expect("mkdir");
-        let ws_repo_s = ws_repo.to_string_lossy().into_owned();
+    // 1. Repos created via `RESTIC_PASSWORD` with leading `\u{feff}` BOM or BOM-only password
+    // connect on the first `RESTIC_PASSWORD_COMMAND` path (matching restic's own runtime behavior
+    // without `--password-file` stripping) and keep working for subsequent commands.
+    for (idx, bom_pw) in [
+        format!("\u{feff}{}", strong_password()),
+        "\u{feff}".to_string(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let bom_repo = work.join(format!("repo-bom-ws-{idx}"));
+        fs::create_dir_all(&bom_repo).expect("mkdir bom repo");
+        let bom_repo_s = bom_repo.to_string_lossy().into_owned();
         assert!(
-            restic_env(&variant.bin, &ws_repo_s, empty_after_trim, &["init"], work)
+            restic_env(&variant.bin, &bom_repo_s, bom_pw, &["init"], work)
                 .status
                 .success()
         );
-        let ws_res = client
+        let res = client
             .connect_destination(
-                &local_dest(&format!("OnlyWS{idx}"), &ws_repo),
-                empty_after_trim,
+                &local_dest(&format!("BomWS{idx}"), &bom_repo),
+                bom_pw,
                 &BackendSecrets::default(),
                 false,
             )
-            .expect("connect pure-whitespace/BOM password via RESTIC_PASSWORD fallback");
-        assert!(ws_res.new_daily_key_added && !ws_res.password_via_env && !ws_res.read_only);
-        let ws_stored = stored_repo_password(&ws_res.destination_id).expect("stored pw");
-        assert!(is_acceptable_password(&ws_stored));
+            .expect("connect with leading UTF-8 BOM via RESTIC_PASSWORD_COMMAND");
+        assert!(!res.read_only && !res.password_via_env);
+        let state = client.get_state().expect("get state");
+        let saved = dest_summary(
+            &state,
+            &DestinationId::parse(&res.destination_id).expect("id"),
+        )
+        .destination
+        .clone();
+        client
+            .list_destination_snapshots(&res.destination_id)
+            .expect("list snapshots works after BOM connect");
+        assert!(
+            client
+                .test_destination_connection(&saved, "probe", "", &BackendSecrets::default())
+                .expect("probe")
+                .ok,
+            "TestDestinationConnection(probe) works after BOM connect"
+        );
     }
+
+    // 2. Repo initialized via `--password-file` containing `\u{feff}<pw>`: restic stripped the BOM
+    // at init, so entering `\u{feff}<pw>` must NOT silently connect into a broken WrongPassword
+    // state; it must fail WrongPassword while `<pw>` succeeds.
+    let stripped_repo = work.join("repo-bom-pf-stripped");
+    fs::create_dir_all(&stripped_repo).expect("mkdir stripped repo");
+    let plain_pw = strong_password();
+    let bom_padded = format!("\u{feff}{plain_pw}");
+    let pf_path = work.join("bom-init.pw");
+    fs::write(&pf_path, &bom_padded).expect("write bom file");
+    fs::set_permissions(&pf_path, fs::Permissions::from_mode(0o600)).expect("chmod");
+    let init_pf = Command::new(&variant.bin)
+        .args([
+            "-r",
+            &stripped_repo.to_string_lossy(),
+            "init",
+            "--password-file",
+        ])
+        .arg(&pf_path)
+        .env("RESTIC_CACHE_DIR", work.join("cache-pf"))
+        .status()
+        .expect("spawn init --password-file");
+    let _ = fs::remove_file(&pf_path);
+    assert!(init_pf.success());
+
+    let wrong_err = client
+        .connect_destination(
+            &local_dest("BomStripped", &stripped_repo),
+            &bom_padded,
+            &BackendSecrets::default(),
+            false,
+        )
+        .expect_err("BOM-padded password must not match --password-file stripped key");
+    assert_dbus_error_name(&wrong_err, "net.daester.Kestic.Error.WrongPassword");
+    let ok_res = client
+        .connect_destination(
+            &local_dest("BomStrippedOk", &stripped_repo),
+            &plain_pw,
+            &BackendSecrets::default(),
+            false,
+        )
+        .expect("stripped key connects cleanly");
+    assert!(!ok_res.read_only && !ok_res.password_via_env);
+
+    // 3. Pure-whitespace password (`RESTIC_PASSWORD_COMMAND` exits 1 "empty password is not
+    // allowed") falls back to `RESTIC_PASSWORD` and rotates to a clean everyday password.
+    let ws_repo = work.join("repo-only-ws");
+    fs::create_dir_all(&ws_repo).expect("mkdir ws repo");
+    let ws_repo_s = ws_repo.to_string_lossy().into_owned();
+    assert!(
+        restic_env(&variant.bin, &ws_repo_s, "   ", &["init"], work)
+            .status
+            .success()
+    );
+    let ws_res = client
+        .connect_destination(
+            &local_dest("OnlyWS", &ws_repo),
+            "   ",
+            &BackendSecrets::default(),
+            false,
+        )
+        .expect("connect pure-whitespace password via RESTIC_PASSWORD fallback");
+    assert!(ws_res.new_daily_key_added && !ws_res.password_via_env && !ws_res.read_only);
+    let ws_stored = stored_repo_password(&ws_res.destination_id).expect("stored pw");
+    assert!(is_acceptable_password(&ws_stored));
 }
 
 fn check_writable_edge_whitespace_recovery(

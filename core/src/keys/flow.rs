@@ -209,12 +209,19 @@ pub enum StayingAccess<'a> {
 impl<'a> StayingAccess<'a> {
     /// Chooses file-based or `RESTIC_PASSWORD` delivery for an entered credential.
     pub fn for_entered(secret: &'a SecretText, via_env: bool) -> Self {
-        if via_env {
+        if needs_env_over_file(secret, via_env) {
             Self::SecretEnv(secret)
         } else {
             Self::Secret(secret)
         }
     }
+}
+
+fn needs_env_over_file(secret: &SecretText, via_env: bool) -> bool {
+    via_env
+        || secret
+            .with_str(|s| s.starts_with('\u{feff}'))
+            .unwrap_or(false)
 }
 
 /// A key that must still open the repository after the removal.
@@ -533,7 +540,7 @@ impl<'a> KeyFlow<'a> {
         secret: &SecretText,
         via_env: bool,
     ) -> Result<Option<PasswordFile>, KeyFlowError> {
-        if via_env {
+        if needs_env_over_file(secret, via_env) {
             Ok(None)
         } else {
             Ok(Some(self.password_file(secret)?))
@@ -1370,9 +1377,11 @@ pub fn is_write_refusal_error(stderr: &str) -> bool {
         {
             return false;
         }
-        let cleaned = if [" open ", " lstat ", " mkdir ", " stat "]
-            .iter()
-            .any(|op| line_lower.contains(op))
+        let cleaned = if [
+            " open ", " lstat ", " mkdir ", " stat ", " write ", " rename ", " remove ",
+        ]
+        .iter()
+        .any(|op| line_lower.contains(op))
         {
             line.rsplit_once(": ")
                 .map_or_else(|| line_lower.clone(), |(_, tail)| tail.to_ascii_lowercase())

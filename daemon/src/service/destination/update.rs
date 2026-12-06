@@ -177,7 +177,7 @@ pub(in crate::service) fn check_edited_connection(
     let delivery = if check.saved.password_via_env {
         RepoPasswordDelivery::Env
     } else {
-        RepoPasswordDelivery::File
+        RepoPasswordDelivery::Command
     };
     let store = check.deps.secret_store.as_ref();
     let password = store
