@@ -2,12 +2,12 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// One task a user has, such as getting files back: a short lede, the
-// essential features, the rest folded into <details>, and the screenshots that
-// show it. Content placed in the default slot appears below the essentials.
+// One everyday story chapter: heading, short lede, up to three concise points,
+// one compact <details> disclosure, and one curated screenshot. On wide screens
+// chapters alternate text/image sides while preserving semantic DOM order.
 
 import WindowFrame from "./WindowFrame.astro";
-import type { FeatureShots } from "../screenshots.ts";
+import type { Screenshot } from "../screenshots.ts";
 
 export interface Feature {
   readonly term: string;
@@ -19,16 +19,17 @@ interface Props {
   title: string;
   lede: string;
   essentials: readonly Feature[];
-  details: readonly Feature[];
-  shots: FeatureShots;
+  detailSummary: string;
+  detailText: string;
+  shot: Screenshot;
+  reverse?: boolean;
 }
 
-const { id, title, lede, essentials, details, shots } = Astro.props;
+const { id, title, lede, essentials, detailSummary, detailText, shot, reverse = false } = Astro.props;
 const headingId = `${id}-title`;
-const moreLabel = `More: ${details.map((d) => d.term.toLowerCase()).join(", ")}`;
 ---
 
-<article class="group" id={id} aria-labelledby={headingId}>
+<article class:list={["group", { reverse }]} id={id} aria-labelledby={headingId}>
   <div class="text">
     <h3 id={headingId}>{title}</h3>
     <p class="lede">{lede}</p>
@@ -42,34 +43,13 @@ const moreLabel = `More: ${details.map((d) => d.term.toLowerCase()).join(", ")}`
         ))
       }
     </dl>
-    <slot />
-    {
-      details.length > 0 && (
-        <details>
-          <summary class="mono">{moreLabel}</summary>
-          <dl>
-            {details.map((f) => (
-              <div>
-                <dt>{f.term}</dt>
-                <dd>{f.text}</dd>
-              </div>
-            ))}
-          </dl>
-        </details>
-      )
-    }
+    <details>
+      <summary class="mono">{detailSummary}</summary>
+      <p class="detail-text">{detailText}</p>
+    </details>
   </div>
-  <div class="shots">
-    <WindowFrame shot={shots.main} />
-    {
-      shots.more.length > 0 && (
-        <div class="more">
-          {shots.more.map((shot) => (
-            <WindowFrame shot={shot} />
-          ))}
-        </div>
-      )
-    }
+  <div class="shot">
+    <WindowFrame shot={shot} />
   </div>
 </article>
 
@@ -77,16 +57,30 @@ const moreLabel = `More: ${details.map((d) => d.term.toLowerCase()).join(", ")}`
   .group {
     display: grid;
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    gap: 24px 48px;
+    grid-template-areas: "text shot";
+    gap: 28px 48px;
+    align-items: start;
     padding: clamp(36px, 5vw, 56px) 0;
     border-top: 1px solid var(--rule);
   }
+  .group.reverse {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    grid-template-areas: "shot text";
+  }
+  .text {
+    grid-area: text;
+    min-width: 0;
+  }
+  .shot {
+    grid-area: shot;
+    min-width: 0;
+  }
   h3 {
     margin: 0;
-    font-size: clamp(22px, 2.4vw, 27px);
+    font-size: clamp(22px, 2.4vw, 28px);
     line-height: 1.15;
     font-weight: 700;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.02em;
     text-wrap: balance;
   }
   .lede {
@@ -107,46 +101,30 @@ const moreLabel = `More: ${details.map((d) => d.term.toLowerCase()).join(", ")}`
     font-size: 16px;
   }
   details {
-    margin-top: 22px;
+    margin-top: 20px;
     padding-top: 12px;
     border-top: 1px solid var(--rule);
   }
   summary {
     cursor: pointer;
-    padding: 6px 0;
+    padding: 4px 0;
+    color: var(--mute);
   }
   summary:hover {
     color: var(--accent);
   }
-  details dl {
-    display: grid;
-    gap: 10px;
+  .detail-text {
     margin: 10px 0 0;
-  }
-  details dt {
+    color: var(--body);
     font-size: 15px;
-  }
-  details dd {
-    font-size: 15px;
-  }
-  .shots {
-    display: grid;
-    gap: 24px;
-    align-content: start;
-  }
-  .more {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 24px;
   }
   @media (max-width: 960px) {
-    .group {
+    .group,
+    .group.reverse {
       grid-template-columns: minmax(0, 1fr);
-    }
-  }
-  @media (max-width: 480px) {
-    .more {
-      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        "text"
+        "shot";
     }
   }
 </style>
