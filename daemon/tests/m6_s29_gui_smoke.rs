@@ -13,103 +13,10 @@ use common::m3::{FakeSetup, M3Rig, StdFakes, latest_variant};
 use common::run_isolated_test;
 use kestic_core::model::Backup;
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
-use std::fs;
+use kestic_test_support::gui::{DARK_ICON_THEME_ENV, IsolatedEnv, set_dark_theme};
 use std::path::Path;
 use std::process::Command;
 use time::macros::datetime;
-
-/// The colours of Breeze Dark as `kdeglobals` gives them to the Kirigami theme.
-const BREEZE_DARK: &str = "\
-[Colors:Button]
-BackgroundAlternate=30,87,116
-BackgroundNormal=41,44,48
-DecorationFocus=61,174,233
-DecorationHover=61,174,233
-ForegroundActive=61,174,233
-ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:Selection]
-BackgroundAlternate=30,87,116
-BackgroundNormal=61,174,233
-DecorationFocus=61,174,233
-DecorationHover=61,174,233
-ForegroundActive=252,252,252
-ForegroundInactive=161,169,177
-ForegroundLink=253,188,75
-ForegroundNegative=176,55,69
-ForegroundNeutral=198,92,0
-ForegroundNormal=252,252,252
-ForegroundPositive=23,104,57
-ForegroundVisited=155,89,182
-
-[Colors:Tooltip]
-BackgroundAlternate=32,35,38
-BackgroundNormal=41,44,48
-DecorationFocus=61,174,233
-DecorationHover=61,174,233
-ForegroundActive=61,174,233
-ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:View]
-BackgroundAlternate=29,31,34
-BackgroundNormal=20,22,24
-DecorationFocus=61,174,233
-DecorationHover=61,174,233
-ForegroundActive=61,174,233
-ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:Window]
-BackgroundAlternate=41,44,48
-BackgroundNormal=32,35,38
-DecorationFocus=61,174,233
-DecorationHover=61,174,233
-ForegroundActive=61,174,233
-ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[Colors:Header]
-BackgroundAlternate=32,35,38
-BackgroundNormal=41,44,48
-DecorationFocus=61,174,233
-DecorationHover=61,174,233
-ForegroundActive=61,174,233
-ForegroundInactive=161,169,177
-ForegroundLink=29,153,243
-ForegroundNegative=218,68,83
-ForegroundNeutral=246,116,0
-ForegroundNormal=252,252,252
-ForegroundPositive=39,174,96
-ForegroundVisited=155,89,182
-
-[General]
-ColorScheme=BreezeDark
-
-[Icons]
-Theme=breeze-dark
-";
 
 fn rig(root: &Path) -> M3Rig {
     M3Rig::start_on(
@@ -124,7 +31,7 @@ fn rig(root: &Path) -> M3Rig {
 
 fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, shot: &str, backup: &Backup) {
     let dark = shot.contains("-dark");
-    let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+    let iso = IsolatedEnv::adopt(root);
     let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
     kestic_test_support::gui::SmokeContext {
         kestic_bin: &common::find_kestic_binary(),
@@ -139,24 +46,18 @@ fn smoke(root: &Path, scene: &str, layout: &str, lang: &str, shot: &str, backup:
         &[],
         &[
             ("KESTIC_SMOKE_BACKUP_ID", backup.id.as_str()),
-            (
-                "KESTIC_SMOKE_ICON_THEME",
-                if dark { "breeze-dark" } else { "" },
-            ),
+            if dark {
+                DARK_ICON_THEME_ENV
+            } else {
+                ("KESTIC_SMOKE_ICON_THEME", "")
+            },
         ],
     );
 }
 
 /// Breeze Dark for the next runs of the window (`dark`), or the default Breeze light.
 fn set_dark(root: &Path, dark: bool) {
-    let file = kestic_test_support::gui::IsolatedEnv::adopt(root)
-        .cfg
-        .join("kdeglobals");
-    if dark {
-        fs::write(&file, BREEZE_DARK).expect("write kdeglobals");
-    } else if file.exists() {
-        fs::remove_file(&file).expect("remove kdeglobals");
-    }
+    set_dark_theme(&IsolatedEnv::adopt(root).cfg, dark);
 }
 
 /// AC-M6-29-1 (b), AC-M6-29-4, AC-M6-29-5: the retention page of a backup with the standard

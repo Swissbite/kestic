@@ -168,6 +168,7 @@ fn main() {
         "src/window/NavRow.qml",
         "src/shared/TabNavTextArea.qml",
         "src/wizard/WizardProgress.qml",
+        "src/wizard/OnboardingResticBanner.qml",
         "src/wizard/AddDestinationWizard.qml",
         "src/wizard/NewBackupWizard.qml",
         "src/settings/SettingsDialog.qml",

@@ -266,7 +266,7 @@ bool near(qreal actual, qreal expected) {
 
 // AC-M6-40-6 (c): the footer of «Add Destination» and the filter bar of «History» keep a large
 // gap to the window's edge.
-int margin_checks(QQuickWindow* w, const QString& out_path) {
+int margin_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     const qreal gap = large_spacing(w);
     CHECK(15140, gap > 0, "Kirigami.Units.largeSpacing is 0");
 
@@ -288,6 +288,20 @@ int margin_checks(QQuickWindow* w, const QString& out_path) {
           qPrintable(QStringLiteral("(c) the filter of «History» stands %1 px from the window's edge, not %2").arg(combo_left).arg(gap)));
     CHECK(15143, near(search_gap, gap),
           qPrintable(QStringLiteral("(c) the search of «History» ends %1 px before the bar's edge, not %2").arg(search_gap).arg(gap)));
+    if (lang == QLatin1String("de")) {
+        const QList<QObject*> summaries = objects_named(w, "runRowSummary");
+        CHECK(15195, !summaries.isEmpty(), "DE emblem-margins history shows no runRowSummary");
+        bool found_de = false;
+        for (QObject* label : summaries) {
+            const QString text = label->property("text").toString();
+            CHECK(15196, !text.contains(QLatin1String("Saved password")),
+                qPrintable(QStringLiteral("DE history row contains English failure summary: %1").arg(text)));
+            if (text.contains(QStringLiteral("Gespeichertes Passwort stimmt nicht überein"))) {
+                found_de = true;
+            }
+        }
+        CHECK(15197, found_de, "DE history row missing German password failure summary");
+    }
     CHECK_RC(shot(w, other_shot(out_path, "emblem-margins", "emblem-margins-history"), 15144));
 
     QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QVariant()));
@@ -459,7 +473,7 @@ int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& la
     }
     if (scene == QLatin1String("m6-forms-emblem-margins")) {
         CHECK_RC(emblem_checks(w, out_path));
-        return margin_checks(w, out_path);
+        return margin_checks(w, lang, out_path);
     }
     if (scene == QLatin1String("m6-forms-meta-pending")) {
         return meta_pending_checks(w, lang, out_path);

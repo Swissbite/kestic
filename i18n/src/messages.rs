@@ -630,7 +630,7 @@ impl ConnectionTestCode {
                 &[detail],
             ),
             Self::MissingPassword => {
-                Message::new(i18n_noop("No repository password entered or saved."))
+                Message::new(i18n_noop("No backup password entered or saved."))
             }
             Self::DestinationUnreachable => ErrorKind::DestinationUnreachable.message(None, false),
             Self::SecretStoreLocked => ErrorKind::SecretStoreLocked.message(None, false),
@@ -639,7 +639,7 @@ impl ConnectionTestCode {
             Self::AuthFailed => Message::new(i18n_noop(
                 "The destination rejected the login. Check the access data and test again.",
             )),
-            Self::RepositoryMissing => ErrorKind::RepoMissing.message(None, false),
+            Self::RepositoryMissing => Message::new(i18n_noop("No backup here.")),
             Self::NotALocalPath => Message::with_args(
                 i18n_noop(
                     "‘%1’ is a network address, not a folder on this computer. restic cannot use it; choose a local or mounted folder.",

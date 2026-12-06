@@ -14,7 +14,10 @@ QtObject {
     // Card chosen in the step «destination type» (`drive`, `folder`, `rest`, …).
     property string typeCard: "folder"
     property string setupMode: "init"
+    property bool forcedConnectMode: false
     property string name: ""
+    property string lastAutoName: ""
+    property string driveLabel: ""
     property string location: ""
     property string username: ""
     property string restPassword: ""
@@ -53,6 +56,9 @@ QtObject {
 
     // The last connection test met a server whose host key no `known_hosts` file has.
     signal hostKeyOffered()
+    // «Next» ran the connection test and it succeeded, so the wizard can advance.
+    signal advanceRequested()
+    property bool advanceAfterTest: false
 
     readonly property bool kindIsLocal: kind === "local"
     readonly property bool kindIsRest: kind === "rest"
@@ -98,6 +104,8 @@ QtObject {
         : !kindIsS3 || destinationId !== ""
             || (accessKeyId.trim().length > 0 && secretAccessKey.trim().length > 0)
     readonly property bool detailsValid: nameValid && locationValid && keysValid
+    // The last connection test for the current input failed (so Next stays locked until edited).
+    readonly property bool lastTestFailed: testFeedback !== "" && !testFeedbackOk && testInput() === testedInput
     // The connection test passed and its warning, if any, is confirmed.
     readonly property bool connectionAccepted: connectionVerified && (testNote === "" || testNoteConfirmed)
     // Why `core` refuses the typed repository password, else empty.
@@ -145,6 +153,11 @@ QtObject {
     function envChanged() {
         envRevision++;
         connectionVerified = false;
+        if (destinationId === "" && !appBackend.expert_mode && !forcedConnectMode) {
+            setupMode = "init";
+            repoPassword = "";
+            repoPasswordConfirm = "";
+        }
     }
 
     function addEnvVar() {
@@ -363,19 +376,92 @@ QtObject {
         testFeedback = text;
     }
 
+    function hostFromUrl(raw) {
+        var m = raw.match(/^https?:\/\/\[?([^\]:\/]+)\]?/i);
+        return m ? m[1] : "";
+    }
+
+    function suggestedName() {
+        if (typeCard === "drive" && driveLabel.trim() !== "") {
+            return driveLabel.trim();
+        }
+        if (kind === "local") {
+            var trimmed = location.trim().replace(/\/+$/, "");
+            var idx = trimmed.lastIndexOf("/");
+            return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
+        }
+        if (kind === "sftp") return host.trim();
+        if (kind === "rest") return hostFromUrl(location.trim());
+        if (kind === "s3") return bucket.trim() !== "" ? bucket.trim() : hostFromUrl(endpoint.trim());
+        if (kind === "generic") {
+            if (asksRcloneRemote) return location.trim().replace(/^rclone:/i, "").split(":")[0];
+            return hostFromUrl(location.trim());
+        }
+        return "";
+    }
+
+    function updatePrefilledName() {
+        if (destinationId !== "") return;
+        var suggested = suggestedName();
+        if (suggested === "") return;
+        if (name === "" || name === lastAutoName) {
+            lastAutoName = suggested;
+            name = suggested;
+        }
+    }
+
+    function onDestinationLocationChanged() {
+        if (destinationId === "" && !appBackend.expert_mode && !forcedConnectMode) {
+            setupMode = "init";
+            repoPassword = "";
+            repoPasswordConfirm = "";
+        }
+        updatePrefilledName();
+    }
+
+    onLocationChanged: onDestinationLocationChanged()
+    onHostChanged: onDestinationLocationChanged()
+    onEndpointChanged: onDestinationLocationChanged()
+    onBucketChanged: onDestinationLocationChanged()
+    onDriveLabelChanged: onDestinationLocationChanged()
+    onSftpPathChanged: onDestinationLocationChanged()
+    onUsernameChanged: onDestinationLocationChanged()
+    onPortChanged: onDestinationLocationChanged()
+    onS3PathChanged: onDestinationLocationChanged()
+    onRegionChanged: onDestinationLocationChanged()
+
+    function effectiveTestMode() {
+        if (destinationId !== "") return setupMode;
+        if (appBackend.expert_mode) return setupMode;
+        if (forcedConnectMode) return "connect";
+        if (setupMode === "connect" && repoPassword.length > 0) return "connect";
+        return "probe";
+    }
+
     function runConnectionTest() {
+        runConnectionTestWith(false);
+    }
+
+    function runConnectionTestAndAdvance() {
+        runConnectionTestWith(true);
+    }
+
+    function runConnectionTestWith(andAdvance) {
+        advanceAfterTest = !!andAdvance;
         testNote = "";
         testNoteConfirmed = false;
         hostKey = null;
         if (!detailsValid) {
+            advanceAfterTest = false;
             showError(Texts.label("fill_required_fields"));
             return;
         }
         connectionVerified = false;
         testFeedbackOk = false;
         testFeedback = "";
+        var mode = effectiveTestMode();
         testedInput = testInput();
-        testAnswer.track(appBackend.testDestination(fieldsJson(), setupMode, repoPassword, backendSecretsJson()));
+        testAnswer.track(appBackend.testDestination(fieldsJson(), mode, repoPassword, backendSecretsJson()));
     }
 
     // What the connection test checks; an answer for other input than the form holds now is
@@ -408,7 +494,12 @@ QtObject {
     // since the test was asked for.
     function showTestResult(ok) {
         if (testInput() !== testedInput) {
+            advanceAfterTest = false;
             return;
+        }
+        if (ok && appBackend.connection_test_detected_mode !== "" && !appBackend.expert_mode && !forcedConnectMode) {
+            setupMode = appBackend.connection_test_detected_mode;
+            testedInput = testInput();
         }
         testNote = ok ? appBackend.connection_test_note : "";
         connectionVerified = ok;
@@ -420,6 +511,14 @@ QtObject {
             if (hostKey.old_fingerprint_sha256 === undefined) {
                 hostKeyOffered();
             }
+        }
+        if (ok && advanceAfterTest) {
+            advanceAfterTest = false;
+            if (connectionAccepted && (setupMode !== "connect" || (repoPassword.length > 0 && repoPasswordAccepted))) {
+                advanceRequested();
+            }
+        } else {
+            advanceAfterTest = false;
         }
     }
 }

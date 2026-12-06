@@ -29,6 +29,8 @@ ColumnLayout {
                 ? Kirigami.MessageType.Information
                 : Kirigami.MessageType.Error
         visible: headerArea.appBackend.blocking_kind !== ""
+            && !(headerArea.appBackend.blocking_kind === "restic_unavailable"
+                 && (!headerArea.appBackend.has_config_file || headerArea.appBackend.backups_count === 0))
         text: headerArea.appBackend.blocking_message
 
         actions: [

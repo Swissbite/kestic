@@ -822,6 +822,16 @@ QQuickItem* row_at(QQuickWindow* w, int index) {
     return nullptr;
 }
 
+// Waits until the visible row of the snapshot list at `index` is created (nullptr on timeout).
+QQuickItem* wait_for_row(QQuickWindow* w, int index, int timeout_ms = 2000) {
+    QQuickItem* row = nullptr;
+    wait_until([&] {
+        row = row_at(w, index);
+        return row != nullptr;
+    }, timeout_ms);
+    return row;
+}
+
 // Where the open popup `menu` stands in the window.
 QPointF popup_scene_pos(QObject* menu) {
     auto* parent = menu->property("parent").value<QQuickItem*>();
@@ -849,7 +859,7 @@ int scenario_snapshot_right_click(const Ctx& c) {
     auto snapshot_of_menu = [&] { return menu->property("snapshotId").toString(); };
 
     // (a) Held for a second before the release.
-    QQuickItem* first = row_at(w, 0);
+    QQuickItem* first = wait_for_row(w, 0);
     CHECK(7107, first != nullptr, "first row created");
     const QPointF at = first->mapToScene(QPointF(first->width() * 0.4, first->height() * 0.5));
     send_mouse(w, at, Qt::NoButton, QEvent::MouseMove, 20);
@@ -873,7 +883,7 @@ int scenario_snapshot_right_click(const Ctx& c) {
             .arg(menu->property("opened").toBool()).arg(focus_name(w))));
 
     // (a) The pointer moves while the button is down.
-    QQuickItem* second = row_at(w, 1);
+    QQuickItem* second = wait_for_row(w, 1);
     CHECK(7114, second != nullptr, "second row created");
     const QPointF from = second->mapToScene(QPointF(second->width() * 0.3, second->height() * 0.3));
     const QPointF to = from + QPointF(14.0, 12.0);
@@ -890,7 +900,7 @@ int scenario_snapshot_right_click(const Ctx& c) {
     // (c) Short clicks on every row, twice each.
     for (int round = 0; round < 2; ++round) {
         for (int r = 0; r < 3; ++r) {
-            QQuickItem* row = row_at(w, r);
+            QQuickItem* row = wait_for_row(w, r);
             CHECK(7118, row != nullptr, "row created");
             const QPointF p = row->mapToScene(QPointF(row->width() * 0.6, row->height() * 0.5));
             send_mouse(w, p, Qt::NoButton, QEvent::MouseMove, 300);

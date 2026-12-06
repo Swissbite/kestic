@@ -253,7 +253,23 @@ impl qobject::KesticApp {
         // Notes without confirmation belong to the result line; the others need a confirmation.
         let (to_confirm, informational): (Vec<ConnectionNoteCode>, Vec<ConnectionNoteCode>) =
             res.notes.iter().partition(|n| n.needs_confirmation());
-        let mut lines = vec![connection_test_message_text(res, is_sftp)];
+        let detected_mode_str = match res.detected_mode {
+            Some(kestic_daemon::dbus_api::DetectedSetupMode::Init) => "init",
+            Some(kestic_daemon::dbus_api::DetectedSetupMode::Connect) => "connect",
+            None => "",
+        };
+        self.as_mut()
+            .set_connection_test_detected_mode(QString::from(detected_mode_str));
+        let headline = match (res.ok, res.detected_mode) {
+            (true, Some(kestic_daemon::dbus_api::DetectedSetupMode::Init)) => {
+                i18n("No backup here yet – Kestic will create a new one.").to_string()
+            }
+            (true, Some(kestic_daemon::dbus_api::DetectedSetupMode::Connect)) => {
+                i18n("A backup already exists here – Kestic will connect it.").to_string()
+            }
+            _ => connection_test_message_text(res, is_sftp),
+        };
+        let mut lines = vec![headline];
         lines.extend(informational.iter().map(|n| tr(&n.message(&bucket))));
         self.as_mut()
             .set_connection_test_message(QString::from(&lines.join("\n")));

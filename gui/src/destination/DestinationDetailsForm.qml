@@ -302,6 +302,7 @@ ColumnLayout {
                 Accessible.description: subtitle
                 onClicked: {
                     ListView.view.currentIndex = index;
+                    form.draft.driveLabel = modelData.label || "";
                     form.draft.location = modelData.mount_point;
                     form.locationEdited();
                     // A click or Space on the chosen drive unchecks the row, but the drive
@@ -439,6 +440,16 @@ ColumnLayout {
             text: !form.draft.kindIsRest ? i18n("Path is required.")
                 : form.draft.restUrlError !== "" ? form.draft.restUrlError
                 : i18n("Enter a valid http:// or https:// address.")
+        }
+
+        Controls.Label {
+            objectName: form.namePrefix + "RestHttpHint"
+            visible: form.draft.kindIsRest && /^http:\/\//i.test(form.draft.location.trim())
+            text: i18n("Unencrypted connection")
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.neutralTextColor
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
         }
 
         // SFTP: server, port, user and path; the login uses an SSH key or the ssh-agent.
@@ -864,6 +875,7 @@ ColumnLayout {
 
         Controls.ComboBox {
             objectName: form.namePrefix + "SetupModeCombo"
+            visible: form.appBackend.expert_mode && !form.draft.forcedConnectMode
             Kirigami.FormData.label: i18n("Repository:")
             model: form.setupModes.map(mode => mode === "init" ? i18n("Create new repository") : i18n("Connect existing repository"))
             currentIndex: Math.max(0, form.setupModes.indexOf(form.draft.setupMode))
@@ -901,7 +913,7 @@ ColumnLayout {
             id: repoPasswordField
             objectName: form.namePrefix + "RepoPasswordField"
             visible: form.editing || form.draft.setupMode === "connect"
-            Kirigami.FormData.label: form.editing ? i18n("Repository password:") : i18n("Repository password*:")
+            Kirigami.FormData.label: form.editing ? i18n("Backup password:") : Texts.label("required_backup_password_label")
             placeholderText: form.editing ? i18n("Leave empty to keep the saved password") : ""
             text: form.draft.repoPassword
             onTextChanged: {
@@ -910,7 +922,7 @@ ColumnLayout {
                     form.locationEdited();
                 }
             }
-            Accessible.name: form.editing ? Texts.label("repository_password") : i18n("Existing repository password")
+            Accessible.name: Texts.label("backup_password")
         }
 
         FieldError {
@@ -927,6 +939,17 @@ ColumnLayout {
             enabled: form.draft.detailsValid && form.draft.repoPasswordAccepted && !form.draft.testing && form.appBackend.blocking_kind === ""
             Accessible.name: text
             onClicked: form.draft.runConnectionTest()
+        }
+
+        Controls.Label {
+            objectName: form.namePrefix + "TestDisabledReason"
+            visible: form.appBackend.blocking_kind !== ""
+            text: form.appBackend.onboarding_restic_message !== ""
+                ? form.appBackend.onboarding_restic_message
+                : form.appBackend.blocking_message
+            opacity: 0.75
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
         }
     }
 

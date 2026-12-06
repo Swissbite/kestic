@@ -280,7 +280,7 @@ int wide_step(QQuickWindow* w, const QString& out_path, const QString& step, int
 // AC-M6-39-1 (a)–(c) on the pages of the wide window with and without actions: Overview, the
 // Backups list with the detail of «Home», the detail with the source editor beside it, Destinations,
 // History, the Restore list with the snapshots and the snapshots with a snapshot open.
-int wide_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_path) {
+int wide_scene(QQuickWindow* w, QObject*, const QString& lang, const QString& out_path) {
     const QString home = home_id(w);
     CHECK(1313, !home.isEmpty(), "the backup «Home» is listed");
     switch_tab(w, 0);
@@ -299,6 +299,15 @@ int wide_scene(QQuickWindow* w, QObject*, const QString&, const QString& out_pat
     switch_tab(w, 3);
     CHECK(1315, wait_until([&] { return lookup(w, "runDetailPage") != nullptr; }, 5000), "the run detail opened");
     CHECK_RC(wide_step(w, out_path, QStringLiteral("history"), 1));
+    if (lang == QLatin1String("de")) {
+        const QList<QObject*> summaries = objects_named(w, "runRowSummary");
+        CHECK(1391, !summaries.isEmpty(), "DE history shows no runRowSummary");
+        for (QObject* label : summaries) {
+            const QString text = label->property("text").toString();
+            CHECK(1392, !text.contains(QLatin1String("Completed")),
+                qPrintable(QStringLiteral("DE history row contains English Completed: %1").arg(text)));
+        }
+    }
     QMetaObject::invokeMethod(w, "showRestoreSnapshots", Q_ARG(QVariant, home), Q_ARG(QVariant, QString()),
         Q_ARG(QVariant, QStringLiteral("Home")));
     QAbstractItemModel* snaps = model_named(w, "restoreSnapshotsModel");

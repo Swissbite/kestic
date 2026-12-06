@@ -307,7 +307,7 @@ EditorPage {
                 id: addExcludeFolderButton
                 objectName: "addExcludeFolderButton"
                 icon.name: "list-add-symbolic"
-                text: i18n("Add Folder…")
+                text: Texts.label("add_folder_ellipsis")
                 Accessible.name: i18n("Add folder to exclude")
                 onClicked: addFolderDialog.open()
             }

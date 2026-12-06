@@ -12,8 +12,8 @@ use super::destination::availability::{
     unlockable_stale_lock_count,
 };
 use super::error::{
-    KesticServiceErr, localized_backup_run_error, localized_source_check_reason,
-    manual_run_blocked_reason, run_error_detail, service_error_kind,
+    KesticServiceErr, backup_run_error_kind, localized_backup_run_error,
+    localized_source_check_reason, manual_run_blocked_reason, run_error_detail, service_error_kind,
 };
 use super::restore::runner::start_pending_restores;
 use super::run::errors::{destination_transport, run_blocks_schedule};
@@ -226,9 +226,13 @@ fn run_destination_maintenance_internal(
         guard.dest_availability.insert(d_id.clone(), dto);
 
         let host_key_failure = match preflight_res {
-            Err(err) if err.stops_before_restic() => Some(localized_backup_run_error(
-                &BackupRunError::Destination(err),
-            )),
+            Err(err) if err.stops_before_restic() => {
+                let b_err = BackupRunError::Destination(err);
+                Some((
+                    backup_run_error_kind(&b_err),
+                    localized_backup_run_error(&b_err),
+                ))
+            }
             Err(err) => {
                 return Err(handle_maintenance_preflight_failure(
                     &mut guard,
@@ -282,7 +286,7 @@ struct MaintenanceWorkerArgs {
     is_scheduled: bool,
     /// The run text when the SFTP host key is unknown or changed: the run ends at once, without
     /// restic.
-    host_key_failure: Option<String>,
+    host_key_failure: Option<(ErrorKind, String)>,
     conn_opt: Option<Connection>,
 }
 
@@ -296,6 +300,7 @@ struct MaintenanceOpOutcome {
     last_exit: i32,
     combined_logs: Vec<String>,
     failure_detail: Option<String>,
+    error_kind: Option<ErrorKind>,
     stats: MaintenanceStats,
     /// Stopped at an unknown or changed SFTP host key: a permanent error, no retry.
     host_key_failure: bool,
@@ -313,6 +318,7 @@ impl MaintenanceOpOutcome {
             last_exit: 0,
             combined_logs: Vec::new(),
             failure_detail: None,
+            error_kind: None,
             stats: MaintenanceStats::default(),
             host_key_failure: false,
         }
@@ -347,10 +353,11 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
     let secret_strs = secret_strs(&secrets_owned);
 
     let mut ops = match host_key_failure {
-        Some(text) => MaintenanceOpOutcome {
+        Some((kind, text)) => MaintenanceOpOutcome {
             prune_or_check_failed: true,
             last_exit: 1,
             failure_detail: Some(text),
+            error_kind: Some(kind),
             host_key_failure: true,
             ..MaintenanceOpOutcome::empty()
         },
@@ -401,6 +408,9 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
         run.summary_message = Some(Interruption::Stop.summary());
     } else if run.summary_message.is_none() {
         run.summary_message = ops.failure_detail.take();
+    }
+    if matches!(status, RunStatus::Error | RunStatus::Warning) {
+        run.error_kind = ops.error_kind;
     }
     run.maintenance = Some(std::mem::take(&mut ops.stats));
     run.finish(ctx.deps.clock.as_ref(), status, Some(ops.last_exit));
@@ -475,9 +485,21 @@ fn run_maintenance_operations(
                     });
                 } else {
                     out.forget_failed = true;
-                    if res.presentation.kind == kestic_core::restic::ResticFailureKind::AppendOnly {
-                        out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
-                    }
+                    out.error_kind = Some(
+                        if res.presentation.kind
+                            == kestic_core::restic::ResticFailureKind::AppendOnly
+                        {
+                            out.failure_detail =
+                                Some(tr(&ErrorKind::AppendOnly.message(None, false)));
+                            ErrorKind::AppendOnly
+                        } else if res.presentation.kind
+                            == kestic_core::restic::ResticFailureKind::None
+                        {
+                            ErrorKind::RetentionPending
+                        } else {
+                            res.presentation.kind.error_kind()
+                        },
+                    );
                     if is_forget_lock_failure(res)
                         && let Ok(lock_class) = detect_stale_locks(dest, runtime, &[])
                     {
@@ -488,6 +510,7 @@ fn run_maintenance_operations(
             Err(err) => {
                 out.forget_failed = true;
                 out.last_exit = 1;
+                out.error_kind = Some(backup_run_error_kind(&err));
                 let msg = redact_secrets(&run_error_detail(&err), secret_strs);
                 out.failure_detail = Some(msg.clone());
                 out.combined_logs
@@ -550,9 +573,11 @@ fn run_single_maintenance_step(
                         == kestic_core::restic::ResticFailureKind::AppendOnly
                 {
                     out.forget_failed = true;
+                    out.error_kind = Some(ErrorKind::AppendOnly);
                     out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
                 } else {
                     out.prune_or_check_failed = true;
+                    out.error_kind = Some(step_res.presentation.kind.error_kind());
                     let detail = redact_secrets(
                         &step_res.presentation.detail_or_summary(),
                         input.secret_strs,
@@ -570,6 +595,7 @@ fn run_single_maintenance_step(
             if !input.cancel.is_cancelled() {
                 out.prune_or_check_failed = true;
                 out.last_exit = 1;
+                out.error_kind = Some(backup_run_error_kind(&err));
                 let msg = redact_secrets(&run_error_detail(&err), input.secret_strs);
                 out.failure_detail = Some(msg.clone());
                 out.combined_logs

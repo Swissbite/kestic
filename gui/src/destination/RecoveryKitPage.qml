@@ -13,7 +13,7 @@ import net.daester.kestic 1.0
 Kirigami.ScrollablePage {
     id: page
     objectName: "recoveryKitPage"
-    title: i18n("Recovery Kit")
+    title: Texts.label("recovery_kit")
 
     required property var rootWindow
     required property var appBackend

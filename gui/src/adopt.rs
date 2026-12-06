@@ -215,6 +215,11 @@ pub fn adoption_progress(runs: &[Run], dest_id: &str, run_id: &str) -> AdoptProg
                 ok,
                 error_text: if ok {
                     String::new()
+                } else if let Some(kind) = run
+                    .error_kind
+                    .filter(|k| *k != kestic_i18n::codes::ErrorKind::Unknown)
+                {
+                    crate::i18n::tr(&kind.message(run.exit_code, run.status == RunStatus::Warning))
                 } else {
                     run.summary_message
                         .clone()

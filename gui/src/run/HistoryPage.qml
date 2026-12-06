@@ -231,6 +231,7 @@ Kirigami.ScrollablePage {
                     }
 
                     Controls.Label {
+                        objectName: "runRowSummary"
                         text: runRow.summaryText !== ""
                             ? Texts.labelArgs("two_parts", [runRow.statusText, runRow.summaryText])
                             : Texts.labelArgs("two_parts", [runRow.statusText, runRow.durationText])

@@ -56,8 +56,11 @@ QObject* wait_open(QQuickWindow* w, const char* name) {
 
 // Presses Space on `opener` the way a user does after tabbing to it.
 void press_on(QQuickWindow* w, QQuickItem* opener) {
-    opener->forceActiveFocus(Qt::TabFocusReason);
-    wait_until([&] { return opener->hasActiveFocus(); }, 1000);
+    w->requestActivate();
+    wait_until([&] {
+        opener->forceActiveFocus(Qt::TabFocusReason);
+        return opener->hasActiveFocus();
+    }, 2000);
     send_key(w, Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
 }
 
@@ -197,7 +200,7 @@ void check_step(QQuickWindow* w, const QString& lang, const char* wizard, int st
     const QString expected = loc(lang, "Step %1 of %2", "Schritt %1 von %2")
                                  .arg(step)
                                  .arg(steps);
-    if (!bar || name_of(bar) != expected) {
+    if (!bar || (name_of(bar) != expected && !name_of(bar).startsWith(expected + QStringLiteral(" · ")))) {
         progress << QStringLiteral("%1: the progress is named \"%2\", not \"%3\"")
                         .arg(where, bar ? name_of(bar) : QStringLiteral("(none)"), expected);
     }
@@ -830,8 +833,10 @@ QObject* preview_model(QObject* dialog) {
 }
 
 bool preview_done(QObject* dialog) {
-    QObject* model = preview_model(dialog);
-    return wait_until([&] { return model && model->property("state").toString() == QLatin1String("done"); }, 30000);
+    return wait_until([&] {
+        QObject* model = preview_model(dialog);
+        return model && model->property("state").toString() == QLatin1String("done");
+    }, 30000);
 }
 
 // AC-M6-41-5 (a) Escape closes only the top popup, (b) for each popup the global handler does not
@@ -1006,6 +1011,7 @@ int restore_scene(QQuickWindow* w, QObject*, const QString& lang, const QString&
     send_key(w, Qt::Key_Escape);
     CHECK(1535, wait_until([&] { return is_closed(selection); }, 3000),
         "the list «Selection» closed and left the snapshot open");
+    settle(w);
 
     QQuickItem* restore = action_button(w, QStringLiteral("restoreSelectionAction"));
     CHECK(1536, restore != nullptr, "«Restore Selection…» is offered");

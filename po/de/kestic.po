@@ -166,9 +166,9 @@ msgstr "Kestic kann nicht in den Ordner schreiben: %1"
 msgid "Reachable"
 msgstr "Erreichbar"
 
-#: i18n/src/messages.rs:624
-msgid "No repository password entered or saved."
-msgstr "Kein Repository-Passwort eingegeben oder gespeichert."
+#: i18n/src/messages.rs:633
+msgid "No backup password entered or saved."
+msgstr "Kein Backup-Passwort eingegeben oder gespeichert."
 
 #: i18n/src/messages.rs:433
 msgid "Source unavailable: drive not mounted"
@@ -1335,13 +1335,7 @@ msgstr "Server-Passwort:"
 msgid "REST server password"
 msgstr "REST-Server-Passwort"
 
-#: gui/src/wizard/AddDestinationWizard.qml:326 gui/src/wizard/NewBackupWizard.qml:621
-msgid "Repository password*:"
-msgstr "Repository-Passwort*:"
 
-#: gui/src/wizard/AddDestinationWizard.qml:335 gui/src/wizard/NewBackupWizard.qml:630
-msgid "Existing repository password"
-msgstr "Passwort des bestehenden Repositorys"
 
 #: gui/src/destination/DestinationDetailsForm.qml
 msgid "Testing the connection…"
@@ -1355,9 +1349,9 @@ msgstr "Verbindung wird getestet…"
 msgid "Test Connection"
 msgstr "Verbindung testen"
 
-#: gui/src/wizard/AddDestinationWizard.qml:358 gui/src/wizard/NewBackupWizard.qml:653
-msgid "Backup Encryption Password"
-msgstr "Verschlüsselungspasswort für das Backup"
+#: gui/src/destination/DestinationPasswordForm.qml:33
+msgid "Backup Password"
+msgstr "Backup-Passwort"
 
 #: gui/src/wizard/AddDestinationWizard.qml:362 gui/src/wizard/NewBackupWizard.qml:657
 msgid ""
@@ -1522,9 +1516,9 @@ msgstr "Ist eine Bedingung nicht erfüllt, fragt Kestic vor dem Start eines manu
 msgid "Backup"
 msgstr "Backup"
 
-#: gui/src/backup/BackupDetailPage.qml:69
-msgid "Update saved repository password before backing up"
-msgstr "Gespeichertes Repository-Passwort vor dem Backup aktualisieren"
+#: gui/src/backup/BackupDetailPage.qml:94
+msgid "Update saved backup password before backing up"
+msgstr "Gespeichertes Backup-Passwort vor dem Backup aktualisieren"
 
 #: gui/src/backup/BackupDetailPage.qml:72
 msgid "Start backup now"
@@ -2581,15 +2575,9 @@ msgstr "Pfad:"
 msgid "Leave empty to keep the saved password"
 msgstr "Leer lassen, um das gespeicherte Passwort zu behalten"
 
-#: gui/src/destination/DestinationEditPage.qml:301
-msgid "Repository password:"
-msgstr "Repository-Passwort:"
-
-#: gui/src/destination/DestinationEditPage.qml:309
-#: gui/src/destination/UpdatePasswordDialog.qml:50
-#: gui/src/destination/UpdatePasswordDialog.qml:51
-msgid "Repository password"
-msgstr "Repository-Passwort"
+#: gui/src/destination/DestinationDetailsForm.qml:904
+msgid "Backup password:"
+msgstr "Backup-Passwort:"
 
 #: gui/src/destination/DestinationMaintenancePage.qml:42
 msgid "Weekly"
@@ -5410,8 +5398,8 @@ msgstr "Unbekannter Befehl «%1»."
 msgid "Did you mean: %1"
 msgstr "Meinten Sie: %1"
 
-msgid "Repository password (also without a name)"
-msgstr "Repository-Passwort (auch ohne Namen)"
+msgid "Backup password (also without a name)"
+msgstr "Backup-Passwort (auch ohne Namen)"
 
 msgid "Password of the REST server (%1)"
 msgstr "REST-Server-Passwort (%1)"
@@ -5430,11 +5418,11 @@ msgstr "Aufruf: %1"
 
 msgid ""
 "Prints a secret that Kestic keeps for a destination in the password store. "
-"restic reads the repository password through %1. It reads a credential of "
-"the backend through its variable, for example %2."
+"restic reads the backup password through %1. It reads a credential of the "
+"backend through its variable, for example %2."
 msgstr ""
 "Gibt ein Secret aus, das Kestic für ein Ziel im Passwortspeicher hält. "
-"restic liest das Repository-Passwort über %1. Zugangsdaten des Backends liest "
+"restic liest das Backup-Passwort über %1. Zugangsdaten des Backends liest "
 "es über ihre Variable, zum Beispiel %2."
 
 msgid "Names:"
@@ -5936,6 +5924,78 @@ msgstr[1] "%2 (%1 Dateien)"
 msgid "Size estimate unavailable"
 msgstr "Grössenschätzung nicht verfügbar"
 
+#: gui/src/backend/destinations.rs
+msgid "No backup here yet – Kestic will create a new one."
+msgstr "Hier liegt noch kein Backup – Kestic legt ein neues an."
+
+#: gui/src/backend/destinations.rs
+msgid "A backup already exists here – Kestic will connect it."
+msgstr "Hier liegt bereits ein Backup – Kestic verbindet es."
+
+#: gui/src/settings/restic_install_view.rs
+msgid "restic %1 found, at least %2 required"
+msgstr "restic %1 gefunden, mindestens %2 nötig"
+
+#: gui/src/ui_texts.rs
+msgid "Destination Type"
+msgstr "Ziel-Typ"
+
+#: gui/src/ui_texts.rs
+msgid "Destination Details"
+msgstr "Ziel-Details"
+
+#: gui/src/ui_texts.rs
+msgid "Password and Recovery Kit"
+msgstr "Passwort und Wiederherstellungs-Kit"
+
+#: gui/src/ui_texts.rs
+msgid "Kestic needs the helper program restic in version 0.18 or newer."
+msgstr "Kestic braucht das Hilfsprogramm restic in Version 0.18 oder neuer."
+
+#: i18n/src/messages.rs
+msgid "No backup here."
+msgstr "Hier liegt kein Backup."
+
+#: gui/src/wizard/WizardProgress.qml
+msgid "Step %1 of %2 · %3"
+msgstr "Schritt %1 von %2 · %3"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Trash"
+msgstr "Papierkorb"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Cache"
+msgstr "Zwischenspeicher"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Not backed up:"
+msgstr "Nicht gesichert:"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Change…"
+msgstr "Ändern…"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "First Backup Is Running"
+msgstr "Erstes Backup läuft"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Exclude Folder"
+msgstr "Ordner ausschliessen"
+
+#: gui/src/wizard/NewBackupWizard.qml
+msgid "Go to Overview"
+msgstr "Zur Übersicht"
+
+#: gui/src/destination/DestinationPasswordForm.qml
+msgid ""
+"Without this password the backups cannot be opened again – not even by "
+"Kestic."
+msgstr ""
+"Ohne dieses Passwort lassen sich die Backups nicht mehr öffnen – auch nicht "
+"von Kestic."
+
 #: gui/src/restore/restore_preview_model.rs
 msgid "Another file system is mounted at ‘%1’. The restore will also write there."
 msgstr ""
@@ -5965,3 +6025,20 @@ msgstr "Backup-Beschreibung"
 #: gui/src/run/run_texts.rs
 msgid "Description on %1"
 msgstr "Beschreibung vom %1"
+
+#: gui/src/command_line.rs
+msgid "Start the background service on login if configured"
+msgstr "Hintergrunddienst bei der Anmeldung starten, falls konfiguriert"
+
+#: gui/src/command_line.rs
+msgid "Show this help"
+msgstr "Diese Hilfe anzeigen"
+
+#: gui/src/command_line.rs
+msgid "Print a stored secret for a destination"
+msgstr "Gespeichertes Geheimnis für ein Ziel ausgeben"
+
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Unencrypted connection"
+msgstr "Unverschlüsselte Verbindung"

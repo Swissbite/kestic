@@ -640,7 +640,7 @@ Kirigami.ApplicationWindow {
                 Controls.Label {
                     objectName: "resticMinimumLabel"
                     visible: appBackend.restic_explain_minimum
-                    text: i18n("Kestic needs restic %1 or newer: older versions do not report errors and check results in a form Kestic can read.", appBackend.resticMinimumVersion())
+                    text: Texts.labelArgs("restic_explain_minimum", [appBackend.resticMinimumVersion()])
                     opacity: 0.75
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
@@ -681,7 +681,7 @@ Kirigami.ApplicationWindow {
                         visible: appBackend.restic_offer_download
                         enabled: appBackend.restic_offer_enabled
                         icon.name: "download-symbolic"
-                        text: i18n("Download restic")
+                        text: Texts.label("download_restic")
                         Accessible.name: text
                         onClicked: appBackend.startResticInstall()
                     }

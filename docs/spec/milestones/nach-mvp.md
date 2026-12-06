@@ -87,7 +87,7 @@ Entscheid des Maintainers bei der Durchsicht der offenen M6-Issues: Diese Storie
 | Story | Issue | Inhalt |
 | --- | --- | --- |
 | M6-S07 | #233 | Export als Shell-Script (FR-24); im MVP deckt die Shell-Umgebung (M6-S60, #380) den Shell-Weg ab |
-| M6-S13 (Handbuch) | #402 | Handbuch auf der Website, F1 und «Handbuch» im Menü, Kapitel; im MVP bleiben `kestic --help` und `kestic(1)` (M6-S13). Ort der Hilfe (Website, KHelpCenter, GitHub-Wiki) und Aufteilung (Erklärung, Anleitungen, Fehlerbehebung und FAQ) entscheidet der Maintainer neu; Deutsch: #389 |
+| M6-S13 (Handbuch) | #402 | Handbuch auf der Website, F1 und «Handbuch» im Menü, Kapitel; im MVP bleiben `kestic --help` und `kestic(1)` (M6-S13). Ort der Hilfe (Website, KHelpCenter, GitHub-Wiki) und Aufteilung (Erklärung, Anleitungen, Fehlerbehebung und FAQ) entscheidet der Maintainer neu; Deutsch: #389. Auch die Handbuchseite `kestic(1)` ist in M6 auf Englisch und wird nach dem MVP ins Deutsche übersetzt, sobald die Texte stabil sind (#239) |
 | M6-S40e | #342 | Einheitliche Darstellung: Texte mit Anführungszeichen, Layout von «Befehl anzeigen», Zeilennummern |
 | M6-S47b | #353 | «Nur dieses Dateisystem» als Vorgabe auch für «Neues Backup», mit Zeile in der Zusammenfassung |
 | M6-S47c | #355 | Vorschau des Backups: dritter Zustand «ausgeschlossen» bei Einhängepunkten |

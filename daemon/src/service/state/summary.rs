@@ -291,7 +291,39 @@ impl DaemonCore {
             now,
         });
 
-        let recent_runs = self.runs_cache.iter().take(200).cloned().collect();
+        let recent_runs = self
+            .runs_cache
+            .iter()
+            .take(200)
+            .cloned()
+            .map(|mut run| {
+                let is_empty_restore_warning = matches!(run.kind, RunKind::Restore { .. })
+                    && run.status == RunStatus::Warning
+                    && run
+                        .restore
+                        .as_ref()
+                        .is_some_and(|r| r.files_new + r.files_overwritten == 0);
+                if run.error_kind.is_none()
+                    && matches!(run.status, RunStatus::Error | RunStatus::Warning)
+                    && !is_empty_restore_warning
+                {
+                    let transport =
+                        errors::destination_transport(&self.config, &run.destination_id);
+                    let pending_forget = run
+                        .backup_id()
+                        .is_some_and(|bid| self.is_pending_forget_cached(bid));
+                    let unreadable = self.run_unreadable_cache.get(&run.id);
+                    let info = extract_last_run_error_info(
+                        Some(&run),
+                        transport,
+                        pending_forget,
+                        unreadable,
+                    );
+                    run.error_kind = info.error_kind;
+                }
+                run
+            })
+            .collect();
         let state = DaemonStateDto {
             daemon_version: crate::daemon_version().to_string(),
             daemon_build_commit: crate::build_commit().to_string(),

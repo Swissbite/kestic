@@ -777,9 +777,9 @@ int new_backup_rule_checks(QQuickWindow* w, const QString& message, const QStrin
         card = lookup(w, "wizBackupDestTypeCard_folder");
         return card != nullptr && card->isVisible();
     }, 3000) && click_ui_item(w, card, "folder card"), "the folder card of «New Backup» is not chosen");
-    draft->setProperty("setupMode", QStringLiteral("connect"));
     draft->setProperty("name", QStringLiteral("Disk"));
     draft->setProperty("location", qEnvironmentVariable("KESTIC_SMOKE_FOLDER"));
+    draft->setProperty("setupMode", QStringLiteral("connect"));
     wizard->setProperty("stepIndex", 2);
     CHECK(14893, wait_until([&] { return m3::count_visible(w, "wizBackupDestRepoPasswordField") == 1; }, 3000),
         "the password of the existing repository is not shown in «New Backup»");
@@ -921,6 +921,99 @@ int repo_in_source_checks(QQuickWindow* w, const QString& lang, const QString& o
     return shot(w, out_path, 14663);
 }
 
+struct RestHttpHintCodes {
+    int fields;
+    int https_no_hint;
+    int http_hint_vis;
+    int http_hint_txt;
+    int http_no_err;
+    int http_test_en;
+    int http_below;
+    int switch_no_hint;
+};
+
+int check_rest_http_hint_form(QQuickWindow* w, const char* prefix, const char* page,
+    const QString& http_url, const QString& https_url, const QString& hint_text,
+    const QString& shot_path, int shot_code, const RestHttpHintCodes& c) {
+    const QByteArray field_name = QByteArray(prefix) + "LocationField";
+    const QByteArray error_name = QByteArray(prefix) + "LocationError";
+    const QByteArray hint_name = QByteArray(prefix) + "RestHttpHint";
+    const QByteArray test_name = QByteArray(prefix) + "TestButton";
+    QQuickItem* field = lookup(w, field_name.constData());
+    QQuickItem* test = lookup(w, test_name.constData());
+    CHECK2(c.fields, field != nullptr, test != nullptr, "address field or «Test Connection» missing");
+
+    // (b) https:// does not show the hint.
+    field->setProperty("text", https_url);
+    CHECK(c.https_no_hint, wait_until([&] { return m3::count_visible(w, hint_name.constData()) == 0; }, 2000),
+        "(b) https:// must not show the unencrypted connection hint");
+
+    // (a) http:// shows the hint below the address without blocking.
+    field->setProperty("text", http_url);
+    QQuickItem* hint = lookup(w, hint_name.constData());
+    CHECK(c.http_hint_vis, wait_until([&] { return hint && hint->isVisible() && hint->height() > 0.0; }, 2000),
+        "(a) http:// did not show the unencrypted connection hint");
+    CHECK_EQ(c.http_hint_txt, hint->property("text").toString(), hint_text,
+        "(a) wrong text on the unencrypted connection hint");
+    CHECK(c.http_no_err, m3::count_visible(w, error_name.constData()) == 0,
+        "(a) http:// must not show an address error");
+    CHECK(c.http_test_en, test->isEnabled(),
+        "(a) http:// hint must not block «Test Connection»");
+    CHECK(c.http_below, wait_until([&] {
+        const qreal field_bottom = field->mapToGlobal(QPointF(0.0, field->height())).y();
+        const qreal hint_top = hint->mapToGlobal(QPointF(0.0, 0.0)).y();
+        return hint_top >= field_bottom - 1.0;
+    }, 2000), "(a) hint must appear below the address field");
+    show_on_page(w, page, hint);
+    CHECK_RC(shot(w, shot_path, shot_code));
+
+    // (c) changing the address from http:// to https:// removes the hint.
+    field->setProperty("text", https_url);
+    CHECK(c.switch_no_hint, wait_until([&] { return m3::count_visible(w, hint_name.constData()) == 0; }, 2000),
+        "(c) changing from http:// to https:// did not remove the hint");
+    return 0;
+}
+
+// Issue #366: in the REST form (add and edit), http:// shows the hint «Unencrypted connection»
+// below the address (not blocking), https:// shows nothing, and switching http -> https removes it.
+int rest_http_hint_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString http_url = qEnvironmentVariable("KESTIC_SMOKE_HTTP_URL");
+    const QString https_url = qEnvironmentVariable("KESTIC_SMOKE_HTTPS_URL");
+    const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+    CHECK(14670, !http_url.isEmpty() && !https_url.isEmpty() && !dest_id.isEmpty(), "KESTIC_SMOKE_* not set");
+    const QString hint_text = m3::loc(lang, "Unencrypted connection", "Unverschlüsselte Verbindung");
+
+    QMetaObject::invokeMethod(w, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QStringLiteral("init")));
+    QQuickItem* card = nullptr;
+    CHECK(14671, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && (card = lookup(w, "wizDestTypeCard_rest")) != nullptr;
+    }, 3000), "REST card missing");
+    show_on_page(w, "addDestinationWizard", card);
+    CHECK(14672, click_ui_item(w, card, "REST card"), "click on the REST card failed");
+    QQuickItem* next = lookup(w, "wizDestNextButton");
+    CHECK(14673, wait_until([&] { return next && next->isEnabled(); }, 2000), "«Next» not enabled after choosing REST");
+    CHECK(14674, click_ui_item(w, next, "Next"), "click on «Next» failed");
+    CHECK(14675, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && m3::count_visible(w, "wizDestLocationField") == 1;
+    }, 2000), "REST form did not open");
+    lookup(w, "wizDestNameField")->setProperty("text", QStringLiteral("NAS"));
+    CHECK_RC(check_rest_http_hint_form(w, "wizDest", "addDestinationWizard", http_url, https_url, hint_text,
+        out_path, 14676, { 14677, 14678, 14679, 14680, 14681, 14682, 14683, 14684 }));
+    QMetaObject::invokeMethod(w, "closeWizardLayer");
+    wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 2000);
+
+    QMetaObject::invokeMethod(w, "openDestinationEditPage", Q_ARG(QVariant, dest_id));
+    CHECK(14685, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && m3::count_visible(w, "destEditLocationField") == 1;
+    }, 3000), "edit page did not open");
+    return check_rest_http_hint_form(w, "destEdit", "destinationEditPage", http_url, https_url, hint_text,
+        other_shot(out_path, "-wizard-", "-edit-"), 14686,
+        { 14687, 14688, 14689, 14690, 14691, 14692, 14693, 14694 });
+}
+
 } // namespace
 
 QString form_problems_in(QQuickItem* root, int& message_count) {
@@ -941,6 +1034,7 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
         { "m6-forms-adopt-page", adopt_page_checks },
         { "m6-forms-password-rule", password_rule_checks },
         { "m6-forms-shell-environment", shell_environment_checks },
+        { "m6-forms-rest-http-hint", rest_http_hint_checks },
     };
     int rc = present_scene_checks(window, scene, lang, out_path);
     if (rc < 0) {

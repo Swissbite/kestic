@@ -38,6 +38,11 @@ A KDE Plasma desktop app for easy backups with [restic](https://restic.net). Pic
 
    The resulting `.deb` package is written under `target/debian/`.
 
+## Known limitations
+
+- **Append-only / immutable destinations:** Destinations that only allow appending (append-only, immutable) are not supported in the MVP, because retention and maintenance run `restic forget` and `prune`.
+- **Background service crash:** After a crash of the Kestic service (not a normal stop), a running `restic` process finishes on its own; Kestic does not stop it ([#140](https://github.com/Swissbite/kestic/issues/140), planned after M6).
+
 ## Acknowledgements
 
 Kestic does not back up anything by itself: every backup, check and restore is done by [restic](https://restic.net), which Kestic runs and shows you the command for. Thanks to the restic authors and contributors for a backup tool that is fast, secure and well documented.
