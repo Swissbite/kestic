@@ -83,6 +83,7 @@ pub fn exclude_file_path(state_dir: &Path, backup_id: &BackupId) -> PathBuf {
 fn write_exclude_file_at(
     path: &Path,
     backup: &Backup,
+    destination: Option<&Destination>,
     home_dir: Option<&Path>,
 ) -> Result<(), BackupRunError> {
     let parent = path
@@ -90,7 +91,12 @@ fn write_exclude_file_at(
         .expect("exclude file path always has parent directory");
     fs::create_dir_all(parent)?;
 
-    let content = backup.excludes.to_exclude_file_contents_with_home(home_dir);
+    let auto_rule = destination.and_then(|dest| {
+        crate::excludes::own_repository_exclude_rule(&backup.source.path, dest, home_dir)
+    });
+    let content = backup
+        .excludes
+        .to_exclude_file_contents_with_auto(home_dir, auto_rule.as_deref());
     let nonce = RunId::generate().map_err(|e| std::io::Error::other(e.to_string()))?;
     let tmp = parent.join(format!(".{}.{nonce}.tmp", backup.id));
 
@@ -122,6 +128,30 @@ impl Drop for PreviewExcludeGuard {
     }
 }
 
+/// Atomically writes `backup.excludes` (plus any automatic own-repository exclude for
+/// `destination`) into `$XDG_STATE_HOME/kestic/excludes/<backup-id>.txt` using explicit `home_dir`.
+pub fn write_exclude_file_for_destination_with_home(
+    state_dir: &Path,
+    backup: &Backup,
+    destination: Option<&Destination>,
+    home_dir: Option<&Path>,
+) -> Result<PathBuf, BackupRunError> {
+    let path = exclude_file_path(state_dir, &backup.id);
+    write_exclude_file_at(&path, backup, destination, home_dir)?;
+    Ok(path)
+}
+
+/// Atomically writes `backup.excludes` (plus any automatic own-repository exclude for
+/// `destination`) into `$XDG_STATE_HOME/kestic/excludes/<backup-id>.txt`.
+pub fn write_exclude_file_for_destination(
+    state_dir: &Path,
+    backup: &Backup,
+    destination: Option<&Destination>,
+) -> Result<PathBuf, BackupRunError> {
+    let home = current_home_dir();
+    write_exclude_file_for_destination_with_home(state_dir, backup, destination, home.as_deref())
+}
+
 /// Atomically writes `backup.excludes` into `$XDG_STATE_HOME/kestic/excludes/<backup-id>.txt`
 /// using explicit `home_dir`.
 pub fn write_exclude_file_with_home(
@@ -129,9 +159,7 @@ pub fn write_exclude_file_with_home(
     backup: &Backup,
     home_dir: Option<&Path>,
 ) -> Result<PathBuf, BackupRunError> {
-    let path = exclude_file_path(state_dir, &backup.id);
-    write_exclude_file_at(&path, backup, home_dir)?;
-    Ok(path)
+    write_exclude_file_for_destination_with_home(state_dir, backup, None, home_dir)
 }
 
 /// Atomically writes `backup.excludes` into `$XDG_STATE_HOME/kestic/excludes/<backup-id>.txt`.
@@ -147,6 +175,7 @@ fn build_backup_command_spec_for_exclude_path(
     kestic_binary: &Path,
     exclude_path: &Path,
     dry_run: bool,
+    has_auto_exclude: bool,
 ) -> ResticCommandSpec {
     let mut args = vec![
         "backup".to_string(),
@@ -156,7 +185,7 @@ fn build_backup_command_spec_for_exclude_path(
         "tags".to_string(),
     ];
 
-    if backup.excludes.has_exclude_file_entries() {
+    if backup.excludes.has_exclude_file_entries() || has_auto_exclude {
         if backup.excludes.ignore_case {
             args.push("--iexclude-file".to_string());
         } else {
@@ -205,7 +234,15 @@ pub fn build_backup_command_spec_with_home(
     home_dir: Option<&Path>,
 ) -> Result<ResticCommandSpec, BackupRunError> {
     backup.excludes.validate()?;
-    let exclude_path = write_exclude_file_with_home(state_dir, backup, home_dir)?;
+    let has_auto_exclude =
+        crate::excludes::own_repository_exclude_rule(&backup.source.path, destination, home_dir)
+            .is_some();
+    let exclude_path = write_exclude_file_for_destination_with_home(
+        state_dir,
+        backup,
+        Some(destination),
+        home_dir,
+    )?;
     Ok(build_backup_command_spec_for_exclude_path(
         backup,
         destination,
@@ -213,6 +250,7 @@ pub fn build_backup_command_spec_with_home(
         kestic_binary,
         &exclude_path,
         false,
+        has_auto_exclude,
     ))
 }
 
@@ -227,7 +265,18 @@ pub(crate) fn build_backup_dry_run_command_spec(
 ) -> Result<ResticCommandSpec, BackupRunError> {
     backup.excludes.validate()?;
     let home = current_home_dir();
-    let exclude_path = write_exclude_file_with_home(state_dir, backup, home.as_deref())?;
+    let has_auto_exclude = crate::excludes::own_repository_exclude_rule(
+        &backup.source.path,
+        destination,
+        home.as_deref(),
+    )
+    .is_some();
+    let exclude_path = write_exclude_file_for_destination_with_home(
+        state_dir,
+        backup,
+        Some(destination),
+        home.as_deref(),
+    )?;
     let mut spec = build_backup_command_spec_for_exclude_path(
         backup,
         destination,
@@ -235,6 +284,7 @@ pub(crate) fn build_backup_dry_run_command_spec(
         kestic_binary,
         &exclude_path,
         true,
+        has_auto_exclude,
     );
     spec.low_priority = false;
     Ok(spec)
@@ -451,8 +501,19 @@ where
         .state_dir
         .join("excludes")
         .join(format!("{}.preview-{preview_nonce}.txt", backup.id));
-    let _preview_guard = if backup.excludes.has_exclude_file_entries() {
-        write_exclude_file_at(&preview_exclude_path, backup, ctx.home_dir)?;
+    let has_auto_exclude = crate::excludes::own_repository_exclude_rule(
+        &backup.source.path,
+        destination,
+        ctx.home_dir,
+    )
+    .is_some();
+    let _preview_guard = if backup.excludes.has_exclude_file_entries() || has_auto_exclude {
+        write_exclude_file_at(
+            &preview_exclude_path,
+            backup,
+            Some(destination),
+            ctx.home_dir,
+        )?;
         PreviewExcludeGuard(Some(preview_exclude_path.clone()))
     } else {
         PreviewExcludeGuard(None)
@@ -465,6 +526,7 @@ where
         runtime.kestic_binary,
         &preview_exclude_path,
         true,
+        has_auto_exclude,
     )
     .with_cache_dir(runtime.cache_dir);
     spec.low_priority = false;

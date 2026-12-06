@@ -21,6 +21,7 @@ EditorPage {
     property bool hydrating: false
 
     property var folders: []
+    property string autoExcludeFolder: ""
     property string excludesText: ""
     property bool excludeCaches: false
     property bool excludeTrash: false
@@ -91,7 +92,10 @@ EditorPage {
         revision = appBackend.backupRevision(backupId);
         if (initialData) {
             savedExcludesJson = initialData.excludesJson;
+            autoExcludeFolder = appBackend.autoExcludeForBackup(backupId);
             loadFromExcludesJson(savedExcludesJson);
+        } else {
+            autoExcludeFolder = "";
         }
     }
 
@@ -310,10 +314,45 @@ EditorPage {
         }
 
         Controls.Label {
-            visible: page.folders.length === 0
+            visible: page.folders.length === 0 && page.autoExcludeFolder === ""
             text: i18n("No folders excluded yet.")
             opacity: 0.75
             Layout.fillWidth: true
+        }
+
+        RowLayout {
+            id: autoExcludeFolderRow
+            objectName: "autoExcludeFolderRow"
+            visible: page.autoExcludeFolder !== ""
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            Kirigami.Icon {
+                source: "folder-symbolic"
+                Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                Layout.preferredHeight: Kirigami.Units.iconSizes.small
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+
+                Controls.Label {
+                    text: page.autoExcludeFolder
+                    font: Kirigami.Theme.fixedWidthFont
+                    elide: Text.ElideMiddle
+                    Layout.fillWidth: true
+                }
+
+                Controls.Label {
+                    objectName: "autoExcludeFolderLabel"
+                    text: i18n("Repository of this destination (automatic)")
+                    font: Kirigami.Theme.smallFont
+                    opacity: 0.75
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
+                }
+            }
         }
 
         // Not a list: form rows, one exclude rule each with its own controls.

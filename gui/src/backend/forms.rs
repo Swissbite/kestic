@@ -13,17 +13,23 @@ use crate::i18n::{i18n, tr};
 use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
 use cxx_qt_lib::QString;
 use kestic_core::exclude_form::{ExcludeForm, apply_lint_fix};
+use kestic_core::excludes::{find_other_repositories_in_source, own_repository_exclude_rule};
 use kestic_core::keys::password::is_acceptable_password;
 use kestic_core::maintenance::PrunePreviewSummary;
 use kestic_core::maintenance_form::MaintenanceForm;
-use kestic_core::model::{ExcludeRules, MaintenanceSchedule, RetentionPolicy, Schedule};
+use kestic_core::model::{
+    DestinationId, ExcludeRules, MaintenanceSchedule, RetentionPolicy, Schedule,
+};
+use kestic_core::mount::current_home_dir;
 use kestic_core::retention::form::RetentionForm;
 use kestic_core::retention::timeline::{example_timeline, preview_timeline};
 use kestic_core::schedule::form::ScheduleForm;
 use kestic_core::schedule::scheduler::TimezoneSpec;
+use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::ServiceErrorCode;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use std::path::Path;
 
 /// `json` read as `T`; `None` when it is not one.
 fn parsed<T: DeserializeOwned>(json: &QString) -> Option<T> {
@@ -151,6 +157,78 @@ impl qobject::KesticApp {
             }
             None => QString::from("{}"),
         }
+    }
+
+    /// Returns the automatic normalized folder exclude rule when `backup_id`'s own local
+    /// destination repository lies inside its source; empty otherwise.
+    pub fn auto_exclude_for_backup(&self, backup_id: &QString) -> QString {
+        let id = backup_id.to_string();
+        let guard = crate::state_cache::shared_state().lock_unpoisoned();
+        let Some(state) = guard.state.as_ref() else {
+            return QString::default();
+        };
+        let Some(b) = state.backups.iter().find(|b| b.backup.id.as_str() == id) else {
+            return QString::default();
+        };
+        let Some(d) = state
+            .destinations
+            .iter()
+            .find(|d| d.destination.id == b.backup.destination_id)
+        else {
+            return QString::default();
+        };
+        let home = current_home_dir();
+        own_repository_exclude_rule(&b.backup.source.path, &d.destination, home.as_deref())
+            .map_or_else(QString::default, |rule| QString::from(&rule))
+    }
+
+    /// Returns JSON array of other local Kestic destinations whose repository lies inside
+    /// `source_path` and is not already excluded by `excludes_json` (or `backup_id`'s saved
+    /// excludes when `excludes_json` is empty).
+    pub fn source_repositories_in_path(
+        &self,
+        backup_id: &QString,
+        source_path: &QString,
+        own_destination_id: &QString,
+        excludes_json: &QString,
+    ) -> QString {
+        let raw_path = source_path.to_string();
+        let trimmed = raw_path.trim();
+        if trimmed.is_empty() {
+            return QString::from("[]");
+        }
+        let guard = crate::state_cache::shared_state().lock_unpoisoned();
+        let Some(state) = guard.state.as_ref() else {
+            return QString::from("[]");
+        };
+        let destinations: Vec<_> = state
+            .destinations
+            .iter()
+            .map(|d| d.destination.clone())
+            .collect();
+        let own_id_str = own_destination_id.to_string();
+        let own_id = (!own_id_str.trim().is_empty())
+            .then(|| DestinationId::parse(own_id_str.trim()).ok())
+            .flatten();
+        let excludes = if !excludes_json.is_empty() {
+            parsed::<ExcludeRules>(excludes_json)
+        } else {
+            let b_id = backup_id.to_string();
+            state
+                .backups
+                .iter()
+                .find(|b| b.backup.id.as_str() == b_id)
+                .map(|b| b.backup.excludes.clone())
+        };
+        let home = current_home_dir();
+        let matches = find_other_repositories_in_source(
+            Path::new(trimmed),
+            own_id.as_ref(),
+            &destinations,
+            excludes.as_ref(),
+            home.as_deref(),
+        );
+        QString::from(&json_or(&matches, "[]"))
     }
 
     pub fn exclude_lint_fix(

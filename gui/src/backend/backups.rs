@@ -306,6 +306,28 @@ impl qobject::KesticApp {
         })
     }
 
+    pub fn add_exclude_folder_to_backup(
+        mut self: Pin<&mut Self>,
+        backup_id: &QString,
+        folder_rule: &QString,
+        revision: &QString,
+    ) -> i32 {
+        let Some(existing) = self.as_mut().existing_backup_or_err(&backup_id.to_string()) else {
+            return 0;
+        };
+        let rule = folder_rule.to_string().trim().to_string();
+        if rule.is_empty() {
+            return 0;
+        }
+        self.save_backup_edit(existing.id, revision.to_string(), move |backup, _| {
+            let mut excludes = backup.excludes.clone();
+            if !excludes.folders.contains(&rule) {
+                excludes.folders.push(rule);
+            }
+            clone_updated_backup_excludes(backup, excludes)
+        })
+    }
+
     pub fn update_backup_retention(
         mut self: Pin<&mut Self>,
         backup_id: &QString,

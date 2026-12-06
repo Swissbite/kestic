@@ -26,6 +26,7 @@ Kirigami.ScrollablePage {
     readonly property string backUpNowShortcut: "Ctrl+Shift+B"
     property var currentData: null
     property var nestedWarnings: []
+    property var otherRepoWarnings: []
     property var lintWarnings: []
 
     function refreshFromModel() {
@@ -33,9 +34,14 @@ Kirigami.ScrollablePage {
         currentData = found;
         if (found) {
             nestedWarnings = rootWindow.parseJsonOr(found.nestedWarningsJson, []);
+            otherRepoWarnings = rootWindow.parseJsonOr(
+                appBackend.sourceRepositoriesInPath(backupId, found.sourcePath, found.destinationId, found.excludesJson),
+                []
+            );
             lintWarnings = rootWindow.parseJsonOr(found.excludeLintJson, []);
         } else {
             nestedWarnings = [];
+            otherRepoWarnings = [];
             lintWarnings = [];
         }
     }
@@ -245,6 +251,34 @@ Kirigami.ScrollablePage {
                 ? Texts.labelArgs("source_overlap", [page.nestedWarnings[0].other_backup_name,
                        page.nestedWarnings[0].other_source_path])
                 : ""
+        }
+
+        Kirigami.InlineMessage {
+            id: otherRepoWarningBanner
+            objectName: "otherRepoWarningBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            visible: page.otherRepoWarnings.length > 0
+            text: page.otherRepoWarnings.length > 0
+                ? Texts.labelArgs("source_contains_repo", [page.otherRepoWarnings[0].destination_name])
+                : ""
+            actions: [
+                Kirigami.Action {
+                    objectName: "excludeOtherRepoAction"
+                    text: Texts.label("exclude")
+                    enabled: appBackend.blocking_kind !== "daemon_unreachable"
+                    onTriggered: {
+                        if (page.otherRepoWarnings.length === 0) return;
+                        var rule = page.otherRepoWarnings[0].normalized_rule;
+                        rootWindow.afterDaemonCall(
+                            appBackend.addExcludeFolderToBackup(backupId, rule, appBackend.backupRevision(backupId)),
+                            function(ok) {
+                                if (ok) page.refreshFromModel();
+                            }
+                        );
+                    }
+                }
+            ]
         }
 
         Kirigami.InlineMessage {
