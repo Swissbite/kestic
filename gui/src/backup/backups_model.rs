@@ -336,6 +336,7 @@ mod tests {
                 "pending_reason_codes": [],
                 "pending_retry_at_unix": null,
                 "snapshot_missing": false,
+                "unreadable_files": [],
                 "meta_pending": meta_pending
             }))
             .expect("dto")
