@@ -535,11 +535,11 @@ where
 }
 
 /// Runs `restic backup --dry-run -vv --json` for an unsaved onboarding draft against an
-/// ephemeral local repository under `runtime_dir` (mode `0700`, throwaway password file `0600`,
-/// cleaned up on `Drop`). Never touches any real destination or `config.toml`.
+/// ephemeral local repository under `$XDG_RUNTIME_DIR/kestic/` (mode `0700`, throwaway password
+/// file `0600`, cleaned up on `Drop`). Never touches any real destination or `config.toml`.
 pub fn execute_ephemeral_backup_dry_run<F>(
     source_path: &Path,
-    mut excludes: crate::model::ExcludeRules,
+    excludes: crate::model::ExcludeRules,
     destination_local_path: Option<&Path>,
     runtime: &ResticRuntime<'_>,
     ctx: &BackupExecutionContext<'_>,
@@ -548,11 +548,13 @@ pub fn execute_ephemeral_backup_dry_run<F>(
 where
     F: FnMut(&ResticStreamEvent) + Send,
 {
-    use crate::excludes::{normalize_folder_rule, own_repository_exclude_rule};
+    use crate::excludes::own_repository_exclude_rule;
+    use crate::keys::files::KeyRuntimeDir;
     use crate::keys::recovery_kit::new_kit_passphrase;
     use crate::model::{DestinationKind, Source};
     use crate::restic::remove_inherited_restic_access;
     use std::fs::OpenOptions;
+    use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 
     struct EphemeralDirGuard(PathBuf);
@@ -571,13 +573,12 @@ where
         });
     }
 
-    let parent_dir = runtime
-        .runtime_dir
-        .ok_or_else(|| std::io::Error::other("$XDG_RUNTIME_DIR is not set"))?;
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(parent_dir)?;
+    let key_rt = KeyRuntimeDir::open(runtime.runtime_dir.map(Path::as_os_str))
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    let parent_dir = key_rt
+        .pw_dir()
+        .parent()
+        .ok_or_else(|| std::io::Error::other("missing kestic runtime dir"))?;
 
     let nonce = RunId::generate().map_err(|e| std::io::Error::other(e.to_string()))?;
     let ephemeral_root = parent_dir.join(format!("kestic-draft-{nonce}"));
@@ -593,7 +594,6 @@ where
 
     let passphrase = new_kit_passphrase().map_err(|e| std::io::Error::other(e.to_string()))?;
     {
-        use std::io::Write;
         let mut f = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -611,6 +611,7 @@ where
         .arg(&pw_file)
         .env("RESTIC_CACHE_DIR", &cache_dir);
     remove_inherited_restic_access(&mut init_cmd);
+    init_cmd.env_remove("RESTIC_PASSWORD_COMMAND");
     let init_out = init_cmd.output()?;
     if !init_out.status.success() {
         return Err(std::io::Error::other(format!(
@@ -627,6 +628,7 @@ where
         });
     }
 
+    let mut trailing_excludes = Vec::new();
     if let Some(local_dest) = destination_local_path {
         let local_d = Destination::new(
             "Local",
@@ -635,15 +637,19 @@ where
             },
         )
         .map_err(|e| std::io::Error::other(e.to_string()))?;
-        if let Some(norm) = own_repository_exclude_rule(source_path, &local_d, ctx.home_dir)
-            && !excludes.folders.contains(&norm)
-        {
-            excludes.folders.push(norm);
+        if let Some(norm) = own_repository_exclude_rule(source_path, &local_d, ctx.home_dir) {
+            trailing_excludes.push(norm);
         }
     }
-    let root_norm = normalize_folder_rule(&ephemeral_root.to_string_lossy(), ctx.home_dir);
-    if !root_norm.is_empty() && !excludes.folders.contains(&root_norm) {
-        excludes.folders.push(root_norm);
+    let ephemeral_d = Destination::new(
+        "EphemeralRoot",
+        DestinationKind::Local {
+            path: ephemeral_root,
+        },
+    )
+    .map_err(|e| std::io::Error::other(e.to_string()))?;
+    if let Some(norm) = own_repository_exclude_rule(source_path, &ephemeral_d, ctx.home_dir) {
+        trailing_excludes.push(norm);
     }
 
     let destination = Destination::new("Ephemeral", DestinationKind::Local { path: repo_dir })
@@ -654,9 +660,22 @@ where
 
     check_source_available_with(&backup, ctx.home_dir, ctx.inspector)?;
 
-    let has_entries = backup.excludes.has_exclude_file_entries();
+    let has_auto_exclude = !trailing_excludes.is_empty();
+    let has_entries = backup.excludes.has_exclude_file_entries() || has_auto_exclude;
     if has_entries {
         write_exclude_file_at(&exclude_file, &backup, Some(&destination), ctx.home_dir)?;
+        if !trailing_excludes.is_empty() {
+            let mut f = OpenOptions::new().append(true).open(&exclude_file)?;
+            for rule in &trailing_excludes {
+                let line = match rule.strip_prefix("$HOME/") {
+                    Some(rest) => {
+                        format!("$HOME/{}", crate::excludes::literal_exclude_pattern(rest))
+                    }
+                    None => crate::excludes::literal_exclude_pattern(rule),
+                };
+                writeln!(f, "{line}")?;
+            }
+        }
     }
 
     let mut spec = build_backup_command_spec_for_exclude_path(
@@ -666,7 +685,7 @@ where
         runtime.kestic_binary,
         &exclude_file,
         true,
-        false,
+        has_auto_exclude,
     )
     .with_cache_dir(Some(cache_dir.as_path()));
     spec.low_priority = false;

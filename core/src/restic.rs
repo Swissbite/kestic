@@ -1166,6 +1166,7 @@ fn build_restic_command(
 
     let mut env_keys = Vec::new();
     if let Some(pw_file) = &spec.password_file_override {
+        cmd.env_remove("RESTIC_PASSWORD_COMMAND");
         cmd.env("RESTIC_PASSWORD_FILE", pw_file);
         env_keys.push("RESTIC_PASSWORD_FILE".to_string());
     } else {

@@ -103,11 +103,14 @@ WizardPage {
 
     function cancelSummaryDryRun() {
         draftPollTimer.stop();
+        if (draftDryRunStartRequest !== 0) {
+            appBackend.forgetDaemonCall(draftDryRunStartRequest);
+            draftDryRunStartRequest = 0;
+        }
         if (draftPreviewId !== "") {
             appBackend.cancelBackupDryRun(draftPreviewId);
             draftPreviewId = "";
         }
-        draftDryRunStartRequest = 0;
         draftDryRunPollRequest = 0;
     }
 

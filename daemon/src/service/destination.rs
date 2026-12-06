@@ -222,22 +222,14 @@ fn test_destination_connection_impl(inputs: DestinationTestInputs<'_>) -> Connec
         };
     }
 
-    if let Err(err) = preflight_check_destination(inputs.dest, DEFAULT_CONNECT_TIMEOUT) {
-        return test_failure(ConnectionTestCode::DestinationUnreachable, err.to_string());
-    }
-
     if let Some(edit) = &inputs.edit {
         if inputs.mode.trim() == "probe" {
             if connection_changed(&edit.saved.kind, &inputs.dest.kind) {
                 return test_failure(ConnectionTestCode::OtherRepository, String::new());
             }
-            return probe_destination_mode(&inputs);
-        }
-        // A new repository has a new ID: at another address it is another destination.
-        if inputs.mode.trim() == "init" && connection_changed(&edit.saved.kind, &inputs.dest.kind) {
-            return test_failure(ConnectionTestCode::OtherRepository, String::new());
-        }
-        if inputs.mode.trim() == "connect" {
+            if let Err(err) = preflight_check_destination(inputs.dest, DEFAULT_CONNECT_TIMEOUT) {
+                return test_failure(ConnectionTestCode::DestinationUnreachable, err.to_string());
+            }
             return self::update::test_edited_connection(
                 edit.shared,
                 edit.saved,
@@ -246,6 +238,26 @@ fn test_destination_connection_impl(inputs: DestinationTestInputs<'_>) -> Connec
                 edit.deps,
             );
         }
+        // A new repository has a new ID: at another address it is another destination.
+        if inputs.mode.trim() == "init" && connection_changed(&edit.saved.kind, &inputs.dest.kind) {
+            return test_failure(ConnectionTestCode::OtherRepository, String::new());
+        }
+    }
+
+    if let Err(err) = preflight_check_destination(inputs.dest, DEFAULT_CONNECT_TIMEOUT) {
+        return test_failure(ConnectionTestCode::DestinationUnreachable, err.to_string());
+    }
+
+    if let Some(edit) = &inputs.edit
+        && inputs.mode.trim() == "connect"
+    {
+        return self::update::test_edited_connection(
+            edit.shared,
+            edit.saved,
+            inputs.dest,
+            inputs.backend,
+            edit.deps,
+        );
     }
 
     if inputs.mode.trim() == "probe" {
