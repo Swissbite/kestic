@@ -323,6 +323,9 @@ pub fn format_run_status(
         RunStatus::Ok if matches!(kind, RunKind::Maintenance) => {
             (tr(&completed_message()), "state-ok", "positive")
         }
+        RunStatus::Ok if matches!(kind, RunKind::Meta { .. }) => {
+            (i18n("Saved").to_string(), "state-ok", "positive")
+        }
         RunStatus::Ok => (i18n("Backed up").to_string(), "state-ok", "positive"),
         RunStatus::Warning => (GuiText::Warning.text(), "state-warning", "neutral"),
         RunStatus::Error => (i18n("Failed").to_string(), "state-error", "negative"),
@@ -342,7 +345,17 @@ pub fn format_run_kind_name(run: &Run, backup_name: Option<&str>, dest_name: &st
         }
         RunKind::Maintenance => i18n("Maintenance %1").subs(&[dest_name]),
         RunKind::Restore { .. } => i18n("Restore %1").subs(&[backup_name.unwrap_or(dest_name)]),
-        RunKind::Meta { .. } => i18n("Metadata %1").subs(&[dest_name]),
+        RunKind::Meta { backup_id } => {
+            if backup_id.is_some() {
+                if run.status == RunStatus::Ok {
+                    i18n("Backup description saved").to_string()
+                } else {
+                    i18n("Backup description").to_string()
+                }
+            } else {
+                i18n("Metadata %1").subs(&[dest_name])
+            }
+        }
     }
 }
 

@@ -365,3 +365,50 @@ fn ac_m6_42_1_e_card_shows_snapshot_missing_instead_of_backed_up() {
         "(k) a backup whose destination is unreachable keeps its availability line"
     );
 }
+
+/// Issue #376 (AC #376-2): a `RunKind::Meta` with a backup reference shows its own list-row title
+/// («Backup description saved» when Ok, «Backup description» otherwise) and «Saved» status;
+/// without a backup reference it keeps «Metadata <dest>».
+#[test]
+fn issue_376_2_meta_run_status_and_list_title() {
+    let clock = kestic_core::clock::FakeClock::new(datetime!(2026-11-19 12:00:00 UTC));
+    let backup = sample_backup();
+    let mut backup_meta = Run::new_meta(
+        &clock,
+        backup.destination_id.clone(),
+        Some(backup.id.clone()),
+    )
+    .expect("meta run");
+    backup_meta.finish(&clock, RunStatus::Ok, Some(0));
+
+    assert_eq!(
+        format_run_kind_name(&backup_meta, Some("Documents"), "Vault"),
+        "Backup description saved",
+        "saved backup meta run has its own list title"
+    );
+    assert_eq!(
+        format_run_status(&backup_meta.kind, RunStatus::Ok).0,
+        "Saved",
+        "saved meta run status is Saved"
+    );
+    assert_eq!(
+        format_run_status(&backup_meta.kind, RunStatus::Pending).0,
+        "Waiting",
+        "pending meta run status is Waiting"
+    );
+
+    let failed_meta = Run::new_meta(&clock, backup.destination_id.clone(), Some(backup.id))
+        .expect("pending meta run");
+    assert_eq!(
+        format_run_kind_name(&failed_meta, Some("Documents"), "Vault"),
+        "Backup description",
+        "non-Ok backup meta run does not claim saved"
+    );
+
+    let adopt_meta = Run::new_meta(&clock, backup.destination_id, None).expect("adopt meta run");
+    assert_eq!(
+        format_run_kind_name(&adopt_meta, None, "Vault"),
+        "Metadata Vault",
+        "destination-level meta run keeps Metadata <dest>"
+    );
+}

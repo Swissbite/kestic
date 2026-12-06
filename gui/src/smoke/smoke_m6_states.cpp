@@ -344,6 +344,104 @@ int icon_names_checks(QQuickWindow* w, const QString& out_path) {
     return shot(w, out_path, 15182);
 }
 
+int meta_pending_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const bool de = lang == QLatin1String("de");
+    const QString run_id = qEnvironmentVariable("KESTIC_SMOKE_META_RUN_ID");
+    CHECK(17501, !run_id.isEmpty(), "KESTIC_SMOKE_META_RUN_ID missing");
+
+    auto shot_named = [&](const QString& kind, int code) {
+        QString path = out_path;
+        path.replace(QStringLiteral("m6-forms-meta-pending"), kind);
+        return shot(w, path, code);
+    };
+
+    a11y::switch_tab(w, 1);
+    CHECK(17503, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* lbl = shown(w, "backupRowMetaPendingLabel");
+        return lookup(w, "backupsListPage") != nullptr && lbl != nullptr && lbl->isVisible();
+    }, 5000), "backupRowMetaPendingLabel not visible");
+    QQuickItem* row_lbl = shown(w, "backupRowMetaPendingLabel");
+    CHECK_EQ(17504, row_lbl->property("text").toString(),
+             de ? QStringLiteral("Metadaten ausstehend") : QStringLiteral("Metadata pending"),
+             "backup row meta pending text");
+    CHECK_RC(shot_named(QStringLiteral("m6-forms-meta-pending-backups"), 17505));
+
+    const QString backup_id = backup_id_at(w, 0);
+    CHECK(17506, !backup_id.isEmpty(), "no backup in model");
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup_id));
+    CHECK(17507, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* banner = child_item(w, "backupDetailMetaPendingBanner");
+        return lookup(w, "backupDetailPage") != nullptr && banner != nullptr
+            && banner->isVisible() && banner->property("opacity").toReal() >= 1.0 && banner->height() >= 20.0;
+    }, 5000), "backupDetailMetaPendingBanner not visible");
+    QQuickItem* banner = child_item(w, "backupDetailMetaPendingBanner");
+    CHECK_EQ(17508, banner->property("text").toString(),
+             de ? QStringLiteral("Metadaten ausstehend: Backup-Beschreibung wird beim nächsten Kontakt gespeichert")
+                : QStringLiteral("Metadata pending: backup description will be saved on next contact"),
+             "backup detail meta pending banner text");
+    CHECK_RC(shot_named(QStringLiteral("m6-forms-meta-pending-detail"), 17509));
+
+    a11y::switch_tab(w, 3);
+    const QString expected_row_title = de
+        ? QStringLiteral("Backup-Beschreibung gespeichert")
+        : QStringLiteral("Backup description saved");
+    CHECK(17511, wait_until([&] {
+        finish_incubation(w);
+        if (lookup(w, "historyPage") == nullptr) return false;
+        const QList<QObject*> titles = objects_named(w, "runRowTitle");
+        for (QObject* title : titles) {
+            if (title->property("text").toString().contains(expected_row_title)) return true;
+        }
+        return false;
+    }, 5000), "history row for meta run not visible");
+    CHECK_RC(shot_named(QStringLiteral("m6-forms-meta-pending-history"), 17512));
+
+    QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id));
+    QObject* backend = child_object(w, "appBackend");
+    CHECK(17513, wait_until([&] {
+        finish_incubation(w);
+        return backend != nullptr && lookup(w, "runDetailPage") != nullptr
+            && backend->property("selected_run_id").toString() == run_id
+            && !backend->property("selected_run_result_summary").toString().isEmpty();
+    }, 10000), "meta run detail did not load");
+    const QString title = backend->property("selected_run_title").toString();
+    CHECK(17514, title.startsWith(de ? QStringLiteral("Beschreibung vom ") : QStringLiteral("Description on ")),
+          qPrintable(QStringLiteral("unexpected meta run title: %1").arg(title)));
+    const QString status_line = backend->property("selected_run_status_line").toString();
+    CHECK(17515, status_line.startsWith(de ? QStringLiteral("Gespeichert · ") : QStringLiteral("Saved · ")),
+          qPrintable(QStringLiteral("unexpected meta run status: %1").arg(status_line)));
+    CHECK_EQ(17516, backend->property("selected_run_subtitle").toString(),
+             QStringLiteral("Documents · Rest"), "meta run subtitle");
+    const QString expected_result = de
+        ? QStringLiteral("Backup: Documents\nZiel: Rest")
+        : QStringLiteral("Backup: Documents\nDestination: Rest");
+    CHECK_EQ(17517, backend->property("selected_run_result_summary").toString(),
+             expected_result, "meta run result tab");
+    return shot(w, out_path, 17518);
+}
+
+int meta_cleared_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+    a11y::switch_tab(w, 1);
+    CHECK(17521, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "backupsListPage") != nullptr && !backup_id_at(w, 0).isEmpty();
+    }, 5000), "backupsListPage did not load");
+    QQuickItem* row_lbl = shown(w, "backupRowMetaPendingLabel");
+    CHECK(17522, row_lbl == nullptr || !row_lbl->isVisible(), "backupRowMetaPendingLabel must hide once cleared");
+
+    const QString backup_id = backup_id_at(w, 0);
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup_id));
+    CHECK(17523, wait_until([&] {
+        finish_incubation(w);
+        return lookup(w, "backupDetailPage") != nullptr;
+    }, 5000), "backupDetailPage did not load");
+    QQuickItem* banner = child_item(w, "backupDetailMetaPendingBanner");
+    CHECK(17524, banner == nullptr || !banner->isVisible(), "backupDetailMetaPendingBanner must hide once cleared");
+    return shot(w, out_path, 17525);
+}
+
 } // namespace
 
 int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path) {
@@ -362,6 +460,12 @@ int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& la
     if (scene == QLatin1String("m6-forms-emblem-margins")) {
         CHECK_RC(emblem_checks(w, out_path));
         return margin_checks(w, out_path);
+    }
+    if (scene == QLatin1String("m6-forms-meta-pending")) {
+        return meta_pending_checks(w, lang, out_path);
+    }
+    if (scene == QLatin1String("m6-forms-meta-cleared")) {
+        return meta_cleared_checks(w, lang, out_path);
     }
     return -1;
 }

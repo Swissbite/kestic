@@ -37,7 +37,7 @@ Kirigami.Dialog {
         spacing: Kirigami.Units.smallSpacing
         Controls.Label {
             text: dialog.appBackend.condition_override_backup_name !== ""
-                ? i18n("Backup: %1", dialog.appBackend.condition_override_backup_name)
+                ? Texts.labelArgs("backup_colon", [dialog.appBackend.condition_override_backup_name])
                 : ""
             font.bold: true
             visible: text !== ""
