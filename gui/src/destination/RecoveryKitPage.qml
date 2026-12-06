@@ -392,8 +392,14 @@ Kirigami.ScrollablePage {
         }
     }
 
-    footer: Controls.ToolBar {
-        visible: page.stage !== "status"
+    footer: ColumnLayout {
+        spacing: 0
+        visible: kitWizardFooterBar.visible || recoveryKitActionsFooter.actionsShown
+
+        Controls.ToolBar {
+            id: kitWizardFooterBar
+            Layout.fillWidth: true
+            visible: page.stage !== "status"
         leftPadding: Kirigami.Units.largeSpacing
         rightPadding: Kirigami.Units.largeSpacing
         contentItem: RowLayout {
@@ -442,6 +448,15 @@ Kirigami.ScrollablePage {
                     page.stage = "status";
                 }
             }
+            }
+        }
+
+        PageActionsBar {
+            id: recoveryKitActionsFooter
+            Layout.fillWidth: true
+            ownerPage: page
+            narrow: page.rootWindow.narrowMode
+            atBottom: true
         }
     }
 }

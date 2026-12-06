@@ -79,8 +79,8 @@ Kirigami.ScrollablePage {
                 displayHint: Kirigami.DisplayHint.AlwaysHide
                 enabled: page.selectedBackupId !== "" || page.selectedGroup !== ""
                 onTriggered: {
-                    var described = page.selectedGroup.indexOf("described:") === 0;
-                    var destId = described ? (page.selectedGroup.split(":")[1] || "") : "";
+                    var described = page.selectedGroup === "described" || page.selectedGroup.indexOf("described:") === 0;
+                    var destId = page.selectedGroup.indexOf("described:") === 0 ? (page.selectedGroup.split(":")[1] || "") : "";
                     rootWindow.openShowCommandDialog(
                         appBackend.getCommandText(
                             described ? "snapshots,dump" : "snapshots",
