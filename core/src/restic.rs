@@ -263,6 +263,8 @@ impl ResticCommandSpec {
     /// the shell runs the line.
     pub fn shell_assignments(&self) -> Vec<String> {
         let mut parts = if self.password_via_env && self.password_command_override.is_none() {
+            // Kept literally in `$(...)` form as required for pasted shell snippets; Kestic's own
+            // process runs pass the raw secret via `Command::env("RESTIC_PASSWORD", ...)`.
             vec![format!(
                 "RESTIC_PASSWORD=\"$(kestic secret get {})\"",
                 self.destination_id

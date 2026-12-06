@@ -514,6 +514,11 @@ pub fn unlock_destination_async(
             .destination(&d_id)
             .cloned()
             .ok_or_else(|| KesticServiceErr::NotFound(destination_id.to_string()))?;
+        if dest.read_only {
+            return Err(KesticServiceErr::ReadOnlyDestination(
+                dest.id.as_str().to_string(),
+            ));
+        }
 
         if guard.is_destination_busy(&dest.id) {
             return Err(KesticServiceErr::AlreadyRunning(format!(

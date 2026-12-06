@@ -14,8 +14,9 @@ use common::m3::{
     M3Rig, assert_dbus_error_name, backup_summary, dest_summary, latest_variant, wait_for_state,
 };
 use common::revision::destination_revision;
+use kestic_core::excludes::Source;
 use kestic_core::keys::recovery_kit::new_kit_passphrase;
-use kestic_core::model::{Destination, DestinationKind, RunStatus};
+use kestic_core::model::{Backup, Destination, DestinationKind, RunStatus};
 use kestic_core::secrets::{SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{BackendSecrets, RestoreOverwrite, RestoreRequest, RestoreTarget};
 use kestic_test_support::config::load_config;
@@ -306,6 +307,78 @@ fn ac_m6_38_3_update_destination_password_toggles_password_via_env() {
                 "AC-M6-38-3: UpdateDestinationPassword clears password_via_env back to false"
             );
 
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-38-3: `AddDestination` in `"connect"` mode accepts existing edge-whitespace passwords via
+/// `RESTIC_PASSWORD` fallback, sets `password_via_env = true` (keeping `read_only = false`), and
+/// runs subsequent backups cleanly.
+#[test]
+fn ac_m6_38_3_add_destination_connect_edge_whitespace() {
+    common::run_isolated_test(
+        "ac_m6_38_3_add_destination_connect_edge_whitespace",
+        "KESTIC_M6_38_3_ADD_CONNECT_INNER",
+        |root| {
+            let rig = rig(root, "S38P3AddConnect");
+            let client = &rig.daemon.client;
+            let work = root.join("work");
+            let src = work.join("src");
+            let repo = work.join("repo");
+            fs::create_dir_all(&src).expect("mkdir src");
+            fs::create_dir_all(&repo).expect("mkdir repo");
+            fs::write(src.join("doc.txt"), b"add-connect-ws").expect("write doc");
+            let edge_pw = format!(" {} ", strong_password());
+            assert!(
+                Command::new(&rig.variant.bin)
+                    .arg("-r")
+                    .arg(&repo)
+                    .arg("init")
+                    .env("RESTIC_PASSWORD", &edge_pw)
+                    .env("RESTIC_CACHE_DIR", work.join("cache"))
+                    .status()
+                    .expect("run init")
+                    .success()
+            );
+
+            let dest = Destination::new("EdgeAddConnect", DestinationKind::Local { path: repo })
+                .expect("dest");
+            let none = BackendSecrets::default();
+            let probe = client
+                .test_destination_connection(&dest, "connect", &edge_pw, &none)
+                .expect("probe connect");
+            assert!(probe.ok, "TestDestinationConnection connect succeeds");
+
+            let added_id = client
+                .add_destination(&dest, "connect", &edge_pw, &none)
+                .expect("AC-M6-38-3: AddDestination(\"connect\") accepts edge-whitespace password");
+            let cfg = load_config(&rig.daemon.config_path).expect("load config");
+            let saved = cfg
+                .destinations
+                .iter()
+                .find(|d| d.id.as_str() == added_id)
+                .expect("saved dest");
+            assert!(saved.password_via_env, "password_via_env persisted true");
+            assert!(!saved.read_only, "AddDestination keeps read_only = false");
+
+            let backup =
+                Backup::new("EdgeBackup", Source::folder(src), saved.id.clone()).expect("backup");
+            let bid = client.add_backup(&backup).expect("add backup");
+            client.start_backup(&bid).expect("start backup");
+            let state = wait_for_state(client, Duration::from_secs(60), "backup ok", |s| {
+                backup_summary(s, &backup.id)
+                    .last_run
+                    .as_ref()
+                    .is_some_and(|r| r.status != RunStatus::Running)
+            });
+            assert_eq!(
+                backup_summary(&state, &backup.id)
+                    .last_run
+                    .as_ref()
+                    .map(|r| r.status),
+                Some(RunStatus::Ok)
+            );
             rig.daemon.stop();
         },
     );

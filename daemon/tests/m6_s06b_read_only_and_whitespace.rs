@@ -34,7 +34,7 @@ use kestic_core::secrets::SecretStore;
 use kestic_daemon::dbus_api::{
     BackendSecrets, KesticClient, KesticDbusError, RestoreOverwrite, RestoreRequest, RestoreTarget,
 };
-use kestic_i18n::codes::DestinationUpdateOutcome;
+use kestic_i18n::codes::{DestinationUpdateOutcome, KeyRole};
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::tools::{RestServerGuard, write_executable};
@@ -378,13 +378,14 @@ fn verify_ro_connect_and_restore(
     sub: &str,
     dest: &Destination,
     password: &str,
+    as_recovery_passphrase: bool,
     expected_file: &[u8],
 ) {
     let rig = start_rig(root, variant, sub);
     let client = &rig.daemon.client;
     let none = BackendSecrets::default();
     let res = client
-        .connect_destination(dest, password, &none, true)
+        .connect_destination(dest, password, &none, as_recovery_passphrase)
         .expect("read-only connect succeeds");
 
     assert!(res.read_only, "AC-M6-06-10 (b): result.read_only is true");
@@ -395,6 +396,20 @@ fn verify_ro_connect_and_restore(
     assert!(
         res.old_daily_key.is_none() && res.removal_token.is_none(),
         "AC-M6-06-10 (a): no old-daily-key removal offer on read-only repo"
+    );
+    let current_key = res
+        .keys
+        .iter()
+        .find(|k| k.current)
+        .expect("current key dto");
+    let expected_role = if as_recovery_passphrase {
+        KeyRole::Recovery
+    } else {
+        KeyRole::Daily
+    };
+    assert_eq!(
+        current_key.role, expected_role,
+        "AC-M6-06-10 (a): current key role preserved on read-only fallback"
     );
     assert_eq!(
         stored_repo_password(&res.destination_id).as_deref(),
@@ -464,6 +479,20 @@ fn verify_ro_connect_and_restore(
         expected_file,
         "AC-M6-06-10 (c): restored file matches source"
     );
+    if !as_recovery_passphrase {
+        let ro_backup = Backup::new(
+            "EverydayROCheck",
+            Source::folder(restore_dir),
+            dest_id.clone(),
+        )
+        .expect("backup");
+        assert_dbus_error_name(
+            &client
+                .add_backup(&ro_backup)
+                .expect_err("AddBackup refused on everyday read-only connect"),
+            READ_ONLY_ERR,
+        );
+    }
     rig.daemon.stop();
 
     // Verify read_only persists across daemon restart and restore still succeeds.
@@ -533,6 +562,18 @@ fn ac_m6_06_10_read_only_connect_fallback_and_restore() {
                     "S06B10L",
                     &dest_local,
                     &kit_pw,
+                    true,
+                    &expected,
+                );
+
+                // 1b. Local read-only repo connected with everyday password (`as_recovery_passphrase = false`).
+                verify_ro_connect_and_restore(
+                    root,
+                    &variant,
+                    "S06B10LD",
+                    &dest_local,
+                    &daily_pw,
+                    false,
                     &expected,
                 );
 
@@ -557,7 +598,7 @@ fn ac_m6_06_10_read_only_connect_fallback_and_restore() {
                 )
                 .expect("rest dest");
                 verify_ro_connect_and_restore(
-                    root, &variant, "S06B10R", &dest_rest, &kit_pw, &expected,
+                    root, &variant, "S06B10R", &dest_rest, &kit_pw, true, &expected,
                 );
             }
         },
@@ -634,6 +675,13 @@ fn assert_read_only_write_methods_refused(
         &client
             .remove_old_daily_key(ro_id.as_str(), &"b".repeat(64), "tok")
             .expect_err("RemoveOldDailyKey"),
+        READ_ONLY_ERR,
+    );
+    // 9. UnlockDestination -> ReadOnlyDestination
+    assert_dbus_error_name(
+        &client
+            .unlock_destination(ro_id.as_str())
+            .expect_err("UnlockDestination"),
         READ_ONLY_ERR,
     );
 }
@@ -841,6 +889,19 @@ fn check_writable_edge_whitespace_connect(
     let res = client
         .connect_destination(&dest, &edge_pw, &none, false)
         .expect("ConnectDestination writable edge-whitespace");
+    let calls = spy.calls();
+    let first_no = calls
+        .iter()
+        .position(|c| c.starts_with("ENV_PASS=no"))
+        .expect("password-file attempt ran first");
+    let first_yes = calls
+        .iter()
+        .position(|c| c.starts_with("ENV_PASS=yes"))
+        .expect("RESTIC_PASSWORD fallback ran after Exit 12");
+    assert!(
+        first_no < first_yes,
+        "AC-M6-06-11 (a): --password-file attempt preceded RESTIC_PASSWORD fallback: {calls:?}"
+    );
     assert!(
         res.new_daily_key_added && !res.read_only && !res.password_via_env,
         "AC-M6-06-11 (a): writable connect added new rule-conforming key and cleared flags"
@@ -862,7 +923,34 @@ fn check_writable_edge_whitespace_connect(
     );
 
     check_writable_edge_whitespace_recovery(client, variant, work, &src, &spy);
+    check_writable_bom_connect(client, variant, work);
     daemon.stop();
+}
+
+fn check_writable_bom_connect(client: &KesticClient, variant: &ResticVariant, work: &Path) {
+    let bom_repo = work.join("repo-bom-ws");
+    fs::create_dir_all(&bom_repo).expect("mkdir bom repo");
+    let bom_repo_s = bom_repo.to_string_lossy().into_owned();
+    let bom_pw = format!("\u{feff}{}", strong_password());
+    assert!(
+        restic_env(&variant.bin, &bom_repo_s, &bom_pw, &["init"], work)
+            .status
+            .success()
+    );
+    let res = client
+        .connect_destination(
+            &local_dest("BomWS", &bom_repo),
+            &bom_pw,
+            &BackendSecrets::default(),
+            false,
+        )
+        .expect("connect with leading UTF-8 BOM password succeeds via RESTIC_PASSWORD fallback");
+    assert!(res.new_daily_key_added && !res.password_via_env && !res.read_only);
+    let stored = stored_repo_password(&res.destination_id).expect("stored pw");
+    assert!(
+        is_acceptable_password(&stored) && !stored.starts_with('\u{feff}'),
+        "AC-M6-06-11 (b): BOM password replaced by rule-conforming everyday password"
+    );
 }
 
 fn check_writable_edge_whitespace_recovery(

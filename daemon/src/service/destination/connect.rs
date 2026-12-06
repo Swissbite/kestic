@@ -21,8 +21,8 @@ use kestic_core::adopt::read_meta_documents_with_password_delivery;
 use kestic_core::destination::credentials::{BackendCredentials, PreviousSecrets};
 use kestic_core::destination::repo_identity::RepositoryId;
 use kestic_core::destination::{
-    list_snapshots_with_password_delivery, prepare_connect_with_fallback,
-    remove_destination_secrets,
+    is_repository_write_refused, list_snapshots_with_password_delivery,
+    prepare_connect_with_fallback, remove_destination_secrets,
 };
 use kestic_core::keys::files::KeyRuntimeDir;
 use kestic_core::keys::flow::{
@@ -479,7 +479,13 @@ fn finish_read_only_connect(
                 return Err(err);
             }
         };
-    let keys = key_list_dtos(ctx.initial_keys.entries(), None, None, None, false);
+    let keys = key_list_dtos(
+        ctx.initial_keys.entries(),
+        None,
+        used_recovery.then_some(ctx.initial_keys.current().id.as_str()),
+        None,
+        used_recovery,
+    );
     Ok((
         ConnectDestinationResultDto {
             destination_id: ctx.dest.id.as_str().to_string(),
@@ -678,6 +684,8 @@ pub(crate) fn connect_destination_unlocked(
     };
     if used_recovery || used_env_password {
         finish_key_add_connect(ctx, &flow, used_recovery)
+    } else if is_repository_write_refused(&ctx.dest, &ctx.entered_val, &backend, &runtime, false) {
+        finish_read_only_connect(ctx, false)
     } else {
         finish_daily_connect(&ctx)
     }

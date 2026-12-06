@@ -21,6 +21,7 @@ use crate::destination::known_hosts::{
 use crate::destination::repo_identity::RepositoryId;
 use crate::destination::sftp::{KnownHostsPaths, SshFailure};
 use crate::keys::files::{KeyFilesError, KeyRuntimeDir};
+use crate::keys::flow::is_write_refusal_error;
 use crate::keys::password::has_edge_whitespace;
 use crate::model::{Destination, DestinationKind, normalize_rest_url_to_ascii};
 use crate::process::child_guard::ChildGuard;
@@ -546,6 +547,40 @@ pub fn prepare_connect_with_fallback(
     })
 }
 
+/// Checks whether locking the existing repository of `dest` fails with a write refusal (read-only
+/// filesystem, HTTP 403/405, SFTP permission denied), by running `restic cat config` without
+/// `--no-lock`. Returns `false` if the repository is writable or if another error (wrong password,
+/// active lock Exit 11, network error, cancellation) prevented testing.
+pub fn is_repository_write_refused(
+    dest: &Destination,
+    repo_password: &SecretValue,
+    backend: &BackendCredentials,
+    runtime: &ResticRuntime<'_>,
+    via_env: bool,
+) -> bool {
+    let delivery = if via_env {
+        RepoPasswordDelivery::Env
+    } else {
+        RepoPasswordDelivery::File
+    };
+    let args = vec!["cat".to_string(), "config".to_string()];
+    let Ok(out) = run_with_repo_password(
+        dest,
+        args,
+        repo_password,
+        backend,
+        ProbeRuntime::connection_test(runtime),
+        delivery,
+    ) else {
+        return false;
+    };
+    !out.result.cancelled
+        && out.result.exit_code != 0
+        && out.result.exit_code != 11
+        && out.result.exit_code != 12
+        && is_write_refusal_error(&out.result.log_lines.join("\n"))
+}
+
 /// `id` with the format version `restic cat config` names for the new repository; unchanged when
 /// that read fails.
 fn with_version_from_config(
@@ -580,7 +615,14 @@ pub fn setup_destination(
     backend: &BackendCredentials,
     runtime: &ResticRuntime<'_>,
 ) -> Result<PreparedRepository, DestinationError> {
-    let prepared = prepare_repository(dest, mode, repo_password, backend, runtime)?;
+    let prepared = match mode {
+        DestinationSetupMode::InitNew => {
+            prepare_repository(dest, mode, repo_password, backend, runtime)?
+        }
+        DestinationSetupMode::ConnectExisting => {
+            prepare_connect_with_fallback(dest, repo_password, backend, runtime)?
+        }
+    };
     let mut previous = PreviousSecrets::new(dest);
     previous.replace(runtime.secret_store, SECRET_KIND_REPO, repo_password)?;
     match backend.persist(dest, runtime.secret_store) {

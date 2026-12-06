@@ -12,6 +12,7 @@ fn ac_m6_06_10_write_refusal_classification() {
         "Save(<lock/abcd>) failed: open /repo/locks/abcd: permission denied",
         "Fatal: open /repo/keys/1234: read-only file system",
         "Save(<key/1234>) failed: sftp: permission denied (SSH_FX_PERMISSION_DENIED)",
+        "subprocess ssh: Welcome banner\nSave(<key/1234>) failed: sftp: permission denied (SSH_FX_PERMISSION_DENIED)",
         "Save(<lock/abcd>) returned error: unexpected HTTP response (403): 403 Forbidden",
         "Save(<key/abcd>) failed: unexpected HTTP response (405): 405 Method Not Allowed",
         "Save(<key/abcd>) failed: s3: AccessDenied: Access Denied",
@@ -29,6 +30,9 @@ fn ac_m6_06_10_write_refusal_classification() {
         "Fatal: wrong password or no key found",
         "Fatal: unable to create lock in backend: repository is already locked by PID 123",
         "subprocess ssh: Permission denied (publickey,password).",
+        "Fatal: unable to open repo sftp:u@h:/readonly/repo: unable to start the sftp session, error: ssh: handshake failed: permission denied",
+        "Fatal: open /mnt/readonly/repo/keys/1234: no space left on device",
+        "Save(<key/1234>) failed: Put \"https://readonly.example.test/keys/1234\": dial tcp 127.0.0.1:9000: connect: connection refused",
         "Fatal: dial tcp 127.0.0.1:9000: connect: connection refused",
         "",
     ] {

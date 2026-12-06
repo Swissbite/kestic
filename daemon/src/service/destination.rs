@@ -28,7 +28,7 @@ use kestic_core::destination::repo_identity::connection_changed;
 use kestic_core::destination::sftp::KnownHostsPathError;
 use kestic_core::destination::{
     DEFAULT_CONNECT_TIMEOUT, DestinationError, DestinationSetupMode, RepositoryProbe,
-    check_existing_repository_with_fallback, list_snapshots_with_password, local,
+    check_existing_repository_with_fallback, list_snapshots_with_password_delivery, local,
     preflight_check_destination, probe_new_repository, probe_repository,
     remove_destination_secrets, setup_destination, verify_and_update_stored_password,
 };
@@ -713,8 +713,14 @@ pub(crate) fn add_destination_unlocked(
     )
     .map_err(map_destination_err)?;
     if setup_mode == DestinationSetupMode::ConnectExisting {
-        let listed =
-            list_snapshots_with_password(&dest, &repo_pw, &backend, &deps.runtime(&resolved));
+        dest.password_via_env = prepared.used_env_password;
+        let listed = list_snapshots_with_password_delivery(
+            &dest,
+            &repo_pw,
+            &backend,
+            &deps.runtime(&resolved),
+            prepared.used_env_password,
+        );
         manual_maintenance_when_shared(&mut dest, listed.as_deref());
     }
 

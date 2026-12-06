@@ -29,7 +29,7 @@ use crate::keys::runner::{StepAccess, StepOutput, run_step};
 use crate::keys::secret_text::SecretText;
 use crate::model::{Destination, DestinationId};
 use crate::provider::ResolvedRestic;
-use crate::restic::{ResticCommandSpec, SECRET_KIND_REPO};
+use crate::restic::{ResticCommandSpec, SECRET_KIND_REPO, without_locations};
 use crate::secrets::{SecretError, SecretStore};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -1363,15 +1363,20 @@ struct AddAttempt {
 /// Whether `stderr` from `restic key add` indicates the repository refused writing (read-only or
 /// append-only), as opposed to wrong password, lock conflict, or transient/generic failures.
 pub fn is_write_refusal_error(stderr: &str) -> bool {
-    if crate::destination::is_permission_denied_error(stderr) {
-        return true;
-    }
     stderr.lines().any(|line| {
-        let lower = line.to_ascii_lowercase();
-        if lower.contains("subprocess ssh:") {
+        let line_lower = line.to_ascii_lowercase();
+        if line_lower.contains("subprocess ssh:")
+            || line_lower.contains("unable to start the sftp session")
+        {
             return false;
         }
-        const MARKERS: [&str; 12] = [
+        let stripped = without_locations(line);
+        let tokens_without_paths: Vec<&str> = stripped
+            .split_whitespace()
+            .filter(|word| !word.contains('/'))
+            .collect();
+        let cleaned = tokens_without_paths.join(" ").to_ascii_lowercase();
+        const MARKERS: [&str; 17] = [
             "403 forbidden",
             "unexpected http response (403)",
             "http 403",
@@ -1384,8 +1389,18 @@ pub fn is_write_refusal_error(stderr: &str) -> bool {
             "append only",
             "immutable",
             "read-only",
+            "readonly",
+            "ssh_fx_permission_denied",
+            "sftp: permission denied",
+            "read-only file system",
+            "operation not permitted",
         ];
-        MARKERS.iter().any(|m| lower.contains(m)) || lower.contains("readonly")
+        if MARKERS.iter().any(|m| cleaned.contains(m)) {
+            return true;
+        }
+        cleaned.contains("permission denied")
+            && !cleaned.contains("publickey")
+            && !cleaned.contains("keyboard-interactive")
     })
 }
 
