@@ -67,6 +67,7 @@ fn has_permanent_error(b: &BackupSummaryDto) -> bool {
                     | ErrorKind::AuthFailed
                     | ErrorKind::HostKeyUnknown
                     | ErrorKind::HostKeyChanged
+                    | ErrorKind::CertificateUntrusted
             )
         )
 }

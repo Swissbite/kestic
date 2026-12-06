@@ -213,20 +213,25 @@ Debian testing («forky») hat aktuell kein restic, Debian 13 keine Backports.
 
 Gerüst; wächst je Meilenstein, vollständig in M6-S11. Unbekannte Exit-Codes gelten als Fehler (NFR-10).
 
-| Fall | Status | Text (DE) | Handlungsoption |
-| --- | --- | --- | --- |
-| Exit 0 | `ok` | – | – |
-| Exit 1 | `Fehler` | nach Meldung eingeteilt: Ziel nicht erreichbar / DNS / Auth / sonst (P32, M1-S15) | je Fall (M1: Anzeige + Rohmeldung; Backoff/Retry folgt ab M3) |
-| Exit 3 | `Warnung` | Snapshot unvollständig: Liste der nicht gelesenen Dateien | «zu Ausschluss-Regeln hinzufügen» (F4) |
-| Exit 10 | `Fehler` | Repository fehlt | – (M1-S15: Fehler ohne direkte Recovery-Aktion; in «Verbindung bearbeiten» lässt sich bei fehlendem Repo neu initialisieren) |
-| Exit 11 | M1: `Fehler`; ab M3: vorübergehend → `ausstehend` + Backoff (`backup`) bzw. `Warnung` + «forget offen» (`forget`) (P2, F2) | Repository gesperrt | ggf. `unlock` bei veraltetem Lock (FR-19, P16) |
-| Exit 12 | `Fehler` (dauerhaft, sofort Alert, F2) | «Gespeichertes Passwort passt nicht» | «Gespeichertes Passwort aktualisieren…» ersetzt «Jetzt sichern»; «Trotzdem jetzt sichern» im ⋮-Menü |
-| unbekannter Code n | `Fehler` | «Unbekannter Fehler (Exit n)» + Rohmeldung (P6) | – |
-| JSON `exit_error` (ab 0.18.0) | wie Exit-Code | Meldung aus `exit_error` | je Fall |
-| SFTP: `Host key verification failed` | `Fehler` (dauerhaft, F2) | Kestic prüft selbst nach (`ssh-keygen -F`, `ssh-keyscan`): «Unbekannter Server» bzw. «Der Server meldet sich anders als bisher» (AC-M5-01-4, AC-M5-01-7) | Verbindung testen; bei geändertem Schlüssel «Schlüssel neu bestätigen…», wenn der alte Eintrag nur in Kestics eigener Datei steht (AC-M6-62-5), sonst keine |
-| SFTP: `Permission denied (publickey…)` | `Fehler` (dauerhaft, F2) | Anmeldung mit SSH-Schlüssel abgelehnt (`ssh_key_rejected`, AC-M5-01-3) | Hinweis auf `ssh-copy-id` und ssh-agent |
-| restic zu alt / nicht gefunden | blockierend | «restic x ist zu alt, mindestens 0.18.0 nötig» bzw. «restic nicht gefunden» (FR-33, P31) | Einstellung «restic-Quelle» |
-| Passwortspeicher gesperrt | blockierend | «Der Passwortspeicher (KWallet) ist gesperrt. Kestic kann nicht auf die Ziele zugreifen.» / «The password store (KWallet) is locked. Kestic cannot access the destinations.» (AC-M6-11-3) | «Entsperren…» löst die Entsperr-Abfrage des Secret Service aus; danach läuft die Aktion ohne Neustart weiter |
-| Zertifikat des Servers nicht vertrauenswürdig (`x509: certificate signed by unknown authority`) | `Fehler` | «Dem Zertifikat des Servers wird nicht vertraut» (AC-M6-11-4) | keine; die Meldung sagt, dass die Zertifizierungsstelle des Servers ins System gehört (die Anleitung kommt mit der Hilfe nach MVP) |
+| Fall | Status | Text (DE) | Text (EN) | Handlungsoption |
+| --- | --- | --- | --- | --- |
+| Exit 0 | `ok` | – | – | – |
+| Exit 1 (allgemein) | `Fehler` | «Backup-Befehl fehlgeschlagen» | «Backup command failed» | – |
+| Exit 1 (DNS-Fehler) | `Fehler` | «Name des Ziels nicht gefunden (DNS)» | «Destination name not found (DNS)» | – |
+| Exit 1 (Auth-Fehler am Backend) | `Fehler` | «Anmeldung am Ziel fehlgeschlagen» | «Login to the destination failed» | – |
+| Exit 1 (Ziel nicht erreichbar) | `Fehler` | «Ziel nicht erreichbar» | «Destination unreachable» | – |
+| Timeout (`not_responding`) | `Fehler` | «Der Server antwortet nicht. Prüfen Sie die Adresse und testen Sie erneut.» | «The server does not respond. Check the address and test again.» | – |
+| Exit 3 | `Warnung` | «Gesichert – bis auf einige Dateien, die Kestic nicht lesen durfte.» | «Backed up – except some files that Kestic could not read.» | «Zu Ausschluss-Regeln hinzufügen…» (F4) |
+| Exit 10 | `Fehler` | «Repository fehlt» | «Repository is missing» | – (in «Verbindung bearbeiten» lässt sich bei fehlendem Repo neu initialisieren) |
+| Exit 11 | M1: `Fehler`; ab M3: vorübergehend → `ausstehend` + Backoff (`backup`) bzw. `Warnung` + «forget offen» (`forget`) (P2, F2) | «Repository ist gesperrt» | «Repository is locked» | «Sperre aufheben…» (`unlock_repository`, FR-19, P16) |
+| Exit 12 | `Fehler` (dauerhaft, sofort Alert, F2) | «Gespeichertes Passwort stimmt nicht überein» | «Saved password does not match» | «Gespeichertes Passwort aktualisieren…» ersetzt «Jetzt sichern»; «Trotzdem jetzt sichern» im ⋮-Menü |
+| unbekannter Code n | `Fehler` | «Unbekannter Fehler (Code %1)» + Rohmeldung (P6) | «Unknown error (code %1)» + raw detail (P6) | – |
+| JSON `exit_error` (ab 0.18.0) | wie Exit-Code | Meldung aus `exit_error` (nach Fall eingeteilt) | Message from `exit_error` (classified per case) | je Fall |
+| SFTP: `Host key verification failed` | `Fehler` (dauerhaft, F2) | «Unbekannter Server» bzw. «Der Server meldet sich anders als bisher» (AC-M5-01-4, AC-M5-01-7) | «Unknown server» / «The server identifies itself differently than before» | Verbindung testen; bei geändertem Schlüssel «Schlüssel neu bestätigen…», wenn der alte Eintrag nur in Kestics eigener Datei steht (AC-M6-62-5), sonst – |
+| SFTP: `Permission denied (publickey…)` | `Fehler` (dauerhaft, F2) | «Der Server hat die Anmeldung mit Ihrem SSH-Schlüssel abgelehnt. Kopieren Sie Ihren öffentlichen Schlüssel mit ssh-copy-id auf den Server oder laden Sie den Schlüssel in den ssh-agent. Testen Sie danach erneut.» | «The server rejected the login with your SSH key. Copy your public key to the server with ssh-copy-id, or load the key into the ssh-agent. Then test again.» | – (Hinweis auf `ssh-copy-id` und ssh-agent) |
+| restic zu alt / nicht gefunden | blockierend | «restic %1 ist zu alt; Kestic benötigt mindestens %2» bzw. «restic nicht gefunden; mindestens %1 erforderlich» (FR-33, P31) | «restic %1 is too old; Kestic needs at least %2» / «restic not found; at least %1 required» | Einstellung «restic-Quelle» (`check_restic_source`) |
+| Passwortspeicher gesperrt | blockierend | «Der Passwortspeicher (KWallet) ist gesperrt. Kestic kann nicht auf die Ziele zugreifen.» (AC-M6-11-3) | «The password store (KWallet) is locked. Kestic cannot access the destinations.» (AC-M6-11-3) | «Entsperren…» löst die Entsperr-Abfrage des Secret Service aus; danach läuft die Aktion ohne Neustart weiter |
+| Zertifikat des Servers nicht vertrauenswürdig (`x509: certificate signed by unknown authority`) | `Fehler` | «Dem Zertifikat des Servers wird nicht vertraut. Installieren Sie die Zertifizierungsstelle des Servers im System.» (AC-M6-11-4) | «The server's certificate is not trusted. Install the server's certificate authority in the system.» (AC-M6-11-4) | – (keine Aktion im MVP; Anleitung folgt nach MVP) |
+| Ziel erlaubt nur Anhängen (Append-only: `forget`/`prune` mit HTTP 403 / Verweigerung) | `Warnung` | «Das Ziel erlaubt nur Anhängen. Die Aufbewahrung kann hier keine alten Snapshots entfernen.» (`append_only`) | «The destination only allows appending. Retention cannot remove old snapshots here.» (`append_only`) | – |
 
 Texte DE/EN und alle weiteren Fälle (DNS, Auth am Backend, Timeout) ergänzt die jeweilige Story; Abschluss M6-S11.

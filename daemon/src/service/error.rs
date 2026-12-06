@@ -26,6 +26,10 @@ pub(crate) fn localized_failure_summary(kind: &ResticFailureKind) -> String {
 pub(crate) fn map_backup_run_err(err: BackupRunError) -> KesticServiceErr {
     match err {
         BackupRunError::Destination(d) => map_destination_err(d),
+        BackupRunError::Runner(ResticRunError::Secret(e)) => match e {
+            SecretError::LockedOrPromptRequired(m) => KesticServiceErr::SecretStoreLocked(m),
+            other => KesticServiceErr::Internal(other.to_string()),
+        },
         BackupRunError::InvalidModel(m) => KesticServiceErr::InvalidInput(m.to_string()),
         other => KesticServiceErr::Internal(other.to_string()),
     }
@@ -202,9 +206,9 @@ pub(super) fn map_destination_err(err: DestinationError) -> KesticServiceErr {
         DestinationError::AuthFailed(m) | DestinationError::SshKeyRejected(m) => {
             KesticServiceErr::AuthFailed(m)
         }
-        DestinationError::Unreachable(m) | DestinationError::NotResponding(m) => {
-            KesticServiceErr::DestinationUnreachable(m)
-        }
+        DestinationError::Unreachable(m)
+        | DestinationError::NotResponding(m)
+        | DestinationError::UntrustedTls(m) => KesticServiceErr::DestinationUnreachable(m),
         DestinationError::HostKeyCheck(err) if err.is_no_answer() => {
             KesticServiceErr::DestinationUnreachable(err.to_string())
         }
@@ -258,12 +262,15 @@ pub(super) fn localized_source_check_reason(status: &SourceCheckResult) -> Strin
 /// Restic failure behind a destination error, if the error carries one.
 fn destination_failure(err: &DestinationError) -> Option<ResticFailureKind> {
     match err {
-        DestinationError::Unreachable(_) => Some(ResticFailureKind::DestinationUnreachable),
+        DestinationError::Unreachable(_) | DestinationError::NotResponding(_) => {
+            Some(ResticFailureKind::DestinationUnreachable)
+        }
         DestinationError::AuthFailed(_) => Some(ResticFailureKind::BackendAuthFailed),
         DestinationError::WrongPassword => Some(ResticFailureKind::WrongPassword),
         DestinationError::SshKeyRejected(_) => Some(ResticFailureKind::BackendAuthFailed),
         DestinationError::HostKeyUnknown(_) => Some(ResticFailureKind::HostKeyUnknown),
         DestinationError::HostKeyChanged(_) => Some(ResticFailureKind::HostKeyChanged),
+        DestinationError::UntrustedTls(_) => Some(ResticFailureKind::CertificateUntrusted),
         DestinationError::RepositoryMissing(_) => Some(ResticFailureKind::RepositoryMissing),
         DestinationError::CommandFailed { kind, .. } => Some(kind.clone()),
         _ => None,
@@ -278,7 +285,11 @@ pub(super) fn backup_run_error_kind(err: &BackupRunError) -> ErrorKind {
         BackupRunError::Cancelled => ErrorKind::Cancelled,
         BackupRunError::PathNotInSnapshot(_) => ErrorKind::PathNotInSnapshot,
         BackupRunError::InvalidTarget { .. } => ErrorKind::InvalidTarget,
-        BackupRunError::Destination(DestinationError::Secret(_)) => ErrorKind::SecretStoreLocked,
+        BackupRunError::Destination(DestinationError::Secret(_))
+        | BackupRunError::Runner(ResticRunError::Secret(_))
+        | BackupRunError::Destination(DestinationError::Runner(ResticRunError::Secret(_))) => {
+            ErrorKind::SecretStoreLocked
+        }
         BackupRunError::Destination(dest_err) => {
             destination_failure(dest_err).map_or(ErrorKind::Unknown, |kind| kind.error_kind())
         }

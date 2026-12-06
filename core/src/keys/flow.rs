@@ -117,6 +117,8 @@ pub enum KeyFlowError {
     NotRemoved,
     #[error("a key that should stay is gone after key remove")]
     StayingKeyLost,
+    #[error("secret store locked: {0}")]
+    SecretStoreLocked(String),
     #[error("{step:?}: {message}")]
     Failed { step: KeyStep, message: String },
 }
@@ -313,13 +315,28 @@ fn flow_nonce() -> Result<u64, KeyFlowError> {
 impl<'a> KeyFlow<'a> {
     /// Prepares a flow on `destination`; loads its backend credentials.
     pub fn new(deps: KeyFlowDeps<'a>, destination: &Destination) -> Result<Self, KeyFlowError> {
-        let backend =
-            BackendCredentials::load_stored(destination, deps.secret_store).map_err(|e| {
-                KeyFlowError::Failed {
-                    step: KeyStep::ListKeys,
-                    message: e.to_string(),
+        deps.secret_store
+            .check_availability()
+            .map_err(|e| match e {
+                crate::secrets::SecretError::LockedOrPromptRequired(msg) => {
+                    KeyFlowError::SecretStoreLocked(msg)
                 }
+                other => KeyFlowError::Failed {
+                    step: KeyStep::ListKeys,
+                    message: other.to_string(),
+                },
             })?;
+        let backend = BackendCredentials::load_stored(destination, deps.secret_store).map_err(
+            |e| match e {
+                crate::secrets::SecretError::LockedOrPromptRequired(msg) => {
+                    KeyFlowError::SecretStoreLocked(msg)
+                }
+                other => KeyFlowError::Failed {
+                    step: KeyStep::ListKeys,
+                    message: other.to_string(),
+                },
+            },
+        )?;
         Ok(Self {
             deps,
             destination: destination.clone(),

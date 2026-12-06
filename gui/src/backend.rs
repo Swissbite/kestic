@@ -187,6 +187,28 @@ pub mod qobject {
             error_message: QString,
         );
 
+        #[qsignal]
+        #[cxx_name = "connectionTestRetried"]
+        fn connection_test_retried(self: Pin<&mut KesticApp>, ok: bool);
+
+        #[qsignal]
+        #[cxx_name = "kitActivationRetried"]
+        fn kit_activation_retried(
+            self: Pin<&mut KesticApp>,
+            dest_id: QString,
+            outcome: QString,
+            detail: QString,
+        );
+
+        #[qsignal]
+        #[cxx_name = "keyRemovalRetried"]
+        fn key_removal_retried(
+            self: Pin<&mut KesticApp>,
+            dest_id: QString,
+            ok: bool,
+            error: QString,
+        );
+
         #[qinvokable]
         fn initialize(self: Pin<&mut KesticApp>);
 
@@ -552,6 +574,15 @@ pub mod qobject {
         fn detect_source(self: Pin<&mut KesticApp>, path: &QString) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "addExcludeFolderToBackup"]
+        fn add_exclude_folder_to_backup(
+            self: Pin<&mut KesticApp>,
+            backup_id: &QString,
+            folder_rule: &QString,
+            revision: &QString,
+        ) -> i32;
+
+        #[qinvokable]
         #[cxx_name = "checkNestedSources"]
         fn check_nested_sources(
             self: Pin<&mut KesticApp>,
@@ -809,6 +840,20 @@ pub mod qobject {
             self: &KesticApp,
             form_json: &QString,
             saved_json: &QString,
+        ) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "autoExcludeForBackup"]
+        fn auto_exclude_for_backup(self: &KesticApp, backup_id: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "sourceRepositoriesInPath"]
+        fn source_repositories_in_path(
+            self: &KesticApp,
+            backup_id: &QString,
+            source_path: &QString,
+            own_destination_id: &QString,
+            excludes_json: &QString,
         ) -> QString;
 
         #[qinvokable]

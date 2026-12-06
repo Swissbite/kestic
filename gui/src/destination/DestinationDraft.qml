@@ -397,6 +397,13 @@ QtObject {
         }
     }
 
+    property Connections secretStoreRetried: Connections {
+        target: draft.appBackend
+        function onConnectionTestRetried(ok) {
+            draft.showTestResult(ok);
+        }
+    }
+
     // Shows the result of the connection test the backend published, unless the form changed
     // since the test was asked for.
     function showTestResult(ok) {

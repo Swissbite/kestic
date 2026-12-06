@@ -49,7 +49,7 @@ impl DaemonCore {
                 .iter()
                 .filter(|d| !d.kind.needs_restic_preflight())
             {
-                let res = preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT);
+                let res = reachability(preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT));
                 self.availability_probe_count += 1;
                 let dto = DestinationAvailabilityDto::from_probe(&dest.id, &res, now_unix);
                 self.dest_availability.insert(dest.id.clone(), dto);
@@ -255,7 +255,7 @@ pub(crate) fn refresh_availability_unlocked(
             }
             continue;
         }
-        let res = preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT);
+        let res = reachability(preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT));
         let dto = DestinationAvailabilityDto::from_probe(&dest.id, &res, now_unix);
         dest_updates.push((dest.id.clone(), dto));
     }

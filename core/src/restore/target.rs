@@ -251,25 +251,42 @@ pub fn code_usable(code: RestoreTargetCode) -> bool {
 
 /// `path` with symbolic links resolved; for a path that does not exist yet, its deepest
 /// existing folder resolved and the rest appended.
-fn resolve_path(path: &Path) -> PathBuf {
-    let mut existing = path.to_path_buf();
-    let mut rest: Vec<std::ffi::OsString> = Vec::new();
-    loop {
-        if let Ok(resolved) = std::fs::canonicalize(&existing) {
-            let mut out = resolved;
-            for part in rest.iter().rev() {
-                out.push(part);
+pub(crate) fn resolve_path(path: &Path) -> PathBuf {
+    if path.as_os_str().is_empty() {
+        return PathBuf::new();
+    }
+    let mut cur = if path.is_absolute() {
+        PathBuf::new()
+    } else {
+        let Ok(cwd) = std::env::current_dir() else {
+            return PathBuf::new();
+        };
+        cwd
+    };
+    for comp in path.components() {
+        match comp {
+            Component::Prefix(p) => cur.push(p.as_os_str()),
+            Component::RootDir => cur.push(comp.as_os_str()),
+            Component::CurDir => {
+                if let Ok(canon) = std::fs::canonicalize(&cur) {
+                    cur = canon;
+                }
             }
-            return out;
-        }
-        match (existing.file_name(), existing.parent()) {
-            (Some(name), Some(parent)) => {
-                rest.push(name.to_os_string());
-                existing = parent.to_path_buf();
+            Component::ParentDir => {
+                if let Ok(canon) = std::fs::canonicalize(&cur) {
+                    cur = canon;
+                }
+                cur.pop();
             }
-            _ => return path.to_path_buf(),
+            Component::Normal(name) => {
+                cur.push(name);
+                if let Ok(canon) = std::fs::canonicalize(&cur) {
+                    cur = canon;
+                }
+            }
         }
     }
+    cur
 }
 
 /// Checks the target folder of `target`: a missing original location is never created, a file
@@ -491,5 +508,18 @@ mod tests {
         assert!(!is_clean_absolute("/a/../b"));
         assert!(!is_clean_absolute(""));
         assert!(!is_clean_absolute("/a\0"));
+    }
+
+    #[test]
+    fn resolve_path_anchors_relative_paths() {
+        let cwd = std::env::current_dir()
+            .expect("cwd")
+            .canonicalize()
+            .expect("canon cwd");
+        let parent = cwd.parent().expect("cwd parent");
+        assert_eq!(resolve_path(Path::new(".")), cwd);
+        assert_eq!(resolve_path(Path::new("missing/..")), cwd);
+        assert_eq!(resolve_path(Path::new("..")), parent);
+        assert_eq!(resolve_path(Path::new("../repo")), parent.join("repo"));
     }
 }

@@ -66,6 +66,8 @@ code_enum! {
         IncompleteSnapshot => "incomplete_snapshot",
         /// Backed up, but the retention (`forget`) did not run.
         RetentionPending => "retention_pending",
+        /// Destination only allows appending, so `forget` or `prune` was refused.
+        AppendOnly => "append_only",
         Cancelled => "cancelled",
         /// Only for skipped backups (`SkippedBackupDto`): the password store is locked.
         SecretStoreLocked => "secret_store_locked",
@@ -75,6 +77,8 @@ code_enum! {
         HostKeyUnknown => "host_key_unknown",
         /// SFTP: a `known_hosts` file has another host key of the same type for the server.
         HostKeyChanged => "host_key_changed",
+        /// HTTPS/TLS: the server's certificate is not trusted by the system.
+        CertificateUntrusted => "certificate_untrusted",
         /// A folder chosen for a restore does not exist in the snapshot.
         PathNotInSnapshot => "path_not_in_snapshot",
         /// A restore preview refused its target (`error_detail` is the folder concerned): restic
@@ -239,6 +243,8 @@ code_enum! {
         /// SFTP: the server shows another key than a `known_hosts` file has; `detail` = that
         /// file.
         HostKeyChanged => "host_key_changed",
+        /// HTTPS/TLS: the server's certificate is not trusted by the system.
+        CertificateUntrusted => "certificate_untrusted",
         /// SFTP: the server rejected the SSH key.
         SshKeyRejected => "ssh_key_rejected",
         /// SFTP: ssh reaches the server through a jump host (`ProxyJump`, `ProxyCommand`).

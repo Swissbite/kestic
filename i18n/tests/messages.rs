@@ -91,7 +91,9 @@ fn source_blocked_and_skip_codes_map_to_texts() {
     );
     assert_eq!(
         SkipReason::Error.text(Some(ErrorKind::SecretStoreLocked), Some("raw")),
-        UiText::Message(Message::new("Password store is locked"))
+        UiText::Message(Message::new(
+            "The password store (KWallet) is locked. Kestic cannot access the destinations."
+        ))
     );
     assert_eq!(
         SkipReason::Error.text(Some(ErrorKind::Unknown), Some("raw detail")),
@@ -266,8 +268,17 @@ fn every_error_kind_maps_to_its_msgid() {
             E::RetentionPending,
             Some("Backed up, retention not applied yet"),
         ),
+        (
+            E::AppendOnly,
+            Some(
+                "The destination only allows appending. Retention cannot remove old snapshots here.",
+            ),
+        ),
         (E::Cancelled, Some("Cancelled by user")),
-        (E::SecretStoreLocked, Some("Password store is locked")),
+        (
+            E::SecretStoreLocked,
+            Some("The password store (KWallet) is locked. Kestic cannot access the destinations."),
+        ),
         (
             E::ResticUnavailable,
             Some("restic is unavailable or too old."),
@@ -276,6 +287,12 @@ fn every_error_kind_maps_to_its_msgid() {
         (
             E::HostKeyChanged,
             Some("The server identifies itself differently than before"),
+        ),
+        (
+            E::CertificateUntrusted,
+            Some(
+                "The server's certificate is not trusted. Install the server's certificate authority in the system.",
+            ),
         ),
         (
             E::PathNotInSnapshot,
@@ -406,9 +423,7 @@ fn every_restic_blocking_and_action_code_maps_to_its_msgid() {
     let blocking = [
         (
             BlockingKind::SecretStoreLocked,
-            Some(
-                "The system password store (Secret Service / KWallet) is locked. Kestic cannot access destinations.",
-            ),
+            Some("The password store (KWallet) is locked. Kestic cannot access the destinations."),
         ),
         (
             BlockingKind::ResticUnavailable,
@@ -428,7 +443,7 @@ fn every_restic_blocking_and_action_code_maps_to_its_msgid() {
 }
 
 #[test]
-fn every_connection_test_and_note_code_maps_to_its_msgid() {
+fn every_connection_test_code_maps_to_its_msgid() {
     use ConnectionTestCode as C;
     let connection = [
         (C::InvalidInput, None),
@@ -451,7 +466,10 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
             C::MissingPassword,
             Some("No repository password entered or saved."),
         ),
-        (C::SecretStoreLocked, Some("Password store is locked")),
+        (
+            C::SecretStoreLocked,
+            Some("The password store (KWallet) is locked. Kestic cannot access the destinations."),
+        ),
         (C::Internal, None),
         (
             C::ResticUnavailable,
@@ -499,6 +517,12 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
             C::HostKeyChanged,
             Some(
                 "The server identifies itself differently than before. This can be an attack. Ask the operator of the server. Old entry: %1",
+            ),
+        ),
+        (
+            C::CertificateUntrusted,
+            Some(
+                "The server's certificate is not trusted. Install the server's certificate authority in the system.",
             ),
         ),
         (
@@ -559,7 +583,10 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
         ),
     ];
     assert_table(&C::ALL, &connection, |c| c.text("x"));
+}
 
+#[test]
+fn every_connection_note_code_maps_to_its_msgid() {
     let notes = [
         (
             ConnectionNoteCode::CifsShare,
@@ -599,7 +626,10 @@ fn every_service_error_code_maps_to_its_msgid() {
             Some("Wrong password: the repository rejected this password."),
         ),
         (S::AuthFailed, Some("Login to the destination failed")),
-        (S::SecretStoreLocked, Some("Password store is locked")),
+        (
+            S::SecretStoreLocked,
+            Some("The password store (KWallet) is locked. Kestic cannot access the destinations."),
+        ),
         (
             S::ResticUnavailable,
             Some("restic is unavailable or too old."),

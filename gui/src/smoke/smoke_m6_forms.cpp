@@ -862,6 +862,64 @@ int password_rule_checks(QQuickWindow* w, const QString& lang, const QString& ou
     return shot(w, other_shot(out_path, "-wizard-", "-dialog-"), 14886);
 }
 
+int repo_in_source_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 5000);
+    const QString backup = backup_id_at(w, 0);
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
+    CHECK(14650,
+        wait_until([&] {
+            QQuickItem* b = child_item(w, "otherRepoWarningBanner");
+            return b != nullptr && b->isVisible();
+        }, 5000),
+        "otherRepoWarningBanner not visible on BackupDetailPage");
+    QQuickItem* warn_banner = child_item(w, "otherRepoWarningBanner");
+    CHECK(14651, text_has(warn_banner, "OtherLocal", "OtherLocal", lang),
+        "otherRepoWarningBanner does not name the other destination");
+    QObject* exclude_action = lookup<QObject>(w, "excludeOtherRepoAction");
+    CHECK(14652, exclude_action != nullptr, "excludeOtherRepoAction missing");
+    CHECK(14653,
+        exclude_action->property("text").toString()
+            == (lang == QLatin1String("de") ? QStringLiteral("Ausschliessen") : QStringLiteral("Exclude")),
+        "excludeOtherRepoAction has wrong label");
+    CHECK(14654, wait_until([&] { return warn_banner->property("opacity").toReal() >= 1.0 && warn_banner->height() >= 30.0; }, 3000),
+        "otherRepoWarningBanner did not finish showing");
+    CHECK_RC(shot(w, other_shot(out_path, "m6-forms-repo-in-source", "m6-forms-repo-in-source-detail"), 14655));
+
+    // One-click exclude adds the rule and clears the warning.
+    QMetaObject::invokeMethod(exclude_action, "trigger");
+    CHECK(14656,
+        wait_until([&] {
+            QQuickItem* b = child_item(w, "otherRepoWarningBanner");
+            return b == nullptr || !b->isVisible();
+        }, 5000),
+        "otherRepoWarningBanner did not clear after one-click exclude");
+
+    // Open excludes editor and verify automatic read-only rule.
+    QMetaObject::invokeMethod(w, "openBackupExcludesPage", Q_ARG(QVariant, backup));
+    CHECK(14657,
+        wait_until([&] {
+            QQuickItem* row = child_item(w, "autoExcludeFolderRow");
+            return row != nullptr && row->isVisible();
+        }, 5000),
+        "autoExcludeFolderRow not visible");
+    QQuickItem* auto_row = child_item(w, "autoExcludeFolderRow");
+    QQuickItem* auto_label = child_item(w, "autoExcludeFolderLabel");
+    CHECK(14658, auto_label != nullptr && auto_label->isVisible(), "autoExcludeFolderLabel not visible");
+    CHECK(14659,
+        text_has(auto_label, "Repository of this destination (automatic)",
+            "Repository dieses Ziels (automatisch)", lang),
+        "autoExcludeFolderLabel has wrong text");
+    CHECK(14660, auto_row->findChild<QQuickItem*>(QStringLiteral("removeExcludeFolderButton")) == nullptr,
+        "autoExcludeFolderRow must not have a remove button");
+    QQuickItem* excl_page = child_item(w, "backupExcludesEditPage");
+    CHECK(14661, excl_page != nullptr, "backupExcludesEditPage not found");
+    const QStringList folders = excl_page->property("folders").toStringList();
+    const QString auto_folder = excl_page->property("autoExcludeFolder").toString();
+    CHECK(14662, !auto_folder.isEmpty() && !folders.contains(auto_folder),
+        "autoExcludeFolder must not be in saved user folders");
+    return shot(w, out_path, 14663);
+}
+
 } // namespace
 
 QString form_problems_in(QQuickItem* root, int& message_count) {
@@ -874,6 +932,7 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
         { "m6-forms-edit-pages", edit_pages_checks },
         { "m6-forms-one-file-system", one_file_system_checks },
         { "m6-forms-preview-mounts", preview_mounts_checks },
+        { "m6-forms-repo-in-source", repo_in_source_checks },
         { "m6-forms-run-detail-snapshots", run_detail_snapshots_checks },
         { "m6-forms-browse-header", browse_header_checks },
         { "m6-forms-copy-snapshot-id", copy_snapshot_id_checks },

@@ -14,7 +14,7 @@ use super::state::DaemonCore;
 use super::state::summary::StatePublication;
 use crate::dbus_api::{ExcludeRulePreviewDto, RunDetailDto};
 use crate::i18n::tr;
-use kestic_core::backup::{exclude_file_path, write_exclude_file};
+use kestic_core::backup::{exclude_file_path, write_exclude_file_for_destination};
 use kestic_core::config::ConfigError;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, ExcludeLintWarning, ExcludePathTestResult,
@@ -82,7 +82,8 @@ impl DaemonCore {
         next.backups.push(backup);
         self.persist_config(next)?;
         self.ensure_baselines();
-        write_exclude_file(&self.state_dir, &backup_for_file)
+        let dest = self.config.destination(&backup_for_file.destination_id);
+        write_exclude_file_for_destination(&self.state_dir, &backup_for_file, dest)
             .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
         Ok(new_id)
     }
@@ -143,7 +144,8 @@ impl DaemonCore {
         let mut next = self.config.clone();
         next.backups[idx] = updated;
         self.persist_config(next)?;
-        write_exclude_file(&self.state_dir, &updated_for_file)
+        let dest = self.config.destination(&updated_for_file.destination_id);
+        write_exclude_file_for_destination(&self.state_dir, &updated_for_file, dest)
             .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
 
         if old_schedule != updated_schedule {
@@ -198,6 +200,11 @@ impl DaemonCore {
                 other => map_config_err(other),
             })?;
         self.persist_config(next)?;
+        if let Some(backup_for_file) = self.config.backup(&b_id) {
+            let dest = self.config.destination(&backup_for_file.destination_id);
+            write_exclude_file_for_destination(&self.state_dir, backup_for_file, dest)
+                .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
+        }
         Ok(())
     }
 
@@ -338,7 +345,8 @@ impl DaemonCore {
             .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
         let updated_for_file = next.backups[idx].clone();
         self.persist_config(next)?;
-        write_exclude_file(&self.state_dir, &updated_for_file)
+        let dest = self.config.destination(&updated_for_file.destination_id);
+        write_exclude_file_for_destination(&self.state_dir, &updated_for_file, dest)
             .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
         Ok(())
     }
@@ -471,6 +479,10 @@ pub(crate) fn get_run_detail_unlocked(
             if error_raw_detail.is_none() {
                 error_raw_detail = pres.raw_detail;
             }
+        } else if run.summary_message.as_deref()
+            == Some(tr(&ErrorKind::AppendOnly.message(None, false)).as_str())
+        {
+            error_kind = Some(ErrorKind::AppendOnly);
         } else {
             error_kind = Some(ErrorKind::RetentionPending);
         }
