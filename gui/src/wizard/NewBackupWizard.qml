@@ -896,7 +896,7 @@ WizardPage {
 
                     Controls.ScrollView {
                         Kirigami.FormData.label: i18n("Exclude rules:")
-                        visible: page.appBackend.expert_mode
+                        visible: !page.integratedDestFlow || page.appBackend.expert_mode
                         Layout.fillWidth: true
                         Layout.preferredHeight: Kirigami.Units.gridUnit * 7
 
