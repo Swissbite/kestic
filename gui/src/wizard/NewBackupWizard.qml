@@ -361,7 +361,7 @@ WizardPage {
         case "dest_type":
             return typeChooser.choiceValid;
         case "dest_details":
-            return destDetailsFieldsValid && !destDraft.testing && !destDraft.lastTestFailed && appBackend.blocking_kind === "";
+            return destDetailsFieldsValid && !destDraft.testing && !destDraft.lastTestFailed && (destDraft.testNote === "" || destDraft.testNoteConfirmed) && appBackend.blocking_kind === "";
         case "dest_security":
             return destDraft.passwordsMatch && kitReady && appBackend.blocking_kind === "";
         default:
