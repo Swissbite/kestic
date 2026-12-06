@@ -6,6 +6,8 @@ Einstieg für alle Agenten (Claude Code, Antigravity u. a.). Zuerst lesen, dann 
 
 Kestic ist eine native KDE-Plasma-Desktop-App, die restic-Backups für Endnutzer einfach macht und gleichzeitig die volle restic-Konfiguration erlaubt («So einfach wie Déjà Dup, so mächtig wie restic»). Stack: Rust + CXX-Qt + Kirigami (QML). Lizenz: `GPL-3.0-or-later`, REUSE 3.0.
 
+**Leitprinzip:** Kestic macht restic für Alltags-Nutzer einfach. Es versteckt nichts – jeder Wert für die Fehlerbehebung oder den Shell-Weg ist erreichbar. Profis erhalten einen dokumentierten Shell-Weg statt exotischer GUI-Optionen, und Wege aus einem Fehler liegen immer in Kestic, nie «restic von Hand ausführen».
+
 ## Spec – was wann laden
 
 | Datei | Inhalt | Laden, wenn … |

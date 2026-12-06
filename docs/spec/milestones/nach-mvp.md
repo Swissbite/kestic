@@ -2,99 +2,87 @@
 
 Teil von [backlog.md](../backlog.md).
 
-Noch nicht in Meilensteine geschnitten. Reihenfolge innerhalb der Gruppen offen.
+Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid 2026-12-02): «GUI» für Funktionen der Oberfläche, «Shell-Weg» für Profi-Optionen über den dokumentierten Shell-Weg statt exotischer GUI-Optionen, und «Gestrichen» für abgelöste oder entfallene Punkte. Reihenfolge innerhalb der Gruppen offen.
 
-## Phase 2 (P2)
+## GUI
 
-| ID | Anforderung |
-| --- | --- |
-| FR-14 | `restic copy` zwischen Zielen; dazu ein umgezogenes Repo mit neuer Repo-ID übernehmen (Abgleich der Snapshots über `original`, Bestätigung, neues Kit; früher M5-S09) |
-| FR-16 | Ausschluss-Regeln rückwirkend anwenden (`rewrite --forget`) |
-| FR-20 | Pre/Post-Hooks |
-| FR-22 | Trigger «externe Disk eingesteckt» |
-| FR-23 | Import bestehender Konfiguration |
-| FR-27 | Linter für Ausschluss-Regeln |
-| FR-32 | Ausschluss-Regeln kopieren / Vorlagen |
-| FR-40 | `check --read-data-subset` |
-| FR-41 | Key-Management im GUI |
-| FR-43 | Bandbreitenlimits |
-| FR-51 | Wöchentliche Prüfung auf neue restic-Releases mit Hinweis im Tray (früher M5-S08); im MVP aktualisiert `[Jetzt aktualisieren]` |
-| FR-44 | Fremde Snapshots einem Backup zuordnen |
-| FR-46 | Snapshot dauerhaft behalten |
-| FR-47 | Expertenoptionen für `prune` |
-| FR-50 | Diagnose-Export |
-| FR-54 | Fortschritt in der Taskleiste |
-| FR-55 | Keine Systembenachrichtigung bei aktivem Fenster |
-| – | SFTP mit SSH-Schlüssel, der eine Passphrase hat, ohne ssh-agent: Passphrase im Passwortspeicher (im MVP nur Schlüssel ohne Passphrase oder ssh-agent, [architecture.md](../architecture.md) «Secrets») |
-| – | Flatpak ([architecture.md](../architecture.md) «Packaging», «Secrets») |
-| – | Projekt-Website auf GitHub Pages (inkl. automatisch generierter & aktualisierter GUI-Screenshots aus den QML-Offscreen-Smoke-Tests, optional über `kestic.daester.net` / GitHub Pages) |
-| – | «Tastenkürzel einrichten…» im Hauptmenü: Editor für alle Tastenkürzel ([ui/stil-und-texte.md](../ui/stil-und-texte.md) §13.1) |
-| – | Wiederherstellen direkt in einen Netzwerkordner (`smb://` u. a.) aus dem System-Dateidialog; nicht über kio-fuse, das jede Datei erst lokal puffert (doppelter Platz) und bei Netzfehlern schlecht abbricht (Entscheid auf #154) |
-
-## Luxus
-
-| ID | Anforderung |
-| --- | --- |
-| FR-09 | Auto-Exclude-Presets mit Ausnahmen |
-| FR-25 | Snapshot in Dolphin browsen |
-| FR-26 | Grössen-Explorer |
-| – | «Frühere Versionen…» im Kontextmenü von Dolphin: zeigt die Versionen einer Datei über alle Snapshots (gleiche Fassungen zusammengefasst) und bietet «Diese Version speichern unter…» über `restic dump`; überschreibt nie still |
-
-## Zuletzt (P3)
-
-| ID | Anforderung |
-| --- | --- |
-| FR-48 | Danger Zone – Backup komplett löschen |
-| FR-52 | Daemon als eigenes Binary ohne Qt |
-
-## Zurückgestellt aus dem M6-Kickoff (2026-11-26)
-
-Nach M6 bzw. nach `v0.6.0` geplant; Details im jeweiligen Issue.
-
-| Issue | Inhalt |
-| --- | --- |
-| #195 | SFTP: weniger Host-Schlüssel-Prüfungen pro Lauf, gleichzeitige Erreichbarkeitsprüfungen (erst messen) |
-| #194 | Refactorings und Tests aus den Resten von M5 |
-| #211 | Zeitplan: häufigere Optionen als täglich (stündlich, alle n Stunden) |
-| #216 | i18n: Deutsch mit Eszett in `po/de`, Schweizer Deutsch als `de_CH` erzeugen, neue Sprache als Pull Request mit einer Datei |
-| #217 | Website: Englisch, Deutsch und Schweizer Deutsch nach Browser-Sprache |
-| #222 | UI-Spec-Lücken für die Zeit nach 1.0 (Hinweise auf veraltete Daten, Datums-Tooltips, Verlaufs-Chip, Tray ausblenden, Log folgen) |
-| #83 | Spec bereinigen und ins Englische übersetzen |
-| #207 | CA- und Client-Zertifikatsfelder für HTTP-Ziele (bis dahin: Zertifikatsspeicher des Systems und eine Meldung, die sagt, was zu tun ist, AC-M6-11-4; die Anleitung wird ein Eintrag der Hilfe, AC-M6-13-5) |
-| – (FR-35) | Kit **drucken**: `v0.6.0` zeigt das Kit und exportiert es als Datei |
-| – (F2) | AC für «übrige Fehler» nachtragen: Platte voll und unbekannte Exit-Codes sperren den fälligen Termin nicht dauerhaft (gebaut und getestet, Nachvollziehbarkeit) |
-| – (P5) | AC für die Fortschrittsregeln nachtragen (gebaut und getestet, Nachvollziehbarkeit) |
-| – (FR-38) | «Erwartung für das erste Backup kommunizieren»: Dauer und Fortsetzen nach Unterbrechung (die Grössenschätzung hat AC-M6-01-5) |
-| – (FR-14) | Erkennung umgezogener Repos beim Bearbeiten einer Verbindung (Abgleich der bekannten Snapshots, Hinweis «Umgezogenes Repository erkannt», Zustand «Kit fehlt» nach dem Umzug, Feld «Passwort des neuen Repositorys»): im MVP vergleicht Kestic nur die Repo-ID (FR-56) |
-| – (U-Tasten) | Ctrl+R und F5 (Aktualisieren): die GUI aktualisiert über Signale des Daemons |
-
-## Zurückgestellt aus dem UX-Review (M6-S24, #107)
-
-Entscheide des Maintainers vom 2026-11-27 (Kommentar auf #107); die Kennungen verweisen auf den Kommentar «consolidated decisions».
-
-| Kennung | Inhalt |
-| --- | --- |
-| B13 (ii) | «Mit restic prüfen» bei «Pfad testen»: `backup --dry-run -vv` auf genau diesen Pfad, damit auch Marker-Dateien und Grössenregeln geprüft sind (in M6 nennt «Pfad testen» nur, was es nicht prüft, AC-M6-47-3) |
-| B13 (iii) | Ziele, die nur Anhängen erlauben (append-only, unveränderlich): ein Schalter, der `forget` und `prune` auslässt (in M6 eine bekannte Einschränkung im README, AC-M6-13-9) |
-| B13 (iv) | `--iexclude` je Regel (Gross- und Kleinschreibung ignorieren); mehrere Marker-Dateien je Backup |
-| B15 | Grund verpasster Termine (Rechner aus, Ruhezustand, Ziel nicht erreichbar, Laufbedingungen) auf der Karte und in der Benachrichtigung «überfällig» («4 Termine verpasst – Rechner war aus»); braucht eine Aufzeichnung je Termin im Planer (in M6 nur «Zuletzt erfolgreich», S42) |
-| B19 | Filter «Gelöschte Dateien» im Bereich «Wiederherstellen»: vergleicht den neuesten Snapshot mit der Platte und listet, was dort fehlt |
-
-## Aus M6 verschoben (2026-12-02)
-
-Entscheid des Maintainers bei der Durchsicht der offenen M6-Issues: Diese Stories gehören nicht zu den Exit-Kriterien von M6. Ihre IDs bleiben, die ACs stehen unten unverändert; die Issues liegen im GitHub-Meilenstein «Later».
-
-| Story | Issue | Inhalt |
+| ID / Kennung | Herkunft | Anforderung |
 | --- | --- | --- |
-| M6-S07 | #233 | Export als Shell-Script (FR-24); im MVP deckt die Shell-Umgebung (M6-S60, #380) den Shell-Weg ab |
-| M6-S13 (Handbuch) | #402 | Handbuch auf der Website, F1 und «Handbuch» im Menü, Kapitel; im MVP bleiben `kestic --help` und `kestic(1)` (M6-S13). Ort der Hilfe (Website, KHelpCenter, GitHub-Wiki) und Aufteilung (Erklärung, Anleitungen, Fehlerbehebung und FAQ) entscheidet der Maintainer neu; Deutsch: #389. Auch die Handbuchseite `kestic(1)` ist in M6 auf Englisch und wird nach dem MVP ins Deutsche übersetzt, sobald die Texte stabil sind (#239) |
-| M6-S40e | #342 | Einheitliche Darstellung: Texte mit Anführungszeichen, Layout von «Befehl anzeigen», Zeilennummern |
-| M6-S47b | #353 | «Nur dieses Dateisystem» als Vorgabe auch für «Neues Backup», mit Zeile in der Zusammenfassung |
-| M6-S47c | #355 | Vorschau des Backups: dritter Zustand «ausgeschlossen» bei Einhängepunkten |
-| M6-S48 | #266 | Sperre eines anderen Rechners: Halter zeigen, veraltete fremde Sperre aufheben |
-| M6-S52 | #275 | «Über Kestic» erklärt den Namen |
-| M6-S64 | #384 | Aufbewahrung: Hinweis bei Regeln pro Stunde und einem selteneren Zeitplan |
-| M6-S66 | #207 | Zertifikatsfelder für HTTP-Ziele (siehe oben) |
+| FR-14 | P2 | `restic copy` zwischen Zielen; dazu ein umgezogenes Repo mit neuer Repo-ID übernehmen (Abgleich der Snapshots über `original`, Bestätigung, neues Kit; früher M5-S09; Erkennung umgezogener Repos beim Bearbeiten einer Verbindung) |
+| FR-22 | P2 | Trigger «externe Disk eingesteckt» |
+| FR-23 | P2 | Import bestehender Konfiguration |
+| FR-27 | P2 | Linter für Ausschluss-Regeln |
+| FR-32 | P2 | Ausschluss-Regeln kopieren / Vorlagen |
+| FR-35 | M6-Kickoff | Kit **drucken**: `v0.6.0` zeigt das Kit und exportiert es als Datei |
+| FR-38 | M6-Kickoff | «Erwartung für das erste Backup kommunizieren»: Dauer und Fortsetzen nach Unterbrechung (die Grössenschätzung hat AC-M6-01-5) |
+| FR-44 | P2 | Fremde Snapshots einem Backup zuordnen |
+| FR-51 | P2 | Wöchentliche Prüfung auf neue restic-Releases mit Hinweis im Tray (früher M5-S08); im MVP aktualisiert `[Jetzt aktualisieren]` |
+| FR-54 | P2 | Fortschritt in der Taskleiste |
+| FR-55 | P2 | Keine Systembenachrichtigung bei aktivem Fenster |
+| – | P2 | SFTP mit SSH-Schlüssel, der eine Passphrase hat, ohne ssh-agent: Passphrase im Passwortspeicher (im MVP nur Schlüssel ohne Passphrase oder ssh-agent, [architecture.md](../architecture.md) «Secrets») |
+| – | P2 | «Tastenkürzel einrichten…» im Hauptmenü: Editor für alle Tastenkürzel ([ui/stil-und-texte.md](../ui/stil-und-texte.md) §13.1) |
+| – | P2 | Wiederherstellen direkt in einen Netzwerkordner (`smb://` u. a.) aus dem System-Dateidialog; nicht über kio-fuse, das jede Datei erst lokal puffert (doppelter Platz) und bei Netzfehlern schlecht abbricht (Entscheid auf #154) |
+| FR-09 | Luxus | Auto-Exclude-Presets mit Ausnahmen |
+| FR-25 | Luxus | Snapshot in Dolphin browsen |
+| FR-26 | Luxus | Grössen-Explorer |
+| – | Luxus | «Frühere Versionen…» im Kontextmenü von Dolphin: zeigt die Versionen einer Datei über alle Snapshots (gleiche Fassungen zusammengefasst) und bietet «Diese Version speichern unter…» über `restic dump`; überschreibt nie still |
+| FR-48 | P3 | Danger Zone – Backup komplett löschen |
+| #211 | M6-Kickoff | Zeitplan: häufigere Optionen als täglich (stündlich, alle n Stunden) |
+| #222 | M6-Kickoff | UI-Spec-Lücken für die Zeit nach 1.0 (Hinweise auf veraltete Daten, Datums-Tooltips, Verlaufs-Chip, Tray ausblenden, Log folgen) |
+| – (U-Tasten) | M6-Kickoff | Ctrl+R und F5 (Aktualisieren): die GUI aktualisiert über Signale des Daemons |
+| B15 | UX-Review (#107) | Grund verpasster Termine (Rechner aus, Ruhezustand, Ziel nicht erreichbar, Laufbedingungen) auf der Karte und in der Benachrichtigung «überfällig» («4 Termine verpasst – Rechner war aus»); braucht eine Aufzeichnung je Termin im Planer (in M6 nur «Zuletzt erfolgreich», S42) |
+| B19 | UX-Review (#107) | Filter «Gelöschte Dateien» im Bereich «Wiederherstellen»: vergleicht den neuesten Snapshot mit der Platte und listet, was dort fehlt |
+| M6-S13 (#402) | Aus M6 verschoben | Handbuch auf der Website, F1 und «Handbuch» im Menü, Kapitel; im MVP bleiben `kestic --help` und `kestic(1)` (M6-S13). Ort der Hilfe (Website, KHelpCenter, GitHub-Wiki) und Aufteilung (Erklärung, Anleitungen, Fehlerbehebung und FAQ) entscheidet der Maintainer neu; Deutsch: #389. Auch die Handbuchseite `kestic(1)` ist in M6 auf Englisch und wird nach dem MVP ins Deutsche übersetzt, sobald die Texte stabil sind (#239) |
+| M6-S40e (#342) | Aus M6 verschoben | Einheitliche Darstellung: Texte mit Anführungszeichen, Layout von «Befehl anzeigen», Zeilennummern |
+| M6-S47b (#353) | Aus M6 verschoben | «Nur dieses Dateisystem» als Vorgabe auch für «Neues Backup», mit Zeile in der Zusammenfassung |
+| M6-S47c (#355) | Aus M6 verschoben | Vorschau des Backups: dritter Zustand «ausgeschlossen» bei Einhängepunkten |
+| M6-S48 (#266) | Aus M6 verschoben | Sperre eines anderen Rechners: Halter zeigen, veraltete fremde Sperre aufheben |
+| M6-S52 (#275) | Aus M6 verschoben | «Über Kestic» erklärt den Namen |
+| M6-S64 (#384) | Aus M6 verschoben | Aufbewahrung: Hinweis bei Regeln pro Stunde und einem selteneren Zeitplan |
+| M6-S66 (#207) | Aus M6 verschoben | CA- und Client-Zertifikatsfelder für HTTP-Ziele (bis dahin: Zertifikatsspeicher des Systems und eine Meldung, die sagt, was zu tun ist, AC-M6-11-4) |
+
+## Shell-Weg
+
+| ID / Kennung | Herkunft | Anforderung |
+| --- | --- | --- |
+| FR-16 | P2 | Ausschluss-Regeln rückwirkend anwenden (`rewrite --forget`) |
+| FR-20 | P2 | Pre/Post-Hooks |
+| FR-40 | P2 | `check --read-data-subset` |
+| FR-41 | P2 | Key-Management im GUI *(Zuordnung GUI vs. Shell-Weg im PR zur Klärung markiert)* |
+| FR-43 | P2 | Bandbreitenlimits |
+| FR-46 | P2 | Snapshot dauerhaft behalten |
+| FR-47 | P2 | Expertenoptionen für `prune` |
+| B13 (ii) | UX-Review (#107) | «Mit restic prüfen» bei «Pfad testen»: `backup --dry-run -vv` auf genau diesen Pfad, damit auch Marker-Dateien und Grössenregeln geprüft sind (in M6 nennt «Pfad testen» nur, was es nicht prüft, AC-M6-47-3) *(Zuordnung im PR zur Klärung markiert)* |
+| B13 (iii) | UX-Review (#107) | Ziele, die nur Anhängen erlauben (append-only, unveränderlich): ein Schalter, der `forget` und `prune` auslässt (in M6 eine bekannte Einschränkung im README, AC-M6-13-9) *(Zuordnung im PR zur Klärung markiert)* |
+| B13 (iv) | UX-Review (#107) | `--iexclude` je Regel (Gross- und Kleinschreibung ignorieren); mehrere Marker-Dateien je Backup *(Zuordnung im PR zur Klärung markiert)* |
+
+## Gestrichen
+
+| ID / Kennung | Herkunft | Anforderung |
+| --- | --- | --- |
+| M6-S07 (#233) | Aus M6 verschoben | Export als Shell-Script (FR-24); im MVP deckt die Shell-Umgebung (M6-S60, #380) den Shell-Weg ab *(im PR zur Bestätigung markiert)* |
+| – (F2) | M6-Kickoff | AC für «übrige Fehler» nachtragen: Platte voll und unbekannte Exit-Codes sperren den fälligen Termin nicht dauerhaft (bereits gebaut und getestet) |
+| – (P5) | M6-Kickoff | AC für die Fortschrittsregeln nachtragen (bereits gebaut und getestet) |
+
+## Infrastruktur und Querschnitt (Einordnung offen)
+
+Folgende Punkte betreffen nicht die Wahl «GUI vs. Shell-Weg» und bleiben bis zur Einordnung durch den Maintainer hier gesammelt:
+
+| ID / Kennung | Herkunft | Inhalt |
+| --- | --- | --- |
+| FR-50 | P2 | Diagnose-Export |
+| FR-52 | P3 | Daemon als eigenes Binary ohne Qt |
+| – | P2 | Flatpak ([architecture.md](../architecture.md) «Packaging», «Secrets») |
+| – | P2 | Projekt-Website auf GitHub Pages (inkl. automatisch generierter & aktualisierter GUI-Screenshots) |
+| #195 | M6-Kickoff | SFTP: weniger Host-Schlüssel-Prüfungen pro Lauf, gleichzeitige Erreichbarkeitsprüfungen (erst messen) |
+| #194 | M6-Kickoff | Refactorings und Tests aus den Resten von M5 |
+| #216 | M6-Kickoff | i18n: Deutsch mit Eszett in `po/de`, Schweizer Deutsch als `de_CH` erzeugen, neue Sprache als Pull Request mit einer Datei |
+| #217 | M6-Kickoff | Website: Englisch, Deutsch und Schweizer Deutsch nach Browser-Sprache |
+| #83 | M6-Kickoff | Spec bereinigen und ins Englische übersetzen |
+
+---
+
+## Zurückgestellte Story-ACs (unverändert aus M6)
 
 **Halt vor `restic unlock` (M6-S48):** Das Aufheben einer fremden Sperre ist ein Schreibpfad. Vor der Umsetzung legt der Agent den Entwurf als Halt-Issue vor (wie #242): welche Sperre als veraltet gilt, der Text der Bestätigung, der genaue Befehl. Umgesetzt wird erst nach der Antwort des Maintainers; S48 ist eine vom Maintainer geprüfte Story.
 

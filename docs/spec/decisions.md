@@ -4,6 +4,7 @@ Index aller Entscheide (alle 2026-11-15), Details in der genannten Datei. Bestä
 
 | Entscheid | Kernaussage | Details |
 | --- | --- | --- |
+| Leitprinzip (2026-12-02) | Kestic macht restic für Alltags-Nutzer einfach. Es versteckt nichts – jeder Wert für die Fehlerbehebung oder den Shell-Weg ist erreichbar. Profis erhalten einen dokumentierten Shell-Weg statt exotischer GUI-Optionen, und Wege aus einem Fehler liegen immer in Kestic, nie «restic von Hand ausführen». | [../../AGENTS.md](../../AGENTS.md) §Ziel, [ui/index.md](ui/index.md) K2 |
 | Zielgruppe | Endnutzer; die App vereinfacht restic-Backups (geführte Defaults), Expertenmodus für volle Syntax | [glossary.md](glossary.md), FR-02 |
 | Positionierung | «So einfach wie Déjà Dup, so mächtig wie restic.» Nativ für KDE; Hauptunterschied zu Déjà Dup: volle Ausschluss-Regeln | FR-02, Abschnitt «Positionierung und Marktumfeld» bzw. «Name und Lizenz» |
 | Make-or-Buy → Make | Backrest (lokales Web-UI) und resticprofile (CLI + Config-Dateien) sind nicht endnutzertauglich. Ziel ist eine Desktop-App aus dem Startmenü | Abschnitt «Positionierung und Marktumfeld» bzw. «Name und Lizenz» |
