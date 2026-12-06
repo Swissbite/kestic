@@ -374,7 +374,7 @@ int onboarding_checks(QQuickWindow* w, const QString& lang, const QString& out_p
         "the kit counts as saved and confirmed after the source changed");
     wizard->setProperty("stepIndex", 0);
     wizard->setProperty("sourcePath", source);
-    wizard->setProperty("stepIndex", 4);
+    wizard->setProperty("stepIndex", 3);
     settle(w);
     // The backup is not saved yet, but its chosen source is already off limits for the kit file.
     const QString in_source = QDir(source).filePath(QStringLiteral("kit.txt"));
