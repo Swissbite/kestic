@@ -141,7 +141,7 @@ fn ac_m6_11_4_untrusted_tls_certificate_in_connection_test_and_run() {
     let probe_err = probe_repository(&dest, &BackendCredentials::default(), &runtime)
         .expect_err("connection test must fail on untrusted cert");
     assert!(
-        matches!(probe_err, DestinationError::CertificateUntrusted(_)),
+        matches!(probe_err, DestinationError::UntrustedTls(_)),
         "(a) connection test mapped to CertificateUntrusted, got: {probe_err:?}"
     );
 
@@ -153,7 +153,7 @@ fn ac_m6_11_4_untrusted_tls_certificate_in_connection_test_and_run() {
     let run_err = execute_backup(&backup, &dest, &state_dir, &runtime, None, &[], |_| {})
         .expect_err("backup run must fail on untrusted cert");
     match run_err {
-        BackupRunError::Destination(DestinationError::CertificateUntrusted(_)) => {}
+        BackupRunError::Destination(DestinationError::UntrustedTls(_)) => {}
         other => panic!("expected Destination(CertificateUntrusted), got {other:?}"),
     }
 

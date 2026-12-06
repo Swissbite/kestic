@@ -97,7 +97,7 @@ pub enum DestinationError {
     HostKeyCheck(#[from] HostKeyError),
     /// HTTPS/TLS: the server's certificate is not trusted by the system.
     #[error("server certificate is not trusted: {0}")]
-    CertificateUntrusted(String),
+    UntrustedTls(String),
 }
 
 impl DestinationError {
@@ -130,7 +130,7 @@ impl DestinationError {
     /// Whether the server answered but restic must not connect: an untrusted host key or an
     /// untrusted TLS certificate. The run stops and records why instead of reporting unreachable.
     pub fn stops_before_restic(&self) -> bool {
-        self.stops_at_host_key() || matches!(self, Self::CertificateUntrusted(_))
+        self.stops_at_host_key() || matches!(self, Self::UntrustedTls(_))
     }
 }
 
@@ -291,7 +291,7 @@ fn http_reachable(url: &str, connect_timeout: Duration) -> Result<(), Destinatio
             || lower.contains("self-signed certificate")
             || lower.contains("x509: certificate signed by unknown authority")
         {
-            DestinationError::CertificateUntrusted(msg)
+            DestinationError::UntrustedTls(msg)
         } else {
             DestinationError::Unreachable(msg)
         }
@@ -660,7 +660,7 @@ fn map_execution_failure(dest: &Destination, res: &ResticExecutionResult) -> Des
             DestinationError::SshKeyRejected(detail)
         }
         ResticFailureKind::BackendAuthFailed => DestinationError::AuthFailed(detail),
-        ResticFailureKind::CertificateUntrusted => DestinationError::CertificateUntrusted(detail),
+        ResticFailureKind::CertificateUntrusted => DestinationError::UntrustedTls(detail),
         ResticFailureKind::DestinationUnreachable | ResticFailureKind::DnsResolutionFailed => {
             DestinationError::Unreachable(detail)
         }

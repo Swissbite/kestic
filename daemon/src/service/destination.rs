@@ -395,7 +395,7 @@ pub(super) fn destination_error_result(
         DestinationError::SshKeyRejected(_) => ConnectionTestCode::SshKeyRejected,
         DestinationError::WrongPassword => ConnectionTestCode::WrongPassword,
         DestinationError::AuthFailed(_) => ConnectionTestCode::AuthFailed,
-        DestinationError::CertificateUntrusted(_) => ConnectionTestCode::CertificateUntrusted,
+        DestinationError::UntrustedTls(_) => ConnectionTestCode::CertificateUntrusted,
         DestinationError::RepositoryMissing(_) => ConnectionTestCode::RepositoryMissing,
         DestinationError::Unreachable(_) => ConnectionTestCode::DestinationUnreachable,
         DestinationError::NotResponding(_) => ConnectionTestCode::NotResponding,
