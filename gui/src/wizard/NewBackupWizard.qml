@@ -288,6 +288,16 @@ WizardPage {
         }
     }
 
+    function addExcludedFolderUrl(urlString) {
+        var res = page.rootWindow.parseJsonOr(
+            page.appBackend.localFolderFromUrl(urlString),
+            null
+        );
+        if (res && res.path && res.path.length > 0) {
+            page.addExcludedFolder(res.path);
+        }
+    }
+
     function removeExcludedFolder(index) {
         if (!onboardingExcludes || !onboardingExcludes.folders) return;
         var base = Object.assign({}, onboardingExcludes);
@@ -1011,15 +1021,7 @@ WizardPage {
         id: excludeAddFolderDialog
         objectName: "wizExcludeAddFolderDialog"
         title: i18n("Exclude Folder")
-        onAccepted: {
-            var res = page.rootWindow.parseJsonOr(
-                page.appBackend.localFolderFromUrl(selectedFolder.toString()),
-                null
-            );
-            if (res && res.path && res.path.length > 0) {
-                page.addExcludedFolder(res.path);
-            }
-        }
+        onAccepted: page.addExcludedFolderUrl(selectedFolder.toString())
     }
 
     footerButtons: [
