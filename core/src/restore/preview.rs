@@ -728,6 +728,31 @@ pub fn writes_into_folders(
         .any(|repo| tree.writes_below(selected.as_deref(), repo))
 }
 
+/// Mount points below `target` from `mountinfo` that the restore of `selection` with `plan`
+/// would write into, sorted and deduplicated.
+pub fn mounts_written_into(
+    tree: &SnapshotTree,
+    plan: &RestorePlan,
+    selection: &[String],
+    target: &Path,
+    mountinfo: &str,
+) -> Vec<String> {
+    let selected = crate::restore::selected_paths(plan, selection);
+    let resolved_target = std::fs::canonicalize(target)
+        .unwrap_or_else(|_| crate::mount::normalize_lexical_path(target));
+    crate::mount::mounts_below_resolved(&resolved_target, mountinfo)
+        .into_iter()
+        .filter(|mp| {
+            let Ok(rest) = mp.strip_prefix(&resolved_target) else {
+                return false;
+            };
+            let rel = format!("/{}", rest.to_string_lossy());
+            tree.writes_below(selected.as_deref(), &rel)
+        })
+        .map(|mp| mp.to_string_lossy().into_owned())
+        .collect()
+}
+
 /// Walks what the restore of `plan` writes (`restic ls --json --recursive --no-lock`): the
 /// selected entries of `selection` with everything below them, or the restored folder when the
 /// whole folder is restored. Nothing else of the snapshot is read or held.
@@ -1138,6 +1163,47 @@ mod tests {
         assert!(
             !tree(&["/a.txt"]).writes_below(None, "/vault"),
             "no entries there"
+        );
+    }
+
+    /// AC-M6-59-1: restoring to the original location with a mount below a restored path
+    /// (fixed mountinfo) (a) lists that mount and (b) does not list mounts outside the restored
+    /// paths.
+    #[test]
+    fn ac_m6_59_1_preview_lists_mounts_written_into_only() {
+        let t = tree(&[
+            "/Documents",
+            "/Documents/a.txt",
+            "/NAS",
+            "/NAS/photo.jpg",
+            "/Photos",
+            "/Photos/vacation.jpg",
+        ]);
+        let plan = RestorePlan {
+            snapshot_id: "abc12345".to_string(),
+            folder: "/home/user".to_string(),
+            includes: vec![
+                "--include=/Documents".to_string(),
+                "--include=/NAS".to_string(),
+            ],
+        };
+        let selection = vec![
+            "/home/user/Documents".to_string(),
+            "/home/user/NAS".to_string(),
+        ];
+        let mountinfo = "\
+25 1 259:2 / / rw,relatime shared:1 - ext4 /dev/nvme0n1p2 rw
+26 25 259:3 / /home/user rw,relatime shared:2 - ext4 /dev/nvme0n1p3 rw
+101 26 0:45 / /home/user/NAS rw,relatime - nfs4 nas:/share rw
+102 26 0:46 / /home/user/Photos/External rw,relatime - ext4 /dev/sdb1 rw
+103 26 0:47 / /home/user/EmptyMount rw,relatime - ext4 /dev/sdc1 rw
+104 25 8:17 / /media/usb rw,relatime - ext4 /dev/sdd1 rw
+";
+        let mounts = mounts_written_into(&t, &plan, &selection, Path::new("/home/user"), mountinfo);
+        assert_eq!(
+            mounts,
+            vec!["/home/user/NAS".to_string()],
+            "(a) lists the mount below the restored path and (b) omits mounts outside / unrelated to restored paths"
         );
     }
 }

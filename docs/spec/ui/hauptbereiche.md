@@ -140,6 +140,7 @@ Aufbau, Breadcrumb «Backups › Persönlicher Ordner › Aufbewahrung», Aktion
 **Dialog «3 Elemente wiederherstellen»** (`Kirigami.Dialog`, eine Ebene; Vorschau inline, kein weiterer Dialog):
 - «Wohin»: `(•)` In neuen Ordner `[~/Wiederhergestellt/Persönlicher Ordner 2026-11-15 12-00]` `[Wählen…]` (ist der gewählte Ordner nicht leer: «In einen Ordner») · `( )` An ursprünglichen Ort (`/home/user/…`) mit «Vorhandene Dateien: `[Nie überschreiben ▾]`» (Nie · Wenn älter · Wenn verändert · Immer).
 - Vorschau (läuft automatisch, Pflicht bei Originalort oder nicht leerem Ordner): z. B. «117 Dateien neu · 3 vorhandene Dateien werden nicht überschrieben» `[Liste ▾]`.
+  Liegen unter den Pfaden, in die die Wiederherstellung schreibt, Einhängepunkte eines anderen Dateisystems, nennt die Vorschau sie als Warnung, z. B. «Unter ‹~/NAS› ist ein anderes Dateisystem eingehängt. Die Wiederherstellung schreibt auch dorthin.» Die Warnung verhindert nichts (AC-M6-59-1).
 - Fuss: `[Jetzt wiederherstellen]` `[Abbrechen]`; im Kopf der Schliessen-Knopf ✕ des Dialogs (Kirigami-Standard; Abbrechen, ✕ und Esc schliessen). Tab-Reihenfolge wie auf dem Bildschirm, der Schliessen-Knopf zuletzt nach «Jetzt wiederherstellen» (AC-M4-05-27).
 
 Regeln:

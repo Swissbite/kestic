@@ -5904,3 +5904,9 @@ msgstr ""
 #: gui/src/backup/BackupExcludesEditPage.qml
 msgid "Repository of this destination (automatic)"
 msgstr "Repository dieses Ziels (automatisch)"
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "Another file system is mounted at ‘%1’. The restore will also write there."
+msgstr ""
+"Unter ‹%1› ist ein anderes Dateisystem eingehängt. Die Wiederherstellung "
+"schreibt auch dorthin."

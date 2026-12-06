@@ -14,10 +14,11 @@ use crate::service::error::{KesticServiceErr, invalid};
 use kestic_core::backup::{BackupRunError, SnapshotListAccess};
 use kestic_core::config::AppConfig;
 use kestic_core::model::{BackupId, Destination, DestinationKind};
-use kestic_core::mount::current_home_dir;
+use kestic_core::mount::{MountInspector, SystemMountInspector, current_home_dir};
 use kestic_core::restic::CancelHandle;
 use kestic_core::restore::preview::{
-    PreviewClassification, PreviewRun, execute_preview, walk_folder, writes_into_folders,
+    PreviewClassification, PreviewRun, execute_preview, mounts_written_into, walk_folder,
+    writes_into_folders,
 };
 use kestic_core::restore::target::{
     FolderWords, PreviewFingerprint, SuggestionInput, TargetCheck, check_target, current_uid,
@@ -33,6 +34,7 @@ use kestic_core::snapshot::ls::{normalize_snapshot_path, validate_snapshot_id};
 use kestic_core::snapshot::query_list::{HeldResult, PageRequest};
 use kestic_i18n::codes::{RestoreOverwrite, RestoreTargetCode};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -116,6 +118,7 @@ pub(crate) struct RestoreContext {
     /// Kestic's own configuration and data folders; a restore never writes into them.
     pub kestic_dirs: Vec<PathBuf>,
     pub timezone: TimezoneSpec,
+    pub mount_inspector: Arc<dyn MountInspector>,
 }
 
 impl RestoreContext {
@@ -145,7 +148,14 @@ impl RestoreContext {
             destination,
             kestic_dirs: Vec::new(),
             timezone,
+            mount_inspector: Arc::new(SystemMountInspector),
         }
+    }
+
+    /// With a custom mount inspector (for deterministic tests).
+    pub(crate) fn with_mount_inspector(mut self, inspector: Arc<dyn MountInspector>) -> Self {
+        self.mount_inspector = inspector;
+        self
     }
 
     /// With Kestic's own folders: the folder of `config_path`, `state_dir` and the data folder.
@@ -213,6 +223,8 @@ pub(crate) struct HeldPreview {
     pub target: RestoreTarget,
     pub check: TargetCheck,
     pub classification: PreviewClassification,
+    /// Mount points below the restored paths that the restore would write into.
+    pub mount_warnings: Vec<String>,
     /// The dry runs ran (the target needed a preview and could be written to).
     pub dry_run: bool,
     /// The configured backup of the snapshot, if any.
@@ -244,6 +256,7 @@ impl HeldPreview {
             bytes_to_write: counts.bytes_to_write,
             entries: self.classification.page(page),
             notes: self.classification.notes.clone(),
+            mount_warnings: self.mount_warnings.clone(),
         }
     }
 }
@@ -287,7 +300,7 @@ pub(crate) fn execute_restore_preview(
         check.code = RestoreTargetCode::KesticData;
     }
     let mut dry_run = preview_required(&target, &check) && check.usable();
-    let classification = if dry_run {
+    let (classification, mount_warnings) = if dry_run {
         let tree = walk_folder(access, &plan, &params.selection, cancel, limit_bytes)?;
         let reaches = |folders: &[PathBuf]| {
             writes_into_folders(&tree, &plan, &params.selection, &check.resolved, folders)
@@ -304,7 +317,7 @@ pub(crate) fn execute_restore_preview(
         if let Some(code) = refused {
             check.code = code;
             dry_run = false;
-            PreviewClassification::empty()
+            (PreviewClassification::empty(), Vec::new())
         } else {
             // restic leaves `uid` out of the snapshot when it is 0 (a snapshot made by root).
             let foreign_owner = snapshot.uid.unwrap_or(0) != current_uid();
@@ -319,13 +332,17 @@ pub(crate) fn execute_restore_preview(
             let classification = execute_preview(access, &run, cancel)?;
             // A preview that stopped at the memory limit classified nothing: no restore can
             // rely on it.
-            if classification.is_too_large() {
+            let mount_warnings = if classification.is_too_large() {
                 dry_run = false;
-            }
-            classification
+                Vec::new()
+            } else {
+                let mountinfo = ctx.mount_inspector.read_mountinfo().unwrap_or_default();
+                mounts_written_into(&tree, &plan, &params.selection, &check.resolved, &mountinfo)
+            };
+            (classification, mount_warnings)
         }
     } else {
-        PreviewClassification::empty()
+        (PreviewClassification::empty(), Vec::new())
     };
     Ok(HeldPreview {
         fingerprint: fingerprint(ctx, params, &target, &check),
@@ -334,6 +351,7 @@ pub(crate) fn execute_restore_preview(
         target,
         check,
         classification,
+        mount_warnings,
         dry_run,
         backup: ctx.backup_of(&snapshot),
         used: false,

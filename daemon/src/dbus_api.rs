@@ -791,6 +791,8 @@ pub struct RestorePreviewResultDto {
     pub bytes_to_write: u64,
     pub entries: ListPageDto<RestorePreviewEntryDto>,
     pub notes: Vec<RestoreNoteCode>,
+    #[serde(default)]
+    pub mount_warnings: Vec<String>,
 }
 
 /// Request of `StartRestore`.

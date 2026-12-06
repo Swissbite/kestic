@@ -77,6 +77,7 @@ pub struct RestorePreviewModelRust {
     pub(crate) consequence_text: QString,
     pub(crate) overwrites: bool,
     pub(crate) notes_text: QString,
+    pub(crate) mount_warning_text: QString,
     pub(crate) can_restore: bool,
     pub(crate) matched: i32,
     pub(crate) too_large: bool,
@@ -219,6 +220,18 @@ pub(crate) fn summary_text(p: &RestorePreviewResultDto) -> String {
 /// files, so the consequence does not repeat it.
 pub(crate) fn consequence_text() -> String {
     i18n("Existing files will be overwritten. This cannot be undone.").to_string()
+}
+
+/// Warning lines for mount points below the restored paths.
+pub(crate) fn mount_warning_text(mounts: &[String]) -> String {
+    mounts
+        .iter()
+        .map(|m| {
+            i18n("Another file system is mounted at ‘%1’. The restore will also write there.")
+                .subs(&[&tilde(m)])
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The share of a running restore for its progress bar: 0–100, or -1 while restic is still
@@ -606,6 +619,8 @@ impl qobject::RestorePreviewModel {
         let notes: Vec<String> = p.notes.iter().map(|n| tr(&n.message())).collect();
         self.as_mut()
             .set_notes_text(QString::from(&notes.join("\n")));
+        self.as_mut()
+            .set_mount_warning_text(QString::from(&mount_warning_text(&p.mount_warnings)));
         let mut codes = QStringList::default();
         let mut texts = QStringList::default();
         let counts = [
@@ -788,6 +803,7 @@ mod tests {
                 too_large: false,
             },
             notes: Vec::new(),
+            mount_warnings: Vec::new(),
         }
     }
 
@@ -864,6 +880,17 @@ mod tests {
             mapping_text(&preview((0, 0, 0, 0)).suggestion.original),
             "",
             "(b) nothing mapped, nothing shown"
+        );
+    }
+
+    /// AC-M6-59-2 (a), unit part: a restore into a new folder has no mount warnings.
+    #[test]
+    fn ac_m6_59_2_new_folder_has_no_mount_warning() {
+        assert_eq!(mount_warning_text(&[]), "", "(a) no mount warning");
+        let warned = mount_warning_text(&["/mnt/other".to_string()]);
+        assert!(
+            warned.contains("/mnt/other"),
+            "warning names the mount: {warned}"
         );
     }
 
