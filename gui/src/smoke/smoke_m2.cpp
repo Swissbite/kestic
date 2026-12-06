@@ -369,14 +369,14 @@ void scene_retention_editor_preview_confirm(const Scene& s) {
         "showRetentionCommandAction missing, hidden or disabled");
     trigger(show_cmd);
     const QString shown_cmd = window->property("cmdDialogText").toString();
-    SMOKE_CHECK("M2", 12906, shown_cmd.contains(QStringLiteral(" forget ")) && shown_cmd.contains(QStringLiteral("--dry-run")),
+    SMOKE_CHECK("M2", 12906, shown_cmd.contains(QStringLiteral(" forget ")) && shown_cmd.contains(QStringLiteral("--dry-run --no-lock")),
         QStringLiteral("retention command missing the forget plan: '%1'").arg(shown_cmd));
     SMOKE_CHECK("M2", 12910, shown_cmd.contains(QStringLiteral("--keep-last 1")) && shown_cmd.contains(QStringLiteral("--keep-daily 1")),
         QStringLiteral("retention command does not show the policy under preview: '%1'").arg(shown_cmd));
     SMOKE_CHECK("M2", 12911, !shown_cmd.contains(QStringLiteral("--keep-weekly")),
         QStringLiteral("retention command shows a rule the draft switched off: '%1'").arg(shown_cmd));
-    SMOKE_CHECK("M2", 12907, shown_cmd.contains(QStringLiteral("kestic secret get ")) && shown_cmd.contains(QStringLiteral("<snapshot-id>")),
-        QStringLiteral("retention command missing the password helper or the removal: '%1'").arg(shown_cmd));
+    SMOKE_CHECK("M2", 12907, shown_cmd.contains(QStringLiteral("kestic secret get ")) && !shown_cmd.contains(QStringLiteral("<snapshot-id>")),
+        QStringLiteral("retention command missing the password helper or unexpectedly includes snapshot removal: '%1'").arg(shown_cmd));
     QObject* cmd_dialog = child_object(window, "showCommandDialog");
     wait_until([&] { return is_open(cmd_dialog); }, 1000);
     QString command_shot = out_path;

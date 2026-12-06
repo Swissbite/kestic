@@ -308,7 +308,14 @@ fn ac_m6_49_1_retention_and_destination_sites_show_the_call() {
     };
     let plan = show_command(CommandKind::ForgetPlan, &ctx).expect("plan");
     assert!(plan.contains(" forget "), "(a) forget plan: {plan}");
-    assert!(plan.contains("--dry-run"), "(b) plan is a dry run: {plan}");
+    assert!(
+        plan.contains("--dry-run --no-lock"),
+        "(b) plan is a dry run without lock: {plan}"
+    );
+    assert!(
+        !plan.contains("<snapshot-id>"),
+        "(b2) plan does not remove snapshots: {plan}"
+    );
     let remove = show_command(CommandKind::ForgetSnapshots, &ctx).expect("remove");
     assert!(remove.contains(" forget "), "(c) removal forgets: {remove}");
     assert!(
@@ -624,7 +631,8 @@ fn ac_m6_49_2_every_command_kind_has_a_site() {
             }
         }
     }
-    // `getBackupTransparentCommand` covers Backup, ForgetPlan, ForgetSnapshots (S49a).
+    // `getBackupTransparentCommand` covers Backup, ForgetPlan, ForgetSnapshots (S49a);
+    // `getRetentionCommandText` covers ForgetPlan only (dry-run preview).
     let has_backup_cmd = qml_sources
         .iter()
         .any(|(_, src)| src.contains("getBackupTransparentCommand("));
@@ -643,8 +651,11 @@ fn ac_m6_49_2_every_command_kind_has_a_site() {
         let covered = match kind {
             CommandKind::Backup => has_backup_cmd || referenced_kinds.contains(kind.name()),
             CommandKind::BackupDryRun => has_dry_run_prop || referenced_kinds.contains(kind.name()),
-            CommandKind::ForgetPlan | CommandKind::ForgetSnapshots => {
+            CommandKind::ForgetPlan => {
                 has_backup_cmd || has_retention_cmd || referenced_kinds.contains(kind.name())
+            }
+            CommandKind::ForgetSnapshots => {
+                has_backup_cmd || referenced_kinds.contains(kind.name())
             }
             CommandKind::Restore | CommandKind::RestoreDryRun | CommandKind::LsRecursive => {
                 has_restore_cmd || referenced_kinds.contains(kind.name())
