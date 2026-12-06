@@ -1080,14 +1080,14 @@ fn check_writable_edge_whitespace_connect(
     let first_no = calls
         .iter()
         .position(|c| c.starts_with("ENV_PASS=no"))
-        .expect("password-file attempt ran first");
+        .expect("RESTIC_PASSWORD_COMMAND attempt ran first");
     let first_yes = calls
         .iter()
         .position(|c| c.starts_with("ENV_PASS=yes"))
         .expect("RESTIC_PASSWORD fallback ran after Exit 12");
     assert!(
         first_no < first_yes,
-        "AC-M6-06-11 (a): --password-file attempt preceded RESTIC_PASSWORD fallback: {calls:?}"
+        "AC-M6-06-11 (a): RESTIC_PASSWORD_COMMAND attempt preceded RESTIC_PASSWORD fallback: {calls:?}"
     );
     assert!(
         res.new_daily_key_added && !res.read_only && !res.password_via_env,

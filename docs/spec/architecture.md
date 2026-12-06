@@ -216,7 +216,7 @@ Verbindliche Ablage neuer und aufgeteilter Module √ºber alle Meilensteine. Begr√
 | Bereich | Module in `core/src/<bereich>/` |
 | --- | --- |
 | `backup` | `progress` |
-| `destination` | `credentials`, `generic`, `known_hosts`, `local`, `repo_identity`, `s3`, `sftp`, `sftp_probe`, `types` |
+| `destination` | `credentials`, `generic`, `known_hosts`, `local`, `probe_classify`, `repo_identity`, `s3`, `sftp`, `sftp_probe`, `types` |
 | `keys` | `files`, `flow`, `list`, `password`, `recovery_kit`, `runner`, `secret_text` |
 | `process` | `bounded_command`, `child_guard`, `child_registry`, `hardening`, `watchdog` |
 | `restic` | `classify`, `command_kinds`, `gate`, `install`, `release` |

@@ -395,8 +395,9 @@ fn cleanup_failed_recovery_connect(
         flow.withdraw_added_key_with_entered_password(entered_password, new_daily, via_env)
     {
         eprintln!(
-            "kestic-daemon: could not withdraw added key during failed connect of {}: {err}",
-            dest.id
+            "kestic-daemon: could not withdraw added key during failed connect of {} ({})",
+            dest.id,
+            err.kind_name()
         );
     } else {
         let _ = flow.finish();

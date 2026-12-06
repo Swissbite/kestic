@@ -467,7 +467,7 @@ fn connection_test_stops_restic_that_does_not_answer() {
 
     assert!(
         matches!(res, Err(DestinationError::NotResponding(_))),
-        "{res:?}"
+        "expected DestinationError::NotResponding"
     );
     assert!(
         started.elapsed() < Duration::from_secs(10),
@@ -693,7 +693,7 @@ fn connection_test_reads_on_after_a_line_that_is_no_utf8() {
 
     assert!(
         matches!(res, Err(DestinationError::NotResponding(_))),
-        "{res:?}"
+        "expected DestinationError::NotResponding"
     );
     assert!(
         started.elapsed() < Duration::from_secs(10),

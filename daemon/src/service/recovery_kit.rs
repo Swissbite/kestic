@@ -557,8 +557,9 @@ fn take_back(
     }
     if let Err(e) = flow.withdraw_added_key(passphrase) {
         eprintln!(
-            "kestic-daemon: the key added for the recovery kit of destination {} could not be removed: {e}",
-            dest.id.as_str()
+            "kestic-daemon: the key added for the recovery kit of destination {} could not be removed ({})",
+            dest.id.as_str(),
+            e.kind_name()
         );
     }
     let left = flow.added_keys();

@@ -126,6 +126,29 @@ pub enum KeyFlowError {
     Failed { step: KeyStep, message: String },
 }
 
+impl KeyFlowError {
+    /// Static variant name without any raw payload (safe to write to logs without tainting).
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            Self::RuntimeDir(_) => "RuntimeDir",
+            Self::PasswordUnusable(_) => "PasswordUnusable",
+            Self::PasswordInUse => "PasswordInUse",
+            Self::NotConfirmed => "NotConfirmed",
+            Self::StoredPasswordWrong => "StoredPasswordWrong",
+            Self::NotAdded => "NotAdded",
+            Self::Unverifiable { .. } => "Unverifiable",
+            Self::ProofFailed => "ProofFailed",
+            Self::SecretNotSecured(_) => "SecretNotSecured",
+            Self::RemovalRefused(_) => "RemovalRefused",
+            Self::NotRemoved => "NotRemoved",
+            Self::StayingKeyLost => "StayingKeyLost",
+            Self::SecretStoreLocked(_) => "SecretStoreLocked",
+            Self::ReadOnlyRepository(_) => "ReadOnlyRepository",
+            Self::Failed { .. } => "Failed",
+        }
+    }
+}
+
 impl From<KeyFilesError> for KeyFlowError {
     fn from(e: KeyFilesError) -> Self {
         Self::RuntimeDir(e)
@@ -1399,7 +1422,9 @@ pub fn is_write_refusal_error(stderr: &str) -> bool {
                     if word.contains('/') || word.contains("://") || word.contains('[') {
                         return false;
                     }
-                    let stripped = word.trim_matches(|c: char| !c.is_alphanumeric() && c != ':');
+                    let stripped = word
+                        .trim_matches(|c: char| !c.is_alphanumeric() && c != ':')
+                        .trim_end_matches(':');
                     !stripped.rsplit_once(':').is_some_and(|(host, port)| {
                         !host.is_empty()
                             && !port.is_empty()

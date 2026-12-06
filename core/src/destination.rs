@@ -972,7 +972,6 @@ impl<'a> ProbeRuntime<'a> {
 }
 
 /// The result of one probe and the repository ID in restic's output, if any.
-#[derive(Debug)]
 struct ProbeOutput {
     result: ResticExecutionResult,
     repository_id: Option<RepositoryId>,
@@ -982,6 +981,17 @@ struct ProbeOutput {
     /// Unredacted stderr kept strictly internal for retry/refusal classification (even when the
     /// password is `" "` or overlaps an error word) and never logged or returned.
     unredacted_stderr: String,
+}
+
+impl std::fmt::Debug for ProbeOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProbeOutput")
+            .field("result", &self.result)
+            .field("repository_id", &self.repository_id)
+            .field("json_array", &self.json_array)
+            .field("stdout_len", &self.stdout_bytes.len())
+            .finish_non_exhaustive()
+    }
 }
 
 fn should_retry_with_env(out: &ProbeOutput, repo_password: &SecretValue) -> bool {
