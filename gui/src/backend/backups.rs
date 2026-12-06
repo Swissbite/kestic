@@ -899,7 +899,11 @@ fn wizard_command_texts_for(
         .then(|| DestinationId::parse(destination_id.trim()).ok())
         .flatten();
     let draft_dest = if !fields_json.trim().is_empty() {
-        build_destination(parsed_dest_id.as_ref(), fields_json).ok()
+        build_destination(
+            parsed_dest_id.as_ref().map(DestinationId::as_str),
+            fields_json,
+        )
+        .ok()
     } else {
         None
     };
