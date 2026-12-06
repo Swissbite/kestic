@@ -576,7 +576,7 @@ where
     let key_rt = KeyRuntimeDir::open(runtime.runtime_dir.map(Path::as_os_str))
         .map_err(|e| std::io::Error::other(e.to_string()))?;
     let parent_dir = key_rt
-        .pw_dir()
+        .password_dir()
         .parent()
         .ok_or_else(|| std::io::Error::other("missing kestic runtime dir"))?;
 
