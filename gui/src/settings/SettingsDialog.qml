@@ -709,10 +709,13 @@ Kirigami.ApplicationWindow {
                         onClicked: appBackend.startResticInstall()
                     }
 
-                    Controls.Button {
+                    Controls.ToolButton {
                         objectName: "resticShowCommandButton"
                         icon.name: "utilities-terminal-symbolic"
                         text: Texts.label("show_command")
+                        display: Controls.AbstractButton.IconOnly
+                        Controls.ToolTip.visible: hovered
+                        Controls.ToolTip.text: text
                         Accessible.name: text
                         onClicked: {
                             settingsCommandDialog.cmdText = appBackend.getCommandText("version", "", "");
