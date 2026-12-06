@@ -106,12 +106,12 @@ int host_key_replace_checks(QQuickWindow* w, const QString& lang, const QString&
 
     QObject* dialog = lookup<QObject>(w, "wizDestHostKeyReplaceDialog");
     CHECK(17637, dialog != nullptr, "wizDestHostKeyReplaceDialog missing");
-    CHECK(17658, !is_open(dialog), "(a) «Accept the Server's New Key?» opened by itself");
+    CHECK(17658, !is_open(dialog), "(a) «Accept the Server’s New Key?» opened by itself");
     QMetaObject::invokeMethod(again, "trigger");
     CHECK(17638, wait_until([&] { return is_open(dialog); }, 2000), "(b) «Confirm Key Again…» does not open the dialog");
     wait_until([&] { return dialog->property("opacity").toDouble() >= 0.99; }, 1000);
     CHECK_EQ(17639, dialog->property("title").toString(),
-             loc(lang, "Accept the Server's New Key?", "Den neuen Schlüssel des Servers übernehmen?"), "(b) dialog title");
+             loc(lang, "Accept the Server’s New Key?", "Den neuen Schlüssel des Servers übernehmen?"), "(b) dialog title");
     QObject* old_area = lookup<QObject>(w, "wizDestHostKeyReplaceOldFingerprint");
     QObject* new_area = lookup<QObject>(w, "wizDestHostKeyReplaceNewFingerprint");
     CHECK2(17640, old_area != nullptr, new_area != nullptr, "(b) fingerprint missing");

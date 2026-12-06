@@ -66,12 +66,26 @@ impl DaemonCore {
         Ok(())
     }
 
+    /// A destination stays as it is while a run, maintenance, adoption or metadata write uses it.
+    pub(super) fn refuse_while_destination_active(
+        &self,
+        id: &DestinationId,
+    ) -> Result<(), KesticServiceErr> {
+        if self.is_destination_busy(id) || self.has_active_meta(id) {
+            return Err(KesticServiceErr::AlreadyRunning(format!(
+                "a run is already active on destination {id}"
+            )));
+        }
+        Ok(())
+    }
+
     /// Removes the destination from the configuration and its secrets; returns it.
     pub fn remove_destination(&mut self, dest_id: &str) -> Result<Destination, KesticServiceErr> {
         let id = DestinationId::parse(dest_id)
             .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
         self.refuse_while_restoring(&id)?;
         self.refuse_while_key_flow(&id)?;
+        self.refuse_while_destination_active(&id)?;
         let mut next = self.config.clone();
         let removed = next.remove_destination(&id).map_err(|err| match err {
             ConfigError::Validation(msg) if msg.contains("still referenced by") => {
@@ -299,17 +313,12 @@ fn test_destination_connection_impl(inputs: DestinationTestInputs<'_>) -> Connec
     check_connect_existing_destination(&inputs)
 }
 
-/// The test of a new repository on a backend with a login (S3): checks the login and that no
-/// repository is there yet, without creating anything.
-fn check_login_before_init(inputs: &DestinationTestInputs<'_>) -> ConnectionTestResultDto {
-    let backend = match resolve_backend_credentials(inputs) {
-        Ok(creds) => creds,
-        Err(dto) => return dto,
-    };
-    let resolved = match resolve_and_check(inputs.provider) {
-        Ok(r) => r,
-        Err(e) => return test_failure(ConnectionTestCode::ResticUnavailable, e.to_string()),
-    };
+fn run_new_repository_probe(
+    inputs: &DestinationTestInputs<'_>,
+) -> Result<RepositoryProbe, ConnectionTestResultDto> {
+    let backend = resolve_backend_credentials(inputs)?;
+    let resolved = resolve_and_check(inputs.provider)
+        .map_err(|e| test_failure(ConnectionTestCode::ResticUnavailable, e.to_string()))?;
     let temp_store = InMemorySecretStore::new();
     let runtime = ResticRuntime {
         resolved: &resolved,
@@ -320,7 +329,14 @@ fn check_login_before_init(inputs: &DestinationTestInputs<'_>) -> ConnectionTest
         runtime_dir: inputs.runtime_dir,
         ssh_config: inputs.ssh_config,
     };
-    match probe_new_repository(inputs.dest, &backend, &runtime) {
+    probe_new_repository(inputs.dest, &backend, &runtime)
+        .map_err(|err| destination_error_result(err, inputs.clock))
+}
+
+/// The test of a new repository on a backend with a login (S3): checks the login and that no
+/// repository is there yet, without creating anything.
+fn check_login_before_init(inputs: &DestinationTestInputs<'_>) -> ConnectionTestResultDto {
+    match run_new_repository_probe(inputs) {
         Ok(RepositoryProbe::Missing) => test_ok(),
         Ok(RepositoryProbe::BucketMissing) => ConnectionTestResultDto {
             notes: vec![ConnectionNoteCode::BucketMissing],
@@ -329,32 +345,14 @@ fn check_login_before_init(inputs: &DestinationTestInputs<'_>) -> ConnectionTest
         Ok(RepositoryProbe::Exists) => {
             test_failure(ConnectionTestCode::RepositoryExists, String::new())
         }
-        Err(err) => destination_error_result(err, inputs.clock),
+        Err(dto) => dto,
     }
 }
 
 /// Probes a destination for `mode = "probe"` (all backends including `Local` and `Rest`) and
 /// reports whether a repository already exists (`Connect`) or not (`Init`).
 fn probe_destination_mode(inputs: &DestinationTestInputs<'_>) -> ConnectionTestResultDto {
-    let backend = match resolve_backend_credentials(inputs) {
-        Ok(creds) => creds,
-        Err(dto) => return dto,
-    };
-    let resolved = match resolve_and_check(inputs.provider) {
-        Ok(r) => r,
-        Err(e) => return test_failure(ConnectionTestCode::ResticUnavailable, e.to_string()),
-    };
-    let temp_store = InMemorySecretStore::new();
-    let runtime = ResticRuntime {
-        resolved: &resolved,
-        kestic_binary: inputs.kestic_binary,
-        secret_store: &temp_store,
-        clock: inputs.clock,
-        cache_dir: None,
-        runtime_dir: inputs.runtime_dir,
-        ssh_config: inputs.ssh_config,
-    };
-    match probe_new_repository(inputs.dest, &backend, &runtime) {
+    match run_new_repository_probe(inputs) {
         Ok(RepositoryProbe::Missing) => {
             if let DestinationKind::Local { path } = &inputs.dest.kind
                 && let Err(err) = local::probe_writable(path)
@@ -375,7 +373,7 @@ fn probe_destination_mode(inputs: &DestinationTestInputs<'_>) -> ConnectionTestR
             detected_mode: Some(DetectedSetupMode::Connect),
             ..test_ok()
         },
-        Err(err) => destination_error_result(err, inputs.clock),
+        Err(dto) => dto,
     }
 }
 

@@ -236,3 +236,33 @@ fn transparent_command_feeds_the_document_through_printf() {
         "{shown}"
     );
 }
+
+#[test]
+fn try_to_bytes_and_try_meta_fingerprint_return_err_for_non_utf8_source() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let mut b = backup();
+    assert_eq!(
+        MetaDocument::new(&b, MetaKeys::default())
+            .try_to_bytes()
+            .expect("valid UTF-8 bytes"),
+        MetaDocument::new(&b, MetaKeys::default()).to_bytes()
+    );
+    assert_eq!(
+        try_meta_fingerprint(&b, Some(RECOVERY)).expect("valid UTF-8 fingerprint"),
+        meta_fingerprint(&b, Some(RECOVERY))
+    );
+
+    b.source = Source::folder(PathBuf::from(OsStr::from_bytes(b"/tmp/bad\xffpath")));
+    assert!(
+        MetaDocument::new(&b, MetaKeys::default())
+            .try_to_bytes()
+            .is_err(),
+        "non-UTF-8 source must return Err rather than panicking"
+    );
+    assert!(
+        try_meta_fingerprint(&b, None).is_err(),
+        "non-UTF-8 source fingerprint must return Err rather than panicking"
+    );
+}

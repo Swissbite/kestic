@@ -870,6 +870,31 @@ pub struct Backup {
     pub adopted_from: Option<BackupId>,
 }
 
+fn validate_source_path(path: &Path) -> Result<(), ModelError> {
+    if path.as_os_str().is_empty() {
+        return Err(ModelError::InvalidBackup(
+            "backup source path must not be empty".to_string(),
+        ));
+    }
+    let Some(utf8) = path.to_str() else {
+        return Err(ModelError::InvalidBackup(
+            "backup source path must be valid UTF-8".to_string(),
+        ));
+    };
+    if utf8.contains('\0') {
+        return Err(ModelError::InvalidBackup(
+            "backup source path must not contain NUL".to_string(),
+        ));
+    }
+    if !path.is_absolute() {
+        return Err(ModelError::InvalidBackup(format!(
+            "backup source path must be absolute: '{}'",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
 impl Backup {
     /// Creates a new validated [`Backup`] with a fresh random [`BackupId`].
     pub fn new(
@@ -923,17 +948,7 @@ impl Backup {
 
     /// Updates the backup source while keeping its [`BackupId`] immutable.
     pub fn set_source(&mut self, source: Source) -> Result<(), ModelError> {
-        if source.path.as_os_str().is_empty() {
-            return Err(ModelError::InvalidBackup(
-                "backup source path must not be empty".to_string(),
-            ));
-        }
-        if !source.path.is_absolute() {
-            return Err(ModelError::InvalidBackup(format!(
-                "backup source path must be absolute: '{}'",
-                source.path.display()
-            )));
-        }
+        validate_source_path(&source.path)?;
         self.source = source;
         Ok(())
     }
@@ -960,17 +975,7 @@ impl Backup {
                 "backup name must not be empty".to_string(),
             ));
         }
-        if self.source.path.as_os_str().is_empty() {
-            return Err(ModelError::InvalidBackup(
-                "backup source path must not be empty".to_string(),
-            ));
-        }
-        if !self.source.path.is_absolute() {
-            return Err(ModelError::InvalidBackup(format!(
-                "backup source path must be absolute: '{}'",
-                self.source.path.display()
-            )));
-        }
+        validate_source_path(&self.source.path)?;
         if matches!(self.overdue_threshold, Some(0)) {
             return Err(ModelError::InvalidBackup(
                 "overdue_threshold must be at least 1".to_string(),

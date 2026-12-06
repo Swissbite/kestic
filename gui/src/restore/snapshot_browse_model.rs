@@ -171,8 +171,8 @@ pub(crate) fn selection_text(selection: &BTreeSet<String>, dir: &str) -> String 
         1 => {
             let folder = elsewhere.first().map_or("", |p| last_name(p));
             i18np(
-                "%1 item selected (%2 here, %3 in ‹%4›)",
-                "%1 items selected (%2 here, %3 in ‹%4›)",
+                "%1 item selected (%2 here, %3 in ‘%4’)",
+                "%1 items selected (%2 here, %3 in ‘%4’)",
                 n,
                 &[&here, &others, folder],
             )

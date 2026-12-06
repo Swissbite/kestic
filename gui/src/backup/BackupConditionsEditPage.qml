@@ -59,7 +59,7 @@ EditorPage {
 
     // Asks the daemon for the known networks; the list fills in once it has answered.
     function loadKnownNetworks() {
-        rootWindow.afterDaemonCall(appBackend.listKnownNetworksJson(), function(ok, json) {
+        page.callDaemon(appBackend.listKnownNetworksJson(), function(ok, json) {
             var list = rootWindow.parseJsonOr(json, []);
             var merged = list.slice();
             for (var i = 0; i < allowedNetworks.length; ++i) {
@@ -116,7 +116,7 @@ EditorPage {
             return;
         }
         saving = true;
-        rootWindow.afterDaemonCall(appBackend.updateBackupConditions(backupId, currentConditionsJson(), page.revision), function(ok, answer) {
+        page.callDaemon(appBackend.updateBackupConditions(backupId, currentConditionsJson(), page.revision), function(ok, answer) {
             saving = false;
             page.afterSave(ok, answer, page.reloadFromDaemon);
             if (ok) {

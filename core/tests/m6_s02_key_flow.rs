@@ -19,6 +19,7 @@ use kestic_core::model::DestinationKind;
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
+use kestic_test_support::process::is_process_alive;
 use kestic_test_support::wait::wait_until_within;
 use serde_json::json;
 use std::fs;
@@ -723,21 +724,25 @@ fn ac_m6_02_9_new_password_only_through_a_private_file() {
         let watcher = scope.spawn(|| {
             for _ in 0..200 {
                 if let Ok(pid) = fs::read_to_string(&pidfile) {
-                    let cmdline =
-                        fs::read(format!("/proc/{}/cmdline", pid.trim())).unwrap_or_default();
-                    let args: Vec<String> = cmdline
-                        .split(|b| *b == 0)
-                        .map(|a| String::from_utf8_lossy(a).into_owned())
-                        .collect();
-                    let file = args
-                        .iter()
-                        .position(|a| a == "--new-password-file")
-                        .and_then(|i| args.get(i + 1).cloned());
-                    let mode = file
-                        .as_ref()
-                        .and_then(|f| fs::metadata(f).ok())
-                        .map(|m| m.permissions().mode() & 0o777);
-                    return (args, file, mode);
+                    let pid = pid.trim();
+                    if pid.parse::<u32>().is_ok() {
+                        let cmdline = fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+                        if !cmdline.is_empty() {
+                            let args: Vec<String> = cmdline
+                                .split(|b| *b == 0)
+                                .map(|a| String::from_utf8_lossy(a).into_owned())
+                                .collect();
+                            let file = args
+                                .iter()
+                                .position(|a| a == "--new-password-file")
+                                .and_then(|i| args.get(i + 1).cloned());
+                            let mode = file
+                                .as_ref()
+                                .and_then(|f| fs::metadata(f).ok())
+                                .map(|m| m.permissions().mode() & 0o777);
+                            return (args, file, mode);
+                        }
+                    }
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
@@ -1307,11 +1312,15 @@ fn ac_m6_02_9_time_limit_kills_group_and_reaps() {
         restic_pid.trim()
     );
     // The child of restic is not ours to reap: once killed it may stay a zombie of init.
-    let child_pid = fs::read_to_string(&childfile).expect("child pid");
+    let child_pid: u32 = fs::read_to_string(&childfile)
+        .expect("child pid")
+        .trim()
+        .parse()
+        .expect("child pid number");
     wait_until_within(
         Duration::from_secs(5),
         "the child of restic is killed",
-        || !runs(child_pid.trim()),
+        || !is_process_alive(child_pid),
     );
     let calls = rig.calls();
     let add = calls.iter().position(|c| c.cmd == "key add").expect("add");
@@ -1320,13 +1329,4 @@ fn ac_m6_02_9_time_limit_kills_group_and_reaps() {
         "reconciliation after the kill"
     );
     assert!(rig.password_files().is_empty(), "password file gone");
-}
-
-/// Whether process `pid` exists and is not a zombie.
-fn runs(pid: &str) -> bool {
-    fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
-        stat.rsplit_once(')')
-            .and_then(|(_, rest)| rest.split_whitespace().next())
-            .is_some_and(|state| state != "Z")
-    })
 }

@@ -39,7 +39,7 @@ ColumnLayout {
                 objectName: "retryDaemonAction"
                 visible: headerArea.appBackend.blocking_kind === "daemon_unreachable"
                 icon.name: "view-refresh-symbolic"
-                text: Texts.label("retry")
+                text: i18n("Start Background Service")
                 onTriggered: headerArea.appBackend.retryStartDaemon()
             },
             Kirigami.Action {
@@ -238,7 +238,7 @@ ColumnLayout {
                     height: Kirigami.Units.iconSizes.small
                     // On the top right corner of the tab's icon, so it reads as part of the icon.
                     x: tabIcon ? topNavTab.contentItem.x + tabIcon.x + tabIcon.width - width / 2 : topNavTab.width - width
-                    y: tabIcon ? topNavTab.contentItem.y + tabIcon.y - height / 2 : 0
+                    y: tabIcon ? Math.max(0, topNavTab.contentItem.y + tabIcon.y - height / 2) : 0
                 }
             }
         }
@@ -395,7 +395,7 @@ ColumnLayout {
                             elide: Text.ElideRight
                             leftPadding: Kirigami.Units.smallSpacing
                             rightPadding: Kirigami.Units.smallSpacing
-                            readonly property real fullWidth: Math.ceil(currentCrumbText.advanceWidth) + leftPadding + rightPadding
+                            readonly property real fullWidth: Math.ceil(Math.max(currentCrumbText.advanceWidth, currentCrumbText.boundingRect.width)) + leftPadding + rightPadding
                             Layout.fillWidth: true
                             Layout.minimumWidth: Math.min(fullWidth, Kirigami.Units.gridUnit * 2)
                             Layout.preferredWidth: fullWidth

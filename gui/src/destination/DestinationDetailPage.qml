@@ -70,7 +70,7 @@ Kirigami.ScrollablePage {
             id: destCheckConnectionAction
             objectName: "destCheckConnectionAction"
             icon.name: "view-refresh-symbolic"
-            text: i18n("Check Connection")
+            text: Texts.label("check_connection")
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: appBackend.checkAvailability(true)
         },
@@ -221,6 +221,7 @@ Kirigami.ScrollablePage {
                 text: currentData
                     ? i18n("%1 · %2 · %3", currentData.statusText, currentData.kindLabel, currentData.location)
                     : ""
+                textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
@@ -249,6 +250,7 @@ Kirigami.ScrollablePage {
             Controls.Label {
                 Kirigami.FormData.label: i18n("Location:")
                 text: currentData ? currentData.location : ""
+                textFormat: Text.PlainText
                 // A path or address has no spaces to break at; it wraps within the column.
                 Layout.fillWidth: true
                 wrapMode: Text.WrapAnywhere
@@ -257,6 +259,7 @@ Kirigami.ScrollablePage {
                 visible: currentData !== null && currentData.kindName === "rest" && currentData.username !== ""
                 Kirigami.FormData.label: Texts.label("username_label")
                 text: currentData ? currentData.username : ""
+                textFormat: Text.PlainText
             }
             Controls.Label {
                 Kirigami.FormData.label: i18n("Backups:")

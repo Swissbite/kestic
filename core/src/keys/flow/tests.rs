@@ -41,6 +41,8 @@ fn ac_m6_06_10_write_refusal_classification() {
         "dial tcp: lookup readonly-nas: no such host",
         "rename /tmp/readonly-dest/a /tmp/readonly-dest/b: no space left on device",
         "Save(<key/1234>) failed: Put \"https://readonly.example.test/keys/1234\": dial tcp 127.0.0.1:9000: connect: connection refused",
+        "Save(<key/1234>) failed: Put \"https://host/my readonly bucket/keys/1234\": dial tcp 127.0.0.1:9000: i/o timeout",
+        "Fatal: unable to access /media/user/my read-only disk/keys/1234: no space left on device",
         "Fatal: dial tcp 127.0.0.1:9000: connect: connection refused",
         "",
     ] {

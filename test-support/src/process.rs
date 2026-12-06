@@ -76,3 +76,15 @@ pub fn catches_sigterm(pid: u32) -> bool {
         })
         .is_some_and(|mask| mask & SIGTERM_BIT != 0)
 }
+
+/// Whether process `pid` exists in `/proc` and is not a zombie (`Z`) or dead (`X`).
+pub fn is_process_alive(pid: u32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat"))
+        .ok()
+        .and_then(|stat| {
+            stat.rsplit_once(')')
+                .and_then(|(_, rest)| rest.split_whitespace().next())
+                .map(|state| state != "Z" && state != "X")
+        })
+        .unwrap_or(false)
+}

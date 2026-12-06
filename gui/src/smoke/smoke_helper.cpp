@@ -184,6 +184,34 @@ bool page_rows_moving(QQuickWindow* window) {
     return false;
 }
 
+bool inherits_inline_message(const QObject* obj) {
+    for (const QMetaObject* meta = obj->metaObject(); meta != nullptr; meta = meta->superClass()) {
+        if (QLatin1String(meta->className()).contains(QLatin1String("InlineMessage"))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool inline_messages_fading(QQuickWindow* window) {
+    QList<QQuickItem*> items;
+    collect_visual_descendants(window->contentItem(), items);
+    for (QQuickItem* it : std::as_const(items)) {
+        if (!it->isVisible() || it->width() <= 0.0 || it->height() <= 0.0 || !inherits_inline_message(it)) {
+            continue;
+        }
+        if (it->opacity() < 1.0) {
+            return true;
+        }
+        if (auto* content = it->property("contentItem").value<QQuickItem*>()) {
+            if (content->opacity() < 1.0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // The offscreen platform renders with the software scene graph, which repaints only the
 // regions that changed. Pixels an earlier frame left outside a clip stay (the background of a
 // Kirigami card below the visible part of a page, over the tab bar). A frame at another window
@@ -210,6 +238,14 @@ bool save_screenshot(QQuickWindow* window, const QString& out_path) {
             std::fprintf(
                 stderr,
                 "QML smoke failed: pages still moving after 3 s, no screenshot %s\n",
+                qPrintable(out_path)
+            );
+            return false;
+        }
+        if (!wait_until([&] { return !inline_messages_fading(window); }, 3000)) {
+            std::fprintf(
+                stderr,
+                "QML smoke failed: inline message still fading after 3 s, no screenshot %s\n",
                 qPrintable(out_path)
             );
             return false;

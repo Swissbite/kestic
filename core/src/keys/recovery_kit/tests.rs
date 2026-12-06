@@ -746,7 +746,7 @@ fn ac_m6_10_3_kit_hint_blocked_reasons() {
     );
     assert_eq!(
         KitBlock::PasswordRejected.message().msgid,
-        "First update the stored password",
+        "First update the saved password",
         "(b) the visible reason"
     );
 }

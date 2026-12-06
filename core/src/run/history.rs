@@ -11,6 +11,7 @@ use crate::model::{
     RunId, RunKind, RunStats, RunStatus,
 };
 use crate::restic::redact_secrets;
+use crate::run::log::split_timed_line;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -84,8 +85,8 @@ impl RunHistory {
         &self.state_dir
     }
 
-    /// Writes redacted log lines for `run_id` into `<state_dir>/logs/<run_id>.log`. Each line is
-    /// redacted whole, the time it begins with included.
+    /// Writes redacted log lines for `run_id` into `<state_dir>/logs/<run_id>.log`, keeping any
+    /// leading RFC 3339 timestamp prefix intact.
     pub fn write_redacted_log(
         &self,
         run_id: &RunId,
@@ -102,8 +103,17 @@ impl RunHistory {
             .open(&log_path)?;
         fs::set_permissions(&log_path, fs::Permissions::from_mode(0o600))?;
         for line in lines {
-            let safe = redact_secrets(line, secrets);
-            f.write_all(safe.as_bytes())?;
+            if let (Some(_), text) = split_timed_line(line)
+                && let Some((stamp, _)) = line.split_once('\t')
+            {
+                let safe = redact_secrets(text, secrets);
+                f.write_all(stamp.as_bytes())?;
+                f.write_all(b"\t")?;
+                f.write_all(safe.as_bytes())?;
+            } else {
+                let safe = redact_secrets(line, secrets);
+                f.write_all(safe.as_bytes())?;
+            }
             f.write_all(b"\n")?;
         }
         f.sync_all()?;

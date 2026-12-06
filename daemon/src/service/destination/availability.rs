@@ -24,6 +24,7 @@ use kestic_core::provider::resolve_and_check;
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::BlockedReason;
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -208,6 +209,12 @@ impl Drop for DestinationClaimGuard {
     }
 }
 
+fn destination_in_use(core: &DaemonCore, dest_id: &DestinationId) -> bool {
+    core.is_destination_busy(dest_id)
+        || core.has_active_meta(dest_id)
+        || core.has_restore_on(dest_id)
+}
+
 /// Refreshes the availability of all destinations and sources. The destinations only restic can
 /// reach (up to 15 s each) are checked afterwards in the background by
 /// [`spawn_restic_availability_checks`], so no caller waits for them.
@@ -223,6 +230,13 @@ pub(crate) fn refresh_availability_unlocked(
                 None => true,
                 Some(prev) => (now - prev) > time::Duration::seconds(AVAILABILITY_CACHE_TTL_SECS),
             };
+        let busy: HashSet<DestinationId> = guard
+            .config
+            .destinations
+            .iter()
+            .filter(|d| destination_in_use(&guard, &d.id))
+            .map(|d| d.id.clone())
+            .collect();
         (
             should_run,
             guard.config.destinations.clone(),
@@ -231,7 +245,7 @@ pub(crate) fn refresh_availability_unlocked(
             Arc::clone(&guard.clock),
             guard.current_availability_snapshot(),
             guard.restic_deps(),
-            guard.claiming_destinations.clone(),
+            busy,
         )
     };
 
@@ -315,7 +329,7 @@ fn spawn_restic_availability_checks(
             guard.availability_probe_count += updates.len() as u64;
             for (dest, dto) in destinations.iter().zip(updates) {
                 // A run that started meanwhile has its own, newer result.
-                if !guard.claiming_destinations.contains(&dest.id) {
+                if !destination_in_use(&guard, &dest.id) {
                     guard.dest_availability.insert(dest.id.clone(), dto);
                 }
             }

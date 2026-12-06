@@ -3,14 +3,14 @@
 
 #![forbid(unsafe_code)]
 
-//! English texts quote names with the typographic ‘…’, never with ASCII apostrophes.
+//! English texts use typographic quotation marks (‘…’ / “…”) and apostrophes (’), never
+//! guillemets (‹› / «») or ASCII quotes/apostrophes outside code or path tokens.
 
 use kestic_test_support::po::catalog;
 use kestic_test_support::workspace::workspace_root;
 
 /// The spans of `text` quoted with ASCII apostrophes: an apostrophe that does not follow a letter
-/// or digit opens, the next apostrophe that is not followed by a letter or digit closes. An
-/// apostrophe inside a word («server's») opens nothing.
+/// or digit opens, the next apostrophe that is not followed by a letter or digit closes.
 fn ascii_quoted(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut found = Vec::new();
@@ -37,11 +37,46 @@ fn ascii_quoted(text: &str) -> Vec<String> {
     found
 }
 
-/// AC-M6-30-3 (a): no English text (msgid or plural of `po/de/kestic.po`, which the i18n check
-/// keeps equal to the texts in the sources) quotes a name with ASCII apostrophes.
+/// Returns whether a whitespace-delimited token looks like a shell command, file path, or CLI flag
+/// where a literal ASCII apostrophe or quote may appear.
+fn is_code_or_path_token(token: &str) -> bool {
+    token.starts_with('/')
+        || token.starts_with("./")
+        || token.starts_with("~/")
+        || token.starts_with("--")
+        || token.contains("://")
+}
+
+/// Non-typographic quote or apostrophe findings in an English catalog string (`AC-M6-40-8`).
+///
+/// Allows `' › '` (the UI breadcrumb separator) and ASCII apostrophes inside explicit code/path
+/// tokens, while rejecting `‹`, standalone `›`, `«`, `»`, ASCII `"`, and any other ASCII `'`.
+fn non_typographic_findings(text: &str) -> Vec<String> {
+    let mut findings = Vec::new();
+    for ch in ['‹', '«', '»', '"'] {
+        if text.contains(ch) {
+            findings.push(format!("forbidden quote character {ch:?}"));
+        }
+    }
+    // Check `›` after stripping the breadcrumb separator ` › `.
+    let without_breadcrumb = text.replace(" › ", " ");
+    if without_breadcrumb.contains('›') {
+        findings.push("forbidden quote character '›' outside breadcrumb".to_string());
+    }
+    for token in text.split_whitespace() {
+        if !is_code_or_path_token(token) && token.contains('\'') {
+            findings.push(format!("ASCII apostrophe/quote in token {token:?}"));
+        }
+    }
+    findings
+}
+
+/// AC-M6-30-3 (a) and AC-M6-40-8: no English text (msgid or plural of `po/de/kestic.po`, which the
+/// i18n check keeps equal to the texts in the sources) uses ASCII quotes/apostrophes or guillemets
+/// instead of typographic quotation marks and apostrophes.
 #[test]
 fn ac_m6_30_3_english_texts_quote_typographically() {
-    // The search finds what it forbids and leaves apostrophes inside words alone.
+    // The search finds what it forbids and leaves typographic quotes/apostrophes and breadcrumbs alone.
     assert_eq!(
         ascii_quoted("This destination needs the program 'rclone'."),
         ["'rclone'"]
@@ -53,8 +88,18 @@ fn ac_m6_30_3_english_texts_quote_typographically() {
     );
     assert_eq!(ascii_quoted("only '.', '_' and '-'"), ["'.'", "'_'", "'-'"]);
     assert_eq!(ascii_quoted("The 'NAS's path"), ["'NAS'"]);
-    assert!(ascii_quoted("Compare the server's key with restic's releases.").is_empty());
-    assert!(ascii_quoted("needs the program ‘rclone’").is_empty());
+    assert!(
+        !non_typographic_findings("Compare the server's key with restic's releases.").is_empty()
+    );
+    assert!(!non_typographic_findings("Search for ‹%1›").is_empty());
+    assert!(!non_typographic_findings("After «Close», do this.").is_empty());
+    assert!(!non_typographic_findings("Say \"hello\"").is_empty());
+    assert!(
+        non_typographic_findings("Compare the server’s key with restic’s releases.").is_empty()
+    );
+    assert!(non_typographic_findings("needs the program ‘rclone’").is_empty());
+    assert!(non_typographic_findings("searchable under ‘Restore › Orphaned’.").is_empty());
+    assert!(non_typographic_findings("After “Close”, do this.").is_empty());
 
     let entries = catalog(&workspace_root());
     assert!(
@@ -72,5 +117,16 @@ fn ac_m6_30_3_english_texts_quote_typographically() {
     assert!(
         quoted.is_empty(),
         "English texts with ASCII quotes instead of ‘…’: {quoted:#?}"
+    );
+
+    let ac_40_8_violations: Vec<(String, Vec<String>)> = entries
+        .iter()
+        .flat_map(|e| e.english().iter())
+        .map(|text| (text.clone(), non_typographic_findings(text)))
+        .filter(|(_, issues)| !issues.is_empty())
+        .collect();
+    assert!(
+        ac_40_8_violations.is_empty(),
+        "AC-M6-40-8: English texts with non-typographic quotes or apostrophes: {ac_40_8_violations:#?}"
     );
 }

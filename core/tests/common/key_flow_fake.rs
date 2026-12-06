@@ -74,14 +74,19 @@ def finish(code, out="", err=""):
 if inj and inj.get("linger"):
     # A helper in its own session that keeps restic's stdout and stderr open after restic ends.
     subprocess.Popen(["sleep", str(inj["linger"])], start_new_session=True)
+def write_atomic(path, text):
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.replace(tmp, path)
 if inj and inj.get("hang"):
     if inj.get("ignore_term"):
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         child = subprocess.Popen(["sleep", str(inj["hang"])])
         if "childfile" in inj:
-            open(inj["childfile"], "w").write(str(child.pid))
+            write_atomic(inj["childfile"], str(child.pid))
     if "pidfile" in inj:
-        open(inj["pidfile"], "w").write(str(os.getpid()))
+        write_atomic(inj["pidfile"], str(os.getpid()))
     time.sleep(inj["hang"])
 def password():
     if "--password-file" in opts:

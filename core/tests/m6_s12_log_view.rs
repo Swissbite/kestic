@@ -645,4 +645,26 @@ fn ac_m6_12_1_c_timed_line_still_redacts() {
     );
     let entries = read_log(&written.lines().map(ToOwned::to_owned).collect::<Vec<_>>());
     assert_eq!(entries[0].at, Some(at), "(c) the time is read back");
+
+    let short_secret = "20";
+    let short_line = timed_line(at, "Fatal: 20 failed");
+    let short_path = history
+        .write_redacted_log(&run.id, &[short_line], &[short_secret])
+        .expect("write short secret log");
+    let short_written = fs::read_to_string(&short_path).expect("read short secret log");
+    assert_eq!(
+        short_written, "2026-11-30T10:15:02Z\tFatal: ***REDACTED*** failed\n",
+        "(c) short secret in message must not corrupt the timestamp prefix"
+    );
+    let short_entries = read_log(
+        &short_written
+            .lines()
+            .map(ToOwned::to_owned)
+            .collect::<Vec<_>>(),
+    );
+    assert_eq!(
+        short_entries[0].at,
+        Some(at),
+        "(c) timestamp remains parseable"
+    );
 }

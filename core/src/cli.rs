@@ -4,7 +4,7 @@
 //! The command line of `kestic`: which call an argument list is, the public calls a user may
 //! type, and a suggestion for a mistyped call.
 
-/// Every known call of `kestic` from AC-M6-37-4 and `kestic --help`: the single table in `core`
+/// Every known call of `kestic` and `kestic --help`: the single table in `core`
 /// from which both `kestic --help` and `kestic(1)` are built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CliCall {

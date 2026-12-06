@@ -49,6 +49,10 @@ void run_daemon_starting_scene(
         QStringLiteral("(b) expected '%1', got '%2'").arg(expected, shown));
     QQuickItem* banner = child_item(window, "blockingStatusBanner");
     SMOKE_CHECK_VISIBLE("M6", 12165, banner, "(b) the banner shows that the service starts");
+    auto* banner_content = banner ? banner->property("contentItem").value<QQuickItem*>() : nullptr;
+    SMOKE_CHECK("M6", 12270, wait_until([&] {
+        return banner->opacity() >= 1.0 && banner_content != nullptr && banner_content->opacity() >= 1.0;
+    }, 2000), "(b) the starting banner did not finish fading in");
     QQuickItem* welcome = child_item(window, "welcomeView");
     SMOKE_CHECK2("M6", 12166, welcome, !welcome->property("visible").toBool(),
         "no welcome view before the daemon said whether a configuration exists");
@@ -361,7 +365,7 @@ void run_prompt_alone_scene(QQuickWindow* window, QObject* backend,
 }
 
 // AC-M6-33-1: the window closes while calls are still on their way: an earlier WindowActive (the
-// test holds it back 30 s) and a resume queued behind a pause (held back 2 s). The daemon still
+// test holds it back 30 s) and a resume queued behind a pause (held back 1 s). The daemon still
 // learns that the window closed, and the queued resume is still sent (the test watches for both).
 void run_close_window_scene(QQuickWindow* window, QObject* backend,
     const std::shared_ptr<QStringList>& warnings, const QString& out_path) {
@@ -374,6 +378,8 @@ void run_close_window_scene(QQuickWindow* window, QObject* backend,
             }
             QMetaObject::invokeMethod(backend, "windowActive", Q_ARG(bool, true),
                 Q_ARG(QString, QStringLiteral("overview")));
+            // quiet window: let WindowActive(true) reach the bus before closing increments WINDOW_GENERATION
+            wait_ms(200);
             QMetaObject::invokeMethod(backend, "pauseGlobal", Q_ARG(QString, QStringLiteral("1h")));
             QMetaObject::invokeMethod(backend, "resumeGlobal");
             window->close();

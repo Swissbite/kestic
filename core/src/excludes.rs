@@ -213,7 +213,14 @@ pub(crate) fn folder_rule_line(norm: &str) -> String {
     }
     match norm.strip_prefix("$HOME/") {
         Some(rest) => format!("$HOME/{}", literal_exclude_pattern(rest)),
-        None => literal_exclude_pattern(norm),
+        None => {
+            let pat = literal_exclude_pattern(norm);
+            if pat.starts_with('!') || pat.starts_with('#') {
+                format!("\\{pat}")
+            } else {
+                pat
+            }
+        }
     }
 }
 
@@ -311,12 +318,25 @@ impl ExcludeRules {
         out
     }
 
-    /// Validates exclude options (`exclude_larger_than`, `folders`, `exclude_if_present`).
+    /// Validates exclude options (`exclude_larger_than`, `folders`, `lines`, `exclude_if_present`).
     pub fn validate(&self) -> Result<(), ModelError> {
         for f in &self.folders {
-            if f.contains('\n') || f.contains('\r') {
+            if f.contains('\n') || f.contains('\r') || f.contains('\0') {
                 return Err(ModelError::InvalidBackup(
-                    "exclude folder rule must not contain newlines".to_string(),
+                    "exclude folder rule must not contain newlines or NUL".to_string(),
+                ));
+            }
+            let trimmed = f.trim();
+            if trimmed.starts_with('!') || trimmed.starts_with('#') {
+                return Err(ModelError::InvalidBackup(
+                    "exclude folder rule must not start with '!' or '#'".to_string(),
+                ));
+            }
+        }
+        for line in &self.lines {
+            if line.contains('\n') || line.contains('\r') || line.contains('\0') {
+                return Err(ModelError::InvalidBackup(
+                    "exclude rule line must not contain newlines or NUL".to_string(),
                 ));
             }
         }
@@ -326,7 +346,11 @@ impl ExcludeRules {
             validate_exclude_larger_than(size)?;
         }
         for marker in &self.exclude_if_present {
-            if marker.trim().is_empty() || marker.contains('\n') || marker.contains('\r') {
+            if marker.trim().is_empty()
+                || marker.contains('\n')
+                || marker.contains('\r')
+                || marker.contains('\0')
+            {
                 return Err(ModelError::InvalidBackup(
                     "exclude_if_present filename must not be empty".to_string(),
                 ));
@@ -938,5 +962,49 @@ pub fn onboarding_default_excludes(
         exclude_trash: true,
         one_file_system: true,
         ..ExcludeRules::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folder_rule_line_escapes_leading_bang_and_hash() {
+        assert_eq!(folder_rule_line("!secret"), "\\!secret");
+        assert_eq!(folder_rule_line("#notes"), "\\#notes");
+        assert_eq!(folder_rule_line("$HOME/!secret"), "$HOME/!secret");
+    }
+
+    #[test]
+    fn validate_rejects_control_chars_and_leading_bang_or_hash_in_rules() {
+        for bad in [
+            ExcludeRules {
+                folders: vec!["!secret".to_string()],
+                ..ExcludeRules::default()
+            },
+            ExcludeRules {
+                folders: vec!["#notes".to_string()],
+                ..ExcludeRules::default()
+            },
+            ExcludeRules {
+                folders: vec!["/tmp/a\0b".to_string()],
+                ..ExcludeRules::default()
+            },
+            ExcludeRules {
+                lines: vec!["*.tmp\n*.log".to_string()],
+                ..ExcludeRules::default()
+            },
+            ExcludeRules {
+                lines: vec!["*.tmp\r*.log".to_string()],
+                ..ExcludeRules::default()
+            },
+            ExcludeRules {
+                lines: vec!["*.tmp\0".to_string()],
+                ..ExcludeRules::default()
+            },
+        ] {
+            assert!(bad.validate().is_err(), "must reject: {bad:?}");
+        }
     }
 }

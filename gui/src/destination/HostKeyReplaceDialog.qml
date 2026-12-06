@@ -20,7 +20,7 @@ Kirigami.PromptDialog {
     readonly property bool cancelTakesFocus: true
 
     objectName: namePrefix + "HostKeyReplaceDialog"
-    title: i18n("Accept the Server's New Key?")
+    title: i18n("Accept the Server’s New Key?")
     standardButtons: Kirigami.Dialog.Cancel
     customFooterActions: [
         DialogAction {

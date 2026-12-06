@@ -86,7 +86,7 @@ Kirigami.ScrollablePage {
         var retry = foundAsked && foundIncomplete && key === foundKey;
         if (foundAsked && key === foundKey && !retry) return;
         if (retry && foundRequest !== -1) return;
-        appBackend.forgetDaemonCall(foundRequest);
+        rootWindow.forgetPendingCall(foundRequest);
         foundKey = key;
         foundAsked = true;
         foundIncomplete = false;
@@ -100,8 +100,8 @@ Kirigami.ScrollablePage {
         foundLoading = !retry;
         var request = appBackend.foundBackupsJson();
         foundRequest = request;
-        rootWindow.afterDaemonCall(request, function(ok, result) {
-            if (request !== page.foundRequest) return;
+        rootWindow.afterDaemonCallFor(request, page, function(ok, result) {
+            if (!page || request !== page.foundRequest) return;
             page.foundRequest = -1;
             page.foundLoading = false;
             var found = JSON.parse(result);
@@ -126,7 +126,7 @@ Kirigami.ScrollablePage {
         refreshFound();
     }
 
-    Component.onDestruction: appBackend.forgetDaemonCall(foundRequest)
+    Component.onDestruction: rootWindow.forgetPendingCall(foundRequest)
 
     // Set when the application quits: a warning still being built is then finished at once,
     // before the engine goes away.
@@ -589,12 +589,14 @@ Kirigami.ScrollablePage {
                                     Kirigami.Heading {
                                         level: 4
                                         text: card.name
+                                        textFormat: Text.PlainText
                                         wrapMode: Text.WordWrap
                                         Layout.fillWidth: true
                                     }
 
                                     Controls.Label {
                                         text: i18n("%1 → %2", card.sourcePath, card.destinationName)
+                                        textFormat: Text.PlainText
                                         opacity: 0.75
                                         elide: Text.ElideMiddle
                                         Layout.fillWidth: true

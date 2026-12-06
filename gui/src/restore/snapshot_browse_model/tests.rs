@@ -17,7 +17,7 @@ fn selection_text_names_entries_here_and_elsewhere() {
     let one_other = set(&["/home/u/a", "/home/u/b", "/home/u/Pictures/c"]);
     assert_eq!(
         selection_text(&one_other, "/home/u"),
-        "3 items selected (2 here, 1 in ‹Pictures›)"
+        "3 items selected (2 here, 1 in ‘Pictures’)"
     );
     let two_others = set(&["/home/u/a", "/x/b", "/y/c"]);
     assert_eq!(

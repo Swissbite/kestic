@@ -48,20 +48,56 @@ fn without_comments(line: &str) -> String {
     text
 }
 
-/// The header a C++ `#include` (also `# include`) or a cxx `include!("…")` names.
+/// The header a C++ `#include` (also `# include`) or a cxx `include!("…")` (with optional spaces) names.
 fn included_path(line: &str) -> Option<String> {
     let line = without_comments(line);
     let trimmed = line.trim();
     let rest = if let Some(after_hash) = trimmed.strip_prefix('#') {
         after_hash.trim_start().strip_prefix("include")?
     } else {
-        let at = trimmed.find("include!(")?;
-        &trimmed[at + "include!(".len()..]
+        let mut found = None;
+        for (at, _) in trimmed.match_indices("include") {
+            let boundary = at == 0
+                || !trimmed[..at]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_');
+            if !boundary {
+                continue;
+            }
+            let after_include = trimmed[at + "include".len()..].trim_start();
+            if let Some(after_bang) = after_include.strip_prefix('!')
+                && let Some(after_paren) = after_bang.trim_start().strip_prefix('(')
+            {
+                found = Some(after_paren);
+                break;
+            }
+        }
+        found?
     };
     let rest = rest.trim();
     let open = rest.find(['<', '"'])?;
     let close = rest[open + 1..].find(['>', '"'])? + open + 1;
     Some(rest[open + 1..close].to_string())
+}
+
+fn input_bypass(line: &str) -> Option<&'static str> {
+    for bypass in ["sendEvent", "postEvent", "sendSpontaneousEvent", "notify"] {
+        for (at, _) in line.match_indices(bypass) {
+            let boundary = at == 0
+                || !line[..at]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_');
+            if !boundary {
+                continue;
+            }
+            if line[at + bypass.len()..].trim_start().starts_with('(') {
+                return Some(bypass);
+            }
+        }
+    }
+    None
 }
 
 fn is_private_include(line: &str) -> bool {
@@ -89,11 +125,29 @@ fn ac_m6_36_5_a_private_include_forms() {
         ("#include \"qwindow_p.h\" /* c */", true),
         ("#include <qpa/qwindowsysteminterface.h>", true),
         ("    include!(\"QtGui/private/qguiapplication_p.h\");", true),
+        (
+            "    include! (\"QtGui/private/qguiapplication_p.h\");",
+            true,
+        ),
+        (
+            "    include ! (\"QtGui/private/qguiapplication_p.h\");",
+            true,
+        ),
         ("#include <QQuickItem>", false),
         ("#include \"src/smoke/smoke_common.h\"", false),
         ("// #include <QtGui/private/x_p.h> was here", false),
     ] {
         assert_eq!(is_private_include(line), private, "{line}");
+    }
+    for (line, bypassed) in [
+        ("QCoreApplication::sendEvent(w, &ev);", true),
+        ("QCoreApplication::postEvent(w, ev);", true),
+        ("QGuiApplication::sendSpontaneousEvent(w, &ev);", true),
+        ("app->notify(w, &ev);", true),
+        ("QCoreApplication::sendEvent (w, &ev);", true),
+        ("notify_user();", false),
+    ] {
+        assert_eq!(input_bypass(line).is_some(), bypassed, "{line}");
     }
 }
 
@@ -106,10 +160,9 @@ fn ac_m6_36_5_smoke_input_through_qtest_only() {
         let smoke = name(path).starts_with("smoke");
         if smoke {
             for line in text.lines().map(without_comments) {
-                for bypass in ["sendEvent(", "postEvent("] {
-                    assert!(
-                        !line.contains(bypass),
-                        "AC-M6-36-5 (b): {} sends input past QTest: {line}",
+                if let Some(bypass) = input_bypass(&line) {
+                    panic!(
+                        "AC-M6-36-5 (b): {} sends input past QTest ({bypass}): {line}",
                         name(path)
                     );
                 }

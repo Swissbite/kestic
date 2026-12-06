@@ -134,7 +134,7 @@ EditorPage {
             return;
         }
         saving = true;
-        rootWindow.afterDaemonCall(appBackend.updateBackupSchedule(backupId, currentScheduleJson(), effectiveOverdueThreshold, page.revision), function(ok, answer) {
+        page.callDaemon(appBackend.updateBackupSchedule(backupId, currentScheduleJson(), effectiveOverdueThreshold, page.revision), function(ok, answer) {
             saving = false;
             page.afterSave(ok, answer, page.reloadFromDaemon);
             if (ok) {
@@ -374,13 +374,24 @@ EditorPage {
                 spacing: Kirigami.Units.smallSpacing
 
                 Controls.Button {
+                    id: startDatePickerButton
                     objectName: "scheduleStartDatePickerButton"
+                    property bool startDateFocusTipReady: false
+                    onVisualFocusChanged: if (!visualFocus) startDateFocusTipReady = false
                     icon.name: "view-calendar-symbolic"
                     text: page.startDate !== "" ? page.startDate : i18n("Choose date…")
                     Accessible.name: i18n("Start date: %1", text)
                     Accessible.description: page.startDateInvalid ? page.validationError : i18n("Choose start date")
-                    Controls.ToolTip.visible: hovered || visualFocus
+                    Controls.ToolTip.visible: hovered || (visualFocus && startDateFocusTipReady)
+                    Controls.ToolTip.delay: Kirigami.Units.toolTipDelay
                     Controls.ToolTip.text: i18n("Choose start date")
+
+                    Timer {
+                        id: startDateFocusTipTimer
+                        interval: Kirigami.Units.toolTipDelay
+                        running: startDatePickerButton.visualFocus && !startDatePickerButton.hovered
+                        onTriggered: startDatePickerButton.startDateFocusTipReady = true
+                    }
 
                     Rectangle {
                         objectName: "scheduleStartDateInvalidBorder"

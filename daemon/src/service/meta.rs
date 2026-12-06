@@ -26,10 +26,11 @@ use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use kestic_core::backup::{BackupRunError, SnapshotListAccess, list_meta_snapshots_for_backup};
 use kestic_core::destination::DestinationError;
 use kestic_core::meta_snapshot::{
-    MetaWriteAccess, MetaWriteRun, execute_meta_forget, execute_meta_write, meta_fingerprint,
+    MetaWriteAccess, MetaWriteRun, execute_meta_forget, execute_meta_write, try_meta_fingerprint,
 };
 use kestic_core::model::{Backup, BackupId, Destination, DestinationId, Run, RunKind, RunStatus};
 use kestic_core::provider::ResolvedRestic;
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{CancelHandle, ResticFailureKind, ResticRuntime, redact_secrets};
 use kestic_core::run::history::{MetaStateRow, PauseState, RunHistory};
 use kestic_core::run::log::kestic_error_line;
@@ -132,10 +133,13 @@ impl DaemonCore {
         if dest.read_only {
             return false;
         }
+        let Ok(fingerprint) = fingerprint_of(backup, dest) else {
+            return false;
+        };
         self.meta
             .written
             .get(&(backup.id.clone(), dest.id.clone()))
-            .is_none_or(|written| *written != fingerprint_of(backup, dest))
+            .is_none_or(|written| *written != fingerprint)
     }
 
     /// Whether a metadata run runs on `dest_id`; maintenance, unlock and key flows wait for it.
@@ -239,7 +243,9 @@ impl DaemonCore {
             return None;
         }
         let key = (backup.id.clone(), dest.id.clone());
-        let fingerprint = fingerprint_of(backup, dest);
+        let Ok(fingerprint) = fingerprint_of(backup, dest) else {
+            return None;
+        };
         let pending = self
             .meta
             .written
@@ -273,8 +279,8 @@ fn is_unreachable(err: &BackupRunError) -> bool {
     }
 }
 
-fn fingerprint_of(backup: &Backup, dest: &Destination) -> String {
-    meta_fingerprint(backup, dest.recovery_kit_key_id.as_deref())
+fn fingerprint_of(backup: &Backup, dest: &Destination) -> Result<String, serde_json::Error> {
+    try_meta_fingerprint(backup, dest.recovery_kit_key_id.as_deref())
 }
 
 /// Chooses the metadata work to start in this scheduler tick: at most one per destination.
@@ -330,6 +336,9 @@ struct MetaStart {
 }
 
 fn run_meta_write(shared: &Arc<Mutex<DaemonCore>>, dispatch: &MetaDispatch) {
+    // Held until the metadata run (or deferred recheck) has ended, so the app-managed restic is
+    // not replaced between its restic processes.
+    let mut run_lease = ResticBinaryGate::global().read();
     let (provider, secret_store) = {
         let guard = shared.lock_unpoisoned();
         (
@@ -347,6 +356,8 @@ fn run_meta_write(shared: &Arc<Mutex<DaemonCore>>, dispatch: &MetaDispatch) {
             return;
         }
     };
+    run_lease.bind(&resolved.binary);
+    let _run_lease = run_lease;
     if dispatch.work == MetaWork::Recheck {
         run_deferred_recheck(shared, dispatch, &resolved);
         return;
@@ -569,13 +580,29 @@ fn finalize_meta_run(
 ) {
     let mut guard = shared.lock_unpoisoned();
     guard.active_runs.remove(&run.id);
-    let fingerprint = fingerprint_of(backup, dest);
-    // A backup removed or moved to another destination meanwhile keeps nothing of this run.
+    let fingerprint = match fingerprint_of(backup, dest) {
+        Ok(fp) => Some(fp),
+        Err(err) => {
+            eprintln!(
+                "kestic-daemon: failed to compute metadata fingerprint for {}: {err}",
+                backup.id
+            );
+            None
+        }
+    };
+    // A backup or destination removed or moved elsewhere meanwhile keeps nothing of this run.
     let still_configured = guard
         .config
         .backup(&backup.id)
-        .is_some_and(|b| b.destination_id == dest.id);
-    if outcome.written.is_some() && still_configured {
+        .is_some_and(|b| b.destination_id == dest.id)
+        && guard
+            .config
+            .destination(&dest.id)
+            .is_some_and(|d| d.kind == dest.kind);
+    if outcome.written.is_some()
+        && still_configured
+        && let Some(fingerprint) = fingerprint
+    {
         let row = MetaStateRow {
             backup_id: backup.id.clone(),
             destination_id: dest.id.clone(),
@@ -602,6 +629,7 @@ fn finalize_meta_run(
     } else if outcome.written.is_none()
         && still_configured
         && matches!(run.status, RunStatus::Error | RunStatus::Cancelled)
+        && let Some(fingerprint) = fingerprint
     {
         let unreachable = outcome.error.as_ref().is_some_and(is_unreachable);
         if unreachable {
@@ -730,10 +758,20 @@ pub(super) fn record_written(
     dest: &Destination,
     at: OffsetDateTime,
 ) {
+    let written_sha256 = match fingerprint_of(backup, dest) {
+        Ok(fp) => fp,
+        Err(err) => {
+            eprintln!(
+                "kestic-daemon: failed to compute metadata fingerprint for {}: {err}",
+                backup.id
+            );
+            return;
+        }
+    };
     let row = MetaStateRow {
         backup_id: backup.id.clone(),
         destination_id: dest.id.clone(),
-        written_sha256: fingerprint_of(backup, dest),
+        written_sha256,
         written_at: at,
     };
     if let Err(err) = guard.history.set_meta_state(&row) {

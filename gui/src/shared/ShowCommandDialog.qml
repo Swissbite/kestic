@@ -36,6 +36,87 @@ Kirigami.Dialog {
     ]
     footer: DialogFooter { dialog: dialog }
 
+    function splitShellTokens(line) {
+        var tokens = [];
+        var current = "";
+        var inSingle = false;
+        var inDouble = false;
+        var escaped = false;
+        for (var i = 0; i < line.length; ++i) {
+            var ch = line.charAt(i);
+            if (escaped) {
+                current += ch;
+                escaped = false;
+            } else if (inSingle) {
+                current += ch;
+                if (ch === "'") inSingle = false;
+            } else if (inDouble) {
+                current += ch;
+                if (ch === "\\") escaped = true;
+                else if (ch === "\"") inDouble = false;
+            } else if (ch === "\\") {
+                current += ch;
+                escaped = true;
+            } else if (ch === "'") {
+                current += ch;
+                inSingle = true;
+            } else if (ch === "\"") {
+                current += ch;
+                inDouble = true;
+            } else if (ch === " " || ch === "\t") {
+                if (current.length > 0) {
+                    tokens.push(current);
+                    current = "";
+                }
+            } else {
+                current += ch;
+            }
+        }
+        if (current.length > 0) {
+            tokens.push(current);
+        }
+        return tokens;
+    }
+
+    function wrapCommandByArguments(text, maxWidth) {
+        if (!text || maxWidth <= 0) return text;
+        var rawLines = text.split("\n");
+        var outLines = [];
+        for (var r = 0; r < rawLines.length; ++r) {
+            var tokens = splitShellTokens(rawLines[r]);
+            if (tokens.length === 0) {
+                outLines.push("");
+                continue;
+            }
+            var cur = tokens[0];
+            for (var t = 1; t < tokens.length; ++t) {
+                var candidate = cur + " " + tokens[t];
+                cmdMetrics.text = candidate;
+                if (cmdMetrics.advanceWidth <= maxWidth) {
+                    cur = candidate;
+                } else {
+                    outLines.push(cur);
+                    cur = tokens[t];
+                }
+            }
+            outLines.push(cur);
+        }
+        return outLines.join("\n");
+    }
+
+    TextMetrics {
+        id: cmdMetrics
+        font: Kirigami.Theme.fixedWidthFont
+    }
+
+    function updateWrappedText() {
+        var avail = Math.max(0, commandScroll.availableWidth - commandTextArea.leftPadding - commandTextArea.rightPadding - Kirigami.Units.smallSpacing);
+        commandTextArea.text = wrapCommandByArguments(dialog.cmdText, avail);
+    }
+
+    onCmdTextChanged: updateWrappedText()
+    onOpened: updateWrappedText()
+
     ColumnLayout {
         Layout.fillWidth: true
         spacing: Kirigami.Units.smallSpacing
@@ -48,18 +129,20 @@ Kirigami.Dialog {
         }
 
         // A fixed height keeps the dialog height independent of the length of the text; the
-        // text scrolls inside.
+        // text scrolls inside. Arguments stay unbroken on a single line.
         Controls.ScrollView {
+            id: commandScroll
             Layout.fillWidth: true
             Layout.preferredHeight: Kirigami.Units.gridUnit * 10
+            onAvailableWidthChanged: dialog.updateWrappedText()
 
             TabNavTextArea {
                 id: commandTextArea
                 objectName: dialog.textAreaObjectName
                 readOnly: true
                 font: Kirigami.Theme.fixedWidthFont
-                text: dialog.cmdText
-                wrapMode: TextEdit.Wrap
+                wrapMode: TextEdit.NoWrap
+                Component.onCompleted: dialog.updateWrappedText()
 
                 FocusRing {
                     target: commandTextArea

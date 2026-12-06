@@ -187,7 +187,7 @@ EditorPage {
         }
         saveErrorText = "";
         saving = true;
-        rootWindow.afterDaemonCall(appBackend.updateBackupExcludes(backupId, currentExcludesJson(), page.revision), function(ok, answer) {
+        page.callDaemon(appBackend.updateBackupExcludes(backupId, currentExcludesJson(), page.revision), function(ok, answer) {
             saving = false;
             page.afterSave(ok, answer, page.reloadFromDaemon);
             if (ok) {
@@ -234,9 +234,12 @@ EditorPage {
         id: addFolderDialog
         title: i18n("Choose Folder to Exclude")
         onAccepted: {
-            var local = selectedFolder.toString().replace(/^file:\/\//, "");
-            if (local.length > 0) {
-                page.addExcludeFolder(local);
+            var reply = page.rootWindow.parseJsonOr(
+                page.appBackend.localFolderFromUrl(selectedFolder.toString()),
+                null
+            );
+            if (reply && reply.path && reply.path.length > 0) {
+                page.addExcludeFolder(reply.path);
             }
         }
     }
@@ -540,32 +543,85 @@ EditorPage {
                 Layout.fillWidth: true
             }
 
-            Controls.ScrollView {
+            Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: Kirigami.Units.gridUnit * 12
+                Kirigami.Theme.colorSet: Kirigami.Theme.View
+                Kirigami.Theme.inherit: false
+                color: Kirigami.Theme.backgroundColor
+                radius: Kirigami.Units.cornerRadius
+                border.width: excludesTextArea.activeFocus ? 2 : 1
+                border.color: excludesTextArea.activeFocus
+                    ? Kirigami.Theme.highlightColor
+                    : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.25)
 
-                TabNavTextArea {
-                    id: excludesTextArea
-                    objectName: "excludesTextArea"
-                    Kirigami.Theme.colorSet: Kirigami.Theme.View
-                    Kirigami.Theme.inherit: false
-                    font: Kirigami.Theme.fixedWidthFont
-                    color: Kirigami.Theme.textColor
-                    text: page.excludesText
-                    onTextChanged: {
-                        page.excludesText = text;
-                        page.refreshLint();
+                TextMetrics {
+                    id: gutterMetrics
+                    font: excludesTextArea.font
+                    text: "999"
+                }
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: 1
+                    spacing: 0
+
+                    Item {
+                        id: lineNumbersGutter
+                        objectName: "excludesLineNumbersGutter"
+                        Layout.fillHeight: true
+                        Layout.preferredWidth: Math.max(gutterMetrics.advanceWidth, lineNumbersLabel.implicitWidth) + Kirigami.Units.smallSpacing * 2
+                        clip: true
+
+                        Controls.Label {
+                            id: lineNumbersLabel
+                            objectName: "excludesLineNumbersLabel"
+                            x: Kirigami.Units.smallSpacing
+                            y: excludesTextArea.topPadding - (excludesScroll.contentItem && excludesScroll.contentItem.contentY !== undefined ? excludesScroll.contentItem.contentY : 0)
+                            width: parent.width - Kirigami.Units.smallSpacing * 2
+                            font: excludesTextArea.font
+                            horizontalAlignment: Text.AlignRight
+                            color: Kirigami.Theme.disabledTextColor
+                            textFormat: Text.PlainText
+                            text: {
+                                var count = Math.max(1, excludesTextArea.lineCount);
+                                var nums = [];
+                                for (var i = 1; i <= count; ++i) {
+                                    nums.push(String(i));
+                                }
+                                return nums.join("\n");
+                            }
+                        }
                     }
-                    placeholderText: "*.tmp\n.cache\n!$HOME/.cache/keep"
-                    Accessible.name: Texts.label("exclude_rules_syntax")
 
-                    background: Rectangle {
-                        color: Kirigami.Theme.backgroundColor
-                        radius: Kirigami.Units.cornerRadius
-                        border.width: excludesTextArea.activeFocus ? 2 : 1
-                        border.color: excludesTextArea.activeFocus
-                            ? Kirigami.Theme.highlightColor
-                            : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.25)
+                    Rectangle {
+                        Layout.fillHeight: true
+                        width: 1
+                        color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, 0.15)
+                    }
+
+                    Controls.ScrollView {
+                        id: excludesScroll
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+
+                        TabNavTextArea {
+                            id: excludesTextArea
+                            objectName: "excludesTextArea"
+                            Kirigami.Theme.colorSet: Kirigami.Theme.View
+                            Kirigami.Theme.inherit: false
+                            font: Kirigami.Theme.fixedWidthFont
+                            color: Kirigami.Theme.textColor
+                            background: null
+                            wrapMode: TextEdit.NoWrap
+                            text: page.excludesText
+                            onTextChanged: {
+                                page.excludesText = text;
+                                page.refreshLint();
+                            }
+                            placeholderText: "*.tmp\n.cache\n!$HOME/.cache/keep"
+                            Accessible.name: Texts.label("exclude_rules_syntax")
+                        }
                     }
                 }
             }

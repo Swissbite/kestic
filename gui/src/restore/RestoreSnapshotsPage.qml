@@ -220,6 +220,7 @@ Kirigami.ScrollablePage {
             id: searchField
             objectName: "snapshotSearchField"
             Layout.fillWidth: true
+            Layout.minimumWidth: Kirigami.Units.gridUnit * 8
             placeholderText: Texts.label("search_file_or_folder")
             Accessible.name: Texts.label("search_file_or_folder")
             Accessible.description: i18n("Search in the snapshots of this backup")

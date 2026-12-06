@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
 use time::OffsetDateTime;
@@ -1030,6 +1030,12 @@ fn read_forget_plan(
     backup_id: &BackupId,
     res: &ResticExecutionResult,
 ) -> Result<ForgetPreviewResult, BackupRunError> {
+    if res.stdout_json_array.is_none() && !res.log_lines.iter().all(|l| l.trim().is_empty()) {
+        return Err(BackupRunError::Io(std::io::Error::new(
+            ErrorKind::InvalidData,
+            "restic forget exited 0 without a JSON plan",
+        )));
+    }
     let lines: Vec<String> = res
         .stdout_json_array
         .iter()
@@ -1046,7 +1052,7 @@ pub struct RetentionRun {
     pub forget: Option<ResticExecutionResult>,
     /// The snapshot IDs passed to `forget`; empty when it did not run.
     pub forget_ids: Vec<String>,
-    /// Cancelled during the plan, before `forget` or during it.
+    /// Cancelled during the plan, before `forget`, or during `forget` before it could finish.
     pub cancelled: bool,
     /// Why no `forget` could follow a plan that ran: its output was unreadable, or `forget`
     /// could not be started.
@@ -1125,7 +1131,7 @@ pub fn execute_retention(
     run.forget_ids = ids;
     match forget {
         Ok(forget) => {
-            run.cancelled = forget.cancelled;
+            run.cancelled = forget.cancelled && forget.exit_code != 0;
             run.forget = Some(forget);
         }
         Err(err) => run.error = Some(err),

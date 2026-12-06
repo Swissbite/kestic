@@ -4,11 +4,48 @@
 //! What keeps a running backup or maintenance visible and alive: the logind sleep inhibitor, the
 //! portal inhibit, the Plasma job view and its cancel watcher.
 
+use crate::i18n::tr;
 use crate::inhibit::PortalInhibitGuard;
-use crate::job_view::{CAPABILITY_KILLABLE, JobViewCancelGuard, JobViewHandle};
+use crate::job_view::{CAPABILITY_KILLABLE, JobProgress, JobViewCancelGuard, JobViewHandle};
 use crate::monitors::{LogindSleepInhibitor, MonitorBusConfig};
 use crate::notifications::KESTIC_DESKTOP_ENTRY;
 use kestic_core::restic::CancelHandle;
+use kestic_i18n::codes::{RunKindCode, RunProgressPhase};
+use kestic_i18n::messages::{ActiveRunInfo, active_run_message, rounded_percent};
+
+/// Run progress values shown in Plasma's job view.
+pub(in crate::service) struct JobViewProgress<'a> {
+    pub(in crate::service) name: &'a str,
+    pub(in crate::service) kind: RunKindCode,
+    pub(in crate::service) phase: RunProgressPhase,
+    pub(in crate::service) percent_done: f64,
+    pub(in crate::service) bytes_done: u64,
+    pub(in crate::service) total_bytes: u64,
+    pub(in crate::service) speed_bps: u64,
+    pub(in crate::service) elapsed_secs: u64,
+}
+
+/// Reports a run's progress to Plasma's job view; without a total, `processed_bytes` stays 0 so
+/// Plasma does not show «n B of 0 B».
+pub(in crate::service) fn update_job_view(jv: &JobViewHandle, p: &JobViewProgress<'_>) {
+    let processed_bytes = match p.phase {
+        RunProgressPhase::Scanning => 0,
+        RunProgressPhase::ScanFinished => p.bytes_done,
+    };
+    let _ = jv.update(&JobProgress {
+        percent: u32::from(rounded_percent(p.percent_done)),
+        processed_bytes,
+        total_bytes: p.total_bytes,
+        speed_bytes_per_sec: p.speed_bps,
+        info_message: tr(&active_run_message(&ActiveRunInfo {
+            name: p.name,
+            kind: p.kind,
+            phase: p.phase,
+            percent_done: p.percent_done,
+        })),
+        elapsed_ms: p.elapsed_secs * 1000,
+    });
+}
 
 /// The daemon switches a run's supervision depends on, cloned out of the `DaemonCore`.
 #[derive(Clone)]

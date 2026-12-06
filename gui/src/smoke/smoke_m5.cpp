@@ -911,8 +911,9 @@ int scenario_edit_other_repository(const Ctx& c) {
              loc(c.lang, "Add as New Destination…", "Als neues Ziel hinzufügen…"), "action text");
     // The action has its own row below the message, which keeps its whole width for the text
     // (once the «Testing the connection…» line has gone and the message has opened).
-    CHECK(5719, wait_until([&] { return scene_y(add_as_new) >= scene_y(banner) + banner->height(); }, 2000),
-          "the action is not below the message");
+    CHECK(5719, wait_until([&] {
+        return banner->height() > 0.0 && scene_y(add_as_new) >= scene_y(banner) + banner->height();
+    }, 2000), "the action is not below the message");
     scroll_into_view_in(w, "destinationEditPage", banner);
     wait_until([&] { return banner->property("opacity").toDouble() >= 0.99; }, 2000);
     CHECK_RC(shot(w, c.out_path, 5708));

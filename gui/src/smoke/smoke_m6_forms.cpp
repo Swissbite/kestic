@@ -26,7 +26,9 @@
 #include <QQmlEngine>
 #include <QQmlExpression>
 #include <QQuickItem>
+#include <QRectF>
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace kestic::smoke {
@@ -256,6 +258,103 @@ QString settings_problems(QQuickWindow* w, int& messages) {
     return problems.isEmpty() ? QString() : QStringLiteral("settings: %1").arg(problems);
 }
 
+// AC-M6-40-9: (a) ShowCommandDialog is 36..44 grid units wide in the wide window, (b) line
+// breaks occur only between arguments, never inside an argument, and (c) BackupExcludesEditPage
+// shows line numbers in expert mode.
+int ac_m6_40_9_checks(QQuickWindow* w, const QString& backup) {
+    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, backup));
+    CHECK(14612, wait_until([&] {
+        finish_incubation(w);
+        QQuickItem* detail = lookup(w, "backupDetailPage");
+        return detail != nullptr && detail->isVisible() && !pages_moving(w);
+    }, 5000), "backupDetailPage did not open for AC-M6-40-9");
+    QObject* show_cmd = lookup<QObject>(w, "backupDetailShowCommandAction");
+    CHECK(14613, show_cmd != nullptr && show_cmd->property("enabled").toBool(),
+        "backupDetailShowCommandAction missing or disabled");
+    trigger(show_cmd);
+    QObject* cmd_dlg = lookup<QObject>(w, "showCommandDialog");
+    CHECK(14614, cmd_dlg != nullptr && wait_until([&] { return is_open(cmd_dlg); }, 3000),
+        "showCommandDialog did not open");
+    const qreal grid_unit = QQmlExpression(qmlContext(w), w, QStringLiteral("Kirigami.Units.gridUnit")).evaluate().toReal();
+    CHECK(14615, grid_unit > 0.0, "Kirigami.Units.gridUnit is not positive");
+    const qreal width_gu = cmd_dlg->property("width").toReal() / grid_unit;
+    CHECK(14616, width_gu >= 36.0 && width_gu <= 44.0,
+        qPrintable(QStringLiteral("AC-M6-40-9 (a): ShowCommandDialog width is %1 grid units, expected 36..44").arg(width_gu)));
+    QQuickItem* cmd_area = lookup(w, "showCommandTextArea");
+    CHECK(14617, cmd_area != nullptr && cmd_area->isVisible(), "showCommandTextArea missing");
+    const QString cmd_text = cmd_area->property("text").toString();
+    CHECK(14618, !cmd_text.isEmpty(), "showCommandTextArea is empty");
+    for (int i = 1; i < cmd_text.size(); ++i) {
+        if (cmd_text.at(i - 1).isSpace() || cmd_text.at(i).isSpace()) {
+            continue;
+        }
+        QRectF prev_rect;
+        QRectF curr_rect;
+        const bool ok_prev = QMetaObject::invokeMethod(cmd_area, "positionToRectangle", Qt::DirectConnection,
+            Q_RETURN_ARG(QRectF, prev_rect), Q_ARG(int, i - 1));
+        const bool ok_curr = QMetaObject::invokeMethod(cmd_area, "positionToRectangle", Qt::DirectConnection,
+            Q_RETURN_ARG(QRectF, curr_rect), Q_ARG(int, i));
+        if (!ok_prev || !ok_curr || std::abs(curr_rect.y() - prev_rect.y()) >= 1.0) {
+            CHECK(14619, false,
+                qPrintable(QStringLiteral("AC-M6-40-9 (b): line break inside argument at index %1 in: %2").arg(i).arg(cmd_text)));
+        }
+    }
+    QMetaObject::invokeMethod(cmd_dlg, "close");
+    CHECK(14620, wait_until([&] { return is_closed(cmd_dlg); }, 2000), "showCommandDialog did not close");
+
+    QQuickItem* excl_page = open_backup_editor(w, "editExcludesRow", "backupExcludesEditPage");
+    CHECK(14621, excl_page != nullptr, "backupExcludesEditPage did not open for AC-M6-40-9");
+    QObject* backend = child_object(w, "appBackend");
+    CHECK(14622, backend != nullptr, "appBackend missing");
+    const bool prev_expert = backend->property("expert_mode").toBool();
+    if (!prev_expert) {
+        QMetaObject::invokeMethod(backend, "updateExpertMode", Q_ARG(bool, true));
+        CHECK(14623, wait_until([&] { return backend->property("expert_mode").toBool(); }, 15000),
+            "expert mode did not switch on");
+    }
+    QQuickItem* expert_sec = lookup(w, "excludeExpertSection");
+    QQuickItem* excl_area = lookup(w, "excludesTextArea");
+    CHECK2(14624, expert_sec != nullptr && expert_sec->isVisible(), excl_area != nullptr && excl_area->isVisible(),
+        "excludeExpertSection or excludesTextArea not visible");
+    excl_area->setProperty("text", QStringLiteral("*.tmp\ndir\n!dir/inner"));
+    CHECK(14625, wait_until([&] { return excl_area->property("lineCount").toInt() >= 3; }, 2000),
+        "excludesTextArea did not lay out 3 lines");
+    settle(w);
+    const double area_left = left_of(excl_area);
+    QStringList seen_numbers;
+    QList<QQuickItem*> expert_items;
+    collect_visual_descendants(expert_sec, expert_items);
+    for (QQuickItem* it : std::as_const(expert_items)) {
+        if (!it->isVisible() || it->width() <= 0.0 || it->height() <= 0.0 || !it->inherits("QQuickText")) {
+            continue;
+        }
+        bool inside_area = false;
+        for (QQuickItem* p = it; p != nullptr && p != expert_sec; p = p->parentItem()) {
+            if (p == excl_area) {
+                inside_area = true;
+                break;
+            }
+        }
+        if (inside_area || left_of(it) >= area_left) {
+            continue;
+        }
+        const QStringList lines = it->property("text").toString().split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        for (const QString& ln : lines) {
+            seen_numbers << ln.trimmed();
+        }
+    }
+    for (const QLatin1String expected : { QLatin1String("1"), QLatin1String("2"), QLatin1String("3") }) {
+        CHECK(14626, seen_numbers.contains(expected),
+            qPrintable(QStringLiteral("AC-M6-40-9 (c): line number %1 missing beside excludesTextArea (saw: %2)")
+                .arg(expected, seen_numbers.join(QLatin1Char(',')))));
+    }
+    if (!prev_expert) {
+        QMetaObject::invokeMethod(backend, "updateExpertMode", Q_ARG(bool, false));
+        wait_until([&] { return !backend->property("expert_mode").toBool(); }, 15000);
+    }
+    return 0;
+}
+
 // AC-M6-40-1 (a) to (c) on the pages that are forms: the edit pages of a backup (source,
 // schedule, conditions), the full configuration and the destination, whose two blocks share one
 // column for the labels.
@@ -284,7 +383,11 @@ int edit_pages_checks(QQuickWindow* w, const QString&, const QString& out_path) 
     const QString settings = settings_problems(w, messages);
     CHECK(14609, settings.isEmpty(), qPrintable(settings));
     CHECK(14607, messages > 0, "(b) no page holds a message, so its place was not checked");
-    return shot(w, out_path, 14604);
+    CHECK_RC(shot(w, out_path, 14604));
+    if (auto* sw = w->findChild<QQuickWindow*>(QStringLiteral("settingsWindow"))) {
+        sw->close();
+    }
+    return ac_m6_40_9_checks(w, backup);
 }
 
 
@@ -314,6 +417,9 @@ int one_file_system_checks(QQuickWindow* w, const QString& lang, const QString& 
     CHECK(14708, click_ui_item(w, child_item(w, "excludeCachesCheckbox"), "excludeCachesCheckbox"), "click on excludeCachesCheckbox failed");
     child_item(w, "testExcludePathField")->setProperty("text", QStringLiteral("some/file.txt"));
     QQuickItem* test_btn = child_item(w, "testExcludePathButton");
+    CHECK(14716, test_btn != nullptr, "testExcludePathButton missing");
+    show_on_page(w, "backupExcludesEditPage", test_btn);
+    wait_settled(w, test_btn);
     CHECK(14709, click_ui_item(w, test_btn, "testExcludePathButton"), "click on " "testExcludePathButton" " failed");
     wait_until([&] { return child_item(w, "testPathResultBanner") != nullptr && child_item(w, "testPathResultBanner")->isVisible(); }, 10000);
     QQuickItem* banner = child_item(w, "testPathResultBanner");
@@ -339,7 +445,11 @@ int one_file_system_checks(QQuickWindow* w, const QString& lang, const QString& 
         return banner_in_view();
     }, 2000);
     // The message fades in; the screenshot waits until it is opaque.
-    CHECK(14715, wait_until([&] { return banner->property("opacity").toReal() >= 1.0 && banner->height() >= 40.0; }, 3000), "(a) the result of the path test did not finish showing");
+    auto* banner_content = banner->property("contentItem").value<QQuickItem*>();
+    CHECK(14715, wait_until([&] {
+        return banner->property("opacity").toReal() >= 1.0 && banner->height() >= 40.0
+            && banner_content != nullptr && banner_content->opacity() >= 1.0;
+    }, 3000), "(a) the result of the path test did not finish showing");
     CHECK(14714, banner_in_view(), "(a) the notice of the path test is not wholly in view");
     return shot(w, out_path, 14712);
 }
@@ -902,8 +1012,11 @@ int repo_in_source_checks(QQuickWindow* w, const QString& lang, const QString& o
         exclude_action->property("text").toString()
             == (lang == QLatin1String("de") ? QStringLiteral("Ausschliessen") : QStringLiteral("Exclude")),
         "excludeOtherRepoAction has wrong label");
-    CHECK(14654, wait_until([&] { return warn_banner->property("opacity").toReal() >= 1.0 && warn_banner->height() >= 30.0; }, 3000),
-        "otherRepoWarningBanner did not finish showing");
+    auto* warn_content = warn_banner->property("contentItem").value<QQuickItem*>();
+    CHECK(14654, wait_until([&] {
+        return warn_banner->property("opacity").toReal() >= 1.0 && warn_banner->height() >= 30.0
+            && warn_content != nullptr && warn_content->opacity() >= 1.0;
+    }, 3000), "otherRepoWarningBanner did not finish showing");
     CHECK_RC(shot(w, other_shot(out_path, "m6-forms-repo-in-source", "m6-forms-repo-in-source-detail"), 14655));
 
     // One-click exclude adds the rule and clears the warning.

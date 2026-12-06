@@ -867,28 +867,32 @@ pub fn trust(paths: &KnownHostsPaths, key: &ScannedHostKey) -> Result<HostKeyChe
     Ok(HostKeyCheck::Known)
 }
 
-/// Removes the lines of `name` from Kestic's `known_hosts` file; the other files stay as they
-/// are. Returns whether a line was removed.
+/// Removes `name` from Kestic's `known_hosts` file (case-insensitively, keeping any other host
+/// names on a multi-host line); the other files stay as they are. Returns whether anything changed.
 pub fn forget(paths: &KnownHostsPaths, name: &str) -> Result<bool, HostKeyError> {
     let _guard = WRITE_LOCK.lock_unpoisoned();
     // Lines are kept as bytes: a line that is no UTF-8 stays as it is.
     let content = read_existing(&paths.kestic)?;
-    let lines: Vec<&[u8]> = content
+    let mut changed = false;
+    let mut next = Vec::new();
+    for line in content
         .split(|&b| b == b'\n')
         .filter(|line| !line.is_empty())
-        .collect();
-    let kept: Vec<&[u8]> = lines
-        .iter()
-        .copied()
-        .filter(|line| !line_names(&String::from_utf8_lossy(line)).any(|n| n == name))
-        .collect();
-    if kept.len() == lines.len() {
-        return Ok(false);
+    {
+        if line_names(&String::from_utf8_lossy(line)).any(|n| n.eq_ignore_ascii_case(name)) {
+            changed = true;
+            let remaining = without_name(line, name);
+            if !remaining.is_empty() {
+                next.extend_from_slice(&remaining);
+                next.push(b'\n');
+            }
+        } else {
+            next.extend_from_slice(line);
+            next.push(b'\n');
+        }
     }
-    let mut next = Vec::new();
-    for line in kept {
-        next.extend_from_slice(line);
-        next.push(b'\n');
+    if !changed {
+        return Ok(false);
     }
     write_atomically(&paths.kestic, &next)?;
     Ok(true)
@@ -914,28 +918,7 @@ pub(super) fn login_failure(
     user: &str,
     paths: &KnownHostsPaths,
 ) -> Option<SshFailure> {
-    let mut args = ssh_config_args(paths.ssh_config.as_deref());
-    args.extend([
-        "-o".to_string(),
-        format!(
-            "UserKnownHostsFile=\"{}\" \"{}\"",
-            paths.kestic.display(),
-            paths.user.display()
-        ),
-    ]);
-    for option in sftp::strict_ssh_options() {
-        args.extend(["-o".to_string(), option]);
-    }
-    args.extend([
-        "-p".to_string(),
-        port.to_string(),
-        "-l".to_string(),
-        user.trim().to_string(),
-        "-s".to_string(),
-        "--".to_string(),
-        ssh_host(host),
-        "sftp".to_string(),
-    ]);
+    let args = sftp::sftp_ssh_args(host, port, user, paths);
     let out = run_tool("ssh", &args, None).ok()?;
     let stderr = String::from_utf8_lossy(&out.stderr)
         .lines()

@@ -172,7 +172,7 @@ fn ac_m6_11_1_error_table_is_complete_with_de_and_en_texts() {
     assert!(
         cert_row
             .text_en
-            .contains("The server's certificate is not trusted. Install the server's certificate authority in the system."),
+            .contains("The server’s certificate is not trusted. Install the server’s certificate authority in the system."),
         "AC-M6-11-4 (c) EN text in table"
     );
 

@@ -103,7 +103,7 @@ EditorPage {
             return;
         }
         saving = true;
-        rootWindow.afterDaemonCall(appBackend.updateDestinationMaintenance(destinationId, currentMaintJson()), function(ok) {
+        page.callDaemon(appBackend.updateDestinationMaintenance(destinationId, currentMaintJson()), function(ok) {
             saving = false;
             if (ok) {
                 initialData = rootWindow.findDestinationData(destinationId);

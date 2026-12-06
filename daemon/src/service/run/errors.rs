@@ -65,12 +65,17 @@ pub(in crate::service) fn run_recovery_action(
     .action
 }
 
+fn matches_summary(summary: &str, kind: ErrorKind) -> bool {
+    let msg = kind.message(None, false);
+    summary == msg.english() || summary == tr(&msg)
+}
+
 /// Classifies the failure of `run`, which ended with `exit_code`, from its stored summary;
 /// `transport` is that of its destination.
 fn classify_run(run: &Run, exit_code: i32, transport: Transport) -> ErrorPresentation {
     let raw_detail = run.summary_message.as_deref().unwrap_or("");
     if run.error_kind == Some(ErrorKind::CertificateUntrusted)
-        || raw_detail == tr(&ErrorKind::CertificateUntrusted.message(None, false))
+        || matches_summary(raw_detail, ErrorKind::CertificateUntrusted)
     {
         return ErrorPresentation {
             status: RunStatus::Error,
@@ -80,7 +85,7 @@ fn classify_run(run: &Run, exit_code: i32, transport: Transport) -> ErrorPresent
         };
     }
     if run.error_kind == Some(ErrorKind::AppendOnly)
-        || raw_detail == tr(&ErrorKind::AppendOnly.message(None, false))
+        || matches_summary(raw_detail, ErrorKind::AppendOnly)
     {
         return ErrorPresentation {
             status: RunStatus::Warning,
@@ -192,8 +197,10 @@ pub(in crate::service) fn extract_last_run_error_info(
             } else if run.exit_code == Some(3) || !info.unreadable_files.is_empty() {
                 info.error_action = Some(RecoveryAction::AddToExcludes);
                 info.error_kind = Some(ErrorKind::IncompleteSnapshot);
-            } else if run.summary_message.as_deref()
-                == Some(tr(&ErrorKind::AppendOnly.message(None, false)).as_str())
+            } else if run
+                .summary_message
+                .as_deref()
+                .is_some_and(|s| matches_summary(s, ErrorKind::AppendOnly))
             {
                 info.error_kind = Some(ErrorKind::AppendOnly);
             } else if pending_forget {
@@ -205,4 +212,66 @@ pub(in crate::service) fn extract_last_run_error_info(
         _ => {}
     }
     info
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kestic_core::clock::FakeClock;
+
+    fn sample_run(status: RunStatus, exit_code: Option<i32>) -> Run {
+        let clock = FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
+        let dest = DestinationId::generate().expect("id");
+        let mut run = Run::new_meta(&clock, dest, None).expect("run");
+        run.status = status;
+        run.exit_code = exit_code;
+        run
+    }
+
+    #[test]
+    fn structured_error_kind_takes_precedence_over_summary_text() {
+        let mut cert = sample_run(RunStatus::Error, Some(1));
+        cert.error_kind = Some(ErrorKind::CertificateUntrusted);
+        cert.summary_message = Some("custom translated summary".to_string());
+        assert!(run_blocks_schedule(&cert, Transport::Other));
+        let info = extract_last_run_error_info(Some(&cert), Transport::Other, false, None);
+        assert_eq!(info.error_kind, Some(ErrorKind::CertificateUntrusted));
+        assert!(info.blocks_schedule);
+
+        let mut append = sample_run(RunStatus::Warning, Some(0));
+        append.error_kind = Some(ErrorKind::AppendOnly);
+        append.summary_message = Some("custom translated summary".to_string());
+        let info = extract_last_run_error_info(Some(&append), Transport::Other, true, None);
+        assert_eq!(info.error_kind, Some(ErrorKind::AppendOnly));
+    }
+
+    #[test]
+    fn legacy_summary_matches_both_english_and_daemon_translation() {
+        let cert_msg = ErrorKind::CertificateUntrusted.message(None, false);
+        for summary in [cert_msg.english(), tr(&cert_msg)] {
+            let mut cert = sample_run(RunStatus::Error, Some(1));
+            cert.summary_message = Some(summary);
+            assert!(run_blocks_schedule(&cert, Transport::Other));
+            assert_eq!(
+                error_run_kind(&cert, Transport::Other),
+                ErrorKind::CertificateUntrusted
+            );
+        }
+
+        let append_msg = ErrorKind::AppendOnly.message(None, false);
+        for summary in [append_msg.english(), tr(&append_msg)] {
+            let mut warn = sample_run(RunStatus::Warning, Some(0));
+            warn.summary_message = Some(summary.clone());
+            let info = extract_last_run_error_info(Some(&warn), Transport::Other, true, None);
+            assert_eq!(info.error_kind, Some(ErrorKind::AppendOnly));
+
+            let mut err = sample_run(RunStatus::Error, Some(1));
+            err.summary_message = Some(summary);
+            assert!(!run_blocks_schedule(&err, Transport::Other));
+            assert_eq!(
+                error_run_kind(&err, Transport::Other),
+                ErrorKind::AppendOnly
+            );
+        }
+    }
 }

@@ -141,17 +141,26 @@ fn refresh_loop() {
     }
 }
 
+enum ListenOutcome {
+    SetupFailed,
+    ConnectionLost,
+}
+
 /// Receives the daemon's signals on the GUI's connection. When the connection ends (the session
 /// bus went away) or cannot receive signals, the window shows the daemon as unreachable and a
-/// new connection is opened after a pause.
+/// new connection is opened after a pause. Permanent rule setup failures stop retrying.
 fn session_loop(bus_name: &str, object_path: &str) {
     loop {
-        if let Ok(conn) = gui_connection() {
-            zbus::block_on(listen(conn, bus_name, object_path));
-        }
+        let outcome = match gui_connection() {
+            Ok(conn) => zbus::block_on(listen(conn, bus_name, object_path)),
+            Err(_) => ListenOutcome::ConnectionLost,
+        };
         drop_gui_connection();
         shared_state().lock_unpoisoned().listening = false;
         mark_unreachable();
+        if matches!(outcome, ListenOutcome::SetupFailed) {
+            break;
+        }
         thread::sleep(RECONNECT_AFTER);
     }
 }
@@ -178,14 +187,14 @@ pub fn retry_while_unreachable() {
 
 /// Registers the GUI with the daemon and notes the daemon's signals and the changes of its bus
 /// name until the stream ends.
-async fn listen(conn: zbus::Connection, bus_name: &str, object_path: &str) {
+async fn listen(conn: zbus::Connection, bus_name: &str, object_path: &str) -> ListenOutcome {
     let Ok(kestic_rule) = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .interface(KESTIC_INTERFACE_V1)
         .path(object_path)
         .build()
     else {
-        return;
+        return ListenOutcome::SetupFailed;
     };
     let Ok(owner_rule) = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
@@ -195,13 +204,13 @@ async fn listen(conn: zbus::Connection, bus_name: &str, object_path: &str) {
         .arg(0, bus_name)
         .build()
     else {
-        return;
+        return ListenOutcome::SetupFailed;
     };
     let Ok(signals) = zbus::MessageStream::for_match_rule(kestic_rule, &conn, None).await else {
-        return;
+        return ListenOutcome::ConnectionLost;
     };
     let Ok(owners) = zbus::MessageStream::for_match_rule(owner_rule, &conn, None).await else {
-        return;
+        return ListenOutcome::ConnectionLost;
     };
     shared_state().lock_unpoisoned().listening = true;
     let client = KesticClient::from_connection(conn, bus_name, object_path);
@@ -215,6 +224,7 @@ async fn listen(conn: zbus::Connection, bus_name: &str, object_path: &str) {
             note_signal(msg);
         }
     }
+    ListenOutcome::ConnectionLost
 }
 
 /// Tells the daemon that this GUI is open.

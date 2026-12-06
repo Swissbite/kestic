@@ -160,7 +160,7 @@ fn ac_m6_11_4_untrusted_tls_certificate_in_connection_test_and_run() {
     let msg = ErrorKind::CertificateUntrusted.message(None, false);
     assert_eq!(
         msg.english(),
-        "The server's certificate is not trusted. Install the server's certificate authority in the system.",
+        "The server’s certificate is not trusted. Install the server’s certificate authority in the system.",
         "(a)/(b) EN message"
     );
     assert_eq!(

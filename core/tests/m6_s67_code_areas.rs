@@ -199,10 +199,10 @@ fn ac_m6_67_1_c_no_path_attribute_and_no_tests_suffix() {
     assert_no_path_attribute_and_no_tests_suffix("core/src", 50);
 }
 
-/// AC-M6-67-4 (c): no `#[path]` and no `*_tests.rs` in `daemon/src/service/`.
+/// AC-M6-67-4 (c): no `#[path]` and no `*_tests.rs` in `daemon/src/`.
 #[test]
 fn ac_m6_67_4_c_daemon_service_has_no_path_attribute_and_no_tests_suffix() {
-    assert_no_path_attribute_and_no_tests_suffix("daemon/src/service", 20);
+    assert_no_path_attribute_and_no_tests_suffix("daemon/src", 20);
 }
 
 /// AC-M6-67-6 (c): no `#[path]` and no `*_tests.rs` in `gui/src/`.

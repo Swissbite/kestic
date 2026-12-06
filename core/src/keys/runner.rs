@@ -9,11 +9,15 @@
 
 use super::secret_text::SecretText;
 use crate::destination::credentials::BackendCredentials;
+use crate::process::bounded_command::OUTPUT_LIMIT;
 use crate::process::child_guard::ChildGuard;
 use crate::process::watchdog::{SharedChild, Watchdog, signal_if_running, wait_shared};
 use crate::restic::gate::ResticBinaryGate;
-use crate::restic::{ResticCommandSpec, apply_backend_env, quote_shell, send_sigterm_to_group};
-use std::ffi::OsString;
+use crate::restic::{
+    ResticCommandSpec, apply_backend_env, clear_env_prefixes, remove_inherited_restic_access,
+    secret_get_command, send_sigkill_to_group, send_sigterm_to_group,
+};
+use crate::sync::LockUnpoisoned;
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
@@ -100,19 +104,18 @@ fn read_all(pipe: Option<impl Read + Send + 'static>) -> Option<PipeReader> {
         let shared = Arc::clone(&buf);
         thread::spawn(move || {
             let mut chunk = [0u8; 8192];
+            let mut limited = out.by_ref().take(OUTPUT_LIMIT);
             // Whatever restic wrote before the pipe broke is kept; the exit code decides.
             loop {
-                let n = match out.read(&mut chunk) {
+                let n = match limited.read(&mut chunk) {
                     Ok(0) => break,
                     Ok(n) => n,
                     Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(_) => break,
                 };
-                shared
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .extend_from_slice(&chunk[..n]);
+                shared.lock_unpoisoned().extend_from_slice(&chunk[..n]);
             }
+            let _ = std::io::copy(&mut out, &mut std::io::sink());
             // The receiver may be gone after the drain limit; nothing waits for this any more.
             let _ = tx.send(());
         });
@@ -124,17 +127,18 @@ fn read_stderr_aborting_write_refusal(
     pipe: Option<ChildStderr>,
     child: SharedChild,
 ) -> Option<PipeReader> {
-    pipe.map(|err| {
+    pipe.map(|mut err| {
         let buf = Arc::new(Mutex::new(Vec::new()));
         let (tx, done) = mpsc::channel();
         let shared = Arc::clone(&buf);
         thread::spawn(move || {
             let mut signalled = false;
-            for raw in BufReader::new(err).split(b'\n').map_while(Result::ok) {
+            for raw in BufReader::new(err.by_ref().take(OUTPUT_LIMIT))
+                .split(b'\n')
+                .map_while(Result::ok)
+            {
                 {
-                    let mut guard = shared
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let mut guard = shared.lock_unpoisoned();
                     guard.extend_from_slice(&raw);
                     guard.push(b'\n');
                 }
@@ -148,22 +152,22 @@ fn read_stderr_aborting_write_refusal(
                     }
                 }
             }
+            let _ = std::io::copy(&mut err, &mut std::io::sink());
             let _ = tx.send(());
         });
         PipeReader { buf, done }
     })
 }
 
-/// Waits until the pipe ends or `deadline` passes and returns what was read so far.
-fn drained(reader: Option<PipeReader>, deadline: Instant) -> String {
+/// Waits until the pipe ends or `deadline` (defaulting to [`OUTPUT_DRAIN`] from now) passes and
+/// returns what was read so far.
+fn drained(reader: Option<PipeReader>, deadline: Option<Instant>) -> String {
+    let deadline = deadline.unwrap_or_else(|| Instant::now() + OUTPUT_DRAIN);
     reader.map_or_else(String::new, |r| {
         let _ = r
             .done
             .recv_timeout(deadline.saturating_duration_since(Instant::now()));
-        let bytes = r
-            .buf
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let bytes = r.buf.lock_unpoisoned();
         String::from_utf8_lossy(&bytes).into_owned()
     })
 }
@@ -181,25 +185,20 @@ pub(super) fn run_step(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    for name in CLEARED_VARIABLES {
+    remove_inherited_restic_access(&mut cmd);
+    for name in [
+        "RESTIC_PASSWORD_COMMAND",
+        "RESTIC_KEY_HINT",
+        "RESTIC_REPOSITORY",
+    ] {
         cmd.env_remove(name);
     }
-    let prefixed: Vec<OsString> = std::env::vars_os()
-        .map(|(name, _)| name)
-        .filter(|name| name.to_str().is_some_and(|n| n.starts_with(CLEARED_PREFIX)))
-        .collect();
-    for name in prefixed {
-        cmd.env_remove(name);
-    }
+    clear_env_prefixes(&mut cmd, &[CLEARED_PREFIX]);
     match access {
         StepAccess::Stored => {
             cmd.env(
                 "RESTIC_PASSWORD_COMMAND",
-                format!(
-                    "{} secret get {}",
-                    quote_shell(&spec.kestic_binary.to_string_lossy()),
-                    spec.destination_id
-                ),
+                secret_get_command(&spec.kestic_binary, &spec.destination_id),
             );
         }
         StepAccess::File(path) => {
@@ -249,18 +248,27 @@ pub(super) fn run_step(
     if timed_out {
         // restic is reaped; anything of its group that is still alive goes too. A group without
         // members is fine.
-        if let Some(group) = i32::try_from(pid)
-            .ok()
-            .and_then(rustix::process::Pid::from_raw)
-        {
-            let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
-        }
+        send_sigkill_to_group(pid);
     }
     let deadline = Instant::now() + OUTPUT_DRAIN;
     Ok(StepOutput {
         exit_code: status.code(),
         timed_out,
-        stdout: drained(out, deadline),
-        stderr: drained(err, deadline),
+        stdout: drained(out, Some(deadline)),
+        stderr: drained(err, Some(deadline)),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_all_caps_output_at_limit() {
+        let excess = usize::try_from(OUTPUT_LIMIT).expect("limit") + 4096;
+        let payload = vec![b'a'; excess];
+        let reader = read_all(Some(std::io::Cursor::new(payload)));
+        let text = drained(reader, None);
+        assert_eq!(u64::try_from(text.len()).ok(), Some(OUTPUT_LIMIT));
+    }
 }

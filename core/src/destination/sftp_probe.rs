@@ -6,18 +6,17 @@
 //! SFTP writability probe over `ssh -s -- <host> sftp` for new SFTP repositories.
 
 use crate::destination::DestinationError;
-use crate::destination::known_hosts::HostKeyError;
-use crate::destination::sftp::{
-    KnownHostsPaths, SshFailure, ssh_config_args, ssh_failure, ssh_host, strict_ssh_options,
+use crate::destination::known_hosts::{
+    ChangedHostKey, HostKeyCheck, HostKeyError, SCAN_TIMEOUT, check_host_key,
 };
+use crate::destination::sftp::{KnownHostsPaths, SshFailure, sftp_ssh_args, ssh_failure};
 use crate::process::child_guard::ChildGuard;
-use crate::sync::LockUnpoisoned;
+use crate::process::watchdog::{Watchdog, wait_shared};
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -108,7 +107,7 @@ pub(super) fn probe_sftp_writable(
         )
     };
     let child = guard.shared();
-    let watchdog = ProbeWatchdog::start(Arc::clone(&child), timeout);
+    let watchdog = Watchdog::start(Arc::clone(&child), timeout, KILL_GRACE);
     let stderr_rx = spawn_stderr_reader(stderr);
 
     let session_res = run_sftp_probe(&mut stdin, &mut stdout, path);
@@ -134,7 +133,12 @@ pub(super) fn probe_sftp_writable(
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => String::new(),
         };
-    map_session_result(session_res, &stderr_text)
+    map_session_result_with(
+        session_res,
+        &stderr_text,
+        || check_host_key(host, port, user, &paths, SCAN_TIMEOUT),
+        &paths.kestic,
+    )
 }
 
 fn probe_timed_out(timeout: Duration) -> DestinationError {
@@ -146,40 +150,22 @@ fn probe_timed_out(timeout: Duration) -> DestinationError {
 
 fn build_sftp_command(host: &str, port: u16, user: &str, paths: &KnownHostsPaths) -> Command {
     let mut cmd = Command::new("ssh");
-    cmd.args(ssh_config_args(paths.ssh_config.as_deref()));
-    cmd.args([
-        "-o".to_string(),
-        format!(
-            "UserKnownHostsFile=\"{}\" \"{}\"",
-            paths.kestic.display(),
-            paths.user.display()
-        ),
-    ]);
-    for option in strict_ssh_options() {
-        cmd.args(["-o".to_string(), option]);
-    }
-    cmd.args([
-        "-p".to_string(),
-        port.to_string(),
-        "-l".to_string(),
-        user.trim().to_string(),
-        "-s".to_string(),
-        "--".to_string(),
-        ssh_host(host),
-        "sftp".to_string(),
-    ]);
+    cmd.args(sftp_ssh_args(host, port, user, paths));
     cmd
 }
 
+#[derive(Debug)]
 enum SessionError {
     NotWritable(String),
     CommandFailed(String),
     Transport(String),
 }
 
-fn map_session_result(
+fn map_session_result_with(
     res: Result<(), SessionError>,
     stderr_text: &str,
+    recheck_host_key: impl FnOnce() -> Result<HostKeyCheck, HostKeyError>,
+    fallback_known_hosts: &Path,
 ) -> Result<(), DestinationError> {
     match res {
         Ok(()) => Ok(()),
@@ -192,6 +178,28 @@ fn map_session_result(
         Err(SessionError::Transport(detail)) => match ssh_failure(stderr_text) {
             Some(SshFailure::KeyRejected(line)) => Err(DestinationError::SshKeyRejected(line)),
             Some(SshFailure::SubsystemRefused(line)) => Err(DestinationError::Unreachable(line)),
+            Some(
+                ref failure @ (SshFailure::HostKeyVerificationFailed(ref line)
+                | SshFailure::HostKeyChanged(ref line)),
+            ) => match recheck_host_key() {
+                Ok(HostKeyCheck::Unknown(key)) => {
+                    Err(DestinationError::HostKeyUnknown(Box::new(key)))
+                }
+                Ok(HostKeyCheck::Changed(file)) => Err(DestinationError::HostKeyChanged(file)),
+                Err(err) => Err(DestinationError::HostKeyCheck(err)),
+                Ok(HostKeyCheck::Known | HostKeyCheck::NoKey(_)) => {
+                    if matches!(failure, SshFailure::HostKeyChanged(_)) {
+                        Err(DestinationError::HostKeyChanged(ChangedHostKey::in_file(
+                            fallback_known_hosts,
+                        )))
+                    } else {
+                        Err(DestinationError::HostKeyCheck(HostKeyError::Tool {
+                            program: "ssh".to_string(),
+                            detail: line.clone(),
+                        }))
+                    }
+                }
+            },
             _ => Err(DestinationError::Unreachable(non_empty_or(
                 stderr_text,
                 &detail,
@@ -200,18 +208,32 @@ fn map_session_result(
     }
 }
 
+#[cfg(test)]
+fn map_session_result(
+    res: Result<(), SessionError>,
+    stderr_text: &str,
+) -> Result<(), DestinationError> {
+    map_session_result_with(
+        res,
+        stderr_text,
+        || Ok(HostKeyCheck::NoKey(String::new())),
+        Path::new("known_hosts"),
+    )
+}
+
 fn run_sftp_probe(
     stdin: &mut impl Write,
     stdout: &mut impl Read,
     path: &str,
 ) -> Result<(), SessionError> {
     send_packet(stdin, SSH_FXP_INIT, &SFTP_VERSION.to_be_bytes())?;
-    let (ptype, _payload) = read_packet(stdout)?;
+    let (ptype, payload) = read_packet(stdout)?;
     if ptype != SSH_FXP_VERSION {
         return Err(SessionError::Transport(format!(
             "unexpected SFTP handshake reply type {ptype}"
         )));
     }
+    take_u32(&payload)?;
 
     let mut next_id = 1u32;
     let dir = find_writable_ancestor(stdin, stdout, path, &mut next_id)?;
@@ -501,10 +523,22 @@ fn read_reply_for(stdout: &mut impl Read, expected_id: u32) -> Result<(u8, Vec<u
     Ok((ptype, rest.to_vec()))
 }
 
+fn sanitize_sftp_message(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for c in raw.chars() {
+        if c.is_control() {
+            out.extend(c.escape_default());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn parse_status(payload: &[u8]) -> Result<(u32, String), SessionError> {
     let (code, rest) = take_u32(payload)?;
     let msg = match take_sftp_bytes(rest) {
-        Ok((bytes, _)) => String::from_utf8_lossy(bytes).into_owned(),
+        Ok((bytes, _)) => sanitize_sftp_message(&String::from_utf8_lossy(bytes)),
         Err(_) => String::new(),
     };
     Ok((code, msg))
@@ -552,62 +586,6 @@ fn read_stderr_from(mut stream: impl Read) -> String {
 
 fn io_err(msg: &str) -> std::io::Error {
     std::io::Error::other(msg)
-}
-
-type SharedChild = Arc<Mutex<Child>>;
-
-fn wait_shared(child: &SharedChild) -> std::io::Result<std::process::ExitStatus> {
-    loop {
-        if let Some(status) = child.lock_unpoisoned().try_wait()? {
-            return Ok(status);
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
-}
-
-fn signal_if_running(child: &SharedChild, signal: fn(u32)) -> bool {
-    let mut guard = child.lock_unpoisoned();
-    let running = matches!(guard.try_wait(), Ok(None));
-    if running {
-        signal(guard.id());
-    }
-    running
-}
-
-struct ProbeWatchdog {
-    done: mpsc::Sender<()>,
-    fired: Arc<AtomicBool>,
-    thread: thread::JoinHandle<()>,
-}
-
-impl ProbeWatchdog {
-    fn start(child: SharedChild, limit: Duration) -> Self {
-        let (done, done_rx) = mpsc::channel::<()>();
-        let fired = Arc::new(AtomicBool::new(false));
-        let fired_flag = Arc::clone(&fired);
-        let thread = thread::spawn(move || {
-            if done_rx.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout) {
-                let signalled = signal_if_running(&child, crate::restic::send_sigterm_to_group);
-                fired_flag.store(signalled, Ordering::SeqCst);
-                if signalled
-                    && done_rx.recv_timeout(KILL_GRACE) == Err(mpsc::RecvTimeoutError::Timeout)
-                {
-                    signal_if_running(&child, crate::restic::send_sigkill_to_group);
-                }
-            }
-        });
-        Self {
-            done,
-            fired,
-            thread,
-        }
-    }
-
-    fn stop(self) -> bool {
-        let _ = self.done.send(());
-        let _ = self.thread.join();
-        self.fired.load(Ordering::SeqCst)
-    }
 }
 
 #[cfg(test)]
@@ -741,6 +719,67 @@ mod tests {
         assert!(matches!(
             fallback,
             DestinationError::Unreachable(ref msg) if msg == "failed to fill whole buffer"
+        ));
+    }
+
+    #[test]
+    fn run_sftp_probe_rejects_truncated_version_payload() {
+        let mut stdin = Vec::new();
+        // Packet length 3: type SSH_FXP_VERSION (2) + 2-byte truncated version payload.
+        let mut stdout = std::io::Cursor::new(vec![0, 0, 0, 3, SSH_FXP_VERSION, 0, 3]);
+        let err = run_sftp_probe(&mut stdin, &mut stdout, "/repo")
+            .expect_err("truncated version payload must fail");
+        assert!(matches!(
+            err,
+            SessionError::Transport(ref msg) if msg.contains("truncated SFTP integer")
+        ));
+    }
+
+    #[test]
+    fn parse_status_escapes_control_characters() {
+        let mut body = Vec::new();
+        body.extend_from_slice(&SSH_FX_PERMISSION_DENIED.to_be_bytes());
+        push_sftp_string(&mut body, b"denied\x1b[31m\nfake line");
+        let (code, msg) = parse_status(&body).expect("status");
+        assert_eq!(code, SSH_FX_PERMISSION_DENIED);
+        assert_eq!(msg, "denied\\u{1b}[31m\\nfake line");
+    }
+
+    #[test]
+    fn map_session_result_handles_host_key_unknown_and_changed() {
+        use crate::destination::known_hosts::ScannedHostKey;
+
+        let scanned = ScannedHostKey {
+            name: "h.example".to_string(),
+            host: "h.example".to_string(),
+            port: 22,
+            key_type: "ssh-ed25519".to_string(),
+            key: "AAAAC3NzaC1lZDI1NTE5AAAAI".to_string(),
+            fingerprint_sha256: "SHA256:abc".to_string(),
+        };
+        let unknown_err = map_session_result_with(
+            Err(SessionError::Transport("eof".into())),
+            "subprocess ssh: Host key verification failed.",
+            || Ok(HostKeyCheck::Unknown(scanned.clone())),
+            Path::new("/tmp/known_hosts"),
+        )
+        .expect_err("host key unknown");
+        assert!(matches!(
+            unknown_err,
+            DestinationError::HostKeyUnknown(ref k) if k.name == "h.example"
+        ));
+
+        let changed_err = map_session_result_with(
+            Err(SessionError::Transport("eof".into())),
+            "subprocess ssh: Host key for h.example has changed and you have requested strict checking.\n\
+             subprocess ssh: Host key verification failed.",
+            || Ok(HostKeyCheck::NoKey(String::new())),
+            Path::new("/tmp/known_hosts"),
+        )
+        .expect_err("host key changed");
+        assert!(matches!(
+            changed_err,
+            DestinationError::HostKeyChanged(ref c) if c.file == Path::new("/tmp/known_hosts")
         ));
     }
 }

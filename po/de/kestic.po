@@ -1344,8 +1344,11 @@ msgstr "Verbindung wird getestet…"
 #: gui/src/wizard/AddDestinationWizard.qml:342
 #: gui/src/wizard/AddDestinationWizard.qml:344
 #: gui/src/destination/DestinationEditPage.qml:316
-#: gui/src/destination/DestinationEditPage.qml:318 gui/src/wizard/NewBackupWizard.qml:637
-#: gui/src/wizard/NewBackupWizard.qml:639
+#: gui/src/window/MainHeaderArea.qml:42
+msgid "Start Background Service"
+msgstr "Hintergrunddienst starten"
+
+#: gui/src/destination/DestinationDetailsForm.qml:950
 msgid "Test Connection"
 msgstr "Verbindung testen"
 
@@ -1533,8 +1536,8 @@ msgstr "Fortsetzen"
 msgid "Pause"
 msgstr "Pausieren"
 
-#: gui/src/backup/BackupDetailPage.qml:90
-msgid "Temporarily pause this backup's schedule"
+#: gui/src/backup/BackupDetailPage.qml:115
+msgid "Temporarily pause this backup’s schedule"
 msgstr "Zeitplan dieses Backups vorübergehend pausieren"
 
 #: gui/src/backup/BackupDetailPage.qml:97 gui/src/overview/OverviewPage.qml:403
@@ -2163,7 +2166,7 @@ msgstr "Vorlage:"
 
 #: gui/src/backup/BackupRetentionPage.qml:590
 msgid "Custom"
-msgstr "Benutzerdefiniert"
+msgstr "Eigene Regeln"
 
 #: gui/src/backup/BackupRetentionPage.qml:594
 msgid "Retention preset"
@@ -4069,7 +4072,7 @@ msgstr "Fingerprint:"
 
 #: gui/src/destination/DestinationDetailsForm.qml
 msgid ""
-"Compare the fingerprint with the server's. Kestic then remembers the server."
+"Compare the fingerprint with the server’s. Kestic then remembers the server."
 msgstr "Vergleichen Sie den Fingerprint mit dem des Servers. Danach merkt sich Kestic den Server."
 
 #: gui/src/destination/DestinationDetailsForm.qml
@@ -4114,9 +4117,9 @@ msgstr ""
 "restic konnte nicht heruntergeladen werden. Prüfen Sie die "
 "Internetverbindung und versuchen Sie es erneut."
 
-#: i18n/src/messages.rs:547
+#: i18n/src/messages.rs:835
 msgid ""
-"The download was redirected to a server that does not belong to restic's "
+"The download was redirected to a server that does not belong to restic’s "
 "releases. Nothing was installed."
 msgstr ""
 "Der Download wurde auf einen Server umgeleitet, der nicht zu den Releases von "
@@ -4234,8 +4237,8 @@ msgstr[0] "%1 Element ausgewählt"
 msgstr[1] "%1 Elemente ausgewählt"
 
 #: gui/src/restore/snapshot_browse_model.rs
-msgid "%1 item selected (%2 here, %3 in ‹%4›)"
-msgid_plural "%1 items selected (%2 here, %3 in ‹%4›)"
+msgid "%1 item selected (%2 here, %3 in ‘%4’)"
+msgid_plural "%1 items selected (%2 here, %3 in ‘%4’)"
 msgstr[0] "%1 Element ausgewählt (%2 hier, %3 in ‹%4›)"
 msgstr[1] "%1 Elemente ausgewählt (%2 hier, %3 in ‹%4›)"
 
@@ -4327,8 +4330,8 @@ msgid "To find a deleted file, search for part of its name or for its folder. Th
 msgstr "Eine gelöschte Datei finden: nach einem Teil ihres Namens oder nach ihrem Ordner suchen. Der neueste Snapshot steht zuoberst; sein Treffer ist die zuletzt gesicherte Fassung."
 
 #: gui/src/restore/snapshot_search_model.rs
-msgid "%1 hit for ‹%2›"
-msgid_plural "%1 hits for ‹%2›"
+msgid "%1 hit for ‘%2’"
+msgid_plural "%1 hits for ‘%2’"
 msgstr[0] "%1 Treffer für ‹%2›"
 msgstr[1] "%1 Treffer für ‹%2›"
 
@@ -4339,7 +4342,7 @@ msgstr[0] "in %1 Snapshot"
 msgstr[1] "in %1 Snapshots"
 
 #: gui/src/restore/snapshot_search_model.rs
-msgid "No hits for ‹%1›"
+msgid "No hits for ‘%1’"
 msgstr "Keine Treffer für ‹%1›"
 
 #: gui/src/restore/RestoreSearchPage.qml
@@ -4347,7 +4350,7 @@ msgid "Search"
 msgstr "Suche"
 
 #: gui/src/restore/RestoreSearchPage.qml
-msgid "Search for ‹%1›"
+msgid "Search for ‘%1’"
 msgstr "Suche nach ‹%1›"
 
 #: gui/src/restore/RestoreSearchPage.qml
@@ -4526,8 +4529,8 @@ msgid "Restoring to %1 would write into the repository of a destination"
 msgstr "Wiederherstellen nach %1 würde in das Repository eines Ziels schreiben"
 
 msgid ""
-"Restoring to %1 would overwrite Kestic's own settings and history. Deselect "
-"Kestic's folder or restore into a new folder."
+"Restoring to %1 would overwrite Kestic’s own settings and history. Deselect "
+"Kestic’s folder or restore into a new folder."
 msgstr ""
 "Wiederherstellen nach %1 würde die Einstellungen und den Verlauf von Kestic "
 "überschreiben. Den Ordner von Kestic abwählen oder in einen neuen Ordner "
@@ -5519,7 +5522,7 @@ msgstr "Früheres Kit jetzt ungültig machen…"
 msgid "The earlier kit no longer opens the backups."
 msgstr "Das frühere Kit öffnet die Backups nicht mehr."
 
-msgid "The new kit is active. The previous kit could not be invalidated yet and still opens the backups. After «Close», invalidate it with «Invalidate Earlier Kit Now…»."
+msgid "The new kit is active. The previous kit could not be invalidated yet and still opens the backups. After “Close”, invalidate it with “Invalidate Earlier Kit Now…”."
 msgstr "Das neue Kit ist aktiv. Das bisherige Kit liess sich noch nicht ungültig machen und öffnet die Backups weiterhin. Machen Sie es nach «Schliessen» mit «Früheres Kit jetzt ungültig machen…» ungültig."
 
 msgid "No Recovery Kit"
@@ -5591,10 +5594,10 @@ msgid "Recovery kit · Key ID %1"
 msgstr "Wiederherstellungs-Kit · Key-ID %1"
 
 #: gui/src/wizard/AddDestinationWizard.qml
-msgid "The destination is saved, but the recovery kit is not active: the kit shown does not open the backups. Create a new kit on the destination's recovery kit page."
+msgid "The destination is saved, but the recovery kit is not active: the kit shown does not open the backups. Create a new kit on the destination’s recovery kit page."
 msgstr "Das Ziel ist gespeichert, aber das Wiederherstellungs-Kit ist nicht aktiv: Das angezeigte Kit öffnet die Backups nicht. Erzeugen Sie auf der Seite «Wiederherstellungs-Kit» des Ziels ein neues Kit."
 
-msgid "The destination is saved, but the recovery kit is possibly not active: Kestic could not check it. Do not rely on the kit shown; create a new kit on the destination's recovery kit page."
+msgid "The destination is saved, but the recovery kit is possibly not active: Kestic could not check it. Do not rely on the kit shown; create a new kit on the destination’s recovery kit page."
 msgstr "Das Ziel ist gespeichert, aber das Wiederherstellungs-Kit ist möglicherweise nicht aktiv: Kestic konnte es nicht prüfen. Verlassen Sie sich nicht auf das angezeigte Kit; erzeugen Sie auf der Seite «Wiederherstellungs-Kit» des Ziels ein neues Kit."
 
 #: i18n/src/messages.rs
@@ -5653,7 +5656,7 @@ msgstr "Zuerst Ziel erreichbar machen"
 msgid "First unlock the password store"
 msgstr "Zuerst Passwortspeicher entsperren"
 
-msgid "First update the stored password"
+msgid "First update the saved password"
 msgstr "Zuerst gespeichertes Passwort aktualisieren"
 
 msgid "For the destination ‘%1’ there is no recovery kit."
@@ -5770,7 +5773,7 @@ msgid "Confirm Key Again…"
 msgstr "Schlüssel neu bestätigen…"
 
 #: gui/src/destination/HostKeyReplaceDialog.qml
-msgid "Accept the Server's New Key?"
+msgid "Accept the Server’s New Key?"
 msgstr "Den neuen Schlüssel des Servers übernehmen?"
 
 #: gui/src/destination/HostKeyReplaceDialog.qml
@@ -5871,7 +5874,7 @@ msgstr "Backups übernehmen…"
 
 #: i18n/src/messages.rs
 msgid ""
-"The server's certificate is not trusted. Install the server's certificate "
+"The server’s certificate is not trusted. Install the server’s certificate "
 "authority in the system."
 msgstr ""
 "Dem Zertifikat des Servers wird nicht vertraut. Installieren Sie die "

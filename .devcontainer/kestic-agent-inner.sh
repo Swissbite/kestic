@@ -155,12 +155,18 @@ EOF
 }
 
 session_state() {
+    local dead activity
     if ! tmux has-session -t "$SESSION" 2>/dev/null; then
         echo none
-    elif [[ "$(tmux list-panes -t "$SESSION" -F '#{pane_dead}')" == 1 ]]; then
+    elif ! dead="$(tmux list-panes -t "$SESSION" -F '#{pane_dead}' 2>/dev/null)"; then
+        echo none
+    elif [[ "$dead" == 1 ]]; then
         echo stopped
-    elif [[ -e "$STATE_DIR/idle" ]] ||
-        (($(date +%s) - $(tmux display-message -p -t "$SESSION" '#{window_activity}') > STALE_AFTER)); then
+    elif [[ -e "$STATE_DIR/idle" ]]; then
+        echo idle
+    elif ! activity="$(tmux display-message -p -t "$SESSION" '#{window_activity}' 2>/dev/null)" || [[ -z "$activity" ]]; then
+        echo none
+    elif (($(date +%s) - activity > STALE_AFTER)); then
         echo idle
     else
         echo busy

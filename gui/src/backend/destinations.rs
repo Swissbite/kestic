@@ -583,6 +583,7 @@ impl qobject::KesticApp {
         dest_id: &QString,
         passphrase: &QString,
         replaces_key_id: &QString,
+        allow_retry: bool,
     ) -> i32 {
         shared_state().lock_unpoisoned().blocked_action = None;
         let (dest_id, passphrase, replaces) = (
@@ -597,7 +598,7 @@ impl qobject::KesticApp {
             move |client| client.activate_kit(&dest_id, &passphrase, &replaces),
             move |mut app, result| {
                 let (outcome, error, locked) = kit_activation_outcome(result);
-                if locked {
+                if allow_retry && locked {
                     shared_state().lock_unpoisoned().blocked_action =
                         Some(BlockedAction::ActivateKit {
                             dest_id: blocked_dest,
@@ -609,6 +610,16 @@ impl qobject::KesticApp {
                 (true, outcome.to_owned())
             },
         )
+    }
+
+    pub fn clear_blocked_kit_action(&self) {
+        let mut guard = shared_state().lock_unpoisoned();
+        if matches!(
+            guard.blocked_action,
+            Some(BlockedAction::ActivateKit { .. })
+        ) {
+            guard.blocked_action = None;
+        }
     }
 
     pub(super) fn retry_activate_recovery_kit(

@@ -197,7 +197,10 @@ case "$1 $2" in
         done
         cp -a "$FAKE_UPLOADED/." "$dir/"
         ;;
-    "release edit") echo edit >> "$FAKE_GH_LOG" ;;
+    "release edit")
+        if [ "${FAKE_EDIT_FAIL:-0}" = 1 ]; then exit 1; fi
+        echo edit >> "$FAKE_GH_LOG"
+        ;;
     *) exit 2 ;;
 esac
 EOF
@@ -234,6 +237,7 @@ check "fail draft" "$(run_publish_check "$dir")" "AC-M6-15-1 (c): another SHA256
 dir="$(variant)"
 find "$dir" -mindepth 1 -delete
 check "fail draft" "$(run_publish_check "$dir")" "AC-M6-15-1 (c): an empty download stays a draft"
+check "fail draft" "$(FAKE_EDIT_FAIL=1 run_publish_check "$pre")" "AC-M6-15-1 (c): failed gh release edit fails the publish job"
 
 check true "$(grep -qF '.github/scripts/test-release-assets.sh' "$root/justfile" && echo true || echo false)" \
     "this test runs in just _static-checks"

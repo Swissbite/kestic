@@ -194,7 +194,7 @@ ColumnLayout {
             }
 
             Controls.Label {
-                text: i18n("Compare the fingerprint with the server's. Kestic then remembers the server.")
+                text: i18n("Compare the fingerprint with the server’s. Kestic then remembers the server.")
                 wrapMode: Text.Wrap
                 Layout.fillWidth: true
             }

@@ -38,6 +38,11 @@ pub(super) fn forget_request(request: i32) {
     FORGOTTEN.lock_unpoisoned().insert(request);
 }
 
+/// Whether nobody waits for `request` any more, without removing it.
+pub(super) fn is_forgotten(request: i32) -> bool {
+    FORGOTTEN.lock_unpoisoned().contains(&request)
+}
+
 /// Whether nobody waits for `request` any more; forgets the note.
 pub(super) fn take_forgotten(request: i32) -> bool {
     FORGOTTEN.lock_unpoisoned().remove(&request)
@@ -67,7 +72,9 @@ fn start_worker() -> Sender<Job> {
     let (jobs, queue) = mpsc::channel::<Job>();
     thread::spawn(move || {
         for job in queue {
-            job();
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(job)).is_err() {
+                eprintln!("kestic: a background daemon call panicked");
+            }
         }
     });
     jobs
@@ -154,10 +161,14 @@ pub(crate) fn call_daemon_on<O, T>(
     run_on(
         lane,
         Box::new(move || {
-            let result = make_client().map(|client| call(&client));
-            if result.as_ref().is_ok_and(fetch_state) {
-                refresh_state_now();
-            }
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let result = make_client().map(|client| call(&client));
+                if result.as_ref().is_ok_and(fetch_state) {
+                    refresh_state_now();
+                }
+                result
+            }));
+            let result = outcome.unwrap_or_else(|_| Err(daemon_unavailable_text()));
             // Fails only when the object is gone; then nobody waits for the result.
             let _ = qt.queue(move |object| then(object, result));
         }),
@@ -248,13 +259,51 @@ impl qobject::KesticApp {
             fetch
         };
         self.call_daemon_with(lane, call, fetch_state, move |mut app, result| {
+            let forgotten = take_forgotten(request);
+            if forgotten {
+                if fetched.load(Ordering::SeqCst) {
+                    app.as_mut().apply_cached_state();
+                }
+                return;
+            }
             let (ok, answer) = then(app.as_mut(), result);
             // The window shows the state that was fetched with the answer before QML reads it.
             if fetched.load(Ordering::SeqCst) {
                 app.as_mut().apply_cached_state();
             }
-            take_forgotten(request);
             app.daemon_call_done(request, ok, QString::from(&answer));
+        });
+        request
+    }
+
+    /// Like [`Self::request_daemon_with`], but still runs `then` when the caller forgot `request`
+    /// so `then` can consume `take_forgotten(request)` and cancel work already started on the
+    /// daemon (such as a preview); `daemonCallDone` is suppressed when forgotten.
+    pub(super) fn request_daemon_with_cancel<T: Send + 'static>(
+        self: Pin<&mut Self>,
+        lane: Lane,
+        call: impl FnOnce(&KesticClient) -> T + Send + 'static,
+        fetch_state: impl FnOnce(&T) -> bool + Send + 'static,
+        then: impl FnOnce(Pin<&mut Self>, Result<T, String>) -> (bool, String) + Send + 'static,
+    ) -> i32 {
+        let request = NEXT_REQUEST.fetch_add(1, Ordering::SeqCst);
+        let fetched = Arc::new(AtomicBool::new(false));
+        let fetched_in_worker = Arc::clone(&fetched);
+        let fetch_state = move |result: &T| {
+            let fetch = fetch_state(result);
+            fetched_in_worker.store(fetch, Ordering::SeqCst);
+            fetch
+        };
+        self.call_daemon_with(lane, call, fetch_state, move |mut app, result| {
+            let forgotten = is_forgotten(request);
+            let (ok, answer) = then(app.as_mut(), result);
+            let _ = take_forgotten(request);
+            if fetched.load(Ordering::SeqCst) {
+                app.as_mut().apply_cached_state();
+            }
+            if !forgotten {
+                app.daemon_call_done(request, ok, QString::from(&answer));
+            }
         });
         request
     }

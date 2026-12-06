@@ -240,7 +240,11 @@ int emblem_checks(QQuickWindow* w, const QString& out_path) {
     CHECK(15130, backend != nullptr, "appBackend missing");
     CHECK(15137, wait_until([&] { return backend->property("backups_have_attention").toBool(); }, 15000),
           "«Backups» does not need attention");
-    const char* name = w->width() < 600 ? "bottomTabEmblem" : "topTabEmblem";
+    const bool narrow = w->width() < 600;
+    const char* name = narrow ? "bottomTabEmblem" : "topTabEmblem";
+    const char* nav_name = narrow ? "bottomNavBar" : "topNavBar";
+    QQuickItem* nav = shown(w, nav_name);
+    CHECK(15139, nav != nullptr, "(b) the navigation bar is missing");
     QQuickItem* emblem = nullptr;
     CHECK(15131, wait_until([&] {
         emblem = shown(w, name);
@@ -252,6 +256,9 @@ int emblem_checks(QQuickWindow* w, const QString& out_path) {
     CHECK2(15132, icon != nullptr, icon->isVisible() && icon->width() > 0, "(b) the tab of the emblem has no icon");
     const QRectF e = scene_rect(emblem);
     const QRectF i = scene_rect(icon);
+    CHECK(15198, e.top() >= scene_rect(nav).top(),
+          qPrintable(QStringLiteral("(b) the emblem top %1 is clipped above the nav bar at %2")
+                         .arg(e.top()).arg(scene_rect(nav).top())));
     CHECK(15133, e.contains(i.topRight()),
           qPrintable(QStringLiteral("(b) the emblem at (%1, %2) does not cover the icon's corner at (%3, %4)")
                          .arg(e.left()).arg(e.top()).arg(i.right()).arg(i.top())));
@@ -387,8 +394,10 @@ int meta_pending_checks(QQuickWindow* w, const QString& lang, const QString& out
     CHECK(17507, wait_until([&] {
         finish_incubation(w);
         QQuickItem* banner = child_item(w, "backupDetailMetaPendingBanner");
+        auto* banner_content = banner ? banner->property("contentItem").value<QQuickItem*>() : nullptr;
         return lookup(w, "backupDetailPage") != nullptr && banner != nullptr
-            && banner->isVisible() && banner->property("opacity").toReal() >= 1.0 && banner->height() >= 20.0;
+            && banner->isVisible() && banner->property("opacity").toReal() >= 1.0 && banner->height() >= 20.0
+            && banner_content != nullptr && banner_content->opacity() >= 1.0;
     }, 5000), "backupDetailMetaPendingBanner not visible");
     QQuickItem* banner = child_item(w, "backupDetailMetaPendingBanner");
     CHECK_EQ(17508, banner->property("text").toString(),

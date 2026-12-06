@@ -56,6 +56,7 @@ ColumnLayout {
 
     // Asks the daemon for the cards; they show once it has answered.
     function reload() {
+        chooser.loadError = "";
         chooser.pendingCards = chooser.appBackend.destinationTypeCardsJson();
     }
 

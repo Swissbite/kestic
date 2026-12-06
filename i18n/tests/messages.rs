@@ -291,7 +291,7 @@ fn every_error_kind_maps_to_its_msgid() {
         (
             E::CertificateUntrusted,
             Some(
-                "The server's certificate is not trusted. Install the server's certificate authority in the system.",
+                "The server’s certificate is not trusted. Install the server’s certificate authority in the system.",
             ),
         ),
         (
@@ -522,7 +522,7 @@ fn every_connection_test_code_maps_to_its_msgid() {
         (
             C::CertificateUntrusted,
             Some(
-                "The server's certificate is not trusted. Install the server's certificate authority in the system.",
+                "The server’s certificate is not trusted. Install the server’s certificate authority in the system.",
             ),
         ),
         (

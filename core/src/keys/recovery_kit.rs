@@ -9,6 +9,9 @@
 //! the passphrase has 140 bits. The characters come only from the operating system's random
 //! generator (`getrandom`).
 
+use crate::keys::password::{
+    MAX_PASSWORD_BYTES, PasswordProblem as EntryPasswordProblem, check_password,
+};
 use crate::keys::secret_text::SecretText;
 use crate::model::{DestinationKind, recorded_kit_key};
 use crate::restic::command_kinds::{PASSWORD_PLACEHOLDER, redact_url_passwords};
@@ -27,8 +30,6 @@ pub const PASSPHRASE_ALPHABET: &[u8; 32] = b"23456789abcdefghijkmnpqrstuvwxyz";
 /// Number of groups and characters per group.
 pub const PASSPHRASE_GROUPS: usize = 7;
 pub const PASSPHRASE_GROUP_LEN: usize = 4;
-/// Longest password Kestic hands to restic.
-const MAX_PASSWORD_BYTES: usize = 1024;
 
 /// Bits of a passphrase: characters × log2(alphabet size).
 pub fn passphrase_bits() -> u32 {
@@ -92,19 +93,19 @@ pub fn password_problem(password: &SecretText) -> Option<PasswordProblem> {
     if bytes.is_empty() {
         return Some(PasswordProblem::Empty);
     }
-    if bytes.len() > MAX_PASSWORD_BYTES {
-        return Some(PasswordProblem::TooLong);
-    }
     let Ok(text) = std::str::from_utf8(bytes) else {
-        return Some(PasswordProblem::NotUtf8);
+        return if bytes.len() > MAX_PASSWORD_BYTES {
+            Some(PasswordProblem::TooLong)
+        } else {
+            Some(PasswordProblem::NotUtf8)
+        };
     };
-    if text.chars().any(char::is_control) {
-        return Some(PasswordProblem::ControlCharacter);
+    match check_password(text) {
+        Ok(()) => None,
+        Err(EntryPasswordProblem::TooLong) => Some(PasswordProblem::TooLong),
+        Err(EntryPasswordProblem::ControlCharacter) => Some(PasswordProblem::ControlCharacter),
+        Err(EntryPasswordProblem::EdgeWhitespace) => Some(PasswordProblem::BlankAtEdge),
     }
-    if text.trim() != text || text.starts_with('\u{feff}') {
-        return Some(PasswordProblem::BlankAtEdge);
-    }
-    None
 }
 
 /// What opens the storage of a destination besides the passphrase. The kit names it, never with

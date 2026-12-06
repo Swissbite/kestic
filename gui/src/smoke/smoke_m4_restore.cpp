@@ -4,6 +4,7 @@
 // M4 GUI smoke scenarios of the «Restore» area: the restore dialog.
 
 #include "src/smoke/smoke_m4_util.h"
+#include <QStringView>
 
 namespace kestic::smoke {
 
@@ -373,7 +374,7 @@ int scenario_restore_dialog(const Ctx& c) {
     CHECK(8319, run_text.startsWith(done_prefix), qPrintable(QStringLiteral("AC-M6-44-1 (a) result line: ") + run_text));
     CHECK(14401, run_text.endsWith(run_folder.section(QLatin1Char('/'), -1)),
         qPrintable(QStringLiteral("AC-M6-44-1 (a) the result line ends with the folder ") + run_folder + QStringLiteral(": ") + run_text));
-    CHECK(14402, run_text.mid(done_prefix.size()).size() <= 60,
+    CHECK(14402, QStringView(run_text).mid(done_prefix.size()).size() <= 60,
         qPrintable(QStringLiteral("AC-M6-44-1 (b) the folder is at most 60 characters: ") + run_text));
     // The result message must not squeeze the folder list below one entry, also in the
     // narrow window at its minimum height.

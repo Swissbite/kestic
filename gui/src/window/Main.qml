@@ -178,6 +178,22 @@ Kirigami.ApplicationWindow {
         pendingDaemonCalls[request] = done;
     }
 
+    // Runs `done(ok, result)` only if `owner` is still alive when the answer arrives.
+    function afterDaemonCallFor(request, owner, done) {
+        afterDaemonCall(request, function(ok, result) {
+            if (!owner) return;
+            done(ok, result);
+        });
+    }
+
+    // Drops any waiting closure for `request` and tells the backend to cancel its follow-up.
+    function forgetPendingCall(request) {
+        if (request > 0) {
+            delete pendingDaemonCalls[request];
+            appBackend.forgetDaemonCall(request);
+        }
+    }
+
     Connections {
         target: appBackend
         function onDaemonCallDone(request, ok, result) {
@@ -346,39 +362,16 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    ReturnActivator {
+        id: returnActivator
+    }
+
     function canActivateFocusedControlWithReturn() {
-        var it = root.activeFocusItem;
-        if (!it) return false;
-        if (it.hasOwnProperty("textDocument") || it.hasOwnProperty("acceptableInput")
-                || it.hasOwnProperty("popup") || it.hasOwnProperty("highlightedIndex")
-                || it.hasOwnProperty("subMenu")) {
-            return false;
-        }
-        if (it.Accessible && (it.Accessible.role === Accessible.MenuItem
-                || it.Accessible.role === Accessible.ComboBox
-                || it.Accessible.role === Accessible.EditableText)) {
-            return false;
-        }
-        return typeof it.animateClick === "function"
-            || (typeof it.clicked === "function" && (typeof it.down !== "undefined" || typeof it.showClickFeedback !== "undefined"));
+        return returnActivator.canActivate(root.activeFocusItem);
     }
 
     function activateFocusedControlWithReturn() {
-        var it = root.activeFocusItem;
-        if (!canActivateFocusedControlWithReturn()) return;
-        if (it.checkable && typeof it.animateClick === "function") {
-            it.animateClick();
-            if (it && it.visible && it.enabled) {
-                it.forceActiveFocus(Qt.TabFocusReason);
-            }
-        } else if (it.action) {
-            // Emitting `clicked` would not trigger the button's action.
-            it.action.trigger(it);
-        } else if (typeof it.clicked === "function") {
-            it.clicked();
-        } else if (typeof it.animateClick === "function") {
-            it.animateClick();
-        }
+        returnActivator.activate(root.activeFocusItem);
     }
 
     // Closes `dlg` if it is open; true if it was.
@@ -473,6 +466,10 @@ Kirigami.ApplicationWindow {
         var prevFocus = root.activeFocusItem;
         while (pageStack.depth > 2) {
             removeTopPageFromStack();
+        }
+        var rootListPage = pageStack.depth >= 1 ? pageStack.get(0) : null;
+        if (rootListPage && rootListPage.hasOwnProperty("selectedBackupId")) {
+            rootListPage.selectedBackupId = backupId;
         }
         var existingDetail = pageStack.depth === 2 ? pageStack.get(1) : null;
         if (existingDetail && existingDetail.objectName === "backupDetailPage") {
@@ -1006,17 +1003,30 @@ Kirigami.ApplicationWindow {
     }
 
     // Opens `menu` at `anchor` (a button, card or row): below it, or above it where the window
-    // ends; at the pointer without an anchor.
+    // ends; at the top-right of its parent when no visible anchor item was passed.
     function popupMenuAt(menu, anchor) {
-        if (!anchor) {
-            menu.popup();
-            return;
+        if (!anchor || typeof anchor.mapToItem !== "function" || !anchor.visible) {
+            var parentItem = menu.parent;
+            if (parentItem) {
+                menu.popup(parentItem, Math.max(0, parentItem.width - menu.width - Kirigami.Units.largeSpacing), 0);
+            } else {
+                menu.popup();
+            }
+        } else {
+            var below = anchor.mapToItem(menu.parent, 0, anchor.height);
+            menu.popup(below.x, below.y);
+            // The open menu knows its height.
+            if (anchor.mapToItem(null, 0, anchor.height).y + menu.height > root.height) {
+                menu.y = anchor.mapToItem(menu.parent, 0, 0).y - menu.height;
+            }
         }
-        var below = anchor.mapToItem(menu.parent, 0, anchor.height);
-        menu.popup(below.x, below.y);
-        // The open menu knows its height.
-        if (anchor.mapToItem(null, 0, anchor.height).y + menu.height > root.height) {
-            menu.y = anchor.mapToItem(menu.parent, 0, 0).y - menu.height;
+        for (var i = 0; i < menu.count; ++i) {
+            var item = menu.itemAt(i);
+            if (item && item.visible && item.enabled) {
+                menu.currentIndex = i;
+                item.forceActiveFocus(Qt.TabFocusReason);
+                break;
+            }
         }
     }
 
@@ -1147,7 +1157,7 @@ Kirigami.ApplicationWindow {
                 height: Kirigami.Units.iconSizes.small
                 // On the top right corner of the tab's icon, so it reads as part of the icon.
                 x: tabIcon ? bottomNavTab.contentItem.x + tabIcon.x + tabIcon.width - width / 2 : bottomNavTab.width - width
-                y: tabIcon ? bottomNavTab.contentItem.y + tabIcon.y - height / 2 : 0
+                y: tabIcon ? Math.max(0, bottomNavTab.contentItem.y + tabIcon.y - height / 2) : 0
             }
         }
     }

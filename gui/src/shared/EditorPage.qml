@@ -32,6 +32,26 @@ Kirigami.ScrollablePage {
     property string revisionOf: "backup"
     // The last save was refused because the backup or destination changed meanwhile.
     property bool changedElsewhere: false
+    property var _pendingRequests: ([])
+
+    // Runs `done(ok, result)` when `request` finishes while the editor is still open, and
+    // cancels pending follow-ups automatically on destruction.
+    function callDaemon(request, done) {
+        if (request > 0) {
+            _pendingRequests.push(request);
+        }
+        rootWindow.afterDaemonCallFor(request, editor, function(ok, result) {
+            _pendingRequests = _pendingRequests.filter(function(r) { return r !== request; });
+            done(ok, result);
+        });
+    }
+
+    Component.onDestruction: {
+        for (var i = 0; i < _pendingRequests.length; ++i) {
+            rootWindow.forgetPendingCall(_pendingRequests[i]);
+        }
+        _pendingRequests = [];
+    }
 
     signal unsavedSaveRequested()
     signal unsavedDiscardRequested()

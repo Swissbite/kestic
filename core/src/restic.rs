@@ -22,6 +22,7 @@ use crate::run::log;
 use crate::secrets::{SecretError, SecretStore, SecretValue};
 use crate::sync::LockUnpoisoned;
 use std::io::{BufRead, BufReader};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -78,16 +79,21 @@ impl ResticRuntime<'_> {
 /// Replaces any known secret values in `text` with `***REDACTED***`, also where restic wrote
 /// them escaped inside a JSON message: the log view decodes those messages.
 pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
-    let mut forms: Vec<String> = Vec::with_capacity(secrets.len() * 2);
+    let mut forms: Vec<String> = Vec::with_capacity(secrets.len() * 3);
     for secret in secrets.iter().filter(|s| !s.is_empty()) {
-        let escaped = go_json_escaped(secret);
-        if escaped != *secret {
-            forms.push(escaped);
+        let go = go_json_escaped(secret);
+        if go != *secret {
+            let rfc = json_escaped(secret, true);
+            if rfc != go {
+                forms.push(rfc);
+            }
+            forms.push(go);
         }
         forms.push((*secret).to_string());
     }
     // Longest first: a secret that contains a shorter one must not be cut apart before its turn.
     forms.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    forms.dedup();
     let mut out = text.to_string();
     for form in forms {
         out = out.replace(&form, "***REDACTED***");
@@ -99,15 +105,21 @@ pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
 /// without the quotes: besides quotes, backslashes and control characters it escapes `<`, `>`,
 /// `&`, U+2028 and U+2029.
 fn go_json_escaped(text: &str) -> String {
+    json_escaped(text, false)
+}
+
+fn json_escaped(text: &str, short_bf: bool) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
+            '\x08' if short_bf => out.push_str("\\b"),
+            '\x0c' if short_bf => out.push_str("\\f"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' => {
+            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' if !short_bf => {
                 out.push_str(&format!("\\u{:04x}", u32::from(c)));
             }
             c if u32::from(c) < 0x20 => out.push_str(&format!("\\u{:04x}", u32::from(c))),
@@ -605,6 +617,30 @@ struct PreparedCommand {
     env_keys: Vec<String>,
 }
 
+/// Removes inherited environment variables whose names start with any prefix in `prefixes`.
+pub(crate) fn clear_env_prefixes(cmd: &mut Command, prefixes: &[&str]) {
+    if prefixes.is_empty() {
+        return;
+    }
+    for (name, _) in std::env::vars_os() {
+        let bytes = name.as_encoded_bytes();
+        if prefixes
+            .iter()
+            .any(|prefix| bytes.starts_with(prefix.as_bytes()))
+        {
+            cmd.env_remove(&name);
+        }
+    }
+}
+
+/// Builds the `RESTIC_PASSWORD_COMMAND` value invoking `kestic secret get <destination_id>`.
+pub(crate) fn secret_get_command(kestic_binary: &Path, destination_id: &DestinationId) -> String {
+    format!(
+        "{} secret get {destination_id}",
+        quote_shell(&kestic_binary.to_string_lossy()),
+    )
+}
+
 /// Sets the cache directory and the backend variables of `spec` (credentials from `backend`) on
 /// `cmd`; returns the names of the variables set so a command record can list them without
 /// values.
@@ -614,18 +650,7 @@ pub(crate) fn apply_backend_env(
     backend: &BackendCredentials,
 ) -> Result<Vec<String>, SecretError> {
     let mut env_keys = Vec::new();
-    if !spec.backend_env_cleared_prefixes.is_empty() {
-        for (name, _) in std::env::vars_os() {
-            let bytes = name.as_encoded_bytes();
-            if spec
-                .backend_env_cleared_prefixes
-                .iter()
-                .any(|prefix| bytes.starts_with(prefix.as_bytes()))
-            {
-                cmd.env_remove(&name);
-            }
-        }
-    }
+    clear_env_prefixes(cmd, &spec.backend_env_cleared_prefixes);
     for (name, value) in &spec.backend_env {
         cmd.env(name, value);
         env_keys.push(name.clone());
@@ -645,13 +670,10 @@ fn build_restic_command(
     repo_password: Option<&SecretValue>,
     extra_env: &[(&str, &str)],
 ) -> Result<PreparedCommand, ResticRunError> {
-    let pw_command = spec.password_command_override.clone().unwrap_or_else(|| {
-        format!(
-            "{} secret get {}",
-            quote_shell(&spec.kestic_binary.to_string_lossy()),
-            spec.destination_id
-        )
-    });
+    let pw_command = spec
+        .password_command_override
+        .clone()
+        .unwrap_or_else(|| secret_get_command(&spec.kestic_binary, &spec.destination_id));
 
     let (executable, args) = spec.resolve_invocation();
     let mut cmd = Command::new(&executable);
@@ -715,6 +737,18 @@ struct StreamLog {
     stdout_json_array: Option<UnredactedLine>,
 }
 
+fn read_lossy_lines(
+    stream: impl std::io::Read,
+    mut on_line: impl FnMut(String) -> ControlFlow<()>,
+) {
+    for raw in BufReader::new(stream).split(b'\n').map_while(Result::ok) {
+        let raw = raw.strip_suffix(b"\r").unwrap_or(&raw);
+        if on_line(String::from_utf8_lossy(raw).into_owned()).is_break() {
+            break;
+        }
+    }
+}
+
 /// Sends every line of `stream` with the time it was read to `tx`, marked as stdout or stderr.
 fn send_lines(
     stream: impl std::io::Read,
@@ -722,9 +756,47 @@ fn send_lines(
     clock: &dyn Clock,
     tx: &mpsc::Sender<(bool, OffsetDateTime, String)>,
 ) {
-    for line in BufReader::new(stream).lines().map_while(Result::ok) {
+    read_lossy_lines(stream, |line| {
         if tx.send((is_stdout, clock.now_utc(), line)).is_err() {
-            break;
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+}
+
+fn redact_stream_event(event: &mut ResticStreamEvent, secrets: &[&str]) {
+    match event {
+        ResticStreamEvent::Status(status) => {
+            for file in &mut status.current_files {
+                *file = redact_secrets(file, secrets);
+            }
+        }
+        ResticStreamEvent::VerboseStatus(status) => {
+            status.action = redact_secrets(&status.action, secrets);
+            status.item = redact_secrets(&status.item, secrets);
+        }
+        ResticStreamEvent::Summary(stats) => {
+            if let Some(id) = &mut stats.snapshot_id {
+                *id = redact_secrets(id, secrets);
+            }
+        }
+        ResticStreamEvent::Error(err) => {
+            err.message = redact_secrets(&err.message, secrets);
+            if let Some(item) = &mut err.item {
+                *item = redact_secrets(item, secrets);
+            }
+            if let Some(during) = &mut err.during {
+                *during = redact_secrets(during, secrets);
+            }
+        }
+        ResticStreamEvent::ExitError { message, .. } => {
+            *message = redact_secrets(message, secrets);
+        }
+        ResticStreamEvent::Unknown { message_type } => {
+            if let Some(kind) = message_type {
+                *kind = redact_secrets(kind, secrets);
+            }
         }
     }
 }
@@ -739,8 +811,8 @@ fn handle_stream_line<F>(
 where
     F: FnMut(&ResticStreamEvent),
 {
-    let redacted = redact_secrets(line, secrets_to_redact);
-    if let Ok(event) = parse_json_line(&redacted) {
+    if let Ok(mut event) = parse_json_line(line) {
+        redact_stream_event(&mut event, secrets_to_redact);
         match &event {
             ResticStreamEvent::Summary(s) if is_stdout => log.stats = Some(s.clone()),
             ResticStreamEvent::Error(e) => log.errors.push(e.clone()),
@@ -754,7 +826,7 @@ where
         }
         on_event(&event);
     }
-    redacted
+    redact_secrets(line, secrets_to_redact)
 }
 
 /// Executes `spec` with environment isolation (`RESTIC_PASSWORD_COMMAND`, `RESTIC_PASSWORD` unset).
@@ -925,9 +997,10 @@ where
                 let _ = std::io::copy(&mut reader, &mut std::io::sink());
             }
             (Some(out_stream), StdoutSink::Data(on_line)) => {
-                for line in BufReader::new(out_stream).lines().map_while(Result::ok) {
+                read_lossy_lines(out_stream, |line| {
                     on_line(&line);
-                }
+                    ControlFlow::Continue(())
+                });
             }
             (Some(out_stream), StdoutSink::Log) => {
                 let stdout_tx = tx.clone();
@@ -1003,7 +1076,13 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::quote_shell;
+    use super::{
+        ResticStreamEvent, StreamLog, handle_stream_line, json_escaped, quote_shell,
+        redact_secrets, send_lines,
+    };
+    use crate::clock::FakeClock;
+    use std::sync::mpsc;
+    use time::macros::datetime;
 
     /// A value `shlex` cannot quote (a NUL byte) is still quoted so that a `'` in it cannot end
     /// the quotes in the shown command.
@@ -1011,5 +1090,90 @@ mod tests {
     fn quote_shell_escapes_quotes_when_shlex_refuses() {
         let quoted = quote_shell("x\u{0}';id;'");
         assert_eq!(quoted, "'x\u{0}'\\'';id;'\\'''");
+    }
+
+    #[test]
+    fn send_lines_preserves_lines_after_non_utf8_bytes_and_strips_cr() {
+        let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
+        let (tx, rx) = mpsc::channel();
+        let payload = b"prefix \xff invalid\r\n{\"message_type\":\"error\",\"error\":{\"message\":\"boom\"}}\n{\"message_type\":\"summary\",\"files_new\":1}\r\n";
+        send_lines(&payload[..], true, &clock, &tx);
+        drop(tx);
+        let received: Vec<String> = rx.into_iter().map(|(_, _, line)| line).collect();
+        assert_eq!(received.len(), 3, "all three lines must arrive");
+        assert!(received[0].starts_with("prefix "), "first line lossy");
+        assert_eq!(
+            received[1],
+            r#"{"message_type":"error","error":{"message":"boom"}}"#
+        );
+        assert_eq!(received[2], r#"{"message_type":"summary","files_new":1}"#);
+    }
+
+    #[test]
+    fn handle_stream_line_parses_json_before_redacting_json_keyword_secrets() {
+        let secrets = ["summary", "error", "1", ":"];
+        let mut log = StreamLog::default();
+        let mut events = Vec::new();
+
+        let summary_line =
+            r#"{"message_type":"summary","files_new":2,"snapshot_id":"snap:summary"}"#;
+        let out_summary = handle_stream_line(summary_line, &secrets, true, &mut log, &mut |ev| {
+            events.push(ev.clone());
+        });
+        assert!(
+            log.stats.as_ref().is_some_and(|s| s.files_new == 2),
+            "summary stats must be parsed even when secret matches JSON keys"
+        );
+        assert_eq!(
+            log.stats.as_ref().and_then(|s| s.snapshot_id.as_deref()),
+            Some("snap***REDACTED******REDACTED***")
+        );
+        assert!(!out_summary.contains("summary"));
+
+        let error_line =
+            r#"{"message_type":"error","error":{"message":"failed: error 1"},"item":"/tmp/error"}"#;
+        let out_error = handle_stream_line(error_line, &secrets, false, &mut log, &mut |ev| {
+            events.push(ev.clone());
+        });
+        assert_eq!(log.errors.len(), 1, "error must still be extracted");
+        assert_eq!(log.errors[0].item.as_deref(), Some("/tmp/***REDACTED***"));
+        assert!(!out_error.contains("error"));
+
+        let exit_line = r#"{"message_type":"exit_error","code":1,"message":"Fatal: 1"}"#;
+        let _ = handle_stream_line(exit_line, &secrets, false, &mut log, &mut |ev| {
+            events.push(ev.clone());
+        });
+        assert_eq!(
+            log.exit_error.as_deref(),
+            Some("Fatal***REDACTED*** ***REDACTED***")
+        );
+        assert!(matches!(
+            events.last(),
+            Some(ResticStreamEvent::ExitError { code: Some(1), .. })
+        ));
+    }
+
+    #[test]
+    fn redact_secrets_handles_backspace_and_formfeed_in_both_go_and_rfc_json() {
+        let secret = "pw\x08mid\x0cend";
+        let go_line = r#"{"message":"bad pw\u0008mid\u000cend"}"#;
+        let rfc_line = r#"{"message":"bad pw\bmid\fend"}"#;
+        assert_eq!(
+            redact_secrets(go_line, &[secret]),
+            r#"{"message":"bad ***REDACTED***"}"#
+        );
+        assert_eq!(
+            redact_secrets(rfc_line, &[secret]),
+            r#"{"message":"bad ***REDACTED***"}"#
+        );
+        assert_eq!(json_escaped("a<b>&c\x08", true), r"a<b>&c\b");
+        assert_eq!(
+            json_escaped("a<b>&c\x08", false),
+            r"a\u003cb\u003e\u0026c\u0008"
+        );
+        assert_eq!(
+            redact_secrets(r#"{"message":"a<b>&c\b"}"#, &["a<b>&c\x08"]),
+            r#"{"message":"***REDACTED***"}"#
+        );
     }
 }
