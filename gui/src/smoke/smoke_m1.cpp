@@ -109,7 +109,7 @@ void scene_e2e_wizard_backup(const Scene& s) {
             QQuickItem* next_btn = child_item(w, "wizDestNextButton");
             SMOKE_ENTER_TEXT("E2E", 54, w, child_item(w, "wizDestNameField"), QStringLiteral("E2E Local Repo"), "Dest Name");
             SMOKE_ENTER_TEXT("E2E", 12244, w, child_item(w, "wizDestLocationField"), repo_dir, "Dest Location");
-            SMOKE_CHECK("E2E", 55, !next_btn->isEnabled(), "Next must be disabled before connection test");
+            SMOKE_CHECK("E2E", 55, next_btn->isEnabled(), "Next must be enabled once details are valid");
             SMOKE_CLICK("E2E", 56, w, child_item(w, "wizDestTestButton"), "E2E Test Connection");
             SMOKE_CHECK("E2E", 57, wait_for_connection_test(w, QStringLiteral("wizDest")), "the connection test never answered");
             SMOKE_CHECK("E2E", 12013, next_btn->isEnabled(), "Test Connection did not enable Next");
@@ -213,12 +213,19 @@ void scene_e2e_first_backup(const Scene& s) {
             QQuickWindow* w = s.window;
             QPointer<QObject> wizard = child_item(w, "newBackupWizard");
             SMOKE_CLICK("E2E first-backup", 86, w, child_item(w, "wizBackupStartNowButton"), "First Backup Back Up Now");
-            // Saving creates the repository and activates the recovery kit before the backup.
-            if (!wait_until([w] { return !w->property("inWizardLayer").toBool(); }, 60000)) {
+            // Saving creates the repository, activates the recovery kit, and shows the closing screen.
+            if (!wait_until([w] {
+                    QQuickItem* close_btn = child_item(w, "wizBackupCloseButton");
+                    return !w->property("inWizardLayer").toBool() || (close_btn && close_btn->isVisible());
+                }, 60000)) {
                 SMOKE_CHECK("E2E first-backup", 16079, false,
                     QStringLiteral("the wizard stays open, kit outcome «%1»: %2")
                         .arg(wizard ? wizard->property("kitOutcome").toString() : QString(),
                             wizard ? wizard->property("kitOutcomeDetail").toString() : QString()));
+            }
+            if (w->property("inWizardLayer").toBool()) {
+                SMOKE_CLICK("E2E first-backup", 16080, w, child_item(w, "wizBackupCloseButton"), "Close to Overview");
+                SMOKE_CHECK("E2E first-backup", 16081, wait_until([w] { return !w->property("inWizardLayer").toBool(); }, 5000), "wizard did not close");
             }
             poll_backup_run(w, "E2E first-backup", 87, 89, [s] {
                 QQuickItem* ov = child_item(s.window, "overviewContent");
