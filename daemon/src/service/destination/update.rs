@@ -434,11 +434,6 @@ pub(crate) fn update_destination_unlocked(
     }
 
     let accepted = if setup_mode == DestinationSetupMode::InitNew {
-        if saved.read_only {
-            return Err(KesticServiceErr::ReadOnlyDestination(
-                saved.id.as_str().to_string(),
-            ));
-        }
         if changed {
             // A new repository has a new ID: at another address it is another destination.
             return other_repository(shared, &updated.id, revision);

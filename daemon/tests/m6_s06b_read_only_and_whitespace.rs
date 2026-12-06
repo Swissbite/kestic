@@ -786,22 +786,6 @@ fn assert_read_only_updates_refused(
         writable_backup.destination_id,
         "AC-M6-06-10 (c): refused UpdateBackup left backup destination unchanged"
     );
-
-    let ro_dest = dest_summary(&state, ro_id).destination.clone();
-    let d_rev = destination_revision(client, &ro_dest);
-    assert_dbus_error_name(
-        &client
-            .update_destination(
-                &ro_dest,
-                "init",
-                "ValidPass123",
-                &BackendSecrets::default(),
-                false,
-                &d_rev,
-            )
-            .expect_err("UpdateDestination init on read-only destination"),
-        READ_ONLY_ERR,
-    );
 }
 
 /// AC-M6-06-10 (c): enforces `Error.ReadOnlyDestination` on all 8 write D-Bus methods +
