@@ -394,7 +394,7 @@ Kirigami.ScrollablePage {
 
     footer: ColumnLayout {
         spacing: 0
-        visible: kitWizardFooterBar.visible || recoveryKitActionsFooter.actionsShown
+        visible: page.stage !== "status" || recoveryKitActionsFooter.actionsShown
 
         Controls.ToolBar {
             id: kitWizardFooterBar
