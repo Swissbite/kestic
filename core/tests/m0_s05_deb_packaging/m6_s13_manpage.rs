@@ -66,7 +66,14 @@ fn ac_m6_13_4_manpage_in_deb_and_matches_table() {
         );
     }
 
-    let man_out = Command::new("man")
+    // Ubuntu's minimized container images divert `/usr/bin/man` to `/usr/bin/man.REAL` even after
+    // `man-db` is installed; use `man.REAL` when present, otherwise `man`.
+    let man_bin = if std::path::Path::new("/usr/bin/man.REAL").is_file() {
+        "/usr/bin/man.REAL"
+    } else {
+        "man"
+    };
+    let man_out = Command::new(man_bin)
         .args(["--warnings", "-l"])
         .arg(&man_path)
         .env("LC_ALL", "C.UTF-8")
