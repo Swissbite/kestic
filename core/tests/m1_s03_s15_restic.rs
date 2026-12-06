@@ -220,12 +220,26 @@ printf '{{"message_type":"summary","files_new":1,"snapshot_id":"deadbeef"}}\n'
     let res = run_restic(&spec, &dest, Some(&store), &clock, None, &[], |_| {}).expect("run probe");
     assert_eq!(res.exit_code, 0);
 
+    let stat = fs::read_to_string("/proc/self/stat").expect("read /proc/self/stat");
+    let (_, after_comm) = stat.rsplit_once(')').expect("comm in /proc/self/stat");
+    // Fields after `comm` start at field 3 (state), so field 19 (nice) is index 16.
+    let own_nice: i32 = after_comm
+        .split_whitespace()
+        .nth(16)
+        .expect("nice field in /proc/self/stat")
+        .parse()
+        .expect("parse nice");
+    let expected_nice = (own_nice + 10).min(19);
+
     let captured = fs::read_to_string(&out_file).expect("read probe output");
     // Failure messages show the probe output with both secrets replaced.
     let shown = captured
         .replace(repo_secret, "<repo secret>")
         .replace(rest_secret, "<rest secret>");
-    assert!(captured.contains("nice=10\n"), "captured:\n{shown}");
+    assert!(
+        captured.contains(&format!("nice={expected_nice}\n")),
+        "captured:\n{shown}"
+    );
     assert!(captured.contains("io=idle\n"), "captured:\n{shown}");
     assert!(
         captured.contains("has_pw_env=\n"),
