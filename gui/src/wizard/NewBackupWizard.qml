@@ -278,22 +278,23 @@ WizardPage {
     }
 
     function addExcludedFolder(folderPath) {
-        if (!onboardingExcludes) {
-            onboardingExcludes = { folders: [], lines: [], exclude_caches: true, exclude_trash: true, one_file_system: true };
-        }
-        var folders = onboardingExcludes.folders ? onboardingExcludes.folders.slice() : [];
+        var base = onboardingExcludes ? Object.assign({}, onboardingExcludes) : { folders: [], lines: [], exclude_caches: true, exclude_trash: true, one_file_system: true };
+        var folders = base.folders ? base.folders.slice() : [];
         if (folders.indexOf(folderPath) === -1) {
             folders.push(folderPath);
-            onboardingExcludes.folders = folders;
+            base.folders = folders;
+            onboardingExcludes = base;
             excludesRevision += 1;
         }
     }
 
     function removeExcludedFolder(index) {
         if (!onboardingExcludes || !onboardingExcludes.folders) return;
-        var folders = onboardingExcludes.folders.slice();
+        var base = Object.assign({}, onboardingExcludes);
+        var folders = base.folders.slice();
         folders.splice(index, 1);
-        onboardingExcludes.folders = folders;
+        base.folders = folders;
+        onboardingExcludes = base;
         excludesRevision += 1;
     }
 
@@ -360,7 +361,7 @@ WizardPage {
         case "dest_type":
             return typeChooser.choiceValid;
         case "dest_details":
-            return destDetailsFieldsValid && !destDraft.testing && appBackend.blocking_kind === "";
+            return destDetailsFieldsValid && !destDraft.testing && !destDraft.lastTestFailed && appBackend.blocking_kind === "";
         case "dest_security":
             return destDraft.passwordsMatch && kitReady && appBackend.blocking_kind === "";
         default:
@@ -935,6 +936,7 @@ WizardPage {
                 spacing: Kirigami.Units.mediumSpacing
 
                 Kirigami.Heading {
+                    objectName: "wizClosingRunningHeading"
                     level: 2
                     text: i18n("First backup is running")
                 }
@@ -966,7 +968,9 @@ WizardPage {
             Layout.preferredWidth: Kirigami.Units.gridUnit * 24
 
             Repeater {
-                model: page.onboardingExcludes && page.onboardingExcludes.folders ? page.onboardingExcludes.folders : []
+                id: wizExcludeFoldersRepeater
+                objectName: "wizExcludeFoldersRepeater"
+                model: page.excludesRevision >= 0 && page.onboardingExcludes && page.onboardingExcludes.folders ? page.onboardingExcludes.folders : []
                 delegate: RowLayout {
                     Layout.fillWidth: true
                     Controls.Label {
@@ -975,6 +979,7 @@ WizardPage {
                         elide: Text.ElideMiddle
                     }
                     Controls.ToolButton {
+                        objectName: "wizExcludeRemoveFolderButton_" + index
                         icon.name: "list-remove-symbolic"
                         Accessible.name: Texts.label("remove")
                         onClicked: page.removeExcludedFolder(index)
@@ -996,7 +1001,7 @@ WizardPage {
         id: excludeAddFolderDialog
         title: i18n("Exclude Folder")
         onAccepted: {
-            var local = selectedFolder.toString().replace(/^file:\/\//, "");
+            var local = page.appBackend.localFolderFromUrl(selectedFolder.toString());
             if (local.length > 0) {
                 page.addExcludedFolder(local);
             }

@@ -12,6 +12,7 @@ use common::m3::{M3Rig, StdFakes, latest_variant};
 use common::release::serve;
 use common::{SYSTEM_PROGRAMS_DIR, run_isolated_test, run_isolated_test_with_system_programs};
 use kestic_core::model::{Destination, DestinationKind, KeepCount, Schedule};
+use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::strong_password;
@@ -298,6 +299,7 @@ fn ac_m6_01_10_11_15_outdated_and_missing_restic_gui_smoke() {
                     &[
                         ("HOME", &home_str),
                         ("XDG_CONFIG_HOME", &cfg_str),
+                        ("TZ", "Europe/Zurich"),
                         ("KESTIC_SMOKE_FOLDER", &repo_str),
                         ("KESTIC_SMOKE_RESTIC_DOWNLOAD", dl_flag),
                     ],
@@ -307,12 +309,11 @@ fn ac_m6_01_10_11_15_outdated_and_missing_restic_gui_smoke() {
 
             // (2) Missing restic (remove stand-in and any app-managed restic) -> AC-M6-01-15 + AC-M6-01-10
             let _ = fs::remove_file(&old_restic);
-            if let Some(data_dir) = kestic_core::restic::install::kestic_data_dir(
+            if let Some(data_dir) = kestic_data_dir(
                 std::env::var_os("HOME").as_deref(),
                 std::env::var_os("XDG_DATA_HOME").as_deref(),
             ) {
-                let _ =
-                    fs::remove_file(kestic_core::restic::install::app_managed_binary(&data_dir));
+                let _ = fs::remove_file(app_managed_binary(&data_dir));
             }
             let miss_root = root.join("missing");
             let home = miss_root.join("home");
@@ -409,6 +410,7 @@ fn ac_m6_01_12_13_14_16_17_ux_refinements_gui_smoke() {
                     &[
                         ("HOME", &home_str),
                         ("XDG_CONFIG_HOME", &cfg_str),
+                        ("TZ", "Europe/Zurich"),
                         ("KESTIC_SMOKE_FOLDER", &repo_str),
                         ("KESTIC_SMOKE_NEW_PASSWORD", &pw),
                         ("KESTIC_SMOKE_OTHER_REPO", "0"),
@@ -417,6 +419,40 @@ fn ac_m6_01_12_13_14_16_17_ux_refinements_gui_smoke() {
                 );
                 rig.daemon.stop();
             }
+
+            // AC-M6-01-12 (d): Connect Existing Backup on an empty folder disables Next.
+            let conn_root = root.join("connect-missing");
+            let home = conn_root.join("home");
+            let xdg_cfg = conn_root.join("xdg-config");
+            let empty_dir = conn_root.join("empty-repo");
+            fs::create_dir_all(&home).expect("home");
+            fs::create_dir_all(&xdg_cfg).expect("xdg_cfg");
+            fs::create_dir_all(&empty_dir).expect("empty_dir");
+
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start_on(
+                &conn_root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-05 10:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let empty_str = empty_dir.to_string_lossy().into_owned();
+            let home_str = home.to_string_lossy().into_owned();
+            let cfg_str = xdg_cfg.to_string_lossy().into_owned();
+            smoke(
+                &conn_root,
+                "m6-kit-s01-connect-missing",
+                ("wide", "en"),
+                &[
+                    ("HOME", &home_str),
+                    ("XDG_CONFIG_HOME", &cfg_str),
+                    ("KESTIC_SMOKE_FOLDER", &empty_str),
+                    ("KESTIC_SMOKE_NEW_PASSWORD", &strong_password()),
+                ],
+            );
+            rig.daemon.stop();
         },
     );
 }
@@ -447,25 +483,16 @@ fn ac_m6_01_16_source_step_excludes_own_and_warns_other_repo_gui_smoke() {
                 datetime!(2026-12-05 10:00:00 UTC),
                 |o| o.enable_scheduler = false,
             );
-            let own_dest = Destination::new(
-                "OwnRepo",
-                DestinationKind::Local {
-                    path: own_repo.clone(),
-                },
-            )
-            .expect("own dest");
+            let own_dest = Destination::new("OwnRepo", DestinationKind::Local { path: own_repo })
+                .expect("own dest");
             rig.daemon
                 .client
                 .add_destination(&own_dest, "init", &strong_password(), &Default::default())
                 .expect("add own dest");
 
-            let other_dest = Destination::new(
-                "OtherRepo",
-                DestinationKind::Local {
-                    path: other_repo.clone(),
-                },
-            )
-            .expect("other dest");
+            let other_dest =
+                Destination::new("OtherRepo", DestinationKind::Local { path: other_repo })
+                    .expect("other dest");
             rig.daemon
                 .client
                 .add_destination(&other_dest, "init", &strong_password(), &Default::default())

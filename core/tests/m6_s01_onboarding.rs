@@ -147,9 +147,10 @@ fn ac_m6_01_13_backup_password_terminology_and_glossary() {
     );
 
     // (b) Forbidden legacy terms must not appear in any msgstr in po/de/kestic.po
-    let msgstr_text: String = po
+    let unwrapped_po = po.replace("\"\n\"", "");
+    let msgstr_text: String = unwrapped_po
         .lines()
-        .filter(|l| l.starts_with("msgstr ") || l.starts_with('"'))
+        .filter(|l| l.starts_with("msgstr"))
         .collect::<Vec<_>>()
         .join("\n");
     for forbidden in [
@@ -168,7 +169,6 @@ fn ac_m6_01_13_backup_password_terminology_and_glossary() {
     );
 
     // (c) Password warning sentence in po/de/kestic.po (joining wrapped PO lines)
-    let unwrapped_po = po.replace("\"\n\"", "");
     assert!(
         unwrapped_po.contains(
             "Without this password the backups cannot be opened again – not even by Kestic."

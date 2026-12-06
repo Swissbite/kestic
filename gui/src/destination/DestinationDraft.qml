@@ -104,6 +104,8 @@ QtObject {
         : !kindIsS3 || destinationId !== ""
             || (accessKeyId.trim().length > 0 && secretAccessKey.trim().length > 0)
     readonly property bool detailsValid: nameValid && locationValid && keysValid
+    // The last connection test for the current input failed (so Next stays locked until edited).
+    readonly property bool lastTestFailed: testFeedback !== "" && !testFeedbackOk && testInput() === testedInput
     // The connection test passed and its warning, if any, is confirmed.
     readonly property bool connectionAccepted: connectionVerified && (testNote === "" || testNoteConfirmed)
     // Why `core` refuses the typed repository password, else empty.
@@ -403,11 +405,18 @@ QtObject {
         }
     }
 
-    onLocationChanged: updatePrefilledName()
-    onHostChanged: updatePrefilledName()
-    onEndpointChanged: updatePrefilledName()
-    onBucketChanged: updatePrefilledName()
-    onDriveLabelChanged: updatePrefilledName()
+    function onDestinationLocationChanged() {
+        if (destinationId === "" && !appBackend.expert_mode && !forcedConnectMode) {
+            setupMode = "init";
+        }
+        updatePrefilledName();
+    }
+
+    onLocationChanged: onDestinationLocationChanged()
+    onHostChanged: onDestinationLocationChanged()
+    onEndpointChanged: onDestinationLocationChanged()
+    onBucketChanged: onDestinationLocationChanged()
+    onDriveLabelChanged: onDestinationLocationChanged()
 
     function effectiveTestMode() {
         if (destinationId !== "") return setupMode;

@@ -1005,10 +1005,11 @@ int s01_restic_outdated_checks(QQuickWindow* w, const QString& lang, const QStri
 
     if (test_download) {
         QObject* backend = lookup<QObject>(w, "appBackend");
-        CHECK(17123, backend && QMetaObject::invokeMethod(backend, "startResticInstall"),
-            "AC-M6-01-11(c): trigger in-place restic install");
+        QObject* dl_action_step3 = lookup<QObject>(w, "wizDownloadResticAction");
+        CHECK(17123, dl_action_step3 && QMetaObject::invokeMethod(dl_action_step3, "trigger"),
+            "AC-M6-01-11(c): trigger in-place restic install via banner action");
         CHECK(17124, wait_until([&] {
-            return backend->property("restic_valid").toBool()
+            return backend && backend->property("restic_valid").toBool()
                 && wizard->property("currentStage").toString() == QLatin1String("dest_details");
         }, 30000), "AC-M6-01-11(c): restic becomes valid at same step without restart");
         CHECK(17125, wait_until([&] {
@@ -1142,7 +1143,16 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
         excl_dlg = lookup<QObject>(w, "wizExcludeFoldersDialog");
         return excl_dlg && excl_dlg->property("opened").toBool();
     }, 3000), "AC-M6-01-14(b): folder list dialog opened");
+    QObject* repeater = lookup<QObject>(w, "wizExcludeFoldersRepeater");
+    const int count_before = repeater ? repeater->property("count").toInt() : 0;
+    CHECK(171591, count_before >= 2, "AC-M6-01-14(b): default excluded folders listed");
+    QQuickItem* rm_btn = lookup(w, "wizExcludeRemoveFolderButton_1");
+    CHECK(171592, rm_btn && click_ui_item(w, rm_btn, "Remove excluded folder"), "AC-M6-01-14(b): remove folder");
+    CHECK(171593, wait_until([&] { return repeater->property("count").toInt() == count_before - 1; }, 3000),
+        "AC-M6-01-14(b): Repeater updates when folder removed");
     CHECK(17160, QMetaObject::invokeMethod(excl_dlg, "close"), "close folder list dialog");
+    CHECK(171601, !excl_label->property("text").toString().contains(QLatin1String("Downloads")),
+        "AC-M6-01-14(b): summary excludes label updated after removal");
 
     QQuickItem* start_now = lookup(w, "wizBackupStartNowButton");
     CHECK(17161, start_now && start_now->isEnabled() && click_ui_item(w, start_now, "Back Up Now"),
@@ -1153,9 +1163,14 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
         closing_screen = lookup(w, "wizClosingRunningScreen");
         return closing_screen && closing_screen->isVisible();
     }, 30000), "AC-M6-01-17(a): closing screen First backup is running visible");
+    QQuickItem* closing_heading = lookup(w, "wizClosingRunningHeading");
+    CHECK_EQ(171621, closing_heading ? closing_heading->property("text").toString() : QString(),
+        m3::loc(lang, "First backup is running", "Erstes Backup läuft"),
+        "AC-M6-01-17(a): closing heading text");
     QQuickItem* next_label = lookup(w, "wizClosingNextBackupLabel");
-    CHECK(17163, next_label && next_label->isVisible() && !next_label->property("text").toString().isEmpty(),
-        "AC-M6-01-17(a): next scheduled run shown");
+    CHECK(17163, next_label && next_label->isVisible()
+        && next_label->property("text").toString().contains(m3::loc(lang, "today 12:00", "heute 12:00")),
+        "AC-M6-01-17(a): relative next scheduled run shown");
     settle(w);
     CHECK(17164, save_screenshot(w, m4::screenshot_variant(out_path, "-closing")), "closing screen screenshot");
     QQuickItem* close_btn = lookup(w, "wizBackupCloseButton");
@@ -1200,6 +1215,61 @@ int s01_source_other_repo_checks(QQuickWindow* w, const QString& lang, const QSt
     return 0;
 }
 
+int s01_connect_missing_repo_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString folder = qEnvironmentVariable("KESTIC_SMOKE_FOLDER");
+    const QString password = qEnvironmentVariable("KESTIC_SMOKE_NEW_PASSWORD");
+    CHECK(17180, !folder.isEmpty() && !password.isEmpty(), "KESTIC_SMOKE_* not set");
+
+    QQuickItem* connect_btn = nullptr;
+    CHECK(17181, wait_until([&] {
+        finish_incubation(w);
+        return (connect_btn = lookup(w, "connectExistingButton")) && connect_btn->isVisible() && connect_btn->isEnabled();
+    }, 5000), "connectExistingButton visible");
+    CHECK(17182, click_ui_item(w, connect_btn, "Connect Existing Backup"), "open AddDestinationWizard in connect mode");
+
+    QObject* wizard = nullptr;
+    CHECK(17183, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && (wizard = lookup<QObject>(w, "addDestinationWizard")) != nullptr;
+    }, 5000), "addDestinationWizard opened");
+    QQuickItem* next = lookup(w, "wizDestNextButton");
+    QQuickItem* folder_card = lookup(w, "wizDestTypeCard_folder");
+    CHECK(17184, folder_card && next, "step 1 controls present");
+    m4::scroll_into_view(folder_card);
+    settle(w);
+    CHECK(17185, click_ui_item(w, folder_card, "folder card"), "select folder card");
+    CHECK(17186, click_ui_item(w, next, "Step 1 Next"), "advance to step 2");
+
+    QQuickItem* name_field = nullptr;
+    QQuickItem* loc_field = nullptr;
+    QQuickItem* pw_field = nullptr;
+    CHECK(17187, wait_until([&] {
+        finish_incubation(w);
+        name_field = lookup(w, "wizDestNameField");
+        loc_field = lookup(w, "wizDestLocationField");
+        pw_field = lookup(w, "wizDestRepoPasswordField");
+        return wizard->property("step").toInt() == 2 && name_field && loc_field && pw_field && pw_field->isVisible();
+    }, 3000), "step 2 details in connect mode");
+    wait_until([&] { return name_field->hasActiveFocus(); }, 1000);
+    m4::scroll_into_view(loc_field);
+    settle(w);
+    CHECK(17188, enter_text_field(w, loc_field, folder, "Dest Location"), "enter empty folder");
+    m4::scroll_into_view(pw_field);
+    settle(w);
+    CHECK(17189, enter_text_field(w, pw_field, password, "Backup Password"), "enter password");
+    CHECK(17190, next->isEnabled() && click_ui_item(w, next, "Step 2 Next"), "AC-M6-01-12(d): click Next to test");
+    QQuickItem* feedback = lookup(w, "wizDestFeedbackBanner");
+    CHECK(17191, wait_until([&] {
+        return feedback && feedback->isVisible()
+            && feedback->property("text").toString().contains(m3::loc(lang, "No backup here.", "Hier liegt kein Backup."));
+    }, 10000), "AC-M6-01-12(d): feedback says No backup here.");
+    CHECK(17192, wizard->property("step").toInt() == 2 && !next->isEnabled(),
+        "AC-M6-01-12(d): Next stays disabled after missing-repo failure");
+    settle(w);
+    CHECK(17193, save_screenshot(w, out_path), "connect missing repo screenshot");
+    return 0;
+}
+
 } // namespace
 
 void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
@@ -1213,6 +1283,7 @@ void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared
         { "m6-kit-s01-restic-outdated", s01_restic_outdated_checks },
         { "m6-kit-s01-ux-refinements", s01_ux_refinements_checks },
         { "m6-kit-s01-source-other-repo", s01_source_other_repo_checks },
+        { "m6-kit-s01-connect-missing", s01_connect_missing_repo_checks },
         { "m6-kit-renew-cancel", kit_renew_cancel_checks },
         { "m6-kit-renew-kept", kit_renew_kept_checks },
         { "m6-kit-connect-summary", connect_summary_checks },

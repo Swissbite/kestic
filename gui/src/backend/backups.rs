@@ -25,12 +25,15 @@ use crate::status_texts::{
 };
 use cxx_qt_lib::QString;
 use kestic_core::config::AppConfig;
-use kestic_core::model::{Backup, BackupId, DestinationId, ExcludeRules, RetentionPolicy};
+use kestic_core::model::{
+    Backup, BackupId, DestinationId, ExcludeRules, RetentionPolicy, Schedule,
+};
 use kestic_core::provider::resolved_from_report;
 use kestic_core::restic::command_kinds::{
     CommandContext, CommandKind, redact_url_passwords, shell_environment, show_command,
 };
 use kestic_core::restic::quote_shell;
+use kestic_core::schedule::scheduler::{TimezoneSpec, next_backup_slots};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{KesticClient, KesticDbusError};
 use kestic_i18n::codes::{BlockedReason, ErrorKind, ServiceErrorCode, SkipReason};
@@ -311,11 +314,11 @@ impl qobject::KesticApp {
             .find(|b| b.backup.id.as_str() == id)
             .and_then(|b| b.next_scheduled_at_unix)
             .or_else(|| {
-                kestic_core::schedule::scheduler::next_backup_slots(
-                    &kestic_core::model::Schedule::default_scheduled(),
+                next_backup_slots(
+                    &Schedule::default_scheduled(),
                     now,
                     1,
-                    &kestic_core::schedule::scheduler::TimezoneSpec::System,
+                    &TimezoneSpec::System,
                 )
                 .into_iter()
                 .next()

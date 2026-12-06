@@ -43,7 +43,7 @@ WizardPage {
     readonly property bool detailsReady: detailsFieldsReady && destDraft.connectionAccepted
     readonly property bool canAdvance: {
         if (step === 1) return typeChooser.choiceValid;
-        if (step === 2) return detailsFieldsReady && !destDraft.testing && appBackend.blocking_kind === "";
+        if (step === 2) return detailsFieldsReady && !destDraft.testing && !destDraft.lastTestFailed && appBackend.blocking_kind === "";
         if (step < kitStep) return destDraft.detailsValid && destDraft.passwordsMatch && appBackend.blocking_kind === "";
         return detailsReady && (destDraft.setupMode === "connect" || destDraft.passwordsMatch) && passphrase !== "" && kitSheet.kitText !== "" && kitSheet.stored && appBackend.blocking_kind === "";
     }

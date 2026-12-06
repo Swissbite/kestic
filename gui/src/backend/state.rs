@@ -14,6 +14,7 @@ use crate::overview::announcements::Announcement;
 use crate::overview::overall_text::{
     back_up_all_hint, localized_blocking_message, overall_headline, overall_subtitle,
 };
+use crate::settings::restic_install_view::onboarding_restic_version_message;
 use crate::settings::restic_section_view::restic_section_view;
 use crate::state_cache::{BlockedAction, DetailRequest, lookup_backup_summary, shared_state};
 use crate::status_texts::{
@@ -324,7 +325,7 @@ impl qobject::KesticApp {
         let onboarding_restic_msg = if state.restic_status.valid {
             String::new()
         } else {
-            crate::settings::restic_install_view::onboarding_restic_version_message(
+            onboarding_restic_version_message(
                 state
                     .restic_status
                     .found_version
