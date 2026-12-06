@@ -98,7 +98,7 @@ fn ac_m6_04_gui_meta_pending_and_history() {
                 .id;
 
             client
-                .pause_backup(backup.id.as_str(), PauseDuration::Hours { hours: 1 })
+                .pause_backup(backup.id.as_str(), &PauseDuration::Hours { hours: 1 })
                 .expect("PauseBackup");
             rest.stop();
             let mut current = client
