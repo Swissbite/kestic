@@ -5,7 +5,7 @@
 //! knows. The options that only tests use exist only in the test-harness build.
 
 use crate::i18n::i18n;
-use kestic_core::cli::{ArgSpec, PublicCall, UnknownArgument};
+use kestic_core::cli::{ArgSpec, CliCall, PublicCall, UnknownArgument};
 
 /// Options of the window: the ones the background service passes when it opens a page, and Qt's
 /// own options, which `QGuiApplication` reads; KDE's session restore starts the window with
@@ -109,14 +109,44 @@ pub const DAEMON: ArgSpec<'static> = ArgSpec {
     prefixed: &[],
 };
 
+/// What a call from [`CliCall::ALL`] does, in the user's language.
+fn cli_call_description(call: CliCall) -> String {
+    match call {
+        CliCall::Window => i18n("Open the window"),
+        CliCall::Daemon => i18n("Start the background service"),
+        CliCall::DaemonAutostart => i18n("Start the background service on login if configured"),
+        CliCall::Version => i18n("Show the version"),
+        CliCall::Help => i18n("Show this help"),
+        CliCall::SecretGet => i18n("Print a stored secret for a destination"),
+    }
+    .to_string()
+}
+
 /// What a public call does, for the usage lines.
 fn call_description(call: PublicCall) -> String {
     match call {
-        PublicCall::Window => i18n("Open the window"),
-        PublicCall::Daemon => i18n("Start the background service"),
-        PublicCall::Version => i18n("Show the version"),
+        PublicCall::Window => cli_call_description(CliCall::Window),
+        PublicCall::Daemon => cli_call_description(CliCall::Daemon),
+        PublicCall::Version => cli_call_description(CliCall::Version),
     }
-    .to_string()
+}
+
+/// The text of `kestic --help` in the user's language, built from [`CliCall::ALL`].
+pub fn help_text() -> String {
+    let mut lines = vec![i18n("Usage:").to_string()];
+    let width = CliCall::ALL
+        .iter()
+        .map(|call| call.command_line().chars().count())
+        .max()
+        .unwrap_or(0);
+    for call in CliCall::ALL {
+        lines.push(format!(
+            "  {:<width$}  {}",
+            call.command_line(),
+            cli_call_description(call)
+        ));
+    }
+    lines.join("\n")
 }
 
 /// The message for `unknown`: what was not understood, the public call it comes close to, and

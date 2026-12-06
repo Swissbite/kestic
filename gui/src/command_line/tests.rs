@@ -111,3 +111,20 @@ fn ac_m6_37_1_d_control_characters_escaped() {
         "(d) {text}"
     );
 }
+
+/// AC-M6-13-8 (b), (e): `help_text()` lists every call of `CliCall::ALL` with its description.
+#[test]
+fn ac_m6_13_8_help_text_matches_core_table() {
+    let text = help_text();
+    for call in CliCall::ALL {
+        let line = text
+            .lines()
+            .find(|l| l.trim_start().starts_with(call.command_line()))
+            .unwrap_or_else(|| panic!("missing {} in:\n{text}", call.command_line()));
+        assert!(
+            line.contains(call.description_en()),
+            "description mismatch for {} in line: {line}",
+            call.command_line()
+        );
+    }
+}

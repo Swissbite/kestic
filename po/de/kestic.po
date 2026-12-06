@@ -6025,3 +6025,16 @@ msgstr "Backup-Beschreibung"
 #: gui/src/run/run_texts.rs
 msgid "Description on %1"
 msgstr "Beschreibung vom %1"
+
+#: gui/src/command_line.rs
+msgid "Start the background service on login if configured"
+msgstr "Hintergrunddienst bei der Anmeldung starten, falls konfiguriert"
+
+#: gui/src/command_line.rs
+msgid "Show this help"
+msgstr "Diese Hilfe anzeigen"
+
+#: gui/src/command_line.rs
+msgid "Print a stored secret for a destination"
+msgstr "Gespeichertes Geheimnis für ein Ziel ausgeben"
+
