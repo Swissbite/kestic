@@ -938,7 +938,7 @@ WizardPage {
                 Kirigami.Heading {
                     objectName: "wizClosingRunningHeading"
                     level: 2
-                    text: i18n("First backup is running")
+                    text: i18n("First Backup Is Running")
                 }
 
                 Controls.Label {

@@ -1178,7 +1178,7 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     }, 30000), "AC-M6-01-17(a): closing screen First backup is running visible");
     QQuickItem* closing_heading = lookup(w, "wizClosingRunningHeading");
     CHECK_EQ(171621, closing_heading ? closing_heading->property("text").toString() : QString(),
-        m3::loc(lang, "First backup is running", "Erstes Backup läuft"),
+        m3::loc(lang, "First Backup Is Running", "Erstes Backup läuft"),
         "AC-M6-01-17(a): closing heading text");
     QQuickItem* next_label = lookup(w, "wizClosingNextBackupLabel");
     CHECK(17163, next_label && next_label->isVisible()
