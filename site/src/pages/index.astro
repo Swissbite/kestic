@@ -38,24 +38,24 @@ const chapters: readonly Chapter[] = [
     id: "setup",
     short: "Set up",
     title: "Set up in five steps",
-    lede: "Go from install to your first encrypted backup with sensible defaults.",
+    lede: "Go from install to your first encrypted backup in five guided steps.",
     essentials: [
       {
         term: "Ready defaults",
-        text: "Backs up your home folder daily at 12:00 (7 daily, 4 weekly, 12 monthly), skipping caches, trash, Downloads, and other file systems (--one-file-system).",
+        text: "Backs up your home folder daily at 12:00 — keeping 7 daily, 4 weekly, and 12 monthly snapshots — and skips caches, trash, Downloads, and other file systems.",
       },
       {
         term: "Size estimate first",
-        text: "A dry run estimates how much data your first backup will add before writing anything.",
+        text: "A dry run estimates how many files and bytes your first backup covers before writing anything.",
       },
       {
-        term: "restic in the wizard",
-        text: "Missing or outdated restic? Download and verify the official release right inside setup.",
+        term: "Built-in restic download",
+        text: "No restic 0.18+ installed? Setup downloads the official release and checks its PGP signature and SHA-256 checksum.",
       },
     ],
     detailSummary: "More: exclude rules and source checks",
     detailText:
-      "Exclude folders or common templates, catch overlapping sources on the same destination, and wait automatically until an external source drive is plugged in.",
+      "Exclude folders, caches, trash, or files above a size limit; catch overlapping sources; and wait until an external source drive is plugged in.",
     shot: setupShot,
   },
   {
@@ -66,7 +66,7 @@ const chapters: readonly Chapter[] = [
     essentials: [
       {
         term: "Schedules and conditions",
-        text: "Run daily, on chosen weekdays, or every few days — on AC power, unmetered networks, and allowed Wi-Fi only. Missed runs catch up.",
+        text: "Run daily, on chosen weekdays, or every few days — with optional checks for AC power, unmetered connections, and allowed Wi-Fi. Missed runs catch up after sleep or shutdown.",
       },
       {
         term: "Retention timeline",
@@ -74,12 +74,12 @@ const chapters: readonly Chapter[] = [
       },
       {
         term: "Logs and maintenance",
-        text: "Filter structured logs by warnings or errors, get Plasma notifications, and schedule Clean up and Verify.",
+        text: "Filter run logs by warnings or errors, get Plasma notifications, and schedule Clean up (prune) and Verify (check).",
       },
     ],
-    detailSummary: "More: pause, retries, and sleep handling",
+    detailSummary: "More: pause, retries, and laptop sleep",
     detailText:
-      "Pause schedules while keeping manual runs available, retry unreachable destinations later, inhibit sleep during runs, and control Kestic from the System Tray.",
+      "Pause schedules while keeping manual runs available, retry unreachable destinations later, inhibit idle sleep during runs (and interrupt cleanly on lid close), and control Kestic from the System Tray.",
     shot: automateShot,
     reverse: true,
   },
@@ -87,7 +87,7 @@ const chapters: readonly Chapter[] = [
     id: "restore",
     short: "Restore",
     title: "Restore a file — or a new computer",
-    lede: "Recover a single file in seconds, or move your backups to a fresh install.",
+    lede: "Recover a single file without touching the rest, or bring your backups to a fresh install.",
     essentials: [
       {
         term: "Browse, search, compare",
@@ -98,32 +98,32 @@ const chapters: readonly Chapter[] = [
         text: "Files restore to a new folder by default; restoring in place always previews overwrites first.",
       },
       {
-        term: "Recovery kit and new PC",
-        text: "Every new destination creates a ≥128-bit recovery kit. Connect your destination on a new computer to restore or adopt backups.",
+        term: "Recovery kit and new computer",
+        text: "Every new destination adds a separate ≥128-bit recovery passphrase for offline storage. On a new computer, connect the destination to restore files or adopt your backup setup.",
       },
     ],
     detailSummary: "More: user-name mapping and tray restore",
     detailText:
-      "Home folders saved under another user name map to yours on restore, and “Restore Files…” works directly from the System Tray — even before any destination is configured.",
+      "Home folders from another user name map to yours when restoring to the original location, and “Restore Files…” works directly from the System Tray — even before any destination is configured.",
     shot: restoreShot,
   },
   {
     id: "destinations",
     short: "Destinations",
-    title: "Your destinations, your keys",
-    lede: "Back up to a drive, your own server, or cloud storage — keys stay in your password store.",
+    title: "Drives, servers, or cloud",
+    lede: "Back up to a local drive, your own server, or cloud storage — backup passwords and backend credentials stay in KWallet (or any Secret Service keyring, such as KeePassXC), never in plain config files.",
     essentials: [
       {
         term: "Local, server, and cloud",
         text: "USB drives, local folders, SFTP with host-key checks, REST, S3, Backblaze B2, Azure, Google Cloud, Swift, and rclone remotes.",
       },
       {
-        term: "Passwords in KWallet",
-        text: "Backup passwords and backend keys stay in KWallet or Secret Service — never in config files or arguments.",
+        term: "Keyring storage and isolation",
+        text: "Backup passwords and backend credentials stay encrypted in KWallet or any Secret Service keyring — never in config files or command arguments. SFTP uses your SSH keys or ssh-agent, and Kestic strips inherited cloud environment variables so destinations use only their own configured credentials.",
       },
       {
-        term: "Managed restic",
-        text: "Use system restic, a custom path, or a verified Kestic-managed release; destinations never read ambient cloud credentials.",
+        term: "Flexible, verified restic",
+        text: "Use system restic, a custom path, or a Kestic-managed release — verified via PGP signature and SHA-256, and never swapped while a run is active.",
       },
     ],
     detailSummary: "More: helper packages and moving a destination",
@@ -137,34 +137,34 @@ const chapters: readonly Chapter[] = [
 const powerPoints = [
   {
     term: "Expert mode",
-    text: "Raw restic excludes with negation warnings, --iexclude, marker files, raw JSON logs, and IDs/tags.",
+    text: "Raw restic excludes with negation warnings, case-insensitive matching (--iexclude-file), marker files, raw JSON log tooltips, restic terms, and IDs/tags.",
   },
   {
     term: "Existing repositories",
-    text: "Read-only and append-only repositories connect without writing keys; unassigned and orphaned snapshots stay read-only.",
+    text: "Read-only and append-only repositories connect without adding keys; unassigned and orphaned snapshots stay read-only.",
   },
   {
     term: "CLI & manual",
-    text: "kestic --help and man kestic (kestic(1)) document CLI usage and secret retrieval.",
+    text: "kestic --help and man kestic cover command-line usage and secret retrieval.",
   },
 ] as const;
 
 const trustCards = [
   {
     title: "Security & threat model",
-    text: "≥128-bit recovery kit, verified key changes, and no secrets in config or argv.",
-    label: "Read the threat model",
-    href: `${repoUrl}/blob/main/docs/spec/architecture.md`,
+    text: "Offline ≥128-bit recovery kit, key changes tested before removing old keys, and no secrets in config or command arguments.",
+    label: "Read the threat model (German)",
+    href: `${repoUrl}/blob/main/docs/spec/architecture.md#bedrohungsmodell-f18`,
   },
   {
     title: "Keyboard & screen reader",
-    text: "Full keyboard navigation, Orca support, and colors from your Plasma theme.",
+    text: "Full keyboard navigation, screen-reader labels (Orca), and colors from your Plasma theme.",
     label: "Accessibility statement",
     href: `${repoUrl}/blob/main/ACCESSIBILITY.md`,
   },
   {
-    title: "Transparent limits",
-    text: "GPL-3.0-or-later, REUSE-compliant. Append-only destinations are read-only in the MVP.",
+    title: "License & current limits",
+    text: "GPL-3.0-or-later, REUSE-compliant. Append-only repositories are currently read-only (restore only).",
     label: "Known limitations",
     href: `${repoUrl}/blob/main/README.md#known-limitations`,
   },
@@ -193,7 +193,7 @@ const navItems: readonly PageNavItem[] = [
     children: chapters.map((c) => ({ id: c.id, label: c.short })),
   },
   { id: "how", label: "Plain restic" },
-  { id: "trust", label: "Trust & limits" },
+  { id: "trust", label: "Security & limits" },
   { id: "install", label: "Install" },
   { id: "status", label: "Status" },
 ];
@@ -201,7 +201,7 @@ const navItems: readonly PageNavItem[] = [
 
 <Base
   title="Kestic: calm restic backups for KDE Plasma"
-  description="A native KDE Plasma app for encrypted backups with restic. Guided five-step setup, background automation, safe file restore, recovery kits, and plain restic commands underneath."
+  description="A native KDE Plasma app for encrypted restic backups. Five-step setup, background automation, overwrite previews before restoring, offline recovery kits, and plain restic commands underneath."
 >
   <header class="site-header">
     <div class="wrap wide header-inner">
@@ -225,12 +225,12 @@ const navItems: readonly PageNavItem[] = [
       <main id="main">
         <section class="hero" id="intro" aria-labelledby="intro-title">
           <div class="hero-text">
-            <p class="eyebrow mono mute">Plasma 6 · Kirigami · Plain restic · GPLv3</p>
+            <p class="eyebrow mono mute">Plasma 6 · Kirigami · Plain restic · GPLv3+</p>
             <h1 id="intro-title">Back up with restic, without the terminal.</h1>
             <p class="lede">
               A native KDE Plasma app for encrypted <ExternalLink href={resticUrl}>restic</ExternalLink> backups.
-              Pick what to back up and where — Kestic schedules runs in the background, restores
-              files safely, and shows every restic command.
+              Pick what to back up and where — Kestic runs schedules in the background, previews
+              overwrites before restoring, and shows every restic command.
             </p>
             <div class="actions">
               {
@@ -251,7 +251,7 @@ const navItems: readonly PageNavItem[] = [
         <section id="features" class="section" aria-labelledby="features-title">
           <div class="section-head">
             <h2 id="features-title">Everyday backups</h2>
-            <p>Designed for Plasma, available in English and German.</p>
+            <p>From first backup to recovery on a new computer — built for Plasma, in English and German.</p>
           </div>
           {chapters.map((chapter) => <FeatureGroup {...chapter} />)}
         </section>
@@ -274,8 +274,9 @@ RESTIC_PASSWORD_COMMAND='kestic secret get k3n8x2qd' \
   --exclude-file /home/you/.local/state/kestic/excludes/va757a3y.txt \
   --exclude-caches --one-file-system -- /home/you</code></pre>
               <p class="note">
-                restic reads passwords via <code class="mono">RESTIC_PASSWORD_COMMAND</code> from
-                your password store on demand.
+                restic fetches the backup password on demand via{" "}
+                <code class="mono">RESTIC_PASSWORD_COMMAND</code> from KWallet (Secret Service) —
+                never via command-line flags.
               </p>
               <dl class="power-list">
                 {
@@ -291,34 +292,37 @@ RESTIC_PASSWORD_COMMAND='kestic secret get k3n8x2qd' \
             <WindowFrame shot={commandShot} />
           </div>
 
-          <ol class="flow" aria-label="How the parts work together">
-            <li>
-              <span class="mono accent">App</span>
-              <strong>Kestic</strong>
-              <span>Kirigami window for setup, status, history, and restore.</span>
-            </li>
-            <li>
-              <span class="mono accent">D-Bus</span>
-              <strong>Background service</strong>
-              <span>Runs schedules with your Plasma session, without root or systemd timers.</span>
-            </li>
-            <li>
-              <span class="mono accent">Process</span>
-              <strong>restic</strong>
-              <span>restic 0.18.0 or newer (system or Kestic-managed) handles encryption and transfer.</span>
-            </li>
-            <li>
-              <span class="mono accent">Repository</span>
-              <strong>Destination</strong>
-              <span>Standard restic repository, readable anytime without Kestic.</span>
-            </li>
-          </ol>
+          <details class="architecture">
+            <summary class="mono">How the parts work together</summary>
+            <ol class="flow" aria-label="How the parts work together">
+              <li>
+                <span class="mono accent">App</span>
+                <strong>Kestic</strong>
+                <span>Kirigami window for setup, status, history, and restore.</span>
+              </li>
+              <li>
+                <span class="mono accent">D-Bus</span>
+                <strong>Background service</strong>
+                <span>Runs scheduled backups in your Plasma session — no root privileges, no systemd timers.</span>
+              </li>
+              <li>
+                <span class="mono accent">Process</span>
+                <strong>restic</strong>
+                <span>Version 0.18.0 or newer (system or Kestic-managed) handles encryption and transfer.</span>
+              </li>
+              <li>
+                <span class="mono accent">Repository</span>
+                <strong>Destination</strong>
+                <span>Standard restic repository, readable anytime without Kestic.</span>
+              </li>
+            </ol>
+          </details>
         </section>
 
         <section id="trust" class="section" aria-labelledby="trust-title">
           <div class="section-head">
             <h2 id="trust-title">Built to be inspected</h2>
-            <p>Clear security boundaries, native accessibility, and honest MVP limits.</p>
+            <p>Documented security boundaries, native accessibility, and explicit current limits.</p>
           </div>
           <ul class="trust">
             {
@@ -341,9 +345,9 @@ RESTIC_PASSWORD_COMMAND='kestic secret get k3n8x2qd' \
             <p>
               {
                 release ? (
-                  <>Download <ExternalLink href={release.url}>{release.tag}</ExternalLink> and install it with apt or open the package in Discover.</>
+                  <>Download <ExternalLink href={release.url}>{release.tag}</ExternalLink> and install it with apt.</>
                 ) : (
-                  <>Install a release package with apt or Discover (AppStream metadata included), or build the package from source.</>
+                  <>Install a release package with apt, or build the Debian package from source.</>
                 )
               }
             </p>
@@ -381,15 +385,15 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
 
         <section id="status" class="section" aria-labelledby="status-title">
           <div class="section-head">
-            <h2 id="status-title">v0.6.0 — MVP complete</h2>
+            <h2 id="status-title">Release v0.6.0</h2>
             <p>
-              All seven MVP milestones are complete: five-step onboarding, background automation,
-              safe file restore, recovery kits, and restoring on a new computer.
+              All seven core milestones (M0–M6) are complete — from five-step setup to disaster
+              recovery on a new computer.
             </p>
           </div>
           <div class="status-links mono">
             <ExternalLink href={releaseHighlightsUrl}>v0.6.0 release highlights</ExternalLink>
-            <ExternalLink href={afterMvpUrl}>Planned after MVP</ExternalLink>
+            <ExternalLink href={afterMvpUrl}>Planned after v0.6.0 (German)</ExternalLink>
           </div>
           <details class="milestones">
             <summary class="mono">Milestone history (M0–M6)</summary>
@@ -566,9 +570,22 @@ sudo apt install ./target/debian/kestic_*.deb</code></pre>
     color: var(--body);
     font-size: 15px;
   }
+  .architecture {
+    margin-top: 32px;
+    padding-top: 12px;
+    border-top: 1px solid var(--rule);
+  }
+  .architecture summary {
+    cursor: pointer;
+    padding: 6px 0;
+    color: var(--mute);
+  }
+  .architecture summary:hover {
+    color: var(--accent);
+  }
   .flow {
     list-style: none;
-    margin: 44px 0 0;
+    margin: 18px 0 0;
     padding: 0;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));

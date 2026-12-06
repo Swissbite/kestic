@@ -36,17 +36,17 @@ export const heroShot: Screenshot = {
 
 export const setupShot: Screenshot = {
   file: "m6-kit-s01-onboarding-wide-en-step5.png",
-  crop: { x: 155, y: 55, width: 955, height: 450 },
-  caption: "Five-step setup summary with defaults and dry-run size estimate.",
-  alt: "Step 5 of 5 in Set Up First Backup showing the backup name, source folder, destination, default schedule and retention, this file system only, excluded folders, and estimated backup size.",
+  crop: { x: 155, y: 55, width: 955, height: 425 },
+  caption: "Setup summary: defaults and dry-run size estimate before the first backup.",
+  alt: "Step 5 of 5 Summary in Set Up First Backup showing the backup name, source folder, destination, default schedule and retention, this file system only, estimated backup size, and excluded folders Downloads, Trash, and Cache with a Change button.",
   ...wide,
 };
 
 export const automateShot: Screenshot = {
-  file: "m6-timeline-changed-wide-en.png",
-  crop: { x: 591, y: 110, width: 589, height: 622 },
-  caption: "Retention timeline: count rules (outlined) and time-period rules (filled).",
-  alt: "Retention settings combining count rules (7 daily, 4 weekly, 5 yearly) and a time-period rule (daily within 14 days), with a color-coded timeline showing outlined count bands and a filled time-period band.",
+  file: "m6-timeline-example-wide-en.png",
+  crop: { x: 591, y: 110, width: 589, height: 595 },
+  caption: "Retention timeline: see which rule keeps each snapshot, with details on hover.",
+  alt: "Retention settings with the Standard preset of 7 daily, 4 weekly, and 12 monthly snapshots, a color-coded three-lane timeline with a hover callout listing the keeping rules for a snapshot, and a Preview button.",
   ...wide,
 };
 
@@ -59,17 +59,17 @@ export const restoreShot: Screenshot = {
 };
 
 export const destinationsShot: Screenshot = {
-  file: "m5-destination-types-wide-en.png",
-  crop: { x: 155, y: 55, width: 870, height: 595 },
-  caption: "Add Destination: ready backends first, optional tools below.",
-  alt: "First step of Add Destination listing External Drive / USB, Folder / Other Disk, NAS / Server via SSH, REST Server, and Cloud Storage as ready, and Cloud Services via rclone under Needs Installation with package instructions.",
+  file: "m5-destination-types-check-again-wide-en.png",
+  crop: { x: 155, y: 55, width: 870, height: 455 },
+  caption: "Add Destination: local drives, folders, SFTP, REST, S3, and rclone backends.",
+  alt: "Step 1 of 4 Destination Type in Add Destination listing External Drive / USB, Folder / Other Disk, NAS / Server via SSH, REST Server, Cloud Storage, and Cloud Services via rclone.",
   ...wide,
 };
 
 export const commandShot: Screenshot = {
   file: "m1-backups-show-cmd.png",
   crop: { x: 340, y: 185, width: 500, height: 420 },
-  caption: "Show Command: copy the exact restic command.",
+  caption: "Show Command: inspect or copy the exact restic command.",
   alt: "Dialog Command · Documents showing the restic backup command using RESTIC_PASSWORD_COMMAND without secrets, with Copy and Close buttons.",
   ...wide,
 };
