@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // One everyday story chapter: heading, short lede, up to three concise points,
-// an optional expandable <details> list of concrete extras, and one curated
-// screenshot. On wide screens chapters alternate text/image sides while
-// preserving semantic DOM order.
+// one curated screenshot, and an optional full-width <details> disclosure that
+// expands into a 3-column card grid on desktop. On wide screens chapters
+// alternate text/image sides while preserving semantic DOM order.
 
 import WindowFrame from "./WindowFrame.astro";
 import type { Screenshot } from "../screenshots.ts";
@@ -48,31 +48,34 @@ const headingId = `${id}-title`;
         ))
       }
     </dl>
-    {
-      details !== undefined && details.items.length > 0 && (
-        <details class="chapter-more">
-          <summary class="mono">{details.summary}</summary>
-          <ul class="more-list">
-            {details.items.map((item) => (
-              <li>
-                <strong>{item.term}:</strong> {item.text}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )
-    }
   </div>
   <div class="shot">
     <WindowFrame shot={shot} />
   </div>
+  {
+    details !== undefined && details.items.length > 0 && (
+      <details class="chapter-more">
+        <summary class="mono">{details.summary}</summary>
+        <ul class="more-cards">
+          {details.items.map((item) => (
+            <li>
+              <strong class="card-title">{item.term}</strong>
+              <p class="card-text">{item.text}</p>
+            </li>
+          ))}
+        </ul>
+      </details>
+    )
+  }
 </article>
 
 <style>
   .group {
     display: grid;
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    grid-template-areas: "text shot";
+    grid-template-areas:
+      "text shot"
+      "more more";
     gap: 28px 48px;
     align-items: start;
     padding: clamp(36px, 5vw, 56px) 0;
@@ -80,7 +83,9 @@ const headingId = `${id}-title`;
   }
   .group.reverse {
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-    grid-template-areas: "shot text";
+    grid-template-areas:
+      "shot text"
+      "more more";
   }
   .text {
     grid-area: text;
@@ -116,7 +121,8 @@ const headingId = `${id}-title`;
     font-size: 16px;
   }
   .chapter-more {
-    margin-top: 20px;
+    grid-area: more;
+    min-width: 0;
     padding-top: 12px;
     border-top: 1px solid var(--rule);
   }
@@ -128,22 +134,34 @@ const headingId = `${id}-title`;
   .chapter-more summary:hover {
     color: var(--accent);
   }
-  .more-list {
+  .more-cards {
+    list-style: none;
+    margin: 16px 0 0;
+    padding: 0;
     display: grid;
-    gap: 10px;
-    max-width: 58ch;
-    margin: 12px 0 0;
-    padding-left: 1.15em;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .more-cards li {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 18px 20px;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+  }
+  .card-title {
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--ink);
+  }
+  .card-text {
+    margin: 0;
     color: var(--body);
     font-size: 15px;
     line-height: 1.5;
-  }
-  .more-list li::marker {
-    color: var(--accent);
-  }
-  .more-list strong {
-    color: var(--ink);
-    font-weight: 700;
   }
   @media (max-width: 960px) {
     .group,
@@ -151,7 +169,12 @@ const headingId = `${id}-title`;
       grid-template-columns: minmax(0, 1fr);
       grid-template-areas:
         "text"
-        "shot";
+        "shot"
+        "more";
+    }
+    .more-cards {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
     }
   }
 </style>
