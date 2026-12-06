@@ -21,6 +21,7 @@ use crate::destination::known_hosts::{
 use crate::destination::repo_identity::RepositoryId;
 use crate::destination::sftp::{KnownHostsPaths, SshFailure};
 use crate::keys::files::{KeyFilesError, KeyRuntimeDir};
+use crate::keys::password::has_edge_whitespace;
 use crate::model::{Destination, DestinationKind, normalize_rest_url_to_ascii};
 use crate::process::child_guard::ChildGuard;
 use crate::process::watchdog::{SharedChild, Watchdog, signal_if_running, wait_shared, wait_try};
@@ -418,6 +419,23 @@ fn probe_repository_with(
     }
 }
 
+/// How a repository password reaches a restic probe process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepoPasswordDelivery {
+    /// Through a `0600` file passed via `--password-file`.
+    File,
+    /// Directly through `RESTIC_PASSWORD` in the child environment (when edge whitespace would be
+    /// trimmed by `--password-file` / `RESTIC_PASSWORD_COMMAND`).
+    Env,
+}
+
+/// Outcome of verifying and storing an updated repository password.
+#[derive(Debug)]
+pub struct PasswordUpdateResult {
+    pub repository_id: Option<RepositoryId>,
+    pub used_env_password: bool,
+}
+
 /// A repository that `init` created or `cat config` opened.
 #[derive(Debug)]
 pub struct PreparedRepository {
@@ -425,6 +443,8 @@ pub struct PreparedRepository {
     /// The repository ID restic printed (`init --json`, `cat config`); `None` when its output
     /// held none.
     pub repository_id: Option<RepositoryId>,
+    /// Whether `RESTIC_PASSWORD` fallback in the child environment was required to open it.
+    pub used_env_password: bool,
 }
 
 /// Runs `init` or `cat config` for `dest` without saving anything.
@@ -481,6 +501,48 @@ pub fn prepare_repository(
     Ok(PreparedRepository {
         execution: out.result,
         repository_id,
+        used_env_password: false,
+    })
+}
+
+/// Connects an existing repository, trying `--password-file` first and falling back once to
+/// `RESTIC_PASSWORD` in the child environment when Exit 12 occurs for an edge-whitespace password.
+pub fn prepare_connect_with_fallback(
+    dest: &Destination,
+    repo_password: &SecretValue,
+    backend: &BackendCredentials,
+    runtime: &ResticRuntime<'_>,
+) -> Result<PreparedRepository, DestinationError> {
+    preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT)?;
+    let args = mode_subcommand(DestinationSetupMode::ConnectExisting);
+    let probe = ProbeRuntime::setup(DestinationSetupMode::ConnectExisting, runtime);
+    let mut out = run_with_repo_password(
+        dest,
+        args.clone(),
+        repo_password,
+        backend,
+        probe,
+        RepoPasswordDelivery::File,
+    )?;
+    let mut used_env_password = false;
+    if should_retry_with_env(&out, repo_password) {
+        out = run_with_repo_password(
+            dest,
+            args,
+            repo_password,
+            backend,
+            probe,
+            RepoPasswordDelivery::Env,
+        )?;
+        used_env_password = true;
+    }
+    if out.result.exit_code != 0 {
+        return Err(map_execution_failure(dest, &out.result));
+    }
+    Ok(PreparedRepository {
+        repository_id: out.repository_id,
+        execution: out.result,
+        used_env_password,
     })
 }
 
@@ -530,20 +592,27 @@ pub fn setup_destination(
     }
 }
 
-/// Lists the snapshots of the existing repository of `dest` with `repo_password`, within the time
-/// limit of a connection test. Output without a JSON list is a failure, not an empty repository.
-pub fn list_snapshots_with_password(
+/// Lists the snapshots of the existing repository of `dest` with `repo_password` using `via_env`
+/// delivery (`RESTIC_PASSWORD` env if true, `--password-file` if false).
+pub fn list_snapshots_with_password_delivery(
     dest: &Destination,
     repo_password: &SecretValue,
     backend: &BackendCredentials,
     runtime: &ResticRuntime<'_>,
+    via_env: bool,
 ) -> Result<Vec<ResticSnapshot>, DestinationError> {
-    let out = run_with_temp_repo_password_file(
+    let delivery = if via_env {
+        RepoPasswordDelivery::Env
+    } else {
+        RepoPasswordDelivery::File
+    };
+    let out = run_with_repo_password(
         dest,
         crate::backup::snapshots_args(&[]),
         repo_password,
         backend,
         ProbeRuntime::connection_test(runtime),
+        delivery,
     )?;
     if out.result.exit_code != 0 {
         return Err(map_execution_failure(dest, &out.result));
@@ -559,24 +628,111 @@ pub fn list_snapshots_with_password(
     serde_json::from_str(line.trim()).map_err(|e| unreadable(format!("snapshot list: {e}")))
 }
 
-/// Runs a read subcommand (e.g. `dump --no-lock`) with `repo_password` in a private runtime
-/// file and returns standard output capped at `max_bytes + 1`.
-pub(crate) fn dump_with_password(
+/// Runs a read subcommand (e.g. `dump --no-lock`) with `repo_password` using `via_env` delivery.
+pub(crate) fn dump_with_password_delivery(
     dest: &Destination,
     subcommand_args: Vec<String>,
     repo_password: &SecretValue,
     backend: &BackendCredentials,
     runtime: &ResticRuntime<'_>,
     max_bytes: u64,
+    via_env: bool,
 ) -> Result<Vec<u8>, DestinationError> {
+    let delivery = if via_env {
+        RepoPasswordDelivery::Env
+    } else {
+        RepoPasswordDelivery::File
+    };
     let mut probe = ProbeRuntime::connection_test(runtime);
     probe.max_stdout_bytes = Some(max_bytes.saturating_add(1));
-    let out =
-        run_with_temp_repo_password_file(dest, subcommand_args, repo_password, backend, probe)?;
+    let out = run_with_repo_password(
+        dest,
+        subcommand_args,
+        repo_password,
+        backend,
+        probe,
+        delivery,
+    )?;
     if out.result.exit_code != 0 {
         return Err(map_execution_failure(dest, &out.result));
     }
     Ok(out.stdout_bytes)
+}
+
+/// Lists the snapshots of the existing repository of `dest` with `repo_password`, within the time
+/// limit of a connection test. Output without a JSON list is a failure, not an empty repository.
+pub fn list_snapshots_with_password(
+    dest: &Destination,
+    repo_password: &SecretValue,
+    backend: &BackendCredentials,
+    runtime: &ResticRuntime<'_>,
+) -> Result<Vec<ResticSnapshot>, DestinationError> {
+    list_snapshots_with_password_delivery(dest, repo_password, backend, runtime, false)
+}
+
+/// Connection test of an existing repository using explicit `delivery`.
+pub fn check_existing_repository_with_delivery(
+    dest: &Destination,
+    repo_password: &SecretValue,
+    backend: &BackendCredentials,
+    runtime: &ResticRuntime<'_>,
+    delivery: RepoPasswordDelivery,
+) -> Result<RepositoryId, DestinationError> {
+    preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT)?;
+    let out = run_with_repo_password(
+        dest,
+        mode_subcommand(DestinationSetupMode::ConnectExisting),
+        repo_password,
+        backend,
+        ProbeRuntime::connection_test(runtime),
+        delivery,
+    )?;
+    if out.result.exit_code != 0 {
+        return Err(map_execution_failure(dest, &out.result));
+    }
+    out.repository_id.ok_or_else(|| {
+        DestinationError::NoRepositoryId(out.result.log_lines.first().cloned().unwrap_or_default())
+    })
+}
+
+/// Connection test of an existing repository: tries `--password-file` first and falls back once
+/// to `RESTIC_PASSWORD` in the child environment on Exit 12 for an edge-whitespace password.
+pub fn check_existing_repository_with_fallback(
+    dest: &Destination,
+    repo_password: &SecretValue,
+    backend: &BackendCredentials,
+    runtime: &ResticRuntime<'_>,
+) -> Result<(RepositoryId, bool), DestinationError> {
+    preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT)?;
+    let args = mode_subcommand(DestinationSetupMode::ConnectExisting);
+    let probe = ProbeRuntime::connection_test(runtime);
+    let mut out = run_with_repo_password(
+        dest,
+        args.clone(),
+        repo_password,
+        backend,
+        probe,
+        RepoPasswordDelivery::File,
+    )?;
+    let mut used_env = false;
+    if should_retry_with_env(&out, repo_password) {
+        out = run_with_repo_password(
+            dest,
+            args,
+            repo_password,
+            backend,
+            probe,
+            RepoPasswordDelivery::Env,
+        )?;
+        used_env = true;
+    }
+    if out.result.exit_code != 0 {
+        return Err(map_execution_failure(dest, &out.result));
+    }
+    let id = out.repository_id.ok_or_else(|| {
+        DestinationError::NoRepositoryId(out.result.log_lines.first().cloned().unwrap_or_default())
+    })?;
+    Ok((id, used_env))
 }
 
 /// Connection test of an existing repository: checks reachability, the backend login and
@@ -588,54 +744,60 @@ pub fn check_existing_repository(
     backend: &BackendCredentials,
     runtime: &ResticRuntime<'_>,
 ) -> Result<RepositoryId, DestinationError> {
-    preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT)?;
-    let out = run_with_temp_repo_password_file(
+    check_existing_repository_with_delivery(
         dest,
-        mode_subcommand(DestinationSetupMode::ConnectExisting),
         repo_password,
         backend,
-        ProbeRuntime::connection_test(runtime),
-    )?;
-    if out.result.exit_code != 0 {
-        return Err(map_execution_failure(dest, &out.result));
-    }
-    out.repository_id.ok_or_else(|| {
-        DestinationError::NoRepositoryId(out.result.log_lines.first().cloned().unwrap_or_default())
-    })
+        runtime,
+        RepoPasswordDelivery::File,
+    )
 }
 
 /// Verifies `candidate_password` against an existing repository without running `restic key`,
 /// and updates the stored secret in `runtime.secret_store` only if verification succeeds;
-/// returns the repository ID restic printed.
+/// returns the repository ID restic printed and whether `RESTIC_PASSWORD` fallback was needed.
 pub fn verify_and_update_stored_password(
     dest: &Destination,
     candidate_password: &SecretValue,
     runtime: &ResticRuntime<'_>,
-) -> Result<Option<RepositoryId>, DestinationError> {
+) -> Result<PasswordUpdateResult, DestinationError> {
     preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT)?;
 
     let secret_store = runtime.secret_store;
     let backend = BackendCredentials::load_stored(dest, secret_store)?;
+    let args = mode_subcommand(DestinationSetupMode::ConnectExisting);
+    let probe = ProbeRuntime::connection_test(runtime);
 
-    let res = run_with_temp_repo_password_file(
+    let mut res = run_with_repo_password(
         dest,
-        vec![
-            "cat".to_string(),
-            "--no-lock".to_string(),
-            "config".to_string(),
-        ],
+        args.clone(),
         candidate_password,
         &backend,
-        // The same read as connecting an existing repository, with the same time limit.
-        ProbeRuntime::connection_test(runtime),
+        probe,
+        RepoPasswordDelivery::File,
     )?;
+    let mut used_env_password = false;
+    if should_retry_with_env(&res, candidate_password) {
+        res = run_with_repo_password(
+            dest,
+            args,
+            candidate_password,
+            &backend,
+            probe,
+            RepoPasswordDelivery::Env,
+        )?;
+        used_env_password = true;
+    }
 
     if res.result.exit_code != 0 {
         return Err(map_execution_failure(dest, &res.result));
     }
 
     secret_store.set_secret(dest.id.as_str(), SECRET_KIND_REPO, candidate_password)?;
-    Ok(res.repository_id)
+    Ok(PasswordUpdateResult {
+        repository_id: res.repository_id,
+        used_env_password,
+    })
 }
 
 /// Removes all Secret Service entries belonging to `dest`.
@@ -766,12 +928,38 @@ struct ProbeOutput {
     stdout_bytes: Vec<u8>,
 }
 
+fn should_retry_with_env(out: &ProbeOutput, repo_password: &SecretValue) -> bool {
+    out.result.exit_code == 12
+        && out.result.presentation.kind == ResticFailureKind::WrongPassword
+        && repo_password
+            .as_str()
+            .is_ok_and(|pw| has_edge_whitespace(pw) && !pw.contains('\0'))
+}
+
 fn run_with_temp_repo_password_file(
     dest: &Destination,
     subcommand_args: Vec<String>,
     repo_password: &SecretValue,
     backend: &BackendCredentials,
     probe: ProbeRuntime<'_>,
+) -> Result<ProbeOutput, DestinationError> {
+    run_with_repo_password(
+        dest,
+        subcommand_args,
+        repo_password,
+        backend,
+        probe,
+        RepoPasswordDelivery::File,
+    )
+}
+
+fn run_with_repo_password(
+    dest: &Destination,
+    subcommand_args: Vec<String>,
+    repo_password: &SecretValue,
+    backend: &BackendCredentials,
+    probe: ProbeRuntime<'_>,
+    delivery: RepoPasswordDelivery,
 ) -> Result<ProbeOutput, DestinationError> {
     crate::restic::refuse_credentials_not_entered(dest, backend)
         .map_err(DestinationError::Runner)?;
@@ -787,10 +975,15 @@ fn run_with_temp_repo_password_file(
             },
         ));
     }
-    // The password reaches restic only through a private file in the runtime directory;
-    // without one nothing runs.
-    let runtime_dir = KeyRuntimeDir::open(probe.runtime_dir.map(Path::as_os_str))
-        .map_err(DestinationError::PasswordFile)?;
+    if delivery == RepoPasswordDelivery::Env {
+        let pw_str = repo_password.as_str()?;
+        if pw_str.contains('\0') {
+            return Err(DestinationError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "repository password contains NUL",
+            )));
+        }
+    }
     // The check before a run checked the host key just before; a connection test or setup checks
     // it here, and again when ssh refused it.
     let check_host_key_here = !probe.host_key_checked;
@@ -798,14 +991,21 @@ fn run_with_temp_repo_password_file(
         verify_sftp_host_key(dest, probe.ssh_config)?;
     }
     let mut res = (|| -> Result<ProbeOutput, DestinationError> {
-        // Deleted when this closure returns, also after an error or a time-limit kill.
-        let pw_file = runtime_dir
-            .write_stored_password(repo_password)
-            .map_err(DestinationError::PasswordFile)?;
-
+        let _pw_file;
         let mut args = subcommand_args;
-        args.push("--password-file".to_string());
-        args.push(pw_file.path().to_string_lossy().into_owned());
+        if delivery == RepoPasswordDelivery::File {
+            // The password reaches restic only through a private file in the runtime directory;
+            // without one nothing runs.
+            let runtime_dir = KeyRuntimeDir::open(probe.runtime_dir.map(Path::as_os_str))
+                .map_err(DestinationError::PasswordFile)?;
+            let pw_file = runtime_dir
+                .write_stored_password(repo_password)
+                .map_err(DestinationError::PasswordFile)?;
+            args.push("--password-file".to_string());
+            args.push(pw_file.path().to_string_lossy().into_owned());
+            // Keep `pw_file` alive until `execute_probe_command` completes.
+            _pw_file = Some(pw_file);
+        }
 
         let spec = ResticCommandSpec::for_destination(
             &probe.resolved.binary,
@@ -816,9 +1016,8 @@ fn run_with_temp_repo_password_file(
         .with_cache_dir(probe.cache_dir)
         .with_ssh_config(probe.ssh_config);
 
-        // The probe runs restic directly with `--password-file`, without the runner's
-        // `RESTIC_PASSWORD_COMMAND` (restic refuses both together) and without `nice`.
-
+        // The probe runs restic directly with `--password-file` or `RESTIC_PASSWORD`, without
+        // `RESTIC_PASSWORD_COMMAND` and without `nice`.
         execute_probe_command(
             &spec,
             repo_password,
@@ -828,6 +1027,7 @@ fn run_with_temp_repo_password_file(
                 timeout: probe.timeout,
                 stop_on_unreachable: probe.stop_on_unreachable,
                 max_stdout_bytes: probe.max_stdout_bytes,
+                delivery,
             },
         )
     })();
@@ -916,6 +1116,7 @@ struct ProbeLimits {
     timeout: Option<Duration>,
     stop_on_unreachable: bool,
     max_stdout_bytes: Option<u64>,
+    delivery: RepoPasswordDelivery,
 }
 
 fn execute_probe_command(
@@ -935,7 +1136,11 @@ fn execute_probe_command(
         .env_remove("RESTIC_PASSWORD_COMMAND");
     crate::restic::remove_inherited_restic_access(&mut cmd);
 
-    let env_keys = crate::restic::apply_backend_env(&mut cmd, spec, backend)?;
+    let mut env_keys = crate::restic::apply_backend_env(&mut cmd, spec, backend)?;
+    if limits.delivery == RepoPasswordDelivery::Env {
+        cmd.env("RESTIC_PASSWORD", repo_password.as_str()?);
+        env_keys.push("RESTIC_PASSWORD".to_string());
+    }
 
     let mut secrets_to_redact = vec![repo_password.as_str()?];
     secrets_to_redact.extend(backend.redaction_values());
@@ -964,55 +1169,14 @@ fn execute_probe_command(
             buf
         })
     });
-    let mut stderr_lines = Vec::new();
-    let mut abort_line: Option<String> = None;
-    let lines = stderr.map(|err| {
-        let (tx, rx) = mpsc::channel::<Vec<u8>>();
-        thread::spawn(move || {
-            // Lines are read as bytes: one line that is no UTF-8 must not end the reading early.
-            for raw in BufReader::new(err).split(b'\n').map_while(Result::ok) {
-                if tx.send(raw).is_err() {
-                    break;
-                }
-            }
-        });
-        rx
-    });
-    let mut gave_up_reading = false;
-    if let Some(rx) = lines {
-        loop {
-            let raw = match rx.recv_timeout(Duration::from_millis(100)) {
-                Ok(raw) => raw,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    // restic was stopped and has ended, but a process it started still holds
-                    // its output open: that process cannot be signalled safely any more, and
-                    // its output does not matter.
-                    if watchdog.as_ref().is_some_and(Watchdog::has_fired)
-                        && wait_try(&child).is_some()
-                    {
-                        gave_up_reading = true;
-                        break;
-                    }
-                    continue;
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            };
-            let line = String::from_utf8_lossy(&raw);
-            let redacted = crate::restic::redact_secrets(&line, &secrets_to_redact);
-            // Only a read with a time limit stops restic early; `init` runs to its end.
-            let conclusive = timeout
-                .and_then(|_| conclusive_retry_error(&redacted))
-                .filter(|error| limits.stop_on_unreachable || !is_connection_error(error))
-                .map(ToOwned::to_owned);
-            stderr_lines.push(redacted);
-            if let Some(error) = conclusive {
-                // restic would retry this for many minutes; for a test the answer is known.
-                let _ = signal_if_running(&child, crate::restic::send_sigterm_to_group);
-                abort_line = Some(error);
-                break;
-            }
-        }
-    }
+    let (stderr_lines, abort_line, gave_up_reading) = read_probe_stderr(
+        stderr,
+        &child,
+        watchdog.as_ref(),
+        timeout,
+        limits.stop_on_unreachable,
+        &secrets_to_redact,
+    );
     // An early stop that restic ignores ends with the watchdog's time limit; the conclusive
     // error found before stays the answer.
     let status = wait_shared(&child)?;
@@ -1097,6 +1261,64 @@ fn execute_probe_command(
         json_array,
         stdout_bytes,
     })
+}
+
+fn read_probe_stderr(
+    stderr: Option<std::process::ChildStderr>,
+    child: &SharedChild,
+    watchdog: Option<&Watchdog>,
+    timeout: Option<Duration>,
+    stop_on_unreachable: bool,
+    secrets_to_redact: &[&str],
+) -> (Vec<String>, Option<String>, bool) {
+    let mut stderr_lines = Vec::new();
+    let mut abort_line: Option<String> = None;
+    let lines = stderr.map(|err| {
+        let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        thread::spawn(move || {
+            // Lines are read as bytes: one line that is no UTF-8 must not end the reading early.
+            for raw in BufReader::new(err).split(b'\n').map_while(Result::ok) {
+                if tx.send(raw).is_err() {
+                    break;
+                }
+            }
+        });
+        rx
+    });
+    let mut gave_up_reading = false;
+    if let Some(rx) = lines {
+        loop {
+            let raw = match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(raw) => raw,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    // restic was stopped and has ended, but a process it started still holds
+                    // its output open: that process cannot be signalled safely any more, and
+                    // its output does not matter.
+                    if watchdog.is_some_and(Watchdog::has_fired) && wait_try(child).is_some() {
+                        gave_up_reading = true;
+                        break;
+                    }
+                    continue;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            };
+            let line = String::from_utf8_lossy(&raw);
+            let redacted = crate::restic::redact_secrets(&line, secrets_to_redact);
+            // Only a read with a time limit stops restic early; `init` runs to its end.
+            let conclusive = timeout
+                .and_then(|_| conclusive_retry_error(&redacted))
+                .filter(|error| stop_on_unreachable || !is_connection_error(error))
+                .map(ToOwned::to_owned);
+            stderr_lines.push(redacted);
+            if let Some(error) = conclusive {
+                // restic would retry this for many minutes; for a test the answer is known.
+                let _ = signal_if_running(child, crate::restic::send_sigterm_to_group);
+                abort_line = Some(error);
+                break;
+            }
+        }
+    }
+    (stderr_lines, abort_line, gave_up_reading)
 }
 
 /// Whether a restic message says the S3 bucket does not exist; the repository address restic

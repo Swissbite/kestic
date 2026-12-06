@@ -233,6 +233,11 @@ fn claim_for_adoption(
         .destination(d_id)
         .cloned()
         .ok_or_else(|| KesticServiceErr::NotFound(d_id.as_str().to_string()))?;
+    if dest.read_only {
+        return Err(KesticServiceErr::ReadOnlyDestination(
+            dest.id.as_str().to_string(),
+        ));
+    }
     refuse_known(&guard, ids)?;
     guard.refuse_while_restoring(d_id)?;
     guard.refuse_while_key_flow(d_id)?;

@@ -44,6 +44,9 @@ pub(in crate::service) fn key_flow_err(err: &KeyFlowError) -> KesticServiceErr {
         KeyFlowError::SecretStoreLocked(msg) => {
             return KesticServiceErr::SecretStoreLocked(msg.clone());
         }
+        KeyFlowError::ReadOnlyRepository(msg) => {
+            return KesticServiceErr::ReadOnlyDestination(msg.clone());
+        }
         KeyFlowError::Failed { .. } => KeyFlowCode::Failed,
     };
     KesticServiceErr::KeyFlowFailed(code, err.to_string())
@@ -134,6 +137,11 @@ impl KeyFlowSession {
                 .destination(id)
                 .cloned()
                 .ok_or_else(|| KesticServiceErr::NotFound(id.as_str().to_owned()))?;
+            if dest.read_only {
+                return Err(KesticServiceErr::ReadOnlyDestination(
+                    dest.id.as_str().to_owned(),
+                ));
+            }
             check(&dest)?;
             guard.refuse_while_restoring(id)?;
             guard.refuse_while_key_flow(id)?;

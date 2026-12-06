@@ -28,9 +28,9 @@ use kestic_core::destination::repo_identity::connection_changed;
 use kestic_core::destination::sftp::KnownHostsPathError;
 use kestic_core::destination::{
     DEFAULT_CONNECT_TIMEOUT, DestinationError, DestinationSetupMode, RepositoryProbe,
-    check_existing_repository, list_snapshots_with_password, local, preflight_check_destination,
-    probe_new_repository, probe_repository, remove_destination_secrets, setup_destination,
-    verify_and_update_stored_password,
+    check_existing_repository_with_fallback, list_snapshots_with_password, local,
+    preflight_check_destination, probe_new_repository, probe_repository,
+    remove_destination_secrets, setup_destination, verify_and_update_stored_password,
 };
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{
@@ -112,6 +112,11 @@ impl DaemonCore {
             .iter()
             .position(|d| d.id == d_id)
             .ok_or_else(|| KesticServiceErr::NotFound(destination_id.to_string()))?;
+        if self.config.destinations[idx].read_only {
+            return Err(KesticServiceErr::ReadOnlyDestination(
+                d_id.as_str().to_string(),
+            ));
+        }
         let old = self.config.destinations[idx].maintenance.clone();
         let mut next = self.config.clone();
         next.destinations[idx].maintenance = maintenance.clone();
@@ -571,7 +576,9 @@ fn check_connect_existing_destination(
     };
     match effective_repo_pw {
         Some(repo_pw) => {
-            if let Err(err) = check_existing_repository(inputs.dest, &repo_pw, &backend, &runtime) {
+            if let Err(err) =
+                check_existing_repository_with_fallback(inputs.dest, &repo_pw, &backend, &runtime)
+            {
                 return destination_error_result(err, inputs.clock);
             }
         }
@@ -653,13 +660,19 @@ pub(crate) fn add_destination_unlocked(
     // Held for the whole call, so the app-managed restic is not replaced between its restic
     // processes.
     let mut run_lease = ResticBinaryGate::global().read();
-    refuse_invalid_password(repo_password)?;
     let mut dest: Destination = serde_json::from_str(dest_json)
         .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid destination JSON: {e}")))?;
     let setup_mode = parse_setup_mode(mode)?;
     if repo_password.is_empty() {
         return Err(KesticServiceErr::InvalidInput(
             "repository password must not be empty".to_string(),
+        ));
+    }
+    if setup_mode == DestinationSetupMode::InitNew {
+        refuse_invalid_password(repo_password)?;
+    } else if repo_password.contains('\0') {
+        return Err(KesticServiceErr::InvalidInput(
+            "repository password must not contain NUL".to_string(),
         ));
     }
     let backend = BackendSecrets::parse(backend_secrets_json)
@@ -778,7 +791,11 @@ pub(crate) fn update_destination_password_unlocked(
             "password must not be empty".to_string(),
         ));
     }
-    refuse_invalid_password(new_password)?;
+    if new_password.contains('\0') {
+        return Err(KesticServiceErr::InvalidInput(
+            "password must not contain NUL".to_string(),
+        ));
+    }
     // Held until the new password is stored, so no key flow starts while it changes.
     let (dest, deps, _mark) = {
         let mut guard = shared.lock_unpoisoned();
@@ -793,11 +810,43 @@ pub(crate) fn update_destination_password_unlocked(
     };
     let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
+    let previous_pw = deps
+        .secret_store
+        .get_secret(dest.id.as_str(), SECRET_KIND_REPO)
+        .ok()
+        .flatten();
     let candidate = SecretValue::from_str_secret(new_password);
-    let repository_id =
-        verify_and_update_stored_password(&dest, &candidate, &deps.runtime(&resolved))
-            .map_err(map_destination_err)?;
-    if let Some(id) = &repository_id {
+    let updated_pw = verify_and_update_stored_password(&dest, &candidate, &deps.runtime(&resolved))
+        .map_err(map_destination_err)?;
+    let persist_result = {
+        let mut guard = shared.lock_unpoisoned();
+        if guard
+            .config
+            .destination(&dest.id)
+            .is_some_and(|current| current.password_via_env != updated_pw.used_env_password)
+        {
+            let mut next = guard.config.clone();
+            if let Some(target) = next.destinations.iter_mut().find(|d| d.id == dest.id) {
+                target.password_via_env = updated_pw.used_env_password;
+            }
+            guard.persist_config(next)
+        } else {
+            Ok(())
+        }
+    };
+    if let Err(err) = persist_result {
+        let store = deps.secret_store.as_ref();
+        match previous_pw {
+            Some(prev) => {
+                let _ = store.set_secret(dest.id.as_str(), SECRET_KIND_REPO, &prev);
+            }
+            None => {
+                let _ = store.delete_secret(dest.id.as_str(), SECRET_KIND_REPO);
+            }
+        }
+        return Err(err);
+    }
+    if let Some(id) = &updated_pw.repository_id {
         self::update::remember_repository_id(shared, &dest, id);
     }
     self::connect::clear_offers_for(&mut shared.lock_unpoisoned(), &dest.id);

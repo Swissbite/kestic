@@ -119,6 +119,8 @@ pub enum KeyFlowError {
     StayingKeyLost,
     #[error("secret store locked: {0}")]
     SecretStoreLocked(String),
+    #[error("repository is read-only or append-only: {0}")]
+    ReadOnlyRepository(String),
     #[error("{step:?}: {message}")]
     Failed { step: KeyStep, message: String },
 }
@@ -198,8 +200,21 @@ impl RemovalGrant {
 pub enum StayingAccess<'a> {
     /// The password in the password store.
     Stored,
-    /// A password held by this flow (the new recovery passphrase).
+    /// A password held by this flow (written to a password file).
     Secret(&'a SecretText),
+    /// A password held by this flow (passed via `RESTIC_PASSWORD` for edge whitespace).
+    SecretEnv(&'a SecretText),
+}
+
+impl<'a> StayingAccess<'a> {
+    /// Chooses file-based or `RESTIC_PASSWORD` delivery for an entered credential.
+    pub fn for_entered(secret: &'a SecretText, via_env: bool) -> Self {
+        if via_env {
+            Self::SecretEnv(secret)
+        } else {
+            Self::Secret(secret)
+        }
+    }
 }
 
 /// A key that must still open the repository after the removal.
@@ -379,6 +394,21 @@ impl<'a> KeyFlow<'a> {
 
     fn redact_error(&self, output: &StepOutput, extra: &[&SecretText]) -> String {
         let mut secrets = self.backend.redaction_values();
+        let stored_guard = if self.destination.password_via_env {
+            self.deps
+                .secret_store
+                .get_secret(self.destination.id.as_str(), SECRET_KIND_REPO)
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
+        if let Some(ref sv) = stored_guard
+            && let Ok(text) = std::str::from_utf8(sv.as_bytes())
+            && !text.is_empty()
+        {
+            secrets.push(text);
+        }
         for s in extra {
             if let Ok(text) = std::str::from_utf8(s.expose())
                 && !text.is_empty()
@@ -396,8 +426,39 @@ impl<'a> KeyFlow<'a> {
         access: StepAccess<'_>,
         limit: Duration,
     ) -> Result<StepOutput, KeyFlowError> {
+        let spec = self.spec(args);
+        if matches!(access, StepAccess::Stored) && self.destination.password_via_env {
+            let stored = match self
+                .deps
+                .secret_store
+                .get_secret(self.destination.id.as_str(), SECRET_KIND_REPO)
+            {
+                Ok(Some(value)) => SecretText::from_bytes(value.as_bytes().to_vec()),
+                Ok(None) => return Err(KeyFlowError::StoredPasswordWrong),
+                Err(SecretError::LockedOrPromptRequired(msg)) => {
+                    return Err(KeyFlowError::SecretStoreLocked(msg));
+                }
+                Err(other) => {
+                    return Err(KeyFlowError::Failed {
+                        step,
+                        message: other.to_string(),
+                    });
+                }
+            };
+            return run_step(
+                &spec,
+                StepAccess::Env(&stored),
+                &self.backend,
+                limit,
+                self.deps.limits.kill_grace,
+            )
+            .map_err(|e| KeyFlowError::Failed {
+                step,
+                message: e.to_string(),
+            });
+        }
         run_step(
-            &self.spec(args),
+            &spec,
             access,
             &self.backend,
             limit,
@@ -457,11 +518,25 @@ impl<'a> KeyFlow<'a> {
         }
     }
 
-    /// The access of a staying key: its password file, or the stored password.
-    fn access_of(file: Option<&PasswordFile>) -> StepAccess<'_> {
+    fn entered_step_access<'b>(
+        file: Option<&'b PasswordFile>,
+        secret: &'b SecretText,
+    ) -> StepAccess<'b> {
         match file {
             Some(f) => StepAccess::File(f.path()),
-            None => StepAccess::Stored,
+            None => StepAccess::Env(secret),
+        }
+    }
+
+    fn prepare_entered_file(
+        &self,
+        secret: &SecretText,
+        via_env: bool,
+    ) -> Result<Option<PasswordFile>, KeyFlowError> {
+        if via_env {
+            Ok(None)
+        } else {
+            Ok(Some(self.password_file(secret)?))
         }
     }
 
@@ -546,16 +621,16 @@ impl<'a> KeyFlow<'a> {
         self.deps
             .runtime_dir
             .write_record(&self.record(kind, before, None))?;
-        let mut attempt = 0;
+        let mut attempt_idx = 0;
         loop {
-            let saved_id = self.attempt_add(auth, &new_path)?;
-            if let Some(id) = saved_id.as_deref() {
+            let attempt = self.attempt_add(auth, &new_path)?;
+            if let Some(id) = attempt.saved_id.as_deref() {
                 let _ = self
                     .deps
                     .runtime_dir
                     .write_record(&self.record(kind, before, Some(id)));
             }
-            match self.reconcile(auth, new, &new_path, before, saved_id.as_deref())? {
+            match self.reconcile(auth, new, &new_path, before, attempt.saved_id.as_deref())? {
                 Some(added) => {
                     *self.added.borrow_mut() = std::iter::once(&added.entry)
                         .chain(&added.duplicates)
@@ -568,8 +643,12 @@ impl<'a> KeyFlow<'a> {
                     ))?;
                     return Ok(added);
                 }
-                None if attempt < retries => {
-                    attempt += 1;
+                None if attempt.write_refused => {
+                    self.finish()?;
+                    return Err(KeyFlowError::ReadOnlyRepository(attempt.detail));
+                }
+                None if attempt_idx < retries => {
+                    attempt_idx += 1;
                     self.require_unused(&new_path, new)?;
                 }
                 None => {
@@ -593,13 +672,9 @@ impl<'a> KeyFlow<'a> {
         }
     }
 
-    /// One `key add`; returns the ID of restic's line `saved new key with ID <id>`, if any. Its
-    /// exit code does not decide anything: the reconciliation does.
-    fn attempt_add(
-        &self,
-        auth: AddAuth<'_>,
-        new_path: &Path,
-    ) -> Result<Option<String>, KeyFlowError> {
+    /// One `key add`; returns any parsed new key ID plus whether restic reported a
+    /// read-only / write-refusal error. Reconciliation decides whether a key was stored.
+    fn attempt_add(&self, auth: AddAuth<'_>, new_path: &Path) -> Result<AddAttempt, KeyFlowError> {
         let mut args = vec![
             "key".to_owned(),
             "add".to_owned(),
@@ -610,12 +685,28 @@ impl<'a> KeyFlow<'a> {
             args.extend(["--key-hint".to_owned(), id.to_owned()]);
         }
         let out = self.step(KeyStep::AddKey, args, auth.access, self.deps.limits.change)?;
-        Ok(format!("{}\n{}", out.stdout, out.stderr)
+        let saved_id = format!("{}\n{}", out.stdout, out.stderr)
             .lines()
             .find_map(|l| l.trim().strip_prefix("saved new key with ID "))
             .map(str::trim)
             .filter(|id| is_full_key_id(id))
-            .map(str::to_owned))
+            .map(str::to_owned);
+        let write_refused = !out.timed_out
+            && !out.succeeded()
+            && saved_id.is_none()
+            && !out.wrong_password()
+            && out.exit_code != Some(11)
+            && is_write_refusal_error(&out.stderr);
+        let detail = if write_refused {
+            self.redact_error(&out, auth.redact)
+        } else {
+            String::new()
+        };
+        Ok(AddAttempt {
+            saved_id,
+            write_refused,
+            detail,
+        })
     }
 
     /// Finds the keys this flow stored. `None`: proven that no key has the new password (exit 12),
@@ -863,24 +954,42 @@ impl<'a> KeyFlow<'a> {
             return refuse(RemovalRefusal::NotListed);
         }
         // The first staying key opens the repository for the list and the removal.
-        let mut files: Vec<(String, Option<PasswordFile>)> = Vec::new();
+        enum StayingAccessMethod<'b> {
+            Stored,
+            File(PasswordFile),
+            Env(&'b SecretText),
+        }
+        impl StayingAccessMethod<'_> {
+            fn step_access(&self) -> StepAccess<'_> {
+                match self {
+                    Self::Stored => StepAccess::Stored,
+                    Self::File(file) => StepAccess::File(file.path()),
+                    Self::Env(secret) => StepAccess::Env(secret),
+                }
+            }
+        }
+        let mut files: Vec<(String, StayingAccessMethod<'_>)> = Vec::new();
         let mut extra_redact: Vec<&SecretText> = Vec::new();
         for key in staying {
-            let file = match key.access {
-                StayingAccess::Stored => None,
+            let method = match key.access {
+                StayingAccess::Stored => StayingAccessMethod::Stored,
                 StayingAccess::Secret(secret) => {
                     extra_redact.push(secret);
-                    Some(self.password_file(secret)?)
+                    StayingAccessMethod::File(self.password_file(secret)?)
+                }
+                StayingAccess::SecretEnv(secret) => {
+                    extra_redact.push(secret);
+                    StayingAccessMethod::Env(secret)
                 }
             };
-            files.push((key.id.clone(), file));
+            files.push((key.id.clone(), method));
         }
 
-        for (id, file) in &files {
-            self.prove_with(id, Self::access_of(file.as_ref()), &extra_redact)?;
+        for (id, method) in &files {
+            self.prove_with(id, method.step_access(), &extra_redact)?;
         }
-        let (main_id, main_file) = &files[0];
-        let main = Self::access_of(main_file.as_ref());
+        let (main_id, main_method) = &files[0];
+        let main = main_method.step_access();
         let fresh = match self.list(main, Some(main_id), KeyStep::RemoveKey, &extra_redact)? {
             ListResult::Listed(list) => list,
             ListResult::WrongPassword => return Err(KeyFlowError::ProofFailed),
@@ -1056,41 +1165,52 @@ impl<'a> KeyFlow<'a> {
 
     /// The key list as opened by `passphrase` via a private runtime password file.
     pub fn list_with_passphrase(&self, passphrase: &SecretText) -> Result<KeyList, KeyFlowError> {
-        let file = self.password_file(passphrase)?;
-        match self.list(
-            StepAccess::File(file.path()),
-            None,
-            KeyStep::ListKeys,
-            &[passphrase],
-        )? {
+        self.list_with_entered_password(passphrase, false)
+    }
+
+    /// Lists the keys using `entered` directly, choosing `--password-file` (`via_env = false`) or
+    /// `RESTIC_PASSWORD` (`via_env = true`).
+    pub fn list_with_entered_password(
+        &self,
+        entered: &SecretText,
+        via_env: bool,
+    ) -> Result<KeyList, KeyFlowError> {
+        let file = self.prepare_entered_file(entered, via_env)?;
+        let access = Self::entered_step_access(file.as_ref(), entered);
+        match self.list(access, None, KeyStep::ListKeys, &[entered])? {
             ListResult::Listed(list) => Ok(list),
             ListResult::WrongPassword => Err(KeyFlowError::StoredPasswordWrong),
         }
     }
 
-    /// Adds a new everyday key with `new_daily` using `recovery`, proves both the new daily key
-    /// and the recovery key, stores only `new_daily` in the password store, and removes any
-    /// duplicate keys created by retries of this flow.
+    /// Adds a new everyday key with `new_daily` using `recovery` via `--password-file`.
     pub fn add_daily_key_with_passphrase(
         &self,
         recovery: &SecretText,
         new_daily: &SecretText,
     ) -> Result<DailyKeyConnected, KeyFlowError> {
-        let rec_file = self.password_file(recovery)?;
-        let rec_path = rec_file.path().to_path_buf();
-        let before = match self.list(
-            StepAccess::File(&rec_path),
-            None,
-            KeyStep::ListKeys,
-            &[recovery],
-        )? {
+        self.add_daily_key_with_entered_password(recovery, new_daily, false)
+    }
+
+    /// Adds a new everyday key with `new_daily` using `entered` (either `--password-file` or
+    /// `RESTIC_PASSWORD` when `via_env` is true), proves both keys, stores only `new_daily`, and
+    /// removes any duplicate keys created by retries of this flow.
+    pub fn add_daily_key_with_entered_password(
+        &self,
+        entered: &SecretText,
+        new_daily: &SecretText,
+        via_env: bool,
+    ) -> Result<DailyKeyConnected, KeyFlowError> {
+        let rec_file = self.prepare_entered_file(entered, via_env)?;
+        let access = Self::entered_step_access(rec_file.as_ref(), entered);
+        let before = match self.list(access, None, KeyStep::ListKeys, &[entered])? {
             ListResult::Listed(list) => list,
             ListResult::WrongPassword => return Err(KeyFlowError::StoredPasswordWrong),
         };
         let recovery_entry = before.current().clone();
-        let redact = [recovery, new_daily];
+        let redact = [entered, new_daily];
         let auth = AddAuth {
-            access: StepAccess::File(&rec_path),
+            access,
             hint: Some(&recovery_entry.id),
             redact: &redact,
         };
@@ -1102,7 +1222,7 @@ impl<'a> KeyFlow<'a> {
             1,
         )?;
         let proven = self.prove(&added, new_daily)?;
-        self.prove_with(&recovery_entry.id, StepAccess::File(&rec_path), &redact)?;
+        self.prove_with(&recovery_entry.id, access, &redact)?;
         let secured = self.secure_stored(&added, new_daily)?;
         let grant = RemovalGrant::new(&added, &proven, &secured).ok_or(
             KeyFlowError::RemovalRefused(RemovalRefusal::OtherDestination),
@@ -1119,7 +1239,7 @@ impl<'a> KeyFlow<'a> {
                     },
                     Staying {
                         id: recovery_entry.id.clone(),
-                        access: StayingAccess::Secret(recovery),
+                        access: StayingAccess::for_entered(entered, via_env),
                     },
                 ],
                 &[],
@@ -1133,21 +1253,35 @@ impl<'a> KeyFlow<'a> {
         })
     }
 
-    /// Withdraws any keys added by this flow using `recovery` instead of the stored password
-    /// (used when persisting a newly connected destination fails before completion).
+    /// Withdraws any keys added by this flow using `recovery` via `--password-file`.
     pub fn withdraw_added_key_with_passphrase(
         &self,
         recovery: &SecretText,
         new_daily: &SecretText,
     ) -> Result<(), KeyFlowError> {
+        self.withdraw_added_key_with_entered_password(recovery, new_daily, false)
+    }
+
+    /// Withdraws any keys added by this flow using `entered` instead of the stored password
+    /// (used when persisting a newly connected destination fails before completion).
+    pub fn withdraw_added_key_with_entered_password(
+        &self,
+        entered: &SecretText,
+        new_daily: &SecretText,
+        via_env: bool,
+    ) -> Result<(), KeyFlowError> {
         if self.added.borrow().is_empty() {
             return Ok(());
         }
-        let recovery_id = self.list_with_passphrase(recovery)?.current().id.clone();
+        let recovery_id = self
+            .list_with_entered_password(entered, via_env)?
+            .current()
+            .id
+            .clone();
         self.withdraw_with(
             &Staying {
                 id: recovery_id,
-                access: StayingAccess::Secret(recovery),
+                access: StayingAccess::for_entered(entered, via_env),
             },
             new_daily,
             false,
@@ -1161,6 +1295,28 @@ impl<'a> KeyFlow<'a> {
         grant: &RemovalGrant,
         recovery: &SecretText,
         recovery_id: &str,
+        new_daily_id: &str,
+        target: &str,
+        role: &ExpectedRole<'_>,
+    ) -> Result<(), KeyFlowError> {
+        self.remove_old_daily_key_with_staying(
+            grant,
+            &Staying {
+                id: recovery_id.to_owned(),
+                access: StayingAccess::Secret(recovery),
+            },
+            new_daily_id,
+            target,
+            role,
+        )
+    }
+
+    /// Removes `target` as an old everyday key, proving `new_daily_id` and `recovery` (which may
+    /// use file or `RESTIC_PASSWORD` access) right before removal.
+    pub fn remove_old_daily_key_with_staying(
+        &self,
+        grant: &RemovalGrant,
+        recovery: &Staying<'_>,
         new_daily_id: &str,
         target: &str,
         role: &ExpectedRole<'_>,
@@ -1179,8 +1335,12 @@ impl<'a> KeyFlow<'a> {
                     access: StayingAccess::Stored,
                 },
                 Staying {
-                    id: recovery_id.to_owned(),
-                    access: StayingAccess::Secret(recovery),
+                    id: recovery.id.clone(),
+                    access: match recovery.access {
+                        StayingAccess::Stored => StayingAccess::Stored,
+                        StayingAccess::Secret(s) => StayingAccess::Secret(s),
+                        StayingAccess::SecretEnv(s) => StayingAccess::SecretEnv(s),
+                    },
                 },
             ],
             &[],
@@ -1193,3 +1353,41 @@ impl<'a> KeyFlow<'a> {
         self.deps.runtime_dir.password_dir().to_path_buf()
     }
 }
+
+struct AddAttempt {
+    saved_id: Option<String>,
+    write_refused: bool,
+    detail: String,
+}
+
+/// Whether `stderr` from `restic key add` indicates the repository refused writing (read-only or
+/// append-only), as opposed to wrong password, lock conflict, or transient/generic failures.
+pub fn is_write_refusal_error(stderr: &str) -> bool {
+    if crate::destination::is_permission_denied_error(stderr) {
+        return true;
+    }
+    stderr.lines().any(|line| {
+        let lower = line.to_ascii_lowercase();
+        if lower.contains("subprocess ssh:") {
+            return false;
+        }
+        const MARKERS: [&str; 12] = [
+            "403 forbidden",
+            "unexpected http response (403)",
+            "http 403",
+            "405 method not allowed",
+            "unexpected http response (405)",
+            "http 405",
+            "accessdenied",
+            "access denied",
+            "append-only",
+            "append only",
+            "immutable",
+            "read-only",
+        ];
+        MARKERS.iter().any(|m| lower.contains(m)) || lower.contains("readonly")
+    })
+}
+
+#[cfg(test)]
+mod tests;

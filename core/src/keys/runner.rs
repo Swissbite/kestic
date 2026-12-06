@@ -3,10 +3,11 @@
 
 //! Runs one restic step of a key flow with a time limit and a controlled environment: every
 //! password source restic would take from the caller's environment is removed, then exactly
-//! one is set — the stored password through `RESTIC_PASSWORD_COMMAND`, or a password file
-//! through `--password-file`. At the limit the process group gets SIGTERM, then SIGKILL; the
+//! one is set — the stored password through `RESTIC_PASSWORD_COMMAND`, a password file
+//! through `--password-file`, or an exact credential through `RESTIC_PASSWORD`. At the limit the process group gets SIGTERM, then SIGKILL; the
 //! step returns only after restic has been reaped, so the next step never overlaps it.
 
+use super::secret_text::SecretText;
 use crate::destination::credentials::BackendCredentials;
 use crate::process::child_guard::ChildGuard;
 use crate::process::watchdog::{SharedChild, Watchdog, wait_shared};
@@ -42,6 +43,9 @@ pub(super) enum StepAccess<'a> {
     Stored,
     /// A password file below `$XDG_RUNTIME_DIR/kestic/pw/`.
     File(&'a Path),
+    /// Exact password in `RESTIC_PASSWORD` (for edge-whitespace passwords where
+    /// `--password-file` and `RESTIC_PASSWORD_COMMAND` would trim).
+    Env(&'a SecretText),
 }
 
 /// What a step produced. `exit_code` is `None` when restic ended by a signal.
@@ -166,6 +170,28 @@ pub(super) fn run_step(
         }
         StepAccess::File(path) => {
             cmd.arg("--password-file").arg(path);
+        }
+        StepAccess::Env(secret) => {
+            let has_nul = secret
+                .with_str(|pw| {
+                    if pw.contains('\0') {
+                        return true;
+                    }
+                    cmd.env("RESTIC_PASSWORD", pw);
+                    false
+                })
+                .map_err(|_| {
+                    std::io::Error::new(
+                        std::io::ErrorKind::InvalidInput,
+                        "repository password is not valid UTF-8",
+                    )
+                })?;
+            if has_nul {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "repository password must not contain NUL",
+                ));
+            }
         }
     }
     apply_backend_env(&mut cmd, spec, backend).map_err(|e| std::io::Error::other(e.to_string()))?;

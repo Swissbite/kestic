@@ -222,6 +222,9 @@ impl DaemonCore {
         now: OffsetDateTime,
     ) -> Option<MetaWork> {
         let dest = self.config.destination(&backup.destination_id)?;
+        if dest.read_only {
+            return None;
+        }
         if is_pause_active(global_pause, now)
             || is_pause_active(self.backup_runtime_state(&backup.id).pause.as_ref(), now)
             || self.meta_destination_busy(&dest.id)

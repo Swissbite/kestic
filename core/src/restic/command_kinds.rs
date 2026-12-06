@@ -238,7 +238,11 @@ fn command_spec(
                 &plan,
                 Path::new(TARGET_PLACEHOLDER),
                 RestoreOverwrite::Never,
-                RestoreCall::Run,
+                if destination.read_only {
+                    RestoreCall::RunNoLock
+                } else {
+                    RestoreCall::Run
+                },
             ),
             true,
             true,
@@ -352,19 +356,31 @@ pub fn shell_environment(destination: &Destination, session_note: &str) -> Strin
     let exports = std::iter::once(repository)
         .chain(spec.shell_assignments())
         .map(|assignment| format!("export {assignment}\n"));
-    [note, unset_line()].into_iter().chain(exports).collect()
+    [note, unset_line(destination.password_via_env)]
+        .into_iter()
+        .chain(exports)
+        .collect()
 }
 
 /// A line for `sh`, `bash` and `zsh` that unsets the restic variables Kestic removes before any
 /// start of restic, and every exported variable whose name starts with a prefix Kestic clears for
-/// any kind or for the flows that change keys. `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_COMMAND` are left out,
-/// since the `export` lines set them. The prefixes hold only `A-Z` and `_`. `-v` keeps shell
-/// functions of the same name; `command` skips aliases and functions of the user's shell, such as
-/// a `grep` that adds colours.
-fn unset_line() -> String {
-    let mut names: Vec<&str> = INHERITED_RESTIC_ACCESS.to_vec();
+/// any kind or for the flows that change keys. `RESTIC_REPOSITORY` and the exported password
+/// variable (`RESTIC_PASSWORD_COMMAND` or `RESTIC_PASSWORD`) are left out, since the `export`
+/// lines set them. The prefixes hold only `A-Z` and `_`. `-v` keeps shell functions of the same
+/// name; `command` skips aliases and functions of the user's shell, such as a `grep` that adds
+/// colours.
+fn unset_line(password_via_env: bool) -> String {
+    let exported_pw = if password_via_env {
+        "RESTIC_PASSWORD"
+    } else {
+        "RESTIC_PASSWORD_COMMAND"
+    };
+    let mut names: Vec<&str> = INHERITED_RESTIC_ACCESS
+        .into_iter()
+        .filter(|&name| name != exported_pw)
+        .collect();
     for name in KEY_CLEARED_VARIABLES {
-        if !names.contains(&name) && !SET_BY_EXPORT.contains(&name) {
+        if !names.contains(&name) && name != "RESTIC_REPOSITORY" && name != exported_pw {
             names.push(name);
         }
     }
@@ -376,9 +392,6 @@ fn unset_line() -> String {
         prefixes.join("|")
     )
 }
-
-/// The variables every text sets with its own `export` line.
-const SET_BY_EXPORT: [&str; 2] = ["RESTIC_REPOSITORY", "RESTIC_PASSWORD_COMMAND"];
 
 /// The text «Befehl anzeigen» shows for `kind`: one line to paste into a shell.
 pub fn show_command(kind: CommandKind, ctx: &CommandContext<'_>) -> Result<String, BackupRunError> {

@@ -89,6 +89,11 @@ fn claim_maintenance_destination(
         .destination(d_id)
         .cloned()
         .ok_or_else(|| KesticServiceErr::NotFound(destination_id.to_string()))?;
+    if dest.read_only {
+        return Err(KesticServiceErr::ReadOnlyDestination(
+            dest.id.as_str().to_string(),
+        ));
+    }
     if guard.has_active_restore(d_id) {
         return Err(KesticServiceErr::AlreadyRunning(format!(
             "a restore is running on destination '{}'",
@@ -758,6 +763,12 @@ fn collect_start_all_entries(shared: &Arc<Mutex<DaemonCore>>) -> Vec<StartAllEnt
         state_dto
             .backups
             .into_iter()
+            .filter(|s| {
+                !guard
+                    .config
+                    .destination(&s.backup.destination_id)
+                    .is_some_and(|d| d.read_only)
+            })
             .map(|s| {
                 let unmet = evaluate_run_conditions(&s.backup.run_conditions, &guard.system_env);
                 let unmet_text =

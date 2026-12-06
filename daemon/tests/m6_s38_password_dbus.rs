@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! M6-S38 over D-Bus: the daemon refuses an entered password with whitespace at its edges or a
-//! control character before any restic call or change of the password store (AC-M6-38-3), and a
-//! password saved earlier with an edge space still loads and runs (AC-M6-38-4).
+//! M6-S38 over D-Bus: `AddDestination` and `UpdateDestination` in mode `"init"` refuse an entered
+//! password with whitespace at its edges or a control character before any restic call or change
+//! of the password store (`AC-M6-38-3`), while `ConnectDestination`, `AddDestination` (`"connect"`),
+//! and `UpdateDestinationPassword` accept existing passwords (`AC-M6-38-3`, `AC-M6-06-11`), and a
+//! password saved earlier with an edge space still loads and runs (`AC-M6-38-4`).
 
 mod common;
 
@@ -12,17 +14,22 @@ use common::m3::{
     M3Rig, assert_dbus_error_name, backup_summary, dest_summary, latest_variant, wait_for_state,
 };
 use common::revision::destination_revision;
+use kestic_core::keys::recovery_kit::new_kit_passphrase;
 use kestic_core::model::{Destination, DestinationKind, RunStatus};
 use kestic_core::secrets::{SecretStore, SecretValue};
-use kestic_daemon::dbus_api::BackendSecrets;
+use kestic_daemon::dbus_api::{BackendSecrets, RestoreOverwrite, RestoreRequest, RestoreTarget};
 use kestic_test_support::config::load_config;
+use kestic_test_support::password::strong_password;
 use kestic_test_support::repo_template::copy_template_repo;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::process::Command;
 use std::time::Duration;
 use time::macros::datetime;
 
 const INVALID_PASSWORD: &str = "net.daester.Kestic.Error.InvalidPassword";
+const WRONG_PASSWORD: &str = "net.daester.Kestic.Error.WrongPassword";
 
 /// Passwords every method refuses: an edge space at either end, a line break, a tab, an escape
 /// character. (A D-Bus string cannot carry NUL; the table in `core` checks it.)
@@ -56,9 +63,11 @@ fn stored_password(dest: &Destination) -> Option<Vec<u8>> {
         .map(|v| v.as_bytes().to_vec())
 }
 
-/// AC-M6-38-3: `AddDestination`, `UpdateDestination` and `UpdateDestinationPassword` with a
-/// refused password (a) fail with `Error.InvalidPassword`, (b) start no restic, and (c) change
-/// nothing in the password store (nor in `config.toml`).
+/// AC-M6-38-3: `AddDestination` and `UpdateDestination` in mode `"init"` with a refused new
+/// password (a) fail with `Error.InvalidPassword`, (b) start no restic, and (c) change nothing in
+/// the password store or `config.toml`; existing-password calls (`ConnectDestination`,
+/// `AddDestination` `"connect"`, `UpdateDestination` `"connect"`, `UpdateDestinationPassword`)
+/// do not reject edge-whitespace or control-char passwords with `Error.InvalidPassword`.
 #[test]
 fn ac_m6_38_3_dbus_refuses_password() {
     common::run_isolated_test(
@@ -80,29 +89,21 @@ fn ac_m6_38_3_dbus_refuses_password() {
             let starts = rig.wrapper.started_repo_count();
 
             for password in refused_passwords(&repo.password) {
-                for mode in ["connect", "init"] {
-                    let err = client
-                        .add_destination(&new_dest, mode, &password, &none)
-                        .expect_err("AddDestination refused");
-                    assert_dbus_error_name(&err, INVALID_PASSWORD);
-                }
-                let revision = destination_revision(client, &saved);
-                for mode in ["init", "connect"] {
-                    let err = client
-                        .update_destination(&saved, mode, &password, &none, true, &revision)
-                        .expect_err("UpdateDestination refused");
-                    assert_dbus_error_name(&err, INVALID_PASSWORD);
-                }
                 let err = client
-                    .update_destination_password(saved.id.as_str(), &password)
-                    .expect_err("UpdateDestinationPassword refused");
+                    .add_destination(&new_dest, "init", &password, &none)
+                    .expect_err("AddDestination init refused");
+                assert_dbus_error_name(&err, INVALID_PASSWORD);
+                let revision = destination_revision(client, &saved);
+                let err = client
+                    .update_destination(&saved, "init", &password, &none, true, &revision)
+                    .expect_err("UpdateDestination init refused");
                 assert_dbus_error_name(&err, INVALID_PASSWORD);
             }
 
             assert_eq!(
                 rig.wrapper.started_repo_count(),
                 starts,
-                "AC-M6-38-3 (b): no restic started"
+                "AC-M6-38-3 (b): no restic started for refused init calls"
             );
             assert!(
                 stored_password(&saved) == saved_password,
@@ -125,6 +126,186 @@ fn ac_m6_38_3_dbus_refuses_password() {
                 1,
                 "AC-M6-38-3 (c): no destination added"
             );
+
+            // Existing-password calls accept edge-whitespace / control-char inputs and pass them
+            // through to restic instead of rejecting with InvalidPassword.
+            let wrong_ws = format!(" wrong-{} ", repo.password);
+            let err = client
+                .connect_destination(&new_dest, &wrong_ws, &none, false)
+                .expect_err("wrong edge-whitespace password fails at restic, not InvalidPassword");
+            assert_dbus_error_name(&err, WRONG_PASSWORD);
+            let err = client
+                .add_destination(&new_dest, "connect", &wrong_ws, &none)
+                .expect_err("AddDestination connect accepts existing-password syntax");
+            assert_dbus_error_name(&err, WRONG_PASSWORD);
+            let err = client
+                .update_destination_password(saved.id.as_str(), &wrong_ws)
+                .expect_err("UpdateDestinationPassword accepts existing-password syntax");
+            assert_dbus_error_name(&err, WRONG_PASSWORD);
+
+            // UpdateDestination in mode "connect" ignores repo_password even if whitespace-padded.
+            let revision = destination_revision(client, &saved);
+            let upd = client
+                .update_destination(&saved, "connect", &wrong_ws, &none, false, &revision)
+                .expect("UpdateDestination connect accepts existing password parameter");
+            assert_eq!(
+                upd.outcome,
+                kestic_i18n::codes::DestinationUpdateOutcome::Saved
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-38-3 + AC-M6-06-11: `UpdateDestinationPassword` accepts an existing edge-whitespace
+/// password (`password_via_env` becomes `true`), keeps backups/restores/kit-activation/probe
+/// working while `password_via_env = true`, and clears `password_via_env` back to `false` when
+/// updated to a normal password.
+#[test]
+fn ac_m6_38_3_update_destination_password_toggles_password_via_env() {
+    common::run_isolated_test(
+        "ac_m6_38_3_update_destination_password_toggles_password_via_env",
+        "KESTIC_M6_38_3_TOGGLE_INNER",
+        |root| {
+            let rig = rig(root, "S38P3T");
+            let client = &rig.daemon.client;
+            let work = root.join("keywork");
+            let repo_dir = work.join("repo");
+            let src_dir = work.join("src");
+            fs::create_dir_all(&repo_dir).expect("mkdir repo");
+            fs::create_dir_all(&src_dir).expect("mkdir src");
+            fs::write(src_dir.join("note.txt"), b"hello-s38").expect("write src");
+
+            // Initialize repo with an edge-whitespace password via RESTIC_PASSWORD, then add a
+            // rule-conforming second key so we can switch between them via UpdateDestinationPassword.
+            let edge_pw = format!(" {} ", strong_password());
+            let normal_pw = strong_password();
+            let init_out = Command::new(&rig.variant.bin)
+                .args(["-r", &repo_dir.to_string_lossy(), "init"])
+                .env("RESTIC_PASSWORD", &edge_pw)
+                .env("RESTIC_CACHE_DIR", work.join("cache"))
+                .output()
+                .expect("restic init");
+            assert!(init_out.status.success(), "init with edge_pw failed");
+
+            let normal_pw_file = work.join("normal.pw");
+            fs::write(&normal_pw_file, &normal_pw).expect("write normal pw");
+            fs::set_permissions(&normal_pw_file, fs::Permissions::from_mode(0o600)).expect("chmod");
+            let add_out = Command::new(&rig.variant.bin)
+                .args(["-r", &repo_dir.to_string_lossy(), "key", "add"])
+                .arg("--new-password-file")
+                .arg(&normal_pw_file)
+                .env("RESTIC_PASSWORD", &edge_pw)
+                .env("RESTIC_CACHE_DIR", work.join("cache"))
+                .output()
+                .expect("restic key add");
+            let _ = fs::remove_file(&normal_pw_file);
+            assert!(add_out.status.success(), "key add normal_pw failed");
+
+            let dest = Destination::new("Vault", DestinationKind::Local { path: repo_dir })
+                .expect("destination");
+            let none = BackendSecrets::default();
+            let dest_id = client
+                .add_destination(&dest, "connect", &normal_pw, &none)
+                .expect("AddDestination connect with normal_pw");
+            let mut backup = kestic_core::model::Backup::new(
+                "Docs",
+                kestic_core::excludes::Source::folder(src_dir),
+                kestic_core::model::DestinationId::parse(&dest_id).expect("dest id"),
+            )
+            .expect("backup");
+            backup.retention = kestic_core::model::RetentionPolicy::default();
+            let backup_id_str = client.add_backup(&backup).expect("AddBackup");
+            let backup_id = kestic_core::model::BackupId::parse(&backup_id_str).expect("backup id");
+
+            // Flip to the edge-whitespace key via UpdateDestinationPassword -> password_via_env = true.
+            client
+                .update_destination_password(&dest_id, &edge_pw)
+                .expect("UpdateDestinationPassword accepts edge-whitespace password");
+            let cfg_after_edge = load_config(&rig.daemon.config_path).expect("load config");
+            assert!(
+                cfg_after_edge.destinations[0].password_via_env,
+                "AC-M6-38-3: UpdateDestinationPassword sets password_via_env = true"
+            );
+            assert!(
+                !cfg_after_edge.destinations[0].read_only,
+                "writable destination stays read_only = false"
+            );
+
+            // While password_via_env = true: TestDestinationConnection(probe), backup, restore, and
+            // ActivateRecoveryKit all work.
+            let probe = client
+                .test_destination_connection(&cfg_after_edge.destinations[0], "probe", "", &none)
+                .expect("probe");
+            assert!(probe.ok, "probe succeeds while password_via_env = true");
+
+            client.start_backup(&backup_id_str).expect("start backup");
+            let state = wait_for_state(client, Duration::from_secs(60), "backup ok", |s| {
+                backup_summary(s, &backup_id)
+                    .last_run
+                    .as_ref()
+                    .is_some_and(|r| r.status != RunStatus::Running)
+            });
+            assert_eq!(
+                backup_summary(&state, &backup_id)
+                    .last_run
+                    .as_ref()
+                    .map(|r| r.status),
+                Some(RunStatus::Ok),
+                "backup succeeds while password_via_env = true"
+            );
+
+            let snaps = client
+                .list_backup_snapshots(&backup_id_str)
+                .expect("snapshots");
+            let restore_dir = work.join("restored");
+            let restore_run = client
+                .start_restore(&RestoreRequest {
+                    destination_id: dest_id.clone(),
+                    snapshot_id: snaps.current_snapshots[0].id.clone(),
+                    selection: Vec::new(),
+                    target: RestoreTarget::NewFolder {
+                        dir: restore_dir.to_string_lossy().into_owned(),
+                    },
+                    overwrite: RestoreOverwrite::Never,
+                    preview_id: None,
+                })
+                .expect("start restore");
+            let state = wait_for_state(client, Duration::from_secs(60), "restore ok", |s| {
+                s.recent_runs
+                    .iter()
+                    .find(|r| r.id.as_str() == restore_run)
+                    .is_some_and(|r| r.status != RunStatus::Running)
+            });
+            assert_eq!(
+                state
+                    .recent_runs
+                    .iter()
+                    .find(|r| r.id.as_str() == restore_run)
+                    .map(|r| r.status),
+                Some(RunStatus::Ok),
+                "restore succeeds while password_via_env = true"
+            );
+            assert_eq!(
+                fs::read(restore_dir.join("note.txt")).expect("read restored"),
+                b"hello-s38"
+            );
+
+            let kit_pw = new_kit_passphrase().expect("kit pw");
+            client
+                .activate_recovery_kit(&dest_id, &kit_pw, true, "")
+                .expect("ActivateRecoveryKit while password_via_env = true");
+
+            // Switch back to the normal password -> password_via_env resets to false.
+            client
+                .update_destination_password(&dest_id, &normal_pw)
+                .expect("UpdateDestinationPassword back to normal password");
+            let cfg_after_normal = load_config(&rig.daemon.config_path).expect("load config");
+            assert!(
+                !cfg_after_normal.destinations[0].password_via_env,
+                "AC-M6-38-3: UpdateDestinationPassword clears password_via_env back to false"
+            );
+
             rig.daemon.stop();
         },
     );
