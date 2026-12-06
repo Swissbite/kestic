@@ -232,6 +232,15 @@ Kirigami.Dialog {
             text: dialog.model ? dialog.model.consequence_text : ""
         }
 
+        LiteralMessage {
+            objectName: "restoreMountWarningMessage"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            visible: dialog.model !== null && dialog.model.state === "done"
+                && dialog.model.mount_warning_text.length > 0
+            plainText: dialog.model ? dialog.model.mount_warning_text : ""
+        }
+
         Kirigami.InlineMessage {
             objectName: "restoreNotesMessage"
             Layout.fillWidth: true

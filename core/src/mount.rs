@@ -282,20 +282,25 @@ pub fn mounts_below_source(
 ) -> Vec<SourceMount> {
     // The kernel lists real paths, so a source behind a symlink is resolved first.
     let source = fs::canonicalize(source).unwrap_or_else(|_| normalize_lexical_path(source));
-    let mut points: Vec<PathBuf> = parse_mountinfo(mountinfo)
-        .into_iter()
-        .map(|entry| normalize_lexical_path(&entry.mount_point))
-        .filter(|point| *point != source && point.starts_with(&source))
-        .collect();
-    points.sort();
-    points.dedup();
-    points
+    mounts_below_resolved(&source, mountinfo)
         .into_iter()
         .map(|point| SourceMount {
             will_be_backed_up: !one_file_system || same_device(&source, &point),
             mount_point: point.to_string_lossy().into_owned(),
         })
         .collect()
+}
+
+/// Mount points strictly below `resolved_root` in `mountinfo`, sorted and deduplicated.
+pub(crate) fn mounts_below_resolved(resolved_root: &Path, mountinfo: &str) -> Vec<PathBuf> {
+    let mut points: Vec<PathBuf> = parse_mountinfo(mountinfo)
+        .into_iter()
+        .map(|entry| normalize_lexical_path(&entry.mount_point))
+        .filter(|point| *point != resolved_root && point.starts_with(resolved_root))
+        .collect();
+    points.sort();
+    points.dedup();
+    points
 }
 
 /// Whether `a` and `b` are on one device; `false` if either cannot be read.

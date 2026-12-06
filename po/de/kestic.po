@@ -5931,3 +5931,9 @@ msgstr[1] "%2 (%1 Dateien)"
 #: gui/src/wizard/NewBackupWizard.qml
 msgid "Size estimate unavailable"
 msgstr "Grössenschätzung nicht verfügbar"
+
+#: gui/src/restore/restore_preview_model.rs
+msgid "Another file system is mounted at ‘%1’. The restore will also write there."
+msgstr ""
+"Unter ‹%1› ist ein anderes Dateisystem eingehängt. Die Wiederherstellung "
+"schreibt auch dorthin."
