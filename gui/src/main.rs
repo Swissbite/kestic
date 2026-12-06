@@ -426,6 +426,13 @@ fn main() -> ExitCode {
                 Err(_) => ExitCode::FAILURE,
             };
         }
+        Ok(kestic_core::cli::Invocation::Help) => {
+            let text = translated(command_line::help_text);
+            return match writeln!(std::io::stdout(), "{text}") {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(_) => ExitCode::FAILURE,
+            };
+        }
         Err(unknown) => return reject_unknown_argument(&unknown),
     }
 

@@ -302,3 +302,48 @@ fn window(root: &Path) {
         &["-platform", "offscreen"],
     );
 }
+
+/// AC-M6-13-8 (a), (b), (c): `kestic --help` exits 0 without starting GUI or daemon, lists every
+/// known call from AC-M6-37-4 and `kestic --help` with one line of text each (including
+/// `kestic secret get`), and is translated in English and German.
+#[test]
+fn ac_m6_13_8_help_exits_0_and_lists_all_calls() {
+    run_isolated_test(
+        "ac_m6_13_8_help_exits_0_and_lists_all_calls",
+        "KESTIC_M6_13_8_INNER",
+        |root| {
+            let ready = root.join("daemon.ready");
+            assert!(!ready.exists());
+
+            let en = output_within(kestic(&["--help"], "en"), "kestic --help (en)");
+            assert_eq!(en.status.code(), Some(0), "(a) en exit code");
+            assert!(en.stderr.is_empty(), "(a) en stderr should be empty");
+            let en_out = String::from_utf8_lossy(&en.stdout);
+            assert!(en_out.contains("Usage:"), "(c) en header:\n{en_out}");
+            for call in [
+                "kestic",
+                "kestic daemon",
+                "kestic daemon --autostart",
+                "kestic --version",
+                "kestic --help",
+                "kestic secret get <destination-id>",
+            ] {
+                let matching: Vec<&str> = en_out
+                    .lines()
+                    .filter(|l| l.trim_start().starts_with(call))
+                    .collect();
+                assert!(
+                    !matching.is_empty(),
+                    "(b) en missing call {call} in:\n{en_out}"
+                );
+            }
+
+            let de = output_within(kestic(&["--help"], "de"), "kestic --help (de)");
+            assert_eq!(de.status.code(), Some(0), "(a) de exit code");
+            let de_out = String::from_utf8_lossy(&de.stdout);
+            assert!(de_out.contains("Aufruf:"), "(c) de header:\n{de_out}");
+            assert_ne!(en_out, de_out, "(c) en and de outputs must differ");
+            assert!(!ready.exists(), "(a) daemon must not start");
+        },
+    );
+}

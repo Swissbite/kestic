@@ -312,3 +312,81 @@ fn ac_m6_60_4_secret_get_arguments() {
         );
     }
 }
+
+/// AC-M6-13-8 (b), (e): one table in `core` lists every known call from AC-M6-37-4 and
+/// `kestic --help` with a single-line description, and `parse_invocation` accepts `--help` / `-h`.
+#[test]
+fn ac_m6_13_8_e_cli_call_table_and_help_invocation() {
+    let calls: Vec<&str> = CliCall::ALL.iter().map(|c| c.command_line()).collect();
+    for required in [
+        "kestic",
+        "kestic daemon",
+        "kestic daemon --autostart",
+        "kestic --version",
+        "kestic --help",
+        "kestic secret get <destination-id>",
+    ] {
+        assert!(
+            calls.iter().any(|c| c.contains(required)),
+            "(b) missing call {required} in {calls:?}"
+        );
+    }
+    for call in CliCall::ALL {
+        let desc = call.description_en();
+        assert!(!desc.is_empty(), "(e) empty description for {call:?}");
+        assert!(
+            !desc.contains('\n'),
+            "(b) multi-line description for {call:?}: {desc}"
+        );
+    }
+    let help = args(&["--help"]);
+    assert_eq!(
+        parse_invocation(&help, &WINDOW, &DAEMON),
+        Ok(Invocation::Help),
+        "--help"
+    );
+    let short_help = args(&["-h"]);
+    assert_eq!(
+        parse_invocation(&short_help, &WINDOW, &DAEMON),
+        Ok(Invocation::Help),
+        "-h"
+    );
+    let extra = args(&["--help", "extra"]);
+    assert_eq!(
+        parse_invocation(&extra, &WINDOW, &DAEMON),
+        Err(UnknownArgument::Command("extra".into())),
+        "--help with extra arg"
+    );
+}
+
+/// AC-M6-13-4 (b), (c): the man page is built from `CliCall::ALL` and `EXIT_CODES` and names
+/// every call, `kestic secret get` arguments/names, and every exit code.
+#[test]
+fn ac_m6_13_4_b_and_c_man_page_from_core_table() {
+    let page = render_man_page("0.6.0");
+    assert!(page.contains(".TH KESTIC 1"), "man header");
+    for call in CliCall::ALL {
+        assert!(
+            page.contains(call.command_line()),
+            "(c) missing call {} in man page",
+            call.command_line()
+        );
+        assert!(
+            page.contains(call.description_en()),
+            "(b) missing description for {} in man page",
+            call.command_line()
+        );
+    }
+    for (code, desc) in EXIT_CODES {
+        assert!(
+            page.contains(&code.to_string()) && page.contains(desc),
+            "(c) missing exit code {code} in man page"
+        );
+    }
+    for name in ["repo", "rest", "s3_access_key", "s3_secret_key", "env_"] {
+        assert!(
+            page.contains(name),
+            "man page should document secret name {name}"
+        );
+    }
+}

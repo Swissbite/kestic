@@ -4,6 +4,106 @@
 //! The command line of `kestic`: which call an argument list is, the public calls a user may
 //! type, and a suggestion for a mistyped call.
 
+/// Every known call of `kestic` from AC-M6-37-4 and `kestic --help`: the single table in `core`
+/// from which both `kestic --help` and `kestic(1)` are built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CliCall {
+    /// `kestic`: opens the window.
+    Window,
+    /// `kestic daemon`: starts the background service.
+    Daemon,
+    /// `kestic daemon --autostart`: starts the background service on login when configured.
+    DaemonAutostart,
+    /// `kestic --version`: prints the version.
+    Version,
+    /// `kestic --help`: prints the command-line help.
+    Help,
+    /// `kestic secret get <destination-id> [<name>]`: prints a stored secret.
+    SecretGet,
+}
+
+impl CliCall {
+    /// Every known call, in the order `kestic --help` and `kestic(1)` list them.
+    pub const ALL: [Self; 6] = [
+        Self::Window,
+        Self::Daemon,
+        Self::DaemonAutostart,
+        Self::Version,
+        Self::Help,
+        Self::SecretGet,
+    ];
+
+    /// The call as written in `kestic --help` and `kestic(1)`.
+    pub fn command_line(self) -> &'static str {
+        match self {
+            Self::Window => "kestic",
+            Self::Daemon => "kestic daemon",
+            Self::DaemonAutostart => "kestic daemon --autostart",
+            Self::Version => "kestic --version",
+            Self::Help => "kestic --help",
+            Self::SecretGet => "kestic secret get <destination-id> [<name>]",
+        }
+    }
+
+    /// One-line English description for `kestic(1)`.
+    pub fn description_en(self) -> &'static str {
+        match self {
+            Self::Window => "Open the window",
+            Self::Daemon => "Start the background service",
+            Self::DaemonAutostart => "Start the background service on login if configured",
+            Self::Version => "Show the version",
+            Self::Help => "Show this help",
+            Self::SecretGet => "Print a stored secret for a destination",
+        }
+    }
+}
+
+/// Exit codes documented in `kestic(1)`.
+pub const EXIT_CODES: &[(u8, &str)] = &[
+    (0, "Success, or the requested secret was printed."),
+    (
+        1,
+        "The operation failed, or no secret is saved under this destination ID and name.",
+    ),
+    (2, "Unknown option, unknown command, or invalid arguments."),
+];
+
+/// Renders the English roff man page `kestic(1)` from [`CliCall::ALL`] and [`EXIT_CODES`].
+pub fn render_man_page(version: &str) -> String {
+    let mut out = String::new();
+    out.push_str(&format!(
+        ".TH KESTIC 1 \"\" \"kestic {version}\" \"User Commands\"\n"
+    ));
+    out.push_str(".SH NAME\n");
+    out.push_str("kestic \\- native KDE Plasma backup manager powered by restic\n");
+    out.push_str(".SH SYNOPSIS\n");
+    for call in CliCall::ALL {
+        out.push_str(&format!(".B {}\n.br\n", call.command_line()));
+    }
+    out.push_str(".SH DESCRIPTION\n");
+    out.push_str("Kestic is a native KDE Plasma desktop application for restic backups.\n");
+    out.push_str(".SH COMMANDS\n");
+    for call in CliCall::ALL {
+        out.push_str(&format!(
+            ".TP\n.B {}\n{}\n",
+            call.command_line(),
+            call.description_en()
+        ));
+    }
+    out.push_str(".SH SECRET RETRIEVAL\n");
+    out.push_str(
+        "\\fBkestic secret get <destination-id> [<name>]\\fR prints a secret stored for a destination without a trailing newline.\n",
+    );
+    out.push_str("restic reads the repository password via RESTIC_PASSWORD_COMMAND.\n");
+    out.push_str(".TP\n.B <destination-id>\nIdentifier of the backup destination.\n");
+    out.push_str(".TP\n.B <name>\nSecret name: repo (default), rest, s3_access_key, s3_secret_key, or env_<VARIABLE>.\n");
+    out.push_str(".SH EXIT STATUS\n");
+    for (code, desc) in EXIT_CODES {
+        out.push_str(&format!(".TP\n.B {code}\n{desc}\n"));
+    }
+    out
+}
+
 /// A call that a user types; the internal calls (`kestic secret get`, the options the daemon
 /// passes when it opens the window) are not public.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,9 +123,9 @@ impl PublicCall {
     /// The call as the user types it.
     pub fn command_line(self) -> &'static str {
         match self {
-            Self::Window => "kestic",
-            Self::Daemon => "kestic daemon",
-            Self::Version => "kestic --version",
+            Self::Window => CliCall::Window.command_line(),
+            Self::Daemon => CliCall::Daemon.command_line(),
+            Self::Version => CliCall::Version.command_line(),
         }
     }
 
@@ -76,6 +176,8 @@ pub enum Invocation<'a> {
     Secret(&'a [String]),
     /// `kestic --version`.
     Version,
+    /// `kestic --help` or `kestic -h`.
+    Help,
 }
 
 /// An argument that no call of `kestic` knows.
@@ -118,6 +220,10 @@ pub fn parse_invocation<'a>(
         Some("--version") => match args.get(1) {
             Some(extra) => Err(unknown(extra)),
             None => Ok(Invocation::Version),
+        },
+        Some("--help" | "-h") => match args.get(1) {
+            Some(extra) => Err(unknown(extra)),
+            None => Ok(Invocation::Help),
         },
         _ => check(args, window).map(|()| Invocation::Window(args)),
     }

@@ -10,6 +10,8 @@
 //! (`m6_s36_qt_test`), and of M6-S37 the test options unknown to the shipped binary (`m6_s37_cli`).
 
 mod common;
+#[path = "m0_s05_deb_packaging/m6_s13_manpage.rs"]
+mod m6_s13_manpage;
 #[path = "m0_s05_deb_packaging/m6_s23_appstream.rs"]
 mod m6_s23_appstream;
 #[path = "m0_s05_deb_packaging/m6_s36_qt_test.rs"]
