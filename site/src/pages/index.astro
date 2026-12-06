@@ -269,9 +269,11 @@ const navItems: readonly PageNavItem[] = [
             <div class="how-text">
               <pre class="command mono" aria-label="Example restic command run by Kestic"><code><span class="comment"># What "Back Up Now" runs, as "Show Command" shows it</span>
 RESTIC_PASSWORD_COMMAND='kestic secret get k3n8x2qd' \
-  ionice -c 3 nice -n 10 /usr/bin/restic -r rest:https://nas.example/kestic \
-  --json backup --tag kestic:va757a3y --group-by tags \
-  --exclude-file /home/you/.local/state/kestic/excludes/va757a3y.txt \
+  ionice -c 3 nice -n 10 /usr/bin/restic \
+  -r rest:https://nas.example/kestic --json backup \
+  --tag kestic:va757a3y --group-by tags \
+  --exclude-file \
+    /home/you/.local/state/kestic/excludes/va757a3y.txt \
   --exclude-caches --one-file-system -- /home/you</code></pre>
               <p class="note">
                 restic fetches the backup password on demand via{" "}
