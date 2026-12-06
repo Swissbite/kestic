@@ -37,6 +37,7 @@ kestic-core m6_s22_qt_requirement
 kestic-core m6_s32_spec_contradictions
 kestic-core m6_s45_expert_mode_definition
 kestic-core m6_s47_one_file_system
+kestic-core m6_s61_spec_sync
 kestic-core m6_s67_code_areas
 kestic-core m6_s68_code_structure_adr
 kestic-daemon m6_s42_dbus_api_spec

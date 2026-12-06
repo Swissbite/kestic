@@ -120,7 +120,7 @@ Nur lesen. `FormLayout` mit Abschnitten Quelle, Ziel, Ausschluss-Regeln (alle, i
 
 ### 8.12 Snapshot-Liste und Snapshot-Detail (FR-06, FR-07, FR-10)
 
-- **Liste:** nach Datum gruppiert (Heute, Gestern, Diese Woche, Monat); Zeile: Uhrzeit, «n MB neu», Hinweis «bis auf n Dateien, die Kestic nicht lesen durfte» bzw. «Aufbewahrung nicht ausgeführt». Kontextmenü: «Durchsuchen», «Mit vorherigem vergleichen» (deaktiviert beim ältesten Snapshot), «Wiederherstellen…», «Snapshot-ID kopieren» (volle ID, AC-M6-50-3), P2: «Dauerhaft behalten» (FR-46). Abschnitt «Frühere Snapshots auf ‹Ziel›» nach einem Zielwechsel (§8.8).
+- **Liste:** nach Datum gruppiert (Heute, Gestern, Diese Woche, Monat); Zeile: Uhrzeit, «n MB neu», Hinweis «bis auf n Dateien, die Kestic nicht lesen durfte» bzw. «Aufbewahrung nicht ausgeführt». Kontextmenü: «Durchsuchen», «Mit vorherigem vergleichen» (deaktiviert beim ältesten Snapshot), «Wiederherstellen…», «Snapshot-ID kopieren» (volle ID, AC-M6-50-3). Abschnitt «Frühere Snapshots auf ‹Ziel›» nach einem Zielwechsel (§8.8).
 - **Detail = Durchsuchen** (§7.6): Kopf mit Datum, Grösse, Dauer (nur wenn restic sie im Snapshot führt), Host; im Expertenmodus zusätzlich Snapshot-ID und Tags (AC-M6-50-2).
 - Zustände leer/lädt/offline/Fehler gemäss §6.5.
 
