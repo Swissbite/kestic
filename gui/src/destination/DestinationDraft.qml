@@ -153,6 +153,11 @@ QtObject {
     function envChanged() {
         envRevision++;
         connectionVerified = false;
+        if (destinationId === "" && !appBackend.expert_mode && !forcedConnectMode) {
+            setupMode = "init";
+            repoPassword = "";
+            repoPasswordConfirm = "";
+        }
     }
 
     function addEnvVar() {
@@ -408,6 +413,8 @@ QtObject {
     function onDestinationLocationChanged() {
         if (destinationId === "" && !appBackend.expert_mode && !forcedConnectMode) {
             setupMode = "init";
+            repoPassword = "";
+            repoPasswordConfirm = "";
         }
         updatePrefilledName();
     }
@@ -417,6 +424,11 @@ QtObject {
     onEndpointChanged: onDestinationLocationChanged()
     onBucketChanged: onDestinationLocationChanged()
     onDriveLabelChanged: onDestinationLocationChanged()
+    onSftpPathChanged: onDestinationLocationChanged()
+    onUsernameChanged: onDestinationLocationChanged()
+    onPortChanged: onDestinationLocationChanged()
+    onS3PathChanged: onDestinationLocationChanged()
+    onRegionChanged: onDestinationLocationChanged()
 
     function effectiveTestMode() {
         if (destinationId !== "") return setupMode;

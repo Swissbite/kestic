@@ -999,11 +999,15 @@ WizardPage {
 
     FolderDialog {
         id: excludeAddFolderDialog
+        objectName: "wizExcludeAddFolderDialog"
         title: i18n("Exclude Folder")
         onAccepted: {
-            var local = page.appBackend.localFolderFromUrl(selectedFolder.toString());
-            if (local.length > 0) {
-                page.addExcludedFolder(local);
+            var res = page.rootWindow.parseJsonOr(
+                page.appBackend.localFolderFromUrl(selectedFolder.toString()),
+                null
+            );
+            if (res && res.path && res.path.length > 0) {
+                page.addExcludedFolder(res.path);
             }
         }
     }
