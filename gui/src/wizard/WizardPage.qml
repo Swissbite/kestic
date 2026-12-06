@@ -98,9 +98,9 @@ Kirigami.ScrollablePage {
         objectName: "wizardFooter"
         leftPadding: Kirigami.Units.largeSpacing
         rightPadding: Kirigami.Units.largeSpacing
-        contentItem: RowLayout {
+        contentItem: Item {
             id: footerRow
-            spacing: Kirigami.Units.smallSpacing
+            implicitHeight: footerFlow.implicitHeight
 
             // A disabled button takes no click; the click reaches this row.
             TapHandler {
@@ -113,30 +113,41 @@ Kirigami.ScrollablePage {
                 }
             }
 
-            Item { Layout.fillWidth: true }
-
-            Controls.Button {
-                text: Texts.label("back")
-                visible: wizard.canGoBack && !wizard.locked
-                Accessible.name: text
-                onClicked: wizard.backClicked()
-            }
-
-            RowLayout {
-                id: stepButtons
+            Flow {
+                id: footerFlow
+                readonly property real totalButtonsWidth:
+                    (backBtn.visible ? backBtn.implicitWidth + spacing : 0)
+                    + stepButtons.implicitWidth
+                    + (cancelBtn.visible ? cancelBtn.implicitWidth + spacing : 0)
+                width: Math.min(totalButtonsWidth, footerRow.width)
+                anchors.right: parent.right
                 spacing: Kirigami.Units.smallSpacing
-            }
 
-            Controls.Button {
-                objectName: "wizardCancelButton"
-                text: Texts.label("cancel")
-                visible: !wizard.locked
-                Accessible.name: text
-                onClicked: {
-                    if (wizard.hasInput) {
-                        discardDialog.open();
-                    } else {
-                        wizard.rootWindow.closeWizardLayer();
+                Controls.Button {
+                    id: backBtn
+                    text: Texts.label("back")
+                    visible: wizard.canGoBack && !wizard.locked
+                    Accessible.name: text
+                    onClicked: wizard.backClicked()
+                }
+
+                Row {
+                    id: stepButtons
+                    spacing: Kirigami.Units.smallSpacing
+                }
+
+                Controls.Button {
+                    id: cancelBtn
+                    objectName: "wizardCancelButton"
+                    text: Texts.label("cancel")
+                    visible: !wizard.locked
+                    Accessible.name: text
+                    onClicked: {
+                        if (wizard.hasInput) {
+                            discardDialog.open();
+                        } else {
+                            wizard.rootWindow.closeWizardLayer();
+                        }
                     }
                 }
             }

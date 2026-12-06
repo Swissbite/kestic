@@ -207,7 +207,7 @@ pub fn literal_exclude_pattern(path: &str) -> String {
 
 /// The exclude-file line of a normalized folder rule: the folder taken literally, with the
 /// `$HOME` prefix Kestic writes itself left a variable.
-fn folder_rule_line(norm: &str) -> String {
+pub(crate) fn folder_rule_line(norm: &str) -> String {
     if norm == "$HOME" {
         return norm.to_string();
     }
@@ -874,4 +874,69 @@ pub fn find_other_repositories_in_source(
         });
     }
     matches
+}
+
+/// Resolves the user's download directory from `user-dirs.dirs` (`XDG_DOWNLOAD_DIR`),
+/// falling back to `$HOME/Downloads` when `user-dirs.dirs` is absent or has no entry.
+pub fn user_downloads_dir(
+    home_dir: Option<&Path>,
+    xdg_config_home: Option<&Path>,
+) -> Option<PathBuf> {
+    let cfg_dir = xdg_config_home
+        .map(Path::to_path_buf)
+        .or_else(|| home_dir.map(|h| h.join(".config")));
+    if let Some(cfg) = cfg_dir {
+        let user_dirs = cfg.join("user-dirs.dirs");
+        if let Ok(contents) = std::fs::read_to_string(&user_dirs) {
+            for raw_line in contents.lines() {
+                let line = raw_line.trim();
+                if line.is_empty() || line.starts_with('#') {
+                    continue;
+                }
+                if let Some(val) = line.strip_prefix("XDG_DOWNLOAD_DIR=") {
+                    let unquoted = val.trim().trim_matches('"').trim_matches('\'');
+                    if !unquoted.is_empty() {
+                        if let Some(rest) = unquoted
+                            .strip_prefix("$HOME/")
+                            .or_else(|| unquoted.strip_prefix("${HOME}/"))
+                        {
+                            if let Some(home) = home_dir {
+                                return Some(home.join(rest));
+                            }
+                        } else if unquoted == "$HOME" || unquoted == "${HOME}" {
+                            if let Some(home) = home_dir {
+                                return Some(home.to_path_buf());
+                            }
+                        } else {
+                            return Some(PathBuf::from(unquoted));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    home_dir.map(|h| h.join("Downloads"))
+}
+
+/// Returns the default exclude rules for a backup created by the onboarding wizard:
+/// `$HOME/.cache`, Trash (`$HOME/.local/share/Trash`), the user's download folder from
+/// `user-dirs.dirs`, `--exclude-caches`, and `--one-file-system`.
+pub fn onboarding_default_excludes(
+    home_dir: Option<&Path>,
+    xdg_config_home: Option<&Path>,
+) -> ExcludeRules {
+    let mut folders = vec!["$HOME/.cache".to_string()];
+    if let Some(downloads) = user_downloads_dir(home_dir, xdg_config_home) {
+        let norm = normalize_folder_rule(&downloads.to_string_lossy(), home_dir);
+        if !norm.is_empty() && norm != "$HOME" && !folders.contains(&norm) {
+            folders.push(norm);
+        }
+    }
+    ExcludeRules {
+        folders,
+        exclude_caches: true,
+        exclude_trash: true,
+        one_file_system: true,
+        ..ExcludeRules::default()
+    }
 }

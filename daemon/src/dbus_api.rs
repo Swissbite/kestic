@@ -834,6 +834,14 @@ pub struct SnapshotQueryStatusDto {
     pub result: Option<SnapshotQueryResultDto>,
 }
 
+/// Repository setup mode detected by `TestDestinationConnection(..., "probe", ...)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DetectedSetupMode {
+    Init,
+    Connect,
+}
+
 /// Result of `TestDestinationConnection`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectionTestResultDto {
@@ -852,6 +860,9 @@ pub struct ConnectionTestResultDto {
     /// when only Kestic's own `known_hosts` has the old one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_key: Option<Box<HostKeyDto>>,
+    /// Detected repository mode when `mode = "probe"` is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_mode: Option<DetectedSetupMode>,
 }
 
 /// Result of `UpdateDestination`: saved, or another repository at the edited connection, with

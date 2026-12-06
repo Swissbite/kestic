@@ -206,12 +206,8 @@ void scene_e2e_first_backup(const Scene& s) {
             QQuickWindow* w = s.window;
             SMOKE_ENTER_TEXT("E2E first-backup", 85, w, child_item(w, "wizBackupDestPasswordField"), repo_password, "First Repo Password");
             SMOKE_ENTER_TEXT("E2E first-backup", 12250, w, child_item(w, "wizBackupDestPasswordConfirmField"), repo_password, "First Repeat Password");
-            SMOKE_CLICK("E2E first-backup", 12251, w, child_item(w, "wizBackupNextButton"), "First Backup Step 4 Next");
-        }},
-        {80, [s] {
-            QQuickWindow* w = s.window;
             SMOKE_CLICK("E2E first-backup", 16070, w, child_item(w, "wizBackupDestStoredCheck"), "First Backup Kit Stored");
-            SMOKE_CLICK("E2E first-backup", 16071, w, child_item(w, "wizBackupNextButton"), "First Backup Kit Next");
+            SMOKE_CLICK("E2E first-backup", 12251, w, child_item(w, "wizBackupNextButton"), "First Backup Step 4 Next");
         }},
         {80, [s] {
             QQuickWindow* w = s.window;

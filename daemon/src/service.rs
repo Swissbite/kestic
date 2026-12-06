@@ -25,7 +25,9 @@ mod state;
 pub use adopt::adopt_backups_async;
 pub(crate) use adopt::{list_adoptable_backups_unlocked, repository_summary_unlocked};
 pub(crate) use backup::previews::preview_destination_maintenance_unlocked;
-pub use backup::previews::{start_backup_dry_run_async, start_retention_preview_async};
+pub use backup::previews::{
+    start_backup_dry_run_async, start_draft_backup_dry_run_async, start_retention_preview_async,
+};
 pub use backup::runner::{start_backup_async, start_backup_override_async};
 pub(crate) use backup::{
     add_exclude_rule_for_item_unlocked, detect_source_unlocked, format_exclude_rule_for_item,
