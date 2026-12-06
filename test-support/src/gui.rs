@@ -440,6 +440,137 @@ pub fn run_with_temp_home(test_name: &str, inner_env: &str, body: impl FnOnce(&P
     );
 }
 
+/// Environment entry that selects the Breeze Dark icon theme in smoke runs.
+pub const DARK_ICON_THEME_ENV: (&str, &str) = ("KESTIC_SMOKE_ICON_THEME", "breeze-dark");
+
+/// The colours of Breeze Dark as `kdeglobals` gives them to the Kirigami theme.
+const BREEZE_DARK: &str = "\
+[Colors:Button]
+BackgroundAlternate=30,87,116
+BackgroundNormal=41,44,48
+DecorationFocus=61,174,233
+DecorationHover=61,174,233
+ForegroundActive=61,174,233
+ForegroundInactive=161,169,177
+ForegroundLink=29,153,243
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=252,252,252
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:Selection]
+BackgroundAlternate=30,87,116
+BackgroundNormal=61,174,233
+DecorationFocus=61,174,233
+DecorationHover=61,174,233
+ForegroundActive=252,252,252
+ForegroundInactive=161,169,177
+ForegroundLink=253,188,75
+ForegroundNegative=176,55,69
+ForegroundNeutral=198,92,0
+ForegroundNormal=252,252,252
+ForegroundPositive=23,104,57
+ForegroundVisited=155,89,182
+
+[Colors:Tooltip]
+BackgroundAlternate=32,35,38
+BackgroundNormal=41,44,48
+DecorationFocus=61,174,233
+DecorationHover=61,174,233
+ForegroundActive=61,174,233
+ForegroundInactive=161,169,177
+ForegroundLink=29,153,243
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=252,252,252
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:View]
+BackgroundAlternate=29,31,34
+BackgroundNormal=20,22,24
+DecorationFocus=61,174,233
+DecorationHover=61,174,233
+ForegroundActive=61,174,233
+ForegroundInactive=161,169,177
+ForegroundLink=29,153,243
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=252,252,252
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:Window]
+BackgroundAlternate=41,44,48
+BackgroundNormal=32,35,38
+DecorationFocus=61,174,233
+DecorationHover=61,174,233
+ForegroundActive=61,174,233
+ForegroundInactive=161,169,177
+ForegroundLink=29,153,243
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=252,252,252
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[Colors:Header]
+BackgroundAlternate=32,35,38
+BackgroundNormal=41,44,48
+DecorationFocus=61,174,233
+DecorationHover=61,174,233
+ForegroundActive=61,174,233
+ForegroundInactive=161,169,177
+ForegroundLink=29,153,243
+ForegroundNegative=218,68,83
+ForegroundNeutral=246,116,0
+ForegroundNormal=252,252,252
+ForegroundPositive=39,174,96
+ForegroundVisited=155,89,182
+
+[General]
+ColorScheme=BreezeDark
+
+[Icons]
+Theme=breeze-dark
+";
+
+/// Writes Breeze Dark `kdeglobals` into `cfg_dir` when `dark`, or removes it for Breeze light.
+pub fn set_dark_theme(cfg_dir: &Path, dark: bool) {
+    let file = cfg_dir.join("kdeglobals");
+    if dark {
+        fs::write(&file, BREEZE_DARK).expect("write kdeglobals");
+    } else if file.exists() {
+        fs::remove_file(&file).expect("remove kdeglobals");
+    }
+}
+
+/// Asserts that `rel_path` under the workspace exists, is a non-trivial PNG, and has `expected_size`.
+pub fn assert_smoke_png(rel_path: &str, expected_size: (u32, u32)) {
+    let path = workspace_root().join(rel_path);
+    let png = fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    assert!(
+        png.starts_with(b"\x89PNG\r\n\x1a\n") && png.len() > 2048,
+        "screenshot {} must be a non-empty PNG (got {} bytes)",
+        path.display(),
+        png.len()
+    );
+    assert!(
+        png.len() >= 24 && &png[12..16] == b"IHDR",
+        "screenshot {} missing IHDR chunk",
+        path.display()
+    );
+    let width = u32::from_be_bytes([png[16], png[17], png[18], png[19]]);
+    let height = u32::from_be_bytes([png[20], png[21], png[22], png[23]]);
+    assert_eq!(
+        (width, height),
+        expected_size,
+        "screenshot {} has unexpected dimensions",
+        path.display()
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::{QT_ANIMATION_DRIVER_RACE, smoke_warnings};

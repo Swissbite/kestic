@@ -15,6 +15,7 @@ use kestic_core::model::{Destination, DestinationKind, KeepCount, Schedule};
 use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::config::load_config;
+use kestic_test_support::gui::{DARK_ICON_THEME_ENV, assert_smoke_png, set_dark_theme};
 use kestic_test_support::password::strong_password;
 use kestic_test_support::release_mock::{ReleaseFiles, TestSigningKey};
 use kestic_test_support::tools::write_executable;
@@ -24,6 +25,16 @@ use std::path::Path;
 use time::macros::datetime;
 
 fn smoke(root: &Path, scene: &str, (layout, lang): (&str, &str), env: &[(&str, &str)]) {
+    smoke_shot(root, scene, scene, (layout, lang), env);
+}
+
+fn smoke_shot(
+    root: &Path,
+    scene: &str,
+    shot: &str,
+    (layout, lang): (&str, &str),
+    env: &[(&str, &str)],
+) {
     let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
     let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
     kestic_test_support::gui::SmokeContext {
@@ -35,7 +46,7 @@ fn smoke(root: &Path, scene: &str, (layout, lang): (&str, &str), env: &[(&str, &
         scene,
         layout,
         lang,
-        &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
+        &format!("target/smoke-artifacts/{shot}-{layout}-{lang}.png"),
         &[],
         env,
     );
@@ -50,7 +61,14 @@ fn m6_s01_onboarding_gui_smoke() {
         "m6_s01_onboarding_gui_smoke",
         "KESTIC_M6_S01_SMOKE_INNER",
         |root| {
-            for (idx, (layout, lang)) in [("wide", "en"), ("narrow", "de")].iter().enumerate() {
+            for (idx, (layout, lang, dark)) in [
+                ("wide", "en", false),
+                ("narrow", "de", false),
+                ("wide", "en", true),
+            ]
+            .iter()
+            .enumerate()
+            {
                 let sub = format!("s01-{idx}");
                 let sub_root = root.join(&sub);
                 let home = sub_root.join("home");
@@ -93,18 +111,35 @@ fn m6_s01_onboarding_gui_smoke() {
                 let home_str = home.to_string_lossy().into_owned();
                 let cfg_str = xdg_cfg.to_string_lossy().into_owned();
 
-                smoke(
+                set_dark_theme(&xdg_cfg, *dark);
+                let shot = if *dark {
+                    "m6-kit-s01-onboarding-dark"
+                } else {
+                    "m6-kit-s01-onboarding"
+                };
+                let mut env = vec![
+                    ("HOME", home_str.as_str()),
+                    ("XDG_CONFIG_HOME", cfg_str.as_str()),
+                    ("KESTIC_SMOKE_DEST_NAME", "Local Vault"),
+                    ("KESTIC_SMOKE_FOLDER", repo_str.as_str()),
+                    ("KESTIC_SMOKE_NEW_PASSWORD", pw.as_str()),
+                ];
+                if *dark {
+                    env.push(DARK_ICON_THEME_ENV);
+                }
+                smoke_shot(
                     &sub_root,
                     "m6-kit-s01-onboarding",
+                    shot,
                     (layout, lang),
-                    &[
-                        ("HOME", &home_str),
-                        ("XDG_CONFIG_HOME", &cfg_str),
-                        ("KESTIC_SMOKE_DEST_NAME", "Local Vault"),
-                        ("KESTIC_SMOKE_FOLDER", &repo_str),
-                        ("KESTIC_SMOKE_NEW_PASSWORD", &pw),
-                    ],
+                    &env,
                 );
+                if *dark {
+                    assert_smoke_png(
+                        "target/smoke-artifacts/m6-kit-s01-onboarding-dark-wide-en-step5.png",
+                        (1180, 740),
+                    );
+                }
 
                 let cfg = load_config(&rig.daemon.config_path).expect("config saved");
                 assert_eq!(
