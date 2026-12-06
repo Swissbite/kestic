@@ -260,13 +260,11 @@ impl qobject::KesticApp {
         };
         self.call_daemon_with(lane, call, fetch_state, move |mut app, result| {
             let forgotten = take_forgotten(request);
-            if forgotten {
-                if fetched.load(Ordering::SeqCst) {
-                    app.as_mut().apply_cached_state();
-                }
-                return;
-            }
-            let (ok, answer) = then(app.as_mut(), result);
+            let (ok, answer) = if forgotten {
+                (false, String::new())
+            } else {
+                then(app.as_mut(), result)
+            };
             // The window shows the state that was fetched with the answer before QML reads it.
             if fetched.load(Ordering::SeqCst) {
                 app.as_mut().apply_cached_state();
@@ -278,7 +276,8 @@ impl qobject::KesticApp {
 
     /// Like [`Self::request_daemon_with`], but still runs `then` when the caller forgot `request`
     /// so `then` can consume `take_forgotten(request)` and cancel work already started on the
-    /// daemon (such as a preview); `daemonCallDone` is suppressed when forgotten.
+    /// daemon (such as a preview); `daemonCallDone` still fires with `ok = false` and an empty
+    /// answer when forgotten.
     pub(super) fn request_daemon_with_cancel<T: Send + 'static>(
         self: Pin<&mut Self>,
         lane: Lane,
@@ -301,9 +300,12 @@ impl qobject::KesticApp {
             if fetched.load(Ordering::SeqCst) {
                 app.as_mut().apply_cached_state();
             }
-            if !forgotten {
-                app.daemon_call_done(request, ok, QString::from(&answer));
-            }
+            let (done_ok, done_answer) = if forgotten {
+                (false, String::new())
+            } else {
+                (ok, answer)
+            };
+            app.daemon_call_done(request, done_ok, QString::from(&done_answer));
         });
         request
     }
