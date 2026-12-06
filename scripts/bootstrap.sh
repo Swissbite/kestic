@@ -48,6 +48,7 @@ APT_PACKAGES=(
     gettext
     desktop-file-utils
     appstream
+    man-db
     gnome-keyring
     locales
     procps

@@ -116,6 +116,8 @@ deb:
     msgfmt --xml -l de --template "$metainfo_tmp/net.daester.Kestic.metainfo.xml" \
         -o "$metainfo" po/de/kestic.po
     appstreamcli validate --no-net --explain "$metainfo"
+    cargo run --quiet -p kestic-core --example manpage -- "$version" \
+        | gzip -n -c > "$target/release/kestic.1.gz"
     KESTIC_VERSION="$version" \
     CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${rust_flags[*]}")" \
     CFLAGS="${CFLAGS:-} ${c_flags[*]}" \

@@ -2,16 +2,22 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// One task a user has, such as getting files back: a short lede, the
-// essential features, the rest folded into <details>, and the screenshots that
-// show it. Content placed in the default slot appears below the essentials.
+// One everyday story chapter: heading, short lede, up to three concise points,
+// one curated screenshot, and an optional full-width <details> disclosure that
+// expands into a 3-column card grid on desktop. On wide screens chapters
+// alternate text/image sides while preserving semantic DOM order.
 
 import WindowFrame from "./WindowFrame.astro";
-import type { FeatureShots } from "../screenshots.ts";
+import type { Screenshot } from "../screenshots.ts";
 
 export interface Feature {
   readonly term: string;
   readonly text: string;
+}
+
+export interface ChapterDetails {
+  readonly summary: string;
+  readonly items: readonly Feature[];
 }
 
 interface Props {
@@ -19,16 +25,16 @@ interface Props {
   title: string;
   lede: string;
   essentials: readonly Feature[];
-  details: readonly Feature[];
-  shots: FeatureShots;
+  details?: ChapterDetails;
+  shot: Screenshot;
+  reverse?: boolean;
 }
 
-const { id, title, lede, essentials, details, shots } = Astro.props;
+const { id, title, lede, essentials, details, shot, reverse = false } = Astro.props;
 const headingId = `${id}-title`;
-const moreLabel = `More: ${details.map((d) => d.term.toLowerCase()).join(", ")}`;
 ---
 
-<article class="group" id={id} aria-labelledby={headingId}>
+<article class:list={["group", { reverse }]} id={id} aria-labelledby={headingId}>
   <div class="text">
     <h3 id={headingId}>{title}</h3>
     <p class="lede">{lede}</p>
@@ -42,51 +48,59 @@ const moreLabel = `More: ${details.map((d) => d.term.toLowerCase()).join(", ")}`
         ))
       }
     </dl>
-    <slot />
-    {
-      details.length > 0 && (
-        <details>
-          <summary class="mono">{moreLabel}</summary>
-          <dl>
-            {details.map((f) => (
-              <div>
-                <dt>{f.term}</dt>
-                <dd>{f.text}</dd>
-              </div>
-            ))}
-          </dl>
-        </details>
-      )
-    }
   </div>
-  <div class="shots">
-    <WindowFrame shot={shots.main} />
-    {
-      shots.more.length > 0 && (
-        <div class="more">
-          {shots.more.map((shot) => (
-            <WindowFrame shot={shot} />
+  <div class="shot">
+    <WindowFrame shot={shot} />
+  </div>
+  {
+    details !== undefined && details.items.length > 0 && (
+      <details class="chapter-more">
+        <summary class="mono">{details.summary}</summary>
+        <ul class="more-cards">
+          {details.items.map((item) => (
+            <li>
+              <strong class="card-title">{item.term}</strong>
+              <p class="card-text">{item.text}</p>
+            </li>
           ))}
-        </div>
-      )
-    }
-  </div>
+        </ul>
+      </details>
+    )
+  }
 </article>
 
 <style>
   .group {
     display: grid;
     grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    gap: 24px 48px;
+    grid-template-areas:
+      "text shot"
+      "more more";
+    gap: 28px 48px;
+    align-items: start;
     padding: clamp(36px, 5vw, 56px) 0;
     border-top: 1px solid var(--rule);
   }
+  .group.reverse {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    grid-template-areas:
+      "shot text"
+      "more more";
+  }
+  .text {
+    grid-area: text;
+    min-width: 0;
+  }
+  .shot {
+    grid-area: shot;
+    min-width: 0;
+  }
   h3 {
     margin: 0;
-    font-size: clamp(22px, 2.4vw, 27px);
+    font-size: clamp(22px, 2.4vw, 28px);
     line-height: 1.15;
     font-weight: 700;
-    letter-spacing: -0.015em;
+    letter-spacing: -0.02em;
     text-wrap: balance;
   }
   .lede {
@@ -106,47 +120,61 @@ const moreLabel = `More: ${details.map((d) => d.term.toLowerCase()).join(", ")}`
     color: var(--body);
     font-size: 16px;
   }
-  details {
-    margin-top: 22px;
+  .chapter-more {
+    grid-area: more;
+    min-width: 0;
     padding-top: 12px;
     border-top: 1px solid var(--rule);
   }
-  summary {
+  .chapter-more summary {
     cursor: pointer;
-    padding: 6px 0;
+    padding: 4px 0;
+    color: var(--mute);
   }
-  summary:hover {
+  .chapter-more summary:hover {
     color: var(--accent);
   }
-  details dl {
+  .more-cards {
+    list-style: none;
+    margin: 16px 0 0;
+    padding: 0;
     display: grid;
-    gap: 10px;
-    margin: 10px 0 0;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
   }
-  details dt {
+  .more-cards li {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 18px 20px;
+    background: var(--panel);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+  }
+  .card-title {
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.25;
+    color: var(--ink);
+  }
+  .card-text {
+    margin: 0;
+    color: var(--body);
     font-size: 15px;
-  }
-  details dd {
-    font-size: 15px;
-  }
-  .shots {
-    display: grid;
-    gap: 24px;
-    align-content: start;
-  }
-  .more {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 24px;
+    line-height: 1.5;
   }
   @media (max-width: 960px) {
-    .group {
+    .group,
+    .group.reverse {
       grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        "text"
+        "shot"
+        "more";
     }
-  }
-  @media (max-width: 480px) {
-    .more {
+    .more-cards {
       grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
     }
   }
 </style>

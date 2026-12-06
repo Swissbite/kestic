@@ -68,3 +68,48 @@ fn ac_m6_37_4_b_test_options_unknown_without_harness() {
         );
     }
 }
+
+/// AC-M6-13-8 (d): in the build without `test-harness`, `kestic --help` exits 0 and lists no
+/// test options.
+#[test]
+fn ac_m6_13_8_d_no_test_options_without_harness() {
+    let (extracted, shipped) = extract_shipped_binary("kestic-m6-s13-help");
+    let home = extracted.path().join("home");
+    fs::create_dir_all(&home).expect("create home dir");
+    let out = Command::new(&shipped)
+        .arg("--help")
+        .env("HOME", &home)
+        .env("XDG_CONFIG_HOME", home.join("cfg"))
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_STATE_HOME", home.join("state"))
+        .env("XDG_RUNTIME_DIR", home.join("run"))
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            "unix:path=/nonexistent/kestic-m6-s13",
+        )
+        .env_remove("LC_ALL")
+        .env_remove("LC_MESSAGES")
+        .env("LANG", "en_US.UTF-8")
+        .env("LANGUAGE", "en")
+        .env("QT_QPA_PLATFORM", "offscreen")
+        .output()
+        .expect("run shipped kestic --help");
+    assert_eq!(out.status.code(), Some(0), "shipped --help exit code");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    for test_opt in [
+        "--simulate-status",
+        "--smoke-m1",
+        "--bus-name",
+        "--no-autostart",
+        "--no-scheduler",
+        "--config-path",
+        "--duration-ms",
+        "--once",
+    ] {
+        assert!(
+            !stdout.contains(test_opt),
+            "(d) shipped --help must not list test option {test_opt}:\n{stdout}"
+        );
+    }
+}
