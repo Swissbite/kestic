@@ -160,6 +160,25 @@ fn ac_m6_61_2_nach_mvp_sorted_into_three_sections() {
             "(e) deferred AC must remain intact: {ac}"
         );
     }
+
+    assert!(
+        dropped_sec.contains("| FR-46 |"),
+        "(f) FR-46 must be in Gestrichen"
+    );
+    let reqs = read("docs/spec/requirements.md");
+    let fr46_line = reqs
+        .lines()
+        .find(|l| l.starts_with("| FR-46 |"))
+        .expect("(f) requirements.md must list FR-46");
+    assert!(
+        fr46_line.contains("| gestrichen |"),
+        "(f) FR-46 must be marked gestrichen in requirements.md: {fr46_line}"
+    );
+    let nebenseiten = read("docs/spec/ui/nebenseiten.md");
+    assert!(
+        !nebenseiten.contains("FR-46") && !nebenseiten.contains("Dauerhaft behalten"),
+        "(f) ui/nebenseiten.md must not mention FR-46 / Dauerhaft behalten"
+    );
 }
 
 /// M6-S61 (3): `docs/spec/ui/index.md` states the expert-mode rule (additional settings only;

@@ -51,7 +51,6 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 | FR-40 | P2 | `check --read-data-subset` |
 | FR-41 | P2 | Key-Management |
 | FR-43 | P2 | Bandbreitenlimits |
-| FR-46 | P2 | Snapshot dauerhaft behalten |
 | FR-47 | P2 | Expertenoptionen für `prune` |
 | B13 (ii) | UX-Review (#107) | «Mit restic prüfen» bei «Pfad testen»: `backup --dry-run -vv` auf genau diesen Pfad, damit auch Marker-Dateien und Grössenregeln geprüft sind (in M6 nennt «Pfad testen» nur, was es nicht prüft, AC-M6-47-3) |
 | B13 (iv) | UX-Review (#107) | `--iexclude` je Regel (Gross- und Kleinschreibung ignorieren); mehrere Marker-Dateien je Backup |
@@ -61,6 +60,7 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 | ID / Kennung | Herkunft | Anforderung |
 | --- | --- | --- |
 | M6-S07 (#233) | Aus M6 verschoben | Export als Shell-Script (FR-24); im MVP deckt die Shell-Umgebung (M6-S60, #380) den Shell-Weg ab |
+| FR-46 | P2 | Snapshot dauerhaft behalten: gestrichen, da Kestic ausser `kestic:<id>` und `kestic-meta:<id>` keine eigenen Tag-Konventionen führt, weil restic keinen nativen Schutz gegen Löschen bietet |
 
 ## Infrastruktur & Qualität
 
