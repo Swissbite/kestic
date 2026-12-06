@@ -224,8 +224,8 @@ void scene_e2e_first_backup(const Scene& s) {
                             wizard ? wizard->property("kitOutcomeDetail").toString() : QString()));
             }
             if (w->property("inWizardLayer").toBool()) {
-                SMOKE_CLICK("E2E first-backup", 16080, w, child_item(w, "wizBackupCloseButton"), "Close to Overview");
-                SMOKE_CHECK("E2E first-backup", 16081, wait_until([w] { return !w->property("inWizardLayer").toBool(); }, 5000), "wizard did not close");
+                SMOKE_CLICK("E2E first-backup", 160801, w, child_item(w, "wizBackupCloseButton"), "Close to Overview");
+                SMOKE_CHECK("E2E first-backup", 160811, wait_until([w] { return !w->property("inWizardLayer").toBool(); }, 5000), "wizard did not close");
             }
             poll_backup_run(w, "E2E first-backup", 87, 89, [s] {
                 QQuickItem* ov = child_item(s.window, "overviewContent");
