@@ -218,6 +218,17 @@ Kirigami.ScrollablePage {
             tooltip: enabled ? "" : i18n("Select files or folders first")
             onTriggered: page.restoreRequested(page.destinationId, page.snapshotId,
                 snapshotBrowseModel.restoreSelection())
+        },
+        Kirigami.Action {
+            objectName: "restoreBrowseShowCommandAction"
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            visible: rootWindow.pageStack.lastItem === page
+            enabled: page.destinationId !== ""
+            onTriggered: rootWindow.openShowCommandDialog(
+                appBackend.getCommandText("ls", "", page.destinationId),
+                page.snapshotTitle
+            )
         }
     ]
 

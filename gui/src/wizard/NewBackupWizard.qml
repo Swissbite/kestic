@@ -1026,6 +1026,32 @@ WizardPage {
 
     footerButtons: [
         Controls.Button {
+            objectName: "wizBackupShowCommandButton"
+            visible: page.currentStage === "summary" && !page.finished
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            Accessible.name: text
+            onClicked: rootWindow.openShowCommandDialog(
+                appBackend.getWizardCommandText(
+                    page.integratedDestFlow
+                        ? (destDraft.setupMode === "connect"
+                            ? "cat_config,snapshots,key_add,backup,forget_plan,forget_snapshots"
+                            : "init,key_add,backup,forget_plan,forget_snapshots")
+                        : "backup,forget_plan,forget_snapshots",
+                    page.integratedDestFlow ? page.createdDestId : page.selectedDestId,
+                    page.integratedDestFlow ? destDraft.fieldsJson() : "",
+                    JSON.stringify({
+                        name: page.backupName,
+                        sourcePath: page.sourcePath,
+                        excludesInput: page.integratedDestFlow ? JSON.stringify(page.effectiveExcludesObj()) : page.excludesText,
+                        excludesIsJson: page.integratedDestFlow,
+                        oneFileSystem: page.integratedDestFlow ? page.onboardingExcludes.one_file_system : false
+                    })
+                ),
+                page.backupName.trim()
+            )
+        },
+        Controls.Button {
             objectName: "wizBackupNextButton"
             visible: page.currentStage !== "summary"
             text: Texts.label("next")

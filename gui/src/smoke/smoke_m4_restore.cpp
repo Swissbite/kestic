@@ -795,19 +795,20 @@ int scenario_restore_dialog_tab(const Ctx& c) {
     CHECK(7420, wait_for_preview(r.model), "the check of the new folder is done");
     CHECK(7423, wait_until([&] { return dialog_focus_id(w) == QLatin1String("restoreNewFolderRadio"); }, 2000),
         "dialog focus settles on «Into a new folder»");
+    const QString show_cmd = loc(c.lang, "Show Command", "Befehl anzeigen");
     const QString cancel = loc(c.lang, "Cancel", "Abbrechen");
     const QString now = loc(c.lang, "Restore Now", "Jetzt wiederherstellen");
     const QString close = QStringLiteral("close");
     CHECK_EQ(7421, dialog_focus_id(w), QStringLiteral("restoreNewFolderRadio"), "the dialog opens on «Into a new folder»");
     const QStringList new_folder = {QStringLiteral("restoreChooseFolderButton"), QStringLiteral("restoreOriginalRadio"),
-        cancel, now, close, QStringLiteral("restoreNewFolderRadio")};
-    CHECK_EQ(7422, dialog_tab_order(w, 6, true).join(QLatin1String(" > ")), new_folder.join(QLatin1String(" > ")),
+        show_cmd, cancel, now, close, QStringLiteral("restoreNewFolderRadio")};
+    CHECK_EQ(7422, dialog_tab_order(w, new_folder.size(), true).join(QLatin1String(" > ")), new_folder.join(QLatin1String(" > ")),
         "(a, c) Tab order into a new folder");
     QStringList back = new_folder;
     std::reverse(back.begin(), back.end());
     back.removeFirst();
     back << QStringLiteral("restoreNewFolderRadio");
-    CHECK_EQ(12059, dialog_tab_order(w, 6, false).join(QLatin1String(" > ")), back.join(QLatin1String(" > ")),
+    CHECK_EQ(12059, dialog_tab_order(w, back.size(), false).join(QLatin1String(" > ")), back.join(QLatin1String(" > ")),
         "(b, c) Shift+Tab order into a new folder");
 
     QObject* original = lookup<QObject>(w, "restoreOriginalRadio");
@@ -824,7 +825,7 @@ int scenario_restore_dialog_tab(const Ctx& c) {
     if (visible_item(w, "restorePreviewFilter")) {
         preview << QStringLiteral("restorePreviewFilter");
     }
-    preview << QStringLiteral("restorePreviewList") << cancel;
+    preview << QStringLiteral("restorePreviewList") << show_cmd << cancel;
     const QString restore_text = r.model->property("overwrites").toBool()
         ? loc(c.lang, "Overwrite and Restore", "Überschreiben und wiederherstellen") : now;
     preview << restore_text << close << QStringLiteral("restoreNewFolderRadio") << QStringLiteral("restoreChooseFolderButton")

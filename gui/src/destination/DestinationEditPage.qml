@@ -113,6 +113,21 @@ EditorPage {
             onTriggered: page.saveForGuard()
         },
         Kirigami.Action {
+            objectName: "destEditShowCommandAction"
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            enabled: destinationId !== ""
+            onTriggered: rootWindow.openShowCommandDialog(
+                appBackend.getWizardCommandText(
+                    destDraft.setupMode === "connect" ? "cat_config" : "init",
+                    destinationId,
+                    destDraft.fieldsJson(),
+                    ""
+                ),
+                destDraft.name.trim()
+            )
+        },
+        Kirigami.Action {
             id: closeDestinationEditAction
             objectName: "closeDestinationEditAction"
             icon.name: "window-close-symbolic"

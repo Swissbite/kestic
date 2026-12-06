@@ -182,6 +182,25 @@ Kirigami.ScrollablePage {
                     appBackend.loadRestoreOverview();
                 }
             }
+        },
+        Kirigami.Action {
+            objectName: "restoreSnapshotsShowCommandAction"
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            visible: rootWindow.pageStack.lastItem === page
+            enabled: page.backupId !== "" || page.group !== ""
+            onTriggered: {
+                var described = page.group === "described" || page.group.indexOf("described:") === 0;
+                var destId = page.group.indexOf("described:") === 0 ? (page.group.split(":")[1] || "") : "";
+                rootWindow.openShowCommandDialog(
+                    appBackend.getCommandText(
+                        described ? "snapshots,dump" : "snapshots",
+                        page.backupId,
+                        destId
+                    ),
+                    page.backupName
+                );
+            }
         }
     ]
 

@@ -159,6 +159,10 @@ void run_layout_scene(QQuickWindow* window, const QString& scene, const std::sha
 void run_qt_animation_race_scene(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path);
 
+// M6-S49b: the scene `m6-49-show-command` (in smoke_m6_states.cpp).
+void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
+    const std::shared_ptr<QStringList>& warnings, const QString& out_path, const QString& lang);
+
 // AC-M6-26-1: the scene `m6-keys-close` (in smoke_m6_keys.cpp).
 void run_close_keys_scene(QQuickWindow* window, QObject* backend, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path);

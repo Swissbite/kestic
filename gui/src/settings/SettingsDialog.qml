@@ -24,6 +24,18 @@ Kirigami.ApplicationWindow {
     // Checked each time the window opens, so a program installed in the meantime counts.
     property bool systemSettingsAvailable: false
 
+    function showToast(msg) {
+        settingsWindow.showPassiveNotification(msg);
+    }
+
+    ShowCommandDialog {
+        id: settingsCommandDialog
+        objectName: "settingsShowCommandDialog"
+        textAreaObjectName: "settingsShowCommandTextArea"
+        rootWindow: settingsWindow
+        appBackend: settingsWindow.appBackend
+    }
+
     onVisibleChanged: if (visible) systemSettingsAvailable = appBackend.systemSettingsAvailable()
 
     // A program removed since the window opened: the buttons turn off and the hints show.
@@ -695,6 +707,21 @@ Kirigami.ApplicationWindow {
                         text: i18n("Update Now")
                         Accessible.name: i18n("Update restic now")
                         onClicked: appBackend.startResticInstall()
+                    }
+
+                    Controls.ToolButton {
+                        objectName: "resticShowCommandButton"
+                        icon.name: "utilities-terminal-symbolic"
+                        text: Texts.label("show_command")
+                        display: Controls.AbstractButton.IconOnly
+                        Controls.ToolTip.visible: hovered
+                        Controls.ToolTip.text: text
+                        Accessible.name: text
+                        onClicked: {
+                            settingsCommandDialog.cmdText = appBackend.getCommandText("version", "", "");
+                            settingsCommandDialog.cmdTitle = "restic";
+                            settingsCommandDialog.open();
+                        }
                     }
                 }
 

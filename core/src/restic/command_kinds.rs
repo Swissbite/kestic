@@ -8,16 +8,21 @@
 //! password comes through `kestic secret get`, backend credentials as well, read when the shell
 //! runs the line.
 
+use crate::adopt::{meta_dump_spec, retag_args};
 use crate::backup::{
-    BackupRunError, build_backup_command_spec, build_backup_dry_run_command_spec,
-    build_forget_plan_command_spec, forget_ids_args, snapshots_args,
+    BackupRunError, build_backup_command_spec_for_display, build_forget_plan_command_spec,
+    forget_ids_args, snapshots_args,
 };
 use crate::destination::generic::secret_by_default;
 use crate::destination::{cat_config_args, init_args};
-use crate::keys::{KEY_CLEARED_PREFIX, KEY_CLEARED_VARIABLES};
+use crate::keys::{
+    KEY_CLEARED_PREFIX, KEY_CLEARED_VARIABLES,
+    flow::{key_add_args, key_list_args, key_remove_args},
+};
 use crate::maintenance::{
     build_check_command_spec, build_prune_command_spec, cat_lock_args, list_locks_args,
 };
+use crate::meta_snapshot::{meta_backup_args, meta_forget_args};
 use crate::model::{Backup, Destination, DestinationKind, ModelError};
 use crate::provider::ResolvedRestic;
 use crate::restic::{INHERITED_RESTIC_ACCESS, ResticCommandSpec, quote_shell};
@@ -39,6 +44,8 @@ const TARGET_PLACEHOLDER: &str = "<target-folder>";
 const LOCK_ID_PLACEHOLDER: &str = "<lock-id>";
 /// Shown where a search needs its pattern.
 const PATTERN_PLACEHOLDER: &str = "<pattern>";
+/// Shown where `key add` reads the new password from a temporary file.
+const PASSWORD_FILE_PLACEHOLDER: &str = "<password-file>";
 
 /// A kind of restic call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -65,6 +72,20 @@ pub enum CommandKind {
     CatLock,
     /// `restic init`.
     Init,
+    /// `restic key add`.
+    KeyAdd,
+    /// `restic key list`.
+    KeyList,
+    /// `restic key remove`.
+    KeyRemove,
+    /// `restic tag`.
+    Tag,
+    /// `restic dump`.
+    Dump,
+    /// `restic backup --stdin` for the metadata snapshot.
+    MetaBackup,
+    /// `restic forget` for metadata snapshots.
+    MetaForget,
     /// `restic cat config`, which the check of a destination runs.
     CatConfig,
     /// `restic restore`.
@@ -87,7 +108,7 @@ pub enum CommandKind {
 
 impl CommandKind {
     /// Every kind, in the order of the list above.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 27] = [
         Self::Backup,
         Self::BackupDryRun,
         Self::ForgetPlan,
@@ -99,6 +120,13 @@ impl CommandKind {
         Self::ListLocks,
         Self::CatLock,
         Self::Init,
+        Self::KeyAdd,
+        Self::KeyList,
+        Self::KeyRemove,
+        Self::Tag,
+        Self::Dump,
+        Self::MetaBackup,
+        Self::MetaForget,
         Self::CatConfig,
         Self::Restore,
         Self::RestoreDryRun,
@@ -124,6 +152,13 @@ impl CommandKind {
             Self::ListLocks => "list_locks",
             Self::CatLock => "cat_lock",
             Self::Init => "init",
+            Self::KeyAdd => "key_add",
+            Self::KeyList => "key_list",
+            Self::KeyRemove => "key_remove",
+            Self::Tag => "tag",
+            Self::Dump => "dump",
+            Self::MetaBackup => "meta_backup",
+            Self::MetaForget => "meta_forget",
             Self::CatConfig => "cat_config",
             Self::Restore => "restore",
             Self::RestoreDryRun => "restore_dry_run",
@@ -141,6 +176,175 @@ impl CommandKind {
         Self::ALL.into_iter().find(|kind| kind.name() == name)
     }
 }
+
+/// A UI site where «Befehl anzeigen» offers a [`CommandKind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CommandSite {
+    pub kind: CommandKind,
+    /// Relative path under `gui/src/`.
+    pub qml_file: &'static str,
+    /// `objectName` of the QML action or button.
+    pub action_object_name: &'static str,
+}
+
+/// Every UI site offering «Befehl anzeigen», used to verify `CommandKind` completeness.
+pub const COMMAND_SITES: &[CommandSite] = &[
+    CommandSite {
+        kind: CommandKind::Backup,
+        qml_file: "backup/BackupDetailPage.qml",
+        action_object_name: "backupDetailShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::BackupDryRun,
+        qml_file: "backup/BackupPreviewPage.qml",
+        action_object_name: "showDryRunCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::ForgetPlan,
+        qml_file: "backup/BackupPreviewPage.qml",
+        action_object_name: "showRetentionCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::ForgetSnapshots,
+        qml_file: "backup/BackupPreviewPage.qml",
+        action_object_name: "showRetentionCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Prune,
+        qml_file: "destination/DestinationMaintenancePage.qml",
+        action_object_name: "maintenanceShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::PruneDryRun,
+        qml_file: "destination/DestinationMaintenancePage.qml",
+        action_object_name: "prunePreviewShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Check,
+        qml_file: "destination/DestinationMaintenancePage.qml",
+        action_object_name: "maintenanceShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Unlock,
+        qml_file: "destination/DestinationDetailPage.qml",
+        action_object_name: "destLockShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::ListLocks,
+        qml_file: "destination/DestinationDetailPage.qml",
+        action_object_name: "destLockShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::CatLock,
+        qml_file: "destination/DestinationDetailPage.qml",
+        action_object_name: "destLockShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Init,
+        qml_file: "wizard/AddDestinationWizard.qml",
+        action_object_name: "wizDestShowCommandButton",
+    },
+    CommandSite {
+        kind: CommandKind::KeyAdd,
+        qml_file: "wizard/AddDestinationWizard.qml",
+        action_object_name: "wizDestShowCommandButton",
+    },
+    CommandSite {
+        kind: CommandKind::CatConfig,
+        qml_file: "destination/DestinationDetailPage.qml",
+        action_object_name: "destShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Restore,
+        qml_file: "restore/RestoreDialog.qml",
+        action_object_name: "restoreShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::RestoreDryRun,
+        qml_file: "restore/RestoreDialog.qml",
+        action_object_name: "restoreShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::LsRecursive,
+        qml_file: "restore/RestoreDialog.qml",
+        action_object_name: "restoreShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Snapshots,
+        qml_file: "backup/BackupSnapshotsPage.qml",
+        action_object_name: "backupSnapshotsShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Ls,
+        qml_file: "restore/RestoreBrowsePage.qml",
+        action_object_name: "restoreBrowseShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Find,
+        qml_file: "restore/RestoreSearchPage.qml",
+        action_object_name: "restoreSearchShowCommandButton",
+    },
+    CommandSite {
+        kind: CommandKind::Diff,
+        qml_file: "restore/RestoreComparePage.qml",
+        action_object_name: "restoreCompareShowCommandButton",
+    },
+    CommandSite {
+        kind: CommandKind::Version,
+        qml_file: "settings/SettingsDialog.qml",
+        action_object_name: "resticShowCommandButton",
+    },
+    CommandSite {
+        kind: CommandKind::KeyList,
+        qml_file: "destination/RecoveryKitPage.qml",
+        action_object_name: "recoveryKitShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::KeyRemove,
+        qml_file: "destination/RecoveryKitPage.qml",
+        action_object_name: "recoveryKitShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Dump,
+        qml_file: "destination/AdoptBackupsPage.qml",
+        action_object_name: "adoptShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Tag,
+        qml_file: "destination/AdoptBackupsPage.qml",
+        action_object_name: "adoptShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::MetaBackup,
+        qml_file: "destination/AdoptBackupsPage.qml",
+        action_object_name: "adoptShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::MetaForget,
+        qml_file: "destination/AdoptBackupsPage.qml",
+        action_object_name: "adoptShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::CatConfig,
+        qml_file: "destination/UpdatePasswordDialog.qml",
+        action_object_name: "updatePasswordShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Init,
+        qml_file: "destination/DestinationEditPage.qml",
+        action_object_name: "destEditShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Backup,
+        qml_file: "wizard/NewBackupWizard.qml",
+        action_object_name: "wizBackupShowCommandButton",
+    },
+    CommandSite {
+        kind: CommandKind::Snapshots,
+        qml_file: "restore/RestoreSnapshotsPage.qml",
+        action_object_name: "restoreSnapshotsShowCommandAction",
+    },
+];
 
 /// What the text of a call is built from.
 pub struct CommandContext<'a> {
@@ -184,19 +388,21 @@ fn command_spec(
         includes: Vec::new(),
     };
     Ok(match kind {
-        CommandKind::Backup => Some(build_backup_command_spec(
+        CommandKind::Backup => Some(build_backup_command_spec_for_display(
             backup.ok_or_else(|| needs_backup(kind))?,
             destination,
             state_dir,
             resolved,
             kestic_binary,
+            false,
         )?),
-        CommandKind::BackupDryRun => Some(build_backup_dry_run_command_spec(
+        CommandKind::BackupDryRun => Some(build_backup_command_spec_for_display(
             backup.ok_or_else(|| needs_backup(kind))?,
             destination,
             state_dir,
             resolved,
             kestic_binary,
+            true,
         )?),
         CommandKind::ForgetPlan => Some(build_forget_plan_command_spec(
             backup.ok_or_else(|| needs_backup(kind))?,
@@ -232,6 +438,26 @@ fn command_spec(
         CommandKind::ListLocks => plain(list_locks_args(), false, false),
         CommandKind::CatLock => plain(cat_lock_args(LOCK_ID_PLACEHOLDER), false, false),
         CommandKind::Init => plain(init_args(), false, true),
+        CommandKind::KeyAdd => plain(
+            key_add_args(Path::new(PASSWORD_FILE_PLACEHOLDER), None),
+            false,
+            false,
+        ),
+        CommandKind::KeyList => plain(key_list_args(None), false, true),
+        CommandKind::KeyRemove => plain(key_remove_args("<key-id>", None), false, false),
+        CommandKind::Tag => plain(
+            retag_args("<old-backup-id>", "<new-backup-id>", &one_id),
+            false,
+            true,
+        ),
+        CommandKind::Dump => Some(meta_dump_spec(
+            SNAPSHOT_ID_PLACEHOLDER,
+            destination,
+            resolved,
+            kestic_binary,
+        )),
+        CommandKind::MetaBackup => plain(meta_backup_args("<backup-id>"), true, true),
+        CommandKind::MetaForget => plain(meta_forget_args("<backup-id>"), true, true),
         CommandKind::CatConfig => plain(cat_config_args(), false, true),
         CommandKind::Restore => plain(
             restore_args(
@@ -257,7 +483,10 @@ fn command_spec(
             false,
             true,
         ),
-        CommandKind::Snapshots => plain(snapshots_args(&[]), false, true),
+        CommandKind::Snapshots => {
+            let filter: Vec<String> = backup.map_or_default(|b| vec!["--tag".to_string(), b.tag()]);
+            plain(snapshots_args(&filter), false, true)
+        }
         CommandKind::Ls => plain(
             ls_args(SNAPSHOT_ID_PLACEHOLDER, FOLDER_PLACEHOLDER),
             false,
@@ -393,13 +622,72 @@ fn unset_line(password_via_env: bool) -> String {
     )
 }
 
+/// The text «Befehl anzeigen» shows for [`CommandKind::Version`], which names no destination.
+pub fn show_version_command(resolved: &ResolvedRestic) -> String {
+    format!(
+        "{} version --json",
+        quote_shell(&resolved.binary.to_string_lossy())
+    )
+}
 /// The text «Befehl anzeigen» shows for `kind`: one line to paste into a shell.
 pub fn show_command(kind: CommandKind, ctx: &CommandContext<'_>) -> Result<String, BackupRunError> {
     Ok(match command_spec(kind, ctx)? {
         Some(spec) => for_display(spec).to_transparent_shell_command(),
-        None => format!(
-            "{} version --json",
-            quote_shell(&ctx.resolved.binary.to_string_lossy())
-        ),
+        None => show_version_command(ctx.resolved),
     })
+}
+
+/// The restore commands shown by «Befehl anzeigen» in the restore dialog: the preview calls
+/// (`restore --dry-run` for `overwrite`, a second `--overwrite always` dry-run when
+/// `preview_required` and `overwrite != Always`, and `ls --recursive`) followed by `restore`.
+pub fn show_restore_commands(
+    ctx: &CommandContext<'_>,
+    overwrite: RestoreOverwrite,
+    preview_required: bool,
+) -> String {
+    let plan = RestorePlan {
+        snapshot_id: SNAPSHOT_ID_PLACEHOLDER.to_string(),
+        folder: FOLDER_PLACEHOLDER.to_string(),
+        includes: Vec::new(),
+    };
+    let make = |args: Vec<String>, low_priority: bool| {
+        let mut spec = ResticCommandSpec::for_destination(
+            &ctx.resolved.binary,
+            ctx.kestic_binary,
+            ctx.destination,
+            args,
+        );
+        spec.low_priority = low_priority;
+        spec.json_output = true;
+        for_display(spec).to_transparent_shell_command()
+    };
+    let target = Path::new(TARGET_PLACEHOLDER);
+    let mut lines = Vec::new();
+    if preview_required {
+        lines.push(make(
+            restore_args(&plan, target, overwrite, RestoreCall::DryRun),
+            false,
+        ));
+        if overwrite != RestoreOverwrite::Always {
+            lines.push(make(
+                restore_args(&plan, target, RestoreOverwrite::Always, RestoreCall::DryRun),
+                false,
+            ));
+        }
+        lines.push(make(walk_args(&plan, &[]), false));
+    }
+    lines.push(make(
+        restore_args(
+            &plan,
+            target,
+            overwrite,
+            if ctx.destination.read_only {
+                RestoreCall::RunNoLock
+            } else {
+                RestoreCall::Run
+            },
+        ),
+        true,
+    ));
+    lines.join("\n")
 }

@@ -368,6 +368,40 @@ fn check_secret_store_available(store: &dyn SecretStore) -> Result<(), KeyFlowEr
     })
 }
 
+pub(crate) fn key_list_args(key_hint: Option<&str>) -> Vec<String> {
+    let mut args = vec![
+        "key".to_owned(),
+        "list".to_owned(),
+        "--json".to_owned(),
+        "--no-lock".to_owned(),
+    ];
+    if let Some(id) = key_hint {
+        args.extend(["--key-hint".to_owned(), id.to_owned()]);
+    }
+    args
+}
+
+pub(crate) fn key_remove_args(target: &str, key_hint: Option<&str>) -> Vec<String> {
+    let mut args = vec!["key".to_owned(), "remove".to_owned(), target.to_owned()];
+    if let Some(id) = key_hint {
+        args.extend(["--key-hint".to_owned(), id.to_owned()]);
+    }
+    args
+}
+
+pub(crate) fn key_add_args(new_password_file: &Path, key_hint: Option<&str>) -> Vec<String> {
+    let mut args = vec![
+        "key".to_owned(),
+        "add".to_owned(),
+        "--new-password-file".to_owned(),
+        new_password_file.to_string_lossy().into_owned(),
+    ];
+    if let Some(id) = key_hint {
+        args.extend(["--key-hint".to_owned(), id.to_owned()]);
+    }
+    args
+}
+
 impl<'a> KeyFlow<'a> {
     /// Prepares a flow on `destination`; loads its backend credentials.
     pub fn new(deps: KeyFlowDeps<'a>, destination: &Destination) -> Result<Self, KeyFlowError> {
@@ -514,11 +548,7 @@ impl<'a> KeyFlow<'a> {
         step: KeyStep,
         extra_redact: &[&SecretText],
     ) -> Result<ListResult, KeyFlowError> {
-        let mut args = vec!["key".to_owned(), "list".to_owned(), "--json".to_owned()];
-        args.push("--no-lock".to_owned());
-        if let Some(id) = hint {
-            args.extend(["--key-hint".to_owned(), id.to_owned()]);
-        }
+        let args = key_list_args(hint);
         let out = self.step(step, args, access, self.deps.limits.check)?;
         if out.wrong_password() {
             return Ok(ListResult::WrongPassword);
@@ -706,15 +736,7 @@ impl<'a> KeyFlow<'a> {
     /// One `key add`; returns any parsed new key ID plus whether restic reported a
     /// read-only / write-refusal error. Reconciliation decides whether a key was stored.
     fn attempt_add(&self, auth: AddAuth<'_>, new_path: &Path) -> Result<AddAttempt, KeyFlowError> {
-        let mut args = vec![
-            "key".to_owned(),
-            "add".to_owned(),
-            "--new-password-file".to_owned(),
-            new_path.to_string_lossy().into_owned(),
-        ];
-        if let Some(id) = auth.hint {
-            args.extend(["--key-hint".to_owned(), id.to_owned()]);
-        }
+        let args = key_add_args(new_path, auth.hint);
         let out = self.step(KeyStep::AddKey, args, auth.access, self.deps.limits.change)?;
         let saved_id = format!("{}\n{}", out.stdout, out.stderr)
             .lines()
@@ -1046,8 +1068,7 @@ impl<'a> KeyFlow<'a> {
         if !self.role_matches(entry, role)? {
             return refuse(RemovalRefusal::RoleMismatch);
         }
-        let mut args = vec!["key".to_owned(), "remove".to_owned(), target.to_owned()];
-        args.extend(["--key-hint".to_owned(), main_id.clone()]);
+        let args = key_remove_args(target, Some(main_id));
         self.step(KeyStep::RemoveKey, args, main, self.deps.limits.change)?;
         let after = match self.list(main, Some(main_id), KeyStep::RemoveKey, &extra_redact)? {
             ListResult::Listed(list) => list,

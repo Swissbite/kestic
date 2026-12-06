@@ -235,6 +235,19 @@ pub fn snapshots_to_retag(snapshots: &[ResticSnapshot], from: &BackupId) -> Vec<
         .collect()
 }
 
+/// Arguments for `restic tag --remove kestic:<from> --add kestic:<to> <ids...>`.
+pub(crate) fn retag_args(from: &str, to: &str, ids: &[String]) -> Vec<String> {
+    let mut args = vec![
+        "tag".to_string(),
+        "--remove".to_string(),
+        format!("{BACKUP_TAG_PREFIX}{from}"),
+        "--add".to_string(),
+        format!("{BACKUP_TAG_PREFIX}{to}"),
+    ];
+    args.extend(ids.iter().cloned());
+    args
+}
+
 /// `restic tag --remove kestic:<from> --add kestic:<to> <ids>`, one call per [`RETAG_CHUNK`]
 /// IDs, so no snapshot is ever without a backup ID or with both. Without IDs there is no call:
 /// restic would change every snapshot of the repository.
@@ -249,14 +262,7 @@ pub fn retag_specs(
     snapshot_ids
         .chunks(RETAG_CHUNK)
         .map(|ids| {
-            let mut args = vec![
-                "tag".to_string(),
-                "--remove".to_string(),
-                format!("{BACKUP_TAG_PREFIX}{from}"),
-                "--add".to_string(),
-                format!("{BACKUP_TAG_PREFIX}{to}"),
-            ];
-            args.extend(ids.iter().cloned());
+            let args = retag_args(&from.to_string(), &to.to_string(), ids);
             let mut spec = ResticCommandSpec::for_destination(
                 &resolved.binary,
                 kestic_binary,
