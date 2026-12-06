@@ -14,6 +14,10 @@ Kirigami.Dialog {
     readonly property bool cancelTakesFocus: true
     title: i18n("Remove Old Backup Password?")
     standardButtons: Kirigami.Dialog.NoButton
+    showCloseButton: !dialog.busy
+    closePolicy: dialog.busy
+        ? Controls.Popup.NoAutoClose
+        : (Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnReleaseOutside)
     padding: Kirigami.Units.largeSpacing
 
     required property var rootWindow
@@ -141,6 +145,30 @@ Kirigami.Dialog {
                         ? shortId + " · " + userHost + " · " + date + " (" + suffix + ")"
                         : shortId + " · " + userHost + " · " + date;
                 }
+            }
+        }
+
+        RowLayout {
+            objectName: "oldDailyKeyBusyRow"
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+            visible: dialog.busy
+
+            Controls.BusyIndicator {
+                objectName: "oldDailyKeyBusyIndicator"
+                running: visible
+                Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                Accessible.name: oldDailyKeyBusyLabel.text
+            }
+
+            Controls.Label {
+                id: oldDailyKeyBusyLabel
+                objectName: "oldDailyKeyBusyLabel"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: i18n("Removing old key…")
+                Accessible.name: text
             }
         }
     }

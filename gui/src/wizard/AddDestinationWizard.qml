@@ -284,7 +284,9 @@ WizardPage {
 
             DestinationDetailsForm {
                 id: detailsForm
+                objectName: "wizDestDetailsForm"
                 visible: page.step === 2
+                enabled: !page.submitting
                 Layout.fillWidth: true
                 draft: destDraft
                 namePrefix: "wizDest"
@@ -306,6 +308,37 @@ WizardPage {
                 Layout.fillWidth: true
                 appBackend: page.appBackend
                 namePrefix: "wizDest"
+            }
+
+            RowLayout {
+                objectName: "wizDestSubmittingRow"
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+                visible: page.submitting && (page.step === 2 || (page.step === page.kitStep && page.kitOutcome === ""))
+
+                Controls.BusyIndicator {
+                    objectName: "wizDestSubmittingIndicator"
+                    running: visible
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                    Accessible.name: wizDestSubmittingLabel.text
+                }
+
+                Controls.Label {
+                    id: wizDestSubmittingLabel
+                    objectName: "wizDestSubmittingLabel"
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: {
+                        if (page.step === 2) {
+                            return i18n("Connecting to destination…");
+                        }
+                        return page.connectMode
+                            ? i18n("Saving destination and activating recovery kit…")
+                            : i18n("Creating destination and activating recovery kit…");
+                    }
+                    Accessible.name: text
+                }
             }
 
             Kirigami.InlineMessage {
@@ -424,6 +457,7 @@ WizardPage {
         Controls.Button {
             objectName: "wizDestShowCommandButton"
             visible: (page.step === page.kitStep || page.step === page.summaryStep) && page.kitOutcome === ""
+            enabled: !page.submitting
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             Accessible.name: text

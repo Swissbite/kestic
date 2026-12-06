@@ -129,7 +129,7 @@ Kirigami.ScrollablePage {
             objectName: "recoveryKitShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
-            enabled: page.destinationId !== ""
+            enabled: page.destinationId !== "" && !page.submitting && !page.removingKey
             onTriggered: rootWindow.openShowCommandDialog(
                 appBackend.getCommandText("key_list,key_add,key_remove", "", page.destinationId),
                 page.title
@@ -217,6 +217,9 @@ Kirigami.ScrollablePage {
         title: i18n("Invalidate Earlier Kit Now?")
         subtitle: i18n("The kit with Key ID %1 will no longer open the backups of this destination. The current kit stays valid.", page.kitStatus.pending_short_key_id)
         standardButtons: Kirigami.Dialog.Cancel
+        closePolicy: page.removingKey
+            ? Controls.Popup.NoAutoClose
+            : (Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnReleaseOutside)
         readonly property bool cancelTakesFocus: true
         customFooterActions: [
             DialogAction {
@@ -227,7 +230,31 @@ Kirigami.ScrollablePage {
                 onTriggered: page.removePendingKey()
             }
         ]
-        footer: DialogFooter { dialog: removeKeyDialog }
+        footer: DialogFooter { dialog: removeKeyDialog; enabled: !page.removingKey }
+
+        RowLayout {
+            objectName: "kitRemovingKeyRow"
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+            visible: page.removingKey
+
+            Controls.BusyIndicator {
+                objectName: "kitRemovingKeyIndicator"
+                running: visible
+                Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                Accessible.name: kitRemovingKeyLabel.text
+            }
+
+            Controls.Label {
+                id: kitRemovingKeyLabel
+                objectName: "kitRemovingKeyLabel"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: i18n("Invalidating earlier kit…")
+                Accessible.name: text
+            }
+        }
     }
 
     ColumnLayout {
@@ -354,6 +381,32 @@ Kirigami.ScrollablePage {
             enabled: !page.submitting
             appBackend: page.appBackend
             namePrefix: "kitPage"
+        }
+
+        RowLayout {
+            objectName: "kitActivatingRow"
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+            visible: page.stage === "sheet" && page.submitting
+
+            Controls.BusyIndicator {
+                objectName: "kitActivatingIndicator"
+                running: visible
+                Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                Accessible.name: kitActivatingLabel.text
+            }
+
+            Controls.Label {
+                id: kitActivatingLabel
+                objectName: "kitActivatingLabel"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: page.renewing
+                    ? i18n("Activating new recovery kit…")
+                    : i18n("Activating recovery kit…")
+                Accessible.name: text
+            }
         }
 
         // Step 3: the result.
