@@ -245,3 +245,17 @@ fn start_failure_names_the_running_installation() {
         tr(&ServiceErrorCode::NotFound.message())
     );
 }
+
+#[test]
+fn ac_m6_01_10_onboarding_restic_message_text() {
+    let outdated = onboarding_restic_version_message("0.16.4", "0.18.0");
+    assert_eq!(
+        outdated, "restic 0.16.4 found, at least 0.18.0 required",
+        "(a) found and required version message"
+    );
+    let missing = onboarding_restic_version_message("", "0.18.0");
+    assert_eq!(
+        missing, "restic not found; at least 0.18.0 required",
+        "(a) missing restic message"
+    );
+}

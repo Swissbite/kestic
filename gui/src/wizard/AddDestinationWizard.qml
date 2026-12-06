@@ -39,12 +39,21 @@ WizardPage {
     readonly property int kitStep: connectMode ? 3 : 4
     readonly property int summaryStep: connectMode ? 4 : -1
     readonly property bool isFinalStep: step === kitStep
-    readonly property bool detailsReady: destDraft.detailsValid && destDraft.connectionAccepted && (destDraft.setupMode !== "connect" || (destDraft.repoPassword.length > 0 && destDraft.repoPasswordAccepted))
+    readonly property bool detailsFieldsReady: destDraft.detailsValid && (destDraft.setupMode !== "connect" || (destDraft.repoPassword.length > 0 && destDraft.repoPasswordAccepted))
+    readonly property bool detailsReady: detailsFieldsReady && destDraft.connectionAccepted
     readonly property bool canAdvance: {
         if (step === 1) return typeChooser.choiceValid;
-        if (step === 2) return detailsReady;
+        if (step === 2) return detailsFieldsReady && !destDraft.testing && !destDraft.lastTestFailed && (destDraft.testNote === "" || destDraft.testNoteConfirmed) && appBackend.blocking_kind === "";
         if (step < kitStep) return destDraft.detailsValid && destDraft.passwordsMatch && appBackend.blocking_kind === "";
         return detailsReady && (destDraft.setupMode === "connect" || destDraft.passwordsMatch) && passphrase !== "" && kitSheet.kitText !== "" && kitSheet.stored && appBackend.blocking_kind === "";
+    }
+
+    function currentStepName() {
+        if (step === 1) return Texts.label("destination_type");
+        if (step === 2) return Texts.label("destination_details");
+        if (step === summaryStep) return Texts.label("summary");
+        if (step === kitStep) return Texts.label("recovery_kit");
+        return Texts.label("backup_password");
     }
 
     // The recovery passphrase, made once when the kit step is first reached and kept while the
@@ -84,12 +93,17 @@ WizardPage {
     DestinationDraft {
         id: destDraft
         appBackend: page.appBackend
+        onAdvanceRequested: {
+            if (page.step === 2) page.step += 1;
+        }
     }
 
     Component.onCompleted: {
         if (prefill) {
             destDraft.loadPrefill(prefill);
             step = 2;
+        } else if (destDraft.setupMode === "connect") {
+            destDraft.forcedConnectMode = true;
         }
     }
 
@@ -181,6 +195,7 @@ WizardPage {
             WizardProgress {
                 step: page.step
                 totalSteps: page.totalSteps
+                stepName: page.currentStepName()
             }
 
             DestinationTypeChooser {
@@ -327,7 +342,9 @@ WizardPage {
             enabled: page.canAdvance && !page.submitting
             Accessible.name: text
             onClicked: {
-                if (!page.isFinalStep) {
+                if (page.step === 2 && !destDraft.connectionAccepted) {
+                    destDraft.runConnectionTestAndAdvance();
+                } else if (!page.isFinalStep) {
                     page.step += 1;
                 } else {
                     page.finishWizard();

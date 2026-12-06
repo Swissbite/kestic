@@ -91,7 +91,7 @@ Kirigami.ScrollablePage {
                 && !(currentData.hasError && currentData.errorAction === "update_stored_password")
                 ? page.backUpNowShortcut : ""
             tooltip: currentData && currentData.hasError && currentData.errorAction === "update_stored_password"
-                ? i18n("Update saved repository password before backing up")
+                ? i18n("Update saved backup password before backing up")
                 : (currentData && !currentData.available
                     ? currentData.availabilityReason
                     : (appBackend.blocking_kind !== "" ? appBackend.blocking_message : i18n("Start backup now")))

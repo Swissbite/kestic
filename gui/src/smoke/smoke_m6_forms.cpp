@@ -777,9 +777,9 @@ int new_backup_rule_checks(QQuickWindow* w, const QString& message, const QStrin
         card = lookup(w, "wizBackupDestTypeCard_folder");
         return card != nullptr && card->isVisible();
     }, 3000) && click_ui_item(w, card, "folder card"), "the folder card of «New Backup» is not chosen");
-    draft->setProperty("setupMode", QStringLiteral("connect"));
     draft->setProperty("name", QStringLiteral("Disk"));
     draft->setProperty("location", qEnvironmentVariable("KESTIC_SMOKE_FOLDER"));
+    draft->setProperty("setupMode", QStringLiteral("connect"));
     wizard->setProperty("stepIndex", 2);
     CHECK(14893, wait_until([&] { return m3::count_visible(w, "wizBackupDestRepoPasswordField") == 1; }, 3000),
         "the password of the existing repository is not shown in «New Backup»");

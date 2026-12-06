@@ -31,6 +31,7 @@ pub mod qobject {
         #[qproperty(QString, restic_problem_text)]
         #[qproperty(QString, restic_problem_detail)]
         #[qproperty(bool, restic_explain_minimum)]
+        #[qproperty(QString, onboarding_restic_message)]
         #[qproperty(bool, restic_offer_switch)]
         #[qproperty(bool, restic_offer_remove)]
         #[qproperty(bool, restic_app_managed_installed)]
@@ -61,6 +62,7 @@ pub mod qobject {
         #[qproperty(QString, connection_test_error_kind)]
         #[qproperty(QString, connection_test_note)]
         #[qproperty(QString, connection_test_host_key)]
+        #[qproperty(QString, connection_test_detected_mode)]
         #[qproperty(bool, snapshots_loading)]
         #[qproperty(QString, snapshots_backup_id)]
         #[qproperty(QString, snapshots_error)]
@@ -455,6 +457,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "onboardingDefaultExcludesJson"]
         fn onboarding_default_excludes_json(self: &KesticApp) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "onboardingNextBackupText"]
+        fn onboarding_next_backup_text(self: &KesticApp, backup_id: &QString) -> QString;
 
         #[qinvokable]
         #[cxx_name = "addBackupWithExcludes"]
@@ -992,6 +998,7 @@ pub struct KesticAppRust {
     restic_problem_text: QString,
     restic_problem_detail: QString,
     restic_explain_minimum: bool,
+    onboarding_restic_message: QString,
     restic_offer_switch: bool,
     restic_offer_remove: bool,
     restic_uses_app_managed: bool,
@@ -1036,6 +1043,7 @@ pub struct KesticAppRust {
     /// `HostKeyDto` as JSON when the last connection test reported `unknown_host_key`, else
     /// empty.
     connection_test_host_key: QString,
+    connection_test_detected_mode: QString,
     snapshots_loading: bool,
     snapshots_backup_id: QString,
     snapshots_error: QString,

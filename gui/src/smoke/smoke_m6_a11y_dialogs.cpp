@@ -197,7 +197,7 @@ void check_step(QQuickWindow* w, const QString& lang, const char* wizard, int st
     const QString expected = loc(lang, "Step %1 of %2", "Schritt %1 von %2")
                                  .arg(step)
                                  .arg(steps);
-    if (!bar || name_of(bar) != expected) {
+    if (!bar || (name_of(bar) != expected && !name_of(bar).startsWith(expected + QStringLiteral(" · ")))) {
         progress << QStringLiteral("%1: the progress is named \"%2\", not \"%3\"")
                         .arg(where, bar ? name_of(bar) : QStringLiteral("(none)"), expected);
     }

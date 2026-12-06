@@ -25,12 +25,15 @@ use crate::status_texts::{
 };
 use cxx_qt_lib::QString;
 use kestic_core::config::AppConfig;
-use kestic_core::model::{Backup, BackupId, DestinationId, ExcludeRules, RetentionPolicy};
+use kestic_core::model::{
+    Backup, BackupId, DestinationId, ExcludeRules, RetentionPolicy, Schedule,
+};
 use kestic_core::provider::resolved_from_report;
 use kestic_core::restic::command_kinds::{
     CommandContext, CommandKind, redact_url_passwords, shell_environment, show_command,
 };
 use kestic_core::restic::quote_shell;
+use kestic_core::schedule::scheduler::{TimezoneSpec, next_backup_slots};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{KesticClient, KesticDbusError};
 use kestic_i18n::codes::{BlockedReason, ErrorKind, ServiceErrorCode, SkipReason};
@@ -296,6 +299,32 @@ impl qobject::KesticApp {
         let rules =
             kestic_core::excludes::onboarding_default_excludes(home.as_deref(), xdg_cfg.as_deref());
         QString::from(&json_or(&rules, "{}"))
+    }
+
+    pub fn onboarding_next_backup_text(&self, backup_id: &QString) -> QString {
+        let id = backup_id.to_string();
+        let guard = crate::state_cache::shared_state().lock_unpoisoned();
+        let Some(state) = guard.state.as_ref() else {
+            return QString::default();
+        };
+        let now = crate::time_texts::daemon_now(state);
+        let next_unix = state
+            .backups
+            .iter()
+            .find(|b| b.backup.id.as_str() == id)
+            .and_then(|b| b.next_scheduled_at_unix)
+            .or_else(|| {
+                next_backup_slots(
+                    &Schedule::default_scheduled(),
+                    now,
+                    1,
+                    &TimezoneSpec::System,
+                )
+                .into_iter()
+                .next()
+                .map(|dt| dt.unix_timestamp())
+            });
+        QString::from(&crate::time_texts::format_next_backup_unix(next_unix, now))
     }
 
     pub fn add_backup_with_excludes(

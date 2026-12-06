@@ -124,3 +124,43 @@ fn ac_m6_01_3_target_types_sorted_and_package() {
         "(b) rclone shows needs installation with package name rclone"
     );
 }
+
+#[test]
+fn ac_m6_01_13_backup_password_terminology_and_po() {
+    let root = kestic_test_support::gui::workspace_root();
+    let po = fs::read_to_string(root.join("po/de/kestic.po")).expect("read po/de/kestic.po");
+
+    // (b) Forbidden legacy terms must not appear in any msgstr in po/de/kestic.po
+    let unwrapped_po = po.replace("\"\n\"", "");
+    let msgstr_text: String = unwrapped_po
+        .lines()
+        .filter(|l| l.starts_with("msgstr"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for forbidden in [
+        "Verschlüsselungspasswort",
+        "Repository-Passwort",
+        "Passwort des bestehenden Repositorys",
+    ] {
+        assert!(
+            !msgstr_text.contains(forbidden),
+            "(b) forbidden term {forbidden:?} found in po/de/kestic.po"
+        );
+    }
+    assert!(
+        msgstr_text.contains("Backup-Passwort"),
+        "(a) Backup-Passwort must appear in po/de/kestic.po"
+    );
+
+    // (c) Password warning sentence in po/de/kestic.po (joining wrapped PO lines)
+    assert!(
+        unwrapped_po.contains(
+            "Without this password the backups cannot be opened again – not even by Kestic."
+        ),
+        "(c) English password warning msgid missing in po/de/kestic.po"
+    );
+    assert!(
+        unwrapped_po.contains("Ohne dieses Passwort lassen sich die Backups nicht mehr öffnen – auch nicht von Kestic."),
+        "(c) German password warning msgstr missing in po/de/kestic.po"
+    );
+}

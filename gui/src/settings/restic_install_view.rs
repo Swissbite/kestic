@@ -6,7 +6,8 @@
 
 use crate::i18n::{i18n, tr};
 use kestic_daemon::dbus_api::ResticInstallStatusDto;
-use kestic_i18n::codes::{ResticInstallPhase, ServiceErrorCode};
+use kestic_i18n::codes::{ResticInstallPhase, ResticStatusCode, ServiceErrorCode};
+use kestic_i18n::messages::ResticStatusParams;
 
 /// Shown value of the progress bar while its end is unknown.
 pub const INDETERMINATE: f64 = -1.0;
@@ -128,6 +129,21 @@ pub fn restic_offer(input: OfferInput) -> Offer {
         download: !input.restic_valid,
         update: input.restic_valid && input.uses_app_managed,
         enabled: input.daemon_reachable && !input.installing,
+    }
+}
+
+/// Message shown in onboarding when restic is missing or older than `min_version`.
+pub fn onboarding_restic_version_message(found_version: &str, min_version: &str) -> String {
+    if found_version.is_empty() {
+        tr(&ResticStatusCode::NotFound.message(&ResticStatusParams {
+            min_version,
+            found_version: None,
+            binary_path: None,
+            path_problem: None,
+            detail: None,
+        }))
+    } else {
+        i18n("restic %1 found, at least %2 required").subs(&[found_version, min_version])
     }
 }
 

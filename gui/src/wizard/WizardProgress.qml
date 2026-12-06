@@ -13,6 +13,7 @@ RowLayout {
 
     required property int step
     required property int totalSteps
+    property string stepName: ""
     property string labelObjectName: ""
 
     Layout.fillWidth: true
@@ -20,13 +21,17 @@ RowLayout {
 
     Controls.Label {
         objectName: progress.labelObjectName
-        text: i18n("Step %1 of %2", progress.step, progress.totalSteps)
+        text: progress.stepName !== ""
+            ? i18n("Step %1 of %2 · %3", progress.step, progress.totalSteps, progress.stepName)
+            : i18n("Step %1 of %2", progress.step, progress.totalSteps)
         font.bold: true
     }
 
     Controls.ProgressBar {
         objectName: "wizardProgressBar"
-        Accessible.name: i18n("Step %1 of %2", progress.step, progress.totalSteps)
+        Accessible.name: progress.stepName !== ""
+            ? i18n("Step %1 of %2 · %3", progress.step, progress.totalSteps, progress.stepName)
+            : i18n("Step %1 of %2", progress.step, progress.totalSteps)
         // Fusion leaves the bar 0 px high and draws nothing; 6 px is the bar of Breeze.
         Layout.minimumHeight: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
         from: 0
