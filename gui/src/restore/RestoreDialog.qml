@@ -140,16 +140,18 @@ Kirigami.Dialog {
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             enabled: dialog.destinationId !== ""
-            onTriggered: dialog.rootWindow.openShowCommandDialog(
-                dialog.appBackend.getCommandText(
-                    (dialog.model && dialog.model.preview_required)
-                        ? "restore_dry_run,ls_recursive,restore"
-                        : "restore",
-                    "",
-                    dialog.destinationId
-                ),
-                ""
-            )
+            onTriggered: {
+                var modes = ["never", "if-newer", "if-changed", "always"];
+                var mode = modes[overwriteBox.currentIndex] || "never";
+                dialog.rootWindow.openShowCommandDialog(
+                    dialog.appBackend.getRestoreCommandText(
+                        dialog.destinationId,
+                        mode,
+                        Boolean(dialog.model && dialog.model.preview_required)
+                    ),
+                    ""
+                );
+            }
         },
         DialogAction {
             id: cancelAction

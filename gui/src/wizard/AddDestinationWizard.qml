@@ -343,7 +343,7 @@ WizardPage {
             onClicked: rootWindow.openShowCommandDialog(
                 appBackend.getWizardCommandText(
                     page.connectMode ? "cat_config,snapshots,key_add" : "init,key_add",
-                    "",
+                    page.createdId,
                     destDraft.fieldsJson(),
                     ""
                 ),

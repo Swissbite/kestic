@@ -185,9 +185,15 @@ EditorPage {
             icon.name: "utilities-terminal-symbolic"
             text: Texts.label("show_command")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: destinationId !== ""
+            enabled: destinationId !== "" && (page.pruneKind !== "manual_only" || page.checkKind !== "manual_only")
             onTriggered: rootWindow.openShowCommandDialog(
-                appBackend.getCommandText("prune,check", "", destinationId),
+                appBackend.getCommandText(
+                    (page.pruneKind !== "manual_only" && page.checkKind !== "manual_only")
+                        ? "prune,check"
+                        : (page.pruneKind !== "manual_only" ? "prune" : "check"),
+                    "",
+                    destinationId
+                ),
                 page.initialData ? page.initialData.name : ""
             )
         },

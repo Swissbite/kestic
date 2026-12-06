@@ -1044,7 +1044,8 @@ WizardPage {
                         name: page.backupName,
                         sourcePath: page.sourcePath,
                         excludesInput: page.integratedDestFlow ? JSON.stringify(page.effectiveExcludesObj()) : page.excludesText,
-                        oneFileSystem: page.integratedDestFlow
+                        excludesIsJson: page.integratedDestFlow,
+                        oneFileSystem: page.integratedDestFlow ? page.onboardingExcludes.one_file_system : false
                     })
                 ),
                 page.backupName.trim()

@@ -117,6 +117,20 @@ Kirigami.ScrollablePage {
 
     Component.onCompleted: refreshStatus()
 
+    actions: [
+        Kirigami.Action {
+            objectName: "recoveryKitShowCommandAction"
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: page.destinationId !== ""
+            onTriggered: rootWindow.openShowCommandDialog(
+                appBackend.getCommandText("key_list,key_add,key_remove", "", page.destinationId),
+                page.title
+            )
+        }
+    ]
+
     // While the activation runs, the page stays: its result is only shown here.
     onBackRequested: function(event) {
         if (submitting || removingKey) event.accepted = true;

@@ -32,12 +32,13 @@ use kestic_core::model::{
 use kestic_core::provider::{ResolvedRestic, resolved_from_report};
 use kestic_core::restic::command_kinds::{
     CommandContext, CommandKind, redact_url_passwords, shell_environment, show_command,
-    show_version_command,
+    show_restore_commands, show_version_command,
 };
 use kestic_core::restic::quote_shell;
 use kestic_core::schedule::scheduler::{TimezoneSpec, next_backup_slots};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{KesticClient, KesticDbusError};
+use kestic_i18n::codes::RestoreOverwrite;
 use kestic_i18n::codes::{BlockedReason, ErrorKind, ServiceErrorCode, SkipReason};
 use std::env;
 use std::path::PathBuf;
@@ -640,6 +641,50 @@ impl qobject::KesticApp {
         ))
     }
 
+    /// The restore commands for `destination_id`, `overwrite_mode` and `preview_required`.
+    pub fn get_restore_command_text(
+        &self,
+        destination_id: &QString,
+        overwrite_mode: &QString,
+        preview_required: bool,
+    ) -> QString {
+        let overwrite = match overwrite_mode.to_string().as_str() {
+            "if-newer" | "if_newer" => RestoreOverwrite::IfNewer,
+            "if-changed" | "if_changed" => RestoreOverwrite::IfChanged,
+            "always" => RestoreOverwrite::Always,
+            _ => RestoreOverwrite::Never,
+        };
+        let guard = shared_state().lock_unpoisoned();
+        let Some(state) = guard.state.as_ref() else {
+            return QString::default();
+        };
+        let Some(resolved) = Some(&state.restic_status)
+            .filter(|status| status.valid)
+            .and_then(|status| {
+                resolved_from_report(status.binary_path.as_deref()?, status.version.as_deref()?)
+            })
+        else {
+            return QString::default();
+        };
+        let Some(destination) = DestinationId::parse(destination_id.to_string())
+            .ok()
+            .and_then(|id| state.config.destination(&id))
+        else {
+            return QString::default();
+        };
+        let state_dir = kestic_core::backup::default_state_dir()
+            .unwrap_or_else(|_| PathBuf::from("~/.local/state/kestic"));
+        let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("kestic"));
+        let ctx = CommandContext {
+            destination,
+            backup: None,
+            resolved: &resolved,
+            kestic_binary: &exe,
+            state_dir: &state_dir,
+        };
+        QString::from(&show_restore_commands(&ctx, overwrite, preview_required))
+    }
+
     /// The `export` lines for the destination `destination_id`; empty when it is unknown.
     pub fn get_shell_environment(&self, destination_id: &QString) -> QString {
         let note = i18n("Paste into a new terminal session of its own.").to_string();
@@ -720,6 +765,26 @@ fn command_texts(
     retention: Option<RetentionPolicy>,
 ) -> String {
     let guard = shared_state().lock_unpoisoned();
+    if kinds == [CommandKind::Version] {
+        if let Some(state) = guard.state.as_ref() {
+            if let Some(resolved) = Some(&state.restic_status)
+                .filter(|status| status.valid)
+                .and_then(|status| {
+                    resolved_from_report(status.binary_path.as_deref()?, status.version.as_deref()?)
+                })
+            {
+                return show_version_command(&resolved);
+            }
+            let binary = state
+                .restic_status
+                .binary_path
+                .as_deref()
+                .filter(|p| !p.is_empty())
+                .unwrap_or("restic");
+            return format!("{} version --json", quote_shell(binary));
+        }
+        return "restic version --json".to_string();
+    }
     let Some(state) = guard.state.as_ref() else {
         return String::new();
     };
@@ -728,18 +793,6 @@ fn command_texts(
         .and_then(|status| {
             resolved_from_report(status.binary_path.as_deref()?, status.version.as_deref()?)
         });
-    if kinds == [CommandKind::Version] {
-        if let Some(resolved) = resolved.as_ref() {
-            return show_version_command(resolved);
-        }
-        let binary = state
-            .restic_status
-            .binary_path
-            .as_deref()
-            .filter(|p| !p.is_empty())
-            .unwrap_or("restic");
-        return format!("{} version --json", quote_shell(binary));
-    }
     let Some(resolved) = resolved else {
         return String::new();
     };
@@ -755,6 +808,13 @@ fn command_texts(
         (None, Some(id)) => DestinationId::parse(id.to_string())
             .ok()
             .and_then(|id| state.config.destination(&id)),
+        (None, None)
+            if kinds
+                .iter()
+                .all(|k| matches!(k, CommandKind::Snapshots | CommandKind::Dump)) =>
+        {
+            state.config.destinations.first()
+        }
         (None, None) => None,
     };
     let Some(destination) = destination else {
@@ -783,6 +843,7 @@ struct WizardBackupDraft {
     name: String,
     source_path: String,
     excludes_input: String,
+    excludes_is_json: bool,
     one_file_system: bool,
 }
 
@@ -804,6 +865,24 @@ fn wizard_command_texts(
     else {
         return String::new();
     };
+    wizard_command_texts_for(
+        &state.config,
+        &resolved,
+        kinds,
+        destination_id,
+        fields_json,
+        draft,
+    )
+}
+
+fn wizard_command_texts_for(
+    config: &AppConfig,
+    resolved: &ResolvedRestic,
+    kinds: &[CommandKind],
+    destination_id: &str,
+    fields_json: &str,
+    draft: &WizardBackupDraft,
+) -> String {
     let draft_dest = if destination_id.trim().is_empty() {
         build_destination(None, fields_json).ok()
     } else {
@@ -812,7 +891,7 @@ fn wizard_command_texts(
     let destination = if !destination_id.trim().is_empty() {
         DestinationId::parse(destination_id.trim())
             .ok()
-            .and_then(|id| state.config.destination(&id))
+            .and_then(|id| config.destination(&id))
     } else {
         draft_dest.as_ref()
     };
@@ -830,15 +909,13 @@ fn wizard_command_texts(
             Ok(b) => b,
             Err(_) => return String::new(),
         };
-        let trimmed_excludes = draft.excludes_input.trim();
-        backup.excludes = if trimmed_excludes.starts_with('{') {
-            serde_json::from_str(trimmed_excludes).unwrap_or_default()
+        backup.excludes = if draft.excludes_is_json {
+            serde_json::from_str(draft.excludes_input.trim()).unwrap_or_default()
         } else {
-            ExcludeRules::from_text(&draft.excludes_input)
+            let mut rules = ExcludeRules::from_text(&draft.excludes_input);
+            rules.one_file_system = draft.one_file_system;
+            rules
         };
-        if draft.one_file_system {
-            backup.excludes.one_file_system = true;
-        }
         Some(backup)
     } else {
         None
@@ -849,14 +926,69 @@ fn wizard_command_texts(
     let ctx = CommandContext {
         destination,
         backup: draft_backup.as_ref(),
-        resolved: &resolved,
+        resolved,
         kestic_binary: &exe,
         state_dir: &state_dir,
     };
-    let _: &ResolvedRestic = &resolved;
     kinds
         .iter()
         .filter_map(|kind| show_command(*kind, &ctx).ok())
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kestic_core::config::AppConfig;
+
+    #[test]
+    fn ac_m6_49_1_wizard_command_texts_preserves_braced_excludes_and_one_file_system() {
+        let config = AppConfig::default();
+        let resolved = resolved_from_report("/usr/bin/restic", "0.18.0").expect("resolved restic");
+        let fields = r#"{"kind":"local","name":"Wiz","location":"/tmp/wiz-repo"}"#;
+        let braced = WizardBackupDraft {
+            name: "Docs".into(),
+            source_path: "/tmp/src".into(),
+            excludes_input: "{*.tmp,*.bak}".into(),
+            excludes_is_json: false,
+            one_file_system: false,
+        };
+        let cmd = wizard_command_texts_for(
+            &config,
+            &resolved,
+            &[CommandKind::Backup],
+            "",
+            fields,
+            &braced,
+        );
+        assert!(
+            cmd.contains("--exclude-file"),
+            "(a) braced exclude pattern must not be dropped: {cmd}"
+        );
+        assert!(
+            !cmd.contains("--one-file-system"),
+            "(b) unchecked one_file_system must not emit --one-file-system: {cmd}"
+        );
+
+        let json_draft = WizardBackupDraft {
+            name: "Docs".into(),
+            source_path: "/tmp/src".into(),
+            excludes_input: r#"{"lines":[],"one_file_system":false}"#.into(),
+            excludes_is_json: true,
+            one_file_system: false,
+        };
+        let cmd_json = wizard_command_texts_for(
+            &config,
+            &resolved,
+            &[CommandKind::Backup],
+            "",
+            fields,
+            &json_draft,
+        );
+        assert!(
+            !cmd_json.contains("--one-file-system"),
+            "(c) JSON excludes with one_file_system: false must not emit --one-file-system: {cmd_json}"
+        );
+    }
 }

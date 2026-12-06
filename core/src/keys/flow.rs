@@ -322,6 +322,27 @@ fn check_secret_store_available(store: &dyn SecretStore) -> Result<(), KeyFlowEr
     })
 }
 
+pub(crate) fn key_list_args(key_hint: Option<&str>) -> Vec<String> {
+    let mut args = vec![
+        "key".to_owned(),
+        "list".to_owned(),
+        "--json".to_owned(),
+        "--no-lock".to_owned(),
+    ];
+    if let Some(id) = key_hint {
+        args.extend(["--key-hint".to_owned(), id.to_owned()]);
+    }
+    args
+}
+
+pub(crate) fn key_remove_args(target: &str, key_hint: Option<&str>) -> Vec<String> {
+    let mut args = vec!["key".to_owned(), "remove".to_owned(), target.to_owned()];
+    if let Some(id) = key_hint {
+        args.extend(["--key-hint".to_owned(), id.to_owned()]);
+    }
+    args
+}
+
 pub(crate) fn key_add_args(new_password_file: &Path, key_hint: Option<&str>) -> Vec<String> {
     let mut args = vec![
         "key".to_owned(),
@@ -435,11 +456,7 @@ impl<'a> KeyFlow<'a> {
         step: KeyStep,
         extra_redact: &[&SecretText],
     ) -> Result<ListResult, KeyFlowError> {
-        let mut args = vec!["key".to_owned(), "list".to_owned(), "--json".to_owned()];
-        args.push("--no-lock".to_owned());
-        if let Some(id) = hint {
-            args.extend(["--key-hint".to_owned(), id.to_owned()]);
-        }
+        let args = key_list_args(hint);
         let out = self.step(step, args, access, self.deps.limits.check)?;
         if out.wrong_password() {
             return Ok(ListResult::WrongPassword);
@@ -908,8 +925,7 @@ impl<'a> KeyFlow<'a> {
         if !self.role_matches(entry, role)? {
             return refuse(RemovalRefusal::RoleMismatch);
         }
-        let mut args = vec!["key".to_owned(), "remove".to_owned(), target.to_owned()];
-        args.extend(["--key-hint".to_owned(), main_id.clone()]);
+        let args = key_remove_args(target, Some(main_id));
         self.step(KeyStep::RemoveKey, args, main, self.deps.limits.change)?;
         let after = match self.list(main, Some(main_id), KeyStep::RemoveKey, &extra_redact)? {
             ListResult::Listed(list) => list,

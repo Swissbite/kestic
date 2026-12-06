@@ -163,6 +163,17 @@ Kirigami.ScrollablePage {
             onTriggered: page.openConfirm()
         },
         Kirigami.Action {
+            objectName: "adoptShowCommandAction"
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: page.destinationId !== ""
+            onTriggered: rootWindow.openShowCommandDialog(
+                appBackend.getCommandText("snapshots,dump,tag,meta_backup,meta_forget", "", page.destinationId),
+                page.title
+            )
+        },
+        Kirigami.Action {
             objectName: "closeAdoptAction"
             icon.name: "window-close-symbolic"
             text: Texts.label("close")

@@ -652,6 +652,15 @@ pub mod qobject {
         ) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "getRestoreCommandText"]
+        fn get_restore_command_text(
+            self: &KesticApp,
+            destination_id: &QString,
+            overwrite_mode: &QString,
+            preview_required: bool,
+        ) -> QString;
+
+        #[qinvokable]
         #[cxx_name = "getShellEnvironment"]
         fn get_shell_environment(self: &KesticApp, destination_id: &QString) -> QString;
 

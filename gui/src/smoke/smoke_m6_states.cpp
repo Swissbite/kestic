@@ -518,9 +518,9 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     Q_UNUSED(lang);
     const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
     const QString backup_id = qEnvironmentVariable("KESTIC_SMOKE_BACKUP_ID");
-    SMOKE_CHECK("M6", 15200, !dest_id.isEmpty() && !backup_id.isEmpty(),
+    SMOKE_CHECK("M6", 17700, !dest_id.isEmpty() && !backup_id.isEmpty(),
         "KESTIC_SMOKE_DEST_ID and KESTIC_SMOKE_BACKUP_ID must be set");
-    SMOKE_CHECK("M6", 15201, wait_until([&] {
+    SMOKE_CHECK("M6", 17701, wait_until([&] {
         finish_incubation(window);
         QString txt;
         QMetaObject::invokeMethod(backend, "getCommandText", Q_RETURN_ARG(QString, txt),
@@ -530,21 +530,40 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
         return !txt.isEmpty();
     }, 15000), "daemon state did not load destination");
 
+    QObject* cmd_dlg = window->findChild<QObject*>(QStringLiteral("showCommandDialog"));
+    SMOKE_CHECK("M6", 17702, cmd_dlg != nullptr, "showCommandDialog missing");
+    auto trigger_and_check = [&](int code, QObject* action_or_btn, const char* method,
+        const QStringList& expected_substrings, const char* label) {
+        SMOKE_CHECK("M6", code, action_or_btn != nullptr,
+            QStringLiteral("%1 missing").arg(QLatin1String(label)));
+        QMetaObject::invokeMethod(action_or_btn, method);
+        SMOKE_CHECK("M6", code + 1, wait_until([&] {
+            return cmd_dlg->property("opened").toBool();
+        }, 3000), QStringLiteral("showCommandDialog did not open for %1").arg(QLatin1String(label)));
+        const QString text = cmd_dlg->property("cmdText").toString();
+        for (const QString& sub : expected_substrings) {
+            SMOKE_CHECK("M6", code + 2, text.contains(sub),
+                QStringLiteral("%1 missing `%2` in: %3").arg(QLatin1String(label), sub, text));
+        }
+        QMetaObject::invokeMethod(cmd_dlg, "close");
+        wait_until([&] { return !cmd_dlg->property("opened").toBool(); }, 2000);
+    };
+
     // 1. SettingsDialog: `version` at restic status.
     QObject* settings_win = window->findChild<QObject*>(QStringLiteral("settingsWindow"));
-    SMOKE_CHECK("M6", 15202, settings_win != nullptr, "settingsWindow missing");
+    SMOKE_CHECK("M6", 17703, settings_win != nullptr, "settingsWindow missing");
     QMetaObject::invokeMethod(settings_win, "show");
-    SMOKE_CHECK("M6", 15202, wait_until([&] {
+    SMOKE_CHECK("M6", 17704, wait_until([&] {
         return settings_win->property("visible").toBool();
     }, 3000), "settingsWindow did not open");
     QObject* restic_btn = settings_win->findChild<QObject*>(QStringLiteral("resticShowCommandButton"));
-    SMOKE_CHECK("M6", 15203, restic_btn != nullptr, "resticShowCommandButton missing");
+    SMOKE_CHECK("M6", 17705, restic_btn != nullptr, "resticShowCommandButton missing");
     QMetaObject::invokeMethod(restic_btn, "click");
     QObject* settings_dlg = settings_win->findChild<QObject*>(QStringLiteral("settingsShowCommandDialog"));
-    SMOKE_CHECK("M6", 15204, settings_dlg != nullptr && wait_until([&] {
+    SMOKE_CHECK("M6", 17706, settings_dlg != nullptr && wait_until([&] {
         return settings_dlg->property("opened").toBool();
     }, 3000), "settingsShowCommandDialog did not open");
-    SMOKE_CHECK("M6", 15205, settings_dlg->property("cmdText").toString().contains(QLatin1String(" version --json")),
+    SMOKE_CHECK("M6", 17707, settings_dlg->property("cmdText").toString().contains(QLatin1String(" version --json")),
         "settingsShowCommandDialog did not show version --json");
     QMetaObject::invokeMethod(settings_dlg, "close");
     QMetaObject::invokeMethod(settings_win, "close");
@@ -552,104 +571,176 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     // 2. DestinationMaintenancePage: `prune`, `check`, and `prune_dry_run` in preview.
     QMetaObject::invokeMethod(window, "openDestinationMaintenancePage", Q_ARG(QVariant, dest_id));
     QObject* maint_action = nullptr;
-    SMOKE_CHECK("M6", 15206, wait_until([&] {
+    SMOKE_CHECK("M6", 17708, wait_until([&] {
         finish_incubation(window);
         maint_action = window->findChild<QObject*>(QStringLiteral("maintenanceShowCommandAction"));
         return maint_action != nullptr && !pages_moving(window);
     }, 10000), "maintenanceShowCommandAction missing");
-    QMetaObject::invokeMethod(maint_action, "trigger");
-    QObject* cmd_dlg = window->findChild<QObject*>(QStringLiteral("showCommandDialog"));
-    SMOKE_CHECK("M6", 15207, cmd_dlg != nullptr && wait_until([&] {
-        return cmd_dlg->property("opened").toBool();
-    }, 3000), "showCommandDialog did not open for maintenance");
-    const QString maint_cmd = cmd_dlg->property("cmdText").toString();
-    SMOKE_CHECK("M6", 15208, maint_cmd.contains(QLatin1String(" prune")) && maint_cmd.contains(QLatin1String(" check")),
-        QStringLiteral("maintenance command missing prune/check: %1").arg(maint_cmd));
-    QMetaObject::invokeMethod(cmd_dlg, "close");
-
-    QObject* prune_preview_action = window->findChild<QObject*>(QStringLiteral("prunePreviewShowCommandAction"));
-    SMOKE_CHECK("M6", 15209, prune_preview_action != nullptr, "prunePreviewShowCommandAction missing");
-    QMetaObject::invokeMethod(prune_preview_action, "trigger");
-    SMOKE_CHECK("M6", 15210, wait_until([&] { return cmd_dlg->property("opened").toBool(); }, 3000),
-        "showCommandDialog did not open for prune preview");
-    const QString prune_dry_cmd = cmd_dlg->property("cmdText").toString();
-    SMOKE_CHECK("M6", 15211, prune_dry_cmd.contains(QLatin1String(" prune")) && prune_dry_cmd.contains(QLatin1String("--dry-run")),
-        QStringLiteral("prune preview command missing --dry-run: %1").arg(prune_dry_cmd));
-    QMetaObject::invokeMethod(cmd_dlg, "close");
+    trigger_and_check(17709, maint_action, "trigger",
+        { QStringLiteral(" prune"), QStringLiteral(" check") }, "maintenanceShowCommandAction");
+    trigger_and_check(17712, window->findChild<QObject*>(QStringLiteral("prunePreviewShowCommandAction")),
+        "trigger", { QStringLiteral(" prune"), QStringLiteral("--dry-run") }, "prunePreviewShowCommandAction");
     QMetaObject::invokeMethod(window, "popSubPage");
 
-    // 3. DestinationDetailPage: stale-lock banner (`list_locks`, `cat_lock`, `unlock`).
+    // 3. DestinationDetailPage: stale-lock banner (`list_locks`, `cat_lock`, `unlock`),
+    //    plus RecoveryKitPage (`key_list`, `key_add`, `key_remove`) and AdoptBackupsPage (`tag`, `dump`, `meta_backup`, `meta_forget`).
     QMetaObject::invokeMethod(window, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
-    QObject* lock_action = nullptr;
-    SMOKE_CHECK("M6", 15212, wait_until([&] {
+    QObject* dest_detail = nullptr;
+    SMOKE_CHECK("M6", 17715, wait_until([&] {
         finish_incubation(window);
-        lock_action = window->findChild<QObject*>(QStringLiteral("destLockShowCommandAction"));
-        return lock_action != nullptr && !pages_moving(window);
-    }, 10000), "destLockShowCommandAction missing");
-    QString lock_cmds;
-    QMetaObject::invokeMethod(backend, "getCommandText", Q_RETURN_ARG(QString, lock_cmds),
-        Q_ARG(QString, QStringLiteral("list_locks,cat_lock,unlock")),
-        Q_ARG(QString, QString()),
-        Q_ARG(QString, dest_id));
-    SMOKE_CHECK("M6", 15213, lock_cmds.contains(QLatin1String(" list locks"))
-        && lock_cmds.contains(QLatin1String(" cat lock '<lock-id>'"))
-        && lock_cmds.contains(QLatin1String(" unlock")),
-        QStringLiteral("lock commands incomplete: %1").arg(lock_cmds));
+        dest_detail = window->findChild<QObject*>(QStringLiteral("destinationDetailPage"));
+        return dest_detail != nullptr && !pages_moving(window);
+    }, 10000), "destinationDetailPage missing");
+    trigger_and_check(17716, window->findChild<QObject*>(QStringLiteral("destLockShowCommandAction")),
+        "trigger", { QStringLiteral(" list locks"), QStringLiteral(" cat lock '<lock-id>'"), QStringLiteral(" unlock") },
+        "destLockShowCommandAction");
+
+    QMetaObject::invokeMethod(dest_detail, "openRecoveryKit");
+    QObject* kit_action = nullptr;
+    SMOKE_CHECK("M6", 17719, wait_until([&] {
+        finish_incubation(window);
+        kit_action = window->findChild<QObject*>(QStringLiteral("recoveryKitShowCommandAction"));
+        return kit_action != nullptr && !pages_moving(window);
+    }, 10000), "recoveryKitShowCommandAction missing");
+    trigger_and_check(17720, kit_action, "trigger",
+        { QStringLiteral(" key list "), QStringLiteral(" key add "), QStringLiteral(" key remove ") },
+        "recoveryKitShowCommandAction");
+    QMetaObject::invokeMethod(window, "popSubPage");
+
+    QMetaObject::invokeMethod(dest_detail, "openAdoptBackups");
+    QObject* adopt_action = nullptr;
+    SMOKE_CHECK("M6", 17723, wait_until([&] {
+        finish_incubation(window);
+        adopt_action = window->findChild<QObject*>(QStringLiteral("adoptShowCommandAction"));
+        return adopt_action != nullptr && !pages_moving(window);
+    }, 10000), "adoptShowCommandAction missing");
+    trigger_and_check(17724, adopt_action, "trigger",
+        { QStringLiteral(" snapshots"), QStringLiteral(" dump "), QStringLiteral(" tag "),
+          QStringLiteral(" backup --stdin "), QStringLiteral(" forget --tag 'kestic-meta:") },
+        "adoptShowCommandAction");
+    QMetaObject::invokeMethod(window, "popSubPage");
     QMetaObject::invokeMethod(window, "popSubPage");
 
     // 4. BackupSnapshotsPage: `snapshots`.
     QMetaObject::invokeMethod(window, "openBackupSnapshotsPage",
         Q_ARG(QVariant, backup_id), Q_ARG(QVariant, QStringLiteral("Docs")));
     QObject* snap_action = nullptr;
-    SMOKE_CHECK("M6", 15214, wait_until([&] {
+    SMOKE_CHECK("M6", 17727, wait_until([&] {
         finish_incubation(window);
         snap_action = window->findChild<QObject*>(QStringLiteral("backupSnapshotsShowCommandAction"));
         return snap_action != nullptr && !pages_moving(window);
     }, 10000), "backupSnapshotsShowCommandAction missing");
-    QMetaObject::invokeMethod(snap_action, "trigger");
-    SMOKE_CHECK("M6", 15215, wait_until([&] { return cmd_dlg->property("opened").toBool(); }, 3000),
-        "showCommandDialog did not open for snapshots");
-    SMOKE_CHECK("M6", 15216, cmd_dlg->property("cmdText").toString().contains(QLatin1String(" snapshots")),
-        "backupSnapshotsShowCommandAction did not show snapshots");
-    QMetaObject::invokeMethod(cmd_dlg, "close");
+    trigger_and_check(17728, snap_action, "trigger", { QStringLiteral(" snapshots") },
+        "backupSnapshotsShowCommandAction");
     QMetaObject::invokeMethod(window, "popSubPage");
 
-    // 5. RestoreDialog & read-only command kinds (`restore`, `restore_dry_run`, `ls_recursive`, `ls`, `find`, `diff`).
-    QObject* restore_action = window->findChild<QObject*>(QStringLiteral("restoreShowCommandAction"));
-    SMOKE_CHECK("M6", 15217, restore_action != nullptr, "restoreShowCommandAction missing");
-    QString ro_cmds;
-    QMetaObject::invokeMethod(backend, "getCommandText", Q_RETURN_ARG(QString, ro_cmds),
-        Q_ARG(QString, QStringLiteral("restore_dry_run,ls_recursive,restore,ls,find,diff")),
-        Q_ARG(QString, QString()),
-        Q_ARG(QString, dest_id));
-    SMOKE_CHECK("M6", 15218, ro_cmds.contains(QLatin1String("--dry-run"))
-        && ro_cmds.contains(QLatin1String(" ls --no-lock --recursive"))
-        && ro_cmds.contains(QLatin1String(" restore "))
-        && ro_cmds.contains(QLatin1String(" ls "))
-        && ro_cmds.contains(QLatin1String(" find "))
-        && ro_cmds.contains(QLatin1String(" diff ")),
-        QStringLiteral("restore/read-only commands incomplete: %1").arg(ro_cmds));
+    // 5. Restore pages (`RestorePage`, `RestoreSnapshotsPage`, `RestoreBrowsePage`,
+    //    `RestoreSearchPage`, `RestoreComparePage`) and `RestoreDialog`.
+    a11y::switch_tab(window, 4);
+    QObject* restore_page = nullptr;
+    SMOKE_CHECK("M6", 17731, wait_until([&] {
+        finish_incubation(window);
+        restore_page = window->findChild<QObject*>(QStringLiteral("restorePage"));
+        return restore_page != nullptr && !pages_moving(window);
+    }, 10000), "restorePage missing");
+    restore_page->setProperty("selectedBackupId", backup_id);
+    trigger_and_check(17732, window->findChild<QObject*>(QStringLiteral("restorePageShowCommandAction")),
+        "trigger", { QStringLiteral(" snapshots") }, "restorePageShowCommandAction");
 
-    // 6. Wizard summaries (`init`, `key_add`, `backup`, `forget_plan`, `forget_snapshots`).
-    const QString fields_json = QStringLiteral(R"({"kind":"local","name":"Wiz","location":"/tmp/wiz-repo"})");
-    const QString backup_draft_json = QStringLiteral(R"({"name":"WizBackup","sourcePath":"/tmp/wiz-src","excludesInput":"","oneFileSystem":true})");
-    QString wiz_cmds;
-    QMetaObject::invokeMethod(backend, "getWizardCommandText", Q_RETURN_ARG(QString, wiz_cmds),
-        Q_ARG(QString, QStringLiteral("init,key_add,backup,forget_plan,forget_snapshots")),
-        Q_ARG(QString, QString()),
-        Q_ARG(QString, fields_json),
-        Q_ARG(QString, backup_draft_json));
-    SMOKE_CHECK("M6", 15219, wiz_cmds.contains(QLatin1String(" init"))
-        && wiz_cmds.contains(QLatin1String(" key add --new-password-file '<password-file>'"))
-        && wiz_cmds.contains(QLatin1String(" backup "))
-        && wiz_cmds.contains(QLatin1String(" forget ")),
-        QStringLiteral("wizard commands incomplete: %1").arg(wiz_cmds));
+    QMetaObject::invokeMethod(window, "openRestoreSnapshots", Q_ARG(QVariant, backup_id));
+    QObject* r_snap_action = nullptr;
+    SMOKE_CHECK("M6", 17735, wait_until([&] {
+        finish_incubation(window);
+        r_snap_action = window->findChild<QObject*>(QStringLiteral("restoreSnapshotsShowCommandAction"));
+        return r_snap_action != nullptr && !pages_moving(window);
+    }, 10000), "restoreSnapshotsShowCommandAction missing");
+    trigger_and_check(17736, r_snap_action, "trigger", { QStringLiteral(" snapshots") },
+        "restoreSnapshotsShowCommandAction");
 
+    QMetaObject::invokeMethod(window, "openSnapshotBrowser",
+        Q_ARG(QVariant, dest_id), Q_ARG(QVariant, QStringLiteral("snap1")));
+    QObject* browse_action = nullptr;
+    SMOKE_CHECK("M6", 17739, wait_until([&] {
+        finish_incubation(window);
+        browse_action = window->findChild<QObject*>(QStringLiteral("restoreBrowseShowCommandAction"));
+        return browse_action != nullptr && !pages_moving(window);
+    }, 10000), "restoreBrowseShowCommandAction missing");
+    trigger_and_check(17740, browse_action, "trigger", { QStringLiteral(" ls ") },
+        "restoreBrowseShowCommandAction");
+    QMetaObject::invokeMethod(window, "popSubPage");
+
+    QMetaObject::invokeMethod(window, "openSnapshotSearch",
+        Q_ARG(QVariant, backup_id), Q_ARG(QVariant, QStringLiteral("file")));
+    QObject* search_btn = nullptr;
+    SMOKE_CHECK("M6", 17743, wait_until([&] {
+        finish_incubation(window);
+        search_btn = window->findChild<QObject*>(QStringLiteral("restoreSearchShowCommandButton"));
+        return search_btn != nullptr && !pages_moving(window);
+    }, 10000), "restoreSearchShowCommandButton missing");
+    trigger_and_check(17744, search_btn, "click", { QStringLiteral(" find ") },
+        "restoreSearchShowCommandButton");
+    QMetaObject::invokeMethod(window, "popSubPage");
+
+    QMetaObject::invokeMethod(window, "openSnapshotCompare",
+        Q_ARG(QVariant, dest_id), Q_ARG(QVariant, QStringLiteral("snap1")), Q_ARG(QVariant, QStringLiteral("snap2")));
+    QObject* compare_btn = nullptr;
+    SMOKE_CHECK("M6", 17747, wait_until([&] {
+        finish_incubation(window);
+        compare_btn = window->findChild<QObject*>(QStringLiteral("restoreCompareShowCommandButton"));
+        return compare_btn != nullptr && !pages_moving(window);
+    }, 10000), "restoreCompareShowCommandButton missing");
+    trigger_and_check(17748, compare_btn, "click", { QStringLiteral(" diff ") },
+        "restoreCompareShowCommandButton");
+    QMetaObject::invokeMethod(window, "popSubPage");
+
+    QObject* restore_dlg = window->findChild<QObject*>(QStringLiteral("restoreDialog"));
+    SMOKE_CHECK("M6", 17751, restore_dlg != nullptr, "restoreDialog missing");
+    restore_dlg->setProperty("destinationId", dest_id);
+    trigger_and_check(17752, window->findChild<QObject*>(QStringLiteral("restoreShowCommandAction")),
+        "trigger", { QStringLiteral(" restore ") }, "restoreShowCommandAction");
+
+    // 6. Wizard summaries (`AddDestinationWizard` and `NewBackupWizard`).
+    QMetaObject::invokeMethod(window, "openAddDestinationWizard",
+        Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QStringLiteral("init")));
+    QObject* wiz_dest_btn = nullptr;
+    SMOKE_CHECK("M6", 17755, wait_until([&] {
+        finish_incubation(window);
+        wiz_dest_btn = window->findChild<QObject*>(QStringLiteral("wizDestShowCommandButton"));
+        return wiz_dest_btn != nullptr;
+    }, 10000), "wizDestShowCommandButton missing");
+    if (QObject* wiz = window->findChild<QObject*>(QStringLiteral("addDestinationWizard"))) {
+        QObject* draft = wiz->property("draft").value<QObject*>();
+        if (draft) {
+            draft->setProperty("kind", QStringLiteral("local"));
+            draft->setProperty("name", QStringLiteral("WizDest"));
+            draft->setProperty("location", QStringLiteral("/tmp/wiz-repo"));
+        }
+    }
+    trigger_and_check(17756, wiz_dest_btn, "click",
+        { QStringLiteral(" init"), QStringLiteral(" key add --new-password-file '<password-file>'") },
+        "wizDestShowCommandButton");
+    QMetaObject::invokeMethod(window, "closeWizardLayer");
+
+    QMetaObject::invokeMethod(window, "openNewBackupWizard", Q_ARG(QVariant, false));
+    QObject* wiz_backup_btn = nullptr;
+    SMOKE_CHECK("M6", 17759, wait_until([&] {
+        finish_incubation(window);
+        wiz_backup_btn = window->findChild<QObject*>(QStringLiteral("wizBackupShowCommandButton"));
+        return wiz_backup_btn != nullptr;
+    }, 10000), "wizBackupShowCommandButton missing");
+    if (QObject* wiz = window->findChild<QObject*>(QStringLiteral("newBackupWizard"))) {
+        wiz->setProperty("selectedDestId", dest_id);
+        wiz->setProperty("sourcePath", QStringLiteral("/tmp/wiz-src"));
+        wiz->setProperty("backupName", QStringLiteral("WizBackup"));
+    }
     // Leave ShowCommandDialog open with the wizard summary commands for the screenshot.
-    QMetaObject::invokeMethod(window, "openShowCommandDialog",
-        Q_ARG(QVariant, wiz_cmds), Q_ARG(QVariant, QStringLiteral("WizBackup")));
-    SMOKE_CHECK("M6", 15220, wait_until([&] { return cmd_dlg->property("opened").toBool(); }, 3000),
-        "final showCommandDialog did not open");
+    QMetaObject::invokeMethod(wiz_backup_btn, "click");
+    SMOKE_CHECK("M6", 17760, wait_until([&] { return cmd_dlg->property("opened").toBool(); }, 3000),
+        "final showCommandDialog did not open from wizBackupShowCommandButton");
+    const QString final_text = cmd_dlg->property("cmdText").toString();
+    SMOKE_CHECK("M6", 17761, final_text.contains(QLatin1String(" backup "))
+        && final_text.contains(QLatin1String(" forget ")),
+        QStringLiteral("wizBackupShowCommandButton incomplete: %1").arg(final_text));
     settle(window);
     smoke_finish("M6", warnings.get(), window, out_path);
 }

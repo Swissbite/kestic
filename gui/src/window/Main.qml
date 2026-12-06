@@ -1215,6 +1215,7 @@ Kirigami.ApplicationWindow {
 
     UpdatePasswordDialog {
         id: updatePasswordDialog
+        rootWindow: root
         appBackend: root.backendRef
         destId: root.pwdDialogDestId
         destName: root.pwdDialogDestName

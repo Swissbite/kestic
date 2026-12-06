@@ -204,6 +204,33 @@ pub fn meta_key_list_spec(
     spec
 }
 
+/// Arguments for `restic backup --stdin --stdin-filename kestic-meta.json --tag kestic-meta:<id> --group-by tags`.
+pub(crate) fn meta_backup_args(tag_suffix: &str) -> Vec<String> {
+    vec![
+        "backup".to_string(),
+        "--stdin".to_string(),
+        "--stdin-filename".to_string(),
+        META_FILE_NAME.to_string(),
+        "--tag".to_string(),
+        format!("{META_TAG_PREFIX}{tag_suffix}"),
+        "--group-by".to_string(),
+        "tags".to_string(),
+    ]
+}
+
+/// Arguments for `restic forget --tag kestic-meta:<id> --group-by tags --keep-last 10`.
+pub(crate) fn meta_forget_args(tag_suffix: &str) -> Vec<String> {
+    vec![
+        "forget".to_string(),
+        "--tag".to_string(),
+        format!("{META_TAG_PREFIX}{tag_suffix}"),
+        "--group-by".to_string(),
+        "tags".to_string(),
+        "--keep-last".to_string(),
+        META_KEEP_LAST.to_string(),
+    ]
+}
+
 /// `restic backup --stdin --stdin-filename kestic-meta.json --tag kestic-meta:<id> --group-by
 /// tags` with `document` on its standard input.
 pub fn meta_backup_spec(
@@ -213,16 +240,7 @@ pub fn meta_backup_spec(
     kestic_binary: &Path,
     document: &[u8],
 ) -> ResticCommandSpec {
-    let args = vec![
-        "backup".to_string(),
-        "--stdin".to_string(),
-        "--stdin-filename".to_string(),
-        META_FILE_NAME.to_string(),
-        "--tag".to_string(),
-        format!("{META_TAG_PREFIX}{backup_id}"),
-        "--group-by".to_string(),
-        "tags".to_string(),
-    ];
+    let args = meta_backup_args(&backup_id.to_string());
     let mut spec =
         ResticCommandSpec::for_destination(&resolved.binary, kestic_binary, destination, args);
     spec.stdin = Some(Arc::from(document));
@@ -237,15 +255,7 @@ pub fn meta_forget_spec(
     resolved: &ResolvedRestic,
     kestic_binary: &Path,
 ) -> ResticCommandSpec {
-    let args = vec![
-        "forget".to_string(),
-        "--tag".to_string(),
-        format!("{META_TAG_PREFIX}{backup_id}"),
-        "--group-by".to_string(),
-        "tags".to_string(),
-        "--keep-last".to_string(),
-        META_KEEP_LAST.to_string(),
-    ];
+    let args = meta_forget_args(&backup_id.to_string());
     ResticCommandSpec::for_destination(&resolved.binary, kestic_binary, destination, args)
 }
 
