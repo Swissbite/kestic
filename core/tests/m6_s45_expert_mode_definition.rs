@@ -31,3 +31,22 @@ fn ac_m6_45_5_a_spec_and_catalogue_use_the_definition_of_expert_mode() {
         "(a) po/de/kestic.po"
     );
 }
+
+/// AC-M6-01-13 (a): glossary defines Backup-Passwort / Backup password, keeps Gespeichertes Passwort,
+/// and notes that Alltags-Passwort refers to Backup-Passwort.
+#[test]
+fn ac_m6_01_13_glossary_defines_backup_password() {
+    let glossary = read("docs/spec/glossary.md");
+    assert!(
+        glossary.contains("Backup-Passwort") && glossary.contains("Backup password"),
+        "(a) glossary must define Backup-Passwort / Backup password"
+    );
+    assert!(
+        glossary.contains("Gespeichertes Passwort"),
+        "(a) glossary must keep Gespeichertes Passwort"
+    );
+    assert!(
+        glossary.contains("Alltags-Passwort"),
+        "(a) glossary must explain that Alltags-Passwort is Backup-Passwort"
+    );
+}

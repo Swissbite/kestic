@@ -438,7 +438,15 @@ QtObject {
         return "probe";
     }
 
-    function runConnectionTest(andAdvance) {
+    function runConnectionTest() {
+        runConnectionTestWith(false);
+    }
+
+    function runConnectionTestAndAdvance() {
+        runConnectionTestWith(true);
+    }
+
+    function runConnectionTestWith(andAdvance) {
         advanceAfterTest = !!andAdvance;
         testNote = "";
         testNoteConfirmed = false;

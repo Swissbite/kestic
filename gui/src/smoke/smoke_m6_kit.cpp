@@ -1112,6 +1112,7 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
     QQuickItem* pw_field = lookup(w, "wizBackupDestPasswordField");
     QQuickItem* pw_confirm = lookup(w, "wizBackupDestPasswordConfirmField");
     QQuickItem* stored = lookup(w, "wizBackupDestStoredCheck");
+    wait_until([&] { return pw_field && pw_field->hasActiveFocus(); }, 1000);
     CHECK(17151, enter_text_field(w, pw_field, password, "Backup Password"), "enter Backup Password");
     CHECK(17152, enter_text_field(w, pw_confirm, password, "Repeat Password"), "enter Repeat Password");
     m4::scroll_into_view(stored);

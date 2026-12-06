@@ -1034,7 +1034,7 @@ WizardPage {
             Accessible.name: Texts.label("next")
             onClicked: {
                 if (page.currentStage === "dest_details" && !destDraft.connectionAccepted) {
-                    destDraft.runConnectionTest(true);
+                    destDraft.runConnectionTestAndAdvance();
                 } else {
                     page.stepIndex += 1;
                 }

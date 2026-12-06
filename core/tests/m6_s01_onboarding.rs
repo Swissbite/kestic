@@ -126,25 +126,9 @@ fn ac_m6_01_3_target_types_sorted_and_package() {
 }
 
 #[test]
-fn ac_m6_01_13_backup_password_terminology_and_glossary() {
+fn ac_m6_01_13_backup_password_terminology_and_po() {
     let root = kestic_test_support::gui::workspace_root();
-    let glossary = fs::read_to_string(root.join("docs/spec/glossary.md")).expect("read glossary");
     let po = fs::read_to_string(root.join("po/de/kestic.po")).expect("read po/de/kestic.po");
-
-    // (a) Glossary defines Backup-Passwort / Backup password, keeps Gespeichertes Passwort,
-    // and notes that Alltags-Passwort refers to Backup-Passwort.
-    assert!(
-        glossary.contains("Backup-Passwort") && glossary.contains("Backup password"),
-        "(a) glossary must define Backup-Passwort / Backup password"
-    );
-    assert!(
-        glossary.contains("Gespeichertes Passwort"),
-        "(a) glossary must keep Gespeichertes Passwort"
-    );
-    assert!(
-        glossary.contains("Alltags-Passwort"),
-        "(a) glossary must explain that Alltags-Passwort is Backup-Passwort"
-    );
 
     // (b) Forbidden legacy terms must not appear in any msgstr in po/de/kestic.po
     let unwrapped_po = po.replace("\"\n\"", "");

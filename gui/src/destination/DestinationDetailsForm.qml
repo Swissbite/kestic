@@ -928,7 +928,7 @@ ColumnLayout {
             text: i18n("Test Connection")
             enabled: form.draft.detailsValid && form.draft.repoPasswordAccepted && !form.draft.testing && form.appBackend.blocking_kind === ""
             Accessible.name: text
-            onClicked: form.draft.runConnectionTest(false)
+            onClicked: form.draft.runConnectionTest()
         }
 
         Controls.Label {

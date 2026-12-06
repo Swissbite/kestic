@@ -343,7 +343,7 @@ WizardPage {
             Accessible.name: text
             onClicked: {
                 if (page.step === 2 && !destDraft.connectionAccepted) {
-                    destDraft.runConnectionTest(true);
+                    destDraft.runConnectionTestAndAdvance();
                 } else if (!page.isFinalStep) {
                     page.step += 1;
                 } else {
