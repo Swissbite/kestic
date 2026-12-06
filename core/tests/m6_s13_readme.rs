@@ -22,8 +22,10 @@ fn ac_m6_13_9_readme_known_limitations() {
     let lower = section.to_lowercase();
 
     assert!(
-        lower.contains("append-only") && lower.contains("immutable"),
-        "(a) must name append-only and immutable destinations:\n{section}"
+        lower.contains("append-only")
+            && lower.contains("immutable")
+            && lower.contains("not supported"),
+        "(a) must name append-only and immutable destinations as not supported:\n{section}"
     );
     assert!(
         lower.contains("forget") && lower.contains("prune"),
