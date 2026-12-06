@@ -15,6 +15,7 @@ use common::m3::{
 };
 use common::run_isolated_test;
 use kestic_core::model::{Destination, DestinationKind, RunKind, RunStatus, Schedule};
+use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::tools::RestServerGuard;
 use std::path::Path;
@@ -96,6 +97,9 @@ fn ac_m6_04_gui_meta_pending_and_history() {
                 .expect("meta run")
                 .id;
 
+            client
+                .pause_backup(backup.id.as_str(), PauseDuration::Hours { hours: 1 })
+                .expect("PauseBackup");
             rest.stop();
             let mut current = client
                 .get_state()
@@ -128,6 +132,9 @@ fn ac_m6_04_gui_meta_pending_and_history() {
             }
 
             rest = rest.restart();
+            client
+                .resume_backup(backup.id.as_str())
+                .expect("ResumeBackup");
             client.check_availability(true).expect("CheckAvailability");
             wait_for_state(
                 client,
