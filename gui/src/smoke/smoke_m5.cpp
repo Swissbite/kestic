@@ -519,8 +519,8 @@ int scenario_s3_form(const Ctx& c) {
     // The bucket of the scenario does not exist yet: the result names it.
     CHECK_EQ(5451, banner->property("text").toString(),
              loc(c.lang,
-                 "Reachable\nBucket ‘kestic-en’ does not exist yet. Kestic creates it when the destination is added.",
-                 "Erreichbar\nBucket «kestic-de» gibt es noch nicht; Kestic legt ihn beim Anlegen des Ziels an."),
+                 "No backup here yet – Kestic will create a new one.\nBucket ‘kestic-en’ does not exist yet. Kestic creates it when the destination is added.",
+                 "Hier liegt noch kein Backup – Kestic legt ein neues an.\nBucket «kestic-de» gibt es noch nicht; Kestic legt ihn beim Anlegen des Ziels an."),
              "result of the passed test names the missing bucket");
     CHECK(5452, count_visible(w, "wizDestNoteConfirmCheck") == 0, "the missing bucket needs no confirmation");
     scroll_into_view(w, banner);
@@ -695,7 +695,7 @@ int scenario_sftp_form(const Ctx& c) {
     QMetaObject::invokeMethod(trust, "trigger");
     QQuickItem* banner = lookup(w, "wizDestFeedbackBanner");
     CHECK(5624, wait_until([&] { return next->isEnabled(); }, 15000), "«Next» not enabled after trusting the server");
-    CHECK_EQ(5625, banner->property("text").toString(), loc(c.lang, "Reachable", "Erreichbar"), "result after trusting the server");
+    CHECK_EQ(5625, banner->property("text").toString(), loc(c.lang, "No backup here yet – Kestic will create a new one.", "Hier liegt noch kein Backup – Kestic legt ein neues an."), "result after trusting the server");
     CHECK(5626, wait_until([&] { return is_closed(dialog); }, 2000), "the dialog stays open");
     scroll_into_view(w, banner);
     wait_until([&] { return banner->property("opacity").toDouble() >= 0.99; }, 2000);
