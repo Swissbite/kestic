@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // One everyday story chapter: heading, short lede, up to three concise points,
-// one compact <details> disclosure, and one curated screenshot. On wide screens
-// chapters alternate text/image sides while preserving semantic DOM order.
+// an optional expandable <details> list of concrete extras, and one curated
+// screenshot. On wide screens chapters alternate text/image sides while
+// preserving semantic DOM order.
 
 import WindowFrame from "./WindowFrame.astro";
 import type { Screenshot } from "../screenshots.ts";
@@ -14,18 +15,22 @@ export interface Feature {
   readonly text: string;
 }
 
+export interface ChapterDetails {
+  readonly summary: string;
+  readonly items: readonly Feature[];
+}
+
 interface Props {
   id: string;
   title: string;
   lede: string;
   essentials: readonly Feature[];
-  detailSummary: string;
-  detailText: string;
+  details?: ChapterDetails;
   shot: Screenshot;
   reverse?: boolean;
 }
 
-const { id, title, lede, essentials, detailSummary, detailText, shot, reverse = false } = Astro.props;
+const { id, title, lede, essentials, details, shot, reverse = false } = Astro.props;
 const headingId = `${id}-title`;
 ---
 
@@ -43,10 +48,20 @@ const headingId = `${id}-title`;
         ))
       }
     </dl>
-    <details>
-      <summary class="mono">{detailSummary}</summary>
-      <p class="detail-text">{detailText}</p>
-    </details>
+    {
+      details !== undefined && details.items.length > 0 && (
+        <details class="chapter-more">
+          <summary class="mono">{details.summary}</summary>
+          <ul class="more-list">
+            {details.items.map((item) => (
+              <li>
+                <strong>{item.term}:</strong> {item.text}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )
+    }
   </div>
   <div class="shot">
     <WindowFrame shot={shot} />
@@ -100,23 +115,35 @@ const headingId = `${id}-title`;
     color: var(--body);
     font-size: 16px;
   }
-  details {
+  .chapter-more {
     margin-top: 20px;
     padding-top: 12px;
     border-top: 1px solid var(--rule);
   }
-  summary {
+  .chapter-more summary {
     cursor: pointer;
     padding: 4px 0;
     color: var(--mute);
   }
-  summary:hover {
+  .chapter-more summary:hover {
     color: var(--accent);
   }
-  .detail-text {
-    margin: 10px 0 0;
+  .more-list {
+    display: grid;
+    gap: 10px;
+    max-width: 58ch;
+    margin: 12px 0 0;
+    padding-left: 1.15em;
     color: var(--body);
     font-size: 15px;
+    line-height: 1.5;
+  }
+  .more-list li::marker {
+    color: var(--accent);
+  }
+  .more-list strong {
+    color: var(--ink);
+    font-weight: 700;
   }
   @media (max-width: 960px) {
     .group,

@@ -2,15 +2,22 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Cycles the colour theme: auto (system) → light → dark. The choice is kept in
+// Cycles the color theme: auto (system) → light → dark. The choice is kept in
 // localStorage and applied before first paint by the inline script in
 // Base.astro. Without JavaScript the button stays hidden and the page follows
 // the system.
 ---
 
-<button type="button" class="theme-toggle mono" hidden data-theme-toggle>
+<button
+  type="button"
+  class="theme-toggle mono"
+  aria-label="Theme: auto. Switch to light theme"
+  title="Switch to light theme"
+  hidden
+  data-theme-toggle
+>
   <span class="dot" aria-hidden="true"></span>
-  <span>Theme: <span data-theme-label>auto</span></span>
+  <span aria-hidden="true">Theme: <span data-theme-label>auto</span></span>
 </button>
 
 <script>
@@ -18,6 +25,11 @@
 
   const STORAGE_KEY = "kestic-theme";
   const order: readonly Theme[] = ["auto", "light", "dark"];
+  const nextAction: Record<Theme, string> = {
+    auto: "Switch to light theme",
+    light: "Switch to dark theme",
+    dark: "Switch to system theme",
+  };
 
   function stored(): Theme {
     try {
@@ -53,6 +65,9 @@
       if (label !== null) {
         label.textContent = current;
       }
+      const action = nextAction[current];
+      button.setAttribute("aria-label", `Theme: ${current}. ${action}`);
+      button.title = action;
     };
     render();
     button.hidden = false;

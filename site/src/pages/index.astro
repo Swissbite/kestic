@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Base from "../layouts/Base.astro";
-import FeatureGroup, { type Feature } from "../components/FeatureGroup.astro";
+import FeatureGroup, { type ChapterDetails, type Feature } from "../components/FeatureGroup.astro";
 import ExternalLink from "../components/ExternalLink.astro";
 import Lightbox from "../components/Lightbox.astro";
 import PageNav, { type PageNavItem } from "../components/PageNav.astro";
@@ -27,8 +27,7 @@ interface Chapter {
   readonly title: string;
   readonly lede: string;
   readonly essentials: readonly Feature[];
-  readonly detailSummary: string;
-  readonly detailText: string;
+  readonly details?: ChapterDetails;
   readonly shot: Screenshot;
   readonly reverse?: boolean;
 }
@@ -53,9 +52,23 @@ const chapters: readonly Chapter[] = [
         text: "No restic 0.18+ installed? Setup downloads the official release and checks its PGP signature and SHA-256 checksum.",
       },
     ],
-    detailSummary: "More: exclude rules and source checks",
-    detailText:
-      "Exclude folders, caches, trash, or files above a size limit; catch overlapping sources; and wait until an external source drive is plugged in.",
+    details: {
+      summary: "More: exclude options, source checks, and metadata",
+      items: [
+        {
+          term: "Flexible excludes",
+          text: "Skip extra folders, cache directories (--exclude-caches), trash, or files above a size limit — and adjust any rule later.",
+        },
+        {
+          term: "Source safety checks",
+          text: "Flags overlapping sources on the same destination, excludes a repository inside its own source automatically, and waits until an external source drive is plugged in.",
+        },
+        {
+          term: "Encrypted metadata snapshot",
+          text: "Each backup writes a small secret-free JSON metadata snapshot (kestic-meta:<id>) to the repository so another computer can later adopt your setup.",
+        },
+      ],
+    },
     shot: setupShot,
   },
   {
@@ -77,9 +90,23 @@ const chapters: readonly Chapter[] = [
         text: "Filter run logs by warnings or errors, get Plasma notifications, and schedule Clean up (prune) and Verify (check).",
       },
     ],
-    detailSummary: "More: pause, retries, and laptop sleep",
-    detailText:
-      "Pause schedules while keeping manual runs available, retry unreachable destinations later, inhibit idle sleep during runs (and interrupt cleanly on lid close), and control Kestic from the System Tray.",
+    details: {
+      summary: "More: pause, retries, and laptop sleep",
+      items: [
+        {
+          term: "Pause & manual override",
+          text: "Pause schedules temporarily (for an hour, until tomorrow, or until resumed) while manual runs remain available, and reach Kestic from the System Tray.",
+        },
+        {
+          term: "Retries & overdue alerts",
+          text: "Unreachable destinations are retried automatically, and missed schedules raise a persistent Plasma notification once a backup becomes overdue.",
+        },
+        {
+          term: "Laptop sleep & power",
+          text: "Inhibits idle sleep while a run is active, interrupts cleanly on lid close so restic releases its lock, and runs scheduled maintenance only on AC power and unmetered networks.",
+        },
+      ],
+    },
     shot: automateShot,
     reverse: true,
   },
@@ -102,9 +129,23 @@ const chapters: readonly Chapter[] = [
         text: "Every new destination adds a separate ≥128-bit recovery passphrase for offline storage. On a new computer, connect the destination to restore files or adopt your backup setup.",
       },
     ],
-    detailSummary: "More: user-name mapping and tray restore",
-    detailText:
-      "Home folders from another user name map to yours when restoring to the original location, and “Restore Files…” works directly from the System Tray — even before any destination is configured.",
+    details: {
+      summary: "More: conflict modes, kit export, and tray restore",
+      items: [
+        {
+          term: "Explicit conflict modes",
+          text: "Every restore passes --overwrite (never, if-newer, if-changed, or always) after previewing affected files, and home folders from another user name map to yours at the original location.",
+        },
+        {
+          term: "Offline kit file guard",
+          text: "Exported recovery kit text files are written with owner-only 0600 permissions, never overwrite an existing file, and are refused inside any backup source folder.",
+        },
+        {
+          term: "Tray & fresh-install entry",
+          text: "“Restore Files…” works directly from the System Tray — even on a fresh install with no configured destination, guiding you through connecting an existing repository first.",
+        },
+      ],
+    },
     shot: restoreShot,
   },
   {
@@ -126,9 +167,23 @@ const chapters: readonly Chapter[] = [
         text: "Use system restic, a custom path, or a Kestic-managed release — verified via PGP signature and SHA-256, and never swapped while a run is active.",
       },
     ],
-    detailSummary: "More: helper packages and moving a destination",
-    detailText:
-      "Destination types that need an extra program name the package to install, and editing a destination verifies the repository ID before saving.",
+    details: {
+      summary: "More: helper packages, moving repositories, and stale locks",
+      items: [
+        {
+          term: "Helper-package guidance",
+          text: "Backends that need an external program (such as rclone) name the Debian package to install and let you re-check in place without losing your form.",
+        },
+        {
+          term: "Repository ID verification",
+          text: "When editing or moving a destination to a new address or path, Kestic checks that the repository ID matches before saving so two repositories can never be mixed by accident.",
+        },
+        {
+          term: "Safe local lock unlock",
+          text: "Removes stale locks left by crashed local processes on this machine (restic unlock), while refusing to unlock active local runs or locks held by another host.",
+        },
+      ],
+    },
     shot: destinationsShot,
     reverse: true,
   },
@@ -141,7 +196,7 @@ const powerPoints = [
   },
   {
     term: "Existing repositories",
-    text: "Read-only and append-only repositories connect without adding keys; unassigned and orphaned snapshots stay read-only.",
+    text: "Connect existing restic repositories; unassigned and orphaned snapshots can be browsed and restored read-only without Kestic modifying them.",
   },
   {
     term: "CLI & manual",
@@ -164,7 +219,7 @@ const trustCards = [
   },
   {
     title: "License & current limits",
-    text: "GPL-3.0-or-later, REUSE-compliant. Append-only repositories are currently read-only (restore only).",
+    text: "GPL-3.0-or-later, REUSE-compliant. Append-only (immutable) destinations are not supported in v0.6.0.",
     label: "Known limitations",
     href: `${repoUrl}/blob/main/README.md#known-limitations`,
   },
