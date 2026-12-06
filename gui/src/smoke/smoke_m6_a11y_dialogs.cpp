@@ -57,6 +57,7 @@ QObject* wait_open(QQuickWindow* w, const char* name) {
 // Presses Space on `opener` the way a user does after tabbing to it.
 void press_on(QQuickWindow* w, QQuickItem* opener) {
     w->requestActivate();
+    settle(w);
     wait_until([&] {
         opener->forceActiveFocus(Qt::TabFocusReason);
         return opener->hasActiveFocus();
@@ -172,6 +173,7 @@ void check_open_dialog(QQuickWindow* w, const QString& lang, const DialogCase& c
     if (!wait_until([&] { return inside(focused(w), opener); }, 1000)) {
         f.back << QStringLiteral("%1: the focus went to %2").arg(c.label, describe(focused(w)));
     }
+    settle(w);
 }
 
 // Opens the dialog of `c` from its page, checks it and undoes what opening it changed.
