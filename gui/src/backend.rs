@@ -431,6 +431,20 @@ pub mod qobject {
         ) -> i32;
 
         #[qinvokable]
+        #[cxx_name = "onboardingDefaultExcludesJson"]
+        fn onboarding_default_excludes_json(self: &KesticApp) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "addBackupWithExcludes"]
+        fn add_backup_with_excludes(
+            self: Pin<&mut KesticApp>,
+            name: &QString,
+            source_path: &QString,
+            dest_id: &QString,
+            excludes_json: &QString,
+        ) -> i32;
+
+        #[qinvokable]
         #[cxx_name = "updateBackupExcludes"]
         fn update_backup_excludes(
             self: Pin<&mut KesticApp>,
@@ -513,6 +527,15 @@ pub mod qobject {
             self: Pin<&mut KesticApp>,
             backup_id: &QString,
             excludes_json: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "startDraftBackupDryRun"]
+        fn start_draft_backup_dry_run(
+            self: Pin<&mut KesticApp>,
+            source_path: &QString,
+            excludes_json: &QString,
+            destination_local_path: &QString,
         ) -> i32;
 
         #[qinvokable]

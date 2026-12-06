@@ -32,16 +32,12 @@ WizardPage {
 
     // Linear stage progression:
     // - Existing destinations: source -> choose_dest -> summary (3 steps)
-    // - No destinations yet (new repo): source -> dest_type -> dest_details -> dest_password -> dest_kit -> summary (6 steps)
-    // - No destinations yet (connect existing repo): source -> dest_type -> dest_details -> dest_kit -> summary (5 steps)
+    // - Onboarding / no destinations yet: source -> dest_type -> dest_details -> dest_security -> summary (5 steps)
     readonly property var stages: {
         if (!integratedDestFlow) {
             return ["source", "choose_dest", "summary"];
         }
-        if (destDraft.setupMode === "connect") {
-            return ["source", "dest_type", "dest_details", "dest_kit", "summary"];
-        }
-        return ["source", "dest_type", "dest_details", "dest_password", "dest_kit", "summary"];
+        return ["source", "dest_type", "dest_details", "dest_security", "summary"];
     }
     property int stepIndex: 0
     readonly property int displayStep: stepIndex + 1
@@ -56,12 +52,113 @@ WizardPage {
     property string selectedDestName: ""
     property string backupName: ""
     property string excludesText: ""
+    property var onboardingExcludes: null
     property bool nameManuallyEdited: false
     property string saveErrorText: ""
     property string detectedSourceKind: "folder"
     property string detectedDriveLabel: ""
     property var nestedWarnings: []
     property var otherRepoWarnings: []
+
+    // Background draft dry-run size estimate on Summary.
+    property string draftPreviewId: ""
+    property int draftDryRunStartRequest: 0
+    property int draftDryRunPollRequest: 0
+    property string draftDryRunState: ""
+    property double draftDryRunBytes: 0
+    property int draftDryRunFiles: 0
+
+    function effectiveExcludesObj() {
+        var lines = excludesText.trim() === "" ? [] : excludesText.split("\n");
+        if (onboardingExcludes) {
+            return {
+                folders: onboardingExcludes.folders || [],
+                lines: lines,
+                exclude_caches: !!onboardingExcludes.exclude_caches,
+                exclude_trash: !!onboardingExcludes.exclude_trash,
+                exclude_larger_than: onboardingExcludes.exclude_larger_than || null,
+                ignore_case: !!onboardingExcludes.ignore_case,
+                exclude_if_present: onboardingExcludes.exclude_if_present || [],
+                one_file_system: !!onboardingExcludes.one_file_system
+            };
+        }
+        return { lines: lines };
+    }
+
+    function startSummaryDryRun() {
+        if (!sourceValid || appBackend.blocking_kind !== "") return;
+        cancelSummaryDryRun();
+        draftDryRunState = "running";
+        draftDryRunBytes = 0;
+        draftDryRunFiles = 0;
+        var localDest = (integratedDestFlow && (destDraft.typeCard === "folder" || destDraft.typeCard === "drive"))
+            ? destDraft.location.trim()
+            : "";
+        draftDryRunStartRequest = appBackend.startDraftBackupDryRun(
+            sourcePath.trim(),
+            JSON.stringify(effectiveExcludesObj()),
+            localDest
+        );
+    }
+
+    function cancelSummaryDryRun() {
+        draftPollTimer.stop();
+        if (draftPreviewId !== "") {
+            appBackend.cancelBackupDryRun(draftPreviewId);
+            draftPreviewId = "";
+        }
+        draftDryRunStartRequest = 0;
+        draftDryRunPollRequest = 0;
+    }
+
+    Timer {
+        id: draftPollTimer
+        interval: 150
+        repeat: true
+        onTriggered: {
+            if (page.draftPreviewId === "") {
+                stop();
+                return;
+            }
+            if (page.draftDryRunPollRequest === 0) {
+                page.draftDryRunPollRequest = appBackend.pollBackupDryRun(page.draftPreviewId);
+            }
+        }
+    }
+
+    Connections {
+        target: appBackend
+        function onDaemonCallDone(request, ok, result) {
+            if (request === page.draftDryRunStartRequest) {
+                page.draftDryRunStartRequest = 0;
+                if (ok && result !== "") {
+                    page.draftPreviewId = result;
+                    draftPollTimer.start();
+                } else {
+                    page.draftDryRunState = "error";
+                }
+            } else if (request === page.draftDryRunPollRequest) {
+                page.draftDryRunPollRequest = 0;
+                var st = ok ? page.rootWindow.parseJsonOr(result, null) : null;
+                if (!st) {
+                    page.draftDryRunState = "error";
+                    draftPollTimer.stop();
+                    return;
+                }
+                if (st.state === "done" && st.result) {
+                    page.draftDryRunState = "done";
+                    page.draftDryRunBytes = st.result.total_bytes || 0;
+                    page.draftDryRunFiles = st.result.total_files || 0;
+                    page.draftPreviewId = "";
+                    draftPollTimer.stop();
+                } else if (st.state === "error" || st.state === "cancelled") {
+                    page.draftDryRunState = st.state;
+                    page.draftPreviewId = "";
+                    draftPollTimer.stop();
+                }
+            }
+        }
+    }
 
     function refreshSourceMetadata() {
         var trimmed = sourcePath.trim();
@@ -130,12 +227,15 @@ WizardPage {
     readonly property bool kitReady: kitActivationDone || (passphrase !== "" && backupKitSheet.kitText !== "" && backupKitSheet.stored)
 
     onCurrentStageChanged: {
-        if (currentStage === "dest_kit") {
+        if (currentStage === "dest_security") {
             if (passphrase === "") {
                 passphrase = appBackend.newRecoveryPassphrase();
             }
             backupKitSheet.kitText = passphrase === "" ? "" : appBackend.recoveryKitText(destDraft.fieldsJson(), passphrase);
-        } else if (currentStage !== "summary") {
+        } else if (currentStage === "summary") {
+            startSummaryDryRun();
+        } else {
+            cancelSummaryDryRun();
             // A changed address or type makes another kit: it has to be confirmed again.
             backupKitSheet.stored = false;
         }
@@ -181,10 +281,8 @@ WizardPage {
             return typeChooser.choiceValid;
         case "dest_details":
             return destDetailsValid && destDraft.connectionAccepted;
-        case "dest_password":
-            return destDraft.passwordsMatch;
-        case "dest_kit":
-            return kitReady && appBackend.blocking_kind === "";
+        case "dest_security":
+            return destDraft.passwordsMatch && kitReady && appBackend.blocking_kind === "";
         default:
             return summaryValid && appBackend.blocking_kind === "";
         }
@@ -263,12 +361,19 @@ WizardPage {
             selectedDestId = createdDestId;
             selectedDestName = destDraft.name.trim();
         }
-        var request = appBackend.addBackup(
-            backupName.trim(),
-            sourcePath.trim(),
-            targetDestId,
-            excludesText
-        );
+        var request = integratedDestFlow
+            ? appBackend.addBackupWithExcludes(
+                backupName.trim(),
+                sourcePath.trim(),
+                targetDestId,
+                JSON.stringify(effectiveExcludesObj())
+            )
+            : appBackend.addBackup(
+                backupName.trim(),
+                sourcePath.trim(),
+                targetDestId,
+                excludesText
+            );
         rootWindow.afterDaemonCall(request, function(ok, createdId) {
             submitting = false;
             if (ok && createdId !== "") {
@@ -289,6 +394,9 @@ WizardPage {
 
     Component.onCompleted: {
         backupName = deriveDefaultName(sourcePath);
+        if (integratedDestFlow) {
+            onboardingExcludes = rootWindow.parseJsonOr(appBackend.onboardingDefaultExcludesJson(), null);
+        }
         preselectFirstDestinationIfNeeded();
     }
 
@@ -527,20 +635,25 @@ WizardPage {
                 namePrefix: "wizBackupDest"
             }
 
-            DestinationPasswordForm {
-                visible: page.currentStage === "dest_password"
+            ColumnLayout {
+                visible: page.currentStage === "dest_security"
                 Layout.fillWidth: true
-                draft: destDraft
-                namePrefix: "wizBackupDest"
-            }
+                spacing: Kirigami.Units.largeSpacing
 
-            RecoveryKitSheet {
-                id: backupKitSheet
-                visible: page.currentStage === "dest_kit"
-                Layout.fillWidth: true
-                appBackend: page.appBackend
-                namePrefix: "wizBackupDest"
-                chosenSource: page.sourcePath
+                DestinationPasswordForm {
+                    visible: destDraft.setupMode === "init"
+                    Layout.fillWidth: true
+                    draft: destDraft
+                    namePrefix: "wizBackupDest"
+                }
+
+                RecoveryKitSheet {
+                    id: backupKitSheet
+                    Layout.fillWidth: true
+                    appBackend: page.appBackend
+                    namePrefix: "wizBackupDest"
+                    chosenSource: page.sourcePath
+                }
             }
 
             // Stage: Summary & Excludes
@@ -619,8 +732,30 @@ WizardPage {
                     }
 
                     Controls.Label {
+                        Layout.fillWidth: true
                         Kirigami.FormData.label: i18n("Defaults:")
-                        text: i18n("Daily at 12:00 (AC power & network) · Standard retention (7 daily, 4 weekly, 12 monthly)")
+                        text: page.integratedDestFlow
+                            ? i18n("Daily at 12:00 · Standard retention (7 daily, 4 weekly, 12 monthly) · This file system only · Cache, Trash and Downloads excluded")
+                            : i18n("Daily at 12:00 (AC power & network) · Standard retention (7 daily, 4 weekly, 12 monthly)")
+                        wrapMode: Text.WordWrap
+                    }
+
+                    Controls.Label {
+                        objectName: "wizBackupEstimateLabel"
+                        Layout.fillWidth: true
+                        Kirigami.FormData.label: i18n("Estimated size:")
+                        visible: page.draftDryRunState !== ""
+                        text: {
+                            if (page.draftDryRunState === "running") {
+                                return i18n("Calculating backup size…");
+                            }
+                            if (page.draftDryRunState === "done") {
+                                return i18n("%1 (%2 files)",
+                                    page.appBackend.formatBytes(page.draftDryRunBytes),
+                                    page.draftDryRunFiles);
+                            }
+                            return i18n("Size estimate unavailable");
+                        }
                         wrapMode: Text.WordWrap
                     }
 

@@ -14,7 +14,7 @@ use super::error::{
 };
 use super::state::DaemonCore;
 use super::state::summary::StatePublication;
-use crate::dbus_api::{BackendSecrets, ConnectionTestResultDto};
+use crate::dbus_api::{BackendSecrets, ConnectionTestResultDto, DetectedSetupMode};
 use kestic_core::adopt::has_other_host;
 use kestic_core::clock::Clock;
 use kestic_core::config::ConfigError;
@@ -136,6 +136,7 @@ pub(super) fn test_failure(code: ConnectionTestCode, detail: String) -> Connecti
         notes: Vec::new(),
         program: None,
         host_key: None,
+        detected_mode: None,
     }
 }
 
@@ -147,6 +148,7 @@ pub(super) fn test_ok() -> ConnectionTestResultDto {
         notes: Vec::new(),
         program: None,
         host_key: None,
+        detected_mode: None,
     }
 }
 
@@ -224,6 +226,10 @@ fn test_destination_connection_impl(inputs: DestinationTestInputs<'_>) -> Connec
         return test_failure(ConnectionTestCode::DestinationUnreachable, err.to_string());
     }
 
+    if inputs.mode.trim() == "probe" {
+        return probe_destination_mode(&inputs);
+    }
+
     let setup_mode = match parse_setup_mode(inputs.mode) {
         Ok(m) => m,
         Err(e) => {
@@ -295,6 +301,52 @@ fn check_login_before_init(inputs: &DestinationTestInputs<'_>) -> ConnectionTest
         Ok(RepositoryProbe::Exists) => {
             test_failure(ConnectionTestCode::RepositoryExists, String::new())
         }
+        Err(err) => destination_error_result(err, inputs.clock),
+    }
+}
+
+/// Probes a destination for `mode = "probe"` (all backends including `Local` and `Rest`) and
+/// reports whether a repository already exists (`Connect`) or not (`Init`).
+fn probe_destination_mode(inputs: &DestinationTestInputs<'_>) -> ConnectionTestResultDto {
+    let backend = match resolve_backend_credentials(inputs) {
+        Ok(creds) => creds,
+        Err(dto) => return dto,
+    };
+    let resolved = match resolve_and_check(inputs.provider) {
+        Ok(r) => r,
+        Err(e) => return test_failure(ConnectionTestCode::ResticUnavailable, e.to_string()),
+    };
+    let temp_store = InMemorySecretStore::new();
+    let runtime = ResticRuntime {
+        resolved: &resolved,
+        kestic_binary: inputs.kestic_binary,
+        secret_store: &temp_store,
+        clock: inputs.clock,
+        cache_dir: None,
+        runtime_dir: inputs.runtime_dir,
+        ssh_config: inputs.ssh_config,
+    };
+    match probe_new_repository(inputs.dest, &backend, &runtime) {
+        Ok(RepositoryProbe::Missing) => {
+            if let DestinationKind::Local { path } = &inputs.dest.kind
+                && let Err(err) = local::probe_writable(path)
+            {
+                return test_failure(ConnectionTestCode::NotWritable, err.to_string());
+            }
+            ConnectionTestResultDto {
+                detected_mode: Some(DetectedSetupMode::Init),
+                ..test_ok()
+            }
+        }
+        Ok(RepositoryProbe::BucketMissing) => ConnectionTestResultDto {
+            notes: vec![ConnectionNoteCode::BucketMissing],
+            detected_mode: Some(DetectedSetupMode::Init),
+            ..test_ok()
+        },
+        Ok(RepositoryProbe::Exists) => ConnectionTestResultDto {
+            detected_mode: Some(DetectedSetupMode::Connect),
+            ..test_ok()
+        },
         Err(err) => destination_error_result(err, inputs.clock),
     }
 }

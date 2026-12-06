@@ -349,11 +349,10 @@ int onboarding_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     draft->setProperty("repoPasswordConfirm", password);
     settle(w);
     QQuickItem* next = lookup(w, "wizBackupNextButton");
-    CHECK(16084, next && click_ui_item(w, next, "Next"), "«Next» at the password");
     QQuickItem* stored = nullptr;
     CHECK(16085, wait_until([&] { return (stored = lookup(w, "wizBackupDestStoredCheck")) && stored->isVisible(); }, 3000),
-        "the kit stage does not follow the password");
-    CHECK_EQ(16086, wizard->property("currentStage").toString(), QStringLiteral("dest_kit"), "the stage after the password");
+        "the kit sheet is visible in step 4");
+    CHECK_EQ(16086, wizard->property("currentStage").toString(), QStringLiteral("dest_security"), "step 4 combines password and kit");
     QObject* sheet = lookup<QObject>(w, "wizBackupDestKitSheet");
     const QString kit_text = sheet->property("kitText").toString();
     CHECK(16087, passphrase_in(kit_text).size() >= 22, qPrintable(QStringLiteral("no passphrase in the kit: %1").arg(kit_text)));
@@ -366,7 +365,7 @@ int onboarding_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     CHECK_EQ(16112, sheet->property("saveError").toString(), QString(), "saving the kit before the source changes");
     wizard->setProperty("stepIndex", 0);
     wizard->setProperty("sourcePath", QFileInfo(moved).absolutePath());
-    wizard->setProperty("stepIndex", 4);
+    wizard->setProperty("stepIndex", 3);
     settle(w);
     const QString renewed = passphrase_in(sheet->property("kitText").toString());
     CHECK(16113, renewed.size() >= 22 && renewed != passphrase_in(kit_text),
@@ -703,6 +702,108 @@ int found_checks(QQuickWindow* w, const QString& lang, const QString& out_path) 
     return 0;
 }
 
+int s01_onboarding_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString name = qEnvironmentVariable("KESTIC_SMOKE_DEST_NAME");
+    const QString folder = qEnvironmentVariable("KESTIC_SMOKE_FOLDER");
+    const QString password = qEnvironmentVariable("KESTIC_SMOKE_NEW_PASSWORD");
+    CHECK(16200, !name.isEmpty() && !folder.isEmpty() && !password.isEmpty(), "KESTIC_SMOKE_* not set");
+
+    QQuickItem* setup_btn = nullptr;
+    CHECK(16201, wait_until([&] {
+        finish_incubation(w);
+        return (setup_btn = lookup(w, "setupFirstBackupButton")) && setup_btn->isVisible();
+    }, 5000), "welcome setupFirstBackupButton not visible");
+    CHECK(16202, click_ui_item(w, setup_btn, "Set Up First Backup"), "click setupFirstBackupButton");
+
+    QObject* wizard = nullptr;
+    CHECK(16203, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && (wizard = lookup<QObject>(w, "newBackupWizard")) != nullptr;
+    }, 5000), "newBackupWizard did not open");
+    CHECK(16204, wizard->property("integratedDestFlow").toBool(), "must use integrated destination flow");
+    CHECK(16205, wizard->property("totalSteps").toInt() == 5, "AC-M6-01-1: exactly 5 steps");
+    CHECK_EQ(16206, wizard->property("sourcePath").toString(), QDir::homePath(), "AC-M6-01-2(a): default source is $HOME");
+    settle(w);
+    CHECK(16207, save_screenshot(w, m4::screenshot_variant(out_path, "-step1")), "step 1 screenshot");
+
+    QQuickItem* next = lookup(w, "wizBackupNextButton");
+    CHECK(16208, next && click_ui_item(w, next, "Step 1 Next"), "advance to step 2");
+    QQuickItem* folder_card = nullptr;
+    QQuickItem* rclone_card = nullptr;
+    CHECK(16209, wait_until([&] {
+        finish_incubation(w);
+        folder_card = lookup(w, "wizBackupDestTypeCard_folder");
+        rclone_card = lookup(w, "wizBackupDestTypeCard_rclone");
+        return folder_card && folder_card->isVisible() && rclone_card && rclone_card->isVisible();
+    }, 5000), "step 2 target type cards visible");
+    const QPointF folder_pos = folder_card->mapToScene(QPointF(0, 0));
+    const QPointF rclone_pos = rclone_card->mapToScene(QPointF(0, 0));
+    CHECK(16210, folder_pos.y() < rclone_pos.y(), "AC-M6-01-3(a): ready card appears before rclone");
+    settle(w);
+    CHECK(16211, save_screenshot(w, m4::screenshot_variant(out_path, "-step2")), "step 2 screenshot");
+    CHECK(16212, click_ui_item(w, folder_card, "folder card"), "select folder card");
+    CHECK(16212, click_ui_item(w, next, "Step 2 Next"), "advance to step 3");
+
+    CHECK(16213, wait_until([&] {
+        finish_incubation(w);
+        return wizard->property("currentStage").toString() == QLatin1String("dest_details");
+    }, 3000), "step 3 dest_details");
+    QQuickItem* name_field = lookup(w, "wizBackupDestNameField");
+    QQuickItem* loc_field = lookup(w, "wizBackupDestLocationField");
+    QQuickItem* test_btn = lookup(w, "wizBackupDestTestButton");
+    CHECK(16214, name_field && loc_field && test_btn, "step 3 fields present");
+    CHECK(16214, enter_text_field(w, name_field, name, "Dest Name"), "enter Dest Name");
+    CHECK(16214, enter_text_field(w, loc_field, folder, "Dest Location"), "enter Dest Location");
+    CHECK(16215, click_ui_item(w, test_btn, "Test Connection"), "run connection test");
+    CHECK(16216, wait_until([&] { return next->isEnabled(); }, 10000), "connection test enables Next");
+    settle(w);
+    CHECK(16217, save_screenshot(w, m4::screenshot_variant(out_path, "-step3")), "step 3 screenshot");
+    CHECK(16218, click_ui_item(w, next, "Step 3 Next"), "advance to step 4");
+
+    CHECK(16219, wait_until([&] {
+        finish_incubation(w);
+        return wizard->property("currentStage").toString() == QLatin1String("dest_security");
+    }, 3000), "step 4 dest_security");
+    QQuickItem* pw_field = lookup(w, "wizBackupDestPasswordField");
+    QQuickItem* pw_confirm = lookup(w, "wizBackupDestPasswordConfirmField");
+    QQuickItem* stored = lookup(w, "wizBackupDestStoredCheck");
+    CHECK(16220, pw_field && pw_confirm && stored, "step 4 password and kit fields visible");
+    CHECK(16220, enter_text_field(w, pw_field, password, "Backup Password"), "enter Backup Password");
+    CHECK(16220, enter_text_field(w, pw_confirm, password, "Repeat Password"), "enter Repeat Password");
+    settle(w);
+    CHECK(16221, !next->isEnabled(), "AC-M6-01-6(a): Next disabled before kit confirmation");
+    m4::scroll_into_view(stored);
+    settle(w);
+    CHECK(16222, click_ui_item(w, stored, "Stored Check"), "confirm kit stored");
+    CHECK(16223, wait_until([&] { return next->isEnabled(); }, 3000), "Next enabled after kit confirmation");
+    settle(w);
+    CHECK(16224, save_screenshot(w, m4::screenshot_variant(out_path, "-step4")), "step 4 screenshot");
+    CHECK(16225, click_ui_item(w, next, "Step 4 Next"), "advance to step 5");
+
+    CHECK(16226, wait_until([&] {
+        finish_incubation(w);
+        return wizard->property("currentStage").toString() == QLatin1String("summary");
+    }, 3000), "step 5 summary");
+    QQuickItem* start_now = lookup(w, "wizBackupStartNowButton");
+    QQuickItem* save_later = lookup(w, "wizBackupSaveLaterButton");
+    QQuickItem* estimate = lookup(w, "wizBackupEstimateLabel");
+    CHECK(16227, start_now && start_now->isVisible() && start_now->isEnabled(), "AC-M6-01-1: Back Up Now ready");
+    CHECK(16228, save_later && save_later->isVisible() && save_later->isEnabled(), "AC-M6-01-9: Save Later ready");
+    CHECK(16229, wait_until([&] {
+        return wizard->property("draftDryRunState").toString() == QLatin1String("done")
+            && estimate && estimate->isVisible()
+            && !estimate->property("text").toString().isEmpty();
+    }, 15000), "AC-M6-01-5: dry-run size estimate displayed");
+    settle(w);
+    CHECK(16230, save_screenshot(w, m4::screenshot_variant(out_path, "-step5")), "step 5 screenshot");
+    CHECK(16231, click_ui_item(w, save_later, "Save, Back Up Later"), "click Save, Back Up Later");
+    CHECK(16232, wait_until([&] { return !w->property("inWizardLayer").toBool(); }, 30000), "wizard closes after save");
+    settle(w);
+    CHECK(16233, save_screenshot(w, out_path), "overview screenshot");
+    Q_UNUSED(lang);
+    return 0;
+}
+
 } // namespace
 
 void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
@@ -711,6 +812,7 @@ void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared
         { "m6-kit-flow", kit_checks },
         { "m6-kit-failure", kit_failure_checks },
         { "m6-kit-onboarding", onboarding_checks },
+        { "m6-kit-s01-onboarding", s01_onboarding_checks },
         { "m6-kit-renew-cancel", kit_renew_cancel_checks },
         { "m6-kit-renew-kept", kit_renew_kept_checks },
         { "m6-kit-connect-summary", connect_summary_checks },

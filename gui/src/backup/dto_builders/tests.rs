@@ -85,3 +85,39 @@ fn restic_source_kinds_are_parsed_and_unknown_ones_refused() {
     );
     assert!(build_provider("apm_managed", "").is_err());
 }
+
+/// AC-M6-47-1 (c), AC-M6-01-2 (b)(c)(d)(e): onboarding backup sets `one_file_system = true`
+/// and keeps the onboarding default excludes, schedule, and retention.
+#[test]
+fn ac_m6_47_1_c_onboarding_sets_one_file_system() {
+    let home = std::path::Path::new("/home/u");
+    let excludes = kestic_core::excludes::onboarding_default_excludes(Some(home), None);
+    let local = DestinationKind::Local {
+        path: "/srv/vault".into(),
+    };
+    let dest_id = sample_backup().destination_id.as_str().to_string();
+
+    let backup = build_new_backup_with_excludes(
+        "Home",
+        "/home/u",
+        &dest_id,
+        excludes,
+        None,
+        Some(&local),
+    )
+    .expect("onboarding backup");
+
+    assert!(backup.excludes.one_file_system, "(c) one_file_system set");
+    assert!(backup.excludes.exclude_caches, "(d) exclude_caches set");
+    assert!(backup.excludes.exclude_trash, "(d) exclude_trash set");
+    assert_eq!(
+        backup.schedule,
+        Schedule::default_scheduled(),
+        "(b) daily 12:00"
+    );
+    assert_eq!(
+        backup.retention,
+        RetentionPolicy::standard(),
+        "(c) 7/4/12 retention"
+    );
+}

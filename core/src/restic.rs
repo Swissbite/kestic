@@ -671,6 +671,7 @@ pub struct ResticCommandSpec {
     pub low_priority: bool,
     pub json_output: bool,
     pub password_command_override: Option<String>,
+    pub password_file_override: Option<PathBuf>,
     pub cache_dir: Option<PathBuf>,
     /// Bytes written to restic's standard input (`backup --stdin`); `None` gives restic no input.
     pub stdin: Option<Arc<[u8]>>,
@@ -698,6 +699,7 @@ impl ResticCommandSpec {
             low_priority: true,
             json_output: true,
             password_command_override: None,
+            password_file_override: None,
             cache_dir: None,
             stdin: None,
         }
@@ -1159,11 +1161,17 @@ fn build_restic_command(
     cmd.args(&args)
         .stdin(stdin)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .env("RESTIC_PASSWORD_COMMAND", &pw_command);
+        .stderr(Stdio::piped());
     remove_inherited_restic_access(&mut cmd);
 
-    let mut env_keys = vec!["RESTIC_PASSWORD_COMMAND".to_string()];
+    let mut env_keys = Vec::new();
+    if let Some(pw_file) = &spec.password_file_override {
+        cmd.env("RESTIC_PASSWORD_FILE", pw_file);
+        env_keys.push("RESTIC_PASSWORD_FILE".to_string());
+    } else {
+        cmd.env("RESTIC_PASSWORD_COMMAND", &pw_command);
+        env_keys.push("RESTIC_PASSWORD_COMMAND".to_string());
+    }
 
     env_keys.extend(apply_backend_env(&mut cmd, spec, backend)?);
     for (k, v) in extra_env {

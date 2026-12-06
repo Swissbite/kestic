@@ -115,28 +115,33 @@ Kirigami.ScrollablePage {
 
             Item { Layout.fillWidth: true }
 
-            Controls.Button {
-                text: Texts.label("back")
-                visible: wizard.canGoBack && !wizard.locked
-                Accessible.name: text
-                onClicked: wizard.backClicked()
-            }
-
-            RowLayout {
-                id: stepButtons
+            Flow {
+                Layout.maximumWidth: footerRow.width
                 spacing: Kirigami.Units.smallSpacing
-            }
 
-            Controls.Button {
-                objectName: "wizardCancelButton"
-                text: Texts.label("cancel")
-                visible: !wizard.locked
-                Accessible.name: text
-                onClicked: {
-                    if (wizard.hasInput) {
-                        discardDialog.open();
-                    } else {
-                        wizard.rootWindow.closeWizardLayer();
+                Controls.Button {
+                    text: Texts.label("back")
+                    visible: wizard.canGoBack && !wizard.locked
+                    Accessible.name: text
+                    onClicked: wizard.backClicked()
+                }
+
+                Row {
+                    id: stepButtons
+                    spacing: Kirigami.Units.smallSpacing
+                }
+
+                Controls.Button {
+                    objectName: "wizardCancelButton"
+                    text: Texts.label("cancel")
+                    visible: !wizard.locked
+                    Accessible.name: text
+                    onClicked: {
+                        if (wizard.hasInput) {
+                            discardDialog.open();
+                        } else {
+                            wizard.rootWindow.closeWizardLayer();
+                        }
                     }
                 }
             }

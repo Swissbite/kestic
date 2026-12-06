@@ -11,6 +11,7 @@ use kestic_core::backup::{
     BackupExecutionContext, build_backup_command_spec_with_home, execute_backup_dry_run_with,
 };
 use kestic_core::exclude_form::ExcludeForm;
+use kestic_core::excludes::onboarding_default_excludes;
 use kestic_core::model::{Backup, Destination, ExcludeRules, Source};
 use kestic_core::mount::{MountInspector, SourceMount, mounts_below_source, read_mountinfo_lossy};
 use std::fs;
@@ -248,5 +249,44 @@ fn ac_m6_47_2_non_utf8_mount_entry_keeps_the_list() {
         mounts.len(),
         1,
         "(a) the mount below the source is still listed"
+    );
+}
+
+/// AC-M6-47-1 (c): onboarding defaults set `one_file_system = true` and emit `--one-file-system`.
+#[test]
+fn ac_m6_47_1_c_onboarding_sets_one_file_system() {
+    let tmp = TempDir::new().expect("tempdir");
+    let home = tmp.path().join("home");
+    let xdg_cfg = tmp.path().join("config");
+    fs::create_dir_all(&home).expect("home");
+    fs::create_dir_all(&xdg_cfg).expect("xdg_cfg");
+
+    let rules = onboarding_default_excludes(Some(&home), Some(&xdg_cfg));
+    assert!(
+        rules.one_file_system,
+        "(c) onboarding excludes enable one_file_system"
+    );
+
+    let (_label, restic_bin) = common::restic_binaries_latest()
+        .into_iter()
+        .next()
+        .expect("restic binary");
+    let rig = ResticRig::new(tmp.path(), &restic_bin, datetime!(2026-12-01 12:00:00 UTC));
+    let (dest, _pw) = rig.local_repo("Local", &tmp.path().join("repo"));
+    let mut backup = Backup::new("Home", Source::folder(&home), dest.id.clone()).expect("backup");
+    backup.excludes = rules;
+
+    let spec = build_backup_command_spec_with_home(
+        &backup,
+        &dest,
+        &tmp.path().join("state"),
+        &rig.resolved,
+        &rig.helper,
+        Some(&home),
+    )
+    .expect("spec");
+    assert!(
+        spec.subcommand_args.iter().any(|a| a == "--one-file-system"),
+        "(c) onboarding backup command includes --one-file-system"
     );
 }

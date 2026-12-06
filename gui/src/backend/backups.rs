@@ -10,8 +10,8 @@ use super::revisions::{
 };
 use super::{Finish, dbus_error_text, qobject};
 use crate::backup::dto_builders::{
-    build_new_backup, clone_updated_backup_excludes, clone_updated_backup_retention,
-    clone_updated_backup_source,
+    build_new_backup, build_new_backup_with_excludes, clone_updated_backup_excludes,
+    clone_updated_backup_retention, clone_updated_backup_source, json_or,
 };
 use crate::daemon_events::request_refresh;
 use crate::i18n::{daemon_unavailable_text, i18n, not_found_text};
@@ -240,6 +240,57 @@ impl qobject::KesticApp {
                     &src_str,
                     &dest_id,
                     &excludes,
+                    detected,
+                    cached_destination_kind(&dest_id).as_ref(),
+                )
+                .map(|backup| client.add_backup(&backup))
+            },
+            |app, result| match app.finish_checked(result, Finish::Plain) {
+                Some(id) => (true, id),
+                None => (false, String::new()),
+            },
+        )
+    }
+
+    pub fn onboarding_default_excludes_json(&self) -> QString {
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let xdg_cfg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+        let rules = kestic_core::excludes::onboarding_default_excludes(
+            home.as_deref(),
+            xdg_cfg.as_deref(),
+        );
+        QString::from(&json_or(&rules, "{}"))
+    }
+
+    pub fn add_backup_with_excludes(
+        mut self: Pin<&mut Self>,
+        name: &QString,
+        source_path: &QString,
+        dest_id: &QString,
+        excludes_json: &QString,
+    ) -> i32 {
+        let excludes: ExcludeRules = match serde_json::from_str(&excludes_json.to_string()) {
+            Ok(rules) => rules,
+            Err(err) => {
+                self.as_mut()
+                    .set_last_action_error(QString::from(&err.to_string()));
+                return 0;
+            }
+        };
+        let (name, src_str, dest_id) = (
+            name.to_string(),
+            source_path.to_string(),
+            dest_id.to_string(),
+        );
+        self.request_daemon(
+            Lane::slow("add-backup"),
+            move |client| {
+                let detected = client.detect_source(src_str.trim()).ok();
+                build_new_backup_with_excludes(
+                    &name,
+                    &src_str,
+                    &dest_id,
+                    excludes,
                     detected,
                     cached_destination_kind(&dest_id).as_ref(),
                 )

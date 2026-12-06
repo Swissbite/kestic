@@ -420,6 +420,18 @@ impl KesticClient {
         self.with_proxy(async |p| p.start_backup_dry_run(backup_id, json.as_str()).await)
     }
 
+    pub fn start_draft_backup_dry_run(
+        &self,
+        source_path: &str,
+        excludes_json: &str,
+        destination_local_path: &str,
+    ) -> zbus::Result<String> {
+        self.with_proxy(async |p| {
+            p.start_draft_backup_dry_run(source_path, excludes_json, destination_local_path)
+                .await
+        })
+    }
+
     pub fn cancel_backup_dry_run(&self, preview_id: &str) -> zbus::Result<()> {
         self.with_proxy(async |p| p.cancel_backup_dry_run(preview_id).await)
     }

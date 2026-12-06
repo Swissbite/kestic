@@ -1,0 +1,144 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#![forbid(unsafe_code)]
+
+//! M6-S01a offscreen GUI smoke test (`AC-M6-01-1`, `AC-M6-01-2`, `AC-M6-01-3`, `AC-M6-01-5`,
+//! `AC-M6-01-6`, `AC-M6-01-9`, `AC-M6-47-1 (c)`) in English and German.
+
+mod common;
+
+use common::m3::{M3Rig, StdFakes, latest_variant};
+use common::run_isolated_test;
+use kestic_core::model::{KeepCount, Schedule};
+use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
+use kestic_test_support::config::load_config;
+use kestic_test_support::password::strong_password;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use time::macros::datetime;
+
+fn smoke(root: &Path, scene: &str, (layout, lang): (&str, &str), env: &[(&str, &str)]) {
+    let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
+    let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+    kestic_test_support::gui::SmokeContext {
+        kestic_bin: &common::find_kestic_binary(),
+        iso: &iso,
+        dbus_addr: &dbus_addr,
+    }
+    .run_with_env(
+        scene,
+        layout,
+        lang,
+        &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
+        &[],
+        env,
+    );
+}
+
+/// AC-M6-01-1, AC-M6-01-2, AC-M6-01-3, AC-M6-01-5, AC-M6-01-6, AC-M6-01-9, AC-M6-47-1 (c):
+/// Full 5-step onboarding offscreen in English (wide) and German (narrow), with per-step
+/// screenshots and verification of the saved config, recovery kit, and zero started runs.
+#[test]
+fn m6_s01_onboarding_gui_smoke() {
+    run_isolated_test("m6_s01_onboarding_gui_smoke", "KESTIC_M6_S01_SMOKE_INNER", |root| {
+        for (idx, (layout, lang)) in [("wide", "en"), ("narrow", "de")].iter().enumerate() {
+            let sub = format!("s01-{idx}");
+            let sub_root = root.join(&sub);
+            let home = sub_root.join("home");
+            let xdg_cfg = sub_root.join("xdg-config");
+            let bin_dir = sub_root.join("bin");
+            let repo = sub_root.join("repo");
+            fs::create_dir_all(&home).expect("home");
+            fs::create_dir_all(&xdg_cfg).expect("xdg_cfg");
+            fs::create_dir_all(&bin_dir).expect("bin_dir");
+            fs::create_dir_all(&repo).expect("repo");
+            fs::write(home.join("doc.txt"), vec![b'k'; 2048]).expect("seed home file");
+            fs::write(
+                xdg_cfg.join("user-dirs.dirs"),
+                "XDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\n",
+            )
+            .expect("user-dirs.dirs");
+
+            // Fake ssh in PATH, no rclone -> ready types sort before rclone (AC-M6-01-3).
+            let ssh = bin_dir.join("ssh");
+            fs::write(&ssh, "#!/bin/sh\nexit 0\n").expect("fake ssh");
+            let mut perms = fs::metadata(&ssh).expect("meta").permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(&ssh, perms).expect("chmod ssh");
+
+            let _fakes = StdFakes::start();
+            let rig = M3Rig::start_on(
+                &sub_root,
+                &latest_variant(),
+                "",
+                KESTIC_BUS_NAME,
+                datetime!(2026-12-05 10:00:00 UTC),
+                |o| {
+                    o.enable_scheduler = false;
+                    o.program_search_path = Some(bin_dir.as_os_str().to_os_string());
+                },
+            );
+
+            let pw = strong_password();
+            let repo_str = repo.to_string_lossy().into_owned();
+            let home_str = home.to_string_lossy().into_owned();
+            let cfg_str = xdg_cfg.to_string_lossy().into_owned();
+
+            smoke(
+                &sub_root,
+                "m6-kit-s01-onboarding",
+                (layout, lang),
+                &[
+                    ("HOME", &home_str),
+                    ("XDG_CONFIG_HOME", &cfg_str),
+                    ("KESTIC_SMOKE_DEST_NAME", "Local Vault"),
+                    ("KESTIC_SMOKE_FOLDER", &repo_str),
+                    ("KESTIC_SMOKE_NEW_PASSWORD", &pw),
+                ],
+            );
+
+            let cfg = load_config(&rig.daemon.config_path).expect("config saved");
+            assert_eq!(cfg.destinations.len(), 1, "AC-M6-01-9(a): destination saved");
+            assert!(
+                cfg.destinations[0].recovery_kit_key_id.is_some(),
+                "AC-M6-01-9(a): recovery kit active"
+            );
+            assert_eq!(cfg.backups.len(), 1, "AC-M6-01-9(a): backup saved");
+            let b = &cfg.backups[0];
+            assert_eq!(b.source.path, home, "AC-M6-01-2(a): source is $HOME");
+            assert_eq!(
+                b.schedule,
+                Schedule::Daily {
+                    hour: 12,
+                    minute: 0
+                },
+                "AC-M6-01-2(b): schedule daily 12:00"
+            );
+            assert_eq!(b.retention.keep_daily, Some(KeepCount::Count(7)), "AC-M6-01-2(c): 7 daily");
+            assert_eq!(b.retention.keep_weekly, Some(KeepCount::Count(4)), "AC-M6-01-2(c): 4 weekly");
+            assert_eq!(b.retention.keep_monthly, Some(KeepCount::Count(12)), "AC-M6-01-2(c): 12 monthly");
+            assert!(
+                b.excludes.folders.contains(&"$HOME/.cache".to_string()),
+                "AC-M6-01-2(d): $HOME/.cache excluded"
+            );
+            assert!(
+                b.excludes.folders.contains(&"$HOME/Downloads".to_string()),
+                "AC-M6-01-2(d): $HOME/Downloads excluded"
+            );
+            assert!(b.excludes.exclude_trash, "AC-M6-01-2(d): exclude_trash set");
+            assert!(b.excludes.exclude_caches, "AC-M6-01-2(d): exclude_caches set");
+            assert!(b.excludes.one_file_system, "AC-M6-01-2(e) / AC-M6-47-1(c): one_file_system set");
+
+            let state = rig.daemon.client.get_state().expect("get_state");
+            assert!(state.recent_runs.is_empty(), "AC-M6-01-9(b): no run started");
+            assert!(
+                state.backups[0].next_scheduled_at_unix.is_some(),
+                "AC-M6-01-9(c): next run scheduled"
+            );
+
+            rig.daemon.stop();
+        }
+    });
+}
