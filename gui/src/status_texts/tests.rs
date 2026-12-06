@@ -373,9 +373,12 @@ fn ac_m6_42_1_e_card_shows_snapshot_missing_instead_of_backed_up() {
 fn issue_376_2_meta_run_status_and_list_title() {
     let clock = kestic_core::clock::FakeClock::new(datetime!(2026-11-19 12:00:00 UTC));
     let backup = sample_backup();
-    let mut backup_meta =
-        Run::new_meta(&clock, backup.destination_id.clone(), Some(backup.id.clone()))
-            .expect("meta run");
+    let mut backup_meta = Run::new_meta(
+        &clock,
+        backup.destination_id.clone(),
+        Some(backup.id.clone()),
+    )
+    .expect("meta run");
     backup_meta.finish(&clock, RunStatus::Ok, Some(0));
 
     assert_eq!(

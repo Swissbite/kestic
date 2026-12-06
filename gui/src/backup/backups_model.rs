@@ -346,6 +346,9 @@ mod tests {
         assert!(row_pending.meta_pending, "(a) meta_pending=true propagates");
 
         let row_synced = build_backup_row(&make_dto(false), None, None, now, 7);
-        assert!(!row_synced.meta_pending, "(a) meta_pending=false propagates");
+        assert!(
+            !row_synced.meta_pending,
+            "(a) meta_pending=false propagates"
+        );
     }
 }

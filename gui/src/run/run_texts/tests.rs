@@ -303,8 +303,12 @@ fn ac_m6_50_1_c_command_meta_shows_the_start_time() {
 fn issue_376_2_meta_run_detail_texts() {
     let clock = FakeClock::new(datetime!(2026-11-21 15:25:00 UTC));
     let backup = sample_backup();
-    let mut run = Run::new_meta(&clock, backup.destination_id.clone(), Some(backup.id.clone()))
-        .expect("meta run");
+    let mut run = Run::new_meta(
+        &clock,
+        backup.destination_id.clone(),
+        Some(backup.id.clone()),
+    )
+    .expect("meta run");
     clock.advance(Duration::from_secs(2));
     run.finish(&clock, RunStatus::Ok, Some(0));
 
