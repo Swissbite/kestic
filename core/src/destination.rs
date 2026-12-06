@@ -126,6 +126,12 @@ impl DestinationError {
             other => other.is_host_key_problem(),
         }
     }
+
+    /// Whether the server answered but restic must not connect: an untrusted host key or an
+    /// untrusted TLS certificate. The run stops and records why instead of reporting unreachable.
+    pub fn stops_before_restic(&self) -> bool {
+        self.stops_at_host_key() || matches!(self, Self::CertificateUntrusted(_))
+    }
 }
 
 /// The result of [`preflight_check_with_restic`] as reachability: a server with an unknown or
@@ -134,7 +140,7 @@ impl DestinationError {
 /// itself stops at the key and reports why.
 pub fn reachability(result: Result<(), DestinationError>) -> Result<(), DestinationError> {
     result.or_else(|err| {
-        if err.stops_at_host_key() || matches!(err, DestinationError::CertificateUntrusted(_)) {
+        if err.stops_before_restic() {
             Ok(())
         } else {
             Err(err)

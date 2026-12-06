@@ -214,14 +214,14 @@ fn run_destination_maintenance_internal(
         // A server whose host key is unknown, changed or cannot be checked is reachable;
         // maintenance stops at the key and says why.
         let reachable: Result<(), &DestinationError> = match &preflight_res {
-            Err(err) if !err.stops_at_host_key() => Err(err),
+            Err(err) if !err.stops_before_restic() => Err(err),
             _ => Ok(()),
         };
         let dto = DestinationAvailabilityDto::from_probe(&d_id, &reachable, now.unix_timestamp());
         guard.dest_availability.insert(d_id.clone(), dto);
 
         let host_key_failure = match preflight_res {
-            Err(err) if err.stops_at_host_key() => Some(localized_backup_run_error(
+            Err(err) if err.stops_before_restic() => Some(localized_backup_run_error(
                 &BackupRunError::Destination(err),
             )),
             Err(err) => {

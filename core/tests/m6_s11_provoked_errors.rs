@@ -15,7 +15,8 @@ use kestic_core::destination::{
     DestinationError, DestinationSetupMode, prepare_repository, probe_repository,
 };
 use kestic_core::model::{
-    Backup, Destination, DestinationKind, KeepCount, ResticProvider, RetentionPolicy, Source,
+    Backup, Destination, DestinationKind, KeepCount, ResticProvider, RetentionPolicy, RunStatus,
+    Source,
 };
 use kestic_core::provider::resolve_and_check;
 use kestic_core::restic::{
@@ -280,10 +281,26 @@ fn m6_s11_append_only_refuses_forget() {
         "ErrorKind::AppendOnly"
     );
 
+    assert_eq!(
+        forget.presentation.status,
+        RunStatus::Warning,
+        "append-only forget status is Warning"
+    );
+    assert_eq!(
+        forget.presentation.action, None,
+        "append-only has no recovery action"
+    );
+
     let msg = ErrorKind::AppendOnly.message(None, false);
-    assert!(
-        !msg.english().is_empty() && !german(msg.msgid).is_empty(),
-        "AppendOnly has DE and EN messages"
+    assert_eq!(
+        msg.english(),
+        "The destination only allows appending. Retention cannot remove old snapshots here.",
+        "AppendOnly EN text"
+    );
+    assert_eq!(
+        german(msg.msgid),
+        "Das Ziel erlaubt nur Anhängen. Die Aufbewahrung kann hier keine alten Snapshots entfernen.",
+        "AppendOnly DE text"
     );
 
     let decoy = classify_exit_for(
@@ -361,6 +378,15 @@ fn check_local_failures(label: &str, root: &Path, rig: &ResticRig) -> (Destinati
         Some(RecoveryAction::UpdateStoredPassword),
         "[{label}] exit 12 -> UpdateStoredPassword"
     );
+    let m12 = res12.presentation.kind.summary_message();
+    assert_eq!(m12.english(), "Saved password does not match");
+    assert_eq!(
+        german(m12.msgid),
+        "Gespeichertes Passwort stimmt nicht überein"
+    );
+    let a12 = RecoveryAction::UpdateStoredPassword.label_message();
+    assert_eq!(a12.english(), "Update Saved Password…");
+    assert_eq!(german(a12.msgid), "Gespeichertes Passwort aktualisieren…");
 
     // Restore right password for incomplete snapshot (Exit 3)
     rig.store
@@ -397,6 +423,15 @@ fn check_local_failures(label: &str, root: &Path, rig: &ResticRig) -> (Destinati
         Some(RecoveryAction::AddToExcludes),
         "[{label}] exit 3 -> AddToExcludes"
     );
+    let m3 = res3.presentation.kind.summary_message();
+    assert_eq!(
+        m3.english(),
+        "Backed up – except some files that Kestic could not read."
+    );
+    assert_eq!(
+        german(m3.msgid),
+        "Gesichert – bis auf einige Dateien, die Kestic nicht lesen durfte."
+    );
 
     // 2. Repository missing (Exit 10): empty directory without restic config
     let missing_dir = root.join("empty-no-repo");
@@ -427,6 +462,13 @@ fn check_local_failures(label: &str, root: &Path, rig: &ResticRig) -> (Destinati
         ResticFailureKind::RepositoryMissing,
         "[{label}] exit 10 -> RepositoryMissing"
     );
+    assert_eq!(
+        res10.presentation.action, None,
+        "[{label}] exit 10 -> no action"
+    );
+    let m10 = res10.presentation.kind.summary_message();
+    assert_eq!(m10.english(), "Repository is missing");
+    assert_eq!(german(m10.msgid), "Repository fehlt");
     (dest_local, backup_local)
 }
 
@@ -544,4 +586,11 @@ fn check_remote_and_fake_failures(
         ErrorKind::Unknown,
         "[{label}] exit 42 -> ErrorKind::Unknown"
     );
+    assert_eq!(
+        res42.presentation.action, None,
+        "[{label}] exit 42 -> no action"
+    );
+    let m42 = res42.presentation.kind.summary_message();
+    assert_eq!(m42.english(), "Unknown error (code 42)");
+    assert_eq!(german(m42.msgid), "Unbekannter Fehler (Code %1)");
 }
