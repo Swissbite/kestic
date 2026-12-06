@@ -13,6 +13,8 @@
 #include "src/smoke/smoke_m6_a11y.h"
 #include <QAbstractItemModel>
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
 #include <QQuickItem>
 #include <QQuickWindow>
 
@@ -84,7 +86,7 @@ int select_folder_and_fill(QQuickWindow* w, QObject* wizard, const QString& lang
     CHECK(17213, wizard->property("draft").value<QObject*>()->property("asRecoveryPassphrase").toBool() == recovery,
         "asRecoveryPassphrase matches recovery flag before Next");
 
-    // Issue #464: busy indicator on AddDestinationWizard step 2 while connecting.
+    // Issue #464: busy indicator on AddDestinationWizard step 2 while connecting (real click).
     QQuickItem* busy_row = lookup(w, "wizDestSubmittingRow");
     QQuickItem* busy_ind = lookup(w, "wizDestSubmittingIndicator");
     QQuickItem* busy_lbl = lookup(w, "wizDestSubmittingLabel");
@@ -93,28 +95,28 @@ int select_folder_and_fill(QQuickWindow* w, QObject* wizard, const QString& lang
         "AddDestinationWizard step 2: busy indicator hidden and stopped when idle");
     CHECK(17215, details_form && details_form->isEnabled() && next->isEnabled(),
         "AddDestinationWizard step 2: controls enabled when idle");
-    wizard->setProperty("submitting", true);
-    m4::scroll_into_view(busy_row);
+
+    CHECK(17212, next->isEnabled() && click_ui_item(w, next, "Step 2 Next"), "click Step 2 Next");
+
     CHECK(17216, wait_until([&] {
         return busy_row->isVisible() && busy_ind->isVisible() && busy_ind->property("running").toBool()
-            && !details_form->isEnabled() && !next->isEnabled();
-    }, 3000), "AddDestinationWizard step 2: busy indicator visible and controls disabled while submitting");
+            && !details_form->isEnabled() && !next->isEnabled()
+            && wizard->property("locked").toBool() && m3::count_visible(w, "wizardCancelButton") == 0;
+    }, 15000), "AddDestinationWizard step 2: busy indicator visible and controls disabled while connecting");
     const QString connect_text = m3::loc(lang, "Connecting to destination\u2026", "Ziel wird verbunden\u2026");
     CHECK_EQ(17217, busy_lbl ? busy_lbl->property("text").toString() : QString(), connect_text,
         "AddDestinationWizard step 2: submitting label text");
     CHECK_EQ(17218, m3::accessible_name(busy_ind), connect_text,
         "AddDestinationWizard step 2: BusyIndicator Accessible.name");
+    send_key(w, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    QObject* discard = lookup<QObject>(w, "discardDestDialog");
+    CHECK(172191, !wizard_closed(w) && !(discard && is_open(discard)),
+        "AddDestinationWizard step 2: Escape blocked while connecting");
     if (!busy_shot.isEmpty()) {
         a11y::settle(w);
         CHECK_RC(shot(w, busy_shot, 17219));
     }
-    wizard->setProperty("submitting", false);
-    CHECK(172191, wait_until([&] {
-        return !busy_row->isVisible() && !busy_ind->property("running").toBool()
-            && details_form->isEnabled() && next->isEnabled();
-    }, 3000), "AddDestinationWizard step 2: busy indicator hidden after submitting");
-
-    CHECK(17212, next->isEnabled() && click_ui_item(w, next, "Step 2 Next"), "click Step 2 Next");
     return 0;
 }
 
@@ -133,13 +135,13 @@ int finish_kit_step_if_shown(QQuickWindow* w, QObject* wizard, const QString& la
     QQuickItem* busy_lbl = lookup(w, "wizDestSubmittingLabel");
     CHECK(17223, busy_row && !busy_row->isVisible() && busy_ind && !busy_ind->property("running").toBool(),
         "AddDestinationWizard connect kit step: busy indicator hidden and stopped when idle");
-    wizard->setProperty("submitting", true);
-    m4::scroll_into_view(busy_row);
+    CHECK(17222, next && next->isEnabled() && click_ui_item(w, next, "Save Destination"), "click Save Destination");
     CHECK(17224, wait_until([&] {
         return busy_row->isVisible() && busy_ind->isVisible() && busy_ind->property("running").toBool()
-            && next && !next->isEnabled() && sheet_item && !sheet_item->isEnabled()
-            && show_cmd && !show_cmd->isEnabled();
-    }, 3000), "AddDestinationWizard connect kit step: busy indicator visible and controls disabled while submitting");
+            && !next->isEnabled() && sheet_item && !sheet_item->isEnabled()
+            && show_cmd && !show_cmd->isEnabled()
+            && wizard->property("locked").toBool() && m3::count_visible(w, "wizardCancelButton") == 0;
+    }, 5000), "AddDestinationWizard connect kit step: busy indicator visible and controls disabled while saving");
     const QString save_text = m3::loc(lang,
         "Saving destination and activating recovery kit\u2026",
         "Ziel wird gespeichert und Wiederherstellungs-Kit wird aktiviert\u2026");
@@ -147,17 +149,13 @@ int finish_kit_step_if_shown(QQuickWindow* w, QObject* wizard, const QString& la
         "AddDestinationWizard connect kit step: submitting label text");
     CHECK_EQ(17226, m3::accessible_name(busy_ind), save_text,
         "AddDestinationWizard connect kit step: BusyIndicator Accessible.name");
+    send_key(w, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    CHECK(17228, !wizard_closed(w), "AddDestinationWizard connect kit step: Escape blocked while saving");
     if (!busy_shot.isEmpty()) {
         a11y::settle(w);
         CHECK_RC(shot(w, busy_shot, 17227));
     }
-    wizard->setProperty("submitting", false);
-    CHECK(17228, wait_until([&] {
-        return !busy_row->isVisible() && !busy_ind->property("running").toBool()
-            && next->isEnabled() && sheet_item->isEnabled() && show_cmd->isEnabled();
-    }, 3000), "AddDestinationWizard connect kit step: busy indicator hidden after submitting");
-
-    CHECK(17222, next && next->isEnabled() && click_ui_item(w, next, "Save Destination"), "click Save Destination");
     return 0;
 }
 
@@ -286,7 +284,8 @@ int recovery_key_offer_checks(QQuickWindow* w, const QString& lang, const QStrin
     a11y::settle(w);
     CHECK_RC(shot(w, out_path, 17271));
 
-    // Issue #464: busy indicator inside oldDailyKeyDialog while removing the old key.
+    // Issue #464: real RemoveOldDailyKey call shows busy indicator, blocks Escape/close, and
+    // restores focus to Keep on failure.
     QQuickItem* busy_row = lookup(w, "oldDailyKeyBusyRow");
     QQuickItem* busy_ind = lookup(w, "oldDailyKeyBusyIndicator");
     QQuickItem* busy_lbl = lookup(w, "oldDailyKeyBusyLabel");
@@ -296,30 +295,48 @@ int recovery_key_offer_checks(QQuickWindow* w, const QString& lang, const QStrin
     CHECK(17278, keep_act->property("enabled").toBool() && remove_act && remove_act->property("enabled").toBool()
         && dialog->property("showCloseButton").toBool(),
         "oldDailyKeyDialog: footer actions and close button enabled when idle");
-    dialog->setProperty("busy", true);
+
+    const QString keys_dir = QDir(folder).filePath(QStringLiteral("keys"));
+    const bool simulate_fail = (action != QLatin1String("remove"));
+    if (simulate_fail) {
+        CHECK(17272, QFile::setPermissions(keys_dir,
+            QFileDevice::ReadOwner | QFileDevice::ExeOwner | QFileDevice::ReadGroup | QFileDevice::ExeGroup),
+            "make keys dir read-only to test failed RemoveOldDailyKey");
+    }
+
+    QMetaObject::invokeMethod(remove_act, "trigger");
     CHECK(17279, wait_until([&] {
         return busy_row->isVisible() && busy_ind->isVisible() && busy_ind->property("running").toBool()
             && !keep_act->property("enabled").toBool() && !remove_act->property("enabled").toBool()
-            && !dialog->property("showCloseButton").toBool();
-    }, 3000), "oldDailyKeyDialog: busy indicator visible and actions disabled while busy");
+            && !dialog->property("showCloseButton").toBool() && dialog->property("closePolicy").toInt() == 0;
+    }, 5000), "oldDailyKeyDialog: busy indicator visible, closePolicy NoAutoClose, actions disabled while busy");
     const QString remove_text = m3::loc(lang, "Removing old key\u2026", "Alter Schlüssel wird entfernt\u2026");
     CHECK_EQ(172791, busy_lbl ? busy_lbl->property("text").toString() : QString(), remove_text,
         "oldDailyKeyDialog: busy label text");
     CHECK_EQ(172792, m3::accessible_name(busy_ind), remove_text,
         "oldDailyKeyDialog: BusyIndicator Accessible.name");
+    send_key(w, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    CHECK(172795, is_open(dialog), "oldDailyKeyDialog: Escape blocked while busy");
     a11y::settle(w);
     CHECK_RC(shot(w, m4::screenshot_variant(out_path, "-busy"), 172793));
-    dialog->setProperty("busy", false);
-    CHECK(172794, wait_until([&] {
-        return !busy_row->isVisible() && !busy_ind->property("running").toBool()
-            && keep_act->property("enabled").toBool() && remove_act->property("enabled").toBool()
-            && dialog->property("showCloseButton").toBool();
-    }, 3000), "oldDailyKeyDialog: busy indicator hidden and actions re-enabled after busy");
 
-    const char* act_name = action == QLatin1String("remove") ? "oldDailyKeyRemoveAction" : "oldDailyKeyKeepAction";
-    QObject* chosen = lookup<QObject>(w, act_name);
-    CHECK(17272, chosen != nullptr, "chosen key dialog action present");
-    QMetaObject::invokeMethod(chosen, "trigger");
+    if (simulate_fail) {
+        QQuickItem* err_msg = nullptr;
+        CHECK(172794, wait_until([&] {
+            err_msg = lookup(w, "oldDailyKeyError");
+            return !dialog->property("busy").toBool() && !busy_row->isVisible()
+                && !busy_ind->property("running").toBool() && err_msg && err_msg->isVisible()
+                && keep_act->property("enabled").toBool() && dialog->property("showCloseButton").toBool();
+        }, 30000), "oldDailyKeyDialog: error shown and busy indicator hidden after failed removal");
+        QFile::setPermissions(keys_dir,
+            QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        auto* footer = dialog->property("footer").value<QQuickItem*>();
+        QQuickItem* keep_btn = footer ? visible_button(footer, "Keep|Behalten") : nullptr;
+        CHECK(172796, keep_btn && wait_until([&] { return keep_btn->hasActiveFocus(); }, 2000),
+            "oldDailyKeyDialog: Keep button regains active focus after failed removal");
+        send_key(w, Qt::Key_Return);
+    }
     CHECK(17273, wait_until([&] { return !is_open(dialog); }, 30000), "oldDailyKeyDialog closed");
 
     CHECK_RC(wait_summary(w, wizard));

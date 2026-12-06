@@ -33,6 +33,19 @@ Kirigami.ScrollablePage {
     property string replacesKeyId: ""
     property string passphrase: ""
     property bool submitting: false
+    // While activating or invalidating a kit, the page stays open so its outcome is not lost.
+    readonly property bool locked: submitting || removingKey
+    property int activeRequest: -1
+    onSubmittingChanged: {
+        if (submitting) {
+            Qt.callLater(function() {
+                if (page.flickable && page.flickable.contentHeight > page.flickable.height) {
+                    page.flickable.contentY = page.flickable.contentHeight - page.flickable.height;
+                }
+            });
+        }
+    }
+    Component.onDestruction: appBackend.forgetDaemonCall(activeRequest)
     // `active`, `active_old_kit_kept`, `not_active` or `possibly_not_active`.
     property string outcome: ""
     property string outcomeDetail: ""
@@ -63,7 +76,9 @@ Kirigami.ScrollablePage {
         if (!kitSheet.stored || kitSheet.kitText === "" || submitting) return;
         submitting = true;
         var request = appBackend.activateRecoveryKit(destinationId, passphrase, replacesKeyId);
+        activeRequest = request;
         rootWindow.afterDaemonCall(request, function(ok, answer) {
+            if (activeRequest === request) activeRequest = -1;
             submitting = false;
             outcome = ok ? answer : "possibly_not_active";
             outcomeDetail = outcome === "active" ? "" : appBackend.last_action_error;
@@ -80,7 +95,9 @@ Kirigami.ScrollablePage {
         removingKey = true;
         removeError = "";
         var request = appBackend.removeKey(destinationId, kitStatus.pending_key_id);
+        activeRequest = request;
         rootWindow.afterDaemonCall(request, function(ok) {
+            if (activeRequest === request) activeRequest = -1;
             removingKey = false;
             removeError = ok ? "" : appBackend.last_action_error;
             removeKeyDialog.close();

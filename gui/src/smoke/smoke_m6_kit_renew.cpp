@@ -9,6 +9,7 @@
 #include "src/smoke/smoke_m3_util.h"
 #include "src/smoke/smoke_m6.h"
 #include "src/smoke/smoke_m6_a11y.h"
+#include <QCoreApplication>
 #include <QFile>
 #include <QQuickItem>
 #include <QRegularExpression>
@@ -145,7 +146,7 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
     show_on_page(w, "recoveryKitPage", stored);
     CHECK(16240, click_ui_item(w, stored, "stored check"), "the confirmation does not take a click");
 
-    // Issue #464: busy indicator on RecoveryKitPage sheet while renewing a kit.
+    // Issue #464: real Activate Kit click shows busy indicator, disables controls, blocks navigation.
     QObject* kit_page = lookup<QObject>(w, "recoveryKitPage");
     QQuickItem* act_row = lookup(w, "kitActivatingRow");
     QQuickItem* act_ind = lookup(w, "kitActivatingIndicator");
@@ -153,30 +154,34 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
     QQuickItem* act_sheet = lookup(w, "kitPageKitSheet");
     QQuickItem* act_btn = lookup(w, "kitActivateButton");
     QQuickItem* act_cancel = lookup(w, "kitCancelButton");
-    CHECK(16270, kit_page && act_row && !act_row->isVisible() && act_ind && !act_ind->property("running").toBool(),
-        "RecoveryKitPage renew sheet: busy indicator hidden and stopped when idle");
-    kit_page->setProperty("submitting", true);
-    show_on_page(w, "recoveryKitPage", act_row);
+    QObject* show_cmd_act = lookup<QObject>(w, "recoveryKitShowCommandAction");
+    CHECK(16270, kit_page && act_row && !act_row->isVisible() && act_ind && !act_ind->property("running").toBool()
+        && show_cmd_act && show_cmd_act->property("enabled").toBool(),
+        "RecoveryKitPage renew sheet: busy indicator hidden and Show Command enabled when idle");
+    CHECK(16241, click_ui_item(w, act_btn, "Activate Kit"), "«Activate Kit» does not take a click");
     CHECK(16271, wait_until([&] {
         return act_row->isVisible() && act_ind->isVisible() && act_ind->property("running").toBool()
             && act_btn && !act_btn->isEnabled() && act_sheet && !act_sheet->isEnabled()
-            && act_cancel && !act_cancel->isVisible();
-    }, 3000), "RecoveryKitPage renew sheet: busy indicator visible and controls disabled while submitting");
+            && act_cancel && !act_cancel->isVisible() && !show_cmd_act->property("enabled").toBool();
+    }, 5000), "RecoveryKitPage renew sheet: busy indicator visible and controls disabled while submitting");
     const QString renew_act_text = m3::loc(lang,
         "Activating new recovery kit\u2026", "Neues Wiederherstellungs-Kit wird aktiviert\u2026");
     CHECK_EQ(16272, act_lbl ? act_lbl->property("text").toString() : QString(), renew_act_text,
         "RecoveryKitPage renew sheet: activating label text");
     CHECK_EQ(16273, m3::accessible_name(act_ind), renew_act_text,
         "RecoveryKitPage renew sheet: BusyIndicator Accessible.name");
+    send_key(w, Qt::Key_Escape);
+    QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 0));
+    if (QQuickItem* maint_row = lookup(w, "editMaintenanceRow");
+        maint_row && maint_row->isVisible() && maint_row->isEnabled()) {
+        click_ui_item(w, maint_row, "Edit maintenance schedule");
+    }
+    QCoreApplication::processEvents();
+    CHECK(16275, lookup<QObject>(w, "recoveryKitPage") == kit_page && w->property("activeTab").toInt() == 2
+        && kit_page->property("stage").toString() == QLatin1String("sheet"),
+        "RecoveryKitPage renew sheet: Escape, tab switch, and sibling navigation blocked while activating");
     settle(w);
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-renew-kept-", "m6-kit-renew-activating-"), 16274));
-    kit_page->setProperty("submitting", false);
-    CHECK(16275, wait_until([&] {
-        return !act_row->isVisible() && !act_ind->property("running").toBool()
-            && act_btn->isEnabled() && act_sheet->isEnabled() && act_cancel->isVisible();
-    }, 3000), "RecoveryKitPage renew sheet: busy indicator hidden after submitting");
-
-    CHECK(16241, click_ui_item(w, act_btn, "Activate Kit"), "«Activate Kit» does not take a click");
     QQuickItem* result = nullptr;
     CHECK(16242, wait_until([&] { return (result = lookup(w, "kitResultMessage")) && result->isVisible(); }, 90000),
         "no result of the renewal");
@@ -222,7 +227,7 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
         "the question names the kit and the consequence");
     settle(w);
 
-    // Issue #464: busy indicator inside kitRemoveKeyDialog while removing the pending key.
+    // Issue #464: real Invalidate Earlier Kit click shows busy indicator, disables buttons, blocks Escape.
     QQuickItem* rem_row = lookup(w, "kitRemovingKeyRow");
     QQuickItem* rem_ind = lookup(w, "kitRemovingKeyIndicator");
     QQuickItem* rem_lbl = lookup(w, "kitRemovingKeyLabel");
@@ -232,27 +237,25 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
         "kitRemoveKeyDialog: busy indicator hidden and stopped when idle");
     CHECK(16277, rem_confirm && rem_confirm->isEnabled() && rem_cancel && rem_cancel->isEnabled(),
         "kitRemoveKeyDialog: footer buttons enabled when idle");
-    kit_page->setProperty("removingKey", true);
+    CHECK(16261, click_ui_item(w, rem_confirm, "Invalidate Earlier Kit"),
+        "the question has no «Invalidate Earlier Kit»");
     CHECK(16278, wait_until([&] {
         return rem_row->isVisible() && rem_ind->isVisible() && rem_ind->property("running").toBool()
-            && !rem_confirm->isEnabled() && !rem_cancel->isEnabled();
-    }, 3000), "kitRemoveKeyDialog: busy indicator visible and buttons disabled while removingKey");
+            && !rem_confirm->isEnabled() && !rem_cancel->isEnabled()
+            && !show_cmd_act->property("enabled").toBool()
+            && question->property("closePolicy").toInt() == 0;
+    }, 5000), "kitRemoveKeyDialog: busy indicator visible, closePolicy NoAutoClose, buttons disabled while removing");
     const QString rem_text = m3::loc(lang,
         "Invalidating earlier kit\u2026", "Früheres Kit wird ungültig gemacht\u2026");
     CHECK_EQ(16279, rem_lbl ? rem_lbl->property("text").toString() : QString(), rem_text,
         "kitRemoveKeyDialog: removing label text");
     CHECK_EQ(16280, m3::accessible_name(rem_ind), rem_text,
         "kitRemoveKeyDialog: BusyIndicator Accessible.name");
+    send_key(w, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    CHECK(16282, is_open(question), "kitRemoveKeyDialog: Escape blocked while removing");
     settle(w);
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-renew-kept-", "m6-kit-renew-removing-"), 16281));
-    kit_page->setProperty("removingKey", false);
-    CHECK(16282, wait_until([&] {
-        return !rem_row->isVisible() && !rem_ind->property("running").toBool()
-            && rem_confirm->isEnabled() && rem_cancel->isEnabled();
-    }, 3000), "kitRemoveKeyDialog: busy indicator hidden and buttons re-enabled after removingKey");
-
-    CHECK(16261, click_ui_item(w, rem_confirm, "Invalidate Earlier Kit"),
-        "the question has no «Invalidate Earlier Kit»");
     QQuickItem* error = nullptr;
     CHECK(16262, wait_until([&] { return is_closed(question) && (error = lookup(w, "kitRemoveErrorMessage")) && error->isVisible(); }, 60000),
         "a failed removal says nothing");

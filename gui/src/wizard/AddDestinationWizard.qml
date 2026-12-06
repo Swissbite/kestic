@@ -118,6 +118,15 @@ WizardPage {
 
     // The destination is on its way to the daemon; finishing waits for it.
     property bool submitting: false
+    onSubmittingChanged: {
+        if (submitting) {
+            Qt.callLater(function() {
+                if (page.flickable && page.flickable.contentHeight > page.flickable.height) {
+                    page.flickable.contentY = page.flickable.contentHeight - page.flickable.height;
+                }
+            });
+        }
+    }
 
     function connectExistingDestination(advanceAfterConnect) {
         if (submitting) return;

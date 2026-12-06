@@ -282,8 +282,17 @@ Kirigami.ApplicationWindow {
         return !!(wiz && wiz.locked);
     }
 
+    // A sub-page waiting on a daemon call stays until it finishes.
+    function lockedPageFrom(fromIdx) {
+        for (var i = pageStack.depth - 1; i >= fromIdx; --i) {
+            var page = pageStack.get(i);
+            if (page && page.locked === true) return page;
+        }
+        return null;
+    }
+
     function switchTab(idx) {
-        if (wizardLocked()) {
+        if (wizardLocked() || lockedPageFrom(0) !== null) {
             syncNavChecked();
             return;
         }

@@ -14,13 +14,24 @@ use common::m3::{M3Rig, StdFakes, latest_variant};
 use common::run_isolated_test;
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::config::load_config;
+use kestic_test_support::delayed_daemon::DelayedDaemon;
 use kestic_test_support::password::strong_password;
 use kestic_test_support::repo_template::copy_template_repo;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 use time::macros::datetime;
+
+const SLOW_KIT_CALL: Duration = Duration::from_millis(1200);
+
+fn delay_slow_kit_ops(member: &str, _: &str) -> Duration {
+    match member {
+        "AddDestination" | "ConnectDestination" | "ActivateRecoveryKit" => SLOW_KIT_CALL,
+        _ => Duration::ZERO,
+    }
+}
 
 fn smoke(root: &Path, scene: &str, (layout, lang): (&str, &str), env: &[(&str, &str)]) {
     let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
@@ -96,14 +107,19 @@ fn ac_m6_02_8_kit_page_shows_id_and_date_only() {
         "KESTIC_M6_02B_GUI_INNER",
         |root| {
             let _fakes = StdFakes::start();
+            let back = format!("{KESTIC_BUS_NAME}.Real");
             let rig = M3Rig::start_on(
                 root,
                 &latest_variant(),
                 "",
-                KESTIC_BUS_NAME,
+                &back,
                 datetime!(2026-12-01 10:00:00 UTC),
                 |o| o.enable_scheduler = false,
             );
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let _stand_in =
+                DelayedDaemon::start_with(&dbus_addr, KESTIC_BUS_NAME, &back, delay_slow_kit_ops);
             let work = root.join("kit-work");
             fs::create_dir_all(&work).expect("work folder");
             for (index, layout_lang) in [
@@ -172,14 +188,19 @@ fn kit_not_active_is_reported_in_the_wizard_and_on_the_kit_page() {
         "KESTIC_M6_02B_GUI_FAIL_INNER",
         |root| {
             let _fakes = StdFakes::start();
+            let back = format!("{KESTIC_BUS_NAME}.Real");
             let rig = M3Rig::start_on(
                 root,
                 &latest_variant(),
                 "",
-                KESTIC_BUS_NAME,
+                &back,
                 datetime!(2026-12-01 10:00:00 UTC),
                 |o| o.enable_scheduler = false,
             );
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let _stand_in =
+                DelayedDaemon::start_with(&dbus_addr, KESTIC_BUS_NAME, &back, delay_slow_kit_ops);
             let nas = rig.add_destination("NAS", |_| {});
             let kestic_core::model::DestinationKind::Local { path: nas_repo } = &nas.kind else {
                 panic!("a local destination");
@@ -243,14 +264,19 @@ fn ac_m6_02_1_first_backup_wizard_activates_the_kit() {
         "KESTIC_M6_02B_GUI_ONBOARDING_INNER",
         |root| {
             let _fakes = StdFakes::start();
+            let back = format!("{KESTIC_BUS_NAME}.Real");
             let rig = M3Rig::start_on(
                 root,
                 &latest_variant(),
                 "",
-                KESTIC_BUS_NAME,
+                &back,
                 datetime!(2026-12-01 10:00:00 UTC),
                 |o| o.enable_scheduler = false,
             );
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let _stand_in =
+                DelayedDaemon::start_with(&dbus_addr, KESTIC_BUS_NAME, &back, delay_slow_kit_ops);
             let work = root.join("kit-work");
             let repo = work.join("repo");
             // The default source of the wizard: the (isolated) home folder.

@@ -53,6 +53,12 @@ Kirigami.Dialog {
         var keepBtn = dialogFooter.buttonFor(keepAction);
         if (keepBtn) keepBtn.forceActiveFocus(Qt.TabFocusReason);
     }
+    onBusyChanged: {
+        if (!busy && visible) {
+            var keepBtn = dialogFooter.buttonFor(keepAction);
+            if (keepBtn) keepBtn.forceActiveFocus(Qt.TabFocusReason);
+        }
+    }
     onRejected: dismissIfPending()
     onClosed: dismissIfPending()
 

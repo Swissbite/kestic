@@ -122,7 +122,7 @@ int open_detail_with_kit_row(QQuickWindow* w, const QString& lang, const QString
 // The kit step of a new repository: «Save Destination» waits for the confirmation, Enter does not
 // go past it, going back takes the confirmation away and keeps the passphrase, and the saved
 // file holds the text of the sheet.
-int kit_step_checks(QQuickWindow* w, QObject* wizard, const QString& lang, const QString& name,
+int kit_step_checks(QQuickWindow* w, QObject* wizard, const QString& name,
     const QString& out_path, QString& kit_text) {
     QObject* next = lookup<QObject>(w, "wizDestNextButton");
     QQuickItem* stored = nullptr;
@@ -181,38 +181,11 @@ int kit_step_checks(QQuickWindow* w, QObject* wizard, const QString& lang, const
     show_on_page(w, "addDestinationWizard", stored);
     CHECK(16018, click_ui_item(w, stored, "stored check"), "the confirmation does not take a click");
     CHECK(16009, next->property("enabled").toBool(), "«Save Destination» stays disabled after the click on the confirmation");
-    CHECK_RC(shot(w, other_shot(out_path, "m6-kit-", "m6-kit-wizard-"), 16019));
-
-    // Issue #464: busy indicator on AddDestinationWizard kit step (new repository).
     QQuickItem* busy_row = lookup(w, "wizDestSubmittingRow");
     QQuickItem* busy_ind = lookup(w, "wizDestSubmittingIndicator");
-    QQuickItem* busy_lbl = lookup(w, "wizDestSubmittingLabel");
-    QQuickItem* show_cmd = lookup(w, "wizDestShowCommandButton");
-    QQuickItem* sheet_item = lookup(w, "wizDestKitSheet");
     CHECK(16120, busy_row && !busy_row->isVisible() && busy_ind && !busy_ind->property("running").toBool(),
         "AddDestinationWizard kit step: busy indicator hidden and stopped when idle");
-    wizard->setProperty("submitting", true);
-    show_on_page(w, "addDestinationWizard", busy_row);
-    CHECK(16121, wait_until([&] {
-        return busy_row->isVisible() && busy_ind->isVisible() && busy_ind->property("running").toBool()
-            && !next->property("enabled").toBool() && sheet_item && !sheet_item->isEnabled()
-            && show_cmd && !show_cmd->isEnabled();
-    }, 3000), "AddDestinationWizard kit step: busy indicator visible and controls disabled while submitting");
-    const QString busy_text = m3::loc(lang,
-        "Creating destination and activating recovery kit\u2026",
-        "Ziel wird angelegt und Wiederherstellungs-Kit wird aktiviert\u2026");
-    CHECK_EQ(16122, busy_lbl ? busy_lbl->property("text").toString() : QString(), busy_text,
-        "AddDestinationWizard kit step: submitting label text");
-    CHECK_EQ(16123, m3::accessible_name(busy_ind), busy_text,
-        "AddDestinationWizard kit step: BusyIndicator Accessible.name");
-    settle(w);
-    CHECK_RC(shot(w, other_shot(out_path, "m6-kit-", "m6-kit-wizard-submitting-"), 16124));
-    wizard->setProperty("submitting", false);
-    CHECK(16125, wait_until([&] {
-        return !busy_row->isVisible() && !busy_ind->property("running").toBool()
-            && next->property("enabled").toBool() && sheet_item->isEnabled() && show_cmd->isEnabled();
-    }, 3000), "AddDestinationWizard kit step: busy indicator hidden after submitting");
-    return 0;
+    return shot(w, other_shot(out_path, "m6-kit-", "m6-kit-wizard-"), 16019);
 }
 
 // AC-M6-02-8 (a) to (c) after «Add Destination» with the kit step.
@@ -231,10 +204,34 @@ int kit_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     CHECK(16002, next && next->property("enabled").toBool(), "«Next» disabled at the password");
     CHECK(16003, click_ui_item(w, next, "Next"), "«Next» does not take a click");
     QString kit_text;
-    CHECK_RC(kit_step_checks(w, wizard, lang, name, out_path, kit_text));
+    CHECK_RC(kit_step_checks(w, wizard, name, out_path, kit_text));
     const QString passphrase = passphrase_in(kit_text);
 
+    QQuickItem* busy_row = lookup(w, "wizDestSubmittingRow");
+    QQuickItem* busy_ind = lookup(w, "wizDestSubmittingIndicator");
+    QQuickItem* busy_lbl = lookup(w, "wizDestSubmittingLabel");
+    QQuickItem* show_cmd = lookup(w, "wizDestShowCommandButton");
+    QQuickItem* sheet_item = lookup(w, "wizDestKitSheet");
     CHECK(16020, click_ui_item(w, next, "Save Destination"), "«Save Destination» does not take a click");
+    // Issue #464: real Save Destination click shows busy indicator, locks wizard, blocks Escape.
+    CHECK(16121, wait_until([&] {
+        return busy_row && busy_row->isVisible() && busy_ind && busy_ind->isVisible()
+            && busy_ind->property("running").toBool() && !next->isEnabled()
+            && sheet_item && !sheet_item->isEnabled() && show_cmd && !show_cmd->isEnabled()
+            && wizard->property("locked").toBool() && m3::count_visible(w, "wizardCancelButton") == 0;
+    }, 5000), "AddDestinationWizard kit step: busy indicator visible and controls disabled while submitting");
+    const QString busy_text = m3::loc(lang,
+        "Creating destination and activating recovery kit\u2026",
+        "Ziel wird angelegt und Wiederherstellungs-Kit wird aktiviert\u2026");
+    CHECK_EQ(16122, busy_lbl ? busy_lbl->property("text").toString() : QString(), busy_text,
+        "AddDestinationWizard kit step: submitting label text");
+    CHECK_EQ(16123, m3::accessible_name(busy_ind), busy_text,
+        "AddDestinationWizard kit step: BusyIndicator Accessible.name");
+    send_key(w, Qt::Key_Escape);
+    QCoreApplication::processEvents();
+    CHECK(16125, !wizard_closed(w), "AddDestinationWizard kit step: Escape blocked while submitting");
+    settle(w);
+    CHECK_RC(shot(w, other_shot(out_path, "m6-kit-", "m6-kit-wizard-submitting-"), 16124));
     CHECK(16021, wait_until([&] { return wizard_closed(w); }, 90000), "«Add Destination» did not close after saving");
     const QString dest_id = a11y::destination_id(w, name);
     CHECK(16022, !dest_id.isEmpty(), "the destination is not listed");
@@ -338,37 +335,37 @@ int kit_failure_checks(QQuickWindow* w, const QString& lang, const QString& out_
     CHECK(16059, activate && !activate->property("enabled").toBool(), "«Activate Kit» enabled before the confirmation");
     CHECK(16060, click_ui_item(w, lookup(w, "kitPageStoredCheck"), "stored check"), "the confirmation of the kit page");
 
-    // Issue #464: busy indicator on RecoveryKitPage sheet while activating a new kit.
+    // Issue #464: real Activate Kit click shows busy indicator, disables actions, blocks Escape & tab switch.
     QObject* kit_page = lookup<QObject>(w, "recoveryKitPage");
     QQuickItem* act_row = lookup(w, "kitActivatingRow");
     QQuickItem* act_ind = lookup(w, "kitActivatingIndicator");
     QQuickItem* act_lbl = lookup(w, "kitActivatingLabel");
     QQuickItem* act_sheet = lookup(w, "kitPageKitSheet");
     QQuickItem* act_cancel = lookup(w, "kitCancelButton");
-    CHECK(16126, kit_page && act_row && !act_row->isVisible() && act_ind && !act_ind->property("running").toBool(),
-        "RecoveryKitPage sheet: busy indicator hidden and stopped when idle");
-    kit_page->setProperty("submitting", true);
-    show_on_page(w, "recoveryKitPage", act_row);
+    QObject* show_cmd_act = lookup<QObject>(w, "recoveryKitShowCommandAction");
+    CHECK(16126, kit_page && act_row && !act_row->isVisible() && act_ind && !act_ind->property("running").toBool()
+        && show_cmd_act && show_cmd_act->property("enabled").toBool(),
+        "RecoveryKitPage sheet: busy indicator hidden and Show Command enabled when idle");
+    CHECK(16061, click_ui_item(w, activate, "Activate Kit"), "«Activate Kit» does not take a click");
     CHECK(16127, wait_until([&] {
         return act_row->isVisible() && act_ind->isVisible() && act_ind->property("running").toBool()
             && !activate->isEnabled() && act_sheet && !act_sheet->isEnabled()
-            && act_cancel && !act_cancel->isVisible();
-    }, 3000), "RecoveryKitPage sheet: busy indicator visible and controls disabled while submitting");
+            && act_cancel && !act_cancel->isVisible() && !show_cmd_act->property("enabled").toBool();
+    }, 5000), "RecoveryKitPage sheet: busy indicator visible and controls disabled while activating");
     const QString act_text = m3::loc(lang,
         "Activating recovery kit\u2026", "Wiederherstellungs-Kit wird aktiviert\u2026");
     CHECK_EQ(16128, act_lbl ? act_lbl->property("text").toString() : QString(), act_text,
         "RecoveryKitPage sheet: activating label text");
     CHECK_EQ(16129, m3::accessible_name(act_ind), act_text,
         "RecoveryKitPage sheet: BusyIndicator Accessible.name");
+    send_key(w, Qt::Key_Escape);
+    QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 0));
+    QCoreApplication::processEvents();
+    CHECK(16131, lookup<QObject>(w, "recoveryKitPage") == kit_page && w->property("activeTab").toInt() == 2
+        && kit_page->property("stage").toString() == QLatin1String("sheet"),
+        "RecoveryKitPage sheet: Escape and tab switch blocked while activating");
     settle(w);
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-failure-", "m6-kit-page-activating-"), 16130));
-    kit_page->setProperty("submitting", false);
-    CHECK(16131, wait_until([&] {
-        return !act_row->isVisible() && !act_ind->property("running").toBool()
-            && activate->isEnabled() && act_sheet->isEnabled() && act_cancel->isVisible();
-    }, 3000), "RecoveryKitPage sheet: busy indicator hidden after submitting");
-
-    CHECK(16061, click_ui_item(w, activate, "Activate Kit"), "«Activate Kit» does not take a click");
     QQuickItem* result = nullptr;
     CHECK(16062, wait_until([&] { return (result = lookup(w, "kitResultMessage")) && result->isVisible(); }, 90000),
         "no result on the kit page");

@@ -19,13 +19,24 @@ use kestic_core::keys::recovery_kit::new_kit_passphrase;
 use kestic_core::meta_snapshot::{MetaDocument, MetaKeys};
 use kestic_core::model::{Backup, BackupId, DestinationId};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
+use kestic_test_support::delayed_daemon::DelayedDaemon;
 use kestic_test_support::password::strong_password;
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Stdio;
+use std::time::Duration;
 use time::macros::datetime;
+
+const SLOW_CONNECT_CALL: Duration = Duration::from_millis(1200);
+
+fn delay_slow_connect_ops(member: &str, _: &str) -> Duration {
+    match member {
+        "ConnectDestination" | "ActivateRecoveryKit" | "RemoveOldDailyKey" => SLOW_CONNECT_CALL,
+        _ => Duration::ZERO,
+    }
+}
 
 fn init_local_repo(restic: &Path, repo: &Path, password: &str) {
     fs::create_dir_all(repo).expect("create repo dir");
@@ -179,13 +190,22 @@ fn ac_m6_06_6_gui_tray_restore_without_destination() {
         |root| {
             let _fakes = StdFakes::start();
             let variant = latest_variant();
+            let back = format!("{KESTIC_BUS_NAME}.RealTray");
             let rig = M3Rig::start_on(
                 root,
                 &variant,
                 "",
-                KESTIC_BUS_NAME,
+                &back,
                 datetime!(2026-12-01 10:00:00 UTC),
                 |o| o.enable_scheduler = false,
+            );
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let _stand_in = DelayedDaemon::start_with(
+                &dbus_addr,
+                KESTIC_BUS_NAME,
+                &back,
+                delay_slow_connect_ops,
             );
             let repo = root.join("untagged-repo");
             let password = strong_password();
@@ -203,8 +223,6 @@ fn ac_m6_06_6_gui_tray_restore_without_destination() {
             );
 
             let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
-            let dbus_addr =
-                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
             let smoke = kestic_test_support::gui::SmokeContext {
                 kestic_bin: &common::find_kestic_binary(),
                 iso: &iso,
@@ -241,14 +259,20 @@ fn ac_m6_06_8_gui_welcome_connect_and_routing() {
             for (lang, sub) in [("en", "en"), ("de", "de")] {
                 let sub_root = root.join(sub);
                 fs::create_dir_all(&sub_root).expect("sub_root");
+                let back = format!("{KESTIC_BUS_NAME}.RealWelcome_{sub}");
+                let front = format!("{KESTIC_BUS_NAME}.FrontWelcome_{sub}");
                 let rig = M3Rig::start_on(
                     &sub_root,
                     &variant,
                     "",
-                    KESTIC_BUS_NAME,
+                    &back,
                     datetime!(2026-12-01 10:00:00 UTC),
                     |o| o.enable_scheduler = false,
                 );
+                let dbus_addr =
+                    std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+                let _stand_in =
+                    DelayedDaemon::start_with(&dbus_addr, &front, &back, delay_slow_connect_ops);
                 let repo = sub_root.join("other-host-repo");
                 let password = strong_password();
                 init_local_repo(&variant.bin, &repo, &password);
@@ -262,8 +286,6 @@ fn ac_m6_06_8_gui_welcome_connect_and_routing() {
                 );
 
                 let iso = kestic_test_support::gui::IsolatedEnv::adopt(&sub_root);
-                let dbus_addr =
-                    std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
                 let smoke = kestic_test_support::gui::SmokeContext {
                     kestic_bin: &common::find_kestic_binary(),
                     iso: &iso,
@@ -275,7 +297,7 @@ fn ac_m6_06_8_gui_welcome_connect_and_routing() {
                     "wide",
                     lang,
                     &format!("target/smoke-artifacts/m6-connect-welcome-found-wide-{lang}.png"),
-                    &[],
+                    &["--bus-name", &front, "--no-autostart"],
                     &[
                         ("KESTIC_SMOKE_FOLDER", &folder),
                         ("KESTIC_SMOKE_REPO_PASSWORD", &password),
@@ -301,14 +323,20 @@ fn ac_m6_06_9_gui_old_daily_key_dialog() {
             for (action, lang) in [("keep", "en"), ("remove", "de")] {
                 let sub_root = root.join(action);
                 fs::create_dir_all(&sub_root).expect("sub_root");
+                let back = format!("{KESTIC_BUS_NAME}.RealOffer_{action}");
+                let front = format!("{KESTIC_BUS_NAME}.FrontOffer_{action}");
                 let rig = M3Rig::start_on(
                     &sub_root,
                     &variant,
                     "",
-                    KESTIC_BUS_NAME,
+                    &back,
                     datetime!(2026-12-01 10:00:00 UTC),
                     |o| o.enable_scheduler = false,
                 );
+                let dbus_addr =
+                    std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+                let _stand_in =
+                    DelayedDaemon::start_with(&dbus_addr, &front, &back, delay_slow_connect_ops);
                 let repo = sub_root.join("recovery-repo");
                 let daily_pw = strong_password();
                 let recovery_pw = new_kit_passphrase().expect("kit passphrase");
@@ -339,8 +367,6 @@ fn ac_m6_06_9_gui_old_daily_key_dialog() {
                 );
 
                 let iso = kestic_test_support::gui::IsolatedEnv::adopt(&sub_root);
-                let dbus_addr =
-                    std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
                 let smoke = kestic_test_support::gui::SmokeContext {
                     kestic_bin: &common::find_kestic_binary(),
                     iso: &iso,
@@ -352,7 +378,7 @@ fn ac_m6_06_9_gui_old_daily_key_dialog() {
                     "wide",
                     lang,
                     &format!("target/smoke-artifacts/m6-connect-key-offer-{action}-{lang}.png"),
-                    &[],
+                    &["--bus-name", &front, "--no-autostart"],
                     &[
                         ("KESTIC_SMOKE_FOLDER", &folder),
                         ("KESTIC_SMOKE_REPO_PASSWORD", &recovery_pw),
@@ -392,22 +418,26 @@ fn ac_m6_06_10_gui_read_only_destination() {
             for lang in ["en", "de"] {
                 let sub_root = root.join(lang);
                 fs::create_dir_all(&sub_root).expect("sub_root");
+                let back = format!("{KESTIC_BUS_NAME}.RealRO_{lang}");
+                let front = format!("{KESTIC_BUS_NAME}.FrontRO_{lang}");
                 let rig = M3Rig::start_on(
                     &sub_root,
                     &variant,
                     "",
-                    KESTIC_BUS_NAME,
+                    &back,
                     datetime!(2026-12-01 10:00:00 UTC),
                     |o| o.enable_scheduler = false,
                 );
+                let dbus_addr =
+                    std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+                let _stand_in =
+                    DelayedDaemon::start_with(&dbus_addr, &front, &back, delay_slow_connect_ops);
                 let repo = sub_root.join("ro-repo");
                 let recovery_pw = new_kit_passphrase().expect("kit passphrase");
                 init_local_repo(&variant.bin, &repo, &recovery_pw);
                 chmod_recursive_ro(&repo, true);
 
                 let iso = kestic_test_support::gui::IsolatedEnv::adopt(&sub_root);
-                let dbus_addr =
-                    std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
                 let smoke = kestic_test_support::gui::SmokeContext {
                     kestic_bin: &common::find_kestic_binary(),
                     iso: &iso,
@@ -419,7 +449,7 @@ fn ac_m6_06_10_gui_read_only_destination() {
                     "wide",
                     lang,
                     &format!("target/smoke-artifacts/m6-connect-read-only-wide-{lang}.png"),
-                    &[],
+                    &["--bus-name", &front, "--no-autostart"],
                     &[
                         ("KESTIC_SMOKE_FOLDER", &folder),
                         ("KESTIC_SMOKE_REPO_PASSWORD", &recovery_pw),
