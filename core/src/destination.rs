@@ -7,6 +7,7 @@ pub mod credentials;
 pub mod generic;
 pub mod known_hosts;
 pub mod local;
+mod probe_classify;
 pub mod repo_identity;
 pub mod s3;
 pub mod sftp;
@@ -42,6 +43,10 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 use thiserror::Error;
+
+pub(crate) use probe_classify::retry_error_reason;
+#[cfg(test)]
+use probe_classify::{classify_probe, conclusive_retry_error, is_missing_bucket};
 
 /// Default preflight connect timeout (10 s connect, overall failure <= 15 s).
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -411,7 +416,9 @@ fn probe_repository_with(
     match res.presentation.kind {
         ResticFailureKind::None | ResticFailureKind::WrongPassword => Ok(RepositoryProbe::Exists),
         ResticFailureKind::RepositoryMissing
-            if is_missing_bucket(res.presentation.raw_detail.as_deref().unwrap_or_default()) =>
+            if probe_classify::is_missing_bucket(
+                res.presentation.raw_detail.as_deref().unwrap_or_default(),
+            ) =>
         {
             Ok(RepositoryProbe::BucketMissing)
         }
@@ -582,7 +589,7 @@ pub fn is_repository_write_refused(
     if out.result.exit_code == 11 {
         return local::is_local_repo_unwritable(dest);
     }
-    is_write_refusal_error(&out.result.log_lines.join("\n"))
+    is_write_refusal_error(&out.unredacted_stderr)
 }
 
 /// `id` with the format version `restic cat config` names for the new repository; unchanged when
@@ -972,6 +979,9 @@ struct ProbeOutput {
     /// The first line of standard output that starts a JSON list.
     json_array: Option<String>,
     stdout_bytes: Vec<u8>,
+    /// Unredacted stderr kept strictly internal for retry/refusal classification (even when the
+    /// password is `" "` or overlaps an error word) and never logged or returned.
+    unredacted_stderr: String,
 }
 
 fn should_retry_with_env(out: &ProbeOutput, repo_password: &SecretValue) -> bool {
@@ -983,7 +993,7 @@ fn should_retry_with_env(out: &ProbeOutput, repo_password: &SecretValue) -> bool
     }
     (out.result.exit_code == 12 && out.result.presentation.kind == ResticFailureKind::WrongPassword)
         || (out.result.exit_code == 1
-            && out.result.log_lines.iter().any(|l| {
+            && out.unredacted_stderr.lines().any(|l| {
                 l.to_ascii_lowercase()
                     .contains("empty password is not allowed")
             }))
@@ -1250,13 +1260,12 @@ fn execute_probe_command(
             buf
         })
     });
-    let (stderr_lines, abort_line, gave_up_reading) = read_probe_stderr(
+    let (stderr_unredacted_lines, abort_line, gave_up_reading) = read_probe_stderr(
         stderr,
         &child,
         watchdog.as_ref(),
         timeout,
         limits.stop_on_unreachable,
-        &secrets_to_redact,
     );
     // An early stop that restic ignores ends with the watchdog's time limit; the conclusive
     // error found before stays the answer.
@@ -1282,13 +1291,13 @@ fn execute_probe_command(
         status.code().unwrap_or(1)
     };
 
-    let stdout_raw =
-        crate::restic::redact_secrets(&String::from_utf8_lossy(&stdout_bytes), &secrets_to_redact);
-    let stderr_raw = stderr_lines.join("\n");
-
+    // Classify and parse IDs BEFORE secret redaction so short/space passwords (e.g. `" "`)
+    // never shred status phrases like `"empty password is not allowed"` or `"403 forbidden"`.
+    let stdout_unredacted = String::from_utf8_lossy(&stdout_bytes);
+    let stderr_unredacted = stderr_unredacted_lines.join("\n");
     let mut exit_error_msg: Option<String> = abort_line;
     if exit_error_msg.is_none() {
-        for line in stderr_raw.lines().chain(stdout_raw.lines()) {
+        for line in stderr_unredacted.lines().chain(stdout_unredacted.lines()) {
             if let Ok(crate::restic::ResticStreamEvent::ExitError { message, .. }) =
                 crate::restic::parse_json_line(line)
             {
@@ -1297,16 +1306,16 @@ fn execute_probe_command(
         }
     }
 
-    let presentation = classify_probe(
+    let mut presentation = probe_classify::classify_probe(
         spec.transport,
         exit_code,
         exit_error_msg.as_deref(),
-        &stderr_raw,
+        &stderr_unredacted,
     );
+    if let Some(detail) = &mut presentation.raw_detail {
+        *detail = crate::restic::redact_secrets(detail, &secrets_to_redact);
+    }
 
-    // Read before redaction: a short password could be part of the ID or of the
-    // snapshot JSON, and redacting it there would change what was listed.
-    let stdout_unredacted = String::from_utf8_lossy(&stdout_bytes);
     let repository_id = (exit_code == 0)
         .then(|| RepositoryId::from_cat_config(&stdout_unredacted).ok())
         .flatten();
@@ -1314,8 +1323,13 @@ fn execute_probe_command(
         .lines()
         .find(|line| line.trim_start().starts_with('['))
         .map(ToOwned::to_owned);
+    let stdout_raw = crate::restic::redact_secrets(&stdout_unredacted, &secrets_to_redact);
     let mut log_lines: Vec<String> = stdout_raw.lines().map(ToOwned::to_owned).collect();
-    log_lines.extend(stderr_lines);
+    log_lines.extend(
+        stderr_unredacted_lines
+            .iter()
+            .map(|l| crate::restic::redact_secrets(l, &secrets_to_redact)),
+    );
     let log_times = vec![finished_at; log_lines.len()];
 
     let result = ResticExecutionResult {
@@ -1341,6 +1355,7 @@ fn execute_probe_command(
         repository_id,
         json_array,
         stdout_bytes,
+        unredacted_stderr: stderr_unredacted,
     })
 }
 
@@ -1350,7 +1365,6 @@ fn read_probe_stderr(
     watchdog: Option<&Watchdog>,
     timeout: Option<Duration>,
     stop_on_unreachable: bool,
-    secrets_to_redact: &[&str],
 ) -> (Vec<String>, Option<String>, bool) {
     let mut stderr_lines = Vec::new();
     let mut abort_line: Option<String> = None;
@@ -1383,14 +1397,13 @@ fn read_probe_stderr(
                 }
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             };
-            let line = String::from_utf8_lossy(&raw);
-            let redacted = crate::restic::redact_secrets(&line, secrets_to_redact);
+            let line = String::from_utf8_lossy(&raw).into_owned();
             // Only a read with a time limit stops restic early; `init` runs to its end.
             let conclusive = timeout
-                .and_then(|_| conclusive_retry_error(&redacted))
-                .filter(|error| stop_on_unreachable || !is_connection_error(error))
+                .and_then(|_| probe_classify::conclusive_retry_error(&line))
+                .filter(|error| stop_on_unreachable || !probe_classify::is_connection_error(error))
                 .map(ToOwned::to_owned);
-            stderr_lines.push(redacted);
+            stderr_lines.push(line);
             if let Some(error) = conclusive {
                 // restic would retry this for many minutes; for a test the answer is known.
                 let _ = signal_if_running(child, crate::restic::send_sigterm_to_group);
@@ -1402,98 +1415,8 @@ fn read_probe_stderr(
     (stderr_lines, abort_line, gave_up_reading)
 }
 
-/// Whether a restic message says the S3 bucket does not exist; the repository address restic
-/// repeats in its messages does not count (a bucket may be called `nosuchbucket`).
-fn is_missing_bucket(message: &str) -> bool {
-    let text = crate::restic::without_locations(&message.to_lowercase());
-    text.contains("bucket does not exist") || text.contains("nosuchbucket")
-}
-
-/// How a probe sees restic's result: like a run, except that a missing S3 bucket means «no
-/// repository yet» (`init` creates the bucket).
-fn classify_probe(
-    transport: crate::restic::Transport,
-    exit_code: i32,
-    exit_error_msg: Option<&str>,
-    raw_stderr: &str,
-) -> crate::restic::ErrorPresentation {
-    let mut presentation = crate::restic::classify_exit_for(
-        transport,
-        exit_code,
-        exit_error_msg,
-        Vec::new(),
-        raw_stderr,
-    );
-    if exit_code == 1 && is_missing_bucket(&presentation.detail_or_summary()) {
-        presentation.kind = ResticFailureKind::RepositoryMissing;
-    }
-    if presentation.kind == ResticFailureKind::GenericFailure
-        && let Some(rclone) = rclone_failure(exit_error_msg, raw_stderr)
-    {
-        return rclone;
-    }
-    presentation
-}
-
-/// When restic reports only that rclone ended («error talking HTTP to rclone»), the reason is in
-/// rclone's own lines (`rclone: … CRITICAL: …`): their classification, if it names a cause.
-fn rclone_failure(
-    exit_error_msg: Option<&str>,
-    raw_stderr: &str,
-) -> Option<crate::restic::ErrorPresentation> {
-    let restic_says_rclone_ended = exit_error_msg
-        .unwrap_or(raw_stderr)
-        .contains("error talking HTTP to rclone");
-    if !restic_says_rclone_ended {
-        return None;
-    }
-    raw_stderr
-        .lines()
-        .filter(|line| line.trim_start().starts_with("rclone:"))
-        .map(|line| crate::restic::classify_exit(1, Some(line), Vec::new(), ""))
-        .find(|p| p.kind != ResticFailureKind::GenericFailure)
-}
-
 /// How long a process stopped with SIGTERM gets to end before SIGKILL.
 const KILL_GRACE: Duration = Duration::from_secs(2);
-
-/// Whether `error` (from [`conclusive_retry_error`]) says the server could not be reached, as
-/// opposed to a refused login or a missing repository.
-fn is_connection_error(error: &str) -> bool {
-    matches!(
-        classify_probe(crate::restic::Transport::Other, 1, Some(error), "").kind,
-        ResticFailureKind::DestinationUnreachable | ResticFailureKind::DnsResolutionFailed
-    )
-}
-
-/// Extracts the trailing error reason from a restic retry stderr line
-/// (`<op> returned error, retrying after <duration>: <error>`), ignoring `subprocess ...` lines.
-pub(crate) fn retry_error_reason(line: &str) -> Option<&str> {
-    // A line of ssh, such as the server's banner, is no retry of restic.
-    if line.trim_start().starts_with("subprocess ") {
-        return None;
-    }
-    // Only the trailing error is classified and reported; the random duration could look like an
-    // HTTP status.
-    line.split_once("retrying after ")
-        .and_then(|(_, rest)| rest.split_once(": "))
-        .map(|(_, error)| error)
-}
-
-/// The error of a restic line that announces a retry of an error that will not go away by
-/// waiting: the backend rejected the login, the bucket does not exist, the server cannot be
-/// reached, or the repository refused writes (e.g. HTTP 403/405).
-fn conclusive_retry_error(line: &str) -> Option<&str> {
-    let error = retry_error_reason(line)?;
-    (matches!(
-        classify_probe(crate::restic::Transport::Other, 1, Some(error), "").kind,
-        ResticFailureKind::BackendAuthFailed
-            | ResticFailureKind::RepositoryMissing
-            | ResticFailureKind::DestinationUnreachable
-            | ResticFailureKind::DnsResolutionFailed
-    ) || is_write_refusal_error(error))
-    .then_some(error)
-}
 
 #[cfg(test)]
 mod tests;

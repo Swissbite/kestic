@@ -810,9 +810,12 @@ pub(crate) fn update_destination_password_unlocked(
             .destination(&id)
             .cloned()
             .ok_or_else(|| KesticServiceErr::NotFound(dest_id.to_string()))?;
+        guard.refuse_while_restoring(&id)?;
         guard.refuse_while_key_flow(&id)?;
+        guard.refuse_while_meta(&dest)?;
+        let claim = guard.claim_destination(shared, &dest, false)?;
         let mark = super::recovery_kit::KeyFlowMark::new(&mut guard, shared, &id);
-        (dest, guard.restic_deps(), mark)
+        (dest, guard.restic_deps(), (claim, mark))
     };
     let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);

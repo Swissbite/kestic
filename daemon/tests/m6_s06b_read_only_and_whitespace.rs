@@ -685,6 +685,16 @@ fn verify_ro_locked_local_repo(
         false,
         expected,
     );
+    let dest_kit = local_dest("LocalLockedKitRO", &locked_repo);
+    verify_ro_connect_and_restore(
+        root,
+        variant,
+        "S06B10LockKit",
+        &dest_kit,
+        kit_pw,
+        true,
+        expected,
+    );
 }
 
 fn verify_ro_405_and_quoted_path(
@@ -1194,27 +1204,30 @@ fn check_writable_bom_connect(client: &KesticClient, variant: &ResticVariant, wo
         .expect("stripped key connects cleanly");
     assert!(!ok_res.read_only && !ok_res.password_via_env);
 
-    // 3. Pure-whitespace password (`RESTIC_PASSWORD_COMMAND` exits 1 "empty password is not
-    // allowed") falls back to `RESTIC_PASSWORD` and rotates to a clean everyday password.
-    let ws_repo = work.join("repo-only-ws");
-    fs::create_dir_all(&ws_repo).expect("mkdir ws repo");
-    let ws_repo_s = ws_repo.to_string_lossy().into_owned();
-    assert!(
-        restic_env(&variant.bin, &ws_repo_s, "   ", &["init"], work)
-            .status
-            .success()
-    );
-    let ws_res = client
-        .connect_destination(
-            &local_dest("OnlyWS", &ws_repo),
-            "   ",
-            &BackendSecrets::default(),
-            false,
-        )
-        .expect("connect pure-whitespace password via RESTIC_PASSWORD fallback");
-    assert!(ws_res.new_daily_key_added && !ws_res.password_via_env && !ws_res.read_only);
-    let ws_stored = stored_repo_password(&ws_res.destination_id).expect("stored pw");
-    assert!(is_acceptable_password(&ws_stored));
+    // 3. Pure-whitespace passwords (`" "` and `"   "`, where `RESTIC_PASSWORD_COMMAND` exits 1
+    // "empty password is not allowed" and single `" "` must not disrupt redaction before retry)
+    // fall back to `RESTIC_PASSWORD` and rotate to a clean everyday password.
+    for (idx, ws_pw) in [" ", "   "].iter().enumerate() {
+        let ws_repo = work.join(format!("repo-only-ws-{idx}"));
+        fs::create_dir_all(&ws_repo).expect("mkdir ws repo");
+        let ws_repo_s = ws_repo.to_string_lossy().into_owned();
+        assert!(
+            restic_env(&variant.bin, &ws_repo_s, ws_pw, &["init"], work)
+                .status
+                .success()
+        );
+        let ws_res = client
+            .connect_destination(
+                &local_dest(&format!("OnlyWS{idx}"), &ws_repo),
+                ws_pw,
+                &BackendSecrets::default(),
+                false,
+            )
+            .expect("connect pure-whitespace password via RESTIC_PASSWORD fallback");
+        assert!(ws_res.new_daily_key_added && !ws_res.password_via_env && !ws_res.read_only);
+        let ws_stored = stored_repo_password(&ws_res.destination_id).expect("stored pw");
+        assert!(is_acceptable_password(&ws_stored));
+    }
 }
 
 fn check_writable_edge_whitespace_recovery(

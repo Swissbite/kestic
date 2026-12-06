@@ -22,6 +22,7 @@
 
 use crate::clock::Clock;
 use crate::destination::credentials::BackendCredentials;
+use crate::destination::local::is_local_repo_unwritable;
 use crate::keys::files::{FlowKind, FlowRecord, KeyFilesError, KeyRuntimeDir, PasswordFile};
 use crate::keys::list::{KeyEntry, KeyList, created_plausible, is_full_key_id};
 use crate::keys::recovery_kit::{PasswordProblem, password_problem};
@@ -702,8 +703,11 @@ impl<'a> KeyFlow<'a> {
             && !out.succeeded()
             && saved_id.is_none()
             && !out.wrong_password()
-            && out.exit_code != Some(11)
-            && is_write_refusal_error(&out.stderr);
+            && if out.exit_code == Some(11) {
+                is_local_repo_unwritable(&self.destination)
+            } else {
+                is_write_refusal_error(&out.stderr)
+            };
         let detail = if write_refused {
             self.redact_error(&out, auth.redact)
         } else {
@@ -1377,12 +1381,16 @@ pub fn is_write_refusal_error(stderr: &str) -> bool {
         {
             return false;
         }
-        let cleaned = if [
-            " open ", " lstat ", " mkdir ", " stat ", " write ", " rename ", " remove ",
-        ]
-        .iter()
-        .any(|op| line_lower.contains(op))
-        {
+        const OS_OPS: [&str; 7] = [
+            "open ", "lstat ", "mkdir ", "stat ", "write ", "rename ", "remove ",
+        ];
+        let is_os_or_dns_path = OS_OPS.iter().any(|op| {
+            line_lower.starts_with(op)
+                || line_lower
+                    .match_indices(op)
+                    .any(|(i, _)| matches!(line_lower.as_bytes()[i - 1], b' ' | b':' | b'\t'))
+        }) || line_lower.contains("lookup ");
+        let cleaned = if is_os_or_dns_path {
             line.rsplit_once(": ")
                 .map_or_else(|| line_lower.clone(), |(_, tail)| tail.to_ascii_lowercase())
         } else {
