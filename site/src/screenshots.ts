@@ -76,7 +76,7 @@ export const destinationsShot: Screenshot = {
 export const commandShot: Screenshot = {
   file: "m2-retention-wide-en-command.png",
   darkFile: "m2-retention-dark-wide-en-command.png",
-  crop: { x: 380, y: 185, width: 420, height: 390 },
+  crop: { x: 196, y: 192, width: 788, height: 396 },
   caption: "Show Command: inspect or copy the exact restic command.",
   alt: "Dialog Command · Retention Preview showing the restic forget dry-run command using RESTIC_PASSWORD_COMMAND without secrets, with Copy and Close buttons.",
   ...wide,

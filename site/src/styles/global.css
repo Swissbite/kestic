@@ -13,7 +13,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
   --rule: light-dark(#d9d6ce, #2e3033);
   --panel: light-dark(#e9e6df, #1c1d20);
   --accent: light-dark(#b24e28, #ee9164);
-  --block-bg: light-dark(#17191b, #0b0c0d);
+  --block-bg: light-dark(#17191b, #1b1e20);
+  --block-border: light-dark(#d9d6ce, #3a3e44);
   --block-text: #e9e6df;
   --block-mute: #8a8780;
   --frame-border: light-dark(#17191b, #4a4d52);
