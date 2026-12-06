@@ -25,6 +25,7 @@ Kirigami.Dialog {
 
     customFooterActions: [
         DialogAction {
+            objectName: "confirmRemoveDestinationAction"
             icon.name: "list-remove-symbolic"
             text: i18n("Remove Destination")
             enabled: !dialog.busy

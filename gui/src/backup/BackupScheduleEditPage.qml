@@ -479,6 +479,7 @@ EditorPage {
                 visible: page.scheduleKind !== "manual_only"
                 Kirigami.FormData.label: i18n("Report overdue after:")
                 text: i18np("Use global default (%1 missed run)", "Use global default (%1 missed runs)", appBackend.default_overdue_threshold)
+                Accessible.name: text
                 checked: page.useGlobalOverdue
                 onToggled: if (!page.hydrating) page.useGlobalOverdue = checked
             }

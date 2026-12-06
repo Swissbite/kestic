@@ -605,6 +605,7 @@ WizardPage {
                             text: i18n("Choose Other Folder…")
                             icon.name: "folder-open-symbolic"
                             objectName: "wizBackupChooseSourceButton"
+                            Accessible.name: text
                             Accessible.description: Texts.label("choose_source_folder")
                             onClicked: page.chooseSourceFolder()
                         }

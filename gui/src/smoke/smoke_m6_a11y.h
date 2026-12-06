@@ -98,4 +98,8 @@ int run_a11y_dialog_scene(QQuickWindow* window, QObject* backend, const QString&
 void run_a11y_scene(QQuickWindow* window, QObject* backend, const QString& scene,
     const std::shared_ptr<QStringList>& warnings, const QString& out_path, const QString& lang);
 
+// M6-S09: destructive actions, remove-from-Kestic, Tab focus chain, and Accessible.name.
+void run_m6_s09_scene(QQuickWindow* window, QObject* backend, const QString& scene,
+    const std::shared_ptr<QStringList>& warnings, const QString& out_path, const QString& lang);
+
 } // namespace kestic::smoke

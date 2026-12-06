@@ -8,6 +8,7 @@ A KDE Plasma desktop app for easy backups with [restic](https://restic.net). Pic
 
 - **Specification (German):** [docs/spec/](docs/spec/) — start at [backlog.md](docs/spec/backlog.md) and [requirements.md](docs/spec/requirements.md). Internal working specifications under `docs/spec/` are maintained exclusively in German.
 - **Agent & contributor guide:** [AGENTS.md](AGENTS.md)
+- **Accessibility statement:** [ACCESSIBILITY.md](ACCESSIBILITY.md)
 - **UI specification (German):** [docs/spec/ui/index.md](docs/spec/ui/index.md)
 
 ## Tech Stack
