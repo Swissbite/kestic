@@ -794,6 +794,7 @@ int new_backup_rule_checks(QQuickWindow* w, const QString& message, const QStrin
     wizard->setProperty("stepIndex", 3);
     CHECK(14845, wait_until([&] { return m3::count_visible(w, "wizBackupDestPasswordConfirmField") == 1; }, 3000),
         "the password step of «New Backup» is not shown");
+    lookup<QObject>(w, "wizBackupDestKitSheet")->setProperty("stored", true);
     CHECK_RC(check_password_rule(w, "wizBackupDestPasswordField", "wizBackupDestPasswordRuleError", next,
         "wizBackupDestPasswordConfirmField", message, true, { 14846, 14847, 14848, 14849, 14844 }));
     QMetaObject::invokeMethod(w, "closeWizardLayer");
