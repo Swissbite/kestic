@@ -17,7 +17,7 @@ use common::execute_backup;
 use kestic_test_support::config::load_config;
 
 use kestic_test_support::gui::{
-    DARK_ICON_THEME_ENV, SmokeFixture, assert_smoke_png, set_dark_theme,
+    DARK_ICON_THEME_ENV, SmokeFixture, assert_smoke_png, remove_smoke_png, set_dark_theme,
 };
 
 use kestic_core::backup::exclude_file_path;
@@ -339,6 +339,7 @@ fn m2_gui_smoke_retention_editor_preview_confirm_en_de_narrow() {
 
     // 4. Reset config to RetentionPolicy::standard() and run Wide / EN (Breeze Dark)
     save_config(&iso.config_path(), &initial_cfg).expect("reset config for dark wide/en");
+    remove_smoke_png("target/smoke-artifacts/m2-retention-dark-wide-en-command.png");
     set_dark_theme(&iso.cfg, true);
     {
         let _daemon = fx.daemon("en");

@@ -115,6 +115,7 @@ impl IsolatedEnv {
             .env("PATH", self.path_env())
             .env_remove("LC_ALL")
             .env_remove("LC_MESSAGES")
+            .env_remove("KESTIC_SMOKE_ICON_THEME")
             .env("LANG", "en_US.UTF-8")
             .env("LANGUAGE", lang)
             .env("QT_QPA_PLATFORM", "offscreen");
@@ -543,6 +544,14 @@ pub fn set_dark_theme(cfg_dir: &Path, dark: bool) {
         fs::write(&file, BREEZE_DARK).expect("write kdeglobals");
     } else if file.exists() {
         fs::remove_file(&file).expect("remove kdeglobals");
+    }
+}
+
+/// Removes a stale smoke screenshot under the workspace if it exists.
+pub fn remove_smoke_png(rel_path: &str) {
+    let path = workspace_root().join(rel_path);
+    if path.exists() {
+        fs::remove_file(&path).expect("remove stale screenshot");
     }
 }
 

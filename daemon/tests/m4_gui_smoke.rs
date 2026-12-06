@@ -24,7 +24,7 @@ use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::snapshot::query_list::QueryLimits;
 use kestic_daemon::dbus_api::{KESTIC_BUS_NAME, KESTIC_INTERFACE_V1};
 use kestic_test_support::gui::{
-    DARK_ICON_THEME_ENV, IsolatedEnv, assert_smoke_png, set_dark_theme,
+    DARK_ICON_THEME_ENV, IsolatedEnv, assert_smoke_png, remove_smoke_png, set_dark_theme,
 };
 use kestic_test_support::wait::try_poll_every;
 use std::path::Path;
@@ -715,6 +715,9 @@ fn ac_m4_05_1_4_11_15_restore_dialog() {
                 let mut env = vec![("KESTIC_SMOKE_RELEASE_FILE", release.as_str())];
                 if dark {
                     env.push(DARK_ICON_THEME_ENV);
+                    remove_smoke_png(
+                        "target/smoke-artifacts/m4-restore-dialog-dark-wide-en-overwrite.png",
+                    );
                 }
                 run_m4_gui_smoke_env(
                     root,
