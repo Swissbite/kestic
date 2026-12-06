@@ -768,7 +768,7 @@ impl<'a> KeyFlow<'a> {
                 RemovalRefusal::OtherDestination,
             ));
         }
-        self.remove_checked(target, role, staying, present)
+        self.remove_checked(target, role, staying, present, true)
     }
 
     /// The key [`Self::add_key`] adopted in this flow and not withdrawn since.
@@ -801,6 +801,7 @@ impl<'a> KeyFlow<'a> {
                 access: StayingAccess::Stored,
             },
             passphrase,
+            true,
         )
     }
 
@@ -808,6 +809,7 @@ impl<'a> KeyFlow<'a> {
         &self,
         staying: &Staying<'_>,
         duplicate_secret: &SecretText,
+        check_stored: bool,
     ) -> Result<(), KeyFlowError> {
         let keys = self.added_keys();
         if keys.is_empty() {
@@ -819,6 +821,7 @@ impl<'a> KeyFlow<'a> {
                 &ExpectedRole::DuplicateOf(duplicate_secret),
                 std::slice::from_ref(staying),
                 &[],
+                check_stored,
             )?;
             self.forget_added(&entry.id);
         }
@@ -831,6 +834,7 @@ impl<'a> KeyFlow<'a> {
         role: &ExpectedRole<'_>,
         staying: &[Staying<'_>],
         present: &[&str],
+        check_stored: bool,
     ) -> Result<(), KeyFlowError> {
         let refuse = |r| Err(KeyFlowError::RemovalRefused(r));
         if staying.is_empty() || staying.iter().any(|s| s.id == target) {
@@ -865,11 +869,8 @@ impl<'a> KeyFlow<'a> {
         let Some(entry) = fresh.get(target) else {
             return refuse(RemovalRefusal::NotListed);
         };
-        let has_stored = staying
-            .iter()
-            .any(|s| matches!(s.access, StayingAccess::Stored));
         if entry.current
-            || (has_stored && self.list_stored(KeyStep::RemoveKey)?.current().id == target)
+            || (check_stored && self.list_stored(KeyStep::RemoveKey)?.current().id == target)
         {
             return refuse(RemovalRefusal::CurrentKey);
         }
@@ -1030,6 +1031,7 @@ impl<'a> KeyFlow<'a> {
                 access: StayingAccess::Stored,
             }],
             present,
+            true,
         )
     }
 
@@ -1129,6 +1131,7 @@ impl<'a> KeyFlow<'a> {
                 access: StayingAccess::Secret(recovery),
             },
             new_daily,
+            false,
         )
     }
 
@@ -1162,6 +1165,7 @@ impl<'a> KeyFlow<'a> {
                 },
             ],
             &[],
+            true,
         )
     }
 
