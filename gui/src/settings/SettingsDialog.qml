@@ -444,6 +444,7 @@ Kirigami.ApplicationWindow {
                     Kirigami.FormData.label: i18n("Notify on:")
                     checked: appBackend.notif_on_error
                     text: i18n("Errors")
+                    Accessible.name: text
                     Accessible.description: i18n("Notify on backup errors")
                     onToggled: settingsWindow.saveSettingsFromUi()
                 }
@@ -453,6 +454,7 @@ Kirigami.ApplicationWindow {
                     objectName: "notifWarningSwitch"
                     checked: appBackend.notif_on_warning
                     text: i18n("Warnings")
+                    Accessible.name: text
                     Accessible.description: i18n("Notify on warnings")
                     onToggled: settingsWindow.saveSettingsFromUi()
                 }
@@ -462,6 +464,7 @@ Kirigami.ApplicationWindow {
                     objectName: "notifOverdueSwitch"
                     checked: appBackend.notif_on_overdue
                     text: i18n("Overdue backups")
+                    Accessible.name: text
                     Accessible.description: i18n("Notify when backup is overdue")
                     onToggled: settingsWindow.saveSettingsFromUi()
                 }
@@ -471,6 +474,7 @@ Kirigami.ApplicationWindow {
                     objectName: "notifMaintenanceSwitch"
                     checked: appBackend.notif_on_maintenance_failed
                     text: i18n("Failed maintenance")
+                    Accessible.name: text
                     Accessible.description: i18n("Notify on maintenance failures")
                     onToggled: settingsWindow.saveSettingsFromUi()
                 }

@@ -101,6 +101,10 @@ pub fn render_man_page(version: &str) -> String {
     for (code, desc) in EXIT_CODES {
         out.push_str(&format!(".TP\n.B {code}\n{desc}\n"));
     }
+    out.push_str(".SH SEE ALSO\n");
+    out.push_str(
+        "Accessibility statement: https://github.com/Swissbite/kestic/blob/main/ACCESSIBILITY.md\n",
+    );
     out
 }
 

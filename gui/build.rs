@@ -44,6 +44,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_m6_header.cpp",
     "src/smoke/smoke_m6_a11y.cpp",
     "src/smoke/smoke_m6_a11y_dialogs.cpp",
+    "src/smoke/smoke_m6_s09.cpp",
     "src/smoke/smoke_m6_forms.cpp",
     "src/smoke/smoke_m6_present.cpp",
     "src/smoke/smoke_m6_states.cpp",
