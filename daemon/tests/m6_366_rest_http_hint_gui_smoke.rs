@@ -66,7 +66,9 @@ fn ac_366_gui_rest_http_hint() {
                     "m6-forms-rest-http-hint",
                     layout,
                     lang,
-                    &format!("target/smoke-artifacts/m6-forms-rest-http-hint-wizard-{layout}-{lang}.png"),
+                    &format!(
+                        "target/smoke-artifacts/m6-forms-rest-http-hint-wizard-{layout}-{lang}.png"
+                    ),
                     &[],
                     &[
                         ("KESTIC_SMOKE_HTTP_URL", &http_url),
