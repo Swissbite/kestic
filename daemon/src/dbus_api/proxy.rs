@@ -36,6 +36,20 @@ pub trait Kestic1 {
         repo_password: &str,
         backend_secrets_json: &str,
     ) -> zbus::Result<String>;
+    fn connect_destination(
+        &self,
+        dest_json: &str,
+        repo_password: &str,
+        backend_secrets_json: &str,
+        as_recovery_passphrase: bool,
+    ) -> zbus::Result<String>;
+    fn remove_old_daily_key(
+        &self,
+        dest_id: &str,
+        key_id: &str,
+        removal_token: &str,
+    ) -> zbus::Result<()>;
+    fn dismiss_old_daily_key_offer(&self, removal_token: &str) -> zbus::Result<()>;
     fn update_destination(
         &self,
         dest_json: &str,

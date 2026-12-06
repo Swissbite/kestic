@@ -559,6 +559,26 @@ pub fn list_snapshots_with_password(
     serde_json::from_str(line.trim()).map_err(|e| unreadable(format!("snapshot list: {e}")))
 }
 
+/// Runs a read subcommand (e.g. `dump --no-lock`) with `repo_password` in a private runtime
+/// file and returns standard output capped at `max_bytes + 1`.
+pub(crate) fn dump_with_password(
+    dest: &Destination,
+    subcommand_args: Vec<String>,
+    repo_password: &SecretValue,
+    backend: &BackendCredentials,
+    runtime: &ResticRuntime<'_>,
+    max_bytes: u64,
+) -> Result<Vec<u8>, DestinationError> {
+    let mut probe = ProbeRuntime::connection_test(runtime);
+    probe.max_stdout_bytes = Some(max_bytes.saturating_add(1));
+    let out =
+        run_with_temp_repo_password_file(dest, subcommand_args, repo_password, backend, probe)?;
+    if out.result.exit_code != 0 {
+        return Err(map_execution_failure(dest, &out.result));
+    }
+    Ok(out.stdout_bytes)
+}
+
 /// Connection test of an existing repository: checks reachability, the backend login and
 /// `repo_password` with `restic cat --no-lock config`, within `CONNECTION_TEST_TIMEOUT`, and
 /// returns the repository ID. Saves nothing.
@@ -687,6 +707,8 @@ struct ProbeRuntime<'a> {
     stop_on_unreachable: bool,
     /// The SFTP host key was checked just before; otherwise it is checked before restic starts.
     host_key_checked: bool,
+    /// Optional cap on standard output bytes read by [`execute_probe_command`].
+    max_stdout_bytes: Option<u64>,
 }
 
 impl<'a> ProbeRuntime<'a> {
@@ -701,6 +723,7 @@ impl<'a> ProbeRuntime<'a> {
             timeout: None,
             stop_on_unreachable: false,
             host_key_checked: false,
+            max_stdout_bytes: None,
         }
     }
 
@@ -740,6 +763,7 @@ struct ProbeOutput {
     repository_id: Option<RepositoryId>,
     /// The first line of standard output that starts a JSON list.
     json_array: Option<String>,
+    stdout_bytes: Vec<u8>,
 }
 
 fn run_with_temp_repo_password_file(
@@ -803,6 +827,7 @@ fn run_with_temp_repo_password_file(
             ProbeLimits {
                 timeout: probe.timeout,
                 stop_on_unreachable: probe.stop_on_unreachable,
+                max_stdout_bytes: probe.max_stdout_bytes,
             },
         )
     })();
@@ -890,6 +915,7 @@ fn sftp_session_failure(
 struct ProbeLimits {
     timeout: Option<Duration>,
     stop_on_unreachable: bool,
+    max_stdout_bytes: Option<u64>,
 }
 
 fn execute_probe_command(
@@ -927,10 +953,14 @@ fn execute_probe_command(
     };
     let child: SharedChild = guard.shared();
     let watchdog = timeout.map(|limit| Watchdog::start(Arc::clone(&child), limit, KILL_GRACE));
+    let max_stdout = limits.max_stdout_bytes;
     let stdout_reader = stdout.map(|mut out| {
         thread::spawn(move || {
             let mut buf = Vec::new();
-            let _ = out.read_to_end(&mut buf);
+            let _ = match max_stdout {
+                Some(cap) => out.take(cap).read_to_end(&mut buf),
+                None => out.read_to_end(&mut buf),
+            };
             buf
         })
     });
@@ -1065,6 +1095,7 @@ fn execute_probe_command(
         result,
         repository_id,
         json_array,
+        stdout_bytes,
     })
 }
 

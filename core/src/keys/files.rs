@@ -302,6 +302,8 @@ pub enum FlowKind {
     CreateRecoveryKit,
     /// A new recovery key that replaces the recorded one.
     RenewRecoveryKit,
+    /// A new everyday key added while connecting with a recovery passphrase.
+    ConnectRecoveryPassphrase,
 }
 
 /// A running key flow, without any secret.

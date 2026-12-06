@@ -636,8 +636,12 @@ fn save_update(
     updated.maintenance = current.maintenance.clone();
     if accepted.new_repository {
         updated.clear_recovery_kit();
+        updated.read_only = false;
+        updated.password_via_env = false;
     } else {
         updated.take_recovery_kit_from(current);
+        updated.read_only = current.read_only;
+        updated.password_via_env = current.password_via_env;
     }
     guard.refuse_while_restoring(&updated.id)?;
     guard.refuse_while_key_flow(&updated.id)?;
@@ -652,6 +656,9 @@ fn save_update(
     if let Err(err) = guard.persist_config(next) {
         previous.restore(store.as_ref());
         return Err(err);
+    }
+    if accepted.new_repository || connection_changed(&saved.kind, &updated.kind) {
+        super::connect::clear_offers_for(guard, &updated.id);
     }
     // A secret variable that was removed or renamed leaves nothing behind in the password store.
     // A failure leaves an unused entry behind; the saved destination works without it, so the

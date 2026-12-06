@@ -160,21 +160,32 @@ pub fn parse_meta_document(
 }
 
 /// The old daily key an instance that opened the repository with the recovery passphrase can
-/// offer to remove: a daily key named by one of `documents` that `keys` still lists and that
-/// did not open the repository. A key any document names as the recovery key is never offered,
-/// even where another document, written while that key opened the repository, names it as daily.
+/// offer to remove: a daily key named by documents whose `recovery_key_id` is the key that
+/// opened the repository, still listed in `keys`, and not the current key or any document's
+/// recovery key. Returns `None` if multiple distinct candidate daily keys disagree across backups.
 pub fn old_daily_key<'a>(documents: &[MetaDocument], keys: &'a KeyList) -> Option<&'a KeyEntry> {
-    let recovery = |id: &str| {
+    let current_id = keys.current().id.as_str();
+    let any_recovery = |id: &str| {
         documents
             .iter()
             .any(|doc| doc.keys.recovery_key_id.as_deref() == Some(id))
     };
-    documents
-        .iter()
-        .filter_map(|doc| doc.keys.daily_key_id.as_deref())
-        .filter(|id| !recovery(id))
-        .filter_map(|id| keys.get(id))
-        .find(|entry| !entry.current)
+    let mut candidates = std::collections::BTreeSet::new();
+    for doc in documents {
+        if doc.keys.recovery_key_id.as_deref() != Some(current_id) {
+            continue;
+        }
+        let Some(id) = doc.keys.daily_key_id.as_deref() else {
+            continue;
+        };
+        if id != current_id && !any_recovery(id) && keys.get(id).is_some() {
+            candidates.insert(id);
+        }
+    }
+    (candidates.len() == 1)
+        .then(|| candidates.into_iter().next())
+        .flatten()
+        .and_then(|id| keys.get(id))
 }
 
 /// `restic key list --json`, read before a document is written.
