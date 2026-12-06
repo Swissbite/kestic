@@ -119,6 +119,20 @@ Kirigami.ScrollablePage {
                 enabled: snapshotSearchModel.state === "done" && snapshotSearchModel.total > 0
                 onFilterRequested: function(text) { snapshotSearchModel.setFilter(text); }
             }
+            Controls.ToolButton {
+                objectName: "restoreSearchShowCommandButton"
+                icon.name: "utilities-terminal-symbolic"
+                text: Texts.label("show_command")
+                display: Controls.AbstractButton.IconOnly
+                Controls.ToolTip.visible: hovered
+                Controls.ToolTip.text: text
+                Accessible.name: text
+                enabled: page.destinationId !== ""
+                onClicked: rootWindow.openShowCommandDialog(
+                    appBackend.getCommandText("find", "", page.destinationId),
+                    page.title
+                )
+            }
         }
     }
 

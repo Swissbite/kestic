@@ -65,11 +65,30 @@ Kirigami.ScrollablePage {
         contentItem: ColumnLayout {
             spacing: Kirigami.Units.smallSpacing
 
-            Controls.Label {
-                objectName: "compareSnapshotsLabel"
+            RowLayout {
                 Layout.fillWidth: true
-                text: i18n("From %1 to %2", page.fromSnapshotText, page.toSnapshotText)
-                elide: Text.ElideRight
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.Label {
+                    objectName: "compareSnapshotsLabel"
+                    Layout.fillWidth: true
+                    text: i18n("From %1 to %2", page.fromSnapshotText, page.toSnapshotText)
+                    elide: Text.ElideRight
+                }
+                Controls.ToolButton {
+                    objectName: "restoreCompareShowCommandButton"
+                    icon.name: "utilities-terminal-symbolic"
+                    text: Texts.label("show_command")
+                    display: Controls.AbstractButton.IconOnly
+                    Controls.ToolTip.visible: hovered
+                    Controls.ToolTip.text: text
+                    Accessible.name: text
+                    enabled: page.destinationId !== ""
+                    onClicked: rootWindow.openShowCommandDialog(
+                        appBackend.getCommandText("diff", "", page.destinationId),
+                        page.title
+                    )
+                }
             }
 
             // On a narrow page the filter gets a line of its own below the number of changes.

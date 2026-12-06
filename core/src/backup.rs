@@ -224,6 +224,40 @@ fn build_backup_command_spec_for_exclude_path(
     ResticCommandSpec::for_destination(&resolved.binary, kestic_binary, destination, args)
 }
 
+/// Builds the [`ResticCommandSpec`] for displaying `backup` (or `backup --dry-run -vv`) without
+/// writing an exclude file to `state_dir`.
+pub(crate) fn build_backup_command_spec_for_display(
+    backup: &Backup,
+    destination: &Destination,
+    state_dir: &Path,
+    resolved: &ResolvedRestic,
+    kestic_binary: &Path,
+    dry_run: bool,
+) -> Result<ResticCommandSpec, BackupRunError> {
+    backup.excludes.validate()?;
+    let home_dir = current_home_dir();
+    let has_auto_exclude = crate::excludes::own_repository_exclude_rule(
+        &backup.source.path,
+        destination,
+        home_dir.as_deref(),
+    )
+    .is_some();
+    let exclude_path = exclude_file_path(state_dir, &backup.id);
+    let mut spec = build_backup_command_spec_for_exclude_path(
+        backup,
+        destination,
+        resolved,
+        kestic_binary,
+        &exclude_path,
+        dry_run,
+        has_auto_exclude,
+    );
+    if dry_run {
+        spec.low_priority = false;
+    }
+    Ok(spec)
+}
+
 /// Builds the [`ResticCommandSpec`] for running a backup.
 pub fn build_backup_command_spec_with_home(
     backup: &Backup,
@@ -252,42 +286,6 @@ pub fn build_backup_command_spec_with_home(
         false,
         has_auto_exclude,
     ))
-}
-
-/// Builds the [`ResticCommandSpec`] of the test run (`backup --dry-run -vv`) with the
-/// exclude file of the backup, written like the one of a backup.
-pub(crate) fn build_backup_dry_run_command_spec(
-    backup: &Backup,
-    destination: &Destination,
-    state_dir: &Path,
-    resolved: &ResolvedRestic,
-    kestic_binary: &Path,
-) -> Result<ResticCommandSpec, BackupRunError> {
-    backup.excludes.validate()?;
-    let home = current_home_dir();
-    let has_auto_exclude = crate::excludes::own_repository_exclude_rule(
-        &backup.source.path,
-        destination,
-        home.as_deref(),
-    )
-    .is_some();
-    let exclude_path = write_exclude_file_for_destination_with_home(
-        state_dir,
-        backup,
-        Some(destination),
-        home.as_deref(),
-    )?;
-    let mut spec = build_backup_command_spec_for_exclude_path(
-        backup,
-        destination,
-        resolved,
-        kestic_binary,
-        &exclude_path,
-        true,
-        has_auto_exclude,
-    );
-    spec.low_priority = false;
-    Ok(spec)
 }
 
 /// Builds the [`ResticCommandSpec`] for running a backup.

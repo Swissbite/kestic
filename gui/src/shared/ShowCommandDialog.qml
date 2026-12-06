@@ -13,11 +13,16 @@ Kirigami.Dialog {
     title: dialog.cmdTitle !== "" ? i18n("Command · %1", dialog.cmdTitle) : i18n("Command")
     standardButtons: Kirigami.Dialog.Close
     padding: Kirigami.Units.largeSpacing
+    preferredWidth: Math.min(Kirigami.Units.gridUnit * 40, dialog.rootWindow.width - Kirigami.Units.gridUnit * 4)
+    // Centred by its content height: positioning the popup may adjust `height`, which the
+    // default binding of `y` reads.
+    y: parent ? Math.max(0, Math.round((parent.height - implicitHeight) / 2)) : 0
 
     required property var rootWindow
     required property var appBackend
     property string cmdText: ""
     property string cmdTitle: ""
+    property string textAreaObjectName: "showCommandTextArea"
 
     customFooterActions: [
         DialogAction {
@@ -32,7 +37,7 @@ Kirigami.Dialog {
     footer: DialogFooter { dialog: dialog }
 
     ColumnLayout {
-        implicitWidth: Kirigami.Units.gridUnit * 28
+        Layout.fillWidth: true
         spacing: Kirigami.Units.smallSpacing
 
         Controls.Label {
@@ -50,7 +55,7 @@ Kirigami.Dialog {
 
             TabNavTextArea {
                 id: commandTextArea
-                objectName: "showCommandTextArea"
+                objectName: dialog.textAreaObjectName
                 readOnly: true
                 font: Kirigami.Theme.fixedWidthFont
                 text: dialog.cmdText

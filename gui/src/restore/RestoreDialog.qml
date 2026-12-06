@@ -25,6 +25,9 @@ Kirigami.Dialog {
     y: parent ? Math.max(0, Math.round((parent.height - implicitHeight) / 2)) : 0
 
     required property var model
+    required property var rootWindow
+    required property var appBackend
+    property string destinationId: ""
     property bool listShown: false
     // The width of the longest outcome text of the preview list.
     property int outcomeColumnWidth: 0
@@ -79,6 +82,7 @@ Kirigami.Dialog {
     // Opens the dialog for `selection` (absolute snapshot paths, empty = the whole snapshot);
     // `focusList` (optional) gets the focus back on its current row afterwards.
     function openFor(destinationId, snapshotId, selection, focusList) {
+        dialog.destinationId = destinationId;
         returnFocusList = focusList || null;
         kindChips.uncheckAll();
         listShown = false;
@@ -131,6 +135,24 @@ Kirigami.Dialog {
     }
 
     customFooterActions: [
+        DialogAction {
+            objectName: "restoreShowCommandAction"
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            enabled: dialog.destinationId !== ""
+            onTriggered: {
+                var modes = ["never", "if-newer", "if-changed", "always"];
+                var mode = modes[overwriteBox.currentIndex] || "never";
+                dialog.rootWindow.openShowCommandDialog(
+                    dialog.appBackend.getRestoreCommandText(
+                        dialog.destinationId,
+                        mode,
+                        Boolean(dialog.model && dialog.model.preview_required)
+                    ),
+                    ""
+                );
+            }
+        },
         DialogAction {
             id: cancelAction
             objectName: "restoreCancelAction"

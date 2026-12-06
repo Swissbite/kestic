@@ -65,6 +65,16 @@ Kirigami.ScrollablePage {
             onTriggered: appBackend.loadBackupSnapshots(backupId)
         },
         Kirigami.Action {
+            objectName: "backupSnapshotsShowCommandAction"
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            enabled: backupId !== ""
+            onTriggered: rootWindow.openShowCommandDialog(
+                appBackend.getCommandText("snapshots", backupId, ""),
+                ""
+            )
+        },
+        Kirigami.Action {
             id: closeSnapshotsAction
             objectName: "closeSnapshotsAction"
             icon.name: "window-close-symbolic"

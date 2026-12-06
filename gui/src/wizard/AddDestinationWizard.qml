@@ -335,6 +335,22 @@ WizardPage {
 
     footerButtons: [
         Controls.Button {
+            objectName: "wizDestShowCommandButton"
+            visible: (page.step === page.kitStep || page.step === page.summaryStep) && page.kitOutcome === ""
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            Accessible.name: text
+            onClicked: rootWindow.openShowCommandDialog(
+                appBackend.getWizardCommandText(
+                    page.connectMode ? "cat_config,snapshots,key_add" : "init,key_add",
+                    page.createdId,
+                    destDraft.fieldsJson(),
+                    ""
+                ),
+                destDraft.name.trim()
+            )
+        },
+        Controls.Button {
             objectName: "wizDestNextButton"
             visible: page.kitOutcome === "" && page.step !== page.summaryStep
             text: page.isFinalStep ? i18n("Save Destination") : Texts.label("next")

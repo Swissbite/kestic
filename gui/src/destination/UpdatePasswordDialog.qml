@@ -14,6 +14,7 @@ Kirigami.Dialog {
     standardButtons: Kirigami.Dialog.Cancel
     padding: Kirigami.Units.largeSpacing
 
+    required property var rootWindow
     required property var appBackend
     property string destId: ""
     property string destName: ""
@@ -43,6 +44,16 @@ Kirigami.Dialog {
     }
 
     customFooterActions: [
+        DialogAction {
+            objectName: "updatePasswordShowCommandAction"
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            enabled: dialog.destId !== ""
+            onTriggered: dialog.rootWindow.openShowCommandDialog(
+                dialog.appBackend.getCommandText("cat_config", "", dialog.destId),
+                dialog.destName
+            )
+        },
         DialogAction {
             objectName: "updatePasswordSaveAction"
             icon.name: "dialog-ok-apply-symbolic"

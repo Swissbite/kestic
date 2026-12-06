@@ -117,6 +117,26 @@ Kirigami.ScrollablePage {
 
     Component.onCompleted: refreshStatus()
 
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    header: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+    }
+
+    actions: [
+        Kirigami.Action {
+            objectName: "recoveryKitShowCommandAction"
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            enabled: page.destinationId !== ""
+            onTriggered: rootWindow.openShowCommandDialog(
+                appBackend.getCommandText("key_list,key_add,key_remove", "", page.destinationId),
+                page.title
+            )
+        }
+    ]
+
     // While the activation runs, the page stays: its result is only shown here.
     onBackRequested: function(event) {
         if (submitting || removingKey) event.accepted = true;
@@ -371,8 +391,14 @@ Kirigami.ScrollablePage {
         }
     }
 
-    footer: Controls.ToolBar {
-        visible: page.stage !== "status"
+    footer: ColumnLayout {
+        spacing: 0
+        visible: page.stage !== "status" || recoveryKitActionsFooter.actionsShown
+
+        Controls.ToolBar {
+            id: kitWizardFooterBar
+            Layout.fillWidth: true
+            visible: page.stage !== "status"
         leftPadding: Kirigami.Units.largeSpacing
         rightPadding: Kirigami.Units.largeSpacing
         contentItem: RowLayout {
@@ -421,6 +447,15 @@ Kirigami.ScrollablePage {
                     page.stage = "status";
                 }
             }
+            }
+        }
+
+        PageActionsBar {
+            id: recoveryKitActionsFooter
+            Layout.fillWidth: true
+            ownerPage: page
+            narrow: page.rootWindow.narrowMode
+            atBottom: true
         }
     }
 }

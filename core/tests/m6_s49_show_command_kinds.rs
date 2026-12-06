@@ -12,9 +12,14 @@ use kestic_core::destination::credentials::{
 };
 use kestic_core::destination::generic;
 use kestic_core::destination::generic::EnvVar;
-use kestic_core::model::{Backup, Destination, DestinationKind, Source};
-use kestic_core::restic::command_kinds::{CommandContext, CommandKind, show_command};
+use kestic_core::model::{Backup, Destination, DestinationKind, ExcludeRules, Source};
+use kestic_core::restic::command_kinds::{
+    COMMAND_SITES, CommandContext, CommandKind, show_command, show_restore_commands,
+};
 use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_i18n::codes::RestoreOverwrite;
+use std::collections::HashSet;
+use std::path::Path;
 use tempfile::TempDir;
 use time::macros::datetime;
 
@@ -318,5 +323,340 @@ fn ac_m6_49_1_retention_and_destination_sites_show_the_call() {
     assert!(
         check.contains(" cat --no-lock config"),
         "(f) destination check: {check}"
+    );
+}
+
+/// AC-M6-49-1: the remaining sites built in S49b show the exact restic calls — maintenance
+/// (`prune`, `prune_dry_run`, `check`), `restore` and its preview (`restore_dry_run`,
+/// `ls_recursive`), wizard `init`, read-only pages (`snapshots`, `ls`, `find`, `diff`), settings
+/// `version`, and lock handling (`list_locks`, `cat_lock`, `unlock`).
+#[test]
+fn ac_m6_49_1_remaining_sites_show_the_call() {
+    let (_label, restic_bin) = common::restic_binaries_latest()
+        .into_iter()
+        .next()
+        .expect("restic binary");
+    let dir = TempDir::new().expect("tempdir");
+    let rig = ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 12:00:00 UTC));
+    let (dest, _pw) = rig.local_repo("Local", &dir.path().join("repo"));
+    let ctx = CommandContext {
+        destination: &dest,
+        backup: None,
+        resolved: &rig.resolved,
+        kestic_binary: &rig.helper,
+        state_dir: &dir.path().join("state"),
+    };
+
+    let prune = show_command(CommandKind::Prune, &ctx).expect("prune");
+    assert!(prune.contains(" prune"), "(a) prune: {prune}");
+    assert!(
+        !prune.contains("--dry-run"),
+        "(a) prune not dry-run: {prune}"
+    );
+
+    let prune_dry = show_command(CommandKind::PruneDryRun, &ctx).expect("prune_dry_run");
+    assert!(
+        prune_dry.contains(" prune "),
+        "(b) prune dry-run: {prune_dry}"
+    );
+    assert!(
+        prune_dry.contains("--dry-run"),
+        "(b) prune dry-run flag: {prune_dry}"
+    );
+
+    let check = show_command(CommandKind::Check, &ctx).expect("check");
+    assert!(check.contains(" check"), "(c) check: {check}");
+
+    let restore = show_command(CommandKind::Restore, &ctx).expect("restore");
+    assert!(restore.contains(" restore "), "(d) restore: {restore}");
+    assert!(
+        !restore.contains("--dry-run"),
+        "(d) restore not dry-run: {restore}"
+    );
+
+    let restore_dry = show_command(CommandKind::RestoreDryRun, &ctx).expect("restore_dry_run");
+    assert!(
+        restore_dry.contains(" restore "),
+        "(e) restore dry-run: {restore_dry}"
+    );
+    assert!(
+        restore_dry.contains("--dry-run"),
+        "(e) restore dry-run flag: {restore_dry}"
+    );
+
+    let ls_rec = show_command(CommandKind::LsRecursive, &ctx).expect("ls_recursive");
+    assert!(ls_rec.contains(" ls "), "(f) ls_recursive: {ls_rec}");
+    assert!(
+        ls_rec.contains("--recursive"),
+        "(f) ls_recursive flag: {ls_rec}"
+    );
+
+    let init = show_command(CommandKind::Init, &ctx).expect("init");
+    assert!(init.contains(" init"), "(g) init: {init}");
+
+    let snapshots = show_command(CommandKind::Snapshots, &ctx).expect("snapshots");
+    assert!(
+        snapshots.contains(" snapshots"),
+        "(h) snapshots: {snapshots}"
+    );
+
+    let ls = show_command(CommandKind::Ls, &ctx).expect("ls");
+    assert!(ls.contains(" ls "), "(i) ls: {ls}");
+
+    let find = show_command(CommandKind::Find, &ctx).expect("find");
+    assert!(find.contains(" find "), "(j) find: {find}");
+
+    let diff = show_command(CommandKind::Diff, &ctx).expect("diff");
+    assert!(diff.contains(" diff "), "(k) diff: {diff}");
+
+    let version = show_command(CommandKind::Version, &ctx).expect("version");
+    assert!(
+        version.contains(" version --json"),
+        "(l) version: {version}"
+    );
+
+    let list_locks = show_command(CommandKind::ListLocks, &ctx).expect("list_locks");
+    assert!(
+        list_locks.contains(" list locks"),
+        "(m) list locks: {list_locks}"
+    );
+
+    let cat_lock = show_command(CommandKind::CatLock, &ctx).expect("cat_lock");
+    assert!(cat_lock.contains(" cat lock "), "(n) cat lock: {cat_lock}");
+
+    let unlock = show_command(CommandKind::Unlock, &ctx).expect("unlock");
+    assert!(unlock.contains(" unlock"), "(o) unlock: {unlock}");
+
+    let key_list = show_command(CommandKind::KeyList, &ctx).expect("key_list");
+    assert!(key_list.contains(" key list "), "(p) key_list: {key_list}");
+
+    let key_remove = show_command(CommandKind::KeyRemove, &ctx).expect("key_remove");
+    assert!(
+        key_remove.contains(" key remove "),
+        "(q) key_remove: {key_remove}"
+    );
+
+    let tag = show_command(CommandKind::Tag, &ctx).expect("tag");
+    assert!(tag.contains(" tag "), "(r) tag: {tag}");
+
+    let dump = show_command(CommandKind::Dump, &ctx).expect("dump");
+    assert!(dump.contains(" dump "), "(s) dump: {dump}");
+
+    let meta_backup = show_command(CommandKind::MetaBackup, &ctx).expect("meta_backup");
+    assert!(
+        meta_backup.contains(" backup --stdin "),
+        "(t) meta_backup: {meta_backup}"
+    );
+
+    let meta_forget = show_command(CommandKind::MetaForget, &ctx).expect("meta_forget");
+    assert!(
+        meta_forget.contains(" forget --tag 'kestic-meta:<backup-id>'")
+            && meta_forget.contains("--keep-last 10"),
+        "(u) meta_forget: {meta_forget}"
+    );
+}
+
+/// AC-M6-49-1: `key_add` shows `restic key add --new-password-file <password-file>` without
+/// secrets, and `version` shows `restic version --json`.
+#[test]
+fn ac_m6_49_1_key_add_and_version_show_command() {
+    let (_label, restic_bin) = common::restic_binaries_latest()
+        .into_iter()
+        .next()
+        .expect("restic binary");
+    let dir = TempDir::new().expect("tempdir");
+    let rig = ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 12:00:00 UTC));
+    let (dest, pw) = rig.local_repo("Local", &dir.path().join("repo"));
+    let ctx = CommandContext {
+        destination: &dest,
+        backup: None,
+        resolved: &rig.resolved,
+        kestic_binary: &rig.helper,
+        state_dir: &dir.path().join("state"),
+    };
+    let key_add = show_command(CommandKind::KeyAdd, &ctx).expect("key add");
+    assert!(
+        key_add.contains(" key add "),
+        "(a) key add subcommand: {key_add}"
+    );
+    assert!(
+        key_add.contains("--new-password-file '<password-file>'"),
+        "(b) key add uses placeholder for new password file: {key_add}"
+    );
+    assert!(
+        !key_add.contains(&pw),
+        "(c) key add leaks no password: {key_add}"
+    );
+    let version = show_command(CommandKind::Version, &ctx).expect("version");
+    assert!(
+        version.contains(" version --json"),
+        "(d) version: {version}"
+    );
+}
+
+/// AC-M6-49-1: backup-scoped `snapshots` includes `--tag`, `show_restore_commands` reflects
+/// the chosen overwrite mode and both preview dry-runs, and `show_command(Backup)` writes no
+/// orphaned exclude file to `state_dir`.
+#[test]
+fn ac_m6_49_1_snapshots_tag_restore_overwrite_and_no_exclude_write() {
+    let (_label, restic_bin) = common::restic_binaries_latest()
+        .into_iter()
+        .next()
+        .expect("restic binary");
+    let dir = TempDir::new().expect("tempdir");
+    let rig = ResticRig::new(dir.path(), &restic_bin, datetime!(2026-12-01 12:00:00 UTC));
+    let (dest, _pw) = rig.local_repo("Local", &dir.path().join("repo"));
+    let source = TempDir::new().expect("source");
+    let mut backup =
+        Backup::new("S49", Source::folder(source.path()), dest.id.clone()).expect("backup");
+    backup.excludes = ExcludeRules::from_text("{*.tmp,*.bak}");
+    let state_dir = dir.path().join("state");
+    let ctx = CommandContext {
+        destination: &dest,
+        backup: Some(&backup),
+        resolved: &rig.resolved,
+        kestic_binary: &rig.helper,
+        state_dir: &state_dir,
+    };
+
+    let snaps = show_command(CommandKind::Snapshots, &ctx).expect("snapshots");
+    assert!(
+        snaps.contains(&format!("--tag {}", backup.tag())),
+        "(a) backup-scoped snapshots includes tag: {snaps}"
+    );
+
+    let always = show_restore_commands(&ctx, RestoreOverwrite::Always, true);
+    assert!(
+        always.contains("--overwrite always"),
+        "(b) restore always includes --overwrite always: {always}"
+    );
+    assert!(
+        !always.contains("--overwrite never"),
+        "(b) restore always omits --overwrite never: {always}"
+    );
+
+    let if_newer = show_restore_commands(&ctx, RestoreOverwrite::IfNewer, true);
+    assert!(
+        if_newer.contains("--overwrite if-newer") && if_newer.contains("--overwrite always"),
+        "(c) restore if-newer preview includes both dry-runs: {if_newer}"
+    );
+
+    let backup_cmd = show_command(CommandKind::Backup, &ctx).expect("backup");
+    assert!(
+        backup_cmd.contains("--exclude-file"),
+        "(d) backup command includes --exclude-file: {backup_cmd}"
+    );
+    assert!(
+        !state_dir.join("excludes").exists(),
+        "(d) show_command must not create state_dir/excludes"
+    );
+}
+
+/// AC-M6-49-2: every `CommandKind` in `core` has >= 1 site in `COMMAND_SITES` and `gui/src/`
+/// offering «Show Command», with no exemptions.
+#[test]
+fn ac_m6_49_2_every_command_kind_has_a_site() {
+    let covered: HashSet<CommandKind> = COMMAND_SITES.iter().map(|s| s.kind).collect();
+    for kind in CommandKind::ALL {
+        assert!(
+            covered.contains(&kind),
+            "(a) CommandKind::{} has no UI site in COMMAND_SITES",
+            kind.name()
+        );
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root");
+    let gui_src = root.join("gui/src");
+    for site in COMMAND_SITES {
+        let qml_path = gui_src.join(site.qml_file);
+        let qml = std::fs::read_to_string(&qml_path).unwrap_or_else(|e| {
+            panic!("(a) missing QML file {}: {e}", qml_path.display());
+        });
+        let needle = format!("objectName: \"{}\"", site.action_object_name);
+        assert!(
+            qml.contains(&needle),
+            "(a) {} does not contain `{needle}` for CommandKind::{}",
+            site.qml_file,
+            site.kind.name()
+        );
+    }
+    let mut qml_sources = Vec::new();
+    let mut dirs = vec![gui_src];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).expect("read gui/src dir") {
+            let path = entry.expect("dir entry").path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("qml") {
+                qml_sources.push((
+                    path.to_string_lossy().into_owned(),
+                    std::fs::read_to_string(&path).expect("read qml"),
+                ));
+            }
+        }
+    }
+    let mut referenced_kinds = std::collections::BTreeSet::new();
+    for (_, src) in &qml_sources {
+        for fn_name in ["getCommandText(", "getWizardCommandText("] {
+            let mut rest = src.as_str();
+            while let Some(pos) = rest.find(fn_name) {
+                rest = &rest[pos + fn_name.len()..];
+                // Scan the first argument (up to the top-level `,` separating arg 1 from arg 2).
+                let mut in_quotes = false;
+                let mut quote_start = 0;
+                for (i, ch) in rest.char_indices() {
+                    if ch == '"' {
+                        if in_quotes {
+                            let arg = &rest[quote_start..i];
+                            for token in arg.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+                                referenced_kinds.insert(token.to_owned());
+                            }
+                            in_quotes = false;
+                        } else {
+                            in_quotes = true;
+                            quote_start = i + 1;
+                        }
+                    } else if !in_quotes && ch == ',' {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    // `getBackupTransparentCommand` covers Backup, ForgetPlan, ForgetSnapshots (S49a).
+    let has_backup_cmd = qml_sources
+        .iter()
+        .any(|(_, src)| src.contains("getBackupTransparentCommand("));
+    let has_retention_cmd = qml_sources
+        .iter()
+        .any(|(_, src)| src.contains("getRetentionCommandText("));
+    let has_dry_run_prop = qml_sources
+        .iter()
+        .any(|(_, src)| src.contains("dryRunResult.transparent_command"));
+    let has_restore_cmd = qml_sources
+        .iter()
+        .any(|(_, src)| src.contains("getRestoreCommandText("));
+
+    let mut missing = Vec::new();
+    for kind in CommandKind::ALL {
+        let covered = match kind {
+            CommandKind::Backup => has_backup_cmd || referenced_kinds.contains(kind.name()),
+            CommandKind::BackupDryRun => has_dry_run_prop || referenced_kinds.contains(kind.name()),
+            CommandKind::ForgetPlan | CommandKind::ForgetSnapshots => {
+                has_backup_cmd || has_retention_cmd || referenced_kinds.contains(kind.name())
+            }
+            CommandKind::Restore | CommandKind::RestoreDryRun | CommandKind::LsRecursive => {
+                has_restore_cmd || referenced_kinds.contains(kind.name())
+            }
+            _ => referenced_kinds.contains(kind.name()),
+        };
+        if !covered {
+            missing.push(kind.name());
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "AC-M6-49-2 (a): every CommandKind must have >= 1 Show Command site in gui/src/, missing: {missing:?}"
     );
 }
