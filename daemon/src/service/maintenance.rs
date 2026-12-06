@@ -214,14 +214,14 @@ fn run_destination_maintenance_internal(
         // A server whose host key is unknown, changed or cannot be checked is reachable;
         // maintenance stops at the key and says why.
         let reachable: Result<(), &DestinationError> = match &preflight_res {
-            Err(err) if !err.stops_at_host_key() => Err(err),
+            Err(err) if !err.stops_before_restic() => Err(err),
             _ => Ok(()),
         };
         let dto = DestinationAvailabilityDto::from_probe(&d_id, &reachable, now.unix_timestamp());
         guard.dest_availability.insert(d_id.clone(), dto);
 
         let host_key_failure = match preflight_res {
-            Err(err) if err.stops_at_host_key() => Some(localized_backup_run_error(
+            Err(err) if err.stops_before_restic() => Some(localized_backup_run_error(
                 &BackupRunError::Destination(err),
             )),
             Err(err) => {
@@ -470,6 +470,9 @@ fn run_maintenance_operations(
                     });
                 } else {
                     out.forget_failed = true;
+                    if res.presentation.kind == kestic_core::restic::ResticFailureKind::AppendOnly {
+                        out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
+                    }
                     if is_forget_lock_failure(res)
                         && let Ok(lock_class) = detect_stale_locks(dest, runtime, &[])
                     {
@@ -537,16 +540,24 @@ fn run_single_maintenance_step(
                     out.stats.checked = true;
                 }
             } else if !input.cancel.is_cancelled() {
-                out.prune_or_check_failed = true;
-                let detail = redact_secrets(
-                    &step_res.presentation.detail_or_summary(),
-                    input.secret_strs,
-                );
-                out.failure_detail = Some(detail);
-                if step_res.exit_code == 11
-                    && let Ok(lock_class) = detect_stale_locks(input.dest, input.runtime, &[])
+                if is_prune
+                    && step_res.presentation.kind
+                        == kestic_core::restic::ResticFailureKind::AppendOnly
                 {
-                    out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
+                    out.forget_failed = true;
+                    out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
+                } else {
+                    out.prune_or_check_failed = true;
+                    let detail = redact_secrets(
+                        &step_res.presentation.detail_or_summary(),
+                        input.secret_strs,
+                    );
+                    out.failure_detail = Some(detail);
+                    if step_res.exit_code == 11
+                        && let Ok(lock_class) = detect_stale_locks(input.dest, input.runtime, &[])
+                    {
+                        out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
+                    }
                 }
             }
         }

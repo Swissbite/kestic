@@ -187,6 +187,28 @@ pub mod qobject {
             error_message: QString,
         );
 
+        #[qsignal]
+        #[cxx_name = "connectionTestRetried"]
+        fn connection_test_retried(self: Pin<&mut KesticApp>, ok: bool);
+
+        #[qsignal]
+        #[cxx_name = "kitActivationRetried"]
+        fn kit_activation_retried(
+            self: Pin<&mut KesticApp>,
+            dest_id: QString,
+            outcome: QString,
+            detail: QString,
+        );
+
+        #[qsignal]
+        #[cxx_name = "keyRemovalRetried"]
+        fn key_removal_retried(
+            self: Pin<&mut KesticApp>,
+            dest_id: QString,
+            ok: bool,
+            error: QString,
+        );
+
         #[qinvokable]
         fn initialize(self: Pin<&mut KesticApp>);
 

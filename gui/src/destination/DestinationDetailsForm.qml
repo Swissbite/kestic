@@ -988,6 +988,14 @@ ColumnLayout {
                     secretKeyField.forceActiveFocus();
                     secretKeyField.selectAll();
                 }
+            },
+            Kirigami.Action {
+                objectName: form.namePrefix + "UnlockSecretStoreAction"
+                icon.name: "dialog-password-symbolic"
+                text: Texts.label("unlock_ellipsis")
+                visible: !form.draft.testFeedbackOk
+                    && form.appBackend.connection_test_error_kind === "secret_store_locked"
+                onTriggered: form.appBackend.unlockSecretStore()
             }
         ]
     }

@@ -479,6 +479,10 @@ pub(crate) fn get_run_detail_unlocked(
             if error_raw_detail.is_none() {
                 error_raw_detail = pres.raw_detail;
             }
+        } else if run.summary_message.as_deref()
+            == Some(tr(&ErrorKind::AppendOnly.message(None, false)).as_str())
+        {
+            error_kind = Some(ErrorKind::AppendOnly);
         } else {
             error_kind = Some(ErrorKind::RetentionPending);
         }

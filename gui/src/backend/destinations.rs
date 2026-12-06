@@ -21,7 +21,7 @@ use crate::destination::destination_input::{
     revision_of_fields,
 };
 use crate::i18n::{daemon_unavailable_text, i18n, i18np, tr, tr_text};
-use crate::state_cache::{save_kit_hint_snoozes_now, shared_state};
+use crate::state_cache::{BlockedAction, save_kit_hint_snoozes_now, shared_state};
 use crate::time_texts::{GuiTimeFormat, cached_daemon_now, daemon_now};
 use cxx_qt_lib::QString;
 use kestic_core::destination::generic;
@@ -36,6 +36,7 @@ use kestic_core::keys::recovery_kit::{
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::mount::current_home_dir;
+use kestic_core::secrets::SecretValue;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::time_text::{DateLength, TimeFormat};
 use kestic_daemon::dbus_api::{
@@ -177,26 +178,64 @@ impl qobject::KesticApp {
         repo_pw: &QString,
         backend_secrets_json: &QString,
     ) -> i32 {
+        shared_state().lock_unpoisoned().blocked_action = None;
         let fields = fields_json.to_string();
-        let (dest, backend) =
-            match connection_test_input(&fields, &backend_secrets_json.to_string()) {
-                Ok(input) => input,
-                Err(failed) => {
-                    self.as_mut().show_connection_test(&failed, &fields);
-                    return 0;
-                }
-            };
+        let backend_json = backend_secrets_json.to_string();
+        let (dest, backend) = match connection_test_input(&fields, &backend_json) {
+            Ok(input) => input,
+            Err(failed) => {
+                self.as_mut().show_connection_test(&failed, &fields);
+                return 0;
+            }
+        };
         let (mode, repo_pw) = (mode.to_string(), repo_pw.to_string());
+        let (blocked_mode, blocked_pw) = (mode.clone(), repo_pw.clone());
         self.request_daemon_with(
             Lane::slow("connection-test"),
             move |client| client.test_destination_connection(&dest, &mode, &repo_pw, &backend),
             |_| false,
             move |app, answer| {
                 let res = connection_test_outcome(answer);
+                if res.error_kind == Some(ConnectionTestCode::SecretStoreLocked) {
+                    shared_state().lock_unpoisoned().blocked_action =
+                        Some(BlockedAction::TestDestination {
+                            fields_json: fields.clone(),
+                            mode: blocked_mode,
+                            repo_pw: SecretValue::from_str_secret(blocked_pw),
+                            backend_secrets_json: SecretValue::from_str_secret(backend_json),
+                        });
+                }
                 app.show_connection_test(&res, &fields);
                 (res.ok, String::new())
             },
         )
+    }
+
+    pub(super) fn retry_test_destination(
+        self: Pin<&mut Self>,
+        fields_json: &str,
+        mode: &str,
+        repo_pw: &str,
+        backend_secrets_json: &str,
+    ) {
+        let Ok((dest, backend)) = connection_test_input(fields_json, backend_secrets_json) else {
+            return;
+        };
+        let (fields, mode, repo_pw) = (
+            fields_json.to_string(),
+            mode.to_string(),
+            repo_pw.to_string(),
+        );
+        self.call_daemon_with(
+            Lane::slow("connection-test"),
+            move |client| client.test_destination_connection(&dest, &mode, &repo_pw, &backend),
+            |_| false,
+            move |mut app, answer| {
+                let res = connection_test_outcome(answer);
+                app.as_mut().show_connection_test(&res, &fields);
+                app.as_mut().connection_test_retried(res.ok);
+            },
+        );
     }
 
     /// Publishes the result `res` of the connection test of the form's `fields_json`.
@@ -454,39 +493,79 @@ impl qobject::KesticApp {
         passphrase: &QString,
         replaces_key_id: &QString,
     ) -> i32 {
+        shared_state().lock_unpoisoned().blocked_action = None;
         let (dest_id, passphrase, replaces) = (
             dest_id.to_string(),
             passphrase.to_string(),
             replaces_key_id.to_string(),
         );
+        let (blocked_dest, blocked_pw, blocked_replaces) =
+            (dest_id.clone(), passphrase.clone(), replaces.clone());
         self.request_daemon(
             Lane::slow(&format!("recovery-kit:{dest_id}")),
             move |client| client.activate_kit(&dest_id, &passphrase, &replaces),
-            |mut app, result| {
-                let (outcome, error) = match result {
-                    Ok(KitActivation::Active) => ("active", String::new()),
-                    Ok(KitActivation::ActiveOldKitKept(err)) => {
-                        ("active_old_kit_kept", kit_outcome_detail(&err))
-                    }
-                    Ok(KitActivation::NotActive(err)) => ("not_active", kit_outcome_detail(&err)),
-                    Ok(KitActivation::PossiblyNotActive(err)) => {
-                        ("possibly_not_active", kit_outcome_detail(&err))
-                    }
-                    Err(_) => ("possibly_not_active", daemon_unavailable_text()),
-                };
+            move |mut app, result| {
+                let (outcome, error, locked) = kit_activation_outcome(result);
+                if locked {
+                    shared_state().lock_unpoisoned().blocked_action =
+                        Some(BlockedAction::ActivateKit {
+                            dest_id: blocked_dest,
+                            passphrase: SecretValue::from_str_secret(blocked_pw),
+                            replaces_key_id: blocked_replaces,
+                        });
+                }
                 app.as_mut().show_action_error(&error);
                 (true, outcome.to_owned())
             },
         )
     }
 
+    pub(super) fn retry_activate_recovery_kit(
+        self: Pin<&mut Self>,
+        dest_id: &str,
+        passphrase: &str,
+        replaces_key_id: &str,
+    ) {
+        let (dest_id, passphrase, replaces) = (
+            dest_id.to_string(),
+            passphrase.to_string(),
+            replaces_key_id.to_string(),
+        );
+        let emit_dest = dest_id.clone();
+        self.call_daemon(
+            Lane::slow(&format!("recovery-kit:{dest_id}")),
+            move |client| client.activate_kit(&dest_id, &passphrase, &replaces),
+            move |mut app, result| {
+                let (outcome, error, _) = kit_activation_outcome(result);
+                app.as_mut().show_action_error(&error);
+                app.as_mut().kit_activation_retried(
+                    QString::from(&emit_dest),
+                    QString::from(outcome),
+                    QString::from(&error),
+                );
+            },
+        );
+    }
+
     /// Removes the key `dest_id` has recorded as due for removal (`key_id`, the full ID).
     pub fn remove_key(self: Pin<&mut Self>, dest_id: &QString, key_id: &QString) -> i32 {
+        shared_state().lock_unpoisoned().blocked_action = None;
         let (dest_id, key_id) = (dest_id.to_string(), key_id.to_string());
+        let (blocked_dest, blocked_key) = (dest_id.clone(), key_id.clone());
         self.request_daemon(
             Lane::slow(&format!("recovery-kit:{dest_id}")),
             move |client| client.remove_key(&dest_id, &key_id),
-            |mut app, result| {
+            move |mut app, result| {
+                if let Ok(Err(err)) = &result
+                    && KesticDbusError::from(err.clone()).code()
+                        == ServiceErrorCode::SecretStoreLocked
+                {
+                    shared_state().lock_unpoisoned().blocked_action =
+                        Some(BlockedAction::RemoveKey {
+                            dest_id: blocked_dest,
+                            key_id: blocked_key,
+                        });
+                }
                 let removed = app
                     .as_mut()
                     .finish_daemon_action(result, Finish::Plain)
@@ -494,6 +573,28 @@ impl qobject::KesticApp {
                 (removed, String::new())
             },
         )
+    }
+
+    pub(super) fn retry_remove_key(self: Pin<&mut Self>, dest_id: &str, key_id: &str) {
+        let (dest_id, key_id) = (dest_id.to_string(), key_id.to_string());
+        let emit_dest = dest_id.clone();
+        self.call_daemon(
+            Lane::slow(&format!("recovery-kit:{dest_id}")),
+            move |client| client.remove_key(&dest_id, &key_id),
+            move |mut app, result| {
+                let removed = app
+                    .as_mut()
+                    .finish_daemon_action(result, Finish::Plain)
+                    .is_some();
+                let err = if removed {
+                    QString::from("")
+                } else {
+                    app.last_action_error().clone()
+                };
+                app.as_mut()
+                    .key_removal_retried(QString::from(&emit_dest), removed, err);
+            },
+        );
     }
 
     /// The kit of `dest_id` as the kit page shows it, as JSON: `has_kit`, `key_id` (shortened),
@@ -713,6 +814,25 @@ fn kit_outcome_detail(err: &KesticDbusError) -> String {
         String::new()
     } else {
         dbus_error_text(err)
+    }
+}
+
+fn kit_activation_outcome(result: Result<KitActivation, String>) -> (&'static str, String, bool) {
+    match result {
+        Ok(KitActivation::Active) => ("active", String::new(), false),
+        Ok(KitActivation::ActiveOldKitKept(err)) => {
+            let locked = matches!(err, KesticDbusError::SecretStoreLocked(_));
+            ("active_old_kit_kept", kit_outcome_detail(&err), locked)
+        }
+        Ok(KitActivation::NotActive(err)) => {
+            let locked = matches!(err, KesticDbusError::SecretStoreLocked(_));
+            ("not_active", kit_outcome_detail(&err), locked)
+        }
+        Ok(KitActivation::PossiblyNotActive(err)) => {
+            let locked = matches!(err, KesticDbusError::SecretStoreLocked(_));
+            ("possibly_not_active", kit_outcome_detail(&err), locked)
+        }
+        Err(_) => ("possibly_not_active", daemon_unavailable_text(), false),
     }
 }
 

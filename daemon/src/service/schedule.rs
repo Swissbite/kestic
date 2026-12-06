@@ -580,7 +580,9 @@ fn evaluate_scheduled_maintenance_tick(
             r.status == RunStatus::Error
                 && matches!(
                     error_run_kind(r, Transport::of(&dest.kind)),
-                    ErrorKind::HostKeyUnknown | ErrorKind::HostKeyChanged
+                    ErrorKind::HostKeyUnknown
+                        | ErrorKind::HostKeyChanged
+                        | ErrorKind::CertificateUntrusted
                 )
         });
     let mut need = evaluate_destination_maintenance(

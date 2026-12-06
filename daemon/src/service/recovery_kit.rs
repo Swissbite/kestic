@@ -40,6 +40,9 @@ pub(super) fn key_flow_err(err: &KeyFlowError) -> KesticServiceErr {
         KeyFlowError::RemovalRefused(_) => KeyFlowCode::RemovalRefused,
         KeyFlowError::NotRemoved => KeyFlowCode::NotRemoved,
         KeyFlowError::StayingKeyLost => KeyFlowCode::StayingKeyLost,
+        KeyFlowError::SecretStoreLocked(msg) => {
+            return KesticServiceErr::SecretStoreLocked(msg.clone());
+        }
         KeyFlowError::Failed { .. } => KeyFlowCode::Failed,
     };
     KesticServiceErr::KeyFlowFailed(code, err.to_string())

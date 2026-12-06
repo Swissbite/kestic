@@ -219,7 +219,7 @@ Verbindliche Ablage neuer und aufgeteilter Module √ºber alle Meilensteine. Begr√
 | `destination` | `credentials`, `generic`, `known_hosts`, `local`, `repo_identity`, `s3`, `sftp`, `sftp_probe`, `types` |
 | `keys` | `files`, `flow`, `list`, `password`, `recovery_kit`, `runner`, `secret_text` |
 | `process` | `bounded_command`, `child_guard`, `child_registry`, `hardening`, `watchdog` |
-| `restic` | `command_kinds`, `gate`, `install`, `release` |
+| `restic` | `classify`, `command_kinds`, `gate`, `install`, `release` |
 | `restore` | `preview`, `target` |
 | `retention` | `form`, `sim`, `timeline` |
 | `run` | `history`, `log` |
