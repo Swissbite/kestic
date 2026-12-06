@@ -434,6 +434,11 @@ pub(crate) fn update_destination_unlocked(
     }
 
     let accepted = if setup_mode == DestinationSetupMode::InitNew {
+        if saved.read_only {
+            return Err(KesticServiceErr::ReadOnlyDestination(
+                saved.id.as_str().to_string(),
+            ));
+        }
         if changed {
             // A new repository has a new ID: at another address it is another destination.
             return other_repository(shared, &updated.id, revision);
@@ -587,12 +592,16 @@ fn init_in_place(
 ) -> Result<Accepted, KesticServiceErr> {
     let store = deps.secret_store.as_ref();
     let password = if repo_password.is_empty() {
-        store
+        let stored = store
             .get_secret(dest.id.as_str(), SECRET_KIND_REPO)
             .map_err(map_secret_err)?
             .ok_or_else(|| {
                 KesticServiceErr::InvalidInput("missing stored repository password".to_string())
-            })?
+            })?;
+        if let Ok(pw_str) = stored.as_str() {
+            refuse_invalid_password(pw_str)?;
+        }
+        stored
     } else {
         SecretValue::from_str_secret(repo_password)
     };

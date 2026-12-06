@@ -442,6 +442,22 @@ fn ac_m6_38_3_add_destination_connect_edge_whitespace() {
                     .expect("d2")
                     .password_via_env
             );
+
+            // UpdateDestination("init", "") must also refuse a stored BOM/edge-whitespace secret
+            // before re-initializing (so `--password-file` never silently trims BOM on init).
+            let d2_saved = load_config(&rig.daemon.config_path)
+                .expect("cfg2 again")
+                .destinations
+                .into_iter()
+                .find(|d| d.id.as_str() == id2)
+                .expect("d2 saved");
+            let rev2 = destination_revision(client, &d2_saved);
+            let err_init = client
+                .update_destination(&d2_saved, "init", "", &none, false, &rev2)
+                .expect_err(
+                    "UpdateDestination(\"init\", \"\") with stored whitespace-only password",
+                );
+            assert_dbus_error_name(&err_init, INVALID_PASSWORD);
             rig.daemon.stop();
         },
     );

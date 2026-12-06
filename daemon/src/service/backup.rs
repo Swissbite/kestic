@@ -124,6 +124,15 @@ impl DaemonCore {
                 updated.id
             )));
         }
+        if self
+            .config
+            .destination(&updated.destination_id)
+            .is_some_and(|d| d.read_only)
+        {
+            return Err(KesticServiceErr::ReadOnlyDestination(
+                updated.destination_id.as_str().to_string(),
+            ));
+        }
         let old_schedule = existing.schedule.clone();
         // Where a backup came from is not the caller's to change.
         updated.adopted_from = existing.adopted_from.clone();

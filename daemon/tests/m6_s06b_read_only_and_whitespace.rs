@@ -14,7 +14,7 @@ use common::m3::{
     latest_variant, restic_variants_all, spawn_m3_daemon, wait_for_state,
 };
 use common::m4::small_tree;
-use common::revision::destination_revision;
+use common::revision::{backup_revision, destination_revision};
 use kestic_core::config::save_config;
 use kestic_core::excludes::Source;
 use kestic_core::keys::list::KeyList;
@@ -762,6 +762,48 @@ fn assert_read_only_write_methods_refused(
     );
 }
 
+fn assert_read_only_updates_refused(
+    client: &KesticClient,
+    ro_id: &DestinationId,
+    writable_backup: &Backup,
+) {
+    let mut moved_backup = writable_backup.clone();
+    moved_backup.destination_id = ro_id.clone();
+    let b_rev = backup_revision(client, writable_backup);
+    assert_dbus_error_name(
+        &client
+            .update_backup(&moved_backup, &b_rev)
+            .expect_err("UpdateBackup onto read-only destination"),
+        READ_ONLY_ERR,
+    );
+    let state = client
+        .get_state()
+        .expect("state after UpdateBackup refusal");
+    assert_eq!(
+        backup_summary(&state, &writable_backup.id)
+            .backup
+            .destination_id,
+        writable_backup.destination_id,
+        "AC-M6-06-10 (c): refused UpdateBackup left backup destination unchanged"
+    );
+
+    let ro_dest = dest_summary(&state, ro_id).destination.clone();
+    let d_rev = destination_revision(client, &ro_dest);
+    assert_dbus_error_name(
+        &client
+            .update_destination(
+                &ro_dest,
+                "init",
+                "ValidPass123",
+                &BackendSecrets::default(),
+                false,
+                &d_rev,
+            )
+            .expect_err("UpdateDestination init on read-only destination"),
+        READ_ONLY_ERR,
+    );
+}
+
 /// AC-M6-06-10 (c): enforces `Error.ReadOnlyDestination` on all 8 write D-Bus methods +
 /// `StartBackupOverride`, skips read-only destinations cleanly in `StartAllBackups` and in
 /// scheduler / metadata planning, and still allows `ListDestinationSnapshots`, `UpdateDestination`,
@@ -847,6 +889,7 @@ fn ac_m6_06_10_read_only_enforcement_and_start_all_skip() {
                 &writable_fx.backup_id_str,
                 &src,
             );
+            assert_read_only_updates_refused(client, &ro_id, &writable_fx.backup);
 
             assert_eq!(
                 rig.wrapper.started_repo_count(),
