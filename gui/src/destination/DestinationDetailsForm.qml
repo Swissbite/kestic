@@ -442,6 +442,16 @@ ColumnLayout {
                 : i18n("Enter a valid http:// or https:// address.")
         }
 
+        Controls.Label {
+            objectName: form.namePrefix + "RestHttpHint"
+            visible: form.draft.kindIsRest && /^http:\/\//i.test(form.draft.location.trim())
+            text: i18n("Unencrypted connection")
+            font: Kirigami.Theme.smallFont
+            color: Kirigami.Theme.neutralTextColor
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
+        }
+
         // SFTP: server, port, user and path; the login uses an SSH key or the ssh-agent.
         Controls.TextField {
             id: hostField

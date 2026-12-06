@@ -6038,3 +6038,7 @@ msgstr "Diese Hilfe anzeigen"
 msgid "Print a stored secret for a destination"
 msgstr "Gespeichertes Geheimnis für ein Ziel ausgeben"
 
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "Unencrypted connection"
+msgstr "Unverschlüsselte Verbindung"
