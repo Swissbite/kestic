@@ -23,6 +23,9 @@ use common::{
 use kestic_core::schedule::scheduler::TimezoneSpec;
 use kestic_core::snapshot::query_list::QueryLimits;
 use kestic_daemon::dbus_api::{KESTIC_BUS_NAME, KESTIC_INTERFACE_V1};
+use kestic_test_support::gui::{
+    DARK_ICON_THEME_ENV, IsolatedEnv, assert_smoke_png, remove_smoke_png, set_dark_theme,
+};
 use kestic_test_support::wait::try_poll_every;
 use std::path::Path;
 use std::sync::mpsc;
@@ -685,25 +688,52 @@ fn ac_m4_05_1_4_11_15_restore_dialog() {
         "ac_m4_05_1_4_11_15_restore_dialog",
         "KESTIC_AC_M4_05_DIALOG_INNER",
         |root| {
-            for (layout, lang) in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
+            for (layout, lang, dark) in [
+                ("wide", "en", false),
+                ("wide", "de", false),
+                ("narrow", "en", false),
+                ("narrow", "de", false),
+                ("wide", "en", true),
             ] {
-                let sub = root.join(format!("{layout}-{lang}"));
+                let tag = if dark {
+                    format!("dark-{layout}-{lang}")
+                } else {
+                    format!("{layout}-{lang}")
+                };
+                let sub = root.join(tag);
                 std::fs::create_dir_all(&sub).expect("mkdir scene root");
                 common::po_translator::set_daemon_language(lang);
                 let (rig, _fakes, release) = restore_dialog_env(&sub, &latest_variant());
                 rig.wrapper.hold("restore");
+                let cfg_dir = IsolatedEnv::adopt(root).cfg;
+                set_dark_theme(&cfg_dir, dark);
+                let shot = if dark {
+                    "restore-dialog-dark"
+                } else {
+                    "restore-dialog"
+                };
+                let mut env = vec![("KESTIC_SMOKE_RELEASE_FILE", release.as_str())];
+                if dark {
+                    env.push(DARK_ICON_THEME_ENV);
+                    remove_smoke_png(
+                        "target/smoke-artifacts/m4-restore-dialog-dark-wide-en-overwrite.png",
+                    );
+                }
                 run_m4_gui_smoke_env(
                     root,
                     "m4-restore-dialog",
                     layout,
                     lang,
-                    &smoke_artifact("restore-dialog", layout, lang),
-                    &[("KESTIC_SMOKE_RELEASE_FILE", &release)],
+                    &smoke_artifact(shot, layout, lang),
+                    &env,
                 );
+                set_dark_theme(&cfg_dir, false);
+                if dark {
+                    assert_smoke_png(
+                        "target/smoke-artifacts/m4-restore-dialog-dark-wide-en-overwrite.png",
+                        (1180, 740),
+                    );
+                }
                 rig.daemon.stop();
             }
         },

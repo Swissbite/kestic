@@ -15,7 +15,9 @@ use common::m3::{FakeSetup, M3Rig, StdFakes, backup_summary, latest_variant, wai
 use common::{find_kestic_binary, run_isolated_test};
 use kestic_core::model::{BackupId, RunConditions, RunStatus, Schedule};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
-use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
+use kestic_test_support::gui::{
+    DARK_ICON_THEME_ENV, IsolatedEnv, SmokeContext, assert_smoke_png, set_dark_theme,
+};
 use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::fs;
 use std::path::Path;
@@ -53,6 +55,10 @@ fn back_up(rig: &M3Rig, id: &BackupId, what: &str) {
 }
 
 fn smoke(root: &Path, scene: &str, lang: &str, env: &[(&str, &str)]) {
+    smoke_shot(root, scene, scene, lang, env);
+}
+
+fn smoke_shot(root: &Path, scene: &str, shot: &str, lang: &str, env: &[(&str, &str)]) {
     let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
     SmokeContext {
         kestic_bin: &find_kestic_binary(),
@@ -63,7 +69,7 @@ fn smoke(root: &Path, scene: &str, lang: &str, env: &[(&str, &str)]) {
         scene,
         "wide",
         lang,
-        &format!("target/smoke-artifacts/{scene}-wide-{lang}.png"),
+        &format!("target/smoke-artifacts/{shot}-wide-{lang}.png"),
         &[],
         env,
     );
@@ -181,6 +187,20 @@ fn ac_m6_43_4_reasons_are_text_lines() {
             for lang in ["en", "de"] {
                 smoke(root, "m6-overview-reasons", lang, &[]);
             }
+            let cfg_dir = IsolatedEnv::adopt(root).cfg;
+            set_dark_theme(&cfg_dir, true);
+            smoke_shot(
+                root,
+                "m6-overview-reasons",
+                "m6-overview-reasons-dark",
+                "en",
+                &[DARK_ICON_THEME_ENV],
+            );
+            set_dark_theme(&cfg_dir, false);
+            assert_smoke_png(
+                "target/smoke-artifacts/m6-overview-reasons-dark-wide-en.png",
+                (1180, 740),
+            );
             rig.daemon.stop();
         },
     );

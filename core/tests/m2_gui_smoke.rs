@@ -16,7 +16,9 @@ mod common;
 use common::execute_backup;
 use kestic_test_support::config::load_config;
 
-use kestic_test_support::gui::SmokeFixture;
+use kestic_test_support::gui::{
+    DARK_ICON_THEME_ENV, SmokeFixture, assert_smoke_png, remove_smoke_png, set_dark_theme,
+};
 
 use kestic_core::backup::exclude_file_path;
 use kestic_core::clock::FakeClock;
@@ -334,6 +336,28 @@ fn m2_gui_smoke_retention_editor_preview_confirm_en_de_narrow() {
         );
     }
     assert_retention_saved_and_intact("narrow/en");
+
+    // 4. Reset config to RetentionPolicy::standard() and run Wide / EN (Breeze Dark)
+    save_config(&iso.config_path(), &initial_cfg).expect("reset config for dark wide/en");
+    remove_smoke_png("target/smoke-artifacts/m2-retention-dark-wide-en-command.png");
+    set_dark_theme(&iso.cfg, true);
+    {
+        let _daemon = fx.daemon("en");
+        ctx.run_with_env(
+            "m2-retention-editor-preview-confirm",
+            "wide",
+            "en",
+            "target/smoke-artifacts/m2-retention-dark-wide-en.png",
+            &[],
+            &[DARK_ICON_THEME_ENV],
+        );
+    }
+    set_dark_theme(&iso.cfg, false);
+    assert_retention_saved_and_intact("dark wide/en");
+    assert_smoke_png(
+        "target/smoke-artifacts/m2-retention-dark-wide-en-command.png",
+        (1180, 740),
+    );
 }
 
 #[test]
