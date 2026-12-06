@@ -144,8 +144,8 @@ impl RunHistory {
             "INSERT INTO runs (
                 id, kind, backup_id, destination_id, status, pending_reason,
                 started_at_unix, started_at, finished_at, duration_ms, exit_code,
-                summary_message, stats_json, log_path
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                summary_message, stats_json, log_path, error_kind
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
             ON CONFLICT(id) DO UPDATE SET
                 kind = excluded.kind,
                 backup_id = excluded.backup_id,
@@ -159,7 +159,8 @@ impl RunHistory {
                 exit_code = excluded.exit_code,
                 summary_message = excluded.summary_message,
                 stats_json = excluded.stats_json,
-                log_path = excluded.log_path",
+                log_path = excluded.log_path,
+                error_kind = excluded.error_kind",
             params![
                 run.id.as_str(),
                 kind_str,
@@ -175,6 +176,7 @@ impl RunHistory {
                 summary_redacted,
                 stats_json,
                 log_path_str,
+                run.error_kind.map(kestic_i18n::codes::ErrorKind::as_str),
             ],
         )?;
 
@@ -223,7 +225,7 @@ impl RunHistory {
             .query_row(
                 "SELECT id, kind, backup_id, destination_id, status, pending_reason,
                         started_at, finished_at, duration_ms, exit_code,
-                        summary_message, stats_json, log_path
+                        summary_message, stats_json, log_path, error_kind
                  FROM runs WHERE id = ?1",
                 params![id.as_str()],
                 read_run_row,
@@ -244,7 +246,7 @@ impl RunHistory {
         let mut stmt = self.conn.prepare(
             "SELECT id, kind, backup_id, destination_id, status, pending_reason,
                     started_at, finished_at, duration_ms, exit_code,
-                    summary_message, stats_json, log_path
+                    summary_message, stats_json, log_path, error_kind
              FROM runs
              ORDER BY started_at_unix DESC, rowid DESC",
         )?;
@@ -929,6 +931,7 @@ fn read_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Run> {
     let summary_message: Option<String> = row.get(10)?;
     let stats_json: Option<String> = row.get(11)?;
     let log_path: Option<String> = row.get(12)?;
+    let error_kind_raw: Option<String> = row.get(13)?;
 
     let to_sql_err = |msg: String| {
         rusqlite::Error::FromSqlConversionFailure(
@@ -966,6 +969,13 @@ fn read_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Run> {
                 .ok_or_else(|| to_sql_err(format!("unknown pending reason '{raw}'")))
         })
         .transpose()?;
+    let error_kind = error_kind_raw
+        .as_deref()
+        .map(|raw| {
+            kestic_i18n::codes::ErrorKind::parse(raw)
+                .ok_or_else(|| to_sql_err(format!("unknown error kind '{raw}'")))
+        })
+        .transpose()?;
 
     let started_at =
         OffsetDateTime::parse(&started_raw, &Rfc3339).map_err(|e| to_sql_err(e.to_string()))?;
@@ -990,6 +1000,7 @@ fn read_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Run> {
         finished_at,
         duration_ms: duration_ms.map(|v| from_sql_int(8, v)).transpose()?,
         exit_code,
+        error_kind,
         summary_message,
         commands: Vec::new(),
         stats,
@@ -1135,6 +1146,30 @@ mod tests {
         assert!(
             matches!(err, rusqlite::Error::ToSqlConversionFailure(_)),
             "unexpected error: {err:?}"
+        );
+    }
+
+    #[test]
+    fn run_error_kind_round_trips_through_sqlite() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut history = RunHistory::open(dir.path()).expect("open history");
+        let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00:00 UTC));
+        let dest = DestinationId::generate().expect("dest id");
+        let mut run = Run::new_maintenance(&clock, dest).expect("run");
+        run.error_kind = Some(kestic_i18n::codes::ErrorKind::WrongPassword);
+        run.finish(&clock, RunStatus::Error, Some(12));
+        history.upsert_run(&run, &[]).expect("upsert run");
+
+        let loaded = history.get_run(&run.id).expect("get run").expect("exists");
+        assert_eq!(
+            loaded.error_kind,
+            Some(kestic_i18n::codes::ErrorKind::WrongPassword)
+        );
+        let listed = history.list_runs().expect("list runs");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(
+            listed[0].error_kind,
+            Some(kestic_i18n::codes::ErrorKind::WrongPassword)
         );
     }
 }

@@ -145,6 +145,11 @@ const HISTORY_MIGRATIONS: &[Migration] = &[
         name: "meta_state",
         apply: apply_v8_meta_state,
     },
+    Migration {
+        version: 9,
+        name: "run_error_kind",
+        apply: apply_v9_run_error_kind,
+    },
 ];
 
 fn apply_v1_base_schema(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
@@ -292,6 +297,10 @@ fn apply_v8_meta_state(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
     )
 }
 
+fn apply_v9_run_error_kind(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    add_column_if_missing(tx, "runs", "error_kind", "TEXT")
+}
+
 /// Guard for upgrading pre-versioned databases that still had `user_version = 0`.
 /// Future migrations (`v3+`) can execute `ALTER TABLE` directly inside the transaction.
 fn add_column_if_missing(
@@ -382,12 +391,15 @@ mod tests {
             history_migrations().last().unwrap().version
         );
 
-        let pending_reason: Option<String> = conn
-            .query_row("SELECT pending_reason FROM runs WHERE id = 'r1'", [], |r| {
-                r.get(0)
-            })
-            .expect("pending_reason column exists");
+        let (pending_reason, error_kind): (Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT pending_reason, error_kind FROM runs WHERE id = 'r1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .expect("pending_reason and error_kind columns exist");
         assert!(pending_reason.is_none());
+        assert!(error_kind.is_none());
 
         let (pf, backoff, bkind): (i64, i64, Option<String>) = conn
             .query_row(

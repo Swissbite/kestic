@@ -17,7 +17,7 @@
 
 use super::backup::runner::{failed_run_exit_code, load_dest_secrets, secret_strs};
 use super::destination::availability::drain_queued_backups_async;
-use super::error::{KesticServiceErr, localized_backup_run_error};
+use super::error::{KesticServiceErr, backup_run_error_kind, localized_backup_run_error};
 use super::restore::runner::start_pending_restores;
 use super::state::summary::NewActiveRun;
 use super::state::{DaemonCore, Interruption, ResticDeps, probe_for_run};
@@ -483,6 +483,9 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
         let message = redact_secrets(&localized_backup_run_error(err), &secrets);
         logs.push(kestic_error_line(deps.clock.now_utc(), &message));
         run.summary_message = Some(message);
+        if matches!(status, RunStatus::Error | RunStatus::Warning) {
+            run.error_kind = Some(backup_run_error_kind(err));
+        }
     }
     if let Some(reason) = interruption.filter(|_| status == RunStatus::Interrupted) {
         run.summary_message = Some(reason.summary());

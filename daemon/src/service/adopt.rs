@@ -374,6 +374,9 @@ impl AdoptWorker {
             let message = redact_secrets(&localized_backup_run_error(err), secrets);
             logs.push(kestic_error_line(self.deps.clock.now_utc(), &message));
             self.run.summary_message = Some(message);
+            if status == RunStatus::Error {
+                self.run.error_kind = Some(backup_run_error_kind(err));
+            }
             if matches!(exit_code, None | Some(0)) {
                 exit_code = failed_run_exit_code(err);
             }
