@@ -379,6 +379,69 @@ fn ac_m6_38_3_add_destination_connect_edge_whitespace() {
                     .map(|r| r.status),
                 Some(RunStatus::Ok)
             );
+
+            // Also verify pure-whitespace ("   ") in AddDestination("connect") and UpdateDestinationPassword.
+            let ws_only = "   ";
+            let repo2 = work.join("repo-ws-only");
+            fs::create_dir_all(&repo2).expect("mkdir repo2");
+            let normal2 = strong_password();
+            let normal2_file = work.join("normal2.pw");
+            fs::write(&normal2_file, &normal2).expect("write");
+            fs::set_permissions(&normal2_file, fs::Permissions::from_mode(0o600)).expect("chmod");
+            assert!(
+                Command::new(&rig.variant.bin)
+                    .arg("-r")
+                    .arg(&repo2)
+                    .arg("init")
+                    .env("RESTIC_PASSWORD", ws_only)
+                    .env("RESTIC_CACHE_DIR", work.join("cache2"))
+                    .status()
+                    .expect("init ws-only")
+                    .success()
+            );
+            assert!(
+                Command::new(&rig.variant.bin)
+                    .arg("-r")
+                    .arg(&repo2)
+                    .args(["key", "add", "--new-password-file"])
+                    .arg(&normal2_file)
+                    .env("RESTIC_PASSWORD", ws_only)
+                    .env("RESTIC_CACHE_DIR", work.join("cache2"))
+                    .status()
+                    .expect("add normal2 key")
+                    .success()
+            );
+            let _ = fs::remove_file(&normal2_file);
+
+            let dest2 = Destination::new("WsOnlyAdd", DestinationKind::Local { path: repo2 })
+                .expect("dest2");
+            let id2 = client
+                .add_destination(&dest2, "connect", ws_only, &none)
+                .expect("AddDestination(\"connect\") accepts whitespace-only password");
+            assert!(
+                load_config(&rig.daemon.config_path)
+                    .expect("cfg2")
+                    .destinations
+                    .iter()
+                    .find(|d| d.id.as_str() == id2)
+                    .expect("d2")
+                    .password_via_env
+            );
+            client
+                .update_destination_password(&id2, &normal2)
+                .expect("UpdateDestinationPassword clears password_via_env");
+            client
+                .update_destination_password(&id2, ws_only)
+                .expect("UpdateDestinationPassword accepts whitespace-only password");
+            assert!(
+                load_config(&rig.daemon.config_path)
+                    .expect("cfg2")
+                    .destinations
+                    .iter()
+                    .find(|d| d.id.as_str() == id2)
+                    .expect("d2")
+                    .password_via_env
+            );
             rig.daemon.stop();
         },
     );

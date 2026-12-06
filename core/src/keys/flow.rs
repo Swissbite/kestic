@@ -29,7 +29,7 @@ use crate::keys::runner::{StepAccess, StepOutput, run_step};
 use crate::keys::secret_text::SecretText;
 use crate::model::{Destination, DestinationId};
 use crate::provider::ResolvedRestic;
-use crate::restic::{ResticCommandSpec, SECRET_KIND_REPO, without_locations};
+use crate::restic::{ResticCommandSpec, SECRET_KIND_REPO};
 use crate::secrets::{SecretError, SecretStore};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -1370,12 +1370,29 @@ pub fn is_write_refusal_error(stderr: &str) -> bool {
         {
             return false;
         }
-        let stripped = without_locations(line);
-        let tokens_without_paths: Vec<&str> = stripped
-            .split_whitespace()
-            .filter(|word| !word.contains('/'))
-            .collect();
-        let cleaned = tokens_without_paths.join(" ").to_ascii_lowercase();
+        let cleaned = if [" open ", " lstat ", " mkdir ", " stat "]
+            .iter()
+            .any(|op| line_lower.contains(op))
+        {
+            line.rsplit_once(": ")
+                .map_or_else(|| line_lower.clone(), |(_, tail)| tail.to_ascii_lowercase())
+        } else {
+            line.split_whitespace()
+                .filter(|word| {
+                    if word.contains('/') || word.contains("://") || word.contains('[') {
+                        return false;
+                    }
+                    let stripped = word.trim_matches(|c: char| !c.is_alphanumeric() && c != ':');
+                    !stripped.rsplit_once(':').is_some_and(|(host, port)| {
+                        !host.is_empty()
+                            && !port.is_empty()
+                            && port.bytes().all(|b| b.is_ascii_digit())
+                    })
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_ascii_lowercase()
+        };
         const MARKERS: [&str; 17] = [
             "403 forbidden",
             "unexpected http response (403)",

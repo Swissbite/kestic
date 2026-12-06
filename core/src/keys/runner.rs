@@ -10,14 +10,14 @@
 use super::secret_text::SecretText;
 use crate::destination::credentials::BackendCredentials;
 use crate::process::child_guard::ChildGuard;
-use crate::process::watchdog::{SharedChild, Watchdog, wait_shared};
+use crate::process::watchdog::{SharedChild, Watchdog, signal_if_running, wait_shared};
 use crate::restic::gate::ResticBinaryGate;
-use crate::restic::{ResticCommandSpec, apply_backend_env, quote_shell};
+use crate::restic::{ResticCommandSpec, apply_backend_env, quote_shell, send_sigterm_to_group};
 use std::ffi::OsString;
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{ChildStderr, Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -120,6 +120,40 @@ fn read_all(pipe: Option<impl Read + Send + 'static>) -> Option<PipeReader> {
     })
 }
 
+fn read_stderr_aborting_write_refusal(
+    pipe: Option<ChildStderr>,
+    child: SharedChild,
+) -> Option<PipeReader> {
+    pipe.map(|err| {
+        let buf = Arc::new(Mutex::new(Vec::new()));
+        let (tx, done) = mpsc::channel();
+        let shared = Arc::clone(&buf);
+        thread::spawn(move || {
+            let mut signalled = false;
+            for raw in BufReader::new(err).split(b'\n').map_while(Result::ok) {
+                {
+                    let mut guard = shared
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    guard.extend_from_slice(&raw);
+                    guard.push(b'\n');
+                }
+                if !signalled {
+                    let line = String::from_utf8_lossy(&raw);
+                    if crate::destination::retry_error_reason(&line)
+                        .is_some_and(super::flow::is_write_refusal_error)
+                    {
+                        let _ = signal_if_running(&child, send_sigterm_to_group);
+                        signalled = true;
+                    }
+                }
+            }
+            let _ = tx.send(());
+        });
+        PipeReader { buf, done }
+    })
+}
+
 /// Waits until the pipe ends or `deadline` passes and returns what was read so far.
 fn drained(reader: Option<PipeReader>, deadline: Instant) -> String {
     reader.map_or_else(String::new, |r| {
@@ -205,7 +239,10 @@ pub(super) fn run_step(
     };
     let child: SharedChild = guard.shared();
     let watchdog = Watchdog::start(Arc::clone(&child), limit, grace);
-    let (out, err) = (read_all(stdout), read_all(stderr));
+    let (out, err) = (
+        read_all(stdout),
+        read_stderr_aborting_write_refusal(stderr, Arc::clone(&child)),
+    );
     let status = wait_shared(&child)?;
     guard.mark_waited();
     let timed_out = watchdog.stop();

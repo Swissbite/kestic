@@ -67,6 +67,10 @@ struct ReadOnlyRestProxy {
 
 impl ReadOnlyRestProxy {
     fn start(upstream_port: u16) -> Self {
+        Self::start_with_status(upstream_port, "403 Forbidden")
+    }
+
+    fn start_with_status(upstream_port: u16, status: &'static str) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind read-only proxy");
         listener
             .set_nonblocking(true)
@@ -79,7 +83,7 @@ impl ReadOnlyRestProxy {
             while !stop_bg.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((stream, _)) => {
-                        thread::spawn(move || handle_proxy_conn(stream, upstream));
+                        thread::spawn(move || handle_proxy_conn(stream, upstream, status));
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(10));
@@ -110,7 +114,7 @@ impl Drop for ReadOnlyRestProxy {
     }
 }
 
-fn handle_proxy_conn(mut client: TcpStream, upstream_addr: SocketAddr) {
+fn handle_proxy_conn(mut client: TcpStream, upstream_addr: SocketAddr, deny_status: &str) {
     let mut reader = BufReader::new(client.try_clone().expect("clone stream"));
     let mut request_line = String::new();
     if reader.read_line(&mut request_line).unwrap_or(0) == 0 {
@@ -136,9 +140,10 @@ fn handle_proxy_conn(mut client: TcpStream, upstream_addr: SocketAddr) {
         return;
     }
     if !matches!(method, "GET" | "HEAD") {
-        let _ = client.write_all(
-            b"HTTP/1.1 403 Forbidden\r\nContent-Length: 10\r\nConnection: close\r\n\r\nForbidden\n",
+        let resp = format!(
+            "HTTP/1.1 {deny_status}\r\nContent-Length: 9\r\nConnection: close\r\n\r\nReadOnly\n"
         );
+        let _ = client.write_all(resp.as_bytes());
         return;
     }
     let Ok(mut upstream) = TcpStream::connect(upstream_addr) else {
@@ -600,9 +605,80 @@ fn ac_m6_06_10_read_only_connect_fallback_and_restore() {
                 verify_ro_connect_and_restore(
                     root, &variant, "S06B10R", &dest_rest, &kit_pw, true, &expected,
                 );
+
+                // 3. HTTP 405 Method Not Allowed REST proxy & local repo path containing `"`.
+                verify_ro_405_and_quoted_path(root, &variant, &work, &src, &daily_pw, &kit_pw);
             }
         },
     );
+}
+
+fn verify_ro_405_and_quoted_path(
+    root: &Path,
+    variant: &ResticVariant,
+    work: &Path,
+    src: &Path,
+    daily_pw: &str,
+    kit_pw: &str,
+) {
+    let rest_405_data = work.join("rest-405-data");
+    seed_repo_with_snapshot_and_kit(
+        &variant.bin,
+        &rest_405_data.join("repo"),
+        src,
+        daily_pw,
+        kit_pw,
+        work,
+    );
+    let server = RestServerGuard::start_no_auth(&rest_405_data);
+    let proxy_405 = ReadOnlyRestProxy::start_with_status(server.port, "405 Method Not Allowed");
+    let dest_405 = Destination::new(
+        "Rest405RO",
+        DestinationKind::Rest {
+            url: proxy_405.repo_url("repo"),
+            username: None,
+        },
+    )
+    .expect("rest 405 dest");
+
+    let quoted_repo = work.join("my\"repo");
+    seed_repo_with_snapshot_and_kit(&variant.bin, &quoted_repo, src, daily_pw, kit_pw, work);
+    chmod_recursive_readonly(&quoted_repo);
+    let _ro_quoted = ReadOnlyGuard(quoted_repo.clone());
+    let dest_quoted = local_dest("QuotedRO", &quoted_repo);
+
+    let rig = start_rig(root, variant, "S06B10Edge");
+    let client = &rig.daemon.client;
+    let none = BackendSecrets::default();
+
+    let t0 = std::time::Instant::now();
+    let res_405_daily = client
+        .connect_destination(&dest_405, daily_pw, &none, false)
+        .expect("405 read-only connect with everyday password");
+    assert!(
+        t0.elapsed() < Duration::from_secs(10),
+        "405 read-only connect must abort retries promptly"
+    );
+    assert!(res_405_daily.read_only && !res_405_daily.new_daily_key_added);
+    client
+        .remove_destination(&res_405_daily.destination_id)
+        .expect("remove first 405 dest");
+
+    let t1 = std::time::Instant::now();
+    let res_405_kit = client
+        .connect_destination(&dest_405, kit_pw, &none, true)
+        .expect("405 read-only connect with recovery passphrase");
+    assert!(
+        t1.elapsed() < Duration::from_secs(10),
+        "405 key add must abort retries promptly"
+    );
+    assert!(res_405_kit.read_only && !res_405_kit.new_daily_key_added);
+
+    let res_quoted = client
+        .connect_destination(&dest_quoted, kit_pw, &none, true)
+        .expect("read-only local repo with quote in path");
+    assert!(res_quoted.read_only && !res_quoted.new_daily_key_added);
+    rig.daemon.stop();
 }
 
 fn assert_read_only_write_methods_refused(
@@ -951,6 +1027,30 @@ fn check_writable_bom_connect(client: &KesticClient, variant: &ResticVariant, wo
         is_acceptable_password(&stored) && !stored.starts_with('\u{feff}'),
         "AC-M6-06-11 (b): BOM password replaced by rule-conforming everyday password"
     );
+
+    // Pure-whitespace and BOM-only passwords (`--password-file` exits 1 "empty password is not
+    // allowed") also fall back to RESTIC_PASSWORD and rotate to a clean everyday password.
+    for (idx, empty_after_trim) in ["   ", "\u{feff}"].iter().enumerate() {
+        let ws_repo = work.join(format!("repo-only-ws-{idx}"));
+        fs::create_dir_all(&ws_repo).expect("mkdir");
+        let ws_repo_s = ws_repo.to_string_lossy().into_owned();
+        assert!(
+            restic_env(&variant.bin, &ws_repo_s, empty_after_trim, &["init"], work)
+                .status
+                .success()
+        );
+        let ws_res = client
+            .connect_destination(
+                &local_dest(&format!("OnlyWS{idx}"), &ws_repo),
+                empty_after_trim,
+                &BackendSecrets::default(),
+                false,
+            )
+            .expect("connect pure-whitespace/BOM password via RESTIC_PASSWORD fallback");
+        assert!(ws_res.new_daily_key_added && !ws_res.password_via_env && !ws_res.read_only);
+        let ws_stored = stored_repo_password(&ws_res.destination_id).expect("stored pw");
+        assert!(is_acceptable_password(&ws_stored));
+    }
 }
 
 fn check_writable_edge_whitespace_recovery(
