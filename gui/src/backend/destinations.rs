@@ -1108,7 +1108,7 @@ fn save_kit_file_reply(url: &str, text: &str, sources: Option<&[PathBuf]>) -> se
         }),
         Ok(outcome @ KitFileWrite::SavedInsideBackupSource) => serde_json::json!({
             "status": "saved_in_source",
-            "message": outcome.warning().map(|m| tr(&m)).unwrap_or_default(),
+            "message": outcome.warning().map_or_default(|m| tr(&m)),
         }),
         Err(err) => serde_json::json!({
             "status": "error",

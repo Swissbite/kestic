@@ -16,7 +16,7 @@ use kestic_i18n::messages::{self, Message};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use zeroize::Zeroizing;
@@ -332,21 +332,21 @@ fn resolved(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for comp in abs.components() {
         match comp {
-            std::path::Component::RootDir => out.push(comp.as_os_str()),
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
+            Component::RootDir => out.push(comp.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
                 if let Ok(real) = out.canonicalize() {
                     out = real;
                 }
                 out.pop();
             }
-            std::path::Component::Normal(seg) => {
+            Component::Normal(seg) => {
                 out.push(seg);
                 if let Ok(real) = out.canonicalize() {
                     out = real;
                 }
             }
-            std::path::Component::Prefix(prefix) => out.push(prefix.as_os_str()),
+            Component::Prefix(prefix) => out.push(prefix.as_os_str()),
         }
     }
     out
