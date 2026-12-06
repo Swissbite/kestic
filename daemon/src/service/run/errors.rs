@@ -69,7 +69,9 @@ pub(in crate::service) fn run_recovery_action(
 /// `transport` is that of its destination.
 fn classify_run(run: &Run, exit_code: i32, transport: Transport) -> ErrorPresentation {
     let raw_detail = run.summary_message.as_deref().unwrap_or("");
-    if raw_detail == tr(&ErrorKind::CertificateUntrusted.message(None, false)) {
+    if run.error_kind == Some(ErrorKind::CertificateUntrusted)
+        || raw_detail == tr(&ErrorKind::CertificateUntrusted.message(None, false))
+    {
         return ErrorPresentation {
             status: RunStatus::Error,
             kind: ResticFailureKind::CertificateUntrusted,
@@ -77,7 +79,9 @@ fn classify_run(run: &Run, exit_code: i32, transport: Transport) -> ErrorPresent
             raw_detail: Some(raw_detail.to_string()),
         };
     }
-    if raw_detail == tr(&ErrorKind::AppendOnly.message(None, false)) {
+    if run.error_kind == Some(ErrorKind::AppendOnly)
+        || raw_detail == tr(&ErrorKind::AppendOnly.message(None, false))
+    {
         return ErrorPresentation {
             status: RunStatus::Warning,
             kind: ResticFailureKind::AppendOnly,
@@ -111,6 +115,12 @@ pub(in crate::service) fn run_blocks_schedule(run: &Run, transport: Transport) -
 /// Runs without exit code failed before restic started; their cause is recorded in
 /// `pending_reason` (source unavailable / destination unreachable), anything else is `unknown`.
 pub(crate) fn error_run_kind(run: &Run, transport: Transport) -> ErrorKind {
+    if let Some(kind) = run
+        .error_kind
+        .or_else(|| run.restore.as_ref().and_then(|s| s.error_kind))
+    {
+        return kind;
+    }
     match run.exit_code {
         Some(code) => classify_run(run, code, transport).kind.error_kind(),
         None => match run.pending_reason {
@@ -172,7 +182,14 @@ pub(in crate::service) fn extract_last_run_error_info(
             info.unreadable_files = unreadable.cloned().unwrap_or_default();
             info.error_detail = run.summary_message.clone();
             info.error_exit_code = run.exit_code;
-            if run.exit_code == Some(3) || !info.unreadable_files.is_empty() {
+            if let Some(kind) = run.error_kind {
+                if kind == ErrorKind::IncompleteSnapshot
+                    && (run.exit_code == Some(3) || !info.unreadable_files.is_empty())
+                {
+                    info.error_action = Some(RecoveryAction::AddToExcludes);
+                }
+                info.error_kind = Some(kind);
+            } else if run.exit_code == Some(3) || !info.unreadable_files.is_empty() {
                 info.error_action = Some(RecoveryAction::AddToExcludes);
                 info.error_kind = Some(ErrorKind::IncompleteSnapshot);
             } else if run.summary_message.as_deref()

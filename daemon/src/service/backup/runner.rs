@@ -18,7 +18,7 @@ use crate::service::destination::availability::{
 };
 use crate::service::error::parse_backup_id;
 use crate::service::error::{
-    KesticServiceErr, localized_backup_run_error, localized_failure_summary,
+    KesticServiceErr, backup_run_error_kind, localized_backup_run_error, localized_failure_summary,
     localized_source_check_reason,
 };
 use crate::service::meta::recheck_after_backup;
@@ -719,6 +719,7 @@ fn process_backup_success_result(
     let mut summary = if let Some(cause) = interruption {
         Some(cause.summary())
     } else if matches!(status, RunStatus::Error | RunStatus::Warning) {
+        run.error_kind = Some(res.presentation.kind.error_kind());
         let base = localized_failure_summary(&res.presentation.kind);
         let raw = res
             .presentation
@@ -739,7 +740,8 @@ fn process_backup_success_result(
             // summary that starts with it, never from a file name or banner after other text.
             format!("{raw} ({base})")
         } else {
-            format!("{base}: {raw}")
+            let base_head = base.strip_suffix('.').unwrap_or(&base);
+            format!("{base_head}: {raw}")
         })
     } else {
         Some(localized_failure_summary(&res.presentation.kind))
@@ -756,6 +758,7 @@ fn process_backup_success_result(
             transient_backoff_kind = Some(BackoffKind::Lock);
             status = RunStatus::Pending;
             run.pending_reason = Some(PendingReason::Backoff);
+            run.error_kind = None;
         }
     } else if !sleep_interrupted
         && is_scheduled
@@ -767,6 +770,7 @@ fn process_backup_success_result(
         transient_backoff_kind = Some(BackoffKind::Network);
         status = RunStatus::Pending;
         run.pending_reason = Some(PendingReason::DestinationUnreachable);
+        run.error_kind = None;
     } else if !sleep_interrupted && (backup_exit == 0 || backup_exit == 3) {
         detected_stale_locks = Some(0);
     }
@@ -870,6 +874,7 @@ fn process_backup_error_result(
             }
             _ => None,
         };
+        run.error_kind = Some(backup_run_error_kind(err));
         (RunStatus::Error, failed_run_exit_code(err), msg)
     };
     run.summary_message = Some(msg.clone());
@@ -938,6 +943,11 @@ fn run_post_backup_forget(
                     *out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
                 }
                 if backup_exit == 0 {
+                    run.error_kind = Some(if is_append_only {
+                        ErrorKind::AppendOnly
+                    } else {
+                        ErrorKind::RetentionPending
+                    });
                     *out.summary = Some(if is_forget_lock_failure(f_res) {
                         i18n("Backed up; destination was locked, retention runs later").into()
                     } else if f_res.presentation.kind == ResticFailureKind::AppendOnly {
@@ -952,6 +962,7 @@ fn run_post_backup_forget(
             *out.primary_forget_state = Some(true);
             *out.status = RunStatus::Warning;
             if backup_exit == 0 {
+                run.error_kind = Some(ErrorKind::RetentionPending);
                 *out.summary = Some(tr(&ErrorKind::RetentionPending.message(None, false)));
             }
             let msg = redact_secrets(&f_err.to_string(), secret_strs);

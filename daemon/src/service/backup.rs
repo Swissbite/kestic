@@ -479,6 +479,8 @@ pub(crate) fn get_run_detail_unlocked(
             if error_raw_detail.is_none() {
                 error_raw_detail = pres.raw_detail;
             }
+        } else if let Some(kind) = run.error_kind {
+            error_kind = Some(kind);
         } else if run.summary_message.as_deref()
             == Some(tr(&ErrorKind::AppendOnly.message(None, false)).as_str())
         {

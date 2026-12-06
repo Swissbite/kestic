@@ -12,8 +12,9 @@ use crate::status_texts::format_run_kind_name;
 use crate::time_texts::{daemon_now, format_day_group, format_time_short};
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::{QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use kestic_core::model::RunStatus;
+use kestic_core::model::{Run, RunKind, RunStatus};
 use kestic_core::sync::LockUnpoisoned;
+use kestic_i18n::codes::ErrorKind;
 use std::pin::Pin;
 
 model_row!(RunRow {
@@ -80,7 +81,7 @@ impl RunsModelRust {
                 });
 
             let title = format_run_kind_name(run, backup_name, dest_name);
-            let summary_text = run.summary_message.clone().unwrap_or_default();
+            let summary_text = run_summary_text(run);
 
             if !query_lower.is_empty()
                 && !title.to_lowercase().contains(&query_lower)
@@ -108,6 +109,54 @@ impl RunsModelRust {
             });
         }
         out
+    }
+}
+
+/// Localized summary line for a run in the history list.
+pub(crate) fn run_summary_text(run: &Run) -> String {
+    match run.status {
+        RunStatus::Ok => {
+            if matches!(run.kind, RunKind::Restore { .. })
+                && run
+                    .restore
+                    .as_ref()
+                    .is_some_and(|r| r.files_new + r.files_overwritten == 0)
+            {
+                crate::i18n::tr(&kestic_i18n::messages::nothing_restored_message())
+            } else {
+                String::new()
+            }
+        }
+        RunStatus::Cancelled | RunStatus::Interrupted | RunStatus::Running | RunStatus::Pending => {
+            String::new()
+        }
+        RunStatus::Error | RunStatus::Warning => {
+            if matches!(run.kind, RunKind::Restore { .. })
+                && run.status == RunStatus::Warning
+                && run.error_kind.is_none_or(|k| k == ErrorKind::Unknown)
+                && run
+                    .restore
+                    .as_ref()
+                    .is_some_and(|r| r.files_new + r.files_overwritten == 0)
+            {
+                return crate::i18n::tr(&kestic_i18n::messages::nothing_restored_message());
+            }
+            let is_warning = run.status == RunStatus::Warning;
+            let kind = run.error_kind.unwrap_or(ErrorKind::Unknown);
+            let base = crate::i18n::tr(&kind.message(run.exit_code, is_warning));
+            if kind == ErrorKind::Unknown
+                && let Some(raw) = run
+                    .summary_message
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+            {
+                let base_head = base.strip_suffix('.').unwrap_or(&base);
+                format!("{base_head}: {raw}")
+            } else {
+                base
+            }
+        }
     }
 }
 
@@ -146,5 +195,124 @@ impl qobject::RunsModel {
             rust.query = query.to_string();
         }
         self.sync();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_summary_text;
+    use kestic_core::clock::FakeClock;
+    use kestic_core::model::{BackupId, DestinationId, RestoreStats, Run, RunKind, RunStatus};
+    use kestic_i18n::codes::ErrorKind;
+    use time::macros::datetime;
+
+    fn sample_run(kind: RunKind, status: RunStatus) -> Run {
+        let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
+        let dest = DestinationId::generate().expect("dest id");
+        let mut run = match kind {
+            RunKind::Backup { backup_id } => Run::new_meta(&clock, dest, Some(backup_id)),
+            RunKind::Maintenance => Run::new_maintenance(&clock, dest),
+            RunKind::Restore { backup_id } => Run::new_restore(&clock, dest, backup_id),
+            RunKind::Meta { backup_id } => Run::new_meta(&clock, dest, backup_id),
+        }
+        .expect("run");
+        run.kind = match run.kind {
+            RunKind::Meta {
+                backup_id: Some(backup_id),
+            } if matches!(
+                status,
+                RunStatus::Ok | RunStatus::Error | RunStatus::Warning
+            ) =>
+            {
+                RunKind::Backup { backup_id }
+            }
+            other => other,
+        };
+        run.status = status;
+        run
+    }
+
+    #[test]
+    fn issue_351_ok_cancelled_interrupted_leave_summary_empty_except_empty_restore() {
+        let bid = BackupId::generate().expect("backup id");
+        let mut ok_backup = sample_run(
+            RunKind::Backup {
+                backup_id: bid.clone(),
+            },
+            RunStatus::Ok,
+        );
+        ok_backup.summary_message = Some("Completed".to_string());
+        assert_eq!(run_summary_text(&ok_backup), "");
+
+        let mut cancelled = sample_run(
+            RunKind::Backup {
+                backup_id: bid.clone(),
+            },
+            RunStatus::Cancelled,
+        );
+        cancelled.summary_message = Some("Cancelled".to_string());
+        assert_eq!(run_summary_text(&cancelled), "");
+
+        let mut interrupted = sample_run(
+            RunKind::Backup {
+                backup_id: bid.clone(),
+            },
+            RunStatus::Interrupted,
+        );
+        interrupted.summary_message = Some("Interrupted by system sleep".to_string());
+        assert_eq!(run_summary_text(&interrupted), "");
+
+        let mut empty_restore = sample_run(
+            RunKind::Restore {
+                backup_id: Some(bid),
+            },
+            RunStatus::Ok,
+        );
+        empty_restore.restore = Some(RestoreStats {
+            target_dir: "/tmp/out".to_string(),
+            ..RestoreStats::default()
+        });
+        assert_eq!(run_summary_text(&empty_restore), "Nothing restored");
+    }
+
+    #[test]
+    fn issue_351_error_and_warning_translate_from_error_kind_without_double_punctuation() {
+        let bid = BackupId::generate().expect("backup id");
+
+        let mut wrong_pw = sample_run(
+            RunKind::Backup {
+                backup_id: bid.clone(),
+            },
+            RunStatus::Error,
+        );
+        wrong_pw.error_kind = Some(ErrorKind::WrongPassword);
+        wrong_pw.summary_message =
+            Some("Wrong password: Fatal: wrong password or no key found".to_string());
+        assert_eq!(run_summary_text(&wrong_pw), "Saved password does not match");
+
+        let mut incomplete = sample_run(
+            RunKind::Backup {
+                backup_id: bid.clone(),
+            },
+            RunStatus::Warning,
+        );
+        incomplete.error_kind = Some(ErrorKind::IncompleteSnapshot);
+        incomplete.summary_message = Some(
+            "Backed up – except some files that Kestic could not read.: Warning: at least one source file could not be read"
+                .to_string(),
+        );
+        assert_eq!(
+            run_summary_text(&incomplete),
+            "Backed up – except some files that Kestic could not read."
+        );
+
+        let mut unknown = sample_run(RunKind::Backup { backup_id: bid }, RunStatus::Error);
+        unknown.error_kind = Some(ErrorKind::Unknown);
+        unknown.exit_code = Some(2);
+        unknown.summary_message = Some("Fatal: disk full".to_string());
+        assert_eq!(
+            run_summary_text(&unknown),
+            "Unknown error (code 2): Fatal: disk full"
+        );
     }
 }

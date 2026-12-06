@@ -651,6 +651,7 @@ fn start_pending_restore(shared: &Arc<Mutex<DaemonCore>>, dest_id: &DestinationI
     if let Err((text, kind)) = started {
         let clock = Arc::clone(&guard.clock);
         run.finish(clock.as_ref(), RunStatus::Error, None);
+        run.error_kind = Some(kind);
         run.summary_message = Some(text);
         run.restore = Some(RestoreStats {
             error_kind: Some(kind),
@@ -972,6 +973,7 @@ fn record_outcome(
             // The stats keep the error code for the run detail, also of a restore that never
             // reached restic.
             stats.error_kind = Some(backup_run_error_kind(&err));
+            run.error_kind = stats.error_kind;
             run.restore = Some(stats);
             run.summary_message = Some(redact_secrets(&text, secrets));
             let now = shared.lock_unpoisoned().clock.now_utc();

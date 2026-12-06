@@ -1286,6 +1286,8 @@ pub struct Run {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_kind: Option<kestic_i18n::codes::ErrorKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary_message: Option<String>,
     #[serde(default)]
     pub commands: Vec<CommandRecord>,
@@ -1320,6 +1322,7 @@ impl Run {
             finished_at: None,
             duration_ms: None,
             exit_code: None,
+            error_kind: None,
             summary_message: None,
             commands: Vec::new(),
             stats: None,
