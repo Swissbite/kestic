@@ -5,7 +5,6 @@
 //! for [`super::qobject::KesticApp`].
 
 use super::daemon_call::Lane;
-use crate::destination::destination_input::build_destination;
 use super::revisions::{
     CONFLICT_ANSWER, cached_backup_revision, is_conflict, record_own, sent_revision,
 };
@@ -15,6 +14,7 @@ use crate::backup::dto_builders::{
     clone_updated_backup_retention, clone_updated_backup_source, json_or,
 };
 use crate::daemon_events::request_refresh;
+use crate::destination::destination_input::build_destination;
 use crate::i18n::{daemon_unavailable_text, i18n, not_found_text};
 use crate::overview::announcements::{Announcement, refused_start};
 use crate::state_cache::{

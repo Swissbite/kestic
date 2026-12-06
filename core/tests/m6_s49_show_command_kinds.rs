@@ -344,32 +344,56 @@ fn ac_m6_49_1_remaining_sites_show_the_call() {
 
     let prune = show_command(CommandKind::Prune, &ctx).expect("prune");
     assert!(prune.contains(" prune"), "(a) prune: {prune}");
-    assert!(!prune.contains("--dry-run"), "(a) prune not dry-run: {prune}");
+    assert!(
+        !prune.contains("--dry-run"),
+        "(a) prune not dry-run: {prune}"
+    );
 
     let prune_dry = show_command(CommandKind::PruneDryRun, &ctx).expect("prune_dry_run");
-    assert!(prune_dry.contains(" prune "), "(b) prune dry-run: {prune_dry}");
-    assert!(prune_dry.contains("--dry-run"), "(b) prune dry-run flag: {prune_dry}");
+    assert!(
+        prune_dry.contains(" prune "),
+        "(b) prune dry-run: {prune_dry}"
+    );
+    assert!(
+        prune_dry.contains("--dry-run"),
+        "(b) prune dry-run flag: {prune_dry}"
+    );
 
     let check = show_command(CommandKind::Check, &ctx).expect("check");
     assert!(check.contains(" check"), "(c) check: {check}");
 
     let restore = show_command(CommandKind::Restore, &ctx).expect("restore");
     assert!(restore.contains(" restore "), "(d) restore: {restore}");
-    assert!(!restore.contains("--dry-run"), "(d) restore not dry-run: {restore}");
+    assert!(
+        !restore.contains("--dry-run"),
+        "(d) restore not dry-run: {restore}"
+    );
 
     let restore_dry = show_command(CommandKind::RestoreDryRun, &ctx).expect("restore_dry_run");
-    assert!(restore_dry.contains(" restore "), "(e) restore dry-run: {restore_dry}");
-    assert!(restore_dry.contains("--dry-run"), "(e) restore dry-run flag: {restore_dry}");
+    assert!(
+        restore_dry.contains(" restore "),
+        "(e) restore dry-run: {restore_dry}"
+    );
+    assert!(
+        restore_dry.contains("--dry-run"),
+        "(e) restore dry-run flag: {restore_dry}"
+    );
 
     let ls_rec = show_command(CommandKind::LsRecursive, &ctx).expect("ls_recursive");
     assert!(ls_rec.contains(" ls "), "(f) ls_recursive: {ls_rec}");
-    assert!(ls_rec.contains("--recursive"), "(f) ls_recursive flag: {ls_rec}");
+    assert!(
+        ls_rec.contains("--recursive"),
+        "(f) ls_recursive flag: {ls_rec}"
+    );
 
     let init = show_command(CommandKind::Init, &ctx).expect("init");
     assert!(init.contains(" init"), "(g) init: {init}");
 
     let snapshots = show_command(CommandKind::Snapshots, &ctx).expect("snapshots");
-    assert!(snapshots.contains(" snapshots"), "(h) snapshots: {snapshots}");
+    assert!(
+        snapshots.contains(" snapshots"),
+        "(h) snapshots: {snapshots}"
+    );
 
     let ls = show_command(CommandKind::Ls, &ctx).expect("ls");
     assert!(ls.contains(" ls "), "(i) ls: {ls}");
@@ -381,10 +405,16 @@ fn ac_m6_49_1_remaining_sites_show_the_call() {
     assert!(diff.contains(" diff "), "(k) diff: {diff}");
 
     let version = show_command(CommandKind::Version, &ctx).expect("version");
-    assert!(version.contains(" version --json"), "(l) version: {version}");
+    assert!(
+        version.contains(" version --json"),
+        "(l) version: {version}"
+    );
 
     let list_locks = show_command(CommandKind::ListLocks, &ctx).expect("list_locks");
-    assert!(list_locks.contains(" list locks"), "(m) list locks: {list_locks}");
+    assert!(
+        list_locks.contains(" list locks"),
+        "(m) list locks: {list_locks}"
+    );
 
     let cat_lock = show_command(CommandKind::CatLock, &ctx).expect("cat_lock");
     assert!(cat_lock.contains(" cat lock "), "(n) cat lock: {cat_lock}");
@@ -412,14 +442,23 @@ fn ac_m6_49_1_key_add_and_version_show_command() {
         state_dir: &dir.path().join("state"),
     };
     let key_add = show_command(CommandKind::KeyAdd, &ctx).expect("key add");
-    assert!(key_add.contains(" key add "), "(a) key add subcommand: {key_add}");
+    assert!(
+        key_add.contains(" key add "),
+        "(a) key add subcommand: {key_add}"
+    );
     assert!(
         key_add.contains("--new-password-file '<password-file>'"),
         "(b) key add uses placeholder for new password file: {key_add}"
     );
-    assert!(!key_add.contains(&pw), "(c) key add leaks no password: {key_add}");
+    assert!(
+        !key_add.contains(&pw),
+        "(c) key add leaks no password: {key_add}"
+    );
     let version = show_command(CommandKind::Version, &ctx).expect("version");
-    assert!(version.contains(" version --json"), "(d) version: {version}");
+    assert!(
+        version.contains(" version --json"),
+        "(d) version: {version}"
+    );
 }
 
 /// AC-M6-49-2: every `CommandKind` in `core` has >= 1 site in `gui/src/` offering «Show Command»,
@@ -488,9 +527,7 @@ fn ac_m6_49_2_every_command_kind_has_a_site() {
     for kind in CommandKind::ALL {
         let covered = match kind {
             CommandKind::Backup => has_backup_cmd || referenced_kinds.contains(kind.name()),
-            CommandKind::BackupDryRun => {
-                has_dry_run_prop || referenced_kinds.contains(kind.name())
-            }
+            CommandKind::BackupDryRun => has_dry_run_prop || referenced_kinds.contains(kind.name()),
             CommandKind::ForgetPlan | CommandKind::ForgetSnapshots => {
                 has_backup_cmd || has_retention_cmd || referenced_kinds.contains(kind.name())
             }

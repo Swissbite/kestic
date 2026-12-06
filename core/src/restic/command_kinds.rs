@@ -160,27 +160,111 @@ pub struct CommandSite {
 
 /// Every UI site offering «Befehl anzeigen», used to verify `CommandKind` completeness.
 pub const COMMAND_SITES: &[CommandSite] = &[
-    CommandSite { kind: CommandKind::Backup, qml_file: "backup/BackupDetailPage.qml", action_object_name: "backupDetailShowCommandAction" },
-    CommandSite { kind: CommandKind::BackupDryRun, qml_file: "backup/BackupPreviewPage.qml", action_object_name: "previewShowCommandAction" },
-    CommandSite { kind: CommandKind::ForgetPlan, qml_file: "backup/BackupPreviewPage.qml", action_object_name: "showRetentionCommandAction" },
-    CommandSite { kind: CommandKind::ForgetSnapshots, qml_file: "backup/BackupPreviewPage.qml", action_object_name: "showRetentionCommandAction" },
-    CommandSite { kind: CommandKind::Prune, qml_file: "destination/DestinationMaintenancePage.qml", action_object_name: "maintenanceShowCommandAction" },
-    CommandSite { kind: CommandKind::PruneDryRun, qml_file: "destination/DestinationMaintenancePage.qml", action_object_name: "prunePreviewShowCommandAction" },
-    CommandSite { kind: CommandKind::Check, qml_file: "destination/DestinationMaintenancePage.qml", action_object_name: "maintenanceShowCommandAction" },
-    CommandSite { kind: CommandKind::Unlock, qml_file: "destination/DestinationDetailPage.qml", action_object_name: "destLockShowCommandAction" },
-    CommandSite { kind: CommandKind::ListLocks, qml_file: "destination/DestinationDetailPage.qml", action_object_name: "destLockShowCommandAction" },
-    CommandSite { kind: CommandKind::CatLock, qml_file: "destination/DestinationDetailPage.qml", action_object_name: "destLockShowCommandAction" },
-    CommandSite { kind: CommandKind::Init, qml_file: "wizard/AddDestinationWizard.qml", action_object_name: "wizDestShowCommandButton" },
-    CommandSite { kind: CommandKind::KeyAdd, qml_file: "wizard/AddDestinationWizard.qml", action_object_name: "wizDestShowCommandButton" },
-    CommandSite { kind: CommandKind::CatConfig, qml_file: "destination/DestinationDetailPage.qml", action_object_name: "destShowCommandAction" },
-    CommandSite { kind: CommandKind::Restore, qml_file: "restore/RestoreDialog.qml", action_object_name: "restoreShowCommandAction" },
-    CommandSite { kind: CommandKind::RestoreDryRun, qml_file: "restore/RestoreDialog.qml", action_object_name: "restoreShowCommandAction" },
-    CommandSite { kind: CommandKind::LsRecursive, qml_file: "restore/RestoreDialog.qml", action_object_name: "restoreShowCommandAction" },
-    CommandSite { kind: CommandKind::Snapshots, qml_file: "backup/BackupSnapshotsPage.qml", action_object_name: "backupSnapshotsShowCommandAction" },
-    CommandSite { kind: CommandKind::Ls, qml_file: "restore/RestoreBrowsePage.qml", action_object_name: "restoreBrowseShowCommandAction" },
-    CommandSite { kind: CommandKind::Find, qml_file: "restore/RestoreSearchPage.qml", action_object_name: "restoreSearchShowCommandButton" },
-    CommandSite { kind: CommandKind::Diff, qml_file: "restore/RestoreComparePage.qml", action_object_name: "restoreCompareShowCommandButton" },
-    CommandSite { kind: CommandKind::Version, qml_file: "settings/SettingsDialog.qml", action_object_name: "resticShowCommandButton" },
+    CommandSite {
+        kind: CommandKind::Backup,
+        qml_file: "backup/BackupDetailPage.qml",
+        action_object_name: "backupDetailShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::BackupDryRun,
+        qml_file: "backup/BackupPreviewPage.qml",
+        action_object_name: "previewShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::ForgetPlan,
+        qml_file: "backup/BackupPreviewPage.qml",
+        action_object_name: "showRetentionCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::ForgetSnapshots,
+        qml_file: "backup/BackupPreviewPage.qml",
+        action_object_name: "showRetentionCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Prune,
+        qml_file: "destination/DestinationMaintenancePage.qml",
+        action_object_name: "maintenanceShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::PruneDryRun,
+        qml_file: "destination/DestinationMaintenancePage.qml",
+        action_object_name: "prunePreviewShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Check,
+        qml_file: "destination/DestinationMaintenancePage.qml",
+        action_object_name: "maintenanceShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Unlock,
+        qml_file: "destination/DestinationDetailPage.qml",
+        action_object_name: "destLockShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::ListLocks,
+        qml_file: "destination/DestinationDetailPage.qml",
+        action_object_name: "destLockShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::CatLock,
+        qml_file: "destination/DestinationDetailPage.qml",
+        action_object_name: "destLockShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Init,
+        qml_file: "wizard/AddDestinationWizard.qml",
+        action_object_name: "wizDestShowCommandButton",
+    },
+    CommandSite {
+        kind: CommandKind::KeyAdd,
+        qml_file: "wizard/AddDestinationWizard.qml",
+        action_object_name: "wizDestShowCommandButton",
+    },
+    CommandSite {
+        kind: CommandKind::CatConfig,
+        qml_file: "destination/DestinationDetailPage.qml",
+        action_object_name: "destShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Restore,
+        qml_file: "restore/RestoreDialog.qml",
+        action_object_name: "restoreShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::RestoreDryRun,
+        qml_file: "restore/RestoreDialog.qml",
+        action_object_name: "restoreShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::LsRecursive,
+        qml_file: "restore/RestoreDialog.qml",
+        action_object_name: "restoreShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Snapshots,
+        qml_file: "backup/BackupSnapshotsPage.qml",
+        action_object_name: "backupSnapshotsShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Ls,
+        qml_file: "restore/RestoreBrowsePage.qml",
+        action_object_name: "restoreBrowseShowCommandAction",
+    },
+    CommandSite {
+        kind: CommandKind::Find,
+        qml_file: "restore/RestoreSearchPage.qml",
+        action_object_name: "restoreSearchShowCommandButton",
+    },
+    CommandSite {
+        kind: CommandKind::Diff,
+        qml_file: "restore/RestoreComparePage.qml",
+        action_object_name: "restoreCompareShowCommandButton",
+    },
+    CommandSite {
+        kind: CommandKind::Version,
+        qml_file: "settings/SettingsDialog.qml",
+        action_object_name: "resticShowCommandButton",
+    },
 ];
 
 /// What the text of a call is built from.
