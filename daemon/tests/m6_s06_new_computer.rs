@@ -27,7 +27,8 @@ use kestic_core::keys::password::is_acceptable_password;
 use kestic_core::keys::recovery_kit::new_kit_passphrase;
 use kestic_core::meta_snapshot::{MetaDocument, MetaKeys, parse_meta_document};
 use kestic_core::model::{
-    Backup, BackupId, Destination, DestinationKind, MaintenanceEntrySchedule, RunStatus,
+    Backup, BackupId, Destination, DestinationKind, MaintenanceEntrySchedule, PendingKeyRemoval,
+    RunStatus,
 };
 use kestic_core::restic::{SECRET_KIND_REPO, quote_shell};
 use kestic_core::secrets::SecretStore;
@@ -573,16 +574,24 @@ fn ac_m6_06_1_connect_concurrent_same_dest_id_and_flag_guards() {
             );
             let bus = daemon.bus_name.clone();
 
-            // Client-forged `read_only`, `password_via_env`, and mismatched `secrets.repo_password_ref`.
+            // Client-forged `read_only`, `password_via_env`, `recovery_kit_*`, and `secrets.repo_password_ref`.
             let mut forged = local_dest("Concurrent", &repo);
             forged.read_only = true;
             forged.password_via_env = true;
             forged.secrets.repo_password_ref = "forged-secret-ref".to_string();
+            forged.recovery_kit_key_id = Some("a".repeat(64));
+            forged.recovery_kit_created = Some("2026-12-01 09:00:00".to_string());
+            forged.recovery_kit_user_host = Some("u@h".to_string());
+            forged.recovery_kit_pending_removal = Some(PendingKeyRemoval {
+                key_id: "b".repeat(64),
+                user_host: "u@h".to_string(),
+                created: "2026-12-01 09:00:00".to_string(),
+            });
 
             let forged_a = forged.clone();
-            let forged_b = forged;
+            let forged_b = forged.clone();
             let bus_a = bus.clone();
-            let bus_b = bus;
+            let bus_b = bus.clone();
 
             let t1 = std::thread::spawn(move || {
                 let c = KesticClient::connect(&bus_a, KESTIC_OBJECT_PATH).expect("client A");
@@ -593,8 +602,14 @@ fn ac_m6_06_1_connect_concurrent_same_dest_id_and_flag_guards() {
                 let c = KesticClient::connect(&bus_b, KESTIC_OBJECT_PATH).expect("client B");
                 c.connect_destination(&forged_b, &DAILY_PW, &BackendSecrets::default(), false)
             });
-            // Let t2 reach `cat config` before releasing t1.
-            std::thread::sleep(Duration::from_millis(250));
+            wait_until_within(TIMEOUT, "second connect enters restic", || {
+                wrapper
+                    .calls()
+                    .iter()
+                    .filter(|c| c.contains(" cat "))
+                    .count()
+                    >= 2
+            });
             fs::write(&release, b"").expect("release barrier");
             wrapper.clear_marker("hook-any");
 
@@ -614,6 +629,13 @@ fn ac_m6_06_1_connect_concurrent_same_dest_id_and_flag_guards() {
                 !saved.password_via_env,
                 "forged password_via_env forced false"
             );
+            assert!(
+                saved.recovery_kit_key_id.is_none()
+                    && saved.recovery_kit_created.is_none()
+                    && saved.recovery_kit_user_host.is_none()
+                    && saved.recovery_kit_pending_removal.is_none(),
+                "forged recovery_kit_* cleared on connect"
+            );
             assert_eq!(
                 saved.secrets.repo_password_ref,
                 format!("kestic:dest:{}:repo", saved.id.as_str()),
@@ -624,79 +646,193 @@ fn ac_m6_06_1_connect_concurrent_same_dest_id_and_flag_guards() {
                 Some(DAILY_PW.as_str()),
                 "winner's saved secret must not be deleted by loser rollback"
             );
-            // Snapshots work with the surviving destination.
             let snaps = daemon
                 .client
                 .list_destination_snapshots(&winner.destination_id)
                 .expect("list snapshots");
             assert!(snaps.error_kind.is_none(), "winner still opens repo");
 
+            verify_add_and_connect_id_race_and_forged_recovery(&AddConnectRaceCtx {
+                client: &daemon.client,
+                bus: &bus,
+                wrapper: &wrapper,
+                work: &work,
+                bin: &variant.bin,
+                forged: &forged,
+                config_path: &daemon.config_path,
+            });
+
             // UpdateDestination preserves server-owned flags on same repo and resets on `init`.
             let config_path = daemon.config_path.clone();
             daemon.stop();
-            let mut cfg = load_test_config(&config_path).expect("reload config");
-            let saved_id = cfg.destinations[0].id.clone();
-            cfg.destinations[0].read_only = true;
-            cfg.destinations[0].password_via_env = true;
-            kestic_core::config::save_config(&config_path, &cfg).expect("save flags");
-
-            let daemon = spawn_m3_daemon(
-                root,
-                M3DaemonOpts {
-                    set_restic_provider: false,
-                    ..M3DaemonOpts::on_request("C1", &variant.bus_name("S06_CONC2"), &variant.bin)
-                },
-            );
-            let mut edit = load_test_config(&daemon.config_path)
-                .expect("config")
-                .destinations[0]
-                .clone();
-            edit.name = "Renamed".to_string();
-            edit.read_only = false;
-            edit.password_via_env = false;
-            let upd = daemon
-                .client
-                .update_destination_now(&edit, "connect", "", &BackendSecrets::default(), false)
-                .expect("UpdateDestination same repo");
-            assert_eq!(upd.outcome, DestinationUpdateOutcome::Saved);
-            let after_same = load_test_config(&daemon.config_path).expect("cfg");
-            let d_same = after_same.destination(&saved_id).expect("dest");
-            assert!(
-                d_same.read_only,
-                "same-repo UpdateDestination preserves read_only"
-            );
-            assert!(
-                d_same.password_via_env,
-                "same-repo UpdateDestination preserves password_via_env"
-            );
-
-            // Re-init resets server-owned flags to false.
-            let reinit_dir = work.join("repo-reinit");
-            fs::create_dir_all(&reinit_dir).expect("mkdir reinit");
-            let mut edit_init = d_same.clone();
-            edit_init.kind = DestinationKind::Local { path: reinit_dir };
-            // First point saved back or init at same path (remove old repo dir and recreate empty).
-            fs::remove_dir_all(&repo).expect("remove old repo");
-            fs::create_dir_all(&repo).expect("recreate empty dir");
-            edit_init.kind = DestinationKind::Local { path: repo };
-            let upd_init = daemon
-                .client
-                .update_destination_now(
-                    &edit_init,
-                    "init",
-                    &DAILY_PW,
-                    &BackendSecrets::default(),
-                    true,
-                )
-                .expect("UpdateDestination init");
-            assert_eq!(upd_init.outcome, DestinationUpdateOutcome::Saved);
-            let after_init = load_test_config(&daemon.config_path).expect("cfg");
-            let d_init = after_init.destination(&saved_id).expect("dest");
-            assert!(!d_init.read_only, "init resets read_only");
-            assert!(!d_init.password_via_env, "init resets password_via_env");
-            daemon.stop();
+            verify_update_destination_flags(root, &variant, &work, repo, &config_path);
         },
     );
+}
+
+fn verify_update_destination_flags(
+    root: &Path,
+    variant: &ResticVariant,
+    work: &Path,
+    repo: PathBuf,
+    config_path: &Path,
+) {
+    let mut cfg = load_test_config(config_path).expect("reload config");
+    let saved_id = cfg.destinations[0].id.clone();
+    cfg.destinations[0].read_only = true;
+    cfg.destinations[0].password_via_env = true;
+    kestic_core::config::save_config(config_path, &cfg).expect("save flags");
+
+    let daemon = spawn_m3_daemon(
+        root,
+        M3DaemonOpts {
+            set_restic_provider: false,
+            ..M3DaemonOpts::on_request("C1", &variant.bus_name("S06_CONC2"), &variant.bin)
+        },
+    );
+    let mut edit = load_test_config(&daemon.config_path)
+        .expect("config")
+        .destinations[0]
+        .clone();
+    edit.name = "Renamed".to_string();
+    edit.read_only = false;
+    edit.password_via_env = false;
+    let upd = daemon
+        .client
+        .update_destination_now(&edit, "connect", "", &BackendSecrets::default(), false)
+        .expect("UpdateDestination same repo");
+    assert_eq!(upd.outcome, DestinationUpdateOutcome::Saved);
+    let after_same = load_test_config(&daemon.config_path).expect("cfg");
+    let d_same = after_same.destination(&saved_id).expect("dest");
+    assert!(
+        d_same.read_only,
+        "same-repo UpdateDestination preserves read_only"
+    );
+    assert!(
+        d_same.password_via_env,
+        "same-repo UpdateDestination preserves password_via_env"
+    );
+
+    // Re-init resets server-owned flags to false.
+    let reinit_dir = work.join("repo-reinit");
+    fs::create_dir_all(&reinit_dir).expect("mkdir reinit");
+    let mut edit_init = d_same.clone();
+    fs::remove_dir_all(&repo).expect("remove old repo");
+    fs::create_dir_all(&repo).expect("recreate empty dir");
+    edit_init.kind = DestinationKind::Local { path: repo };
+    let upd_init = daemon
+        .client
+        .update_destination_now(
+            &edit_init,
+            "init",
+            &DAILY_PW,
+            &BackendSecrets::default(),
+            true,
+        )
+        .expect("UpdateDestination init");
+    assert_eq!(upd_init.outcome, DestinationUpdateOutcome::Saved);
+    let after_init = load_test_config(&daemon.config_path).expect("cfg");
+    let d_init = after_init.destination(&saved_id).expect("dest");
+    assert!(!d_init.read_only, "init resets read_only");
+    assert!(!d_init.password_via_env, "init resets password_via_env");
+    daemon.stop();
+}
+
+struct AddConnectRaceCtx<'a> {
+    client: &'a KesticClient,
+    bus: &'a str,
+    wrapper: &'a KeyWrapper,
+    work: &'a Path,
+    bin: &'a Path,
+    forged: &'a Destination,
+    config_path: &'a Path,
+}
+
+fn verify_add_and_connect_id_race_and_forged_recovery(ctx: &AddConnectRaceCtx<'_>) {
+    // Racing `AddDestination` and `ConnectDestination` on two distinct repos with the same
+    // unused candidate `dest.id` must assign distinct IDs so neither deletes the other's secrets.
+    let repo_add = ctx.work.join("repo-race-add");
+    let repo_conn = ctx.work.join("repo-race-conn");
+    init_repo_with_kit(ctx.bin, &repo_add, &DAILY_PW, None, ctx.work);
+    init_repo_with_kit(ctx.bin, &repo_conn, &DAILY_PW, Some(&KIT_PW), ctx.work);
+
+    let add_entered = ctx.work.join("race-add-entered");
+    let add_release = ctx.work.join("race-add-release");
+    let hook = format!(
+        "case \" $* \" in\n\
+         \x20 *\" cat \"*)\n\
+         \x20   if [ ! -f {e} ]; then\n\
+         \x20     touch {e}\n\
+         \x20     while [ ! -f {r} ]; do sleep 0.05; done\n\
+         \x20   fi\n\
+         \x20   ;;\n\
+         esac\n",
+        e = quote_shell(&add_entered.to_string_lossy()),
+        r = quote_shell(&add_release.to_string_lossy()),
+    );
+    ctx.wrapper.set_marker("hook-any", &hook);
+
+    let shared_cand = local_dest("RaceAdd", &repo_add);
+    let mut dest_conn = local_dest("RaceConn", &repo_conn);
+    dest_conn.id = shared_cand.id.clone();
+
+    let bus_a = ctx.bus.to_string();
+    let d_add = shared_cand;
+    let t_add = std::thread::spawn(move || {
+        let c = KesticClient::connect(&bus_a, KESTIC_OBJECT_PATH).expect("client add");
+        c.add_destination(&d_add, "connect", &DAILY_PW, &BackendSecrets::default())
+    });
+    wait_until_within(TIMEOUT, "AddDestination enters restic", || {
+        add_entered.exists()
+    });
+    let res_conn = ctx
+        .client
+        .connect_destination(&dest_conn, &DAILY_PW, &BackendSecrets::default(), false)
+        .expect("ConnectDestination succeeds with distinct ID while AddDestination in flight");
+    fs::write(&add_release, b"").expect("release AddDestination");
+    ctx.wrapper.clear_marker("hook-any");
+    let added_id = t_add.join().expect("join add").expect("AddDestination ok");
+    assert_ne!(
+        added_id, res_conn.destination_id,
+        "concurrent AddDestination and ConnectDestination get distinct IDs"
+    );
+    assert_eq!(
+        stored_repo_password(&added_id).as_deref(),
+        Some(DAILY_PW.as_str())
+    );
+    assert_eq!(
+        stored_repo_password(&res_conn.destination_id).as_deref(),
+        Some(DAILY_PW.as_str())
+    );
+    ctx.client.remove_destination(&added_id).expect("rm add");
+    ctx.client
+        .remove_destination(&res_conn.destination_id)
+        .expect("rm conn");
+
+    // Recovery connect also clears forged `recovery_kit_pending_removal`.
+    let mut forged_rec = ctx.forged.clone();
+    let repo_rec = ctx.work.join("repo-race-rec");
+    let (_, rec_kit) = init_repo_with_kit(ctx.bin, &repo_rec, &DAILY_PW, Some(&KIT_PW), ctx.work);
+    let rec_kit = rec_kit.expect("rec kit");
+    forged_rec.kind = DestinationKind::Local { path: repo_rec };
+    let res_rec = ctx
+        .client
+        .connect_destination(&forged_rec, &KIT_PW, &BackendSecrets::default(), true)
+        .expect("forged recovery connect");
+    let cfg = load_test_config(ctx.config_path).expect("cfg");
+    let d_rec = cfg
+        .destinations
+        .iter()
+        .find(|d| d.id.as_str() == res_rec.destination_id)
+        .expect("saved rec dest");
+    assert_eq!(d_rec.recovery_kit_key_id.as_deref(), Some(rec_kit.as_str()));
+    assert!(
+        d_rec.recovery_kit_pending_removal.is_none(),
+        "forged recovery_kit_pending_removal cleared on recovery connect"
+    );
+    ctx.client
+        .remove_destination(d_rec.id.as_str())
+        .expect("rm rec");
 }
 
 /// AC-M6-06-2: Given a wrong passphrase/password, when connecting via `ConnectDestination`,
@@ -812,7 +948,7 @@ fn ac_m6_06_3_recovery_passphrase_adds_new_daily_key_and_never_stores_passphrase
                 );
 
                 let stored = stored_repo_password(dest.id.as_str())
-                    .expect("{label}: (a) new everyday password stored");
+                    .unwrap_or_else(|| panic!("{label}: (a) new everyday password stored"));
                 assert_ne!(
                     stored, *KIT_PW,
                     "{label}: (b) stored password must not be the recovery passphrase"
@@ -979,10 +1115,9 @@ fn ac_m6_06_3_pw_files_redaction_runtime_dir_and_backend_rollback() {
                 .expect_err("(d) persist_config failure triggers rollback");
             let _ = fs::set_permissions(&cfg_dir, fs::Permissions::from_mode(0o700));
             wrapper.clear_marker("hook-snaps");
+            let cfg_after_rb = load_test_config(&daemon.config_path).expect("valid config");
             assert!(
-                !daemon.config_path.exists()
-                    || load_test_config(&daemon.config_path)
-                        .map_or(true, |c| c.destinations.is_empty()),
+                cfg_after_rb.destinations.is_empty(),
                 "(d) no destination saved after rollback: {rb_err}"
             );
             assert_eq!(
@@ -1334,9 +1469,9 @@ fn run_remove_or_keep_old_daily_variant(root: &Path, variant: &ResticVariant) {
     daemon.stop();
 }
 
-/// AC-M6-06-4 & AC-M6-06-7: Offer lifecycle (replay, wrong IDs, 10-min expiry via Clock,
-/// AlreadyRunning preservation, invalidation on RemoveDestination / UpdateDestination /
-/// ActivateRecoveryKit / UpdateDestinationPassword / daemon restart, and FlowKind startup check).
+/// AC-M6-06-4 & AC-M6-06-7: Offer lifecycle (wrong IDs, 10-min expiry via Clock, replay refusal,
+/// invalidation on UpdateDestinationPassword / RemoveDestination / ActivateRecoveryKit incl.
+/// `OldKitKept` / daemon restart, and startup cleanup of `ConnectRecoveryPassphrase` FlowRecords).
 #[test]
 fn ac_m6_06_4_and_7_offer_lifecycle_invalidation_and_restart() {
     run_isolated_test(
@@ -1507,11 +1642,27 @@ fn verify_restart_cleanup_and_replay(ctx: &OfferRestartCheck<'_>, token3: &str) 
         .expect("destination still works after restart");
     assert!(snaps.error_kind.is_none());
 
-    // Invalidation on ActivateRecoveryKit.
+    // Invalidation on RemoveDestination.
     daemon
         .client
         .remove_destination(ctx.dest.id.as_str())
         .expect("remove 3");
+    let res_rm = daemon
+        .client
+        .connect_destination(ctx.dest, &KIT_PW, &BackendSecrets::default(), false)
+        .expect("connect rm");
+    let token_rm = res_rm.removal_token.expect("token rm");
+    daemon
+        .client
+        .remove_destination(ctx.dest.id.as_str())
+        .expect("remove invalidates offer");
+    let after_rm = daemon
+        .client
+        .remove_old_daily_key(ctx.dest.id.as_str(), ctx.old_id, &token_rm)
+        .expect_err("invalidated by RemoveDestination");
+    assert_dbus_error_name(&after_rm, "net.daester.Kestic.Error.NotFound");
+
+    // Invalidation on ActivateRecoveryKit (including `OldKitKept` when old kit removal fails).
     let res4 = daemon
         .client
         .connect_destination(ctx.dest, &KIT_PW, &BackendSecrets::default(), false)
@@ -1530,6 +1681,9 @@ fn verify_restart_cleanup_and_replay(ctx: &OfferRestartCheck<'_>, token3: &str) 
         .remove_old_daily_key(ctx.dest.id.as_str(), ctx.old_id, &token4)
         .expect_err("invalidated by ActivateRecoveryKit");
     assert_dbus_error_name(&after_kit, "net.daester.Kestic.Error.NotFound");
+
+    daemon.stop();
+    let daemon = verify_old_kit_kept_invalidates_offer(ctx);
 
     // Test replay on an actual removal: first succeeds, second gets NotFound.
     let repo_replay = ctx.work.join("repo-replay");
@@ -1575,6 +1729,67 @@ fn verify_restart_cleanup_and_replay(ctx: &OfferRestartCheck<'_>, token3: &str) 
         .expect_err("replay refused");
     assert_dbus_error_name(&replay, "net.daester.Kestic.Error.NotFound");
     daemon.stop();
+}
+
+fn verify_old_kit_kept_invalidates_offer(ctx: &OfferRestartCheck<'_>) -> common::m3::M3Daemon {
+    let repo_kept = ctx.work.join("repo-old-kit-kept");
+    let (rk_k, k1_id) = init_repo_with_kit(
+        &ctx.variant.bin,
+        &repo_kept,
+        &DAILY_PW,
+        Some(&KIT_PW),
+        ctx.work,
+    );
+    let k1_id = k1_id.expect("k1_id");
+    let old_kept = rk_k.current().id.clone();
+    let b_kept = make_sample_backup(&local_dest("K", &repo_kept).id, "kkkk3333", ctx.src);
+    let m_kept = MetaDocument::new(
+        &b_kept,
+        MetaKeys {
+            daily_key_id: Some(old_kept.clone()),
+            recovery_key_id: Some(k1_id.clone()),
+        },
+    );
+    write_meta_snapshot_raw(
+        &ctx.variant.bin,
+        &repo_kept,
+        &DAILY_PW,
+        "kkkk3333",
+        &m_kept.to_bytes(),
+        "2026-11-30 12:00:00",
+        ctx.work,
+    );
+    let kept_wrap = KeyWrapper::create(&ctx.work.join("wrap-kept"), &ctx.variant.bin);
+    let daemon = spawn_m3_daemon(
+        ctx.root,
+        M3DaemonOpts::on_request(
+            "OK",
+            &ctx.variant.bus_name("S06_OFFER_KEPT"),
+            &kept_wrap.path,
+        ),
+    );
+    let dest_kept = local_dest("OldKitKeptRepo", &repo_kept);
+    let res_k = daemon
+        .client
+        .connect_destination(&dest_kept, &KIT_PW, &BackendSecrets::default(), false)
+        .expect("connect kept");
+    let tok_k = res_k.removal_token.expect("tok kept");
+    kept_wrap.set_marker("fail-remove", "");
+    let new_kit2 = new_kit_passphrase().expect("new kit 2");
+    let act_kept = daemon
+        .client
+        .activate_kit(&res_k.destination_id, &new_kit2, &k1_id);
+    kept_wrap.clear_marker("fail-remove");
+    assert!(
+        matches!(act_kept, KitActivation::ActiveOldKitKept(_)),
+        "expected OldKitKept: {act_kept:?}"
+    );
+    let after_kept = daemon
+        .client
+        .remove_old_daily_key(&res_k.destination_id, &old_kept, &tok_k)
+        .expect_err("offer cleared even when ActivateRecoveryKit returns OldKitKept");
+    assert_dbus_error_name(&after_kept, "net.daester.Kestic.Error.NotFound");
+    daemon
 }
 
 /// AC-M6-06-5: Given B connected (auto-detected with `as_recovery_passphrase = false`) and
@@ -1902,6 +2117,38 @@ fn ac_m6_06_7_b_prove_new_daily_key_before_remove() {
                 "(b) old daily key stays valid"
             );
             assert_eq!(stored_repo_password(dest.id.as_str()), None);
+
+            // An unverifiable reconcile during `add_daily_key_with_passphrase` keeps the
+            // `ConnectRecoveryPassphrase` FlowRecord on disk and leaves no stored secret.
+            let add_ran = work.join("unv-add-ran");
+            let unv_add_hook = format!("touch {}\n", quote_shell(&add_ran.to_string_lossy()));
+            let unv_hook = format!(
+                "if [ -f {flag} ]; then echo 'reconcile unreadable' >&2; exit 1; fi\n",
+                flag = quote_shell(&add_ran.to_string_lossy()),
+            );
+            wrapper.set_marker("hook-add", &unv_add_hook);
+            wrapper.set_marker("hook-list", &unv_hook);
+            let rt_dir = KeyRuntimeDir::from_env().expect("runtime dir");
+            let dest_unv = local_dest("UnverifiableAdd", &repo);
+            let unv_err = daemon
+                .client
+                .connect_destination(&dest_unv, &KIT_PW, &BackendSecrets::default(), false)
+                .expect_err("unverifiable add fails");
+            wrapper.clear_marker("hook-add");
+            wrapper.clear_marker("hook-list");
+            let _ = fs::remove_file(&add_ran);
+            assert_eq!(zbus_key_flow_code(&unv_err), "unverifiable");
+            assert!(
+                rt_dir
+                    .read_records()
+                    .iter()
+                    .any(|r| r.destination == dest_unv.id
+                        && r.record
+                            .as_ref()
+                            .is_some_and(|rec| rec.kind == FlowKind::ConnectRecoveryPassphrase)),
+                "unverifiable connect keeps ConnectRecoveryPassphrase flow record"
+            );
+            assert_eq!(stored_repo_password(dest_unv.id.as_str()), None);
             daemon.stop();
         },
     );
@@ -1987,119 +2234,147 @@ fn ac_m6_06_7_d_key_list_id_and_role_checked_before_remove() {
         "KESTIC_M6_06_7D_INNER",
         |root| {
             for variant in restic_variants_all(VersionDependent::KeyList) {
-                let label = variant.label;
-                let sub = variant.sub("S06_7D");
-                let work = root.join(&sub).join("work");
-                let repo = work.join("repo");
-                let (keys, kit_id) =
-                    init_repo_with_kit(&variant.bin, &repo, &DAILY_PW, Some(&KIT_PW), &work);
-                let kit_id = kit_id.expect("kit id");
-                let old_id = keys.current().id.clone();
-
-                let src = small_tree(&work);
-                let b_meta = make_sample_backup(&local_dest("A", &repo).id, "kkkk2222", &src);
-                let meta = MetaDocument::new(
-                    &b_meta,
-                    MetaKeys {
-                        daily_key_id: Some(old_id.clone()),
-                        recovery_key_id: Some(kit_id.clone()),
-                    },
-                );
-                write_meta_snapshot_raw(
-                    &variant.bin,
-                    &repo,
-                    &DAILY_PW,
-                    "kkkk2222",
-                    &meta.to_bytes(),
-                    "2026-11-30 12:00:00",
-                    &work,
-                );
-
-                let wrapper = KeyWrapper::create(&work.join("wrap"), &variant.bin);
-                let daemon = spawn_m3_daemon(
-                    root,
-                    M3DaemonOpts::on_request(&sub, &variant.bus_name("S06_7D"), &wrapper.path),
-                );
-                let dest = local_dest("CheckRole", &repo);
-                let res = daemon
-                    .client
-                    .connect_destination(&dest, &KIT_PW, &BackendSecrets::default(), false)
-                    .expect("connect");
-                let token = res.removal_token.expect("token");
-                let new_daily_id = res
-                    .keys
-                    .iter()
-                    .find(|k| k.role == KeyRole::Daily && k.id != old_id)
-                    .expect("new daily key")
-                    .id
-                    .clone();
-
-                // Inject forged `key list` JSON returning wrong role (`userName` altered) for `old_id`.
-                let forged_list = serde_json::json!([
-                    {
-                        "current": true,
-                        "id": new_daily_id,
-                        "userName": "u",
-                        "hostName": "h",
-                        "created": "2026-12-01 09:00:00"
-                    },
-                    {
-                        "current": false,
-                        "id": kit_id,
-                        "userName": "u",
-                        "hostName": "h",
-                        "created": "2026-12-01 09:00:00"
-                    },
-                    {
-                        "current": false,
-                        "id": old_id,
-                        "userName": "wrong-user",
-                        "hostName": "h",
-                        "created": "2026-12-01 09:00:00"
-                    }
-                ])
-                .to_string();
-                let list_hook = format!(
-                    "case \" $* \" in\n\
-                     \x20 *\" --key-hint {kit_id} \"*) ;;\n\
-                     \x20 *) printf '%s\\n' {json}; exit 0 ;;\n\
-                     esac\n",
-                    json = quote_shell(&forged_list)
-                );
-                wrapper.set_marker("hook-list", &list_hook);
-                let calls_before = wrapper.calls().len();
-                let err = daemon
-                    .client
-                    .remove_old_daily_key(dest.id.as_str(), &old_id, &token)
-                    .expect_err("role mismatch refused");
-                wrapper.clear_marker("hook-list");
-                assert_eq!(
-                    zbus_key_flow_code(&err),
-                    "removal_refused",
-                    "{label}: (d) code"
-                );
-                assert!(
-                    !wrapper.calls()[calls_before..]
-                        .iter()
-                        .any(|c| c.contains("key remove")),
-                    "{label}: (d) key remove never called on role mismatch"
-                );
-                assert_eq!(
-                    restic_direct(&variant.bin, &repo, &DAILY_PW, &["snapshots"], &work, &[])
-                        .status
-                        .code(),
-                    Some(0),
-                    "{label}: (d) old key intact"
-                );
-                daemon.stop();
+                run_key_list_guard_cases(root, &variant);
             }
         },
     );
 }
 
+fn run_key_list_guard_cases(root: &Path, variant: &ResticVariant) {
+    let label = variant.label;
+    let sub = variant.sub("S06_7D");
+    let work = root.join(&sub).join("work");
+    let repo = work.join("repo");
+    let (keys, kit_id) = init_repo_with_kit(&variant.bin, &repo, &DAILY_PW, Some(&KIT_PW), &work);
+    let kit_id = kit_id.expect("kit id");
+    let old_id = keys.current().id.clone();
+
+    let src = small_tree(&work);
+    let b_meta = make_sample_backup(&local_dest("A", &repo).id, "kkkk2222", &src);
+    let meta = MetaDocument::new(
+        &b_meta,
+        MetaKeys {
+            daily_key_id: Some(old_id.clone()),
+            recovery_key_id: Some(kit_id.clone()),
+        },
+    );
+    write_meta_snapshot_raw(
+        &variant.bin,
+        &repo,
+        &DAILY_PW,
+        "kkkk2222",
+        &meta.to_bytes(),
+        "2026-11-30 12:00:00",
+        &work,
+    );
+
+    let wrapper = KeyWrapper::create(&work.join("wrap"), &variant.bin);
+    let daemon = spawn_m3_daemon(
+        root,
+        M3DaemonOpts::on_request(&sub, &variant.bus_name("S06_7D"), &wrapper.path),
+    );
+    let dest = local_dest("CheckRole", &repo);
+
+    // Three forged fresh `key list` responses right before `key remove`:
+    // 1) wrong role (`userName`), 2) `old_id` missing (`NotListed`), 3) `old_id` marked current (`CurrentKey`).
+    let cases = [
+        ("role mismatch", true, false, false),
+        ("missing id", false, true, false),
+        ("marked current", false, false, true),
+    ];
+    for (case_name, wrong_user, omit_old, old_current) in cases {
+        let res = daemon
+            .client
+            .connect_destination(&dest, &KIT_PW, &BackendSecrets::default(), false)
+            .expect("connect");
+        let token = res.removal_token.expect("token");
+        let new_daily_id = res
+            .keys
+            .iter()
+            .find(|k| k.role == KeyRole::Daily && k.id != old_id)
+            .expect("new daily key")
+            .id
+            .clone();
+
+        let mut entries = vec![
+            serde_json::json!({
+                "current": !old_current,
+                "id": new_daily_id,
+                "userName": "u",
+                "hostName": "h",
+                "created": "2026-12-01 09:00:00"
+            }),
+            serde_json::json!({
+                "current": false,
+                "id": kit_id,
+                "userName": "u",
+                "hostName": "h",
+                "created": "2026-12-01 09:00:00"
+            }),
+        ];
+        if !omit_old {
+            entries.push(serde_json::json!({
+                "current": old_current,
+                "id": old_id,
+                "userName": if wrong_user { "wrong-user" } else { keys.current().user_name.as_str() },
+                "hostName": keys.current().host_name,
+                "created": keys.current().created
+            }));
+        }
+        let forged_list = serde_json::Value::Array(entries).to_string();
+        let list_hook = if old_current {
+            format!(
+                "case \" $* \" in\n\
+                 \x20 *\" --key-hint \"*) ;;\n\
+                 \x20 *) printf '%s\\n' {json}; exit 0 ;;\n\
+                 esac\n",
+                json = quote_shell(&forged_list)
+            )
+        } else {
+            format!(
+                "case \" $* \" in\n\
+                 \x20 *\" --key-hint {kit_id} \"*) ;;\n\
+                 \x20 *) printf '%s\\n' {json}; exit 0 ;;\n\
+                 esac\n",
+                json = quote_shell(&forged_list)
+            )
+        };
+        wrapper.set_marker("hook-list", &list_hook);
+        let calls_before = wrapper.calls().len();
+        let err = daemon
+            .client
+            .remove_old_daily_key(dest.id.as_str(), &old_id, &token)
+            .expect_err(&format!("{case_name} refused"));
+        wrapper.clear_marker("hook-list");
+        assert_eq!(
+            zbus_key_flow_code(&err),
+            "removal_refused",
+            "{label}: (d) {case_name} -> removal_refused"
+        );
+        assert!(
+            !wrapper.calls()[calls_before..]
+                .iter()
+                .any(|c| c.contains("key remove")),
+            "{label}: (d) {case_name} never calls key remove"
+        );
+        daemon
+            .client
+            .remove_destination(dest.id.as_str())
+            .expect("cleanup dest for next case");
+    }
+    assert_eq!(
+        restic_direct(&variant.bin, &repo, &DAILY_PW, &["snapshots"], &work, &[])
+            .status
+            .code(),
+        Some(0),
+        "{label}: (d) old key intact"
+    );
+    daemon.stop();
+}
+
 /// AC-M6-06-7 (e): Both recovery key and new daily key are proven with `snapshots --key-hint`
-/// right before `key remove` and verified listed afterwards; a simulated proof failure or lost
-/// staying key fails cleanly. Tested against restic 0.18.0 and current.
+/// right before `key remove` and verified listed afterwards; simulated failures of recovery proof,
+/// new daily proof, `NotRemoved`, and `StayingKeyLost` fail cleanly. Tested against 0.18.0 & current.
 #[test]
 fn ac_m6_06_7_e_both_staying_keys_proven_and_checked() {
     run_isolated_test(
@@ -2107,112 +2382,267 @@ fn ac_m6_06_7_e_both_staying_keys_proven_and_checked() {
         "KESTIC_M6_06_7E_INNER",
         |root| {
             for variant in restic_variants_all(VersionDependent::KeyList) {
-                let label = variant.label;
-                let sub = variant.sub("S06_7E");
-                let work = root.join(&sub).join("work");
-                let repo = work.join("repo");
-                let (keys, kit_id) =
-                    init_repo_with_kit(&variant.bin, &repo, &DAILY_PW, Some(&KIT_PW), &work);
-                let kit_id = kit_id.expect("kit id");
-                let old_id = keys.current().id.clone();
-
-                let src = small_tree(&work);
-                let b_meta = make_sample_backup(&local_dest("A", &repo).id, "mmmm3333", &src);
-                let meta = MetaDocument::new(
-                    &b_meta,
-                    MetaKeys {
-                        daily_key_id: Some(old_id.clone()),
-                        recovery_key_id: Some(kit_id.clone()),
-                    },
-                );
-                write_meta_snapshot_raw(
-                    &variant.bin,
-                    &repo,
-                    &DAILY_PW,
-                    "mmmm3333",
-                    &meta.to_bytes(),
-                    "2026-11-30 12:00:00",
-                    &work,
-                );
-
-                let wrapper = KeyWrapper::create(&work.join("wrap"), &variant.bin);
-                let daemon = spawn_m3_daemon(
-                    root,
-                    M3DaemonOpts::on_request(&sub, &variant.bus_name("S06_7E"), &wrapper.path),
-                );
-                let dest = local_dest("StayKeys", &repo);
-                let res = daemon
-                    .client
-                    .connect_destination(&dest, &KIT_PW, &BackendSecrets::default(), false)
-                    .expect("connect");
-                let token = res.removal_token.expect("token");
-
-                // Fail proof of recovery key (`snapshots --key-hint <kit_id>`).
-                let fail_rec_proof = format!(
-                    "case \" $* \" in\n\
-                     \x20 *\" snapshots \"*\" --key-hint {kit_id}\"*) echo 'rec proof failed' >&2; exit 12 ;;\n\
-                     esac\n",
-                );
-                wrapper.set_marker("hook-snaps", &fail_rec_proof);
-                let calls_before = wrapper.calls().len();
-                let err = daemon
-                    .client
-                    .remove_old_daily_key(dest.id.as_str(), &old_id, &token)
-                    .expect_err("recovery key proof failed");
-                wrapper.clear_marker("hook-snaps");
-                assert_eq!(
-                    zbus_key_flow_code(&err),
-                    "proof_failed",
-                    "{label}: (e) proof failed"
-                );
-                assert!(
-                    !wrapper.calls()[calls_before..]
-                        .iter()
-                        .any(|c| c.contains("key remove")),
-                    "{label}: (e) key remove not called when recovery proof fails"
-                );
-
-                // Reconnect fresh offer and test successful removal proves BOTH staying keys first.
-                daemon
-                    .client
-                    .remove_destination(dest.id.as_str())
-                    .expect("remove");
-                let res2 = daemon
-                    .client
-                    .connect_destination(&dest, &KIT_PW, &BackendSecrets::default(), false)
-                    .expect("connect 2");
-                let token2 = res2.removal_token.expect("token 2");
-                let new_daily_id = res2
-                    .keys
-                    .iter()
-                    .find(|k| k.role == KeyRole::Daily && k.id != old_id)
-                    .expect("new daily key")
-                    .id
-                    .clone();
-                let calls_before2 = wrapper.calls().len();
-                daemon
-                    .client
-                    .remove_old_daily_key(dest.id.as_str(), &old_id, &token2)
-                    .expect("remove old key");
-                let rm_calls = &wrapper.calls()[calls_before2..];
-                let rm_pos = rm_calls
-                    .iter()
-                    .position(|c| c.contains("key remove"))
-                    .expect("key remove");
-                assert!(
-                    rm_calls[..rm_pos]
-                        .iter()
-                        .any(|c| c.contains("snapshots") && c.contains(&new_daily_id)),
-                    "{label}: (e) new daily key proven before key remove"
-                );
-                assert!(
-                    rm_calls[..rm_pos]
-                        .iter()
-                        .any(|c| c.contains("snapshots") && c.contains(&kit_id)),
-                    "{label}: (e) recovery key proven before key remove"
-                );
-                daemon.stop();
+                run_staying_key_proof_cases(root, &variant);
             }
         },
+    );
+}
+
+fn run_staying_key_proof_cases(root: &Path, variant: &ResticVariant) {
+    let label = variant.label;
+    let sub = variant.sub("S06_7E");
+    let work = root.join(&sub).join("work");
+    let repo = work.join("repo");
+    let (keys, kit_id) = init_repo_with_kit(&variant.bin, &repo, &DAILY_PW, Some(&KIT_PW), &work);
+    let kit_id = kit_id.expect("kit id");
+    let old_id = keys.current().id.clone();
+
+    let src = small_tree(&work);
+    let b_meta = make_sample_backup(&local_dest("A", &repo).id, "mmmm3333", &src);
+    let meta = MetaDocument::new(
+        &b_meta,
+        MetaKeys {
+            daily_key_id: Some(old_id.clone()),
+            recovery_key_id: Some(kit_id.clone()),
+        },
+    );
+    write_meta_snapshot_raw(
+        &variant.bin,
+        &repo,
+        &DAILY_PW,
+        "mmmm3333",
+        &meta.to_bytes(),
+        "2026-11-30 12:00:00",
+        &work,
+    );
+
+    let wrapper = KeyWrapper::create(&work.join("wrap"), &variant.bin);
+    let daemon = spawn_m3_daemon(
+        root,
+        M3DaemonOpts::on_request(&sub, &variant.bus_name("S06_7E"), &wrapper.path),
+    );
+    let dest = local_dest("StayKeys", &repo);
+    let check_ctx = ProofCheckCtx {
+        client: &daemon.client,
+        wrapper: &wrapper,
+        dest: &dest,
+        old_id: &old_id,
+        label,
+    };
+
+    // 1) Fail proof of recovery key (`snapshots --key-hint <kit_id>`).
+    let fail_rec = format!(
+        "case \" $* \" in\n\
+         \x20 *\" snapshots \"*\" --key-hint {kit_id}\"*) echo 'rec proof failed' >&2; exit 12 ;;\n\
+         esac\n",
+    );
+    assert_proof_failure_blocks_remove(
+        &check_ctx,
+        "hook-snaps",
+        &fail_rec,
+        "proof_failed",
+        "recovery proof",
+    );
+
+    // 2) Fail proof of new daily key (`snapshots --key-hint <new_daily_id>`).
+    let res2 = daemon
+        .client
+        .connect_destination(&dest, &KIT_PW, &BackendSecrets::default(), false)
+        .expect("connect 2");
+    let token2 = res2.removal_token.expect("token 2");
+    let new_daily2 = res2
+        .keys
+        .iter()
+        .find(|k| k.role == KeyRole::Daily && k.id != old_id)
+        .expect("new daily key 2")
+        .id
+        .clone();
+    let fail_daily = format!(
+        "case \" $* \" in\n\
+         \x20 *\" snapshots \"*\" --key-hint {new_daily2}\"*) echo 'daily proof failed' >&2; exit 12 ;;\n\
+         esac\n",
+    );
+    assert_step_failure_with_token(
+        &check_ctx,
+        &token2,
+        "hook-snaps",
+        &fail_daily,
+        "proof_failed",
+        "new daily proof",
+    );
+    daemon
+        .client
+        .remove_destination(dest.id.as_str())
+        .expect("rm 2");
+
+    verify_post_removal_staying_guards(&check_ctx, &work);
+
+    // 5) Normal removal proves both staying keys and lists keys right before `key remove`.
+    let res_ok = daemon
+        .client
+        .connect_destination(&dest, &KIT_PW, &BackendSecrets::default(), false)
+        .expect("connect ok");
+    let tok_ok = res_ok.removal_token.expect("tok ok");
+    let new_daily_ok = res_ok
+        .keys
+        .iter()
+        .find(|k| k.role == KeyRole::Daily && k.id != old_id)
+        .expect("new daily ok")
+        .id
+        .clone();
+    let calls_before = wrapper.calls().len();
+    daemon
+        .client
+        .remove_old_daily_key(dest.id.as_str(), &old_id, &tok_ok)
+        .expect("remove old key");
+    let rm_calls = &wrapper.calls()[calls_before..];
+    let rm_pos = rm_calls
+        .iter()
+        .position(|c| c.contains("key remove"))
+        .expect("key remove");
+    assert!(
+        rm_calls[..rm_pos]
+            .iter()
+            .any(|c| c.contains("snapshots") && c.contains(&new_daily_ok)),
+        "{label}: (e) new daily key proven before key remove"
+    );
+    assert!(
+        rm_calls[..rm_pos]
+            .iter()
+            .any(|c| c.contains("snapshots") && c.contains(&kit_id)),
+        "{label}: (e) recovery key proven before key remove"
+    );
+    assert!(
+        rm_calls[..rm_pos].iter().any(|c| c.contains("key list")),
+        "{label}: (d) fresh key list runs immediately before key remove"
+    );
+    daemon.stop();
+}
+
+fn verify_post_removal_staying_guards(ctx: &ProofCheckCtx<'_>, work: &Path) {
+    // 3) Simulate `NotRemoved` (fake `key remove` exit 0 leaves `old_id` listed afterwards).
+    let res_nr = ctx
+        .client
+        .connect_destination(ctx.dest, &KIT_PW, &BackendSecrets::default(), false)
+        .expect("connect nr");
+    let tok_nr = res_nr.removal_token.expect("tok nr");
+    let new_daily_nr = res_nr
+        .keys
+        .iter()
+        .find(|k| k.role == KeyRole::Daily && k.id != ctx.old_id)
+        .expect("new daily nr")
+        .id
+        .clone();
+    ctx.wrapper.set_marker("hook-remove", "exit 0\n");
+    let nr_err = ctx
+        .client
+        .remove_old_daily_key(ctx.dest.id.as_str(), ctx.old_id, &tok_nr)
+        .expect_err("NotRemoved failed");
+    ctx.wrapper.clear_marker("hook-remove");
+    assert_eq!(
+        zbus_key_flow_code(&nr_err),
+        "not_removed",
+        "{}: (e) not_removed",
+        ctx.label
+    );
+
+    // 4) Simulate `StayingKeyLost` (fake `key remove` + post-removal `key list` drops `kit_id`).
+    let rm_flag = work.join("rm-ran");
+    let list_drop = serde_json::json!([
+        {"current": true, "id": new_daily_nr, "userName": "u", "hostName": "h", "created": "2026-12-01 09:00:00"}
+    ])
+    .to_string();
+    let lost_hook = format!(
+        "if [ -f {flag} ]; then printf '%s\\n' {json}; exit 0; fi\n",
+        flag = quote_shell(&rm_flag.to_string_lossy()),
+        json = quote_shell(&list_drop),
+    );
+    ctx.client
+        .remove_destination(ctx.dest.id.as_str())
+        .expect("rm nr");
+    let res_sk = ctx
+        .client
+        .connect_destination(ctx.dest, &KIT_PW, &BackendSecrets::default(), false)
+        .expect("connect sk");
+    let tok_sk = res_sk.removal_token.expect("tok sk");
+    ctx.wrapper.set_marker(
+        "hook-remove",
+        &format!(
+            "touch {}\nexit 0\n",
+            quote_shell(&rm_flag.to_string_lossy())
+        ),
+    );
+    ctx.wrapper.set_marker("hook-list", &lost_hook);
+    let sk_err = ctx
+        .client
+        .remove_old_daily_key(ctx.dest.id.as_str(), ctx.old_id, &tok_sk)
+        .expect_err("StayingKeyLost failed");
+    ctx.wrapper.clear_marker("hook-remove");
+    ctx.wrapper.clear_marker("hook-list");
+    let _ = fs::remove_file(&rm_flag);
+    assert_eq!(
+        zbus_key_flow_code(&sk_err),
+        "staying_key_lost",
+        "{}: (e) staying_key_lost",
+        ctx.label
+    );
+    ctx.client
+        .remove_destination(ctx.dest.id.as_str())
+        .expect("rm sk");
+}
+
+struct ProofCheckCtx<'a> {
+    client: &'a KesticClient,
+    wrapper: &'a KeyWrapper,
+    dest: &'a Destination,
+    old_id: &'a str,
+    label: &'a str,
+}
+
+fn assert_proof_failure_blocks_remove(
+    ctx: &ProofCheckCtx<'_>,
+    marker: &str,
+    hook: &str,
+    expected_code: &str,
+    case_name: &str,
+) {
+    let res = ctx
+        .client
+        .connect_destination(ctx.dest, &KIT_PW, &BackendSecrets::default(), false)
+        .expect("connect");
+    let token = res.removal_token.expect("token");
+    assert_step_failure_with_token(ctx, &token, marker, hook, expected_code, case_name);
+    ctx.client
+        .remove_destination(ctx.dest.id.as_str())
+        .expect("rm after failure");
+}
+
+fn assert_step_failure_with_token(
+    ctx: &ProofCheckCtx<'_>,
+    token: &str,
+    marker: &str,
+    hook: &str,
+    expected_code: &str,
+    case_name: &str,
+) {
+    ctx.wrapper.set_marker(marker, hook);
+    let calls_before = ctx.wrapper.calls().len();
+    let err = ctx
+        .client
+        .remove_old_daily_key(ctx.dest.id.as_str(), ctx.old_id, token)
+        .expect_err("step failed");
+    ctx.wrapper.clear_marker(marker);
+    assert_eq!(
+        zbus_key_flow_code(&err),
+        expected_code,
+        "{}: (e) {case_name} code",
+        ctx.label
+    );
+    assert!(
+        !ctx.wrapper.calls()[calls_before..]
+            .iter()
+            .any(|c| c.contains("key remove")),
+        "{}: (e) {case_name} never calls key remove",
+        ctx.label
     );
 }

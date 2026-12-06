@@ -6,6 +6,7 @@
 //! when it starts.
 
 use super::destination::availability::DestinationClaimGuard;
+use super::destination::connect::clear_offers_for;
 use super::error::KesticServiceErr;
 use super::state::summary::StatePublication;
 use super::state::{DaemonCore, ResticDeps};
@@ -326,8 +327,14 @@ pub(crate) fn activate_recovery_kit_unlocked(
         Some(old) => renew_kit(shared, &flow, dest, &passphrase, &old),
     };
     drop(passphrase);
+    let kit_updated = matches!(
+        result,
+        Ok(()) | Err(KesticServiceErr::KeyFlowFailed(KeyFlowCode::OldKitKept, _))
+    );
+    if kit_updated {
+        clear_offers_for(&mut shared.lock_unpoisoned(), &id);
+    }
     result?;
-    super::destination::connect::clear_offers_for(&mut shared.lock_unpoisoned(), &id);
     // The key is recorded; a failure to delete the record only leaves a notice for the next
     // start, which drops records whose key is the recorded kit.
     if let Err(e) = flow.finish() {

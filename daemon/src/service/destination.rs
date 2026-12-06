@@ -8,6 +8,7 @@ pub(super) mod connect;
 pub(super) mod host_keys;
 pub(super) mod update;
 
+use self::connect::{claim_new_destination, clear_offers_for};
 use self::host_keys::SftpSetupGuard;
 use super::error::{
     KesticServiceErr, map_config_err, map_destination_err, map_provider_err, map_secret_err,
@@ -33,8 +34,8 @@ use kestic_core::destination::{
 };
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{
-    Destination, DestinationId, DestinationKind, DestinationSecretRefs, MaintenanceEntrySchedule,
-    MaintenanceSchedule, ModelError, ResticProvider,
+    Destination, DestinationId, DestinationKind, MaintenanceEntrySchedule, MaintenanceSchedule,
+    ModelError, ResticProvider,
 };
 use kestic_core::provider::resolve_and_check;
 use kestic_core::restic::gate::ResticBinaryGate;
@@ -83,7 +84,7 @@ impl DaemonCore {
         })?;
 
         self.persist_config(next)?;
-        super::destination::connect::clear_offers_for(self, &id);
+        clear_offers_for(self, &id);
         remove_destination_secrets(&removed, self.secret_store.as_ref()).map_err(map_secret_err)?;
         self.dest_availability.remove(&id);
         self.dest_stale_locks.remove(&id);
@@ -598,34 +599,15 @@ pub(crate) fn add_destination_unlocked(
         )));
     }
 
-    let (deps, _setup) = {
+    let (deps, _id_guard, _setup) = {
         let mut guard = shared.lock_unpoisoned();
-        if guard.config.destination(&dest.id).is_some()
-            || guard.connecting_dest_ids.contains(&dest.id)
-        {
-            dest.id = DestinationId::generate_unique(
-                guard
-                    .config
-                    .destinations
-                    .iter()
-                    .map(|d| &d.id)
-                    .chain(guard.connecting_dest_ids.iter()),
-            )
-            .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
-        }
-        dest.secrets = DestinationSecretRefs::for_destination(&dest.id, &dest.kind);
-        dest.read_only = false;
-        dest.password_via_env = false;
+        let id_guard = claim_new_destination(shared, &mut guard, &mut dest)?;
         dest.validate_input()
             .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
-        refuse_missing_program(&dest.kind, &guard)?;
-        if let Some(existing) = guard.config.find_duplicate_destination(&dest.kind, None) {
-            return Err(KesticServiceErr::DuplicateLocation(existing.name.clone()));
-        }
         // The host key checked below stays in Kestic's `known_hosts` until the destination is
         // saved, even when another destination on the server is removed meanwhile.
         let setup = SftpSetupGuard::begin(shared, &mut guard, &dest);
-        (guard.restic_deps(), setup)
+        (guard.restic_deps(), id_guard, setup)
     };
 
     let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
@@ -645,26 +627,28 @@ pub(crate) fn add_destination_unlocked(
         manual_maintenance_when_shared(&mut dest, listed.as_deref());
     }
 
-    let mut guard = shared.lock_unpoisoned();
-    let saved = match guard.config.find_duplicate_destination(&dest.kind, None) {
-        Some(existing) => Err(KesticServiceErr::DuplicateLocation(existing.name.clone())),
-        None => {
-            let mut next = guard.config.clone();
-            next.destinations.push(dest.clone());
-            guard.persist_config(next)
+    let pub_state = {
+        let mut guard = shared.lock_unpoisoned();
+        let saved = match guard.config.find_duplicate_destination(&dest.kind, None) {
+            Some(existing) => Err(KesticServiceErr::DuplicateLocation(existing.name.clone())),
+            None => {
+                let mut next = guard.config.clone();
+                next.destinations.push(dest.clone());
+                guard.persist_config(next)
+            }
+        };
+        if let Err(err) = saved {
+            // The secrets were written for this new destination only.
+            let _ = remove_destination_secrets(&dest, deps.secret_store.as_ref());
+            return Err(err);
         }
+        if let Some(id) = &prepared.repository_id {
+            let _ = guard.history.set_repository_id(&dest.id, id);
+        }
+        guard.ensure_baselines();
+        guard.state_publication()
     };
-    if let Err(err) = saved {
-        // The secrets were written for this new destination only.
-        let _ = remove_destination_secrets(&dest, deps.secret_store.as_ref());
-        return Err(err);
-    }
-    if let Some(id) = &prepared.repository_id {
-        let _ = guard.history.set_repository_id(&dest.id, id);
-    }
-    let new_id = dest.id.as_str().to_string();
-    guard.ensure_baselines();
-    Ok((new_id, guard.state_publication()))
+    Ok((dest.id.as_str().to_string(), pub_state))
 }
 
 /// Sets prune and check of `dest` to «Manual only» when its repository holds snapshots of

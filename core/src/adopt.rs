@@ -382,9 +382,6 @@ fn read_meta_document(
 /// Reads the newest valid metadata document per backup in `snapshots` using `password` and
 /// `backend` without requiring anything to be stored in the password store. Corrupt,
 /// oversized, or newer-format metadata snapshots are skipped.
-/// Reads the newest valid metadata document per backup in `snapshots` using `password` and
-/// `backend` without requiring anything to be stored in the password store. Corrupt,
-/// oversized, or newer-format metadata snapshots are skipped.
 pub fn read_meta_documents_with_password(
     dest: &Destination,
     snapshots: &[ResticSnapshot],

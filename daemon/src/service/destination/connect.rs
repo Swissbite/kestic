@@ -61,8 +61,8 @@ pub(in crate::service) struct OldDailyKeyOffer {
 }
 
 /// Keeps a candidate destination ID reserved in [`DaemonCore::connecting_dest_ids`] while a
-/// `ConnectDestination` call runs outside the mutex.
-struct ConnectingIdGuard<'a> {
+/// connect or add call runs outside the mutex.
+pub(super) struct ConnectingIdGuard<'a> {
     shared: &'a Arc<Mutex<DaemonCore>>,
     dest_id: DestinationId,
 }
@@ -74,6 +74,41 @@ impl Drop for ConnectingIdGuard<'_> {
             .connecting_dest_ids
             .remove(&self.dest_id);
     }
+}
+
+/// Normalizes a newly supplied destination's server-owned fields and ID (preventing concurrent
+/// ID collisions with other in-flight `AddDestination` / `ConnectDestination` calls) and reserves
+/// the resulting ID until the returned guard drops.
+pub(super) fn claim_new_destination<'a>(
+    shared: &'a Arc<Mutex<DaemonCore>>,
+    guard: &mut DaemonCore,
+    dest: &mut Destination,
+) -> Result<ConnectingIdGuard<'a>, KesticServiceErr> {
+    if guard.config.destination(&dest.id).is_some() || guard.connecting_dest_ids.contains(&dest.id)
+    {
+        dest.id = DestinationId::generate_unique(
+            guard
+                .config
+                .destinations
+                .iter()
+                .map(|d| &d.id)
+                .chain(guard.connecting_dest_ids.iter()),
+        )
+        .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
+    }
+    dest.secrets = DestinationSecretRefs::for_destination(&dest.id, &dest.kind);
+    dest.read_only = false;
+    dest.password_via_env = false;
+    dest.clear_recovery_kit();
+    refuse_missing_program(&dest.kind, guard)?;
+    if let Some(existing) = guard.config.find_duplicate_destination(&dest.kind, None) {
+        return Err(KesticServiceErr::DuplicateLocation(existing.name.clone()));
+    }
+    guard.connecting_dest_ids.insert(dest.id.clone());
+    Ok(ConnectingIdGuard {
+        shared,
+        dest_id: dest.id.clone(),
+    })
 }
 
 /// Clears any pending old-daily-key offers belonging to `dest_id` (zeroizing their held
@@ -133,30 +168,7 @@ fn claim_connect_destination<'a>(
     KesticServiceErr,
 > {
     let mut guard = shared.lock_unpoisoned();
-    if guard.config.destination(&dest.id).is_some() || guard.connecting_dest_ids.contains(&dest.id)
-    {
-        dest.id = DestinationId::generate_unique(
-            guard
-                .config
-                .destinations
-                .iter()
-                .map(|d| &d.id)
-                .chain(guard.connecting_dest_ids.iter()),
-        )
-        .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
-    }
-    dest.secrets = DestinationSecretRefs::for_destination(&dest.id, &dest.kind);
-    dest.read_only = false;
-    dest.password_via_env = false;
-    refuse_missing_program(&dest.kind, &guard)?;
-    if let Some(existing) = guard.config.find_duplicate_destination(&dest.kind, None) {
-        return Err(KesticServiceErr::DuplicateLocation(existing.name.clone()));
-    }
-    guard.connecting_dest_ids.insert(dest.id.clone());
-    let id_guard = ConnectingIdGuard {
-        shared,
-        dest_id: dest.id.clone(),
-    };
+    let id_guard = claim_new_destination(shared, &mut guard, &mut dest)?;
     let setup_guard = SftpSetupGuard::begin(shared, &mut guard, &dest);
     Ok((dest, guard.restic_deps(), id_guard, setup_guard))
 }
@@ -249,6 +261,10 @@ fn cleanup_failed_recovery_connect(
     new_daily: &SecretText,
     secret_store: &dyn SecretStore,
 ) {
+    let _ = remove_destination_secrets(dest, secret_store);
+    if flow.added_key().is_none() {
+        return;
+    }
     if let Err(err) = flow.withdraw_added_key_with_passphrase(recovery_passphrase, new_daily) {
         eprintln!(
             "kestic-daemon: could not withdraw added key during failed connect of {}: {err}",
@@ -257,7 +273,6 @@ fn cleanup_failed_recovery_connect(
     } else {
         let _ = flow.finish();
     }
-    let _ = remove_destination_secrets(dest, secret_store);
 }
 
 struct ConnectContext<'a> {
