@@ -17,10 +17,11 @@ use kestic_daemon::dbus_api::{BackendSecrets, DetectedSetupMode, KitActivation};
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::strong_password;
 use kestic_test_support::tools::RestServerGuard;
+use kestic_test_support::wait::try_poll_every;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use time::macros::datetime;
 
 /// AC-M6-01-8 (a), (b): probing/preparing up to step 4 without finishing leaves no repo, no
@@ -303,21 +304,15 @@ fn ac_m6_01_5_summary_dry_run_size_estimate() {
                     .start_draft_backup_dry_run(&src.to_string_lossy(), &excludes_json, "")
                     .expect("start_draft_backup_dry_run");
 
-                let deadline = Instant::now() + Duration::from_secs(30);
-                let final_status = loop {
-                    let st = daemon
-                        .client
-                        .get_backup_dry_run_status(&preview_id)
-                        .expect("get_backup_dry_run_status");
-                    if st.state != "running" {
-                        break st;
-                    }
-                    assert!(
-                        Instant::now() < deadline,
-                        "{label}: draft dry-run timed out"
-                    );
-                    std::thread::sleep(Duration::from_millis(100));
-                };
+                let final_status =
+                    try_poll_every(Duration::from_secs(30), Duration::from_millis(100), || {
+                        let st = daemon
+                            .client
+                            .get_backup_dry_run_status(&preview_id)
+                            .expect("get_backup_dry_run_status");
+                        (st.state != "running").then_some(st)
+                    })
+                    .unwrap_or_else(|| panic!("{label}: draft dry-run timed out"));
                 assert_eq!(
                     final_status.state, "done",
                     "(a) {label}: dry-run done: {final_status:?}"
@@ -354,21 +349,15 @@ fn ac_m6_01_5_summary_dry_run_size_estimate() {
                         &symlinked_vault.to_string_lossy(),
                     )
                     .expect("start_draft_backup_dry_run symlinked");
-                let symlink_deadline = Instant::now() + Duration::from_secs(30);
-                let symlink_status = loop {
-                    let st = daemon
-                        .client
-                        .get_backup_dry_run_status(&symlink_preview_id)
-                        .expect("get_backup_dry_run_status symlinked");
-                    if st.state != "running" {
-                        break st;
-                    }
-                    assert!(
-                        Instant::now() < symlink_deadline,
-                        "{label}: symlinked draft dry-run timed out"
-                    );
-                    std::thread::sleep(Duration::from_millis(100));
-                };
+                let symlink_status =
+                    try_poll_every(Duration::from_secs(30), Duration::from_millis(100), || {
+                        let st = daemon
+                            .client
+                            .get_backup_dry_run_status(&symlink_preview_id)
+                            .expect("get_backup_dry_run_status symlinked");
+                        (st.state != "running").then_some(st)
+                    })
+                    .unwrap_or_else(|| panic!("{label}: symlinked draft dry-run timed out"));
                 assert_eq!(
                     symlink_status.state, "done",
                     "{label}: symlinked dry-run done"
