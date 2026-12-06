@@ -1143,24 +1143,25 @@ int s01_ux_refinements_checks(QQuickWindow* w, const QString& lang, const QStrin
         excl_dlg = lookup<QObject>(w, "wizExcludeFoldersDialog");
         return excl_dlg && excl_dlg->property("opened").toBool();
     }, 3000), "AC-M6-01-14(b): folder list dialog opened");
-    QObject* repeater = lookup<QObject>(w, "wizExcludeFoldersRepeater");
-    const int count_before = repeater ? repeater->property("count").toInt() : 0;
+    QObject* list = lookup<QObject>(w, "wizExcludeFoldersList");
+    const int count_before = list ? list->property("count").toInt() : 0;
     CHECK(171591, count_before >= 2, "AC-M6-01-14(b): default excluded folders listed");
-    QQuickItem* rm_btn = lookup(w, "wizExcludeRemoveFolderButton_1");
+    list->setProperty("currentIndex", 1);
+    QQuickItem* rm_btn = lookup(w, "wizExcludeRemoveSelectedButton");
     CHECK(171592, rm_btn && click_ui_item(w, rm_btn, "Remove excluded folder"), "AC-M6-01-14(b): remove folder");
-    CHECK(171593, wait_until([&] { return repeater->property("count").toInt() == count_before - 1; }, 3000),
-        "AC-M6-01-14(b): Repeater updates when folder removed");
+    CHECK(171593, wait_until([&] { return list->property("count").toInt() == count_before - 1; }, 3000),
+        "AC-M6-01-14(b): list updates when folder removed");
     QObject* add_folder_dlg = lookup<QObject>(w, "wizExcludeAddFolderDialog");
     CHECK(171594, add_folder_dlg != nullptr, "AC-M6-01-14(b): wizExcludeAddFolderDialog present");
     add_folder_dlg->setProperty("selectedFolder", QUrl(QStringLiteral("file:///tmp/extra-dir")));
     QMetaObject::invokeMethod(add_folder_dlg, "accepted");
-    CHECK(171595, wait_until([&] { return repeater->property("count").toInt() == count_before; }, 3000),
-        "AC-M6-01-14(b): Repeater updates when local folder added");
+    CHECK(171595, wait_until([&] { return list->property("count").toInt() == count_before; }, 3000),
+        "AC-M6-01-14(b): list updates when local folder added");
     CHECK(171596, excl_label->property("text").toString().contains(QLatin1String("extra-dir")),
         "AC-M6-01-14(b): summary label shows added folder basename");
     add_folder_dlg->setProperty("selectedFolder", QUrl(QStringLiteral("smb://host/share")));
     QMetaObject::invokeMethod(add_folder_dlg, "accepted");
-    CHECK(171597, repeater->property("count").toInt() == count_before,
+    CHECK(171597, list->property("count").toInt() == count_before,
         "AC-M6-01-14(b): non-local URL rejected");
     CHECK(17160, QMetaObject::invokeMethod(excl_dlg, "close"), "close folder list dialog");
     CHECK(171601, !excl_label->property("text").toString().contains(QLatin1String("Downloads")),

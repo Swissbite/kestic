@@ -967,32 +967,41 @@ WizardPage {
             spacing: Kirigami.Units.mediumSpacing
             Layout.preferredWidth: Kirigami.Units.gridUnit * 24
 
-            Repeater {
-                id: wizExcludeFoldersRepeater
-                objectName: "wizExcludeFoldersRepeater"
+            KeyboardList {
+                id: wizExcludeFoldersList
+                objectName: "wizExcludeFoldersList"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Kirigami.Units.gridUnit * 8
                 model: page.excludesRevision >= 0 && page.onboardingExcludes && page.onboardingExcludes.folders ? page.onboardingExcludes.folders : []
-                delegate: RowLayout {
-                    Layout.fillWidth: true
-                    Controls.Label {
-                        text: modelData
-                        Layout.fillWidth: true
-                        elide: Text.ElideMiddle
-                    }
-                    Controls.ToolButton {
-                        objectName: "wizExcludeRemoveFolderButton_" + index
-                        icon.name: "list-remove-symbolic"
-                        Accessible.name: Texts.label("remove")
-                        onClicked: page.removeExcludedFolder(index)
-                    }
+                delegate: Controls.ItemDelegate {
+                    width: ListView.view.width
+                    text: modelData
+                    highlighted: ListView.isCurrentItem
+                    Accessible.name: modelData
+                    onClicked: ListView.view.currentIndex = index
                 }
             }
 
-            Controls.Button {
-                objectName: "wizExcludeAddFolderButton"
-                icon.name: "folder-new-symbolic"
-                text: Texts.label("add_folder_ellipsis")
-                Accessible.name: text
-                onClicked: excludeAddFolderDialog.open()
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.Button {
+                    objectName: "wizExcludeAddFolderButton"
+                    icon.name: "folder-new-symbolic"
+                    text: Texts.label("add_folder_ellipsis")
+                    Accessible.name: text
+                    onClicked: excludeAddFolderDialog.open()
+                }
+
+                Controls.Button {
+                    objectName: "wizExcludeRemoveSelectedButton"
+                    icon.name: "list-remove-symbolic"
+                    text: Texts.label("remove")
+                    enabled: wizExcludeFoldersList.currentIndex >= 0 && wizExcludeFoldersList.currentIndex < wizExcludeFoldersList.count
+                    Accessible.name: text
+                    onClicked: page.removeExcludedFolder(wizExcludeFoldersList.currentIndex)
+                }
             }
         }
     }
