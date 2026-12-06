@@ -36,16 +36,18 @@ Kirigami.ScrollablePage {
     // While activating or invalidating a kit, the page stays open so its outcome is not lost.
     readonly property bool locked: submitting || removingKey
     property int activeRequest: -1
-    onSubmittingChanged: {
-        if (submitting) {
-            Qt.callLater(function() {
-                if (page.flickable && page.flickable.contentHeight > page.flickable.height) {
-                    page.flickable.contentY = page.flickable.contentHeight - page.flickable.height;
-                }
-            });
+    function scrollBusyIntoView() {
+        if (!page.submitting || !page.flickable) return;
+        page.flickable.contentY = Math.max(0, page.flickable.contentHeight - page.flickable.height);
+    }
+    onSubmittingChanged: if (submitting) scrollBusyIntoView()
+    Connections {
+        target: page.flickable
+        function onContentHeightChanged() {
+            if (page.submitting) page.scrollBusyIntoView();
         }
     }
-    Component.onDestruction: appBackend.forgetDaemonCall(activeRequest)
+    Component.onDestruction: rootWindow.forgetDaemonCall(activeRequest)
     // `active`, `active_old_kit_kept`, `not_active` or `possibly_not_active`.
     property string outcome: ""
     property string outcomeDetail: ""
@@ -405,6 +407,8 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
             visible: page.stage === "sheet" && page.submitting
+            onHeightChanged: if (visible) page.scrollBusyIntoView()
+            onYChanged: if (visible) page.scrollBusyIntoView()
 
             Controls.BusyIndicator {
                 objectName: "kitActivatingIndicator"

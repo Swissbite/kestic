@@ -118,13 +118,15 @@ WizardPage {
 
     // The destination is on its way to the daemon; finishing waits for it.
     property bool submitting: false
-    onSubmittingChanged: {
-        if (submitting) {
-            Qt.callLater(function() {
-                if (page.flickable && page.flickable.contentHeight > page.flickable.height) {
-                    page.flickable.contentY = page.flickable.contentHeight - page.flickable.height;
-                }
-            });
+    function scrollBusyIntoView() {
+        if (!page.submitting || !page.flickable) return;
+        page.flickable.contentY = Math.max(0, page.flickable.contentHeight - page.flickable.height);
+    }
+    onSubmittingChanged: if (submitting) scrollBusyIntoView()
+    Connections {
+        target: page.flickable
+        function onContentHeightChanged() {
+            if (page.submitting) page.scrollBusyIntoView();
         }
     }
 
@@ -324,6 +326,8 @@ WizardPage {
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing
                 visible: page.submitting && (page.step === 2 || (page.step === page.kitStep && page.kitOutcome === ""))
+                onHeightChanged: if (visible) page.scrollBusyIntoView()
+                onYChanged: if (visible) page.scrollBusyIntoView()
 
                 Controls.BusyIndicator {
                     objectName: "wizDestSubmittingIndicator"

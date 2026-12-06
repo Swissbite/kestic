@@ -289,12 +289,14 @@ int recovery_key_offer_checks(QQuickWindow* w, const QString& lang, const QStrin
     QQuickItem* busy_row = lookup(w, "oldDailyKeyBusyRow");
     QQuickItem* busy_ind = lookup(w, "oldDailyKeyBusyIndicator");
     QQuickItem* busy_lbl = lookup(w, "oldDailyKeyBusyLabel");
-    QObject* remove_act = lookup<QObject>(w, "oldDailyKeyRemoveAction");
+    auto* footer = dialog->property("footer").value<QQuickItem*>();
+    QQuickItem* keep_btn = footer ? visible_button(footer, "Keep|Behalten") : nullptr;
+    QQuickItem* remove_btn = footer ? visible_button(footer, "Remove Old Key|Alten Schlüssel entfernen") : nullptr;
     CHECK(17277, busy_row && !busy_row->isVisible() && busy_ind && !busy_ind->property("running").toBool(),
         "oldDailyKeyDialog: busy indicator hidden and stopped when idle");
-    CHECK(17278, keep_act->property("enabled").toBool() && remove_act && remove_act->property("enabled").toBool()
+    CHECK(17278, keep_btn && keep_btn->isEnabled() && remove_btn && remove_btn->isEnabled()
         && dialog->property("showCloseButton").toBool(),
-        "oldDailyKeyDialog: footer actions and close button enabled when idle");
+        "oldDailyKeyDialog: footer buttons and close button enabled when idle");
 
     const QString keys_dir = QDir(folder).filePath(QStringLiteral("keys"));
     const bool simulate_fail = (action != QLatin1String("remove"));
@@ -304,12 +306,12 @@ int recovery_key_offer_checks(QQuickWindow* w, const QString& lang, const QStrin
             "make keys dir read-only to test failed RemoveOldDailyKey");
     }
 
-    QMetaObject::invokeMethod(remove_act, "trigger");
+    CHECK(172797, click_ui_item(w, remove_btn, "Remove Old Key"), "click Remove Old Key button");
     CHECK(17279, wait_until([&] {
         return busy_row->isVisible() && busy_ind->isVisible() && busy_ind->property("running").toBool()
-            && !keep_act->property("enabled").toBool() && !remove_act->property("enabled").toBool()
+            && !keep_btn->isEnabled() && !remove_btn->isEnabled()
             && !dialog->property("showCloseButton").toBool() && dialog->property("closePolicy").toInt() == 0;
-    }, 5000), "oldDailyKeyDialog: busy indicator visible, closePolicy NoAutoClose, actions disabled while busy");
+    }, 5000), "oldDailyKeyDialog: busy indicator visible, closePolicy NoAutoClose, buttons disabled while busy");
     const QString remove_text = m3::loc(lang, "Removing old key\u2026", "Alter Schlüssel wird entfernt\u2026");
     CHECK_EQ(172791, busy_lbl ? busy_lbl->property("text").toString() : QString(), remove_text,
         "oldDailyKeyDialog: busy label text");
@@ -327,13 +329,11 @@ int recovery_key_offer_checks(QQuickWindow* w, const QString& lang, const QStrin
             err_msg = lookup(w, "oldDailyKeyError");
             return !dialog->property("busy").toBool() && !busy_row->isVisible()
                 && !busy_ind->property("running").toBool() && err_msg && err_msg->isVisible()
-                && keep_act->property("enabled").toBool() && dialog->property("showCloseButton").toBool();
+                && keep_btn->isEnabled() && dialog->property("showCloseButton").toBool();
         }, 30000), "oldDailyKeyDialog: error shown and busy indicator hidden after failed removal");
         QFile::setPermissions(keys_dir,
             QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
-        auto* footer = dialog->property("footer").value<QQuickItem*>();
-        QQuickItem* keep_btn = footer ? visible_button(footer, "Keep|Behalten") : nullptr;
-        CHECK(172796, keep_btn && wait_until([&] { return keep_btn->hasActiveFocus(); }, 2000),
+        CHECK(172796, wait_until([&] { return keep_btn->hasActiveFocus(); }, 2000),
             "oldDailyKeyDialog: Keep button regains active focus after failed removal");
         send_key(w, Qt::Key_Return);
     }

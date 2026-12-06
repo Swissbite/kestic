@@ -170,16 +170,25 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
         "RecoveryKitPage renew sheet: activating label text");
     CHECK_EQ(16273, m3::accessible_name(act_ind), renew_act_text,
         "RecoveryKitPage renew sheet: BusyIndicator Accessible.name");
+    auto* kit_flick = kit_page->property("flickable").value<QQuickItem*>();
+    CHECK(16283, kit_flick && wait_until([&] {
+        const qreal top = act_row->mapToItem(kit_flick, QPointF(0, 0)).y();
+        const qreal bottom = act_row->mapToItem(kit_flick, QPointF(0, act_row->height())).y();
+        return act_row->height() > 0.0 && top >= -1.0 && bottom <= kit_flick->height() + 1.0;
+    }, 3000), "RecoveryKitPage renew sheet: busy indicator auto-scrolled into visible viewport");
     send_key(w, Qt::Key_Escape);
-    QMetaObject::invokeMethod(w, "switchTab", Q_ARG(QVariant, 0));
+    send_key(w, Qt::Key_1, Qt::AltModifier);
+    QMetaObject::invokeMethod(w, "navigateToBreadcrumbIndex", Q_ARG(QVariant, 1));
+    QMetaObject::invokeMethod(w, "popSubPage");
+    QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, QStringLiteral("0")));
     if (QQuickItem* maint_row = lookup(w, "editMaintenanceRow");
         maint_row && maint_row->isVisible() && maint_row->isEnabled()) {
-        click_ui_item(w, maint_row, "Edit maintenance schedule");
+        CHECK(16284, click_ui_item(w, maint_row, "Edit maintenance schedule"), "click sibling row while locked");
     }
     QCoreApplication::processEvents();
     CHECK(16275, lookup<QObject>(w, "recoveryKitPage") == kit_page && w->property("activeTab").toInt() == 2
         && kit_page->property("stage").toString() == QLatin1String("sheet"),
-        "RecoveryKitPage renew sheet: Escape, tab switch, and sibling navigation blocked while activating");
+        "RecoveryKitPage renew sheet: Escape, breadcrumb, pop, Alt+1, programmatic, and sibling nav blocked while activating");
     settle(w);
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-renew-kept-", "m6-kit-renew-activating-"), 16274));
     QQuickItem* result = nullptr;
