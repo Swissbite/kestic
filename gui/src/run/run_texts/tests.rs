@@ -100,7 +100,7 @@ fn ac_m3_05_9_maintenance_result_lists_removed_snapshots_freed_space_and_check()
     let backup = sample_backup();
     let names = |id: &BackupId| (id == &backup.id).then(|| backup.name.clone());
     let mut stats = full_stats(&backup.id);
-    let text = run_result_summary(&maintenance_run(Some(stats.clone())), &names);
+    let text = run_result_summary(&maintenance_run(Some(stats.clone())), &names, "NAS");
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(
         lines.first().copied(),
@@ -117,14 +117,14 @@ fn ac_m3_05_9_maintenance_result_lists_removed_snapshots_freed_space_and_check()
     );
 
     stats.forgets[0].removed_snapshots = Some(1);
-    let single = run_result_summary(&maintenance_run(Some(stats.clone())), &names);
+    let single = run_result_summary(&maintenance_run(Some(stats.clone())), &names, "NAS");
     assert!(
         single.starts_with("Documents: 1 snapshot removed\n"),
         "singular: {single}"
     );
 
     stats.forgets.clear();
-    let none = run_result_summary(&maintenance_run(Some(stats.clone())), &names);
+    let none = run_result_summary(&maintenance_run(Some(stats.clone())), &names, "NAS");
     assert!(
         none.starts_with("No snapshots removed."),
         "without forget: {none}"
@@ -134,7 +134,7 @@ fn ac_m3_05_9_maintenance_result_lists_removed_snapshots_freed_space_and_check()
         backup_id: BackupId::generate().expect("id"),
         removed_snapshots: Some(3),
     });
-    let deleted = run_result_summary(&maintenance_run(Some(stats)), &names);
+    let deleted = run_result_summary(&maintenance_run(Some(stats)), &names, "NAS");
     assert!(
         deleted.starts_with("Deleted backup: 3 snapshots removed"),
         "deleted backup: {deleted}"
@@ -148,7 +148,7 @@ fn finding1_maintenance_result_counts_check_errors() {
     let mut stats = full_stats(&backup.id);
     stats.checked = false;
     stats.check = Some(CheckSummary { num_errors: 1 });
-    let text = run_result_summary(&maintenance_run(Some(stats)), &|_| None);
+    let text = run_result_summary(&maintenance_run(Some(stats)), &|_| None, "NAS");
     assert!(text.ends_with("Verify: 1 error found"), "{text}");
 }
 
@@ -162,7 +162,7 @@ fn finding1_maintenance_result_claims_nothing_unknown() {
     let names = |id: &BackupId| (id == &backup.id).then(|| backup.name.clone());
     let mut stats = full_stats(&backup.id);
     stats.forgets[0].removed_snapshots = None;
-    let unknown = run_result_summary(&maintenance_run(Some(stats.clone())), &names);
+    let unknown = run_result_summary(&maintenance_run(Some(stats.clone())), &names, "NAS");
     assert!(
         unknown.starts_with("Documents: snapshots removed\n"),
         "(a) {unknown}"
@@ -172,7 +172,7 @@ fn finding1_maintenance_result_claims_nothing_unknown() {
     let mut warned = maintenance_run(Some(stats));
     warned.status = RunStatus::Warning;
     assert_eq!(
-        run_result_summary(&warned, &names),
+        run_result_summary(&warned, &names, "NAS"),
         format!(
             "Clean up: {} MB freed\nVerify: no errors found",
             format_decimal(1.3, 1)
@@ -182,11 +182,11 @@ fn finding1_maintenance_result_claims_nothing_unknown() {
 
     let clock = FakeClock::new(datetime!(2026-11-21 15:25:00 UTC));
     let active = Run::new_maintenance(&clock, backup.destination_id.clone()).expect("run");
-    assert_eq!(run_result_summary(&active, &names), "", "(c)");
+    assert_eq!(run_result_summary(&active, &names, "NAS"), "", "(c)");
 
     let mut no_size = full_stats(&backup.id);
     no_size.freed_bytes = None;
-    let text = run_result_summary(&maintenance_run(Some(no_size)), &names);
+    let text = run_result_summary(&maintenance_run(Some(no_size)), &names, "NAS");
     assert_eq!(
         text, "Documents: 2 snapshots removed\nVerify: no errors found",
         "(d)"
@@ -229,7 +229,7 @@ fn backup_run_with_retention(forget_args: &[&str]) -> Run {
 }
 
 fn backup_result_lines(run: &Run) -> Vec<String> {
-    run_result_summary(run, &|_| None)
+    run_result_summary(run, &|_| None, "NAS")
         .lines()
         .map(str::to_string)
         .collect()
@@ -248,7 +248,7 @@ fn ac_m6_50_1_a_result_names_the_created_snapshot() {
     let mut without = run;
     without.stats.as_mut().expect("stats").snapshot_id = None;
     assert!(
-        !run_result_summary(&without, &|_| None).contains("Snapshot created"),
+        !run_result_summary(&without, &|_| None, "NAS").contains("Snapshot created"),
         "(a) no ID, no claim"
     );
 }
@@ -294,4 +294,48 @@ fn ac_m6_50_1_c_command_meta_shows_the_start_time() {
     let started = crate::time_texts::format_datetime_display(rec.started_at);
     assert!(meta.contains(&started), "(c) {meta}");
     assert!(meta.contains("Exit code 0"), "(c) exit code stays: {meta}");
+}
+
+/// Issue #376 (AC #376-2): detail page of a `RunKind::Meta` with a backup reference shows
+/// «Description on …», «Saved» status, and the affected backup and destination in subtitle and
+/// Result tab.
+#[test]
+fn issue_376_2_meta_run_detail_texts() {
+    let clock = FakeClock::new(datetime!(2026-11-21 15:25:00 UTC));
+    let backup = sample_backup();
+    let mut run = Run::new_meta(&clock, backup.destination_id.clone(), Some(backup.id.clone()))
+        .expect("meta run");
+    clock.advance(Duration::from_secs(2));
+    run.finish(&clock, RunStatus::Ok, Some(0));
+
+    let started = format_datetime_display(run.started_at);
+    assert_eq!(
+        run_detail_title(&run),
+        format!("Description on {started}"),
+        "meta run detail title"
+    );
+    assert_eq!(run_status(&run).0, "Saved", "meta run detail status");
+    assert_eq!(
+        run_detail_subtitle(&run, Some("Documents"), "NAS"),
+        "Documents · NAS",
+        "meta run detail subtitle names backup and destination"
+    );
+    let names = |id: &BackupId| (id == &backup.id).then(|| "Documents".to_string());
+    assert_eq!(
+        run_result_summary(&run, &names, "NAS"),
+        "Backup: Documents\nDestination: NAS",
+        "meta run Result tab names affected backup and destination"
+    );
+    assert_eq!(
+        run_result_summary(&run, &|_| None, "NAS"),
+        "Backup: Deleted backup\nDestination: NAS",
+        "deleted backup is named as deleted"
+    );
+
+    let adopt_run = Run::new_meta(&clock, backup.destination_id, None).expect("adopt meta");
+    assert_eq!(
+        run_detail_subtitle(&adopt_run, None, "NAS"),
+        "NAS",
+        "destination-level meta run subtitle is the destination"
+    );
 }

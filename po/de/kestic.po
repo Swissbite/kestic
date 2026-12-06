@@ -5937,3 +5937,27 @@ msgid "Another file system is mounted at ‘%1’. The restore will also write t
 msgstr ""
 "Unter ‹%1› ist ein anderes Dateisystem eingehängt. Die Wiederherstellung "
 "schreibt auch dorthin."
+
+#: gui/src/ui_texts.rs
+msgid "Metadata pending"
+msgstr "Metadaten ausstehend"
+
+#: gui/src/ui_texts.rs
+msgid "Metadata pending: backup description will be saved on next contact"
+msgstr "Metadaten ausstehend: Backup-Beschreibung wird beim nächsten Kontakt gespeichert"
+
+#: gui/src/status_texts.rs
+msgid "Saved"
+msgstr "Gespeichert"
+
+#: gui/src/status_texts.rs
+msgid "Backup description saved"
+msgstr "Backup-Beschreibung gespeichert"
+
+#: gui/src/status_texts.rs
+msgid "Backup description"
+msgstr "Backup-Beschreibung"
+
+#: gui/src/run/run_texts.rs
+msgid "Description on %1"
+msgstr "Beschreibung vom %1"

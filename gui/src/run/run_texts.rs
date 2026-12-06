@@ -14,11 +14,13 @@ use kestic_core::model::{
 };
 use kestic_i18n::messages::completed_message;
 
-/// Page title: «Lauf vom …» for backups, «Wartung vom …» for maintenance runs.
+/// Page title: «Lauf vom …» for backups, «Wartung vom …» for maintenance runs,
+/// «Beschreibung vom …» for metadata runs.
 pub fn run_detail_title(run: &Run) -> String {
     let started = format_datetime_display(run.started_at);
     match run.kind {
         RunKind::Maintenance => i18n("Maintenance on %1").subs(&[&started]),
+        RunKind::Meta { .. } => i18n("Description on %1").subs(&[&started]),
         _ => i18n("Run on %1").subs(&[&started]),
     }
 }
@@ -42,10 +44,20 @@ pub fn run_status(run: &Run) -> (String, &'static str, &'static str) {
     (text, icon, color)
 }
 
-/// Line below the status: backup and added data for backups, the destination for maintenance.
+/// Line below the status: backup and added data for backups, the destination for maintenance,
+/// backup and destination (or destination alone) for metadata runs.
 pub fn run_detail_subtitle(run: &Run, backup_name: Option<&str>, dest_name: &str) -> String {
-    match run.kind {
+    match &run.kind {
         RunKind::Maintenance => dest_name.to_string(),
+        RunKind::Meta { backup_id } => {
+            if backup_id.is_some() {
+                let bname =
+                    backup_name.map_or_else(|| GuiText::DeletedBackup.text(), ToOwned::to_owned);
+                GuiText::TwoParts.with_args(&[&bname, dest_name])
+            } else {
+                dest_name.to_string()
+            }
+        }
         _ => {
             let added = format_bytes(run.stats.as_ref().map_or(0, |s| s.data_added));
             i18n("%1 · %2 added")
@@ -56,7 +68,11 @@ pub fn run_detail_subtitle(run: &Run, backup_name: Option<&str>, dest_name: &str
 
 /// Content of the «Result» tab; `backup_name` names a backup by its ID (`None` once it is
 /// deleted). A maintenance run that is still active has no result yet.
-pub fn run_result_summary(run: &Run, backup_name: &dyn Fn(&BackupId) -> Option<String>) -> String {
+pub fn run_result_summary(
+    run: &Run,
+    backup_name: &dyn Fn(&BackupId) -> Option<String>,
+    dest_name: &str,
+) -> String {
     if let RunKind::Maintenance = run.kind {
         if matches!(run.status, RunStatus::Running | RunStatus::Pending) {
             return String::new();
@@ -65,6 +81,17 @@ pub fn run_result_summary(run: &Run, backup_name: &dyn Fn(&BackupId) -> Option<S
             || i18n("No result recorded for this maintenance run.").to_string(),
             |stats| maintenance_result(stats, run.status, backup_name),
         );
+    }
+    if let RunKind::Meta { backup_id } = &run.kind {
+        let dest_line = GuiText::DestinationColon.with_args(&[dest_name]);
+        return match backup_id {
+            Some(bid) => {
+                let bname = backup_name(bid).unwrap_or_else(|| GuiText::DeletedBackup.text());
+                let backup_line = GuiText::BackupColon.with_args(&[&bname]);
+                format!("{backup_line}\n{dest_line}")
+            }
+            None => dest_line,
+        };
     }
     match &run.stats {
         Some(s) => backup_result(run, s),

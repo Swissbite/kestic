@@ -330,7 +330,7 @@ impl qobject::KesticApp {
             detail.backup_name.as_deref(),
             &detail.destination_name,
         );
-        let result_summary = run_result_summary(&detail.run, &cached_backup_name);
+        let result_summary = run_result_summary(&detail.run, &cached_backup_name, &detail.destination_name);
         let cmds: Vec<CmdDisplay> = detail
             .transparent_commands
             .iter()

@@ -68,6 +68,7 @@ model_row!(BackupRow {
     status_tooltip: String => "statusTooltip",
     is_paused: bool => "isPaused",
     paused_line: String => "pausedLine",
+    meta_pending: bool => "metaPending",
     pending_primary_code: String => "pendingPrimaryCode",
     pending_primary_reason: String => "pendingPrimaryReason",
     pending_reasons_text: String => "pendingReasonsText",
@@ -205,6 +206,7 @@ fn build_backup_row(
         status_tooltip,
         is_paused: b.is_paused,
         paused_line,
+        meta_pending: b.meta_pending,
         pending_primary_code: b
             .pending_primary_code
             .map_or_default(|code| code.as_str().to_string()),
@@ -282,5 +284,68 @@ impl qobject::BackupsModel {
     pub fn row_map(&self, backup_id: &QString) -> QVariant {
         let backup_id = backup_id.to_string();
         row_map(self.rows.iter().find(|row| row.backup_id == backup_id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kestic_core::model::{Backup, Destination, DestinationKind, Source};
+    use time::macros::datetime;
+
+    #[test]
+    fn issue_376_1_backup_row_exposes_meta_pending() {
+        let dest = Destination::new(
+            "NAS",
+            DestinationKind::Local {
+                path: "/srv/nas".into(),
+            },
+        )
+        .expect("dest");
+        let backup = Backup::new("Documents", Source::folder("/home/u/docs"), dest.id).expect("b");
+        let make_dto = |meta_pending: bool| -> BackupSummaryDto {
+            serde_json::from_value(serde_json::json!({
+                "backup": backup,
+                "revision": "r1",
+                "destination_name": "NAS",
+                "last_run": null,
+                "active_run": null,
+                "availability": {
+                    "backup_id": backup.id.as_str(),
+                    "source_available": true,
+                    "destination_available": true,
+                    "available": true,
+                    "blocked_reason": null,
+                    "source_status": null
+                },
+                "is_overdue": false,
+                "next_scheduled_at_unix": null,
+                "last_success_at_unix": null,
+                "has_error": false,
+                "error_kind": null,
+                "error_detail": null,
+                "error_exit_code": null,
+                "error_action": null,
+                "pending_forget": false,
+                "nested_warnings": [],
+                "exclude_lint_warnings": [],
+                "is_paused": false,
+                "paused_since_unix": null,
+                "paused_until_unix": null,
+                "pending_primary_code": null,
+                "pending_reason_codes": [],
+                "pending_retry_at_unix": null,
+                "snapshot_missing": false,
+                "meta_pending": meta_pending
+            }))
+            .expect("dto")
+        };
+
+        let now = datetime!(2026-12-01 12:00:00 UTC);
+        let row_pending = build_backup_row(&make_dto(true), None, None, now, 7);
+        assert!(row_pending.meta_pending, "(a) meta_pending=true propagates");
+
+        let row_synced = build_backup_row(&make_dto(false), None, None, now, 7);
+        assert!(!row_synced.meta_pending, "(a) meta_pending=false propagates");
     }
 }
