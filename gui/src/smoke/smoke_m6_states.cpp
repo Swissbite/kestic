@@ -390,7 +390,8 @@ int meta_pending_checks(QQuickWindow* w, const QString& lang, const QString& out
     CHECK(17511, wait_until([&] {
         finish_incubation(w);
         if (lookup(w, "historyPage") == nullptr) return false;
-        for (QObject* title : objects_named(w, "runRowTitle")) {
+        const QList<QObject*> titles = objects_named(w, "runRowTitle");
+        for (QObject* title : titles) {
             if (title->property("text").toString().contains(expected_row_title)) return true;
         }
         return false;
