@@ -314,7 +314,10 @@ pub(crate) fn activate_recovery_kit_unlocked(
     let left_over = left_over_key(&runtime_dir, dest);
     let flow = session.flow(runtime_dir)?;
     let keys = flow.stored_keys().map_err(|e| key_flow_err(&e))?;
-    if let Some(entry) = left_over.as_deref().and_then(|left| keys.get(left))
+    if let Some(entry) = left_over
+        .as_deref()
+        .and_then(|left| keys.get(left))
+        .filter(|entry| !entry.current)
         && !record_pending_removal(shared, dest, entry)
     {
         return Err(KesticServiceErr::KeyFlowFailed(
@@ -489,13 +492,18 @@ fn record_kit(
     })
 }
 
-/// The key an earlier, unfinished flow of this daemon added to `dest` and did not record.
+/// The key an earlier, unfinished kit flow of this daemon added to `dest` and did not record.
 fn left_over_key(dir: &KeyRuntimeDir, dest: &Destination) -> Option<String> {
     dir.read_records()
         .into_iter()
         .find(|found| found.destination == dest.id)
         .and_then(|found| found.record)
-        .filter(|record| !record.owner_runs())
+        .filter(|record| {
+            matches!(
+                record.kind,
+                FlowKind::CreateRecoveryKit | FlowKind::RenewRecoveryKit
+            ) && !record.owner_runs()
+        })
         .and_then(|record| record.new_id)
         .filter(|new_id| Some(new_id.as_str()) != dest.recovery_kit_key_id.as_deref())
 }

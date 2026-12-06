@@ -123,6 +123,14 @@ fn prune_expired_offers(core: &mut DaemonCore, now: OffsetDateTime) {
         .retain(|_, offer| offer.expires_at > now);
 }
 
+/// Prunes expired old-daily-key offers under the daemon core lock so recovery passphrases are
+/// zeroized promptly even if no further connect or offer call arrives.
+pub(in crate::service) fn prune_expired_offers_locked(shared: &Arc<Mutex<DaemonCore>>) {
+    let mut guard = shared.lock_unpoisoned();
+    let now = guard.clock.now_utc();
+    prune_expired_offers(&mut guard, now);
+}
+
 fn parse_connect_input(
     dest_json: &str,
     entered_password: &SecretText,
@@ -254,23 +262,110 @@ fn recovery_fallback_entries(initial: &KeyList, new_daily: &KeyEntry) -> Vec<Key
     entries
 }
 
+struct PreparedOldDailyOffer {
+    dto: KeyEntryDto,
+    token: String,
+    new_daily_key_id: String,
+    recovery_key_id: String,
+    old_daily_key: KeyEntry,
+    grant: RemovalGrant,
+}
+
+fn prepare_old_daily_offer(
+    candidate: Option<KeyEntry>,
+    new_daily_key_id: &str,
+    recovery_key_id: &str,
+    grant: RemovalGrant,
+) -> Option<PreparedOldDailyOffer> {
+    let old = candidate?;
+    if old.id == new_daily_key_id || old.id == recovery_key_id {
+        return None;
+    }
+    let token = RunId::generate().ok()?.as_str().to_string();
+    let dto = key_entry_dto(&old, KeyRole::Daily);
+    Some(PreparedOldDailyOffer {
+        dto,
+        token,
+        new_daily_key_id: new_daily_key_id.to_string(),
+        recovery_key_id: recovery_key_id.to_string(),
+        old_daily_key: old,
+        grant,
+    })
+}
+
+struct PersistDestinationOutcome {
+    publication: StatePublication,
+    offer: Option<(KeyEntryDto, String)>,
+}
+
+struct PersistDestinationError {
+    err: KesticServiceErr,
+    recovery_passphrase: Option<SecretText>,
+}
+
+fn persist_destination_and_offer_under_lock(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest: &Destination,
+    repo_id: Option<&RepositoryId>,
+    prepared: Option<PreparedOldDailyOffer>,
+    recovery_passphrase: Option<SecretText>,
+) -> Result<PersistDestinationOutcome, PersistDestinationError> {
+    let mut guard = shared.lock_unpoisoned();
+    if let Some(existing) = guard.config.find_duplicate_destination(&dest.kind, None) {
+        return Err(PersistDestinationError {
+            err: KesticServiceErr::DuplicateLocation(existing.name.clone()),
+            recovery_passphrase,
+        });
+    }
+    let mut next = guard.config.clone();
+    next.destinations.push(dest.clone());
+    if let Err(err) = guard.persist_config(next) {
+        return Err(PersistDestinationError {
+            err,
+            recovery_passphrase,
+        });
+    }
+    if let Some(id) = repo_id {
+        let _ = guard.history.set_repository_id(&dest.id, id);
+    }
+    guard.ensure_baselines();
+    let offer = match (prepared, recovery_passphrase) {
+        (Some(prep), Some(passphrase)) => {
+            let now = guard.clock.now_utc();
+            prune_expired_offers(&mut guard, now);
+            let dto = prep.dto.clone();
+            let token = prep.token.clone();
+            guard.old_daily_key_offers.insert(
+                prep.token,
+                OldDailyKeyOffer {
+                    dest_id: dest.id.clone(),
+                    dest_kind: dest.kind.clone(),
+                    new_daily_key_id: prep.new_daily_key_id,
+                    recovery_key_id: prep.recovery_key_id,
+                    recovery_passphrase: passphrase,
+                    old_daily_key: prep.old_daily_key,
+                    grant: prep.grant,
+                    expires_at: now + OFFER_LIFETIME,
+                },
+            );
+            Some((dto, token))
+        }
+        _ => None,
+    };
+    Ok(PersistDestinationOutcome {
+        publication: guard.state_publication(),
+        offer,
+    })
+}
+
 fn persist_destination_under_lock(
     shared: &Arc<Mutex<DaemonCore>>,
     dest: &Destination,
     repo_id: Option<&RepositoryId>,
 ) -> Result<StatePublication, KesticServiceErr> {
-    let mut guard = shared.lock_unpoisoned();
-    if let Some(existing) = guard.config.find_duplicate_destination(&dest.kind, None) {
-        return Err(KesticServiceErr::DuplicateLocation(existing.name.clone()));
-    }
-    let mut next = guard.config.clone();
-    next.destinations.push(dest.clone());
-    guard.persist_config(next)?;
-    if let Some(id) = repo_id {
-        let _ = guard.history.set_repository_id(&dest.id, id);
-    }
-    guard.ensure_baselines();
-    Ok(guard.state_publication())
+    persist_destination_and_offer_under_lock(shared, dest, repo_id, None, None)
+        .map(|outcome| outcome.publication)
+        .map_err(|failure| failure.err)
 }
 
 fn cleanup_failed_recovery_connect(
@@ -377,38 +472,43 @@ fn finish_recovery_connect(
     ctx.dest.recovery_kit_key_id = Some(recovery_entry.id.clone());
     ctx.dest.recovery_kit_created = Some(recovery_entry.created.clone());
     ctx.dest.recovery_kit_user_host = Some(recovery_entry.user_host());
-    let publication =
-        match persist_destination_under_lock(ctx.shared, &ctx.dest, ctx.repository_id.as_ref()) {
-            Ok(pub_state) => pub_state,
-            Err(err) => {
-                cleanup_failed_recovery_connect(
-                    flow,
-                    &ctx.dest,
-                    &ctx.entered_password,
-                    &new_daily,
-                    ctx.deps.secret_store.as_ref(),
-                );
-                return Err(err);
-            }
-        };
-    if let Err(err) = flow.finish() {
-        eprintln!("kestic-daemon: could not remove connect key flow record: {err}");
-    }
     let candidate_id = old_daily_key(&ctx.meta_docs, &ctx.initial_keys).map(|e| e.id.clone());
     let keys_entries: Vec<KeyEntry> = match flow.stored_keys() {
         Ok(keys) => keys.entries().to_vec(),
         Err(_) => recovery_fallback_entries(&ctx.initial_keys, &new_daily_entry),
     };
     let candidate = candidate_id.and_then(|id| keys_entries.iter().find(|e| e.id == id).cloned());
-    let (old_daily_dto, removal_token) = store_old_daily_offer(
+    let prepared_offer =
+        prepare_old_daily_offer(candidate, &new_daily_entry.id, &recovery_entry.id, grant);
+    let PersistDestinationOutcome {
+        publication,
+        offer: offer_result,
+    } = match persist_destination_and_offer_under_lock(
         ctx.shared,
         &ctx.dest,
-        &new_daily_entry.id,
-        &recovery_entry.id,
-        ctx.entered_password,
-        candidate,
-        grant,
-    );
+        ctx.repository_id.as_ref(),
+        prepared_offer,
+        Some(ctx.entered_password),
+    ) {
+        Ok(res) => res,
+        Err(failure) => {
+            if let Some(recovery_passphrase) = failure.recovery_passphrase {
+                cleanup_failed_recovery_connect(
+                    flow,
+                    &ctx.dest,
+                    &recovery_passphrase,
+                    &new_daily,
+                    ctx.deps.secret_store.as_ref(),
+                );
+            }
+            return Err(failure.err);
+        }
+    };
+    if let Err(err) = flow.finish() {
+        eprintln!("kestic-daemon: could not remove connect key flow record: {err}");
+    }
+    let (old_daily_dto, removal_token) =
+        offer_result.map_or((None, None), |(d, t)| (Some(d), Some(t)));
     let keys = key_list_dtos(
         &keys_entries,
         Some(&new_daily_entry.id),
@@ -429,50 +529,6 @@ fn finish_recovery_connect(
         },
         publication,
     ))
-}
-
-fn store_old_daily_offer(
-    shared: &Arc<Mutex<DaemonCore>>,
-    dest: &Destination,
-    new_daily_key_id: &str,
-    recovery_key_id: &str,
-    recovery_passphrase: SecretText,
-    candidate: Option<KeyEntry>,
-    grant: RemovalGrant,
-) -> (Option<KeyEntryDto>, Option<String>) {
-    let Some(old) = candidate else {
-        return (None, None);
-    };
-    if old.id == new_daily_key_id || old.id == recovery_key_id {
-        return (None, None);
-    }
-    let Ok(token_id) = RunId::generate() else {
-        return (None, None);
-    };
-    let token = token_id.as_str().to_string();
-    let dto = key_entry_dto(&old, KeyRole::Daily);
-    let mut guard = shared.lock_unpoisoned();
-    if !guard.config.destination(&dest.id).is_some_and(|d| {
-        d.kind == dest.kind && d.recovery_kit_key_id.as_deref() == Some(recovery_key_id)
-    }) {
-        return (None, None);
-    }
-    let now = guard.clock.now_utc();
-    prune_expired_offers(&mut guard, now);
-    guard.old_daily_key_offers.insert(
-        token.clone(),
-        OldDailyKeyOffer {
-            dest_id: dest.id.clone(),
-            dest_kind: dest.kind.clone(),
-            new_daily_key_id: new_daily_key_id.to_string(),
-            recovery_key_id: recovery_key_id.to_string(),
-            recovery_passphrase,
-            old_daily_key: old,
-            grant,
-            expires_at: now + OFFER_LIFETIME,
-        },
-    );
-    (Some(dto), Some(token))
 }
 
 pub(crate) fn connect_destination_unlocked(

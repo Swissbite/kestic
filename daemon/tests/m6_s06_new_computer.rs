@@ -31,7 +31,7 @@ use kestic_core::model::{
     RunStatus,
 };
 use kestic_core::restic::{SECRET_KIND_REPO, quote_shell};
-use kestic_core::secrets::SecretStore;
+use kestic_core::secrets::{SecretError, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{
     BackendSecrets, KESTIC_OBJECT_PATH, KesticClient, KesticDbusError, KitActivation,
     RestoreOverwrite, RestoreRequest, RestoreTarget,
@@ -303,7 +303,16 @@ fn local_dest(name: &str, repo: &Path) -> Destination {
 fn key_flow_code(err: &KesticDbusError) -> String {
     match err {
         KesticDbusError::KeyFlowFailed(code) => code.clone(),
-        other => panic!("expected KeyFlowFailed, got {other:?}"),
+        other => panic!("expected KeyFlowFailed, got {:?}", other.code()),
+    }
+}
+
+fn kit_activation_code(act: &KitActivation) -> String {
+    match act {
+        KitActivation::Active => "active".to_string(),
+        KitActivation::ActiveOldKitKept(id) => format!("active_old_kit_kept({id})"),
+        KitActivation::NotActive(err) => format!("not_active({:?})", err.code()),
+        KitActivation::PossiblyNotActive(err) => format!("possibly_not_active({:?})", err.code()),
     }
 }
 
@@ -617,7 +626,19 @@ fn ac_m6_06_1_connect_concurrent_same_dest_id_and_flag_guards() {
             let r2 = t2.join().expect("thread 2");
             let (winner, loser_err) = match (r1, r2) {
                 (Ok(ok), Err(e)) | (Err(e), Ok(ok)) => (ok, e),
-                other => panic!("expected one win and one DuplicateLocation, got {other:?}"),
+                other => panic!(
+                    "expected one win and one DuplicateLocation, got ({:?}, {:?})",
+                    other
+                        .0
+                        .as_ref()
+                        .map(|r| &r.destination_id)
+                        .map_err(dbus_error_kind),
+                    other
+                        .1
+                        .as_ref()
+                        .map(|r| &r.destination_id)
+                        .map_err(dbus_error_kind),
+                ),
             };
             assert_dbus_error_name(&loser_err, "net.daester.Kestic.Error.DuplicateLocation");
 
@@ -1681,7 +1702,8 @@ fn verify_restart_cleanup_and_replay(ctx: &OfferRestartCheck<'_>, token3: &str) 
         .activate_kit(ctx.dest.id.as_str(), &new_kit, ctx.kit_id);
     assert!(
         matches!(kit_act, KitActivation::Active),
-        "renew kit: {kit_act:?}"
+        "renew kit: {}",
+        kit_activation_code(&kit_act)
     );
     let after_kit = daemon
         .client
@@ -1789,7 +1811,8 @@ fn verify_old_kit_kept_invalidates_offer(ctx: &OfferRestartCheck<'_>) -> common:
     kept_wrap.clear_marker("fail-remove");
     assert!(
         matches!(act_kept, KitActivation::ActiveOldKitKept(_)),
-        "expected OldKitKept: {act_kept:?}"
+        "expected OldKitKept: {}",
+        kit_activation_code(&act_kept)
     );
     let after_kept = daemon
         .client
@@ -1826,7 +1849,8 @@ fn ac_m6_06_5_connected_and_adopted_backup_restores_identical_file() {
                 .activate_kit(fx.dest.id.as_str(), &KIT_PW, "");
             assert!(
                 matches!(act_a, KitActivation::Active),
-                "A activates recovery kit: {act_a:?}"
+                "A activates recovery kit: {}",
+                kit_activation_code(&act_a)
             );
             let run_a = rig_a
                 .daemon
@@ -2210,21 +2234,300 @@ fn ac_m6_06_7_c_secret_store_failure_leaves_keys_untouched() {
             let err = daemon
                 .client
                 .connect_destination(&dest, &KIT_PW, &BackendSecrets::default(), false)
-                .expect_err("locked secret store fails");
-            assert_eq!(zbus_key_flow_code(&err), "secret_not_secured");
+                .expect_err("upfront locked secret store fails");
+            assert_dbus_error_name(&err, "net.daester.Kestic.Error.SecretStoreLocked");
             assert!(
-                !wrapper
-                    .calls()
-                    .iter()
-                    .any(|c| c.contains("key remove") && c.contains(&old_id)),
-                "(c) old key never removed on SecretStore failure"
+                !wrapper.calls().iter().any(|c| c.contains("key add")),
+                "(c) upfront locked secret store must fail before calling key add"
+            );
+            assert!(
+                !wrapper.calls().iter().any(|c| c.contains("key remove")),
+                "(c) no key remove on upfront locked store"
             );
             assert_eq!(
                 repo_keys(&variant.bin, &repo, &DAILY_PW, &work)
                     .entries()
                     .len(),
                 2,
-                "(c) old keys intact and D_new withdrawn"
+                "(c) old keys intact before key add"
+            );
+            assert!(
+                load_test_config(&daemon.config_path)
+                    .expect("cfg")
+                    .destinations
+                    .is_empty(),
+                "(c) no destination persisted when secret store locked"
+            );
+            daemon.stop();
+
+            // Post-key-add failures in `secure_stored` withdraw D_new and preserve old keys.
+            for (suffix, lock_on_set) in [("7C_B", false), ("7C_L", true)] {
+                let calls_before = wrapper.calls().len();
+                let store = Arc::new(FailingSetStore { lock_on_set });
+                let daemon_post = spawn_m3_daemon(
+                    root,
+                    M3DaemonOpts {
+                        secret_store: Some(store),
+                        ..M3DaemonOpts::on_request(
+                            suffix,
+                            &variant.bus_name(&format!("S06_{suffix}")),
+                            &wrapper.path,
+                        )
+                    },
+                );
+                let post_dest = local_dest(&format!("StoreFail-{suffix}"), &repo);
+                let post_err = daemon_post
+                    .client
+                    .connect_destination(&post_dest, &KIT_PW, &BackendSecrets::default(), false)
+                    .expect_err("post-key-add store failure fails");
+                if lock_on_set {
+                    assert_dbus_error_name(&post_err, "net.daester.Kestic.Error.SecretStoreLocked");
+                } else {
+                    assert_eq!(zbus_key_flow_code(&post_err), "secret_not_secured");
+                }
+                let post_calls = &wrapper.calls()[calls_before..];
+                assert!(
+                    post_calls.iter().any(|c| c.contains("key add")),
+                    "(c) {suffix}: key add ran before secure_stored failed"
+                );
+                assert!(
+                    !post_calls
+                        .iter()
+                        .any(|c| c.contains("key remove") && c.contains(&old_id)),
+                    "(c) {suffix}: old key never removed on SecretStore failure"
+                );
+                assert_eq!(
+                    repo_keys(&variant.bin, &repo, &DAILY_PW, &work)
+                        .entries()
+                        .len(),
+                    2,
+                    "(c) {suffix}: old keys intact and D_new withdrawn"
+                );
+                daemon_post.stop();
+            }
+        },
+    );
+}
+
+struct FailingSetStore {
+    lock_on_set: bool,
+}
+
+impl SecretStore for FailingSetStore {
+    fn set_secret(
+        &self,
+        _target_id: &str,
+        kind: &str,
+        _value: &SecretValue,
+    ) -> Result<(), SecretError> {
+        if kind == SECRET_KIND_REPO {
+            return Err(if self.lock_on_set {
+                SecretError::LockedOrPromptRequired("locked during store".to_string())
+            } else {
+                SecretError::BackendUnavailable("store backend failed".to_string())
+            });
+        }
+        Ok(())
+    }
+
+    fn get_secret(
+        &self,
+        _target_id: &str,
+        _kind: &str,
+    ) -> Result<Option<SecretValue>, SecretError> {
+        Ok(None)
+    }
+
+    fn delete_secret(&self, _target_id: &str, _kind: &str) -> Result<(), SecretError> {
+        Ok(())
+    }
+
+    fn check_availability(&self) -> Result<(), SecretError> {
+        Ok(())
+    }
+}
+
+/// Regression: expired `OldDailyKeyOffer` is pruned actively by the daemon's periodic tick even
+/// when `enable_scheduler` is false, zeroizing the held passphrase without waiting for another
+/// connect or offer call.
+#[test]
+fn ac_m6_06_4_expired_offer_pruned_actively_without_scheduler() {
+    run_isolated_test(
+        "ac_m6_06_4_expired_offer_pruned_actively_without_scheduler",
+        "KESTIC_M6_06_4_ACTIVE_EXP_INNER",
+        |root| {
+            let variant = latest_variant();
+            let work = root.join("work");
+            let repo = work.join("repo");
+            let (keys, kit_id) =
+                init_repo_with_kit(&variant.bin, &repo, &DAILY_PW, Some(&KIT_PW), &work);
+            let kit_id = kit_id.expect("kit id");
+            let old_id = keys.current().id.clone();
+
+            let src = work.join("src");
+            small_tree(&src);
+            let b_meta = make_sample_backup(&local_dest("A", &repo).id, "eeee5555", &src);
+            let meta = MetaDocument::new(
+                &b_meta,
+                MetaKeys {
+                    daily_key_id: Some(old_id.clone()),
+                    recovery_key_id: Some(kit_id),
+                },
+            );
+            write_meta_snapshot_raw(
+                &variant.bin,
+                &repo,
+                &DAILY_PW,
+                "eeee5555",
+                &meta.to_bytes(),
+                "2026-11-30 12:00:00",
+                &work,
+            );
+
+            let clock = Arc::new(TickClock::new(START));
+            let bus = variant.bus_name("S06_ACT_EXP");
+            let daemon = spawn_m3_daemon(
+                root,
+                M3DaemonOpts {
+                    enable_monitors: false,
+                    enable_scheduler: false,
+                    ..M3DaemonOpts::new("AE", &bus, &variant.bin, Arc::clone(&clock) as _)
+                },
+            );
+            clock.count_ticks_of(daemon.thread_id());
+
+            let dest = local_dest("ActiveExpiryRepo", &repo);
+            let res = daemon
+                .client
+                .connect_destination(&dest, &KIT_PW, &BackendSecrets::default(), false)
+                .expect("connect");
+            let token = res.removal_token.expect("offer token");
+
+            // Advance past 10 minutes and let the daemon's 1s loop prune without calling any API.
+            clock.advance(Duration::from_mins(11));
+            clock.wait_ticks(2);
+            // Rewind clock before expiry: if pruning had been lazy, the offer would still work.
+            clock.set(START + time::Duration::minutes(1));
+
+            let err = daemon
+                .client
+                .remove_old_daily_key(&res.destination_id, &old_id, &token)
+                .expect_err("offer must already have been pruned actively");
+            assert_dbus_error_name(&err, "net.daester.Kestic.Error.NotFound");
+            assert!(
+                repo_keys(&variant.bin, &repo, &DAILY_PW, &work)
+                    .entries()
+                    .iter()
+                    .any(|e| e.id == old_id),
+                "old daily key stayed untouched"
+            );
+            daemon.stop();
+        },
+    );
+}
+
+fn plant_flow_record(
+    dest_id: &str,
+    kind: FlowKind,
+    before_ids: Vec<String>,
+    new_id: Option<String>,
+) {
+    let record_dir = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .expect("XDG_RUNTIME_DIR")
+        .join("kestic/key-flows");
+    fs::create_dir_all(&record_dir).expect("mkdir key-flows");
+    let record = FlowRecord {
+        kind,
+        destination_id: dest_id.to_string(),
+        before_ids,
+        new_id,
+        started: "2026-12-01T09:00:00Z".to_string(),
+        pid: 999_999,
+    };
+    fs::write(
+        record_dir.join(format!("key-flow-{dest_id}.json")),
+        serde_json::to_vec(&record).expect("serialize flow record"),
+    )
+    .expect("write flow record");
+}
+
+/// Regression: `left_over_key` ignores `FlowKind::ConnectRecoveryPassphrase` and current keys, so
+/// a surviving connect `FlowRecord` (or a kit record pointing at `entry.current`) never wedges
+/// `ActivateRecoveryKit` with `recovery_kit_pending_removal`.
+#[test]
+fn ac_m6_06_7_surviving_connect_or_current_flow_record_does_not_wedge_kit_activation() {
+    run_isolated_test(
+        "ac_m6_06_7_surviving_connect_or_current_flow_record_does_not_wedge_kit_activation",
+        "KESTIC_M6_06_7_WEDGE_INNER",
+        |root| {
+            let variant = latest_variant();
+            let work = root.join("work");
+            let repo_a = work.join("repo-a");
+            let (keys_a, _) = init_repo_with_kit(&variant.bin, &repo_a, &DAILY_PW, None, &work);
+            let daily_a = keys_a.current().id.clone();
+
+            let repo_b = work.join("repo-b");
+            let (keys_b, _) = init_repo_with_kit(&variant.bin, &repo_b, &DAILY_PW, None, &work);
+            let daily_b = keys_b.current().id.clone();
+
+            let daemon = spawn_m3_daemon(
+                root,
+                M3DaemonOpts::on_request("WDG", &variant.bus_name("S06_WEDGE"), &variant.bin),
+            );
+            let dest_a = local_dest("WedgeA", &repo_a);
+            let res_a = daemon
+                .client
+                .connect_destination(&dest_a, &DAILY_PW, &BackendSecrets::default(), false)
+                .expect("connect A");
+            plant_flow_record(
+                &res_a.destination_id,
+                FlowKind::ConnectRecoveryPassphrase,
+                vec![],
+                Some(daily_a),
+            );
+            let kit_pw_a = new_kit_passphrase().expect("kit pw a");
+            let act_a = daemon
+                .client
+                .activate_kit(&res_a.destination_id, &kit_pw_a, "");
+            assert!(
+                matches!(act_a, KitActivation::Active),
+                "(a) ConnectRecoveryPassphrase FlowRecord must not block/wedge kit: {}",
+                kit_activation_code(&act_a)
+            );
+            let cfg_a = load_test_config(&daemon.config_path).expect("cfg a");
+            let saved_a = cfg_a.destination(&dest_a.id).expect("saved a");
+            assert!(
+                saved_a.recovery_kit_pending_removal.is_none(),
+                "(a) daily key must never be recorded in recovery_kit_pending_removal"
+            );
+
+            // (b) Even a `CreateRecoveryKit` record pointing to `entry.current` is ignored.
+            let dest_b = local_dest("WedgeB", &repo_b);
+            let res_b = daemon
+                .client
+                .connect_destination(&dest_b, &DAILY_PW, &BackendSecrets::default(), false)
+                .expect("connect B");
+            plant_flow_record(
+                &res_b.destination_id,
+                FlowKind::CreateRecoveryKit,
+                vec![],
+                Some(daily_b),
+            );
+            let kit_pw_b = new_kit_passphrase().expect("kit pw b");
+            let act_b = daemon
+                .client
+                .activate_kit(&res_b.destination_id, &kit_pw_b, "");
+            assert!(
+                matches!(act_b, KitActivation::Active),
+                "(b) current key must not be recorded in pending_removal: {}",
+                kit_activation_code(&act_b)
+            );
+            let cfg_b = load_test_config(&daemon.config_path).expect("cfg b");
+            let saved_b = cfg_b.destination(&dest_b.id).expect("saved b");
+            assert!(
+                saved_b.recovery_kit_pending_removal.is_none(),
+                "(b) recovery_kit_pending_removal stays empty"
             );
             daemon.stop();
         },

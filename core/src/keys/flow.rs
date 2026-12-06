@@ -30,7 +30,7 @@ use crate::keys::secret_text::SecretText;
 use crate::model::{Destination, DestinationId};
 use crate::provider::ResolvedRestic;
 use crate::restic::{ResticCommandSpec, SECRET_KIND_REPO};
-use crate::secrets::SecretStore;
+use crate::secrets::{SecretError, SecretStore};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -312,25 +312,23 @@ fn flow_nonce() -> Result<u64, KeyFlowError> {
     Ok(u64::from_le_bytes(bytes))
 }
 
+fn check_secret_store_available(store: &dyn SecretStore) -> Result<(), KeyFlowError> {
+    store.check_availability().map_err(|e| match e {
+        SecretError::LockedOrPromptRequired(msg) => KeyFlowError::SecretStoreLocked(msg),
+        other => KeyFlowError::Failed {
+            step: KeyStep::ListKeys,
+            message: other.to_string(),
+        },
+    })
+}
+
 impl<'a> KeyFlow<'a> {
     /// Prepares a flow on `destination`; loads its backend credentials.
     pub fn new(deps: KeyFlowDeps<'a>, destination: &Destination) -> Result<Self, KeyFlowError> {
-        deps.secret_store
-            .check_availability()
-            .map_err(|e| match e {
-                crate::secrets::SecretError::LockedOrPromptRequired(msg) => {
-                    KeyFlowError::SecretStoreLocked(msg)
-                }
-                other => KeyFlowError::Failed {
-                    step: KeyStep::ListKeys,
-                    message: other.to_string(),
-                },
-            })?;
+        check_secret_store_available(deps.secret_store)?;
         let backend = BackendCredentials::load_stored(destination, deps.secret_store).map_err(
             |e| match e {
-                crate::secrets::SecretError::LockedOrPromptRequired(msg) => {
-                    KeyFlowError::SecretStoreLocked(msg)
-                }
+                SecretError::LockedOrPromptRequired(msg) => KeyFlowError::SecretStoreLocked(msg),
                 other => KeyFlowError::Failed {
                     step: KeyStep::ListKeys,
                     message: other.to_string(),
@@ -354,6 +352,7 @@ impl<'a> KeyFlow<'a> {
         destination: &Destination,
         backend: BackendCredentials,
     ) -> Result<Self, KeyFlowError> {
+        check_secret_store_available(deps.secret_store)?;
         Ok(Self {
             deps,
             destination: destination.clone(),
@@ -730,10 +729,11 @@ impl<'a> KeyFlow<'a> {
     ) -> Result<NewSecretSecured, KeyFlowError> {
         let store = self.deps.secret_store;
         let id = self.destination.id.as_str();
-        let fail = |e: String| KeyFlowError::SecretNotSecured(e);
-        let previous = store
-            .get_secret(id, SECRET_KIND_REPO)
-            .map_err(|e| fail(e.to_string()))?;
+        let fail = |e: SecretError| match e {
+            SecretError::LockedOrPromptRequired(msg) => KeyFlowError::SecretStoreLocked(msg),
+            other => KeyFlowError::SecretNotSecured(other.to_string()),
+        };
+        let previous = store.get_secret(id, SECRET_KIND_REPO).map_err(&fail)?;
         let stored = store
             .set_secret(id, SECRET_KIND_REPO, &new.to_secret_value())
             .and_then(|()| store.get_secret(id, SECRET_KIND_REPO));
@@ -747,10 +747,12 @@ impl<'a> KeyFlow<'a> {
                     // Best effort: the old key still exists, so its password must stay usable.
                     let _ = store.set_secret(id, SECRET_KIND_REPO, &old);
                 }
-                Err(fail(match other {
-                    Err(e) => e.to_string(),
-                    _ => "the stored password differs from the new one".to_owned(),
-                }))
+                Err(match other {
+                    Err(e) => fail(e),
+                    _ => KeyFlowError::SecretNotSecured(
+                        "the stored password differs from the new one".to_owned(),
+                    ),
+                })
             }
         }
     }
