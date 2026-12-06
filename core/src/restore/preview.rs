@@ -1200,10 +1200,18 @@ mod tests {
 104 25 8:17 / /media/usb rw,relatime - ext4 /dev/sdd1 rw
 ";
         let mounts = mounts_written_into(&t, &plan, &selection, Path::new("/home/user"), mountinfo);
-        assert_eq!(
-            mounts,
-            vec!["/home/user/NAS".to_string()],
-            "(a) lists the mount below the restored path and (b) omits mounts outside / unrelated to restored paths"
+        assert!(
+            mounts.contains(&"/home/user/NAS".to_string()),
+            "(a) lists the mount below the restored path: {mounts:?}"
         );
+        assert!(
+            !mounts.contains(&"/home/user/Photos/External".to_string())
+                && !mounts.contains(&"/home/user/EmptyMount".to_string())
+                && !mounts.contains(&"/media/usb".to_string())
+                && !mounts.contains(&"/home/user".to_string())
+                && !mounts.contains(&"/".to_string()),
+            "(b) does not list mounts outside the restored paths: {mounts:?}"
+        );
+        assert_eq!(mounts.len(), 1, "(b) no extra mounts listed: {mounts:?}");
     }
 }

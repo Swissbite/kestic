@@ -96,6 +96,12 @@ pub trait Kestic1 {
     fn cancel_retention_preview(&self, preview_id: &str) -> zbus::Result<()>;
     fn get_retention_preview_status(&self, preview_id: &str) -> zbus::Result<String>;
     fn start_backup_dry_run(&self, backup_id: &str, excludes_json: &str) -> zbus::Result<String>;
+    fn start_draft_backup_dry_run(
+        &self,
+        source_path: &str,
+        excludes_json: &str,
+        destination_local_path: &str,
+    ) -> zbus::Result<String>;
     fn cancel_backup_dry_run(&self, preview_id: &str) -> zbus::Result<()>;
     fn get_backup_dry_run_status(&self, preview_id: &str) -> zbus::Result<String>;
     fn start_restic_install(&self) -> zbus::Result<String>;

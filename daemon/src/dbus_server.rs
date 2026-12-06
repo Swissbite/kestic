@@ -18,8 +18,8 @@ use crate::service::{
     remove_destination_unlocked, remove_key_unlocked, replace_host_key_unlocked,
     repository_summary_unlocked, run_destination_maintenance_async, set_restic_provider_unlocked,
     start_all_backups_async, start_backup_async, start_backup_dry_run_async,
-    start_backup_override_async, start_restic_install_async, start_restore_async,
-    start_retention_preview_async, start_snapshot_query_async,
+    start_backup_override_async, start_draft_backup_dry_run_async, start_restic_install_async,
+    start_restore_async, start_retention_preview_async, start_snapshot_query_async,
     test_destination_connection_unlocked, trigger_background_availability_probe,
     trust_host_key_unlocked, unlock_destination_async, update_destination_password_unlocked,
     update_destination_unlocked, window_closed,
@@ -594,6 +594,21 @@ impl KesticDbusV1Service {
         let id = backup_id.to_string();
         let ex = excludes_json.to_string();
         self.blocking(move |core| start_backup_dry_run_async(core, &id, &ex))
+            .await?
+            .map_err(KesticDbusError::from)
+    }
+
+    #[zbus(name = "StartDraftBackupDryRun")]
+    async fn start_draft_backup_dry_run(
+        &self,
+        source_path: &str,
+        excludes_json: &str,
+        destination_local_path: &str,
+    ) -> Result<String, KesticDbusError> {
+        let src = source_path.to_string();
+        let ex = excludes_json.to_string();
+        let dest = destination_local_path.to_string();
+        self.blocking(move |core| start_draft_backup_dry_run_async(core, &src, &ex, &dest))
             .await?
             .map_err(KesticDbusError::from)
     }

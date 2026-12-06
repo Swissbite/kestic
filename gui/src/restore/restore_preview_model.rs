@@ -549,6 +549,7 @@ impl qobject::RestorePreviewModel {
         self.as_mut().set_consequence_text(QString::from(""));
         self.as_mut().set_overwrites(false);
         self.as_mut().set_notes_text(QString::from(""));
+        self.as_mut().set_mount_warning_text(QString::from(""));
         self.as_mut().set_check_text(QString::from(""));
         self.as_mut().set_error_text(QString::from(""));
         self.as_mut().set_kind_codes(QStringList::default());

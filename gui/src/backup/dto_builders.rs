@@ -27,6 +27,25 @@ pub fn build_new_backup(
     detected_source: Option<Source>,
     dest_kind: Option<&DestinationKind>,
 ) -> Result<Backup, String> {
+    build_new_backup_with_excludes(
+        name,
+        source_path,
+        dest_id,
+        ExcludeRules::from_text(excludes_text),
+        detected_source,
+        dest_kind,
+    )
+}
+
+/// New backup with structured [`ExcludeRules`]; used by the onboarding wizard defaults.
+pub fn build_new_backup_with_excludes(
+    name: &str,
+    source_path: &str,
+    dest_id: &str,
+    excludes: ExcludeRules,
+    detected_source: Option<Source>,
+    dest_kind: Option<&DestinationKind>,
+) -> Result<Backup, String> {
     let d_id = DestinationId::parse(dest_id.trim()).map_err(|e| e.to_string())?;
     let source =
         detected_source.unwrap_or_else(|| Source::folder(PathBuf::from(source_path.trim())));
@@ -35,7 +54,7 @@ pub fn build_new_backup(
         backup.run_conditions = backup.run_conditions.clone().for_destination(kind);
     }
     backup.schedule = Schedule::default_scheduled();
-    backup.excludes = ExcludeRules::from_text(excludes_text);
+    backup.excludes = excludes;
     Ok(backup)
 }
 
