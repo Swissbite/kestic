@@ -49,6 +49,7 @@ gui_texts! {
     CreateKitEllipsis = "create_kit_ellipsis" => i18n_noop("Create Kit…"),
     Exclude = "exclude" => i18n_noop("Exclude"),
     HideDetails = "hide_details" => i18n_noop("Hide Details"),
+    Keep = "keep" => i18n_noop("Keep"),
     Next = "next" => i18n_noop("Next"),
     OpenExcludeRules = "open_exclude_rules" => i18n_noop("Open Exclude Rules…"),
     OnlyThisFileSystem = "only_this_file_system" => i18n_noop("Only this file system"),

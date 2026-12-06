@@ -14,6 +14,7 @@ use crate::adopt::{
     DaemonClock, adopt_rows, adoption_progress, confirm_text, first_with_found_backups,
     found_backups_heading, orphaned_count, orphaned_text, summary_view,
 };
+use crate::backup::dto_builders::json_or;
 use crate::destination::destination_input::{
     self, DestinationInputError, build_destination, connection_test_input,
     connection_test_message_text, connection_test_outcome, destination_action_error_text,
@@ -356,6 +357,80 @@ impl qobject::KesticApp {
                 }
                 app.as_mut().apply_cached_state();
                 (id.is_some(), id.unwrap_or_default())
+            },
+        )
+    }
+
+    pub fn connect_destination(
+        mut self: Pin<&mut Self>,
+        fields_json: &QString,
+        repo_pw: &QString,
+        backend_secrets_json: &QString,
+        as_recovery_passphrase: bool,
+    ) -> i32 {
+        let Some(dest) = self
+            .as_mut()
+            .ok_or_show(build_destination(None, &fields_json.to_string()))
+        else {
+            return 0;
+        };
+        let Some(backend) = self
+            .as_mut()
+            .ok_or_show(BackendSecrets::parse(&backend_secrets_json.to_string()))
+        else {
+            return 0;
+        };
+        let repo_pw = repo_pw.to_string();
+        let is_sftp = matches!(dest.kind, DestinationKind::Sftp { .. });
+        self.request_daemon(
+            Lane::slow("connect-destination"),
+            move |client| {
+                client.connect_destination(&dest, &repo_pw, &backend, as_recovery_passphrase)
+            },
+            move |mut app, result| {
+                let sftp_err = sftp_not_writable_override(&result, is_sftp);
+                let dto = app.as_mut().finish_daemon_action(result, Finish::Plain);
+                if let Some(msg) = sftp_err {
+                    app.as_mut().show_action_error(&msg);
+                }
+                app.as_mut().apply_cached_state();
+                match dto {
+                    Some(res) => (true, json_or(&res, "{}")),
+                    None => (false, String::new()),
+                }
+            },
+        )
+    }
+
+    pub fn remove_old_daily_key(
+        self: Pin<&mut Self>,
+        dest_id: &QString,
+        key_id: &QString,
+        removal_token: &QString,
+    ) -> i32 {
+        let (dest_id, key_id, removal_token) = (
+            dest_id.to_string(),
+            key_id.to_string(),
+            removal_token.to_string(),
+        );
+        self.request_daemon(
+            Lane::slow(&format!("remove-old-daily-key:{dest_id}")),
+            move |client| client.remove_old_daily_key(&dest_id, &key_id, &removal_token),
+            |app, result| {
+                let removed = app.finish_daemon_action(result, Finish::Plain).is_some();
+                (removed, String::new())
+            },
+        )
+    }
+
+    pub fn dismiss_old_daily_key_offer(self: Pin<&mut Self>, removal_token: &QString) -> i32 {
+        let removal_token = removal_token.to_string();
+        self.request_daemon(
+            Lane::slow("dismiss-old-daily-key-offer"),
+            move |client| client.dismiss_old_daily_key_offer(&removal_token),
+            |app, result| {
+                let dismissed = app.finish_daemon_action(result, Finish::Plain).is_some();
+                (dismissed, String::new())
             },
         )
     }

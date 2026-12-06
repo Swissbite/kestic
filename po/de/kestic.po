@@ -6042,3 +6042,67 @@ msgstr "Gespeichertes Geheimnis für ein Ziel ausgeben"
 #: gui/src/destination/DestinationDetailsForm.qml
 msgid "Unencrypted connection"
 msgstr "Unverschlüsselte Verbindung"
+
+#: gui/src/destination/DestinationTypeChooser.qml
+msgid "Where is your existing backup?"
+msgstr "Wo liegt Ihr bestehendes Backup?"
+
+#: gui/src/destination/DestinationDetailsForm.qml
+msgid "This is a recovery passphrase"
+msgstr "Dies ist eine Wiederherstellungs-Passphrase"
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid "Remove Old Backup Password?"
+msgstr "Altes Backup-Passwort entfernen?"
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid "Remove Old Key"
+msgstr "Alten Schlüssel entfernen"
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid "Old key removed"
+msgstr "Alter Schlüssel entfernt"
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid "Every computer and every script using this password will no longer have access."
+msgstr "Jeder Computer und jedes Skript, das dieses Passwort verwendet, hat danach keinen Zugriff mehr."
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid "Repository keys:"
+msgstr "Repository-Schlüssel:"
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid "this computer"
+msgstr "dieser Computer"
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid "old key"
+msgstr "alter Schlüssel"
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid "recovery"
+msgstr "Wiederherstellung"
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "This destination is read-only. Your recovery passphrase was saved without adding a new backup password or recovery kit."
+msgstr "Dieses Ziel ist nur lesbar. Ihre Wiederherstellungs-Passphrase wurde gespeichert, ohne ein neues Backup-Passwort oder Wiederherstellungs-Kit hinzuzufügen."
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "This destination is read-only. You can restore files from it, but backups and maintenance are disabled."
+msgstr "Dieses Ziel ist nur lesbar. Sie können Dateien daraus wiederherstellen, aber Backups und Wartung sind deaktiviert."
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Read-only destination: restoring works, while backups and maintenance are disabled."
+msgstr "Ziel nur lesbar: Wiederherstellen funktioniert, Backups und Wartung sind deaktiviert."
+
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Not available (read-only)"
+msgstr "Nicht verfügbar (nur lesen)"
+
+#: gui/src/status_texts.rs
+msgid "Read-only · %1"
+msgstr "Nur lesen · %1"
+
+#: gui/src/status_texts.rs
+msgid "Read-only · last checked %1"
+msgstr "Nur lesen · zuletzt geprüft %1"

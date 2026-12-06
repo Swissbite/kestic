@@ -229,6 +229,10 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
 void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
 
+// M6-S06c connect wizard, tray restore, key removal dialog and read-only destination UI (in smoke_m6_connect.cpp).
+void run_connect_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang);
+
 // Dispatches an `m6-*` smoke scenario.
 void run_m6_smoke_scenario(
     QQuickWindow* window,

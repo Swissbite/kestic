@@ -23,9 +23,6 @@ Kirigami.Dialog {
         updatePasswordField.text = "";
     }
 
-    // Why `core` refuses the typed password, else empty.
-    readonly property string passwordProblem: dialog.appBackend.passwordProblem(updatePasswordField.text)
-
     // The request the dialog waits for; it closes once the daemon accepted the password.
     property int pendingRequest: 0
 
@@ -58,7 +55,7 @@ Kirigami.Dialog {
             objectName: "updatePasswordSaveAction"
             icon.name: "dialog-ok-apply-symbolic"
             text: i18n("Verify and Save")
-            enabled: updatePasswordField.text.length > 0 && dialog.passwordProblem === "" && dialog.pendingRequest === 0
+            enabled: updatePasswordField.text.length > 0 && dialog.pendingRequest === 0
             onTriggered: dialog.save(updatePasswordField.text)
         }
     ]
@@ -81,15 +78,8 @@ Kirigami.Dialog {
             Accessible.name: Texts.label("backup_password")
             Layout.fillWidth: true
             onAccepted: {
-                if (text.length > 0 && dialog.passwordProblem === "") dialog.save(text);
+                if (text.length > 0) dialog.save(text);
             }
-        }
-
-        FieldError {
-            objectName: "updatePasswordRuleError"
-            field: updatePasswordField
-            visible: text.length > 0
-            text: dialog.passwordProblem
         }
 
         FieldError {

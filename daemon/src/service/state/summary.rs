@@ -729,7 +729,6 @@ impl DaemonCore {
             global_paused: global_pause.is_some(),
             backups: tray_backups,
             blocking_active: blocking.is_some(),
-            has_destinations: !self.config.destinations.is_empty(),
             recovery_kit: combined_kit_hint(
                 destinations.iter().map(|d| d.kit_hint(secret_store_locked)),
             ),

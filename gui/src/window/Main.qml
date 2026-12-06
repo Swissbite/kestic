@@ -87,6 +87,7 @@ Kirigami.ApplicationWindow {
     property var pendingNavAction: null
     property var pendingNavCancel: null
     property bool navGuardBypass: false
+    property bool pendingTrayRestore: false
 
     onActiveChanged: appBackend.windowActive(active, tabNameForIndex(activeTab))
     onClosing: function(close) {
@@ -249,7 +250,7 @@ Kirigami.ApplicationWindow {
         pendingNavAction = action;
         pendingNavCancel = cancel || null;
         syncNavChecked();
-        unsavedTabSwitchDialog.open();
+        dialogs.unsavedTabSwitchDialog.open();
         return true;
     }
 
@@ -397,9 +398,9 @@ Kirigami.ApplicationWindow {
                 && closeIfOpen(it.popup)) {
             return true;
         }
-        if (topPopup === unsavedTabSwitchDialog
-                || (!topPopup && (unsavedTabSwitchDialog.opened || unsavedTabSwitchDialog.visible))) {
-            unsavedTabSwitchDialog.close();
+        if (topPopup === dialogs.unsavedTabSwitchDialog
+                || (!topPopup && (dialogs.unsavedTabSwitchDialog.opened || dialogs.unsavedTabSwitchDialog.visible))) {
+            dialogs.unsavedTabSwitchDialog.close();
             root.cancelPendingNavigation();
             return true;
         }
@@ -418,9 +419,9 @@ Kirigami.ApplicationWindow {
             hamburgerMenu.close();
             return true;
         }
-        for (const dlg of [quitConfirmDialog, removeDestinationDialog, removeBackupDialog,
-                           renameBackupDialog, updatePasswordDialog, showCommandDialog,
-                           conditionOverrideDialog]) {
+        for (const dlg of [dialogs.quitConfirmDialog, dialogs.removeDestinationDialog, dialogs.removeBackupDialog,
+                           dialogs.renameBackupDialog, dialogs.updatePasswordDialog, dialogs.showCommandDialog,
+                           dialogs.conditionOverrideDialog]) {
             if (closeIfOpen(dlg)) return true;
         }
         // Rejecting (not only closing) stops the restore dialog's running preview.
@@ -783,17 +784,30 @@ Kirigami.ApplicationWindow {
         }));
     }
 
+    function openRestoreFromTray() {
+        var hasDestinations = destinationsModel.rowCount(destinationsModel.index(-1, -1)) > 0;
+        if (!hasDestinations && appBackend.blocking_kind === "") {
+            pushAddDestinationWizard(null, "connect", null, "restore");
+        } else {
+            switchTab(4);
+        }
+    }
+
     function openAddDestinationWizard(callback, initialSetupMode) {
-        pushAddDestinationWizard(callback, initialSetupMode, null);
+        pushAddDestinationWizard(callback, initialSetupMode, null, "");
+    }
+
+    function openConnectDestinationWizard(routeAfterConnect) {
+        pushAddDestinationWizard(null, "connect", null, routeAfterConnect || "");
     }
 
     // Opens «Add Destination» at its details with `prefill` (`DestinationDraft.prefillData()` of
     // an edited connection).
     function openAddDestinationWizardWith(prefill) {
-        pushAddDestinationWizard(null, prefill.setupMode, prefill);
+        pushAddDestinationWizard(null, prefill.setupMode, prefill, "");
     }
 
-    function pushAddDestinationWizard(callback, initialSetupMode, prefill) {
+    function pushAddDestinationWizard(callback, initialSetupMode, prefill, routeAfterConnect) {
         var topLayer = wizardPageStack.currentItem;
         if (topLayer && topLayer.objectName === "addDestinationWizard") {
             return;
@@ -801,40 +815,41 @@ Kirigami.ApplicationWindow {
         wizardPageStack.push(addDestinationWizardComponent.createObject(wizardPageStack, {
             destinationCreatedCallback: callback || null,
             setupMode: initialSetupMode || "init",
-            prefill: prefill
+            prefill: prefill,
+            routeAfterConnect: routeAfterConnect || ""
         }));
     }
 
     function openShowCommandDialog(cmdText, title) {
         cmdDialogText = cmdText;
         cmdDialogTitle = title;
-        showCommandDialog.open();
+        dialogs.showCommandDialog.open();
     }
 
     function openUpdatePasswordDialog(destId, destName) {
         pwdDialogDestId = destId;
         pwdDialogDestName = destName;
-        updatePasswordDialog.clearPasswordField();
-        updatePasswordDialog.open();
+        dialogs.updatePasswordDialog.clearPasswordField();
+        dialogs.updatePasswordDialog.open();
     }
 
     function openRenameBackupDialog(backupId, currentName) {
         renameBackupId = backupId;
         renameBackupCurrentName = currentName;
-        renameBackupDialog.setRenameText(currentName);
-        renameBackupDialog.open();
+        dialogs.renameBackupDialog.setRenameText(currentName);
+        dialogs.renameBackupDialog.open();
     }
 
     function openRemoveBackupDialog(backupId, backupName) {
         removeBackupId = backupId;
         removeBackupName = backupName;
-        removeBackupDialog.open();
+        dialogs.removeBackupDialog.open();
     }
 
     function openRemoveDestinationDialog(destId, destName) {
         removeDestId = destId;
         removeDestName = destName;
-        removeDestinationDialog.open();
+        dialogs.removeDestinationDialog.open();
     }
 
     function openSettingsWindow() {
@@ -853,7 +868,13 @@ Kirigami.ApplicationWindow {
     KesticApp {
         id: appBackend
         objectName: "appBackend"
-        onModelsUpdated: root.syncAllModels()
+        onModelsUpdated: {
+            root.syncAllModels();
+            if (root.pendingTrayRestore && !appBackend.state_loading) {
+                root.pendingTrayRestore = false;
+                root.openRestoreFromTray();
+            }
+        }
         onPassiveNotification: function(message) {
             root.showToast(message);
         }
@@ -868,7 +889,7 @@ Kirigami.ApplicationWindow {
             root.requestActivate();
         }
         onAboutRequested: root.openAboutPage()
-        onRestoreTabRequested: root.switchTab(4)
+        onRestoreTabRequested: root.openRestoreFromTray()
         onRunDetailRequested: function(runId, fix) { root.openRunDetailFromNotification(runId, fix); }
         onBackupDetailRequested: function(backupId) { root.openBackupDetailById(backupId); }
         onQuitConfirmationRequested: function() {
@@ -877,10 +898,10 @@ Kirigami.ApplicationWindow {
                 root.raise();
             }
             root.requestActivate();
-            quitConfirmDialog.open();
+            dialogs.quitConfirmDialog.open();
         }
         onConditionOverrideRequested: function(backupId, backupName, message) {
-            conditionOverrideDialog.open();
+            dialogs.conditionOverrideDialog.open();
         }
     }
 
@@ -1195,7 +1216,11 @@ Kirigami.ApplicationWindow {
             Qt.callLater(openAboutPage);
         }
         if (appBackend.show_restore_on_start) {
-            Qt.callLater(switchTab, 4);
+            if (appBackend.state_loading) {
+                pendingTrayRestore = true;
+            } else {
+                Qt.callLater(openRestoreFromTray);
+            }
         }
         if (appBackend.show_run_on_start !== "") {
             Qt.callLater(openRunDetailFromNotification, appBackend.show_run_on_start, appBackend.show_run_fix_on_start);
@@ -1204,59 +1229,8 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // Dialogs
-    ShowCommandDialog {
-        id: showCommandDialog
-        rootWindow: root
-        appBackend: root.backendRef
-        cmdText: root.cmdDialogText
-        cmdTitle: root.cmdDialogTitle
-    }
-
-    UpdatePasswordDialog {
-        id: updatePasswordDialog
-        rootWindow: root
-        appBackend: root.backendRef
-        destId: root.pwdDialogDestId
-        destName: root.pwdDialogDestName
-    }
-
-    RenameBackupDialog {
-        id: renameBackupDialog
-        rootWindow: root
-        appBackend: root.backendRef
-        backupId: root.renameBackupId
-        currentName: root.renameBackupCurrentName
-    }
-
-    RemoveBackupDialog {
-        id: removeBackupDialog
-        rootWindow: root
-        appBackend: root.backendRef
-        backupId: root.removeBackupId
-        backupName: root.removeBackupName
-    }
-
-    RemoveDestinationDialog {
-        id: removeDestinationDialog
-        rootWindow: root
-        appBackend: root.backendRef
-        destId: root.removeDestId
-        destName: root.removeDestName
-    }
-
-    QuitConfirmDialog {
-        id: quitConfirmDialog
-        appBackend: root.backendRef
-    }
-
-    ConditionOverrideDialog {
-        id: conditionOverrideDialog
-        appBackend: root.backendRef
-    }
-
-    UnsavedTabSwitchDialog {
-        id: unsavedTabSwitchDialog
+    MainDialogs {
+        id: dialogs
         rootWindow: root
         appBackend: root.backendRef
     }

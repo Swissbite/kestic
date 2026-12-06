@@ -60,6 +60,7 @@ Item {
             delegate: Controls.Button {
                 required property var modelData
                 action: modelData
+                highlighted: modelData.highlighted === true
                 Controls.DialogButtonBox.buttonRole: modelData.buttonRole !== undefined
                     ? modelData.buttonRole : Controls.DialogButtonBox.AcceptRole
             }

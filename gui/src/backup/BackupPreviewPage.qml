@@ -530,7 +530,7 @@ Kirigami.ScrollablePage {
                     required property var modelData
                     width: ListView.view.width
                     focusPolicy: Qt.ClickFocus
-                    Accessible.name: i18n("Snapshot %1: %2", modelData.short_id, modelData.action === "remove" ? Texts.label("remove") : i18n("Keep"))
+                    Accessible.name: i18n("Snapshot %1: %2", modelData.short_id, modelData.action === "remove" ? Texts.label("remove") : Texts.label("keep"))
 
                     FocusRing {
                         target: snapRow
@@ -560,7 +560,7 @@ Kirigami.ScrollablePage {
 
                             Controls.Label {
                                 objectName: "retentionPreviewSnapshotResult"
-                                text: (modelData.action === "remove" ? Texts.label("remove") : i18n("Keep"))
+                                text: (modelData.action === "remove" ? Texts.label("remove") : Texts.label("keep"))
                                     + (modelData.reasons_text !== "" ? " — " + modelData.reasons_text : "")
                                 opacity: 0.85
                                 wrapMode: Text.WordWrap

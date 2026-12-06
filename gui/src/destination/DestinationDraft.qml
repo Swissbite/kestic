@@ -46,6 +46,7 @@ QtObject {
     property var storedSecretNames: []
     property string repoPassword: ""
     property string repoPasswordConfirm: ""
+    property bool asRecoveryPassphrase: false
     property bool connectionVerified: false
     property string testFeedback: ""
     property bool testFeedbackOk: false
@@ -108,8 +109,9 @@ QtObject {
     readonly property bool lastTestFailed: testFeedback !== "" && !testFeedbackOk && testInput() === testedInput
     // The connection test passed and its warning, if any, is confirmed.
     readonly property bool connectionAccepted: connectionVerified && (testNote === "" || testNoteConfirmed)
-    // Why `core` refuses the typed repository password, else empty.
-    readonly property string repoPasswordProblem: appBackend.passwordProblem(repoPassword)
+    // Why `core` refuses the typed repository password when creating a new repository, else empty.
+    // Existing repositories accept any password accepted by restic.
+    readonly property string repoPasswordProblem: setupMode === "init" ? appBackend.passwordProblem(repoPassword) : ""
     readonly property bool repoPasswordAccepted: repoPasswordProblem === ""
     readonly property bool passwordsMatch: repoPassword.length > 0 && repoPasswordAccepted && (setupMode === "connect" || repoPassword === repoPasswordConfirm)
     readonly property bool hasAnyInput: name.trim().length > 0 || location.trim().length > 0 || repoPassword.length > 0

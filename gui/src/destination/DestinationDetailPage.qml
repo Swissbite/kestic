@@ -134,6 +134,14 @@ Kirigami.ScrollablePage {
         visible: currentData !== null
 
         Kirigami.InlineMessage {
+            objectName: "destReadOnlyBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Information
+            visible: currentData !== null && currentData.readOnly
+            text: i18n("Read-only destination: restoring works, while backups and maintenance are disabled.")
+        }
+
+        Kirigami.InlineMessage {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: currentData !== null && currentData.passwordRejected
@@ -156,7 +164,7 @@ Kirigami.ScrollablePage {
                     objectName: "destUnlockAction"
                     icon.name: "unlock-symbolic"
                     text: Texts.label("unlock_ellipsis")
-                    enabled: appBackend.blocking_kind === ""
+                    enabled: currentData !== null && !currentData.readOnly && appBackend.blocking_kind === ""
                     onTriggered: appBackend.unlockDestination(destinationId)
                 },
                 Kirigami.Action {
@@ -184,6 +192,7 @@ Kirigami.ScrollablePage {
                     objectName: "runDestinationMaintenanceAction"
                     icon.name: "view-refresh-symbolic"
                     text: i18n("Run Maintenance Now")
+                    enabled: currentData !== null && !currentData.readOnly
                     onTriggered: appBackend.runDestinationMaintenance(destinationId)
                 },
                 Kirigami.Action {
@@ -325,6 +334,7 @@ Kirigami.ScrollablePage {
             effect: i18n("Edit maintenance schedule")
             iconSource: "tools-wizard-symbolic"
             labelText: i18n("Edit maintenance schedule")
+            enabled: currentData !== null && !currentData.readOnly
             onClicked: {
                 rootWindow.nextTriggerItem = editMaintenanceRow;
                 rootWindow.openDestinationMaintenancePage(destinationId);
@@ -342,11 +352,14 @@ Kirigami.ScrollablePage {
             objectName: "recoveryKitRow"
             effect: i18n("Open the recovery kit")
             iconSource: "dialog-password-symbolic"
-            labelText: !page.kitStatus.has_kit
-                ? i18n("Kit missing")
-                : page.kitStatus.created !== ""
-                    ? i18n("Recovery kit · created on %1", page.kitStatus.created)
-                    : i18n("Recovery kit · Key ID %1", page.kitStatus.key_id)
+            enabled: currentData !== null && !currentData.readOnly
+            labelText: currentData && currentData.readOnly
+                ? i18n("Not available (read-only)")
+                : !page.kitStatus.has_kit
+                    ? i18n("Kit missing")
+                    : page.kitStatus.created !== ""
+                        ? i18n("Recovery kit · created on %1", page.kitStatus.created)
+                        : i18n("Recovery kit · Key ID %1", page.kitStatus.key_id)
             onClicked: page.openRecoveryKit()
         }
 
@@ -362,6 +375,7 @@ Kirigami.ScrollablePage {
             effect: i18n("Take backups over from this destination")
             iconSource: "document-import-symbolic"
             labelText: i18n("Take backups over from this destination")
+            enabled: currentData !== null && !currentData.readOnly
             onClicked: page.openAdoptBackups()
         }
     }

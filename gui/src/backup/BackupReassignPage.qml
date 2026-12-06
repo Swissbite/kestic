@@ -187,9 +187,12 @@ Kirigami.ScrollablePage {
                 required property string kindLabel
                 required property string statusText
                 required property string statusIcon
+                required property bool readOnly
 
                 readonly property bool isCurrent: backupData !== null && destinationId === backupData.destinationId
                 visible: !isCurrent
+                enabled: !readOnly
+                opacity: enabled ? 1.0 : 0.6
                 height: visible ? implicitHeight : 0
                 width: ListView.view.width
                 highlighted: page.selectedDestId === destinationId

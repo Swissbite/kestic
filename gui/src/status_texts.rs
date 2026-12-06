@@ -275,15 +275,22 @@ pub fn format_destination_status(
         );
     }
     if !summary.availability.reachable {
-        return (
-            tr(&ErrorKind::DestinationUnreachable.message(None, false)),
-            "network-disconnect".to_string(),
-        );
+        let unreachable = tr(&ErrorKind::DestinationUnreachable.message(None, false));
+        let text = if summary.destination.read_only {
+            i18n("Read-only · %1").subs(&[&unreachable])
+        } else {
+            unreachable
+        };
+        return (text, "network-disconnect".to_string());
     }
     let checked =
         OffsetDateTime::from_unix_timestamp(summary.availability.checked_at_unix).unwrap_or(now);
     let rel = format_relative_time(checked, now);
-    let text = i18n("Reachable · last checked %1").subs(&[&rel]);
+    let text = if summary.destination.read_only {
+        i18n("Read-only · last checked %1").subs(&[&rel])
+    } else {
+        i18n("Reachable · last checked %1").subs(&[&rel])
+    };
     (text, "network-connect".to_string())
 }
 

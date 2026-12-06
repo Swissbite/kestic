@@ -689,8 +689,11 @@ WizardPage {
                         required property string kindLabel
                         required property string statusText
                         required property string statusIcon
+                        required property bool readOnly
 
                         width: ListView.view.width
+                        enabled: !readOnly
+                        opacity: enabled ? 1.0 : 0.6
                         highlighted: page.selectedDestId === destinationId
                         Accessible.name: name
 
