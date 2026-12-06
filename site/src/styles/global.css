@@ -17,6 +17,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
   --block-text: #e9e6df;
   --block-mute: #8a8780;
   --frame-border: light-dark(#17191b, #4a4d52);
+  --window-bg: light-dark(#eff0f1, #232629);
+  --titlebar-bg: light-dark(#dee0e2, #31363b);
+  --titlebar-border: light-dark(#c4c7ca, #4d5359);
+  --titlebar-fg: light-dark(#232629, #eff0f1);
   --shot-dim: light-dark(transparent, rgb(0 0 0 / 0.12));
   --sans: "Schibsted Grotesk", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, monospace;

@@ -6,6 +6,8 @@
 // caption, numbered when `number` is set. The picture links to the full PNG; inside <Lightbox> the link
 // opens the lightbox instead.
 
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { Screenshot } from "../screenshots.ts";
 
 interface Props {
@@ -16,7 +18,12 @@ interface Props {
 
 const { shot, number, eager = false } = Astro.props;
 const label = number === undefined ? null : String(number).padStart(2, "0");
-const src = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/screenshots/${shot.file}`;
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const lightSrc = `${base}/screenshots/${shot.file}`;
+const darkSrc = `${base}/screenshots/${shot.darkFile}`;
+const hasDark =
+  existsSync(new URL(`../../public/screenshots/${shot.darkFile}`, import.meta.url)) ||
+  existsSync(join(process.cwd(), "public", "screenshots", shot.darkFile));
 const { crop } = shot;
 const percent = (ratio: number): string => `${(ratio * 100).toFixed(4)}%`;
 const cropStyle = [
@@ -35,16 +42,19 @@ const cropStyle = [
     </div>
     <a
       class="open"
-      href={src}
+      href={lightSrc}
       aria-label={`Enlarge screenshot: ${shot.caption}`}
       data-lightbox
+      data-light-src={lightSrc}
+      data-dark-src={hasDark ? darkSrc : undefined}
       data-caption={shot.caption}
       data-focus-x={crop.x / shot.width}
       data-focus-y={crop.y / shot.height}
       style={cropStyle}
     >
       <img
-        src={src}
+        class="shot-light"
+        src={lightSrc}
         alt={shot.alt}
         width={shot.width}
         height={shot.height}
@@ -52,6 +62,19 @@ const cropStyle = [
         fetchpriority={eager ? "high" : "auto"}
         decoding="async"
       />
+      {
+        hasDark && (
+          <img
+            class="shot-dark"
+            src={darkSrc}
+            alt={shot.alt}
+            width={shot.width}
+            height={shot.height}
+            loading="lazy"
+            decoding="async"
+          />
+        )
+      }
       <span class="enlarge mono" aria-hidden="true">Enlarge&nbsp;⤢</span>
     </a>
   </div>
@@ -69,7 +92,7 @@ const cropStyle = [
     border: 1px solid var(--frame-border);
     border-radius: 7px 7px 2px 2px;
     overflow: hidden;
-    background: #eff0f1;
+    background: var(--window-bg);
   }
   .titlebar {
     display: flex;
@@ -77,9 +100,9 @@ const cropStyle = [
     justify-content: space-between;
     height: 30px;
     padding: 0 10px 0 12px;
-    background: #dee0e2;
-    border-bottom: 1px solid #c4c7ca;
-    color: #232629;
+    background: var(--titlebar-bg);
+    border-bottom: 1px solid var(--titlebar-border);
+    color: var(--titlebar-fg);
     font-family: "Noto Sans", var(--sans);
     font-size: 12px;
   }
@@ -100,13 +123,13 @@ const cropStyle = [
     right: 3px;
     top: 6px;
     height: 1.5px;
-    background: #232629;
+    background: var(--titlebar-fg);
   }
   .btn.max::after {
     content: "";
     position: absolute;
     inset: 3px;
-    border: 1.5px solid #232629;
+    border: 1.5px solid var(--titlebar-fg);
     transform: rotate(45deg) scale(0.75);
     border-right: 0;
     border-bottom: 0;
@@ -142,6 +165,23 @@ const cropStyle = [
     width: var(--img-width);
     max-width: none;
   }
+  .shot-dark {
+    display: none;
+  }
+  :global(:root[data-theme="dark"]) .open[data-dark-src] .shot-light {
+    display: none;
+  }
+  :global(:root[data-theme="dark"]) .open[data-dark-src] .shot-dark {
+    display: block;
+  }
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme="light"])) .open[data-dark-src] .shot-light {
+      display: none;
+    }
+    :global(:root:not([data-theme="light"])) .open[data-dark-src] .shot-dark {
+      display: block;
+    }
+  }
   .open:focus-visible {
     outline-offset: -2px;
   }
@@ -164,15 +204,15 @@ const cropStyle = [
   .window:has(.open:hover) {
     border-color: var(--accent);
   }
-  /* Takes the edge off the bright Breeze window on a dark page. */
-  .open::after {
+  /* Fallback dimming when a build lacks the Breeze Dark screenshot variant. */
+  .open:not([data-dark-src])::after {
     content: "";
     position: absolute;
     inset: 0;
     background: var(--shot-dim);
   }
-  .open:hover::after,
-  .open:focus-visible::after {
+  .open:not([data-dark-src]):hover::after,
+  .open:not([data-dark-src]):focus-visible::after {
     background: transparent;
   }
   figcaption {

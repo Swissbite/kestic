@@ -43,6 +43,21 @@
   }
 
   const SWIPE_DISTANCE = 50;
+  const darkScheme = window.matchMedia("(prefers-color-scheme: dark)");
+
+  function isDarkTheme(): boolean {
+    const theme = document.documentElement.dataset["theme"];
+    return theme === "dark" || (theme !== "light" && darkScheme.matches);
+  }
+
+  function activeSrc(link: HTMLAnchorElement): string {
+    const darkSrc = link.dataset["darkSrc"];
+    if (isDarkTheme() && darkSrc !== undefined && darkSrc !== "") {
+      return darkSrc;
+    }
+    const lightSrc = link.dataset["lightSrc"];
+    return lightSrc !== undefined && lightSrc !== "" ? lightSrc : link.href;
+  }
 
   function required<T extends Element>(root: ParentNode, selector: string, type: { new (): T }): T {
     const element = root.querySelector(selector);
@@ -57,6 +72,7 @@
     private index = 0;
     private opener: HTMLElement | null = null;
     private swipeStart: { x: number; y: number } | null = null;
+    private onSchemeChange: (() => void) | null = null;
 
     connectedCallback(): void {
       const dialog = required(this, "dialog", HTMLDialogElement);
@@ -81,12 +97,13 @@
         if (slide === undefined) {
           return;
         }
-        image.src = slide.link.href;
+        const src = activeSrc(slide.link);
+        image.src = src;
         image.alt = slide.image.alt;
         image.width = Number(slide.image.getAttribute("width"));
         image.height = Number(slide.image.getAttribute("height"));
         caption.textContent = slide.link.dataset["caption"] ?? "";
-        full.href = slide.link.href;
+        full.href = src;
         const pad = (n: number): string => String(n).padStart(2, "0");
         position.textContent = `${pad(this.index + 1)} / ${pad(count)}`;
         // On phones the viewport scrolls: start at the detail the thumbnail showed.
@@ -94,6 +111,23 @@
         const focusY = Number(slide.link.dataset["focusY"] ?? 0);
         viewport.scrollTo(viewport.scrollWidth * focusX, viewport.scrollHeight * focusY);
       };
+
+      const refreshActiveSrc = (): void => {
+        if (!dialog.open) {
+          return;
+        }
+        const slide = this.slides[this.index];
+        if (slide === undefined) {
+          return;
+        }
+        const src = activeSrc(slide.link);
+        if (full.getAttribute("href") !== src) {
+          image.src = src;
+          full.href = src;
+        }
+      };
+      this.onSchemeChange = refreshActiveSrc;
+      darkScheme.addEventListener("change", refreshActiveSrc);
 
       this.addEventListener("click", (event) => {
         if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
@@ -165,6 +199,13 @@
       stage.addEventListener("pointercancel", () => {
         this.swipeStart = null;
       });
+    }
+
+    disconnectedCallback(): void {
+      if (this.onSchemeChange !== null) {
+        darkScheme.removeEventListener("change", this.onSchemeChange);
+        this.onSchemeChange = null;
+      }
     }
   }
 

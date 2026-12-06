@@ -20,24 +20,24 @@ const PNG_SIGNATURE = "89504e470d0a1a0a";
 
 function pngSize(path: string): { width: number; height: number } {
   const header = readFileSync(path).subarray(0, 24);
-  if (header.subarray(0, 8).toString("hex") !== PNG_SIGNATURE) {
+  if (header.length < 24 || header.subarray(0, 8).toString("hex") !== PNG_SIGNATURE) {
     throw new Error(`${path} is not a PNG file`);
   }
   return { width: header.readUInt32BE(16), height: header.readUInt32BE(20) };
 }
 
-function problemsWith(shot: Screenshot, sourceDir: string): string | null {
-  const path = join(sourceDir, shot.file);
+function problemsWith(file: string, shot: Screenshot, sourceDir: string): string | null {
+  const path = join(sourceDir, file);
   if (!existsSync(path)) {
-    return `${shot.file}: missing`;
+    return `${file}: missing`;
   }
   const size = pngSize(path);
   if (size.width !== shot.width || size.height !== shot.height) {
-    return `${shot.file}: ${size.width}x${size.height}, manifest says ${shot.width}x${shot.height}`;
+    return `${file}: ${size.width}x${size.height}, manifest says ${shot.width}x${shot.height}`;
   }
   const { x, y, width, height } = shot.crop;
   if (x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > shot.width || y + height > shot.height) {
-    return `${shot.file}: crop ${x},${y} ${width}x${height} lies outside the image`;
+    return `${file}: crop ${x},${y} ${width}x${height} lies outside the image`;
   }
   return null;
 }
@@ -60,7 +60,14 @@ export default function screenshots(): AstroIntegration {
               : resolve(siteRoot, fromEnv)
             : resolve(siteRoot, "..", "target", "smoke-artifacts");
 
-        const checked = allShots.map((shot) => ({ shot, problem: problemsWith(shot, sourceDir) }));
+        const entries = allShots.flatMap((shot) => [
+          { file: shot.file, shot },
+          { file: shot.darkFile, shot },
+        ]);
+        const checked = entries.map(({ file, shot }) => ({
+          file,
+          problem: problemsWith(file, shot, sourceDir),
+        }));
         const problems = checked
           .map(({ problem }) => problem)
           .filter((problem): problem is string => problem !== null);
@@ -83,11 +90,11 @@ export default function screenshots(): AstroIntegration {
         const targetDir = join(fileURLToPath(config.publicDir), "screenshots");
         rmSync(targetDir, { recursive: true, force: true });
         mkdirSync(targetDir, { recursive: true });
-        const usable = checked.filter(({ problem }) => problem === null).map(({ shot }) => shot);
-        for (const shot of usable) {
-          copyFileSync(join(sourceDir, shot.file), join(targetDir, shot.file));
+        const usable = checked.filter(({ problem }) => problem === null).map(({ file }) => file);
+        for (const file of usable) {
+          copyFileSync(join(sourceDir, file), join(targetDir, file));
         }
-        logger.info(`copied ${usable.length} of ${allShots.length} screenshots from ${sourceDir}`);
+        logger.info(`copied ${usable.length} of ${entries.length} screenshots from ${sourceDir}`);
       },
     },
   };
