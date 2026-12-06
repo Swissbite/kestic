@@ -22,6 +22,7 @@ Kirigami.Dialog {
     required property var appBackend
     property string cmdText: ""
     property string cmdTitle: ""
+    property string textAreaObjectName: "showCommandTextArea"
 
     customFooterActions: [
         DialogAction {
@@ -54,7 +55,7 @@ Kirigami.Dialog {
 
             TabNavTextArea {
                 id: commandTextArea
-                objectName: "showCommandTextArea"
+                objectName: dialog.textAreaObjectName
                 readOnly: true
                 font: Kirigami.Theme.fixedWidthFont
                 text: dialog.cmdText

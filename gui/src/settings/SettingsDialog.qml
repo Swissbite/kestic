@@ -31,6 +31,7 @@ Kirigami.ApplicationWindow {
     ShowCommandDialog {
         id: settingsCommandDialog
         objectName: "settingsShowCommandDialog"
+        textAreaObjectName: "settingsShowCommandTextArea"
         rootWindow: settingsWindow
         appBackend: settingsWindow.appBackend
     }
