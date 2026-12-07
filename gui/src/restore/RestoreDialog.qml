@@ -56,7 +56,7 @@ Kirigami.Dialog {
                 Kirigami.Units.gridUnit * 10,
                 Math.min(Kirigami.Units.gridUnit * 24, dialog.width - Kirigami.Units.gridUnit * 2)
             )
-            implicitWidth: Math.min(maxTextWidth, Math.ceil(tipMetrics.advanceWidth))
+            implicitWidth: Math.min(maxTextWidth, Math.ceil(Math.max(tipMetrics.advanceWidth, tipMetrics.boundingRect.width)))
             implicitHeight: tipLabel.implicitHeight
 
             TextMetrics {

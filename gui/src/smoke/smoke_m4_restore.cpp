@@ -263,7 +263,7 @@ int scenario_restore_mapping(const Ctx& c) {
 // Checks that the target-folder and original-location path rows in `RestoreDialog` use the
 // available form width without overflowing the dialog, and that the hover tooltip stays hidden
 // when the target path fits without truncation.
-int check_restore_path_rows(const Ctx& c, const Restore& r) {
+int check_restore_path_rows(const Ctx& c, Restore r) {
     QQuickWindow* w = c.window;
     QQuickItem* target_dir = visible_item(w, "restoreTargetDirLabel");
     QQuickItem* choose_btn = visible_item(w, "restoreChooseFolderButton");
@@ -310,7 +310,7 @@ int check_restore_path_rows(const Ctx& c, const Restore& r) {
                            + target_dir->property("text").toString()));
         send_mouse(w, target_dir->mapToScene(QPointF(target_dir->width() / 2.0, target_dir->height() / 2.0)),
             Qt::NoButton, QEvent::MouseMove, 20);
-        wait_until([] { return false; }, 100);
+        repaint_fully(w);
         CHECK(15928, !target_tip->property("wantOpen").toBool() && is_closed(target_tip),
             "tooltip stays closed when target path is not truncated");
         send_mouse(w, QPointF(1, 1), Qt::NoButton, QEvent::MouseMove, 20);
@@ -320,7 +320,7 @@ int check_restore_path_rows(const Ctx& c, const Restore& r) {
 
 // Verifies that a very long target folder path elides cleanly without overflowing the dialog and
 // displays the full literal path in its hover tooltip.
-int check_truncated_path_tooltip(const Ctx& c, const Restore& r) {
+int check_truncated_path_tooltip(const Ctx& c, Restore r) {
     QQuickWindow* w = c.window;
     const QString home = QString::fromLocal8Bit(qgetenv("HOME"));
     const QString rel = QStringLiteral(
