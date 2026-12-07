@@ -180,7 +180,7 @@ impl ChildRegistry {
 }
 
 /// Every process below `root` in `table` (pid → parent pid), deepest last.
-fn descendants(root: u32, table: &HashMap<u32, u32>) -> Vec<u32> {
+pub(crate) fn descendants(root: u32, table: &HashMap<u32, u32>) -> Vec<u32> {
     let mut found = Vec::new();
     let mut seen = HashSet::from([root]);
     let mut queue = vec![root];
@@ -196,7 +196,7 @@ fn descendants(root: u32, table: &HashMap<u32, u32>) -> Vec<u32> {
 }
 
 /// The parent of every process in `/proc` (pid → parent pid).
-fn process_table() -> HashMap<u32, u32> {
+pub(crate) fn process_table() -> HashMap<u32, u32> {
     let mut table = HashMap::new();
     let Ok(entries) = fs::read_dir("/proc") else {
         return table;
