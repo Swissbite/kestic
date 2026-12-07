@@ -201,3 +201,117 @@ fn descendants_cover_every_generation() {
     found.sort_unstable();
     assert_eq!(found, vec![2, 3, 4, 5]);
 }
+
+/// #485-1a: `terminate` and `close` send `SIGTERM` only to the registered child PID (`restic`),
+/// keeping its child (`ssh`/`rclone`) alive while the parent cleans up; `kill_remaining` still
+/// `SIGKILL`s both parents and children afterwards.
+#[test]
+fn terminate_and_close_keep_child_process_alive_on_sigterm() {
+    fn spawn_pair<'a>(
+        dir: &Path,
+        registry: &'a ChildRegistry,
+        tag: &str,
+    ) -> (
+        Child,
+        Registration<'a>,
+        u32,
+        std::path::PathBuf,
+        std::path::PathBuf,
+    ) {
+        let child_pid_file = dir.join(format!("{tag}.child.pid"));
+        let child_term = dir.join(format!("{tag}.child.term"));
+        let parent_term = dir.join(format!("{tag}.parent.term"));
+        let script = format!(
+            "sh -c 'trap \"echo C > {ct}\" TERM; echo $$ > {cp}; while :; do sleep 0.05; done' & \
+             trap 'echo P > {pt}' TERM; while :; do sleep 0.05; done",
+            ct = child_term.display(),
+            cp = child_pid_file.display(),
+            pt = parent_term.display(),
+        );
+        let (child, reg) = registry.spawn(&mut shell(&script)).expect("spawn pair");
+        let grandchild = read_pid(&child_pid_file);
+        wait_until_within(
+            Duration::from_secs(5),
+            "parent and child trap SIGTERM",
+            || catches_sigterm(child.id()) && catches_sigterm(grandchild),
+        );
+        (child, reg, grandchild, parent_term, child_term)
+    }
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let registry = ChildRegistry::new();
+    let (mut p1, reg1, c1, p1_term, c1_term) = spawn_pair(dir.path(), &registry, "term");
+    let (mut p2, reg2, c2, p2_term, c2_term) = spawn_pair(dir.path(), &registry, "close");
+
+    assert!(registry.terminate(p1.id()), "terminate sends SIGTERM");
+    registry.close();
+    wait_until_within(Duration::from_secs(5), "both parents got SIGTERM", || {
+        p1_term.exists() && p2_term.exists()
+    });
+    // quiet window: verify no SIGTERM was delivered to either child process
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        !c1_term.exists() && alive(c1),
+        "#485-1a: terminate must not send SIGTERM to child process"
+    );
+    assert!(
+        !c2_term.exists() && alive(c2),
+        "#485-1a: close must not send SIGTERM to child process"
+    );
+
+    assert!(
+        registry.kill_remaining() >= 4,
+        "#485-1a: kill_remaining still ends parents and children"
+    );
+    for (child, reg, grandchild) in [(&mut p1, reg1, c1), (&mut p2, reg2, c2)] {
+        child.wait().expect("reap parent");
+        drop(reg);
+        wait_until_within(Duration::from_secs(5), "grandchild gone", || {
+            !alive(grandchild)
+        });
+    }
+}
+
+/// AC-M6-36-2 / #485-1a: when a registered process-group leader exits as a zombie before `close`
+/// runs while its child still holds stdout open (reparented to PID 1), `close` and
+/// `kill_remaining` still find and kill that same-PGID child so the pipe closes.
+#[test]
+fn close_and_kill_remaining_end_group_member_of_zombie_leader() {
+    use std::io::Read;
+    use std::os::unix::process::CommandExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let holder_pid_file = dir.path().join("holder.pid");
+    let script = format!(
+        "sh -c 'echo $$ > {}; exec sleep 60' & \
+         while [ ! -s {} ]; do sleep 0.01; done; \
+         exit 0",
+        holder_pid_file.display(),
+        holder_pid_file.display(),
+    );
+    let mut cmd = shell(&script);
+    cmd.process_group(0);
+    let registry = ChildRegistry::new();
+    let (mut leader, reg) = registry.spawn(&mut cmd).expect("spawn leader");
+    let mut stdout = leader.stdout.take().expect("stdout");
+    let leader_pid = leader.id();
+    let holder_pid = read_pid(&holder_pid_file);
+
+    wait_until_within(Duration::from_secs(5), "leader becomes zombie", || {
+        !alive(leader_pid)
+    });
+    assert!(alive(holder_pid), "precondition: holder still alive");
+
+    registry.close();
+    assert!(
+        registry.kill_remaining() >= 1,
+        "#485-1a: kill_remaining kills same-PGID holder of zombie leader"
+    );
+    let mut buf = Vec::new();
+    stdout
+        .read_to_end(&mut buf)
+        .expect("stdout closes once holder is killed");
+    leader.wait().expect("reap leader");
+    drop(reg);
+    wait_until_within(Duration::from_secs(5), "holder gone", || !alive(holder_pid));
+}

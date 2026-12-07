@@ -6,7 +6,9 @@
 //! exclusively, since `restic tag` takes restic's exclusive lock.
 
 use super::backup::runner::{failed_run_exit_code, load_dest_secrets, secret_strs};
-use super::destination::availability::{DestinationClaimGuard, drain_queued_backups_async};
+use super::destination::availability::{
+    DestinationClaimGuard, drain_queued_backups_async, unlockable_stale_lock_count,
+};
 use super::error::{
     KesticServiceErr, backup_run_error_kind, localized_backup_run_error, map_provider_err,
 };
@@ -22,15 +24,18 @@ use kestic_core::adopt::{
     AdoptAccess, AdoptRun, AdoptableBackup, execute_adoption, list_adoptable_backups,
     list_repository_snapshots, mapped_source, summarize_repository,
 };
-use kestic_core::maintenance::current_local_hostname;
+use kestic_core::backup::{BackupRunError, is_forget_lock_failure};
+use kestic_core::destination::DestinationError;
+use kestic_core::maintenance::{current_local_hostname, detect_stale_locks};
 use kestic_core::meta_snapshot::MetaWriteAccess;
 use kestic_core::model::{Backup, BackupId, Destination, DestinationId, Run, RunStatus};
 use kestic_core::mount::current_home_dir;
 use kestic_core::provider::{ResolvedRestic, resolve_and_check};
 use kestic_core::restic::gate::ResticBinaryGate;
-use kestic_core::restic::{CancelHandle, redact_secrets};
+use kestic_core::restic::{CancelHandle, ResticRuntime, redact_secrets};
 use kestic_core::run::log::kestic_error_line;
 use kestic_core::sync::LockUnpoisoned;
+use kestic_i18n::codes::ErrorKind;
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -357,8 +362,16 @@ impl AdoptWorker {
             interruption,
             self.cancel.is_cancelled(),
         );
+        let interrupted_or_cancelled = interruption.is_some() || self.cancel.is_cancelled();
+        let detected_stale_locks = detect_adopt_stale_locks(
+            &self.dest,
+            &runtime,
+            &outcome,
+            status,
+            interrupted_or_cancelled,
+        );
         self.record(&outcome, status, interruption, &secrets);
-        self.finish(&secrets);
+        self.finish(detected_stale_locks, &secrets);
     }
 
     /// Records the restic calls, the log and the outcome on the run.
@@ -407,10 +420,15 @@ impl AdoptWorker {
         self.run.finish(self.deps.clock.as_ref(), status, exit_code);
     }
 
-    fn finish(self, secrets: &[&str]) {
+    fn finish(self, detected_stale_locks: Option<usize>, secrets: &[&str]) {
         {
             let mut guard = self.shared.lock_unpoisoned();
             guard.active_runs.remove(&self.run.id);
+            if let Some(stale_count) = detected_stale_locks {
+                guard
+                    .dest_stale_locks
+                    .insert(self.dest.id.clone(), stale_count);
+            }
             if let Err(err) = guard.upsert_run_cached(&self.run, secrets) {
                 eprintln!(
                     "kestic-daemon: failed to record adoption run {} in history: {err}",
@@ -463,4 +481,37 @@ fn adopt_run_status(
     } else {
         RunStatus::Error
     }
+}
+
+fn is_adopt_lock_failure(err: &BackupRunError) -> bool {
+    matches!(
+        err,
+        BackupRunError::Destination(DestinationError::CommandFailed { exit_code: 11, .. })
+    ) || backup_run_error_kind(err) == ErrorKind::Locked
+}
+
+/// Inspects the destination for unlockable local stale locks after an adoption lock failure, or
+/// clears the stale-lock count to `0` after a clean adoption success. Skips spawning restic when
+/// the run was cancelled or interrupted (e.g. daemon shutdown).
+fn detect_adopt_stale_locks(
+    dest: &Destination,
+    runtime: &ResticRuntime<'_>,
+    outcome: &AdoptRun,
+    status: RunStatus,
+    interrupted_or_cancelled: bool,
+) -> Option<usize> {
+    let lock_failed = outcome.error.as_ref().is_some_and(is_adopt_lock_failure)
+        || outcome.results.iter().any(is_forget_lock_failure);
+    if status == RunStatus::Ok && !lock_failed {
+        return Some(0);
+    }
+    if !interrupted_or_cancelled
+        && matches!(status, RunStatus::Ok | RunStatus::Error)
+        && lock_failed
+    {
+        return detect_stale_locks(dest, runtime, &[])
+            .ok()
+            .map(|cls| unlockable_stale_lock_count(&cls));
+    }
+    None
 }

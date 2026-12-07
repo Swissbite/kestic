@@ -27,7 +27,10 @@ use crate::keys::password::has_edge_whitespace;
 use crate::model::{Destination, DestinationKind, normalize_rest_url_to_ascii};
 use crate::process::bounded_command::OUTPUT_LIMIT;
 use crate::process::child_guard::ChildGuard;
-use crate::process::watchdog::{SharedChild, Watchdog, signal_if_running, wait_shared, wait_try};
+use crate::process::child_registry::kill_recorded_descendants;
+use crate::process::watchdog::{
+    SharedChild, Watchdog, snapshot_and_signal_if_running, wait_shared, wait_try,
+};
 use crate::provider::ResolvedRestic;
 use crate::restic::gate::ResticBinaryGate;
 use crate::restic::{
@@ -1206,19 +1209,27 @@ fn execute_probe_command(
         (started.stdout.take(), started.stderr.take(), started.id())
     };
     let child: SharedChild = guard.shared();
+    let probe_started = Instant::now();
     let watchdog = timeout.map(|limit| Watchdog::start(Arc::clone(&child), limit, KILL_GRACE));
     let max_stdout = limits.max_stdout_bytes;
-    let stdout_reader = stdout.map(|mut out| {
+    let stdout_rx = stdout.map(|mut out| {
+        let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let mut buf = Vec::new();
             let _ = match max_stdout {
                 Some(cap) => out.take(cap).read_to_end(&mut buf),
                 None => out.read_to_end(&mut buf),
             };
-            buf
-        })
+            let _ = tx.send(buf);
+        });
+        rx
     });
-    let (stderr_unredacted_lines, abort_line, gave_up_reading) = read_probe_stderr(
+    let ProbeStderrResult {
+        lines: stderr_unredacted_lines,
+        abort_line,
+        abort_below,
+        gave_up_reading,
+    } = read_probe_stderr(
         stderr,
         &child,
         watchdog.as_ref(),
@@ -1230,8 +1241,9 @@ fn execute_probe_command(
     let status = wait_shared(&child)?;
     guard.mark_waited();
     let timed_out = watchdog.is_some_and(Watchdog::stop);
-    if timed_out || abort_line.is_some() {
-        crate::restic::send_sigkill_to_group(pgid);
+    if abort_line.is_some() {
+        kill_recorded_descendants(&abort_below);
+        crate::restic::send_sigkill_to_live_process_group(pgid);
     }
     if timed_out && abort_line.is_none() {
         return Err(DestinationError::NotResponding(format!(
@@ -1239,11 +1251,13 @@ fn execute_probe_command(
             timeout.unwrap_or_default().as_secs()
         )));
     }
-    // Output held open by a left-behind process or after an early abort is not waited for.
-    let stdout_bytes = stdout_reader
-        .filter(|h| (!gave_up_reading && abort_line.is_none()) || h.is_finished())
-        .and_then(|h| h.join().ok())
-        .unwrap_or_default();
+    let stdout_bytes = collect_probe_stdout(
+        stdout_rx,
+        timeout,
+        probe_started,
+        pgid,
+        gave_up_reading || abort_line.is_some(),
+    );
     let finished_at = clock.now_utc();
     let exit_code = if abort_line.is_some() {
         1
@@ -1358,15 +1372,51 @@ fn build_probe_output(
     }
 }
 
+/// Drains probe stdout without blocking past `timeout` (measured from `probe_started`) if a
+/// lingering descendant keeps stdout open after the leader has exited and closed stderr.
+fn collect_probe_stdout(
+    stdout_rx: Option<mpsc::Receiver<Vec<u8>>>,
+    timeout: Option<Duration>,
+    probe_started: Instant,
+    pgid: u32,
+    skip_wait: bool,
+) -> Vec<u8> {
+    let Some(rx) = stdout_rx else {
+        return Vec::new();
+    };
+    if skip_wait {
+        return rx.try_recv().unwrap_or_default();
+    }
+    match timeout {
+        Some(limit) => match rx.recv_timeout(limit.saturating_sub(probe_started.elapsed())) {
+            Ok(bytes) => bytes,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                crate::restic::send_sigkill_to_live_process_group(pgid);
+                Vec::new()
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => Vec::new(),
+        },
+        None => rx.recv().unwrap_or_default(),
+    }
+}
+
+struct ProbeStderrResult {
+    lines: Vec<String>,
+    abort_line: Option<String>,
+    abort_below: Vec<(u32, u64)>,
+    gave_up_reading: bool,
+}
+
 fn read_probe_stderr(
     stderr: Option<std::process::ChildStderr>,
     child: &SharedChild,
     watchdog: Option<&Watchdog>,
     timeout: Option<Duration>,
     stop_on_unreachable: bool,
-) -> (Vec<String>, Option<String>, bool) {
+) -> ProbeStderrResult {
     let mut stderr_lines = Vec::new();
     let mut abort_line: Option<String> = None;
+    let mut abort_below: Vec<(u32, u64)> = Vec::new();
     let lines = stderr.map(|mut err| {
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
         thread::spawn(move || {
@@ -1414,13 +1464,19 @@ fn read_probe_stderr(
             }
             if let Some(error) = conclusive {
                 // restic would retry this for many minutes; for a test the answer is known.
-                let _ = signal_if_running(child, crate::restic::send_sigterm_to_group);
+                let (_, snap) = snapshot_and_signal_if_running(child, crate::restic::send_sigterm);
+                abort_below = snap;
                 abort_line = Some(error);
                 break;
             }
         }
     }
-    (stderr_lines, abort_line, gave_up_reading)
+    ProbeStderrResult {
+        lines: stderr_lines,
+        abort_line,
+        abort_below,
+        gave_up_reading,
+    }
 }
 
 /// How long a process stopped with SIGTERM gets to end before SIGKILL.

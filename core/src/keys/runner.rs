@@ -4,24 +4,28 @@
 //! Runs one restic step of a key flow with a time limit and a controlled environment: every
 //! password source restic would take from the caller's environment is removed, then exactly
 //! one is set — the stored password through `RESTIC_PASSWORD_COMMAND`, a password file
-//! through `--password-file`, or an exact credential through `RESTIC_PASSWORD`. At the limit the process group gets SIGTERM, then SIGKILL; the
+//! through `--password-file`, or an exact credential through `RESTIC_PASSWORD`. At the limit the child gets SIGTERM, then its process group gets SIGKILL; the
 //! step returns only after restic has been reaped, so the next step never overlaps it.
 
 use super::secret_text::SecretText;
 use crate::destination::credentials::BackendCredentials;
 use crate::process::bounded_command::OUTPUT_LIMIT;
 use crate::process::child_guard::ChildGuard;
-use crate::process::watchdog::{SharedChild, Watchdog, signal_if_running, wait_shared};
+use crate::process::child_registry::kill_recorded_descendants;
+use crate::process::watchdog::{
+    SharedChild, Watchdog, snapshot_and_signal_if_running, wait_shared,
+};
 use crate::restic::gate::ResticBinaryGate;
 use crate::restic::{
     ResticCommandSpec, apply_backend_env, clear_env_prefixes, remove_inherited_restic_access,
-    secret_get_command, send_sigkill_to_group, send_sigterm_to_group,
+    secret_get_command, send_sigkill_to_live_process_group, send_sigterm,
 };
 use crate::sync::LockUnpoisoned;
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{ChildStderr, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -123,9 +127,17 @@ fn read_all(pipe: Option<impl Read + Send + 'static>) -> Option<PipeReader> {
     })
 }
 
+struct AbortOnWriteRefusal {
+    aborted: Arc<AtomicBool>,
+    below: Arc<Mutex<Vec<(u32, u64)>>>,
+    step_done: Arc<Mutex<bool>>,
+}
+
 fn read_stderr_aborting_write_refusal(
     pipe: Option<ChildStderr>,
     child: SharedChild,
+    pgid: u32,
+    state: AbortOnWriteRefusal,
 ) -> Option<PipeReader> {
     pipe.map(|mut err| {
         let buf = Arc::new(Mutex::new(Vec::new()));
@@ -147,7 +159,19 @@ fn read_stderr_aborting_write_refusal(
                     if crate::destination::retry_error_reason(&line)
                         .is_some_and(super::flow::is_write_refusal_error)
                     {
-                        let _ = signal_if_running(&child, send_sigterm_to_group);
+                        // Snapshot before signalling so `run_step` kills surviving separate-PGID
+                        // descendants too; synchronize with `step_done` so we never signal after
+                        // `run_step` has finished.
+                        let (running, snap) = snapshot_and_signal_if_running(&child, send_sigterm);
+                        state.below.lock_unpoisoned().extend(snap.iter().copied());
+                        state.aborted.store(true, Ordering::SeqCst);
+                        if !running {
+                            let done_guard = state.step_done.lock_unpoisoned();
+                            if !*done_guard {
+                                kill_recorded_descendants(&snap);
+                                send_sigkill_to_live_process_group(pgid);
+                            }
+                        }
                         signalled = true;
                     }
                 }
@@ -238,30 +262,50 @@ pub(super) fn run_step(
     };
     let child: SharedChild = guard.shared();
     let watchdog = Watchdog::start(Arc::clone(&child), limit, grace);
+    let aborted = Arc::new(AtomicBool::new(false));
+    let aborted_below = Arc::new(Mutex::new(Vec::new()));
+    let step_done = Arc::new(Mutex::new(false));
     let (out, err) = (
         read_all(stdout),
-        read_stderr_aborting_write_refusal(stderr, Arc::clone(&child)),
+        read_stderr_aborting_write_refusal(
+            stderr,
+            Arc::clone(&child),
+            pid,
+            AbortOnWriteRefusal {
+                aborted: Arc::clone(&aborted),
+                below: Arc::clone(&aborted_below),
+                step_done: Arc::clone(&step_done),
+            },
+        ),
     );
     let status = wait_shared(&child)?;
     guard.mark_waited();
     let timed_out = watchdog.stop();
-    if timed_out {
-        // restic is reaped; anything of its group that is still alive goes too. A group without
-        // members is fine.
-        send_sigkill_to_group(pid);
+    if aborted.load(Ordering::SeqCst) {
+        let below = aborted_below.lock_unpoisoned().clone();
+        kill_recorded_descendants(&below);
+        send_sigkill_to_live_process_group(pid);
     }
     let deadline = Instant::now() + OUTPUT_DRAIN;
+    let out_text = drained(out, Some(deadline));
+    let err_text = drained(err, Some(deadline));
+    *step_done.lock_unpoisoned() = true;
     Ok(StepOutput {
         exit_code: status.code(),
         timed_out,
-        stdout: drained(out, Some(deadline)),
-        stderr: drained(err, Some(deadline)),
+        stdout: out_text,
+        stderr: err_text,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{Destination, DestinationKind};
+    use kestic_test_support::process::is_process_alive;
+    use kestic_test_support::tools::write_executable;
+    use kestic_test_support::wait::wait_until_within;
+    use std::fs;
 
     #[test]
     fn read_all_caps_output_at_limit() {
@@ -270,5 +314,67 @@ mod tests {
         let reader = read_all(Some(std::io::Cursor::new(payload)));
         let text = drained(reader, None);
         assert_eq!(u64::try_from(text.len()).ok(), Some(OUTPUT_LIMIT));
+    }
+
+    /// #485-1b: when a key step prints a write-refusal retry error and exits immediately while a
+    /// child in its process group still holds stderr open, `run_step` still kills the group and
+    /// finishes without waiting out `OUTPUT_DRAIN`.
+    #[test]
+    fn run_step_kills_group_on_fast_write_refusal_exit() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let holder_pid_file = dir.path().join("holder.pid");
+        let script = dir.path().join("fake-restic");
+        write_executable(
+            &script,
+            &format!(
+                "#!/bin/sh\n\
+                 sh -c 'echo $$ > \"{}\"; exec sleep 30' &\n\
+                 while [ ! -s \"{}\" ]; do sleep 0.01; done\n\
+                 echo 'Stat(<config/>) returned error, retrying after 1.0s: unexpected HTTP response (403): 403 Forbidden' >&2\n\
+                 exit 1\n",
+                holder_pid_file.display(),
+                holder_pid_file.display(),
+            ),
+        );
+        let dest = Destination::new(
+            "Ro",
+            DestinationKind::Local {
+                path: dir.path().join("repo"),
+            },
+        )
+        .expect("dest");
+        let spec = ResticCommandSpec::for_destination(
+            &script,
+            Path::new("/usr/bin/kestic"),
+            &dest,
+            vec!["key".to_string(), "add".to_string()],
+        );
+        let pw_file = dir.path().join("pw");
+        fs::write(&pw_file, kestic_test_support::password::strong_password()).expect("write pw");
+
+        let started = Instant::now();
+        let out = run_step(
+            &spec,
+            StepAccess::File(&pw_file),
+            &BackendCredentials::none(),
+            Duration::from_secs(10),
+            Duration::from_secs(1),
+        )
+        .expect("run_step");
+        let elapsed = started.elapsed();
+
+        assert_eq!(out.exit_code, Some(1), "#485-1b: child exit code preserved");
+        assert!(
+            elapsed < Duration::from_secs(3),
+            "#485-1b: run_step did not stall on OUTPUT_DRAIN (took {elapsed:?})"
+        );
+        let holder_pid: u32 = fs::read_to_string(&holder_pid_file)
+            .expect("holder pid")
+            .trim()
+            .parse()
+            .expect("parse pid");
+        wait_until_within(Duration::from_secs(5), "holder killed with group", || {
+            !is_process_alive(holder_pid)
+        });
     }
 }
