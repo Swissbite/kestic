@@ -19,8 +19,8 @@ use kestic_daemon::dbus_api::{
 use kestic_i18n::codes::ErrorKind;
 use kestic_i18n::codes::{BlockedReason, PendingReasonCode, RunProgressPhase};
 use kestic_i18n::messages::{
-    completed_message, interrupted_by_sleep_message, not_backed_up_message,
-    unmet_conditions_message,
+    completed_message, interrupted_by_sleep_message, interrupted_by_stop_message,
+    not_backed_up_message, unmet_conditions_message,
 };
 use time::OffsetDateTime;
 
@@ -81,6 +81,24 @@ fn unavailable_status(
         availability.source_status,
     ));
     (reason_line, "chronometer".to_string(), "text".to_string())
+}
+
+/// Status line of a backup whose last run was interrupted.
+///
+/// Known English summary msgids are translated in the GUI locale; an already-localized summary
+/// from the daemon is kept as recorded, and a run without a summary (e.g. crash recovery) falls
+/// back to neutral «Interrupted».
+fn interrupted_status_text(summary_message: Option<&str>) -> String {
+    match summary_message.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(msg) if msg == interrupted_by_sleep_message().msgid => {
+            tr(&interrupted_by_sleep_message())
+        }
+        Some(msg) if msg == interrupted_by_stop_message().msgid => {
+            tr(&interrupted_by_stop_message())
+        }
+        Some(msg) => msg.to_string(),
+        None => GuiText::Interrupted.text(),
+    }
 }
 
 /// Status line, icon and colour of a backup card; `manual_only_hint_days` is the setting
@@ -213,7 +231,7 @@ pub fn format_backup_status(
             }
             RunStatus::Interrupted => {
                 return (
-                    tr(&interrupted_by_sleep_message()),
+                    interrupted_status_text(run.summary_message.as_deref()),
                     "state-offline".to_string(),
                     "text".to_string(),
                 );
