@@ -673,6 +673,7 @@ fn mark_stopped(outcome: &mut BackupPostExecOutcome, run: &mut Run) {
         outcome.primary_forget_state = Some(true);
     }
     run.pending_reason = None;
+    run.interruption_reason = Some(Interruption::Stop.reason());
     run.summary_message = Some(summary);
 }
 
@@ -722,6 +723,7 @@ fn process_backup_success_result(
     run.stats = res.stats;
 
     let mut summary = if let Some(cause) = interruption {
+        run.interruption_reason = Some(cause.reason());
         Some(cause.summary())
     } else if matches!(status, RunStatus::Error | RunStatus::Warning) {
         run.error_kind = Some(res.presentation.kind.error_kind());
@@ -853,6 +855,7 @@ fn process_backup_error_result(
 ) -> BackupPostExecOutcome {
     let mut transient_backoff_kind: Option<BackoffKind> = None;
     let (status, exit_code, msg) = if let Some(cause) = interruption {
+        run.interruption_reason = Some(cause.reason());
         (RunStatus::Interrupted, None, cause.summary())
     } else if is_scheduled
         && matches!(

@@ -548,7 +548,7 @@ impl KesticDbusV1Service {
     ) -> Result<(), KesticDbusError> {
         let sender = header.sender().map_or("unknown", |s| s.as_str());
         eprintln!("kestic-daemon: quit confirmed by {sender}");
-        let guard = self.core.lock_unpoisoned();
+        let mut guard = self.core.lock_unpoisoned();
         guard.request_shutdown();
         Ok(())
     }

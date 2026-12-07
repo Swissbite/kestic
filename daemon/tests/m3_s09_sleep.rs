@@ -169,13 +169,20 @@ fn ac_m3_09_2_prepare_for_sleep_terminates_restic_and_interrupts_run() {
                     rig.wrapper.entries()
                 );
                 // (b) run interrupted.
+                let last_run = backup_summary(&state, &fx.backup.id)
+                    .last_run
+                    .as_ref()
+                    .expect("last_run present");
                 assert_eq!(
-                    backup_summary(&state, &fx.backup.id)
-                        .last_run
-                        .as_ref()
-                        .map(|r| r.status),
-                    Some(RunStatus::Interrupted),
+                    last_run.status,
+                    RunStatus::Interrupted,
                     "{}: (b)",
+                    variant.label
+                );
+                assert_eq!(
+                    last_run.interruption_reason,
+                    Some(kestic_i18n::codes::InterruptionReason::Sleep),
+                    "{}: (b) sleep interruption_reason",
                     variant.label
                 );
                 // (c) delay inhibitor released.

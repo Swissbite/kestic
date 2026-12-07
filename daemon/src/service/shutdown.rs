@@ -52,7 +52,36 @@ pub(super) fn stop_after_signal(core: &Arc<Mutex<DaemonCore>>, signal_at: Instan
     let guard = core.lock_unpoisoned();
     match guard
         .history
-        .mark_interrupted_on_startup(guard.clock.as_ref())
+        .mark_interrupted_on_shutdown(guard.clock.as_ref(), &Interruption::Stop.summary())
+    {
+        Ok(0) => {}
+        Ok(n) => eprintln!("kestic-daemon: marked {n} unfinished run(s) as interrupted"),
+        Err(err) => {
+            eprintln!("kestic-daemon: failed to mark unfinished runs as interrupted: {err}")
+        }
+    }
+}
+
+/// Stops active runs after `ConfirmQuit` without closing the process-wide child registry, waits
+/// for workers to record their runs as interrupted (`Stop`), and marks any remaining unfinished
+/// runs (e.g. pending restores) as interrupted with `Stop`.
+pub(super) fn stop_after_confirm_quit(core: &Arc<Mutex<DaemonCore>>) {
+    mark_and_cancel_for_stop(core);
+    let deadline = Instant::now() + STOP_DEADLINE;
+    while Instant::now() < deadline {
+        let idle = {
+            let guard = core.lock_unpoisoned();
+            guard.active_runs.is_empty() && guard.claiming_destinations.is_empty()
+        };
+        if idle {
+            break;
+        }
+        thread::sleep(POLL.min(deadline.saturating_duration_since(Instant::now())));
+    }
+    let guard = core.lock_unpoisoned();
+    match guard
+        .history
+        .mark_interrupted_on_shutdown(guard.clock.as_ref(), &Interruption::Stop.summary())
     {
         Ok(0) => {}
         Ok(n) => eprintln!("kestic-daemon: marked {n} unfinished run(s) as interrupted"),
@@ -65,22 +94,25 @@ pub(super) fn stop_after_signal(core: &Arc<Mutex<DaemonCore>>, signal_at: Instan
 /// Refuses new runs and child processes and sends `SIGTERM` to every running one. The queue
 /// ends with the daemon: its backups lose their waiting entry and stay due.
 fn begin_stop(core: &Arc<Mutex<DaemonCore>>, registry: &ChildRegistry) {
-    {
-        let mut guard = core.lock_unpoisoned();
-        guard.shutdown_flag.store(true, Ordering::SeqCst);
-        for entry in guard.active_runs.values_mut() {
-            entry.interruption = Some(Interruption::Stop);
-        }
-        guard.cancel_any_active_run();
-        guard.cancel_running_restic_installs();
-        let queued: Vec<_> = guard.queued_backups.drain(..).collect();
-        for backup_id in &queued {
-            if let Err(err) = guard.history.delete_pending_runs_for_backup(backup_id) {
-                eprintln!("kestic-daemon: failed to drop the queue entry of {backup_id}: {err}");
-            }
+    mark_and_cancel_for_stop(core);
+    registry.close();
+}
+
+/// Marks every active run as stopped by daemon shutdown, cancels them, and drops queued backups.
+fn mark_and_cancel_for_stop(core: &Arc<Mutex<DaemonCore>>) {
+    let mut guard = core.lock_unpoisoned();
+    guard.shutdown_flag.store(true, Ordering::SeqCst);
+    for entry in guard.active_runs.values_mut() {
+        entry.interruption = Some(Interruption::Stop);
+    }
+    guard.cancel_any_active_run();
+    guard.cancel_running_restic_installs();
+    let queued: Vec<_> = guard.queued_backups.drain(..).collect();
+    for backup_id in &queued {
+        if let Err(err) = guard.history.delete_pending_runs_for_backup(backup_id) {
+            eprintln!("kestic-daemon: failed to drop the queue entry of {backup_id}: {err}");
         }
     }
-    registry.close();
 }
 
 /// Waits until no run, no start in its checks and no child process is left, at most until

@@ -9,9 +9,10 @@
 
 use kestic_i18n::codes::{
     BlockedReason, BlockingKind, ConnectionNoteCode, ConnectionTestCode, ErrorKind,
-    OverallStatusKind, PendingReasonCode, RecoveryAction, ResticInstallCode, ResticInstallOutcome,
-    ResticInstallPhase, ResticPathProblem, ResticStatusCode, RestoreNoteCode, RestoreOutcome,
-    RestoreTargetCode, RunKindCode, RunProgressPhase, ServiceErrorCode, SkipReason, SourceStatus,
+    InterruptionReason, OverallStatusKind, PendingReasonCode, RecoveryAction, ResticInstallCode,
+    ResticInstallOutcome, ResticInstallPhase, ResticPathProblem, ResticStatusCode, RestoreNoteCode,
+    RestoreOutcome, RestoreTargetCode, RunKindCode, RunProgressPhase, ServiceErrorCode, SkipReason,
+    SourceStatus,
 };
 use kestic_i18n::messages::{
     ActiveRunInfo, Message, OverallCounts, ResticStatusParams, UiText, active_run_message,
@@ -59,6 +60,9 @@ fn all_messages() -> Vec<(String, Message)> {
         }
     }
     push("completed".into(), completed_message());
+    for reason in InterruptionReason::ALL {
+        push(format!("interruption/{reason:?}"), reason.message());
+    }
     for phase in ResticInstallPhase::ALL {
         push(format!("{phase:?}"), phase.message());
     }

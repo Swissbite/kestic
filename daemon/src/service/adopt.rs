@@ -387,6 +387,7 @@ impl AdoptWorker {
             }
         }
         if let Some(reason) = interruption.filter(|_| status == RunStatus::Interrupted) {
+            self.run.interruption_reason = Some(reason.reason());
             self.run.summary_message = Some(reason.summary());
         }
         let run_id = self.run.id.clone();
