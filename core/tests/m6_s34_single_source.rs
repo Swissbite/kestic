@@ -319,7 +319,10 @@ fn ac_m6_34_5_state_cache_holds_only_the_cache() {
             "(a) state_cache.rs still has `{gone}`"
         );
     }
-    for kept in ["pub struct SharedGuiState", "pub fn shared_state("] {
+    for kept in [
+        "pub(crate) struct SharedGuiState",
+        "pub(crate) fn shared_state(",
+    ] {
         assert!(cache.contains(kept), "(a) the cache keeps `{kept}`");
     }
     let lines = cache.lines().count();
@@ -329,25 +332,37 @@ fn ac_m6_34_5_state_cache_holds_only_the_cache() {
     );
 
     for (module, item) in [
-        ("gui/src/i18n.rs", "pub struct PendingI18n"),
-        ("gui/src/i18n.rs", "pub fn tr("),
-        ("gui/src/daemon_client.rs", "pub fn make_client("),
+        ("gui/src/i18n.rs", "pub(crate) struct PendingI18n"),
+        ("gui/src/i18n.rs", "pub(crate) fn tr("),
+        ("gui/src/daemon_client.rs", "pub(crate) fn make_client("),
         (
             "gui/src/daemon_client.rs",
-            "pub fn ensure_daemon_and_refresh(",
-        ),
-        ("gui/src/backup/dto_builders.rs", "pub fn build_new_backup("),
-        ("gui/src/backup/dto_builders.rs", "pub fn build_provider("),
-        (
-            "gui/src/backup/summary_texts.rs",
-            "pub fn format_retention_summary(",
+            "pub(crate) fn ensure_daemon_and_refresh(",
         ),
         (
-            "gui/src/backup/summary_texts.rs",
-            "pub fn format_schedule_summary(",
+            "gui/src/backup/dto_builders.rs",
+            "pub(crate) fn build_new_backup(",
         ),
-        ("gui/src/status_texts.rs", "pub fn format_backup_status("),
-        ("gui/src/status_texts.rs", "pub fn format_run_status("),
+        (
+            "gui/src/backup/dto_builders.rs",
+            "pub(crate) fn build_provider(",
+        ),
+        (
+            "gui/src/backup/summary_texts.rs",
+            "pub(super) fn format_retention_summary(",
+        ),
+        (
+            "gui/src/backup/summary_texts.rs",
+            "pub(super) fn format_schedule_summary(",
+        ),
+        (
+            "gui/src/status_texts.rs",
+            "pub(crate) fn format_backup_status(",
+        ),
+        (
+            "gui/src/status_texts.rs",
+            "pub(crate) fn format_run_status(",
+        ),
     ] {
         assert!(read(module).contains(item), "(b) {module} has `{item}`");
     }
