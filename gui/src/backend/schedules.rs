@@ -331,10 +331,8 @@ impl qobject::KesticApp {
             &detail.destination_name,
         );
         let lookup_backup_name = |bid: &kestic_core::model::BackupId| {
-            if detail.run.backup_id() == Some(bid)
-                && let Some(name) = &detail.backup_name
-            {
-                return Some(name.clone());
+            if detail.run.backup_id() == Some(bid) {
+                return detail.backup_name.clone();
             }
             cached_backup_name(bid)
         };
