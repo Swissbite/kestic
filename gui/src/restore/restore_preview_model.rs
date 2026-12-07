@@ -1024,11 +1024,15 @@ mod tests {
         );
         assert_eq!(
             run_end_text(
-                &ended_run(RunStatus::Interrupted, None, None),
+                &ended_run(
+                    RunStatus::Interrupted,
+                    None,
+                    Some("Interrupted by system sleep"),
+                ),
                 "/media/disk"
             ),
             "Interrupted",
-            "ended at daemon start: no cause is named"
+            "ended at daemon start: no cause is named even if summary_message is set"
         );
         assert_eq!(
             run_end_text(
@@ -1037,6 +1041,83 @@ mod tests {
             ),
             "Restore failed"
         );
+    }
+
+    /// Issue #482 (locale parity): under a German GUI locale (`LANG=en_US.UTF-8`, `LANGUAGE=de`),
+    /// `run_end_text` translates `InterruptionReason::Sleep`, `InterruptionReason::Stop`, and
+    /// `None` through the compiled `kestic.mo` catalog.
+    #[test]
+    fn issue_482_restore_interrupted_reasons_translate_in_german_gui_locale() {
+        use kestic_i18n::codes::InterruptionReason;
+
+        const CHILD: &str = "KESTIC_TEST_RESTORE_INTERRUPTED_DE_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let _qt_core_app = cxx_qt_lib::QCoreApplication::new();
+            cxx_kde_frameworks::ki18n::KLocalizedString::set_application_domain(
+                &cxx_qt_lib::QByteArray::from("kestic"),
+            );
+            assert_eq!(
+                run_end_text(
+                    &ended_run(
+                        RunStatus::Interrupted,
+                        Some(InterruptionReason::Sleep),
+                        Some("Interrupted by system sleep"),
+                    ),
+                    "/media/disk"
+                ),
+                "Vom Ruhezustand unterbrochen",
+                "(de) sleep reason"
+            );
+            assert_eq!(
+                run_end_text(
+                    &ended_run(
+                        RunStatus::Interrupted,
+                        Some(InterruptionReason::Stop),
+                        Some("Interrupted because Kestic was stopped"),
+                    ),
+                    "/media/disk"
+                ),
+                "Unterbrochen, weil Kestic beendet wurde",
+                "(de) stop reason"
+            );
+            assert_eq!(
+                run_end_text(
+                    &ended_run(
+                        RunStatus::Interrupted,
+                        None,
+                        Some("Interrupted by system sleep"),
+                    ),
+                    "/media/disk"
+                ),
+                "Unterbrochen",
+                "(de) neutral interrupted"
+            );
+            return;
+        }
+
+        let dev_locale_dir = std::path::PathBuf::from(env!("KESTIC_DEV_LOCALE_DIR"));
+        let data_root = dev_locale_dir
+            .parent()
+            .expect("KESTIC_DEV_LOCALE_DIR has parent data root");
+        let exe = std::env::current_exe().expect("test binary");
+        let output = std::process::Command::new(exe)
+            .args([
+                "--exact",
+                "restore::restore_preview_model::tests::issue_482_restore_interrupted_reasons_translate_in_german_gui_locale",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(CHILD, "1")
+            .env("XDG_DATA_DIRS", data_root)
+            .env("LANG", "en_US.UTF-8")
+            .env("LANGUAGE", "de")
+            .env_remove("LC_ALL")
+            .output()
+            .expect("child test");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "child failed:\n{stdout}\n{stderr}");
+        assert!(stdout.contains("1 passed"), "child ran the check: {stdout}");
     }
 
     /// AC-M6-44-1: the end message of a successful restore (a) names the number of files, in

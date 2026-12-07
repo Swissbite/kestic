@@ -1050,6 +1050,43 @@ fn ac_m6_36_4_f_signal_handler_without_unsafe() {
     }
 }
 
+/// Issue #482: confirming quit (`ConfirmQuit`) while a backup is running interrupts it with
+/// `InterruptionReason::Stop` instead of `Cancelled` or a reasonless crash-recovery entry.
+#[test]
+fn issue_482_confirm_quit_interrupts_active_backup_with_stop_reason() {
+    run_isolated_test(
+        "issue_482_confirm_quit_interrupts_active_backup_with_stop_reason",
+        "KESTIC_ISSUE_482_CONFIRM_QUIT_INNER",
+        |root| {
+            let variant = latest_variant();
+            let rig = signal_rig(root, "I482Q", "net.daester.Kestic.I482Q", &variant);
+            let client = &rig.daemon.client;
+            let fx = add_local_backup(client, &variant.bin, root, "I482Q", "Q", |_| {});
+            rig.wrapper.hold("backup");
+            client.start_backup(&fx.backup_id_str).expect("backup");
+            rig.wrapper
+                .wait_for('S', "backup", 1, Duration::from_secs(20));
+
+            client.confirm_quit().expect("ConfirmQuit");
+            assert_eq!(
+                rig.daemon.wait_stopped(Duration::from_secs(15)),
+                Ok(DaemonOutcome::RanAndStopped)
+            );
+            let state_dir = daemon_paths(root, "I482Q").1;
+            let runs = runs_of(&history_runs(&state_dir), |r| {
+                r.backup_id() == Some(&fx.backup.id)
+            });
+            assert_eq!(runs.len(), 1, "{runs:?}");
+            assert_eq!(runs[0].status, RunStatus::Interrupted, "status");
+            assert_eq!(
+                runs[0].interruption_reason,
+                Some(kestic_i18n::codes::InterruptionReason::Stop),
+                "interruption_reason"
+            );
+        },
+    );
+}
+
 fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).expect("read dir").map_while(Result::ok) {
         let path = entry.path();

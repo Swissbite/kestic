@@ -297,7 +297,16 @@ fn m6_05_page_waits_for_the_adoption_run() {
     assert_eq!(
         adoption_progress(&[stopped], "dddddddd", &id).error_text,
         "Interrupted because Kestic was stopped",
-        "interrupted adoption uses interruption_reason in GUI locale"
+        "interrupted adoption uses interruption_reason (Stop) in GUI locale"
+    );
+    let mut slept = running.clone();
+    slept.status = RunStatus::Interrupted;
+    slept.interruption_reason = Some(kestic_i18n::codes::InterruptionReason::Sleep);
+    slept.summary_message = Some("Vom Ruhezustand unterbrochen".to_string());
+    assert_eq!(
+        adoption_progress(&[slept], "dddddddd", &id).error_text,
+        "Interrupted by system sleep",
+        "interrupted adoption uses interruption_reason (Sleep) in GUI locale"
     );
     let mut crashed = running.clone();
     crashed.status = RunStatus::Interrupted;
@@ -502,4 +511,74 @@ fn ac_m6_05_8_first_destination_with_found_backups() {
         "Backups found on ‘NAS’",
         "(a) heading"
     );
+}
+
+/// Issue #482 (locale parity): under a German GUI locale (`LANG=en_US.UTF-8`, `LANGUAGE=de`),
+/// `adoption_progress` translates `InterruptionReason::Stop`, `InterruptionReason::Sleep`, and
+/// `None` through the compiled `kestic.mo` catalog.
+#[test]
+fn issue_482_adopt_interrupted_reasons_translate_in_german_gui_locale() {
+    use kestic_i18n::codes::InterruptionReason;
+
+    const CHILD: &str = "KESTIC_TEST_ADOPT_INTERRUPTED_DE_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let _qt_core_app = cxx_qt_lib::QCoreApplication::new();
+        cxx_kde_frameworks::ki18n::KLocalizedString::set_application_domain(
+            &cxx_qt_lib::QByteArray::from("kestic"),
+        );
+        let base = meta_run("dddddddd", RunStatus::Interrupted);
+        let id = base.id.as_str().to_string();
+
+        let mut stopped = base.clone();
+        stopped.interruption_reason = Some(InterruptionReason::Stop);
+        stopped.summary_message = Some("Interrupted because Kestic was stopped".to_string());
+        assert_eq!(
+            adoption_progress(&[stopped], "dddddddd", &id).error_text,
+            "Unterbrochen, weil Kestic beendet wurde",
+            "(de) stop reason"
+        );
+
+        let mut slept = base.clone();
+        slept.interruption_reason = Some(InterruptionReason::Sleep);
+        slept.summary_message = Some("Interrupted by system sleep".to_string());
+        assert_eq!(
+            adoption_progress(&[slept], "dddddddd", &id).error_text,
+            "Vom Ruhezustand unterbrochen",
+            "(de) sleep reason"
+        );
+
+        let mut unknown = base;
+        unknown.interruption_reason = None;
+        unknown.summary_message = Some("Interrupted by system sleep".to_string());
+        assert_eq!(
+            adoption_progress(&[unknown], "dddddddd", &id).error_text,
+            "Unterbrochen",
+            "(de) neutral interrupted"
+        );
+        return;
+    }
+
+    let dev_locale_dir = std::path::PathBuf::from(env!("KESTIC_DEV_LOCALE_DIR"));
+    let data_root = dev_locale_dir
+        .parent()
+        .expect("KESTIC_DEV_LOCALE_DIR has parent data root");
+    let exe = std::env::current_exe().expect("test binary");
+    let output = std::process::Command::new(exe)
+        .args([
+            "--exact",
+            "adopt::tests::issue_482_adopt_interrupted_reasons_translate_in_german_gui_locale",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(CHILD, "1")
+        .env("XDG_DATA_DIRS", data_root)
+        .env("LANG", "en_US.UTF-8")
+        .env("LANGUAGE", "de")
+        .env_remove("LC_ALL")
+        .output()
+        .expect("child test");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "child failed:\n{stdout}\n{stderr}");
+    assert!(stdout.contains("1 passed"), "child ran the check: {stdout}");
 }

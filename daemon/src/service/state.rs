@@ -797,7 +797,10 @@ impl DaemonCore {
             .is_some_and(|flag| flag.load(Ordering::SeqCst))
     }
 
-    pub fn request_shutdown(&self) {
+    pub fn request_shutdown(&mut self) {
+        for entry in self.active_runs.values_mut() {
+            entry.interruption = Some(Interruption::Stop);
+        }
         self.cancel_any_active_run();
         self.shutdown_flag.store(true, Ordering::SeqCst);
         if let Some(tx) = &self.quit_tx {

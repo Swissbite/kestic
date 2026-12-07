@@ -308,3 +308,56 @@ fn issue_482_mark_interrupted_on_shutdown_sets_stop_reason() {
         );
     }
 }
+
+/// Issue #482: migrating a v9 database to v10 preserves pre-existing interrupted runs with
+/// `interruption_reason == None`, unknown DB strings are rejected on read, and `Run` JSON
+/// without `interruption_reason` deserializes as `None`.
+#[test]
+fn issue_482_v9_migration_and_unknown_interruption_reason() {
+    use kestic_core::migrations::{history_migrations, run_migrations};
+
+    let dir = TempDir::new().expect("tempdir");
+    let state_dir = dir.path().join("state");
+    std::fs::create_dir_all(&state_dir).expect("mkdir state");
+    let db_path = state_dir.join("history.db");
+
+    {
+        let mut conn = rusqlite::Connection::open(&db_path).expect("open v9 db");
+        run_migrations(&mut conn, &history_migrations()[..9]).expect("migrate to v9");
+        conn.execute(
+            "INSERT INTO runs (id, kind, backup_id, destination_id, status, started_at_unix, started_at, summary_message)
+             VALUES ('aaaaaaaa', 'backup', 'bbbbbbbb', 'cccccccc', 'interrupted', 1700000000, '2023-11-14T22:13:20Z', 'Interrupted by system sleep')",
+            [],
+        )
+        .expect("seed v9 row");
+    }
+
+    let history = RunHistory::open(&state_dir).expect("open migrates v9 -> v10");
+    let run_id = kestic_core::model::RunId::parse("aaaaaaaa").expect("run id");
+    let loaded = history
+        .get_run(&run_id)
+        .expect("get")
+        .expect("v9 row exists");
+    assert_eq!(loaded.status, RunStatus::Interrupted);
+    assert_eq!(loaded.interruption_reason, None);
+
+    // JSON without `interruption_reason` deserializes cleanly as `None`.
+    let mut json = serde_json::to_value(&loaded).expect("to_value");
+    json.as_object_mut()
+        .expect("object")
+        .remove("interruption_reason");
+    let decoded: Run = serde_json::from_value(json).expect("deserialize without field");
+    assert_eq!(decoded.interruption_reason, None);
+
+    // Corrupt / unknown DB value in `interruption_reason` is rejected on read.
+    let conn = rusqlite::Connection::open(&db_path).expect("reopen db");
+    conn.execute(
+        "UPDATE runs SET interruption_reason = 'cosmic_ray' WHERE id = 'aaaaaaaa'",
+        [],
+    )
+    .expect("write unknown interruption_reason");
+    assert!(
+        history.get_run(&run_id).is_err(),
+        "unknown interruption_reason in SQLite must fail deserialization"
+    );
+}

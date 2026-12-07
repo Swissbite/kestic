@@ -12,7 +12,7 @@ use super::destination::connect::prune_expired_offers_locked;
 use super::maintenance::start_all_backups_async;
 use super::restore::runner;
 use super::schedule::tick_scheduler_async;
-use super::shutdown::{stop_after_signal, stop_requested};
+use super::shutdown::{stop_after_confirm_quit, stop_after_signal, stop_requested};
 use super::state::{
     AVAILABILITY_CACHE_TTL_SECS, DaemonCore, DaemonOutcome, DaemonRunConfig, Interruption,
 };
@@ -160,7 +160,10 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
             None
         }
         LoopExit::Reexec(path) => Some(path),
-        LoopExit::Stop => None,
+        LoopExit::Stop => {
+            stop_after_confirm_quit(&core);
+            None
+        }
     };
 
     crate::notifications::uninstall_action_router();
