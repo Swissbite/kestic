@@ -577,3 +577,48 @@ fn issue_482_interrupted_reasons_translate_in_german_gui_locale() {
     assert!(output.status.success(), "child failed:\n{stdout}\n{stderr}");
     assert!(stdout.contains("1 passed"), "child ran the check: {stdout}");
 }
+
+/// Issue #497 (#497-1): a successful restore run reports «Restored» (never «Backed up») with
+/// `"state-ok"` / `"positive"`, while non-Ok statuses keep their neutral/error labels.
+#[test]
+fn issue_497_restore_run_status() {
+    let clock = kestic_core::clock::FakeClock::new(datetime!(2026-12-07 17:40:00 UTC));
+    let backup = sample_backup();
+    let restore = Run::new_restore(&clock, backup.destination_id, Some(backup.id)).expect("run");
+
+    let (ok_text, ok_icon, ok_color) = format_run_status(&restore.kind, RunStatus::Ok);
+    assert_eq!(ok_text, "Restored", "(a) Ok restore status text");
+    assert_eq!(ok_icon, "state-ok", "(a) Ok restore icon");
+    assert_eq!(ok_color, "positive", "(a) Ok restore color");
+
+    assert_eq!(
+        format_run_status(&restore.kind, RunStatus::Running),
+        ("Running".to_string(), "state-sync", "highlight"),
+        "(a) Running restore matches other run kinds"
+    );
+    assert_eq!(
+        format_run_status(&restore.kind, RunStatus::Pending).0,
+        "Waiting",
+        "(a) Pending restore"
+    );
+    assert_eq!(
+        format_run_status(&restore.kind, RunStatus::Warning).0,
+        "Warning",
+        "(a) Warning restore"
+    );
+    assert_eq!(
+        format_run_status(&restore.kind, RunStatus::Error).0,
+        "Failed",
+        "(a) Error restore"
+    );
+    assert_eq!(
+        format_run_status(&restore.kind, RunStatus::Cancelled).0,
+        "Cancelled",
+        "(a) Cancelled restore"
+    );
+    assert_eq!(
+        format_run_status(&restore.kind, RunStatus::Interrupted).0,
+        "Interrupted",
+        "(a) Interrupted restore"
+    );
+}

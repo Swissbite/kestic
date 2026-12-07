@@ -2488,6 +2488,10 @@ msgstr ""
 msgid "Unlock…"
 msgstr "Entsperren…"
 
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Removing lock…"
+msgstr "Sperre wird entfernt…"
+
 #: gui/src/destination/DestinationDetailPage.qml:110
 msgid "%1 backup still waits for retention because the destination was locked."
 msgid_plural "%1 backups still wait for retention because the destination was locked."
@@ -6153,3 +6157,45 @@ msgstr "Früheres Kit wird ungültig gemacht…"
 #: gui/src/destination/OldDailyKeyDialog.qml
 msgid "Removing old key…"
 msgstr "Alter Schlüssel wird entfernt…"
+
+#: gui/src/run/run_texts.rs
+msgid "Restore on %1"
+msgstr "Wiederherstellung vom %1"
+
+#: gui/src/run/run_texts.rs
+msgid "%1 · %2 restored"
+msgstr "%1 · %2 wiederhergestellt"
+
+#: gui/src/run/run_texts.rs
+msgid "No restore statistics recorded for this run."
+msgstr "Für diesen Wiederherstellungslauf sind keine Statistiken gespeichert."
+
+#: gui/src/run/run_texts.rs
+msgid "%1 new file"
+msgid_plural "%1 new files"
+msgstr[0] "%1 neue Datei"
+msgstr[1] "%1 neue Dateien"
+
+#: gui/src/run/run_texts.rs
+msgid "%1 file overwritten"
+msgid_plural "%1 files overwritten"
+msgstr[0] "%1 Datei überschrieben"
+msgstr[1] "%1 Dateien überschrieben"
+
+#: gui/src/run/run_texts.rs
+msgid "%1 file not overwritten"
+msgid_plural "%1 files not overwritten"
+msgstr[0] "%1 Datei nicht überschrieben"
+msgstr[1] "%1 Dateien nicht überschrieben"
+
+#: gui/src/run/run_texts.rs
+msgid "0 files restored"
+msgstr "0 Dateien wiederhergestellt"
+
+#: gui/src/run/run_texts.rs
+msgid "%1 restored"
+msgstr "%1 wiederhergestellt"
+
+#: gui/src/run/run_texts.rs
+msgid "Folder: %1"
+msgstr "Ordner: %1"

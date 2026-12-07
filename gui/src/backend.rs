@@ -792,7 +792,7 @@ pub(crate) mod qobject {
 
         #[qinvokable]
         #[cxx_name = "unlockDestination"]
-        fn unlock_destination(self: Pin<&mut KesticApp>, dest_id: &QString);
+        fn unlock_destination(self: Pin<&mut KesticApp>, dest_id: &QString) -> i32;
 
         #[qinvokable]
         #[cxx_name = "previewDestinationMaintenance"]

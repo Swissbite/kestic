@@ -24,6 +24,25 @@ Kirigami.ScrollablePage {
 
     // The recovery kit as the «Security» row shows it: `has_kit`, `key_id`, `created`.
     property var kitStatus: ({ has_kit: false, key_id: "", created: "" })
+    // Pending `UnlockDestination` calls keyed by destination ID so reusing this page in wide
+    // split view never leaks the busy state onto another destination.
+    property var unlockingRequests: ({})
+    readonly property bool unlocking: Boolean(unlockingRequests[destinationId])
+
+    function unlockDestination() {
+        if (unlocking || currentData === null || currentData.readOnly || appBackend.blocking_kind !== "") return;
+        var targetId = destinationId;
+        var request = appBackend.unlockDestination(targetId);
+        var next = Object.assign({}, unlockingRequests);
+        next[targetId] = request;
+        unlockingRequests = next;
+        rootWindow.afterDaemonCallFor(request, page, function() {
+            if (page.unlockingRequests[targetId] !== request) return;
+            var updated = Object.assign({}, page.unlockingRequests);
+            delete updated[targetId];
+            page.unlockingRequests = updated;
+        });
+    }
 
     // Opens the kit page of this destination; «Back» returns to the kit row.
     function openRecoveryKit() {
@@ -50,6 +69,12 @@ Kirigami.ScrollablePage {
     }
 
     Component.onCompleted: refreshFromModel()
+    Component.onDestruction: {
+        var keys = Object.keys(unlockingRequests);
+        for (var i = 0; i < keys.length; ++i) {
+            rootWindow.forgetPendingCall(unlockingRequests[keys[i]]);
+        }
+    }
 
     // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
     globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
@@ -79,7 +104,7 @@ Kirigami.ScrollablePage {
             icon.name: "document-edit-symbolic"
             text: i18n("Edit Connection…")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && !page.unlocking && appBackend.blocking_kind !== "daemon_unreachable"
             onTriggered: if (currentData) rootWindow.openDestinationEditPage(destinationId)
         },
         Kirigami.Action {
@@ -87,7 +112,7 @@ Kirigami.ScrollablePage {
             icon.name: "dialog-password-symbolic"
             text: appBackend.recoveryActionLabel("update_stored_password")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: currentData !== null && appBackend.blocking_kind === ""
+            enabled: currentData !== null && !page.unlocking && appBackend.blocking_kind === ""
             onTriggered: if (currentData) rootWindow.openUpdatePasswordDialog(destinationId, currentData.name)
         },
         Kirigami.Action {
@@ -120,7 +145,7 @@ Kirigami.ScrollablePage {
             icon.name: "list-remove-symbolic"
             text: i18n("Remove Destination…")
             displayHint: Kirigami.DisplayHint.AlwaysHide
-            enabled: currentData !== null && currentData.backupCount === 0 && appBackend.blocking_kind !== "daemon_unreachable"
+            enabled: currentData !== null && !page.unlocking && currentData.backupCount === 0 && appBackend.blocking_kind !== "daemon_unreachable"
             tooltip: currentData && currentData.backupCount > 0
                 ? page.removeBlockedText
                 : i18n("Remove destination from Kestic")
@@ -149,12 +174,14 @@ Kirigami.ScrollablePage {
             actions: [
                 Kirigami.Action {
                     text: appBackend.recoveryActionLabel("update_stored_password")
+                    enabled: !page.unlocking
                     onTriggered: rootWindow.openUpdatePasswordDialog(destinationId, currentData.name)
                 }
             ]
         }
 
         Kirigami.InlineMessage {
+            objectName: "destStaleLockBanner"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning
             visible: currentData !== null && currentData.hasStaleLock
@@ -164,8 +191,8 @@ Kirigami.ScrollablePage {
                     objectName: "destUnlockAction"
                     icon.name: "unlock-symbolic"
                     text: Texts.label("unlock_ellipsis")
-                    enabled: currentData !== null && !currentData.readOnly && appBackend.blocking_kind === ""
-                    onTriggered: appBackend.unlockDestination(destinationId)
+                    enabled: currentData !== null && !currentData.readOnly && !page.unlocking && appBackend.blocking_kind === ""
+                    onTriggered: page.unlockDestination()
                 },
                 Kirigami.Action {
                     objectName: "destLockShowCommandAction"
@@ -177,6 +204,30 @@ Kirigami.ScrollablePage {
                     )
                 }
             ]
+        }
+
+        RowLayout {
+            objectName: "destUnlockingRow"
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+            visible: page.unlocking
+
+            Controls.BusyIndicator {
+                objectName: "destUnlockingIndicator"
+                running: visible
+                Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                Accessible.name: destUnlockingLabel.text
+            }
+
+            Controls.Label {
+                id: destUnlockingLabel
+                objectName: "destUnlockingLabel"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: i18n("Removing lock…")
+                Accessible.name: text
+            }
         }
 
         Kirigami.InlineMessage {
@@ -192,7 +243,7 @@ Kirigami.ScrollablePage {
                     objectName: "runDestinationMaintenanceAction"
                     icon.name: "view-refresh-symbolic"
                     text: i18n("Run Maintenance Now")
-                    enabled: currentData !== null && !currentData.readOnly
+                    enabled: currentData !== null && !currentData.readOnly && !page.unlocking
                     onTriggered: appBackend.runDestinationMaintenance(destinationId)
                 },
                 Kirigami.Action {
@@ -355,7 +406,7 @@ Kirigami.ScrollablePage {
             objectName: "recoveryKitRow"
             effect: i18n("Open the recovery kit")
             iconSource: "dialog-password-symbolic"
-            enabled: currentData !== null && !currentData.readOnly
+            enabled: currentData !== null && !currentData.readOnly && !page.unlocking
             labelText: currentData && currentData.readOnly
                 ? i18n("Not available (read-only)")
                 : !page.kitStatus.has_kit
@@ -378,7 +429,7 @@ Kirigami.ScrollablePage {
             effect: i18n("Take backups over from this destination")
             iconSource: "document-import-symbolic"
             labelText: i18n("Take backups over from this destination")
-            enabled: currentData !== null && !currentData.readOnly
+            enabled: currentData !== null && !currentData.readOnly && !page.unlocking
             onClicked: page.openAdoptBackups()
         }
     }

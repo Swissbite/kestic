@@ -9,19 +9,22 @@ use crate::status_texts::{format_run_kind_name, format_run_status};
 use crate::time_texts::format_datetime_display;
 use crate::ui_texts::GuiText;
 use kestic_core::model::{
-    BackupId, CommandRecord, MaintenanceOutcome, MaintenanceStats, Run, RunKind, RunStats,
-    RunStatus,
+    BackupId, CommandRecord, MaintenanceOutcome, MaintenanceStats, RestoreStats, Run, RunKind,
+    RunStats, RunStatus,
 };
+use kestic_core::mount::current_home_dir;
 use kestic_i18n::messages::completed_message;
+use std::path::{Component, Path};
 
-/// Page title: «Lauf vom …» for backups, «Wartung vom …» for maintenance runs,
-/// «Beschreibung vom …» for metadata runs.
+/// Page title: «Run on …» for backups, «Maintenance on …» for maintenance runs,
+/// «Description on …» for metadata runs, «Restore on …» for restores.
 pub(crate) fn run_detail_title(run: &Run) -> String {
     let started = format_datetime_display(run.started_at);
     match run.kind {
         RunKind::Maintenance => i18n("Maintenance on %1").subs(&[&started]),
         RunKind::Meta { .. } => i18n("Description on %1").subs(&[&started]),
-        _ => i18n("Run on %1").subs(&[&started]),
+        RunKind::Restore { .. } => i18n("Restore on %1").subs(&[&started]),
+        RunKind::Backup { .. } => i18n("Run on %1").subs(&[&started]),
     }
 }
 
@@ -45,7 +48,8 @@ pub(crate) fn run_status(run: &Run) -> (String, &'static str, &'static str) {
 }
 
 /// Line below the status: backup and added data for backups, the destination for maintenance,
-/// backup and destination (or destination alone) for metadata runs.
+/// backup and destination (or destination alone) for metadata runs, and restore name with
+/// restored data (or destination when no bytes were restored) for restores.
 pub(crate) fn run_detail_subtitle(run: &Run, backup_name: Option<&str>, dest_name: &str) -> String {
     match &run.kind {
         RunKind::Maintenance => dest_name.to_string(),
@@ -58,7 +62,20 @@ pub(crate) fn run_detail_subtitle(run: &Run, backup_name: Option<&str>, dest_nam
                 dest_name.to_string()
             }
         }
-        _ => {
+        RunKind::Restore { .. } => {
+            let kind_name = format_run_kind_name(run, backup_name, dest_name);
+            match run.restore.as_ref().filter(|s| s.bytes_restored > 0) {
+                Some(stats) => {
+                    let restored = format_bytes(stats.bytes_restored);
+                    i18n("%1 · %2 restored").subs(&[&kind_name, &restored])
+                }
+                None if backup_name.is_some() => {
+                    GuiText::TwoParts.with_args(&[&kind_name, dest_name])
+                }
+                None => kind_name,
+            }
+        }
+        RunKind::Backup { .. } => {
             let added = format_bytes(run.stats.as_ref().map_or(0, |s| s.data_added));
             i18n("%1 · %2 added")
                 .subs(&[&format_run_kind_name(run, backup_name, dest_name), &added])
@@ -67,7 +84,7 @@ pub(crate) fn run_detail_subtitle(run: &Run, backup_name: Option<&str>, dest_nam
 }
 
 /// Content of the «Result» tab; `backup_name` names a backup by its ID (`None` once it is
-/// deleted). A maintenance run that is still active has no result yet.
+/// deleted). A maintenance or restore run that is still active has no result yet.
 pub(crate) fn run_result_summary(
     run: &Run,
     backup_name: &dyn Fn(&BackupId) -> Option<String>,
@@ -80,6 +97,23 @@ pub(crate) fn run_result_summary(
         return run.maintenance.as_ref().map_or_else(
             || i18n("No result recorded for this maintenance run.").to_string(),
             |stats| maintenance_result(stats, run.status, backup_name),
+        );
+    }
+    if let RunKind::Restore { backup_id } = &run.kind {
+        if matches!(run.status, RunStatus::Running | RunStatus::Pending) {
+            return String::new();
+        }
+        return run.restore.as_ref().map_or_else(
+            || i18n("No restore statistics recorded for this run.").to_string(),
+            |stats| {
+                restore_result(
+                    stats,
+                    run.status,
+                    backup_id.as_ref(),
+                    backup_name,
+                    dest_name,
+                )
+            },
         );
     }
     if let RunKind::Meta { backup_id } = &run.kind {
@@ -203,6 +237,81 @@ fn maintenance_result(
             )
         });
     }
+    lines.join("\n")
+}
+
+/// Replaces the home directory prefix of `path` with `~`, leaving paths with parent-directory
+/// (`..`) traversal components untouched.
+fn shorten_home_with(path: &str, home: Option<&Path>) -> String {
+    let Some(home) = home.and_then(Path::to_str) else {
+        return path.to_string();
+    };
+    let home = home.trim_end_matches('/');
+    if home.is_empty()
+        || Path::new(path)
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+    {
+        return path.to_string();
+    }
+    match path.strip_prefix(home) {
+        Some("" | "/") => "~".to_string(),
+        Some(rest) if rest.starts_with('/') => format!("~{rest}"),
+        _ => path.to_string(),
+    }
+}
+
+/// Result lines of a restore run: restored file counts and size, target folder, backup (if
+/// associated) and destination.
+///
+/// Preview-derived `files_kept` counts and zero-byte totals are only reported as outcomes when
+/// the restore finished (`Ok` or `Warning`); failed/cancelled/interrupted restores keep only
+/// actually written file counts and non-zero restored bytes.
+fn restore_result(
+    stats: &RestoreStats,
+    status: RunStatus,
+    backup_id: Option<&BackupId>,
+    backup_name: &dyn Fn(&BackupId) -> Option<String>,
+    dest_name: &str,
+) -> String {
+    let finished_cleanly = matches!(status, RunStatus::Ok | RunStatus::Warning);
+    let mut parts = Vec::new();
+    if stats.files_new > 0 {
+        parts.push(i18np("%1 new file", "%1 new files", stats.files_new, &[]));
+    }
+    if stats.files_overwritten > 0 {
+        parts.push(i18np(
+            "%1 file overwritten",
+            "%1 files overwritten",
+            stats.files_overwritten,
+            &[],
+        ));
+    }
+    if finished_cleanly && stats.files_kept > 0 {
+        parts.push(i18np(
+            "%1 file not overwritten",
+            "%1 files not overwritten",
+            stats.files_kept,
+            &[],
+        ));
+    }
+    let total_restored = stats.files_new.saturating_add(stats.files_overwritten);
+    if total_restored == 0 && !(finished_cleanly && stats.files_kept > 0) {
+        parts.push(i18n("0 files restored").to_string());
+    }
+    if stats.bytes_restored > 0 || (total_restored > 0 && finished_cleanly) {
+        parts.push(i18n("%1 restored").subs(&[&format_bytes(stats.bytes_restored)]));
+    }
+    let mut lines = vec![parts.join(" · ")];
+    if !stats.target_dir.trim().is_empty() {
+        let folder = shorten_home_with(&stats.target_dir, current_home_dir().as_deref());
+        lines.push(i18n("Folder: %1").subs(&[&folder]));
+    }
+    if let Some(bid) = backup_id {
+        let bname = backup_name(bid).unwrap_or_else(|| GuiText::DeletedBackup.text());
+        lines.push(GuiText::BackupColon.with_args(&[&bname]));
+    }
+    lines.push(GuiText::DestinationColon.with_args(&[dest_name]));
     lines.join("\n")
 }
 

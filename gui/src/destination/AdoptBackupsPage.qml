@@ -66,13 +66,19 @@ Kirigami.ScrollablePage {
     function load() {
         // The run holds the destination; the list follows once it ended.
         if (waiting) return;
+        rootWindow.forgetPendingCall(listRequest);
         loading = true;
         selectedIds = [];
+        rows = [];
+        orphanedText = "";
+        errorText = "";
         var request = appBackend.adoptableBackupsJson(destinationId);
         listRequest = request;
         rootWindow.afterDaemonCallFor(request, page, function(ok, result) {
-            if (request !== page.listRequest || page.waiting) return;
-            var listed = JSON.parse(result);
+            if (request !== page.listRequest) return;
+            page.listRequest = -1;
+            if (page.waiting) return;
+            var listed = rootWindow.parseJsonOr(result, { rows: [], orphanedText: "", errorText: "" });
             page.rows = listed.rows;
             page.orphanedText = listed.orphanedText;
             page.errorText = listed.errorText;
@@ -133,6 +139,7 @@ Kirigami.ScrollablePage {
         if (!progress.ended) return;
         runId = "";
         if (progress.ok) {
+            runErrorText = "";
             rootWindow.showToast(i18n("Backups taken over"));
         }
         if (!progress.ok) runErrorText = progress.errorText;
