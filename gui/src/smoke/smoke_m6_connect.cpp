@@ -344,6 +344,11 @@ int recovery_key_offer_checks(QQuickWindow* w, const QString& lang, const QStrin
         send_key(w, Qt::Key_Return);
     }
     CHECK(17273, wait_until([&] { return !is_open(dialog); }, 30000), "oldDailyKeyDialog closed");
+    if (!simulate_fail) {
+        QCoreApplication::processEvents();
+        CHECK(172798, w->activeFocusItem() != keep_btn,
+            "oldDailyKeyDialog: Keep button does not reclaim focus while closing after success");
+    }
 
     CHECK_RC(wait_summary(w, wizard));
     QQuickItem* close_btn = lookup(w, "wizDestCloseButton");

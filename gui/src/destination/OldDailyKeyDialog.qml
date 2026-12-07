@@ -49,20 +49,13 @@ Kirigami.Dialog {
         appBackend.dismissOldDailyKeyOffer(token);
     }
 
-    onOpened: {
+    function focusKeepButton() {
+        if (dialog.busy || !dialog.opened) return;
         var keepBtn = dialogFooter.buttonFor(keepAction);
-        if (keepBtn) keepBtn.forceActiveFocus(Qt.TabFocusReason);
+        if (keepBtn && keepBtn.enabled) keepBtn.forceActiveFocus(Qt.TabFocusReason);
     }
-    onBusyChanged: {
-        if (!busy && visible) {
-            Qt.callLater(function() {
-                if (!dialog.busy && dialog.visible) {
-                    var keepBtn = dialogFooter.buttonFor(keepAction);
-                    if (keepBtn && keepBtn.enabled) keepBtn.forceActiveFocus(Qt.TabFocusReason);
-                }
-            });
-        }
-    }
+
+    onOpened: focusKeepButton()
     onRejected: dismissIfPending()
     onClosed: dismissIfPending()
 
@@ -97,6 +90,7 @@ Kirigami.Dialog {
                             dialog.rootWindow.showToast(i18n("Old key removed"));
                         } else {
                             dialog.errorText = dialog.appBackend.last_action_error;
+                            Qt.callLater(dialog.focusKeepButton);
                         }
                     }
                 );
