@@ -400,8 +400,8 @@ pub mod qobject {
             passphrase: &QString,
         ) -> QString;
 
-        /// Saves the kit text to a new private file outside every backup source and the chosen
-        /// source; returns the error text, empty on success.
+        /// Saves the kit text to a new private file, checking against every backup source and the
+        /// chosen source; returns JSON `{"status": "saved" | "saved_in_source" | "error", "message": "…"}`.
         #[qinvokable]
         #[cxx_name = "saveRecoveryKitFile"]
         fn save_recovery_kit_file(

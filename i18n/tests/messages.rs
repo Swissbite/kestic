@@ -763,3 +763,13 @@ fn ac_m6_42_1_e_warning_headline_says_needs_attention() {
         "(c) an error comes before the warnings"
     );
 }
+
+/// AC-M6-03-5 (FR-35, F8): saving a recovery kit inside a backed-up folder shows a post-save
+/// warning instructing the user to move it and delete the copy.
+#[test]
+fn ac_m6_03_5_kit_file_in_source_warning_text() {
+    assert_eq!(
+        kestic_i18n::messages::KIT_FILE_IN_SOURCE,
+        "Recovery kit saved inside a backed-up folder. Move it to a password manager or separate medium and delete this copy afterwards."
+    );
+}

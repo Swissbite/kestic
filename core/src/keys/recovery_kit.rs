@@ -19,7 +19,7 @@ use kestic_i18n::messages::{self, Message};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use zeroize::Zeroizing;
@@ -283,13 +283,28 @@ pub fn kit_lines(destination_name: &str, kind: &DestinationKind, passphrase: &st
     lines
 }
 
+/// Outcome of writing a recovery kit file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KitFileWrite {
+    /// Written outside every known backup source.
+    Saved,
+    /// Written with mode 0600, but inside a backed-up folder; the caller must warn the user.
+    SavedInsideBackupSource,
+}
+
+impl KitFileWrite {
+    /// Warning text when the file landed inside a backup source; `None` for a normal save.
+    pub fn warning(&self) -> Option<Message> {
+        match self {
+            Self::Saved => None,
+            Self::SavedInsideBackupSource => Some(Message::new(messages::KIT_FILE_IN_SOURCE)),
+        }
+    }
+}
+
 /// Why a kit file was not written.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum KitFileError {
-    /// The file would lie inside the source of a backup, so the passphrase would end up in the
-    /// repository it opens.
-    #[error("the file lies inside a backup source")]
-    InsideBackupSource,
     /// A file or link of that name exists; the kit never replaces one.
     #[error("the file exists")]
     Exists,
@@ -301,30 +316,44 @@ impl KitFileError {
     /// The text the user reads.
     pub fn message(&self) -> Message {
         match self {
-            Self::InsideBackupSource => Message::new(messages::KIT_FILE_IN_SOURCE),
             Self::Exists => Message::new(messages::KIT_FILE_EXISTS),
             Self::Failed(reason) => Message::with_args(messages::KIT_FILE_FAILED, &[reason]),
         }
     }
 }
 
-/// The path with symbolic links of its existing part resolved; a missing rest is appended as is.
+/// Resolves symbolic links along the existing prefix of `path` and lexically normalises `.` and
+/// `..` across any missing tail, so uncreated paths with `..` still match their real parent.
 fn resolved(path: &Path) -> PathBuf {
-    if !path.is_absolute()
-        && let Ok(absolute) = std::path::absolute(path)
-    {
-        return resolved(&absolute);
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+    };
+    let mut out = PathBuf::new();
+    for comp in abs.components() {
+        match comp {
+            Component::RootDir => out.push(comp.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if let Ok(real) = out.canonicalize() {
+                    out = real;
+                }
+                out.pop();
+            }
+            Component::Normal(seg) => {
+                out.push(seg);
+                if let Ok(real) = out.canonicalize() {
+                    out = real;
+                }
+            }
+            Component::Prefix(prefix) => out.push(prefix.as_os_str()),
+        }
     }
-    if let Ok(real) = path.canonicalize() {
-        return real;
-    }
-    match (path.parent(), path.file_name()) {
-        (Some(parent), Some(name)) if parent != path => resolved(parent).join(name),
-        _ => path.to_path_buf(),
-    }
+    out
 }
 
-/// The folders a kit file must stay out of: the source of every saved backup and the source a
+/// The folders a kit file is checked against: the source of every saved backup and the source a
 /// wizard has chosen for a backup that is not saved yet (`chosen`, empty when there is none).
 pub fn kit_file_sources(backups: &[crate::model::Backup], chosen: &str) -> Vec<PathBuf> {
     let mut sources: Vec<PathBuf> = backups.iter().map(|b| b.source.path.clone()).collect();
@@ -335,16 +364,14 @@ pub fn kit_file_sources(backups: &[crate::model::Backup], chosen: &str) -> Vec<P
     sources
 }
 
-/// Writes the kit text to a new file only the user can read (mode 0600, whatever the umask). The file must not exist
-/// yet (no link is followed, nothing is replaced) and must not lie inside one of `sources`.
-pub fn write_kit_file(path: &Path, text: &str, sources: &[PathBuf]) -> Result<(), KitFileError> {
-    let target = resolved(path);
-    if sources
-        .iter()
-        .any(|source| target.starts_with(resolved(source)))
-    {
-        return Err(KitFileError::InsideBackupSource);
-    }
+/// Writes the kit text to a new file only the user can read (mode 0600, whatever the umask). The
+/// file must not exist yet (no link is followed, nothing is replaced). Returns
+/// [`KitFileWrite::SavedInsideBackupSource`] when the written file lies inside one of `sources`.
+pub fn write_kit_file(
+    path: &Path,
+    text: &str,
+    sources: &[PathBuf],
+) -> Result<KitFileWrite, KitFileError> {
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -365,6 +392,16 @@ pub fn write_kit_file(path: &Path, text: &str, sources: &[PathBuf]) -> Result<()
         // A half-written kit would look valid; the file is removed so nothing is relied on.
         std::fs::remove_file(path).ok();
         KitFileError::Failed(e.to_string())
+    })?;
+    let target = resolved(path);
+    let inside_source = sources
+        .iter()
+        .filter(|source| !source.as_os_str().is_empty())
+        .any(|source| target.starts_with(resolved(source)));
+    Ok(if inside_source {
+        KitFileWrite::SavedInsideBackupSource
+    } else {
+        KitFileWrite::Saved
     })
 }
 

@@ -232,82 +232,115 @@ fn kit_not_active_is_reported_in_the_wizard_and_on_the_kit_page() {
     );
 }
 
-/// AC-M6-02-1 (a), (b) and AC-M6-02-3 (a) through «Set up first backup»: the kit stage follows the
-/// password, the kit file is refused inside the chosen source (the home folder), and after saving
-/// (a) the repository has two keys, (b) the configuration records the recovery key, and the
-/// passphrase of the saved kit opens the repository.
+/// AC-M6-02-1 (a), (b), AC-M6-02-3 (a) and AC-M6-03-5 (a)-(c) through «Set up first backup»:
+/// the kit stage follows the password, saving inside the chosen source (the home folder) writes
+/// the kit file with mode 0600 and shows a Warning banner while saving outside shows a Positive
+/// banner, and after saving (a) the repository has two keys, (b) the configuration records the
+/// recovery key, and the passphrase of the saved kit opens the repository.
+fn run_onboarding_kit_smoke(root: &Path, layout_lang: (&str, &str)) {
+    let _fakes = StdFakes::start();
+    let rig = M3Rig::start_on(
+        root,
+        &latest_variant(),
+        "",
+        KESTIC_BUS_NAME,
+        datetime!(2026-12-01 10:00:00 UTC),
+        |o| o.enable_scheduler = false,
+    );
+    let work = root.join("kit-work");
+    let repo = work.join("repo");
+    // The default source of the wizard: the (isolated) home folder.
+    let source = kestic_test_support::gui::IsolatedEnv::adopt(root).home;
+    fs::create_dir_all(&repo).expect("repository folder");
+    let kit_file = work.join("kit.txt");
+    let password = strong_password();
+    smoke(
+        root,
+        "m6-kit-onboarding",
+        layout_lang,
+        &[
+            ("KESTIC_SMOKE_DEST_NAME", "Disk"),
+            ("KESTIC_SMOKE_FOLDER", &repo.to_string_lossy()),
+            ("KESTIC_SMOKE_SOURCE", &source.to_string_lossy()),
+            ("KESTIC_SMOKE_NEW_PASSWORD", password.as_str()),
+            ("KESTIC_SMOKE_KIT_FILE", &kit_file.to_string_lossy()),
+        ],
+    );
+    let keys = restic_with(
+        &rig.variant.bin,
+        &repo,
+        password.as_str(),
+        &work,
+        &["key", "list", "--json"],
+    );
+    let keys: Vec<serde_json::Value> = serde_json::from_slice(&keys.stdout).expect("key list");
+    assert_eq!(keys.len(), 2, "(a) the password key and the recovery key");
+    let config = load_config(&rig.daemon.config_path).expect("config");
+    let dest = config
+        .destinations
+        .iter()
+        .find(|d| d.name == "Disk")
+        .expect("the destination is saved");
+    let key_id = dest
+        .recovery_kit_key_id
+        .clone()
+        .expect("(b) a kit is recorded");
+    assert!(
+        keys.iter().any(|k| k["id"] == key_id.as_str()),
+        "(b) the recorded key is in the repository"
+    );
+    assert!(
+        config.backups.iter().any(|b| b.destination_id == dest.id),
+        "the backup is saved on the destination"
+    );
+    let kit = fs::read_to_string(&kit_file).expect("read the kit file");
+    assert!(
+        opens(&rig.variant.bin, &repo, kit_passphrase(&kit), &work),
+        "AC-M6-02-3 (a) the saved kit opens the repository"
+    );
+    let in_source = source.join("kit.txt");
+    assert!(
+        in_source.exists(),
+        "AC-M6-03-5 (a) kit file is written inside the chosen source"
+    );
+    let in_source_mode = fs::metadata(&in_source)
+        .expect("stat in-source kit file")
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(
+        in_source_mode, 0o600,
+        "AC-M6-03-5 (a) / AC-M6-03-8 (a) in-source kit file has mode 0600"
+    );
+    let in_source_kit = fs::read_to_string(&in_source).expect("read in-source kit file");
+    assert!(
+        opens(
+            &rig.variant.bin,
+            &repo,
+            kit_passphrase(&in_source_kit),
+            &work
+        ),
+        "AC-M6-03-5 (a) the in-source kit file opens the repository"
+    );
+    rig.daemon.stop();
+}
+
 #[test]
 fn ac_m6_02_1_first_backup_wizard_activates_the_kit() {
     run_isolated_test(
         "ac_m6_02_1_first_backup_wizard_activates_the_kit",
         "KESTIC_M6_02B_GUI_ONBOARDING_INNER",
-        |root| {
-            let _fakes = StdFakes::start();
-            let rig = M3Rig::start_on(
-                root,
-                &latest_variant(),
-                "",
-                KESTIC_BUS_NAME,
-                datetime!(2026-12-01 10:00:00 UTC),
-                |o| o.enable_scheduler = false,
-            );
-            let work = root.join("kit-work");
-            let repo = work.join("repo");
-            // The default source of the wizard: the (isolated) home folder.
-            let source = kestic_test_support::gui::IsolatedEnv::adopt(root).home;
-            fs::create_dir_all(&repo).expect("repository folder");
-            let kit_file = work.join("kit.txt");
-            let password = strong_password();
-            smoke(
-                root,
-                "m6-kit-onboarding",
-                ("narrow", "de"),
-                &[
-                    ("KESTIC_SMOKE_DEST_NAME", "Disk"),
-                    ("KESTIC_SMOKE_FOLDER", &repo.to_string_lossy()),
-                    ("KESTIC_SMOKE_SOURCE", &source.to_string_lossy()),
-                    ("KESTIC_SMOKE_NEW_PASSWORD", password.as_str()),
-                    ("KESTIC_SMOKE_KIT_FILE", &kit_file.to_string_lossy()),
-                ],
-            );
-            let keys = restic_with(
-                &rig.variant.bin,
-                &repo,
-                password.as_str(),
-                &work,
-                &["key", "list", "--json"],
-            );
-            let keys: Vec<serde_json::Value> =
-                serde_json::from_slice(&keys.stdout).expect("key list");
-            assert_eq!(keys.len(), 2, "(a) the password key and the recovery key");
-            let config = load_config(&rig.daemon.config_path).expect("config");
-            let dest = config
-                .destinations
-                .iter()
-                .find(|d| d.name == "Disk")
-                .expect("the destination is saved");
-            let key_id = dest
-                .recovery_kit_key_id
-                .clone()
-                .expect("(b) a kit is recorded");
-            assert!(
-                keys.iter().any(|k| k["id"] == key_id.as_str()),
-                "(b) the recorded key is in the repository"
-            );
-            assert!(
-                config.backups.iter().any(|b| b.destination_id == dest.id),
-                "the backup is saved on the destination"
-            );
-            let kit = fs::read_to_string(&kit_file).expect("read the kit file");
-            assert!(
-                opens(&rig.variant.bin, &repo, kit_passphrase(&kit), &work),
-                "AC-M6-02-3 (a) the saved kit opens the repository"
-            );
-            assert!(
-                !source.join("kit.txt").exists(),
-                "no kit file in the source of the backup being set up"
-            );
-            rig.daemon.stop();
-        },
+        |root| run_onboarding_kit_smoke(root, ("narrow", "de")),
+    );
+}
+
+/// AC-M6-03-5 (c): English wide onboarding smoke covering Warning (inside source), Error
+/// (non-local URL and existing file) and Positive (outside source) banners on `RecoveryKitSheet`.
+#[test]
+fn ac_m6_03_5_kit_export_warning_in_english_wide_onboarding() {
+    run_isolated_test(
+        "ac_m6_03_5_kit_export_warning_in_english_wide_onboarding",
+        "KESTIC_M6_03_5_GUI_ONBOARDING_EN_INNER",
+        |root| run_onboarding_kit_smoke(root, ("wide", "en")),
     );
 }

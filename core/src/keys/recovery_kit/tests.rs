@@ -390,11 +390,12 @@ fn file_mode(path: &Path) -> u32 {
         & 0o777
 }
 
-/// The kit file: (a) mode 0600 whatever the umask; (b) an existing file or a dangling link
-/// is refused and left as it is; (c) a file inside a backup source, also through `..` or a
-/// linked folder, is refused and nothing is written.
+/// AC-M6-03-5 & AC-M6-03-8: (a) mode 0600 whatever the umask, outside and inside a source;
+/// (b) an existing file, live symlink or dangling symlink is refused and left untouched, outside
+/// and inside a source; (c) a file inside a backup source, also through `..`, a linked folder or
+/// `/`, is written with mode 0600 and reports `SavedInsideBackupSource` with its warning message.
 #[test]
-fn kit_file_is_private_new_and_outside_the_sources() {
+fn kit_file_is_private_new_and_warns_inside_the_sources() {
     let dir = tempfile::tempdir().expect("tempdir");
     let root = dir.path().canonicalize().expect("canonical");
     let source = root.join("home");
@@ -402,14 +403,14 @@ fn kit_file_is_private_new_and_outside_the_sources() {
     std::fs::create_dir_all(source.join("docs")).expect("source");
     std::fs::create_dir_all(&outside).expect("outside");
 
-    let previous = rustix::process::umask(rustix::fs::Mode::empty());
     let kit = outside.join("kit.txt");
     let written = write_kit_file(&kit, "kit text", std::slice::from_ref(&source));
-    rustix::process::umask(previous);
-    assert_eq!(written, Ok(()), "(a) written");
-    assert_eq!(file_mode(&kit), 0o600, "(a) mode 0600 under umask 000");
+    assert_eq!(written, Ok(KitFileWrite::Saved), "(b) written outside");
+    assert_eq!(written.unwrap().warning(), None, "(b) no warning outside");
+    assert_eq!(file_mode(&kit), 0o600, "(a) mode 0600");
     assert_eq!(std::fs::read_to_string(&kit).expect("read"), "kit text");
 
+    // Existing file, dangling link, and live link outside a source are refused.
     assert_eq!(
         write_kit_file(&kit, "other", &[]),
         Err(KitFileError::Exists),
@@ -427,42 +428,228 @@ fn kit_file_is_private_new_and_outside_the_sources() {
         !outside.join("target.txt").exists(),
         "(b) link not followed"
     );
-
-    let inside = source.join("docs/kit.txt");
+    let existing_target = outside.join("existing_0644.txt");
+    std::fs::write(&existing_target, "keep").expect("existing target");
+    std::fs::set_permissions(&existing_target, std::fs::Permissions::from_mode(0o644))
+        .expect("0644");
+    let live_link = outside.join("live_link.txt");
+    symlink(&existing_target, &live_link).expect("live link");
     assert_eq!(
-        write_kit_file(&inside, "kit", std::slice::from_ref(&source)),
-        Err(KitFileError::InsideBackupSource),
-        "(c) inside a source"
+        write_kit_file(&live_link, "other", &[]),
+        Err(KitFileError::Exists),
+        "(b) live link to existing file refused"
     );
-    assert!(!inside.exists(), "(c) nothing written");
+    assert_eq!(
+        std::fs::read_to_string(&existing_target).expect("read"),
+        "keep"
+    );
+    assert_eq!(file_mode(&existing_target), 0o644);
+
+    // Inside a backup source: written with mode 0600 and flagged with warning.
+    let inside = source.join("docs/kit.txt");
+    let inside_res = write_kit_file(&inside, "kit inside", std::slice::from_ref(&source));
+    assert_eq!(
+        inside_res,
+        Ok(KitFileWrite::SavedInsideBackupSource),
+        "(a) inside a source writes and warns"
+    );
+    assert_eq!(
+        inside_res.unwrap().warning(),
+        Some(Message::new(messages::KIT_FILE_IN_SOURCE)),
+        "(a) carries the inside-source warning message"
+    );
+    assert_eq!(file_mode(&inside), 0o600, "(a) mode 0600 inside source");
+    assert_eq!(
+        std::fs::read_to_string(&inside).expect("read"),
+        "kit inside"
+    );
+
+    // Existing file, dangling link, and live link inside a source are still refused.
+    let existing_inside = source.join("docs/existing_in.txt");
+    std::fs::write(&existing_inside, "keep in").expect("existing inside");
+    std::fs::set_permissions(&existing_inside, std::fs::Permissions::from_mode(0o644))
+        .expect("0644");
+    assert_eq!(
+        write_kit_file(&existing_inside, "other", std::slice::from_ref(&source)),
+        Err(KitFileError::Exists),
+        "AC-M6-03-8 (b) existing file inside source refused"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&existing_inside).expect("read"),
+        "keep in"
+    );
+    assert_eq!(file_mode(&existing_inside), 0o644);
+
+    let dangling_in = source.join("docs/dangling.txt");
+    symlink(source.join("docs/nowhere.txt"), &dangling_in).expect("dangling in");
+    assert_eq!(
+        write_kit_file(&dangling_in, "other", std::slice::from_ref(&source)),
+        Err(KitFileError::Exists),
+        "AC-M6-03-8 (b) dangling link inside source refused"
+    );
+    assert!(!source.join("docs/nowhere.txt").exists());
+
+    let dangling_to_in = outside.join("dangling_to_in.txt");
+    symlink(source.join("docs/nowhere2.txt"), &dangling_to_in).expect("dangling to in");
+    assert_eq!(
+        write_kit_file(&dangling_to_in, "other", std::slice::from_ref(&source)),
+        Err(KitFileError::Exists),
+        "AC-M6-03-8 (b) dangling link outside pointing into source refused"
+    );
+    assert!(!source.join("docs/nowhere2.txt").exists());
+
+    let live_in = source.join("docs/live_in.txt");
+    symlink(&existing_inside, &live_in).expect("live in");
+    assert_eq!(
+        write_kit_file(&live_in, "other", std::slice::from_ref(&source)),
+        Err(KitFileError::Exists),
+        "AC-M6-03-8 (b) live link inside source refused"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&existing_inside).expect("read"),
+        "keep in"
+    );
+    assert_eq!(file_mode(&existing_inside), 0o644);
+
+    // Dotted traversal, symlinked folder, and root `/` source all warn while writing 0600.
     let dotted = outside.join("../home/docs/kit2.txt");
     assert_eq!(
-        write_kit_file(&dotted, "kit", std::slice::from_ref(&source)),
-        Err(KitFileError::InsideBackupSource),
-        "(c) inside a source through .."
+        write_kit_file(&dotted, "kit2", std::slice::from_ref(&source)),
+        Ok(KitFileWrite::SavedInsideBackupSource),
+        "(a) inside a source through .."
     );
+    assert_eq!(file_mode(&source.join("docs/kit2.txt")), 0o600);
+
     let linked = root.join("linked");
     symlink(&source, &linked).expect("folder link");
     assert_eq!(
         write_kit_file(
             &linked.join("kit3.txt"),
-            "kit",
+            "kit3",
             std::slice::from_ref(&source)
         ),
-        Err(KitFileError::InsideBackupSource),
-        "(c) inside a source through a linked folder"
+        Ok(KitFileWrite::SavedInsideBackupSource),
+        "(a) inside a source through a linked folder"
     );
+    assert_eq!(file_mode(&source.join("kit3.txt")), 0o600);
+
+    let under_root = outside.join("kit4.txt");
     assert_eq!(
-        write_kit_file(&outside.join("kit4.txt"), "kit", &[PathBuf::from("/")]),
-        Err(KitFileError::InsideBackupSource),
-        "(c) a source of / covers everything"
+        write_kit_file(&under_root, "kit4", &[PathBuf::from("/")]),
+        Ok(KitFileWrite::SavedInsideBackupSource),
+        "(a) a source of / covers everything"
+    );
+    assert_eq!(file_mode(&under_root), 0o600);
+}
+
+/// AC-M6-03-5: edge cases of source containment: sibling prefixes, trailing slashes, `..` over
+/// missing folders, empty sources, symlinks inside a source pointing outside, and read-only
+/// directories inside a source.
+#[test]
+fn ac_m6_03_5_source_containment_edge_cases() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().expect("canonical");
+    let home = root.join("home/user");
+    let sibling = root.join("home/user2");
+    let usb = root.join("usb");
+    let ro_dir = home.join("readonly");
+    for folder in [&home, &sibling, &usb, &ro_dir] {
+        std::fs::create_dir_all(folder).expect("folder");
+    }
+
+    // Sibling prefix `/home/user2/kit.txt` is NOT inside `/home/user`.
+    let sibling_kit = sibling.join("kit.txt");
+    assert_eq!(
+        write_kit_file(&sibling_kit, "kit", std::slice::from_ref(&home)),
+        Ok(KitFileWrite::Saved),
+        "(b) sibling prefix is outside"
+    );
+    assert_eq!(file_mode(&sibling_kit), 0o600);
+
+    // Trailing slash on source still matches.
+    let trailing_source = PathBuf::from(format!("{}/", home.display()));
+    let trailing_kit = home.join("trailing.txt");
+    assert_eq!(
+        write_kit_file(&trailing_kit, "kit", &[trailing_source]),
+        Ok(KitFileWrite::SavedInsideBackupSource),
+        "(a) trailing slash source matches"
+    );
+
+    // `..` over a non-existent folder in a source still normalizes to `home`.
+    let unnormalized_source = home.join("missing/..");
+    let norm_kit = home.join("norm.txt");
+    assert_eq!(
+        write_kit_file(&norm_kit, "kit", &[unnormalized_source]),
+        Ok(KitFileWrite::SavedInsideBackupSource),
+        "(a) source with .. over missing folder still matches"
+    );
+
+    // Empty source path must not match cwd or arbitrary paths.
+    let empty_src_kit = usb.join("empty_src.txt");
+    assert_eq!(
+        write_kit_file(&empty_src_kit, "kit", &[PathBuf::from("")]),
+        Ok(KitFileWrite::Saved),
+        "(b) empty source entry is ignored"
+    );
+
+    // Symlink inside a source pointing outside resolves to the outside directory.
+    let out_link = home.join("usb_link");
+    symlink(&usb, &out_link).expect("symlink to outside");
+    let via_out_link = out_link.join("via_link.txt");
+    assert_eq!(
+        write_kit_file(&via_out_link, "kit", std::slice::from_ref(&home)),
+        Ok(KitFileWrite::Saved),
+        "(b) symlink inside source pointing outside resolves outside"
+    );
+    assert_eq!(file_mode(&usb.join("via_link.txt")), 0o600);
+
+    // Read-only directory inside a source fails with Failed, never Ok(SavedInsideBackupSource).
+    std::fs::set_permissions(&ro_dir, std::fs::Permissions::from_mode(0o555)).expect("0555");
+    let ro_res = write_kit_file(&ro_dir.join("kit.txt"), "kit", std::slice::from_ref(&home));
+    std::fs::set_permissions(&ro_dir, std::fs::Permissions::from_mode(0o755)).expect("0755");
+    assert!(
+        matches!(ro_res, Err(KitFileError::Failed(_))),
+        "(a) read-only dir inside source returns Failed, got {ro_res:?}"
     );
 }
 
-/// AC-M6-03-8: (a) under umask 022 the new kit file has mode 0600, also under umask 0277; (b) an
-/// existing file of that name with mode 0644 is not overwritten, and its content and mode stay
-/// as they were. The umask belongs to the whole process: the test runs in a child process of its
-/// own, so the other tests of this binary never create files under these umasks.
+/// AC-M6-03-5: relative export paths and relative chosen sources detect containment relative to
+/// the current working directory (run in an isolated child process so cwd never leaks).
+#[test]
+fn ac_m6_03_5_relative_paths_and_sources() {
+    kestic_test_support::gui::run_with_temp_home(
+        "keys::recovery_kit::tests::ac_m6_03_5_relative_paths_and_sources",
+        "KESTIC_CORE_M6_03_5_REL_INNER",
+        |_| {
+            let dir = tempfile::tempdir().expect("tempdir");
+            let root = dir.path().canonicalize().expect("canonical");
+            let home = root.join("home");
+            let usb = root.join("usb");
+            std::fs::create_dir_all(&home).expect("home");
+            std::fs::create_dir_all(&usb).expect("usb");
+
+            std::env::set_current_dir(&home).expect("chdir home");
+            assert_eq!(
+                write_kit_file(Path::new("kit.txt"), "kit", &[PathBuf::from("../home")]),
+                Ok(KitFileWrite::SavedInsideBackupSource),
+                "(a) relative file and relative source detect containment"
+            );
+            assert_eq!(file_mode(&home.join("kit.txt")), 0o600);
+
+            std::env::set_current_dir(&usb).expect("chdir usb");
+            assert_eq!(
+                write_kit_file(Path::new("kit.txt"), "kit", &[PathBuf::from("../home")]),
+                Ok(KitFileWrite::Saved),
+                "(b) relative file outside relative source saves cleanly"
+            );
+        },
+    );
+}
+
+/// AC-M6-03-8: (a) under umasks 000, 022 and 0277 a new kit file has mode 0600, both outside and
+/// inside a backup source; (b) an existing file of that name with mode 0644 is not overwritten,
+/// and its content and mode stay as they were (outside and inside a source). Runs in a child
+/// process of its own so umask never affects other tests.
 #[test]
 fn ac_m6_03_8_kit_file_mode_0600_and_existing_file_kept() {
     kestic_test_support::gui::run_with_temp_home(
@@ -475,34 +662,76 @@ fn ac_m6_03_8_kit_file_mode_0600_and_existing_file_kept() {
 fn kit_file_under_umask() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().expect("tempdir");
-    let kit = dir.path().join("kit.txt");
-    let narrow = dir.path().join("narrow.txt");
-    let existing = dir.path().join("existing.txt");
+    let root = dir.path().canonicalize().expect("canonical");
+    let source = root.join("source");
+    let outside = root.join("outside");
+    std::fs::create_dir_all(&source).expect("source");
+    std::fs::create_dir_all(&outside).expect("outside");
+
+    let existing = outside.join("existing.txt");
     std::fs::write(&existing, "earlier text").expect("existing file");
     std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o644)).expect("0644");
+    let existing_in = source.join("existing.txt");
+    std::fs::write(&existing_in, "earlier inside").expect("existing inside");
+    std::fs::set_permissions(&existing_in, std::fs::Permissions::from_mode(0o644)).expect("0644");
 
-    let previous = rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o022));
-    let written = write_kit_file(&kit, "kit text", &[]);
-    let refused = write_kit_file(&existing, "kit text", &[]);
-    rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o277));
-    let narrow_written = write_kit_file(&narrow, "kit text", &[]);
+    let previous = rustix::process::umask(rustix::fs::Mode::empty());
+    for (label, raw_mask) in [("000", 0o000), ("022", 0o022), ("0277", 0o277)] {
+        rustix::process::umask(rustix::fs::Mode::from_raw_mode(raw_mask));
+        let out_kit = outside.join(format!("kit-{label}.txt"));
+        let in_kit = source.join(format!("kit-{label}.txt"));
+        assert_eq!(
+            write_kit_file(&out_kit, "kit text", std::slice::from_ref(&source)),
+            Ok(KitFileWrite::Saved),
+            "(a) outside written under umask {label}"
+        );
+        assert_eq!(
+            file_mode(&out_kit),
+            0o600,
+            "(a) outside mode 0600 under umask {label}"
+        );
+        assert_eq!(
+            write_kit_file(&in_kit, "kit text", std::slice::from_ref(&source)),
+            Ok(KitFileWrite::SavedInsideBackupSource),
+            "(a) inside written under umask {label}"
+        );
+        assert_eq!(
+            file_mode(&in_kit),
+            0o600,
+            "(a) inside mode 0600 under umask {label}"
+        );
+    }
+    rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o022));
+    let refused = write_kit_file(&existing, "kit text", std::slice::from_ref(&source));
+    let refused_in = write_kit_file(&existing_in, "kit text", std::slice::from_ref(&source));
     rustix::process::umask(previous);
 
-    assert_eq!(written, Ok(()), "(a) written");
-    assert_eq!(file_mode(&kit), 0o600, "(a) mode 0600 under umask 022");
-    assert_eq!(narrow_written, Ok(()), "(a) written under umask 0277");
-    assert_eq!(file_mode(&narrow), 0o600, "(a) mode 0600 under umask 0277");
     assert_eq!(
         refused,
         Err(KitFileError::Exists),
-        "(b) existing file refused"
+        "(b) existing file outside refused"
     );
     assert_eq!(
         std::fs::read_to_string(&existing).expect("read"),
         "earlier text",
-        "(b) existing content kept"
+        "(b) existing content outside kept"
     );
     assert_eq!(file_mode(&existing), 0o644, "(b) existing mode kept");
+    assert_eq!(
+        refused_in,
+        Err(KitFileError::Exists),
+        "(b) existing file inside refused"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&existing_in).expect("read"),
+        "earlier inside",
+        "(b) existing content inside kept"
+    );
+    assert_eq!(
+        file_mode(&existing_in),
+        0o644,
+        "(b) existing mode inside kept"
+    );
 }
 
 /// AC-M6-02-6 (b): option names for passwords, pre-shared keys, bearer tokens and cookies hide
@@ -526,10 +755,10 @@ fn ac_m6_02_6_kit_address_hides_short_secret_option_names() {
     }
 }
 
-/// A kit file saved while a backup is being set up stays out of that backup's chosen source as
-/// well as out of the sources of saved backups, and nothing is written there.
+/// A kit file saved while a backup is being set up warns inside that backup's chosen source as
+/// well as inside the sources of saved backups, while writing the file with mode 0600.
 #[test]
-fn kit_file_is_refused_inside_the_source_of_a_backup_being_set_up() {
+fn kit_file_warns_inside_the_source_of_a_backup_being_set_up() {
     let dir = tempfile::tempdir().expect("tempdir");
     let root = dir.path().canonicalize().expect("canonical");
     let saved_source = root.join("photos");
@@ -552,20 +781,20 @@ fn kit_file_is_refused_inside_the_source_of_a_backup_being_set_up() {
     let kit = chosen.join("Documents").join("kit.txt");
     assert_eq!(
         write_kit_file(&kit, "kit text", &sources),
-        Err(KitFileError::InsideBackupSource),
-        "refused inside the chosen source"
+        Ok(KitFileWrite::SavedInsideBackupSource),
+        "warns inside the chosen source"
     );
-    assert!(!kit.exists(), "nothing written in the chosen source");
+    assert_eq!(file_mode(&kit), 0o600, "mode 0600 in chosen source");
+    assert_eq!(std::fs::read_to_string(&kit).expect("read"), "kit text");
+
+    let kit_padded = chosen.join("Documents").join("kit-padded.txt");
     let padded = format!("  {}  ", chosen.to_string_lossy());
     assert_eq!(
-        write_kit_file(&kit, "kit text", &kit_file_sources(&[], &padded)),
-        Err(KitFileError::InsideBackupSource),
-        "refused inside the chosen source written with spaces around it"
+        write_kit_file(&kit_padded, "kit text", &kit_file_sources(&[], &padded)),
+        Ok(KitFileWrite::SavedInsideBackupSource),
+        "warns inside the chosen source written with spaces around it"
     );
-    assert!(
-        !kit.exists(),
-        "nothing written with spaces around the source"
-    );
+    assert_eq!(file_mode(&kit_padded), 0o600);
     assert_eq!(
         kit_file_sources(std::slice::from_ref(&saved), " "),
         vec![saved_source],
@@ -573,9 +802,9 @@ fn kit_file_is_refused_inside_the_source_of_a_backup_being_set_up() {
     );
 }
 
-/// AC-M6-03-5: with a backup of `$HOME`, (a) a kit file in `$HOME/Dokumente/kit.txt` is refused
-/// and nothing is written, also when `$HOME` is the source of the second of two backups; (b) a
-/// path outside every source is written.
+/// AC-M6-03-5: with a backup of `$HOME`, (a) a kit file in `$HOME/Dokumente/kit.txt` is written
+/// with mode 0600 and reports `SavedInsideBackupSource` (also when `$HOME` is the source of the
+/// second of two backups), and (b) a path outside every source reports `Saved` without warning.
 #[test]
 fn ac_m6_03_5_kit_file_outside_the_sources() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -599,19 +828,33 @@ fn ac_m6_03_5_kit_file_outside_the_sources() {
     let sources = kit_file_sources(&backups, "");
 
     let kit = home.join("Dokumente/kit.txt");
+    let in_res = write_kit_file(&kit, "kit text", &sources);
     assert_eq!(
-        write_kit_file(&kit, "kit text", &sources),
-        Err(KitFileError::InsideBackupSource),
-        "(a) refused inside the backed-up home folder"
+        in_res,
+        Ok(KitFileWrite::SavedInsideBackupSource),
+        "(a) saved with warning inside the backed-up home folder"
     );
-    assert!(!kit.exists(), "(a) nothing written");
+    assert_eq!(
+        in_res.unwrap().warning(),
+        Some(Message::new(messages::KIT_FILE_IN_SOURCE)),
+        "(a) warning message present"
+    );
+    assert_eq!(file_mode(&kit), 0o600, "(a) mode 0600");
+    assert_eq!(
+        std::fs::read_to_string(&kit).expect("read"),
+        "kit text",
+        "(a) kit text written"
+    );
 
     let outside = usb.join("kit.txt");
+    let out_res = write_kit_file(&outside, "kit text", &sources);
     assert_eq!(
-        write_kit_file(&outside, "kit text", &sources),
-        Ok(()),
-        "(b) a path outside all sources is accepted"
+        out_res,
+        Ok(KitFileWrite::Saved),
+        "(b) a path outside all sources saves without warning"
     );
+    assert_eq!(out_res.unwrap().warning(), None, "(b) no warning outside");
+    assert_eq!(file_mode(&outside), 0o600, "(b) mode 0600");
     assert_eq!(
         std::fs::read_to_string(&outside).expect("read"),
         "kit text",
@@ -620,10 +863,10 @@ fn ac_m6_03_5_kit_file_outside_the_sources() {
 }
 
 /// AC-M6-03-5: with a backup whose source is the home folder, (a) a kit file below
-/// `Dokumente/` in it is refused and nothing is written, and (b) a path outside all sources is
-/// accepted.
+/// `Dokumente/` in it is written with mode 0600 and reports `SavedInsideBackupSource`, and (b) a
+/// path outside all sources reports `Saved`.
 #[test]
-fn ac_m6_03_5_kit_export_refused_inside_the_home_source() {
+fn ac_m6_03_5_kit_export_inside_the_home_source() {
     let dir = tempfile::tempdir().expect("tempdir");
     let root = dir.path().canonicalize().expect("canonical");
     let home = root.join("home");
@@ -634,16 +877,19 @@ fn ac_m6_03_5_kit_export_refused_inside_the_home_source() {
     let inside = home.join("Dokumente/kit.txt");
     assert_eq!(
         write_kit_file(&inside, "kit", std::slice::from_ref(&home)),
-        Err(KitFileError::InsideBackupSource),
-        "(a) refused inside the home source"
+        Ok(KitFileWrite::SavedInsideBackupSource),
+        "(a) saved with warning inside the home source"
     );
-    assert!(!inside.exists(), "(a) nothing written");
+    assert_eq!(file_mode(&inside), 0o600, "(a) mode 0600");
+    assert_eq!(std::fs::read_to_string(&inside).expect("read"), "kit");
+
     let kit = outside.join("kit.txt");
     assert_eq!(
         write_kit_file(&kit, "kit", std::slice::from_ref(&home)),
-        Ok(()),
-        "(b) accepted outside all sources"
+        Ok(KitFileWrite::Saved),
+        "(b) saved cleanly outside all sources"
     );
+    assert_eq!(file_mode(&kit), 0o600, "(b) mode 0600");
 }
 
 fn hint(key: Option<&str>, reachable: bool, locked: bool, rejected: bool) -> KitHint {
