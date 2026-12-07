@@ -129,6 +129,7 @@ fn read_stderr_aborting_write_refusal(
     child: SharedChild,
     pgid: u32,
     aborted: Arc<AtomicBool>,
+    step_done: Arc<AtomicBool>,
 ) -> Option<PipeReader> {
     pipe.map(|mut err| {
         let buf = Arc::new(Mutex::new(Vec::new()));
@@ -152,10 +153,12 @@ fn read_stderr_aborting_write_refusal(
                     {
                         // Store before signalling so `run_step` sees `aborted` once `wait_shared`
                         // observes the child exit; if the child already exited before this thread
-                        // read the line, kill its process group directly so pipe draining cannot
-                        // stall.
+                        // read the line (and `run_step` has not returned yet), kill its process
+                        // group directly so pipe draining cannot stall.
                         aborted.store(true, Ordering::SeqCst);
-                        if !signal_if_running(&child, send_sigterm) {
+                        if !signal_if_running(&child, send_sigterm)
+                            && !step_done.load(Ordering::SeqCst)
+                        {
                             send_sigkill_to_process_group(pgid);
                         }
                         signalled = true;
@@ -249,9 +252,16 @@ pub(super) fn run_step(
     let child: SharedChild = guard.shared();
     let watchdog = Watchdog::start(Arc::clone(&child), limit, grace);
     let aborted = Arc::new(AtomicBool::new(false));
+    let step_done = Arc::new(AtomicBool::new(false));
     let (out, err) = (
         read_all(stdout),
-        read_stderr_aborting_write_refusal(stderr, Arc::clone(&child), pid, Arc::clone(&aborted)),
+        read_stderr_aborting_write_refusal(
+            stderr,
+            Arc::clone(&child),
+            pid,
+            Arc::clone(&aborted),
+            Arc::clone(&step_done),
+        ),
     );
     let status = wait_shared(&child)?;
     guard.mark_waited();
@@ -262,11 +272,14 @@ pub(super) fn run_step(
         send_sigkill_to_process_group(pid);
     }
     let deadline = Instant::now() + OUTPUT_DRAIN;
+    let out_text = drained(out, Some(deadline));
+    let err_text = drained(err, Some(deadline));
+    step_done.store(true, Ordering::SeqCst);
     Ok(StepOutput {
         exit_code: status.code(),
         timed_out,
-        stdout: drained(out, Some(deadline)),
-        stderr: drained(err, Some(deadline)),
+        stdout: out_text,
+        stderr: err_text,
     })
 }
 

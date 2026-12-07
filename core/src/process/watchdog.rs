@@ -65,13 +65,17 @@ impl Watchdog {
             if done_rx.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout) {
                 let signalled = signal_if_running(&child, crate::restic::send_sigterm);
                 stopped_flag.store(signalled, Ordering::SeqCst);
+                if !signalled {
+                    // The leader already ended before `limit`, yet the caller is still waiting
+                    // (e.g. a process-group member holds a pipe open): kill its group right away.
+                    crate::restic::send_sigkill_to_process_group(pgid);
+                }
                 fired_flag.store(true, Ordering::SeqCst);
                 // A backend that ignores SIGTERM, or a child in its process group that keeps a
-                // pipe open after the leader exited (before or on SIGTERM), must not keep the
-                // caller waiting.
-                if done_rx.recv_timeout(grace) == Err(mpsc::RecvTimeoutError::Timeout)
-                    && (!signalled
-                        || !signal_if_running(&child, crate::restic::send_sigkill_to_group))
+                // pipe open after the leader exited on SIGTERM, must not keep the caller waiting.
+                if signalled
+                    && done_rx.recv_timeout(grace) == Err(mpsc::RecvTimeoutError::Timeout)
+                    && !signal_if_running(&child, crate::restic::send_sigkill_to_group)
                 {
                     crate::restic::send_sigkill_to_process_group(pgid);
                 }

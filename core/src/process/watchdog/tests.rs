@@ -178,8 +178,8 @@ fn watchdog_sigkill_unblocks_pipe_when_leader_exited_on_sigterm() {
 }
 
 /// #485-1b: if the leader exits *before* `limit` while a child in its process group still holds
-/// stdout open, `Watchdog` still kills the process group after `limit + grace` so blocking callers
-/// (such as `probe_sftp_writable`) do not hang forever.
+/// stdout open, `Watchdog` kills the process group immediately at `limit` (without sleeping
+/// `grace`) so blocking callers (such as `probe_sftp_writable`) do not hang forever.
 #[test]
 fn watchdog_sigkill_unblocks_pipe_when_leader_exited_before_limit() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -198,14 +198,18 @@ fn watchdog_sigkill_unblocks_pipe_when_leader_exited_before_limit() {
         .process_group(0);
     let mut spawned = cmd.spawn().expect("spawn leader");
     let mut stdout = spawned.stdout.take().expect("stdout");
+    let leader_pid = spawned.id();
     let child = Arc::new(Mutex::new(spawned));
     let holder_pid = read_pid(&child_pid_file);
+    wait_until_within(Duration::from_secs(5), "leader exited", || {
+        !is_process_alive(leader_pid)
+    });
 
     let started = Instant::now();
     let watchdog = Watchdog::start(
         Arc::clone(&child),
         Duration::from_millis(200),
-        Duration::from_millis(300),
+        Duration::from_secs(5),
     );
     let mut buf = Vec::new();
     stdout
@@ -223,8 +227,8 @@ fn watchdog_sigkill_unblocks_pipe_when_leader_exited_before_limit() {
         "#485-1b: watchdog did not stop the already-exited leader"
     );
     assert!(
-        elapsed < Duration::from_secs(5),
-        "#485-1b: blocking stdout reader unblocked after limit + grace (took {elapsed:?})"
+        elapsed < Duration::from_secs(2),
+        "#485-1b: early-exit holder killed immediately at limit without waiting grace (took {elapsed:?})"
     );
     wait_until_within(Duration::from_secs(5), "early holder killed", || {
         !is_process_alive(holder_pid)
