@@ -16,8 +16,8 @@ use common::revision::UpdateNow;
 use common::m3::{
     LocalBackupFixture, M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, StdFakes,
     add_folder_backup, add_local_backup, daemon_paths, latest_variant, notifications_for,
-    restic_cmd, restic_variants_all, runtime_state, seed_local_destination, send_signal,
-    spawn_m3_daemon, write_incompressible_dataset,
+    restic_cmd, restic_variants_all, restic_variants_latest, runtime_state, seed_local_destination,
+    send_signal, spawn_m3_daemon, write_incompressible_dataset,
 };
 use common::m4::{RawSnapshot, backup_dir};
 use common::release::serve;
@@ -1141,145 +1141,155 @@ fn sftp_cancel_and_daemon_sigterm_leave_no_stale_locks() {
             let _sni = start_fake_sni_watcher();
             let (_notif_conn, _notifications) = start_fake_notifications();
             let binary = find_kestic_binary();
-            let variant = latest_variant();
-            let sub = variant.sub("S485SFTP");
-            let bus = variant.bus_name("S485SFTP");
-            let dir = root.join(&sub);
-            let repo_dir = dir.join("repo");
-            let src_dir = dir.join("src");
-            write_incompressible_dataset(&src_dir, 128, 4 * 1024 * 1024);
-
-            let server = SftpServerGuard::start(&dir.join("sshd"));
-            let kh_paths = KnownHostsPaths::from_env().expect("known_hosts paths");
-            fs::create_dir_all(kh_paths.kestic.parent().expect("kestic known_hosts dir"))
-                .expect("mkdir known_hosts dir");
-            fs::write(&kh_paths.kestic, format!("{}\n", server.known_hosts_line()))
-                .expect("write known_hosts");
-
-            let template = copy_template_repo(&variant.bin, &repo_dir);
-            let (cfg_path, state_dir) = daemon_paths(root, &sub);
-            let cfg = AppConfig {
-                restic_provider: ResticProvider::Custom {
-                    path: variant.bin.clone(),
-                },
-                ..Default::default()
-            };
-            save_config(&cfg_path, &cfg).expect("save initial config");
-
-            let ssh_cfg_str = server.ssh_config.to_string_lossy().into_owned();
-            let mut daemon = BinaryDaemon::spawn(
-                &binary,
-                root,
-                &sub,
-                &bus,
-                &[],
-                &[("KESTIC_TEST_SSH_CONFIG", &ssh_cfg_str)],
-            );
-            daemon.wait_ready();
-
-            let client = KesticClient::connect(&bus, KESTIC_OBJECT_PATH).expect("connect daemon");
-            let dest = Destination::new(
-                "Sftp485",
-                DestinationKind::Sftp {
-                    host: "127.0.0.1".to_string(),
-                    port: server.port,
-                    user: server.user,
-                    path: repo_dir.to_string_lossy().into_owned(),
-                },
-            )
-            .expect("sftp dest");
-            client
-                .add_destination(
-                    &dest,
-                    "connect",
-                    &template.password,
-                    &BackendSecrets::default(),
-                )
-                .expect("add SFTP destination");
-            let backup =
-                Backup::new("SftpLarge", Source::folder(&src_dir), dest.id).expect("backup");
-            client.add_backup(&backup).expect("add backup");
-
-            let repo_needle = repo_dir.to_string_lossy().into_owned();
-
-            // Part A: CancelRun during active SFTP backup leaves 0 locks.
-            let cancel_run_id = client
-                .start_backup(backup.id.as_str())
-                .expect("start backup for cancel");
-            let (_, ssh_pids_cancel) = wait_sftp_backup_active(&repo_dir, &repo_needle);
-            client.cancel_run(&cancel_run_id).expect("cancel SFTP run");
-            wait_until_within(Duration::from_secs(20), "cancelled SFTP run ends", || {
-                history_runs(&state_dir)
-                    .iter()
-                    .any(|r| r.id.as_str() == cancel_run_id && r.status != RunStatus::Running)
-            });
-            let cancel_run = history_runs(&state_dir)
-                .into_iter()
-                .find(|r| r.id.as_str() == cancel_run_id)
-                .expect("cancelled run in history");
-            assert_eq!(
-                cancel_run.status,
-                RunStatus::Cancelled,
-                "#485-1c (cancel): run ends Cancelled"
-            );
-            assert!(
-                processes_mentioning(&repo_needle).is_empty(),
-                "#485-1c (cancel): no restic left"
-            );
-            for pid in ssh_pids_cancel {
-                wait_until_within(Duration::from_secs(5), "ssh exits after cancel", || {
-                    !is_process_alive(pid)
-                });
+            for variant in restic_variants_latest() {
+                run_sftp_cancel_and_sigterm_case(root, &binary, &variant);
             }
-            assert_no_sftp_locks_and_exclusive_ok(
-                &variant.bin,
-                &repo_dir,
-                &template.password,
-                "#485-1c (cancel)",
-            );
-
-            // Part B: SIGTERM to daemon during active SFTP backup leaves 0 locks.
-            let term_run_id = client
-                .start_backup(backup.id.as_str())
-                .expect("start backup for SIGTERM");
-            let (_, ssh_pids_term) = wait_sftp_backup_active(&repo_dir, &repo_needle);
-            send_signal(daemon.pid(), "TERM");
-            let (status, _) = wait_exit(&mut daemon.child, Duration::from_secs(15));
-            assert_eq!(
-                status.code(),
-                Some(0),
-                "#485-1c (SIGTERM): daemon exits 0:\n{}",
-                daemon.log()
-            );
-            assert!(
-                processes_mentioning(&repo_needle).is_empty(),
-                "#485-1c (SIGTERM): no restic left:\n{}",
-                daemon.log()
-            );
-            for pid in ssh_pids_term {
-                wait_until_within(Duration::from_secs(5), "ssh exits after SIGTERM", || {
-                    !is_process_alive(pid)
-                });
-            }
-            let term_run = history_runs(&state_dir)
-                .into_iter()
-                .find(|r| r.id.as_str() == term_run_id)
-                .expect("interrupted run in history");
-            assert_eq!(
-                term_run.status,
-                RunStatus::Interrupted,
-                "#485-1c (SIGTERM): run recorded as Interrupted"
-            );
-            assert!(
-                term_run.finished_at.is_some(),
-                "#485-1c (SIGTERM): run has end time"
-            );
-            assert_no_sftp_locks_and_exclusive_ok(
-                &variant.bin,
-                &repo_dir,
-                &template.password,
-                "#485-1c (SIGTERM)",
-            );
         },
+    );
+}
+
+fn run_sftp_cancel_and_sigterm_case(root: &Path, binary: &Path, variant: &ResticVariant) {
+    let sub = variant.sub("S485SFTP");
+    let bus = variant.bus_name("S485SFTP");
+    let dir = root.join(&sub);
+    let repo_dir = dir.join("repo");
+    let src_dir = dir.join("src");
+    write_incompressible_dataset(&src_dir, 128, 4 * 1024 * 1024);
+
+    let server = SftpServerGuard::start(&dir.join("sshd"));
+    let kh_paths = KnownHostsPaths::from_env().expect("known_hosts paths");
+    fs::create_dir_all(kh_paths.kestic.parent().expect("kestic known_hosts dir"))
+        .expect("mkdir known_hosts dir");
+    fs::write(&kh_paths.kestic, format!("{}\n", server.known_hosts_line()))
+        .expect("write known_hosts");
+
+    let template = copy_template_repo(&variant.bin, &repo_dir);
+    let (cfg_path, state_dir) = daemon_paths(root, &sub);
+    let cfg = AppConfig {
+        restic_provider: ResticProvider::Custom {
+            path: variant.bin.clone(),
+        },
+        ..Default::default()
+    };
+    save_config(&cfg_path, &cfg).expect("save initial config");
+
+    let ssh_cfg_str = server.ssh_config.to_string_lossy().into_owned();
+    let mut daemon = BinaryDaemon::spawn(
+        binary,
+        root,
+        &sub,
+        &bus,
+        &[],
+        &[("KESTIC_TEST_SSH_CONFIG", &ssh_cfg_str)],
+    );
+    daemon.wait_ready();
+
+    let client = KesticClient::connect(&bus, KESTIC_OBJECT_PATH).expect("connect daemon");
+    let dest = Destination::new(
+        "Sftp485",
+        DestinationKind::Sftp {
+            host: "127.0.0.1".to_string(),
+            port: server.port,
+            user: server.user,
+            path: repo_dir.to_string_lossy().into_owned(),
+        },
+    )
+    .expect("sftp dest");
+    client
+        .add_destination(
+            &dest,
+            "connect",
+            &template.password,
+            &BackendSecrets::default(),
+        )
+        .expect("add SFTP destination");
+    let backup = Backup::new("SftpLarge", Source::folder(&src_dir), dest.id).expect("backup");
+    client.add_backup(&backup).expect("add backup");
+
+    let repo_needle = repo_dir.to_string_lossy().into_owned();
+
+    // Part A: CancelRun during active SFTP backup leaves 0 locks.
+    let cancel_run_id = client
+        .start_backup(backup.id.as_str())
+        .expect("start backup for cancel");
+    let (_, ssh_pids_cancel) = wait_sftp_backup_active(&repo_dir, &repo_needle);
+    client.cancel_run(&cancel_run_id).expect("cancel SFTP run");
+    wait_until_within(Duration::from_secs(20), "cancelled SFTP run ends", || {
+        history_runs(&state_dir)
+            .iter()
+            .any(|r| r.id.as_str() == cancel_run_id && r.status != RunStatus::Running)
+    });
+    let cancel_run = history_runs(&state_dir)
+        .into_iter()
+        .find(|r| r.id.as_str() == cancel_run_id)
+        .expect("cancelled run in history");
+    assert_eq!(
+        cancel_run.status,
+        RunStatus::Cancelled,
+        "#485-1c (cancel): run ends Cancelled ({})",
+        variant.label
+    );
+    assert!(
+        processes_mentioning(&repo_needle).is_empty(),
+        "#485-1c (cancel): no restic left ({})",
+        variant.label
+    );
+    for pid in ssh_pids_cancel {
+        wait_until_within(Duration::from_secs(5), "ssh exits after cancel", || {
+            !is_process_alive(pid)
+        });
+    }
+    assert_no_sftp_locks_and_exclusive_ok(
+        &variant.bin,
+        &repo_dir,
+        &template.password,
+        &format!("#485-1c (cancel, {})", variant.label),
+    );
+
+    // Part B: SIGTERM to daemon during active SFTP backup leaves 0 locks.
+    let term_run_id = client
+        .start_backup(backup.id.as_str())
+        .expect("start backup for SIGTERM");
+    let (_, ssh_pids_term) = wait_sftp_backup_active(&repo_dir, &repo_needle);
+    send_signal(daemon.pid(), "TERM");
+    let (status, _) = wait_exit(&mut daemon.child, Duration::from_secs(15));
+    assert_eq!(
+        status.code(),
+        Some(0),
+        "#485-1c (SIGTERM): daemon exits 0 ({}):\n{}",
+        variant.label,
+        daemon.log()
+    );
+    assert!(
+        processes_mentioning(&repo_needle).is_empty(),
+        "#485-1c (SIGTERM): no restic left ({}):\n{}",
+        variant.label,
+        daemon.log()
+    );
+    for pid in ssh_pids_term {
+        wait_until_within(Duration::from_secs(5), "ssh exits after SIGTERM", || {
+            !is_process_alive(pid)
+        });
+    }
+    let term_run = history_runs(&state_dir)
+        .into_iter()
+        .find(|r| r.id.as_str() == term_run_id)
+        .expect("interrupted run in history");
+    assert_eq!(
+        term_run.status,
+        RunStatus::Interrupted,
+        "#485-1c (SIGTERM): run recorded as Interrupted ({})",
+        variant.label
+    );
+    assert!(
+        term_run.finished_at.is_some(),
+        "#485-1c (SIGTERM): run has end time ({})",
+        variant.label
+    );
+    assert_no_sftp_locks_and_exclusive_ok(
+        &variant.bin,
+        &repo_dir,
+        &template.password,
+        &format!("#485-1c (SIGTERM, {})", variant.label),
     );
 }

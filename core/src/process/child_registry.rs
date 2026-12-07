@@ -109,10 +109,11 @@ impl ChildRegistry {
 
     /// Refuses every later start and sends `SIGTERM` to each live child that has not had one.
     pub fn close(&self) {
+        self.inner.lock_unpoisoned().closed = true;
+        // Read `/proc` after closing, so no newly spawned child is omitted from `below`.
         let table = process_table();
         let pids: Vec<u32> = {
             let mut inner = self.inner.lock_unpoisoned();
-            inner.closed = true;
             let below: Vec<(u32, u64)> = inner
                 .live
                 .keys()

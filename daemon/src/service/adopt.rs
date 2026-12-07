@@ -362,7 +362,14 @@ impl AdoptWorker {
             interruption,
             self.cancel.is_cancelled(),
         );
-        let detected_stale_locks = detect_adopt_stale_locks(&self.dest, &runtime, &outcome, status);
+        let interrupted_or_cancelled = interruption.is_some() || self.cancel.is_cancelled();
+        let detected_stale_locks = detect_adopt_stale_locks(
+            &self.dest,
+            &runtime,
+            &outcome,
+            status,
+            interrupted_or_cancelled,
+        );
         self.record(&outcome, status, interruption, &secrets);
         self.finish(detected_stale_locks, &secrets);
     }
@@ -483,19 +490,24 @@ fn is_adopt_lock_failure(err: &BackupRunError) -> bool {
 }
 
 /// Inspects the destination for unlockable local stale locks after an adoption lock failure, or
-/// clears the stale-lock count to `0` after a clean adoption success.
+/// clears the stale-lock count to `0` after a clean adoption success. Skips spawning restic when
+/// the run was cancelled or interrupted (e.g. daemon shutdown).
 fn detect_adopt_stale_locks(
     dest: &Destination,
     runtime: &ResticRuntime<'_>,
     outcome: &AdoptRun,
     status: RunStatus,
+    interrupted_or_cancelled: bool,
 ) -> Option<usize> {
     let lock_failed = outcome.error.as_ref().is_some_and(is_adopt_lock_failure)
         || outcome.results.iter().any(is_forget_lock_failure);
     if status == RunStatus::Ok && !lock_failed {
         return Some(0);
     }
-    if matches!(status, RunStatus::Ok | RunStatus::Error) && lock_failed {
+    if !interrupted_or_cancelled
+        && matches!(status, RunStatus::Ok | RunStatus::Error)
+        && lock_failed
+    {
         return detect_stale_locks(dest, runtime, &[])
             .ok()
             .map(|cls| unlockable_stale_lock_count(&cls));

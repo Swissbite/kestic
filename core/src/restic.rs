@@ -15,7 +15,7 @@ use crate::destination::credentials::{BackendCredentials, BackendSecretSlot};
 use crate::destination::sftp;
 use crate::model::{CommandRecord, Destination, DestinationId, RunStats, RunStatus};
 use crate::process::child_guard::ChildGuard;
-use crate::process::child_registry::ChildRegistry;
+use crate::process::child_registry::{ChildRegistry, descendants, process_table};
 use crate::provider::ResolvedRestic;
 use crate::restic::gate::ResticBinaryGate;
 use crate::run::log;
@@ -473,14 +473,24 @@ pub(crate) fn send_sigterm(pid: u32) {
     }
 }
 
-/// Sends `SIGKILL` to the process group led by `pid`, its direct children (which may have a group
-/// of their own, as restic starts `rclone`), and `pid` itself, for processes that ignored
-/// `SIGTERM`. Call only while `pid` has not been reaped yet.
+/// Sends `SIGKILL` to every descendant of `pid` (including children in their own process group,
+/// such as `rclone`), to the process group led by `pid`, and to `pid` itself, for processes that
+/// ignored `SIGTERM`. Descendants are read and killed before `pid` so none are reparented first.
+/// Call only while `pid` has not been reaped yet.
 pub(crate) fn send_sigkill_to_group(pid: u32) {
+    let table = process_table();
+    let mut targets = descendants(pid, &table);
+    targets.sort_unstable();
+    targets.dedup();
+    for child_pid in targets {
+        if let Some(child_pid) = i32::try_from(child_pid)
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+        {
+            let _ = rustix::process::kill_process(child_pid, rustix::process::Signal::KILL);
+        }
+    }
     send_sigkill_to_process_group(pid);
-    let _ = Command::new("pkill")
-        .args(["-KILL", "-P", &pid.to_string()])
-        .status();
     if let Some(pid) = i32::try_from(pid)
         .ok()
         .and_then(rustix::process::Pid::from_raw)

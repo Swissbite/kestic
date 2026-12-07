@@ -149,9 +149,10 @@ fn read_stderr_aborting_write_refusal(
                     if crate::destination::retry_error_reason(&line)
                         .is_some_and(super::flow::is_write_refusal_error)
                     {
-                        if signal_if_running(&child, send_sigterm) {
-                            aborted.store(true, Ordering::SeqCst);
-                        }
+                        // Store before signalling so `run_step` cannot miss the flag if the child
+                        // exits immediately after emitting the write-refusal line.
+                        aborted.store(true, Ordering::SeqCst);
+                        let _ = signal_if_running(&child, send_sigterm);
                         signalled = true;
                     }
                 }
@@ -267,6 +268,11 @@ pub(super) fn run_step(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{Destination, DestinationKind};
+    use kestic_test_support::process::is_process_alive;
+    use kestic_test_support::tools::write_executable;
+    use kestic_test_support::wait::wait_until_within;
+    use std::fs;
 
     #[test]
     fn read_all_caps_output_at_limit() {
@@ -275,5 +281,67 @@ mod tests {
         let reader = read_all(Some(std::io::Cursor::new(payload)));
         let text = drained(reader, None);
         assert_eq!(u64::try_from(text.len()).ok(), Some(OUTPUT_LIMIT));
+    }
+
+    /// #485-1b: when a key step prints a write-refusal retry error and exits immediately while a
+    /// child in its process group still holds stderr open, `run_step` still kills the group and
+    /// finishes without waiting out `OUTPUT_DRAIN`.
+    #[test]
+    fn run_step_kills_group_on_fast_write_refusal_exit() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let holder_pid_file = dir.path().join("holder.pid");
+        let script = dir.path().join("fake-restic");
+        write_executable(
+            &script,
+            &format!(
+                "#!/bin/sh\n\
+                 sh -c 'echo $$ > \"{}\"; exec sleep 30' &\n\
+                 while [ ! -s \"{}\" ]; do sleep 0.01; done\n\
+                 echo 'Stat(<config/>) returned error, retrying after 1.0s: unexpected HTTP response (403): 403 Forbidden' >&2\n\
+                 exit 1\n",
+                holder_pid_file.display(),
+                holder_pid_file.display(),
+            ),
+        );
+        let dest = Destination::new(
+            "Ro",
+            DestinationKind::Local {
+                path: dir.path().join("repo"),
+            },
+        )
+        .expect("dest");
+        let spec = ResticCommandSpec::for_destination(
+            &script,
+            Path::new("/usr/bin/kestic"),
+            &dest,
+            vec!["key".to_string(), "add".to_string()],
+        );
+        let pw_file = dir.path().join("pw");
+        fs::write(&pw_file, "secret").expect("write pw");
+
+        let started = Instant::now();
+        let out = run_step(
+            &spec,
+            StepAccess::File(&pw_file),
+            &BackendCredentials::none(),
+            Duration::from_secs(10),
+            Duration::from_secs(1),
+        )
+        .expect("run_step");
+        let elapsed = started.elapsed();
+
+        assert_eq!(out.exit_code, Some(1), "#485-1b: child exit code preserved");
+        assert!(
+            elapsed < Duration::from_secs(3),
+            "#485-1b: run_step did not stall on OUTPUT_DRAIN (took {elapsed:?})"
+        );
+        let holder_pid: u32 = fs::read_to_string(&holder_pid_file)
+            .expect("holder pid")
+            .trim()
+            .parse()
+            .expect("parse pid");
+        wait_until_within(Duration::from_secs(5), "holder killed with group", || {
+            !is_process_alive(holder_pid)
+        });
     }
 }

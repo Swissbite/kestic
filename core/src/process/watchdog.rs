@@ -54,20 +54,25 @@ pub(crate) struct Watchdog {
 }
 
 impl Watchdog {
+    /// Starts watching `child` (which must lead its own process group, `process_group(0)`).
     pub(crate) fn start(child: SharedChild, limit: Duration, grace: Duration) -> Self {
         let (done, done_rx) = mpsc::channel::<()>();
         let fired = Arc::new(AtomicBool::new(false));
         let stopped = Arc::new(AtomicBool::new(false));
+        let pgid = child.lock_unpoisoned().id();
         let (fired_flag, stopped_flag) = (Arc::clone(&fired), Arc::clone(&stopped));
         let thread = thread::spawn(move || {
             if done_rx.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout) {
                 let signalled = signal_if_running(&child, crate::restic::send_sigterm);
                 stopped_flag.store(signalled, Ordering::SeqCst);
                 fired_flag.store(true, Ordering::SeqCst);
-                // A backend that ignores SIGTERM must not keep the check waiting.
-                if signalled && done_rx.recv_timeout(grace) == Err(mpsc::RecvTimeoutError::Timeout)
+                // A backend that ignores SIGTERM, or a child in its process group that keeps a
+                // pipe open after the leader exited, must not keep the check waiting.
+                if signalled
+                    && done_rx.recv_timeout(grace) == Err(mpsc::RecvTimeoutError::Timeout)
+                    && !signal_if_running(&child, crate::restic::send_sigkill_to_group)
                 {
-                    signal_if_running(&child, crate::restic::send_sigkill_to_group);
+                    crate::restic::send_sigkill_to_process_group(pgid);
                 }
             }
         });
@@ -93,68 +98,4 @@ impl Watchdog {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use kestic_test_support::process::{catches_sigterm, is_process_alive};
-    use kestic_test_support::wait::wait_until_within;
-    use std::fs;
-    use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
-
-    /// #485-1b: `Watchdog` sends graceful `SIGTERM` only to the child PID so its transport child
-    /// stays alive during the grace period, then `SIGKILL`s the whole group when grace expires.
-    #[test]
-    fn watchdog_sigterm_targets_child_only_and_sigkill_ends_group() {
-        let dir = tempfile::tempdir().expect("tempdir");
-        let child_pid_file = dir.path().join("child.pid");
-        let child_term = dir.path().join("child.term");
-        let parent_term = dir.path().join("parent.term");
-        let script = format!(
-            "sh -c 'trap \"echo C > {ct}\" TERM; echo $$ > {cp}; while :; do sleep 0.05; done' & \
-             trap 'echo P > {pt}' TERM; while :; do sleep 0.05; done",
-            ct = child_term.display(),
-            cp = child_pid_file.display(),
-            pt = parent_term.display(),
-        );
-        let mut cmd = Command::new("sh");
-        cmd.args(["-c", &script])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .process_group(0);
-        let child = Arc::new(Mutex::new(cmd.spawn().expect("spawn group leader")));
-        let parent_pid = child.lock_unpoisoned().id();
-        wait_until_within(Duration::from_secs(5), "child pid file", || {
-            fs::read_to_string(&child_pid_file).is_ok_and(|s| s.trim().parse::<u32>().is_ok())
-        });
-        let child_pid: u32 = fs::read_to_string(&child_pid_file)
-            .expect("child pid")
-            .trim()
-            .parse()
-            .expect("parse child pid");
-        wait_until_within(Duration::from_secs(5), "both trap SIGTERM", || {
-            catches_sigterm(parent_pid) && catches_sigterm(child_pid)
-        });
-
-        let watchdog = Watchdog::start(
-            Arc::clone(&child),
-            Duration::from_millis(200),
-            Duration::from_millis(800),
-        );
-        wait_until_within(Duration::from_secs(5), "parent got SIGTERM", || {
-            parent_term.exists()
-        });
-        // Within grace period: child must NOT have received SIGTERM.
-        thread::sleep(Duration::from_millis(250));
-        assert!(
-            !child_term.exists() && is_process_alive(child_pid),
-            "#485-1b: Watchdog SIGTERM must not signal child process before grace expires"
-        );
-
-        let _ = wait_shared(&child).expect("wait after SIGKILL");
-        assert!(watchdog.stop(), "#485-1b: watchdog reports timeout");
-        wait_until_within(Duration::from_secs(5), "child killed by SIGKILL", || {
-            !is_process_alive(child_pid)
-        });
-    }
-}
+mod tests;
