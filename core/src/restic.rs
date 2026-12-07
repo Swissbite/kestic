@@ -479,10 +479,7 @@ pub(crate) fn send_sigterm(pid: u32) {
 /// Call only while `pid` has not been reaped yet.
 pub(crate) fn send_sigkill_to_group(pid: u32) {
     let table = process_table();
-    let mut targets = descendants(pid, &table);
-    targets.sort_unstable();
-    targets.dedup();
-    for child_pid in targets {
+    for child_pid in descendants(pid, &table) {
         if let Some(child_pid) = i32::try_from(child_pid)
             .ok()
             .and_then(rustix::process::Pid::from_raw)

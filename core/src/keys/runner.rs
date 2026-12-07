@@ -127,6 +127,7 @@ fn read_all(pipe: Option<impl Read + Send + 'static>) -> Option<PipeReader> {
 fn read_stderr_aborting_write_refusal(
     pipe: Option<ChildStderr>,
     child: SharedChild,
+    pgid: u32,
     aborted: Arc<AtomicBool>,
 ) -> Option<PipeReader> {
     pipe.map(|mut err| {
@@ -149,10 +150,14 @@ fn read_stderr_aborting_write_refusal(
                     if crate::destination::retry_error_reason(&line)
                         .is_some_and(super::flow::is_write_refusal_error)
                     {
-                        // Store before signalling so `run_step` cannot miss the flag if the child
-                        // exits immediately after emitting the write-refusal line.
+                        // Store before signalling so `run_step` sees `aborted` once `wait_shared`
+                        // observes the child exit; if the child already exited before this thread
+                        // read the line, kill its process group directly so pipe draining cannot
+                        // stall.
                         aborted.store(true, Ordering::SeqCst);
-                        let _ = signal_if_running(&child, send_sigterm);
+                        if !signal_if_running(&child, send_sigterm) {
+                            send_sigkill_to_process_group(pgid);
+                        }
                         signalled = true;
                     }
                 }
@@ -246,7 +251,7 @@ pub(super) fn run_step(
     let aborted = Arc::new(AtomicBool::new(false));
     let (out, err) = (
         read_all(stdout),
-        read_stderr_aborting_write_refusal(stderr, Arc::clone(&child), Arc::clone(&aborted)),
+        read_stderr_aborting_write_refusal(stderr, Arc::clone(&child), pid, Arc::clone(&aborted)),
     );
     let status = wait_shared(&child)?;
     guard.mark_waited();

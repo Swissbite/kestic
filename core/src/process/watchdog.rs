@@ -67,10 +67,11 @@ impl Watchdog {
                 stopped_flag.store(signalled, Ordering::SeqCst);
                 fired_flag.store(true, Ordering::SeqCst);
                 // A backend that ignores SIGTERM, or a child in its process group that keeps a
-                // pipe open after the leader exited, must not keep the check waiting.
-                if signalled
-                    && done_rx.recv_timeout(grace) == Err(mpsc::RecvTimeoutError::Timeout)
-                    && !signal_if_running(&child, crate::restic::send_sigkill_to_group)
+                // pipe open after the leader exited (before or on SIGTERM), must not keep the
+                // caller waiting.
+                if done_rx.recv_timeout(grace) == Err(mpsc::RecvTimeoutError::Timeout)
+                    && (!signalled
+                        || !signal_if_running(&child, crate::restic::send_sigkill_to_group))
                 {
                     crate::restic::send_sigkill_to_process_group(pgid);
                 }
