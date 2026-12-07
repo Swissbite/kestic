@@ -97,13 +97,18 @@ pub fn is_valid_host(host: &str) -> bool {
     bare_ipv6(host).is_some() || normalize_domain_host(host).is_some()
 }
 
+/// Maximum raw UTF-8 byte length accepted before running IDN normalization.
+const MAX_IDN_INPUT_BYTES: usize = 1024;
+
 /// Whether `host` is a valid ASCII host name or `~/.ssh/config` alias: letters, digits, `.`,
-/// `-` and `_`, up to 253 bytes, not starting with `-` or `.`, and no empty labels (`..`).
+/// `-` and `_`, up to 253 bytes (each label up to 63 bytes), not starting with `-` or `.`, and
+/// no empty labels (`..`).
 fn is_valid_ascii_host(host: &str) -> bool {
     !host.is_empty()
         && host.len() <= 253
         && !host.starts_with(['-', '.'])
         && !host.contains("..")
+        && host.split('.').all(|label| label.len() <= 63)
         && host
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
@@ -117,13 +122,50 @@ fn is_invisible_format_char(c: char) -> bool {
         '\u{00AD}' // soft hyphen
             | '\u{034F}' // combining grapheme joiner
             | '\u{061C}' // arabic letter mark
-            | '\u{180E}' // mongolian vowel separator
+            | '\u{180B}'..='\u{180F}' // mongolian free variation selectors & vowel separator
             | '\u{200B}'..='\u{200F}' // zero-width / bidi marks
             | '\u{202A}'..='\u{202E}' // bidi embedding / override
             | '\u{2060}'..='\u{206F}' // word joiner / invisible operators / bidi isolates
             | '\u{FE00}'..='\u{FE0F}' // variation selectors
             | '\u{FEFF}' // BOM / zero-width no-break space
+            | '\u{E0100}'..='\u{E01EF}' // variation selectors supplement
     )
+}
+
+/// UTS #46 domain label separators.
+fn is_label_separator(c: char) -> bool {
+    matches!(c, '.' | '\u{3002}' | '\u{FF0E}' | '\u{FF61}')
+}
+
+/// Whether `c` is `-`/`.` or maps to a string starting or ending with `-`/`.` under UTS #46.
+/// Probing `c` in its own label keeps RFC 5893 Bidi checks independent of surrounding scripts.
+fn maps_to_hyphen_or_dot(c: char) -> bool {
+    if matches!(c, '-' | '.') {
+        return true;
+    }
+    if c.is_ascii() {
+        return false;
+    }
+    matches!(
+        url::Host::parse(&format!("{c}.a")),
+        Ok(url::Host::Domain(probe))
+            if probe.strip_suffix(".a").is_none_or(|mapped| {
+                mapped.starts_with(['-', '.']) || mapped.ends_with(['-', '.'])
+            })
+    )
+}
+
+/// Whether `host` contains any non-ASCII character that UTS #46 silently drops during
+/// normalization (removing that character still produces the exact same ASCII host).
+fn has_ignored_char(host: &str, ascii: &str) -> bool {
+    host.char_indices()
+        .filter(|(_, c)| !c.is_ascii())
+        .any(|(idx, c)| {
+            let mut without = String::with_capacity(host.len() - c.len_utf8());
+            without.push_str(&host[..idx]);
+            without.push_str(&host[idx + c.len_utf8()..]);
+            matches!(url::Host::parse(&without), Ok(url::Host::Domain(other)) if other == ascii)
+        })
 }
 
 /// Normalizes a non-IPv6 host name to an ASCII host name: pure ASCII host names and
@@ -133,7 +175,8 @@ fn normalize_domain_host(host: &str) -> Option<String> {
     if host.is_ascii() {
         return is_valid_ascii_host(host).then(|| host.to_string());
     }
-    if host.starts_with(['-', '.'])
+    if host.len() > MAX_IDN_INPUT_BYTES
+        || host.starts_with(['-', '.'])
         || host.chars().any(|c| {
             c.is_control()
                 || c.is_whitespace()
@@ -143,22 +186,26 @@ fn normalize_domain_host(host: &str) -> Option<String> {
     {
         return None;
     }
-    // Punycode prepends `xn--`, so a non-ASCII first character that maps to `-`, `.` or nothing
-    // (e.g. fullwidth hyphen `－`) would hide a forbidden start in the encoded output.
-    if let Some(first) = host.chars().next()
-        && !first.is_ascii()
-    {
-        let Ok(url::Host::Domain(probe)) = url::Host::parse(&format!("{first}a")) else {
-            return None;
-        };
-        if probe == "a" || probe.starts_with(['-', '.']) {
-            return None;
-        }
+    // Punycode prepends `xn--`, so a label starting or ending with `-` (or a Unicode confusable
+    // such as fullwidth `－`) would be hidden in the encoded label.
+    if host.split(is_label_separator).any(|label| {
+        label.chars().next().is_some_and(maps_to_hyphen_or_dot)
+            || label.chars().next_back().is_some_and(maps_to_hyphen_or_dot)
+    }) {
+        return None;
     }
     let url::Host::Domain(ascii) = url::Host::parse(host).ok()? else {
         return None;
     };
-    is_valid_ascii_host(&ascii).then_some(ascii)
+    if !is_valid_ascii_host(&ascii)
+        || ascii
+            .split('.')
+            .any(|label| label.starts_with('-') || label.ends_with('-'))
+        || has_ignored_char(host, &ascii)
+    {
+        return None;
+    }
+    Some(ascii)
 }
 
 /// The IPv6 address of `host` (`::1` or `[::1]`), if it is one.
@@ -569,15 +616,18 @@ mod tests {
     /// invisible-format and confusable inputs.
     #[test]
     fn issue_481_idn_host_validation_accepts_valid_and_rejects_invalid() {
-        // (a) Valid IDN domains (including mixed case, trimmed spaces and NFD umlauts).
+        // (a) Valid IDN domains (including mixed case, trimmed spaces, NFD umlauts and RTL).
         for ok in [
             "synology.däster.ch",
             "Synology.DÄSTER.ch",
             "  synology.däster.ch  ",
             "synology.da\u{0308}ster.ch",
+            "da\u{0308}.ch",
             "büro.münchen.example",
             "ö-bank.ch",
             "日本語.example",
+            "مثال.إختبار",
+            "מבחן.example",
         ] {
             assert!(is_valid_host(ok), "(a) IDN host {ok:?} rejected");
             assert!(
@@ -606,13 +656,21 @@ mod tests {
         let label = format!("{}ä", "a".repeat(44));
         let overlong_idn = [label.as_str(); 5].join(".");
         assert!(overlong_idn.len() <= 253, "precondition: UTF-8 fits 253");
+        // Single IDN label of 57*'a' + 'ä' = 59 UTF-8 bytes, but 65 bytes in Punycode (> 63).
+        let overlong_idn_label = format!("{}ä.ch", "a".repeat(57));
         let overlong_ascii = "a".repeat(254);
+        let overlong_ascii_label = format!("{}.ch", "a".repeat(64));
 
         for bad in [
             "",
             "   ",
             "-oProxyCommand=x",
             "-däster.ch",
+            "synology.-däster.ch",
+            "synology.\u{FF0D}däster.ch",
+            "däster-.ch",
+            "däster\u{FF0D}.ch",
+            "synology-.däster.ch",
             ".nas.local",
             ".däster.ch",
             "nas local",
@@ -631,6 +689,9 @@ mod tests {
             "nas\u{0000}.local",
             "synology\u{0007}.däster.ch",
             "synology\u{00AD}.däster.ch",
+            "synology\u{17B4}.däster.ch",
+            "synology\u{180B}.däster.ch",
+            "synology\u{180C}.däster.ch",
             "synology\u{200B}.däster.ch",
             "\u{200B}synology.däster.ch",
             "synology\u{200C}.däster.ch",
@@ -638,6 +699,8 @@ mod tests {
             "synology\u{200E}.däster.ch",
             "synology\u{200F}.däster.ch",
             "synology\u{2060}.däster.ch",
+            "synology\u{E0100}.däster.ch",
+            "nas\u{E0100}.local",
             "synology.däster.ch\u{FEFF}",
             "\u{FEFF}nas.local",
             "synology\u{00A0}däster.ch",
@@ -652,7 +715,9 @@ mod tests {
             "a\u{FF04}b",
             "\u{FF11}\u{FF12}\u{FF17}.\u{FF10}.\u{FF10}.\u{FF11}",
             overlong_idn.as_str(),
+            overlong_idn_label.as_str(),
             overlong_ascii.as_str(),
+            overlong_ascii_label.as_str(),
         ] {
             assert!(!is_valid_host(bad), "(c) invalid host {bad:?} accepted");
             assert!(
@@ -673,6 +738,8 @@ mod tests {
             ssh_host("  Synology.DÄSTER.ch  "),
             "synology.xn--dster-gra.ch"
         );
+        assert_eq!(ssh_host("مثال.إختبار"), "xn--mgbh0fb.xn--kgbechtv");
+        assert_eq!(ssh_host("מבחן.example"), "xn--5dbmtg.example");
         assert_eq!(ssh_host("My_NAS"), "My_NAS");
         assert_eq!(ssh_host("[::1]"), "::1");
 
