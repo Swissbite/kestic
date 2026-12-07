@@ -419,6 +419,13 @@ int meta_pending_checks(QQuickWindow* w, const QString& lang, const QString& out
         }
         return false;
     }, 5000), "history row for meta run not visible");
+    const QList<QObject*> row_titles = objects_named(w, "runRowTitle");
+    const QList<QObject*> row_summaries = objects_named(w, "runRowSummary");
+    CHECK(17519, !row_titles.isEmpty() && !row_summaries.isEmpty(), "history row labels missing");
+    CHECK_EQ(17520, row_titles.first()->property("textFormat").toInt(), static_cast<int>(Qt::PlainText),
+             "runRowTitle renders plain text");
+    CHECK_EQ(17526, row_summaries.first()->property("textFormat").toInt(), static_cast<int>(Qt::PlainText),
+             "runRowSummary renders plain text");
     CHECK_RC(shot_named(QStringLiteral("m6-forms-meta-pending-history"), 17512));
 
     QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id));

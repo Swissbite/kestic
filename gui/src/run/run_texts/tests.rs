@@ -499,7 +499,7 @@ fn issue_497_restore_result_summary_with_stats() {
         "(a) unassigned restore omits Backup line and leaves sibling prefix untouched"
     );
 
-    // Exact home path shortens to `~`.
+    // Exact home path (with or without trailing slash) shortens to `~`.
     let exact_home = restore_run(
         None,
         Some(RestoreStats {
@@ -513,6 +513,54 @@ fn issue_497_restore_result_summary_with_stats() {
         run_result_summary(&exact_home, &names, "NAS"),
         "2 new files · 100 B restored\nFolder: ~\nDestination: NAS",
         "(a) exact home dir shortens to ~"
+    );
+
+    let home_trailing_slash = restore_run(
+        None,
+        Some(RestoreStats {
+            files_new: 2,
+            bytes_restored: 100,
+            target_dir: format!("{home_str}/"),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        run_result_summary(&home_trailing_slash, &names, "NAS"),
+        "2 new files · 100 B restored\nFolder: ~\nDestination: NAS",
+        "(a) home dir with trailing slash shortens to ~"
+    );
+
+    // Trailing space in a directory name under home is preserved, never trimmed into `~/`.
+    let trailing_space = restore_run(
+        None,
+        Some(RestoreStats {
+            files_new: 1,
+            bytes_restored: 50,
+            target_dir: format!("{home_str}/ "),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        run_result_summary(&trailing_space, &names, "NAS"),
+        "1 new file · 50 B restored\nFolder: ~/ \nDestination: NAS",
+        "(a) trailing space in folder name is preserved"
+    );
+
+    // Paths containing `..` traversal components are never shortened to `~`.
+    let parent_traversal = format!("{home_str}/../etc");
+    let traversal_run = restore_run(
+        None,
+        Some(RestoreStats {
+            files_new: 1,
+            bytes_restored: 50,
+            target_dir: parent_traversal.clone(),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        run_result_summary(&traversal_run, &names, "NAS"),
+        format!("1 new file · 50 B restored\nFolder: {parent_traversal}\nDestination: NAS"),
+        "(a) parent-directory traversal is not shortened"
     );
 }
 
@@ -548,6 +596,55 @@ fn issue_497_restore_result_summary_edge_cases_and_none() {
         run_result_summary(&zero, &names, "NAS"),
         "0 files restored\nFolder: /tmp/empty\nBackup: Projects\nDestination: NAS",
         "(b) zero files restored"
+    );
+
+    let empty_file_ok = restore_run(
+        Some(backup.id.clone()),
+        Some(RestoreStats {
+            files_new: 1,
+            bytes_restored: 0,
+            target_dir: "/tmp/docs".into(),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        run_result_summary(&empty_file_ok, &names, "NAS"),
+        "1 new file · 0 B restored\nFolder: /tmp/docs\nBackup: Projects\nDestination: NAS",
+        "(b) completed empty-file restore reports 0 B restored"
+    );
+
+    // Failed restore before restic ran must not claim preview `files_kept` as an outcome.
+    let mut failed_with_preview = restore_run(
+        Some(backup.id.clone()),
+        Some(RestoreStats {
+            files_kept: 4,
+            target_dir: "/tmp/docs".into(),
+            ..Default::default()
+        }),
+    );
+    failed_with_preview.status = RunStatus::Error;
+    assert_eq!(
+        run_result_summary(&failed_with_preview, &names, "NAS"),
+        "0 files restored\nFolder: /tmp/docs\nBackup: Projects\nDestination: NAS",
+        "(b) failed restore omits preview files_kept"
+    );
+
+    // Cancelled/failed partial restore without summary bytes must not claim `0 B restored`.
+    let mut cancelled_partial = restore_run(
+        Some(backup.id.clone()),
+        Some(RestoreStats {
+            files_new: 2,
+            files_kept: 3,
+            bytes_restored: 0,
+            target_dir: "/tmp/docs".into(),
+            ..Default::default()
+        }),
+    );
+    cancelled_partial.status = RunStatus::Cancelled;
+    assert_eq!(
+        run_result_summary(&cancelled_partial, &names, "NAS"),
+        "2 new files\nFolder: /tmp/docs\nBackup: Projects\nDestination: NAS",
+        "(b) partial cancelled restore omits 0 B restored and preview files_kept"
     );
 
     let clock = FakeClock::new(datetime!(2026-12-07 17:40:00 UTC));

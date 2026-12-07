@@ -224,6 +224,7 @@ Kirigami.ScrollablePage {
                     Controls.Label {
                         objectName: "runRowTitle"
                         text: Texts.labelArgs("two_parts", [runRow.timeShort, runRow.title])
+                        textFormat: Text.PlainText
                         font.bold: true
                         color: runRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         elide: Text.ElideRight
@@ -235,6 +236,7 @@ Kirigami.ScrollablePage {
                         text: runRow.summaryText !== ""
                             ? Texts.labelArgs("two_parts", [runRow.statusText, runRow.summaryText])
                             : Texts.labelArgs("two_parts", [runRow.statusText, runRow.durationText])
+                        textFormat: Text.PlainText
                         opacity: 0.8
                         color: runRow.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                         elide: Text.ElideRight

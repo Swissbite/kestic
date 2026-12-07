@@ -14,7 +14,7 @@ use kestic_core::model::{
 };
 use kestic_core::mount::current_home_dir;
 use kestic_i18n::messages::completed_message;
-use std::path::Path;
+use std::path::{Component, Path};
 
 /// Page title: «Run on …» for backups, «Maintenance on …» for maintenance runs,
 /// «Description on …» for metadata runs, «Restore on …» for restores.
@@ -105,7 +105,15 @@ pub(crate) fn run_result_summary(
         }
         return run.restore.as_ref().map_or_else(
             || i18n("No restore statistics recorded for this run.").to_string(),
-            |stats| restore_result(stats, backup_id.as_ref(), backup_name, dest_name),
+            |stats| {
+                restore_result(
+                    stats,
+                    run.status,
+                    backup_id.as_ref(),
+                    backup_name,
+                    dest_name,
+                )
+            },
         );
     }
     if let RunKind::Meta { backup_id } = &run.kind {
@@ -232,32 +240,41 @@ fn maintenance_result(
     lines.join("\n")
 }
 
-/// Replaces the home directory prefix of `path` with `~`.
+/// Replaces the home directory prefix of `path` with `~`, leaving paths with parent-directory
+/// (`..`) traversal components untouched.
 fn shorten_home_with(path: &str, home: Option<&Path>) -> String {
     let Some(home) = home.and_then(Path::to_str) else {
         return path.to_string();
     };
     let home = home.trim_end_matches('/');
-    if home.is_empty() {
+    if home.is_empty()
+        || Path::new(path)
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+    {
         return path.to_string();
     }
-    if path == home {
-        "~".to_string()
-    } else if let Some(rest) = path.strip_prefix(home).filter(|r| r.starts_with('/')) {
-        format!("~{rest}")
-    } else {
-        path.to_string()
+    match path.strip_prefix(home) {
+        Some("" | "/") => "~".to_string(),
+        Some(rest) if rest.starts_with('/') => format!("~{rest}"),
+        _ => path.to_string(),
     }
 }
 
 /// Result lines of a restore run: restored file counts and size, target folder, backup (if
 /// associated) and destination.
+///
+/// Preview-derived `files_kept` counts and zero-byte totals are only reported as outcomes when
+/// the restore finished (`Ok` or `Warning`); failed/cancelled/interrupted restores keep only
+/// actually written file counts and non-zero restored bytes.
 fn restore_result(
     stats: &RestoreStats,
+    status: RunStatus,
     backup_id: Option<&BackupId>,
     backup_name: &dyn Fn(&BackupId) -> Option<String>,
     dest_name: &str,
 ) -> String {
+    let finished_cleanly = matches!(status, RunStatus::Ok | RunStatus::Warning);
     let mut parts = Vec::new();
     if stats.files_new > 0 {
         parts.push(i18np("%1 new file", "%1 new files", stats.files_new, &[]));
@@ -270,7 +287,7 @@ fn restore_result(
             &[],
         ));
     }
-    if stats.files_kept > 0 {
+    if finished_cleanly && stats.files_kept > 0 {
         parts.push(i18np(
             "%1 file not overwritten",
             "%1 files not overwritten",
@@ -279,16 +296,15 @@ fn restore_result(
         ));
     }
     let total_restored = stats.files_new.saturating_add(stats.files_overwritten);
-    if total_restored == 0 && stats.files_kept == 0 {
+    if total_restored == 0 && !(finished_cleanly && stats.files_kept > 0) {
         parts.push(i18n("0 files restored").to_string());
     }
-    if total_restored > 0 || stats.bytes_restored > 0 {
+    if stats.bytes_restored > 0 || (total_restored > 0 && finished_cleanly) {
         parts.push(i18n("%1 restored").subs(&[&format_bytes(stats.bytes_restored)]));
     }
     let mut lines = vec![parts.join(" · ")];
-    let target = stats.target_dir.trim();
-    if !target.is_empty() {
-        let folder = shorten_home_with(target, current_home_dir().as_deref());
+    if !stats.target_dir.trim().is_empty() {
+        let folder = shorten_home_with(&stats.target_dir, current_home_dir().as_deref());
         lines.push(i18n("Folder: %1").subs(&[&folder]));
     }
     if let Some(bid) = backup_id {

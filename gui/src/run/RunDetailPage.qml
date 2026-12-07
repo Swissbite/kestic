@@ -254,6 +254,7 @@ Kirigami.ScrollablePage {
                 Controls.Label {
                     objectName: "runSubtitleLabel"
                     text: appBackend.selected_run_subtitle
+                    textFormat: Text.PlainText
                     opacity: 0.8
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
@@ -324,6 +325,7 @@ Kirigami.ScrollablePage {
                 Controls.Label {
                     objectName: "runResultSummaryLabel"
                     text: appBackend.selected_run_result_summary
+                    textFormat: Text.PlainText
                     wrapMode: Text.WordWrap
                     Layout.fillWidth: true
                 }
