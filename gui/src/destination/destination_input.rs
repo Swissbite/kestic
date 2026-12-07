@@ -541,4 +541,23 @@ mod tests {
             "Local action message: {action_local}"
         );
     }
+
+    /// Issue #481 (#481-4): GUI `field_checks` accepts valid IDN SFTP hosts, ASCII aliases and
+    /// IPv6, and rejects malformed, invisible-format and option-like hosts.
+    #[test]
+    fn issue_481_field_checks_accepts_sftp_idn_host() {
+        let host_ok = |host: &str| {
+            let json = serde_json::json!({ "host": host }).to_string();
+            field_checks(&json)["host"].as_bool().expect("host bool")
+        };
+        assert!(host_ok("synology.däster.ch"), "IDN host accepted");
+        assert!(host_ok("my_nas"), "SSH alias accepted");
+        assert!(host_ok("::1"), "IPv6 accepted");
+        assert!(!host_ok("a..b"), "empty label rejected");
+        assert!(
+            !host_ok("synology\u{200B}.däster.ch"),
+            "invisible char rejected"
+        );
+        assert!(!host_ok("-oProxyCommand=x"), "SSH option rejected");
+    }
 }
