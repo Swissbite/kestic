@@ -9,7 +9,7 @@ use crate::dbus_api::{
     RestorePreviewResultDto, RestorePreviewTargetDto, RestoreSuggestionDto, RestoreTargetCheckDto,
     SnapshotQueryRequest,
 };
-use crate::i18n::i18n;
+use crate::i18n::{i18n, tr};
 use crate::service::error::{KesticServiceErr, invalid};
 use kestic_core::backup::{BackupRunError, SnapshotListAccess};
 use kestic_core::config::AppConfig;
@@ -33,6 +33,7 @@ use kestic_core::snapshot::ResticSnapshot;
 use kestic_core::snapshot::ls::{normalize_snapshot_path, validate_snapshot_id};
 use kestic_core::snapshot::query_list::{HeldResult, PageRequest};
 use kestic_i18n::codes::{RestoreOverwrite, RestoreTargetCode};
+use kestic_i18n::messages::restored_message;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use time::OffsetDateTime;
@@ -190,7 +191,7 @@ impl RestoreContext {
     /// The suggested new folder for a restore of `snapshot`.
     fn suggestion(&self, snapshot: &ResticSnapshot) -> PathBuf {
         let home = current_home_dir().unwrap_or_else(|| PathBuf::from("/"));
-        let restored = i18n("Restored").to_string();
+        let restored = tr(&restored_message());
         let not_assigned = i18n("not assigned").to_string();
         let backup = self.backup_of(snapshot);
         let time = OffsetDateTime::parse(&snapshot.time, &Rfc3339)

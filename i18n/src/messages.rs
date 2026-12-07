@@ -1185,6 +1185,11 @@ impl RestoreTargetCode {
     }
 }
 
+/// «Restored»: a restore run that ended without error, and the default folder below home.
+pub fn restored_message() -> Message {
+    Message::new(i18n_noop("Restored"))
+}
+
 /// A restore that wrote nothing because its selection matched nothing (run status `Warnung`).
 pub fn nothing_restored_message() -> Message {
     Message::new(i18n_noop("Nothing restored"))

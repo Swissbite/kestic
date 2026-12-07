@@ -362,6 +362,10 @@ int scenario_maintenance_run_detail(const Ctx& c) {
     QObject* subtitle = lookup<QObject>(w, "runSubtitleLabel");
     QObject* result = lookup<QObject>(w, "runResultSummaryLabel");
     CHECK3(4706, status, subtitle, result, "run detail labels missing");
+    CHECK(4714, subtitle->property("textFormat").toInt() == static_cast<int>(Qt::PlainText),
+          "runSubtitleLabel renders plain text");
+    CHECK(4715, result->property("textFormat").toInt() == static_cast<int>(Qt::PlainText),
+          "runResultSummaryLabel renders plain text");
     CHECK_STARTS(4707, status->property("text").toString(),
                  loc(c.lang, "Cleaned up and verified · ", "Aufgeräumt und geprüft · "), "(b) status line");
     CHECK_EQ(4708, subtitle->property("text").toString(), QStringLiteral("Restic Synology"),

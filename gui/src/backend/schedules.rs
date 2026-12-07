@@ -330,8 +330,14 @@ impl qobject::KesticApp {
             detail.backup_name.as_deref(),
             &detail.destination_name,
         );
+        let lookup_backup_name = |bid: &kestic_core::model::BackupId| {
+            if detail.run.backup_id() == Some(bid) {
+                return detail.backup_name.clone();
+            }
+            cached_backup_name(bid)
+        };
         let result_summary =
-            run_result_summary(&detail.run, &cached_backup_name, &detail.destination_name);
+            run_result_summary(&detail.run, &lookup_backup_name, &detail.destination_name);
         let cmds: Vec<CmdDisplay> = detail
             .transparent_commands
             .iter()

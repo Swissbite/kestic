@@ -19,7 +19,9 @@ use kestic_daemon::dbus_api::{
 use kestic_i18n::codes::{
     BlockedReason, ErrorKind, InterruptionReason, PendingReasonCode, RunProgressPhase,
 };
-use kestic_i18n::messages::{completed_message, not_backed_up_message, unmet_conditions_message};
+use kestic_i18n::messages::{
+    completed_message, not_backed_up_message, restored_message, unmet_conditions_message,
+};
 use time::OffsetDateTime;
 
 /// Waiting reason in the GUI locale from the daemon's reason code; the backoff reason uses
@@ -336,6 +338,9 @@ pub(crate) fn format_run_status(
         }
         RunStatus::Ok if matches!(kind, RunKind::Meta { .. }) => {
             (i18n("Saved").to_string(), "state-ok", "positive")
+        }
+        RunStatus::Ok if matches!(kind, RunKind::Restore { .. }) => {
+            (tr(&restored_message()), "state-ok", "positive")
         }
         RunStatus::Ok => (i18n("Backed up").to_string(), "state-ok", "positive"),
         RunStatus::Warning => (GuiText::Warning.text(), "state-warning", "neutral"),

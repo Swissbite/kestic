@@ -4,11 +4,12 @@
 //! Unit tests of `run_texts`: run detail page of a maintenance run.
 
 use super::*;
-use crate::qt_bridge::ffi::format_decimal;
+use crate::qt_bridge::ffi::{format_count, format_decimal};
 use kestic_core::clock::FakeClock;
 use kestic_core::model::{
-    Backup, CheckSummary, Destination, DestinationKind, MaintenanceForget, Source,
+    Backup, CheckSummary, Destination, DestinationKind, MaintenanceForget, RestoreStats, Source,
 };
+use kestic_core::mount::current_home_dir;
 use std::time::Duration;
 use time::macros::datetime;
 
@@ -342,4 +343,410 @@ fn issue_376_2_meta_run_detail_texts() {
         "NAS",
         "destination-level meta run subtitle is the destination"
     );
+}
+
+fn restore_run(backup_id: Option<BackupId>, stats: Option<RestoreStats>) -> Run {
+    let clock = FakeClock::new(datetime!(2026-12-07 17:40:00 UTC));
+    let dest = sample_backup().destination_id;
+    let mut run = Run::new_restore(&clock, dest, backup_id).expect("restore run");
+    run.restore = stats;
+    clock.advance(Duration::from_secs(345));
+    run.finish(&clock, RunStatus::Ok, Some(0));
+    run
+}
+
+/// Issue #497 (#497-1): detail title reads «Restore on …» and status reads «Restored» for Ok.
+#[test]
+fn issue_497_restore_title_and_status() {
+    let backup = sample_backup();
+    let run = restore_run(Some(backup.id), None);
+    let started = format_datetime_display(run.started_at);
+
+    assert_eq!(
+        run_detail_title(&run),
+        format!("Restore on {started}"),
+        "(b) restore detail title"
+    );
+    assert_eq!(
+        run_status(&run),
+        ("Restored".to_string(), "state-ok", "positive"),
+        "(a) restore detail status"
+    );
+}
+
+/// Issue #497 (#497-2): restore detail subtitle shows restored bytes (never «0 B added»), or
+/// falls back to destination / kind name when restore stats are absent or 0 B.
+#[test]
+fn issue_497_restore_detail_subtitle() {
+    let backup = sample_backup();
+    let with_bytes = restore_run(
+        Some(backup.id.clone()),
+        Some(RestoreStats {
+            files_new: 621_041,
+            bytes_restored: 1_262_485,
+            target_dir: "/tmp/out".into(),
+            ..Default::default()
+        }),
+    );
+    let expected_size = format!("{} MB", format_decimal(1.3, 1));
+    assert_eq!(
+        run_detail_subtitle(&with_bytes, Some("Projects"), "NAS"),
+        format!("Restore Projects · {expected_size} restored"),
+        "(a) backup restore with bytes"
+    );
+    assert_eq!(
+        run_detail_subtitle(&with_bytes, None, "NAS"),
+        format!("Restore NAS · {expected_size} restored"),
+        "(a) unassigned restore with bytes"
+    );
+
+    let zero_bytes = restore_run(
+        Some(backup.id.clone()),
+        Some(RestoreStats {
+            files_new: 1,
+            bytes_restored: 0,
+            target_dir: "/tmp/out".into(),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        run_detail_subtitle(&zero_bytes, Some("Projects"), "NAS"),
+        "Restore Projects · NAS",
+        "(b) backup restore with 0 bytes names destination instead of 0 B added"
+    );
+    assert_eq!(
+        run_detail_subtitle(&zero_bytes, None, "NAS"),
+        "Restore NAS",
+        "(b) unassigned restore with 0 bytes does not duplicate destination"
+    );
+
+    let no_stats = restore_run(Some(backup.id), None);
+    assert_eq!(
+        run_detail_subtitle(&no_stats, Some("Projects"), "NAS"),
+        "Restore Projects · NAS",
+        "(b) restore without stats names destination"
+    );
+    assert_eq!(
+        run_detail_subtitle(&no_stats, None, "NAS"),
+        "Restore NAS",
+        "(b) unassigned restore without stats avoids duplicate destination"
+    );
+}
+
+/// Issue #497 (#497-3a): Result tab for a restore run with `RestoreStats` shows file counts
+/// (new, overwritten, not overwritten when > 0, singular/plural), restored bytes, home-shortened
+/// target folder, backup name (or deleted / omitted for unassigned), and destination.
+#[test]
+fn issue_497_restore_result_summary_with_stats() {
+    let backup = sample_backup();
+    let names = |id: &BackupId| (id == &backup.id).then(|| "Projects".to_string());
+    let home = current_home_dir().expect("home dir");
+    let home_str = home.to_string_lossy();
+    let under_home = format!("{home_str}/Restored/Projects 2026-12-07 17-40");
+
+    let full = restore_run(
+        Some(backup.id.clone()),
+        Some(RestoreStats {
+            files_new: 10,
+            files_overwritten: 5,
+            files_kept: 3,
+            bytes_restored: 1_262_485,
+            target_dir: under_home,
+            ..Default::default()
+        }),
+    );
+    let expected_size = format!("{} MB", format_decimal(1.3, 1));
+    assert_eq!(
+        run_result_summary(&full, &names, "NAS"),
+        format!(
+            "10 new files · 5 files overwritten · 3 files not overwritten · {expected_size} restored\nFolder: ~/Restored/Projects 2026-12-07 17-40\nBackup: Projects\nDestination: NAS"
+        ),
+        "(a) full restore stats with home-shortened folder"
+    );
+
+    let singular = restore_run(
+        Some(backup.id.clone()),
+        Some(RestoreStats {
+            files_new: 1,
+            files_overwritten: 1,
+            files_kept: 1,
+            bytes_restored: 512,
+            target_dir: "/tmp/restore-out".into(),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        run_result_summary(&singular, &|_| None, "NAS"),
+        "1 new file · 1 file overwritten · 1 file not overwritten · 512 B restored\nFolder: /tmp/restore-out\nBackup: Deleted backup\nDestination: NAS",
+        "(a) singular forms, non-home path unchanged, deleted backup labelled"
+    );
+
+    // Unassigned snapshot restore omits Backup line; sibling home prefix must not become `~2`.
+    let sibling = format!("{home_str}2/Restored");
+    let unassigned = restore_run(
+        None,
+        Some(RestoreStats {
+            files_new: 621_041,
+            bytes_restored: 2_000,
+            target_dir: sibling.clone(),
+            ..Default::default()
+        }),
+    );
+    let count_str = format_count(621_041);
+    assert_eq!(
+        run_result_summary(&unassigned, &names, "NAS"),
+        format!("{count_str} new files · 2 KB restored\nFolder: {sibling}\nDestination: NAS"),
+        "(a) unassigned restore omits Backup line and leaves sibling prefix untouched"
+    );
+
+    // Exact home path (with or without trailing slash) shortens to `~`.
+    let exact_home = restore_run(
+        None,
+        Some(RestoreStats {
+            files_new: 2,
+            bytes_restored: 100,
+            target_dir: home_str.to_string(),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        run_result_summary(&exact_home, &names, "NAS"),
+        "2 new files · 100 B restored\nFolder: ~\nDestination: NAS",
+        "(a) exact home dir shortens to ~"
+    );
+
+    let home_trailing_slash = restore_run(
+        None,
+        Some(RestoreStats {
+            files_new: 2,
+            bytes_restored: 100,
+            target_dir: format!("{home_str}/"),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        run_result_summary(&home_trailing_slash, &names, "NAS"),
+        "2 new files · 100 B restored\nFolder: ~\nDestination: NAS",
+        "(a) home dir with trailing slash shortens to ~"
+    );
+
+    // Trailing space in a directory name under home is preserved, never trimmed into `~/`.
+    let trailing_space = restore_run(
+        None,
+        Some(RestoreStats {
+            files_new: 1,
+            bytes_restored: 50,
+            target_dir: format!("{home_str}/ "),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        run_result_summary(&trailing_space, &names, "NAS"),
+        "1 new file · 50 B restored\nFolder: ~/ \nDestination: NAS",
+        "(a) trailing space in folder name is preserved"
+    );
+
+    // Paths containing `..` traversal components are never shortened to `~`.
+    let parent_traversal = format!("{home_str}/../etc");
+    let traversal_run = restore_run(
+        None,
+        Some(RestoreStats {
+            files_new: 1,
+            bytes_restored: 50,
+            target_dir: parent_traversal.clone(),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        run_result_summary(&traversal_run, &names, "NAS"),
+        format!("1 new file · 50 B restored\nFolder: {parent_traversal}\nDestination: NAS"),
+        "(a) parent-directory traversal is not shortened"
+    );
+}
+
+/// Issue #497 (#497-3b, #497-3c): empty counts, kept-only counts, active running/pending
+/// restores, and ended restores without `RestoreStats`.
+#[test]
+fn issue_497_restore_result_summary_edge_cases_and_none() {
+    let backup = sample_backup();
+    let names = |id: &BackupId| (id == &backup.id).then(|| "Projects".to_string());
+
+    let kept_only = restore_run(
+        Some(backup.id.clone()),
+        Some(RestoreStats {
+            files_kept: 4,
+            target_dir: "/tmp/existing".into(),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        run_result_summary(&kept_only, &names, "NAS"),
+        "4 files not overwritten\nFolder: /tmp/existing\nBackup: Projects\nDestination: NAS",
+        "(b) kept-only restore omits 0 B restored"
+    );
+
+    let zero = restore_run(
+        Some(backup.id.clone()),
+        Some(RestoreStats {
+            target_dir: "/tmp/empty".into(),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        run_result_summary(&zero, &names, "NAS"),
+        "0 files restored\nFolder: /tmp/empty\nBackup: Projects\nDestination: NAS",
+        "(b) zero files restored"
+    );
+
+    let empty_file_ok = restore_run(
+        Some(backup.id.clone()),
+        Some(RestoreStats {
+            files_new: 1,
+            bytes_restored: 0,
+            target_dir: "/tmp/docs".into(),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        run_result_summary(&empty_file_ok, &names, "NAS"),
+        "1 new file · 0 B restored\nFolder: /tmp/docs\nBackup: Projects\nDestination: NAS",
+        "(b) completed empty-file restore reports 0 B restored"
+    );
+
+    // Failed restore before restic ran must not claim preview `files_kept` as an outcome.
+    let mut failed_with_preview = restore_run(
+        Some(backup.id.clone()),
+        Some(RestoreStats {
+            files_kept: 4,
+            target_dir: "/tmp/docs".into(),
+            ..Default::default()
+        }),
+    );
+    failed_with_preview.status = RunStatus::Error;
+    assert_eq!(
+        run_result_summary(&failed_with_preview, &names, "NAS"),
+        "0 files restored\nFolder: /tmp/docs\nBackup: Projects\nDestination: NAS",
+        "(b) failed restore omits preview files_kept"
+    );
+
+    // Cancelled/failed partial restore without summary bytes must not claim `0 B restored`.
+    let mut cancelled_partial = restore_run(
+        Some(backup.id.clone()),
+        Some(RestoreStats {
+            files_new: 2,
+            files_kept: 3,
+            bytes_restored: 0,
+            target_dir: "/tmp/docs".into(),
+            ..Default::default()
+        }),
+    );
+    cancelled_partial.status = RunStatus::Cancelled;
+    assert_eq!(
+        run_result_summary(&cancelled_partial, &names, "NAS"),
+        "2 new files\nFolder: /tmp/docs\nBackup: Projects\nDestination: NAS",
+        "(b) partial cancelled restore omits 0 B restored and preview files_kept"
+    );
+
+    let clock = FakeClock::new(datetime!(2026-12-07 17:40:00 UTC));
+    let pending = Run::new_restore(
+        &clock,
+        backup.destination_id.clone(),
+        Some(backup.id.clone()),
+    )
+    .expect("pending restore");
+    assert_eq!(
+        run_result_summary(&pending, &names, "NAS"),
+        "",
+        "(c) pending restore has empty result"
+    );
+
+    let mut running = pending;
+    running.status = RunStatus::Running;
+    assert_eq!(
+        run_result_summary(&running, &names, "NAS"),
+        "",
+        "(c) running restore has empty result"
+    );
+
+    let ended_without_stats = restore_run(Some(backup.id.clone()), None);
+    assert_eq!(
+        run_result_summary(&ended_without_stats, &names, "NAS"),
+        "No restore statistics recorded for this run.",
+        "(c) ended restore without stats shows fallback"
+    );
+}
+
+/// Issue #497 (#497-4): under a German GUI locale (`LANG=en_US.UTF-8`, `LANGUAGE=de`), all
+/// restore detail texts translate through the compiled `kestic.mo` catalog using Swiss-German
+/// (no `ß`, restore folder labelled «Ordner»).
+#[test]
+fn issue_497_restore_texts_translate_in_german_gui_locale() {
+    const CHILD: &str = "KESTIC_TEST_RESTORE_TEXTS_DE_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let _qt_core_app = cxx_qt_lib::QCoreApplication::new();
+        cxx_kde_frameworks::ki18n::KLocalizedString::set_application_domain(
+            &cxx_qt_lib::QByteArray::from("kestic"),
+        );
+        let backup = sample_backup();
+        let names = |id: &BackupId| (id == &backup.id).then(|| "Projects".to_string());
+        let run = restore_run(
+            Some(backup.id.clone()),
+            Some(RestoreStats {
+                files_new: 2,
+                files_overwritten: 1,
+                files_kept: 3,
+                bytes_restored: 512,
+                target_dir: "/tmp/out".into(),
+                ..Default::default()
+            }),
+        );
+        let started = format_datetime_display(run.started_at);
+        assert_eq!(
+            run_detail_title(&run),
+            format!("Wiederherstellung vom {started}"),
+            "(de) title"
+        );
+        assert_eq!(run_status(&run).0, "Wiederhergestellt", "(de) status");
+        assert_eq!(
+            run_detail_subtitle(&run, Some("Projects"), "NAS"),
+            "Wiederherstellung Projects · 512 B wiederhergestellt",
+            "(de) subtitle"
+        );
+        assert_eq!(
+            run_result_summary(&run, &names, "NAS"),
+            "2 neue Dateien · 1 Datei überschrieben · 3 Dateien nicht überschrieben · 512 B wiederhergestellt\nOrdner: /tmp/out\nBackup: Projects\nZiel: NAS",
+            "(de) result summary"
+        );
+        let no_stats = restore_run(Some(backup.id.clone()), None);
+        assert_eq!(
+            run_result_summary(&no_stats, &names, "NAS"),
+            "Für diesen Wiederherstellungslauf sind keine Statistiken gespeichert.",
+            "(de) ended without stats"
+        );
+        return;
+    }
+
+    let dev_locale_dir = std::path::PathBuf::from(env!("KESTIC_DEV_LOCALE_DIR"));
+    let data_root = dev_locale_dir
+        .parent()
+        .expect("KESTIC_DEV_LOCALE_DIR has parent data root");
+    let exe = std::env::current_exe().expect("test binary");
+    let output = std::process::Command::new(exe)
+        .args([
+            "--exact",
+            "run::run_texts::tests::issue_497_restore_texts_translate_in_german_gui_locale",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(CHILD, "1")
+        .env("XDG_DATA_DIRS", data_root)
+        .env("LANG", "en_US.UTF-8")
+        .env("LANGUAGE", "de")
+        .env_remove("LC_ALL")
+        .output()
+        .expect("child test");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "child failed:\n{stdout}\n{stderr}");
+    assert!(stdout.contains("1 passed"), "child ran the check: {stdout}");
 }
