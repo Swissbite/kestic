@@ -19,13 +19,16 @@ use kestic_core::keys::list::KeyList;
 use kestic_core::model::Destination;
 use kestic_daemon::dbus_api::{KESTIC_BUS_NAME, KitActivation};
 use kestic_test_support::config::load_config;
+use kestic_test_support::delayed_daemon::DelayedDaemon;
 use kestic_test_support::password::strong_password;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 const SUB: &str = "gui";
+const HOLD_CAP: Duration = Duration::from_secs(30);
 
 fn smoke(root: &Path, scene: &str, (layout, lang): (&str, &str), env: &[(&str, &str)]) {
     let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
@@ -48,6 +51,7 @@ fn smoke(root: &Path, scene: &str, (layout, lang): (&str, &str), env: &[(&str, &
 /// The daemon behind the logging restic wrapper, on the bus name the GUI connects to.
 struct Rig {
     daemon: M3Daemon,
+    _stand_in: DelayedDaemon,
     bin: PathBuf,
     work: PathBuf,
 }
@@ -65,11 +69,22 @@ impl Rig {
         let work = root.join(SUB);
         fs::create_dir_all(&work).expect("work dir");
         let wrapper = logging_restic(&work, &bin);
-        let daemon = spawn_m3_daemon(
-            root,
-            M3DaemonOpts::on_request(SUB, KESTIC_BUS_NAME, &wrapper),
-        );
-        Self { daemon, bin, work }
+        let back = format!("{KESTIC_BUS_NAME}.Real");
+        let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(SUB, &back, &wrapper));
+        let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+        let hold_file = work.join("hold-gate");
+        let _stand_in =
+            DelayedDaemon::start_gated(&dbus_addr, KESTIC_BUS_NAME, &back, move |member, _| {
+                if matches!(member, "ActivateRecoveryKit" | "RemoveKey") {
+                    DelayedDaemon::hold_until_removed(&hold_file, HOLD_CAP);
+                }
+            });
+        Self {
+            daemon,
+            _stand_in,
+            bin,
+            work,
+        }
     }
 
     /// Adds the destination `name` and activates the kit `passphrase` on it.
@@ -217,6 +232,10 @@ fn renewal_with_kept_old_kit_offers_to_invalidate_it() {
                     &[
                         ("KESTIC_SMOKE_DEST_ID", repo.dest.id.as_str()),
                         ("KESTIC_SMOKE_FAIL_REMOVE", &marker.to_string_lossy()),
+                        (
+                            "KESTIC_SMOKE_HOLD_FILE",
+                            &rig.work.join("hold-gate").to_string_lossy(),
+                        ),
                     ],
                 );
                 let saved = rig.saved(&repo);

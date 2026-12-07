@@ -6122,3 +6122,31 @@ msgstr "Backup wird gespeichert und gestartet…"
 #: gui/src/wizard/NewBackupWizard.qml
 msgid "Saving backup…"
 msgstr "Backup wird gespeichert…"
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "Connecting to destination…"
+msgstr "Ziel wird verbunden…"
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "Creating destination and activating recovery kit…"
+msgstr "Ziel wird angelegt und Wiederherstellungs-Kit wird aktiviert…"
+
+#: gui/src/wizard/AddDestinationWizard.qml
+msgid "Saving destination and activating recovery kit…"
+msgstr "Ziel wird gespeichert und Wiederherstellungs-Kit wird aktiviert…"
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Activating recovery kit…"
+msgstr "Wiederherstellungs-Kit wird aktiviert…"
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Activating new recovery kit…"
+msgstr "Neues Wiederherstellungs-Kit wird aktiviert…"
+
+#: gui/src/destination/RecoveryKitPage.qml
+msgid "Invalidating earlier kit…"
+msgstr "Früheres Kit wird ungültig gemacht…"
+
+#: gui/src/destination/OldDailyKeyDialog.qml
+msgid "Removing old key…"
+msgstr "Alter Schlüssel wird entfernt…"
