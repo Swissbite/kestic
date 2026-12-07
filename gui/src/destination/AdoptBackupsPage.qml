@@ -71,7 +71,7 @@ Kirigami.ScrollablePage {
         var request = appBackend.adoptableBackupsJson(destinationId);
         listRequest = request;
         rootWindow.afterDaemonCallFor(request, page, function(ok, result) {
-            if (request !== page.listRequest) return;
+            if (request !== page.listRequest || page.waiting) return;
             var listed = JSON.parse(result);
             page.rows = listed.rows;
             page.orphanedText = listed.orphanedText;
@@ -115,6 +115,7 @@ Kirigami.ScrollablePage {
                 page.followRun();
             } else {
                 page.runErrorText = result;
+                page.followRun();
                 page.load();
             }
         });
@@ -275,6 +276,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             Layout.preferredHeight: contentHeight
             interactive: false
+            enabled: !page.waiting
             model: page.rows
             spacing: Kirigami.Units.smallSpacing
 
@@ -398,7 +400,7 @@ Kirigami.ScrollablePage {
         objectName: "adoptEmptyMessage"
         anchors.centerIn: parent
         width: parent.width - Kirigami.Units.gridUnit * 4
-        visible: !page.loading && page.errorText === "" && page.rows.length === 0
+        visible: !page.waiting && !page.loading && page.errorText === "" && page.rows.length === 0
         text: i18n("No further backups on this destination")
     }
 

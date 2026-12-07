@@ -459,6 +459,50 @@ fn adopt_page_busy_indicator() {
             std::fs::create_dir_all(&src).expect("source folder");
             std::fs::write(src.join("a.txt"), "a").expect("source file");
 
+            let repo = root.join("adopt-busy-repo");
+            let (dest, password) =
+                add_local_destination(&rig.daemon.client, &rig.variant.bin, &repo, "Adopt", |_| {});
+            let alt = Alt {
+                bin: rig.variant.bin.clone(),
+                repo,
+                password,
+                cache: root.join("alt-cache"),
+                host: Some("alt"),
+            };
+            let foreign = |id: &str, label: &str| {
+                Backup::with_id(
+                    BackupId::parse(id).expect("id"),
+                    label,
+                    Source::folder(PathBuf::from(format!("/home/owner/{label}"))),
+                    dest.id.clone(),
+                )
+                .expect("backup")
+            };
+            // Seed 14 backups sorted by ID so every layout/language variant overflows the
+            // viewport (testing scrolled-list focus restore and `scrollWaitingIntoView`) and
+            // adopts the bottom two rows of the list.
+            let mut ids: Vec<String> = (0..14)
+                .map(|_| BackupId::generate().expect("id").as_str().to_string())
+                .collect();
+            ids.sort();
+            for (i, id) in ids.iter().enumerate() {
+                let is_recent = i % 2 == 0;
+                let label = if is_recent {
+                    format!("Dokumente {i}")
+                } else {
+                    format!("Musik {i}")
+                };
+                let when = if is_recent {
+                    "2026-11-28 03:00:00"
+                } else {
+                    "2026-11-23 03:00:00"
+                };
+                let b = foreign(id, &label);
+                alt.backup(&b, &src, when);
+                alt.write_meta(&b);
+            }
+
+            let mut adopted_so_far = 0usize;
             for (index, layout_lang) in [
                 ("wide", "en"),
                 ("wide", "de"),
@@ -468,42 +512,9 @@ fn adopt_page_busy_indicator() {
             .into_iter()
             .enumerate()
             {
-                let repo = root.join(format!("adopt-busy-repo-{index}"));
-                let name = format!("Adopt {index}");
-                let (dest, password) = add_local_destination(
-                    &rig.daemon.client,
-                    &rig.variant.bin,
-                    &repo,
-                    &name,
-                    |_| {},
-                );
-                let alt = Alt {
-                    bin: rig.variant.bin.clone(),
-                    repo,
-                    password,
-                    cache: root.join("alt-cache"),
-                    host: Some("alt"),
-                };
-                let foreign = |id: &str, label: &str| {
-                    Backup::with_id(
-                        BackupId::parse(id).expect("id"),
-                        label,
-                        Source::folder(PathBuf::from(format!("/home/owner/{label}"))),
-                        dest.id.clone(),
-                    )
-                    .expect("backup")
-                };
-                let old_id = BackupId::generate().expect("old id").as_str().to_string();
-                let recent_id = BackupId::generate()
-                    .expect("recent id")
-                    .as_str()
-                    .to_string();
-                let old = foreign(&old_id, "Musik");
-                let recent = foreign(&recent_id, "Dokumente");
-                alt.backup(&old, &src, "2026-11-23 03:00:00");
-                alt.backup(&recent, &src, "2026-11-28 03:00:00");
-                alt.write_meta(&old);
-                alt.write_meta(&recent);
+                let top = ids.len() - index * 2;
+                let old_id = &ids[top - 1];
+                let recent_id = &ids[top - 2];
 
                 smoke(
                     root,
@@ -511,12 +522,14 @@ fn adopt_page_busy_indicator() {
                     layout_lang,
                     &[
                         ("KESTIC_SMOKE_DEST_ID", dest.id.as_str()),
+                        ("KESTIC_SMOKE_ADOPT_FIRST", ids[0].as_str()),
                         ("KESTIC_SMOKE_ADOPT_OLD", old_id.as_str()),
                         ("KESTIC_SMOKE_ADOPT_RECENT", recent_id.as_str()),
                         ("KESTIC_SMOKE_HOLD_FILE", hold_str.as_str()),
                     ],
                 );
 
+                adopted_so_far += 2;
                 let state = rig.daemon.client.get_state().expect("GetState");
                 let adopted_count = state
                     .backups
@@ -524,17 +537,18 @@ fn adopt_page_busy_indicator() {
                     .filter(|b| b.backup.destination_id == dest.id)
                     .count();
                 assert_eq!(
-                    adopted_count, 2,
-                    "both backups adopted on {name} ({layout_lang:?})"
+                    adopted_count, adopted_so_far,
+                    "adopted backups count after {layout_lang:?}"
                 );
                 let remaining = rig
                     .daemon
                     .client
                     .list_adoptable_backups(dest.id.as_str())
                     .expect("ListAdoptableBackups");
-                assert!(
-                    remaining.backups.is_empty(),
-                    "no adoptable backups remain on {name} ({layout_lang:?}): {remaining:?}"
+                assert_eq!(
+                    remaining.backups.len(),
+                    ids.len() - adopted_so_far,
+                    "remaining adoptable backups after {layout_lang:?}: {remaining:?}"
                 );
             }
             rig.daemon.stop();

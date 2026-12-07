@@ -27,6 +27,7 @@
 #include <QQmlExpression>
 #include <QQuickItem>
 #include <QRectF>
+#include <qtestmouse.h>
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -792,10 +793,12 @@ int adopt_page_checks(QQuickWindow* w, const QString& lang, const QString& out_p
 // label, disables selection controls, keeps Tab/Escape clean, and disappears once adoption ends.
 int adopt_waiting_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+    const QString first_id = qEnvironmentVariable("KESTIC_SMOKE_ADOPT_FIRST");
     const QString old_id = qEnvironmentVariable("KESTIC_SMOKE_ADOPT_OLD");
     const QString recent_id = qEnvironmentVariable("KESTIC_SMOKE_ADOPT_RECENT");
     const QString hold_file = qEnvironmentVariable("KESTIC_SMOKE_HOLD_FILE");
-    CHECK(16430, !dest_id.isEmpty() && !old_id.isEmpty() && !recent_id.isEmpty() && !hold_file.isEmpty(),
+    CHECK(16430, !dest_id.isEmpty() && !first_id.isEmpty() && !old_id.isEmpty()
+        && !recent_id.isEmpty() && !hold_file.isEmpty(),
         "adopt-waiting env vars missing");
     QAbstractItemModel* backups_model = model_named(w, "backupsModel");
     CHECK(16431, backups_model != nullptr && wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000),
@@ -816,27 +819,35 @@ int adopt_waiting_checks(QQuickWindow* w, const QString& lang, const QString& ou
     const QByteArray old_check_name = QStringLiteral("adoptCheck_%1").arg(old_id).toUtf8();
     const QByteArray recent_check_name = QStringLiteral("adoptCheck_%1").arg(recent_id).toUtf8();
     const QByteArray old_row_name = QStringLiteral("adoptRow_%1").arg(old_id).toUtf8();
+    const QByteArray recent_row_name = QStringLiteral("adoptRow_%1").arg(recent_id).toUtf8();
     CHECK(16435, wait_until([&] {
-        return lookup(w, old_check_name.constData()) && lookup(w, recent_check_name.constData());
+        return lookup(w, old_row_name.constData()) && lookup(w, recent_row_name.constData());
     }, 20000), "adoptable backups did not load");
     settle(w);
 
     QQuickItem* waiting_row = lookup(w, "adoptWaitingMessage");
     QQuickItem* waiting_ind = lookup(w, "adoptWaitingIndicator");
     QQuickItem* waiting_lbl = lookup(w, "adoptWaitingLabel");
+    QQuickItem* adopt_list = lookup(w, "adoptBackupsList");
     CHECK(16436, waiting_row && !waiting_row->isVisible()
-        && waiting_ind && !waiting_ind->isVisible() && !waiting_ind->property("running").toBool(),
-        "AdoptBackupsPage: waiting indicator hidden and stopped when idle");
+        && waiting_ind && !waiting_ind->isVisible() && !waiting_ind->property("running").toBool()
+        && adopt_list && adopt_list->isEnabled(),
+        "AdoptBackupsPage: waiting indicator hidden/stopped and list enabled when idle");
 
-    QQuickItem* old_check = lookup(w, old_check_name.constData());
-    m4::scroll_into_view(old_check);
+    // Scroll down to the bottom row and click the row itself so `old_row` holds focus, then
+    // trigger the action without moving focus (matching Alt+T mnemonic activation) so
+    // `DialogFocus::leave` is tested against scrolling `adoptWaitingMessage` back out of view.
+    QQuickItem* old_row = lookup(w, old_row_name.constData());
+    m4::scroll_into_view(old_row);
     settle(w);
-    CHECK(16437, click_ui_item(w, old_check, "old backup checkbox"), "old backup checkbox takes no click");
+    auto* flick = adopt_page->property("flickable").value<QQuickItem*>();
+    CHECK(16437, flick && flick->property("contentY").toReal() > 0.0
+        && click_ui_item(w, old_row, "bottom backup row"),
+        "list did not scroll to bottom row or bottom row takes no click");
     QObject* action = lookup<QObject>(w, "adoptSelectedAction");
     CHECK(16438, action && wait_until([&] { return action->property("enabled").toBool(); }, 2000),
         "Take Over Selected stays disabled");
-    CHECK(16439, click_ui_item(w, action_button(w, QStringLiteral("adoptSelectedAction")), "Take Over Selected"),
-        "Take Over Selected button takes no click");
+    trigger(action);
     QObject* dialog = lookup<QObject>(w, "confirmAdoptDialog");
     CHECK(16440, dialog && wait_until([&] { return is_open(dialog); }, 2000), "confirmation dialog did not open");
     settle(w);
@@ -848,9 +859,12 @@ int adopt_waiting_checks(QQuickWindow* w, const QString& lang, const QString& ou
         QQuickItem* oc = lookup(w, old_check_name.constData());
         QQuickItem* rc = lookup(w, recent_check_name.constData());
         return is_closed(dialog) && waiting_row->isVisible() && waiting_ind->isVisible()
-            && waiting_ind->property("running").toBool() && !action->property("enabled").toBool()
-            && oc && !oc->isEnabled() && rc && !rc->isEnabled();
-    }, 5000), "AdoptBackupsPage: busy indicator visible/running and controls disabled while waiting");
+            && waiting_ind->property("running").toBool()
+            && waiting_ind->width() > 0.0 && waiting_ind->height() > 0.0
+            && !action->property("enabled").toBool() && !adopt_list->isEnabled()
+            && oc && !oc->isEnabled() && rc && !rc->isEnabled()
+            && m3::count_visible(w, "adoptEmptyMessage") == 0;
+    }, 5000), "AdoptBackupsPage: busy indicator visible/running/sized and list disabled while waiting");
 
     const QString expected_text = m3::loc(lang,
         "Taking backups over\u2026", "Backups werden \u00fcbernommen\u2026");
@@ -861,28 +875,40 @@ int adopt_waiting_checks(QQuickWindow* w, const QString& lang, const QString& ou
     CHECK_EQ(16445, m3::accessible_name(waiting_lbl), expected_text,
         "AdoptBackupsPage: waiting label Accessible.name");
 
-    auto* flick = adopt_page->property("flickable").value<QQuickItem*>();
-    CHECK(16446, flick && wait_until([&] {
+    settle(w);
+    CHECK(16446, wait_until([&] {
         const qreal top = waiting_row->mapToItem(flick, QPointF(0, 0)).y();
         const qreal bottom = waiting_row->mapToItem(flick, QPointF(0, waiting_row->height())).y();
         return waiting_row->height() > 0.0 && top >= -1.0 && bottom <= flick->height() + 1.0;
-    }, 3000), "AdoptBackupsPage: busy indicator visible in viewport while waiting");
+    }, 3000), "AdoptBackupsPage: busy indicator stays in viewport after DialogFocus::leave");
 
-    settle(w);
     CHECK_RC(shot(w, out_path, 16448));
 
-    send_key(w, Qt::Key_Tab);
-    send_key(w, Qt::Key_Tab);
+    // Clicking a visible row or Tabbing around the page while waiting must never focus `adoptBackupsList`.
+    const QByteArray first_row_name = QStringLiteral("adoptRow_%1").arg(first_id).toUtf8();
+    QQuickItem* first_row = lookup(w, first_row_name.constData());
+    CHECK(16458, first_row && first_row->isVisible(), "first backup row visible below waiting indicator");
+    const QPointF first_center = first_row->mapToScene(QPointF(first_row->width() / 2.0, first_row->height() / 2.0));
+    QTest::mouseClick(w, Qt::LeftButton, Qt::NoModifier, first_center.toPoint());
     QCoreApplication::processEvents();
-    CHECK(16447, lookup(w, "adoptBackupsPage") == adopt_page && waiting_ind->property("running").toBool()
-        && w->activeFocusItem() != nullptr && w->activeFocusItem()->isEnabled(),
-        "AdoptBackupsPage: Tab navigation stays clean while waiting");
+    CHECK(16459, !adopt_list->hasActiveFocus()
+        && !first_row->hasActiveFocus() && !first_row->property("highlighted").toBool(),
+        "AdoptBackupsPage: clicking a row while waiting must not focus or highlight it");
+    for (int step = 0; step < 8; ++step) {
+        send_key(w, Qt::Key_Tab);
+        QCoreApplication::processEvents();
+        CHECK(16447, lookup(w, "adoptBackupsPage") == adopt_page && waiting_ind->property("running").toBool()
+            && !adopt_list->hasActiveFocus()
+            && w->activeFocusItem() != nullptr && w->activeFocusItem()->isEnabled(),
+            "AdoptBackupsPage: Tab navigation skips disabled list and stays clean while waiting");
+    }
 
     hold.release();
     CHECK(16449, wait_until([&] {
         QQuickItem* rc = lookup(w, recent_check_name.constData());
         return !waiting_row->isVisible() && !waiting_ind->isVisible()
             && !waiting_ind->property("running").toBool()
+            && adopt_list->isEnabled()
             && lookup(w, old_row_name.constData()) == nullptr && rc && rc->isEnabled();
     }, 60000), "AdoptBackupsPage: busy indicator disappears and list reloads once adoption completes");
 
