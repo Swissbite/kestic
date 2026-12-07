@@ -41,6 +41,22 @@ const UNREADABLE: &str = "xxxx6666";
 const ORPHANED: &str = "xxxx7777";
 
 fn smoke(root: &Path, scene: &str, (layout, lang): (&str, &str), env: &[(&str, &str)]) {
+    smoke_named(
+        root,
+        scene,
+        (layout, lang),
+        &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
+        env,
+    );
+}
+
+fn smoke_named(
+    root: &Path,
+    scene: &str,
+    (layout, lang): (&str, &str),
+    screenshot_rel: &str,
+    env: &[(&str, &str)],
+) {
     let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
     let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
     kestic_test_support::gui::SmokeContext {
@@ -48,14 +64,7 @@ fn smoke(root: &Path, scene: &str, (layout, lang): (&str, &str), env: &[(&str, &
         iso: &iso,
         dbus_addr: &dbus_addr,
     }
-    .run_with_env(
-        scene,
-        layout,
-        lang,
-        &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
-        &[],
-        env,
-    );
+    .run_with_env(scene, layout, lang, screenshot_rel, &[], env);
 }
 
 /// Writes snapshots into the repository the way computer `host` would; `None` is this computer.
@@ -671,7 +680,7 @@ fn destination_detail_unlock_busy_state() {
                 });
 
             let fx = rig.add_backup("Docs", |_| {});
-            write_incompressible_dataset(&fx.src_dir, 4, 1024 * 1024);
+            write_incompressible_dataset(&fx.src_dir, 16, 1024 * 1024);
             initial_backup_ok(&rig, &fx);
             let other_repo = root.join("other-idle-repo");
             let (other_dest, _) = add_local_destination(
@@ -684,23 +693,17 @@ fn destination_detail_unlock_busy_state() {
             let repo_cfg = fx.repo_dir.join("config");
             let repo_cfg_str = repo_cfg.to_string_lossy().into_owned();
 
-            for (index, layout_lang) in [
+            for layout_lang in [
                 ("wide", "en"),
                 ("wide", "de"),
                 ("narrow", "en"),
                 ("narrow", "de"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
+            ] {
                 seed_stale_lock(root, &rig, &fx);
                 let mut env = vec![
                     ("KESTIC_SMOKE_DEST_ID", fx.dest.id.as_str()),
                     ("KESTIC_SMOKE_HOLD_FILE", hold_str.as_str()),
                 ];
-                if index == 0 {
-                    env.push(("KESTIC_SMOKE_REPO_CONFIG", repo_cfg_str.as_str()));
-                }
                 if layout_lang.0 == "wide" {
                     env.push(("KESTIC_SMOKE_OTHER_DEST_ID", other_dest.id.as_str()));
                 }
@@ -716,17 +719,21 @@ fn destination_detail_unlock_busy_state() {
                 );
             }
 
-            // Leaving DestinationDetailPage via Escape in narrow mode pops and destroys the page
-            // while unlocking, exercising Component.onDestruction -> forgetPendingCall cleanly
-            // while the daemon still finishes removing the lock.
+            // Error recovery (UnlockDestination failure clears busy state and re-enables actions)
+            // followed by leaving DestinationDetailPage via Escape in narrow mode while unlocking
+            // (exercising Component.onDestruction -> forgetPendingCall cleanly while the daemon
+            // still finishes removing the lock). Run with its own screenshot path so the four
+            // clean busy-state screenshots above carry no leftover error toast.
             seed_stale_lock(root, &rig, &fx);
-            smoke(
+            smoke_named(
                 root,
                 "m6-forms-dest-unlock-busy",
                 ("narrow", "en"),
+                "target/smoke-artifacts/m6-forms-dest-unlock-busy-escape-narrow-en.png",
                 &[
                     ("KESTIC_SMOKE_DEST_ID", fx.dest.id.as_str()),
                     ("KESTIC_SMOKE_HOLD_FILE", hold_str.as_str()),
+                    ("KESTIC_SMOKE_REPO_CONFIG", repo_cfg_str.as_str()),
                     ("KESTIC_SMOKE_UNLOCK_ESCAPE", "1"),
                 ],
             );
