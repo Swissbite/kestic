@@ -90,18 +90,75 @@ pub fn is_valid_user(user: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c.is_alphabetic() || matches!(c, '.' | '_' | '-'))
 }
 
-/// Whether `host` is a host name or an IP address (`::1` or `[::1]`) Kestic passes to ssh.
+/// Whether `host` is a host name (ASCII, `~/.ssh/config` alias, or internationalized domain name)
+/// or an IP address (`::1` or `[::1]`) Kestic passes to ssh.
 pub fn is_valid_host(host: &str) -> bool {
     let host = host.trim();
-    if bare_ipv6(host).is_some() {
-        return true;
-    }
+    bare_ipv6(host).is_some() || normalize_domain_host(host).is_some()
+}
+
+/// Whether `host` is a valid ASCII host name or `~/.ssh/config` alias: letters, digits, `.`,
+/// `-` and `_`, up to 253 bytes, not starting with `-` or `.`, and no empty labels (`..`).
+fn is_valid_ascii_host(host: &str) -> bool {
     !host.is_empty()
         && host.len() <= 253
         && !host.starts_with(['-', '.'])
+        && !host.contains("..")
         && host
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+/// Invisible Unicode formatting characters that UTS #46 would silently drop or turn into
+/// visually indistinguishable hosts.
+fn is_invisible_format_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}' // soft hyphen
+            | '\u{034F}' // combining grapheme joiner
+            | '\u{061C}' // arabic letter mark
+            | '\u{180E}' // mongolian vowel separator
+            | '\u{200B}'..='\u{200F}' // zero-width / bidi marks
+            | '\u{202A}'..='\u{202E}' // bidi embedding / override
+            | '\u{2060}'..='\u{206F}' // word joiner / invisible operators / bidi isolates
+            | '\u{FE00}'..='\u{FE0F}' // variation selectors
+            | '\u{FEFF}' // BOM / zero-width no-break space
+    )
+}
+
+/// Normalizes a non-IPv6 host name to an ASCII host name: pure ASCII host names and
+/// `~/.ssh/config` aliases keep their spelling, while internationalized domain names convert to
+/// ASCII Punycode. Returns `None` for invalid, overlong, invisible-format or confusable inputs.
+fn normalize_domain_host(host: &str) -> Option<String> {
+    if host.is_ascii() {
+        return is_valid_ascii_host(host).then(|| host.to_string());
+    }
+    if host.starts_with(['-', '.'])
+        || host.chars().any(|c| {
+            c.is_control()
+                || c.is_whitespace()
+                || is_invisible_format_char(c)
+                || (c.is_ascii() && !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_')))
+        })
+    {
+        return None;
+    }
+    // Punycode prepends `xn--`, so a non-ASCII first character that maps to `-`, `.` or nothing
+    // (e.g. fullwidth hyphen `－`) would hide a forbidden start in the encoded output.
+    if let Some(first) = host.chars().next()
+        && !first.is_ascii()
+    {
+        let Ok(url::Host::Domain(probe)) = url::Host::parse(&format!("{first}a")) else {
+            return None;
+        };
+        if probe == "a" || probe.starts_with(['-', '.']) {
+            return None;
+        }
+    }
+    let url::Host::Domain(ascii) = url::Host::parse(host).ok()? else {
+        return None;
+    };
+    is_valid_ascii_host(&ascii).then_some(ascii)
 }
 
 /// The IPv6 address of `host` (`::1` or `[::1]`), if it is one.
@@ -113,14 +170,29 @@ fn bare_ipv6(host: &str) -> Option<Ipv6Addr> {
     inner.parse().ok()
 }
 
-/// The host as ssh gets it: trimmed, an IPv6 address without brackets.
+/// The host as ssh gets it: trimmed, an IPv6 address without brackets, and an internationalized
+/// domain name in ASCII Punycode.
 pub fn ssh_host(host: &str) -> String {
     let host = host.trim();
-    bare_ipv6(host).map_or_else(|| host.to_string(), |ip| ip.to_string())
+    if let Some(ip) = bare_ipv6(host) {
+        return ip.to_string();
+    }
+    normalize_domain_host(host).unwrap_or_else(|| host.to_string())
 }
 
-/// The host inside a URL: an IPv6 address in brackets.
+/// The host inside a URL: an IPv6 address in brackets, and an internationalized domain name in
+/// ASCII Punycode.
 fn url_host(host: &str) -> String {
+    let host = host.trim();
+    if let Some(ip) = bare_ipv6(host) {
+        return format!("[{ip}]");
+    }
+    normalize_domain_host(host).unwrap_or_else(|| host.to_string())
+}
+
+/// The host as shown to the user: trimmed, an IPv6 address in brackets, keeping readable
+/// internationalized domain names as entered.
+fn display_host(host: &str) -> String {
     let host = host.trim();
     bare_ipv6(host).map_or_else(|| host.to_string(), |ip| format!("[{ip}]"))
 }
@@ -157,7 +229,7 @@ pub(crate) fn location_key(host: &str, port: u16, user: &str, path: &str) -> Str
 
 /// `<user>@<host>:<path>` as shown to the user, with the port when it is not 22.
 pub fn display_location(host: &str, port: u16, user: &str, path: &str) -> String {
-    let host = url_host(host);
+    let host = display_host(host);
     let host = if port == DEFAULT_PORT {
         host
     } else {
@@ -490,6 +562,190 @@ mod tests {
                                   Fatal: connection reset by peer";
         assert_eq!(sftp_subsystem_refused(banner_before_drop), None);
         assert_eq!(ssh_failure(banner_before_drop), None);
+    }
+
+    /// Issue #481 (#481-1): SFTP host validation accepts valid IDN domains alongside ASCII
+    /// host names, `~/.ssh/config` aliases, IPv4 and IPv6, and rejects malformed, overlong,
+    /// invisible-format and confusable inputs.
+    #[test]
+    fn issue_481_idn_host_validation_accepts_valid_and_rejects_invalid() {
+        // (a) Valid IDN domains (including mixed case, trimmed spaces and NFD umlauts).
+        for ok in [
+            "synology.däster.ch",
+            "Synology.DÄSTER.ch",
+            "  synology.däster.ch  ",
+            "synology.da\u{0308}ster.ch",
+            "büro.münchen.example",
+            "ö-bank.ch",
+            "日本語.example",
+        ] {
+            assert!(is_valid_host(ok), "(a) IDN host {ok:?} rejected");
+            assert!(
+                validate(ok, 22, "anna", "/srv/backup").is_ok(),
+                "(a) validate rejected {ok:?}"
+            );
+        }
+
+        // (b) Preserved ASCII host names, ~/.ssh/config aliases, IPv4 and IPv6.
+        for ok in [
+            "nas.local",
+            "synology.xn--dster-gra.ch",
+            "my_nas",
+            "My_NAS",
+            "192.168.1.10",
+            "::1",
+            "[::1]",
+            "fe80::1",
+            "[fe80::1]",
+        ] {
+            assert!(is_valid_host(ok), "(b) host {ok:?} rejected");
+        }
+
+        // (c) Rejected invalid, overlong, invisible-format and confusable hosts.
+        // 5 labels of 44*'a' + 'ä' = 234 UTF-8 bytes (< 253), but 264 bytes in Punycode (> 253).
+        let label = format!("{}ä", "a".repeat(44));
+        let overlong_idn = [label.as_str(); 5].join(".");
+        assert!(overlong_idn.len() <= 253, "precondition: UTF-8 fits 253");
+        let overlong_ascii = "a".repeat(254);
+
+        for bad in [
+            "",
+            "   ",
+            "-oProxyCommand=x",
+            "-däster.ch",
+            ".nas.local",
+            ".däster.ch",
+            "nas local",
+            "synology däster.ch",
+            "synology\tdäster.ch",
+            "synology\ndäster.ch",
+            "synology.däster.ch:22",
+            "synology.däster.ch/path",
+            "anna@synology.däster.ch",
+            "synology.däster.ch?x=1",
+            "synology.däster.ch#frag",
+            "synology%2edäster.ch",
+            "a..b",
+            "synology..däster.ch",
+            "synology\u{3002}\u{3002}däster.ch",
+            "nas\u{0000}.local",
+            "synology\u{0007}.däster.ch",
+            "synology\u{00AD}.däster.ch",
+            "synology\u{200B}.däster.ch",
+            "\u{200B}synology.däster.ch",
+            "synology\u{200C}.däster.ch",
+            "synology\u{200D}.däster.ch",
+            "synology\u{200E}.däster.ch",
+            "synology\u{200F}.däster.ch",
+            "synology\u{2060}.däster.ch",
+            "synology.däster.ch\u{FEFF}",
+            "\u{FEFF}nas.local",
+            "synology\u{00A0}däster.ch",
+            "\u{FF0D}v",
+            "\u{FF0D}däster.ch",
+            "\u{FF0E}däster.ch",
+            "\u{3002}däster.ch",
+            "a\u{FF0F}b",
+            "a\u{FF1A}b",
+            "a\u{FF20}b",
+            "a\u{FF1B}id",
+            "a\u{FF04}b",
+            "\u{FF11}\u{FF12}\u{FF17}.\u{FF10}.\u{FF10}.\u{FF11}",
+            overlong_idn.as_str(),
+            overlong_ascii.as_str(),
+        ] {
+            assert!(!is_valid_host(bad), "(c) invalid host {bad:?} accepted");
+            assert!(
+                validate(bad, 22, "anna", "/srv/backup").is_err(),
+                "(c) validate accepted {bad:?}"
+            );
+        }
+    }
+
+    /// Issue #481 (#481-2): `ssh_host`, `sftp_ssh_args` and `repository_uri` normalize IDN
+    /// domains to ASCII Punycode while preserving ASCII aliases/IPv6, and `display_location`
+    /// keeps the readable host entered by the user.
+    #[test]
+    fn issue_481_idn_host_normalizes_for_ssh_and_uri_while_display_stays_readable() {
+        // (a) ssh_host normalizes IDN to Punycode, keeps ASCII alias case, strips IPv6 brackets.
+        assert_eq!(ssh_host("synology.däster.ch"), "synology.xn--dster-gra.ch");
+        assert_eq!(
+            ssh_host("  Synology.DÄSTER.ch  "),
+            "synology.xn--dster-gra.ch"
+        );
+        assert_eq!(ssh_host("My_NAS"), "My_NAS");
+        assert_eq!(ssh_host("[::1]"), "::1");
+
+        // (b) sftp_ssh_args passes the Punycode host after `--`.
+        let paths = KnownHostsPaths {
+            kestic: PathBuf::from("/tmp/kestic/known_hosts"),
+            user: PathBuf::from("/tmp/user/known_hosts"),
+            system: PathBuf::from("/etc/ssh/ssh_known_hosts"),
+            ssh_config: None,
+        };
+        let args = sftp_ssh_args("synology.däster.ch", 22, "anna", &paths);
+        assert_eq!(
+            &args[args.len() - 3..],
+            &["--", "synology.xn--dster-gra.ch", "sftp"],
+            "(b) ssh args pass Punycode host"
+        );
+
+        // (c) repository_uri embeds ASCII Punycode.
+        assert_eq!(
+            repository_uri("synology.däster.ch", 22, "anna", "/srv/backup"),
+            "sftp://anna@synology.xn--dster-gra.ch:22//srv/backup"
+        );
+        assert_eq!(
+            repository_uri("my_nas", 2222, "anna", "backup"),
+            "sftp://anna@my_nas:2222/backup"
+        );
+
+        // (d) display_location keeps readable Unicode host (consistent with REST and S3).
+        assert_eq!(
+            display_location("synology.däster.ch", 22, "anna", "/srv/backup"),
+            "anna@synology.däster.ch:/srv/backup"
+        );
+        assert_eq!(
+            display_location("synology.däster.ch", 2222, "anna", "/srv/backup"),
+            "anna@synology.däster.ch:2222:/srv/backup"
+        );
+        assert_eq!(
+            display_location("::1", 22, "anna", "/srv/backup"),
+            "anna@[::1]:/srv/backup"
+        );
+    }
+
+    /// Issue #481 (#481-3): `location_key` and `DestinationKind::same_location` equate Unicode
+    /// IDN hosts with their ASCII Punycode form.
+    #[test]
+    fn issue_481_idn_and_punycode_share_location_key_and_same_location() {
+        use crate::model::DestinationKind;
+
+        let unicode_key = location_key("synology.däster.ch", 22, "anna", "/srv/repo");
+        let mixed_key = location_key("Synology.DÄSTER.ch", 22, "anna", "/srv/repo");
+        let puny_key = location_key("synology.xn--dster-gra.ch", 22, "anna", "/srv/repo");
+        let upper_puny_key = location_key("SYNOLOGY.XN--DSTER-GRA.CH", 22, "anna", "/srv/repo");
+        assert_eq!(
+            unicode_key,
+            "sftp:anna@synology.xn--dster-gra.ch:22//srv/repo"
+        );
+        assert_eq!(unicode_key, mixed_key);
+        assert_eq!(unicode_key, puny_key);
+        assert_eq!(unicode_key, upper_puny_key);
+
+        let unicode_dest = DestinationKind::Sftp {
+            host: "synology.däster.ch".to_string(),
+            port: 22,
+            user: "anna".to_string(),
+            path: "/srv/repo".to_string(),
+        };
+        let puny_dest = DestinationKind::Sftp {
+            host: "synology.xn--dster-gra.ch".to_string(),
+            port: 22,
+            user: "anna".to_string(),
+            path: "/srv/repo/".to_string(),
+        };
+        assert!(unicode_dest.same_location(&puny_dest));
     }
 
     #[test]
