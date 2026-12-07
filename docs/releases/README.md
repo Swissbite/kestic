@@ -46,8 +46,8 @@ Kestic 0.4.0 brings your data back: …
 ```
 
 - **Front matter**, strictly in this form:
-  - `milestones:` lists GitHub milestones by their exact title, one `  - <title>` line each; a title without a matching milestone is an error. A `0.x` release names exactly one, and it must be milestone `M<minor>` (`v0.4.0` → `M4 …`). From `1.0.0` on, the file may name several.
-  - `title:` (optional) is the release title after the tag. Without it the title is the milestone title: `v0.4.0 – M4 Restore`. It is required when the file names several milestones.
+  - `milestones:` lists GitHub milestones by their exact title, one `  - <title>` line each; a title without a matching milestone is an error. A `0.x.0` release names exactly one, and it must be milestone `M<minor>` (`v0.4.0` → `M4 …`). From `1.0.0` on, the file may name several. Patch releases (`patch > 0`, e.g. `v0.5.1`) may omit `milestones:` when `title:` is set, so maintenance releases do not repeat the milestone's stories.
+  - `title:` (optional) is the release title after the tag. Without it the title is the milestone title: `v0.4.0 – M4 Restore`. It is required when the file names no milestone or several milestones.
   - Any other line in the front matter is an error.
 - **Body** (required): the highlights in Markdown, written for users, in English. Say what users can do now; leave out story IDs, internal names and anything the generated parts already list.
 

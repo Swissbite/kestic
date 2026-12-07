@@ -94,12 +94,19 @@ release_notes() {
     parsed="$(parse_highlights "$highlights")" || exit 1
     mapfile -t milestones < <(printf '%s\n' "$parsed" | awk -F'\t' '$1 == "milestone" { print $2 }')
     title="$(printf '%s\n' "$parsed" | awk -F'\t' '$1 == "title" { print $2; exit }')"
-    [ "${#milestones[@]}" -gt 0 ] || error "$highlights names no milestone (front matter key milestones)"
 
-    local minor
+    local minor patch
     minor="$(tag_minor "$tag")"
+    patch="$(tag_patch "$tag")"
+    if [ "${#milestones[@]}" -eq 0 ]; then
+        [ "$patch" -gt 0 ] || error "$highlights names no milestone (front matter key milestones)"
+        [ -n "$title" ] || error "$highlights: set title when naming no milestone"
+        echo "$title"
+        return
+    fi
+
     if [ "$(tag_major "$tag")" -eq 0 ]; then
-        # A 0.x release belongs to exactly one milestone: v0.<n>.<patch> to M<n>.
+        # A 0.x release belongs to at most one milestone: v0.<n>.<patch> to M<n>.
         [ "${#milestones[@]}" -eq 1 ] || error "$highlights: a 0.x release names exactly one milestone"
         [[ "${milestones[0]}" == "M$minor "* ]] ||
             error "$highlights: $tag belongs to milestone M$minor, but the file names '${milestones[0]}'"
