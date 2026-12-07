@@ -154,8 +154,8 @@ impl RunHistory {
             "INSERT INTO runs (
                 id, kind, backup_id, destination_id, status, pending_reason,
                 started_at_unix, started_at, finished_at, duration_ms, exit_code,
-                summary_message, stats_json, log_path, error_kind
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                summary_message, stats_json, log_path, error_kind, interruption_reason
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
             ON CONFLICT(id) DO UPDATE SET
                 kind = excluded.kind,
                 backup_id = excluded.backup_id,
@@ -170,7 +170,8 @@ impl RunHistory {
                 summary_message = excluded.summary_message,
                 stats_json = excluded.stats_json,
                 log_path = excluded.log_path,
-                error_kind = excluded.error_kind",
+                error_kind = excluded.error_kind,
+                interruption_reason = excluded.interruption_reason",
             params![
                 run.id.as_str(),
                 kind_str,
@@ -187,6 +188,8 @@ impl RunHistory {
                 stats_json,
                 log_path_str,
                 run.error_kind.map(kestic_i18n::codes::ErrorKind::as_str),
+                run.interruption_reason
+                    .map(kestic_i18n::codes::InterruptionReason::as_str),
             ],
         )?;
 
@@ -235,7 +238,7 @@ impl RunHistory {
             .query_row(
                 "SELECT id, kind, backup_id, destination_id, status, pending_reason,
                         started_at, finished_at, duration_ms, exit_code,
-                        summary_message, stats_json, log_path, error_kind
+                        summary_message, stats_json, log_path, error_kind, interruption_reason
                  FROM runs WHERE id = ?1",
                 params![id.as_str()],
                 read_run_row,
@@ -256,7 +259,7 @@ impl RunHistory {
         let mut stmt = self.conn.prepare(
             "SELECT id, kind, backup_id, destination_id, status, pending_reason,
                     started_at, finished_at, duration_ms, exit_code,
-                    summary_message, stats_json, log_path, error_kind
+                    summary_message, stats_json, log_path, error_kind, interruption_reason
              FROM runs
              ORDER BY started_at_unix DESC, rowid DESC",
         )?;
@@ -283,8 +286,32 @@ impl RunHistory {
         Ok(runs)
     }
 
-    /// Marks any runs stuck in [`RunStatus::Running`] as [`RunStatus::Interrupted`] on daemon startup
+    /// Marks any runs stuck in [`RunStatus::Running`] (or pending restores) as
+    /// [`RunStatus::Interrupted`] on daemon startup, with no recorded interruption reason.
     pub fn mark_interrupted_on_startup(&self, clock: &dyn Clock) -> Result<usize, HistoryError> {
+        self.mark_unfinished_interrupted(clock, None, None)
+    }
+
+    /// Marks any runs still [`RunStatus::Running`] (or pending restores) as
+    /// [`RunStatus::Interrupted`] when the daemon shuts down on `SIGTERM`.
+    pub fn mark_interrupted_on_shutdown(
+        &self,
+        clock: &dyn Clock,
+        summary_message: &str,
+    ) -> Result<usize, HistoryError> {
+        self.mark_unfinished_interrupted(
+            clock,
+            Some(kestic_i18n::codes::InterruptionReason::Stop),
+            Some(summary_message),
+        )
+    }
+
+    fn mark_unfinished_interrupted(
+        &self,
+        clock: &dyn Clock,
+        reason: Option<kestic_i18n::codes::InterruptionReason>,
+        summary_message: Option<&str>,
+    ) -> Result<usize, HistoryError> {
         let now_rfc = clock
             .now_utc()
             .format(&Rfc3339)
@@ -294,9 +321,11 @@ impl RunHistory {
             "UPDATE runs
              SET status = 'interrupted',
                  pending_reason = NULL,
+                 interruption_reason = ?2,
+                 summary_message = COALESCE(?3, summary_message),
                  finished_at = COALESCE(finished_at, ?1)
              WHERE status = 'running' OR (status = 'pending' AND kind = 'restore')",
-            params![now_rfc],
+            params![now_rfc, reason.map(|r| r.as_str()), summary_message],
         )?;
         Ok(changed)
     }
@@ -942,6 +971,7 @@ fn read_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Run> {
     let stats_json: Option<String> = row.get(11)?;
     let log_path: Option<String> = row.get(12)?;
     let error_kind_raw: Option<String> = row.get(13)?;
+    let interruption_reason_raw: Option<String> = row.get(14)?;
 
     let to_sql_err = |msg: String| {
         rusqlite::Error::FromSqlConversionFailure(
@@ -986,6 +1016,13 @@ fn read_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Run> {
                 .ok_or_else(|| to_sql_err(format!("unknown error kind '{raw}'")))
         })
         .transpose()?;
+    let interruption_reason = interruption_reason_raw
+        .as_deref()
+        .map(|raw| {
+            kestic_i18n::codes::InterruptionReason::parse(raw)
+                .ok_or_else(|| to_sql_err(format!("unknown interruption reason '{raw}'")))
+        })
+        .transpose()?;
 
     let started_at =
         OffsetDateTime::parse(&started_raw, &Rfc3339).map_err(|e| to_sql_err(e.to_string()))?;
@@ -1011,6 +1048,7 @@ fn read_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Run> {
         duration_ms: duration_ms.map(|v| from_sql_int(8, v)).transpose()?,
         exit_code,
         error_kind,
+        interruption_reason,
         summary_message,
         commands: Vec::new(),
         stats,

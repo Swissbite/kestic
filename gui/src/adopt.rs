@@ -215,6 +215,11 @@ pub fn adoption_progress(runs: &[Run], dest_id: &str, run_id: &str) -> AdoptProg
                 ok,
                 error_text: if ok {
                     String::new()
+                } else if run.status == RunStatus::Interrupted {
+                    run.interruption_reason.map_or_else(
+                        || crate::ui_texts::GuiText::Interrupted.text(),
+                        |r| crate::i18n::tr(&r.message()),
+                    )
                 } else if let Some(kind) = run
                     .error_kind
                     .filter(|k| *k != kestic_i18n::codes::ErrorKind::Unknown)

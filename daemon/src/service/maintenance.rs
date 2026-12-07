@@ -19,7 +19,7 @@ use super::restore::runner::start_pending_restores;
 use super::run::errors::{destination_transport, run_blocks_schedule};
 use super::run::supervision::{RunSupervision, SupervisionConfig};
 use super::state::summary::{ActivatedRun, NewActiveRun};
-use super::state::{DaemonCore, Interruption, ResticDeps, probe_before_run};
+use super::state::{DaemonCore, ResticDeps, probe_before_run};
 use crate::dbus_api::{DestinationAvailabilityDto, SkippedBackupDto, StartAllResultDto};
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, tr, tr_text};
@@ -404,8 +404,9 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
     } else {
         RunStatus::Ok
     };
-    if interruption == Some(Interruption::Stop) {
-        run.summary_message = Some(Interruption::Stop.summary());
+    if let Some(cause) = interruption {
+        run.interruption_reason = Some(cause.reason());
+        run.summary_message = Some(cause.summary());
     } else if run.summary_message.is_none() {
         run.summary_message = ops.failure_detail.take();
     }

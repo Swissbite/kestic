@@ -773,3 +773,17 @@ fn ac_m6_03_5_kit_file_in_source_warning_text() {
         "Recovery kit saved inside a backed-up folder. Move it to a password manager or separate medium and delete this copy afterwards."
     );
 }
+
+/// Issue #482: `InterruptionReason` maps each interruption cause to its shared msgid.
+#[test]
+fn issue_482_interruption_reason_maps_to_shared_messages() {
+    use kestic_i18n::codes::InterruptionReason;
+    assert_eq!(
+        InterruptionReason::Sleep.message().english(),
+        "Interrupted by system sleep"
+    );
+    assert_eq!(
+        InterruptionReason::Stop.message().english(),
+        "Interrupted because Kestic was stopped"
+    );
+}
