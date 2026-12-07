@@ -17,11 +17,15 @@ use kestic_core::meta_snapshot::{MetaDocument, MetaKeys};
 use kestic_core::model::{Backup, BackupId, DestinationId, MaintenanceEntrySchedule, RunKind};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::config::load_config;
+use kestic_test_support::delayed_daemon::DelayedDaemon;
 use kestic_test_support::repo_template::copy_template_repo;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 use time::macros::datetime;
+
+const HOLD_CAP: Duration = Duration::from_secs(30);
 
 /// Backup IDs no daemon of this test generates by chance.
 const RECENT: &str = "xxxx3333";
@@ -413,6 +417,124 @@ fn ac_m6_05_8_9_found_backups() {
                         ("KESTIC_SMOKE_FOUND_NAMED", RECENT),
                         ("KESTIC_SMOKE_FOUND_UNNAMED", OLD),
                     ],
+                );
+            }
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// Issue #479: while `AdoptBackupsPage` waits on `AdoptBackups`, `adoptWaitingMessage` shows a
+/// running `BusyIndicator` (`smallMedium`, `Accessible.name` = status text) alongside
+/// «Taking backups over…» / «Backups werden übernommen…», disables selection controls, keeps
+/// Tab and Escape handling clean, and disappears once adoption completes (wide and narrow,
+/// English and German, deterministically held via `DelayedDaemon` + `HoldGate`).
+#[test]
+fn adopt_page_busy_indicator() {
+    run_isolated_test(
+        "adopt_page_busy_indicator",
+        "KESTIC_M6_05_BUSY_GUI_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let back = format!("{KESTIC_BUS_NAME}.Real");
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                &back,
+                datetime!(2026-12-01 09:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let hold_file = root.join("adopt-hold-gate");
+            let hold_str = hold_file.to_string_lossy().into_owned();
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let _stand_in =
+                DelayedDaemon::start_gated(&dbus_addr, KESTIC_BUS_NAME, &back, move |member, _| {
+                    if member == "AdoptBackups" {
+                        DelayedDaemon::hold_until_removed(&hold_file, HOLD_CAP);
+                    }
+                });
+            let src = root.join("adopt-busy-src");
+            std::fs::create_dir_all(&src).expect("source folder");
+            std::fs::write(src.join("a.txt"), "a").expect("source file");
+
+            for (index, layout_lang) in [
+                ("wide", "en"),
+                ("wide", "de"),
+                ("narrow", "en"),
+                ("narrow", "de"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let repo = root.join(format!("adopt-busy-repo-{index}"));
+                let name = format!("Adopt {index}");
+                let (dest, password) = add_local_destination(
+                    &rig.daemon.client,
+                    &rig.variant.bin,
+                    &repo,
+                    &name,
+                    |_| {},
+                );
+                let alt = Alt {
+                    bin: rig.variant.bin.clone(),
+                    repo,
+                    password,
+                    cache: root.join("alt-cache"),
+                    host: Some("alt"),
+                };
+                let foreign = |id: &str, label: &str| {
+                    Backup::with_id(
+                        BackupId::parse(id).expect("id"),
+                        label,
+                        Source::folder(PathBuf::from(format!("/home/owner/{label}"))),
+                        dest.id.clone(),
+                    )
+                    .expect("backup")
+                };
+                let old_id = BackupId::generate().expect("old id").as_str().to_string();
+                let recent_id = BackupId::generate()
+                    .expect("recent id")
+                    .as_str()
+                    .to_string();
+                let old = foreign(&old_id, "Musik");
+                let recent = foreign(&recent_id, "Dokumente");
+                alt.backup(&old, &src, "2026-11-23 03:00:00");
+                alt.backup(&recent, &src, "2026-11-28 03:00:00");
+                alt.write_meta(&old);
+                alt.write_meta(&recent);
+
+                smoke(
+                    root,
+                    "m6-forms-adopt-waiting",
+                    layout_lang,
+                    &[
+                        ("KESTIC_SMOKE_DEST_ID", dest.id.as_str()),
+                        ("KESTIC_SMOKE_ADOPT_OLD", old_id.as_str()),
+                        ("KESTIC_SMOKE_ADOPT_RECENT", recent_id.as_str()),
+                        ("KESTIC_SMOKE_HOLD_FILE", hold_str.as_str()),
+                    ],
+                );
+
+                let state = rig.daemon.client.get_state().expect("GetState");
+                let adopted_count = state
+                    .backups
+                    .iter()
+                    .filter(|b| b.backup.destination_id == dest.id)
+                    .count();
+                assert_eq!(
+                    adopted_count, 2,
+                    "both backups adopted on {name} ({layout_lang:?})"
+                );
+                let remaining = rig
+                    .daemon
+                    .client
+                    .list_adoptable_backups(dest.id.as_str())
+                    .expect("ListAdoptableBackups");
+                assert!(
+                    remaining.backups.is_empty(),
+                    "no adoptable backups remain on {name} ({layout_lang:?}): {remaining:?}"
                 );
             }
             rig.daemon.stop();

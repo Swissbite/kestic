@@ -39,6 +39,22 @@ Kirigami.ScrollablePage {
     readonly property bool canTakeOver: selectedIds.length > 0 && !waiting && !loading
         && appBackend.blocking_kind === ""
 
+    function scrollWaitingIntoView() {
+        if (!page.waiting || !page.flickable) return;
+        var top = adoptWaitingMessage.mapToItem(page.flickable, 0, 0).y;
+        var bottom = top + adoptWaitingMessage.height;
+        if (top < 0) {
+            page.flickable.contentY = Math.max(0, page.flickable.contentY + top - Kirigami.Units.largeSpacing);
+        } else if (bottom > page.flickable.height) {
+            page.flickable.contentY = Math.min(
+                Math.max(0, page.flickable.contentHeight - page.flickable.height),
+                page.flickable.contentY + (bottom - page.flickable.height) + Kirigami.Units.largeSpacing
+            );
+        }
+    }
+
+    onWaitingChanged: if (waiting) scrollWaitingIntoView()
+
     function handleEscape() {
         if (confirmAdoptDialog.opened || confirmAdoptDialog.visible) {
             confirmAdoptDialog.close();
@@ -226,12 +242,31 @@ Kirigami.ScrollablePage {
             text: page.runErrorText
         }
 
-        Kirigami.InlineMessage {
+        RowLayout {
+            id: adoptWaitingMessage
             objectName: "adoptWaitingMessage"
             Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
             visible: page.waiting
-            type: Kirigami.MessageType.Information
-            text: i18n("Taking backups over…")
+            onHeightChanged: if (visible) page.scrollWaitingIntoView()
+            onYChanged: if (visible) page.scrollWaitingIntoView()
+
+            Controls.BusyIndicator {
+                objectName: "adoptWaitingIndicator"
+                running: visible
+                Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                Accessible.name: adoptWaitingLabel.text
+            }
+
+            Controls.Label {
+                id: adoptWaitingLabel
+                objectName: "adoptWaitingLabel"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: i18n("Taking backups over…")
+                Accessible.name: text
+            }
         }
 
         // One Tab stop; Up/Down move between the backups, Space or a click selects one.
@@ -255,7 +290,7 @@ Kirigami.ScrollablePage {
                 // the keyboard is in the list.
                 highlighted: ListView.isCurrentItem && ListView.view.activeFocus
                 // A backup that cannot be selected looks inactive and does not react to hover.
-                hoverEnabled: modelData.selectable
+                hoverEnabled: !page.waiting && modelData.selectable
                 opacity: modelData.selectable ? 1 : 0.6
                 Accessible.name: modelData.name
                 Accessible.description: modelData.warningText !== ""
@@ -369,7 +404,7 @@ Kirigami.ScrollablePage {
 
     Controls.BusyIndicator {
         anchors.centerIn: parent
-        visible: page.loading && page.rows.length === 0
+        visible: !page.waiting && page.loading && page.rows.length === 0
         running: visible
     }
 }
