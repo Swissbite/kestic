@@ -126,7 +126,7 @@ impl RetentionRule {
     }
 
     /// The rules that are on in `policy`, from the finest to the coarsest.
-    pub fn active(policy: &RetentionPolicy) -> Vec<Self> {
+    pub(super) fn active(policy: &RetentionPolicy) -> Vec<Self> {
         Self::ALL
             .into_iter()
             .filter(|rule| rule.count_in(policy).is_some() || rule.duration_in(policy).is_some())
@@ -137,16 +137,16 @@ impl RetentionRule {
 /// A duration of a `--keep-within*` rule as restic reads it (`1y6m`, `30d`, `48h`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ResticDuration {
-    pub years: i64,
-    pub months: i64,
-    pub days: i64,
-    pub hours: i64,
+    pub(super) years: i64,
+    pub(super) months: i64,
+    pub(super) days: i64,
+    pub(super) hours: i64,
 }
 
 impl ResticDuration {
     /// Reads `raw` like restic: number and unit, repeated; a later chunk of the same unit
     /// replaces the earlier one. `None` for anything else.
-    pub fn parse(raw: &str) -> Option<Self> {
+    fn parse(raw: &str) -> Option<Self> {
         let mut d = Self::default();
         let mut rest = raw.trim();
         if rest.is_empty() {
@@ -177,7 +177,7 @@ impl ResticDuration {
 
     /// The moment this duration before `latest`, computed like restic: the calendar parts as
     /// Go's `AddDate` (an overflowing day rolls into the next month), then the hours.
-    pub fn before(&self, latest: &ZonedDateTime) -> Option<ZonedDateTime> {
+    pub(super) fn before(&self, latest: &ZonedDateTime) -> Option<ZonedDateTime> {
         let dt = latest.datetime();
         let months = (i64::from(dt.year()) * 12 + i64::from(dt.month()) - 1)
             .checked_sub(self.years.checked_mul(12)?)?

@@ -130,7 +130,7 @@ impl Drop for PreviewExcludeGuard {
 
 /// Atomically writes `backup.excludes` (plus any automatic own-repository exclude for
 /// `destination`) into `$XDG_STATE_HOME/kestic/excludes/<backup-id>.txt` using explicit `home_dir`.
-pub fn write_exclude_file_for_destination_with_home(
+fn write_exclude_file_for_destination_with_home(
     state_dir: &Path,
     backup: &Backup,
     destination: Option<&Destination>,
@@ -160,12 +160,6 @@ pub fn write_exclude_file_with_home(
     home_dir: Option<&Path>,
 ) -> Result<PathBuf, BackupRunError> {
     write_exclude_file_for_destination_with_home(state_dir, backup, None, home_dir)
-}
-
-/// Atomically writes `backup.excludes` into `$XDG_STATE_HOME/kestic/excludes/<backup-id>.txt`.
-pub fn write_exclude_file(state_dir: &Path, backup: &Backup) -> Result<PathBuf, BackupRunError> {
-    let home = current_home_dir();
-    write_exclude_file_with_home(state_dir, backup, home.as_deref())
 }
 
 fn build_backup_command_spec_for_exclude_path(
@@ -1241,7 +1235,7 @@ pub(crate) fn run_streaming(
 }
 
 /// [`run_streaming`] at `priority`.
-pub(crate) fn run_streaming_at(
+fn run_streaming_at(
     access: &SnapshotListAccess<'_>,
     args: Vec<String>,
     priority: Priority,

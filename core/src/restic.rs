@@ -156,27 +156,27 @@ pub struct ResticCommandSpec {
     pub restic_binary: PathBuf,
     pub kestic_binary: PathBuf,
     pub destination_id: DestinationId,
-    pub repository_uri: String,
+    pub(crate) repository_uri: String,
     /// How restic reaches the destination (which error output can name ssh or a host key).
-    pub transport: Transport,
+    pub(crate) transport: Transport,
     /// Backend options (`-o key=value`) after the repository: `sftp.args` for SFTP.
-    pub backend_options: Vec<String>,
+    pub(crate) backend_options: Vec<String>,
     pub subcommand_args: Vec<String>,
     /// Name prefixes of variables in the caller's environment restic must not see (inherited
     /// backend credentials and settings).
-    pub backend_env_cleared_prefixes: Vec<&'static str>,
+    pub(crate) backend_env_cleared_prefixes: Vec<&'static str>,
     /// Backend variables that are not secret (REST user name, S3 region).
-    pub backend_env: Vec<(String, String)>,
+    pub(crate) backend_env: Vec<(String, String)>,
     /// Backend credentials restic reads from the environment.
-    pub backend_secret_slots: Vec<BackendSecretSlot>,
+    pub(crate) backend_secret_slots: Vec<BackendSecretSlot>,
     pub low_priority: bool,
     pub json_output: bool,
     pub password_via_env: bool,
     pub password_command_override: Option<String>,
-    pub password_file_override: Option<PathBuf>,
+    pub(crate) password_file_override: Option<PathBuf>,
     pub cache_dir: Option<PathBuf>,
     /// Bytes written to restic's standard input (`backup --stdin`); `None` gives restic no input.
-    pub stdin: Option<Arc<[u8]>>,
+    pub(crate) stdin: Option<Arc<[u8]>>,
 }
 
 impl ResticCommandSpec {
@@ -212,7 +212,7 @@ impl ResticCommandSpec {
     /// destination (see [`crate::destination::sftp::KnownHostsPaths::ssh_config`]); other
     /// destinations are left as they are.
     #[must_use]
-    pub fn with_ssh_config(mut self, config: Option<&Path>) -> Self {
+    pub(crate) fn with_ssh_config(mut self, config: Option<&Path>) -> Self {
         if self.transport == Transport::Sftp {
             self.backend_options = sftp::restic_options(config);
         }
@@ -273,7 +273,7 @@ impl ResticCommandSpec {
     /// password command (or `RESTIC_PASSWORD` helper for `password_via_env`), the plain backend
     /// settings, and every backend credential read through `kestic secret get <id> <name>` when
     /// the shell runs the line.
-    pub fn shell_assignments(&self) -> Vec<String> {
+    fn shell_assignments(&self) -> Vec<String> {
         let mut parts = if self.password_via_env && self.password_command_override.is_none() {
             // Kept literally in `$(...)` form as required for pasted shell snippets; Kestic's own
             // process runs pass the raw secret via `Command::env("RESTIC_PASSWORD", ...)`.
@@ -519,7 +519,7 @@ pub(crate) fn remove_inherited_restic_access(cmd: &mut Command) {
 }
 
 /// The variables [`remove_inherited_restic_access`] removes.
-pub(crate) const INHERITED_RESTIC_ACCESS: [&str; 5] = [
+const INHERITED_RESTIC_ACCESS: [&str; 5] = [
     "RESTIC_PASSWORD",
     "RESTIC_PASSWORD_FILE",
     "RESTIC_REPOSITORY_FILE",
@@ -538,11 +538,11 @@ pub struct ResticExecutionResult {
     pub log_lines: Vec<String>,
     /// When each line of `log_lines` was read.
     pub log_times: Vec<OffsetDateTime>,
-    pub errors: Vec<ResticErrorMessage>,
+    pub(crate) errors: Vec<ResticErrorMessage>,
     /// The first stdout line holding a JSON array (`restic snapshots --json`), before
     /// redaction: replacing a secret that happens to equal a tag, host name or key would change
     /// the data. It is only parsed, never logged.
-    pub stdout_json_array: Option<UnredactedLine>,
+    pub(crate) stdout_json_array: Option<UnredactedLine>,
 }
 
 impl ResticExecutionResult {
@@ -563,7 +563,7 @@ impl ResticExecutionResult {
 /// A restic output line before redaction; its `Debug` output leaves the text out, so it never
 /// reaches a log through `{:?}`.
 #[derive(Clone, PartialEq, Eq)]
-pub struct UnredactedLine(pub String);
+pub(crate) struct UnredactedLine(pub(crate) String);
 
 impl std::fmt::Debug for UnredactedLine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

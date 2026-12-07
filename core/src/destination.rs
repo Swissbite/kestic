@@ -127,7 +127,7 @@ impl DestinationError {
     /// Whether the server answered but restic must not connect: an unknown or changed host key,
     /// or a host key that could not be checked for another reason than a missing answer (a jump
     /// host in the ssh configuration, a failing tool). The run stops at the key and says why.
-    pub fn stops_at_host_key(&self) -> bool {
+    fn stops_at_host_key(&self) -> bool {
         match self {
             Self::HostKeyCheck(err) if err.is_no_answer() => false,
             Self::HostKeyCheck(_) => true,
@@ -370,7 +370,7 @@ pub fn probe_new_repository(
 
 /// Whether restic's raw error message indicates a filesystem permission or read-only refusal
 /// rather than an SSH login rejection.
-pub(crate) fn is_permission_denied_error(detail: &str) -> bool {
+fn is_permission_denied_error(detail: &str) -> bool {
     if detail
         .lines()
         .any(|line| line.trim_start().starts_with("subprocess ssh:"))
@@ -442,7 +442,7 @@ pub enum RepoPasswordDelivery {
 
 impl RepoPasswordDelivery {
     /// Selects `RESTIC_PASSWORD` when `via_env` is true, else `RESTIC_PASSWORD_COMMAND`.
-    pub fn from_via_env(via_env: bool) -> Self {
+    fn from_via_env(via_env: bool) -> Self {
         if via_env { Self::Env } else { Self::Command }
     }
 }
@@ -457,7 +457,6 @@ pub struct PasswordUpdateResult {
 /// A repository that `init` created or `cat config` opened.
 #[derive(Debug)]
 pub struct PreparedRepository {
-    pub execution: ResticExecutionResult,
     /// The repository ID restic printed (`init --json`, `cat config`); `None` when its output
     /// held none.
     pub repository_id: Option<RepositoryId>,
@@ -517,7 +516,6 @@ pub fn prepare_repository(
         (_, id) => id,
     };
     Ok(PreparedRepository {
-        execution: out.result,
         repository_id,
         used_env_password: false,
     })
@@ -544,7 +542,6 @@ pub fn prepare_connect_with_fallback(
     }
     Ok(PreparedRepository {
         repository_id: out.repository_id,
-        execution: out.result,
         used_env_password,
     })
 }

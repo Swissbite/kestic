@@ -5,7 +5,7 @@
 //! to the Kestic daemon over `net.daester.Kestic1`.
 
 #[cxx_qt::bridge]
-pub mod qobject {
+pub(crate) mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
@@ -998,7 +998,7 @@ pub mod qobject {
 
 mod backups;
 mod daemon_call;
-pub use daemon_call::finish_pending_calls;
+pub(crate) use daemon_call::finish_pending_calls;
 pub(crate) use daemon_call::{Lane, call_daemon_on, send_to_daemon};
 mod destinations;
 mod forms;
@@ -1138,7 +1138,7 @@ pub struct KesticAppRust {
     restore_snapshots_error: QString,
 }
 
-pub(super) use crate::i18n::dbus_error_text;
+use crate::i18n::dbus_error_text;
 
 /// What a finished daemon call from QML does besides refreshing the state.
 #[derive(Clone, Copy, PartialEq)]

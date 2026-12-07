@@ -101,7 +101,7 @@ pub(in crate::service) fn upsert_pending_run_entry(
 }
 
 /// Starts a backup manually (enforcing `RunConditions`).
-pub fn start_backup_async(
+pub(crate) fn start_backup_async(
     shared: &Arc<Mutex<DaemonCore>>,
     backup_id: &str,
 ) -> Result<String, KesticServiceErr> {
@@ -109,7 +109,7 @@ pub fn start_backup_async(
 }
 
 /// Starts a backup manually overriding unmet `RunConditions` for this single run.
-pub fn start_backup_override_async(
+pub(crate) fn start_backup_override_async(
     shared: &Arc<Mutex<DaemonCore>>,
     backup_id: &str,
 ) -> Result<String, KesticServiceErr> {
@@ -117,7 +117,7 @@ pub fn start_backup_override_async(
 }
 
 /// Starts a scheduled backup triggered by the scheduler.
-pub(crate) fn start_scheduled_backup_async(
+pub(in crate::service) fn start_scheduled_backup_async(
     shared: &Arc<Mutex<DaemonCore>>,
     backup_id: &str,
 ) -> Result<String, KesticServiceErr> {
@@ -673,6 +673,7 @@ fn mark_stopped(outcome: &mut BackupPostExecOutcome, run: &mut Run) {
         outcome.primary_forget_state = Some(true);
     }
     run.pending_reason = None;
+    run.interruption_reason = Some(Interruption::Stop.reason());
     run.summary_message = Some(summary);
 }
 
@@ -722,6 +723,7 @@ fn process_backup_success_result(
     run.stats = res.stats;
 
     let mut summary = if let Some(cause) = interruption {
+        run.interruption_reason = Some(cause.reason());
         Some(cause.summary())
     } else if matches!(status, RunStatus::Error | RunStatus::Warning) {
         run.error_kind = Some(res.presentation.kind.error_kind());
@@ -853,6 +855,7 @@ fn process_backup_error_result(
 ) -> BackupPostExecOutcome {
     let mut transient_backoff_kind: Option<BackoffKind> = None;
     let (status, exit_code, msg) = if let Some(cause) = interruption {
+        run.interruption_reason = Some(cause.reason());
         (RunStatus::Interrupted, None, cause.summary())
     } else if is_scheduled
         && matches!(

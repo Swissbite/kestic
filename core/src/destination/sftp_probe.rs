@@ -51,7 +51,7 @@ const KILL_GRACE: Duration = Duration::from_secs(2);
 
 /// Normalized ancestor chain from `path` up to `/` (for absolute paths) or `.` (for relative
 /// paths), deepest path first.
-pub(super) fn sftp_ancestor_chain(path: &str) -> Vec<String> {
+fn sftp_ancestor_chain(path: &str) -> Vec<String> {
     let trimmed = path.trim();
     let is_abs = trimmed.starts_with('/');
     let segments: Vec<&str> = trimmed

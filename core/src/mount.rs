@@ -15,14 +15,14 @@ use std::sync::{Arc, Mutex};
 
 /// Single parsed entry from `/proc/self/mountinfo`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MountEntry {
-    pub mount_id: u64,
-    pub parent_id: u64,
-    pub major_minor: String,
-    pub root: String,
+pub(crate) struct MountEntry {
+    pub(crate) mount_id: u64,
+    pub(crate) parent_id: u64,
+    pub(crate) major_minor: String,
+    pub(crate) root: String,
     pub mount_point: PathBuf,
-    pub fs_type: String,
-    pub mount_source: String,
+    pub(crate) fs_type: String,
+    pub(crate) mount_source: String,
 }
 
 /// Abstracts OS mountinfo + block-device UUID inspection for deterministic tests.

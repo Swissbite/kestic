@@ -12,7 +12,7 @@ use super::destination::connect::prune_expired_offers_locked;
 use super::maintenance::start_all_backups_async;
 use super::restore::runner;
 use super::schedule::tick_scheduler_async;
-use super::shutdown::{stop_after_signal, stop_requested};
+use super::shutdown::{stop_after_confirm_quit, stop_after_signal, stop_requested};
 use super::state::{
     AVAILABILITY_CACHE_TTL_SECS, DaemonCore, DaemonOutcome, DaemonRunConfig, Interruption,
 };
@@ -73,9 +73,9 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     };
     // Only the daemon that holds the bus name installs restic, so what an earlier one left
     // behind can go; a daemon that lost the name must not touch a running installation.
-    super::remove_install_leftovers(&core);
+    super::restic_install::remove_install_leftovers(&core);
     // Likewise only the name-holding daemon looks at the key-flow files of an earlier one.
-    super::inspect_key_flow_files(&core);
+    super::recovery_kit::inspect_key_flow_files(&core);
 
     eprintln!(
         "{}",
@@ -160,7 +160,10 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
             None
         }
         LoopExit::Reexec(path) => Some(path),
-        LoopExit::Stop => None,
+        LoopExit::Stop => {
+            stop_after_confirm_quit(&core);
+            None
+        }
     };
 
     crate::notifications::uninstall_action_router();

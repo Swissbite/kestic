@@ -59,7 +59,7 @@ fn threshold(value: i32) -> u32 {
 impl qobject::KesticApp {
     /// Why `core` refuses an entered password (whitespace at its edges or a control character),
     /// in the GUI language; empty when it is accepted.
-    pub fn password_problem(&self, password: &QString) -> QString {
+    pub(super) fn password_problem(&self, password: &QString) -> QString {
         if is_acceptable_password(&password.to_string()) {
             QString::default()
         } else {
@@ -67,11 +67,15 @@ impl qobject::KesticApp {
         }
     }
 
-    pub fn retention_form_json(&self, policy_json: &QString) -> QString {
+    pub(super) fn retention_form_json(&self, policy_json: &QString) -> QString {
         to_qml(&RetentionForm::from_policy(&saved_policy(policy_json)))
     }
 
-    pub fn retention_form_state(&self, form_json: &QString, saved_json: &QString) -> QString {
+    pub(super) fn retention_form_state(
+        &self,
+        form_json: &QString,
+        saved_json: &QString,
+    ) -> QString {
         match parsed::<RetentionForm>(form_json) {
             Some(form) => to_qml(&form.state(&saved_policy(saved_json))),
             None => QString::from("{}"),
@@ -80,7 +84,7 @@ impl qobject::KesticApp {
 
     /// The timeline of the rules `policy_json` on one backup a day over two years, as the
     /// retention page draws it.
-    pub fn retention_timeline_example(&self, policy_json: &QString) -> QString {
+    pub(super) fn retention_timeline_example(&self, policy_json: &QString) -> QString {
         let policy = saved_policy(policy_json);
         let timeline = example_timeline(&policy, cached_daemon_now(), &TimezoneSpec::System);
         to_qml(&timeline_view(&timeline, &policy, TimelineSource::Example))
@@ -88,7 +92,7 @@ impl qobject::KesticApp {
 
     /// The timeline of a retention preview: its rows `snapshots_json` (time, action and reasons
     /// as restic writes them) with the previewed rules `policy_json`.
-    pub fn retention_timeline_preview(
+    pub(super) fn retention_timeline_preview(
         &self,
         snapshots_json: &QString,
         policy_json: &QString,
@@ -106,7 +110,7 @@ impl qobject::KesticApp {
 
     /// The fields after loading `schedule_json` with its threshold over the current fields
     /// `form_json` (empty: the fields the editor starts with).
-    pub fn schedule_form_json(
+    pub(super) fn schedule_form_json(
         &self,
         schedule_json: &QString,
         overdue_threshold: i32,
@@ -128,7 +132,7 @@ impl qobject::KesticApp {
         }
     }
 
-    pub fn schedule_form_state(
+    pub(super) fn schedule_form_state(
         &self,
         form_json: &QString,
         saved_json: &QString,
@@ -144,13 +148,13 @@ impl qobject::KesticApp {
         }
     }
 
-    pub fn exclude_form_json(&self, excludes_json: &QString) -> QString {
+    pub(super) fn exclude_form_json(&self, excludes_json: &QString) -> QString {
         to_qml(&ExcludeForm::from_rules(
             &parsed(excludes_json).unwrap_or_default(),
         ))
     }
 
-    pub fn exclude_form_state(&self, form_json: &QString, saved_json: &QString) -> QString {
+    pub(super) fn exclude_form_state(&self, form_json: &QString, saved_json: &QString) -> QString {
         match parsed::<ExcludeForm>(form_json) {
             Some(form) => {
                 to_qml(&form.state(&parsed::<ExcludeRules>(saved_json).unwrap_or_default()))
@@ -161,7 +165,7 @@ impl qobject::KesticApp {
 
     /// Returns the automatic normalized folder exclude rule when `backup_id`'s own local
     /// destination repository lies inside its source; empty otherwise.
-    pub fn auto_exclude_for_backup(&self, backup_id: &QString) -> QString {
+    pub(super) fn auto_exclude_for_backup(&self, backup_id: &QString) -> QString {
         let id = backup_id.to_string();
         let guard = crate::state_cache::shared_state().lock_unpoisoned();
         let Some(state) = guard.state.as_ref() else {
@@ -185,7 +189,7 @@ impl qobject::KesticApp {
     /// Returns JSON array of other local Kestic destinations whose repository lies inside
     /// `source_path` and is not already excluded by `excludes_json` (or `backup_id`'s saved
     /// excludes when `excludes_json` is empty).
-    pub fn source_repositories_in_path(
+    pub(super) fn source_repositories_in_path(
         &self,
         backup_id: &QString,
         source_path: &QString,
@@ -231,7 +235,7 @@ impl qobject::KesticApp {
         QString::from(&json_or(&matches, "[]"))
     }
 
-    pub fn exclude_lint_fix(
+    pub(super) fn exclude_lint_fix(
         &self,
         lines_text: &QString,
         parent_rule: &QString,
@@ -244,13 +248,17 @@ impl qobject::KesticApp {
         ))
     }
 
-    pub fn maintenance_form_json(&self, maintenance_json: &QString) -> QString {
+    pub(super) fn maintenance_form_json(&self, maintenance_json: &QString) -> QString {
         to_qml(&MaintenanceForm::from_schedule(
             &parsed(maintenance_json).unwrap_or_default(),
         ))
     }
 
-    pub fn maintenance_form_state(&self, form_json: &QString, saved_json: &QString) -> QString {
+    pub(super) fn maintenance_form_state(
+        &self,
+        form_json: &QString,
+        saved_json: &QString,
+    ) -> QString {
         match parsed::<MaintenanceForm>(form_json) {
             Some(form) => {
                 to_qml(&form.state(&parsed::<MaintenanceSchedule>(saved_json).unwrap_or_default()))
@@ -260,7 +268,7 @@ impl qobject::KesticApp {
     }
 
     /// The prune preview `summary_json` as text lines; empty or unreadable: the preview failed.
-    pub fn maintenance_preview_text(&self, summary_json: &QString) -> QString {
+    pub(super) fn maintenance_preview_text(&self, summary_json: &QString) -> QString {
         QString::from(&prune_preview_text(parsed(summary_json)))
     }
 }

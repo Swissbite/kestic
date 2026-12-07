@@ -28,7 +28,7 @@ pub struct RestoreBackupsModelRust {
 }
 
 /// Why the snapshots of a destination could not be listed; `None` when they were.
-pub(crate) fn destination_error_text(dto: &DestinationSnapshotsDto) -> Option<String> {
+pub(super) fn destination_error_text(dto: &DestinationSnapshotsDto) -> Option<String> {
     match dto.error_kind? {
         ErrorKind::Unknown => Some(dto.error_detail.clone().unwrap_or_default()),
         kind => Some(tr(&kind.message(None, false))),
@@ -37,7 +37,7 @@ pub(crate) fn destination_error_text(dto: &DestinationSnapshotsDto) -> Option<St
 
 /// Second line of a backup in the restore area: its number of snapshots, «loading» or why
 /// the destination could not be read.
-pub(crate) fn restore_backup_subtitle(
+fn restore_backup_subtitle(
     backup_id: &str,
     destination: Option<&Result<DestinationSnapshotsDto, String>>,
 ) -> String {
@@ -81,12 +81,12 @@ impl RestoreBackupsModelRust {
 }
 
 impl qobject::RestoreBackupsModel {
-    pub fn row_of(&self, backup_id: &QString) -> i32 {
+    pub(crate) fn row_of(&self, backup_id: &QString) -> i32 {
         let id = backup_id.to_string();
         row_of(&self.rows, |r| r.backup_id == id)
     }
 
-    pub fn id_at(&self, row: i32) -> QString {
+    pub(crate) fn id_at(&self, row: i32) -> QString {
         id_at(&self.rows, row, |r| &r.backup_id)
     }
 }

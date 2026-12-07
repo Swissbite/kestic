@@ -12,7 +12,7 @@ use kestic_core::provider::{
 use kestic_i18n::codes::{ResticSourceCode, ResticStatusCode};
 
 /// The code of the configured source.
-pub(super) fn source_code(provider: &ResticProvider) -> ResticSourceCode {
+fn source_code(provider: &ResticProvider) -> ResticSourceCode {
     match provider {
         ResticProvider::Automatic => ResticSourceCode::Automatic,
         ResticProvider::System => ResticSourceCode::System,

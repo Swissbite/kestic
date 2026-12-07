@@ -26,13 +26,14 @@ use zeroize::Zeroizing;
 
 /// The 32 characters: digits 2–9 and lower-case letters without `l` and `o`, so none of
 /// `0 O 1 l I` can be misread.
-pub const PASSPHRASE_ALPHABET: &[u8; 32] = b"23456789abcdefghijkmnpqrstuvwxyz";
+const PASSPHRASE_ALPHABET: &[u8; 32] = b"23456789abcdefghijkmnpqrstuvwxyz";
 /// Number of groups and characters per group.
-pub const PASSPHRASE_GROUPS: usize = 7;
-pub const PASSPHRASE_GROUP_LEN: usize = 4;
+const PASSPHRASE_GROUPS: usize = 7;
+const PASSPHRASE_GROUP_LEN: usize = 4;
 
 /// Bits of a passphrase: characters × log2(alphabet size).
-pub fn passphrase_bits() -> u32 {
+#[cfg(test)]
+fn passphrase_bits() -> u32 {
     let characters =
         u32::try_from(PASSPHRASE_GROUPS * PASSPHRASE_GROUP_LEN).expect("a small constant");
     characters * PASSPHRASE_ALPHABET.len().ilog2()
@@ -40,7 +41,7 @@ pub fn passphrase_bits() -> u32 {
 
 /// The alphabet character for a random byte: the low 5 bits select it, so each of the 32
 /// characters belongs to exactly 8 of the 256 byte values and none is more likely.
-pub fn passphrase_char(byte: u8) -> u8 {
+fn passphrase_char(byte: u8) -> u8 {
     PASSPHRASE_ALPHABET[usize::from(byte & 0x1f)]
 }
 
@@ -111,7 +112,7 @@ pub fn password_problem(password: &SecretText) -> Option<PasswordProblem> {
 /// What opens the storage of a destination besides the passphrase. The kit names it, never with
 /// a value: user names and variable names only.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BackendAccess {
+enum BackendAccess {
     /// A local directory or drive: nothing else is needed.
     None,
     /// A REST server with a login: the user name and the server password.
@@ -125,7 +126,7 @@ pub enum BackendAccess {
 }
 
 /// The access hint of a destination for its recovery kit.
-pub fn backend_access(kind: &DestinationKind) -> BackendAccess {
+fn backend_access(kind: &DestinationKind) -> BackendAccess {
     match kind {
         DestinationKind::Local { .. } => BackendAccess::None,
         DestinationKind::Rest { username, .. } => match username.as_deref().map(str::trim) {
@@ -145,7 +146,7 @@ pub fn backend_access(kind: &DestinationKind) -> BackendAccess {
 
 /// The repository address on the kit: the address restic opens, with a password in a URL
 /// replaced.
-pub fn kit_address(kind: &DestinationKind) -> String {
+fn kit_address(kind: &DestinationKind) -> String {
     let address = kind.repository_uri();
     match kind {
         // A folder name is never an option list; it stays as restic needs it.
@@ -418,7 +419,8 @@ pub enum KitBlock {
 }
 
 impl KitBlock {
-    pub fn as_str(self) -> &'static str {
+    #[cfg(test)]
+    fn as_str(self) -> &'static str {
         match self {
             Self::Unreachable => "unreachable",
             Self::SecretStoreLocked => "secret_store_locked",
@@ -494,7 +496,7 @@ pub fn combined_kit_hint(hints: impl IntoIterator<Item = KitHint>) -> KitHint {
 }
 
 /// How long «Later» or × hides the overview hint of one destination without a kit.
-pub const KIT_HINT_LATER: time::Duration = time::Duration::days(7);
+const KIT_HINT_LATER: time::Duration = time::Duration::days(7);
 
 /// Upper bound for the file read by [`load_kit_hint_snoozes`].
 const MAX_SNOOZE_FILE_BYTES: u64 = 64 * 1024;
@@ -523,7 +525,7 @@ pub fn load_kit_hint_snoozes(state_dir: &Path) -> KitHintSnoozes {
 }
 
 /// Whether the hint for `dest_id` is still put off at `now`: from the moment of «Later» for
-/// [`KIT_HINT_LATER`]. A moment after `now` (the clock was set back) puts nothing off.
+/// `KIT_HINT_LATER`. A moment after `now` (the clock was set back) puts nothing off.
 pub fn kit_hint_snoozed(snoozes: &KitHintSnoozes, dest_id: &str, now: OffsetDateTime) -> bool {
     snoozes
         .get(dest_id)

@@ -41,12 +41,12 @@ use std::time::Duration;
 use zbus::object_server::SignalEmitter;
 use zbus::{Connection, interface};
 
-pub(crate) struct KesticDbusV1Service {
+struct KesticDbusV1Service {
     core: Arc<Mutex<DaemonCore>>,
 }
 
 impl KesticDbusV1Service {
-    pub(crate) fn new(core: Arc<Mutex<DaemonCore>>) -> Self {
+    fn new(core: Arc<Mutex<DaemonCore>>) -> Self {
         Self { core }
     }
 
@@ -548,7 +548,7 @@ impl KesticDbusV1Service {
     ) -> Result<(), KesticDbusError> {
         let sender = header.sender().map_or("unknown", |s| s.as_str());
         eprintln!("kestic-daemon: quit confirmed by {sender}");
-        let guard = self.core.lock_unpoisoned();
+        let mut guard = self.core.lock_unpoisoned();
         guard.request_shutdown();
         Ok(())
     }
@@ -917,7 +917,7 @@ impl KesticDbusV1Service {
 /// to the call that stopped the daemon, such as `ConfirmQuit`, still reaches its caller instead of
 /// `NoReply`. After `limit` the connection closes as its last handle goes, at the latest when the
 /// process ends.
-pub fn close_after_pending_replies(conn: Connection, limit: Duration) -> bool {
+pub(crate) fn close_after_pending_replies(conn: Connection, limit: Duration) -> bool {
     let (closed_tx, closed_rx) = mpsc::channel();
     thread::spawn(move || {
         zbus::block_on(conn.graceful_shutdown());

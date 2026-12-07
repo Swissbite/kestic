@@ -29,7 +29,7 @@ impl RequiredProgram {
     }
 
     /// Debian package that installs the program.
-    pub fn package(self) -> &'static str {
+    fn package(self) -> &'static str {
         match self {
             Self::Ssh => "openssh-client",
             Self::Rclone => "rclone",
@@ -50,7 +50,7 @@ impl RequiredProgram {
     }
 
     /// Terminal command that installs the package.
-    pub fn install_command(self) -> String {
+    fn install_command(self) -> String {
         format!("sudo apt install {}", self.package())
     }
 }
@@ -70,7 +70,7 @@ pub struct DestinationTypeStatus {
 }
 
 /// The program `kind` needs locally, if any.
-pub(super) fn required_program(kind: DestinationTypeCode) -> Option<RequiredProgram> {
+fn required_program(kind: DestinationTypeCode) -> Option<RequiredProgram> {
     match kind {
         DestinationTypeCode::Sftp => Some(RequiredProgram::Ssh),
         DestinationTypeCode::Rclone => Some(RequiredProgram::Rclone),
@@ -135,7 +135,7 @@ pub enum DestinationTypeCard {
 
 impl DestinationTypeCard {
     /// The card that shows `kind`.
-    pub fn of(kind: DestinationTypeCode) -> Self {
+    fn of(kind: DestinationTypeCode) -> Self {
         match kind {
             DestinationTypeCode::Drive => Self::Drive,
             DestinationTypeCode::Folder => Self::Folder,

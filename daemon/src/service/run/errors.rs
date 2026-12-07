@@ -119,7 +119,7 @@ pub(in crate::service) fn run_blocks_schedule(run: &Run, transport: Transport) -
 ///
 /// Runs without exit code failed before restic started; their cause is recorded in
 /// `pending_reason` (source unavailable / destination unreachable), anything else is `unknown`.
-pub(crate) fn error_run_kind(run: &Run, transport: Transport) -> ErrorKind {
+pub(in crate::service) fn error_run_kind(run: &Run, transport: Transport) -> ErrorKind {
     if let Some(kind) = run
         .error_kind
         .or_else(|| run.restore.as_ref().and_then(|s| s.error_kind))
@@ -138,7 +138,7 @@ pub(crate) fn error_run_kind(run: &Run, transport: Transport) -> ErrorKind {
 
 /// Collects the unreadable items (`message_type: error` with `item`) from restic JSON log lines,
 /// with or without the times they were read.
-pub(crate) fn unreadable_items_from_lines<'a>(
+pub(in crate::service) fn unreadable_items_from_lines<'a>(
     lines: impl IntoIterator<Item = &'a str>,
 ) -> Vec<String> {
     lines

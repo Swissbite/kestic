@@ -420,7 +420,7 @@ pub fn record_backup_backoff_failure(
 
 /// Anchor for backup catch-up: the later of the last success and the initial registration
 /// baseline, `now` when neither exists.
-pub fn catchup_anchor(
+fn catchup_anchor(
     last_success_at: Option<OffsetDateTime>,
     baseline_at: Option<OffsetDateTime>,
     now: OffsetDateTime,

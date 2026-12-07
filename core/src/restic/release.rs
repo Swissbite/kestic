@@ -38,7 +38,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_REDIRECTS: usize = 5;
 const GPGV_TIMEOUT: Duration = Duration::from_secs(30);
 /// The `gpgv` of the system, which the .deb depends on.
-pub const SYSTEM_GPGV: &str = "/usr/bin/gpgv";
+#[cfg(any(test, not(feature = "test-trust-anchor")))]
+const SYSTEM_GPGV: &str = "/usr/bin/gpgv";
 /// Most characters of text from the network or from `gpgv` kept in an error detail.
 const DETAIL_LIMIT: usize = 200;
 
@@ -132,7 +133,7 @@ impl Arch {
     }
 
     /// Name in restic's asset names.
-    pub fn as_str(self) -> &'static str {
+    fn as_str(self) -> &'static str {
         match self {
             Self::Amd64 => "amd64",
             Self::Arm64 => "arm64",
@@ -182,12 +183,13 @@ impl TrustAnchor {
     }
 
     /// Fingerprint of the signing key's primary key, 40 upper-case hex digits.
-    pub fn fingerprint(&self) -> &str {
+    fn fingerprint(&self) -> &str {
         &self.fingerprint
     }
 
     /// Fingerprint in groups of four, as restic's documentation shows it.
-    pub fn fingerprint_grouped(&self) -> String {
+    #[cfg(test)]
+    fn fingerprint_grouped(&self) -> String {
         let chars: Vec<char> = self.fingerprint.chars().collect();
         chars
             .chunks(4)
@@ -197,7 +199,7 @@ impl TrustAnchor {
     }
 
     /// Binary export of the signing key.
-    pub fn key(&self) -> &[u8] {
+    fn key(&self) -> &[u8] {
         &self.key
     }
 
@@ -243,7 +245,7 @@ impl TrustAnchor {
 #[cfg(feature = "test-trust-anchor")]
 static TEST_ANCHOR: std::sync::Mutex<Option<TrustAnchor>> = std::sync::Mutex::new(None);
 
-/// Makes [`TrustAnchor::for_this_build`] return `anchor` (`None`: the anchor of the test
+/// Makes `TrustAnchor::for_this_build` return `anchor` (`None`: the anchor of the test
 /// variables again), for tests that run the installation inside the daemon.
 #[cfg(feature = "test-trust-anchor")]
 pub fn set_test_anchor(anchor: Option<TrustAnchor>) {
@@ -262,7 +264,7 @@ impl TrustAnchor {
     pub const SIGNING_FPR_VAR: &'static str = "KESTIC_TEST_SIGNING_FPR";
 
     /// [`TrustAnchor::from_lookup`] over the environment of this process.
-    pub fn from_env() -> Result<Self, InstallError> {
+    fn from_env() -> Result<Self, InstallError> {
         Self::from_lookup(|name| std::env::var(name).ok())
     }
 
@@ -331,7 +333,7 @@ impl DownloadPlan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpAnswer {
     pub status: u16,
-    pub location: Option<String>,
+    pub(super) location: Option<String>,
     pub body: Vec<u8>,
 }
 
@@ -554,7 +556,8 @@ pub(super) fn find_gpgv(search_path: Option<&OsStr>) -> Option<PathBuf> {
 }
 
 /// `system` if [`trusted_gpgv`] accepts it, else a `gpgv` from `search_path` it accepts.
-pub fn select_trusted_gpgv(system: &Path, search_path: Option<&OsStr>) -> Option<PathBuf> {
+#[cfg(any(test, not(feature = "test-trust-anchor")))]
+fn select_trusted_gpgv(system: &Path, search_path: Option<&OsStr>) -> Option<PathBuf> {
     trusted_gpgv(system).or_else(|| gpgv_in_path(search_path).and_then(|path| trusted_gpgv(&path)))
 }
 
@@ -569,7 +572,8 @@ fn gpgv_in_path(search_path: Option<&OsStr>) -> Option<PathBuf> {
 
 /// The resolved path of `path` if it is a file that only root can change: the file and every
 /// folder above it belong to root and are not writable by group or others.
-pub fn trusted_gpgv(path: &Path) -> Option<PathBuf> {
+#[cfg(any(test, not(feature = "test-trust-anchor")))]
+fn trusted_gpgv(path: &Path) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
     let resolved = std::fs::canonicalize(path).ok()?;
     let only_root_writes = |meta: &std::fs::Metadata| meta.uid() == 0 && meta.mode() & 0o022 == 0;

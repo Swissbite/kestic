@@ -4,7 +4,7 @@
 //! CXX bridge to the offscreen QML smoke scenes (only built with the `test-harness` feature).
 
 #[cxx::bridge]
-pub mod ffi {
+pub(crate) mod ffi {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qqmlapplicationengine.h");
         type QQmlApplicationEngine = cxx_qt_lib::QQmlApplicationEngine;

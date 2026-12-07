@@ -52,7 +52,7 @@ const BACKUP_TRANSPARENT_COMMAND_KINDS: [CommandKind; 3] = [
 ];
 
 impl qobject::KesticApp {
-    pub fn start_backup(self: Pin<&mut Self>, backup_id: &QString) {
+    pub(super) fn start_backup(self: Pin<&mut Self>, backup_id: &QString) {
         shared_state().lock_unpoisoned().blocked_action = None;
         let b_id = backup_id.to_string();
         let unreached_id = b_id.clone();
@@ -178,7 +178,7 @@ impl qobject::KesticApp {
         }
     }
 
-    pub fn start_backup_override(self: Pin<&mut Self>, backup_id: &QString) {
+    pub(super) fn start_backup_override(self: Pin<&mut Self>, backup_id: &QString) {
         shared_state().lock_unpoisoned().blocked_action = None;
         let b_id = backup_id.to_string();
         let blocked_id = b_id.clone();
@@ -208,7 +208,7 @@ impl qobject::KesticApp {
         );
     }
 
-    pub fn start_all_backups(self: Pin<&mut Self>) {
+    pub(super) fn start_all_backups(self: Pin<&mut Self>) {
         shared_state().lock_unpoisoned().blocked_action = None;
         self.call_daemon(
             Lane::slow("start-all"),
@@ -245,12 +245,12 @@ impl qobject::KesticApp {
         );
     }
 
-    pub fn dismiss_start_all_skipped(mut self: Pin<&mut Self>) {
+    pub(super) fn dismiss_start_all_skipped(mut self: Pin<&mut Self>) {
         self.as_mut()
             .set_start_all_skipped_message(QString::from(""));
     }
 
-    pub fn cancel_run(self: Pin<&mut Self>, run_id: &QString) {
+    pub(super) fn cancel_run(self: Pin<&mut Self>, run_id: &QString) {
         let run_id = run_id.to_string();
         // A run that ended meanwhile cannot be cancelled any more; the state shows how it ended.
         self.call_daemon(
@@ -260,12 +260,12 @@ impl qobject::KesticApp {
         );
     }
 
-    pub fn dismiss_manual_run_blocked(mut self: Pin<&mut Self>) {
+    pub(super) fn dismiss_manual_run_blocked(mut self: Pin<&mut Self>) {
         self.as_mut()
             .set_manual_run_blocked_message(QString::from(""));
     }
 
-    pub fn add_backup(
+    pub(super) fn add_backup(
         self: Pin<&mut Self>,
         name: &QString,
         source_path: &QString,
@@ -299,7 +299,7 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn onboarding_default_excludes_json(&self) -> QString {
+    pub(super) fn onboarding_default_excludes_json(&self) -> QString {
         let home = std::env::var_os("HOME")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from);
@@ -311,7 +311,7 @@ impl qobject::KesticApp {
         QString::from(&json_or(&rules, "{}"))
     }
 
-    pub fn onboarding_next_backup_text(&self, backup_id: &QString) -> QString {
+    pub(super) fn onboarding_next_backup_text(&self, backup_id: &QString) -> QString {
         let id = backup_id.to_string();
         let guard = crate::state_cache::shared_state().lock_unpoisoned();
         let Some(state) = guard.state.as_ref() else {
@@ -337,7 +337,7 @@ impl qobject::KesticApp {
         QString::from(&crate::time_texts::format_next_backup_unix(next_unix, now))
     }
 
-    pub fn add_backup_with_excludes(
+    pub(super) fn add_backup_with_excludes(
         mut self: Pin<&mut Self>,
         name: &QString,
         source_path: &QString,
@@ -378,7 +378,7 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn update_backup_excludes(
+    pub(super) fn update_backup_excludes(
         mut self: Pin<&mut Self>,
         backup_id: &QString,
         excludes_json: &QString,
@@ -398,7 +398,7 @@ impl qobject::KesticApp {
         })
     }
 
-    pub fn add_exclude_folder_to_backup(
+    pub(super) fn add_exclude_folder_to_backup(
         mut self: Pin<&mut Self>,
         backup_id: &QString,
         folder_rule: &QString,
@@ -420,7 +420,7 @@ impl qobject::KesticApp {
         })
     }
 
-    pub fn update_backup_retention(
+    pub(super) fn update_backup_retention(
         mut self: Pin<&mut Self>,
         backup_id: &QString,
         retention_json: &QString,
@@ -440,7 +440,7 @@ impl qobject::KesticApp {
         })
     }
 
-    pub fn update_backup_source(
+    pub(super) fn update_backup_source(
         mut self: Pin<&mut Self>,
         backup_id: &QString,
         source_path: &QString,
@@ -506,11 +506,15 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn backup_revision(&self, backup_id: &QString) -> QString {
+    pub(super) fn backup_revision(&self, backup_id: &QString) -> QString {
         QString::from(&cached_backup_revision(&backup_id.to_string()))
     }
 
-    pub fn rename_backup(self: Pin<&mut Self>, backup_id: &QString, new_name: &QString) -> i32 {
+    pub(super) fn rename_backup(
+        self: Pin<&mut Self>,
+        backup_id: &QString,
+        new_name: &QString,
+    ) -> i32 {
         let (b_id, name) = (backup_id.to_string(), new_name.to_string());
         self.request_daemon(
             Lane::backup(&b_id),
@@ -524,7 +528,7 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn reassign_backup(
+    pub(super) fn reassign_backup(
         self: Pin<&mut Self>,
         backup_id: &QString,
         new_dest_id: &QString,
@@ -542,7 +546,7 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn remove_backup(self: Pin<&mut Self>, backup_id: &QString) -> i32 {
+    pub(super) fn remove_backup(self: Pin<&mut Self>, backup_id: &QString) -> i32 {
         let b_id = backup_id.to_string();
         self.request_daemon(
             Lane::backup(&b_id),
@@ -556,7 +560,7 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn add_exclude_path_to_backup(
+    pub(super) fn add_exclude_path_to_backup(
         self: Pin<&mut Self>,
         backup_id: &QString,
         path: &QString,
@@ -586,7 +590,7 @@ impl qobject::KesticApp {
 
     /// The commands of a backup run: the backup, then the retention that follows it — the plan
     /// and the removal of the snapshots it names.
-    pub fn get_backup_transparent_command(&self, backup_id: &QString) -> QString {
+    pub(super) fn get_backup_transparent_command(&self, backup_id: &QString) -> QString {
         let text = command_texts(
             &BACKUP_TRANSPARENT_COMMAND_KINDS,
             Some(backup_id),
@@ -616,7 +620,7 @@ impl qobject::KesticApp {
 
     /// The command(s) of `kind` (one or comma-separated [`CommandKind::name`]s) for a backup or a
     /// destination; empty when a kind, the backup or the destination is unknown.
-    pub fn get_command_text(
+    pub(super) fn get_command_text(
         &self,
         kind: &QString,
         backup_id: &QString,
@@ -632,7 +636,7 @@ impl qobject::KesticApp {
 
     /// The command(s) for a wizard summary, using either a saved `destination_id` or draft
     /// `fields_json` and an optional `backup_draft_json`.
-    pub fn get_wizard_command_text(
+    pub(super) fn get_wizard_command_text(
         &self,
         kinds: &QString,
         destination_id: &QString,
@@ -656,7 +660,7 @@ impl qobject::KesticApp {
     }
 
     /// The restore commands for `destination_id`, `overwrite_mode` and `preview_required`.
-    pub fn get_restore_command_text(
+    pub(super) fn get_restore_command_text(
         &self,
         destination_id: &QString,
         overwrite_mode: &QString,
@@ -700,7 +704,7 @@ impl qobject::KesticApp {
     }
 
     /// The `export` lines for the destination `destination_id`; empty when it is unknown.
-    pub fn get_shell_environment(&self, destination_id: &QString) -> QString {
+    pub(super) fn get_shell_environment(&self, destination_id: &QString) -> QString {
         let note = i18n("Paste into a new terminal session of its own.").to_string();
         let guard = shared_state().lock_unpoisoned();
         let text = guard.state.as_ref().and_then(|state| {
@@ -713,7 +717,7 @@ impl qobject::KesticApp {
 
     /// The dry-run forget plan for the retention policy `retention_json`, which may differ from
     /// the saved one; empty when the policy, the backup or restic is unknown.
-    pub fn get_retention_command_text(
+    pub(super) fn get_retention_command_text(
         &self,
         backup_id: &QString,
         retention_json: &QString,
@@ -733,7 +737,7 @@ impl qobject::KesticApp {
         ))
     }
 
-    pub fn build_backup_config_toml_snippet(&self, backup_id: &QString) -> QString {
+    pub(super) fn build_backup_config_toml_snippet(&self, backup_id: &QString) -> QString {
         with_cached_backup(backup_id, |_, backup| {
             Some(kestic_core::config::backup_toml_snippet(backup))
         })

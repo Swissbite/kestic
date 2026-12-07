@@ -83,14 +83,14 @@ impl qobject::KesticApp {
     }
 
     /// The oldest restic Kestic runs, for the texts of the settings.
-    pub fn restic_minimum_version(&self) -> QString {
+    pub(super) fn restic_minimum_version(&self) -> QString {
         QString::from(&kestic_core::provider::MIN_RESTIC_VERSION.to_string())
     }
 
     /// Applies the source `kind` of the source dialog. «Managed by Kestic» that is not installed
     /// yet is downloaded first; the switch follows when exactly this installation succeeded. The
     /// request succeeds when the daemon took the source or the download started.
-    pub fn apply_restic_source(
+    pub(super) fn apply_restic_source(
         mut self: Pin<&mut Self>,
         kind: &QString,
         custom_path: &QString,
@@ -130,7 +130,7 @@ impl qobject::KesticApp {
     }
 
     /// Switches to the source «Automatic» from the hint of the restic section.
-    pub fn switch_restic_to_automatic(mut self: Pin<&mut Self>) {
+    pub(super) fn switch_restic_to_automatic(mut self: Pin<&mut Self>) {
         self.as_mut()
             .rust_mut()
             .restic_switch_after_install
@@ -155,7 +155,7 @@ impl qobject::KesticApp {
     }
 
     /// Deletes the restic managed by Kestic; a refusal shows why and keeps it.
-    pub fn remove_app_managed_restic(self: Pin<&mut Self>) {
+    pub(super) fn remove_app_managed_restic(self: Pin<&mut Self>) {
         self.call_daemon_with(
             Lane::slow("restic-source"),
             |client| {
@@ -179,7 +179,7 @@ impl qobject::KesticApp {
         self.apply_cached_state();
     }
 
-    pub fn start_restic_install(mut self: Pin<&mut Self>) {
+    pub(super) fn start_restic_install(mut self: Pin<&mut Self>) {
         if self.installing_restic() {
             return;
         }
@@ -204,7 +204,7 @@ impl qobject::KesticApp {
     }
 
     /// Asks for the status of the installation, unless an answer is still on its way.
-    pub fn poll_restic_install(mut self: Pin<&mut Self>) {
+    pub(super) fn poll_restic_install(mut self: Pin<&mut Self>) {
         let install_id = self.restic_install_id.clone();
         if install_id.is_empty() || self.restic_install_polling {
             return;
@@ -258,7 +258,7 @@ impl qobject::KesticApp {
     }
 
     /// Asks the daemon to stop the installation; what happened shows the next poll.
-    pub fn cancel_restic_install(self: Pin<&mut Self>) {
+    pub(super) fn cancel_restic_install(self: Pin<&mut Self>) {
         let install_id = self.restic_install_id.clone();
         if install_id.is_empty() {
             return;

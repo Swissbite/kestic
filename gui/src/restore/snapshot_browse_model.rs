@@ -105,7 +105,7 @@ pub(super) fn last_name(path: &str) -> &str {
 /// The state of the header check box for `selected` of the `shown` entries of the list:
 /// `Qt.Unchecked` (0) for none, `Qt.PartiallyChecked` (1) for some, `Qt.Checked` (2) for all.
 /// An empty list, or one not listed yet, is unchecked.
-pub(crate) fn header_check_state(selected: u64, shown: u64) -> i32 {
+fn header_check_state(selected: u64, shown: u64) -> i32 {
     match selected {
         _ if shown == 0 => 0,
         0 => 0,
@@ -116,25 +116,25 @@ pub(crate) fn header_check_state(selected: u64, shown: u64) -> i32 {
 
 /// The list the header check box stands for: a folder with `total` entries, and with a filter
 /// its matching entries.
-pub(crate) struct ShownList<'a> {
-    pub dir: &'a str,
-    pub total: u64,
-    pub filter: Option<ShownMatches<'a>>,
+struct ShownList<'a> {
+    pub(crate) dir: &'a str,
+    pub(crate) total: u64,
+    pub(super) filter: Option<ShownMatches<'a>>,
 }
 
 /// The entries that match the filter: `matched` of them, every one of them once fetched
 /// (`known`), and `loaded_selected` of the loaded rows selected.
-pub(crate) struct ShownMatches<'a> {
-    pub matched: u64,
-    pub known: Option<&'a [String]>,
-    pub loaded_selected: u64,
+struct ShownMatches<'a> {
+    pub(crate) matched: u64,
+    known: Option<&'a [String]>,
+    loaded_selected: u64,
 }
 
 /// How many entries of the list shown are selected, of how many: without a filter the selected
 /// entries of the folder of all its entries; with a filter all or none of the matching entries
 /// when all or none of the folder are selected, otherwise the selected matching entries once they
 /// are all known, or else the selected loaded rows.
-pub(crate) fn shown_selected(selection: &BTreeSet<String>, list: &ShownList<'_>) -> (u64, u64) {
+fn shown_selected(selection: &BTreeSet<String>, list: &ShownList<'_>) -> (u64, u64) {
     let here = selection
         .iter()
         .filter(|p| parent_dir(p) == list.dir)
@@ -156,7 +156,7 @@ pub(crate) fn shown_selected(selection: &BTreeSet<String>, list: &ShownList<'_>)
 
 /// Selection line: the number of selected entries, how many are in `dir`, and where the
 /// others are («3 items selected (2 here, 1 in ‹Pictures›)»).
-pub(crate) fn selection_text(selection: &BTreeSet<String>, dir: &str) -> String {
+fn selection_text(selection: &BTreeSet<String>, dir: &str) -> String {
     let n = selection.len();
     let here = selection.iter().filter(|p| parent_dir(p) == dir).count();
     let elsewhere: BTreeSet<&str> = selection
@@ -258,7 +258,7 @@ impl QueryListModel for qobject::SnapshotBrowseModel {
 impl qobject::SnapshotBrowseModel {
     /// Lists `dir` of `snapshot_id` in `destination_id`; the selection stays. The query of the
     /// folder being left is cancelled while it still runs, so restic stops.
-    pub fn open(
+    pub(crate) fn open(
         mut self: Pin<&mut Self>,
         destination_id: &QString,
         snapshot_id: &QString,
@@ -294,7 +294,7 @@ impl qobject::SnapshotBrowseModel {
 
     /// The row of the loaded entry at `path`; -1 when it is not loaded (the page that looks for
     /// it loads further pages).
-    pub fn row_of_path(&self, path: &QString) -> i32 {
+    pub(crate) fn row_of_path(&self, path: &QString) -> i32 {
         let path = path.to_string();
         self.list
             .rows
@@ -304,7 +304,7 @@ impl qobject::SnapshotBrowseModel {
     }
 
     /// Marks or unmarks the entry at `row` for restore.
-    pub fn toggle_selected(mut self: Pin<&mut Self>, row: i32) {
+    pub(crate) fn toggle_selected(mut self: Pin<&mut Self>, row: i32) {
         let Some(index) = usize::try_from(row)
             .ok()
             .filter(|&i| i < self.list.rows.len())
@@ -327,7 +327,7 @@ impl qobject::SnapshotBrowseModel {
     }
 
     /// Unmarks every entry, in this folder and elsewhere.
-    pub fn clear_selection(mut self: Pin<&mut Self>) {
+    pub(crate) fn clear_selection(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().selection.clear();
         let changed: Vec<usize> = self
             .list
@@ -349,7 +349,7 @@ impl qobject::SnapshotBrowseModel {
 
     /// Marks every entry of the list shown, also those not loaded yet (all pages, with the
     /// filter).
-    pub fn select_all(self: Pin<&mut Self>) {
+    pub(crate) fn select_all(self: Pin<&mut Self>) {
         // Everything shown is selected already: nothing to fetch (Ctrl+A held down).
         if self.header_check_state == 2 {
             return;
@@ -362,7 +362,7 @@ impl qobject::SnapshotBrowseModel {
 
     /// The header check box: unmarks the entries of the list shown when all are marked,
     /// otherwise marks them all.
-    pub fn toggle_all(self: Pin<&mut Self>) {
+    pub(crate) fn toggle_all(self: Pin<&mut Self>) {
         if self.header_check_state != 2 {
             self.select_all();
             return;
@@ -495,21 +495,26 @@ impl qobject::SnapshotBrowseModel {
     }
 
     /// The widest text the size column shows (a file below 10 TB), to size the column.
-    pub fn size_sample(&self) -> QString {
+    pub(crate) fn size_sample(&self) -> QString {
         QString::from(&format_bytes(9_999_900_000_000))
     }
 
     /// The folder a restore of the whole snapshot runs from, judged from `top` (the common
     /// folder of the snapshot's paths) and one entry of the snapshot (a search hit); empty when
     /// only a listing of `top` tells.
-    pub fn top_dir_seen_from(&self, top: &QString, entry: &QString, entry_is_dir: bool) -> QString {
+    pub(crate) fn top_dir_seen_from(
+        &self,
+        top: &QString,
+        entry: &QString,
+        entry_is_dir: bool,
+    ) -> QString {
         let top = top.to_string();
         QString::from(top_folder_seen_from(&top, &entry.to_string(), entry_is_dir).unwrap_or(""))
     }
 
     /// The selection to restore: none (the whole snapshot) when it covers every entry of the
     /// top folder, otherwise the marked entries.
-    pub fn restore_selection(&self) -> QStringList {
+    pub(crate) fn restore_selection(&self) -> QStringList {
         if self.whole_snapshot {
             QStringList::default()
         } else {
@@ -518,7 +523,7 @@ impl qobject::SnapshotBrowseModel {
     }
 
     /// The marked entries (absolute snapshot paths), sorted.
-    pub fn selected_paths(&self) -> QStringList {
+    pub(crate) fn selected_paths(&self) -> QStringList {
         let mut list = QStringList::default();
         for p in &self.selection {
             list.append(QString::from(p));
@@ -527,7 +532,7 @@ impl qobject::SnapshotBrowseModel {
     }
 
     /// Folder names from the top of the snapshot down to `dir`; the top has an empty name.
-    pub fn segment_names(&self, dir: &QString) -> QStringList {
+    pub(crate) fn segment_names(&self, dir: &QString) -> QStringList {
         let mut list = QStringList::default();
         for (name, _) in path_segments(&dir.to_string()) {
             list.append(QString::from(&name));
@@ -536,7 +541,7 @@ impl qobject::SnapshotBrowseModel {
     }
 
     /// Folder paths from the top of the snapshot down to `dir`.
-    pub fn segment_paths(&self, dir: &QString) -> QStringList {
+    pub(crate) fn segment_paths(&self, dir: &QString) -> QStringList {
         let mut list = QStringList::default();
         for (_, path) in path_segments(&dir.to_string()) {
             list.append(QString::from(&path));

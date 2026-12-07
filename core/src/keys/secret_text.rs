@@ -18,28 +18,13 @@ impl SecretText {
     }
 
     /// Takes ownership of `bytes`.
-    pub fn from_bytes(bytes: Vec<u8>) -> Self {
+    pub(super) fn from_bytes(bytes: Vec<u8>) -> Self {
         Self(Zeroizing::new(bytes))
     }
 
     /// The bytes, for writing a password file or comparing. Only the key flow reads them.
-    pub(crate) fn expose(&self) -> &[u8] {
+    pub(super) fn expose(&self) -> &[u8] {
         &self.0
-    }
-
-    /// Length in bytes.
-    pub fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    /// Whether the text is empty.
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// Whether both texts are the same bytes.
-    pub fn same_as(&self, other: &SecretText) -> bool {
-        self.0.as_slice() == other.0.as_slice()
     }
 
     /// Whether a stored secret holds exactly these bytes (no trimming).
@@ -55,6 +40,14 @@ impl SecretText {
     /// A copy for the password store, which keeps its own zeroed buffer.
     pub fn to_secret_value(&self) -> SecretValue {
         SecretValue::from_bytes(self.0.to_vec())
+    }
+}
+
+#[cfg(test)]
+impl SecretText {
+    /// Whether both texts are the same bytes.
+    pub(super) fn same_as(&self, other: &SecretText) -> bool {
+        self.0.as_slice() == other.0.as_slice()
     }
 }
 

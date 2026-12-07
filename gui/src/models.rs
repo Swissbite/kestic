@@ -5,7 +5,7 @@
 //! and redacted run logs to Kirigami/QML views.
 
 #[cxx_qt::bridge]
-pub mod qobject {
+pub(crate) mod qobject {
     unsafe extern "C++Qt" {
         include!(<QtCore/QAbstractListModel>);
         #[qobject]
@@ -847,18 +847,18 @@ pub mod qobject {
     }
 }
 
-pub use crate::backup::backups_model::BackupsModelRust;
-pub use crate::backup::snapshots_model::SnapshotsModelRust;
-pub use crate::destination::destinations_model::DestinationsModelRust;
-pub use crate::restore::restore_backups_model::RestoreBackupsModelRust;
-pub use crate::restore::restore_groups_model::RestoreGroupsModelRust;
-pub use crate::restore::restore_preview_model::RestorePreviewModelRust;
-pub use crate::restore::restore_snapshots_model::RestoreSnapshotsModelRust;
-pub use crate::restore::snapshot_browse_model::SnapshotBrowseModelRust;
-pub use crate::restore::snapshot_diff_model::SnapshotDiffModelRust;
-pub use crate::restore::snapshot_search_model::SnapshotSearchModelRust;
-pub use crate::run::run_logs_model::RunLogsModelRust;
-pub use crate::run::runs_model::RunsModelRust;
+pub(crate) use crate::backup::backups_model::BackupsModelRust;
+pub(crate) use crate::backup::snapshots_model::SnapshotsModelRust;
+pub(crate) use crate::destination::destinations_model::DestinationsModelRust;
+pub(crate) use crate::restore::restore_backups_model::RestoreBackupsModelRust;
+pub(crate) use crate::restore::restore_groups_model::RestoreGroupsModelRust;
+pub(crate) use crate::restore::restore_preview_model::RestorePreviewModelRust;
+pub(crate) use crate::restore::restore_snapshots_model::RestoreSnapshotsModelRust;
+pub(crate) use crate::restore::snapshot_browse_model::SnapshotBrowseModelRust;
+pub(crate) use crate::restore::snapshot_diff_model::SnapshotDiffModelRust;
+pub(crate) use crate::restore::snapshot_search_model::SnapshotSearchModelRust;
+pub(crate) use crate::run::run_logs_model::RunLogsModelRust;
+pub(crate) use crate::run::runs_model::RunsModelRust;
 
 use crate::backup::summary_texts;
 
@@ -867,11 +867,11 @@ use crate::backup::summary_texts;
 pub struct TextsRust;
 
 impl qobject::Texts {
-    pub fn label(&self, code: &cxx_qt_lib::QString) -> cxx_qt_lib::QString {
+    pub(crate) fn label(&self, code: &cxx_qt_lib::QString) -> cxx_qt_lib::QString {
         self.label_args(code, &cxx_qt_lib::QStringList::default())
     }
 
-    pub fn label_args(
+    fn label_args(
         &self,
         code: &cxx_qt_lib::QString,
         args: &cxx_qt_lib::QStringList,

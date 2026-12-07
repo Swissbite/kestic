@@ -105,7 +105,7 @@ impl DaemonCore {
 
 /// Whether the key created for `original` may still be recorded: the destination exists and
 /// points at the same repository as when the flow started.
-pub(super) fn kit_still_applies(original: &Destination, current: Option<&Destination>) -> bool {
+fn kit_still_applies(original: &Destination, current: Option<&Destination>) -> bool {
     current.is_some_and(|d| d.kind == original.kind)
 }
 
@@ -212,7 +212,7 @@ impl OldKit {
 }
 
 /// Splits a recorded `user@host` at its last `@` (a host name has none).
-pub(super) fn split_user_host(user_host: &str) -> Option<(&str, &str)> {
+fn split_user_host(user_host: &str) -> Option<(&str, &str)> {
     user_host.rsplit_once('@')
 }
 
@@ -417,7 +417,7 @@ fn renew_kit(
 /// the key is gone, also when the removal reported an error after `key remove` ran. Otherwise
 /// the record stays and the error of the removal is returned; a staying key that went missing is
 /// returned as such even when the key is gone.
-pub(super) fn settle_removal(
+fn settle_removal(
     shared: &Arc<Mutex<DaemonCore>>,
     flow: &KeyFlow<'_>,
     dest: &Destination,
@@ -440,11 +440,7 @@ pub(super) fn settle_removal(
 
 /// Forgets `key_id` as due for removal. A failed write leaves the record; the next `RemoveKey`
 /// finds the key gone and clears it.
-pub(super) fn clear_pending_removal(
-    shared: &Arc<Mutex<DaemonCore>>,
-    dest: &Destination,
-    key_id: &str,
-) {
+fn clear_pending_removal(shared: &Arc<Mutex<DaemonCore>>, dest: &Destination, key_id: &str) {
     let mut guard = shared.lock_unpoisoned();
     let mut next = guard.config.clone();
     let Some(target) = next.destinations.iter_mut().find(|d| d.id == dest.id) else {
@@ -583,7 +579,7 @@ fn take_back(
 /// At start: reads the records of key flows a previous daemon did not finish, then removes the
 /// password files of processes that no longer run. A record whose key is the destination's
 /// recorded kit belongs to a flow that only missed its last step and is dropped.
-pub(crate) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
+pub(super) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
     let Ok(dir) = KeyRuntimeDir::from_env() else {
         return;
     };

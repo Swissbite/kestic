@@ -11,10 +11,10 @@
 
 use crate::codes::{
     BlockedReason, BlockingKind, ConnectionNoteCode, ConnectionTestCode, ErrorKind,
-    OverallStatusKind, PendingReasonCode, RecoveryAction, ResticInstallCode, ResticInstallOutcome,
-    ResticInstallPhase, ResticPathProblem, ResticStatusCode, RestoreNoteCode, RestoreOutcome,
-    RestoreTargetCode, RunKindCode, RunProgressPhase, ServiceErrorCode, SkipReason, SourceStatus,
-    code_enum,
+    InterruptionReason, OverallStatusKind, PendingReasonCode, RecoveryAction, ResticInstallCode,
+    ResticInstallOutcome, ResticInstallPhase, ResticPathProblem, ResticStatusCode, RestoreNoteCode,
+    RestoreOutcome, RestoreTargetCode, RunKindCode, RunProgressPhase, ServiceErrorCode, SkipReason,
+    SourceStatus, code_enum,
 };
 
 /// Marks `msgid` for extraction (`xgettext --keyword=i18n_noop:1`) without translating it.
@@ -24,10 +24,7 @@ pub const fn i18n_noop(msgid: &'static str) -> &'static str {
 
 /// Marks a singular and plural msgid pair for extraction (`xgettext --keyword=i18np_noop:1,2`)
 /// without translating it.
-pub const fn i18np_noop(
-    singular: &'static str,
-    plural: &'static str,
-) -> (&'static str, &'static str) {
+const fn i18np_noop(singular: &'static str, plural: &'static str) -> (&'static str, &'static str) {
     (singular, plural)
 }
 
@@ -101,7 +98,7 @@ impl Message {
 
     /// Message in the singular or plural form of `forms` (from [`i18np_noop`]) for `n`; `%1` is
     /// `n`.
-    pub fn plural(forms: (&'static str, &'static str), n: u64) -> Self {
+    fn plural(forms: (&'static str, &'static str), n: u64) -> Self {
         Self {
             msgid: forms.0,
             args: Vec::new(),
@@ -126,7 +123,7 @@ impl Message {
 
     /// Adds `percent` as the next argument.
     #[must_use]
-    pub fn with_percent(mut self, percent: u8) -> Self {
+    fn with_percent(mut self, percent: u8) -> Self {
         self.args.push(MessageArg::Percent(percent));
         self
     }
@@ -876,7 +873,7 @@ pub fn schedules_paused_message() -> Message {
 }
 
 /// «No backups configured yet» (overview, tray, backup list).
-pub fn no_backups_message() -> Message {
+fn no_backups_message() -> Message {
     Message::new(i18n_noop("No backups configured yet"))
 }
 
@@ -913,6 +910,17 @@ pub fn interrupted_by_sleep_message() -> Message {
 /// Summary of a run the daemon stopped because it was ended itself (logout, shutdown).
 pub fn interrupted_by_stop_message() -> Message {
     Message::new(i18n_noop("Interrupted because Kestic was stopped"))
+}
+
+impl InterruptionReason {
+    /// Localized status line of a run stopped by the daemon (backup card, restore banner, run
+    /// history).
+    pub fn message(self) -> Message {
+        match self {
+            Self::Sleep => interrupted_by_sleep_message(),
+            Self::Stop => interrupted_by_stop_message(),
+        }
+    }
 }
 
 /// Pause line: `since` and `until` are already formatted times.

@@ -5,7 +5,7 @@
 //! the background service runs another build. The logic lives in `kestic_core::build_info`.
 
 #[cxx_qt::bridge]
-pub mod qobject {
+mod qobject {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
@@ -77,27 +77,27 @@ fn with_commit<R>(commit: &QString, f: impl FnOnce(&BuildId<'_>) -> R) -> R {
 }
 
 impl qobject::BuildInfo {
-    pub fn app_version(&self) -> QString {
+    fn app_version(&self) -> QString {
         QString::from(app_build().version)
     }
 
-    pub fn app_commit(&self) -> QString {
+    fn app_commit(&self) -> QString {
         QString::from(app_build().commit)
     }
 
-    pub fn shown_commit(&self, commit: &QString) -> QString {
+    fn shown_commit(&self, commit: &QString) -> QString {
         with_commit(commit, |build| {
             QString::from(build.shown_commit().unwrap_or_default())
         })
     }
 
-    pub fn commit_url(&self, commit: &QString) -> QString {
+    fn commit_url(&self, commit: &QString) -> QString {
         with_commit(commit, |build| {
             QString::from(&build.commit_url().unwrap_or_default())
         })
     }
 
-    pub fn differs_from_app(&self, version: &QString, commit: &QString) -> bool {
+    fn differs_from_app(&self, version: &QString, commit: &QString) -> bool {
         let (version, commit) = (version.to_string(), commit.to_string());
         app_build().differs_from(&BuildId {
             version: &version,
@@ -105,11 +105,11 @@ impl qobject::BuildInfo {
         })
     }
 
-    pub fn homepage_url(&self) -> QString {
+    fn homepage_url(&self) -> QString {
         QString::from(HOMEPAGE_URL)
     }
 
-    pub fn issues_url(&self) -> QString {
+    fn issues_url(&self) -> QString {
         QString::from(ISSUES_URL)
     }
 }

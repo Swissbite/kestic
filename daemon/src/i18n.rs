@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 use std::fmt;
 
-/// Translation backend invoked by [`i18n`].
+/// Translation backend invoked by `i18n`.
 pub trait DaemonTranslator: Send + Sync {
     fn translate(&self, msgid: &str) -> String;
 
@@ -110,10 +110,10 @@ pub fn set_daemon_translator(translator: Arc<dyn DaemonTranslator>) {
 /// Mirrors the GUI `PendingI18n` wrapper so GNU `xgettext --keyword=i18n:1`
 /// extracts every msgid while placeholders are passed natively via `.subs(...)`.
 #[derive(Clone, Copy, Debug)]
-pub struct PendingI18n(pub &'static str);
+pub(crate) struct PendingI18n(pub(crate) &'static str);
 
 impl PendingI18n {
-    pub fn subs(self, args: &[&str]) -> String {
+    pub(crate) fn subs(self, args: &[&str]) -> String {
         let guard = translator_lock()
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -139,7 +139,7 @@ impl From<PendingI18n> for String {
 /// Translates `msgid` using the currently installed daemon translator.
 ///
 /// Named `i18n` so `xgettext --keyword=i18n:1` extracts all daemon strings alongside GUI code.
-pub fn i18n(msgid: &'static str) -> PendingI18n {
+pub(crate) fn i18n(msgid: &'static str) -> PendingI18n {
     PendingI18n(msgid)
 }
 

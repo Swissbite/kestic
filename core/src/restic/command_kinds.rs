@@ -506,7 +506,7 @@ fn command_spec(
 /// Shown instead of a value that could be a credential.
 const VALUE_PLACEHOLDER: &str = "<value>";
 /// Shown instead of the password of an address with a login.
-pub const PASSWORD_PLACEHOLDER: &str = "<password>";
+pub(crate) const PASSWORD_PLACEHOLDER: &str = "<password>";
 
 /// Whether the value of a backend variable counts as a secret and stays out of a shown text.
 ///

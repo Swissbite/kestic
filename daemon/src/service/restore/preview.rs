@@ -40,7 +40,7 @@ use time::format_description::well_known::Rfc3339;
 
 /// A checked restore request: full snapshot ID, normalised selection and target.
 #[derive(Debug, Clone)]
-pub(crate) struct RestoreParams {
+pub(super) struct RestoreParams {
     pub snapshot_id: String,
     pub selection: Vec<String>,
     pub target: Option<RestoreTarget>,
@@ -49,7 +49,7 @@ pub(crate) struct RestoreParams {
 
 /// Checks the snapshot ID, the selection and the target folder of a restore or its preview;
 /// an empty, relative path, one with a `..` segment or a NUL is refused before restic runs.
-pub(crate) fn check_params(
+pub(super) fn check_params(
     snapshot_id: &str,
     selection: &[String],
     target: Option<&RestoreTarget>,
@@ -92,7 +92,7 @@ pub(crate) fn check_params(
 }
 
 /// The `restore_preview` fields of a snapshot query request.
-pub(crate) fn parse_preview_request(
+pub(super) fn parse_preview_request(
     request: &SnapshotQueryRequest,
 ) -> Result<RestoreParams, KesticServiceErr> {
     let snapshot_id = request
@@ -109,20 +109,20 @@ pub(crate) fn parse_preview_request(
 
 /// What a preview or a restore needs to know about the configuration.
 #[derive(Clone)]
-pub(crate) struct RestoreContext {
+pub(super) struct RestoreContext {
     pub destination: Destination,
     /// `(id, name)` of every configured backup.
     pub backups: Vec<(String, String)>,
     /// The repository folders of all local destinations; a restore never writes into them.
-    pub repositories: Vec<PathBuf>,
+    repositories: Vec<PathBuf>,
     /// Kestic's own configuration and data folders; a restore never writes into them.
-    pub kestic_dirs: Vec<PathBuf>,
+    pub(super) kestic_dirs: Vec<PathBuf>,
     pub timezone: TimezoneSpec,
     pub mount_inspector: Arc<dyn MountInspector>,
 }
 
 impl RestoreContext {
-    pub(crate) fn from_config(
+    pub(super) fn from_config(
         config: &AppConfig,
         destination: Destination,
         timezone: TimezoneSpec,
@@ -153,13 +153,13 @@ impl RestoreContext {
     }
 
     /// With a custom mount inspector (for deterministic tests).
-    pub(crate) fn with_mount_inspector(mut self, inspector: Arc<dyn MountInspector>) -> Self {
+    pub(super) fn with_mount_inspector(mut self, inspector: Arc<dyn MountInspector>) -> Self {
         self.mount_inspector = inspector;
         self
     }
 
     /// With Kestic's own folders: the folder of `config_path`, `state_dir` and the data folder.
-    pub(crate) fn with_kestic_dirs(mut self, config_path: &Path, state_dir: &Path) -> Self {
+    pub(super) fn with_kestic_dirs(mut self, config_path: &Path, state_dir: &Path) -> Self {
         self.kestic_dirs = config_path
             .parent()
             .map(Path::to_path_buf)
@@ -171,7 +171,7 @@ impl RestoreContext {
     }
 
     /// The configured backup the snapshot belongs to (its only configured `kestic:` tag).
-    pub(crate) fn backup_of(&self, snapshot: &ResticSnapshot) -> Option<(BackupId, String)> {
+    pub(super) fn backup_of(&self, snapshot: &ResticSnapshot) -> Option<(BackupId, String)> {
         let configured: Vec<&str> = self.backups.iter().map(|(id, _)| id.as_str()).collect();
         let id = snapshot.assigned_backup(&configured)?;
         let name = self
@@ -183,7 +183,7 @@ impl RestoreContext {
     }
 
     /// The repository folders of all local destinations; a restore never writes into them.
-    pub(crate) fn repositories(&self) -> &[PathBuf] {
+    pub(super) fn repositories(&self) -> &[PathBuf] {
         &self.repositories
     }
 
@@ -216,29 +216,29 @@ impl RestoreContext {
 }
 
 /// A finished preview with the parameters it was made for.
-pub(crate) struct HeldPreview {
-    pub fingerprint: PreviewFingerprint,
-    pub plan: RestorePlan,
+pub(super) struct HeldPreview {
+    pub(super) fingerprint: PreviewFingerprint,
+    pub(super) plan: RestorePlan,
     pub suggestion: RestoreSuggestionDto,
     pub target: RestoreTarget,
     pub check: TargetCheck,
-    pub classification: PreviewClassification,
+    pub(super) classification: PreviewClassification,
     /// Mount points below the restored paths that the restore would write into.
     pub mount_warnings: Vec<String>,
     /// The dry runs ran (the target needed a preview and could be written to).
-    pub dry_run: bool,
+    pub(super) dry_run: bool,
     /// The configured backup of the snapshot, if any.
     pub backup: Option<(BackupId, String)>,
     /// A restore was accepted with this preview; it does not count for another one.
-    pub used: bool,
+    pub(super) used: bool,
 }
 
 impl HeldPreview {
-    pub(crate) fn held_bytes(&self) -> u64 {
+    pub(super) fn held_bytes(&self) -> u64 {
         HeldResult::held_bytes(&self.classification)
     }
 
-    pub(crate) fn page(&mut self, page: &PageRequest) -> RestorePreviewResultDto {
+    pub(super) fn page(&mut self, page: &PageRequest) -> RestorePreviewResultDto {
         let counts = self.classification.counts;
         RestorePreviewResultDto {
             suggestion: self.suggestion.clone(),
@@ -263,7 +263,7 @@ impl HeldPreview {
 
 /// Runs a preview: suggestion and check always, the dry runs only where a preview is required
 /// and the target can be written to.
-pub(crate) fn execute_restore_preview(
+pub(super) fn execute_restore_preview(
     access: &SnapshotListAccess<'_>,
     ctx: &RestoreContext,
     params: &RestoreParams,
@@ -359,7 +359,7 @@ pub(crate) fn execute_restore_preview(
 }
 
 /// The parameters a preview or a restore stands for.
-pub(crate) fn fingerprint(
+pub(super) fn fingerprint(
     ctx: &RestoreContext,
     params: &RestoreParams,
     target: &RestoreTarget,

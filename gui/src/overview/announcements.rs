@@ -13,9 +13,9 @@ use std::collections::HashMap;
 
 /// One text for the screen reader; `assertive` interrupts what it reads, else it waits.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Announcement {
-    pub message: String,
-    pub assertive: bool,
+pub(crate) struct Announcement {
+    pub(crate) message: String,
+    pub(crate) assertive: bool,
 }
 
 /// The runs of one backup as the previous state had them.
@@ -34,7 +34,7 @@ struct SeenMaintenance {
 /// Remembers the runs of each backup and the maintenance of each destination between two
 /// states.
 #[derive(Default)]
-pub struct RunAnnouncer {
+pub(crate) struct RunAnnouncer {
     seen: Option<HashMap<String, SeenRuns>>,
     maintenance: Option<HashMap<String, SeenMaintenance>>,
 }
@@ -107,7 +107,7 @@ fn maintenance_ended(name: &str, run: &Run) -> Announcement {
 }
 
 /// A start of «Back Up Now» that the daemon refused, with its reason.
-pub fn refused_start(name: &str, reason: &str) -> Announcement {
+pub(crate) fn refused_start(name: &str, reason: &str) -> Announcement {
     Announcement {
         message: i18n("%1: Backup could not be started: %2").subs(&[name, reason]),
         assertive: true,
@@ -117,7 +117,7 @@ pub fn refused_start(name: &str, reason: &str) -> Announcement {
 impl RunAnnouncer {
     /// The announcements from the previous state to `backups`. The first state is only
     /// remembered: what ran before the window opened is not news.
-    pub fn observe(&mut self, backups: &[BackupSummaryDto]) -> Vec<Announcement> {
+    pub(crate) fn observe(&mut self, backups: &[BackupSummaryDto]) -> Vec<Announcement> {
         let previous = self.seen.take();
         let mut out = Vec::new();
         let mut now = HashMap::new();
@@ -164,7 +164,7 @@ impl RunAnnouncer {
 
     /// The announcements of the maintenance runs from the previous state to `destinations`;
     /// the first state is only remembered.
-    pub fn observe_maintenance(
+    pub(crate) fn observe_maintenance(
         &mut self,
         destinations: &[DestinationSummaryDto],
     ) -> Vec<Announcement> {

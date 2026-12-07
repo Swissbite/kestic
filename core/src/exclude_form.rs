@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 /// The unit of the size limit (`--exclude-larger-than 500M`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum SizeUnit {
+pub(crate) enum SizeUnit {
     K,
     M,
     G,
@@ -42,16 +42,16 @@ impl SizeUnit {
 pub struct ExcludeForm {
     pub folders: Vec<String>,
     /// The expert rules, one per line.
-    pub lines_text: String,
+    pub(crate) lines_text: String,
     pub exclude_caches: bool,
     pub exclude_trash: bool,
-    pub size_limit_enabled: bool,
+    pub(crate) size_limit_enabled: bool,
     /// May be out of range as the page's field holds it; the rules make it at least 1.
-    pub size_limit_num: i64,
-    pub size_limit_unit: SizeUnit,
+    pub(crate) size_limit_num: i64,
+    pub(crate) size_limit_unit: SizeUnit,
     pub ignore_case: bool,
     /// The marker files (`--exclude-if-present`), separated by commas.
-    pub markers_text: String,
+    pub(crate) markers_text: String,
     pub one_file_system: bool,
 }
 
@@ -59,19 +59,19 @@ pub struct ExcludeForm {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ExcludeFormState {
     /// The rules the fields stand for.
-    pub rules: ExcludeRules,
+    pub(crate) rules: ExcludeRules,
     /// The rules differ from the saved ones.
-    pub dirty: bool,
+    pub(crate) dirty: bool,
     /// Expert rules (not blank, not a comment), which the simple mode only counts.
-    pub expert_rule_count: usize,
+    pub(crate) expert_rule_count: usize,
     /// The options set in `rules` that «Test path» does not look at.
-    pub unchecked_by_path_test: Vec<UncheckedOption>,
+    pub(crate) unchecked_by_path_test: Vec<UncheckedOption>,
 }
 
 /// An option of the exclude rules that «Test path» does not evaluate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum UncheckedOption {
+pub(crate) enum UncheckedOption {
     MarkerFiles,
     ExcludeCaches,
     SizeLimit,

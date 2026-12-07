@@ -19,7 +19,7 @@ use super::restore::runner::start_pending_restores;
 use super::run::errors::{destination_transport, run_blocks_schedule};
 use super::run::supervision::{RunSupervision, SupervisionConfig};
 use super::state::summary::{ActivatedRun, NewActiveRun};
-use super::state::{DaemonCore, Interruption, ResticDeps, probe_before_run};
+use super::state::{DaemonCore, ResticDeps, probe_before_run};
 use crate::dbus_api::{DestinationAvailabilityDto, SkippedBackupDto, StartAllResultDto};
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, tr, tr_text};
@@ -54,14 +54,14 @@ use time::OffsetDateTime;
 use zbus::Connection;
 
 /// Runs catch-up retention (`forget`) for all backups on `destination_id` marked `pending_forget`.
-pub fn run_destination_maintenance_async(
+pub(crate) fn run_destination_maintenance_async(
     shared: &Arc<Mutex<DaemonCore>>,
     destination_id: &str,
 ) -> Result<String, KesticServiceErr> {
     run_destination_maintenance_internal(shared, destination_id, false, false, false)
 }
 
-pub(crate) fn run_scheduled_maintenance_async(
+pub(super) fn run_scheduled_maintenance_async(
     shared: &Arc<Mutex<DaemonCore>>,
     destination_id: &str,
     run_prune: bool,
@@ -404,8 +404,9 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
     } else {
         RunStatus::Ok
     };
-    if interruption == Some(Interruption::Stop) {
-        run.summary_message = Some(Interruption::Stop.summary());
+    if let Some(cause) = interruption {
+        run.interruption_reason = Some(cause.reason());
+        run.summary_message = Some(cause.summary());
     } else if run.summary_message.is_none() {
         run.summary_message = ops.failure_detail.take();
     }
@@ -751,7 +752,7 @@ struct StartAllDispatchOutcome {
     skipped_history_entries: Vec<(Backup, SkipReason, String)>,
 }
 
-pub fn start_all_backups_async(shared: &Arc<Mutex<DaemonCore>>) -> StartAllResultDto {
+pub(crate) fn start_all_backups_async(shared: &Arc<Mutex<DaemonCore>>) -> StartAllResultDto {
     // While the daemon stops, nothing starts, waits in the queue or is written down as skipped.
     if shared.lock_unpoisoned().stopping() {
         return StartAllResultDto {

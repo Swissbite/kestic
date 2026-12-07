@@ -92,7 +92,7 @@ fn row_for(hit: &FindHitDto) -> SearchRow {
 }
 
 /// Line above the hits: «2 hits for ‹bericht.pdf› in 2 snapshots».
-pub(crate) fn hits_text(total: u64, snapshots: u64, text: &str) -> String {
+fn hits_text(total: u64, snapshots: u64, text: &str) -> String {
     let hits = i18np("%1 hit for ‘%2’", "%1 hits for ‘%2’", total, &[text]);
     let within = i18np("in %1 snapshot", "in %1 snapshots", snapshots, &[]);
     format!("{hits} {within}")
@@ -159,7 +159,7 @@ impl QueryListModel for qobject::SnapshotSearchModel {
 impl qobject::SnapshotSearchModel {
     /// Searches the snapshots of `backup_id` in `destination_id` for paths that contain
     /// `text` (taken literally, any case). An empty text clears the hits.
-    pub fn search(
+    pub(crate) fn search(
         mut self: Pin<&mut Self>,
         destination_id: &QString,
         backup_id: &QString,
@@ -193,7 +193,7 @@ impl qobject::SnapshotSearchModel {
     }
 
     /// `path` of a hit as the user knows it: relative to the folder its snapshot opens in.
-    pub fn source_path(&self, start_dir: &QString, path: &QString) -> QString {
+    pub(crate) fn source_path(&self, start_dir: &QString, path: &QString) -> QString {
         QString::from(&path_in_source(&start_dir.to_string(), &path.to_string()))
     }
 }

@@ -10,12 +10,12 @@ use std::env;
 use std::process::{Command, Stdio};
 
 impl qobject::KesticApp {
-    pub fn system_settings_available(&self) -> bool {
+    pub(super) fn system_settings_available(&self) -> bool {
         let path = env::var_os("PATH");
         settings_launch(SettingsModule::Autostart, path.as_deref()).is_some()
     }
 
-    pub fn open_system_settings(&self, module: &QString) -> bool {
+    pub(super) fn open_system_settings(&self, module: &QString) -> bool {
         let Some(module) = SettingsModule::from_module_name(&module.to_string()) else {
             return false;
         };

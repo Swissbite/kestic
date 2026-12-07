@@ -39,6 +39,22 @@ Kirigami.ScrollablePage {
     readonly property bool canTakeOver: selectedIds.length > 0 && !waiting && !loading
         && appBackend.blocking_kind === ""
 
+    function scrollWaitingIntoView() {
+        if (!page.waiting || !page.flickable) return;
+        var top = adoptWaitingMessage.mapToItem(page.flickable, 0, 0).y;
+        var bottom = top + adoptWaitingMessage.height;
+        if (top < 0) {
+            page.flickable.contentY = Math.max(0, page.flickable.contentY + top - Kirigami.Units.largeSpacing);
+        } else if (bottom > page.flickable.height) {
+            page.flickable.contentY = Math.min(
+                Math.max(0, page.flickable.contentHeight - page.flickable.height),
+                page.flickable.contentY + (bottom - page.flickable.height) + Kirigami.Units.largeSpacing
+            );
+        }
+    }
+
+    onWaitingChanged: if (waiting) scrollWaitingIntoView()
+
     function handleEscape() {
         if (confirmAdoptDialog.opened || confirmAdoptDialog.visible) {
             confirmAdoptDialog.close();
@@ -55,7 +71,7 @@ Kirigami.ScrollablePage {
         var request = appBackend.adoptableBackupsJson(destinationId);
         listRequest = request;
         rootWindow.afterDaemonCallFor(request, page, function(ok, result) {
-            if (request !== page.listRequest) return;
+            if (request !== page.listRequest || page.waiting) return;
             var listed = JSON.parse(result);
             page.rows = listed.rows;
             page.orphanedText = listed.orphanedText;
@@ -93,12 +109,14 @@ Kirigami.ScrollablePage {
         adoptRequest = request;
         rootWindow.afterDaemonCallFor(request, page, function(ok, result) {
             page.adoptRequest = -1;
-            page.starting = false;
             if (ok) {
                 page.runId = result;
+                page.starting = false;
                 page.followRun();
             } else {
+                page.starting = false;
                 page.runErrorText = result;
+                page.followRun();
                 page.load();
             }
         });
@@ -226,12 +244,31 @@ Kirigami.ScrollablePage {
             text: page.runErrorText
         }
 
-        Kirigami.InlineMessage {
+        RowLayout {
+            id: adoptWaitingMessage
             objectName: "adoptWaitingMessage"
             Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
             visible: page.waiting
-            type: Kirigami.MessageType.Information
-            text: i18n("Taking backups over…")
+            onHeightChanged: if (visible) page.scrollWaitingIntoView()
+            onYChanged: if (visible) page.scrollWaitingIntoView()
+
+            Controls.BusyIndicator {
+                objectName: "adoptWaitingIndicator"
+                running: visible
+                Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                Accessible.name: adoptWaitingLabel.text
+            }
+
+            Controls.Label {
+                id: adoptWaitingLabel
+                objectName: "adoptWaitingLabel"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: i18n("Taking backups over…")
+                Accessible.name: text
+            }
         }
 
         // One Tab stop; Up/Down move between the backups, Space or a click selects one.
@@ -240,6 +277,7 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             Layout.preferredHeight: contentHeight
             interactive: false
+            enabled: !page.waiting
             model: page.rows
             spacing: Kirigami.Units.smallSpacing
 
@@ -255,7 +293,7 @@ Kirigami.ScrollablePage {
                 // the keyboard is in the list.
                 highlighted: ListView.isCurrentItem && ListView.view.activeFocus
                 // A backup that cannot be selected looks inactive and does not react to hover.
-                hoverEnabled: modelData.selectable
+                hoverEnabled: !page.waiting && modelData.selectable
                 opacity: modelData.selectable ? 1 : 0.6
                 Accessible.name: modelData.name
                 Accessible.description: modelData.warningText !== ""
@@ -363,13 +401,14 @@ Kirigami.ScrollablePage {
         objectName: "adoptEmptyMessage"
         anchors.centerIn: parent
         width: parent.width - Kirigami.Units.gridUnit * 4
-        visible: !page.loading && page.errorText === "" && page.rows.length === 0
+        visible: !page.waiting && !page.loading && page.errorText === "" && page.rows.length === 0
         text: i18n("No further backups on this destination")
     }
 
     Controls.BusyIndicator {
+        objectName: "adoptLoadingIndicator"
         anchors.centerIn: parent
-        visible: page.loading && page.rows.length === 0
+        visible: !page.waiting && page.loading && page.rows.length === 0
         running: visible
     }
 }

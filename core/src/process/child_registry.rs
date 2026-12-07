@@ -39,7 +39,7 @@ struct Inner {
 
 /// Keeps a child in the registry until it is dropped; drop it once the child is reaped.
 #[derive(Debug)]
-pub(crate) struct Registration<'a> {
+pub(super) struct Registration<'a> {
     registry: &'a ChildRegistry,
     pid: u32,
 }
@@ -51,7 +51,7 @@ impl Drop for Registration<'_> {
 }
 
 impl ChildRegistry {
-    pub fn new() -> Self {
+    fn new() -> Self {
         Self::default()
     }
 
@@ -64,7 +64,7 @@ impl ChildRegistry {
     /// Starts `cmd` and registers the child, or refuses once the registry is closed. The start
     /// happens under the registry's lock, so no child can start after [`Self::close`] has
     /// signalled the others.
-    pub(crate) fn spawn(&self, cmd: &mut Command) -> io::Result<(Child, Registration<'_>)> {
+    pub(super) fn spawn(&self, cmd: &mut Command) -> io::Result<(Child, Registration<'_>)> {
         let mut inner = self.inner.lock_unpoisoned();
         if inner.closed
             || inner
@@ -137,7 +137,8 @@ impl ChildRegistry {
     }
 
     /// Whether [`Self::close`] has run.
-    pub fn is_closed(&self) -> bool {
+    #[cfg(test)]
+    fn is_closed(&self) -> bool {
         self.inner.lock_unpoisoned().closed
     }
 
@@ -179,7 +180,7 @@ impl ChildRegistry {
 }
 
 /// Every process below `root` in `table` (pid → parent pid), deepest last.
-pub(crate) fn descendants(root: u32, table: &HashMap<u32, u32>) -> Vec<u32> {
+fn descendants(root: u32, table: &HashMap<u32, u32>) -> Vec<u32> {
     let mut found = Vec::new();
     let mut seen = HashSet::from([root]);
     let mut queue = vec![root];
@@ -195,7 +196,7 @@ pub(crate) fn descendants(root: u32, table: &HashMap<u32, u32>) -> Vec<u32> {
 }
 
 /// The parent of every process in `/proc` (pid → parent pid).
-pub(crate) fn process_table() -> HashMap<u32, u32> {
+fn process_table() -> HashMap<u32, u32> {
     let mut table = HashMap::new();
     let Ok(entries) = fs::read_dir("/proc") else {
         return table;
@@ -220,7 +221,7 @@ pub(crate) fn process_table() -> HashMap<u32, u32> {
 
 /// The parent pid in a `/proc/<pid>/stat` line. The program name in parentheses may hold spaces
 /// and parentheses itself, so the fields count from the last `)`.
-pub(crate) fn parent_of_stat(stat: &str) -> Option<u32> {
+fn parent_of_stat(stat: &str) -> Option<u32> {
     let rest = &stat[stat.rfind(')')? + 1..];
     rest.split_whitespace().nth(1)?.parse().ok()
 }

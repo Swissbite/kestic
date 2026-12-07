@@ -23,9 +23,9 @@ pub enum MaintenanceFormKind {
 pub struct MaintenanceEntryForm {
     pub kind: MaintenanceFormKind,
     pub nth: NthWeekday,
-    pub weekday: Weekday,
-    pub hour: u8,
-    pub minute: u8,
+    pub(crate) weekday: Weekday,
+    pub(crate) hour: u8,
+    pub(crate) minute: u8,
 }
 
 /// The fields of the maintenance editor.
@@ -41,9 +41,9 @@ pub struct MaintenanceFormState {
     /// The schedule the fields stand for.
     pub maintenance: MaintenanceSchedule,
     /// Clean up or verify differs from the saved schedule.
-    pub dirty: bool,
+    pub(crate) dirty: bool,
     /// Clean up differs from the saved schedule: saving it asks for a confirmation.
-    pub prune_dirty: bool,
+    pub(crate) prune_dirty: bool,
 }
 
 impl MaintenanceEntryForm {

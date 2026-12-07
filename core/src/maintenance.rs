@@ -67,7 +67,7 @@ pub fn build_check_command_spec(
 pub struct PrunePreviewSummary {
     pub delete_packs: Option<u64>,
     pub keep_packs: Option<u64>,
-    pub freed_summary: Option<String>,
+    pub(crate) freed_summary: Option<String>,
     pub transparent_command: String,
 }
 

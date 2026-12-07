@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// A detail the window opens for a click on a button of a notification.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DetailRequest {
+pub(crate) enum DetailRequest {
     /// The run detail; `fix` also runs the run's recovery action.
     Run {
         run_id: String,
@@ -32,19 +32,19 @@ pub enum DetailRequest {
 
 /// Runtime options passed from `main.rs` CLI parsing.
 #[derive(Debug, Clone)]
-pub struct GuiLaunchConfig {
-    pub bus_name: String,
-    pub object_path: String,
-    pub no_autostart_daemon: bool,
-    pub show_quit_dialog_on_start: bool,
-    pub show_about_on_start: bool,
+pub(crate) struct GuiLaunchConfig {
+    pub(crate) bus_name: String,
+    pub(crate) object_path: String,
+    pub(crate) no_autostart_daemon: bool,
+    pub(crate) show_quit_dialog_on_start: bool,
+    pub(crate) show_about_on_start: bool,
     /// Open the window on the tab «Restore» (`--show-restore`, tray «Restore Files…»).
-    pub show_restore_on_start: bool,
+    pub(crate) show_restore_on_start: bool,
     /// Open this detail (`--show-run <id> [--fix]`, `--show-backup <id>`).
-    pub show_detail_on_start: Option<DetailRequest>,
+    pub(crate) show_detail_on_start: Option<DetailRequest>,
     /// Read the window size of the last start and keep the current one
     /// (`$XDG_STATE_HOME/kestic/window.toml`).
-    pub remember_window_geometry: bool,
+    pub(crate) remember_window_geometry: bool,
 }
 
 impl Default for GuiLaunchConfig {
@@ -62,47 +62,47 @@ impl Default for GuiLaunchConfig {
     }
 }
 
-pub struct SharedGuiState {
-    pub launch: GuiLaunchConfig,
-    pub daemon_reachable: bool,
-    pub daemon_error: Option<String>,
-    pub state: Option<DaemonStateDto>,
-    pub active_progress: HashMap<String, ActiveRunProgressDto>,
-    pub snapshots: Option<BackupSnapshotsDto>,
-    pub run_detail: Option<RunDetailDto>,
+pub(crate) struct SharedGuiState {
+    pub(crate) launch: GuiLaunchConfig,
+    pub(crate) daemon_reachable: bool,
+    pub(crate) daemon_error: Option<String>,
+    pub(crate) state: Option<DaemonStateDto>,
+    pub(crate) active_progress: HashMap<String, ActiveRunProgressDto>,
+    pub(crate) snapshots: Option<BackupSnapshotsDto>,
+    pub(crate) run_detail: Option<RunDetailDto>,
     /// The cached state or the reachability changed: show it in the window.
-    pub state_fetched: bool,
-    pub progress_dirty: bool,
+    pub(crate) state_fetched: bool,
+    pub(crate) progress_dirty: bool,
     /// The GUI started the daemon and waits for it to take its bus name.
-    pub daemon_starting: bool,
+    pub(crate) daemon_starting: bool,
     /// The first state of the daemon is still on its way.
-    pub first_fetch_pending: bool,
+    pub(crate) first_fetch_pending: bool,
     /// The quit dialog opened before the first state arrived; that state names the running
     /// backup.
-    pub quit_dialog_waits_for_state: bool,
-    pub pending_blocked: Option<(String, BlockedReason)>,
+    pub(crate) quit_dialog_waits_for_state: bool,
+    pub(crate) pending_blocked: Option<(String, BlockedReason)>,
     /// A blocked manual run whose message waits for the state fetched after it, so the message
     /// names the backup and its unmet conditions as they are now.
-    pub blocked_after_refresh: Option<(String, BlockedReason)>,
-    pub pending_show_window: bool,
-    pub pending_show_about: bool,
-    pub pending_show_restore: bool,
-    pub pending_show_detail: Option<DetailRequest>,
-    pub pending_quit: Option<(bool, String)>,
-    pub maintenance_preview: Option<(String, Result<String, String>)>,
+    pub(crate) blocked_after_refresh: Option<(String, BlockedReason)>,
+    pub(crate) pending_show_window: bool,
+    pub(crate) pending_show_about: bool,
+    pub(crate) pending_show_restore: bool,
+    pub(crate) pending_show_detail: Option<DetailRequest>,
+    pub(crate) pending_quit: Option<(bool, String)>,
+    pub(crate) maintenance_preview: Option<(String, Result<String, String>)>,
     /// The signal listener receives the daemon's signals (and has registered the GUI).
-    pub listening: bool,
+    pub(crate) listening: bool,
     /// When the overview hint of a destination without a recovery kit was put off; `None`
     /// until the kept file was read off the Qt thread.
-    pub kit_hint_snoozes: Option<KitHintSnoozes>,
+    pub(crate) kit_hint_snoozes: Option<KitHintSnoozes>,
     /// The one user action that last failed because the password store is locked, resent once
     /// when unlocking succeeds.
-    pub blocked_action: Option<BlockedAction>,
+    pub(crate) blocked_action: Option<BlockedAction>,
 }
 
 /// One user action that failed with `secret_store_locked` and can run again once after
 /// `UnlockSecretStore` succeeds.
-pub enum BlockedAction {
+pub(crate) enum BlockedAction {
     StartBackup {
         backup_id: String,
         override_conditions: bool,
@@ -159,7 +159,7 @@ static SHARED_STATE: OnceLock<Arc<Mutex<SharedGuiState>>> = OnceLock::new();
 
 static LAUNCH_CONFIG: OnceLock<Mutex<GuiLaunchConfig>> = OnceLock::new();
 
-pub fn set_launch_config(config: GuiLaunchConfig) {
+pub(crate) fn set_launch_config(config: GuiLaunchConfig) {
     let lock = LAUNCH_CONFIG.get_or_init(|| Mutex::new(GuiLaunchConfig::default()));
     if let Ok(mut guard) = lock.lock() {
         *guard = config.clone();
@@ -171,7 +171,7 @@ pub fn set_launch_config(config: GuiLaunchConfig) {
     }
 }
 
-pub fn shared_state() -> &'static Arc<Mutex<SharedGuiState>> {
+pub(crate) fn shared_state() -> &'static Arc<Mutex<SharedGuiState>> {
     SHARED_STATE.get_or_init(|| {
         let initial = LAUNCH_CONFIG
             .get()
@@ -182,7 +182,7 @@ pub fn shared_state() -> &'static Arc<Mutex<SharedGuiState>> {
 }
 
 /// Kind of the cached destination `dest_id`, if the daemon state knows it.
-pub fn cached_destination_kind(dest_id: &str) -> Option<DestinationKind> {
+pub(crate) fn cached_destination_kind(dest_id: &str) -> Option<DestinationKind> {
     let guard = shared_state().lock_unpoisoned();
     guard.state.as_ref().and_then(|s| {
         s.destinations
@@ -192,7 +192,7 @@ pub fn cached_destination_kind(dest_id: &str) -> Option<DestinationKind> {
     })
 }
 
-pub fn lookup_backup_summary<'a>(
+pub(crate) fn lookup_backup_summary<'a>(
     state: &'a DaemonStateDto,
     backup_id: &str,
 ) -> Option<&'a BackupSummaryDto> {
@@ -205,7 +205,7 @@ pub fn lookup_backup_summary<'a>(
 static KIT_HINT_FILE: Mutex<()> = Mutex::new(());
 
 /// The destinations of `state` that have no recovery kit (an overview hint each).
-pub fn destinations_without_kit(state: &DaemonStateDto) -> Vec<&str> {
+fn destinations_without_kit(state: &DaemonStateDto) -> Vec<&str> {
     state
         .destinations
         .iter()
@@ -216,7 +216,7 @@ pub fn destinations_without_kit(state: &DaemonStateDto) -> Vec<&str> {
 
 /// Reads the kept «Later» entries of the kit hint once; call off the Qt thread, before the
 /// first state is stored.
-pub fn load_kit_hint_snoozes_once() {
+pub(crate) fn load_kit_hint_snoozes_once() {
     if shared_state().lock_unpoisoned().kit_hint_snoozes.is_some() {
         return;
     }
@@ -230,7 +230,7 @@ pub fn load_kit_hint_snoozes_once() {
 
 /// Drops «Later» of destinations that have a kit or are gone in `guard`'s state; true when the
 /// file needs writing ([`save_kit_hint_snoozes_now`]).
-pub fn prune_cached_kit_hint_snoozes(guard: &mut SharedGuiState) -> bool {
+pub(crate) fn prune_cached_kit_hint_snoozes(guard: &mut SharedGuiState) -> bool {
     let Some(state) = guard.state.as_ref() else {
         return false;
     };
@@ -243,7 +243,7 @@ pub fn prune_cached_kit_hint_snoozes(guard: &mut SharedGuiState) -> bool {
 
 /// Writes the cached «Later» entries to the state directory. Blocks on the file: call off the
 /// Qt thread.
-pub fn save_kit_hint_snoozes_now() {
+pub(crate) fn save_kit_hint_snoozes_now() {
     let _writing = KIT_HINT_FILE.lock_unpoisoned();
     let Some(snoozes) = shared_state().lock_unpoisoned().kit_hint_snoozes.clone() else {
         return;

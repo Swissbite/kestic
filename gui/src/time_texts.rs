@@ -29,7 +29,7 @@ pub(crate) fn to_offset_or_keep(ts: OffsetDateTime, offset: time::UtcOffset) -> 
 }
 
 /// `date` as `YYYY-MM-DD`.
-pub(crate) fn iso_date(date: Date) -> String {
+fn iso_date(date: Date) -> String {
     format!(
         "{:04}-{:02}-{:02}",
         date.year(),
@@ -39,7 +39,7 @@ pub(crate) fn iso_date(date: Date) -> String {
 }
 
 /// Points in time in the GUI language and the date format of `QLocale`.
-pub struct GuiTimeFormat;
+pub(crate) struct GuiTimeFormat;
 
 impl TimeFormat for GuiTimeFormat {
     fn tr(&self, message: &Message) -> String {
@@ -57,23 +57,23 @@ impl TimeFormat for GuiTimeFormat {
 }
 
 /// «Today», «Yesterday», «Tomorrow» or the short locale date: the heading of one day's rows.
-pub fn format_day_group(ts: OffsetDateTime, now: OffsetDateTime) -> String {
+pub(crate) fn format_day_group(ts: OffsetDateTime, now: OffsetDateTime) -> String {
     time_text::day_heading(ts, now, &TimezoneSpec::System, &GuiTimeFormat)
 }
 
 /// «today 12:00», «tomorrow 12:00», «yesterday 12:00» or the short locale date with the time.
-pub fn format_day_time(ts: OffsetDateTime, now: OffsetDateTime) -> String {
+pub(crate) fn format_day_time(ts: OffsetDateTime, now: OffsetDateTime) -> String {
     time_text::point_in_time(ts, now, &TimezoneSpec::System, &GuiTimeFormat)
 }
 
 /// [`format_day_time`] of a Unix time; empty without one.
-pub fn format_day_time_unix(unix: Option<i64>, now: OffsetDateTime) -> String {
+pub(crate) fn format_day_time_unix(unix: Option<i64>, now: OffsetDateTime) -> String {
     unix.and_then(|t| OffsetDateTime::from_unix_timestamp(t).ok())
         .map_or_else(String::new, |ts| format_day_time(ts, now))
 }
 
 /// «Next backup: tomorrow 12:00», the text the tray shows too; empty without a time.
-pub fn format_next_backup_unix(unix: Option<i64>, now: OffsetDateTime) -> String {
+pub(crate) fn format_next_backup_unix(unix: Option<i64>, now: OffsetDateTime) -> String {
     unix.and_then(|t| OffsetDateTime::from_unix_timestamp(t).ok())
         .map_or_else(String::new, |ts| {
             time_text::next_backup_text(ts, now, &TimezoneSpec::System, &GuiTimeFormat)
@@ -81,29 +81,29 @@ pub fn format_next_backup_unix(unix: Option<i64>, now: OffsetDateTime) -> String
 }
 
 /// The local day of `ts` in the short date format of the locale.
-pub fn format_short_date(ts: OffsetDateTime) -> String {
+pub(crate) fn format_short_date(ts: OffsetDateTime) -> String {
     time_text::local_date(ts, &TimezoneSpec::System)
         .map_or_default(|date| GuiTimeFormat.date(date, DateLength::Short))
 }
 
 /// The exact point in time for a tooltip: the long locale date with the time.
-pub fn format_exact_time(ts: OffsetDateTime) -> String {
+pub(crate) fn format_exact_time(ts: OffsetDateTime) -> String {
     time_text::exact_time(ts, &TimezoneSpec::System, &GuiTimeFormat)
 }
 
 /// [`format_exact_time`] of a Unix time; empty without one.
-pub fn format_exact_unix(unix: Option<i64>) -> String {
+pub(crate) fn format_exact_unix(unix: Option<i64>) -> String {
     unix.and_then(|t| OffsetDateTime::from_unix_timestamp(t).ok())
         .map_or_else(String::new, format_exact_time)
 }
 
-pub fn format_time_short(ts: OffsetDateTime) -> String {
+pub(crate) fn format_time_short(ts: OffsetDateTime) -> String {
     let local = to_local(ts);
     format!("{:02}:{:02}", local.hour(), local.minute())
 }
 
 /// `ts` as local `HH:MM:SS`.
-pub fn format_time_seconds(ts: OffsetDateTime) -> String {
+pub(crate) fn format_time_seconds(ts: OffsetDateTime) -> String {
     let local = to_local(ts);
     format!(
         "{:02}:{:02}:{:02}",
@@ -114,24 +114,24 @@ pub fn format_time_seconds(ts: OffsetDateTime) -> String {
 }
 
 /// `ts` in a list: the short locale date with the time.
-pub fn format_datetime_display(ts: OffsetDateTime) -> String {
+pub(crate) fn format_datetime_display(ts: OffsetDateTime) -> String {
     time_text::list_time(ts, &TimezoneSpec::System, &GuiTimeFormat)
 }
 
-pub fn current_now() -> OffsetDateTime {
+fn current_now() -> OffsetDateTime {
     SystemClock.now_utc()
 }
 
-pub fn daemon_now(state: &DaemonStateDto) -> OffsetDateTime {
+pub(crate) fn daemon_now(state: &DaemonStateDto) -> OffsetDateTime {
     OffsetDateTime::from_unix_timestamp(state.overall.now_unix).unwrap_or_else(|_| current_now())
 }
 
-pub fn cached_daemon_now() -> OffsetDateTime {
+pub(crate) fn cached_daemon_now() -> OffsetDateTime {
     let guard = shared_state().lock_unpoisoned();
     guard.state.as_ref().map_or_else(current_now, daemon_now)
 }
 
-pub fn cached_today_iso_date() -> String {
+pub(crate) fn cached_today_iso_date() -> String {
     iso_date(to_local(cached_daemon_now()).date())
 }
 

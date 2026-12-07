@@ -210,7 +210,7 @@ pub struct QueryList<T> {
 
 impl<T: ListEntry + Clone> QueryList<T> {
     /// All entries of the query, held or not.
-    pub fn total(&self) -> u64 {
+    pub(super) fn total(&self) -> u64 {
         self.total
     }
 

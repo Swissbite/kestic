@@ -120,7 +120,7 @@ impl DestinationKind {
     }
 
     /// The prefixes [`Self::backend_env_cleared_prefixes`] returns for any kind, each once.
-    pub fn all_backend_env_cleared_prefixes() -> Vec<&'static str> {
+    pub(crate) fn all_backend_env_cleared_prefixes() -> Vec<&'static str> {
         let mut prefixes: Vec<&'static str> = Vec::new();
         for prefix in INHERITED_S3_PREFIXES
             .into_iter()
@@ -154,7 +154,7 @@ impl DestinationKind {
     /// Whether restic, missing a credential Kestic would set, falls back to credential files or
     /// logins of the user (`~/.aws/credentials`, a gcloud or Azure CLI login) and would send
     /// those to the endpoint; a REST server without password only gets the user name.
-    pub(crate) fn falls_back_to_user_credentials(&self) -> bool {
+    pub(super) fn falls_back_to_user_credentials(&self) -> bool {
         matches!(self, Self::S3 { .. } | Self::Generic { .. })
     }
 
@@ -312,7 +312,7 @@ impl BackendCredentials {
     }
 
     /// Sets the variables of `slots` that have a value on `cmd`; returns their names.
-    pub fn apply_env(
+    pub(crate) fn apply_env(
         &self,
         cmd: &mut Command,
         slots: &[BackendSecretSlot],
@@ -364,11 +364,6 @@ impl PreviousSecrets {
         store.set_secret(&self.target, kind, value)?;
         self.entries.push((kind.to_string(), before));
         Ok(())
-    }
-
-    /// Adds the entries replaced by `other` (a later save of the same destination).
-    pub fn extend(&mut self, other: Self) {
-        self.entries.extend(other.entries);
     }
 
     /// Writes the remembered values back, the last replaced first; errors are ignored because

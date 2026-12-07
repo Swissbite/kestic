@@ -35,7 +35,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static WINDOW_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 impl qobject::KesticApp {
-    pub fn initialize(mut self: Pin<&mut Self>) {
+    pub(super) fn initialize(mut self: Pin<&mut Self>) {
         attach_gui_thread(self.qt_thread());
         initialize_and_sync();
         self.as_mut().apply_cached_state();
@@ -77,7 +77,7 @@ impl qobject::KesticApp {
     }
 
     /// Takes over what the background threads noted: they wake the Qt thread for it.
-    pub fn poll_events(mut self: Pin<&mut Self>) {
+    pub(crate) fn poll_events(mut self: Pin<&mut Self>) {
         let (progress_dirty, blocked, show_win, show_about, quit_req, maint_preview, show_restore) = {
             let mut guard = shared_state().lock_unpoisoned();
             let pd = guard.progress_dirty;
@@ -411,12 +411,12 @@ impl qobject::KesticApp {
         self.as_mut().models_updated();
     }
 
-    pub fn retry_start_daemon(mut self: Pin<&mut Self>) {
+    pub(super) fn retry_start_daemon(mut self: Pin<&mut Self>) {
         start_daemon_in_background();
         self.as_mut().apply_cached_state();
     }
 
-    pub fn unlock_secret_store(self: Pin<&mut Self>) {
+    pub(super) fn unlock_secret_store(self: Pin<&mut Self>) {
         // Whether the user unlocked shows in the state the daemon publishes.
         // The daemon waits for the user to answer the password prompt.
         self.call_daemon_with(
@@ -473,7 +473,7 @@ impl qobject::KesticApp {
         }
     }
 
-    pub fn window_active(self: Pin<&mut Self>, active: bool, page: &QString) {
+    pub(super) fn window_active(self: Pin<&mut Self>, active: bool, page: &QString) {
         let page = page.to_string();
         let generation = WINDOW_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         // The daemon only notes the window; an activated window shows the state anew. Only the
@@ -496,7 +496,7 @@ impl qobject::KesticApp {
 
     /// The window really closed: the daemon shows the hint that backups go on, the first time.
     /// The call is sent at once, ahead of calls still on their way, before the process ends.
-    pub fn window_closed(self: Pin<&mut Self>) {
+    pub(super) fn window_closed(self: Pin<&mut Self>) {
         self.call_daemon(
             Lane::Alone,
             |client| client.window_closed().is_ok(),
@@ -504,7 +504,7 @@ impl qobject::KesticApp {
         );
     }
 
-    pub fn check_availability(self: Pin<&mut Self>, force: bool) {
+    pub(super) fn check_availability(self: Pin<&mut Self>, force: bool) {
         // The result of the check arrives with the state. A forced check probes every
         // destination and may take a while; other actions do not wait for it.
         self.call_daemon_with(

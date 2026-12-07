@@ -21,7 +21,7 @@ fn remembers_geometry() -> bool {
 }
 
 impl qobject::KesticApp {
-    pub fn startup_window_geometry(
+    pub(super) fn startup_window_geometry(
         &self,
         platform: &QString,
         minimum_width: i32,
@@ -51,7 +51,7 @@ impl qobject::KesticApp {
         QString::from(&json_or(&geometry, "{}"))
     }
 
-    pub fn save_window_geometry(
+    pub(super) fn save_window_geometry(
         &self,
         platform: &QString,
         width: i32,

@@ -113,7 +113,7 @@ impl RunsModelRust {
 }
 
 /// Localized summary line for a run in the history list.
-pub(crate) fn run_summary_text(run: &Run) -> String {
+fn run_summary_text(run: &Run) -> String {
     match run.status {
         RunStatus::Ok => {
             if matches!(run.kind, RunKind::Restore { .. })
@@ -172,17 +172,17 @@ list_model!(
 
 impl qobject::RunsModel {
     /// Row of the run `run_id`, or -1 if unknown.
-    pub fn row_of(&self, run_id: &QString) -> i32 {
+    pub(crate) fn row_of(&self, run_id: &QString) -> i32 {
         let run_id = run_id.to_string();
         row_of(&self.rows, |row| row.run_id == run_id)
     }
 
     /// Id of the run in `row`, empty if there is no such row.
-    pub fn id_at(&self, row: i32) -> QString {
+    pub(crate) fn id_at(&self, row: i32) -> QString {
         id_at(&self.rows, row, |row| &row.run_id)
     }
 
-    pub fn set_filter(
+    pub(crate) fn set_filter(
         mut self: Pin<&mut Self>,
         backup_id: &QString,
         issues_only: bool,

@@ -58,7 +58,7 @@ fn parse_pause_duration(kind: &str) -> PauseDuration {
 }
 
 impl qobject::KesticApp {
-    pub fn run_destination_maintenance(self: Pin<&mut Self>, destination_id: &QString) {
+    pub(super) fn run_destination_maintenance(self: Pin<&mut Self>, destination_id: &QString) {
         let dest_id = destination_id.to_string();
         self.call_daemon(
             Lane::slow(&format!("maintenance:{dest_id}")),
@@ -69,7 +69,7 @@ impl qobject::KesticApp {
         );
     }
 
-    pub fn update_destination_maintenance(
+    pub(super) fn update_destination_maintenance(
         mut self: Pin<&mut Self>,
         dest_id: &QString,
         maintenance_json: &QString,
@@ -96,7 +96,7 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn update_backup_schedule(
+    pub(super) fn update_backup_schedule(
         mut self: Pin<&mut Self>,
         backup_id: &QString,
         schedule_json: &QString,
@@ -115,7 +115,7 @@ impl qobject::KesticApp {
         })
     }
 
-    pub fn update_backup_conditions(
+    pub(super) fn update_backup_conditions(
         mut self: Pin<&mut Self>,
         backup_id: &QString,
         conditions_json: &QString,
@@ -137,7 +137,7 @@ impl qobject::KesticApp {
         })
     }
 
-    pub fn update_settings(
+    pub(super) fn update_settings(
         self: Pin<&mut Self>,
         default_overdue_threshold: i32,
         manual_only_hint_days: i32,
@@ -169,7 +169,7 @@ impl qobject::KesticApp {
     }
 
     /// Sets the source of restic; the request succeeds once the daemon took it.
-    pub fn set_restic_provider(
+    pub(super) fn set_restic_provider(
         mut self: Pin<&mut Self>,
         kind: &QString,
         custom_path: &QString,
@@ -198,7 +198,7 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn update_expert_mode(self: Pin<&mut Self>, enabled: bool) {
+    pub(super) fn update_expert_mode(self: Pin<&mut Self>, enabled: bool) {
         self.call_daemon(
             Lane::settings(),
             move |client| client.set_expert_mode(enabled),
@@ -208,7 +208,7 @@ impl qobject::KesticApp {
         );
     }
 
-    pub fn pause_global(self: Pin<&mut Self>, duration_kind: &QString) {
+    pub(super) fn pause_global(self: Pin<&mut Self>, duration_kind: &QString) {
         let duration = parse_pause_duration(&duration_kind.to_string());
         self.call_daemon(
             Lane::all_backups(),
@@ -219,7 +219,7 @@ impl qobject::KesticApp {
         );
     }
 
-    pub fn resume_global(self: Pin<&mut Self>) {
+    pub(super) fn resume_global(self: Pin<&mut Self>) {
         self.call_daemon(
             Lane::all_backups(),
             |client| client.resume_global(),
@@ -229,7 +229,7 @@ impl qobject::KesticApp {
         );
     }
 
-    pub fn pause_backup(self: Pin<&mut Self>, backup_id: &QString, duration_kind: &QString) {
+    pub(super) fn pause_backup(self: Pin<&mut Self>, backup_id: &QString, duration_kind: &QString) {
         let b_id = backup_id.to_string();
         let duration = parse_pause_duration(&duration_kind.to_string());
         self.call_daemon(
@@ -241,7 +241,7 @@ impl qobject::KesticApp {
         );
     }
 
-    pub fn resume_backup(self: Pin<&mut Self>, backup_id: &QString) {
+    pub(super) fn resume_backup(self: Pin<&mut Self>, backup_id: &QString) {
         let b_id = backup_id.to_string();
         self.call_daemon(
             Lane::backup(&b_id),
@@ -254,7 +254,7 @@ impl qobject::KesticApp {
 
     /// Loads the detail of the run `run_id`; the request's result says whether it arrived (the
     /// `selected_run_*` properties then hold it).
-    pub fn load_run_detail(mut self: Pin<&mut Self>, run_id: &QString) -> i32 {
+    pub(super) fn load_run_detail(mut self: Pin<&mut Self>, run_id: &QString) -> i32 {
         if self.selected_run_id() != run_id {
             self.as_mut().clear_run_detail(run_id);
         }
@@ -420,13 +420,13 @@ impl qobject::KesticApp {
         self.as_mut().models_updated();
     }
 
-    pub fn copy_to_clipboard(&self, text: &QString) {
+    pub(super) fn copy_to_clipboard(&self, text: &QString) {
         qt_bridge::ffi::copy_to_clipboard(&text.to_string());
     }
 
     /// Confirms quitting Kestic. The dialog quits at once: the call is sent on a thread of its
     /// own, and the process waits for pending calls before it ends.
-    pub fn confirm_quit(self: Pin<&mut Self>) -> i32 {
+    pub(super) fn confirm_quit(self: Pin<&mut Self>) -> i32 {
         self.request_daemon(
             Lane::Alone,
             |client| client.confirm_quit(),
@@ -440,12 +440,12 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn home_dir(&self) -> QString {
+    pub(super) fn home_dir(&self) -> QString {
         let home = env::var("HOME").unwrap_or_else(|_| "/home".to_string());
         QString::from(&home)
     }
 
-    pub fn recovery_action_label(&self, action_code: &QString) -> QString {
+    pub(super) fn recovery_action_label(&self, action_code: &QString) -> QString {
         let label = match kestic_core::restic::RecoveryAction::parse(&action_code.to_string()) {
             Some(action) => crate::i18n::tr(&action.label_message()),
             None => crate::i18n::tr(&Label::Retry.message()),
@@ -455,7 +455,7 @@ impl qobject::KesticApp {
 
     /// The networks known to the system, as a JSON list in the request's result (empty when the
     /// daemon cannot list them).
-    pub fn list_known_networks_json(self: Pin<&mut Self>) -> i32 {
+    pub(super) fn list_known_networks_json(self: Pin<&mut Self>) -> i32 {
         self.request_daemon_with(
             Lane::slow("known-networks"),
             |client| client.list_known_networks(),
@@ -467,11 +467,11 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn today_iso_date(&self) -> QString {
+    pub(super) fn today_iso_date(&self) -> QString {
         QString::from(&cached_today_iso_date())
     }
 
-    pub fn validate_schedule_json(&self, schedule_json: &QString) -> QString {
+    pub(super) fn validate_schedule_json(&self, schedule_json: &QString) -> QString {
         let parsed = serde_json::from_str::<Schedule>(&schedule_json.to_string());
         let (field, message) = match parsed {
             Ok(schedule) => match schedule.validate() {
@@ -507,7 +507,7 @@ impl qobject::KesticApp {
         QString::from(&payload.to_string())
     }
 
-    pub fn preview_schedule_slots_json(&self, schedule_json: &QString) -> QString {
+    pub(super) fn preview_schedule_slots_json(&self, schedule_json: &QString) -> QString {
         let Ok(schedule) = serde_json::from_str::<Schedule>(&schedule_json.to_string()) else {
             return QString::from("[]");
         };
@@ -518,7 +518,7 @@ impl qobject::KesticApp {
         QString::from(&json_or(&slots, "[]"))
     }
 
-    pub fn format_maintenance_summary_json(&self, maintenance_json: &QString) -> QString {
+    pub(super) fn format_maintenance_summary_json(&self, maintenance_json: &QString) -> QString {
         let Ok(maint) = serde_json::from_str::<MaintenanceSchedule>(&maintenance_json.to_string())
         else {
             return QString::from("");

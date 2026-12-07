@@ -75,7 +75,7 @@ pub struct ResticBinaryGate {
 static GLOBAL: ResticBinaryGate = ResticBinaryGate::new();
 
 impl ResticBinaryGate {
-    pub const fn new() -> Self {
+    pub(super) const fn new() -> Self {
         Self {
             state: Mutex::new(GateState {
                 readers: 0,
@@ -138,7 +138,7 @@ impl ResticBinaryGate {
 
     /// A read lease for a restic process that runs `binary`; waits while a binary is being
     /// replaced.
-    pub fn read_for(&self, binary: &Path) -> ReadLease<'_> {
+    pub(crate) fn read_for(&self, binary: &Path) -> ReadLease<'_> {
         self.lease(Some(binary_key(binary)))
     }
 

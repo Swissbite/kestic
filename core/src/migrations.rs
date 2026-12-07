@@ -17,7 +17,7 @@ pub struct Migration {
     /// Short identifier for diagnostics and logging.
     pub name: &'static str,
     /// Transactional migration body.
-    pub apply: fn(&Transaction<'_>) -> Result<(), rusqlite::Error>,
+    pub(crate) apply: fn(&Transaction<'_>) -> Result<(), rusqlite::Error>,
 }
 
 /// Errors produced while validating or applying schema migrations.
@@ -149,6 +149,11 @@ const HISTORY_MIGRATIONS: &[Migration] = &[
         version: 9,
         name: "run_error_kind",
         apply: apply_v9_run_error_kind,
+    },
+    Migration {
+        version: 10,
+        name: "run_interruption_reason",
+        apply: apply_v10_run_interruption_reason,
     },
 ];
 
@@ -301,6 +306,10 @@ fn apply_v9_run_error_kind(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> 
     add_column_if_missing(tx, "runs", "error_kind", "TEXT")
 }
 
+fn apply_v10_run_interruption_reason(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    add_column_if_missing(tx, "runs", "interruption_reason", "TEXT")
+}
+
 /// Guard for upgrading pre-versioned databases that still had `user_version = 0`.
 /// Future migrations (`v3+`) can execute `ALTER TABLE` directly inside the transaction.
 fn add_column_if_missing(
@@ -391,15 +400,20 @@ mod tests {
             history_migrations().last().unwrap().version
         );
 
-        let (pending_reason, error_kind): (Option<String>, Option<String>) = conn
+        let (pending_reason, error_kind, interruption_reason): (
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ) = conn
             .query_row(
-                "SELECT pending_reason, error_kind FROM runs WHERE id = 'r1'",
+                "SELECT pending_reason, error_kind, interruption_reason FROM runs WHERE id = 'r1'",
                 [],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
-            .expect("pending_reason and error_kind columns exist");
+            .expect("pending_reason, error_kind, and interruption_reason columns exist");
         assert!(pending_reason.is_none());
         assert!(error_kind.is_none());
+        assert!(interruption_reason.is_none());
 
         let (pf, backoff, bkind): (i64, i64, Option<String>) = conn
             .query_row(

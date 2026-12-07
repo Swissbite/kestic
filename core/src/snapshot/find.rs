@@ -41,7 +41,7 @@ pub enum FindScope {
 
 impl FindScope {
     /// The backup the hits belong to; none for unassigned snapshots.
-    pub fn backup_id(&self) -> Option<&str> {
+    fn backup_id(&self) -> Option<&str> {
         match self {
             Self::Backup { backup_id } | Self::Orphaned { backup_id } => Some(backup_id),
             Self::Unassigned => None,
@@ -102,11 +102,13 @@ pub struct FindResult {
 
 impl FindResult {
     /// All hits, held or not.
-    pub fn total(&self) -> u64 {
+    #[cfg(test)]
+    fn total(&self) -> u64 {
         self.hits.total()
     }
 
-    pub fn too_large(&self) -> bool {
+    #[cfg(test)]
+    fn too_large(&self) -> bool {
         self.hits.too_large()
     }
 
