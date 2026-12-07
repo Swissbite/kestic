@@ -27,6 +27,7 @@
 #include <QQmlExpression>
 #include <QQuickItem>
 #include <QRectF>
+#include <QSignalSpy>
 #include <qtestmouse.h>
 #include <algorithm>
 #include <cmath>
@@ -943,6 +944,96 @@ int adopt_waiting_checks(QQuickWindow* w, const QString& lang, const QString& ou
     return 0;
 }
 
+// Verifies on an empty destination that (a) a `ListAdoptableBackups` reply arriving while
+// `page.waiting` is true is ignored (`loading` stays true, `adoptEmptyMessage` and
+// `adoptLoadingIndicator` stay hidden), (b) when `AdoptBackups` fails, the busy indicator hides
+// and `adoptRunErrorMessage` appears, and (c) when `page.waiting` turns true on an already-empty
+// loaded page, `adoptEmptyMessage` hides alongside `adoptWaitingMessage`.
+int adopt_empty_waiting_checks(QQuickWindow* w, const QString& /*lang*/, const QString& out_path) {
+    const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+    const QString hold_file = qEnvironmentVariable("KESTIC_SMOKE_HOLD_FILE");
+    const QString list_hold_file = qEnvironmentVariable("KESTIC_SMOKE_LIST_HOLD_FILE");
+    CHECK(16460, !dest_id.isEmpty() && !hold_file.isEmpty() && !list_hold_file.isEmpty(),
+        "adopt-empty-waiting env vars missing");
+    CHECK(16461, wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000), "models did not load");
+
+    QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
+    CHECK(16462, wait_until([&] { return lookup(w, "destinationDetailPage") != nullptr; }, 5000),
+        "no destination detail");
+    settle(w);
+    QQuickItem* adopt_row = lookup(w, "adoptBackupsRow");
+    m4::scroll_into_view(adopt_row);
+    settle(w);
+
+    HoldGate hold_list(list_hold_file);
+    CHECK(16463, click_ui_item(w, adopt_row, "Take backups over"), "Take backups over row takes no click");
+    QQuickItem* adopt_page = nullptr;
+    CHECK(16464, wait_until([&] { return (adopt_page = lookup(w, "adoptBackupsPage")) != nullptr; }, 5000),
+        "no AdoptBackupsPage");
+    QQuickItem* waiting_row = lookup(w, "adoptWaitingMessage");
+    QQuickItem* waiting_ind = lookup(w, "adoptWaitingIndicator");
+    QQuickItem* loading_ind = lookup(w, "adoptLoadingIndicator");
+    auto* backend = adopt_page->property("appBackend").value<QObject*>();
+    CHECK(16465, waiting_row && waiting_ind && loading_ind && backend
+        && wait_until([&] {
+            return adopt_page->property("loading").toBool()
+                && adopt_page->property("listRequest").toInt() > 0 && loading_ind->isVisible();
+        }, 3000),
+        "AdoptBackupsPage: loading indicator visible while initial ListAdoptableBackups is held");
+    const int list_req = adopt_page->property("listRequest").toInt();
+    const QMetaObject* backend_meta = backend->metaObject();
+    QSignalSpy answers(backend, backend_meta->method(backend_meta->indexOfSignal("daemonCallDone(int,bool,QString)")));
+
+    // Enter waiting before the held ListAdoptableBackups resolves.
+    HoldGate hold_adopt(hold_file);
+    QMetaObject::invokeMethod(adopt_page, "takeOver");
+    CHECK(16466, wait_until([&] {
+        return waiting_row->isVisible() && waiting_ind->isVisible()
+            && waiting_ind->property("running").toBool() && !loading_ind->isVisible();
+    }, 5000), "AdoptBackupsPage: waiting indicator replaces centered loading indicator");
+
+    hold_list.release();
+    CHECK(16467, wait_until([&] {
+        for (const QList<QVariant>& answer : answers) {
+            if (answer.at(0).toInt() == list_req) {
+                return true;
+            }
+        }
+        return false;
+    }, 10000), "held ListAdoptableBackups answer did not arrive");
+    settle(w);
+    CHECK(16468, adopt_page->property("loading").toBool() && m3::count_visible(w, "adoptEmptyMessage") == 0
+        && waiting_row->isVisible() && !loading_ind->isVisible(),
+        "AdoptBackupsPage: stale ListAdoptableBackups reply ignored while waiting");
+
+    // Releasing AdoptBackups fails (empty confirmIds): waiting clears and run error is shown.
+    hold_adopt.release();
+    CHECK(16469, wait_until([&] {
+        return !waiting_row->isVisible() && !waiting_ind->isVisible()
+            && !waiting_ind->property("running").toBool()
+            && m3::count_visible(w, "adoptRunErrorMessage") == 1
+            && !adopt_page->property("loading").toBool()
+            && m3::count_visible(w, "adoptEmptyMessage") == 1;
+    }, 10000), "AdoptBackupsPage: failed AdoptBackups clears busy indicator, shows error and reloads empty state");
+
+    // Entering waiting from an already-empty loaded page must hide adoptEmptyMessage.
+    HoldGate hold_adopt2(hold_file);
+    QMetaObject::invokeMethod(adopt_page, "takeOver");
+    CHECK(16470, wait_until([&] {
+        return waiting_row->isVisible() && waiting_ind->isVisible()
+            && waiting_ind->property("running").toBool()
+            && m3::count_visible(w, "adoptEmptyMessage") == 0;
+    }, 5000), "AdoptBackupsPage: adoptEmptyMessage hidden while waiting on empty page");
+
+    hold_adopt2.release();
+    CHECK(16471, wait_until([&] {
+        return !waiting_row->isVisible() && !waiting_ind->isVisible()
+            && !waiting_ind->property("running").toBool()
+            && m3::count_visible(w, "adoptEmptyMessage") == 1;
+    }, 10000), "AdoptBackupsPage: adoptEmptyMessage returns after waiting ends");
+    return shot(w, out_path, 16472);
+}
+
 struct RuleCodes {
     int c_shown;
     int c_text;
@@ -1324,6 +1415,7 @@ void run_forms_scene(QQuickWindow* window, const QString& scene, const std::shar
         { "m6-forms-destination-repository", destination_repository_checks },
         { "m6-forms-adopt-page", adopt_page_checks },
         { "m6-forms-adopt-waiting", adopt_waiting_checks },
+        { "m6-forms-adopt-empty-waiting", adopt_empty_waiting_checks },
         { "m6-forms-password-rule", password_rule_checks },
         { "m6-forms-shell-environment", shell_environment_checks },
         { "m6-forms-rest-http-hint", rest_http_hint_checks },

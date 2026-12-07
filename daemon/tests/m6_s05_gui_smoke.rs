@@ -424,11 +424,48 @@ fn ac_m6_05_8_9_found_backups() {
     );
 }
 
+/// Seeds `count` foreign backups on `dest_id` from host `"alt"` and returns their IDs sorted
+/// ascending (matching the list order of `AdoptBackupsPage`).
+fn seed_adoptable_backups(
+    alt: &Alt,
+    dest_id: &DestinationId,
+    src: &Path,
+    count: usize,
+) -> Vec<String> {
+    let mut ids: Vec<String> = (0..count)
+        .map(|_| BackupId::generate().expect("id").as_str().to_string())
+        .collect();
+    ids.sort();
+    for (i, id) in ids.iter().enumerate() {
+        let is_recent = i % 2 == 0;
+        let label = if is_recent {
+            format!("Dokumente {i}")
+        } else {
+            format!("Musik {i}")
+        };
+        let when = if is_recent {
+            "2026-11-28 03:00:00"
+        } else {
+            "2026-11-23 03:00:00"
+        };
+        let b = Backup::with_id(
+            BackupId::parse(id).expect("id"),
+            &label,
+            Source::folder(PathBuf::from(format!("/home/owner/{label}"))),
+            dest_id.clone(),
+        )
+        .expect("backup");
+        alt.backup(&b, src, when);
+        alt.write_meta(&b);
+    }
+    ids
+}
+
 /// Issue #479: while `AdoptBackupsPage` waits on `AdoptBackups`, `adoptWaitingMessage` shows a
 /// running `BusyIndicator` (`smallMedium`, `Accessible.name` = status text) alongside
-/// «Taking backups over…» / «Backups werden übernommen…», disables selection controls, keeps
-/// Tab and Escape handling clean, and disappears once adoption completes (wide and narrow,
-/// English and German, deterministically held via `DelayedDaemon` + `HoldGate`).
+/// «Taking backups over…» / «Backups werden übernommen…», disables the list and selection
+/// controls, keeps Tab and Escape handling clean, suppresses stale list replies and the empty
+/// placeholder while waiting, and disappears once adoption completes or fails.
 #[test]
 fn adopt_page_busy_indicator() {
     run_isolated_test(
@@ -447,12 +484,16 @@ fn adopt_page_busy_indicator() {
             );
             let hold_file = root.join("adopt-hold-gate");
             let hold_str = hold_file.to_string_lossy().into_owned();
+            let list_hold_file = root.join("adopt-list-hold-gate");
+            let list_hold_str = list_hold_file.to_string_lossy().into_owned();
             let dbus_addr =
                 std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
             let _stand_in =
                 DelayedDaemon::start_gated(&dbus_addr, KESTIC_BUS_NAME, &back, move |member, _| {
                     if member == "AdoptBackups" {
                         DelayedDaemon::hold_until_removed(&hold_file, HOLD_CAP);
+                    } else if member == "ListAdoptableBackups" {
+                        DelayedDaemon::hold_until_removed(&list_hold_file, HOLD_CAP);
                     }
                 });
             let src = root.join("adopt-busy-src");
@@ -469,38 +510,9 @@ fn adopt_page_busy_indicator() {
                 cache: root.join("alt-cache"),
                 host: Some("alt"),
             };
-            let foreign = |id: &str, label: &str| {
-                Backup::with_id(
-                    BackupId::parse(id).expect("id"),
-                    label,
-                    Source::folder(PathBuf::from(format!("/home/owner/{label}"))),
-                    dest.id.clone(),
-                )
-                .expect("backup")
-            };
             // Seed 14 backups sorted by ID so every layout/language variant overflows the
-            // viewport (testing scrolled-list focus restore and `scrollWaitingIntoView`) and
-            // adopts the bottom two rows of the list.
-            let mut ids: Vec<String> = (0..14)
-                .map(|_| BackupId::generate().expect("id").as_str().to_string())
-                .collect();
-            ids.sort();
-            for (i, id) in ids.iter().enumerate() {
-                let is_recent = i % 2 == 0;
-                let label = if is_recent {
-                    format!("Dokumente {i}")
-                } else {
-                    format!("Musik {i}")
-                };
-                let when = if is_recent {
-                    "2026-11-28 03:00:00"
-                } else {
-                    "2026-11-23 03:00:00"
-                };
-                let b = foreign(id, &label);
-                alt.backup(&b, &src, when);
-                alt.write_meta(&b);
-            }
+            // viewport and adopts the bottom two rows of the list.
+            let ids = seed_adoptable_backups(&alt, &dest.id, &src, 14);
 
             let mut adopted_so_far = 0usize;
             for (index, layout_lang) in [
@@ -513,9 +525,6 @@ fn adopt_page_busy_indicator() {
             .enumerate()
             {
                 let top = ids.len() - index * 2;
-                let old_id = &ids[top - 1];
-                let recent_id = &ids[top - 2];
-
                 smoke(
                     root,
                     "m6-forms-adopt-waiting",
@@ -523,12 +532,11 @@ fn adopt_page_busy_indicator() {
                     &[
                         ("KESTIC_SMOKE_DEST_ID", dest.id.as_str()),
                         ("KESTIC_SMOKE_ADOPT_FIRST", ids[0].as_str()),
-                        ("KESTIC_SMOKE_ADOPT_OLD", old_id.as_str()),
-                        ("KESTIC_SMOKE_ADOPT_RECENT", recent_id.as_str()),
+                        ("KESTIC_SMOKE_ADOPT_OLD", ids[top - 1].as_str()),
+                        ("KESTIC_SMOKE_ADOPT_RECENT", ids[top - 2].as_str()),
                         ("KESTIC_SMOKE_HOLD_FILE", hold_str.as_str()),
                     ],
                 );
-
                 adopted_so_far += 2;
                 let state = rig.daemon.client.get_state().expect("GetState");
                 let adopted_count = state
@@ -551,6 +559,25 @@ fn adopt_page_busy_indicator() {
                     "remaining adoptable backups after {layout_lang:?}: {remaining:?}"
                 );
             }
+
+            let empty_repo = root.join("adopt-empty-repo");
+            let (empty_dest, _) = add_local_destination(
+                &rig.daemon.client,
+                &rig.variant.bin,
+                &empty_repo,
+                "EmptyAdopt",
+                |_| {},
+            );
+            smoke(
+                root,
+                "m6-forms-adopt-empty-waiting",
+                ("wide", "en"),
+                &[
+                    ("KESTIC_SMOKE_DEST_ID", empty_dest.id.as_str()),
+                    ("KESTIC_SMOKE_HOLD_FILE", hold_str.as_str()),
+                    ("KESTIC_SMOKE_LIST_HOLD_FILE", list_hold_str.as_str()),
+                ],
+            );
             rig.daemon.stop();
         },
     );

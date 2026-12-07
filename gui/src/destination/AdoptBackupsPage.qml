@@ -109,11 +109,12 @@ Kirigami.ScrollablePage {
         adoptRequest = request;
         rootWindow.afterDaemonCallFor(request, page, function(ok, result) {
             page.adoptRequest = -1;
-            page.starting = false;
             if (ok) {
                 page.runId = result;
+                page.starting = false;
                 page.followRun();
             } else {
+                page.starting = false;
                 page.runErrorText = result;
                 page.followRun();
                 page.load();
@@ -405,6 +406,7 @@ Kirigami.ScrollablePage {
     }
 
     Controls.BusyIndicator {
+        objectName: "adoptLoadingIndicator"
         anchors.centerIn: parent
         visible: !page.waiting && page.loading && page.rows.length === 0
         running: visible
