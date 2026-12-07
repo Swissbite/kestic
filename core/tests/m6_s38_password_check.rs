@@ -7,7 +7,7 @@
 mod common;
 
 use common::execute_backup;
-use kestic_core::keys::password::{PasswordProblem, check_password};
+use kestic_core::keys::password::{MAX_PASSWORD_BYTES, PasswordProblem, check_password};
 use kestic_core::model::{Backup, RunStatus, Source};
 use kestic_core::secrets::{SecretStore, SecretValue};
 use std::fs;
@@ -74,6 +74,47 @@ fn ac_m6_38_1_password_check_table() {
             "AC-M6-38-1 (c): case {i}"
         );
     }
+}
+
+/// AC-M6-38-1: length limit (`MAX_PASSWORD_BYTES`), control-before-whitespace precedence, BOM,
+/// and interior vs. leading NEL handling.
+#[test]
+fn ac_m6_38_1_password_check_limit_control_and_bom() {
+    assert_eq!(
+        check_password(&"x".repeat(MAX_PASSWORD_BYTES)),
+        Ok(()),
+        "exact limit passes"
+    );
+    assert_eq!(
+        check_password(&"x".repeat(MAX_PASSWORD_BYTES + 1)),
+        Err(PasswordProblem::TooLong),
+        "over limit is TooLong"
+    );
+    assert_eq!(
+        check_password("\nleading"),
+        Err(PasswordProblem::ControlCharacter),
+        "leading newline is ControlCharacter, not EdgeWhitespace"
+    );
+    assert_eq!(
+        check_password("trailing\t"),
+        Err(PasswordProblem::ControlCharacter),
+        "trailing tab is ControlCharacter, not EdgeWhitespace"
+    );
+    assert_eq!(
+        check_password("\u{feff}abc"),
+        Err(PasswordProblem::EdgeWhitespace),
+        "leading BOM is EdgeWhitespace"
+    );
+    assert_eq!(
+        check_password("a\u{85}b"),
+        Err(PasswordProblem::ControlCharacter),
+        "interior NEL is ControlCharacter"
+    );
+    assert_eq!(
+        check_password("\u{85}abc"),
+        Err(PasswordProblem::EdgeWhitespace),
+        "leading NEL stays EdgeWhitespace"
+    );
 }
 
 /// AC-M6-38-4: a destination whose stored password has a space at both edges (a) still runs its
