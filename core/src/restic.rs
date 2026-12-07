@@ -15,7 +15,9 @@ use crate::destination::credentials::{BackendCredentials, BackendSecretSlot};
 use crate::destination::sftp;
 use crate::model::{CommandRecord, Destination, DestinationId, RunStats, RunStatus};
 use crate::process::child_guard::ChildGuard;
-use crate::process::child_registry::{ChildRegistry, descendants, process_table};
+use crate::process::child_registry::{
+    ChildRegistry, descendants, group_members, proc_snapshot, process_table,
+};
 use crate::provider::ResolvedRestic;
 use crate::restic::gate::ResticBinaryGate;
 use crate::run::log;
@@ -23,6 +25,7 @@ use crate::secrets::{SecretError, SecretStore, SecretValue};
 use crate::sync::LockUnpoisoned;
 use std::io::{BufRead, BufReader};
 use std::ops::ControlFlow;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -496,9 +499,17 @@ pub(crate) fn send_sigkill_to_group(pid: u32) {
     }
 }
 
-/// Sends `SIGKILL` to the process group `pgid` only; safe after the group leader was reaped,
-/// because the process group ID stays reserved while any member lives.
-pub(crate) fn send_sigkill_to_process_group(pgid: u32) {
+/// Sends `SIGKILL` to the process group `pgid` only when at least one process in `/proc` still
+/// belongs to `pgid`, avoiding a signal to a freed/reused PGID after the leader has been reaped.
+pub(crate) fn send_sigkill_to_live_process_group(pgid: u32) {
+    let (_, pgrps) = proc_snapshot();
+    if group_members(pgid, &pgrps).is_empty() {
+        return;
+    }
+    send_sigkill_to_process_group(pgid);
+}
+
+fn send_sigkill_to_process_group(pgid: u32) {
     if let Some(pgid) = i32::try_from(pgid)
         .ok()
         .and_then(rustix::process::Pid::from_raw)
@@ -694,7 +705,8 @@ fn build_restic_command(
     cmd.args(&args)
         .stdin(stdin)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(Stdio::piped())
+        .process_group(0);
     remove_inherited_restic_access(&mut cmd);
 
     let mut env_keys = Vec::new();

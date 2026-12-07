@@ -234,3 +234,52 @@ fn watchdog_sigkill_unblocks_pipe_when_leader_exited_before_limit() {
         !is_process_alive(holder_pid)
     });
 }
+
+/// AC-M6-36-3 / #485-1b: if the leader exits on `SIGTERM` while a separate-PGID (`setsid`) child
+/// still holds stdout open, `Watchdog` recorded the child before `SIGTERM` and kills it at grace
+/// expiry so pipe reads unblock and the child does not leak.
+#[test]
+fn watchdog_sigkill_unblocks_pipe_when_setsid_child_survives_leader_sigterm() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let child_pid_file = dir.path().join("setsid-holder.pid");
+    let script = format!(
+        "setsid sh -c 'echo $$ > {cp}; exec sleep 60' & \
+         trap 'exit 0' TERM; while :; do sleep 0.05; done",
+        cp = child_pid_file.display(),
+    );
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", &script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0);
+    let mut spawned = cmd.spawn().expect("spawn leader");
+    let mut stdout = spawned.stdout.take().expect("stdout");
+    let parent_pid = spawned.id();
+    let child = Arc::new(Mutex::new(spawned));
+    let holder_pid = read_pid(&child_pid_file);
+    wait_until_within(Duration::from_secs(5), "parent traps SIGTERM", || {
+        catches_sigterm(parent_pid)
+    });
+
+    let started = Instant::now();
+    let watchdog = Watchdog::start(
+        Arc::clone(&child),
+        Duration::from_millis(200),
+        Duration::from_millis(400),
+    );
+    let mut buf = Vec::new();
+    stdout
+        .read_to_end(&mut buf)
+        .expect("stdout closes once setsid holder is killed");
+    let elapsed = started.elapsed();
+    let _ = wait_shared(&child).expect("reap leader");
+    assert!(watchdog.stop(), "#485-1b: watchdog reports timeout");
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "#485-1b: setsid pipe holder killed at grace expiry (took {elapsed:?})"
+    );
+    wait_until_within(Duration::from_secs(5), "setsid holder killed", || {
+        !is_process_alive(holder_pid)
+    });
+}

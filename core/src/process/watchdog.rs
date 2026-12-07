@@ -5,6 +5,7 @@
 //! children alive for clean shutdown), SIGKILL to its process group after a grace period. Shared
 //! by the connection probes and the key flows.
 
+use crate::process::child_registry::{descendants_with_start_times, kill_recorded_descendants};
 use crate::sync::LockUnpoisoned;
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,6 +26,24 @@ pub(crate) fn signal_if_running(child: &SharedChild, signal: fn(u32)) -> bool {
         signal(guard.id());
     }
     running
+}
+
+/// Snapshots `child`'s descendants (and process-group members) with start times before checking
+/// whether `child` is still running, and sends `signal` if it is. Taking the snapshot before
+/// `try_wait()` captures both separate-PGID descendants before `SIGTERM` and same-PGID children
+/// of an unreaped zombie before the kernel can recycle the PID/PGID.
+pub(crate) fn snapshot_and_signal_if_running(
+    child: &SharedChild,
+    signal: fn(u32),
+) -> (bool, Vec<(u32, u64)>) {
+    let mut guard = child.lock_unpoisoned();
+    let pid = guard.id();
+    let below = descendants_with_start_times(pid);
+    let running = matches!(guard.try_wait(), Ok(None));
+    if running {
+        signal(pid);
+    }
+    (running, below)
 }
 
 /// The exit status of `child` if it has ended (reaping it).
@@ -50,6 +69,9 @@ pub(crate) struct Watchdog {
     fired: Arc<AtomicBool>,
     /// The process was still running at the time limit and was told to stop.
     stopped: Arc<AtomicBool>,
+    /// Descendants recorded right before `SIGTERM` (killed on grace expiry or stop after timeout).
+    below: Arc<Mutex<Vec<(u32, u64)>>>,
+    pgid: u32,
     thread: thread::JoinHandle<()>,
 }
 
@@ -59,25 +81,32 @@ impl Watchdog {
         let (done, done_rx) = mpsc::channel::<()>();
         let fired = Arc::new(AtomicBool::new(false));
         let stopped = Arc::new(AtomicBool::new(false));
+        let below = Arc::new(Mutex::new(Vec::new()));
         let pgid = child.lock_unpoisoned().id();
-        let (fired_flag, stopped_flag) = (Arc::clone(&fired), Arc::clone(&stopped));
+        let (fired_flag, stopped_flag, below_ref) =
+            (Arc::clone(&fired), Arc::clone(&stopped), Arc::clone(&below));
         let thread = thread::spawn(move || {
             if done_rx.recv_timeout(limit) == Err(mpsc::RecvTimeoutError::Timeout) {
-                let signalled = signal_if_running(&child, crate::restic::send_sigterm);
+                let (signalled, snap) =
+                    snapshot_and_signal_if_running(&child, crate::restic::send_sigterm);
+                below_ref.lock_unpoisoned().extend(snap.iter().copied());
                 stopped_flag.store(signalled, Ordering::SeqCst);
                 if !signalled {
                     // The leader already ended before `limit`, yet the caller is still waiting
-                    // (e.g. a process-group member holds a pipe open): kill its group right away.
-                    crate::restic::send_sigkill_to_process_group(pgid);
+                    // (e.g. a child holds a pipe open): kill recorded descendants and any live
+                    // process-group members right away.
+                    kill_recorded_descendants(&snap);
+                    crate::restic::send_sigkill_to_live_process_group(pgid);
                 }
                 fired_flag.store(true, Ordering::SeqCst);
-                // A backend that ignores SIGTERM, or a child in its process group that keeps a
+                // A backend that ignores SIGTERM, or a child (same or separate PGID) that keeps a
                 // pipe open after the leader exited on SIGTERM, must not keep the caller waiting.
-                if signalled
-                    && done_rx.recv_timeout(grace) == Err(mpsc::RecvTimeoutError::Timeout)
-                    && !signal_if_running(&child, crate::restic::send_sigkill_to_group)
+                if signalled && done_rx.recv_timeout(grace) == Err(mpsc::RecvTimeoutError::Timeout)
                 {
-                    crate::restic::send_sigkill_to_process_group(pgid);
+                    kill_recorded_descendants(&snap);
+                    if !signal_if_running(&child, crate::restic::send_sigkill_to_group) {
+                        crate::restic::send_sigkill_to_live_process_group(pgid);
+                    }
                 }
             }
         });
@@ -85,6 +114,8 @@ impl Watchdog {
             done,
             fired,
             stopped,
+            below,
+            pgid,
             thread,
         }
     }
@@ -95,10 +126,18 @@ impl Watchdog {
     }
 
     /// Stops the watchdog; returns whether it had to stop the process at the time limit.
+    /// When the time limit fired, also kills any surviving descendants recorded at `SIGTERM`
+    /// and any live members of the process group.
     pub(crate) fn stop(self) -> bool {
         let _ = self.done.send(());
         let _ = self.thread.join();
-        self.stopped.load(Ordering::SeqCst)
+        let timed_out = self.stopped.load(Ordering::SeqCst);
+        if timed_out {
+            let below = self.below.lock_unpoisoned().clone();
+            kill_recorded_descendants(&below);
+            crate::restic::send_sigkill_to_live_process_group(self.pgid);
+        }
+        timed_out
     }
 }
 

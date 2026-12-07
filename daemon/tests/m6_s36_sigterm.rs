@@ -1227,7 +1227,7 @@ fn run_sftp_cancel_and_sigterm_case(root: &Path, binary: &Path, variant: &Restic
         root,
         &sub,
         &bus,
-        &[],
+        &["--no-scheduler"],
         &[("KESTIC_TEST_SSH_CONFIG", &ssh_cfg_str)],
     );
     daemon.wait_ready();

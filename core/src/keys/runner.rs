@@ -11,11 +11,14 @@ use super::secret_text::SecretText;
 use crate::destination::credentials::BackendCredentials;
 use crate::process::bounded_command::OUTPUT_LIMIT;
 use crate::process::child_guard::ChildGuard;
-use crate::process::watchdog::{SharedChild, Watchdog, signal_if_running, wait_shared};
+use crate::process::child_registry::kill_recorded_descendants;
+use crate::process::watchdog::{
+    SharedChild, Watchdog, snapshot_and_signal_if_running, wait_shared,
+};
 use crate::restic::gate::ResticBinaryGate;
 use crate::restic::{
     ResticCommandSpec, apply_backend_env, clear_env_prefixes, remove_inherited_restic_access,
-    secret_get_command, send_sigkill_to_process_group, send_sigterm,
+    secret_get_command, send_sigkill_to_live_process_group, send_sigterm,
 };
 use crate::sync::LockUnpoisoned;
 use std::io::{BufRead, BufReader, Read};
@@ -124,12 +127,17 @@ fn read_all(pipe: Option<impl Read + Send + 'static>) -> Option<PipeReader> {
     })
 }
 
+struct AbortOnWriteRefusal {
+    aborted: Arc<AtomicBool>,
+    below: Arc<Mutex<Vec<(u32, u64)>>>,
+    step_done: Arc<Mutex<bool>>,
+}
+
 fn read_stderr_aborting_write_refusal(
     pipe: Option<ChildStderr>,
     child: SharedChild,
     pgid: u32,
-    aborted: Arc<AtomicBool>,
-    step_done: Arc<AtomicBool>,
+    state: AbortOnWriteRefusal,
 ) -> Option<PipeReader> {
     pipe.map(|mut err| {
         let buf = Arc::new(Mutex::new(Vec::new()));
@@ -151,15 +159,18 @@ fn read_stderr_aborting_write_refusal(
                     if crate::destination::retry_error_reason(&line)
                         .is_some_and(super::flow::is_write_refusal_error)
                     {
-                        // Store before signalling so `run_step` sees `aborted` once `wait_shared`
-                        // observes the child exit; if the child already exited before this thread
-                        // read the line (and `run_step` has not returned yet), kill its process
-                        // group directly so pipe draining cannot stall.
-                        aborted.store(true, Ordering::SeqCst);
-                        if !signal_if_running(&child, send_sigterm)
-                            && !step_done.load(Ordering::SeqCst)
-                        {
-                            send_sigkill_to_process_group(pgid);
+                        // Snapshot before signalling so `run_step` kills surviving separate-PGID
+                        // descendants too; synchronize with `step_done` so we never signal after
+                        // `run_step` has finished.
+                        let (running, snap) = snapshot_and_signal_if_running(&child, send_sigterm);
+                        state.below.lock_unpoisoned().extend(snap.iter().copied());
+                        state.aborted.store(true, Ordering::SeqCst);
+                        if !running {
+                            let done_guard = state.step_done.lock_unpoisoned();
+                            if !*done_guard {
+                                kill_recorded_descendants(&snap);
+                                send_sigkill_to_live_process_group(pgid);
+                            }
                         }
                         signalled = true;
                     }
@@ -252,29 +263,33 @@ pub(super) fn run_step(
     let child: SharedChild = guard.shared();
     let watchdog = Watchdog::start(Arc::clone(&child), limit, grace);
     let aborted = Arc::new(AtomicBool::new(false));
-    let step_done = Arc::new(AtomicBool::new(false));
+    let aborted_below = Arc::new(Mutex::new(Vec::new()));
+    let step_done = Arc::new(Mutex::new(false));
     let (out, err) = (
         read_all(stdout),
         read_stderr_aborting_write_refusal(
             stderr,
             Arc::clone(&child),
             pid,
-            Arc::clone(&aborted),
-            Arc::clone(&step_done),
+            AbortOnWriteRefusal {
+                aborted: Arc::clone(&aborted),
+                below: Arc::clone(&aborted_below),
+                step_done: Arc::clone(&step_done),
+            },
         ),
     );
     let status = wait_shared(&child)?;
     guard.mark_waited();
     let timed_out = watchdog.stop();
-    if timed_out || aborted.load(Ordering::SeqCst) {
-        // restic is reaped; anything of its group that is still alive goes too. A group without
-        // members is fine.
-        send_sigkill_to_process_group(pid);
+    if aborted.load(Ordering::SeqCst) {
+        let below = aborted_below.lock_unpoisoned().clone();
+        kill_recorded_descendants(&below);
+        send_sigkill_to_live_process_group(pid);
     }
     let deadline = Instant::now() + OUTPUT_DRAIN;
     let out_text = drained(out, Some(deadline));
     let err_text = drained(err, Some(deadline));
-    step_done.store(true, Ordering::SeqCst);
+    *step_done.lock_unpoisoned() = true;
     Ok(StepOutput {
         exit_code: status.code(),
         timed_out,
@@ -335,7 +350,7 @@ mod tests {
             vec!["key".to_string(), "add".to_string()],
         );
         let pw_file = dir.path().join("pw");
-        fs::write(&pw_file, "secret").expect("write pw");
+        fs::write(&pw_file, kestic_test_support::password::strong_password()).expect("write pw");
 
         let started = Instant::now();
         let out = run_step(

@@ -271,3 +271,47 @@ fn terminate_and_close_keep_child_process_alive_on_sigterm() {
         });
     }
 }
+
+/// AC-M6-36-2 / #485-1a: when a registered process-group leader exits as a zombie before `close`
+/// runs while its child still holds stdout open (reparented to PID 1), `close` and
+/// `kill_remaining` still find and kill that same-PGID child so the pipe closes.
+#[test]
+fn close_and_kill_remaining_end_group_member_of_zombie_leader() {
+    use std::io::Read;
+    use std::os::unix::process::CommandExt;
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let holder_pid_file = dir.path().join("holder.pid");
+    let script = format!(
+        "sh -c 'echo $$ > {}; exec sleep 60' & \
+         while [ ! -s {} ]; do sleep 0.01; done; \
+         exit 0",
+        holder_pid_file.display(),
+        holder_pid_file.display(),
+    );
+    let mut cmd = shell(&script);
+    cmd.process_group(0);
+    let registry = ChildRegistry::new();
+    let (mut leader, reg) = registry.spawn(&mut cmd).expect("spawn leader");
+    let mut stdout = leader.stdout.take().expect("stdout");
+    let leader_pid = leader.id();
+    let holder_pid = read_pid(&holder_pid_file);
+
+    wait_until_within(Duration::from_secs(5), "leader becomes zombie", || {
+        !alive(leader_pid)
+    });
+    assert!(alive(holder_pid), "precondition: holder still alive");
+
+    registry.close();
+    assert!(
+        registry.kill_remaining() >= 1,
+        "#485-1a: kill_remaining kills same-PGID holder of zombie leader"
+    );
+    let mut buf = Vec::new();
+    stdout
+        .read_to_end(&mut buf)
+        .expect("stdout closes once holder is killed");
+    leader.wait().expect("reap leader");
+    drop(reg);
+    wait_until_within(Duration::from_secs(5), "holder gone", || !alive(holder_pid));
+}

@@ -371,6 +371,75 @@ fn connection_test_kills_left_behind_group_member_after_early_exit() {
     );
 }
 
+/// #485-1b: if a short-lived probe exits with stderr closed while a background child still holds
+/// stdout open, `execute_probe_command` bounds the stdout wait to `timeout`, kills the lingering
+/// process group, and reports restic's own exit code.
+#[test]
+fn connection_test_does_not_hang_when_stdout_held_open_after_stderr_closes() {
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let script = dir.path().join("restic");
+    let pid_file = dir.path().join("stdout-holder.pid");
+    kestic_test_support::tools::write_executable(
+        &script,
+        &format!(
+            "#!/bin/sh\n\
+             sh -c 'echo $$ > \"{}\"; exec 2>/dev/null; exec sleep 30' &\n\
+             while [ ! -s \"{}\" ]; do sleep 0.01; done\n\
+             exit 0\n",
+            pid_file.display(),
+            pid_file.display(),
+        ),
+    );
+    let resolved = ResolvedRestic {
+        binary: script,
+        version: semver::Version::new(0, 18, 0),
+    };
+    let dest = Destination::new(
+        "StdoutHolder",
+        DestinationKind::Local {
+            path: dir.path().to_path_buf(),
+        },
+    )
+    .expect("destination");
+    let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
+    let helper = dir.path().join("kestic");
+    let started = std::time::Instant::now();
+
+    let res = run_with_temp_repo_password_file(
+        &dest,
+        mode_subcommand(DestinationSetupMode::ConnectExisting),
+        &SecretValue::from_str_secret(strong_password()),
+        &BackendCredentials::none(),
+        ProbeRuntime {
+            resolved: &resolved,
+            kestic_binary: &helper,
+            clock: &clock,
+            cache_dir: None,
+            runtime_dir: Some(private_runtime_dir()),
+            timeout: Some(Duration::from_millis(200)),
+            stop_on_unreachable: true,
+            host_key_checked: false,
+            max_stdout_bytes: None,
+            ssh_config: None,
+        },
+    );
+
+    assert!(
+        res.is_ok_and(|r| r.result.exit_code == 0),
+        "#485-1b: probe reports restic's own exit code"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "#485-1b: stdout wait bounded by timeout (took {:?})",
+        started.elapsed()
+    );
+    let pid = fs::read_to_string(&pid_file).expect("holder pid");
+    assert!(
+        process_ends(pid.trim()),
+        "#485-1b: lingering stdout holder must be killed after timeout"
+    );
+}
+
 /// The check before a run does not give up on a connection error restic retries: a backend
 /// that answers within the time limit after one reset connection passes.
 #[test]
