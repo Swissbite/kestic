@@ -503,6 +503,11 @@ QtObject {
         var leavingDepth = (typeof targetDepth === "number" && targetDepth >= 1)
             ? Math.min(targetDepth, pageStack.depth)
             : pageStack.depth;
+        if (pageStack.depth > leavingDepth && rootWindow.lockedPageFrom(leavingDepth) !== null) {
+            rootWindow.nextTriggerItem = null;
+            pageObj.destroy();
+            return;
+        }
         if (pageStack.depth > leavingDepth
                 && rootWindow.guardDirtyNavigation(function() { pushSubPageAtDepth(pageObj, targetDepth); },
                                                     function() {
@@ -538,6 +543,7 @@ QtObject {
 
     function popSubPage() {
         if (pageStack.depth <= 1) return;
+        if (rootWindow.lockedPageFrom(pageStack.depth - 1) !== null) return;
         var targetDepth = pageStack.depth - 1;
         var restoreItem = takeSavedFocusForDepth(targetDepth);
         pendingRestoreFocusItem = restoreItem;

@@ -123,7 +123,8 @@ int open_detail_with_kit_row(QQuickWindow* w, const QString& lang, const QString
 // The kit step of a new repository: «Save Destination» waits for the confirmation, Enter does not
 // go past it, going back takes the confirmation away and keeps the passphrase, and the saved
 // file holds the text of the sheet.
-int kit_step_checks(QQuickWindow* w, QObject* wizard, const QString& name, const QString& out_path, QString& kit_text) {
+int kit_step_checks(QQuickWindow* w, QObject* wizard, const QString& name,
+    const QString& out_path, QString& kit_text) {
     QObject* next = lookup<QObject>(w, "wizDestNextButton");
     QQuickItem* stored = nullptr;
     CHECK(16004, wait_until([&] { return (stored = lookup(w, "wizDestStoredCheck")) != nullptr && stored->isVisible(); }, 3000),
@@ -181,6 +182,10 @@ int kit_step_checks(QQuickWindow* w, QObject* wizard, const QString& name, const
     show_on_page(w, "addDestinationWizard", stored);
     CHECK(16018, click_ui_item(w, stored, "stored check"), "the confirmation does not take a click");
     CHECK(16009, next->property("enabled").toBool(), "«Save Destination» stays disabled after the click on the confirmation");
+    QQuickItem* busy_row = lookup(w, "wizDestSubmittingRow");
+    QQuickItem* busy_ind = lookup(w, "wizDestSubmittingIndicator");
+    CHECK(16140, busy_row && !busy_row->isVisible() && busy_ind && !busy_ind->property("running").toBool(),
+        "AddDestinationWizard kit step: busy indicator hidden and stopped when idle");
     return shot(w, other_shot(out_path, "m6-kit-", "m6-kit-wizard-"), 16019);
 }
 
@@ -203,7 +208,7 @@ int kit_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     CHECK_RC(kit_step_checks(w, wizard, name, out_path, kit_text));
     const QString passphrase = passphrase_in(kit_text);
 
-    CHECK(16020, click_ui_item(w, next, "Save Destination"), "«Save Destination» does not take a click");
+    CHECK_RC(check_wizard_kit_submitting(w, wizard, next, lang, out_path));
     CHECK(16021, wait_until([&] { return wizard_closed(w); }, 90000), "«Add Destination» did not close after saving");
     const QString dest_id = a11y::destination_id(w, name);
     CHECK(16022, !dest_id.isEmpty(), "the destination is not listed");
@@ -306,7 +311,8 @@ int kit_failure_checks(QQuickWindow* w, const QString& lang, const QString& out_
     QQuickItem* activate = action_button(w, QStringLiteral("kitActivateAction"));
     CHECK(16059, activate && !activate->property("enabled").toBool(), "«Activate Kit» enabled before the confirmation");
     CHECK(16060, click_ui_item(w, lookup(w, "kitPageStoredCheck"), "stored check"), "the confirmation of the kit page");
-    CHECK(16061, click_ui_item(w, activate, "Activate Kit"), "«Activate Kit» does not take a click");
+
+    CHECK_RC(check_kit_page_activating(w, activate, lang, out_path));
     QQuickItem* result = nullptr;
     CHECK(16062, wait_until([&] { return (result = lookup(w, "kitResultMessage")) && result->isVisible(); }, 90000),
         "no result on the kit page");

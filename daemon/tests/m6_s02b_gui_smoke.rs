@@ -14,13 +14,32 @@ use common::m3::{M3Rig, StdFakes, latest_variant};
 use common::run_isolated_test;
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::config::load_config;
+use kestic_test_support::delayed_daemon::DelayedDaemon;
 use kestic_test_support::password::strong_password;
 use kestic_test_support::repo_template::copy_template_repo;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 use time::macros::datetime;
+
+const HOLD_CAP: Duration = Duration::from_secs(30);
+
+fn start_gated_kit_daemon(
+    dbus_addr: &str,
+    back: &str,
+    hold_file: std::path::PathBuf,
+) -> DelayedDaemon {
+    DelayedDaemon::start_gated(dbus_addr, KESTIC_BUS_NAME, back, move |member, _| {
+        if matches!(
+            member,
+            "AddDestination" | "ConnectDestination" | "ActivateRecoveryKit"
+        ) {
+            DelayedDaemon::hold_until_removed(&hold_file, HOLD_CAP);
+        }
+    })
+}
 
 fn smoke(root: &Path, scene: &str, (layout, lang): (&str, &str), env: &[(&str, &str)]) {
     let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
@@ -96,16 +115,22 @@ fn ac_m6_02_8_kit_page_shows_id_and_date_only() {
         "KESTIC_M6_02B_GUI_INNER",
         |root| {
             let _fakes = StdFakes::start();
+            let back = format!("{KESTIC_BUS_NAME}.Real");
             let rig = M3Rig::start_on(
                 root,
                 &latest_variant(),
                 "",
-                KESTIC_BUS_NAME,
+                &back,
                 datetime!(2026-12-01 10:00:00 UTC),
                 |o| o.enable_scheduler = false,
             );
             let work = root.join("kit-work");
             fs::create_dir_all(&work).expect("work folder");
+            let hold_file = work.join("hold-gate");
+            let hold_str = hold_file.to_string_lossy().into_owned();
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let _stand_in = start_gated_kit_daemon(&dbus_addr, &back, hold_file);
             for (index, layout_lang) in [
                 ("wide", "en"),
                 ("wide", "de"),
@@ -131,6 +156,7 @@ fn ac_m6_02_8_kit_page_shows_id_and_date_only() {
                         ("KESTIC_SMOKE_NEW_PASSWORD", password.as_str()),
                         ("KESTIC_SMOKE_KIT_FILE", &kit_file.to_string_lossy()),
                         ("KESTIC_SMOKE_STATUS_FILE", &status_file.to_string_lossy()),
+                        ("KESTIC_SMOKE_HOLD_FILE", &hold_str),
                     ],
                 );
                 let mode = fs::metadata(&kit_file)
@@ -172,20 +198,27 @@ fn kit_not_active_is_reported_in_the_wizard_and_on_the_kit_page() {
         "KESTIC_M6_02B_GUI_FAIL_INNER",
         |root| {
             let _fakes = StdFakes::start();
+            let back = format!("{KESTIC_BUS_NAME}.Real");
             let rig = M3Rig::start_on(
                 root,
                 &latest_variant(),
                 "",
-                KESTIC_BUS_NAME,
+                &back,
                 datetime!(2026-12-01 10:00:00 UTC),
                 |o| o.enable_scheduler = false,
             );
+            let work = root.join("kit-work");
+            fs::create_dir_all(&work).expect("work folder");
+            let hold_file = work.join("hold-gate");
+            let hold_str = hold_file.to_string_lossy().into_owned();
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let _stand_in = start_gated_kit_daemon(&dbus_addr, &back, hold_file);
             let nas = rig.add_destination("NAS", |_| {});
             let kestic_core::model::DestinationKind::Local { path: nas_repo } = &nas.kind else {
                 panic!("a local destination");
             };
             set_mode(&nas_repo.join("keys"), 0o555);
-            let work = root.join("kit-work");
             for (index, layout_lang) in [("wide", "en"), ("narrow", "de")].into_iter().enumerate() {
                 let name = format!("Shared {index}");
                 let repo =
@@ -206,6 +239,7 @@ fn kit_not_active_is_reported_in_the_wizard_and_on_the_kit_page() {
                                 .join(format!("cancelled-kit-{index}.txt"))
                                 .to_string_lossy(),
                         ),
+                        ("KESTIC_SMOKE_HOLD_FILE", &hold_str),
                     ],
                 );
                 let config = load_config(&rig.daemon.config_path).expect("config");
@@ -239,14 +273,17 @@ fn kit_not_active_is_reported_in_the_wizard_and_on_the_kit_page() {
 /// recovery key, and the passphrase of the saved kit opens the repository.
 fn run_onboarding_kit_smoke(root: &Path, layout_lang: (&str, &str)) {
     let _fakes = StdFakes::start();
+    let back = format!("{KESTIC_BUS_NAME}.Real");
     let rig = M3Rig::start_on(
         root,
         &latest_variant(),
         "",
-        KESTIC_BUS_NAME,
+        &back,
         datetime!(2026-12-01 10:00:00 UTC),
         |o| o.enable_scheduler = false,
     );
+    let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+    let _stand_in = start_gated_kit_daemon(&dbus_addr, &back, root.join("unused-hold-gate"));
     let work = root.join("kit-work");
     let repo = work.join("repo");
     // The default source of the wizard: the (isolated) home folder.

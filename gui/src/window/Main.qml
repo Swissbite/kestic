@@ -298,8 +298,21 @@ Kirigami.ApplicationWindow {
         return !!(wiz && wiz.locked);
     }
 
+    // A sub-page waiting on a daemon call stays until it finishes.
+    function lockedPageFrom(fromIdx) {
+        for (var i = pageStack.depth - 1; i >= fromIdx; --i) {
+            var page = pageStack.get(i);
+            if (page && page.locked === true) return page;
+        }
+        return null;
+    }
+
+    function navigationLocked() {
+        return wizardLocked() || lockedPageFrom(0) !== null;
+    }
+
     function switchTab(idx) {
-        if (wizardLocked()) {
+        if (navigationLocked()) {
             syncNavChecked();
             return;
         }
@@ -452,6 +465,7 @@ Kirigami.ApplicationWindow {
     }
 
     function openBackupDetailById(backupId) {
+        if (navigationLocked()) return;
         if (guardDirtyNavigation(function() { openBackupDetailById(backupId); })) return;
         if (activeTab !== 1) {
             activeTab = 1;
@@ -489,6 +503,7 @@ Kirigami.ApplicationWindow {
     }
 
     function openDestinationDetailById(destId) {
+        if (navigationLocked()) return;
         if (guardDirtyNavigation(function() { openDestinationDetailById(destId); })) return;
         if (activeTab !== 2) {
             activeTab = 2;
@@ -609,7 +624,7 @@ Kirigami.ApplicationWindow {
     }
 
     function showRestoreSnapshots(backupId, group, title) {
-        if (wizardLocked()) return;
+        if (navigationLocked()) return;
         if (activeTab !== 4) {
             performSwitchTab(4);
         }
@@ -708,6 +723,7 @@ Kirigami.ApplicationWindow {
     }
 
     function openRunDetailById(runId) {
+        if (navigationLocked()) return;
         if (guardDirtyNavigation(function() { openRunDetailById(runId); })) return;
         if (activeTab !== 3) {
             activeTab = 3;
@@ -747,6 +763,7 @@ Kirigami.ApplicationWindow {
     // A notification button opens the run detail: its focus goes to the recovery action or the
     // status of the run, and `fix` also runs that action.
     function openRunDetailFromNotification(runId, fix) {
+        if (navigationLocked()) return;
         if (guardDirtyNavigation(function() { openRunDetailFromNotification(runId, fix); })) return;
         openRunDetailById(runId);
         var detail = pageStack.depth === 2 ? pageStack.get(1) : null;
