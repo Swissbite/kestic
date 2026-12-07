@@ -220,10 +220,10 @@ fn ac_m6_61_3_expert_mode_rule_in_ui_index_and_non_hidden_checks() {
     );
 }
 
-/// M6-S61 (4): `docs/spec/manual-acceptance.md` has entries for
+/// M6-S61 (4): `docs/spec/manual-acceptance.md` has accepted entries for
 /// «neuer Rechner mit Wiederherstellungs-Kit, echtes Ziel», `AC-M6-36-13`, and `AC-M6-41-11`.
 #[test]
-fn ac_m6_61_4_manual_acceptance_entries_unticked() {
+fn ac_m6_61_4_manual_acceptance_entries_accepted() {
     let manual = read("docs/spec/manual-acceptance.md");
 
     for (label, needle) in [
@@ -239,8 +239,8 @@ fn ac_m6_61_4_manual_acceptance_entries_unticked() {
             .find(|l| l.contains(needle))
             .unwrap_or_else(|| panic!("{label} manual-acceptance.md must contain {needle}"));
         assert!(
-            line.starts_with("- [ ] "),
-            "{label} entry must be an unticked checklist item: {line}"
+            line.starts_with("- [x] "),
+            "{label} entry must be an accepted checklist item: {line}"
         );
     }
 }

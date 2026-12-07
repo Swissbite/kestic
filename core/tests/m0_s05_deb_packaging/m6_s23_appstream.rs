@@ -70,7 +70,7 @@ fn without_developer(xml: &str) -> String {
 /// AC-M6-23-1: the `.deb` contains (a) the metainfo with the component ID of the `.desktop` file
 /// it ships, and (b) name, summary and description in English with their German translations
 /// from `po/de/kestic.po`, the developer, both licences, icon, launchable, the URLs for homepage,
-/// bug tracker and help (the handbook) and the content rating.
+/// bug tracker and help and the content rating.
 #[test]
 fn ac_m6_23_1_deb_ships_appstream_metainfo() {
     let (_unpacked, root) = unpack_deb("kestic-m6-s23-content");
@@ -156,8 +156,8 @@ fn ac_m6_23_1_deb_ships_appstream_metainfo() {
     );
     assert_eq!(
         urls.get("help").map(String::as_str),
-        Some("https://swissbite.github.io/kestic/docs/"),
-        "(b) help: the handbook"
+        Some("https://github.com/Swissbite/kestic#readme"),
+        "(b) help"
     );
     let rating = elements(&xml, "content_rating");
     assert_eq!(rating.len(), 1, "(b) content_rating");
@@ -256,4 +256,20 @@ fn ac_m6_23_4_deb_screenshots_are_assets_of_its_own_release() {
             );
         }
     }
+}
+
+/// The `.deb` `DEBIAN/control` file declares the project homepage so software centres (such as
+/// Discover when opening a standalone local `.deb`) show it.
+#[test]
+fn deb_control_sets_homepage() {
+    let control = deb_control();
+    let homepage = control
+        .lines()
+        .find_map(|l| l.strip_prefix("Homepage: "))
+        .map(str::trim);
+    assert_eq!(
+        homepage,
+        Some("https://swissbite.github.io/kestic/"),
+        "DEBIAN/control must declare Homepage:\n{control}"
+    );
 }

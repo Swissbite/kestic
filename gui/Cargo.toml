@@ -9,6 +9,7 @@ license.workspace = true
 authors.workspace = true
 rust-version.workspace = true
 publish = false
+homepage = "https://swissbite.github.io/kestic/"
 description = "Native KDE Plasma backup manager powered by restic"
 
 [[bin]]

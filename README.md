@@ -2,14 +2,24 @@
 
 A KDE Plasma desktop app for easy backups with [restic](https://restic.net). Pick what and where. Kestic does the rest and shows you the restic command behind every run. The name combines KDE and restic.
 
-**Status:** Milestones M0 (Spike), M1 (Walking Skeleton), M2 (Backup Configuration: exclude rules with simple/expert modes & negation linter, dry-run preview, retention rules & preview, automatic post-backup `forget` with lock catch-up, Exit 3 unreadable file handling, drive mount/UUID source checks, nested source overlap warnings, and full configuration overview), M3 (Automation: schedules with catch-up after sleep or shutdown, run conditions for AC power, network, metered connections and allowed Wi-Fi networks, retries and overdue detection, per-destination maintenance with clean up and verify, pausing schedules, and sleep handling during runs: idle/suspend inhibit and a clean interruption on lid close) and M4 (Restore: a Restore tab with the snapshots of every backup, comparing two snapshots, browsing a snapshot folder by folder and searching the snapshots of a backup, restoring into a new folder by default or to the original location or a folder with files in it only after a preview, with existing files never overwritten unless you pick an overwrite mode, a home folder under a different user name mapped to yours, unassigned and orphaned snapshots that Kestic only reads, and «Restore Files…» in the tray) are complete and manually accepted on TUXEDO OS. M5 (Destinations and restic: SFTP with SSH key login and a host key you confirm, S3-compatible storage with its keys in the password store, a generic form with environment variables for Backblaze B2, Azure, Google Cloud, Swift and rclone, external drives listed when plugged in and a warning for CIFS/SMB folders, destination types that need a program named with their package, editing a connection only after checking it is the same repository, access data only from the destination itself (no credentials from the environment; Azure and Google Cloud need their own key, token or explicit CLI login), sizes and percentages that follow your locale, and the restic source «Automatic», «System», «Managed by Kestic» or a custom path, where Kestic downloads the official restic release on request, checks its signature and checksums, and never replaces it while a run uses it) is complete; its manual acceptance is pending.
+**Status:** MVP complete (`v0.6.0`, milestones M0–M6 manually accepted on TUXEDO OS / KDE Plasma 6.6). See [v0.6.0 release highlights](docs/releases/v0.6.0.md).
+
+## Features
+
+- **Guided setup:** Five-step onboarding with ready defaults (home folder, daily schedule, standard retention, common excludes) and a dry-run size estimate before writing anything.
+- **Destinations & restic:** Local folders, external drives, SFTP (with explicit host-key trust), REST, S3, Backblaze B2, Azure, Google Cloud, Swift, and rclone remotes. Uses system `restic >= 0.18.0` or downloads and PGP/SHA-256-verifies a Kestic-managed release.
+- **Background automation:** Schedules with catch-up after sleep or shutdown, AC power / network / Wi-Fi conditions, retries, overdue alerts, per-destination maintenance (clean up & verify), System Tray, and clean sleep / Plasma logout (`SIGTERM`) lock release.
+- **Restore & new computer:** Browse, search, and compare snapshots; restore into a new folder by default or to the original location only after an overwrite preview. Offline ≥128-bit recovery kits and metadata snapshots let you reconnect on a new computer, adopt your backups, and restore your files.
+- **Transparent & accessible:** «Show Command» for every restic action, «Copy Shell Environment» for terminal use without exposing secrets (stored in KWallet / Secret Service), structured run logs, `kestic --help` & `man kestic`, full keyboard navigation, and Orca screen-reader support.
+
+## Links
 
 - **Website:** [swissbite.github.io/kestic](https://swissbite.github.io/kestic/), a showcase built from [site/](site/) with screenshots rendered by the GUI test suite.
-
-- **Specification (German):** [docs/spec/](docs/spec/) — start at [backlog.md](docs/spec/backlog.md) and [requirements.md](docs/spec/requirements.md). Internal working specifications under `docs/spec/` are maintained exclusively in German.
-- **Agent & contributor guide:** [AGENTS.md](AGENTS.md)
+- **Release highlights:** [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md)
 - **Accessibility statement:** [ACCESSIBILITY.md](ACCESSIBILITY.md)
+- **Specification (German):** [docs/spec/](docs/spec/) — start at [backlog.md](docs/spec/backlog.md) and [requirements.md](docs/spec/requirements.md). Internal working specifications under `docs/spec/` are maintained exclusively in German.
 - **UI specification (German):** [docs/spec/ui/index.md](docs/spec/ui/index.md)
+- **Agent & contributor guide:** [AGENTS.md](AGENTS.md)
 
 ## Tech Stack
 
