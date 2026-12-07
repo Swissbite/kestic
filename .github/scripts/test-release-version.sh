@@ -33,6 +33,7 @@ stamp="$(cargo run --quiet -p kestic-build-stamp -- --tag v0.4.0-m4.3)"
 check "$stamp" "$(debian_version v0.4.0-m4.3)" "same Debian form as kestic-build-stamp"
 check 1 "$(tag_major v1.2.3-rc.1)" "major"
 check 2 "$(tag_minor v1.2.3-rc.1)" "minor"
+check 3 "$(tag_patch v1.2.3-rc.1)" "patch"
 tag_is_prerelease v0.4.0-m4.3 || check true false "v0.4.0-m4.3 is a pre-release"
 if tag_is_prerelease v0.4.0; then check false true "v0.4.0 is no pre-release"; fi
 

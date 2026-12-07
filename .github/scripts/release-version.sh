@@ -22,6 +22,10 @@ tag_minor() {
     [[ "$1" =~ $RELEASE_TAG_RE ]] && echo "${BASH_REMATCH[2]}"
 }
 
+tag_patch() {
+    [[ "$1" =~ $RELEASE_TAG_RE ]] && echo "${BASH_REMATCH[3]}"
+}
+
 tag_is_prerelease() {
     [[ "$1" =~ $RELEASE_TAG_RE ]] && [ -n "${BASH_REMATCH[5]}" ]
 }
