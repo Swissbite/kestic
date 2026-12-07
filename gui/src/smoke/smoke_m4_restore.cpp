@@ -4,6 +4,7 @@
 // M4 GUI smoke scenarios of the «Restore» area: the restore dialog.
 
 #include "src/smoke/smoke_m4_util.h"
+#include <QDir>
 #include <QStringView>
 
 namespace kestic::smoke {
@@ -242,6 +243,10 @@ int scenario_restore_mapping(const Ctx& c) {
         "(a) the original location is Dokumente in the user's home");
     const QString home = QString::fromLocal8Bit(qgetenv("HOME")).section(QLatin1Char('/'), -1);
     CHECK(6621, mapping->property("visible").toBool(), "(b) the mapping is shown");
+    auto* orig_item = qobject_cast<QQuickItem*>(original_dir);
+    CHECK(15920, orig_item && orig_item->width() >= (w->width() >= 800 ? 300.0 : 250.0),
+        qPrintable(QStringLiteral("restoreOriginalDirLabel uses right-column width: %1 px")
+                       .arg(orig_item ? orig_item->width() : -1.0)));
     CHECK_EQ(6622, mapping->property("text").toString(),
         loc(c.lang, "Original: %1 (%2 → %3)", "Original: %1 (%2 → %3)").arg(folder, user, home),
         "(b) the mapping names the original folder and old → new user");
@@ -253,6 +258,142 @@ int scenario_restore_mapping(const Ctx& c) {
     CHECK(6626, r.model->property("can_restore").toBool(), "the mapped folder can be restored into");
     repaint_fully(w);
     return shot(c, 6627);
+}
+
+// Checks that the target-folder and original-location path rows in `RestoreDialog` use the
+// available form width without overflowing the dialog, and that the hover tooltip stays hidden
+// when the target path fits without truncation.
+int check_restore_path_rows(const Ctx& c, const Restore& r) {
+    QQuickWindow* w = c.window;
+    QQuickItem* target_dir = visible_item(w, "restoreTargetDirLabel");
+    QQuickItem* choose_btn = visible_item(w, "restoreChooseFolderButton");
+    QQuickItem* original_dir = visible_item(w, "restoreOriginalDirLabel");
+    QObject* target_tip = lookup<QObject>(w, "restoreTargetDirToolTip");
+    QObject* original_tip = lookup<QObject>(w, "restoreOriginalDirToolTip");
+    QQuickItem* dlg_bg = r.dialog->property("background").value<QQuickItem*>();
+    CHECK(15921, target_dir && choose_btn && original_dir && target_tip && original_tip && dlg_bg,
+        "restore path labels, Choose button, tooltips and dialog background exist");
+
+    const qreal dlg_left = dlg_bg->mapToScene(QPointF(0, 0)).x();
+    const qreal dlg_right = dlg_left + dlg_bg->width();
+    CHECK(15922, dlg_left >= -0.5 && dlg_right <= w->width() + 0.5,
+        qPrintable(QStringLiteral("restore dialog stays inside window (%1..%2 vs %3)")
+                       .arg(dlg_left).arg(dlg_right).arg(w->width())));
+
+    const bool wide = w->width() >= 800;
+    const qreal min_target_width = wide ? 250.0 : 200.0;
+    const qreal min_original_width = wide ? 300.0 : 250.0;
+    CHECK(15923, target_dir->width() >= min_target_width,
+        qPrintable(QStringLiteral("restoreTargetDirLabel readable width (%1 px < %2 px)")
+                       .arg(target_dir->width()).arg(min_target_width)));
+    CHECK(15924, original_dir->width() >= min_original_width,
+        qPrintable(QStringLiteral("restoreOriginalDirLabel readable width (%1 px < %2 px)")
+                       .arg(original_dir->width()).arg(min_original_width)));
+
+    const qreal target_left = target_dir->mapToScene(QPointF(0, 0)).x();
+    const qreal target_right = target_left + target_dir->width();
+    const qreal choose_left = choose_btn->mapToScene(QPointF(0, 0)).x();
+    const qreal choose_right = choose_left + choose_btn->width();
+    CHECK(15925, target_left >= dlg_left - 0.5 && target_right <= choose_left + 1.0 && choose_right <= dlg_right + 0.5,
+        qPrintable(QStringLiteral("target row fits without overflow/overlap (label %1..%2, btn %3..%4, dlg %5..%6)")
+                       .arg(target_left).arg(target_right).arg(choose_left).arg(choose_right).arg(dlg_left).arg(dlg_right)));
+
+    const qreal orig_left = original_dir->mapToScene(QPointF(0, 0)).x();
+    const qreal orig_right = orig_left + original_dir->width();
+    CHECK(15926, orig_left >= dlg_left - 0.5 && orig_right <= dlg_right + 0.5,
+        qPrintable(QStringLiteral("original path fits inside dialog (%1..%2 vs %3..%4)")
+                       .arg(orig_left).arg(orig_right).arg(dlg_left).arg(dlg_right)));
+
+    if (wide) {
+        CHECK(15927, !target_dir->property("truncated").toBool(),
+            qPrintable(QStringLiteral("typical target path fits in wide layout without truncation: ")
+                           + target_dir->property("text").toString()));
+        send_mouse(w, target_dir->mapToScene(QPointF(target_dir->width() / 2.0, target_dir->height() / 2.0)),
+            Qt::NoButton, QEvent::MouseMove, 20);
+        wait_until([] { return false; }, 100);
+        CHECK(15928, !target_tip->property("wantOpen").toBool() && is_closed(target_tip),
+            "tooltip stays closed when target path is not truncated");
+        send_mouse(w, QPointF(1, 1), Qt::NoButton, QEvent::MouseMove, 20);
+    }
+    return 0;
+}
+
+// Verifies that a very long target folder path elides cleanly without overflowing the dialog and
+// displays the full literal path in its hover tooltip.
+int check_truncated_path_tooltip(const Ctx& c, const Restore& r) {
+    QQuickWindow* w = c.window;
+    const QString home = QString::fromLocal8Bit(qgetenv("HOME"));
+    const QString rel = QStringLiteral(
+        "very-long-restore-target-folder/projects-archive-2026-12-07/sub-folder-R&D-<literal>-extra-long-segment");
+    const QString abs_dir = home + QLatin1Char('/') + rel;
+    CHECK(15929, QDir().mkpath(abs_dir), "could not create long temp target folder");
+
+    QMetaObject::invokeMethod(r.model, "chooseFolder", Q_ARG(QString, abs_dir));
+    CHECK(15930, wait_for_preview(r.model), "preview of long empty target folder is done");
+    finish_incubation(w);
+    repaint_fully(w);
+
+    QQuickItem* target_dir = visible_item(w, "restoreTargetDirLabel");
+    QQuickItem* choose_btn = visible_item(w, "restoreChooseFolderButton");
+    QObject* target_tip = lookup<QObject>(w, "restoreTargetDirToolTip");
+    QQuickItem* dlg_bg = r.dialog->property("background").value<QQuickItem*>();
+    CHECK(15931, target_dir && choose_btn && target_tip && dlg_bg, "controls exist for long path");
+
+    const QString expected = QStringLiteral("~/") + rel;
+    CHECK_EQ(15932, target_dir->property("text").toString(), expected, "long target path shown with ~");
+    CHECK(15933, target_dir->property("truncated").toBool(), "very long target path is truncated");
+
+    const qreal dlg_right = dlg_bg->mapToScene(QPointF(0, 0)).x() + dlg_bg->width();
+    const qreal choose_right = choose_btn->mapToScene(QPointF(0, 0)).x() + choose_btn->width();
+    CHECK(15934, choose_right <= dlg_right + 0.5,
+        qPrintable(QStringLiteral("Choose button does not overflow with long path (%1 > %2)")
+                       .arg(choose_right).arg(dlg_right)));
+
+    const QPointF center = target_dir->mapToScene(QPointF(target_dir->width() / 2.0, target_dir->height() / 2.0));
+    send_mouse(w, center, Qt::NoButton, QEvent::MouseMove, 20);
+    CHECK(15935, wait_until([&] { return is_open(target_tip); }, 3000),
+        qPrintable(QStringLiteral("hovering truncated target path opens tooltip (wantOpen=%1, truncated=%2, visible=%3, center=%4,%5)")
+                       .arg(target_tip->property("wantOpen").toBool())
+                       .arg(target_dir->property("truncated").toBool())
+                       .arg(target_tip->property("visible").toBool())
+                       .arg(center.x()).arg(center.y())));
+    CHECK_EQ(15936, target_tip->property("text").toString(), expected,
+        "tooltip text holds the full target path");
+    auto* tip_content = target_tip->property("contentItem").value<QQuickItem*>();
+    QQuickItem* tip_label = nullptr;
+    if (tip_content) {
+        QList<QQuickItem*> parts;
+        collect_visual_descendants(tip_content, parts);
+        for (QQuickItem* it : std::as_const(parts)) {
+            if (it->inherits("QQuickText")) {
+                tip_label = it;
+                break;
+            }
+        }
+    }
+    CHECK(15937, tip_label != nullptr && tip_label->property("textFormat").toInt() == static_cast<int>(Qt::PlainText),
+        "tooltip renders path as plain text (Text.PlainText)");
+    send_mouse(w, QPointF(1, 1), Qt::NoButton, QEvent::MouseMove, 20);
+    CHECK(15938, wait_until([&] { return is_closed(target_tip); }, 2000),
+        "tooltip closes when pointer leaves");
+
+    // The test temp path in `original_dir` exceeds the right column, so hovering it opens
+    // `restoreOriginalDirToolTip` with the full path even while the new-folder radio is checked.
+    QQuickItem* original_dir = visible_item(w, "restoreOriginalDirLabel");
+    QObject* original_tip = lookup<QObject>(w, "restoreOriginalDirToolTip");
+    CHECK(15940, original_dir && original_tip && original_dir->property("truncated").toBool(),
+        "long original location path is truncated");
+    const QPointF orig_center = original_dir->mapToScene(
+        QPointF(original_dir->width() / 2.0, original_dir->height() / 2.0));
+    send_mouse(w, orig_center, Qt::NoButton, QEvent::MouseMove, 20);
+    CHECK(15941, wait_until([&] { return is_open(original_tip); }, 3000),
+        "hovering truncated original path opens its tooltip");
+    CHECK_EQ(15942, original_tip->property("text").toString(), original_dir->property("text").toString(),
+        "original path tooltip holds the full path");
+    send_mouse(w, QPointF(1, 1), Qt::NoButton, QEvent::MouseMove, 20);
+    CHECK(15943, wait_until([&] { return is_closed(original_tip); }, 2000),
+        "original path tooltip closes when pointer leaves");
+    return 0;
 }
 
 /// AC-M4-05-1, AC-M4-05-4 (smoke part), AC-M4-05-11, AC-M4-05-15 (c, e): the restore dialog
@@ -291,11 +432,15 @@ int scenario_restore_dialog(const Ctx& c) {
         loc(c.lang, "Restore 1 Item", "1 Element wiederherstellen"), "dialog title");
     CHECK(6220, restore_now->property("enabled").toBool(), "«Restore Now» enabled for a new folder");
     repaint_fully(w);
+    if (int rc = check_restore_path_rows(c, r)) {
+        return rc;
+    }
     CHECK(10613, save_screenshot(w, c.out_path), "screenshot failed");
 
     // The preview at the original location waits for its held dry run.
     CHECK(10614, click_ui_item(w, qobject_cast<QQuickItem*>(original_radio), "original location"),
         "the original location could not be chosen");
+    send_mouse(w, QPointF(1, 1), Qt::NoButton, QEvent::MouseMove, 20);
     CHECK(10615, wait_until([&] { return r.model->property("target_original").toBool(); }, 3000),
         "the original location is chosen");
     CHECK(10616, r.model->property("state").toString() == QLatin1String("running"), "the preview runs");
@@ -422,6 +567,12 @@ int scenario_restore_dialog(const Ctx& c) {
     CHECK_EQ(14403, new_radio->property("text").toString(), loc(c.lang, "Into a folder", "In einen Ordner"),
         "AC-M6-44-2 (a) a folder with content is not a new folder");
     CHECK(6272, restore_now->property("enabled").toBool(), "AC-M4-05-15 (e) enabled after its preview");
+    if (int rc = check_truncated_path_tooltip(c, r)) {
+        return rc;
+    }
+    // Restore original target before testing cancellation of a running preview.
+    QMetaObject::invokeMethod(r.model, "chooseFolder", Q_ARG(QString, top));
+    CHECK(15939, wait_for_preview(r.model), "preview of folder with content ready for cancel check");
     // Closed without «Cancel» (Escape, a click outside), the dialog stops its running preview.
     QMetaObject::invokeMethod(r.model, "chooseOverwrite", Q_ARG(int, 1));
     CHECK(6281, r.model->property("state").toString() == QLatin1String("running"), "a preview runs");

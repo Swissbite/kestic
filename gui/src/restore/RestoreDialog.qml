@@ -32,6 +32,52 @@ Kirigami.Dialog {
     // The width of the longest outcome text of the preview list.
     property int outcomeColumnWidth: 0
 
+    // Full path shown on hover when an elided path label does not fit; plain text so markup or
+    // ampersands in folder names are shown literally.
+    component PathToolTip: Controls.ToolTip {
+        id: pathTip
+        property bool wantOpen: false
+        visible: false
+        Timer {
+            id: showTimer
+            interval: Kirigami.Units.toolTipDelay
+            onTriggered: if (pathTip.wantOpen) pathTip.open()
+        }
+        onWantOpenChanged: {
+            if (wantOpen) {
+                showTimer.restart();
+            } else {
+                showTimer.stop();
+                close();
+            }
+        }
+        contentItem: Item {
+            readonly property real maxTextWidth: Math.max(
+                Kirigami.Units.gridUnit * 10,
+                Math.min(Kirigami.Units.gridUnit * 24, dialog.width - Kirigami.Units.gridUnit * 2)
+            )
+            implicitWidth: Math.min(maxTextWidth, Math.ceil(tipMetrics.advanceWidth))
+            implicitHeight: tipLabel.implicitHeight
+
+            TextMetrics {
+                id: tipMetrics
+                font: pathTip.font
+                text: pathTip.text
+            }
+
+            Controls.Label {
+                id: tipLabel
+                width: parent.width
+                text: pathTip.text
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                font: pathTip.font
+                color: Kirigami.Theme.textColor
+                Kirigami.Theme.colorSet: pathTip.Kirigami.Theme.colorSet
+            }
+        }
+    }
+
     TextMetrics {
         id: outcomeMetrics
         font: Kirigami.Theme.defaultFont
@@ -266,10 +312,11 @@ Kirigami.Dialog {
         }
 
         Kirigami.FormLayout {
+            id: restoreForm
             Layout.fillWidth: true
             // The width of the dialog: a layout computes its own implicit width from its children,
             // so the form carries it, also when only a short message follows.
-            Layout.preferredWidth: Math.min(Kirigami.Units.gridUnit * 30,
+            Layout.preferredWidth: Math.min(Kirigami.Units.gridUnit * 34,
                 dialog.absoluteMaximumWidth - dialog.leftPadding - dialog.rightPadding - Kirigami.Units.gridUnit)
 
             Controls.RadioButton {
@@ -296,18 +343,36 @@ Kirigami.Dialog {
             }
 
             RowLayout {
+                id: targetDirRow
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                // Claim the form's right column width so FormLayout does not shrink the column to
+                // the radio button width while still shrinking cleanly in narrow windows.
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 24
                 Layout.leftMargin: Kirigami.Units.gridUnit
                 spacing: Kirigami.Units.smallSpacing
                 // Without a preview there is no folder to show: the selection has to change first.
                 visible: dialog.model !== null && dialog.model.folder_instead.length === 0
 
-                // The path takes the width of the form instead of widening it.
+                // The path takes the remaining width of the row and elides instead of pushing the
+                // Choose button out.
                 Item {
+                    id: targetDirWrapper
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     implicitWidth: 0
                     implicitHeight: targetDirLabel.implicitHeight
+
+                    HoverHandler {
+                        id: targetDirHover
+                    }
+
+                    PathToolTip {
+                        objectName: "restoreTargetDirToolTip"
+                        wantOpen: dialog.visible && targetDirRow.visible && targetDirHover.hovered
+                            && targetDirLabel.truncated && targetDirLabel.text.length > 0
+                        text: targetDirLabel.text
+                    }
 
                     Controls.Label {
                         id: targetDirLabel
@@ -350,14 +415,27 @@ Kirigami.Dialog {
                 value: dialog.model !== null && dialog.model.target_original
             }
 
-            // The path takes the width of the form instead of widening it.
+            // Same right-column width as the target folder row, shrinking cleanly in narrow windows.
             Item {
+                id: originalDirWrapper
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 24
                 Layout.leftMargin: Kirigami.Units.gridUnit
                 visible: dialog.model !== null && dialog.model.original_dir.length > 0
                 implicitWidth: 0
                 implicitHeight: originalDirLabel.implicitHeight
+
+                HoverHandler {
+                    id: originalDirHover
+                }
+
+                PathToolTip {
+                    objectName: "restoreOriginalDirToolTip"
+                    wantOpen: dialog.visible && originalDirWrapper.visible && originalDirHover.hovered
+                        && originalDirLabel.truncated && originalDirLabel.text.length > 0
+                    text: originalDirLabel.text
+                }
 
                 Controls.Label {
                     id: originalDirLabel
