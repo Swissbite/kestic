@@ -95,7 +95,7 @@ EditorPage {
             return;
         }
         saving = true;
-        rootWindow.afterDaemonCall(appBackend.updateBackupSource(backupId, sourcePath.trim(), page.revision), function(ok, answer) {
+        page.callDaemon(appBackend.updateBackupSource(backupId, sourcePath.trim(), page.revision), function(ok, answer) {
             saving = false;
             page.afterSave(ok, answer, page.reloadFromDaemon);
             if (ok) {
@@ -144,9 +144,12 @@ EditorPage {
             objectName: "sourceFolderDialog"
             title: Texts.label("choose_source_folder_title")
             onAccepted: {
-                var local = selectedFolder.toString().replace(/^file:\/\//, "");
-                if (local.length > 0) {
-                    page.sourcePath = local;
+                var reply = page.rootWindow.parseJsonOr(
+                    page.appBackend.localFolderFromUrl(selectedFolder.toString()),
+                    null
+                );
+                if (reply && reply.path && reply.path.length > 0) {
+                    page.sourcePath = reply.path;
                     page.refreshSourceMetadata();
                 }
                 destroy();
@@ -233,7 +236,7 @@ EditorPage {
                     onTriggered: {
                         if (page.otherRepoWarnings.length === 0) return;
                         var rule = page.otherRepoWarnings[0].normalized_rule;
-                        rootWindow.afterDaemonCall(
+                        page.callDaemon(
                             appBackend.addExcludeFolderToBackup(backupId, rule, page.revision),
                             function(ok) {
                                 if (ok) {

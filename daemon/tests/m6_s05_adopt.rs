@@ -10,8 +10,8 @@ mod common;
 use common::VersionDependent;
 
 use common::m3::{
-    LocalBackupFixture, M3Rig, ResticVariant, StdFakes, backup_summary, latest_variant,
-    restic_repo_cmd, restic_variants_all, restic_variants_latest, wait_for_state,
+    LocalBackupFixture, M3Rig, ResticVariant, StdFakes, assert_dbus_error_name, backup_summary,
+    latest_variant, restic_repo_cmd, restic_variants_all, restic_variants_latest, wait_for_state,
 };
 use common::run_isolated_test;
 use kestic_core::excludes::Source;
@@ -1222,6 +1222,46 @@ fn ac_m6_05_7_connect_listing_fails_is_manual_only() {
             );
             b.daemon.stop();
             a.daemon.stop();
+        },
+    );
+}
+
+/// Regression: `RemoveDestination` refuses with `AlreadyRunning` while `AdoptBackups` is active
+/// on that destination (even before any adopted backup is saved in `config.toml`).
+#[test]
+fn remove_destination_refused_while_adopt_backups_active() {
+    run_isolated_test(
+        "remove_destination_refused_while_adopt_backups_active",
+        "KESTIC_M6_05_REMOVE_WHILE_ADOPT_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let variant = latest_variant();
+            let f = foreign(root, &variant, "M605RM");
+            f.repo.write_meta(&foreign_backup(&f.fx));
+
+            f.b.wrapper.hold("tag");
+            let run_id =
+                f.b.daemon
+                    .client
+                    .adopt_backups(f.dest.id.as_str(), &[FOREIGN])
+                    .expect("AdoptBackups");
+            f.b.wrapper.wait_for('S', "tag", 1, TIMEOUT);
+
+            let refused =
+                f.b.daemon
+                    .client
+                    .remove_destination(f.dest.id.as_str())
+                    .expect_err("RemoveDestination must be refused while AdoptBackups runs");
+            assert_dbus_error_name(&refused, "net.daester.Kestic.Error.AlreadyRunning");
+
+            f.b.wrapper.release("tag");
+            assert_eq!(
+                wait_run(&f.b.daemon.client, &run_id),
+                RunStatus::Ok,
+                "adoption finishes ok after release"
+            );
+            f.b.daemon.stop();
+            f.a.daemon.stop();
         },
     );
 }

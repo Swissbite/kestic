@@ -6,6 +6,7 @@
 
 #include "src/smoke/smoke_common.h"
 #include "src/smoke/smoke_helper.h"
+#include "src/smoke/smoke_m3_util.h"
 #include "src/smoke/smoke_m6.h"
 #include "src/smoke/smoke_m6_a11y.h"
 #include <cstdlib>
@@ -361,7 +362,7 @@ int headings_checks(QQuickWindow* w, const QString&, const QString& out_path) {
 
 // AC-M6-40-4 (a), (b), (d) to (f): small help texts, the action of the message without a drive,
 // the progress bar of a running restore, «Resume» once and the icons of the overview's actions.
-int messages_checks(QQuickWindow* w, const QString&, const QString& out_path) {
+int messages_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     wait_until([&] { return !backup_id_at(w, 0).isEmpty(); }, 10000);
     const QString backup = backup_id_at(w, 0);
     QObject* backend = child_object(w, "appBackend");
@@ -419,7 +420,7 @@ int messages_checks(QQuickWindow* w, const QString&, const QString& out_path) {
     // (d) A running restore shows a progress bar in its banner.
     QObject* restore = lookup<QObject>(w, "restorePreviewModel");
     CHECK(14983, restore != nullptr, "restorePreviewModel missing");
-    restore->setProperty("run_text", QStringLiteral("Restoring…"));
+    restore->setProperty("run_text", m3::loc(lang, "Restoring…", "Wird wiederhergestellt…"));
     restore->setProperty("run_percent", -1.0);
     restore->setProperty("run_state", QStringLiteral("running"));
     QQuickItem* progress = nullptr;
@@ -672,7 +673,7 @@ int new_backup_name_checks(QQuickWindow* w) {
 }
 
 // AC-M6-40-10 (b): toasts stand above the bottom bars and do not overlap.
-int toast_checks(QQuickWindow* w) {
+int toast_checks(QQuickWindow* w, const QString& lang) {
     a11y::switch_tab(w, 0);
     settle(w);
     QQuickItem* footer = nullptr;
@@ -684,8 +685,8 @@ int toast_checks(QQuickWindow* w) {
     CHECK(15030, footer != nullptr, "the overview shows no action bar at its bottom");
     QQuickItem* nav = lookup(w, "bottomNavBar");
     CHECK(15031, nav != nullptr && nav->isVisible(), "the tab bar at the bottom is not shown");
-    QMetaObject::invokeMethod(w, "showToast", Q_ARG(QVariant, QStringLiteral("Schedule saved")));
-    QMetaObject::invokeMethod(w, "showToast", Q_ARG(QVariant, QStringLiteral("Backup «Photos» renamed")));
+    QMetaObject::invokeMethod(w, "showToast", Q_ARG(QVariant, m3::loc(lang, "Schedule saved", "Zeitplan gespeichert")));
+    QMetaObject::invokeMethod(w, "showToast", Q_ARG(QVariant, m3::loc(lang, "Backup «Photos» renamed", "Backup «Photos» umbenannt")));
     QQuickItem* a = nullptr;
     QQuickItem* b = nullptr;
     CHECK(15032, wait_until([&] {
@@ -709,7 +710,7 @@ int toast_checks(QQuickWindow* w) {
 // AC-M6-40-10 (a) to (d).
 int findings_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     if (w->width() < 600) {
-        CHECK_RC(toast_checks(w));
+        CHECK_RC(toast_checks(w, lang));
         return shot(w, out_path, 15039);
     }
     CHECK_RC(run_dialog_checks(w, lang));

@@ -1076,3 +1076,87 @@ fn is_permission_denied_error_distinguishes_fs_refusals() {
         "Fatal: open /srv/permission denied/config: no such file or directory"
     ));
 }
+
+#[test]
+fn sftp_unavailable_detail_ignores_banner_before_non_sftp_fatal_line() {
+    let banner_then_fatal = DestinationError::Unreachable(
+        "subprocess ssh: subsystem request failed on channel 0\nFatal: connection reset by peer"
+            .to_string(),
+    );
+    assert_eq!(banner_then_fatal.sftp_unavailable_detail(), None);
+
+    let real_refusal = DestinationError::Unreachable(
+        "subprocess ssh: subsystem request failed on channel 0\n\
+         Fatal: unable to open repository: unable to start the sftp session"
+            .to_string(),
+    );
+    assert_eq!(
+        real_refusal.sftp_unavailable_detail().as_deref(),
+        Some("subprocess ssh: subsystem request failed on channel 0")
+    );
+}
+
+#[test]
+fn abort_on_conclusive_retry_error_does_not_wait_for_lingering_stdout_and_kills_group() {
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let script = dir.path().join("restic");
+    let pid_file = dir.path().join("grandchild.pid");
+    kestic_test_support::tools::write_executable(
+        &script,
+        &format!(
+            "#!/bin/sh\n\
+             sh -c 'trap \"\" TERM; echo $$ > \"$1.tmp\" && mv \"$1.tmp\" \"$1\"; exec sleep 30' _ '{}' &\n\
+             until [ -s '{}' ]; do sleep 0.01; done\n\
+             echo 'Stat(<config/>) returned error, retrying after 1.0s: unexpected HTTP response (403): 403 Forbidden' >&2\n\
+             sleep 30\n",
+            pid_file.display(),
+            pid_file.display(),
+        ),
+    );
+    let resolved = ResolvedRestic {
+        binary: script,
+        version: semver::Version::new(0, 18, 0),
+    };
+    let dest = Destination::new(
+        "AbortHang",
+        DestinationKind::Local {
+            path: dir.path().to_path_buf(),
+        },
+    )
+    .expect("destination");
+    let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
+    let helper = dir.path().join("kestic");
+    let started = std::time::Instant::now();
+
+    let out = run_with_temp_repo_password_file(
+        &dest,
+        mode_subcommand(DestinationSetupMode::ConnectExisting),
+        &SecretValue::from_str_secret(strong_password()),
+        &BackendCredentials::none(),
+        ProbeRuntime {
+            resolved: &resolved,
+            kestic_binary: &helper,
+            clock: &clock,
+            cache_dir: None,
+            runtime_dir: Some(private_runtime_dir()),
+            timeout: Some(Duration::from_secs(10)),
+            stop_on_unreachable: true,
+            host_key_checked: false,
+            max_stdout_bytes: None,
+            ssh_config: None,
+        },
+    )
+    .expect("abort should return conclusive probe output");
+
+    assert_ne!(out.result.exit_code, 0);
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "aborted probe hung waiting on lingering stdout: {:?}",
+        started.elapsed()
+    );
+    let pid = fs::read_to_string(&pid_file).expect("grandchild pid file");
+    assert!(
+        process_ends(pid.trim()),
+        "grandchild must be killed after abort"
+    );
+}

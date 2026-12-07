@@ -499,7 +499,7 @@ void show_on_page(QQuickWindow* w, const char* page_name, QQuickItem* item) {
     QQuickItem* page = lookup(w, page_name);
     auto* flick = page ? qvariant_cast<QQuickItem*>(page->property("flickable")) : nullptr;
     auto* content = flick ? qvariant_cast<QQuickItem*>(flick->property("contentItem")) : nullptr;
-    if (!content) {
+    if (!content || !item) {
         return;
     }
     // A list or form still being laid out moves the item after it was scrolled into view.
@@ -515,6 +515,7 @@ void show_on_page(QQuickWindow* w, const char* page_name, QQuickItem* item) {
         const double flick_bottom = flick->mapToScene(QPointF(0, flick->height())).y();
         return item->mapToScene(QPointF(0, item->height())).y() <= flick_bottom - 4.0;
     }, 1000);
+    wait_settled(w, item);
 }
 
 // The other screenshot of a scene: `out_path` with `from` replaced by `to`.
@@ -790,8 +791,13 @@ int form_variables_checks(QQuickWindow* w, const QString& lang, const QString& o
         finish_incubation(w);
         return !pages_moving(w) && m3::count_visible(w, "wizDestUrlField") == 1;
     }, 2000), "generic form did not open");
-    QQuickItem* add = lookup(w, "wizDestEnvAdd");
+    QQuickItem* add = nullptr;
+    CHECK(2048, wait_until([&] {
+        add = lookup(w, "wizDestEnvAdd");
+        return add != nullptr && add->isVisible() && add->height() > 0.0;
+    }, 2000), "wizDestEnvAdd missing");
     show_on_page(w, "addDestinationWizard", add);
+    wait_settled(w, add);
     CHECK(2037, click_ui_item(w, add, "Add Variable"), "click on «Add Variable» failed");
     QQuickItem* value = nullptr;
     CHECK(2038, wait_until([&] {

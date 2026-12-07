@@ -74,7 +74,7 @@ EditorPage {
                 page.needsVerification
             );
         saving = true;
-        rootWindow.afterDaemonCall(request, function(ok, answer) {
+        page.callDaemon(request, function(ok, answer) {
             saving = false;
             page.afterSave(ok, answer, function() {
                 page.loadInitialData();

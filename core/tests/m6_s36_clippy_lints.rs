@@ -90,30 +90,33 @@ fn rust_sources(root: &Path) -> Vec<PathBuf> {
     })
 }
 
-/// A command-line flag in `text` that switches a lint off or caps all lints. Quotes, brackets and
-/// commas are ignored, so shell arrays and TOML arrays are read like a command line, and a
-/// backslash at the end of a line continues it.
+/// A command-line flag in `text` that switches a lint off or caps all lints. Quotes, brackets,
+/// commas and line continuations are ignored, so shell arrays and TOML arrays are read like a
+/// command line even when split across lines.
 fn weakening_flag(text: &str) -> Option<String> {
-    let joined = text.replace("\\\n", " ");
-    for line in joined.lines() {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut tokens: Vec<(usize, String)> = Vec::new();
+    for (line_idx, line) in lines.iter().enumerate() {
         let normalised: String = line
             .chars()
-            .map(|c| if "\"'[](),".contains(c) { ' ' } else { c })
+            .map(|c| if "\"'[](),\\".contains(c) { ' ' } else { c })
             .collect();
-        let tokens: Vec<&str> = normalised.split_whitespace().collect();
-        for (i, token) in tokens.iter().enumerate() {
-            if token.starts_with("--cap-lints") {
-                return Some(line.trim().to_string());
-            }
-            let lowered = |lint: &str| lint.starts_with("clippy") || lint == "warnings";
-            let split_flag = ["-A", "--allow", "-W", "--warn"].contains(token)
-                && tokens.get(i + 1).is_some_and(|next| lowered(next));
-            let joined_flag = ["-A", "--allow=", "-W", "--warn="]
-                .iter()
-                .any(|flag| token.strip_prefix(flag).is_some_and(lowered));
-            if split_flag || joined_flag {
-                return Some(line.trim().to_string());
-            }
+        for tok in normalised.split_whitespace() {
+            tokens.push((line_idx, tok.to_string()));
+        }
+    }
+    let lowered = |lint: &str| lint.starts_with("clippy") || lint == "warnings";
+    for (i, (line_idx, token)) in tokens.iter().enumerate() {
+        if token.starts_with("--cap-lints") {
+            return Some(lines[*line_idx].trim().to_string());
+        }
+        let split_flag = ["-A", "--allow", "-W", "--warn"].contains(&token.as_str())
+            && tokens.get(i + 1).is_some_and(|(_, next)| lowered(next));
+        let joined_flag = ["-A", "--allow=", "-W", "--warn="]
+            .iter()
+            .any(|flag| token.strip_prefix(flag).is_some_and(lowered));
+        if split_flag || joined_flag {
+            return Some(lines[*line_idx].trim().to_string());
         }
     }
     None
@@ -172,7 +175,7 @@ fn mask(source: &str) -> (Vec<char>, Vec<(usize, String)>) {
         } else if c == 'r'
             && (i == 0
                 || !ident(chars[i - 1])
-                || (chars[i - 1] == 'b' && (i < 2 || !ident(chars[i - 2]))))
+                || (matches!(chars[i - 1], 'b' | 'c') && (i < 2 || !ident(chars[i - 2]))))
             && matches!(next, Some('"' | '#'))
         {
             let hashes = chars[i + 1..].iter().take_while(|&&c| c == '#').count();
@@ -419,6 +422,41 @@ fn clippy_recipe_lines(justfile: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether the `verify:` recipe in `justfile` runs `_clippy`.
+fn verify_recipe_runs_clippy(justfile: &str) -> bool {
+    justfile
+        .lines()
+        .skip_while(|l| !l.starts_with("verify:"))
+        .skip(1)
+        .take_while(|l| l.starts_with(char::is_whitespace) || l.is_empty())
+        .flat_map(|l| l.split(|c: char| c.is_whitespace() || c == ':' || c == '\\'))
+        .any(|tok| tok == "_clippy")
+}
+
+/// Whether the `clippy` job in `.github/workflows/verify.yml` runs `ci-just.sh _clippy`.
+fn verify_workflow_runs_clippy(workflow: &str) -> bool {
+    let mut in_clippy = false;
+    for line in workflow.lines() {
+        if line.trim_end() == "  clippy:" {
+            in_clippy = true;
+            continue;
+        }
+        if in_clippy {
+            let trimmed = line.trim();
+            if !trimmed.is_empty()
+                && !trimmed.starts_with('#')
+                && (!line.starts_with(' ') || (line.starts_with("  ") && !line.starts_with("   ")))
+            {
+                break;
+            }
+            if trimmed.contains("ci-just.sh _clippy") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 #[test]
 fn ac_m6_36_11_workspace_lints() {
     let manifest = workspace_manifest();
@@ -489,7 +527,8 @@ fn ac_m6_36_11_workspace_lints() {
 
     // AC-M6-36-11 (e): `just verify` runs clippy with -D warnings over all targets, without and
     // with the test harness.
-    let clippy = clippy_recipe_lines(&read(&root.join("justfile")));
+    let justfile = read(&root.join("justfile"));
+    let clippy = clippy_recipe_lines(&justfile);
     let strict: Vec<&String> = clippy
         .iter()
         .filter(|l| {
@@ -511,6 +550,15 @@ fn ac_m6_36_11_workspace_lints() {
         1,
         "AC-M6-36-11 (e): one strict clippy run with the test harness, found {clippy:#?}"
     );
+    assert!(
+        verify_recipe_runs_clippy(&justfile),
+        "AC-M6-36-11 (e): verify recipe in justfile runs _clippy"
+    );
+    let verify_yml = read(&root.join(".github/workflows/verify.yml"));
+    assert!(
+        verify_workflow_runs_clippy(&verify_yml),
+        "AC-M6-36-11 (e): clippy job in verify.yml runs ci-just.sh _clippy"
+    );
 }
 
 #[test]
@@ -530,6 +578,8 @@ fn ac_m6_36_11_d_weakening_flags_are_recognised() {
         "rust_flags+=(\"-A\" \"clippy::redundant_clone\")",
         "rustflags = [\"-A\", \"clippy::all\"]",
         "rustflags = [\"--cap-lints\", \"allow\"]",
+        "rustflags = [\n    \"-A\",\n    \"clippy::all\",\n]",
+        "rust_flags=(\n    \"--allow\"\n    \"clippy::redundant_clone\"\n)",
     ] {
         assert!(weakening_flag(text).is_some(), "found: {text}");
     }
@@ -637,6 +687,8 @@ fn ac_m6_36_12_a_search_recognises_every_form() {
         "#![allow(dead_code)]",
         "#[cfg(test)]\nmod tests {}",
         "let s = r#\"\n#[allow(clippy::redundant_clone)]\nfn f() {}\n\"#;",
+        "let s = cr\"#[allow(clippy::redundant_clone)]\";",
+        "let s = cr#\"\n#[allow(clippy::redundant_clone)]\nfn f() {}\n\"#;",
         "let s = \"#[allow(clippy::redundant_clone)]\";",
         "// #[allow(clippy::redundant_clone)]\nfn f() {}",
         "/* #![allow(warnings)] */",
@@ -648,4 +700,20 @@ fn ac_m6_36_12_a_search_recognises_every_form() {
             "allowed: {source}"
         );
     }
+}
+
+#[test]
+fn ac_m6_36_11_e_verify_wiring_checks_work() {
+    assert!(verify_recipe_runs_clippy(
+        "verify:\n    scripts/verify-parallel.sh _static-checks _clippy\n"
+    ));
+    assert!(!verify_recipe_runs_clippy(
+        "verify:\n    scripts/verify-parallel.sh _static-checks\n_clippy:\n    cargo clippy\n"
+    ));
+    assert!(verify_workflow_runs_clippy(
+        "jobs:\n  clippy:\n    steps:\n      - run: .github/scripts/ci-just.sh _clippy\n  build:\n"
+    ));
+    assert!(!verify_workflow_runs_clippy(
+        "jobs:\n  clippy:\n    steps:\n      - run: echo ok\n  build:\n      - run: .github/scripts/ci-just.sh _clippy\n"
+    ));
 }

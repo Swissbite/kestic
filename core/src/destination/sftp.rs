@@ -291,6 +291,39 @@ pub(crate) fn strict_ssh_options() -> [String; 4] {
     ]
 }
 
+/// ssh arguments for connecting to `host`:`port` as `user` with `paths` to start the `sftp`
+/// subsystem (`-s -- <host> sftp`).
+pub(crate) fn sftp_ssh_args(
+    host: &str,
+    port: u16,
+    user: &str,
+    paths: &KnownHostsPaths,
+) -> Vec<String> {
+    let mut args = ssh_config_args(paths.ssh_config.as_deref());
+    args.extend([
+        "-o".to_string(),
+        format!(
+            "UserKnownHostsFile=\"{}\" \"{}\"",
+            paths.kestic.display(),
+            paths.user.display()
+        ),
+    ]);
+    for option in strict_ssh_options() {
+        args.extend(["-o".to_string(), option]);
+    }
+    args.extend([
+        "-p".to_string(),
+        port.to_string(),
+        "-l".to_string(),
+        user.trim().to_string(),
+        "-s".to_string(),
+        "--".to_string(),
+        ssh_host(host),
+        "sftp".to_string(),
+    ]);
+    args
+}
+
 /// The value of restic's `sftp.args`: both `known_hosts` paths explicitly, strict host key
 /// checking without any write by ssh, no prompts, and a connect time limit. restic splits it like
 /// a shell (single quotes keep the spaces), ssh reads the double-quoted paths of
@@ -373,18 +406,14 @@ impl SshFailure {
 /// reason last, after any banner, and a server shows its banner only after ssh accepted its host
 /// key: the last line that names a failure is ssh's own.
 pub(crate) fn ssh_failure(stderr: &str) -> Option<SshFailure> {
+    if let Some(refused) = sftp_subsystem_refused(stderr) {
+        return Some(SshFailure::SubsystemRefused(refused));
+    }
     let lines: Vec<&str> = stderr
         .lines()
         .map(str::trim)
         .filter(|line| line.starts_with("subprocess ssh:"))
         .collect();
-    // ssh ends right after refusing the SFTP subsystem, so a banner with the same words is
-    // followed by ssh's own reason; only ssh's last line counts as a refused subsystem.
-    if let Some(&last_line) = lines.last()
-        && last_line.contains("subsystem request failed on channel")
-    {
-        return Some(SshFailure::SubsystemRefused(last_line.to_string()));
-    }
     // Many keys offered by the agent can use up the server's attempts before the right one.
     let rejected = |l: &str| {
         l.contains("Permission denied (") || l.contains("Too many authentication failures")
@@ -411,12 +440,22 @@ pub(crate) fn ssh_failure(stderr: &str) -> Option<SshFailure> {
 /// `Subsystem sftp`), when it is ssh's last line in restic's error output: ssh ends right after
 /// it, so a server banner with the same words is followed by ssh's own reason.
 pub(super) fn sftp_subsystem_refused(stderr: &str) -> Option<String> {
-    stderr
-        .lines()
-        .map(str::trim)
-        .rfind(|line| line.starts_with("subprocess ssh:"))
-        .filter(|line| line.contains("subsystem request failed on channel"))
-        .map(ToOwned::to_owned)
+    let lines: Vec<&str> = stderr.lines().map(str::trim).collect();
+    let idx = lines
+        .iter()
+        .rposition(|line| line.starts_with("subprocess ssh:"))?;
+    let line = lines[idx];
+    if !line.contains("subsystem request failed on channel") {
+        return None;
+    }
+    let non_sftp_fatal = lines[idx + 1..].iter().any(|after| {
+        after.to_ascii_lowercase().starts_with("fatal:")
+            && !after.contains(crate::restic::SFTP_SESSION_NOT_STARTED)
+    });
+    if non_sftp_fatal {
+        return None;
+    }
+    Some(line.to_owned())
 }
 
 #[cfg(test)]
@@ -447,6 +486,10 @@ mod tests {
             Some(SshFailure::KeyRejected(_))
         ));
         assert_eq!(sftp_subsystem_refused("Fatal: connection refused"), None);
+        let banner_before_drop = "subprocess ssh: subsystem request failed on channel 0\n\
+                                  Fatal: connection reset by peer";
+        assert_eq!(sftp_subsystem_refused(banner_before_drop), None);
+        assert_eq!(ssh_failure(banner_before_drop), None);
     }
 
     #[test]

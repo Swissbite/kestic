@@ -85,7 +85,7 @@ int confirm_to_sheet(QQuickWindow* w, QObject* dialog, SheetCodes codes) {
         "the question has no «Renew Kit»");
     CHECK(codes.explain, wait_until([&] { return is_closed(dialog) && stage_of(w) == QStringLiteral("explain"); }, 3000),
         "confirming does not start the renewal");
-    CHECK(codes.next, click_ui_item(w, lookup(w, "kitNextButton"), "Next"), "the explanation has no «Next»");
+    CHECK(codes.next, click_ui_item(w, action_button(w, QStringLiteral("kitNextAction")), "Next"), "the explanation has no «Next»");
     CHECK(codes.sheet, wait_until([&] { return stage_of(w) == QStringLiteral("sheet"); }, 3000), "the new kit is not shown");
     return 0;
 }
@@ -129,7 +129,7 @@ int kit_renew_cancel_checks(QQuickWindow* w, const QString& lang, const QString&
         qPrintable(QStringLiteral("(a) the kit has no warning: %1").arg(sheet ? sheet->property("kitText").toString() : QString())));
     CHECK(16224, lookup(w, "kitPageKitText")->property("text").toString().contains(warning), "(a) the warning is not shown");
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-renew-cancel-", "m6-kit-renew-sheet-"), 16225));
-    CHECK(16226, click_ui_item(w, lookup(w, "kitCancelButton"), "Cancel"), "the new kit has no «Cancel»");
+    CHECK(16226, click_ui_item(w, action_button(w, QStringLiteral("kitCancelAction")), "Cancel"), "the new kit has no «Cancel»");
     CHECK(16227, wait_until([&] { return stage_of(w) == QStringLiteral("status"); }, 3000), "«Cancel» does not go back");
     return shot(w, out_path, 16228);
 }
@@ -145,15 +145,14 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
     QQuickItem* stored = lookup(w, "kitPageStoredCheck");
     show_on_page(w, "recoveryKitPage", stored);
     CHECK(16240, click_ui_item(w, stored, "stored check"), "the confirmation does not take a click");
-
-    // Issue #464: real Activate Kit click shows busy indicator, disables controls, blocks navigation.
+    // Real Activate Kit click shows busy indicator, disables controls, blocks navigation.
     QObject* kit_page = lookup<QObject>(w, "recoveryKitPage");
     QQuickItem* act_row = lookup(w, "kitActivatingRow");
     QQuickItem* act_ind = lookup(w, "kitActivatingIndicator");
     QQuickItem* act_lbl = lookup(w, "kitActivatingLabel");
     QQuickItem* act_sheet = lookup(w, "kitPageKitSheet");
-    QQuickItem* act_btn = lookup(w, "kitActivateButton");
-    QQuickItem* act_cancel = lookup(w, "kitCancelButton");
+    QQuickItem* act_btn = action_button(w, QStringLiteral("kitActivateAction"));
+    QObject* act_cancel = lookup<QObject>(w, "kitCancelAction");
     QObject* show_cmd_act = lookup<QObject>(w, "recoveryKitShowCommandAction");
     CHECK(16270, kit_page && act_row && !act_row->isVisible() && act_ind && !act_ind->property("running").toBool()
         && show_cmd_act && show_cmd_act->property("enabled").toBool(),
@@ -163,7 +162,7 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
     CHECK(16271, wait_until([&] {
         return act_row->isVisible() && act_ind->isVisible() && act_ind->property("running").toBool()
             && act_btn && !act_btn->isEnabled() && act_sheet && !act_sheet->isEnabled()
-            && act_cancel && !act_cancel->isVisible() && !show_cmd_act->property("enabled").toBool();
+            && act_cancel && !act_cancel->property("visible").toBool() && !show_cmd_act->property("enabled").toBool();
     }, 5000), "RecoveryKitPage renew sheet: busy indicator visible and controls disabled while submitting");
     const QString renew_act_text = m3::loc(lang,
         "Activating new recovery kit\u2026", "Neues Wiederherstellungs-Kit wird aktiviert\u2026");
@@ -198,13 +197,13 @@ int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& o
         "no result of the renewal");
     CHECK_EQ(16243, result->property("text").toString(),
         m3::loc(lang,
-            "The new kit is active. The previous kit could not be invalidated yet and still opens the backups. After «Close», invalidate it with «Invalidate Earlier Kit Now…».",
+            "The new kit is active. The previous kit could not be invalidated yet and still opens the backups. After “Close”, invalidate it with “Invalidate Earlier Kit Now…”.",
             "Das neue Kit ist aktiv. Das bisherige Kit liess sich noch nicht ungültig machen und öffnet die Backups weiterhin. Machen Sie es nach «Schliessen» mit «Früheres Kit jetzt ungültig machen…» ungültig."),
         "the result when the old key stays");
     wait_message_shown(w, result);
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-renew-kept-", "m6-kit-renew-kept-result-"), 16244));
 
-    CHECK(16245, click_ui_item(w, lookup(w, "kitDoneButton"), "Close"), "the result has no «Close»");
+    CHECK(16245, click_ui_item(w, action_button(w, QStringLiteral("kitDoneAction")), "Close"), "the result has no «Close»");
     QQuickItem* pending = nullptr;
     CHECK(16246, wait_until([&] { return (pending = lookup(w, "kitPendingMessage")) && pending->isVisible(); }, 5000),
         "the page does not say that the old kit still opens the backups");
@@ -341,7 +340,7 @@ int check_kit_page_activating(QQuickWindow* w, QQuickItem* activate,
     QQuickItem* act_ind = lookup(w, "kitActivatingIndicator");
     QQuickItem* act_lbl = lookup(w, "kitActivatingLabel");
     QQuickItem* act_sheet = lookup(w, "kitPageKitSheet");
-    QQuickItem* act_cancel = lookup(w, "kitCancelButton");
+    QObject* act_cancel = lookup<QObject>(w, "kitCancelAction");
     QObject* show_cmd_act = lookup<QObject>(w, "recoveryKitShowCommandAction");
     CHECK(16146, kit_page && act_row && !act_row->isVisible() && act_ind && !act_ind->property("running").toBool()
         && show_cmd_act && show_cmd_act->property("enabled").toBool(),
@@ -351,7 +350,7 @@ int check_kit_page_activating(QQuickWindow* w, QQuickItem* activate,
     CHECK(16147, wait_until([&] {
         return act_row->isVisible() && act_ind->isVisible() && act_ind->property("running").toBool()
             && !activate->isEnabled() && act_sheet && !act_sheet->isEnabled()
-            && act_cancel && !act_cancel->isVisible() && !show_cmd_act->property("enabled").toBool();
+            && act_cancel && !act_cancel->property("visible").toBool() && !show_cmd_act->property("enabled").toBool();
     }, 5000), "RecoveryKitPage sheet: busy indicator visible and controls disabled while activating");
     const QString act_text = m3::loc(lang,
         "Activating recovery kit\u2026", "Wiederherstellungs-Kit wird aktiviert\u2026");

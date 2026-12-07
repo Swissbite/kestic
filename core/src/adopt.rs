@@ -428,18 +428,6 @@ pub fn read_meta_documents_with_password_delivery(
     docs
 }
 
-/// Reads the newest valid metadata document per backup in `snapshots` using `password` via
-/// `--password-file`.
-pub fn read_meta_documents_with_password(
-    dest: &Destination,
-    snapshots: &[ResticSnapshot],
-    password: &SecretValue,
-    backend: &BackendCredentials,
-    runtime: &ResticRuntime<'_>,
-) -> Vec<MetaDocument> {
-    read_meta_documents_with_password_delivery(dest, snapshots, password, backend, runtime, false)
-}
-
 /// Lists every snapshot of `destination` (backup, metadata and foreign ones alike).
 fn list_snapshots(
     destination: &Destination,

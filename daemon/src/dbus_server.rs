@@ -1125,5 +1125,4 @@ pub(crate) fn emit_quit_confirmation_requested(
 }
 
 #[cfg(test)]
-#[path = "dbus_server_tests.rs"]
 mod tests;

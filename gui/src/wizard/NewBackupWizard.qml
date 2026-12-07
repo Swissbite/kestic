@@ -104,7 +104,7 @@ WizardPage {
     function cancelSummaryDryRun() {
         draftPollTimer.stop();
         if (draftDryRunStartRequest !== 0) {
-            appBackend.forgetDaemonCall(draftDryRunStartRequest);
+            rootWindow.forgetPendingCall(draftDryRunStartRequest);
             draftDryRunStartRequest = 0;
         }
         if (draftPreviewId !== "") {
@@ -112,6 +112,12 @@ WizardPage {
             draftPreviewId = "";
         }
         draftDryRunPollRequest = 0;
+    }
+
+    property int wizardActionRequest: -1
+    Component.onDestruction: {
+        cancelSummaryDryRun();
+        rootWindow.forgetPendingCall(wizardActionRequest);
     }
 
     Timer {
@@ -412,7 +418,9 @@ WizardPage {
                 destDraft.repoPassword,
                 destDraft.backendSecretsJson()
             );
-            rootWindow.afterDaemonCall(request, function(ok, newDestId) {
+            wizardActionRequest = request;
+            rootWindow.afterDaemonCallFor(request, page, function(ok, newDestId) {
+                wizardActionRequest = -1;
                 if (!ok || newDestId === "") {
                     saveErrorText = appBackend.last_action_error;
                     submitting = false;
@@ -434,8 +442,10 @@ WizardPage {
     // is added whatever the outcome; a kit that is not active is reported before the wizard
     // closes.
     function activateKit(startImmediately) {
-        var request = appBackend.activateRecoveryKit(createdDestId, passphrase, "");
-        rootWindow.afterDaemonCall(request, function(ok, outcome) {
+        var request = appBackend.activateRecoveryKit(createdDestId, passphrase, "", false);
+        wizardActionRequest = request;
+        rootWindow.afterDaemonCallFor(request, page, function(ok, outcome) {
+            wizardActionRequest = -1;
             kitActivationDone = true;
             if (!ok || outcome !== "active") {
                 kitOutcomeDetail = appBackend.last_action_error;
@@ -467,7 +477,9 @@ WizardPage {
                 targetDestId,
                 excludesText
             );
-        rootWindow.afterDaemonCall(request, function(ok, createdId) {
+        wizardActionRequest = request;
+        rootWindow.afterDaemonCallFor(request, page, function(ok, createdId) {
+            wizardActionRequest = -1;
             submitting = false;
             if (ok && createdId !== "") {
                 rootWindow.showToast(i18n("Backup saved"));
@@ -502,8 +514,6 @@ WizardPage {
         refreshSourceMetadata();
     }
 
-    Component.onDestruction: cancelSummaryDryRun()
-
     Connections {
         target: appBackend
         function onBlocking_kindChanged() {
@@ -531,11 +541,14 @@ WizardPage {
             objectName: "wizBackupSourceDialog"
             title: Texts.label("choose_source_folder_title")
             onAccepted: {
-                var local = selectedFolder.toString().replace(/^file:\/\//, "");
-                if (local.length > 0) {
-                    page.sourcePath = local;
+                var reply = page.rootWindow.parseJsonOr(
+                    page.appBackend.localFolderFromUrl(selectedFolder.toString()),
+                    null
+                );
+                if (reply && reply.path && reply.path.length > 0) {
+                    page.sourcePath = reply.path;
                     if (!page.nameManuallyEdited) {
-                        page.backupName = page.deriveDefaultName(local);
+                        page.backupName = page.deriveDefaultName(reply.path);
                     }
                 }
                 destroy();

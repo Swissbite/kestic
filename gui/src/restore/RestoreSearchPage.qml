@@ -103,7 +103,7 @@ Kirigami.ScrollablePage {
                 // The number of hits once there are some, until then the searched text alone.
                 text: snapshotSearchModel.state === "done" && snapshotSearchModel.total > 0
                     ? snapshotSearchModel.count_text
-                    : i18n("Search for ‹%1›", snapshotSearchModel.search_text)
+                    : i18n("Search for ‘%1’", snapshotSearchModel.search_text)
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 maximumLineCount: 1

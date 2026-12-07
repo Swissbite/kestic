@@ -13,7 +13,7 @@ WizardPage {
     title: i18n("Add Destination")
     hasInput: destDraft.hasAnyInput
     canGoBack: step > 1 && step !== summaryStep && createdId === ""
-    locked: submitting || kitOutcome !== "" || step === summaryStep
+    locked: submitting || kitOutcome !== "" || step === summaryStep || createdId !== ""
     discardTitle: i18n("Discard new destination?")
     discardObjectName: "discardDestDialog"
     onBackClicked: step -= 1
@@ -72,6 +72,7 @@ WizardPage {
     // it is asked for.
     property var summary: null
     property int summaryRequest: -1
+    property int actionRequest: -1
     // Why the destination could not be saved, shown on the kit step.
     property string saveError: ""
 
@@ -140,7 +141,9 @@ WizardPage {
             destDraft.backendSecretsJson(),
             destDraft.asRecoveryPassphrase
         );
-        rootWindow.afterDaemonCall(request, function(ok, result) {
+        actionRequest = request;
+        rootWindow.afterDaemonCallFor(request, page, function(ok, result) {
+            actionRequest = -1;
             if (!ok) {
                 submitting = false;
                 saveError = appBackend.last_action_error;
@@ -195,7 +198,9 @@ WizardPage {
             destDraft.repoPassword,
             destDraft.backendSecretsJson()
         );
-        rootWindow.afterDaemonCall(request, function(ok, id) {
+        actionRequest = request;
+        rootWindow.afterDaemonCallFor(request, page, function(ok, id) {
+            actionRequest = -1;
             if (ok && id !== "") {
                 createdId = id;
                 activateKit();
@@ -209,8 +214,10 @@ WizardPage {
 
     // The destination is saved; the kit the user confirmed becomes its recovery key.
     function activateKit() {
-        var request = appBackend.activateRecoveryKit(createdId, passphrase, "");
-        rootWindow.afterDaemonCall(request, function(ok, outcome) {
+        var request = appBackend.activateRecoveryKit(createdId, passphrase, "", false);
+        actionRequest = request;
+        rootWindow.afterDaemonCallFor(request, page, function(ok, outcome) {
+            actionRequest = -1;
             submitting = false;
             if (ok && outcome === "active") {
                 rootWindow.showToast(Texts.label("destination_saved"));
@@ -241,17 +248,22 @@ WizardPage {
     function loadSummary() {
         var request = appBackend.repositorySummaryJson(createdId);
         summaryRequest = request;
-        rootWindow.afterDaemonCall(request, function(ok, result) {
+        rootWindow.afterDaemonCallFor(request, page, function(ok, result) {
             if (request !== page.summaryRequest) return;
             page.summaryRequest = -1;
             page.summary = JSON.parse(result);
         });
     }
 
-    // An answer that arrives after the wizard closed goes nowhere.
-    Component.onDestruction: appBackend.forgetDaemonCall(summaryRequest)
+    // Answers that arrive after the wizard closed go nowhere.
+    Component.onDestruction: {
+        rootWindow.forgetPendingCall(summaryRequest);
+        rootWindow.forgetPendingCall(actionRequest);
+    }
 
     function closeWizard() {
+        passphrase = "";
+        kitSheet.kitText = "";
         var route = routeAfterConnect;
         var hasOther = summary && summary.hasOtherHostBackups;
         rootWindow.closeWizardLayer();
@@ -505,9 +517,9 @@ WizardPage {
         },
         Controls.Button {
             objectName: "wizDestCloseButton"
-            visible: page.kitOutcome !== "" || page.step === page.summaryStep
+            visible: page.kitOutcome !== "" || page.step === page.summaryStep || (page.connectMode && page.createdId !== "" && !page.submitting)
             text: Texts.label("close")
-            highlighted: true
+            highlighted: page.kitOutcome !== "" || page.step === page.summaryStep
             Accessible.name: text
             onClicked: page.closeWizard()
         }

@@ -282,11 +282,44 @@ fn relative_local_destination_and_backup_source_paths_are_rejected() {
     );
     assert!(matches!(dash_backup, Err(ModelError::InvalidBackup(_))));
 
-    let mut abs_backup =
-        Backup::new("Abs Src", Source::folder("/tmp/abs-src"), valid_dest.id).expect("valid bk");
+    let mut abs_backup = Backup::new(
+        "Abs Src",
+        Source::folder("/tmp/abs-src"),
+        valid_dest.id.clone(),
+    )
+    .expect("valid bk");
     assert!(matches!(
         abs_backup.set_source(Source::folder("relative/new-src")),
         Err(ModelError::InvalidBackup(_))
     ));
     assert_eq!(abs_backup.source, Source::folder("/tmp/abs-src"));
+
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::PathBuf;
+
+    let non_utf8 = PathBuf::from(OsStr::from_bytes(b"/tmp/non\xffutf8"));
+    assert!(matches!(
+        Backup::new("NonUtf8", Source::folder(&non_utf8), valid_dest.id.clone()),
+        Err(ModelError::InvalidBackup(_))
+    ));
+    assert!(matches!(
+        abs_backup.set_source(Source::folder(&non_utf8)),
+        Err(ModelError::InvalidBackup(_))
+    ));
+
+    let nul_path = PathBuf::from("/tmp/has\0nul");
+    assert!(matches!(
+        Backup::new("NulPath", Source::folder(&nul_path), valid_dest.id),
+        Err(ModelError::InvalidBackup(_))
+    ));
+    assert!(matches!(
+        abs_backup.set_source(Source::folder(&nul_path)),
+        Err(ModelError::InvalidBackup(_))
+    ));
+    abs_backup.source = Source::folder(nul_path);
+    assert!(matches!(
+        abs_backup.validate(),
+        Err(ModelError::InvalidBackup(_))
+    ));
 }

@@ -26,8 +26,8 @@ ColumnLayout {
         visible: outcomeView.outcome !== ""
         type: outcomeView.outcome === "not_active" ? Kirigami.MessageType.Error : Kirigami.MessageType.Warning
         text: outcomeView.outcome === "not_active"
-            ? i18n("The destination is saved, but the recovery kit is not active: the kit shown does not open the backups. Create a new kit on the destination's recovery kit page.")
-            : i18n("The destination is saved, but the recovery kit is possibly not active: Kestic could not check it. Do not rely on the kit shown; create a new kit on the destination's recovery kit page.")
+            ? i18n("The destination is saved, but the recovery kit is not active: the kit shown does not open the backups. Create a new kit on the destination’s recovery kit page.")
+            : i18n("The destination is saved, but the recovery kit is possibly not active: Kestic could not check it. Do not rely on the kit shown; create a new kit on the destination’s recovery kit page.")
     }
 
     Controls.Label {

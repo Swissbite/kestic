@@ -46,6 +46,13 @@ Kirigami.ScrollablePage {
         return null;
     }
 
+    function isDescendantOf(item, ancestor) {
+        for (var cur = item; cur; cur = cur.parent) {
+            if (cur === ancestor) return true;
+        }
+        return false;
+    }
+
     // The wizard arrives in a layer and a step builds its fields after it changed, so the focus
     // waits a few ticks for the first control of the step.
     Timer {
@@ -55,6 +62,11 @@ Kirigami.ScrollablePage {
         property int ticks: 0
         onRunningChanged: if (running) ticks = 4
         onTriggered: {
+            var currentFocus = wizard.rootWindow ? wizard.rootWindow.activeFocusItem : null;
+            if (currentFocus && currentFocus.visible && wizard.isDescendantOf(currentFocus, wizard.flickable.contentItem)) {
+                stop();
+                return;
+            }
             var first = wizard.firstControl(wizard.flickable.contentItem) || wizard.firstControl(wizard.footer);
             if (first) {
                 first.forceActiveFocus(Qt.TabFocusReason);

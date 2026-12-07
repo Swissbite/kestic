@@ -228,7 +228,7 @@ impl ErrorKind {
                 i18n_noop("The server identifies itself differently than before")
             }
             Self::CertificateUntrusted => i18n_noop(
-                "The server's certificate is not trusted. Install the server's certificate authority in the system.",
+                "The server’s certificate is not trusted. Install the server’s certificate authority in the system.",
             ),
             Self::PathNotInSnapshot => {
                 i18n_noop("The chosen folder does not exist in the snapshot")
@@ -832,7 +832,7 @@ impl ResticInstallCode {
                 i18n_noop("Could not download restic. Check the internet connection and try again.")
             }
             Self::HostNotAllowed => i18n_noop(
-                "The download was redirected to a server that does not belong to restic's releases. Nothing was installed.",
+                "The download was redirected to a server that does not belong to restic’s releases. Nothing was installed.",
             ),
             Self::AssetMissing => i18n_noop(
                 "The restic release is incomplete or not in the expected form. Nothing was installed.",
@@ -1118,8 +1118,8 @@ pub const KIT_BLOCK_UNREACHABLE: &str = i18n_noop("First make the destination re
 /// Why a recovery kit cannot be created now: the password store is locked.
 pub const KIT_BLOCK_SECRET_STORE_LOCKED: &str = i18n_noop("First unlock the password store");
 
-/// Why a recovery kit cannot be created now: restic rejected the stored password.
-pub const KIT_BLOCK_PASSWORD_REJECTED: &str = i18n_noop("First update the stored password");
+/// Why a recovery kit cannot be created now: restic rejected the saved password.
+pub const KIT_BLOCK_PASSWORD_REJECTED: &str = i18n_noop("First update the saved password");
 
 impl RestoreOutcome {
     /// What happens to a file in a restore, as the preview lists and filters it.
@@ -1170,7 +1170,7 @@ impl RestoreTargetCode {
                 i18n_noop("Restoring to %1 would write into the repository of a destination")
             }
             Self::KesticData => i18n_noop(
-                "Restoring to %1 would overwrite Kestic's own settings and history. Deselect Kestic's folder or restore into a new folder.",
+                "Restoring to %1 would overwrite Kestic’s own settings and history. Deselect Kestic’s folder or restore into a new folder.",
             ),
         };
         Some(Message::with_args(msgid, &[detail]))

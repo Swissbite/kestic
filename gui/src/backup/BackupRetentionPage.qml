@@ -158,7 +158,7 @@ EditorPage {
     // Saves; `done(ok)` runs once the daemon has answered.
     function commitSave(jsonStr, done) {
         saving = true;
-        rootWindow.afterDaemonCall(appBackend.updateBackupRetention(backupId, jsonStr, page.revision), function(ok, answer) {
+        page.callDaemon(appBackend.updateBackupRetention(backupId, jsonStr, page.revision), function(ok, answer) {
             saving = false;
             page.afterSave(ok, answer, page.reloadFromDaemon);
             if (ok) {

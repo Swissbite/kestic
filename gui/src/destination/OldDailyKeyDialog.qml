@@ -79,24 +79,26 @@ Kirigami.Dialog {
             onTriggered: {
                 dialog.busy = true;
                 dialog.errorText = "";
-                dialog.rootWindow.afterDaemonCall(
-                    dialog.appBackend.removeOldDailyKey(dialog.destId, dialog.oldKeyId, dialog.removalToken),
-                    function(ok) {
-                        dialog.busy = false;
-                        if (ok) {
-                            dialog.handled = true;
-                            dialog.removalToken = "";
-                            dialog.close();
-                            dialog.rootWindow.showToast(i18n("Old key removed"));
-                        } else {
-                            dialog.errorText = dialog.appBackend.last_action_error;
-                            Qt.callLater(dialog.focusKeepButton);
-                        }
+                var request = dialog.appBackend.removeOldDailyKey(dialog.destId, dialog.oldKeyId, dialog.removalToken);
+                dialog.removeRequest = request;
+                dialog.rootWindow.afterDaemonCallFor(request, dialog, function(ok) {
+                    dialog.removeRequest = -1;
+                    dialog.busy = false;
+                    if (ok) {
+                        dialog.handled = true;
+                        dialog.removalToken = "";
+                        dialog.close();
+                        dialog.rootWindow.showToast(i18n("Old key removed"));
+                    } else {
+                        dialog.errorText = dialog.appBackend.last_action_error;
+                        Qt.callLater(dialog.focusKeepButton);
                     }
-                );
+                });
             }
         }
     ]
+    property int removeRequest: -1
+    Component.onDestruction: dialog.rootWindow.forgetPendingCall(removeRequest)
     footer: DialogFooter { id: dialogFooter; dialog: dialog }
 
     ColumnLayout {

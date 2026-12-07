@@ -27,6 +27,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 use tempfile::TempDir;
 use time::macros::datetime;
 
@@ -540,7 +541,7 @@ fn wait_until_executable(script: &Path, probe_arg: &str) {
                 return;
             }
             Err(err) if err.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                std::thread::sleep(std::time::Duration::from_millis(10));
+                std::thread::sleep(Duration::from_millis(10));
             }
             Err(err) => panic!("start {}: {err}", script.display()),
         }
@@ -730,4 +731,111 @@ fn ac_m6_17_3_plan_is_read_before_redaction() {
         BTreeSet::from([id]),
         "`forget` got the full ID"
     );
+}
+
+#[test]
+fn non_json_plan_on_exit_zero_is_an_error_and_clean_forget_wins_over_late_cancel() {
+    let fake = FakePlan::new(&strong_password(), 0);
+    fake.plan_raw("not a json array");
+    let err_run = fake.retention().expect("plan ran");
+    assert!(
+        err_run.error.is_some(),
+        "exit 0 with non-JSON stdout must record an error"
+    );
+    assert!(!err_run.succeeded());
+    assert_eq!(fake.calls().len(), 1, "no forget call after non-JSON plan");
+
+    let dir = TempDir::new().expect("tempdir");
+    let repo_dir = dir.path().join("repo");
+    fs::create_dir_all(&repo_dir).expect("mkdir repo");
+    let rig = common::ResticRig::new(
+        dir.path(),
+        &common::latest_restic(),
+        datetime!(2026-11-27 09:00:00 UTC),
+    );
+    let dest = Destination::new(
+        "Fake",
+        DestinationKind::Local {
+            path: repo_dir.clone(),
+        },
+    )
+    .expect("dest");
+    rig.store
+        .set_secret(
+            dest.id.as_str(),
+            SECRET_KIND_REPO,
+            &SecretValue::from_str_secret(strong_password()),
+        )
+        .expect("store pw");
+    let mut b1 = Backup::new("b1", Source::folder(&repo_dir), dest.id.clone()).expect("b1");
+    b1.retention = RetentionPolicy {
+        keep_last: Some(KeepCount::Count(1)),
+        ..RetentionPolicy::empty()
+    };
+
+    let snap_id = "cd".repeat(32);
+    let plan_json = serde_json::json!([{
+        "tags": [b1.tag()],
+        "keep": [],
+        "remove": [{
+            "id": snap_id,
+            "short_id": &snap_id[..8],
+            "time": "2026-11-01T12:00:00Z",
+            "hostname": "laptop",
+            "paths": ["/home/user"],
+            "tags": [b1.tag()],
+        }],
+        "reasons": [],
+    }])
+    .to_string();
+    let plan_file = dir.path().join("plan.json");
+    fs::write(&plan_file, format!("{plan_json}\n")).expect("write plan");
+    let started_file = dir.path().join("forget.started");
+    let script = dir.path().join("fake-restic.sh");
+    write_executable(
+        &script,
+        &format!(
+            "#!/bin/sh\n\
+             [ \"$1\" = --probe ] && exit 0\n\
+             case \" $* \" in\n\
+               *\" --dry-run \"*) cat \"{plan}\"; exit 0 ;;\n\
+             esac\n\
+             trap 'kill $child 2>/dev/null; exit 0' TERM\n\
+             touch \"{started}\"\n\
+             sleep 10 &\n\
+             child=$!\n\
+             wait $child\n\
+             exit 0\n",
+            plan = plan_file.display(),
+            started = started_file.display(),
+        ),
+    );
+    wait_until_executable(&script, "--probe");
+
+    let cancel = CancelHandle::new();
+    let cancel_trigger = cancel.clone();
+    let trigger_thread = std::thread::spawn(move || {
+        for _ in 0..200 {
+            if started_file.exists() {
+                cancel_trigger.cancel();
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    });
+
+    let resolved = ResolvedRestic {
+        binary: script,
+        version: rig.resolved.version.clone(),
+    };
+    let run = execute_retention(&b1, &dest, &rig.runtime_with(&resolved), Some(&cancel), &[])
+        .expect("retention ran");
+    let _ = trigger_thread.join();
+
+    assert!(
+        !run.cancelled,
+        "forget exited 0 cleanly and must not be marked cancelled"
+    );
+    assert!(run.succeeded(), "clean forget exit 0 must succeed: {run:?}");
+    assert_eq!(run.removed_count(), Some(1));
 }

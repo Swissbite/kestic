@@ -36,14 +36,15 @@ pub(crate) fn map_backup_run_err(err: BackupRunError) -> KesticServiceErr {
 }
 
 /// Refuses an entered repository password that restic would not read back as typed: whitespace
-/// at its edges or a control character. Passwords already in the password store are never
-/// checked.
+/// at its edges, a control character, or longer than restic accepts. Passwords already in the
+/// password store are never checked.
 pub(crate) fn refuse_invalid_password(password: &str) -> Result<(), KesticServiceErr> {
     check_password(password).map_err(|problem| {
         KesticServiceErr::InvalidPassword(
             match problem {
                 PasswordProblem::EdgeWhitespace => "password starts or ends with whitespace",
                 PasswordProblem::ControlCharacter => "password contains a control character",
+                PasswordProblem::TooLong => "password is too long",
             }
             .to_string(),
         )

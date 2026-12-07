@@ -290,25 +290,25 @@ int kit_failure_checks(QQuickWindow* w, const QString& lang, const QString& out_
     }, 5000), "no «Create Kit…» on the kit page");
     trigger(create);
     settle(w);
-    CHECK(16058, click_ui_item(w, lookup(w, "kitNextButton"), "Next"), "the explanation has no «Next»");
+    CHECK(16058, click_ui_item(w, action_button(w, QStringLiteral("kitNextAction")), "Next"), "the explanation has no «Next»");
     // A kit saved and then cancelled is not the kit of the next attempt.
     QObject* page_sheet = lookup<QObject>(w, "kitPageKitSheet");
     QMetaObject::invokeMethod(page_sheet, "saveTo",
         Q_ARG(QVariant, QUrl::fromLocalFile(qEnvironmentVariable("KESTIC_SMOKE_KIT_FILE")).toString()));
     settle(w);
     CHECK(16075, m3::count_visible(w, "kitPageSaveMessage") == 1, "no message after saving on the kit page");
-    CHECK(16076, click_ui_item(w, lookup(w, "kitCancelButton"), "Cancel"), "«Cancel» does not take a click");
+    CHECK(16076, click_ui_item(w, action_button(w, QStringLiteral("kitCancelAction")), "Cancel"), "«Cancel» does not take a click");
     settle(w);
     trigger(create);
     settle(w);
-    CHECK(16077, click_ui_item(w, lookup(w, "kitNextButton"), "Next"), "the explanation has no «Next» the second time");
+    CHECK(16077, click_ui_item(w, action_button(w, QStringLiteral("kitNextAction")), "Next"), "the explanation has no «Next» the second time");
     settle(w);
     CHECK(16078, m3::count_visible(w, "kitPageSaveMessage") == 0, "the message of the cancelled kit stays");
     CHECK(16065, wait_until([&] {
         QQuickItem* check = lookup(w, "kitPageStoredCheck");
         return check && check->hasActiveFocus();
     }, 5000), "the kit page does not move the focus to the confirmation");
-    QQuickItem* activate = lookup(w, "kitActivateButton");
+    QQuickItem* activate = action_button(w, QStringLiteral("kitActivateAction"));
     CHECK(16059, activate && !activate->property("enabled").toBool(), "«Activate Kit» enabled before the confirmation");
     CHECK(16060, click_ui_item(w, lookup(w, "kitPageStoredCheck"), "stored check"), "the confirmation of the kit page");
 
@@ -471,7 +471,7 @@ QString kit_block_reason(const QString& lang, const QString& block) {
         return m3::loc(lang, "First make the destination reachable", "Zuerst Ziel erreichbar machen");
     }
     if (block == QLatin1String("password_rejected")) {
-        return m3::loc(lang, "First update the stored password", "Zuerst gespeichertes Passwort aktualisieren");
+        return m3::loc(lang, "First update the saved password", "Zuerst gespeichertes Passwort aktualisieren");
     }
     return QString();
 }

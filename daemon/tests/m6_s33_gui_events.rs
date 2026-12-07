@@ -13,7 +13,7 @@ use kestic_daemon::dbus_api::{KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH, KesticCli
 use kestic_test_support::bus::PrivateDbusGuard;
 use kestic_test_support::delayed_daemon::DelayedDaemon;
 use kestic_test_support::gui::{IsolatedEnv, SmokeContext};
-use kestic_test_support::process::KillOnDrop;
+use kestic_test_support::process::{KillOnDrop, is_process_alive};
 use kestic_test_support::wait::wait_until_within;
 use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::collections::BTreeSet;
@@ -627,7 +627,7 @@ fn ac_m6_33_1_closing_window_still_reaches_the_daemon() {
                 front,
                 |member, _| match member {
                     "WindowActive" => Duration::from_secs(30),
-                    "PauseGlobal" => Duration::from_secs(2),
+                    "PauseGlobal" => Duration::from_secs(1),
                     _ => Duration::ZERO,
                 },
             );
@@ -941,16 +941,6 @@ fn idle_gui_follows_a_replaced_daemon() {
     );
 }
 
-/// Whether process `pid` has ended. A process that ended but was not reaped (a zombie: in a
-/// container nobody may reap the forked bus) counts as ended.
-fn process_gone(pid: u32) -> bool {
-    fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |stat| {
-        stat.rsplit_once(") ")
-            .and_then(|(_, rest)| rest.chars().next())
-            .is_some_and(|state| state == 'Z' || state == 'X')
-    })
-}
-
 /// The session bus goes away while the GUI is idle, and a new one starts at the same address:
 /// the GUI opens a new connection, registers with the new daemon and receives its changes.
 #[test]
@@ -975,7 +965,7 @@ fn idle_gui_reconnects_after_the_session_bus_restarts() {
             let old_bus = first_bus.pid;
             drop(first_bus);
             wait_until_within(Duration::from_secs(10), "the first bus is gone", || {
-                process_gone(old_bus)
+                !is_process_alive(old_bus)
             });
             drop(first);
             let _second_bus = PrivateDbusGuard::start_at(&address);

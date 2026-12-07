@@ -128,6 +128,33 @@ fn a_line_that_is_no_utf8_neither_blocks_nor_changes() {
     assert!(written.ends_with(b"new.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewNewNewNewNewNewNewNewNewNewNewNewNewNewNe\n"));
 }
 
+#[test]
+fn forget_matches_case_insensitively_and_strips_only_target_from_multi_host_lines() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let paths = temp_paths(dir.path());
+    let content = format!(
+        "H.Example ssh-ed25519 {KEY_A}\n\
+         h.example,two.example ssh-ed25519 {KEY_A}\n\
+         other.example ssh-ed25519 {KEY_B}\n\
+         @cert-authority h.example ssh-ed25519 {KEY_A}\n"
+    );
+    fs::write(&paths.kestic, content).expect("write");
+
+    assert!(forget(&paths, "h.example").expect("forget"));
+    assert_eq!(
+        fs::read_to_string(&paths.kestic).expect("read"),
+        format!(
+            "two.example ssh-ed25519 {KEY_A}\n\
+             other.example ssh-ed25519 {KEY_B}\n\
+             @cert-authority h.example ssh-ed25519 {KEY_A}\n"
+        )
+    );
+    assert!(
+        !forget(&paths, "h.example").expect("second forget"),
+        "nothing left to remove"
+    );
+}
+
 const KEY_A: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIDs3azM0A+L/eWx8w8fjCWEg9C28yO26W7PfAf94XvHq";
 const KEY_B: &str = "AAAAC3NzaC1lZDI1NTE5AAAAIKJIQrwuBBjZZ5pj4R9SRKB6ie3rmpih689TdvvKAeGQ";
 const KEY_ECDSA: &str = "AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBHhEg4IZO4e7gCyzonrFu4UUPaxndtB0O5MABz3p9IwkTKD/kEBm7NH52lzDAh36YJlhaUXUPigG6NGlr619FKQ=";

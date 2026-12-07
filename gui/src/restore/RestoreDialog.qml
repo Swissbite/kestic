@@ -57,22 +57,16 @@ Kirigami.Dialog {
         if (text === "") {
             return;
         }
-        if (!text.startsWith("file://")) {
+        var reply = dialog.rootWindow.parseJsonOr(
+            dialog.appBackend.localFolderFromUrl(text),
+            null
+        );
+        if (!reply || !reply.path || reply.path.length === 0) {
             networkFolderRefused = true;
             return;
         }
-        // file:///path, or file://localhost/path; another host is a folder in the network.
-        var rest = text.substring("file://".length);
-        if (!rest.startsWith("/")) {
-            var slash = rest.indexOf("/");
-            if (slash < 0 || rest.substring(0, slash) !== "localhost") {
-                networkFolderRefused = true;
-                return;
-            }
-            rest = rest.substring(slash);
-        }
         networkFolderRefused = false;
-        dialog.model.chooseFolder(decodeURIComponent(rest));
+        dialog.model.chooseFolder(reply.path);
     }
 
     // The list that gets the focus back when the dialog closes: the dialog may open from a
@@ -311,6 +305,7 @@ Kirigami.Dialog {
                 // The path takes the width of the form instead of widening it.
                 Item {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     implicitWidth: 0
                     implicitHeight: targetDirLabel.implicitHeight
 
@@ -358,6 +353,7 @@ Kirigami.Dialog {
             // The path takes the width of the form instead of widening it.
             Item {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.leftMargin: Kirigami.Units.gridUnit
                 visible: dialog.model !== null && dialog.model.original_dir.length > 0
                 implicitWidth: 0
@@ -376,6 +372,7 @@ Kirigami.Dialog {
 
             Item {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.leftMargin: Kirigami.Units.gridUnit
                 visible: dialog.model !== null && dialog.model.mapping_text.length > 0
                 implicitWidth: 0
@@ -394,6 +391,7 @@ Kirigami.Dialog {
 
             Item {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.leftMargin: Kirigami.Units.gridUnit
                 visible: dialog.model !== null && dialog.model.state === "done" && !dialog.model.original_available
                 implicitWidth: 0
@@ -427,10 +425,10 @@ Kirigami.Dialog {
                 value: dialog.model ? dialog.model.overwrite : 0
             }
 
-            Kirigami.Separator {
-                Layout.fillWidth: true
-            }
+        }
 
+        Kirigami.Separator {
+            Layout.fillWidth: true
         }
 
         RowLayout {

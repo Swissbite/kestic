@@ -311,7 +311,7 @@ fn ac_m6_10_3_tray_kit_disabled_with_reason() {
             let entry = wait_for_kit_entry(
                 &fakes.sni_conn,
                 &sni,
-                "Create Recovery Kit… (First update the stored password)",
+                "Create Recovery Kit… (First update the saved password)",
             );
             assert!(
                 !entry.enabled,

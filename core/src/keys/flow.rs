@@ -33,7 +33,7 @@ use crate::provider::ResolvedRestic;
 use crate::restic::{ResticCommandSpec, SECRET_KIND_REPO};
 use crate::secrets::{SecretError, SecretStore};
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 use time::format_description::well_known::Rfc3339;
 
@@ -221,6 +221,7 @@ impl RemovalGrant {
 }
 
 /// How to open the repository with a key that stays.
+#[derive(Clone, Copy)]
 pub enum StayingAccess<'a> {
     /// The password in the password store.
     Stored,
@@ -283,7 +284,7 @@ pub struct DailyKeyConnected {
 
 impl DailyKeyConnected {
     /// Consumes this result into its key entries and the grant required by
-    /// [`KeyFlow::remove_old_daily_key`].
+    /// [`KeyFlow::remove_old_daily_key_with_staying`].
     pub fn into_parts(self) -> (KeyEntry, KeyEntry, RemovalGrant) {
         (self.entry, self.recovery_entry, self.grant)
     }
@@ -1218,11 +1219,6 @@ impl<'a> KeyFlow<'a> {
         )
     }
 
-    /// The key list as opened by `passphrase` via a private runtime password file.
-    pub fn list_with_passphrase(&self, passphrase: &SecretText) -> Result<KeyList, KeyFlowError> {
-        self.list_with_entered_password(passphrase, false)
-    }
-
     /// Lists the keys using `entered` directly, choosing `--password-file` (`via_env = false`) or
     /// `RESTIC_PASSWORD` (`via_env = true`).
     pub fn list_with_entered_password(
@@ -1236,15 +1232,6 @@ impl<'a> KeyFlow<'a> {
             ListResult::Listed(list) => Ok(list),
             ListResult::WrongPassword => Err(KeyFlowError::StoredPasswordWrong),
         }
-    }
-
-    /// Adds a new everyday key with `new_daily` using `recovery` via `--password-file`.
-    pub fn add_daily_key_with_passphrase(
-        &self,
-        recovery: &SecretText,
-        new_daily: &SecretText,
-    ) -> Result<DailyKeyConnected, KeyFlowError> {
-        self.add_daily_key_with_entered_password(recovery, new_daily, false)
     }
 
     /// Adds a new everyday key with `new_daily` using `entered` (either `--password-file` or
@@ -1308,15 +1295,6 @@ impl<'a> KeyFlow<'a> {
         })
     }
 
-    /// Withdraws any keys added by this flow using `recovery` via `--password-file`.
-    pub fn withdraw_added_key_with_passphrase(
-        &self,
-        recovery: &SecretText,
-        new_daily: &SecretText,
-    ) -> Result<(), KeyFlowError> {
-        self.withdraw_added_key_with_entered_password(recovery, new_daily, false)
-    }
-
     /// Withdraws any keys added by this flow using `entered` instead of the stored password
     /// (used when persisting a newly connected destination fails before completion).
     pub fn withdraw_added_key_with_entered_password(
@@ -1340,29 +1318,6 @@ impl<'a> KeyFlow<'a> {
             },
             new_daily,
             false,
-        )
-    }
-
-    /// Removes `target` as an old everyday key under all five key-write-path rules, proving both
-    /// the stored `new_daily_id` key and the `recovery_id` key right before removal.
-    pub fn remove_old_daily_key(
-        &self,
-        grant: &RemovalGrant,
-        recovery: &SecretText,
-        recovery_id: &str,
-        new_daily_id: &str,
-        target: &str,
-        role: &ExpectedRole<'_>,
-    ) -> Result<(), KeyFlowError> {
-        self.remove_old_daily_key_with_staying(
-            grant,
-            &Staying {
-                id: recovery_id.to_owned(),
-                access: StayingAccess::Secret(recovery),
-            },
-            new_daily_id,
-            target,
-            role,
         )
     }
 
@@ -1391,21 +1346,12 @@ impl<'a> KeyFlow<'a> {
                 },
                 Staying {
                     id: recovery.id.clone(),
-                    access: match recovery.access {
-                        StayingAccess::Stored => StayingAccess::Stored,
-                        StayingAccess::Secret(s) => StayingAccess::Secret(s),
-                        StayingAccess::SecretEnv(s) => StayingAccess::SecretEnv(s),
-                    },
+                    access: recovery.access,
                 },
             ],
             &[],
             true,
         )
-    }
-
-    /// The directory of this flow's password files.
-    pub fn password_dir(&self) -> PathBuf {
-        self.deps.runtime_dir.password_dir().to_path_buf()
     }
 }
 
@@ -1413,6 +1359,77 @@ struct AddAttempt {
     saved_id: Option<String>,
     write_refused: bool,
     detail: String,
+}
+
+fn tokenize_preserving_quotes(line: &str) -> Vec<&str> {
+    let mut tokens = Vec::new();
+    let mut rest = line;
+    while !rest.is_empty() {
+        rest = rest.trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        if let Some(after_open) = rest.strip_prefix('"')
+            && let Some(close) = after_open.find('"')
+        {
+            let after_quote = &after_open[close + 1..];
+            let tail_len = after_quote
+                .find(char::is_whitespace)
+                .unwrap_or(after_quote.len());
+            let end = 1 + close + 1 + tail_len;
+            tokens.push(&rest[..end]);
+            rest = &rest[end..];
+            continue;
+        }
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        tokens.push(&rest[..end]);
+        rest = &rest[end..];
+    }
+    tokens
+}
+
+fn is_path_or_endpoint_token(word: &str) -> bool {
+    if word.contains('/') || word.contains("://") || word.contains('[') {
+        return true;
+    }
+    let stripped = word
+        .trim_matches(|c: char| !c.is_alphanumeric() && c != ':')
+        .trim_end_matches(':');
+    stripped.rsplit_once(':').is_some_and(|(host, port)| {
+        !host.is_empty() && !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())
+    })
+}
+
+fn strip_non_os_paths_and_urls(line: &str) -> String {
+    let tokens = tokenize_preserving_quotes(line);
+    let mut kept = Vec::with_capacity(tokens.len());
+    let mut i = 0;
+    while i < tokens.len() {
+        let word = tokens[i];
+        if word.starts_with('/') && !word.ends_with(':') {
+            let mut j = i + 1;
+            let mut multi_slash_end = None;
+            while j < tokens.len() {
+                if tokens[j].contains('/') {
+                    multi_slash_end = Some(j);
+                    break;
+                }
+                if tokens[j].ends_with(':') {
+                    break;
+                }
+                j += 1;
+            }
+            if let Some(end_idx) = multi_slash_end {
+                i = end_idx + 1;
+                continue;
+            }
+        }
+        if !is_path_or_endpoint_token(word) {
+            kept.push(word);
+        }
+        i += 1;
+    }
+    kept.join(" ").to_ascii_lowercase()
 }
 
 /// Whether `stderr` from `restic key add` indicates the repository refused writing (read-only or
@@ -1425,8 +1442,15 @@ pub fn is_write_refusal_error(stderr: &str) -> bool {
         {
             return false;
         }
-        const OS_OPS: [&str; 7] = [
-            "open ", "lstat ", "mkdir ", "stat ", "write ", "rename ", "remove ",
+        const OS_OPS: [&str; 8] = [
+            "open ",
+            "lstat ",
+            "mkdir ",
+            "stat ",
+            "write ",
+            "rename ",
+            "remove ",
+            "unable to access ",
         ];
         let is_os_or_dns_path = OS_OPS.iter().any(|op| {
             line_lower.starts_with(op)
@@ -1438,23 +1462,7 @@ pub fn is_write_refusal_error(stderr: &str) -> bool {
             line.rsplit_once(": ")
                 .map_or_else(|| line_lower.clone(), |(_, tail)| tail.to_ascii_lowercase())
         } else {
-            line.split_whitespace()
-                .filter(|word| {
-                    if word.contains('/') || word.contains("://") || word.contains('[') {
-                        return false;
-                    }
-                    let stripped = word
-                        .trim_matches(|c: char| !c.is_alphanumeric() && c != ':')
-                        .trim_end_matches(':');
-                    !stripped.rsplit_once(':').is_some_and(|(host, port)| {
-                        !host.is_empty()
-                            && !port.is_empty()
-                            && port.bytes().all(|b| b.is_ascii_digit())
-                    })
-                })
-                .collect::<Vec<_>>()
-                .join(" ")
-                .to_ascii_lowercase()
+            strip_non_os_paths_and_urls(line)
         };
         const MARKERS: [&str; 17] = [
             "403 forbidden",

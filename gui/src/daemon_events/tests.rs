@@ -115,6 +115,8 @@ fn run_progress_signals_wake_the_window_through_the_pacer() {
 
     wait_until_within(Duration::from_secs(2), "the delayed wake-up runs", || {
         !PROGRESS_WAKER.scheduled.load(Ordering::SeqCst)
+            && WAKE_REQUESTS.load(Ordering::SeqCst) - wakes_before >= 2
+            && PROGRESS_WAKER.pacer.lock_unpoisoned().last > first
     });
     assert!(
         PROGRESS_WAKER.pacer.lock_unpoisoned().last > first,

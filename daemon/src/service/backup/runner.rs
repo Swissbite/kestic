@@ -6,7 +6,7 @@
 use crate::dbus_api::DestinationAvailabilityDto;
 use crate::dbus_server::{emit_manual_run_blocked, emit_run_updated, emit_status_changed};
 use crate::i18n::{DaemonTimeFormat, i18n, tr};
-use crate::job_view::{JobProgress, JobViewHandle};
+use crate::job_view::JobViewHandle;
 use crate::monitors::LogindSleepInhibitor;
 use crate::notifications::{
     KesticEvent, failed_backup_actions, send_configured_notification, send_event_notification,
@@ -27,7 +27,9 @@ use crate::service::run::errors::{
     run_blocks_schedule, run_recovery_action, unreadable_items_from_lines,
 };
 use crate::service::run::progress::publish_run_progress;
-use crate::service::run::supervision::{RunSupervision, SupervisionConfig};
+use crate::service::run::supervision::{
+    JobViewProgress, RunSupervision, SupervisionConfig, update_job_view,
+};
 use crate::service::state::summary::{ActivatedRun, NewActiveRun};
 use crate::service::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_before_run};
 use kestic_core::backup::progress::BackupProgressTracker;
@@ -57,8 +59,7 @@ use kestic_core::schedule::scheduler::{
 use kestic_core::secrets::{SecretStore, SecretValue};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::time_text::slot_time;
-use kestic_i18n::codes::{BlockedReason, ErrorKind, RunKindCode, RunProgressPhase};
-use kestic_i18n::messages::{ActiveRunInfo, active_run_message};
+use kestic_i18n::codes::{BlockedReason, ErrorKind, RunKindCode};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -361,6 +362,10 @@ fn start_backup_internal(
     let launched = {
         let mut guard = shared.lock_unpoisoned();
         guard.record_probe(probe);
+        if guard.stopping() {
+            guard.release_claim(&ctx.dest.id, &mut ctx.claim_guard);
+            return Err(KesticServiceErr::Internal(STOPPING.to_string()));
+        }
         if is_scheduled && guard.sleep_in_progress {
             guard.release_claim(&ctx.dest.id, &mut ctx.claim_guard);
             return Err(KesticServiceErr::SleepInProgress);
@@ -454,24 +459,19 @@ impl BackupProgressReporter<'_> {
         let p = self.tracker.update(st, elapsed_secs);
 
         if let Some(jv) = self.job_view {
-            // Without a total, Plasma would show «4.9 GB of 0 B»; the text names the phase.
-            let processed_bytes = match p.phase {
-                RunProgressPhase::Scanning => 0,
-                RunProgressPhase::ScanFinished => p.bytes_done,
-            };
-            let _ = jv.update(&JobProgress {
-                percent: u32::from(kestic_i18n::messages::rounded_percent(p.percent_done)),
-                processed_bytes,
-                total_bytes: p.total_bytes,
-                speed_bytes_per_sec: p.speed_bps,
-                info_message: tr(&active_run_message(&ActiveRunInfo {
+            update_job_view(
+                jv,
+                &JobViewProgress {
                     name: self.backup_name,
                     kind: RunKindCode::Backup,
                     phase: p.phase,
                     percent_done: p.percent_done,
-                })),
-                elapsed_ms: elapsed_secs * 1000,
-            });
+                    bytes_done: p.bytes_done,
+                    total_bytes: p.total_bytes,
+                    speed_bps: p.speed_bps,
+                    elapsed_secs,
+                },
+            );
         }
 
         publish_run_progress(self.shared_worker, self.run_id, self.conn_opt, |progress| {

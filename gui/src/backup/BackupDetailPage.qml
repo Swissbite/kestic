@@ -28,6 +28,24 @@ Kirigami.ScrollablePage {
     property var nestedWarnings: []
     property var otherRepoWarnings: []
     property var lintWarnings: []
+    property int detectRequest: -1
+
+    function findActionButton(item, act) {
+        if (!item || !item.visible) return null;
+        if (item.action === act && item.width > 0) return item;
+        var children = item.children ? item.children : [];
+        for (var i = 0; i < children.length; ++i) {
+            var found = findActionButton(children[i], act);
+            if (found) return found;
+        }
+        return null;
+    }
+
+    function pauseMenuAnchor(source) {
+        if (source && typeof source.mapToItem === "function" && source.visible) return source;
+        var bar = rootWindow.narrowMode ? detailActionsFooter : detailActionsHeader;
+        return findActionButton(bar, backupDetailPauseAction) || bar;
+    }
 
     function refreshFromModel() {
         var found = rootWindow.findBackupData(backupId);
@@ -54,16 +72,19 @@ Kirigami.ScrollablePage {
     }
 
     Component.onCompleted: refreshFromModel()
+    Component.onDestruction: rootWindow.forgetPendingCall(detectRequest)
 
     // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
     globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
 
     header: PageActionsBar {
+        id: detailActionsHeader
         ownerPage: page
         narrow: page.rootWindow.narrowMode
     }
 
     footer: PageActionsBar {
+        id: detailActionsFooter
         ownerPage: page
         narrow: page.rootWindow.narrowMode
         atBottom: true
@@ -107,17 +128,18 @@ Kirigami.ScrollablePage {
             }
         },
         Kirigami.Action {
+            id: backupDetailPauseAction
             objectName: "backupDetailPauseAction"
             icon.name: currentData && currentData.isPaused ? "media-playback-start-symbolic" : "state-pause-symbolic"
             // The button opens a menu of durations, so it carries ▾.
             text: currentData && currentData.isPaused ? Texts.label("resume") : i18n("Pause") + "\u00a0▾"
             enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
-            tooltip: currentData && currentData.isPaused ? currentData.pausedLine : i18n("Temporarily pause this backup's schedule")
+            tooltip: currentData && currentData.isPaused ? currentData.pausedLine : i18n("Temporarily pause this backup’s schedule")
             onTriggered: function(source) {
                 if (currentData && currentData.isPaused) {
                     appBackend.resumeBackup(backupId);
                 } else {
-                    rootWindow.popupMenuAt(backupPauseMenu, source);
+                    rootWindow.popupMenuAt(backupPauseMenu, page.pauseMenuAnchor(source));
                 }
             }
         },
@@ -278,12 +300,12 @@ Kirigami.ScrollablePage {
                     onTriggered: {
                         if (page.otherRepoWarnings.length === 0) return;
                         var rule = page.otherRepoWarnings[0].normalized_rule;
-                        rootWindow.afterDaemonCall(
-                            appBackend.addExcludeFolderToBackup(backupId, rule, appBackend.backupRevision(backupId)),
-                            function(ok) {
-                                if (ok) page.refreshFromModel();
-                            }
-                        );
+                        var req = appBackend.addExcludeFolderToBackup(backupId, rule, appBackend.backupRevision(backupId));
+                        page.detectRequest = req;
+                        rootWindow.afterDaemonCallFor(req, page, function(ok) {
+                            page.detectRequest = -1;
+                            if (ok) page.refreshFromModel();
+                        });
                     }
                 }
             ]

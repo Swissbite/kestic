@@ -35,7 +35,6 @@ Kirigami.ScrollablePage {
     property bool submitting: false
     // While activating or invalidating a kit, the page stays open so its outcome is not lost.
     readonly property bool locked: submitting || removingKey
-    property int activeRequest: -1
     function scrollBusyIntoView() {
         if (!page.submitting || !page.flickable) return;
         page.flickable.contentY = Math.max(0, page.flickable.contentHeight - page.flickable.height);
@@ -47,10 +46,11 @@ Kirigami.ScrollablePage {
             if (page.submitting) page.scrollBusyIntoView();
         }
     }
-    Component.onDestruction: rootWindow.forgetDaemonCall(activeRequest)
     // `active`, `active_old_kit_kept`, `not_active` or `possibly_not_active`.
     property string outcome: ""
     property string outcomeDetail: ""
+    property int activateRequest: -1
+    property int removeRequest: -1
 
     function refreshStatus() {
         kitStatus = JSON.parse(appBackend.recoveryKitStatus(destinationId));
@@ -77,10 +77,10 @@ Kirigami.ScrollablePage {
     function activate() {
         if (!kitSheet.stored || kitSheet.kitText === "" || submitting) return;
         submitting = true;
-        var request = appBackend.activateRecoveryKit(destinationId, passphrase, replacesKeyId);
-        activeRequest = request;
-        rootWindow.afterDaemonCall(request, function(ok, answer) {
-            if (activeRequest === request) activeRequest = -1;
+        var request = appBackend.activateRecoveryKit(destinationId, passphrase, replacesKeyId, true);
+        activateRequest = request;
+        rootWindow.afterDaemonCallFor(request, page, function(ok, answer) {
+            activateRequest = -1;
             submitting = false;
             outcome = ok ? answer : "possibly_not_active";
             outcomeDetail = outcome === "active" ? "" : appBackend.last_action_error;
@@ -97,9 +97,9 @@ Kirigami.ScrollablePage {
         removingKey = true;
         removeError = "";
         var request = appBackend.removeKey(destinationId, kitStatus.pending_key_id);
-        activeRequest = request;
-        rootWindow.afterDaemonCall(request, function(ok) {
-            if (activeRequest === request) activeRequest = -1;
+        removeRequest = request;
+        rootWindow.afterDaemonCallFor(request, page, function(ok) {
+            removeRequest = -1;
             removingKey = false;
             removeError = ok ? "" : appBackend.last_action_error;
             removeKeyDialog.close();
@@ -109,6 +109,7 @@ Kirigami.ScrollablePage {
     }
 
     function finishFlow() {
+        appBackend.clearBlockedKitAction();
         outcome = "";
         outcomeDetail = "";
         refreshStatus();
@@ -121,7 +122,7 @@ Kirigami.ScrollablePage {
             page.refreshStatus();
         }
         function onKitActivationRetried(destId, outcomeValue, detailText) {
-            if (destId !== page.destinationId) return;
+            if (destId !== page.destinationId || page.stage !== "result") return;
             page.outcome = outcomeValue;
             page.outcomeDetail = outcomeValue === "active" ? "" : detailText;
             page.stage = "result";
@@ -135,15 +136,59 @@ Kirigami.ScrollablePage {
     }
 
     Component.onCompleted: refreshStatus()
+    Component.onDestruction: {
+        rootWindow.forgetPendingCall(activateRequest);
+        rootWindow.forgetPendingCall(removeRequest);
+        appBackend.clearBlockedKitAction();
+    }
 
     globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
 
     header: PageActionsBar {
+        id: recoveryKitActionsHeader
         ownerPage: page
         narrow: page.rootWindow.narrowMode
     }
 
     actions: [
+        Kirigami.Action {
+            id: nextAction
+            objectName: "kitNextAction"
+            visible: page.stage === "explain"
+            icon.name: "go-next-symbolic"
+            text: Texts.label("next")
+            onTriggered: page.showKit()
+        },
+        Kirigami.Action {
+            id: activateAction
+            objectName: "kitActivateAction"
+            visible: page.stage === "sheet"
+            icon.name: "dialog-ok-apply-symbolic"
+            text: i18n("Activate Kit")
+            enabled: kitSheet.stored && kitSheet.kitText !== "" && !page.submitting
+            onTriggered: page.activate()
+        },
+        Kirigami.Action {
+            id: doneAction
+            objectName: "kitDoneAction"
+            visible: page.stage === "result"
+            icon.name: "window-close-symbolic"
+            text: Texts.label("close")
+            onTriggered: page.finishFlow()
+        },
+        Kirigami.Action {
+            id: cancelAction
+            objectName: "kitCancelAction"
+            visible: page.stage === "explain" || (page.stage === "sheet" && !page.submitting)
+            icon.name: "dialog-cancel-symbolic"
+            text: Texts.label("cancel")
+            onTriggered: {
+                appBackend.clearBlockedKitAction();
+                page.passphrase = "";
+                kitSheet.kitText = "";
+                page.stage = "status";
+            }
+        },
         Kirigami.Action {
             objectName: "recoveryKitShowCommandAction"
             icon.name: "utilities-terminal-symbolic"
@@ -165,11 +210,16 @@ Kirigami.ScrollablePage {
         return submitting || removingKey;
     }
 
+    function toolbarButtonFor(act) {
+        var bar = rootWindow.narrowMode ? recoveryKitActionsFooter : recoveryKitActionsHeader;
+        return actionButton(bar, act);
+    }
+
     // The control that takes the focus when the stage changes, so the keyboard stays in the flow.
     function stageFocusItem() {
-        if (stage === "explain") return nextButton;
+        if (stage === "explain") return toolbarButtonFor(nextAction);
         if (stage === "sheet") return kitSheet.storedCheckItem;
-        if (stage === "result") return doneButton;
+        if (stage === "result") return toolbarButtonFor(doneAction);
         if (kitStatus.has_kit && renewButton.enabled) return renewButton;
         return keyPending ? actionButton(pendingMessage, removeKeyAction) : null;
     }
@@ -442,7 +492,7 @@ Kirigami.ScrollablePage {
             text: {
                 if (page.outcome === "active") return i18n("The recovery kit is active.");
                 if (page.outcome === "active_old_kit_kept") {
-                    return i18n("The new kit is active. The previous kit could not be invalidated yet and still opens the backups. After «Close», invalidate it with «Invalidate Earlier Kit Now…».");
+                    return i18n("The new kit is active. The previous kit could not be invalidated yet and still opens the backups. After “Close”, invalidate it with “Invalidate Earlier Kit Now…”.");
                 }
                 if (page.outcome === "not_active") {
                     return page.renewing
@@ -465,71 +515,10 @@ Kirigami.ScrollablePage {
         }
     }
 
-    footer: ColumnLayout {
-        spacing: 0
-        visible: page.stage !== "status" || recoveryKitActionsFooter.actionsShown
-
-        Controls.ToolBar {
-            id: kitWizardFooterBar
-            Layout.fillWidth: true
-            visible: page.stage !== "status"
-        leftPadding: Kirigami.Units.largeSpacing
-        rightPadding: Kirigami.Units.largeSpacing
-        contentItem: RowLayout {
-            spacing: Kirigami.Units.smallSpacing
-
-            Item { Layout.fillWidth: true }
-
-            Controls.Button {
-                id: nextButton
-                objectName: "kitNextButton"
-                visible: page.stage === "explain"
-                text: Texts.label("next")
-                highlighted: true
-                Accessible.name: text
-                onClicked: page.showKit()
-            }
-
-            Controls.Button {
-                objectName: "kitActivateButton"
-                visible: page.stage === "sheet"
-                text: i18n("Activate Kit")
-                highlighted: true
-                enabled: kitSheet.stored && kitSheet.kitText !== "" && !page.submitting
-                Accessible.name: text
-                onClicked: page.activate()
-            }
-
-            Controls.Button {
-                id: doneButton
-                objectName: "kitDoneButton"
-                visible: page.stage === "result"
-                text: Texts.label("close")
-                highlighted: true
-                Accessible.name: text
-                onClicked: page.finishFlow()
-            }
-
-            Controls.Button {
-                objectName: "kitCancelButton"
-                visible: page.stage === "explain" || (page.stage === "sheet" && !page.submitting)
-                text: Texts.label("cancel")
-                Accessible.name: text
-                onClicked: {
-                    page.passphrase = "";
-                    kitSheet.kitText = "";
-                    page.stage = "status";
-                }
-            }
-            }
-        }
-
-        PageActionsBar {
-            id: recoveryKitActionsFooter
-            Layout.fillWidth: true
-            ownerPage: page
-            narrow: page.rootWindow.narrowMode
-            atBottom: true
-        }
+    footer: PageActionsBar {
+        id: recoveryKitActionsFooter
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+        atBottom: true
     }
 }

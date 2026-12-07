@@ -37,7 +37,7 @@ use kestic_daemon::dbus_api::{
     BackendSecrets, KESTIC_OBJECT_PATH, KesticClient, RestoreRequest, SnapshotQueryRequest,
 };
 use kestic_daemon::service::{DaemonOutcome, install_stop_signal};
-use kestic_test_support::process::{KillOnDrop, catches_sigterm};
+use kestic_test_support::process::{KillOnDrop, catches_sigterm, is_process_alive};
 use kestic_test_support::release_mock::{ReleaseFiles, Route, TestSigningKey, asset_path};
 use kestic_test_support::wait::{try_poll_every, wait_until, wait_until_within};
 use std::env;
@@ -60,16 +60,6 @@ fn now_ms() -> u128 {
         .as_millis()
 }
 
-fn alive(pid: u32) -> bool {
-    fs::read_to_string(format!("/proc/{pid}/stat"))
-        .ok()
-        .and_then(|stat| {
-            let rest = &stat[stat.rfind(')')? + 1..];
-            rest.split_whitespace().next().map(|s| s != "Z")
-        })
-        .unwrap_or(false)
-}
-
 /// Processes whose command line mentions `needle` (restic working on a repository).
 fn processes_mentioning(needle: &str) -> Vec<u32> {
     fs::read_dir("/proc")
@@ -81,7 +71,7 @@ fn processes_mentioning(needle: &str) -> Vec<u32> {
             fs::read(format!("/proc/{pid}/cmdline"))
                 .is_ok_and(|cmd| String::from_utf8_lossy(&cmd).contains(needle))
         })
-        .filter(|pid| alive(*pid))
+        .filter(|pid| is_process_alive(*pid))
         .collect()
 }
 
@@ -790,7 +780,7 @@ fn ac_m6_36_3_one_deadline_then_sigkill_of_the_tree() {
 
             let (signal_at, _) = signal_self();
             wait_until_within(Duration::from_secs(13), "the stuck tree is killed", || {
-                stuck.iter().all(|pid| !alive(*pid))
+                stuck.iter().all(|pid| !is_process_alive(*pid))
             });
             let killed_after = signal_at.elapsed();
             // A lingering call that ends by itself logs its end with exit code 143; a killed one
@@ -831,7 +821,7 @@ fn ac_m6_36_3_one_deadline_then_sigkill_of_the_tree() {
             );
             // (c) nothing of both trees is left.
             for pid in stuck.iter().chain(wrapper.lingering_pids("backup").iter()) {
-                assert!(!alive(*pid), "AC-M6-36-3 (c): {pid} is gone");
+                assert!(!is_process_alive(*pid), "AC-M6-36-3 (c): {pid} is gone");
             }
             // (d) both runs interrupted.
             let runs = history_runs(&daemon_paths(root, "S36C").1);
@@ -892,7 +882,7 @@ fn ac_m6_36_4_d_second_sigterm_keeps_the_deadline() {
             thread::sleep(Duration::from_secs(4));
             signal_self();
             wait_until_within(Duration::from_secs(13), "the stuck call is killed", || {
-                stuck.iter().all(|pid| !alive(*pid))
+                stuck.iter().all(|pid| !is_process_alive(*pid))
             });
             let killed_after = signal_at.elapsed();
             assert!(

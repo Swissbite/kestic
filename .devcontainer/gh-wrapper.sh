@@ -138,23 +138,53 @@ check_text() {
     fi
 }
 
-# check_text_file <path>: checks a file the text is read from; "-" is standard
-# input, which is kept and passed on to gh.
-check_text_file() {
+# read_text_file <path>: stores the content of a file or standard input (keeping
+# it for gh) in _file_content. Sets stdin_read=1 when reading "-".
+_file_content=""
+read_text_file() {
+    _file_content=""
     if [[ "$1" == - ]]; then
-        stdin_text="$(cat)" stdin_read=1
-        check_text "$stdin_text"
+        if [[ "$stdin_read" == 0 ]]; then
+            stdin_text="$(cat)"
+            stdin_read=1
+        fi
+        _file_content="$stdin_text"
     elif [[ -r "$1" ]]; then
-        check_text "$(<"$1")"
+        _file_content="$(<"$1")"
     fi
 }
 
-# check_api_field <flag> <value>: `-F key=@file` reads the value from a file.
+# check_text_file <path>: checks a file the text is read from; "-" is standard
+# input, which is kept and passed on to gh.
+check_text_file() {
+    read_text_file "$1"
+    check_text "$_file_content"
+}
+
+# check_api_field <flag> <value>: `-F key=@file` reads the value from a file;
+# sets labels_arg=1 if the field/file content names `adopted`.
 check_api_field() {
-    case "$1" in
-        --input) check_text_file "$2" ;;
-        -F | --field) if [[ "${2#*=}" == @* ]]; then check_text_file "${2#*=@}"; else check_text "$2"; fi ;;
-        *) check_text "$2" ;;
+    local flag="$1" value="$2"
+    case "$flag" in
+        --input)
+            read_text_file "$value"
+            check_text "$_file_content"
+            if [[ "${_file_content,,}" == *adopted* ]]; then labels_arg=1; fi
+            ;;
+        -F | --field)
+            if [[ "${value#*=}" == @* ]]; then
+                read_text_file "${value#*=@}"
+                check_text "$_file_content"
+                if [[ "${value,,}" == *adopted* || "${_file_content,,}" == *adopted* ]]; then labels_arg=1; fi
+            else
+                check_text "$value"
+                if [[ "${value,,}" == *adopted* ]]; then labels_arg=1; fi
+            fi
+            ;;
+        *)
+            check_text "$value"
+            if [[ "${value,,}" == *adopted* ]]; then labels_arg=1; fi
+            ;;
     esac
 }
 
@@ -184,8 +214,11 @@ case "${1:-}" in
                 -l?*) check_labels "${1#-l}" ;;
                 -b | --body | -t | --title | --subject | --comment) check_text "${2:-}"; shift ;;
                 --body=* | --title=* | --subject=* | --comment=*) check_text "${1#*=}" ;;
+                -b?*) check_text "${1#-b}" ;;
+                -t?*) check_text "${1#-t}" ;;
                 -F | --body-file) check_text_file "${2:-}"; shift ;;
                 --body-file=*) check_text_file "${1#*=}" ;;
+                -F?*) check_text_file "${1#-F}" ;;
                 # Flags that take a value in every issue, pr and run subcommand.
                 --author-email | --match-head-commit | -q | --jq | -T | --template | --search | --state | -L | --limit | \
                     --assignee | --add-assignee | --remove-assignee | --remove-label | --milestone | \
@@ -226,12 +259,15 @@ case "${1:-}" in
                 -f | --raw-field | -F | --field | --input)
                     has_fields=1
                     check_api_field "$1" "${2:-}"
-                    [[ "${2,,}" == *adopted* ]] && labels_arg=1
                     shift ;;
+                -f?* | -F?*)
+                    has_fields=1
+                    val="${1#-f}"
+                    [[ "$1" == -F* ]] && val="${1#-F}"
+                    check_api_field "${1:0:2}" "$val" ;;
                 --raw-field=* | --field=* | --input=*)
                     has_fields=1
-                    check_api_field "${1%%=*}" "${1#*=}"
-                    [[ "${1,,}" == *adopted* ]] && labels_arg=1 ;;
+                    check_api_field "${1%%=*}" "${1#*=}" ;;
                 -H | --header | -q | --jq | -t | --template | --cache | -p | --preview | --hostname) shift ;;
                 --silent) silent=1 ;;
                 -*) ;;

@@ -82,7 +82,10 @@ Kirigami.ScrollablePage {
                 enabled: !page.switching
                 onTriggered: {
                     page.switching = true;
-                    rootWindow.afterDaemonCall(appBackend.reassignBackup(backupId, page.selectedDestId), function(ok) {
+                    var req = appBackend.reassignBackup(backupId, page.selectedDestId);
+                    page.reassignRequest = req;
+                    rootWindow.afterDaemonCallFor(req, page, function(ok) {
+                        page.reassignRequest = -1;
                         page.switching = false;
                         if (ok) {
                             confirmReassignDialog.close();
@@ -95,6 +98,9 @@ Kirigami.ScrollablePage {
         ]
         footer: DialogFooter { dialog: confirmReassignDialog }
     }
+
+    property int reassignRequest: -1
+    Component.onDestruction: rootWindow.forgetPendingCall(reassignRequest)
 
     ColumnLayout {
         width: parent.width

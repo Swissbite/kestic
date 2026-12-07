@@ -29,13 +29,12 @@ static GUI_CONNECTION: Mutex<Option<zbus::Connection>> = Mutex::new(None);
 /// The GUI's session-bus connection; opened on first use and kept for the whole session. A
 /// failed attempt is not cached, so the next call tries again.
 pub fn gui_connection() -> zbus::Result<zbus::Connection> {
-    let mut slot = GUI_CONNECTION.lock_unpoisoned();
-    if let Some(conn) = slot.as_ref() {
+    if let Some(conn) = GUI_CONNECTION.lock_unpoisoned().as_ref() {
         return Ok(conn.clone());
     }
     let conn = zbus::block_on(zbus::Connection::session())?;
-    *slot = Some(conn.clone());
-    Ok(conn)
+    let mut slot = GUI_CONNECTION.lock_unpoisoned();
+    Ok(slot.get_or_insert(conn).clone())
 }
 
 /// Forgets the GUI's connection after it was lost; the next call opens a new one.
@@ -60,13 +59,15 @@ pub fn make_client() -> Result<KesticClient, String> {
 pub fn initialize_and_sync() {
     daemon_events::start();
     let no_autostart = shared_state().lock_unpoisoned().launch.no_autostart_daemon;
+    if no_autostart {
+        // Nothing to start: fetch state (or report daemon missing) off the Qt thread.
+        daemon_events::request_refresh();
+        return;
+    }
     let owned = make_client().is_ok_and(|c| c.is_bus_owned().unwrap_or(false));
     if owned {
         // The refresher fetches the first state; meanwhile the window shows that it loads.
         daemon_events::request_refresh();
-    } else if no_autostart {
-        // Nothing to start: this only reports that the daemon is missing.
-        ensure_daemon_and_refresh();
     } else {
         daemon_events::start_daemon_in_background();
     }

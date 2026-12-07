@@ -215,10 +215,6 @@ pub mod qobject {
         fn initialize(self: Pin<&mut KesticApp>);
 
         #[qinvokable]
-        #[cxx_name = "pollEvents"]
-        fn poll_events(self: Pin<&mut KesticApp>);
-
-        #[qinvokable]
         #[cxx_name = "retryStartDaemon"]
         fn retry_start_daemon(self: Pin<&mut KesticApp>);
 
@@ -417,7 +413,8 @@ pub mod qobject {
 
         /// Activates the confirmed kit in place of the kit `replaces_key_id` (empty for a first
         /// kit); the request answers `active`, `active_old_kit_kept`, `not_active` or
-        /// `possibly_not_active`.
+        /// `possibly_not_active`. When `allow_retry` is true and the password store is locked,
+        /// unlocking retries activation with the same passphrase.
         #[qinvokable]
         #[cxx_name = "activateRecoveryKit"]
         fn activate_recovery_kit(
@@ -425,7 +422,13 @@ pub mod qobject {
             dest_id: &QString,
             passphrase: &QString,
             replaces_key_id: &QString,
+            allow_retry: bool,
         ) -> i32;
+
+        /// Discards a queued recovery-kit retry once its page has left the result view.
+        #[qinvokable]
+        #[cxx_name = "clearBlockedKitAction"]
+        fn clear_blocked_kit_action(self: &KesticApp);
 
         /// Removes the key `dest_id` has recorded as due for removal.
         #[qinvokable]

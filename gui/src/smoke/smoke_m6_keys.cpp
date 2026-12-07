@@ -708,6 +708,7 @@ int card_menu_checks(QQuickWindow* w, const QString& lang, const QString& home, 
     CHECK_EQ(2672, button->property("text").toString(), name, "(b) the text of ⋮");
     CHECK(2673, button->property("display").toInt() == 0, "(b) ⋮ shows more than its icon");
     CHECK(2674, accessible_role(button) == QAccessible::ButtonMenu, "(b) ⋮ is no menu button");
+    show_on_page(w, "overviewPage", button);
     CHECK_RC(icon_button_checks(w, { 2675, 2676, 2677, { 2678, 2679 } }, button, name));
     CHECK_RC(button_menu_checks(w, { 2680, 2681, 2682, 2683, 2684 }, { 2685, 2686, 2687, 2688, 2689 }, menu, button, "the ⋮ of the card"));
     for (const auto& [key, mods, how] : { std::tuple { Qt::Key_Menu, Qt::KeyboardModifiers(Qt::NoModifier), "Menu key" },

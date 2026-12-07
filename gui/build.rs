@@ -171,6 +171,7 @@ fn main() {
         "src/window/ToastHost.qml",
         "src/window/NavRow.qml",
         "src/shared/TabNavTextArea.qml",
+        "src/shared/ReturnActivator.qml",
         "src/wizard/WizardProgress.qml",
         "src/wizard/OnboardingResticBanner.qml",
         "src/wizard/AddDestinationWizard.qml",

@@ -7,7 +7,7 @@
 mod common;
 
 use common::execute_backup;
-use kestic_core::keys::password::{PasswordProblem, check_password};
+use kestic_core::keys::password::{MAX_PASSWORD_BYTES, PasswordProblem, check_password};
 use kestic_core::model::{Backup, RunStatus, Source};
 use kestic_core::secrets::{SecretStore, SecretValue};
 use std::fs;
@@ -73,6 +73,53 @@ fn ac_m6_38_1_password_check_table() {
             Ok(()),
             "AC-M6-38-1 (c): case {i}"
         );
+    }
+}
+
+/// AC-M6-38-1: length limit (`MAX_PASSWORD_BYTES`), control-before-whitespace precedence, BOM,
+/// and interior vs. leading NEL handling.
+#[test]
+fn ac_m6_38_1_password_check_limit_control_and_bom() {
+    assert_eq!(
+        check_password(&"x".repeat(MAX_PASSWORD_BYTES)),
+        Ok(()),
+        "exact limit passes"
+    );
+    assert_eq!(
+        check_password(&"x".repeat(MAX_PASSWORD_BYTES + 1)),
+        Err(PasswordProblem::TooLong),
+        "over limit is TooLong"
+    );
+    let sample = "a".repeat(4);
+    let cases = [
+        (
+            format!("\n{sample}"),
+            Err(PasswordProblem::ControlCharacter),
+            "leading newline is ControlCharacter, not EdgeWhitespace",
+        ),
+        (
+            format!("{sample}\t"),
+            Err(PasswordProblem::ControlCharacter),
+            "trailing tab is ControlCharacter, not EdgeWhitespace",
+        ),
+        (
+            format!("\u{feff}{sample}"),
+            Err(PasswordProblem::EdgeWhitespace),
+            "leading BOM is EdgeWhitespace",
+        ),
+        (
+            format!("{sample}\u{85}{sample}"),
+            Err(PasswordProblem::ControlCharacter),
+            "interior NEL is ControlCharacter",
+        ),
+        (
+            format!("\u{85}{sample}"),
+            Err(PasswordProblem::EdgeWhitespace),
+            "leading NEL stays EdgeWhitespace",
+        ),
+    ];
+    for (candidate, expected, label) in &cases {
+        assert_eq!(check_password(candidate), *expected, "{label}");
     }
 }
 

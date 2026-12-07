@@ -752,6 +752,30 @@ fn exclude_options_validation_and_command_flags() {
     };
     assert!(bad_folder.validate().is_err());
 
+    let bad_bang_folder = ExcludeRules {
+        folders: vec!["!important".to_string()],
+        ..ExcludeRules::default()
+    };
+    assert!(bad_bang_folder.validate().is_err());
+
+    let bad_hash_folder = ExcludeRules {
+        folders: vec!["#comment".to_string()],
+        ..ExcludeRules::default()
+    };
+    assert!(bad_hash_folder.validate().is_err());
+
+    let bad_nul_folder = ExcludeRules {
+        folders: vec!["/tmp/a\0b".to_string()],
+        ..ExcludeRules::default()
+    };
+    assert!(bad_nul_folder.validate().is_err());
+
+    let bad_newline_line = ExcludeRules {
+        lines: vec!["*.tmp\n*.bak".to_string()],
+        ..ExcludeRules::default()
+    };
+    assert!(bad_newline_line.validate().is_err());
+
     // Command flags: `--iexclude-file`, `--exclude-caches`, `--exclude-larger-than`, `--exclude-if-present`.
     let dir = TempDir::new().expect("tempdir");
     let dest = Destination::new(

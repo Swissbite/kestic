@@ -98,11 +98,16 @@ impl MetaDocument {
     }
 
     /// The bytes written to restic's standard input.
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes =
-            serde_json::to_vec_pretty(self).expect("a metadata document always serialises");
+    pub fn try_to_bytes(&self) -> Result<Vec<u8>, serde_json::Error> {
+        let mut bytes = serde_json::to_vec_pretty(self)?;
         bytes.push(b'\n');
-        bytes
+        Ok(bytes)
+    }
+
+    /// The bytes written to restic's standard input.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.try_to_bytes()
+            .expect("a metadata document always serialises")
     }
 }
 
@@ -125,14 +130,22 @@ impl MetaKeys {
     }
 }
 
+/// Fallible variant of [`meta_fingerprint`].
+pub fn try_meta_fingerprint(
+    backup: &Backup,
+    recovery_kit_key_id: Option<&str>,
+) -> Result<String, serde_json::Error> {
+    let part = serde_json::to_vec(&(MetaBackup::of(backup), recovery_kit_key_id))?;
+    let digest = Sha256::digest(&part);
+    Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 /// SHA-256 (hex) over everything of the document that Kestic knows without restic: the backup
 /// part and the recorded recovery key. A metadata snapshot is due when the value stored for
 /// the backup's destination differs.
 pub fn meta_fingerprint(backup: &Backup, recovery_kit_key_id: Option<&str>) -> String {
-    let part = serde_json::to_vec(&(MetaBackup::of(backup), recovery_kit_key_id))
-        .expect("a metadata document always serialises");
-    let digest = Sha256::digest(&part);
-    digest.iter().map(|b| format!("{b:02x}")).collect()
+    try_meta_fingerprint(backup, recovery_kit_key_id)
+        .expect("a metadata document always serialises")
 }
 
 /// Reads a document dumped from a metadata snapshot of `expected`; a newer format and a
@@ -404,13 +417,14 @@ fn write_document(
         backup,
         MetaKeys::from_key_list(&keys, access.recovery_kit_key_id),
     );
+    let doc_bytes = document.try_to_bytes()?;
     call(
         meta_backup_spec(
             &backup.id,
             destination,
             runtime.resolved,
             runtime.kestic_binary,
-            &document.to_bytes(),
+            &doc_bytes,
         ),
         run,
     )?;

@@ -93,7 +93,7 @@ fn row_for(hit: &FindHitDto) -> SearchRow {
 
 /// Line above the hits: «2 hits for ‹bericht.pdf› in 2 snapshots».
 pub(crate) fn hits_text(total: u64, snapshots: u64, text: &str) -> String {
-    let hits = i18np("%1 hit for ‹%2›", "%1 hits for ‹%2›", total, &[text]);
+    let hits = i18np("%1 hit for ‘%2’", "%1 hits for ‘%2’", total, &[text]);
     let within = i18np("in %1 snapshot", "in %1 snapshots", snapshots, &[]);
     format!("{hits} {within}")
 }
@@ -179,7 +179,7 @@ impl qobject::SnapshotSearchModel {
         self.as_mut().set_matched(0);
         self.as_mut().set_count_text(QString::from(""));
         self.as_mut().set_error_text(QString::from(""));
-        let no_hits = i18n("No hits for ‹%1›").subs(&[&text]);
+        let no_hits = i18n("No hits for ‘%1’").subs(&[&text]);
         self.as_mut().set_no_hits_text(QString::from(&no_hits));
         if text.is_empty() {
             self.as_mut().set_query_state(None);
@@ -233,8 +233,8 @@ mod tests {
     fn hits_text_names_hits_text_and_snapshots() {
         assert_eq!(
             hits_text(2, 2, "bericht.pdf"),
-            "2 hits for ‹bericht.pdf› in 2 snapshots"
+            "2 hits for ‘bericht.pdf’ in 2 snapshots"
         );
-        assert_eq!(hits_text(1, 1, "x"), "1 hit for ‹x› in 1 snapshot");
+        assert_eq!(hits_text(1, 1, "x"), "1 hit for ‘x’ in 1 snapshot");
     }
 }

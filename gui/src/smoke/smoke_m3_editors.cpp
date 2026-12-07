@@ -4,6 +4,8 @@
 #include "src/smoke/smoke_m3_util.h"
 
 #include <QUuid>
+#include <algorithm>
+#include <cmath>
 #include <qsignalspy.h>
 
 namespace kestic::smoke {
@@ -52,6 +54,30 @@ void name_action_buttons(QQuickWindow* w) {
     }
 }
 
+void scroll_into_flickable(QQuickWindow* w, QQuickItem* item) {
+    QQuickItem* flick = item ? item->parentItem() : nullptr;
+    while (flick != nullptr && !flick->inherits("QQuickFlickable")) {
+        flick = flick->parentItem();
+    }
+    auto* content = flick ? qvariant_cast<QQuickItem*>(flick->property("contentItem")) : nullptr;
+    if (!content) {
+        return;
+    }
+    wait_settled(w, item);
+    wait_until([&] {
+        if (item->height() <= 0.0) {
+            return false;
+        }
+        const double top = item->mapToItem(content, QPointF(0, 0)).y();
+        const double max_y = std::max(0.0, flick->property("contentHeight").toDouble() - flick->height());
+        flick->setProperty("contentY", std::clamp(top - 20.0, 0.0, max_y));
+        QCoreApplication::processEvents();
+        const double flick_bottom = flick->mapToScene(QPointF(0, flick->height())).y();
+        return item->mapToScene(QPointF(0, item->height())).y() <= flick_bottom - 4.0;
+    }, 1000);
+    wait_settled(w, item);
+}
+
 QQuickItem* open_editor(QQuickWindow* w, const char* row, const char* page) {
     // The row of a page that just opened is placed by the layout in a later pass.
     wait_until([&] {
@@ -59,6 +85,7 @@ QQuickItem* open_editor(QQuickWindow* w, const char* row, const char* page) {
         return shown && shown->isVisible() && shown->width() > 0.0 && shown->height() > 0.0;
     }, 3000);
     QQuickItem* r = find_visual_item(w, QString::fromLatin1(row));
+    scroll_into_flickable(w, r);
     if (!r || !click_ui_item(w, r, row)) {
         return nullptr;
     }
@@ -511,9 +538,23 @@ int scenario_pause_menu(const Ctx& c) {
     QObject* pause_act = lookup<QObject>(w, "backupDetailPauseAction");
     CHECK(3830, pause_act != nullptr, "backupDetailPauseAction missing");
     CHECK_EQ(3831, pause_act->property("text").toString(), loc(c.lang, "Pause\u00a0▾", "Pausieren\u00a0▾"), "pause action text");
-    QMetaObject::invokeMethod(pause_act, "trigger");
+    QQuickItem* pause_btn = action_button(w, QStringLiteral("backupDetailPauseAction"));
+    CHECK(3834, pause_btn != nullptr, "pause toolbar button missing");
+    QMetaObject::invokeMethod(pause_act, "trigger", Q_ARG(QObject*, pause_btn));
     QObject* menu = lookup<QObject>(w, "backupPauseMenu");
     CHECK(3832, wait_until([&] { return is_open(menu); }, 2000), "pause menu did not open");
+    auto* menu_content = menu->property("contentItem").value<QQuickItem*>();
+    QQuickItem* menu_drawn = menu_content ? menu_content->parentItem() : nullptr;
+    CHECK(3835, menu_drawn != nullptr, "pause menu has no drawn popup item");
+    const QRectF m = menu_drawn->mapRectToScene(QRectF(0, 0, menu_drawn->width(), menu_drawn->height()));
+    const QRectF a = pause_btn->mapRectToScene(QRectF(0, 0, pause_btn->width(), pause_btn->height()));
+    const bool at_edge = w->property("narrowMode").toBool()
+        ? std::abs(m.bottom() - a.top()) <= 3.0
+        : std::abs(m.top() - a.bottom()) <= 3.0;
+    CHECK(3836, at_edge && m.left() < a.right() && m.right() > a.left(),
+        qPrintable(QStringLiteral("pause menu (%1,%2 %3x%4) did not open near pause button (%5,%6 %7x%8)")
+            .arg(m.x()).arg(m.y()).arg(m.width()).arg(m.height())
+            .arg(a.x()).arg(a.y()).arg(a.width()).arg(a.height())));
     CHECK_RC(shot(w, c.out_path, 3833));
 
     // Keyboard only: arrow keys walk through the four choices in visual order.

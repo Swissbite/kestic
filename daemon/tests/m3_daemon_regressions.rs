@@ -26,7 +26,7 @@ use kestic_core::restic::{ResticFailureKind, classify_exit};
 use kestic_core::run::history::RunHistory;
 use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_daemon::dbus_api::{KESTIC_OBJECT_PATH, KesticClient};
-use kestic_test_support::process::KillOnDrop;
+use kestic_test_support::process::{KillOnDrop, is_process_alive};
 use kestic_test_support::tools::find_lock_file;
 use kestic_test_support::tools::{RestServerGuard, write_executable};
 use kestic_test_support::wait::{poll_within, try_poll_every, wait_for_value, wait_until_within};
@@ -1426,25 +1426,20 @@ fn isolated_test_child_is_killed_after_its_limit() {
         "started\n",
         "(c) the output up to the kill is kept"
     );
-    let grandchild = fs::read_to_string(&pid_file).expect("grandchild pid");
-    let grandchild = grandchild.trim();
+    let grandchild: u32 = fs::read_to_string(&pid_file)
+        .expect("grandchild pid")
+        .trim()
+        .parse()
+        .expect("grandchild pid number");
     wait_until_within(
         Duration::from_secs(5),
         "(d) the process the child started is killed",
-        || !process_alive(grandchild),
+        || !is_process_alive(grandchild),
     );
     assert!(
-        !process_alive(grandchild),
+        !is_process_alive(grandchild),
         "(d) the process the child started is killed"
     );
-}
-
-/// Whether `pid` runs: it exists in `/proc` and is not a zombie waiting to be reaped.
-fn process_alive(pid: &str) -> bool {
-    fs::read_to_string(PathBuf::from("/proc").join(pid).join("stat")).is_ok_and(|stat| {
-        stat.rsplit_once(')')
-            .is_some_and(|(_, rest)| !rest.trim_start().starts_with('Z'))
-    })
 }
 
 /// Concurrent queue drains racing for the same destination must not drop a

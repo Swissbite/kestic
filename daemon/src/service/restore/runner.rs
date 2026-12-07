@@ -6,10 +6,10 @@
 //! Restores keep their own accounting: they run beside backups and other restores, wait for
 //! maintenance of their destination, and maintenance waits for them.
 
-use crate::dbus_api::{ActiveRunProgressDto, RestoreRequest};
+use crate::dbus_api::RestoreRequest;
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, i18np, tr, tr_text};
-use crate::job_view::{JobProgress, JobViewHandle};
+use crate::job_view::JobViewHandle;
 use crate::notifications::{KesticEvent, send_event_notification};
 use crate::service::backup::runner::{load_dest_secrets, secret_strs};
 use crate::service::error::{
@@ -19,7 +19,9 @@ use crate::service::error::{
 use crate::service::restore::preview::{RestoreContext, RestoreParams, check_params, fingerprint};
 use crate::service::restore::snapshot_queries::QueryResult;
 use crate::service::run::progress::publish_run_progress;
-use crate::service::run::supervision::{RunSupervision, SupervisionConfig};
+use crate::service::run::supervision::{
+    JobViewProgress, RunSupervision, SupervisionConfig, update_job_view,
+};
 use crate::service::state::summary::{ActivatedRun, NewActiveRun};
 use crate::service::state::{DaemonCore, Interruption, ResticDeps, STOPPING, probe_for_run};
 use kestic_core::backup::{BackupRunError, SnapshotListAccess};
@@ -27,7 +29,7 @@ use kestic_core::model::{
     BackupId, DestinationId, PendingReason, RestoreStats, Run, RunId, RunKind, RunStatus,
 };
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::restic::gate::ResticBinaryGate;
+use kestic_core::restic::gate::{ReadLease, ResticBinaryGate};
 use kestic_core::restic::{CancelHandle, ResticStatusMessage, redact_secrets};
 use kestic_core::restore::preview::{
     blocked_above_selection, selection_reaches_folder, special_file_in_selection,
@@ -44,9 +46,7 @@ use kestic_core::transfer_speed::TransferSpeed;
 use kestic_i18n::codes::{
     ErrorKind, RestoreTargetCode, RunKindCode, RunProgressPhase, ServiceErrorCode,
 };
-use kestic_i18n::messages::{
-    ActiveRunInfo, active_run_message, nothing_restored_message, rounded_percent,
-};
+use kestic_i18n::messages::nothing_restored_message;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -303,12 +303,18 @@ fn claim(shared: &Arc<Mutex<DaemonCore>>, setup: &RestoreSetup) -> Result<Run, K
     Ok(run)
 }
 
+struct ReadyRestic {
+    resolved: ResolvedRestic,
+    lease: ReadLease<'static>,
+}
+
 /// Probes restic and creates the new folder of a claimed restore.
 fn accept(
     shared: &Arc<Mutex<DaemonCore>>,
     setup: &mut RestoreSetup,
     deps: &ResticDeps,
-) -> Result<ResolvedRestic, KesticServiceErr> {
+) -> Result<ReadyRestic, KesticServiceErr> {
+    let mut lease = ResticBinaryGate::global().read();
     let resolved = match probe_for_run(&deps.provider, deps.secret_store.as_ref()) {
         (_, Ok(resolved)) => resolved,
         (probe, Err(err)) => {
@@ -316,8 +322,9 @@ fn accept(
             return Err(err);
         }
     };
+    lease.bind(&resolved.binary);
     make_target(setup)?;
-    Ok(resolved)
+    Ok(ReadyRestic { resolved, lease })
 }
 
 /// Starts a restore (`StartRestore`); returns its run ID. While maintenance runs on the
@@ -330,8 +337,8 @@ pub fn start_restore_async(
         .map_err(|e| invalid(format!("invalid restore request JSON: {e}")))?;
     let (mut setup, deps, supervision) = prepare_setup(shared, &request)?;
     let mut run = claim(shared, &setup)?;
-    let resolved = match accept(shared, &mut setup, &deps) {
-        Ok(resolved) => resolved,
+    let ready = match accept(shared, &mut setup, &deps) {
+        Ok(ready) => ready,
         Err(err) => {
             remove_created_if_empty(&setup);
             shared.lock_unpoisoned().release_restore(&run.id);
@@ -356,6 +363,7 @@ pub fn start_restore_async(
     let dest_id = setup.ctx.destination.id.clone();
     let run_id = run.id.as_str().to_string();
     if guard.has_exclusive_run(&dest_id) {
+        drop(ready);
         run.status = RunStatus::Pending;
         run.pending_reason = Some(PendingReason::Queued);
         if let Err(err) = guard.upsert_run_cached(&run, &[]) {
@@ -374,7 +382,7 @@ pub fn start_restore_async(
         }
         return Ok(run_id);
     }
-    launch(shared, &mut guard, run, setup, deps, supervision, resolved)?;
+    launch(shared, &mut guard, run, setup, deps, supervision, ready)?;
     Ok(run_id)
 }
 
@@ -387,7 +395,7 @@ fn launch(
     setup: RestoreSetup,
     deps: ResticDeps,
     supervision: SupervisionConfig,
-    resolved: ResolvedRestic,
+    ready: ReadyRestic,
 ) -> Result<(), KesticServiceErr> {
     run.status = RunStatus::Running;
     run.pending_reason = None;
@@ -414,7 +422,8 @@ fn launch(
             setup,
             deps,
             supervision,
-            resolved,
+            resolved: ready.resolved,
+            _run_lease: ready.lease,
             cancel,
             conn: conn_opt,
             speed: TransferSpeed::new(),
@@ -617,8 +626,13 @@ fn start_pending_restore(shared: &Arc<Mutex<DaemonCore>>, dest_id: &DestinationI
     let ready = recheck_target(&mut setup)
         .map_err(|reason| (reason, ErrorKind::InvalidTarget))
         .and_then(|()| {
+            let mut lease = ResticBinaryGate::global().read();
             probe_for_run(&deps.provider, deps.secret_store.as_ref())
                 .1
+                .map(|resolved| {
+                    lease.bind(&resolved.binary);
+                    ReadyRestic { resolved, lease }
+                })
                 .map_err(|e| localized_start_failure(&e))
         });
     let mut guard = shared.lock_unpoisoned();
@@ -636,7 +650,7 @@ fn start_pending_restore(shared: &Arc<Mutex<DaemonCore>>, dest_id: &DestinationI
     }
     let PendingRestore { mut run, .. } = guard.pending_restores.remove(pos);
     let supervision = guard.supervision_config();
-    let started = ready.and_then(|resolved| {
+    let started = ready.and_then(|ready| {
         launch(
             shared,
             &mut guard,
@@ -644,7 +658,7 @@ fn start_pending_restore(shared: &Arc<Mutex<DaemonCore>>, dest_id: &DestinationI
             setup.clone(),
             deps,
             supervision,
-            resolved,
+            ready,
         )
         .map_err(|e| localized_start_failure(&e))
     });
@@ -698,6 +712,9 @@ struct RestoreWorker {
     deps: ResticDeps,
     supervision: SupervisionConfig,
     resolved: ResolvedRestic,
+    /// Held until the restore has ended, so the app-managed restic is not replaced between its
+    /// restic processes.
+    _run_lease: ReadLease<'static>,
     cancel: CancelHandle,
     conn: Option<Connection>,
     /// The speed from the growth of the bytes restored between status lines.
@@ -764,7 +781,19 @@ impl RestoreWorker {
             p.speed_bps = speed.unwrap_or(0);
         });
         if let (Some(jv), Some(p)) = (job_view, &progress) {
-            update_job_view(jv, p, status);
+            update_job_view(
+                jv,
+                &JobViewProgress {
+                    name: &p.backup_name,
+                    kind: RunKindCode::Restore,
+                    phase: p.phase,
+                    percent_done: p.percent_done,
+                    bytes_done: p.bytes_done,
+                    total_bytes: p.total_bytes,
+                    speed_bps: p.speed_bps,
+                    elapsed_secs: status.seconds_elapsed.unwrap_or(0),
+                },
+            );
         }
     }
 
@@ -841,32 +870,7 @@ impl RestoreWorker {
     }
 }
 
-/// Shows the progress of a restore in its Plasma job; without a total (restic still reads the
-/// snapshot) only the text, so Plasma does not show «n B of 0 B».
-fn update_job_view(jv: &JobViewHandle, p: &ActiveRunProgressDto, status: &ResticStatusMessage) {
-    let processed_bytes = match p.phase {
-        RunProgressPhase::Scanning => 0,
-        RunProgressPhase::ScanFinished => p.bytes_done,
-    };
-    let _ = jv.update(&JobProgress {
-        percent: u32::from(rounded_percent(p.percent_done)),
-        processed_bytes,
-        total_bytes: p.total_bytes,
-        speed_bytes_per_sec: p.speed_bps,
-        info_message: tr(&active_run_message(&ActiveRunInfo {
-            name: &p.backup_name,
-            kind: RunKindCode::Restore,
-            phase: p.phase,
-            percent_done: p.percent_done,
-        })),
-        elapsed_ms: status.seconds_elapsed.unwrap_or(0) * 1000,
-    });
-}
-
 fn restore_worker(mut worker: RestoreWorker) {
-    // Held until the restore has ended, so the app-managed restic is not replaced between its
-    // restic processes.
-    let _run_lease = ResticBinaryGate::global().read_for(&worker.resolved.binary);
     let mut supervision = RunSupervision::start(
         &worker.supervision,
         &i18n("Restoring from %1").subs(&[&worker.setup.ctx.destination.name]),

@@ -128,33 +128,16 @@ Kirigami.ApplicationWindow {
         onTriggered: appBackend.pollResticInstall()
     }
 
+    ReturnActivator {
+        id: returnActivator
+    }
+
     function canActivateFocusedControlWithReturn() {
-        var it = settingsWindow.activeFocusItem;
-        if (!it) return false;
-        if (it.hasOwnProperty("textDocument") || it.hasOwnProperty("acceptableInput")
-                || it.hasOwnProperty("popup") || it.hasOwnProperty("highlightedIndex")
-                || it.hasOwnProperty("subMenu")) {
-            return false;
-        }
-        if (it.Accessible && (it.Accessible.role === Accessible.MenuItem
-                || it.Accessible.role === Accessible.ComboBox
-                || it.Accessible.role === Accessible.EditableText)) {
-            return false;
-        }
-        return typeof it.animateClick === "function"
-            || (typeof it.clicked === "function" && typeof it.down !== "undefined");
+        return returnActivator.canActivate(settingsWindow.activeFocusItem);
     }
 
     function activateFocusedControlWithReturn() {
-        var it = settingsWindow.activeFocusItem;
-        if (!canActivateFocusedControlWithReturn()) return;
-        if (it.checkable && typeof it.animateClick === "function") {
-            it.animateClick();
-        } else if (typeof it.clicked === "function") {
-            it.clicked();
-        } else if (typeof it.animateClick === "function") {
-            it.animateClick();
-        }
+        returnActivator.activate(settingsWindow.activeFocusItem);
     }
 
     function handleEscape() {

@@ -54,7 +54,7 @@ Kirigami.ScrollablePage {
         selectedIds = [];
         var request = appBackend.adoptableBackupsJson(destinationId);
         listRequest = request;
-        rootWindow.afterDaemonCall(request, function(ok, result) {
+        rootWindow.afterDaemonCallFor(request, page, function(ok, result) {
             if (request !== page.listRequest) return;
             var listed = JSON.parse(result);
             page.rows = listed.rows;
@@ -91,7 +91,7 @@ Kirigami.ScrollablePage {
         confirmAdoptDialog.close();
         var request = appBackend.adoptBackups(destinationId, JSON.stringify(confirmIds));
         adoptRequest = request;
-        rootWindow.afterDaemonCall(request, function(ok, result) {
+        rootWindow.afterDaemonCallFor(request, page, function(ok, result) {
             page.adoptRequest = -1;
             page.starting = false;
             if (ok) {
@@ -135,8 +135,8 @@ Kirigami.ScrollablePage {
 
     // Answers that arrive after the page closed go nowhere.
     Component.onDestruction: {
-        appBackend.forgetDaemonCall(listRequest);
-        appBackend.forgetDaemonCall(adoptRequest);
+        rootWindow.forgetPendingCall(listRequest);
+        rootWindow.forgetPendingCall(adoptRequest);
     }
 
     // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.

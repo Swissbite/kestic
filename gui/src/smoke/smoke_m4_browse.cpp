@@ -208,7 +208,7 @@ int scenario_browse_keyboard(const Ctx& c) {
             "(c) the selection stays when the folder changes");
         if (paths.at(i) == top) {
             CHECK_EQ(5331, b.model->property("selection_text").toString(),
-                loc(c.lang, "1 item selected (0 here, 1 in ‹deep›)", "1 Element ausgewählt (0 hier, 1 in ‹deep›)"),
+                loc(c.lang, "1 item selected (0 here, 1 in ‘deep’)", "1 Element ausgewählt (0 hier, 1 in ‹deep›)"),
                 "(c) the selection line names where the marked entry is");
             CHECK(5332, save_screenshot(w, c.out_path), "screenshot failed");
         }
@@ -391,7 +391,7 @@ int scenario_search(const Ctx& c) {
     QObject* count = lookup<QObject>(w, "searchCountLabel");
     CHECK(5715, count != nullptr, "searchCountLabel missing");
     CHECK_EQ(5716, count->property("text").toString(),
-        loc(c.lang, "2 hits for ‹bericht.pdf› in 2 snapshots", "2 Treffer für ‹bericht.pdf› in 2 Snapshots"),
+        loc(c.lang, "2 hits for ‘bericht.pdf’ in 2 snapshots", "2 Treffer für ‹bericht.pdf› in 2 Snapshots"),
         "(a) number of hits and snapshots");
     CHECK(5724, wait_until([&] { return !pages_moving(w); }, 2000), "page transition ends");
     CHECK(5717, save_screenshot(w, c.out_path), "screenshot failed");
@@ -547,7 +547,7 @@ int scenario_search_none(const Ctx& c) {
     QQuickItem* message = visible_item(w, "searchNoHitsMessage");
     CHECK(5811, message != nullptr, "(a) the no-hits message is shown");
     CHECK_EQ(5812, message->property("text").toString(),
-        loc(c.lang, "No hits for ‹nirgends›", "Keine Treffer für ‹nirgends›"), "(a) no-hits text");
+        loc(c.lang, "No hits for ‘nirgends’", "Keine Treffer für ‹nirgends›"), "(a) no-hits text");
     CHECK(5813, visible_item(w, "searchErrorMessage") == nullptr, "(b) no error shown");
     CHECK(5815, wait_until([&] { return !pages_moving(w); }, 2000), "page transition ends");
     return shot(c, 5814);
@@ -822,7 +822,7 @@ int scenario_search_header(const Ctx& c) {
     CHECK(8120, label && filter && label->isVisible() && filter->isVisible(),
         "the number of hits and «Filter» are shown");
     CHECK_EQ(8121, label->property("text").toString(),
-        loc(c.lang, "2 hits for ‹bericht.pdf› in 2 snapshots", "2 Treffer für ‹bericht.pdf› in 2 Snapshots"),
+        loc(c.lang, "2 hits for ‘bericht.pdf’ in 2 snapshots", "2 Treffer für ‹bericht.pdf› in 2 Snapshots"),
         "(e) the header names the searched text and the number of hits");
     CHECK(8122, label->property("lineCount").toInt() == 1,
         qPrintable(QStringLiteral("(e) the header is one line, not %1").arg(label->property("lineCount").toInt())));
@@ -874,7 +874,7 @@ int scenario_search_header(const Ctx& c) {
     QQuickItem* running_label = visible_item(w, "searchCountLabel");
     CHECK(8144, running_label != nullptr, "(e) the header stays while the search runs");
     CHECK_EQ(8145, running_label->property("text").toString(),
-        loc(c.lang, "Search for ‹bericht›", "Suche nach ‹bericht›"),
+        loc(c.lang, "Search for ‘bericht’", "Suche nach ‹bericht›"),
         "(e) while the search runs, the header names the searched text");
     CHECK(8146, running_label->property("lineCount").toInt() == 1,
         "(e) while the search runs, the header is one line");

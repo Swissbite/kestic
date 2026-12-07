@@ -139,7 +139,8 @@ trap 'rm -rf "$tmp"' EXIT
 repo="$tmp/repo"
 mkdir -p "$repo" "$tmp/home"
 in_repo() {
-    (cd "$repo" && HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config" GIT_CONFIG_GLOBAL=/dev/null \
+    (cd "$repo" && unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE && \
+        HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config" GIT_CONFIG_GLOBAL=/dev/null \
         GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid \
         GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid "$@")
 }
@@ -223,7 +224,7 @@ for job in $CI_ALWAYS_JOBS; do
     check false "$(grep -qF 'needs.scope.outputs' <<< "$block" && echo true || echo false)" \
         "AC-M6-14-4 (c): job $job does not depend on the scope"
 done
-verify_job="$(sed -n '/^  verify:/,$p' "$verify_yml")"
+verify_job="$(awk '/^  verify:$/{in_job=1; print; next} in_job && /^(  [a-z][a-z-]*:|[^ #])/{exit} in_job{print}' "$verify_yml")"
 verify_needs="$(sed -n 's/^    needs: \[\(.*\)\]$/\1/p' <<< "$verify_job" | tr -d ' ' | tr ',' '\n' | sort)"
 check "$(printf '%s\n' $CI_ALWAYS_JOBS $CI_GATED_JOBS | sort)" "$verify_needs" \
     "AC-M6-14-4 (c): verify needs every job"

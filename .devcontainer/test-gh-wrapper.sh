@@ -237,6 +237,16 @@ expect refused issue create --title x --body y --label adopted
 expect refused pr edit 7 --add-label adopted
 expect refused api repos/Swissbite/kestic/issues/5/labels -f 'labels[]=adopted'
 expect refused api -X PATCH repos/Swissbite/kestic/issues/5 --silent -f 'labels[]=adopted'
+expect refused api repos/Swissbite/kestic/issues/5/labels -f'labels[]=adopted'
+expect refused api repos/Swissbite/kestic/issues/5/labels -F'labels[]=adopted'
+printf '{"labels":["adopted"]}\n' > "$tmp/adopted.json"
+printf 'adopted\n' > "$tmp/adopted.txt"
+expect refused api repos/Swissbite/kestic/issues/5/labels --input "$tmp/adopted.json"
+expect refused api repos/Swissbite/kestic/issues/5/labels --input="$tmp/adopted.json"
+expect refused api -X PATCH repos/Swissbite/kestic/issues/5 --silent --input "$tmp/adopted.json"
+expect refused api repos/Swissbite/kestic/issues/5/labels -F "labels[]=@$tmp/adopted.txt"
+expect refused api repos/Swissbite/kestic/issues/5/labels -F"labels[]=@$tmp/adopted.txt"
+expect passed api -X POST repos/Swissbite/kestic/issues/12/comments --input "$tmp/adopted.json"
 expect passed issue edit 5 --add-label needs-maintainer
 expect passed issue edit 5 --remove-label adopted
 expect passed issue edit 5 --body 'not adopted yet' --add-label needs-maintainer
@@ -261,23 +271,36 @@ expect refused pr create --title x --body "Claude-Session: $link"
 expect refused pr create --title x --body "$(printf 'Done.\n\n  claude-session: x')"
 expect refused pr create --title x --body-file "$tmp/body-link.md"
 expect refused pr create --title x -F "$tmp/body-link.md"
+expect refused pr create --title x -F"$tmp/body-link.md"
 expect refused pr create --title x --body-file="$tmp/body-link.md"
 expect refused pr edit 12 --body "see $link"
 expect refused pr edit 12 --title "Generated with Claude Code"
+expect refused pr create -t"Generated with Claude Code" --body ok
 expect refused pr comment 12 --body="log: $link"
+expect refused pr comment 12 -b"$link"
 expect refused pr review 12 --approve -b "$link"
 expect refused pr merge 34 --squash --subject x --body "Co-Authored-By: Claude <noreply@anthropic.com>"
 expect refused issue comment 42 --body "🤖 Generated with Claude Code"
 expect refused issue close 42 --comment "$link"
 expect refused issue create --title x --body "$link"
 expect refused api -X POST repos/Swissbite/kestic/issues/12/comments -f "body=$link"
+expect refused api -X POST repos/Swissbite/kestic/issues/12/comments -f"body=$link"
 expect refused api -X POST repos/Swissbite/kestic/issues/12/comments --raw-field="body=$link"
 expect refused api -X POST repos/Swissbite/kestic/issues/12/comments -F "body=@$tmp/body-link.md"
+expect refused api -X POST repos/Swissbite/kestic/issues/12/comments -F"body=@$tmp/body-link.md"
 expect refused api -X POST repos/Swissbite/kestic/issues/12/comments --input "$tmp/body-link.md"
 expect passed pr create --title x --body-file "$tmp/body-clean.md"
 expect passed pr comment 12 --body 'see https://claude.ai for the model'
 expect passed issue comment 42 --body 'Co-Authored-By: a person <p@example.org>'
 expect passed api -X POST repos/Swissbite/kestic/issues/12/comments -F "body=@$tmp/body-clean.md"
+
+# --input - reads standard input for adopted as well as attribution
+: > "$FAKE_LOG"
+if printf '{"labels":["adopted"]}\n' | "$here/gh-wrapper.sh" api repos/Swissbite/kestic/issues/5/labels --input - 2>/dev/null; then
+    echo "FAIL: gh api --input - with adopted passed" >&2
+    failures=$((failures + 1))
+fi
+[[ ! -s "$FAKE_LOG" ]] || { echo "FAIL: refused stdin input still called gh" >&2; failures=$((failures + 1)); }
 
 # --body-file - reads standard input: checked, then passed on to gh unchanged
 : > "$FAKE_LOG"

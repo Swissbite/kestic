@@ -59,7 +59,7 @@ impl qobject::KesticApp {
         (slots.error)(self.as_mut(), QString::from(""));
         let asked = Arc::new(AtomicI32::new(0));
         let asked_in_answer = Arc::clone(&asked);
-        let request = self.request_daemon_with(
+        let request = self.request_daemon_with_cancel(
             lane,
             start,
             |_| false,

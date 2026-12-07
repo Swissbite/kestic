@@ -353,6 +353,7 @@ fn reply(guard: &DaemonCore, outcome: DestinationUpdateOutcome, revision: String
 /// What `UpdateDestination` saves after its check.
 struct Accepted {
     credentials: BackendCredentials,
+    credentials_entered: bool,
     repository_id: Option<RepositoryId>,
     /// `init` created a new repository at the unchanged address.
     new_repository: bool,
@@ -403,13 +404,14 @@ pub(crate) fn update_destination_unlocked(
         guard.refuse_while_key_flow(&updated.id)?;
         guard.refuse_duplicate(&updated)?;
         let changed = connection_changed(&saved.kind, &updated.kind);
+        let edits_connection =
+            changed || !entered.is_empty() || setup_mode == DestinationSetupMode::InitNew;
+        if edits_connection {
+            guard.refuse_while_destination_active(&updated.id)?;
+        }
         // A new name alone needs no restic, so it can be saved while `ssh` or `rclone` is
         // missing.
-        if changed
-            || !entered.is_empty()
-            || verify_connection
-            || setup_mode == DestinationSetupMode::InitNew
-        {
+        if edits_connection || verify_connection {
             destination::refuse_missing_program(&updated.kind, &guard)?;
         }
         let stored_id = guard.history.repository_id(&saved.id).ok().flatten();
@@ -433,13 +435,14 @@ pub(crate) fn update_destination_unlocked(
         destination::refuse_missing_credentials(&updated, &with_saved)?;
     }
 
+    let credentials_entered = !entered.is_empty();
     let accepted = if setup_mode == DestinationSetupMode::InitNew {
         if changed {
             // A new repository has a new ID: at another address it is another destination.
             return other_repository(shared, &updated.id, revision);
         }
         init_in_place(&updated, repo_password, &entered, &deps)?
-    } else if changed || !entered.is_empty() || verify_connection {
+    } else if changed || credentials_entered || verify_connection {
         let check = EditCheck {
             saved: &saved,
             edited: &updated,
@@ -453,6 +456,7 @@ pub(crate) fn update_destination_unlocked(
                 repository_id,
             } => Accepted {
                 credentials,
+                credentials_entered,
                 repository_id: Some(repository_id),
                 new_repository: false,
             },
@@ -461,6 +465,7 @@ pub(crate) fn update_destination_unlocked(
     } else {
         Accepted {
             credentials: BackendCredentials::none(),
+            credentials_entered: false,
             repository_id: None,
             new_repository: false,
         }
@@ -628,6 +633,7 @@ fn init_in_place(
     }
     Ok(Accepted {
         credentials,
+        credentials_entered: !entered.is_empty(),
         repository_id: prepared.repository_id,
         new_repository: true,
     })
@@ -670,6 +676,12 @@ fn save_update(
     }
     guard.refuse_while_restoring(&updated.id)?;
     guard.refuse_while_key_flow(&updated.id)?;
+    if connection_changed(&saved.kind, &updated.kind)
+        || accepted.credentials_entered
+        || accepted.new_repository
+    {
+        guard.refuse_while_destination_active(&updated.id)?;
+    }
     guard.refuse_duplicate(&updated)?;
     let store = Arc::clone(&guard.secret_store);
     let previous = accepted
