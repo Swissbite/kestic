@@ -27,7 +27,8 @@ namespace kestic::smoke {
 
 void wait_message_shown(QQuickWindow* w, QQuickItem* item) {
     wait_until([&] {
-        return item->opacity() >= 1.0 && item->height() > 0.0 && item->height() >= item->implicitHeight();
+        return item->opacity() >= 1.0 && !item->property("animating").toBool()
+            && item->height() > 0.0 && item->height() >= item->implicitHeight();
     }, 2000);
     wait_settled(w, item);
 }
@@ -183,7 +184,7 @@ int kit_step_checks(QQuickWindow* w, QObject* wizard, const QString& name,
     CHECK(16009, next->property("enabled").toBool(), "«Save Destination» stays disabled after the click on the confirmation");
     QQuickItem* busy_row = lookup(w, "wizDestSubmittingRow");
     QQuickItem* busy_ind = lookup(w, "wizDestSubmittingIndicator");
-    CHECK(16120, busy_row && !busy_row->isVisible() && busy_ind && !busy_ind->property("running").toBool(),
+    CHECK(16140, busy_row && !busy_row->isVisible() && busy_ind && !busy_ind->property("running").toBool(),
         "AddDestinationWizard kit step: busy indicator hidden and stopped when idle");
     return shot(w, other_shot(out_path, "m6-kit-", "m6-kit-wizard-"), 16019);
 }
@@ -207,37 +208,7 @@ int kit_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     CHECK_RC(kit_step_checks(w, wizard, name, out_path, kit_text));
     const QString passphrase = passphrase_in(kit_text);
 
-    QQuickItem* busy_row = lookup(w, "wizDestSubmittingRow");
-    QQuickItem* busy_ind = lookup(w, "wizDestSubmittingIndicator");
-    QQuickItem* busy_lbl = lookup(w, "wizDestSubmittingLabel");
-    QQuickItem* show_cmd = lookup(w, "wizDestShowCommandButton");
-    QQuickItem* sheet_item = lookup(w, "wizDestKitSheet");
-    CHECK(16020, click_ui_item(w, next, "Save Destination"), "«Save Destination» does not take a click");
-    // Issue #464: real Save Destination click shows busy indicator, locks wizard, blocks Escape.
-    CHECK(16121, wait_until([&] {
-        return busy_row && busy_row->isVisible() && busy_ind && busy_ind->isVisible()
-            && busy_ind->property("running").toBool() && !next->isEnabled()
-            && sheet_item && !sheet_item->isEnabled() && show_cmd && !show_cmd->isEnabled()
-            && wizard->property("locked").toBool() && m3::count_visible(w, "wizardCancelButton") == 0;
-    }, 5000), "AddDestinationWizard kit step: busy indicator visible and controls disabled while submitting");
-    const QString busy_text = m3::loc(lang,
-        "Creating destination and activating recovery kit\u2026",
-        "Ziel wird angelegt und Wiederherstellungs-Kit wird aktiviert\u2026");
-    CHECK_EQ(16122, busy_lbl ? busy_lbl->property("text").toString() : QString(), busy_text,
-        "AddDestinationWizard kit step: submitting label text");
-    CHECK_EQ(16123, m3::accessible_name(busy_ind), busy_text,
-        "AddDestinationWizard kit step: BusyIndicator Accessible.name");
-    send_key(w, Qt::Key_Escape);
-    QCoreApplication::processEvents();
-    CHECK(16125, !wizard_closed(w), "AddDestinationWizard kit step: Escape blocked while submitting");
-    auto* wiz_flick = wizard->property("flickable").value<QQuickItem*>();
-    CHECK(16132, wiz_flick && wait_until([&] {
-        const qreal top = busy_row->mapToItem(wiz_flick, QPointF(0, 0)).y();
-        const qreal bottom = busy_row->mapToItem(wiz_flick, QPointF(0, busy_row->height())).y();
-        return busy_row->height() > 0.0 && top >= -1.0 && bottom <= wiz_flick->height() + 1.0;
-    }, 3000), "AddDestinationWizard kit step: busy indicator auto-scrolled into visible viewport");
-    settle(w);
-    CHECK_RC(shot(w, other_shot(out_path, "m6-kit-", "m6-kit-wizard-submitting-"), 16124));
+    CHECK_RC(check_wizard_kit_submitting(w, wizard, next, lang, out_path));
     CHECK(16021, wait_until([&] { return wizard_closed(w); }, 90000), "«Add Destination» did not close after saving");
     const QString dest_id = a11y::destination_id(w, name);
     CHECK(16022, !dest_id.isEmpty(), "the destination is not listed");
@@ -341,51 +312,7 @@ int kit_failure_checks(QQuickWindow* w, const QString& lang, const QString& out_
     CHECK(16059, activate && !activate->property("enabled").toBool(), "«Activate Kit» enabled before the confirmation");
     CHECK(16060, click_ui_item(w, lookup(w, "kitPageStoredCheck"), "stored check"), "the confirmation of the kit page");
 
-    // Issue #464: real Activate Kit click shows busy indicator, disables actions, blocks Escape & tab switch.
-    QObject* kit_page = lookup<QObject>(w, "recoveryKitPage");
-    QQuickItem* act_row = lookup(w, "kitActivatingRow");
-    QQuickItem* act_ind = lookup(w, "kitActivatingIndicator");
-    QQuickItem* act_lbl = lookup(w, "kitActivatingLabel");
-    QQuickItem* act_sheet = lookup(w, "kitPageKitSheet");
-    QQuickItem* act_cancel = lookup(w, "kitCancelButton");
-    QObject* show_cmd_act = lookup<QObject>(w, "recoveryKitShowCommandAction");
-    CHECK(16126, kit_page && act_row && !act_row->isVisible() && act_ind && !act_ind->property("running").toBool()
-        && show_cmd_act && show_cmd_act->property("enabled").toBool(),
-        "RecoveryKitPage sheet: busy indicator hidden and Show Command enabled when idle");
-    CHECK(16061, click_ui_item(w, activate, "Activate Kit"), "«Activate Kit» does not take a click");
-    CHECK(16127, wait_until([&] {
-        return act_row->isVisible() && act_ind->isVisible() && act_ind->property("running").toBool()
-            && !activate->isEnabled() && act_sheet && !act_sheet->isEnabled()
-            && act_cancel && !act_cancel->isVisible() && !show_cmd_act->property("enabled").toBool();
-    }, 5000), "RecoveryKitPage sheet: busy indicator visible and controls disabled while activating");
-    const QString act_text = m3::loc(lang,
-        "Activating recovery kit\u2026", "Wiederherstellungs-Kit wird aktiviert\u2026");
-    CHECK_EQ(16128, act_lbl ? act_lbl->property("text").toString() : QString(), act_text,
-        "RecoveryKitPage sheet: activating label text");
-    CHECK_EQ(16129, m3::accessible_name(act_ind), act_text,
-        "RecoveryKitPage sheet: BusyIndicator Accessible.name");
-    auto* kit_flick = kit_page->property("flickable").value<QQuickItem*>();
-    CHECK(16133, kit_flick && wait_until([&] {
-        const qreal top = act_row->mapToItem(kit_flick, QPointF(0, 0)).y();
-        const qreal bottom = act_row->mapToItem(kit_flick, QPointF(0, act_row->height())).y();
-        return act_row->height() > 0.0 && top >= -1.0 && bottom <= kit_flick->height() + 1.0;
-    }, 3000), "RecoveryKitPage sheet: busy indicator auto-scrolled into visible viewport");
-    send_key(w, Qt::Key_Escape);
-    send_key(w, Qt::Key_1, Qt::AltModifier);
-    QMetaObject::invokeMethod(w, "navigateToBreadcrumbIndex", Q_ARG(QVariant, 1));
-    QMetaObject::invokeMethod(w, "popSubPage");
-    QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, QStringLiteral("0")));
-    QMetaObject::invokeMethod(w, "openBackupDetailById", Q_ARG(QVariant, QStringLiteral("0")));
-    if (QQuickItem* maint_row = lookup(w, "editMaintenanceRow");
-        maint_row && maint_row->isVisible() && maint_row->isEnabled()) {
-        CHECK(16134, click_ui_item(w, maint_row, "Edit maintenance schedule"), "click sibling row while locked");
-    }
-    QCoreApplication::processEvents();
-    CHECK(16131, lookup<QObject>(w, "recoveryKitPage") == kit_page && w->property("activeTab").toInt() == 2
-        && kit_page->property("stage").toString() == QLatin1String("sheet"),
-        "RecoveryKitPage sheet: Escape, breadcrumb, pop, Alt+1, programmatic, and sibling nav blocked while activating");
-    settle(w);
-    CHECK_RC(shot(w, other_shot(out_path, "m6-kit-failure-", "m6-kit-page-activating-"), 16130));
+    CHECK_RC(check_kit_page_activating(w, activate, lang, out_path));
     QQuickItem* result = nullptr;
     CHECK(16062, wait_until([&] { return (result = lookup(w, "kitResultMessage")) && result->isVisible(); }, 90000),
         "no result on the kit page");
@@ -438,11 +365,34 @@ int onboarding_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     CHECK(16087, passphrase_in(kit_text).size() >= 22, qPrintable(QStringLiteral("no passphrase in the kit: %1").arg(kit_text)));
     CHECK(16088, !next->property("enabled").toBool(), "«Next» enabled before the confirmation");
     // A kit file saved before the source changes may lie in the new source: back at the kit, a
-    // new kit has to be saved and confirmed.
-    const QString moved = file + QStringLiteral(".moved");
-    QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(moved).toString()));
+    // new kit has to be saved and confirmed, and any earlier warning is cleared.
+    const QString warning_text = m3::loc(lang,
+        "Recovery kit saved inside a backed-up folder. Move it to a password manager or separate medium and delete this copy afterwards.",
+        "Wiederherstellungs-Kit wurde in einem gesicherten Ordner gespeichert. Legen Sie es in einem Passwortmanager oder auf einem getrennten Medium ab und löschen Sie diese Kopie danach.");
+    const QString saved_text = m3::loc(lang, "Recovery kit saved.", "Wiederherstellungs-Kit gespeichert.");
+    const QString exists_text = m3::loc(lang,
+        "A file with this name already exists. Choose another name.",
+        "Eine Datei mit diesem Namen existiert bereits. Wählen Sie einen anderen Namen.");
+    QQuickItem* save_msg = lookup(w, "wizBackupDestSaveMessage");
+    CHECK(16115, save_msg != nullptr, "no save message on kit sheet");
+
+    // Non-local URL -> Error (Kirigami.MessageType.Error == 3), saved == false.
+    QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QStringLiteral("smb://nas/share/kit.txt")));
     settle(w);
-    CHECK_EQ(16112, sheet->property("saveError").toString(), QString(), "saving the kit before the source changes");
+    CHECK(16116, !sheet->property("saved").toBool() && !sheet->property("saveError").toString().isEmpty()
+        && sheet->property("saveWarning").toString().isEmpty(), "non-local URL must set error only");
+    CHECK(16117, save_msg->isVisible() && save_msg->property("type").toInt() == 3,
+        "non-local URL must show Error banner");
+
+    // Error -> Warning (save inside source before moving sourcePath).
+    const QString in_source_before = QDir(source).filePath(QStringLiteral("kit-before.txt"));
+    QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(in_source_before).toString()));
+    settle(w);
+    CHECK_EQ(16112, sheet->property("saveError").toString(), QString(), "saving in source before source change");
+    CHECK_EQ(16118, sheet->property("saveWarning").toString(), warning_text, "warning before source change");
+    CHECK(16119, sheet->property("saved").toBool() && save_msg->isVisible() && save_msg->property("type").toInt() == 2,
+        "saving in source must show Warning banner");
+    const QString moved = file + QStringLiteral(".moved");
     wizard->setProperty("stepIndex", 0);
     wizard->setProperty("sourcePath", QFileInfo(moved).absolutePath());
     wizard->setProperty("stepIndex", 3);
@@ -450,28 +400,55 @@ int onboarding_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     const QString renewed = passphrase_in(sheet->property("kitText").toString());
     CHECK(16113, renewed.size() >= 22 && renewed != passphrase_in(kit_text),
         "the kit keeps the passphrase of a file that may lie in the new source");
-    CHECK(16114, !sheet->property("saved").toBool() && !next->property("enabled").toBool(),
-        "the kit counts as saved and confirmed after the source changed");
+    CHECK(16114, !sheet->property("saved").toBool() && !next->property("enabled").toBool()
+        && sheet->property("saveWarning").toString().isEmpty() && !save_msg->isVisible(),
+        "the kit keeps saved/warning state after the source changed");
     wizard->setProperty("stepIndex", 0);
     wizard->setProperty("sourcePath", source);
     wizard->setProperty("stepIndex", 3);
     settle(w);
-    // The backup is not saved yet, but its chosen source is already off limits for the kit file.
+
+    // AC-M6-03-5: saving inside the chosen source writes the file (0600) and shows a Warning banner.
     const QString in_source = QDir(source).filePath(QStringLiteral("kit.txt"));
     QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(in_source).toString()));
     settle(w);
-    CHECK_EQ(16110, sheet->property("saveError").toString(),
-        m3::loc(lang, "The kit cannot be saved in a folder that is backed up. Choose a separate, safe medium.",
-            "Das Kit kann nicht in einem gesicherten Ordner gespeichert werden. Wählen Sie ein getrenntes, sicheres Medium."),
-        "the kit file in the chosen source");
-    CHECK(16111, !QFileInfo::exists(in_source), "a kit file was written in the chosen source");
+    CHECK_EQ(16110, sheet->property("saveError").toString(), QString(), "no error when saving inside chosen source");
+    CHECK_EQ(16120, sheet->property("saveWarning").toString(), warning_text, "AC-M6-03-5 (c) warning text inside chosen source");
+    CHECK(16111, QFileInfo::exists(in_source), "AC-M6-03-5 (a) kit file was not written inside chosen source");
+    {
+        QFile written(in_source);
+        CHECK(16121, written.open(QIODevice::ReadOnly)
+            && QString::fromUtf8(written.readAll()) == sheet->property("kitText").toString(),
+            "AC-M6-03-5 (a) kit file inside chosen source matches kitText");
+    }
+    CHECK(16122, sheet->property("saved").toBool() && save_msg->isVisible()
+        && save_msg->property("type").toInt() == 2
+        && save_msg->property("text").toString() == warning_text,
+        "AC-M6-03-5 (c) Warning banner (type 2) with warning text");
+    show_on_page(w, "newBackupWizard", save_msg);
+    wait_message_shown(w, save_msg);
+    CHECK_RC(shot(w, other_shot(out_path, "m6-kit-onboarding-", "m6-kit-onboarding-warning-"), 16123));
+
+    // Warning -> Error: saving again to the same path inside source refuses overwrite (AC-M6-03-8).
+    QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(in_source).toString()));
+    settle(w);
+    CHECK_EQ(16124, sheet->property("saveError").toString(), exists_text, "existing file inside source refused");
+    CHECK(16125, !sheet->property("saved").toBool() && sheet->property("saveWarning").toString().isEmpty()
+        && save_msg->isVisible() && save_msg->property("type").toInt() == 3,
+        "existing file inside source shows Error banner (type 3) and clears warning");
+
+    // Error -> Positive: saving outside all sources shows Positive banner (type 1) without warning.
     QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(file).toString()));
     settle(w);
     CHECK_EQ(16089, sheet->property("saveError").toString(), QString(), "saving the kit");
+    CHECK(16126, sheet->property("saved").toBool() && sheet->property("saveWarning").toString().isEmpty()
+        && save_msg->isVisible() && save_msg->property("type").toInt() == 1
+        && save_msg->property("text").toString() == saved_text,
+        "AC-M6-03-5 (b,c) outside save shows Positive banner (type 1) with saved text");
     show_on_page(w, "newBackupWizard", stored);
     CHECK(16090, click_ui_item(w, stored, "stored check"), "the confirmation does not take a click");
     CHECK(16091, next->property("enabled").toBool(), "«Next» stays disabled after the confirmation");
-    wait_message_shown(w, lookup(w, "wizBackupDestSaveMessage"));
+    wait_message_shown(w, save_msg);
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-onboarding-", "m6-kit-onboarding-kit-"), 16092));
     CHECK(16093, click_ui_item(w, next, "Next"), "«Next» at the kit");
     QQuickItem* save = nullptr;

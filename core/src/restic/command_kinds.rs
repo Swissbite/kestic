@@ -206,8 +206,8 @@ pub const COMMAND_SITES: &[CommandSite] = &[
     },
     CommandSite {
         kind: CommandKind::ForgetSnapshots,
-        qml_file: "backup/BackupPreviewPage.qml",
-        action_object_name: "showRetentionCommandAction",
+        qml_file: "backup/BackupDetailPage.qml",
+        action_object_name: "backupDetailShowCommandAction",
     },
     CommandSite {
         kind: CommandKind::Prune,

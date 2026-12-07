@@ -29,13 +29,22 @@ use std::process::Stdio;
 use std::time::Duration;
 use time::macros::datetime;
 
-const SLOW_CONNECT_CALL: Duration = Duration::from_millis(1200);
+const HOLD_CAP: Duration = Duration::from_secs(30);
 
-fn delay_slow_connect_ops(member: &str, _: &str) -> Duration {
-    match member {
-        "ConnectDestination" | "ActivateRecoveryKit" | "RemoveOldDailyKey" => SLOW_CONNECT_CALL,
-        _ => Duration::ZERO,
-    }
+fn start_gated_connect_daemon(
+    dbus_addr: &str,
+    front: &str,
+    back: &str,
+    hold_file: std::path::PathBuf,
+) -> DelayedDaemon {
+    DelayedDaemon::start_gated(dbus_addr, front, back, move |member, _| {
+        if matches!(
+            member,
+            "ConnectDestination" | "ActivateRecoveryKit" | "RemoveOldDailyKey"
+        ) {
+            DelayedDaemon::hold_until_removed(&hold_file, HOLD_CAP);
+        }
+    })
 }
 
 fn init_local_repo(restic: &Path, repo: &Path, password: &str) {
@@ -199,14 +208,12 @@ fn ac_m6_06_6_gui_tray_restore_without_destination() {
                 datetime!(2026-12-01 10:00:00 UTC),
                 |o| o.enable_scheduler = false,
             );
+            let hold_file = root.join("hold-gate");
+            let hold_str = hold_file.to_string_lossy().into_owned();
             let dbus_addr =
                 std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
-            let _stand_in = DelayedDaemon::start_with(
-                &dbus_addr,
-                KESTIC_BUS_NAME,
-                &back,
-                delay_slow_connect_ops,
-            );
+            let _stand_in =
+                start_gated_connect_daemon(&dbus_addr, KESTIC_BUS_NAME, &back, hold_file);
             let repo = root.join("untagged-repo");
             let password = strong_password();
             init_local_repo(&variant.bin, &repo, &password);
@@ -238,6 +245,7 @@ fn ac_m6_06_6_gui_tray_restore_without_destination() {
                 &[
                     ("KESTIC_SMOKE_FOLDER", &folder),
                     ("KESTIC_SMOKE_REPO_PASSWORD", &password),
+                    ("KESTIC_SMOKE_HOLD_FILE", &hold_str),
                 ],
             );
             rig.daemon.stop();
@@ -269,10 +277,11 @@ fn ac_m6_06_8_gui_welcome_connect_and_routing() {
                     datetime!(2026-12-01 10:00:00 UTC),
                     |o| o.enable_scheduler = false,
                 );
+                let hold_file = sub_root.join("hold-gate");
+                let hold_str = hold_file.to_string_lossy().into_owned();
                 let dbus_addr =
                     std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
-                let _stand_in =
-                    DelayedDaemon::start_with(&dbus_addr, &front, &back, delay_slow_connect_ops);
+                let _stand_in = start_gated_connect_daemon(&dbus_addr, &front, &back, hold_file);
                 let repo = sub_root.join("other-host-repo");
                 let password = strong_password();
                 init_local_repo(&variant.bin, &repo, &password);
@@ -301,6 +310,7 @@ fn ac_m6_06_8_gui_welcome_connect_and_routing() {
                     &[
                         ("KESTIC_SMOKE_FOLDER", &folder),
                         ("KESTIC_SMOKE_REPO_PASSWORD", &password),
+                        ("KESTIC_SMOKE_HOLD_FILE", &hold_str),
                     ],
                 );
                 rig.daemon.stop();
@@ -333,10 +343,11 @@ fn ac_m6_06_9_gui_old_daily_key_dialog() {
                     datetime!(2026-12-01 10:00:00 UTC),
                     |o| o.enable_scheduler = false,
                 );
+                let hold_file = sub_root.join("hold-gate");
+                let hold_str = hold_file.to_string_lossy().into_owned();
                 let dbus_addr =
                     std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
-                let _stand_in =
-                    DelayedDaemon::start_with(&dbus_addr, &front, &back, delay_slow_connect_ops);
+                let _stand_in = start_gated_connect_daemon(&dbus_addr, &front, &back, hold_file);
                 let repo = sub_root.join("recovery-repo");
                 let daily_pw = strong_password();
                 let recovery_pw = new_kit_passphrase().expect("kit passphrase");
@@ -383,6 +394,7 @@ fn ac_m6_06_9_gui_old_daily_key_dialog() {
                         ("KESTIC_SMOKE_FOLDER", &folder),
                         ("KESTIC_SMOKE_REPO_PASSWORD", &recovery_pw),
                         ("KESTIC_SMOKE_KEY_ACTION", action),
+                        ("KESTIC_SMOKE_HOLD_FILE", &hold_str),
                     ],
                 );
                 let keys_after = list_keys(&variant.bin, &repo, &recovery_pw);
@@ -428,10 +440,11 @@ fn ac_m6_06_10_gui_read_only_destination() {
                     datetime!(2026-12-01 10:00:00 UTC),
                     |o| o.enable_scheduler = false,
                 );
+                let hold_file = sub_root.join("hold-gate");
+                let hold_str = hold_file.to_string_lossy().into_owned();
                 let dbus_addr =
                     std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
-                let _stand_in =
-                    DelayedDaemon::start_with(&dbus_addr, &front, &back, delay_slow_connect_ops);
+                let _stand_in = start_gated_connect_daemon(&dbus_addr, &front, &back, hold_file);
                 let repo = sub_root.join("ro-repo");
                 let recovery_pw = new_kit_passphrase().expect("kit passphrase");
                 init_local_repo(&variant.bin, &repo, &recovery_pw);
@@ -453,6 +466,7 @@ fn ac_m6_06_10_gui_read_only_destination() {
                     &[
                         ("KESTIC_SMOKE_FOLDER", &folder),
                         ("KESTIC_SMOKE_REPO_PASSWORD", &recovery_pw),
+                        ("KESTIC_SMOKE_HOLD_FILE", &hold_str),
                     ],
                 );
                 chmod_recursive_ro(&repo, false);

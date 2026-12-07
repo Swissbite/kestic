@@ -96,6 +96,7 @@ int select_folder_and_fill(QQuickWindow* w, QObject* wizard, const QString& lang
     CHECK(17215, details_form && details_form->isEnabled() && next->isEnabled(),
         "AddDestinationWizard step 2: controls enabled when idle");
 
+    HoldGate hold(qEnvironmentVariable("KESTIC_SMOKE_HOLD_FILE"));
     CHECK(17212, next->isEnabled() && click_ui_item(w, next, "Step 2 Next"), "click Step 2 Next");
 
     CHECK(17216, wait_until([&] {
@@ -117,6 +118,7 @@ int select_folder_and_fill(QQuickWindow* w, QObject* wizard, const QString& lang
         a11y::settle(w);
         CHECK_RC(shot(w, busy_shot, 17219));
     }
+    hold.release();
     return 0;
 }
 
@@ -135,6 +137,7 @@ int finish_kit_step_if_shown(QQuickWindow* w, QObject* wizard, const QString& la
     QQuickItem* busy_lbl = lookup(w, "wizDestSubmittingLabel");
     CHECK(17223, busy_row && !busy_row->isVisible() && busy_ind && !busy_ind->property("running").toBool(),
         "AddDestinationWizard connect kit step: busy indicator hidden and stopped when idle");
+    HoldGate hold(qEnvironmentVariable("KESTIC_SMOKE_HOLD_FILE"));
     CHECK(17222, next && next->isEnabled() && click_ui_item(w, next, "Save Destination"), "click Save Destination");
     CHECK(17224, wait_until([&] {
         return busy_row->isVisible() && busy_ind->isVisible() && busy_ind->property("running").toBool()
@@ -156,6 +159,7 @@ int finish_kit_step_if_shown(QQuickWindow* w, QObject* wizard, const QString& la
         a11y::settle(w);
         CHECK_RC(shot(w, busy_shot, 17227));
     }
+    hold.release();
     return 0;
 }
 
@@ -306,6 +310,7 @@ int recovery_key_offer_checks(QQuickWindow* w, const QString& lang, const QStrin
             "make keys dir read-only to test failed RemoveOldDailyKey");
     }
 
+    HoldGate hold(qEnvironmentVariable("KESTIC_SMOKE_HOLD_FILE"));
     CHECK(172797, click_ui_item(w, remove_btn, "Remove Old Key"), "click Remove Old Key button");
     CHECK(17279, wait_until([&] {
         return busy_row->isVisible() && busy_ind->isVisible() && busy_ind->property("running").toBool()
@@ -322,6 +327,7 @@ int recovery_key_offer_checks(QQuickWindow* w, const QString& lang, const QStrin
     CHECK(172795, is_open(dialog), "oldDailyKeyDialog: Escape blocked while busy");
     a11y::settle(w);
     CHECK_RC(shot(w, m4::screenshot_variant(out_path, "-busy"), 172793));
+    hold.release();
 
     if (simulate_fail) {
         QQuickItem* err_msg = nullptr;

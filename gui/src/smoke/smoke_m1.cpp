@@ -841,8 +841,13 @@ void install_m1_smoke_check(
                     SMOKE_CHECK("M1", 166, wait_until([&] { return child_object(d.window, "showCommandTextArea") != nullptr; }, 2000),
                         "Show Command dialog did not open");
                     QObject* cmd_area = child_object(d.window, "showCommandTextArea");
-                    SMOKE_CHECK2("M1", 25, cmd_area, cmd_area->property("text").toString().contains(QStringLiteral("RESTIC_PASSWORD_COMMAND")),
-                        "Show Command dialog missing transparent command");
+                    const QString cmd_text = cmd_area ? cmd_area->property("text").toString() : QString();
+                    SMOKE_CHECK2("M1", 25, cmd_area,
+                        cmd_text.contains(QStringLiteral("RESTIC_PASSWORD_COMMAND"))
+                            && cmd_text.contains(QStringLiteral(" backup "))
+                            && cmd_text.contains(QStringLiteral("--dry-run --no-lock"))
+                            && cmd_text.contains(QStringLiteral("<snapshot-id>")),
+                        QStringLiteral("Show Command dialog missing expected backup/forget commands: '%1'").arg(cmd_text));
                     smoke_finish("M1", nullptr, d.screenshot_target, d.out_path);
                     d.finished = true;
                 } },

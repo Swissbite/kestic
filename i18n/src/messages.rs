@@ -1216,16 +1216,16 @@ pub const KIT_PLAIN_TEXT: &str = i18n_noop(
     "Anyone can read the password in this kit. Print it, or keep it on a separate, safe medium, not in a backed-up folder.",
 );
 
-/// Refusal to save a recovery kit inside the source of a backup.
+/// Warning shown when a recovery kit was saved inside the source of a backup.
 pub const KIT_FILE_IN_SOURCE: &str = i18n_noop(
-    "The kit cannot be saved in a folder that is backed up. Choose a separate, safe medium.",
+    "Recovery kit saved inside a backed-up folder. Move it to a password manager or separate medium and delete this copy afterwards.",
 );
 
 /// Refusal to save a recovery kit over an existing file.
 pub const KIT_FILE_EXISTS: &str =
     i18n_noop("A file with this name already exists. Choose another name.");
 
-/// Refusal to save a recovery kit before Kestic knows the backup sources it must stay out of.
+/// Refusal to save a recovery kit before Kestic knows the backup sources it checks against.
 pub const KIT_FILE_SOURCES_UNKNOWN: &str =
     i18n_noop("Kestic cannot check the backed-up folders yet. Try again in a moment.");
 

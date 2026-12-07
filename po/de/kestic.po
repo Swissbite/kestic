@@ -5625,8 +5625,8 @@ msgstr "Mit dieser Passphrase lassen sich die Backups ohne dieses Gerät und ohn
 msgid "Anyone can read the password in this kit. Print it, or keep it on a separate, safe medium, not in a backed-up folder."
 msgstr "Enthält das Passwort im Klartext – ausdrucken oder auf einem getrennten, sicheren Medium aufbewahren, nicht im gesicherten Ordner."
 
-msgid "The kit cannot be saved in a folder that is backed up. Choose a separate, safe medium."
-msgstr "Das Kit kann nicht in einem gesicherten Ordner gespeichert werden. Wählen Sie ein getrenntes, sicheres Medium."
+msgid "Recovery kit saved inside a backed-up folder. Move it to a password manager or separate medium and delete this copy afterwards."
+msgstr "Wiederherstellungs-Kit wurde in einem gesicherten Ordner gespeichert. Legen Sie es in einem Passwortmanager oder auf einem getrennten Medium ab und löschen Sie diese Kopie danach."
 
 msgid "A file with this name already exists. Choose another name."
 msgstr "Eine Datei mit diesem Namen existiert bereits. Wählen Sie einen anderen Namen."

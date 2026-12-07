@@ -44,6 +44,13 @@ use std::env;
 use std::path::PathBuf;
 use std::pin::Pin;
 
+const RETENTION_COMMAND_KINDS: [CommandKind; 1] = [CommandKind::ForgetPlan];
+const BACKUP_TRANSPARENT_COMMAND_KINDS: [CommandKind; 3] = [
+    CommandKind::Backup,
+    CommandKind::ForgetPlan,
+    CommandKind::ForgetSnapshots,
+];
+
 impl qobject::KesticApp {
     pub fn start_backup(self: Pin<&mut Self>, backup_id: &QString) {
         shared_state().lock_unpoisoned().blocked_action = None;
@@ -580,12 +587,12 @@ impl qobject::KesticApp {
     /// The commands of a backup run: the backup, then the retention that follows it — the plan
     /// and the removal of the snapshots it names.
     pub fn get_backup_transparent_command(&self, backup_id: &QString) -> QString {
-        let kinds = [
-            CommandKind::Backup,
-            CommandKind::ForgetPlan,
-            CommandKind::ForgetSnapshots,
-        ];
-        let text = command_texts(&kinds, Some(backup_id), None, None);
+        let text = command_texts(
+            &BACKUP_TRANSPARENT_COMMAND_KINDS,
+            Some(backup_id),
+            None,
+            None,
+        );
         if !text.is_empty() {
             return QString::from(&text);
         }
@@ -704,8 +711,8 @@ impl qobject::KesticApp {
         QString::from(&text.unwrap_or_default())
     }
 
-    /// The forget plan and the removal for the retention policy `retention_json`, which may
-    /// differ from the saved one; empty when the policy, the backup or restic is unknown.
+    /// The dry-run forget plan for the retention policy `retention_json`, which may differ from
+    /// the saved one; empty when the policy, the backup or restic is unknown.
     pub fn get_retention_command_text(
         &self,
         backup_id: &QString,
@@ -718,9 +725,8 @@ impl qobject::KesticApp {
         if retention.validate().is_err() {
             return QString::default();
         }
-        let kinds = [CommandKind::ForgetPlan, CommandKind::ForgetSnapshots];
         QString::from(&command_texts(
-            &kinds,
+            &RETENTION_COMMAND_KINDS,
             Some(backup_id),
             None,
             Some(retention),
@@ -803,24 +809,44 @@ fn command_texts(
     let Some(resolved) = resolved else {
         return String::new();
     };
+    let backup_id_str = backup_id.map(QString::to_string);
+    let dest_id_str = destination_id.map(QString::to_string);
+    render_command_texts(
+        &state.config,
+        &resolved,
+        kinds,
+        backup_id_str.as_deref(),
+        dest_id_str.as_deref(),
+        retention,
+    )
+}
+
+fn render_command_texts(
+    config: &AppConfig,
+    resolved: &ResolvedRestic,
+    kinds: &[CommandKind],
+    backup_id: Option<&str>,
+    destination_id: Option<&str>,
+    retention: Option<RetentionPolicy>,
+) -> String {
     let backup = backup_id
-        .and_then(|id| BackupId::parse(id.to_string()).ok())
-        .and_then(|id| state.config.backup(&id));
+        .and_then(|id| BackupId::parse(id).ok())
+        .and_then(|id| config.backup(&id));
     let with_retention = backup.zip(retention).map(|(backup, retention)| Backup {
         retention,
         ..backup.clone()
     });
     let destination = match (backup, destination_id) {
-        (Some(backup), _) => state.config.destination(&backup.destination_id),
-        (None, Some(id)) => DestinationId::parse(id.to_string())
+        (Some(backup), _) => config.destination(&backup.destination_id),
+        (None, Some(id)) => DestinationId::parse(id)
             .ok()
-            .and_then(|id| state.config.destination(&id)),
+            .and_then(|id| config.destination(&id)),
         (None, None)
             if kinds
                 .iter()
                 .all(|k| matches!(k, CommandKind::Snapshots | CommandKind::Dump)) =>
         {
-            state.config.destinations.first()
+            config.destinations.first()
         }
         (None, None) => None,
     };
@@ -834,8 +860,7 @@ fn command_texts(
         kinds
             .contains(&CommandKind::ForgetPlan)
             .then(|| {
-                state
-                    .config
+                config
                     .backups
                     .iter()
                     .find(|b| b.destination_id == destination.id)
@@ -845,7 +870,7 @@ fn command_texts(
     let ctx = CommandContext {
         destination,
         backup: effective_backup,
-        resolved: &resolved,
+        resolved,
         kestic_binary: &exe,
         state_dir: &state_dir,
     };
@@ -1015,6 +1040,128 @@ mod tests {
         assert!(
             !cmd_json.contains("--one-file-system"),
             "(c) JSON excludes with one_file_system: false must not emit --one-file-system: {cmd_json}"
+        );
+    }
+
+    #[test]
+    fn ac_m6_49_1_retention_command_shows_only_dry_run_forget_plan() {
+        use kestic_core::model::{Destination, DestinationKind, KeepCount};
+
+        let mut config = AppConfig::default();
+        let dest = Destination::new(
+            "Local",
+            DestinationKind::Local {
+                path: PathBuf::from("/tmp/ret-repo"),
+            },
+        )
+        .expect("local destination");
+        let dest_id = dest.id.clone();
+        config.destinations.push(dest);
+
+        let mut backup = Backup::new("Docs", Source::folder(PathBuf::from("/tmp/src")), dest_id)
+            .expect("backup");
+        let backup_id = backup.id.as_str().to_string();
+        backup.retention = RetentionPolicy {
+            keep_daily: Some(KeepCount::Count(7)),
+            ..RetentionPolicy::default()
+        };
+        config.backups.push(backup);
+
+        let resolved = resolved_from_report("/usr/bin/restic", "0.18.0").expect("resolved restic");
+        let draft_retention = RetentionPolicy {
+            keep_last: Some(KeepCount::Count(2)),
+            keep_daily: Some(KeepCount::Count(3)),
+            ..RetentionPolicy::default()
+        };
+
+        let cmd = render_command_texts(
+            &config,
+            &resolved,
+            &RETENTION_COMMAND_KINDS,
+            Some(&backup_id),
+            None,
+            Some(draft_retention),
+        );
+        assert!(
+            cmd.contains(" forget "),
+            "(a) retention command must show forget plan: {cmd}"
+        );
+        assert!(
+            cmd.contains("--dry-run --no-lock"),
+            "(b) retention command must be dry-run without lock: {cmd}"
+        );
+        assert!(
+            cmd.contains("--keep-last 2")
+                && cmd.contains("--keep-daily 3")
+                && !cmd.contains("--keep-daily 7"),
+            "(b2) retention command must reflect draft policy rather than saved policy: {cmd}"
+        );
+        assert!(
+            !cmd.contains("<snapshot-id>"),
+            "(c) retention command must not show destructive forget <snapshot-id>: {cmd}"
+        );
+        assert_eq!(
+            cmd.lines().count(),
+            1,
+            "(d) retention command must be a single line: {cmd}"
+        );
+    }
+
+    #[test]
+    fn ac_m6_49_1_backup_transparent_command_includes_backup_plan_and_forget_snapshots() {
+        use kestic_core::model::{Destination, DestinationKind, KeepCount};
+
+        let mut config = AppConfig::default();
+        let dest = Destination::new(
+            "Local",
+            DestinationKind::Local {
+                path: PathBuf::from("/tmp/bak-repo"),
+            },
+        )
+        .expect("local destination");
+        let dest_id = dest.id.clone();
+        config.destinations.push(dest);
+
+        let mut backup = Backup::new("Docs", Source::folder(PathBuf::from("/tmp/src")), dest_id)
+            .expect("backup");
+        let backup_id = backup.id.as_str().to_string();
+        backup.retention = RetentionPolicy {
+            keep_daily: Some(KeepCount::Count(7)),
+            ..RetentionPolicy::default()
+        };
+        config.backups.push(backup);
+
+        let resolved = resolved_from_report("/usr/bin/restic", "0.18.0").expect("resolved restic");
+        let cmd = render_command_texts(
+            &config,
+            &resolved,
+            &BACKUP_TRANSPARENT_COMMAND_KINDS,
+            Some(&backup_id),
+            None,
+            None,
+        );
+        let lines: Vec<&str> = cmd.lines().collect();
+        assert_eq!(
+            lines.len(),
+            3,
+            "(a) backup transparent command must emit 3 lines (backup, forget plan, forget snapshots): {cmd}"
+        );
+        assert!(
+            lines[0].contains(" backup "),
+            "(b) first line must be backup: {}",
+            lines[0]
+        );
+        assert!(
+            lines[1].contains(" forget ") && lines[1].contains("--dry-run --no-lock"),
+            "(c) second line must be dry-run forget plan: {}",
+            lines[1]
+        );
+        assert!(
+            lines[2].contains(" forget ")
+                && lines[2].contains("<snapshot-id>")
+                && !lines[2].contains("--dry-run"),
+            "(d) third line must be forget <snapshot-id> without --dry-run: {}",
+            lines[2]
         );
     }
 }

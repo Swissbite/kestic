@@ -7,6 +7,7 @@
 
 #include "src/smoke/smoke_common.h"
 #include <QElapsedTimer>
+#include <QFile>
 #include <QQuickWindow>
 #include <QTimer>
 #include <chrono>
@@ -222,6 +223,13 @@ int kit_renew_cancel_checks(QQuickWindow* w, const QString& lang, const QString&
 // the old kit and holds back renewing until it is gone (in smoke_m6_kit_renew.cpp).
 int kit_renew_kept_checks(QQuickWindow* w, const QString& lang, const QString& out_path);
 
+// Busy-indicator checks for Save Destination on the kit step and Activate Kit on RecoveryKitPage
+// (in smoke_m6_kit_renew.cpp).
+int check_wizard_kit_submitting(QQuickWindow* w, QObject* wizard, QQuickItem* next,
+    const QString& lang, const QString& out_path);
+int check_kit_page_activating(QQuickWindow* w, QQuickItem* activate,
+    const QString& lang, const QString& out_path);
+
 // AC-M6-02-8 and the kit step of «Add Destination»: the scenes `m6-kit-flow` and `m6-kit-failure`,
 // the renewal scenes `m6-kit-renew-cancel` and `m6-kit-renew-kept`, and the overview hint scenes
 // `m6-kit-hint`, `m6-kit-hint-later`, `m6-kit-hint-close` and `m6-kit-hint-blocked`, and the summary
@@ -232,6 +240,27 @@ void run_kit_scene(QQuickWindow* window, const QString& scene, const std::shared
 // M6-S06c connect wizard, tray restore, key removal dialog and read-only destination UI (in smoke_m6_connect.cpp).
 void run_connect_scene(QQuickWindow* window, const QString& scene, const std::shared_ptr<QStringList>& warnings,
     const QString& out_path, const QString& lang);
+
+// Creates a hold-gate file read by `DelayedDaemon::start_gated` while a busy-state check runs,
+// and removes it on `release()` or scope exit so the in-flight D-Bus call finishes cleanly.
+struct HoldGate {
+    QString path;
+    explicit HoldGate(const QString& p) : path(p) {
+        if (!path.isEmpty()) {
+            QFile f(path);
+            if (f.open(QIODevice::WriteOnly)) {
+                f.write("hold");
+            }
+        }
+    }
+    void release() {
+        if (!path.isEmpty()) {
+            QFile::remove(path);
+            path.clear();
+        }
+    }
+    ~HoldGate() { release(); }
+};
 
 // Dispatches an `m6-*` smoke scenario.
 void run_m6_smoke_scenario(

@@ -28,14 +28,7 @@ use std::process::Command;
 use std::time::Duration;
 
 const SUB: &str = "gui";
-const SLOW_KIT_CALL: Duration = Duration::from_millis(1200);
-
-fn delay_slow_kit_ops(member: &str, _: &str) -> Duration {
-    match member {
-        "ActivateRecoveryKit" | "RemoveKey" => SLOW_KIT_CALL,
-        _ => Duration::ZERO,
-    }
-}
+const HOLD_CAP: Duration = Duration::from_secs(30);
 
 fn smoke(root: &Path, scene: &str, (layout, lang): (&str, &str), env: &[(&str, &str)]) {
     let iso = kestic_test_support::gui::IsolatedEnv::adopt(root);
@@ -79,8 +72,13 @@ impl Rig {
         let back = format!("{KESTIC_BUS_NAME}.Real");
         let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(SUB, &back, &wrapper));
         let dbus_addr = std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+        let hold_file = work.join("hold-gate");
         let _stand_in =
-            DelayedDaemon::start_with(&dbus_addr, KESTIC_BUS_NAME, &back, delay_slow_kit_ops);
+            DelayedDaemon::start_gated(&dbus_addr, KESTIC_BUS_NAME, &back, move |member, _| {
+                if matches!(member, "ActivateRecoveryKit" | "RemoveKey") {
+                    DelayedDaemon::hold_until_removed(&hold_file, HOLD_CAP);
+                }
+            });
         Self {
             daemon,
             _stand_in,
@@ -234,6 +232,10 @@ fn renewal_with_kept_old_kit_offers_to_invalidate_it() {
                     &[
                         ("KESTIC_SMOKE_DEST_ID", repo.dest.id.as_str()),
                         ("KESTIC_SMOKE_FAIL_REMOVE", &marker.to_string_lossy()),
+                        (
+                            "KESTIC_SMOKE_HOLD_FILE",
+                            &rig.work.join("hold-gate").to_string_lossy(),
+                        ),
                     ],
                 );
                 let saved = rig.saved(&repo);
