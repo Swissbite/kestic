@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Wrapper for secret UTF-8/byte values whose `Debug` output is always redacted
@@ -160,10 +160,6 @@ pub struct FileSecretStore {
 impl FileSecretStore {
     pub fn new(path: impl Into<PathBuf>) -> Self {
         Self { path: path.into() }
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.path
     }
 
     fn load_map(&self) -> Result<BTreeMap<String, Vec<u8>>, SecretError> {

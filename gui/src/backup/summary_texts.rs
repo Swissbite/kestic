@@ -40,7 +40,10 @@ fn period_word(period: RetentionPeriod) -> String {
 
 /// The duration of a rule by period in `policy` as the form wrote it (`14d`); `None` for a rule
 /// by count or one that is off.
-pub fn retention_rule_duration(rule: RetentionRule, policy: &RetentionPolicy) -> Option<String> {
+pub(super) fn retention_rule_duration(
+    rule: RetentionRule,
+    policy: &RetentionPolicy,
+) -> Option<String> {
     rule.duration_in(policy)?;
     let raw = match rule {
         RetentionRule::KeepWithin => &policy.keep_within,
@@ -56,7 +59,7 @@ pub fn retention_rule_duration(rule: RetentionRule, policy: &RetentionPolicy) ->
 
 /// One rule of `policy` with its value («Last 3», «7 daily», «all yearly», «daily within 14 days»);
 /// `None` when the rule is off.
-pub fn retention_rule_text(rule: RetentionRule, policy: &RetentionPolicy) -> Option<String> {
+pub(super) fn retention_rule_text(rule: RetentionRule, policy: &RetentionPolicy) -> Option<String> {
     if let Some(duration) = retention_rule_duration(rule, policy) {
         return Some(within_text(rule.period(), &duration));
     }
@@ -79,7 +82,7 @@ fn retention_rule_parts(policy: &RetentionPolicy) -> Vec<String> {
 }
 
 /// The preset behind a QML text code (`preset_standard`, …); `None` for any other code.
-pub fn preset_from_code(code: &str) -> Option<RetentionPreset> {
+pub(crate) fn preset_from_code(code: &str) -> Option<RetentionPreset> {
     match code {
         "preset_standard" => Some(RetentionPreset::Standard),
         "preset_economical" => Some(RetentionPreset::Economical),
@@ -90,7 +93,7 @@ pub fn preset_from_code(code: &str) -> Option<RetentionPreset> {
 
 /// Name, reach and rules of a preset («Standard – reaches back about 1 year (7 daily, 4 weekly,
 /// 12 monthly)»); the reach is computed from the rules. `None` for `custom`.
-pub fn preset_label(preset: RetentionPreset) -> Option<String> {
+pub(crate) fn preset_label(preset: RetentionPreset) -> Option<String> {
     let (name, policy) = match preset {
         RetentionPreset::Standard => (GuiText::PresetStandard.text(), RetentionPolicy::standard()),
         RetentionPreset::Economical => (
@@ -107,7 +110,7 @@ pub fn preset_label(preset: RetentionPreset) -> Option<String> {
     })
 }
 
-pub fn format_retention_summary(policy: &RetentionPolicy) -> String {
+pub(super) fn format_retention_summary(policy: &RetentionPolicy) -> String {
     if let Some(label) = preset_label(policy.preset()) {
         return label;
     }
@@ -121,7 +124,7 @@ pub fn format_retention_summary(policy: &RetentionPolicy) -> String {
     }
 }
 
-pub fn format_exclude_summary(excludes: &ExcludeRules) -> String {
+pub(super) fn format_exclude_summary(excludes: &ExcludeRules) -> String {
     let mut parts: Vec<String> = Vec::new();
     let folder_count = excludes
         .folders
@@ -164,7 +167,7 @@ pub fn format_exclude_summary(excludes: &ExcludeRules) -> String {
     }
 }
 
-pub fn format_source_kind_label(source: &Source) -> String {
+pub(super) fn format_source_kind_label(source: &Source) -> String {
     match source.kind {
         SourceKind::Drive => {
             if let Some(lbl) = source
@@ -181,20 +184,20 @@ pub fn format_source_kind_label(source: &Source) -> String {
     }
 }
 
-pub fn format_relative_time(ts: OffsetDateTime, now: OffsetDateTime) -> String {
+pub(crate) fn format_relative_time(ts: OffsetDateTime, now: OffsetDateTime) -> String {
     tr(&relative_time_message((now - ts).whole_seconds()))
 }
 
 /// The last successful backup, ended at `last_success_unix`, relative to `now`; without one, that
 /// there never was one.
-pub fn format_last_success(last_success_unix: Option<i64>, now: OffsetDateTime) -> String {
+pub(crate) fn format_last_success(last_success_unix: Option<i64>, now: OffsetDateTime) -> String {
     let ago = last_success_unix
         .and_then(|t| OffsetDateTime::from_unix_timestamp(t).ok())
         .map(|t| format_relative_time(t, now));
     tr(&last_success_message(ago.as_deref()))
 }
 
-pub fn format_duration_ms(ms: u64) -> String {
+pub(crate) fn format_duration_ms(ms: u64) -> String {
     let total_secs = ms / 1000;
     if total_secs < 60 {
         return i18n("%1 s").subs(&[&total_secs.to_string()]);
@@ -214,7 +217,7 @@ pub fn format_duration_ms(ms: u64) -> String {
 
 /// A size in decimal units (B, KB, MB, GB) with the decimal separator of the locale; the one
 /// formatting path for sizes in models and QML.
-pub fn format_bytes(bytes: u64) -> String {
+pub(crate) fn format_bytes(bytes: u64) -> String {
     const KB: f64 = 1000.0;
     const MB: f64 = 1_000_000.0;
     const GB: f64 = 1_000_000_000.0;
@@ -277,7 +280,7 @@ fn weekday_plural_label(weekday: Weekday) -> String {
     }
 }
 
-pub fn format_schedule_summary(schedule: &Schedule) -> String {
+pub(super) fn format_schedule_summary(schedule: &Schedule) -> String {
     match schedule {
         Schedule::ManualOnly => GuiText::ManualOnly.text(),
         Schedule::Daily { hour, minute } => {
@@ -330,7 +333,7 @@ pub fn format_schedule_summary(schedule: &Schedule) -> String {
 /// The run conditions that apply to a destination of `kind` («AC power only · Network
 /// required»); a local folder or drive needs no network, so it shows no network condition. A
 /// destination the GUI does not know yet shows every condition.
-pub fn format_conditions_summary(
+pub(super) fn format_conditions_summary(
     conditions: &RunConditions,
     kind: Option<&DestinationKind>,
 ) -> String {
@@ -358,7 +361,7 @@ pub fn format_conditions_summary(
     }
 }
 
-pub fn format_maintenance_entry(entry: &MaintenanceEntrySchedule) -> String {
+pub(crate) fn format_maintenance_entry(entry: &MaintenanceEntrySchedule) -> String {
     match entry {
         MaintenanceEntrySchedule::ManualOnly => GuiText::ManualOnly.text(),
         MaintenanceEntrySchedule::Daily { hour, minute } => {
@@ -389,14 +392,14 @@ pub fn format_maintenance_entry(entry: &MaintenanceEntrySchedule) -> String {
     }
 }
 
-pub fn format_maintenance_summary(maint: &MaintenanceSchedule) -> String {
+pub(crate) fn format_maintenance_summary(maint: &MaintenanceSchedule) -> String {
     i18n("Clean up: %1 · Verify: %2").subs(&[
         &format_maintenance_entry(&maint.prune),
         &format_maintenance_entry(&maint.check),
     ])
 }
 
-pub fn format_slot_timestamp(unix_opt: Option<i64>, now: OffsetDateTime) -> String {
+pub(crate) fn format_slot_timestamp(unix_opt: Option<i64>, now: OffsetDateTime) -> String {
     let Some(ts) = unix_opt else {
         return String::new();
     };
@@ -411,7 +414,7 @@ pub fn format_slot_timestamp(unix_opt: Option<i64>, now: OffsetDateTime) -> Stri
     )
 }
 
-pub fn format_next_scheduled_line(
+pub(super) fn format_next_scheduled_line(
     next_unix: Option<i64>,
     schedule: &Schedule,
     now: OffsetDateTime,
@@ -426,14 +429,14 @@ pub fn format_next_scheduled_line(
     String::new()
 }
 
-pub fn preview_next_schedule_slots(schedule: &Schedule, now: OffsetDateTime) -> Vec<String> {
+pub(crate) fn preview_next_schedule_slots(schedule: &Schedule, now: OffsetDateTime) -> Vec<String> {
     next_backup_slots(schedule, now, 3, &TimezoneSpec::System)
         .into_iter()
         .map(format_datetime_display)
         .collect()
 }
 
-pub fn format_pause_line(
+pub(crate) fn format_pause_line(
     since_unix: Option<i64>,
     until_unix: Option<i64>,
     now: OffsetDateTime,

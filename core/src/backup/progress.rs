@@ -44,7 +44,8 @@ impl BackupProgressTracker {
     }
 
     /// Current phase.
-    pub fn phase(&self) -> RunProgressPhase {
+    #[cfg(test)]
+    fn phase(&self) -> RunProgressPhase {
         self.phase
     }
 

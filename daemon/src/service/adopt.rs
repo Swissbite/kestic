@@ -252,7 +252,7 @@ fn claim_for_adoption(
 
 /// Starts the run that takes the backups `backup_ids_json` (a JSON array of IDs) over from
 /// `destination_id`; returns its run ID.
-pub fn adopt_backups_async(
+pub(crate) fn adopt_backups_async(
     shared: &Arc<Mutex<DaemonCore>>,
     destination_id: &str,
     backup_ids_json: &str,

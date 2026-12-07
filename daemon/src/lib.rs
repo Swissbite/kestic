@@ -3,18 +3,20 @@
 
 //! Background service (daemon), tray, notifications, and D-Bus server for Kestic.
 
-pub mod binary_watch;
+#![warn(unreachable_pub)]
+
+mod binary_watch;
 pub mod dbus_api;
-pub mod dbus_server;
+mod dbus_server;
 pub mod i18n;
-pub mod inhibit;
+mod inhibit;
 pub mod job_view;
 pub mod monitors;
 pub mod notifications;
-pub mod removable_drives;
+mod removable_drives;
 pub mod secrets;
 pub mod service;
-pub mod single_instance;
+mod single_instance;
 pub mod tray;
 
 /// Version of the binary, from the Git tags of its source tree or `KESTIC_VERSION` (see
@@ -39,7 +41,7 @@ pub fn build_id() -> kestic_core::build_info::BuildId<'static> {
 
 /// Prefix of the daemon's lifecycle lines in the journal, e.g. `kestic-daemon 0.1.0 (a561018)`.
 /// The commit tells two builds of the same version apart, before and after a package update.
-pub(crate) fn daemon_log_label(version: &str, commit: &str) -> String {
+fn daemon_log_label(version: &str, commit: &str) -> String {
     format!("kestic-daemon {version} ({commit})")
 }
 
@@ -50,7 +52,7 @@ pub fn log_label() -> String {
 }
 
 /// The line the daemon writes once it owns its bus name.
-pub(crate) fn startup_line(label: &str, pid: u32) -> String {
+fn startup_line(label: &str, pid: u32) -> String {
     format!("{label}: started (pid {pid})")
 }
 

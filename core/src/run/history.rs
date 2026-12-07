@@ -80,11 +80,6 @@ impl RunHistory {
         })
     }
 
-    /// Returns the state directory backing this history store.
-    pub fn state_dir(&self) -> &Path {
-        &self.state_dir
-    }
-
     /// Writes redacted log lines for `run_id` into `<state_dir>/logs/<run_id>.log`, keeping any
     /// leading RFC 3339 timestamp prefix intact.
     pub fn write_redacted_log(
@@ -820,7 +815,7 @@ pub enum BackoffKind {
 }
 
 impl BackoffKind {
-    pub fn as_str(self) -> &'static str {
+    fn as_str(self) -> &'static str {
         match self {
             Self::Network => "network",
             Self::Lock => "lock",
@@ -1025,7 +1020,7 @@ fn read_run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Run> {
 pub struct MetaStateRow {
     pub backup_id: BackupId,
     pub destination_id: DestinationId,
-    /// [`crate::meta_snapshot::meta_fingerprint`] of what was written.
+    /// [`crate::meta_snapshot::try_meta_fingerprint`] of what was written.
     pub written_sha256: String,
     pub written_at: OffsetDateTime,
 }
@@ -1108,7 +1103,7 @@ impl RunHistory {
     }
 
     /// Forgets every row of `backup_id`.
-    pub fn delete_meta_states_of_backup(&self, backup_id: &BackupId) -> Result<(), HistoryError> {
+    fn delete_meta_states_of_backup(&self, backup_id: &BackupId) -> Result<(), HistoryError> {
         self.conn.execute(
             "DELETE FROM meta_state WHERE backup_id = ?1",
             params![backup_id.as_str()],

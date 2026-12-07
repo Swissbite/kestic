@@ -37,7 +37,7 @@ use kestic_i18n::codes::{ConnectionTestCode, DestinationUpdateOutcome};
 use std::sync::{Arc, Mutex};
 
 /// Why an edited connection could not be checked.
-pub(in crate::service) enum EditError {
+enum EditError {
     /// A credential the backend needs is neither entered nor saved for this server: the variable
     /// restic reads it from.
     CredentialsRequired(String),
@@ -49,10 +49,7 @@ pub(in crate::service) enum EditError {
 }
 
 impl EditError {
-    pub(in crate::service) fn into_test_result(
-        self,
-        clock: &dyn kestic_core::clock::Clock,
-    ) -> ConnectionTestResultDto {
+    fn into_test_result(self, clock: &dyn kestic_core::clock::Clock) -> ConnectionTestResultDto {
         match self {
             Self::CredentialsRequired(name) => {
                 test_failure(ConnectionTestCode::CredentialsRequired, name)
@@ -98,17 +95,17 @@ impl From<DestinationError> for EditError {
 }
 
 /// An edit of a saved destination to check.
-pub(in crate::service) struct EditCheck<'a> {
-    pub(in crate::service) saved: &'a Destination,
-    pub(in crate::service) edited: &'a Destination,
+struct EditCheck<'a> {
+    saved: &'a Destination,
+    edited: &'a Destination,
     /// Credentials entered in the form.
-    pub(in crate::service) entered: BackendCredentials,
-    pub(in crate::service) stored_id: Option<RepositoryId>,
-    pub(in crate::service) deps: &'a ResticDeps,
+    entered: BackendCredentials,
+    stored_id: Option<RepositoryId>,
+    deps: &'a ResticDeps,
 }
 
 /// A checked edit.
-pub(in crate::service) enum EditVerdict {
+enum EditVerdict {
     /// The destination's own repository: the credentials to save and the repository ID to store.
     Same {
         credentials: BackendCredentials,
@@ -166,9 +163,7 @@ fn check_writable(kind: &DestinationKind) -> Result<(), EditError> {
 /// Checks the edited connection: the login, the saved repository password and the repository
 /// ID. Without a stored ID the saved address is read at the same time, so the check takes no
 /// longer than one connection test.
-pub(in crate::service) fn check_edited_connection(
-    check: &EditCheck<'_>,
-) -> Result<EditVerdict, EditError> {
+fn check_edited_connection(check: &EditCheck<'_>) -> Result<EditVerdict, EditError> {
     let credentials = edit_credentials(check)?;
     let changed = connection_changed(&check.saved.kind, &check.edited.kind);
     if changed && !check.saved.read_only {
@@ -263,7 +258,7 @@ pub(in crate::service) fn check_edited_connection(
 
 /// The connection test of an edit of the saved destination `saved` in mode `connect`; the
 /// repository ID is stored when the connection is unchanged.
-pub(in crate::service) fn test_edited_connection(
+pub(super) fn test_edited_connection(
     shared: &Arc<Mutex<DaemonCore>>,
     saved: &Destination,
     edited: &Destination,
@@ -303,7 +298,7 @@ pub(in crate::service) fn test_edited_connection(
 /// Stores the repository ID of `dest` when it is still configured with that connection and no
 /// ID is known yet; a known ID is replaced only by creating a new repository in place. For the
 /// same ID only the format version is brought up to date.
-pub(in crate::service) fn remember_repository_id(
+pub(super) fn remember_repository_id(
     shared: &Arc<Mutex<DaemonCore>>,
     dest: &Destination,
     id: &RepositoryId,

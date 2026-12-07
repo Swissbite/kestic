@@ -227,7 +227,7 @@ impl DaemonCore {
     }
 
     /// Computes full state snapshot (`DaemonStateDto`) and synchronized `KesticTrayState`.
-    pub fn build_state_and_tray(&self) -> (DaemonStateDto, KesticTrayState) {
+    pub(crate) fn build_state_and_tray(&self) -> (DaemonStateDto, KesticTrayState) {
         let now = self.clock.now_utc();
         let (mut restic_status, secret_store_status, blocking) = self.cached_probe.clone();
         restic_status.install_id = self.running_restic_install();
@@ -939,7 +939,7 @@ fn simulated_headline(sim: SimulatedOverallStatus) -> Option<String> {
 }
 
 /// The code of a run kind for progress DTOs.
-pub(in crate::service) fn run_kind_code(kind: &RunKind) -> RunKindCode {
+pub(super) fn run_kind_code(kind: &RunKind) -> RunKindCode {
     match kind {
         RunKind::Backup { .. } => RunKindCode::Backup,
         RunKind::Maintenance => RunKindCode::Maintenance,

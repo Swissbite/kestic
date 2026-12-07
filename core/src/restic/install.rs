@@ -271,7 +271,7 @@ pub fn install_latest_observed(
 }
 
 /// Moves a prepared binary into place under `gate`'s replace lease.
-pub(crate) fn replace_when_idle(
+fn replace_when_idle(
     preparation: Preparation,
     gate: &ResticBinaryGate,
     observer: &dyn InstallObserver,
@@ -295,7 +295,7 @@ pub(crate) fn replace_when_idle(
 }
 
 #[cfg(any(test, feature = "test-trust-anchor"))]
-pub(crate) fn prepare_with(
+pub(super) fn prepare_with(
     request: &InstallRequest<'_>,
     anchor: &TrustAnchor,
     transport: &dyn Transport,
@@ -508,7 +508,7 @@ fn reported_version(binary: &Path, limit: Duration) -> Result<Version, String> {
 }
 
 /// Runs `binary version --json` (at most `limit`) and checks the version against `release`.
-pub(crate) fn check_binary_version(
+fn check_binary_version(
     binary: &Path,
     release: &Version,
     limit: Duration,
@@ -523,7 +523,7 @@ pub(crate) fn check_binary_version(
 }
 
 /// Unpacks the bzip2 `archive` into `out`, at most [`UNPACKED_LIMIT`] bytes; returns the size.
-pub(crate) fn unpack(archive: &[u8], out: &mut File, name: &str) -> Result<u64, InstallError> {
+fn unpack(archive: &[u8], out: &mut File, name: &str) -> Result<u64, InstallError> {
     let mut decoder = bzip2::read::BzDecoder::new(archive);
     let mut buf = vec![0_u8; 64 << 10];
     let mut written: u64 = 0;
@@ -549,7 +549,7 @@ pub(crate) fn unpack(archive: &[u8], out: &mut File, name: &str) -> Result<u64, 
 }
 
 /// A fresh random name for the temporary file.
-pub(crate) fn temp_name() -> String {
+pub(super) fn temp_name() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let mut random = [0_u8; 8];
     if getrandom::fill(&mut random).is_err() {
@@ -564,7 +564,7 @@ pub(crate) fn temp_name() -> String {
 
 /// Creates `path` as a new file only this user may read, write and run; fails if anything,
 /// a symlink included, is already there.
-pub(crate) fn create_exclusive(path: &Path) -> std::io::Result<File> {
+fn create_exclusive(path: &Path) -> std::io::Result<File> {
     fs::OpenOptions::new()
         .write(true)
         .create_new(true)

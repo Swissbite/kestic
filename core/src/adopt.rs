@@ -37,14 +37,14 @@ use time::{Duration, OffsetDateTime};
 const META_DOCUMENT_LIMIT: u64 = 1024 * 1024;
 /// Snapshot IDs per `restic tag` call: 1000 full IDs stay far below the argument limit, and a
 /// history of that size moves with a single call.
-pub const RETAG_CHUNK: usize = 1000;
+const RETAG_CHUNK: usize = 1000;
 
 /// A backup a metadata snapshot describes, as the listing of a destination shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdoptionCandidate {
     pub id: BackupId,
     /// The newest metadata snapshot of the backup.
-    pub meta_snapshot_id: String,
+    pub(crate) meta_snapshot_id: String,
     /// The backup snapshots that carry the backup's ID as their only backup ID.
     pub snapshot_count: usize,
     /// Time of the newest of those snapshots (RFC 3339).
@@ -54,9 +54,9 @@ pub struct AdoptionCandidate {
     /// User that wrote the newest of those snapshots.
     pub latest_username: Option<String>,
     /// Time of the oldest of those snapshots (RFC 3339).
-    pub oldest_time: Option<String>,
+    pub(crate) oldest_time: Option<String>,
     /// Time of the oldest metadata snapshot of the backup (RFC 3339).
-    pub first_meta_time: Option<String>,
+    pub(crate) first_meta_time: Option<String>,
 }
 
 /// A described backup with the document of its newest metadata snapshot.
@@ -88,7 +88,7 @@ fn newest_and_oldest_meta(
 
 /// The backups `snapshots` describe with a metadata snapshot that `configured` does not hold
 /// under the same ID, sorted by ID.
-pub fn described_backups(
+fn described_backups(
     snapshots: &[ResticSnapshot],
     configured: &[Backup],
 ) -> Vec<AdoptionCandidate> {
@@ -138,7 +138,7 @@ fn is_older(a: &ResticSnapshot, b: &ResticSnapshot) -> bool {
 /// `parent` as origin, and `parent` still has a snapshot from before the first metadata snapshot
 /// of `child`. An adoption writes that metadata snapshot first and then moves every older
 /// snapshot, so a finished one leaves none behind.
-pub fn is_unfinished_adoption(child: &AdoptableBackup, parent: &AdoptionCandidate) -> bool {
+fn is_unfinished_adoption(child: &AdoptableBackup, parent: &AdoptionCandidate) -> bool {
     let from_parent = child
         .document
         .as_ref()
@@ -160,7 +160,7 @@ pub fn is_unfinished_adoption(child: &AdoptableBackup, parent: &AdoptionCandidat
 /// next to a listed backup of its lineage: the trace of an adoption whose `tag` failed, and the
 /// source whose snapshots all moved to a backup taken over from it. An unfinished adoption
 /// ([`is_unfinished_adoption`]) is hidden, too: taking its origin over finishes it.
-pub fn adoptable(entries: Vec<AdoptableBackup>, configured: &[Backup]) -> Vec<AdoptableBackup> {
+fn adoptable(entries: Vec<AdoptableBackup>, configured: &[Backup]) -> Vec<AdoptableBackup> {
     let mut hidden: BTreeSet<String> = configured
         .iter()
         .flat_map(|b| std::iter::once(&b.id).chain(b.adopted_from.as_ref()))
@@ -220,7 +220,7 @@ pub fn adoptable(entries: Vec<AdoptableBackup>, configured: &[Backup]) -> Vec<Ad
 
 /// IDs of the backup snapshots whose only `kestic:` tag is the one of `from`; metadata
 /// snapshots and snapshots with any other `kestic:` tag, even one without an ID, are left alone.
-pub fn snapshots_to_retag(snapshots: &[ResticSnapshot], from: &BackupId) -> Vec<String> {
+fn snapshots_to_retag(snapshots: &[ResticSnapshot], from: &BackupId) -> Vec<String> {
     let own = format!("{BACKUP_TAG_PREFIX}{}", from.as_str());
     snapshots
         .iter()
@@ -251,7 +251,7 @@ pub(crate) fn retag_args(from: &str, to: &str, ids: &[String]) -> Vec<String> {
 /// `restic tag --remove kestic:<from> --add kestic:<to> <ids>`, one call per [`RETAG_CHUNK`]
 /// IDs, so no snapshot is ever without a backup ID or with both. Without IDs there is no call:
 /// restic would change every snapshot of the repository.
-pub fn retag_specs(
+fn retag_specs(
     from: &BackupId,
     to: &BackupId,
     snapshot_ids: &[String],
@@ -276,7 +276,7 @@ pub fn retag_specs(
 }
 
 /// `restic dump --no-lock <snapshot> /kestic-meta.json`.
-pub fn meta_dump_spec(
+pub(crate) fn meta_dump_spec(
     meta_snapshot_id: &str,
     destination: &Destination,
     resolved: &ResolvedRestic,
@@ -311,7 +311,7 @@ pub fn mapped_source(document: &MetaBackup, username: Option<&str>, home: Option
 }
 
 /// What [`adopted_backup`] needs besides the document.
-pub struct AdoptedAs<'a> {
+struct AdoptedAs<'a> {
     pub id: BackupId,
     pub destination_id: DestinationId,
     /// User that wrote the newest snapshot of the backup.
@@ -323,7 +323,7 @@ pub struct AdoptedAs<'a> {
 /// The backup this computer takes over from `document`: its definition under a new ID on the
 /// destination it was found on, the source mapped to the user's home, run conditions and
 /// overdue threshold of this computer's defaults. Refused when it does not validate.
-pub fn adopted_backup(document: &MetaBackup, adopted: AdoptedAs<'_>) -> Result<Backup, ModelError> {
+fn adopted_backup(document: &MetaBackup, adopted: AdoptedAs<'_>) -> Result<Backup, ModelError> {
     let mut backup = Backup::with_id(
         adopted.id,
         document.name.clone(),
@@ -689,7 +689,7 @@ fn ids_in_repository(snapshots: &[ResticSnapshot]) -> BTreeSet<String> {
 // of another host warns before it is taken over.
 /// A latest snapshot younger than this, from another host, means the other computer probably
 /// still runs the backup.
-pub const ADOPTION_RECENT: Duration = Duration::days(7);
+const ADOPTION_RECENT: Duration = Duration::days(7);
 
 /// Whether taking over a backup whose newest snapshot was written at `latest_time` by
 /// `latest_hostname` warns that the other computer should stop running it: the snapshot is

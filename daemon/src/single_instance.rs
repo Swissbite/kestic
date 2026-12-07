@@ -7,23 +7,13 @@
 //! without `ALLOW_REPLACEMENT` or `REPLACE_EXISTING` so a second daemon
 //! immediately observes `NameExists` / `AlreadyRunning` and exits cleanly.
 
-pub use crate::dbus_api::{KESTIC_BUS_NAME, KESTIC_OBJECT_PATH};
+use crate::dbus_api::KESTIC_OBJECT_PATH;
 use zbus::fdo::{RequestNameFlags, RequestNameReply};
 use zbus::object_server::Interface;
-use zbus::{Connection, block_on, interface};
-
-struct MinimalKesticDbusService;
-
-#[interface(name = "net.daester.Kestic1")]
-impl MinimalKesticDbusService {
-    #[zbus(name = "DaemonVersion")]
-    fn daemon_version(&self) -> String {
-        crate::daemon_version().to_string()
-    }
-}
+use zbus::{Connection, block_on};
 
 /// Result of attempting to acquire the daemon single-instance bus lock.
-pub enum InstanceAcquire {
+pub(crate) enum InstanceAcquire {
     /// This process owns the bus name and must keep [`SingleInstanceLock`] alive.
     Acquired(SingleInstanceLock),
     /// Another daemon instance already holds the bus name.
@@ -31,18 +21,16 @@ pub enum InstanceAcquire {
 }
 
 /// Guard holding the D-Bus session connection and well-known bus name.
-pub struct SingleInstanceLock {
+pub(crate) struct SingleInstanceLock {
     conn: Connection,
 }
 
 impl SingleInstanceLock {
-    /// Attempts to acquire `bus_name` on the current D-Bus session bus with minimal v1 interface.
-    pub fn acquire(bus_name: &str) -> zbus::Result<InstanceAcquire> {
-        Self::acquire_with_interface(bus_name, MinimalKesticDbusService)
-    }
-
     /// Attempts to acquire `bus_name` serving a caller-provided D-Bus interface object at [`KESTIC_OBJECT_PATH`].
-    pub fn acquire_with_interface<I>(bus_name: &str, service: I) -> zbus::Result<InstanceAcquire>
+    pub(crate) fn acquire_with_interface<I>(
+        bus_name: &str,
+        service: I,
+    ) -> zbus::Result<InstanceAcquire>
     where
         I: Interface,
     {
@@ -68,7 +56,7 @@ impl SingleInstanceLock {
     }
 
     /// Reference to the underlying D-Bus session connection.
-    pub fn connection(&self) -> &Connection {
+    pub(crate) fn connection(&self) -> &Connection {
         &self.conn
     }
 }

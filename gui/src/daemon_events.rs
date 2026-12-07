@@ -38,14 +38,14 @@ static REFRESH_CHANGED: Condvar = Condvar::new();
 static STARTED: Once = Once::new();
 
 /// Lets the background threads reach the window's object on the Qt thread.
-pub fn attach_gui_thread(thread: CxxQtThread<KesticApp>) {
+pub(crate) fn attach_gui_thread(thread: CxxQtThread<KesticApp>) {
     *GUI_THREAD.lock_unpoisoned() = Some(thread);
     wake_gui();
 }
 
 /// Asks the Qt thread to take over what the background noted (`KesticApp::poll_events`).
 /// Requests made before it runs are served by one call.
-pub fn wake_gui() {
+pub(crate) fn wake_gui() {
     WAKE_REQUESTS.fetch_add(1, Ordering::SeqCst);
     if WAKE_QUEUED.swap(true, Ordering::SeqCst) {
         return;
@@ -64,13 +64,13 @@ pub fn wake_gui() {
 
 /// Asks for the daemon state; the refresher fetches it off the Qt thread and wakes the window.
 /// Must not be called while the shared GUI state is locked.
-pub fn request_refresh() {
+pub(crate) fn request_refresh() {
     *REFRESH_WANTED.lock_unpoisoned() = true;
     REFRESH_CHANGED.notify_one();
 }
 
 /// Starts the signal listener and the refresher (once per process).
-pub fn start() {
+pub(crate) fn start() {
     STARTED.call_once(|| {
         let (bus_name, object_path) = {
             let guard = shared_state().lock_unpoisoned();
@@ -86,7 +86,7 @@ pub fn start() {
 
 /// Starts the daemon and waits for it in the background; meanwhile the window says that the
 /// background service is starting. Does nothing while a start is under way.
-pub fn start_daemon_in_background() {
+pub(crate) fn start_daemon_in_background() {
     {
         let mut guard = shared_state().lock_unpoisoned();
         if guard.daemon_starting {
@@ -180,7 +180,7 @@ fn mark_unreachable() {
 /// Lets the refresher know that the daemon is unreachable, so it asks again every two seconds.
 /// Notified under the refresher's lock, so the refresher cannot miss it between its check of
 /// the reachability and its wait.
-pub fn retry_while_unreachable() {
+pub(crate) fn retry_while_unreachable() {
     let _wanted = REFRESH_WANTED.lock_unpoisoned();
     REFRESH_CHANGED.notify_one();
 }

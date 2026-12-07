@@ -21,9 +21,9 @@ pub struct ExpectedSnapshot {
     pub destination_id: DestinationId,
     pub snapshot_id: String,
     /// Start of the run that made it.
-    pub run_started_at: OffsetDateTime,
+    pub(super) run_started_at: OffsetDateTime,
     /// End of that run (its start while it has none).
-    pub run_finished_at: OffsetDateTime,
+    pub(super) run_finished_at: OffsetDateTime,
 }
 
 /// The snapshot recorded by the newest Ok or Warning backup run of `backup_id` (the run behind
@@ -31,7 +31,7 @@ pub struct ExpectedSnapshot {
 /// snapshot ID.
 ///
 /// `runs` must be ordered newest first.
-pub fn last_successful_snapshot(runs: &[Run], backup_id: &BackupId) -> Option<ExpectedSnapshot> {
+fn last_successful_snapshot(runs: &[Run], backup_id: &BackupId) -> Option<ExpectedSnapshot> {
     let run = runs.iter().find(|r| {
         matches!(&r.kind, RunKind::Backup { backup_id: id } if id == backup_id)
             && matches!(r.status, RunStatus::Ok | RunStatus::Warning)
@@ -50,7 +50,7 @@ pub fn last_successful_snapshot(runs: &[Run], backup_id: &BackupId) -> Option<Ex
 /// the `original` of a snapshot `restic rewrite` made from it, or as a rewritten snapshot whose
 /// time lies in the run (a second rewrite names only the first rewrite as `original`, but keeps
 /// the time).
-pub fn snapshot_listed(expected: &ExpectedSnapshot, listed: &[ResticSnapshot]) -> bool {
+fn snapshot_listed(expected: &ExpectedSnapshot, listed: &[ResticSnapshot]) -> bool {
     let id = expected.snapshot_id.as_str();
     let from = expected.run_started_at - RUN_TIME_TOLERANCE;
     let until = expected.run_finished_at + RUN_TIME_TOLERANCE;

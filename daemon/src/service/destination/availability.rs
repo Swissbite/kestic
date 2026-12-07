@@ -70,7 +70,7 @@ impl DaemonCore {
         self.current_availability_snapshot()
     }
 
-    pub(in crate::service) fn current_availability_snapshot(&self) -> AvailabilitySnapshotDto {
+    pub(super) fn current_availability_snapshot(&self) -> AvailabilitySnapshotDto {
         let backups = self
             .config
             .backups
@@ -158,7 +158,7 @@ pub(in crate::service) struct DestinationClaimGuard {
 }
 
 impl DestinationClaimGuard {
-    pub(in crate::service) fn new(shared: Arc<Mutex<DaemonCore>>, dest_id: DestinationId) -> Self {
+    fn new(shared: Arc<Mutex<DaemonCore>>, dest_id: DestinationId) -> Self {
         Self {
             shared,
             dest_id,
@@ -514,7 +514,7 @@ pub(crate) fn drain_queued_backups_async(shared: &Arc<Mutex<DaemonCore>>) {
 }
 
 /// Unlocks stale local locks on a destination repository without holding `DaemonCore` lock.
-pub fn unlock_destination_async(
+pub(crate) fn unlock_destination_async(
     shared: &Arc<Mutex<DaemonCore>>,
     destination_id: &str,
 ) -> Result<u32, KesticServiceErr> {

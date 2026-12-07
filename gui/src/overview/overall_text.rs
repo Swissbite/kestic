@@ -16,7 +16,7 @@ use kestic_i18n::messages::{
 };
 
 /// Headline for the status card (priority order of the overall status, `kestic_i18n::messages::overall_headline`).
-pub fn overall_headline(state: &DaemonStateDto) -> String {
+pub(crate) fn overall_headline(state: &DaemonStateDto) -> String {
     let o = &state.overall;
     let active = o.active_run_info();
     let message = headline_message(
@@ -34,7 +34,7 @@ pub fn overall_headline(state: &DaemonStateDto) -> String {
 
 /// «All data backed up · last today 12:00»: the headline when every backup is backed up, with
 /// the oldest of their last successes; `None` while a backup has no last success.
-pub fn all_backed_up_headline(
+fn all_backed_up_headline(
     backups: &[BackupSummaryDto],
     now: time::OffsetDateTime,
 ) -> Option<String> {
@@ -48,7 +48,7 @@ pub fn all_backed_up_headline(
 }
 
 /// Subtitle while a run is active next to failed/overdue backups.
-pub fn overall_subtitle(state: &DaemonStateDto) -> String {
+pub(crate) fn overall_subtitle(state: &DaemonStateDto) -> String {
     let o = &state.overall;
     let active = o.active_run_info();
     kestic_i18n::messages::overall_subtitle(&o.counts(state.backups.len()), active.as_ref())
@@ -74,7 +74,7 @@ fn has_permanent_error(b: &BackupSummaryDto) -> bool {
 
 /// The hint shown before «Back Up All Now» when it cannot start every backup right now (source
 /// and destination available, no permanent error, run conditions met); empty when it can.
-pub fn back_up_all_hint(state: &DaemonStateDto) -> String {
+pub(crate) fn back_up_all_hint(state: &DaemonStateDto) -> String {
     back_up_all_hint_for(&state.backups)
 }
 
@@ -100,7 +100,7 @@ fn back_up_all_hint_for(backups: &[BackupSummaryDto]) -> String {
 
 /// Maintenance state line of a destination (detail page): running, or why due maintenance
 /// waits (`maintenance_pending_reason`), in the GUI locale.
-pub fn maintenance_status_line(
+pub(crate) fn maintenance_status_line(
     running: bool,
     pending: Option<PendingReasonCode>,
     retry_at_unix: Option<i64>,
@@ -115,12 +115,12 @@ pub fn maintenance_status_line(
 
 /// Blocking-state text in the GUI locale from `BlockingStateDto.kind` and the
 /// `ResticStatusDto` parameters.
-pub fn localized_blocking_message(state: &DaemonStateDto) -> String {
+pub(crate) fn localized_blocking_message(state: &DaemonStateDto) -> String {
     blocking_message(state.blocking.as_ref(), &state.restic_status).map_or_default(|m| tr(&m))
 }
 
 /// Availability reason shown next to «Back Up Now» in the GUI locale.
-pub fn localized_availability_reason(avail: &BackupAvailabilityDto) -> String {
+pub(crate) fn localized_availability_reason(avail: &BackupAvailabilityDto) -> String {
     avail
         .blocked_reason
         .map_or_default(|reason| tr(&reason.message(avail.source_status)))

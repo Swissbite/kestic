@@ -15,7 +15,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 /// A rule «keep … within `duration`»: per `period`, or all snapshots without one.
-pub fn within_text(period: Option<RetentionPeriod>, duration: &str) -> String {
+pub(super) fn within_text(period: Option<RetentionPeriod>, duration: &str) -> String {
     let text = match period {
         None => i18n("all within %1"),
         Some(RetentionPeriod::Hourly) => i18n("hourly within %1"),
@@ -30,7 +30,7 @@ pub fn within_text(period: Option<RetentionPeriod>, duration: &str) -> String {
 /// A restic duration (`14d`, `1y6m`, `36h`) in words and in the GUI language, with the plural
 /// of each unit («2 years 6 months»), for the phrase «within …» (German takes the dative). Units stand in the order years, months, days, hours;
 /// text that is not a restic duration stays as it is.
-pub fn duration_words(raw: &str) -> String {
+pub(super) fn duration_words(raw: &str) -> String {
     let Some(amounts) = parse_duration_amounts(raw) else {
         return raw.trim().to_string();
     };
@@ -81,7 +81,7 @@ fn parse_duration_amounts(raw: &str) -> Option<[u64; 4]> {
 /// How far back a policy reaches, rounded to the unit a person thinks in («reaches back about
 /// 1 year»). A span within 10 % of whole years counts in years, otherwise short spans count in
 /// days, weeks or months.
-pub fn reach_text(reach: RetentionReach) -> String {
+pub(super) fn reach_text(reach: RetentionReach) -> String {
     let RetentionReach::Days(days) = reach else {
         return i18n("reaches back without limit").to_string();
     };
@@ -134,7 +134,7 @@ fn period_reason_text(period: RetentionPeriod) -> String {
 
 /// Why the preview keeps a snapshot, in the GUI language; a reason Kestic does not know is
 /// shown as restic writes it.
-pub fn forget_reason_text(raw: &str) -> String {
+pub(super) fn forget_reason_text(raw: &str) -> String {
     let Some(reason) = ForgetReason::parse(raw) else {
         return raw.trim().to_string();
     };
@@ -161,27 +161,27 @@ pub fn forget_reason_text(raw: &str) -> String {
 
 /// One snapshot of the retention preview as the page shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct RetentionPreviewRow {
-    pub short_id: String,
+pub(super) struct RetentionPreviewRow {
+    short_id: String,
     /// `"keep"` or `"remove"`.
-    pub action: String,
+    action: String,
     /// Local date and time like everywhere else («2026-11-22 21:13»).
-    pub time_text: String,
+    time_text: String,
     /// The reasons for keeping it, separated by commas; empty for a snapshot to remove.
-    pub reasons_text: String,
+    reasons_text: String,
     /// The time and the reasons as restic writes them, for the timeline.
-    pub time: String,
-    pub reasons: Vec<String>,
+    pub(super) time: String,
+    reasons: Vec<String>,
 }
 
 /// The retention preview as the page shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct RetentionPreviewView {
-    pub keep_count: usize,
-    pub remove_count: usize,
+pub(crate) struct RetentionPreviewView {
+    keep_count: usize,
+    remove_count: usize,
     /// «3 snapshots kept · 2 snapshots would be removed»
-    pub summary: String,
-    pub snapshots: Vec<RetentionPreviewRow>,
+    summary: String,
+    pub(super) snapshots: Vec<RetentionPreviewRow>,
 }
 
 fn summary_text(keep: usize, remove: usize) -> String {
@@ -200,7 +200,7 @@ fn summary_text(keep: usize, remove: usize) -> String {
     ])
 }
 
-pub fn retention_preview_view(result: &ForgetPreviewResult) -> RetentionPreviewView {
+pub(crate) fn retention_preview_view(result: &ForgetPreviewResult) -> RetentionPreviewView {
     let snapshots = result
         .snapshots
         .iter()

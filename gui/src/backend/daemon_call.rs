@@ -34,12 +34,12 @@ static NEXT_REQUEST: AtomicI32 = AtomicI32::new(1);
 static FORGOTTEN: Mutex<BTreeSet<i32>> = Mutex::new(BTreeSet::new());
 
 /// Notes that nobody waits for `request` any more.
-pub(super) fn forget_request(request: i32) {
+fn forget_request(request: i32) {
     FORGOTTEN.lock_unpoisoned().insert(request);
 }
 
 /// Whether nobody waits for `request` any more, without removing it.
-pub(super) fn is_forgotten(request: i32) -> bool {
+fn is_forgotten(request: i32) -> bool {
     FORGOTTEN.lock_unpoisoned().contains(&request)
 }
 
@@ -98,7 +98,7 @@ fn send_in_order(key: &str, job: Job) -> Result<(), Job> {
 
 /// Waits until the calls asked for are made, at most `limit`: a window that closes still tells
 /// the daemon so (`WindowActive(false)`) before the process ends.
-pub fn finish_pending_calls(limit: Duration) {
+pub(crate) fn finish_pending_calls(limit: Duration) {
     let deadline = Instant::now() + limit;
     while PENDING.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(20));
@@ -118,22 +118,22 @@ pub(crate) enum Lane {
 
 impl Lane {
     /// The window's own state (`WindowActive`).
-    pub(crate) fn window() -> Self {
+    pub(super) fn window() -> Self {
         Self::After("window".into())
     }
 
     /// The quick calls about all backups (pause, resume).
-    pub(crate) fn all_backups() -> Self {
+    pub(super) fn all_backups() -> Self {
         Self::After("all-backups".into())
     }
 
     /// The quick calls about the backup `id` (pause, resume).
-    pub(crate) fn backup(id: &str) -> Self {
+    pub(super) fn backup(id: &str) -> Self {
         Self::After(format!("backup:{id}"))
     }
 
     /// The settings.
-    pub(crate) fn settings() -> Self {
+    pub(super) fn settings() -> Self {
         Self::After("settings".into())
     }
 
@@ -312,7 +312,7 @@ impl qobject::KesticApp {
 
     /// Nobody waits for `request` any more (its page closed); a preview its answer started is
     /// cancelled.
-    pub fn forget_daemon_call(&self, request: i32) {
+    pub(super) fn forget_daemon_call(&self, request: i32) {
         if request > 0 {
             forget_request(request);
         }

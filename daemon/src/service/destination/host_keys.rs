@@ -59,7 +59,7 @@ fn keep_offer(offered: Offered, clock: &dyn Clock) -> String {
 }
 
 /// Keeps `key` for [`OFFER_LIFETIME`] and returns what the GUI shows of it.
-pub(in crate::service) fn offer_host_key(key: &ScannedHostKey, clock: &dyn Clock) -> HostKeyDto {
+pub(super) fn offer_host_key(key: &ScannedHostKey, clock: &dyn Clock) -> HostKeyDto {
     HostKeyDto {
         host_key_id: keep_offer(Offered::New(key.clone()), clock),
         host: key.host.clone(),
@@ -73,10 +73,7 @@ pub(in crate::service) fn offer_host_key(key: &ScannedHostKey, clock: &dyn Clock
 
 /// Keeps the replacement of a changed key for [`OFFER_LIFETIME`] and returns what the GUI shows
 /// of it: the new key and the old one.
-pub(in crate::service) fn offer_replacement(
-    replacement: &HostKeyReplacement,
-    clock: &dyn Clock,
-) -> HostKeyDto {
+pub(super) fn offer_replacement(replacement: &HostKeyReplacement, clock: &dyn Clock) -> HostKeyDto {
     let new = &replacement.new;
     HostKeyDto {
         host_key_id: keep_offer(Offered::Replacement(replacement.clone()), clock),
@@ -164,7 +161,7 @@ pub(crate) fn replace_host_key_unlocked(
 /// SFTP destinations being added or moved to another server right now: their server's lines in
 /// Kestic's `known_hosts` were checked and must stay until the destination is saved or given up.
 #[derive(Default)]
-pub(crate) struct SftpSetups {
+pub(in crate::service) struct SftpSetups {
     next: u64,
     running: HashMap<u64, Destination>,
 }
@@ -191,14 +188,14 @@ impl SftpSetups {
 /// Keeps a destination registered in [`SftpSetups`] until dropped. Dropping it locks the daemon
 /// state, so a function creates it before any other guard of that lock it holds at the same time
 /// (locals are dropped in reverse order).
-pub(in crate::service) struct SftpSetupGuard<'a> {
+pub(super) struct SftpSetupGuard<'a> {
     shared: &'a Arc<Mutex<DaemonCore>>,
     token: Option<u64>,
 }
 
 impl<'a> SftpSetupGuard<'a> {
     /// Registers `dest` in `core`, the locked state of `shared`.
-    pub(in crate::service) fn begin(
+    pub(super) fn begin(
         shared: &'a Arc<Mutex<DaemonCore>>,
         core: &mut DaemonCore,
         dest: &Destination,
@@ -244,10 +241,7 @@ fn sftp_login(dest: &Destination) -> Option<(&str, u16, &str)> {
 /// resolves the servers may take a while, so it runs without the daemon state; the decision and
 /// the removal then hold it, so a destination saved or set up meanwhile keeps its line.
 /// `~/.ssh/known_hosts` is never written.
-pub(in crate::service) fn forget_unused_host(
-    shared: &Arc<Mutex<DaemonCore>>,
-    removed: &Destination,
-) {
+pub(super) fn forget_unused_host(shared: &Arc<Mutex<DaemonCore>>, removed: &Destination) {
     let DestinationKind::Sftp {
         host, port, user, ..
     } = &removed.kind

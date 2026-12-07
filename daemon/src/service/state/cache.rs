@@ -13,7 +13,7 @@ use kestic_core::run::history::{
 
 impl DaemonCore {
     /// Loads cached state rows for all configured backups/destinations and the global pause.
-    pub(in crate::service) fn load_state_caches(&mut self) {
+    pub(super) fn load_state_caches(&mut self) {
         self.backup_state_cache.clear();
         self.dest_state_cache.clear();
         for backup in &self.config.backups {
@@ -106,7 +106,7 @@ impl DaemonCore {
     }
 
     /// Returns the maintenance state of `dest_id` (cache; falls back to SQLite on a cache miss).
-    pub(in crate::service) fn destination_maintenance_state(
+    pub(super) fn destination_maintenance_state(
         &self,
         dest_id: &DestinationId,
     ) -> DestinationMaintenanceState {
@@ -175,7 +175,7 @@ impl DaemonCore {
     }
 
     /// Whether the run cache holds a `Pending` backup entry for `backup_id`.
-    pub(in crate::service) fn has_pending_backup_run_cached(&self, backup_id: &BackupId) -> bool {
+    pub(super) fn has_pending_backup_run_cached(&self, backup_id: &BackupId) -> bool {
         self.runs_cache.iter().any(|r| {
             r.backup_id() == Some(backup_id)
                 && matches!(r.kind, RunKind::Backup { .. })

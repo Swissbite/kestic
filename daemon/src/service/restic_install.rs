@@ -38,7 +38,7 @@ const KEEP_FINISHED: time::Duration = time::Duration::minutes(10);
 /// `DaemonCore`, so it can report while it holds the replace lease and restic processes wait
 /// for it.
 #[derive(Debug)]
-pub(crate) struct InstallProgress {
+pub(super) struct InstallProgress {
     state: InstallState,
     phase: ResticInstallPhase,
     version: Option<String>,
@@ -119,7 +119,7 @@ impl InstallProgress {
     }
 }
 
-pub(crate) type InstallMap = HashMap<String, Arc<Mutex<InstallProgress>>>;
+pub(super) type InstallMap = HashMap<String, Arc<Mutex<InstallProgress>>>;
 
 /// Reports the worker's progress into its [`InstallProgress`].
 struct Observer {
@@ -187,7 +187,7 @@ impl Drop for FinishGuard {
 /// run under the `DaemonCore` lock, so the sweep never meets the temp file of a running
 /// installation.
 #[derive(Debug, Default)]
-pub(crate) struct LeftoverSweep {
+pub(super) struct LeftoverSweep {
     done: bool,
 }
 
@@ -202,7 +202,7 @@ pub(crate) fn remove_install_leftovers(shared: &Arc<Mutex<DaemonCore>>) {
 
 impl LeftoverSweep {
     /// Removes the leftovers in `dir` unless that happened already.
-    pub(crate) fn run_once(&mut self, dir: Option<&std::path::Path>) {
+    pub(super) fn run_once(&mut self, dir: Option<&std::path::Path>) {
         if self.done {
             return;
         }
@@ -238,7 +238,7 @@ impl DaemonCore {
             .ok_or_else(|| KesticServiceErr::NotFound(install_id.to_string()))
     }
 
-    pub fn get_restic_install_status(
+    pub(crate) fn get_restic_install_status(
         &mut self,
         install_id: &str,
     ) -> Result<ResticInstallStatusDto, KesticServiceErr> {
@@ -264,7 +264,10 @@ impl DaemonCore {
         }
     }
 
-    pub fn cancel_restic_install(&mut self, install_id: &str) -> Result<(), KesticServiceErr> {
+    pub(crate) fn cancel_restic_install(
+        &mut self,
+        install_id: &str,
+    ) -> Result<(), KesticServiceErr> {
         let progress = self.install(install_id)?;
         let now = self.clock.now_utc();
         progress.lock_unpoisoned().cancel(now);
@@ -282,7 +285,7 @@ struct InstallWorker {
 
 /// `StartResticInstall`: registers the installation and runs it on a worker thread; refused
 /// while another one runs.
-pub fn start_restic_install_async(
+pub(crate) fn start_restic_install_async(
     shared: &Arc<Mutex<DaemonCore>>,
 ) -> Result<String, KesticServiceErr> {
     let (install_id, worker) = {
@@ -365,7 +368,9 @@ fn run_install(worker: &InstallWorker) {
 /// it is the restic in use (its source, «Automatic» without a usable system restic, a system
 /// restic that links to it, or a custom path to it) or a restic process may run it; removing a
 /// missing binary changes nothing.
-pub fn remove_app_managed_restic(shared: &Arc<Mutex<DaemonCore>>) -> Result<(), KesticServiceErr> {
+pub(crate) fn remove_app_managed_restic(
+    shared: &Arc<Mutex<DaemonCore>>,
+) -> Result<(), KesticServiceErr> {
     let Some(dir) = default_data_dir() else {
         return Ok(());
     };

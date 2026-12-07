@@ -29,16 +29,6 @@ pub enum TrayStatus {
     NeedsAttention,
 }
 
-impl TrayStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Passive => "Passive",
-            Self::Active => "Active",
-            Self::NeedsAttention => "NeedsAttention",
-        }
-    }
-}
-
 impl From<TrayStatus> for ksni::Status {
     fn from(value: TrayStatus) -> Self {
         match value {
@@ -51,7 +41,7 @@ impl From<TrayStatus> for ksni::Status {
 
 /// Action triggered by clicking the tray icon, a tray menu item or a notification button.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TrayAction {
+pub(crate) enum TrayAction {
     StartBackup(String),
     /// Opens the run detail of a run; with `fix` the run detail carries out the action that
     /// fixes the run's error.
@@ -77,7 +67,7 @@ pub enum TrayAction {
 pub struct TrayBackupItem {
     pub backup_id: String,
     pub label: String,
-    pub enabled: bool,
+    pub(crate) enabled: bool,
 }
 
 /// Computes `(TrayStatus, overlay_icon_name)` strictly following `docs/spec/ui/tray-und-benachrichtigungen.md`:
@@ -88,7 +78,7 @@ pub struct TrayBackupItem {
 /// - Paused -> `Active` + `"state-pause"`
 /// - Waiting / Interrupted / Cancelled / NeverRun / ManualOnly / Ok -> `Passive` + `""`
 ///   unless `running` or `paused` forces at least `Active`.
-pub fn compute_tray_presentation(
+pub(crate) fn compute_tray_presentation(
     worst_kind: OverallStatusKind,
     has_running_run: bool,
     is_paused: bool,
@@ -534,7 +524,7 @@ impl TrayHandle {
     }
 
     /// Spawns the `ksni` SNI service wired to full daemon actions and `menu_about_to_show` hook.
-    pub fn spawn_with_actions(
+    pub(crate) fn spawn_with_actions(
         state: KesticTrayState,
         assume_sni_available: bool,
         action_tx: Option<mpsc::Sender<TrayAction>>,
@@ -568,7 +558,7 @@ impl TrayHandle {
     /// Replaces the complete tray state snapshot (`Status`, overlay, tooltip, and menu entries).
     ///
     /// Returns at once; the updater thread applies the latest snapshot (older ones are dropped).
-    pub fn set_full_state(&self, next: KesticTrayState) {
+    pub(crate) fn set_full_state(&self, next: KesticTrayState) {
         let (slot, wake) = &*self.pending;
         slot.lock().unwrap_or_else(|p| p.into_inner()).next = Some(next);
         wake.notify_one();

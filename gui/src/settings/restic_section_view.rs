@@ -15,34 +15,34 @@ use std::path::Path;
 
 /// Rows, messages and offers of the restic section, in the GUI language.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ResticSectionView {
+pub(crate) struct ResticSectionView {
     /// «Source:» the chosen source; with «Automatic» also the one in use.
-    pub source: String,
+    pub(crate) source: String,
     /// «Version:» the version in use, or the too old one found, with its note; empty when
     /// there is none.
-    pub version: String,
+    pub(crate) version: String,
     /// «Program:» the path of the program in use; empty when there is none.
-    pub program: String,
+    pub(crate) program: String,
     /// «Available:» both versions when the system and the app-managed restic exist, else empty.
-    pub available: String,
+    pub(crate) available: String,
     /// Why restic cannot be used, when the version row does not say it; empty otherwise.
-    pub problem: String,
+    pub(crate) problem: String,
     /// Raw reason of `problem`, shown under «Details»; empty when `problem` already holds it.
-    pub problem_detail: String,
+    pub(crate) problem_detail: String,
     /// A version is too old: the section explains why 0.18.0 is needed.
-    pub explain_minimum: bool,
+    pub(crate) explain_minimum: bool,
     /// The system restic is now recent enough to switch away from the app-managed one.
-    pub offer_switch: bool,
+    pub(crate) offer_switch: bool,
     /// «Automatic» runs the system restic and the app-managed one is no longer needed.
-    pub offer_remove: bool,
+    pub(crate) offer_remove: bool,
     /// The restic in use is the app-managed one.
-    pub uses_app_managed: bool,
+    pub(crate) uses_app_managed: bool,
     /// The app-managed restic is installed.
-    pub app_managed_installed: bool,
+    pub(crate) app_managed_installed: bool,
 }
 
 /// The restic section for `status`.
-pub fn restic_section_view(status: &ResticStatusDto) -> ResticSectionView {
+pub(crate) fn restic_section_view(status: &ResticStatusDto) -> ResticSectionView {
     let app_path = status.app_managed.as_ref().map(|app| app.path.as_str());
     // The binary in use, or the too old or unreadable one that would be used.
     let shown_binary = match status.error_kind {
@@ -156,31 +156,31 @@ fn problem_texts(status: &ResticStatusDto) -> (String, String) {
 
 /// Whether applying the source `kind` (a `ResticSourceCode`) first has to download the
 /// app-managed restic: it is chosen but not installed.
-pub fn needs_install_first(kind: &str, app_managed_installed: bool) -> bool {
+pub(crate) fn needs_install_first(kind: &str, app_managed_installed: bool) -> bool {
     kind == ResticSourceCode::AppManaged.as_str() && !app_managed_installed
 }
 
 /// The switch to the app-managed restic that the source dialog asked for while it was not
 /// installed: it waits for the installation the dialog started.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PendingSwitch {
+pub(crate) struct PendingSwitch {
     install_id: Option<String>,
 }
 
 impl PendingSwitch {
     /// Waits for the installation `install_id`.
-    pub fn start(&mut self, install_id: &str) {
+    pub(crate) fn start(&mut self, install_id: &str) {
         self.install_id = Some(install_id.to_string());
     }
 
     /// Drops the wait: another source was chosen since.
-    pub fn cancel(&mut self) {
+    pub(crate) fn cancel(&mut self) {
         self.install_id = None;
     }
 
     /// Ends the wait once the installation `finished_id` ended in `state`; whether to switch
     /// now: only for the installation the dialog started, and only when it succeeded.
-    pub fn finish(&mut self, finished_id: &str, state: &str) -> bool {
+    pub(crate) fn finish(&mut self, finished_id: &str, state: &str) -> bool {
         if self.install_id.as_deref() != Some(finished_id) {
             return false;
         }
@@ -191,7 +191,7 @@ impl PendingSwitch {
 
 /// Why `RemoveAppManagedRestic` failed: the restic is in use, its folder is not writable, or the
 /// daemon's text for `code` (its general «in use» and «not writable» texts name no restic).
-pub fn remove_failure_text(code: ServiceErrorCode) -> String {
+pub(crate) fn remove_failure_text(code: ServiceErrorCode) -> String {
     match code {
         ServiceErrorCode::InUse => {
             i18n("The restic managed by Kestic is still in use and cannot be deleted now.")

@@ -80,7 +80,10 @@ impl DaemonCore {
     }
 
     /// Removes the destination from the configuration and its secrets; returns it.
-    pub fn remove_destination(&mut self, dest_id: &str) -> Result<Destination, KesticServiceErr> {
+    pub(super) fn remove_destination(
+        &mut self,
+        dest_id: &str,
+    ) -> Result<Destination, KesticServiceErr> {
         let id = DestinationId::parse(dest_id)
             .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
         self.refuse_while_restoring(&id)?;
@@ -106,7 +109,7 @@ impl DaemonCore {
         Ok(removed)
     }
 
-    pub fn update_destination_maintenance(
+    pub(crate) fn update_destination_maintenance(
         &mut self,
         destination_id: &str,
         maintenance_json: &str,
@@ -162,7 +165,7 @@ pub(super) fn test_failure(code: ConnectionTestCode, detail: String) -> Connecti
     }
 }
 
-pub(super) fn test_ok() -> ConnectionTestResultDto {
+fn test_ok() -> ConnectionTestResultDto {
     ConnectionTestResultDto {
         ok: true,
         error_kind: None,
@@ -379,7 +382,7 @@ fn probe_destination_mode(inputs: &DestinationTestInputs<'_>) -> ConnectionTestR
 
 /// Refuses `dest` when its backend needs a credential variable entered in the destination and
 /// `creds` (entered, and saved when editing) hold none.
-pub(super) fn refuse_missing_credentials(
+fn refuse_missing_credentials(
     dest: &Destination,
     creds: &BackendCredentials,
 ) -> Result<(), KesticServiceErr> {
@@ -389,7 +392,7 @@ pub(super) fn refuse_missing_credentials(
 
 /// The first S3 key or secret variable that is missing; the REST password stays optional because a REST server may
 /// accept a user name without one.
-pub(super) fn missing_login(creds: &BackendCredentials, kind: &DestinationKind) -> Option<String> {
+fn missing_login(creds: &BackendCredentials, kind: &DestinationKind) -> Option<String> {
     if matches!(
         kind,
         DestinationKind::S3 { .. } | DestinationKind::Generic { .. }
@@ -418,10 +421,7 @@ fn escape_control_chars(text: &str) -> String {
 
 /// The connection test result of a failed restic probe; an unknown SFTP host key is kept for
 /// `TrustHostKey`, a changed one Kestic may replace for `ReplaceHostKey`.
-pub(super) fn destination_error_result(
-    err: DestinationError,
-    clock: &dyn Clock,
-) -> ConnectionTestResultDto {
+fn destination_error_result(err: DestinationError, clock: &dyn Clock) -> ConnectionTestResultDto {
     if let Some(line) = err.sftp_unavailable_detail() {
         return test_failure(ConnectionTestCode::SftpUnavailable, line);
     }
@@ -605,7 +605,7 @@ fn stored_secret(
     secret_store.get_secret(dest.id.as_str(), kind)
 }
 
-pub(super) fn secret_error_result(err: SecretError) -> ConnectionTestResultDto {
+fn secret_error_result(err: SecretError) -> ConnectionTestResultDto {
     match err {
         SecretError::LockedOrPromptRequired(msg) => {
             test_failure(ConnectionTestCode::SecretStoreLocked, msg)
@@ -635,7 +635,7 @@ fn resolve_stored_repo_password(
 
 /// Refuses a destination whose backend needs a program that is not in the daemon's `PATH`
 /// (`rclone`): restic would fail with its own unclear error.
-pub(super) fn refuse_missing_program(
+fn refuse_missing_program(
     kind: &DestinationKind,
     core: &DaemonCore,
 ) -> Result<(), KesticServiceErr> {

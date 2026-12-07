@@ -90,7 +90,7 @@ list_model!(
 );
 
 impl qobject::RunLogsModel {
-    pub fn set_filter(mut self: Pin<&mut Self>, level_filter: &QString, query: &QString) {
+    pub(crate) fn set_filter(mut self: Pin<&mut Self>, level_filter: &QString, query: &QString) {
         {
             let mut rust = self.as_mut().rust_mut();
             rust.level_filter = level_filter.to_string();
@@ -100,13 +100,13 @@ impl qobject::RunLogsModel {
     }
 
     /// The shown rows as «Copy Log» copies them: time, severity and text per line.
-    pub fn copy_text(&self) -> QString {
+    pub(crate) fn copy_text(&self) -> QString {
         let views: Vec<LogRowView> = self.rows.iter().map(|r| r.view.clone()).collect();
         QString::from(&copy_text(&views))
     }
 
     /// The longest severity word in the GUI language, for the width of the severity column.
-    pub fn longest_severity_text(&self) -> QString {
+    pub(crate) fn longest_severity_text(&self) -> QString {
         QString::from(&longest_severity_text())
     }
 }

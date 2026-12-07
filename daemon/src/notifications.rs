@@ -41,7 +41,7 @@ pub enum KesticEvent {
 
 /// How long a notification stays on screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Lifetime {
+enum Lifetime {
     /// Goes away when the notification server decides.
     Transient,
     /// Stays until the user closes it: errors and overdue backups need an answer.
@@ -50,7 +50,7 @@ pub enum Lifetime {
 
 impl KesticEvent {
     /// Event section name in `kestic.notifyrc` (`[Event/<name>]`).
-    pub fn as_str(self) -> &'static str {
+    fn as_str(self) -> &'static str {
         match self {
             Self::BackupFailed => "BackupFailed",
             Self::BackupWarning => "BackupWarning",
@@ -64,7 +64,7 @@ impl KesticEvent {
     }
 
     /// Errors and overdue backups stay until the user closes them; everything else expires.
-    pub fn lifetime(self) -> Lifetime {
+    fn lifetime(self) -> Lifetime {
         match self {
             Self::BackupFailed
             | Self::BackupOverdue
@@ -84,7 +84,7 @@ const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 
 /// A button on a notification and what a click on it does.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NotificationAction {
+pub(crate) enum NotificationAction {
     /// «Details» of a run: opens its run detail.
     ShowRun(String),
     /// The action from the error table that fixes the run's error, carried out in its run detail.
@@ -100,7 +100,7 @@ pub enum NotificationAction {
 
 impl NotificationAction {
     /// The action key on the wire, which `ActionInvoked` names.
-    pub fn key(&self) -> &'static str {
+    fn key(&self) -> &'static str {
         match self {
             Self::ShowRun(_) | Self::ShowBackup(_) => "details",
             Self::FixRun { .. } => "fix",
@@ -109,7 +109,7 @@ impl NotificationAction {
     }
 
     /// The button text in the daemon language.
-    pub fn label(&self) -> String {
+    fn label(&self) -> String {
         match self {
             Self::ShowRun(_) | Self::ShowBackup(_) => tr(&Label::Details.message()),
             Self::FixRun { action, .. } => tr(&action.label_message()),
@@ -118,7 +118,7 @@ impl NotificationAction {
     }
 
     /// What the daemon does when the button is clicked.
-    pub fn tray_action(&self) -> TrayAction {
+    fn tray_action(&self) -> TrayAction {
         match self {
             Self::ShowRun(run_id) => TrayAction::OpenRun {
                 run_id: run_id.clone(),
@@ -135,7 +135,7 @@ impl NotificationAction {
 }
 
 /// Buttons of a failed backup run: «Details» and the action that fixes the error, else «Retry».
-pub fn failed_backup_actions(
+pub(crate) fn failed_backup_actions(
     run_id: &str,
     backup_id: &str,
     fix: Option<RecoveryAction>,
@@ -152,7 +152,10 @@ pub fn failed_backup_actions(
 
 /// Buttons of a backup run with a warning: «Details» and, when the run offers one, the action
 /// from the error table.
-pub fn warning_actions(run_id: &str, fix: Option<RecoveryAction>) -> Vec<NotificationAction> {
+pub(crate) fn warning_actions(
+    run_id: &str,
+    fix: Option<RecoveryAction>,
+) -> Vec<NotificationAction> {
     let mut actions = vec![NotificationAction::ShowRun(run_id.to_string())];
     if let Some(action) = fix {
         actions.push(NotificationAction::FixRun {
@@ -164,7 +167,7 @@ pub fn warning_actions(run_id: &str, fix: Option<RecoveryAction>) -> Vec<Notific
 }
 
 /// Buttons of an overdue backup: «Details» (backup detail) and «Retry».
-pub fn overdue_actions(backup_id: &str) -> Vec<NotificationAction> {
+pub(crate) fn overdue_actions(backup_id: &str) -> Vec<NotificationAction> {
     vec![
         NotificationAction::ShowBackup(backup_id.to_string()),
         NotificationAction::RetryBackup(backup_id.to_string()),
@@ -172,7 +175,7 @@ pub fn overdue_actions(backup_id: &str) -> Vec<NotificationAction> {
 }
 
 /// Buttons of a failed maintenance run: «Details» only.
-pub fn maintenance_actions(run_id: &str) -> Vec<NotificationAction> {
+pub(crate) fn maintenance_actions(run_id: &str) -> Vec<NotificationAction> {
     vec![NotificationAction::ShowRun(run_id.to_string())]
 }
 
@@ -240,7 +243,7 @@ fn current_router() -> Option<Arc<ActionRouter>> {
 
 /// Routes clicks on notification buttons to `actions` from now on; without a session bus the
 /// notifications have no buttons.
-pub fn install_action_router(actions: mpsc::Sender<TrayAction>) {
+pub(crate) fn install_action_router(actions: mpsc::Sender<TrayAction>) {
     let subscribed = block_on(async {
         let conn = Connection::session().await?;
         let messages = notification_signals(&conn).await?;
@@ -267,7 +270,7 @@ pub fn install_action_router(actions: mpsc::Sender<TrayAction>) {
 }
 
 /// Stops routing clicks: the daemon's event loop is gone.
-pub fn uninstall_action_router() {
+pub(crate) fn uninstall_action_router() {
     if let Some(old) = router_slot().lock_unpoisoned().take() {
         old.stop();
     }
@@ -341,7 +344,7 @@ async fn notification_service_available(conn: &Connection) -> bool {
 }
 
 /// Checks whether desktop notifications for `event` are enabled in [`NotificationSettings`].
-pub fn is_event_enabled(
+fn is_event_enabled(
     settings: &kestic_core::model::NotificationSettings,
     event: KesticEvent,
 ) -> bool {
@@ -360,7 +363,7 @@ pub fn is_event_enabled(
 
 /// Sends a notification with the buttons `actions` only when enabled in
 /// [`NotificationSettings`].
-pub fn send_configured_notification(
+pub(crate) fn send_configured_notification(
     settings: &kestic_core::model::NotificationSettings,
     event: KesticEvent,
     summary: &str,
@@ -374,14 +377,18 @@ pub fn send_configured_notification(
 }
 
 /// Sends a notification without buttons; see [`send_notification`].
-pub fn send_event_notification(event: KesticEvent, summary: &str, body: &str) -> zbus::Result<u32> {
+pub(crate) fn send_event_notification(
+    event: KesticEvent,
+    summary: &str,
+    body: &str,
+) -> zbus::Result<u32> {
     send_notification(event, summary, body, &[])
 }
 
 /// Sends a notification via `org.freedesktop.Notifications` with `desktop-entry`,
 /// `x-kde-eventId`, `Urgency::Normal`, the event's [`Lifetime`] and the buttons `actions`; returns
 /// its id, 0 without a notification server.
-pub fn send_notification(
+fn send_notification(
     event: KesticEvent,
     summary: &str,
     body: &str,

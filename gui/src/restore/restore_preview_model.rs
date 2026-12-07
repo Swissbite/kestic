@@ -132,7 +132,7 @@ fn row_for(entry: &RestorePreviewEntryDto) -> PreviewRow {
 }
 
 /// Title of the dialog: «Restore 3 Items», the whole snapshot «Restore Snapshot».
-pub(crate) fn title_text(selected: usize) -> String {
+fn title_text(selected: usize) -> String {
     if selected == 0 {
         i18n("Restore Snapshot").to_string()
     } else {
@@ -141,20 +141,20 @@ pub(crate) fn title_text(selected: usize) -> String {
 }
 
 /// Why the selection is too large for one restore, and which folder can be restored instead.
-pub(crate) fn too_many_text(folder: &str) -> String {
+fn too_many_text(folder: &str) -> String {
     i18n("Too many entries are selected for one restore. Restore their folder ‘%1’ instead.")
         .subs(&[folder])
 }
 
 /// Why a selected name cannot be restored on its own, and which folder can.
-pub(crate) fn unmatchable_text(path: &str, folder: &str) -> String {
+pub(super) fn unmatchable_text(path: &str, folder: &str) -> String {
     i18n("‘%1’ cannot be restored on its own: its name contains characters that are not valid UTF-8. Restore its folder ‘%2’ instead.")
         .subs(&[path, folder])
 }
 
 /// «Original: /home/alt/Dokumente (alt → neu)» when the original location was mapped to the
 /// user's home; empty otherwise.
-pub(crate) fn mapping_text(original: &RestoreOriginalDto) -> String {
+pub(super) fn mapping_text(original: &RestoreOriginalDto) -> String {
     original
         .mapping
         .as_ref()
@@ -165,7 +165,7 @@ pub(crate) fn mapping_text(original: &RestoreOriginalDto) -> String {
 
 /// Why the original location cannot be chosen: its folder does not exist here, or the
 /// selection has no usable original location at all.
-pub(crate) fn original_note(original: &RestoreOriginalDto) -> String {
+pub(super) fn original_note(original: &RestoreOriginalDto) -> String {
     match original.mapped_dir.as_deref() {
         Some(dir) if original.needs_user_choice => RestoreTargetCode::MissingMappedDir
             .message(&tilde(dir))
@@ -178,13 +178,13 @@ pub(crate) fn original_note(original: &RestoreOriginalDto) -> String {
 /// Whether the preview stopped at the memory limit instead of classifying the files: its list
 /// is too large and nothing is counted. Where a preview is required, the daemon refuses a
 /// restore with it.
-pub(crate) fn preview_stopped(p: &RestorePreviewResultDto) -> bool {
+fn preview_stopped(p: &RestorePreviewResultDto) -> bool {
     p.entries.too_large && p.new_files + p.overwritten_files + p.kept_files + p.identical_files == 0
 }
 
 /// The counts of a preview in one line, e.g. «117 files new · 3 existing files will not be
 /// overwritten».
-pub(crate) fn summary_text(p: &RestorePreviewResultDto) -> String {
+fn summary_text(p: &RestorePreviewResultDto) -> String {
     let mut parts = Vec::new();
     if p.new_files > 0 {
         parts.push(i18np("%1 file new", "%1 files new", p.new_files, &[]));
@@ -218,12 +218,12 @@ pub(crate) fn summary_text(p: &RestorePreviewResultDto) -> String {
 
 /// The consequence named before overwriting. The summary above it already gives the number of
 /// files, so the consequence does not repeat it.
-pub(crate) fn consequence_text() -> String {
+fn consequence_text() -> String {
     i18n("Existing files will be overwritten. This cannot be undone.").to_string()
 }
 
 /// Warning lines for mount points below the restored paths.
-pub(crate) fn mount_warning_text(mounts: &[String]) -> String {
+fn mount_warning_text(mounts: &[String]) -> String {
     mounts
         .iter()
         .map(|m| {
@@ -236,7 +236,7 @@ pub(crate) fn mount_warning_text(mounts: &[String]) -> String {
 
 /// The share of a running restore for its progress bar: 0–100, or -1 while restic is still
 /// counting the files and no share is known yet.
-pub(crate) fn run_percent_of(phase: RunProgressPhase, percent_done: f64) -> f64 {
+pub(super) fn run_percent_of(phase: RunProgressPhase, percent_done: f64) -> f64 {
     match phase {
         RunProgressPhase::Scanning => -1.0,
         RunProgressPhase::ScanFinished => percent_done.clamp(0.0, 100.0),
@@ -257,7 +257,7 @@ fn chip_text(outcome: RestoreOutcome, count: u64) -> String {
 }
 
 /// The line of a running restore: its progress, and the speed once it is known.
-pub(crate) fn restore_progress_text(progress: &str, speed_bps: u64) -> String {
+fn restore_progress_text(progress: &str, speed_bps: u64) -> String {
     if speed_bps == 0 {
         return progress.to_string();
     }
@@ -267,7 +267,7 @@ pub(crate) fn restore_progress_text(progress: &str, speed_bps: u64) -> String {
 
 /// The state the restore message shows for an ended run. A cancelled run (the user's choice)
 /// and an interrupted one (sleep, daemon start) are no failures: their message stays neutral.
-pub(crate) fn run_state_of(status: RunStatus) -> &'static str {
+pub(super) fn run_state_of(status: RunStatus) -> &'static str {
     match status {
         RunStatus::Ok => "ok",
         RunStatus::Warning => "warning",
@@ -282,7 +282,7 @@ const DONE_FOLDER_MAX_CHARS: usize = 60;
 
 /// `text` shortened in the middle to at most `max` characters, so the start and the end of a
 /// path both stay visible.
-pub(crate) fn elide_middle(text: &str, max: usize) -> String {
+fn elide_middle(text: &str, max: usize) -> String {
     let count = text.chars().count();
     if count <= max || max < 2 {
         return text.to_string();
@@ -296,7 +296,7 @@ pub(crate) fn elide_middle(text: &str, max: usize) -> String {
 }
 
 /// The end message of a successful restore: how many files, and the folder they went to.
-pub(crate) fn restored_text(files: u64, folder: &str) -> String {
+fn restored_text(files: u64, folder: &str) -> String {
     let folder = elide_middle(&tilde(folder), DONE_FOLDER_MAX_CHARS);
     i18np(
         "%1 file restored to %2",
@@ -307,7 +307,7 @@ pub(crate) fn restored_text(files: u64, folder: &str) -> String {
 }
 
 /// The line shown when a restore run into `folder` ended.
-pub(crate) fn run_end_text(detail: &RunDetailDto, folder: &str) -> String {
+fn run_end_text(detail: &RunDetailDto, folder: &str) -> String {
     match detail.run.status {
         RunStatus::Ok => {
             let files = detail
@@ -336,7 +336,7 @@ pub(crate) fn run_end_text(detail: &RunDetailDto, folder: &str) -> String {
 }
 
 /// Whether a preview failed because the daemon refuses its target; trying again does not help.
-pub(crate) fn refuses_target(kind: Option<ErrorKind>) -> bool {
+pub(super) fn refuses_target(kind: Option<ErrorKind>) -> bool {
     kind == Some(ErrorKind::InvalidTarget)
 }
 
@@ -412,7 +412,7 @@ impl QueryListModel for qobject::RestorePreviewModel {
 impl qobject::RestorePreviewModel {
     /// Opens the dialog for `selection` (absolute snapshot paths, empty = everything) of
     /// `snapshot_id` in `destination_id`: suggested new folder, mode «Never».
-    pub fn open(
+    pub(crate) fn open(
         mut self: Pin<&mut Self>,
         destination_id: &QString,
         snapshot_id: &QString,
@@ -466,7 +466,7 @@ impl qobject::RestorePreviewModel {
 
     /// Restores the folder instead: of a selection too large for one restore, or of every
     /// selected name restic cannot match; then runs the preview.
-    pub fn restore_folder_instead(mut self: Pin<&mut Self>) {
+    pub(crate) fn restore_folder_instead(mut self: Pin<&mut Self>) {
         let selection = folder_instead_of_large(&self.selection).map_or_else(
             || selection_with_folders_instead(&self.selection),
             |folder| vec![folder],
@@ -478,7 +478,7 @@ impl qobject::RestorePreviewModel {
     }
 
     /// Restores into the suggested new folder, or into `dir` when it is not empty.
-    pub fn choose_folder(mut self: Pin<&mut Self>, dir: &QString) {
+    pub(crate) fn choose_folder(mut self: Pin<&mut Self>, dir: &QString) {
         let dir = dir.to_string();
         self.as_mut().rust_mut().choice = if dir.is_empty() {
             Choice::Suggested
@@ -491,7 +491,7 @@ impl qobject::RestorePreviewModel {
     }
 
     /// Restores to the original location.
-    pub fn choose_original(mut self: Pin<&mut Self>) {
+    pub(crate) fn choose_original(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().choice = Choice::Original;
         self.as_mut().set_overwrite(0);
         self.as_mut().run_preview();
@@ -499,7 +499,7 @@ impl qobject::RestorePreviewModel {
 
     /// Sets what happens to existing files (index into «Never · If older · If changed ·
     /// Always»); a new preview runs.
-    pub fn choose_overwrite(mut self: Pin<&mut Self>, index: i32) {
+    pub(crate) fn choose_overwrite(mut self: Pin<&mut Self>, index: i32) {
         if index == self.overwrite {
             return;
         }
@@ -508,7 +508,7 @@ impl qobject::RestorePreviewModel {
     }
 
     /// Shows only the files with the outcomes `codes`; none shows all.
-    pub fn set_kinds(self: Pin<&mut Self>, codes: &QStringList) {
+    pub(crate) fn set_kinds(self: Pin<&mut Self>, codes: &QStringList) {
         let kinds: Vec<String> = codes
             .iter()
             .map(ToString::to_string)
@@ -559,7 +559,7 @@ impl qobject::RestorePreviewModel {
     }
 
     /// The texts of every outcome the preview list can show, to size its outcome column.
-    pub fn outcome_texts(&self) -> QStringList {
+    pub(crate) fn outcome_texts(&self) -> QStringList {
         let mut list = QStringList::default();
         for outcome in RestoreOutcome::ALL {
             list.append(QString::from(&tr(&outcome.message())));
@@ -569,7 +569,7 @@ impl qobject::RestorePreviewModel {
 
     /// Tries again after an error (the preview failed, or a page or a filter could not be
     /// fetched): runs the preview again, with the same filter.
-    pub fn retry(mut self: Pin<&mut Self>) {
+    pub(crate) fn retry(mut self: Pin<&mut Self>) {
         if self.query_state() != Some(QueryState::Error) || !self.folder_instead.is_empty() {
             return;
         }
@@ -641,7 +641,7 @@ impl qobject::RestorePreviewModel {
     }
 
     /// Starts the restore with the finished preview; `run_state` follows the run.
-    pub fn start_restore(mut self: Pin<&mut Self>) {
+    pub(crate) fn start_restore(mut self: Pin<&mut Self>) {
         let Some(result) = self.result.clone() else {
             return;
         };
@@ -690,7 +690,7 @@ impl qobject::RestorePreviewModel {
 
     /// Checks the running restore (called by a timer while `run_state` is `running`), unless
     /// the answer to the last check is still on its way.
-    pub fn poll_run(mut self: Pin<&mut Self>) {
+    pub(crate) fn poll_run(mut self: Pin<&mut Self>) {
         let Some(run_id) = self.run_id.clone() else {
             return;
         };
@@ -745,7 +745,7 @@ impl qobject::RestorePreviewModel {
     }
 
     /// Cancels the running restore; files written so far stay.
-    pub fn cancel_run(self: Pin<&mut Self>) {
+    pub(crate) fn cancel_run(self: Pin<&mut Self>) {
         if let Some(run_id) = self.run_id.clone() {
             send_to_daemon(Lane::Alone, move |client| {
                 // A run that ended meanwhile needs no cancel.
@@ -755,7 +755,7 @@ impl qobject::RestorePreviewModel {
     }
 
     /// Hides the message of an ended restore.
-    pub fn dismiss_run(mut self: Pin<&mut Self>) {
+    pub(crate) fn dismiss_run(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().run_id = None;
         self.as_mut().set_run_state(QString::from(""));
     }

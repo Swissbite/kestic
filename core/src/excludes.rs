@@ -280,7 +280,7 @@ impl ExcludeRules {
 
     /// Serializes all exclude file entries plus an optional automatic exclude folder rule
     /// (for example, the backup's own local repository when it lies inside the source).
-    pub fn to_exclude_file_contents_with_auto(
+    pub(crate) fn to_exclude_file_contents_with_auto(
         &self,
         home_dir: Option<&Path>,
         auto_folder: Option<&str>,
@@ -810,11 +810,11 @@ pub fn evaluate_exclude_path(
 pub struct SourceRepoMatch {
     pub destination_id: DestinationId,
     pub destination_name: String,
-    pub repo_path: PathBuf,
+    pub(crate) repo_path: PathBuf,
     /// Normalized folder rule (`$HOME/...` or `/...`) to add to [`ExcludeRules::folders`].
     pub normalized_rule: String,
     /// Escaped restic exclude line for expert syntax (`ExcludeRules::lines`).
-    pub expert_line: String,
+    pub(crate) expert_line: String,
 }
 
 /// Resolves `source` and `repo_path` with [`resolve_path`] and, if

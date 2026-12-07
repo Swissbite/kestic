@@ -16,18 +16,18 @@ use kestic_core::run::log::{
 
 /// One row of the log view as the GUI shows it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct LogRowView {
+pub(crate) struct LogRowView {
     /// Local time Kestic read the line (`10:15:02`), «–» in logs written before Kestic recorded
     /// it.
-    pub time: String,
+    pub(super) time: String,
     /// `info`, `warning` or `error`: the code QML colours and filters by.
-    pub level: &'static str,
+    pub(super) level: &'static str,
     /// The severity as a word in the GUI language.
-    pub severity: String,
+    pub(super) severity: String,
     /// What the entry says, in the GUI language.
-    pub text: String,
+    pub(super) text: String,
     /// The line as it stands in the log file.
-    pub raw: String,
+    pub(super) raw: String,
 }
 
 impl LogRowView {
@@ -44,7 +44,7 @@ impl LogRowView {
     }
 
     /// Name for screen readers: warnings and errors begin with their severity («Warning: …»).
-    pub fn accessible_name(&self) -> String {
+    pub(super) fn accessible_name(&self) -> String {
         if self.level == "info" {
             self.text.clone()
         } else {
@@ -54,13 +54,13 @@ impl LogRowView {
 }
 
 /// The rows of the log view for the log `lines` of a run.
-pub fn log_rows(lines: &[String]) -> Vec<LogRowView> {
+pub(super) fn log_rows(lines: &[String]) -> Vec<LogRowView> {
     read_log(lines).iter().map(LogRowView::of).collect()
 }
 
 /// Severity filter of the log view (`[All ▾]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LevelFilter {
+pub(super) enum LevelFilter {
     All,
     /// Warnings and errors.
     Warnings,
@@ -69,7 +69,7 @@ pub enum LevelFilter {
 
 impl LevelFilter {
     /// The filter for the code QML sends (`warnings`, `errors`, anything else: all).
-    pub fn parse(code: &str) -> Self {
+    pub(super) fn parse(code: &str) -> Self {
         match code {
             "warnings" => Self::Warnings,
             "errors" => Self::Errors,
@@ -79,7 +79,7 @@ impl LevelFilter {
 }
 
 /// Whether `row` passes the severity filter and contains `query` (any case) in its shown text.
-pub fn row_matches(row: &LogRowView, filter: LevelFilter, query: &str) -> bool {
+pub(super) fn row_matches(row: &LogRowView, filter: LevelFilter, query: &str) -> bool {
     let level_ok = match filter {
         LevelFilter::All => true,
         LevelFilter::Warnings => row.level != "info",
@@ -90,7 +90,7 @@ pub fn row_matches(row: &LogRowView, filter: LevelFilter, query: &str) -> bool {
 }
 
 /// The rows as «Copy Log» copies them: one line each with time, severity and text.
-pub fn copy_text(rows: &[LogRowView]) -> String {
+pub(super) fn copy_text(rows: &[LogRowView]) -> String {
     rows.iter()
         .map(|r| format!("{}  {}  {}", r.time, r.severity, r.text))
         .collect::<Vec<_>>()
@@ -106,7 +106,7 @@ fn level_code(severity: LogSeverity) -> &'static str {
 }
 
 /// The severity as a word: «Info», «Warning», «Error».
-pub fn severity_text(severity: LogSeverity) -> String {
+fn severity_text(severity: LogSeverity) -> String {
     match severity {
         LogSeverity::Info => i18n("Info").to_string(),
         LogSeverity::Warning => GuiText::Warning.text(),
@@ -115,7 +115,7 @@ pub fn severity_text(severity: LogSeverity) -> String {
 }
 
 /// The longest of the severity words, for the width of their column.
-pub fn longest_severity_text() -> String {
+pub(super) fn longest_severity_text() -> String {
     [LogSeverity::Info, LogSeverity::Warning, LogSeverity::Error]
         .map(severity_text)
         .into_iter()
@@ -157,7 +157,7 @@ fn fields_text(fields: &[(String, String)]) -> String {
 
 /// What `message` says, in the GUI language. Texts restic wrote itself (its errors and text
 /// output) stay as restic wrote them.
-pub fn message_text(message: &LogMessage) -> String {
+fn message_text(message: &LogMessage) -> String {
     match message {
         LogMessage::Progress {
             phase,
@@ -296,15 +296,15 @@ fn file_text(action: &FileAction, item: &str) -> String {
 
 /// One row of the clean-up table as the GUI shows it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct PruneRowView {
-    pub label: String,
+pub(crate) struct PruneRowView {
+    label: String,
     /// Number of blobs, «–» where restic counts none.
-    pub blobs: String,
-    pub size: String,
+    blobs: String,
+    size: String,
 }
 
 /// The clean-up table of a maintenance run from its log `lines` (only with `prune --json`).
-pub fn prune_rows(lines: &[String]) -> Vec<PruneRowView> {
+pub(crate) fn prune_rows(lines: &[String]) -> Vec<PruneRowView> {
     parse_prune_table(lines).map_or_else(Vec::new, |table| {
         table
             .rows

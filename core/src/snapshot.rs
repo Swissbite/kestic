@@ -39,10 +39,10 @@ pub struct SnapshotSummary {
     pub data_added: Option<u64>,
     /// When restic started reading the sources (RFC 3339).
     #[serde(default)]
-    pub backup_start: Option<String>,
+    pub(crate) backup_start: Option<String>,
     /// When restic finished the snapshot (RFC 3339).
     #[serde(default)]
-    pub backup_end: Option<String>,
+    pub(crate) backup_end: Option<String>,
 }
 
 impl SnapshotSummary {
@@ -79,7 +79,7 @@ pub struct ResticSnapshot {
     pub username: Option<String>,
     #[serde(default)]
     pub uid: Option<u32>,
-    pub program_version: Option<String>,
+    pub(crate) program_version: Option<String>,
     pub original: Option<String>,
     pub summary: Option<SnapshotSummary>,
 }
@@ -118,7 +118,7 @@ impl ResticSnapshot {
     }
 
     /// Backup IDs named by `kestic:<id>` tags, in tag order. A tag without an ID names none.
-    pub fn backup_ids(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn backup_ids(&self) -> impl Iterator<Item = &str> {
         self.tags
             .iter()
             .filter_map(|t| t.strip_prefix(BACKUP_TAG_PREFIX))
@@ -155,7 +155,7 @@ impl ResticSnapshot {
         self.meta_backup_ids().next().is_some()
     }
 
-    pub(crate) fn parsed_time(&self) -> Option<OffsetDateTime> {
+    fn parsed_time(&self) -> Option<OffsetDateTime> {
         OffsetDateTime::parse(&self.time, &Rfc3339).ok()
     }
 }

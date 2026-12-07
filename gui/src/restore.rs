@@ -4,7 +4,7 @@
 //! Restore area: the list models of the restore pages and their paged snapshot queries.
 
 #[macro_use]
-pub(super) mod snapshot_query;
+mod snapshot_query;
 
 pub(super) mod restore_backups_model;
 pub(super) mod restore_groups_model;

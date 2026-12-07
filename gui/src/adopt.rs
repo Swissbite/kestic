@@ -22,24 +22,24 @@ use time::format_description::well_known::Rfc3339;
 /// One backup on the page, as QML shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AdoptRow {
-    pub backup_id: String,
-    pub name: String,
+pub(crate) struct AdoptRow {
+    backup_id: String,
+    name: String,
     /// «Source /old → /new», or the one path when it stays the same.
-    pub source_text: String,
+    source_text: String,
     /// «Last snapshot 3 days ago from computer ‘alt’»; empty without snapshots.
-    pub latest_text: String,
+    latest_text: String,
     /// The warning for a young snapshot of another computer; empty without one.
-    pub warning_text: String,
-    pub snapshot_count: u64,
+    warning_text: String,
+    snapshot_count: u64,
     /// Why the backup cannot be taken over; empty when it can.
-    pub unreadable_text: String,
+    unreadable_text: String,
     /// The backup can be ticked: its description could be read.
-    pub selectable: bool,
+    selectable: bool,
 }
 
 /// The rows of `dto`, in its order, judged on the computer `this_hostname` at `clock`.
-pub fn adopt_rows(
+pub(crate) fn adopt_rows(
     dto: &AdoptableBackupsDto,
     this_hostname: &str,
     clock: &dyn Clock,
@@ -92,7 +92,7 @@ fn source_text(source: Option<&str>, mapped: Option<&str>) -> String {
 /// the warning, so a row that reads «6 days ago» warns and one that reads «7 days ago» does not.
 /// Within the last day, or ahead of `now`, the point in time («today 12:00»); without a host
 /// the computer is left out.
-pub fn latest_text(latest: OffsetDateTime, host: &str, now: OffsetDateTime) -> String {
+pub(crate) fn latest_text(latest: OffsetDateTime, host: &str, now: OffsetDateTime) -> String {
     let days = (now - latest).whole_days();
     match (days < 1, host.is_empty()) {
         (true, false) => {
@@ -115,12 +115,12 @@ pub fn latest_text(latest: OffsetDateTime, host: &str, now: OffsetDateTime) -> S
 }
 
 /// The warning of a backup whose latest snapshot is young and from another computer.
-pub fn warning_text() -> String {
+fn warning_text() -> String {
     i18n("Younger than 7 days and from another computer. Taking it over means: the other computer should no longer run this backup.").to_string()
 }
 
 /// The question of the confirmation dialog: «n snapshots get new IDs».
-pub fn confirm_text(snapshot_count: u64) -> String {
+pub(crate) fn confirm_text(snapshot_count: u64) -> String {
     i18np(
         "%1 snapshot gets a new ID.",
         "%1 snapshots get new IDs.",
@@ -131,7 +131,7 @@ pub fn confirm_text(snapshot_count: u64) -> String {
 
 /// «Orphaned: n backups without a description – searchable under ‘Restore › Orphaned’.»;
 /// empty without orphaned backups.
-pub fn orphaned_text(count: usize) -> String {
+pub(crate) fn orphaned_text(count: usize) -> String {
     if count == 0 {
         return String::new();
     }
@@ -144,12 +144,12 @@ pub fn orphaned_text(count: usize) -> String {
 }
 
 /// Number of orphaned backups (not snapshots) of a destination.
-pub fn orphaned_count(dto: &DestinationSnapshotsDto) -> usize {
+pub(crate) fn orphaned_count(dto: &DestinationSnapshotsDto) -> usize {
     dto.orphaned.len()
 }
 
 /// The time of the daemon, as the rest of the window shows it.
-pub struct DaemonClock(pub OffsetDateTime);
+pub(crate) struct DaemonClock(pub(crate) OffsetDateTime);
 
 impl Clock for DaemonClock {
     fn now_utc(&self) -> OffsetDateTime {
@@ -160,15 +160,15 @@ impl Clock for DaemonClock {
 /// Where taking backups over from a destination stands, as the page shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AdoptProgress {
+pub(crate) struct AdoptProgress {
     /// The run the page waits for; empty when it waits for none.
-    pub run_id: String,
-    pub waiting: bool,
+    run_id: String,
+    waiting: bool,
     /// The run ended since the page started waiting.
-    pub ended: bool,
-    pub ok: bool,
+    ended: bool,
+    ok: bool,
     /// Status of an ended run that did not end ok.
-    pub error_text: String,
+    pub(crate) error_text: String,
 }
 
 /// Whether `run` takes backups over (a metadata run without a backup of its own).
@@ -183,7 +183,7 @@ fn is_active(status: RunStatus) -> bool {
 /// The adoption run `run_id` of `dest_id` in `runs`. Without `run_id` the page looks for one that
 /// is still active on the destination (the page opened while it runs). A run not listed yet is
 /// still waited for: the state that names it comes after the call that started it.
-pub fn adoption_progress(runs: &[Run], dest_id: &str, run_id: &str) -> AdoptProgress {
+pub(crate) fn adoption_progress(runs: &[Run], dest_id: &str, run_id: &str) -> AdoptProgress {
     let waiting = |id: &str| AdoptProgress {
         run_id: id.to_string(),
         waiting: true,
@@ -234,21 +234,21 @@ pub fn adoption_progress(runs: &[Run], dest_id: &str, run_id: &str) -> AdoptProg
 /// What the step «Summary» of a connected repository shows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SummaryView {
+pub(crate) struct SummaryView {
     /// «Repository ID: 1a2b3c4d»; «Repository ID unknown» when none is recorded.
-    pub repository_text: String,
+    repository_text: String,
     /// «6 snapshots»; empty when the snapshots could not be listed.
-    pub snapshots_text: String,
+    snapshots_text: String,
     /// One line per computer with Kestic backups, this computer marked.
-    pub host_lines: Vec<String>,
+    host_lines: Vec<String>,
     /// «2 snapshots without a Kestic tag»; empty when the snapshots could not be listed.
-    pub untagged_text: String,
+    untagged_text: String,
     /// «Maintenance: Manual only» when the saved destination prunes and checks only by hand.
-    pub maintenance_text: String,
+    maintenance_text: String,
     /// Why the snapshots could not be listed; empty when they were.
-    pub error_text: String,
+    pub(crate) error_text: String,
     /// True when the destination holds at least one Kestic backup of another computer.
-    pub has_other_host_backups: bool,
+    has_other_host_backups: bool,
 }
 
 /// The short form of a repository ID, as `restic` prints it.
@@ -282,7 +282,7 @@ fn host_line(hostname: &str, backup_count: u64, this_computer: bool) -> String {
 }
 
 /// «Maintenance: Manual only» when `maintenance` neither prunes nor checks on a schedule.
-pub fn manual_maintenance_text(maintenance: Option<&MaintenanceSchedule>) -> String {
+fn manual_maintenance_text(maintenance: Option<&MaintenanceSchedule>) -> String {
     let manual = maintenance.is_some_and(|m| {
         m.prune == MaintenanceEntrySchedule::ManualOnly
             && m.check == MaintenanceEntrySchedule::ManualOnly
@@ -296,7 +296,7 @@ pub fn manual_maintenance_text(maintenance: Option<&MaintenanceSchedule>) -> Str
 
 /// The step «Summary» for `dto`; `error_text` says why the snapshots could not be listed, and
 /// `maintenance` is the maintenance of the saved destination.
-pub fn summary_view(
+pub(crate) fn summary_view(
     dto: Option<&RepositorySummaryDto>,
     maintenance: Option<&MaintenanceSchedule>,
     error_text: String,
@@ -347,16 +347,16 @@ pub fn summary_view(
 /// What [`first_with_found_backups`] found: the destination, and whether every destination it
 /// asked answered, so that a lookup without a find can be asked again later.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FoundBackups {
-    pub destination_id: Option<String>,
-    pub complete: bool,
+pub(crate) struct FoundBackups {
+    pub(crate) destination_id: Option<String>,
+    pub(crate) complete: bool,
 }
 
 /// The first of `destination_ids`, in their order, whose repository holds a Kestic backup this
 /// computer has not set up; `listed` asks the daemon for one destination. A destination that
 /// cannot be read counts as one without backups but makes the answer incomplete, and the
 /// destinations after the first find are not asked.
-pub fn first_with_found_backups<E>(
+pub(crate) fn first_with_found_backups<E>(
     destination_ids: &[String],
     mut listed: impl FnMut(&str) -> Result<AdoptableBackupsDto, E>,
 ) -> FoundBackups {
@@ -379,7 +379,7 @@ pub fn first_with_found_backups<E>(
 
 /// The heading of the overview of an instance without backups whose destination `name` holds
 /// backups of other computers.
-pub fn found_backups_heading(name: &str) -> String {
+pub(crate) fn found_backups_heading(name: &str) -> String {
     i18n("Backups found on ‘%1’").subs(&[name])
 }
 

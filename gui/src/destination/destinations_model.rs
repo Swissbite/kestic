@@ -186,19 +186,19 @@ list_model!(
 
 impl qobject::DestinationsModel {
     /// Row of the destination `destination_id`, or -1 if unknown.
-    pub fn row_of(&self, destination_id: &QString) -> i32 {
+    pub(crate) fn row_of(&self, destination_id: &QString) -> i32 {
         let destination_id = destination_id.to_string();
         row_of(&self.rows, |row| row.destination_id == destination_id)
     }
 
     /// Id of the destination in `row`, empty if there is no such row.
-    pub fn id_at(&self, row: i32) -> QString {
+    pub(crate) fn id_at(&self, row: i32) -> QString {
         id_at(&self.rows, row, |row| &row.destination_id)
     }
 
     /// All roles of the destination `destination_id` as a QML object, or an invalid value if
     /// unknown.
-    pub fn row_map(&self, destination_id: &QString) -> QVariant {
+    pub(crate) fn row_map(&self, destination_id: &QString) -> QVariant {
         let destination_id = destination_id.to_string();
         row_map(
             self.rows

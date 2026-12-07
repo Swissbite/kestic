@@ -21,9 +21,9 @@ use zbus::{
     Connection, MatchRule, MessageStream, OwnedFd, OwnedObjectPath, OwnedVariant, Proxy, block_on,
 };
 
-pub const DEFAULT_UPOWER_DEST: &str = "org.freedesktop.UPower";
-pub const DEFAULT_NM_DEST: &str = "org.freedesktop.NetworkManager";
-pub const DEFAULT_LOGIND_DEST: &str = "org.freedesktop.login1";
+const DEFAULT_UPOWER_DEST: &str = "org.freedesktop.UPower";
+const DEFAULT_NM_DEST: &str = "org.freedesktop.NetworkManager";
+const DEFAULT_LOGIND_DEST: &str = "org.freedesktop.login1";
 
 /// NetworkManager connection type of Wi-Fi profiles: only these are offered as allowed networks.
 const NM_WIFI_CONNECTION_TYPE: &str = "802-11-wireless";
@@ -130,7 +130,7 @@ async fn get_prop_val(
 ///
 /// Falls back to [`SystemEnvironment::desktop_connected()`] when services are absent
 /// (e.g., headless containers or isolated test buses without system fakes).
-pub async fn read_system_environment_async(
+async fn read_system_environment_async(
     conn: &Connection,
     cfg: &MonitorBusConfig,
 ) -> SystemEnvironment {
@@ -248,7 +248,7 @@ pub async fn read_system_environment_async(
 }
 
 /// Synchronously reads [`SystemEnvironment`] according to `cfg`.
-pub fn read_system_environment(cfg: &MonitorBusConfig) -> SystemEnvironment {
+pub(crate) fn read_system_environment(cfg: &MonitorBusConfig) -> SystemEnvironment {
     block_on(async move {
         let Ok(conn) = connect_target_bus(cfg).await else {
             return SystemEnvironment::desktop_connected();
@@ -316,14 +316,14 @@ pub fn list_known_networks(cfg: &MonitorBusConfig) -> Vec<String> {
 ///
 /// Retains **both** the `zbus::Connection` and `OwnedFd` for its entire lifetime so logind
 /// keeps the inhibitor active until [`LogindSleepInhibitor::release`] or drop.
-pub struct LogindSleepInhibitor {
+pub(crate) struct LogindSleepInhibitor {
     _conn: Connection,
     fd: Option<OwnedFd>,
 }
 
 impl LogindSleepInhibitor {
     /// Acquires `Inhibit("sleep", "Kestic", ..., "delay")` if logind is available on the target bus.
-    pub fn acquire(cfg: &MonitorBusConfig) -> Option<Self> {
+    pub(crate) fn acquire(cfg: &MonitorBusConfig) -> Option<Self> {
         let cfg = cfg.clone();
         block_on(async move {
             let conn = connect_target_bus(&cfg).await.ok()?;
@@ -369,7 +369,7 @@ impl LogindSleepInhibitor {
     }
 
     /// Drops the open inhibitor FD immediately so `systemd-logind` can proceed to sleep.
-    pub fn release(&mut self) {
+    pub(crate) fn release(&mut self) {
         self.fd.take();
     }
 }
@@ -392,7 +392,7 @@ fn build_signal_rule<'a>(
 }
 
 /// Longest time [`SystemMonitorHandle::stop`] waits for the listener thread to end.
-pub(crate) const MONITOR_STOP_TIMEOUT: Duration = Duration::from_secs(2);
+const MONITOR_STOP_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Cooperative stop request that reaches a `block_on` waiting in any await point.
 #[derive(Clone, Default)]
@@ -416,7 +416,7 @@ impl StopSignal {
         }
     }
 
-    pub(crate) fn is_stopped(&self) -> bool {
+    fn is_stopped(&self) -> bool {
         self.inner.stopped.load(Ordering::SeqCst)
     }
 
@@ -469,7 +469,7 @@ impl SystemMonitorHandle {
     }
 
     /// Runs `body` on the listener thread; `stop` must be the signal `body` observes.
-    pub(crate) fn spawn(stop: StopSignal, body: impl FnOnce() + Send + 'static) -> Self {
+    fn spawn(stop: StopSignal, body: impl FnOnce() + Send + 'static) -> Self {
         let (done_tx, done_rx) = mpsc::channel();
         let handle = thread::spawn(move || {
             let _done = DoneOnDrop(done_tx);

@@ -18,12 +18,12 @@ use kestic_i18n::codes::{BlockedReason, ErrorKind, SourceStatus};
 use kestic_i18n::messages::credentials_not_entered_message;
 
 /// Daemon-language summary of a classified restic failure (notifications, run history).
-pub(crate) fn localized_failure_summary(kind: &ResticFailureKind) -> String {
+pub(super) fn localized_failure_summary(kind: &ResticFailureKind) -> String {
     tr(&kind.summary_message())
 }
 
 /// Maps the failure of a dry-run preview (retention or prune) to the service error.
-pub(crate) fn map_backup_run_err(err: BackupRunError) -> KesticServiceErr {
+pub(super) fn map_backup_run_err(err: BackupRunError) -> KesticServiceErr {
     match err {
         BackupRunError::Destination(d) => map_destination_err(d),
         BackupRunError::Runner(ResticRunError::Secret(e)) => match e {
@@ -38,7 +38,7 @@ pub(crate) fn map_backup_run_err(err: BackupRunError) -> KesticServiceErr {
 /// Refuses an entered repository password that restic would not read back as typed: whitespace
 /// at its edges, a control character, or longer than restic accepts. Passwords already in the
 /// password store are never checked.
-pub(crate) fn refuse_invalid_password(password: &str) -> Result<(), KesticServiceErr> {
+pub(super) fn refuse_invalid_password(password: &str) -> Result<(), KesticServiceErr> {
     check_password(password).map_err(|problem| {
         KesticServiceErr::InvalidPassword(
             match problem {
@@ -52,13 +52,13 @@ pub(crate) fn refuse_invalid_password(password: &str) -> Result<(), KesticServic
 }
 
 /// Parses a backup id received over D-Bus.
-pub(crate) fn parse_backup_id(raw: &str) -> Result<BackupId, KesticServiceErr> {
+pub(super) fn parse_backup_id(raw: &str) -> Result<BackupId, KesticServiceErr> {
     BackupId::parse(raw).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))
 }
 
 /// Internal service error mapped to `net.daester.Kestic.Error.*` D-Bus errors.
 #[derive(Debug)]
-pub enum KesticServiceErr {
+pub(crate) enum KesticServiceErr {
     InvalidInput(String),
     NotFound(String),
     InUse(String),

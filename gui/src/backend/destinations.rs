@@ -76,7 +76,7 @@ impl qobject::KesticApp {
     /// Cards of the wizard step «destination type», ready ones first, as
     /// `{"cards": [DestinationTypeCardStatus…], "error": "<text or empty>"}` in the request's
     /// result. The daemon checks the programs anew on every call («Check Again»).
-    pub fn destination_type_cards_json(self: Pin<&mut Self>) -> i32 {
+    pub(super) fn destination_type_cards_json(self: Pin<&mut Self>) -> i32 {
         self.request_daemon_with(
             Lane::slow("destination-types"),
             |client| client.list_destination_types(),
@@ -98,7 +98,7 @@ impl qobject::KesticApp {
     /// Mounted removable drives for the destination type «External Drive / USB», as
     /// `{"drives": [RemovableDriveDto…], "error": "<text or empty>"}` in the request's result;
     /// every call asks anew.
-    pub fn removable_drives_json(self: Pin<&mut Self>) -> i32 {
+    pub(super) fn removable_drives_json(self: Pin<&mut Self>) -> i32 {
         self.request_daemon_with(
             Lane::slow("removable-drives"),
             |client| client.list_removable_drives(),
@@ -119,7 +119,7 @@ impl qobject::KesticApp {
 
     /// Folder chosen in the folder dialog as `{"path": "…", "error": "…"}`: a `file://` URL
     /// becomes its local path; a network address (e.g. `smb://…`) is rejected with a hint.
-    pub fn local_folder_from_url(&self, url: &QString) -> QString {
+    pub(super) fn local_folder_from_url(&self, url: &QString) -> QString {
         let reply = match local_path_from_dialog_url(&url.to_string()) {
             Ok(path) => serde_json::json!({ "path": path.to_string_lossy(), "error": "" }),
             Err(NotALocalPath(address)) => serde_json::json!({
@@ -132,7 +132,7 @@ impl qobject::KesticApp {
 
     /// The folder a folder dialog opens at, as a `file://` URL: the folder in `current` (the
     /// value of the field the dialog fills) or its nearest existing parent, else the home folder.
-    pub fn folder_dialog_start(&self, current: &QString) -> QString {
+    pub(super) fn folder_dialog_start(&self, current: &QString) -> QString {
         let home = current_home_dir().unwrap_or_else(|| PathBuf::from("/"));
         QString::from(&folder_dialog_start(&current.to_string(), &home))
     }
@@ -141,7 +141,7 @@ impl qobject::KesticApp {
     /// language, as `{"url": "<text or empty>", "env": "<text or empty>"}`; `env_json` holds the
     /// variables with the typed values of the secret ones, for the check of the credential
     /// variables an `azure:` or `gs:` destination needs.
-    pub fn generic_fields_errors(&self, url: &QString, env_json: &QString) -> QString {
+    pub(crate) fn generic_fields_errors(&self, url: &QString, env_json: &QString) -> QString {
         let text = |err: Option<DestinationInputError>| err.map_or_else(String::new, |e| e.text());
         let (url, env_json) = (url.to_string(), env_json.to_string());
         let env_error =
@@ -155,24 +155,24 @@ impl qobject::KesticApp {
 
     /// Why the address of the REST form is refused, in the GUI language; empty when it is
     /// accepted.
-    pub fn rest_url_error(&self, url: &QString) -> QString {
+    pub(crate) fn rest_url_error(&self, url: &QString) -> QString {
         QString::from(&rest_url_error(&url.to_string()).map_or_else(String::new, |e| e.text()))
     }
 
     /// Which S3 and SFTP fields of `fields_json` `core` accepts (JSON object of booleans).
-    pub fn destination_field_checks(&self, fields_json: &QString) -> QString {
+    pub(crate) fn destination_field_checks(&self, fields_json: &QString) -> QString {
         QString::from(&destination_input::field_checks(&fields_json.to_string()).to_string())
     }
 
     /// Whether «Geheim» starts switched on for a new variable named `name`.
-    pub fn env_var_secret_by_default(&self, name: &QString) -> bool {
+    pub(super) fn env_var_secret_by_default(&self, name: &QString) -> bool {
         generic::secret_by_default(&name.to_string())
     }
 
     /// Tests the connection of the form's destination; the request succeeds when the
     /// destination is reachable, and the `connection_test_*` properties hold the result. Input
     /// the form already fails answers at once (request 0).
-    pub fn test_destination(
+    pub(super) fn test_destination(
         mut self: Pin<&mut Self>,
         fields_json: &QString,
         mode: &QString,
@@ -293,7 +293,7 @@ impl qobject::KesticApp {
     }
 
     /// Trusts the SFTP host key the last connection test showed (`TrustHostKey`).
-    pub fn trust_host_key(self: Pin<&mut Self>, host_key_id: &QString) -> i32 {
+    pub(super) fn trust_host_key(self: Pin<&mut Self>, host_key_id: &QString) -> i32 {
         let key = host_key_id.to_string();
         self.request_daemon(
             Lane::settings(),
@@ -309,7 +309,7 @@ impl qobject::KesticApp {
 
     /// Replaces the changed SFTP host key in Kestic's known_hosts with the one the last
     /// connection test showed (`ReplaceHostKey`).
-    pub fn replace_host_key(self: Pin<&mut Self>, host_key_id: &QString) -> i32 {
+    pub(super) fn replace_host_key(self: Pin<&mut Self>, host_key_id: &QString) -> i32 {
         let key = host_key_id.to_string();
         self.request_daemon(
             Lane::settings(),
@@ -323,7 +323,7 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn add_destination(
+    pub(super) fn add_destination(
         mut self: Pin<&mut Self>,
         fields_json: &QString,
         mode: &QString,
@@ -361,7 +361,7 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn connect_destination(
+    pub(super) fn connect_destination(
         mut self: Pin<&mut Self>,
         fields_json: &QString,
         repo_pw: &QString,
@@ -402,7 +402,7 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn remove_old_daily_key(
+    pub(super) fn remove_old_daily_key(
         self: Pin<&mut Self>,
         dest_id: &QString,
         key_id: &QString,
@@ -423,7 +423,10 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn dismiss_old_daily_key_offer(self: Pin<&mut Self>, removal_token: &QString) -> i32 {
+    pub(super) fn dismiss_old_daily_key_offer(
+        self: Pin<&mut Self>,
+        removal_token: &QString,
+    ) -> i32 {
         let removal_token = removal_token.to_string();
         self.request_daemon(
             Lane::slow("dismiss-old-daily-key-offer"),
@@ -435,7 +438,7 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn update_destination(
+    pub(super) fn update_destination(
         mut self: Pin<&mut Self>,
         id: &QString,
         fields_json: &QString,
@@ -516,7 +519,7 @@ impl qobject::KesticApp {
 
     /// A new recovery passphrase from the operating system's random generator; empty, with the
     /// error shown, when the generator fails.
-    pub fn new_recovery_passphrase(self: Pin<&mut Self>) -> QString {
+    pub(super) fn new_recovery_passphrase(self: Pin<&mut Self>) -> QString {
         match new_kit_passphrase() {
             Ok(passphrase) => QString::from(passphrase.as_str()),
             Err(err) => {
@@ -528,7 +531,7 @@ impl qobject::KesticApp {
 
     /// The text of the recovery kit for the destination of the form fields (`fieldsJson()`),
     /// the same for the sheet on screen and the saved file.
-    pub fn recovery_kit_text(&self, fields_json: &QString, passphrase: &QString) -> QString {
+    pub(super) fn recovery_kit_text(&self, fields_json: &QString, passphrase: &QString) -> QString {
         match build_destination(None, &fields_json.to_string()) {
             Ok(dest) => QString::from(&kit_text(&dest.name, &dest.kind, &passphrase.to_string())),
             Err(_) => QString::default(),
@@ -536,7 +539,7 @@ impl qobject::KesticApp {
     }
 
     /// The text of the recovery kit for the saved destination `dest_id`.
-    pub fn destination_kit_text(&self, dest_id: &QString, passphrase: &QString) -> QString {
+    pub(super) fn destination_kit_text(&self, dest_id: &QString, passphrase: &QString) -> QString {
         let text = with_cached_destination(&dest_id.to_string(), |dest| {
             kit_text(&dest.name, &dest.kind, &passphrase.to_string())
         });
@@ -546,7 +549,7 @@ impl qobject::KesticApp {
     /// Writes the kit `text` to the file the save dialog chose (`file://` URL), checking against
     /// every saved backup source and `chosen_source` (the source of a backup still being set up,
     /// may be empty). Returns JSON `{"status": "saved" | "saved_in_source" | "error", "message": "…"}`.
-    pub fn save_recovery_kit_file(
+    pub(super) fn save_recovery_kit_file(
         &self,
         url: &QString,
         text: &QString,
@@ -568,7 +571,7 @@ impl qobject::KesticApp {
     /// `replaces_key_id` the page showed (its full ID, empty for a first kit). The answer is
     /// `active`, `active_old_kit_kept` (a renewal whose old key is still due for removal),
     /// `not_active` or `possibly_not_active`; the reason of a failure is the error line.
-    pub fn activate_recovery_kit(
+    pub(super) fn activate_recovery_kit(
         self: Pin<&mut Self>,
         dest_id: &QString,
         passphrase: &QString,
@@ -602,7 +605,7 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn clear_blocked_kit_action(&self) {
+    pub(super) fn clear_blocked_kit_action(&self) {
         let mut guard = shared_state().lock_unpoisoned();
         if matches!(
             guard.blocked_action,
@@ -640,7 +643,7 @@ impl qobject::KesticApp {
     }
 
     /// Removes the key `dest_id` has recorded as due for removal (`key_id`, the full ID).
-    pub fn remove_key(self: Pin<&mut Self>, dest_id: &QString, key_id: &QString) -> i32 {
+    pub(super) fn remove_key(self: Pin<&mut Self>, dest_id: &QString, key_id: &QString) -> i32 {
         shared_state().lock_unpoisoned().blocked_action = None;
         let (dest_id, key_id) = (dest_id.to_string(), key_id.to_string());
         let (blocked_dest, blocked_key) = (dest_id.clone(), key_id.clone());
@@ -693,7 +696,7 @@ impl qobject::KesticApp {
     /// `created` (the short locale date, empty when unknown), `pending_key_id` (the full ID of
     /// a key due for removal, empty when there is none) and `pending_short_key_id` (that ID
     /// shortened).
-    pub fn recovery_kit_status(&self, dest_id: &QString) -> QString {
+    pub(super) fn recovery_kit_status(&self, dest_id: &QString) -> QString {
         let status = with_cached_destination(&dest_id.to_string(), kit_status_json);
         QString::from(
             &status
@@ -705,7 +708,7 @@ impl qobject::KesticApp {
     /// The overview hints for destinations without a recovery kit, as a JSON list of `id`,
     /// `name` and `reason` (empty when the kit can be created now, otherwise why not). Hints put
     /// off with «Later» are left out until that time is over.
-    pub fn missing_kits(&self) -> QString {
+    pub(super) fn missing_kits(&self) -> QString {
         let guard = shared_state().lock_unpoisoned();
         let Some(state) = guard.state.as_ref() else {
             return QString::from("[]");
@@ -735,7 +738,7 @@ impl qobject::KesticApp {
 
     /// Puts off the overview hint of `dest_id` («Later» or ×) at once; the state directory is
     /// written in the background.
-    pub fn put_off_kit_hint(&self, dest_id: &QString) {
+    pub(super) fn put_off_kit_hint(&self, dest_id: &QString) {
         let now = cached_daemon_now();
         shared_state()
             .lock_unpoisoned()
@@ -745,11 +748,11 @@ impl qobject::KesticApp {
         std::thread::spawn(save_kit_hint_snoozes_now);
     }
 
-    pub fn destination_revision(&self, dest_id: &QString) -> QString {
+    pub(super) fn destination_revision(&self, dest_id: &QString) -> QString {
         QString::from(&cached_destination_revision(&dest_id.to_string()))
     }
 
-    pub fn update_destination_password(
+    pub(super) fn update_destination_password(
         self: Pin<&mut Self>,
         dest_id: &QString,
         new_pw: &QString,
@@ -773,7 +776,7 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn remove_destination(self: Pin<&mut Self>, dest_id: &QString) -> i32 {
+    pub(super) fn remove_destination(self: Pin<&mut Self>, dest_id: &QString) -> i32 {
         let dest_id = dest_id.to_string();
         self.request_daemon(
             Lane::slow(&format!("remove-destination:{dest_id}")),
@@ -788,7 +791,7 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn unlock_destination(self: Pin<&mut Self>, dest_id: &QString) {
+    pub(super) fn unlock_destination(self: Pin<&mut Self>, dest_id: &QString) {
         let dest_id = dest_id.to_string();
         // Removing the lock may take a while; other actions do not wait for it.
         self.call_daemon_with(
@@ -818,7 +821,7 @@ impl qobject::KesticApp {
     }
 
     /// Loads the snapshot list of `backup_id`; `snapshotsUpdated` tells QML when it is there.
-    pub fn load_backup_snapshots(mut self: Pin<&mut Self>, backup_id: &QString) {
+    pub(super) fn load_backup_snapshots(mut self: Pin<&mut Self>, backup_id: &QString) {
         self.as_mut().set_snapshots_loading(true);
         self.as_mut().set_snapshots_error(QString::from(""));
         let b_id = backup_id.to_string();
@@ -944,7 +947,7 @@ impl qobject::KesticApp {
     /// The orphaned line is left empty when the snapshots of the destination cannot be listed.
     /// The daemon state is fetched with the list, so the age of each snapshot is judged against
     /// the daemon's current time, not one that is days old.
-    pub fn adoptable_backups_json(self: Pin<&mut Self>, dest_id: &QString) -> i32 {
+    pub(super) fn adoptable_backups_json(self: Pin<&mut Self>, dest_id: &QString) -> i32 {
         let dest_id = dest_id.to_string();
         self.request_daemon_with(
             Lane::slow(&format!("adoptable:{dest_id}")),
@@ -988,7 +991,7 @@ impl qobject::KesticApp {
     /// What the repository of destination `dest_id` holds, as a [`crate::adopt::SummaryView`] in
     /// the request's result. The maintenance line is read from the destination as the daemon
     /// saved it, fetched with the summary.
-    pub fn repository_summary_json(self: Pin<&mut Self>, dest_id: &QString) -> i32 {
+    pub(super) fn repository_summary_json(self: Pin<&mut Self>, dest_id: &QString) -> i32 {
         let dest_id = dest_id.to_string();
         self.request_daemon_with(
             Lane::slow(&format!("summary:{dest_id}")),
@@ -1023,7 +1026,7 @@ impl qobject::KesticApp {
 
     /// The configured destinations in their order, as one text that changes whenever one is
     /// added or removed.
-    pub fn destination_ids_key(&self) -> QString {
+    pub(super) fn destination_ids_key(&self) -> QString {
         QString::from(configured_destination_ids().join("\n"))
     }
 
@@ -1033,7 +1036,7 @@ impl qobject::KesticApp {
     /// ID and heading are empty when no destination has such backups, or when the one found was
     /// removed while the daemon was asked; `complete` is false when a destination asked, or the
     /// daemon, could not answer.
-    pub fn found_backups_json(self: Pin<&mut Self>) -> i32 {
+    pub(super) fn found_backups_json(self: Pin<&mut Self>) -> i32 {
         let ids = configured_destination_ids();
         let key = ids.join("\n");
         self.request_daemon_with(
@@ -1061,7 +1064,11 @@ impl qobject::KesticApp {
 
     /// Takes the backups `ids_json` (a JSON list of backup IDs) on destination `dest_id` over;
     /// the request's result is the ID of the run that does it, or why it could not start.
-    pub fn adopt_backups(self: Pin<&mut Self>, dest_id: &QString, ids_json: &QString) -> i32 {
+    pub(super) fn adopt_backups(
+        self: Pin<&mut Self>,
+        dest_id: &QString,
+        ids_json: &QString,
+    ) -> i32 {
         let dest_id = dest_id.to_string();
         let ids: Vec<String> = serde_json::from_str(&ids_json.to_string()).unwrap_or_default();
         self.request_daemon(
@@ -1079,14 +1086,14 @@ impl qobject::KesticApp {
     }
 
     /// The question in the confirmation of «Take Over» for `snapshot_count` snapshots.
-    pub fn adopt_confirm_text(&self, snapshot_count: i32) -> QString {
+    pub(super) fn adopt_confirm_text(&self, snapshot_count: i32) -> QString {
         QString::from(&confirm_text(u64::try_from(snapshot_count).unwrap_or(0)))
     }
 
     /// Where the adoption run `run_id` on destination `dest_id` stands, as an
     /// [`crate::adopt::AdoptProgress`] in JSON; an empty `run_id` finds
     /// the adoption that runs on the destination, if any.
-    pub fn adoption_progress_json(&self, dest_id: &QString, run_id: &QString) -> QString {
+    pub(super) fn adoption_progress_json(&self, dest_id: &QString, run_id: &QString) -> QString {
         let guard = shared_state().lock_unpoisoned();
         let runs = guard.state.as_ref().map_or(&[][..], |s| &s.recent_runs[..]);
         let progress = adoption_progress(runs, &dest_id.to_string(), &run_id.to_string());

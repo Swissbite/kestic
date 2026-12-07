@@ -279,12 +279,12 @@ fn process_alive(pid: u32) -> bool {
 }
 
 /// A password file; deleted when dropped, also after a restic error or an early return.
-pub struct PasswordFile {
+pub(crate) struct PasswordFile {
     path: PathBuf,
 }
 
 impl PasswordFile {
-    pub fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.path
     }
 }

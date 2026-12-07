@@ -62,7 +62,7 @@ pub struct ScannedHostKey {
     pub port: u16,
     pub key_type: String,
     /// The key in base64, as in `known_hosts`.
-    pub key: String,
+    pub(super) key: String,
     /// `SHA256:…` as `ssh-keygen -l` shows it.
     pub fingerprint_sha256: String,
 }
@@ -92,7 +92,7 @@ pub struct ChangedHostKey {
 
 impl ChangedHostKey {
     /// A changed key that Kestic offers no replacement for.
-    pub fn in_file(file: &Path) -> Box<Self> {
+    pub(super) fn in_file(file: &Path) -> Box<Self> {
         Box::new(Self {
             file: file.to_path_buf(),
             replacement: None,
@@ -106,11 +106,11 @@ pub struct HostKeyReplacement {
     pub new: ScannedHostKey,
     pub old_key_type: String,
     /// The old key in base64, as in `known_hosts`.
-    pub old_key: String,
+    pub(super) old_key: String,
     pub old_fingerprint_sha256: String,
     /// The other keys Kestic's file had for the server when the replacement was offered, as
     /// type and base64 key; replacing removes their lines too.
-    pub kept: Vec<(String, String)>,
+    pub(super) kept: Vec<(String, String)>,
 }
 
 /// Why the host key could not be checked or written.

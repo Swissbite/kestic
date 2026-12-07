@@ -16,7 +16,7 @@ use kestic_i18n::messages::completed_message;
 
 /// Page title: «Lauf vom …» for backups, «Wartung vom …» for maintenance runs,
 /// «Beschreibung vom …» for metadata runs.
-pub fn run_detail_title(run: &Run) -> String {
+pub(crate) fn run_detail_title(run: &Run) -> String {
     let started = format_datetime_display(run.started_at);
     match run.kind {
         RunKind::Maintenance => i18n("Maintenance on %1").subs(&[&started]),
@@ -27,7 +27,7 @@ pub fn run_detail_title(run: &Run) -> String {
 
 /// Status text, icon and colour kind; a successful maintenance run names the steps it
 /// completed («Aufgeräumt und geprüft»).
-pub fn run_status(run: &Run) -> (String, &'static str, &'static str) {
+pub(crate) fn run_status(run: &Run) -> (String, &'static str, &'static str) {
     let (text, icon, color) = format_run_status(&run.kind, run.status);
     let (RunKind::Maintenance, RunStatus::Ok) = (&run.kind, run.status) else {
         return (text, icon, color);
@@ -46,7 +46,7 @@ pub fn run_status(run: &Run) -> (String, &'static str, &'static str) {
 
 /// Line below the status: backup and added data for backups, the destination for maintenance,
 /// backup and destination (or destination alone) for metadata runs.
-pub fn run_detail_subtitle(run: &Run, backup_name: Option<&str>, dest_name: &str) -> String {
+pub(crate) fn run_detail_subtitle(run: &Run, backup_name: Option<&str>, dest_name: &str) -> String {
     match &run.kind {
         RunKind::Maintenance => dest_name.to_string(),
         RunKind::Meta { backup_id } => {
@@ -68,7 +68,7 @@ pub fn run_detail_subtitle(run: &Run, backup_name: Option<&str>, dest_name: &str
 
 /// Content of the «Result» tab; `backup_name` names a backup by its ID (`None` once it is
 /// deleted). A maintenance run that is still active has no result yet.
-pub fn run_result_summary(
+pub(crate) fn run_result_summary(
     run: &Run,
     backup_name: &dyn Fn(&BackupId) -> Option<String>,
     dest_name: &str,
@@ -100,7 +100,7 @@ pub fn run_result_summary(
 }
 
 /// Meta line of a command card: start time, exit code and duration.
-pub fn command_meta(record: &CommandRecord) -> String {
+pub(crate) fn command_meta(record: &CommandRecord) -> String {
     i18n("%1 · Exit code %2 · %3").subs(&[
         &format_datetime_display(record.started_at),
         &record.exit_code.to_string(),

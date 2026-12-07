@@ -34,14 +34,14 @@ pub(crate) enum Fetched<T> {
 #[derive(Debug, PartialEq)]
 pub(crate) struct QueryFailure {
     /// The text to show.
-    pub(crate) text: String,
+    pub(super) text: String,
     /// The error code of a query that failed in the daemon.
-    pub(crate) kind: Option<ErrorKind>,
+    pub(super) kind: Option<ErrorKind>,
 }
 
 impl QueryFailure {
     /// A failure known only by its text.
-    pub(crate) fn from_text(text: impl Into<String>) -> Self {
+    pub(super) fn from_text(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             kind: None,
@@ -86,7 +86,7 @@ pub(super) fn status_outcome(status: SnapshotQueryStatusDto) -> Fetched<Snapshot
 /// an answer for an earlier query, or for a page asked for before the filter changed, is
 /// ignored.
 #[derive(Default)]
-pub(crate) struct QueryRun {
+pub(super) struct QueryRun {
     /// The daemon's ID of the started query.
     query_id: Option<String>,
     /// Counts the starts and abandons: an answer to an earlier start is ignored.
@@ -101,18 +101,18 @@ pub(crate) struct QueryRun {
 
 impl QueryRun {
     /// The daemon's ID of the started query.
-    pub(crate) fn id(&self) -> Option<&str> {
+    pub(super) fn id(&self) -> Option<&str> {
         self.query_id.as_deref()
     }
 
     /// Whether the first page (after the query ended or the filter changed) is on its way.
-    pub(crate) fn loading_first_page(&self) -> bool {
+    pub(super) fn loading_first_page(&self) -> bool {
         self.first_page_pending
     }
 
     /// Cancels the query while it still runs, so restic stops; one whose start has not arrived
     /// yet is cancelled once it does.
-    pub(crate) fn abandon(&mut self) {
+    pub(super) fn abandon(&mut self) {
         self.generation += 1;
         self.first_page_pending = false;
         self.next_page_pending = false;
@@ -127,13 +127,13 @@ impl QueryRun {
 
 /// The rows and the query of a list model that shows a snapshot query page by page.
 #[derive(Default)]
-pub(crate) struct QueryList<R> {
-    pub(crate) rows: Vec<R>,
+pub(super) struct QueryList<R> {
+    pub(super) rows: Vec<R>,
     /// `None` before the first query, and while a search has no text.
     pub(crate) state: Option<QueryState>,
     /// The filter the daemon applies to the pages.
-    pub(crate) filter: PageFilter,
-    pub(crate) run: QueryRun,
+    pub(super) filter: PageFilter,
+    pub(super) run: QueryRun,
 }
 
 /// The Qt side of a query list model: its rows and the properties the state machine of
@@ -528,46 +528,49 @@ macro_rules! query_list_model {
 
         impl qobject::$model {
             /// Checks the running query (called by a timer while `state` is `running`).
-            pub fn poll(self: ::std::pin::Pin<&mut Self>) {
+            pub(crate) fn poll(self: ::std::pin::Pin<&mut Self>) {
                 $crate::restore::snapshot_query::QueryListModel::poll_query(self);
             }
 
             /// Stops the running query (the user cancels it or the view closes).
-            pub fn cancel(self: ::std::pin::Pin<&mut Self>) {
+            pub(crate) fn cancel(self: ::std::pin::Pin<&mut Self>) {
                 $crate::restore::snapshot_query::QueryListModel::abandon_query(self);
             }
 
             /// Filters the entries by `text` (any case); the daemon filters.
-            pub fn set_filter(self: ::std::pin::Pin<&mut Self>, text: &::cxx_qt_lib::QString) {
+            pub(crate) fn set_filter(
+                self: ::std::pin::Pin<&mut Self>,
+                text: &::cxx_qt_lib::QString,
+            ) {
                 $crate::restore::snapshot_query::QueryListModel::set_filter_text(
                     self,
                     text.to_string(),
                 );
             }
 
-            pub fn can_fetch_more(&self, parent: &::cxx_qt_lib::QModelIndex) -> bool {
+            pub(crate) fn can_fetch_more(&self, parent: &::cxx_qt_lib::QModelIndex) -> bool {
                 $crate::restore::snapshot_query::QueryListModel::can_fetch_page(self, parent)
             }
 
             /// Appends the next page at the end of the list.
-            pub fn fetch_more(
+            pub(crate) fn fetch_more(
                 self: ::std::pin::Pin<&mut Self>,
                 parent: &::cxx_qt_lib::QModelIndex,
             ) {
                 $crate::restore::snapshot_query::QueryListModel::fetch_next_page(self, parent);
             }
 
-            pub fn row_count(&self, _parent: &::cxx_qt_lib::QModelIndex) -> i32 {
+            pub(crate) fn row_count(&self, _parent: &::cxx_qt_lib::QModelIndex) -> i32 {
                 $crate::shared::rows::row_count(&self.list.rows)
             }
 
-            pub fn role_names(
+            pub(crate) fn role_names(
                 &self,
             ) -> ::cxx_qt_lib::QHash<::cxx_qt_lib::QHashPair_i32_QByteArray> {
                 $crate::shared::rows::role_names::<$row>()
             }
 
-            pub fn data(
+            pub(crate) fn data(
                 &self,
                 index: &::cxx_qt_lib::QModelIndex,
                 role: i32,
@@ -588,17 +591,17 @@ pub(crate) fn count_text(total: u64, matched: u64, filtered: bool) -> String {
 }
 
 /// Shown instead of a list too large to hold, with the number of its entries.
-pub(crate) fn too_large_text(total: u64) -> String {
+pub(super) fn too_large_text(total: u64) -> String {
     i18n("Too many entries to show (%1). Choose a subfolder or narrow the search.")
         .subs(&[&format_count(total)])
 }
 
 /// `n` with the digit grouping of the locale.
-pub(crate) fn format_count(n: u64) -> String {
+pub(super) fn format_count(n: u64) -> String {
     ffi::format_count(i64::try_from(n).unwrap_or(i64::MAX))
 }
 
-pub(crate) fn to_i32(n: u64) -> i32 {
+pub(super) fn to_i32(n: u64) -> i32 {
     i32::try_from(n).unwrap_or(i32::MAX)
 }
 

@@ -24,16 +24,16 @@ use std::sync::Arc;
 use thiserror::Error;
 
 /// Version of the document layout; a reader refuses a newer one.
-pub const META_FORMAT: u32 = 1;
+const META_FORMAT: u32 = 1;
 /// File name of the document inside the snapshot.
-pub const META_FILE_NAME: &str = "kestic-meta.json";
+pub(crate) const META_FILE_NAME: &str = "kestic-meta.json";
 /// Number of metadata snapshots kept per backup.
-pub const META_KEEP_LAST: u32 = 10;
+const META_KEEP_LAST: u32 = 10;
 
 /// The document of a metadata snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MetaDocument {
-    pub format: u32,
+    pub(crate) format: u32,
     pub backup: MetaBackup,
     pub keys: MetaKeys,
 }
@@ -74,7 +74,7 @@ pub enum MetaDocumentError {
 
 impl MetaBackup {
     /// The backup part of `backup` as the document holds it.
-    pub fn of(backup: &Backup) -> Self {
+    pub(crate) fn of(backup: &Backup) -> Self {
         Self {
             id: backup.id.clone(),
             name: backup.name.clone(),
@@ -98,7 +98,7 @@ impl MetaDocument {
     }
 
     /// The bytes written to restic's standard input.
-    pub fn try_to_bytes(&self) -> Result<Vec<u8>, serde_json::Error> {
+    fn try_to_bytes(&self) -> Result<Vec<u8>, serde_json::Error> {
         let mut bytes = serde_json::to_vec_pretty(self)?;
         bytes.push(b'\n');
         Ok(bytes)
@@ -116,7 +116,7 @@ impl MetaKeys {
     /// `recovery_kit_key_id` is the recovery key Kestic recorded for the destination: when it
     /// opened the repository (an instance connected with the recovery passphrase) there is no
     /// daily key to name, and a recorded key that is no longer in the list is not named.
-    pub fn from_key_list(keys: &KeyList, recovery_kit_key_id: Option<&str>) -> Self {
+    fn from_key_list(keys: &KeyList, recovery_kit_key_id: Option<&str>) -> Self {
         let recovery_key_id = recovery_kit_key_id
             .and_then(|id| keys.get(id))
             .map(|entry| entry.id.clone());
@@ -130,7 +130,9 @@ impl MetaKeys {
     }
 }
 
-/// Fallible variant of [`meta_fingerprint`].
+/// SHA-256 (hex) over everything of the document that Kestic knows without restic: the backup
+/// part and the recorded recovery key. A metadata snapshot is due when the value stored for
+/// the backup's destination differs.
 pub fn try_meta_fingerprint(
     backup: &Backup,
     recovery_kit_key_id: Option<&str>,
@@ -140,10 +142,8 @@ pub fn try_meta_fingerprint(
     Ok(digest.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// SHA-256 (hex) over everything of the document that Kestic knows without restic: the backup
-/// part and the recorded recovery key. A metadata snapshot is due when the value stored for
-/// the backup's destination differs.
-pub fn meta_fingerprint(backup: &Backup, recovery_kit_key_id: Option<&str>) -> String {
+#[cfg(test)]
+fn meta_fingerprint(backup: &Backup, recovery_kit_key_id: Option<&str>) -> String {
     try_meta_fingerprint(backup, recovery_kit_key_id)
         .expect("a metadata document always serialises")
 }
@@ -202,7 +202,7 @@ pub fn old_daily_key<'a>(documents: &[MetaDocument], keys: &'a KeyList) -> Optio
 }
 
 /// `restic key list --json`, read before a document is written.
-pub fn meta_key_list_spec(
+fn meta_key_list_spec(
     destination: &Destination,
     resolved: &ResolvedRestic,
     kestic_binary: &Path,
@@ -246,7 +246,7 @@ pub(crate) fn meta_forget_args(tag_suffix: &str) -> Vec<String> {
 
 /// `restic backup --stdin --stdin-filename kestic-meta.json --tag kestic-meta:<id> --group-by
 /// tags` with `document` on its standard input.
-pub fn meta_backup_spec(
+fn meta_backup_spec(
     backup_id: &BackupId,
     destination: &Destination,
     resolved: &ResolvedRestic,
@@ -262,7 +262,7 @@ pub fn meta_backup_spec(
 
 /// `restic forget --tag kestic-meta:<id> --group-by tags --keep-last 10`: one group per backup,
 /// whichever host wrote the snapshots.
-pub fn meta_forget_spec(
+fn meta_forget_spec(
     backup_id: &BackupId,
     destination: &Destination,
     resolved: &ResolvedRestic,

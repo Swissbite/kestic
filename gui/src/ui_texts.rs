@@ -13,22 +13,22 @@ macro_rules! gui_texts {
     ($($variant:ident = $code:literal => $msgid:expr,)+) => {
         /// A GUI text used in more than one place.
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        pub enum GuiText {
+        pub(crate) enum GuiText {
             $($variant,)+
         }
 
         impl GuiText {
-            pub const ALL: &'static [Self] = &[$(Self::$variant,)+];
+            const ALL: &'static [Self] = &[$(Self::$variant,)+];
 
             /// Code used by QML.
-            pub fn code(self) -> &'static str {
+            fn code(self) -> &'static str {
                 match self {
                     $(Self::$variant => $code,)+
                 }
             }
 
             /// English msgid in `po/de/kestic.po`.
-            pub fn msgid(self) -> &'static str {
+            fn msgid(self) -> &'static str {
                 match self {
                     $(Self::$variant => $msgid,)+
                 }
@@ -202,22 +202,22 @@ gui_texts! {
 
 impl GuiText {
     /// Parses a QML code; `None` for unknown codes.
-    pub fn parse(code: &str) -> Option<Self> {
+    pub(crate) fn parse(code: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|t| t.code() == code)
     }
 
     /// The text in the GUI language.
-    pub fn text(self) -> String {
+    pub(crate) fn text(self) -> String {
         self.with_args(&[])
     }
 
     /// The text in the GUI language with `%1`, `%2`, … filled from `args`.
-    pub fn with_args(self, args: &[&str]) -> String {
+    pub(crate) fn with_args(self, args: &[&str]) -> String {
         crate::i18n::tr(&Message::with_args(self.msgid(), args))
     }
 }
 
 /// «n snapshots».
-pub fn snapshot_count_text(count: u64) -> String {
+pub(crate) fn snapshot_count_text(count: u64) -> String {
     i18np("%1 snapshot", "%1 snapshots", count, &[])
 }

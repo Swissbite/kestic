@@ -97,13 +97,13 @@ const DAEMON_VALUED: &[&str] = &[
 /// after `=`.
 const QT_PREFIXED: &[&str] = &["-qmljsdebugger=", "-style=", "-stylesheet="];
 
-pub const WINDOW: ArgSpec<'static> = ArgSpec {
+pub(crate) const WINDOW: ArgSpec<'static> = ArgSpec {
     flags: WINDOW_FLAGS,
     valued: WINDOW_VALUED,
     prefixed: QT_PREFIXED,
 };
 
-pub const DAEMON: ArgSpec<'static> = ArgSpec {
+pub(crate) const DAEMON: ArgSpec<'static> = ArgSpec {
     flags: DAEMON_FLAGS,
     valued: DAEMON_VALUED,
     prefixed: &[],
@@ -132,7 +132,7 @@ fn call_description(call: PublicCall) -> String {
 }
 
 /// The text of `kestic --help` in the user's language, built from [`CliCall::ALL`].
-pub fn help_text() -> String {
+pub(crate) fn help_text() -> String {
     let mut lines = vec![i18n("Usage:").to_string()];
     let width = CliCall::ALL
         .iter()
@@ -151,7 +151,7 @@ pub fn help_text() -> String {
 
 /// The message for `unknown`: what was not understood, the public call it comes close to, and
 /// the public calls with what they do.
-pub fn unknown_argument_text(unknown: &UnknownArgument) -> String {
+pub(crate) fn unknown_argument_text(unknown: &UnknownArgument) -> String {
     let shown = printable(unknown.text());
     let mut lines = vec![match unknown {
         UnknownArgument::Option(_) => i18n("Unknown option ‘%1’.").subs(&[&shown]),
@@ -177,7 +177,7 @@ pub fn unknown_argument_text(unknown: &UnknownArgument) -> String {
 }
 
 /// The call of `kestic secret get` as the usage names it.
-pub const SECRET_GET_USAGE: &str = "kestic secret get <destination-id> [<name>]";
+const SECRET_GET_USAGE: &str = "kestic secret get <destination-id> [<name>]";
 
 /// The names `kestic secret get` knows, with what each one is.
 fn secret_names() -> [(&'static str, String); 5] {
@@ -207,7 +207,7 @@ fn secret_names() -> [(&'static str, String); 5] {
 
 /// The text of `kestic secret get --help`: the call, what it prints, the names and the exit
 /// codes.
-pub fn secret_get_help() -> String {
+pub(crate) fn secret_get_help() -> String {
     let mut lines = vec![
         i18n("Usage: %1").subs(&[SECRET_GET_USAGE]),
         String::new(),
@@ -245,7 +245,7 @@ pub fn secret_get_help() -> String {
 
 /// The message for a wrong call of `kestic secret get`: the unknown name, if that is the
 /// mistake, and the usage.
-pub fn secret_get_usage_text(unknown_name: Option<&str>) -> String {
+pub(crate) fn secret_get_usage_text(unknown_name: Option<&str>) -> String {
     let mut lines = Vec::new();
     if let Some(name) = unknown_name {
         lines.push(i18n("Unknown secret name ‘%1’.").subs(&[&printable(name)]));
