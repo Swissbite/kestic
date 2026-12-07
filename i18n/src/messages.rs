@@ -11,10 +11,10 @@
 
 use crate::codes::{
     BlockedReason, BlockingKind, ConnectionNoteCode, ConnectionTestCode, ErrorKind,
-    OverallStatusKind, PendingReasonCode, RecoveryAction, ResticInstallCode, ResticInstallOutcome,
-    ResticInstallPhase, ResticPathProblem, ResticStatusCode, RestoreNoteCode, RestoreOutcome,
-    RestoreTargetCode, RunKindCode, RunProgressPhase, ServiceErrorCode, SkipReason, SourceStatus,
-    code_enum,
+    InterruptionReason, OverallStatusKind, PendingReasonCode, RecoveryAction, ResticInstallCode,
+    ResticInstallOutcome, ResticInstallPhase, ResticPathProblem, ResticStatusCode, RestoreNoteCode,
+    RestoreOutcome, RestoreTargetCode, RunKindCode, RunProgressPhase, ServiceErrorCode, SkipReason,
+    SourceStatus, code_enum,
 };
 
 /// Marks `msgid` for extraction (`xgettext --keyword=i18n_noop:1`) without translating it.
@@ -913,6 +913,17 @@ pub fn interrupted_by_sleep_message() -> Message {
 /// Summary of a run the daemon stopped because it was ended itself (logout, shutdown).
 pub fn interrupted_by_stop_message() -> Message {
     Message::new(i18n_noop("Interrupted because Kestic was stopped"))
+}
+
+impl InterruptionReason {
+    /// Localized status line of a run stopped by the daemon (backup card, restore banner, run
+    /// history).
+    pub fn message(self) -> Message {
+        match self {
+            Self::Sleep => interrupted_by_sleep_message(),
+            Self::Stop => interrupted_by_stop_message(),
+        }
+    }
 }
 
 /// Pause line: `since` and `until` are already formatted times.

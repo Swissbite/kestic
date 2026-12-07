@@ -505,6 +505,7 @@ fn execute_meta_run(shared: &Arc<Mutex<DaemonCore>>, start: MetaStart, resolved:
         }
     }
     if let Some(reason) = interruption.filter(|_| status == RunStatus::Interrupted) {
+        run.interruption_reason = Some(reason.reason());
         run.summary_message = Some(reason.summary());
     }
     run.log_path = {

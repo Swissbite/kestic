@@ -956,6 +956,7 @@ fn record_outcome(
         _ if interruption == Some(Interruption::Stop)
             || (interruption.is_some() && matches!(failure, BackupRunError::Cancelled)) =>
         {
+            run.interruption_reason = interruption.map(Interruption::reason);
             run.summary_message = interruption.map(Interruption::summary);
             run.restore = had_plan.then_some(stats);
             RunStatus::Interrupted

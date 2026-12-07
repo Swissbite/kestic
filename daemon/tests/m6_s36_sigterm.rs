@@ -274,6 +274,12 @@ fn ac_m6_36_1_sigterm_ends_a_backup_cleanly() {
                     "AC-M6-36-1 (c) ({})",
                     variant.label
                 );
+                assert_eq!(
+                    run.interruption_reason,
+                    Some(kestic_i18n::codes::InterruptionReason::Stop),
+                    "AC-M6-36-1 (c): stop interruption_reason ({})",
+                    variant.label
+                );
                 assert!(
                     run.finished_at.is_some(),
                     "AC-M6-36-1 (c): end time ({})",
@@ -657,6 +663,11 @@ fn ac_m6_36_2_sigterm_stops_every_restic_process() {
                     list[0].status,
                     RunStatus::Interrupted,
                     "AC-M6-36-2 (b): {what} interrupted"
+                );
+                assert_eq!(
+                    list[0].interruption_reason,
+                    Some(kestic_i18n::codes::InterruptionReason::Stop),
+                    "AC-M6-36-2 (b): {what} stop interruption_reason"
                 );
                 assert!(
                     list[0].finished_at.is_some(),

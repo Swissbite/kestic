@@ -52,7 +52,7 @@ pub(super) fn stop_after_signal(core: &Arc<Mutex<DaemonCore>>, signal_at: Instan
     let guard = core.lock_unpoisoned();
     match guard
         .history
-        .mark_interrupted_on_startup(guard.clock.as_ref())
+        .mark_interrupted_on_shutdown(guard.clock.as_ref(), &Interruption::Stop.summary())
     {
         Ok(0) => {}
         Ok(n) => eprintln!("kestic-daemon: marked {n} unfinished run(s) as interrupted"),

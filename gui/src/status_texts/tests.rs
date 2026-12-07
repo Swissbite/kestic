@@ -414,11 +414,15 @@ fn issue_376_2_meta_run_status_and_list_title() {
 }
 
 /// A non-overdue summary whose newest run ended with [`RunStatus::Interrupted`].
-fn interrupted_summary(summary_message: Option<&str>) -> BackupSummaryDto {
+fn interrupted_summary(
+    reason: Option<InterruptionReason>,
+    summary_message: Option<&str>,
+) -> BackupSummaryDto {
     let backup = sample_backup();
     let clock = kestic_core::clock::FakeClock::new(NOW - time::Duration::minutes(5));
     let mut run = Run::new_backup(&clock, &backup).expect("run");
     run.status = RunStatus::Interrupted;
+    run.interruption_reason = reason;
     run.summary_message = summary_message.map(str::to_string);
     let mut summary = overdue_summary(&backup, Some(&run), Some(NOW - time::Duration::days(1)));
     summary.is_overdue = false;
@@ -426,12 +430,13 @@ fn interrupted_summary(summary_message: Option<&str>) -> BackupSummaryDto {
     summary
 }
 
-/// Issue #482 (a): a backup interrupted by stop/logout shows the stop reason, not sleep, and
-/// keeps the neutral offline icon and text tone (both for English msgid and already-localized text).
+/// Issue #482 (a): a backup interrupted by stop/logout renders the stop reason in the GUI locale
+/// from `interruption_reason`, ignoring any daemon-locale `summary_message`, with `"state-offline"`
+/// icon and `"text"` tone.
 #[test]
 fn issue_482_interrupted_by_stop_shows_stop_reason() {
     let (text, icon, tone) = format_backup_status(
-        &interrupted_summary(Some("Interrupted because Kestic was stopped")),
+        &interrupted_summary(Some(InterruptionReason::Stop), None),
         None,
         NOW,
         7,
@@ -443,26 +448,33 @@ fn issue_482_interrupted_by_stop_shows_stop_reason() {
     assert_eq!(icon, "state-offline", "(a) icon");
     assert_eq!(tone, "text", "(a) tone");
 
-    let (localized, loc_icon, loc_tone) = format_backup_status(
-        &interrupted_summary(Some("Unterbrochen, weil Kestic beendet wurde")),
+    // Daemon ran in German, GUI runs in English: code wins over daemon-locale summary_message.
+    let (from_de_daemon, de_icon, de_tone) = format_backup_status(
+        &interrupted_summary(
+            Some(InterruptionReason::Stop),
+            Some("Unterbrochen, weil Kestic beendet wurde"),
+        ),
         None,
         NOW,
         7,
     );
     assert_eq!(
-        localized, "Unterbrochen, weil Kestic beendet wurde",
-        "(a) already-localized daemon summary preserved"
+        from_de_daemon, "Interrupted because Kestic was stopped",
+        "(a) English GUI ignores German daemon summary_message"
     );
-    assert_eq!(loc_icon, "state-offline", "(a) localized icon");
-    assert_eq!(loc_tone, "text", "(a) localized tone");
+    assert_eq!(de_icon, "state-offline", "(a) icon");
+    assert_eq!(de_tone, "text", "(a) tone");
 }
 
-/// Issue #482 (b): a backup interrupted by system sleep shows the sleep reason with the neutral
-/// offline icon and text tone.
+/// Issue #482 (b): a backup interrupted by system sleep renders the sleep reason in the GUI locale
+/// from `interruption_reason`, with `"state-offline"` icon and `"text"` tone.
 #[test]
 fn issue_482_interrupted_by_sleep_shows_sleep_reason() {
     let (text, icon, tone) = format_backup_status(
-        &interrupted_summary(Some("Interrupted by system sleep")),
+        &interrupted_summary(
+            Some(InterruptionReason::Sleep),
+            Some("Vom Ruhezustand unterbrochen"),
+        ),
         None,
         NOW,
         7,
@@ -472,18 +484,18 @@ fn issue_482_interrupted_by_sleep_shows_sleep_reason() {
     assert_eq!(tone, "text", "(b) tone");
 }
 
-/// Issue #482 (c): an interrupted backup without a recorded summary (`None`, empty, or
-/// whitespace-only, e.g. after `mark_interrupted_on_startup`) shows neutral «Interrupted», never
-/// «Interrupted by system sleep».
+/// Issue #482 (c): an interrupted backup without a recorded `interruption_reason` (e.g. crash
+/// recovery via `mark_interrupted_on_startup`) shows neutral «Interrupted», never blaming system
+/// sleep and never falling back to daemon-locale `summary_message`.
 #[test]
-fn issue_482_interrupted_without_summary_shows_neutral_interrupted() {
+fn issue_482_interrupted_without_reason_shows_neutral_interrupted() {
     for (label, summary_message) in [
         ("None", None),
         ("empty", Some("")),
-        ("whitespace", Some("   ")),
+        ("stale summary", Some("Interrupted by system sleep")),
     ] {
         let (text, icon, tone) =
-            format_backup_status(&interrupted_summary(summary_message), None, NOW, 7);
+            format_backup_status(&interrupted_summary(None, summary_message), None, NOW, 7);
         assert_eq!(text, "Interrupted", "(c) {label}: neutral interrupted text");
         assert_ne!(
             text, "Interrupted by system sleep",
@@ -492,4 +504,76 @@ fn issue_482_interrupted_without_summary_shows_neutral_interrupted() {
         assert_eq!(icon, "state-offline", "(c) {label}: icon");
         assert_eq!(tone, "text", "(c) {label}: tone");
     }
+}
+
+/// Issue #482 (locale parity): under a German GUI locale (`LANG=en_US.UTF-8`, `LANGUAGE=de`),
+/// `format_backup_status` translates `InterruptionReason::Stop`, `InterruptionReason::Sleep`, and
+/// `None` through the compiled `kestic.mo` catalog.
+#[test]
+fn issue_482_interrupted_reasons_translate_in_german_gui_locale() {
+    const CHILD: &str = "KESTIC_TEST_INTERRUPTED_DE_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let _qt_core_app = cxx_qt_lib::QCoreApplication::new();
+        cxx_kde_frameworks::ki18n::KLocalizedString::set_application_domain(
+            &cxx_qt_lib::QByteArray::from("kestic"),
+        );
+        let (stop_text, stop_icon, stop_tone) = format_backup_status(
+            &interrupted_summary(
+                Some(InterruptionReason::Stop),
+                Some("Interrupted because Kestic was stopped"),
+            ),
+            None,
+            NOW,
+            7,
+        );
+        assert_eq!(
+            stop_text, "Unterbrochen, weil Kestic beendet wurde",
+            "(de) stop reason"
+        );
+        assert_eq!(stop_icon, "state-offline");
+        assert_eq!(stop_tone, "text");
+
+        let (sleep_text, _, _) = format_backup_status(
+            &interrupted_summary(
+                Some(InterruptionReason::Sleep),
+                Some("Interrupted by system sleep"),
+            ),
+            None,
+            NOW,
+            7,
+        );
+        assert_eq!(
+            sleep_text, "Vom Ruhezustand unterbrochen",
+            "(de) sleep reason"
+        );
+
+        let (unknown_text, _, _) =
+            format_backup_status(&interrupted_summary(None, None), None, NOW, 7);
+        assert_eq!(unknown_text, "Unterbrochen", "(de) neutral interrupted");
+        return;
+    }
+
+    let dev_locale_dir = std::path::PathBuf::from(env!("KESTIC_DEV_LOCALE_DIR"));
+    let data_root = dev_locale_dir
+        .parent()
+        .expect("KESTIC_DEV_LOCALE_DIR has parent data root");
+    let exe = std::env::current_exe().expect("test binary");
+    let output = std::process::Command::new(exe)
+        .args([
+            "--exact",
+            "status_texts::tests::issue_482_interrupted_reasons_translate_in_german_gui_locale",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(CHILD, "1")
+        .env("XDG_DATA_DIRS", data_root)
+        .env("LANG", "en_US.UTF-8")
+        .env("LANGUAGE", "de")
+        .env_remove("LC_ALL")
+        .output()
+        .expect("child test");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "child failed:\n{stdout}\n{stderr}");
+    assert!(stdout.contains("1 passed"), "child ran the check: {stdout}");
 }

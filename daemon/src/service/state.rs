@@ -49,8 +49,7 @@ use kestic_core::snapshot::presence::MissingSnapshots;
 use kestic_core::snapshot::query_list::{QueryLimits, QueryStore};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_core::time_text::slot_time;
-use kestic_i18n::codes::{BlockingKind, PendingReasonCode};
-use kestic_i18n::messages::{interrupted_by_sleep_message, interrupted_by_stop_message};
+use kestic_i18n::codes::{BlockingKind, InterruptionReason, PendingReasonCode};
 use kestic_i18n::messages::{pause_message, unmet_conditions_message};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::env;
@@ -214,12 +213,17 @@ pub(super) enum Interruption {
 }
 
 impl Interruption {
+    /// Language-independent interruption code persisted on the run.
+    pub(super) fn reason(self) -> InterruptionReason {
+        match self {
+            Self::Sleep => InterruptionReason::Sleep,
+            Self::Stop => InterruptionReason::Stop,
+        }
+    }
+
     /// The run's summary, in the daemon's language.
     pub(super) fn summary(self) -> String {
-        match self {
-            Self::Sleep => tr(&interrupted_by_sleep_message()),
-            Self::Stop => tr(&interrupted_by_stop_message()),
-        }
+        tr(&self.reason().message())
     }
 }
 

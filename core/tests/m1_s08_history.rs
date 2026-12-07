@@ -207,5 +207,104 @@ fn ac_m1_10_2_running_runs_become_interrupted_on_startup() {
 
     let loaded = history.get_run(&run.id).expect("get").expect("exists");
     assert_eq!(loaded.status, RunStatus::Interrupted);
+    assert_eq!(loaded.interruption_reason, None);
     assert_eq!(loaded.finished_at, Some(datetime!(2026-12-01 08:05:00 UTC)));
+}
+
+/// Issue #482: `interruption_reason` round-trips through SQLite for `Sleep`, `Stop`, and `None`.
+#[test]
+fn issue_482_interruption_reason_persists_in_history() {
+    use kestic_i18n::codes::InterruptionReason;
+
+    let dir = TempDir::new().expect("tempdir");
+    let state_dir = dir.path().join("state");
+    let clock = FakeClock::new(datetime!(2026-12-01 08:00:00 UTC));
+
+    let dest = Destination::new(
+        "Local",
+        DestinationKind::Local {
+            path: "/tmp/repo".into(),
+        },
+    )
+    .expect("dest");
+    let backup = Backup::new("Home", Source::folder("/home/alice"), dest.id).expect("bk");
+
+    let mut history = RunHistory::open(&state_dir).expect("open");
+    let mut ids = Vec::new();
+    for reason in [
+        Some(InterruptionReason::Stop),
+        Some(InterruptionReason::Sleep),
+        None,
+    ] {
+        let mut run = Run::new_backup(&clock, &backup).expect("run");
+        run.status = RunStatus::Interrupted;
+        run.interruption_reason = reason;
+        history.upsert_run(&run, &[]).expect("upsert");
+        ids.push((run.id, reason));
+        clock.advance(Duration::from_secs(60));
+    }
+    drop(history);
+
+    let reopened = RunHistory::open(&state_dir).expect("reopen");
+    for (id, expected) in &ids {
+        let loaded = reopened.get_run(id).expect("get").expect("run exists");
+        assert_eq!(
+            loaded.interruption_reason, *expected,
+            "get_run {expected:?}"
+        );
+    }
+    let listed = reopened.list_runs().expect("list_runs");
+    for (id, expected) in &ids {
+        let found = listed.iter().find(|r| r.id == *id).expect("listed");
+        assert_eq!(
+            found.interruption_reason, *expected,
+            "list_runs {expected:?}"
+        );
+    }
+}
+
+/// Issue #482: `mark_interrupted_on_shutdown` records `InterruptionReason::Stop` on unfinished
+/// runs (running backups and pending restores).
+#[test]
+fn issue_482_mark_interrupted_on_shutdown_sets_stop_reason() {
+    use kestic_i18n::codes::InterruptionReason;
+
+    let dir = TempDir::new().expect("tempdir");
+    let state_dir = dir.path().join("state");
+    let clock = FakeClock::new(datetime!(2026-12-01 08:00:00 UTC));
+
+    let dest = Destination::new(
+        "Local",
+        DestinationKind::Local {
+            path: "/tmp/repo".into(),
+        },
+    )
+    .expect("dest");
+    let backup = Backup::new("Home", Source::folder("/home/alice"), dest.id.clone()).expect("bk");
+
+    let running = Run::new_backup(&clock, &backup).expect("running");
+    let mut pending_restore = Run::new_restore(&clock, dest.id, None).expect("restore");
+    pending_restore.status = RunStatus::Pending;
+
+    let mut history = RunHistory::open(&state_dir).expect("open");
+    history.upsert_run(&running, &[]).expect("save running");
+    history
+        .upsert_run(&pending_restore, &[])
+        .expect("save pending restore");
+
+    clock.advance(Duration::from_secs(30));
+    let changed = history
+        .mark_interrupted_on_shutdown(&clock, "Interrupted because Kestic was stopped")
+        .expect("mark shutdown");
+    assert_eq!(changed, 2);
+
+    for id in [&running.id, &pending_restore.id] {
+        let loaded = history.get_run(id).expect("get").expect("exists");
+        assert_eq!(loaded.status, RunStatus::Interrupted);
+        assert_eq!(loaded.interruption_reason, Some(InterruptionReason::Stop));
+        assert_eq!(
+            loaded.summary_message.as_deref(),
+            Some("Interrupted because Kestic was stopped")
+        );
+    }
 }

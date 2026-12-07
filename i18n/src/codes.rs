@@ -91,6 +91,16 @@ code_enum! {
 }
 
 code_enum! {
+    /// Why the daemon stopped a run (`Run.interruption_reason`).
+    InterruptionReason {
+        /// The system went to sleep.
+        Sleep => "sleep",
+        /// The daemon was stopped (logout, shutdown, `SIGTERM`).
+        Stop => "stop",
+    }
+}
+
+code_enum! {
     /// Why a due backup or due maintenance waits (`pending_reason_codes`,
     /// `maintenance_pending_reason`) and which run condition is not met (`unmet_run_conditions`).
     PendingReasonCode {
@@ -609,6 +619,8 @@ mod tests {
             "\"secret_store_locked\""
         );
         assert_eq!(json(OverallStatusKind::NeverRun), "\"never_run\"");
+        assert_eq!(json(InterruptionReason::Sleep), "\"sleep\"");
+        assert_eq!(json(InterruptionReason::Stop), "\"stop\"");
     }
 
     /// `parse` finds every variant by its code string and rejects unknown codes.
@@ -692,6 +704,10 @@ mod tests {
         for v in KeyRole::ALL {
             assert_eq!(KeyRole::parse(v.as_str()), Some(v));
             assert_eq!(KeyRole::parse("nope"), None);
+        }
+        for v in InterruptionReason::ALL {
+            assert_eq!(InterruptionReason::parse(v.as_str()), Some(v));
+            assert_eq!(InterruptionReason::parse("nope"), None);
         }
     }
 }

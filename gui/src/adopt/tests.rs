@@ -290,6 +290,25 @@ fn m6_05_page_waits_for_the_adoption_run() {
         "the reason of a failed run"
     );
 
+    let mut stopped = running.clone();
+    stopped.status = RunStatus::Interrupted;
+    stopped.interruption_reason = Some(kestic_i18n::codes::InterruptionReason::Stop);
+    stopped.summary_message = Some("Unterbrochen, weil Kestic beendet wurde".to_string());
+    assert_eq!(
+        adoption_progress(&[stopped], "dddddddd", &id).error_text,
+        "Interrupted because Kestic was stopped",
+        "interrupted adoption uses interruption_reason in GUI locale"
+    );
+    let mut crashed = running.clone();
+    crashed.status = RunStatus::Interrupted;
+    crashed.interruption_reason = None;
+    crashed.summary_message = Some("Interrupted by system sleep".to_string());
+    assert_eq!(
+        adoption_progress(&[crashed], "dddddddd", &id).error_text,
+        "Interrupted",
+        "interrupted adoption without reason falls back to neutral Interrupted"
+    );
+
     assert_eq!(
         adoption_progress(std::slice::from_ref(&running), "dddddddd", "").run_id,
         id,
