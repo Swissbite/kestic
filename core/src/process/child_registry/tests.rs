@@ -201,3 +201,73 @@ fn descendants_cover_every_generation() {
     found.sort_unstable();
     assert_eq!(found, vec![2, 3, 4, 5]);
 }
+
+/// #485-1a: `terminate` and `close` send `SIGTERM` only to the registered child PID (`restic`),
+/// keeping its child (`ssh`/`rclone`) alive while the parent cleans up; `kill_remaining` still
+/// `SIGKILL`s both parents and children afterwards.
+#[test]
+fn terminate_and_close_keep_child_process_alive_on_sigterm() {
+    fn spawn_pair<'a>(
+        dir: &Path,
+        registry: &'a ChildRegistry,
+        tag: &str,
+    ) -> (
+        Child,
+        Registration<'a>,
+        u32,
+        std::path::PathBuf,
+        std::path::PathBuf,
+    ) {
+        let child_pid_file = dir.join(format!("{tag}.child.pid"));
+        let child_term = dir.join(format!("{tag}.child.term"));
+        let parent_term = dir.join(format!("{tag}.parent.term"));
+        let script = format!(
+            "sh -c 'trap \"echo C > {ct}\" TERM; echo $$ > {cp}; while :; do sleep 0.05; done' & \
+             trap 'echo P > {pt}' TERM; while :; do sleep 0.05; done",
+            ct = child_term.display(),
+            cp = child_pid_file.display(),
+            pt = parent_term.display(),
+        );
+        let (child, reg) = registry.spawn(&mut shell(&script)).expect("spawn pair");
+        let grandchild = read_pid(&child_pid_file);
+        wait_until_within(
+            Duration::from_secs(5),
+            "parent and child trap SIGTERM",
+            || catches_sigterm(child.id()) && catches_sigterm(grandchild),
+        );
+        (child, reg, grandchild, parent_term, child_term)
+    }
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let registry = ChildRegistry::new();
+    let (mut p1, reg1, c1, p1_term, c1_term) = spawn_pair(dir.path(), &registry, "term");
+    let (mut p2, reg2, c2, p2_term, c2_term) = spawn_pair(dir.path(), &registry, "close");
+
+    assert!(registry.terminate(p1.id()), "terminate sends SIGTERM");
+    registry.close();
+    wait_until_within(Duration::from_secs(5), "both parents got SIGTERM", || {
+        p1_term.exists() && p2_term.exists()
+    });
+    // quiet window: verify no SIGTERM was delivered to either child process
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        !c1_term.exists() && alive(c1),
+        "#485-1a: terminate must not send SIGTERM to child process"
+    );
+    assert!(
+        !c2_term.exists() && alive(c2),
+        "#485-1a: close must not send SIGTERM to child process"
+    );
+
+    assert!(
+        registry.kill_remaining() >= 4,
+        "#485-1a: kill_remaining still ends parents and children"
+    );
+    for (child, reg, grandchild) in [(&mut p1, reg1, c1), (&mut p2, reg2, c2)] {
+        child.wait().expect("reap parent");
+        drop(reg);
+        wait_until_within(Duration::from_secs(5), "grandchild gone", || {
+            !alive(grandchild)
+        });
+    }
+}

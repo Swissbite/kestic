@@ -26,6 +26,7 @@ use common::{
     wait_for_file,
 };
 use kestic_core::config::{AppConfig, save_config};
+use kestic_core::destination::sftp::KnownHostsPaths;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationKind, ResticProvider, Run, RunKind, RunStatus,
     Schedule, Source,
@@ -39,6 +40,8 @@ use kestic_daemon::dbus_api::{
 use kestic_daemon::service::{DaemonOutcome, install_stop_signal};
 use kestic_test_support::process::{KillOnDrop, catches_sigterm, is_process_alive};
 use kestic_test_support::release_mock::{ReleaseFiles, Route, TestSigningKey, asset_path};
+use kestic_test_support::repo_template::copy_template_repo;
+use kestic_test_support::sftp_server::SftpServerGuard;
 use kestic_test_support::wait::{try_poll_every, wait_until, wait_until_within};
 use std::env;
 use std::fs;
@@ -1048,4 +1051,235 @@ fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
             out.push(path);
         }
     }
+}
+
+/// Direct child PIDs of `parent` from `/proc`.
+fn direct_children_of(parent: u32) -> Vec<u32> {
+    fs::read_dir("/proc")
+        .expect("read /proc")
+        .map_while(Result::ok)
+        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| {
+            fs::read_to_string(format!("/proc/{pid}/stat"))
+                .ok()
+                .and_then(|stat| {
+                    let rest = &stat[stat.rfind(')')? + 1..];
+                    rest.split_whitespace().nth(1)?.parse::<u32>().ok()
+                })
+                == Some(parent)
+        })
+        .filter(|pid| is_process_alive(*pid))
+        .collect()
+}
+
+/// Waits until a `restic` process working on `repo_dir` holds a lock file and has a live `ssh`
+/// transport child, returning `(restic_pids, ssh_children)`.
+fn wait_sftp_backup_active(repo_dir: &Path, repo_needle: &str) -> (Vec<u32>, Vec<u32>) {
+    wait_until_within(
+        Duration::from_secs(30),
+        "SFTP backup holds a lock with live ssh child",
+        || {
+            lock_files(repo_dir) > 0
+                && processes_mentioning(repo_needle)
+                    .into_iter()
+                    .any(|p| !direct_children_of(p).is_empty())
+        },
+    );
+    let restic_pids = processes_mentioning(repo_needle);
+    let ssh_pids: Vec<u32> = restic_pids
+        .iter()
+        .flat_map(|p| direct_children_of(*p))
+        .collect();
+    assert!(!restic_pids.is_empty(), "precondition: restic runs");
+    assert!(!ssh_pids.is_empty(), "precondition: ssh transport runs");
+    (restic_pids, ssh_pids)
+}
+
+/// Verifies zero locks remain in `repo_dir` (`restic list locks` + exclusive `restic check`).
+fn assert_no_sftp_locks_and_exclusive_ok(
+    restic_bin: &Path,
+    repo_dir: &Path,
+    password: &str,
+    context: &str,
+) {
+    assert_eq!(
+        lock_files(repo_dir),
+        0,
+        "{context}: lock directory must be empty"
+    );
+    let locks = restic_cmd(restic_bin, repo_dir, password)
+        .args(["list", "locks", "--no-lock", "--no-cache"])
+        .output()
+        .expect("restic list locks");
+    assert!(locks.status.success(), "{context}: restic list locks");
+    assert_eq!(
+        String::from_utf8_lossy(&locks.stdout).trim(),
+        "",
+        "{context}: restic list locks must return zero locks"
+    );
+    let check = restic_cmd(restic_bin, repo_dir, password)
+        .args(["check", "--no-cache"])
+        .output()
+        .expect("restic check");
+    assert!(
+        check.status.success(),
+        "{context}: exclusive restic check must succeed (exit {:?}): {}",
+        check.status.code(),
+        String::from_utf8_lossy(&check.stderr)
+    );
+}
+
+/// #485-1c: cancelling a running SFTP backup (`CancelRun`) and sending `SIGTERM` to `kestic daemon`
+/// during a running SFTP backup both keep `ssh` alive while `restic` removes its lock, leaving
+/// zero locks and no leftover processes.
+#[test]
+fn sftp_cancel_and_daemon_sigterm_leave_no_stale_locks() {
+    run_isolated_test(
+        "sftp_cancel_and_daemon_sigterm_leave_no_stale_locks",
+        "KESTIC_M6_485_SFTP_SIGTERM_INNER",
+        |root| {
+            let _sni = start_fake_sni_watcher();
+            let (_notif_conn, _notifications) = start_fake_notifications();
+            let binary = find_kestic_binary();
+            let variant = latest_variant();
+            let sub = variant.sub("S485SFTP");
+            let bus = variant.bus_name("S485SFTP");
+            let dir = root.join(&sub);
+            let repo_dir = dir.join("repo");
+            let src_dir = dir.join("src");
+            write_incompressible_dataset(&src_dir, 128, 4 * 1024 * 1024);
+
+            let server = SftpServerGuard::start(&dir.join("sshd"));
+            let kh_paths = KnownHostsPaths::from_env().expect("known_hosts paths");
+            fs::create_dir_all(kh_paths.kestic.parent().expect("kestic known_hosts dir"))
+                .expect("mkdir known_hosts dir");
+            fs::write(&kh_paths.kestic, format!("{}\n", server.known_hosts_line()))
+                .expect("write known_hosts");
+
+            let template = copy_template_repo(&variant.bin, &repo_dir);
+            let (cfg_path, state_dir) = daemon_paths(root, &sub);
+            let cfg = AppConfig {
+                restic_provider: ResticProvider::Custom {
+                    path: variant.bin.clone(),
+                },
+                ..Default::default()
+            };
+            save_config(&cfg_path, &cfg).expect("save initial config");
+
+            let ssh_cfg_str = server.ssh_config.to_string_lossy().into_owned();
+            let mut daemon = BinaryDaemon::spawn(
+                &binary,
+                root,
+                &sub,
+                &bus,
+                &[],
+                &[("KESTIC_TEST_SSH_CONFIG", &ssh_cfg_str)],
+            );
+            daemon.wait_ready();
+
+            let client = KesticClient::connect(&bus, KESTIC_OBJECT_PATH).expect("connect daemon");
+            let dest = Destination::new(
+                "Sftp485",
+                DestinationKind::Sftp {
+                    host: "127.0.0.1".to_string(),
+                    port: server.port,
+                    user: server.user,
+                    path: repo_dir.to_string_lossy().into_owned(),
+                },
+            )
+            .expect("sftp dest");
+            client
+                .add_destination(
+                    &dest,
+                    "connect",
+                    &template.password,
+                    &BackendSecrets::default(),
+                )
+                .expect("add SFTP destination");
+            let backup =
+                Backup::new("SftpLarge", Source::folder(&src_dir), dest.id).expect("backup");
+            client.add_backup(&backup).expect("add backup");
+
+            let repo_needle = repo_dir.to_string_lossy().into_owned();
+
+            // Part A: CancelRun during active SFTP backup leaves 0 locks.
+            let cancel_run_id = client
+                .start_backup(backup.id.as_str())
+                .expect("start backup for cancel");
+            let (_, ssh_pids_cancel) = wait_sftp_backup_active(&repo_dir, &repo_needle);
+            client.cancel_run(&cancel_run_id).expect("cancel SFTP run");
+            wait_until_within(Duration::from_secs(20), "cancelled SFTP run ends", || {
+                history_runs(&state_dir)
+                    .iter()
+                    .any(|r| r.id.as_str() == cancel_run_id && r.status != RunStatus::Running)
+            });
+            let cancel_run = history_runs(&state_dir)
+                .into_iter()
+                .find(|r| r.id.as_str() == cancel_run_id)
+                .expect("cancelled run in history");
+            assert_eq!(
+                cancel_run.status,
+                RunStatus::Cancelled,
+                "#485-1c (cancel): run ends Cancelled"
+            );
+            assert!(
+                processes_mentioning(&repo_needle).is_empty(),
+                "#485-1c (cancel): no restic left"
+            );
+            for pid in ssh_pids_cancel {
+                wait_until_within(Duration::from_secs(5), "ssh exits after cancel", || {
+                    !is_process_alive(pid)
+                });
+            }
+            assert_no_sftp_locks_and_exclusive_ok(
+                &variant.bin,
+                &repo_dir,
+                &template.password,
+                "#485-1c (cancel)",
+            );
+
+            // Part B: SIGTERM to daemon during active SFTP backup leaves 0 locks.
+            let term_run_id = client
+                .start_backup(backup.id.as_str())
+                .expect("start backup for SIGTERM");
+            let (_, ssh_pids_term) = wait_sftp_backup_active(&repo_dir, &repo_needle);
+            send_signal(daemon.pid(), "TERM");
+            let (status, _) = wait_exit(&mut daemon.child, Duration::from_secs(15));
+            assert_eq!(
+                status.code(),
+                Some(0),
+                "#485-1c (SIGTERM): daemon exits 0:\n{}",
+                daemon.log()
+            );
+            assert!(
+                processes_mentioning(&repo_needle).is_empty(),
+                "#485-1c (SIGTERM): no restic left:\n{}",
+                daemon.log()
+            );
+            for pid in ssh_pids_term {
+                wait_until_within(Duration::from_secs(5), "ssh exits after SIGTERM", || {
+                    !is_process_alive(pid)
+                });
+            }
+            let term_run = history_runs(&state_dir)
+                .into_iter()
+                .find(|r| r.id.as_str() == term_run_id)
+                .expect("interrupted run in history");
+            assert_eq!(
+                term_run.status,
+                RunStatus::Interrupted,
+                "#485-1c (SIGTERM): run recorded as Interrupted"
+            );
+            assert!(
+                term_run.finished_at.is_some(),
+                "#485-1c (SIGTERM): run has end time"
+            );
+            assert_no_sftp_locks_and_exclusive_ok(
+                &variant.bin,
+                &repo_dir,
+                &template.password,
+                "#485-1c (SIGTERM)",
+            );
+        },
+    );
 }

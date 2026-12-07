@@ -119,6 +119,7 @@ pub(super) fn probe_sftp_writable(
     let timed_out = watchdog.stop();
 
     if timed_out {
+        crate::restic::send_sigkill_to_process_group(pgid);
         return Err(probe_timed_out(timeout));
     }
     let _ = wait_res?;
@@ -128,7 +129,7 @@ pub(super) fn probe_sftp_writable(
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 // Reaped child's PID might be reused, but its process group stays reserved while a
                 // grandchild holds stderr open.
-                crate::restic::send_sigkill_to_group(pgid);
+                crate::restic::send_sigkill_to_process_group(pgid);
                 return Err(probe_timed_out(timeout));
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => String::new(),

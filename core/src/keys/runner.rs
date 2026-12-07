@@ -4,7 +4,7 @@
 //! Runs one restic step of a key flow with a time limit and a controlled environment: every
 //! password source restic would take from the caller's environment is removed, then exactly
 //! one is set — the stored password through `RESTIC_PASSWORD_COMMAND`, a password file
-//! through `--password-file`, or an exact credential through `RESTIC_PASSWORD`. At the limit the process group gets SIGTERM, then SIGKILL; the
+//! through `--password-file`, or an exact credential through `RESTIC_PASSWORD`. At the limit the child gets SIGTERM, then its process group gets SIGKILL; the
 //! step returns only after restic has been reaped, so the next step never overlaps it.
 
 use super::secret_text::SecretText;
@@ -15,13 +15,14 @@ use crate::process::watchdog::{SharedChild, Watchdog, signal_if_running, wait_sh
 use crate::restic::gate::ResticBinaryGate;
 use crate::restic::{
     ResticCommandSpec, apply_backend_env, clear_env_prefixes, remove_inherited_restic_access,
-    secret_get_command, send_sigkill_to_group, send_sigterm_to_group,
+    secret_get_command, send_sigkill_to_process_group, send_sigterm,
 };
 use crate::sync::LockUnpoisoned;
 use std::io::{BufRead, BufReader, Read};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{ChildStderr, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -126,6 +127,7 @@ fn read_all(pipe: Option<impl Read + Send + 'static>) -> Option<PipeReader> {
 fn read_stderr_aborting_write_refusal(
     pipe: Option<ChildStderr>,
     child: SharedChild,
+    aborted: Arc<AtomicBool>,
 ) -> Option<PipeReader> {
     pipe.map(|mut err| {
         let buf = Arc::new(Mutex::new(Vec::new()));
@@ -147,7 +149,9 @@ fn read_stderr_aborting_write_refusal(
                     if crate::destination::retry_error_reason(&line)
                         .is_some_and(super::flow::is_write_refusal_error)
                     {
-                        let _ = signal_if_running(&child, send_sigterm_to_group);
+                        if signal_if_running(&child, send_sigterm) {
+                            aborted.store(true, Ordering::SeqCst);
+                        }
                         signalled = true;
                     }
                 }
@@ -238,17 +242,18 @@ pub(super) fn run_step(
     };
     let child: SharedChild = guard.shared();
     let watchdog = Watchdog::start(Arc::clone(&child), limit, grace);
+    let aborted = Arc::new(AtomicBool::new(false));
     let (out, err) = (
         read_all(stdout),
-        read_stderr_aborting_write_refusal(stderr, Arc::clone(&child)),
+        read_stderr_aborting_write_refusal(stderr, Arc::clone(&child), Arc::clone(&aborted)),
     );
     let status = wait_shared(&child)?;
     guard.mark_waited();
     let timed_out = watchdog.stop();
-    if timed_out {
+    if timed_out || aborted.load(Ordering::SeqCst) {
         // restic is reaped; anything of its group that is still alive goes too. A group without
         // members is fine.
-        send_sigkill_to_group(pid);
+        send_sigkill_to_process_group(pid);
     }
     let deadline = Instant::now() + OUTPUT_DRAIN;
     Ok(StepOutput {

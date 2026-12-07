@@ -447,7 +447,6 @@ impl CancelHandle {
         self.cancelled.store(true, Ordering::SeqCst);
         let pid_opt = *self.child_pid.lock_unpoisoned();
         if let Some(pid) = pid_opt {
-            // If `ionice`/`nice` wrapped `restic`, the registry signals the direct children too.
             ChildRegistry::global().terminate(pid);
         }
     }
@@ -463,39 +462,42 @@ impl CancelHandle {
     }
 }
 
-/// Sends `SIGTERM` to the children of `pid` (restic behind a wrapper) and to `pid` itself.
-pub(crate) fn send_sigterm_to_tree(pid: u32) {
-    send_signal_to_tree(pid, "-TERM");
+/// Sends `SIGTERM` to `pid` only, keeping transport children (`ssh`, `rclone`) alive so restic
+/// can remove its repository lock and shut them down cleanly.
+pub(crate) fn send_sigterm(pid: u32) {
+    if let Some(pid) = i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+    }
 }
 
-/// Sends `SIGTERM` to the process group led by `pid` (a process started with its own group) and
-/// to the direct children of `pid`, which may have a group of their own (restic starts `rclone`
-/// so).
-pub(crate) fn send_sigterm_to_group(pid: u32) {
-    send_signal_to_group(pid, "-TERM");
-}
-
-/// Like [`send_sigterm_to_group`] with `SIGKILL`, for processes that ignored `SIGTERM`.
+/// Sends `SIGKILL` to the process group led by `pid`, its direct children (which may have a group
+/// of their own, as restic starts `rclone`), and `pid` itself, for processes that ignored
+/// `SIGTERM`. Call only while `pid` has not been reaped yet.
 pub(crate) fn send_sigkill_to_group(pid: u32) {
-    send_signal_to_group(pid, "-KILL");
-}
-
-fn send_signal_to_group(pid: u32, signal: &str) {
-    let _ = Command::new("kill")
-        .args([signal, "--", &format!("-{pid}")])
-        .status();
-    send_signal_to_tree(pid, signal);
-}
-
-fn send_signal_to_tree(pid: u32, signal: &str) {
-    // `nice`/`ionice` exec into restic directly on Linux (`execve`), so `pid` IS restic,
-    // but signalling its children (`pkill -P <pid>`) first handles wrapper shells too.
+    send_sigkill_to_process_group(pid);
     let _ = Command::new("pkill")
-        .args([signal, "-P", &pid.to_string()])
+        .args(["-KILL", "-P", &pid.to_string()])
         .status();
-    let _ = Command::new("kill")
-        .args([signal, &pid.to_string()])
-        .status();
+    if let Some(pid) = i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+    }
+}
+
+/// Sends `SIGKILL` to the process group `pgid` only; safe after the group leader was reaped,
+/// because the process group ID stays reserved while any member lives.
+pub(crate) fn send_sigkill_to_process_group(pgid: u32) {
+    if let Some(pgid) = i32::try_from(pgid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        let _ = rustix::process::kill_process_group(pgid, rustix::process::Signal::KILL);
+    }
 }
 
 /// Removes the password and repository file restic would take from the caller's environment:

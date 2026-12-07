@@ -86,9 +86,10 @@ impl ChildRegistry {
         ))
     }
 
-    /// Sends `SIGTERM` to the live child `pid` and its direct children, at most once per child;
-    /// returns whether it sent one. A child that is no longer registered has been reaped, and its
-    /// number may belong to another process by now, so it gets nothing.
+    /// Sends `SIGTERM` to the live child `pid` only, at most once per child; returns whether it
+    /// sent one. Keeping its children (`ssh`, `rclone`) alive lets restic remove its repository
+    /// lock cleanly. A child that is no longer registered has been reaped, and its number may
+    /// belong to another process by now, so it gets nothing.
     pub(crate) fn terminate(&self, pid: u32) -> bool {
         {
             let mut inner = self.inner.lock_unpoisoned();
@@ -97,7 +98,7 @@ impl ChildRegistry {
                 _ => return false,
             }
         }
-        crate::restic::send_sigterm_to_tree(pid);
+        crate::restic::send_sigterm(pid);
         true
     }
 
@@ -130,7 +131,7 @@ impl ChildRegistry {
                 .collect()
         };
         for pid in pids {
-            crate::restic::send_sigterm_to_tree(pid);
+            crate::restic::send_sigterm(pid);
         }
     }
 

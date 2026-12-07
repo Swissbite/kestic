@@ -1234,7 +1234,7 @@ fn execute_probe_command(
     guard.mark_waited();
     let timed_out = watchdog.is_some_and(Watchdog::stop);
     if timed_out || abort_line.is_some() {
-        crate::restic::send_sigkill_to_group(pgid);
+        crate::restic::send_sigkill_to_process_group(pgid);
     }
     if timed_out && abort_line.is_none() {
         return Err(DestinationError::NotResponding(format!(
@@ -1417,7 +1417,7 @@ fn read_probe_stderr(
             }
             if let Some(error) = conclusive {
                 // restic would retry this for many minutes; for a test the answer is known.
-                let _ = signal_if_running(child, crate::restic::send_sigterm_to_group);
+                let _ = signal_if_running(child, crate::restic::send_sigterm);
                 abort_line = Some(error);
                 break;
             }

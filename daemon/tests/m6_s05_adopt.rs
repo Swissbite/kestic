@@ -11,7 +11,8 @@ use common::VersionDependent;
 
 use common::m3::{
     LocalBackupFixture, M3Rig, ResticVariant, StdFakes, assert_dbus_error_name, backup_summary,
-    latest_variant, restic_repo_cmd, restic_variants_all, restic_variants_latest, wait_for_state,
+    dest_summary, hold_repo_lock, latest_variant, restic_repo_cmd, restic_variants_all,
+    restic_variants_latest, wait_for_state, write_incompressible_dataset,
 };
 use common::run_isolated_test;
 use kestic_core::excludes::Source;
@@ -22,6 +23,8 @@ use kestic_core::model::{
     MaintenanceSchedule, RetentionPolicy, RunKind, RunStatus, Schedule,
 };
 use kestic_daemon::dbus_api::{BackendSecrets, DaemonStateDto, KesticClient, KesticDbusError};
+use kestic_i18n::codes::ErrorKind;
+use kestic_test_support::tools::find_lock_file;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -1260,6 +1263,121 @@ fn remove_destination_refused_while_adopt_backups_active() {
                 RunStatus::Ok,
                 "adoption finishes ok after release"
             );
+            f.b.daemon.stop();
+            f.a.daemon.stop();
+        },
+    );
+}
+
+/// #485-2: when `AdoptBackups` fails with exit 11 (`Locked`) due to a local stale lock, the
+/// daemon runs `detect_stale_locks` and sets `has_stale_lock = true` on the destination DTO;
+/// `UnlockDestination` clears it, and a succeeding adoption (`RunStatus::Ok`) also clears
+/// `dest_stale_locks` to `0`.
+#[test]
+fn adopt_locked_by_stale_lock_sets_has_stale_lock_and_ok_clears_it() {
+    run_isolated_test(
+        "adopt_locked_by_stale_lock_sets_has_stale_lock_and_ok_clears_it",
+        "KESTIC_M6_485_ADOPT_STALE_LOCK_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let variant = latest_variant();
+            let f = foreign(root, &variant, "M6485LK");
+            f.repo.write_meta(&foreign_backup(&f.fx));
+
+            // Create a large enough source so a non-exclusive `restic backup` can be SIGKILLed
+            // while holding its lock, matching the real SFTP-stale-lock scenario.
+            let lock_src = root.join("M6485LK_lock_src");
+            write_incompressible_dataset(&lock_src, 16, 1024 * 1024);
+            let leave_stale_non_exclusive_lock = || {
+                let mut cmd = f.repo.cmd();
+                cmd.args(["backup", "--tag", "kestic:tmp99999"]);
+                cmd.arg(&lock_src);
+                let mut child = hold_repo_lock(cmd, &f.fx.repo_dir);
+                child.kill().expect("SIGKILL backup to leave stale lock");
+                child.wait().expect("reap SIGKILLed backup");
+                assert!(
+                    find_lock_file(&f.fx.repo_dir.join("locks")).is_some(),
+                    "precondition: stale lock file exists"
+                );
+            };
+
+            let client = &f.b.daemon.client;
+            leave_stale_non_exclusive_lock();
+
+            // (a) Adoption fails with Locked and surfaces `has_stale_lock = true`.
+            let locked_run_id = client
+                .adopt_backups(f.dest.id.as_str(), &[FOREIGN])
+                .expect("AdoptBackups with stale lock");
+            assert_eq!(
+                wait_run(client, &locked_run_id),
+                RunStatus::Error,
+                "#485-2 (a): adoption fails when repository has stale lock"
+            );
+            let locked_state = state(client);
+            let locked_run = locked_state
+                .recent_runs
+                .iter()
+                .find(|r| r.id.as_str() == locked_run_id)
+                .expect("failed adopt run in recent_runs");
+            assert_eq!(
+                locked_run.error_kind,
+                Some(ErrorKind::Locked),
+                "#485-2 (a): run error_kind is Locked"
+            );
+            let dest_after_locked = dest_summary(&locked_state, &f.dest.id);
+            assert!(
+                dest_after_locked.has_stale_lock,
+                "#485-2 (a): destination DTO must report has_stale_lock = true"
+            );
+            assert!(
+                dest_after_locked.stale_lock_count >= 1,
+                "#485-2 (a): destination DTO must report stale_lock_count >= 1"
+            );
+
+            // (b) UnlockDestination removes the stale lock and clears `has_stale_lock`.
+            let removed = client
+                .unlock_destination(f.dest.id.as_str())
+                .expect("UnlockDestination");
+            assert!(removed >= 1, "#485-2 (b): unlock removes the stale lock");
+            let after_unlock_state = state(client);
+            let after_unlock = dest_summary(&after_unlock_state, &f.dest.id);
+            assert!(
+                !after_unlock.has_stale_lock && after_unlock.stale_lock_count == 0,
+                "#485-2 (b): UnlockDestination clears has_stale_lock"
+            );
+
+            // (c) Re-trigger stale lock detection, remove lock externally (bypassing
+            // UnlockDestination), then verify succeeding adoption clears `dest_stale_locks` to 0.
+            leave_stale_non_exclusive_lock();
+            let locked_again = client
+                .adopt_backups(f.dest.id.as_str(), &[FOREIGN])
+                .expect("second AdoptBackups with stale lock");
+            assert_eq!(wait_run(client, &locked_again), RunStatus::Error);
+            assert!(
+                dest_summary(&state(client), &f.dest.id).has_stale_lock,
+                "#485-2 (c): precondition has_stale_lock = true before external lock removal"
+            );
+            for entry in std::fs::read_dir(f.fx.repo_dir.join("locks"))
+                .expect("read locks")
+                .map_while(Result::ok)
+            {
+                std::fs::remove_file(entry.path()).expect("remove lock externally");
+            }
+            let ok_run_id = client
+                .adopt_backups(f.dest.id.as_str(), &[FOREIGN])
+                .expect("AdoptBackups after external lock removal");
+            assert_eq!(
+                wait_run(client, &ok_run_id),
+                RunStatus::Ok,
+                "#485-2 (c): adoption succeeds once lock is gone"
+            );
+            let after_ok_state = state(client);
+            let after_ok = dest_summary(&after_ok_state, &f.dest.id);
+            assert!(
+                !after_ok.has_stale_lock && after_ok.stale_lock_count == 0,
+                "#485-2 (c): succeeding adoption clears has_stale_lock to false"
+            );
+
             f.b.daemon.stop();
             f.a.daemon.stop();
         },
