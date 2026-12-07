@@ -56,9 +56,9 @@ pub(super) enum StepAccess<'a> {
 #[derive(Debug, Clone)]
 pub(super) struct StepOutput {
     pub exit_code: Option<i32>,
-    pub timed_out: bool,
-    pub stdout: String,
-    pub stderr: String,
+    pub(super) timed_out: bool,
+    pub(super) stdout: String,
+    pub(super) stderr: String,
 }
 
 impl StepOutput {

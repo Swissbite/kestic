@@ -68,7 +68,7 @@ impl PreviewCounts {
     }
 
     /// Number of files with `outcome`.
-    pub fn of(&self, outcome: RestoreOutcome) -> u64 {
+    fn of(&self, outcome: RestoreOutcome) -> u64 {
         match outcome {
             RestoreOutcome::New => self.new_files,
             RestoreOutcome::Overwritten => self.overwritten_files,
@@ -85,7 +85,7 @@ pub struct PreviewClassification {
     pub notes: Vec<RestoreNoteCode>,
     /// Folders with content at the target where the snapshot has a file the restore would
     /// write: restic cannot put the file there, fails, and changes the folder's mode.
-    pub blocked: Vec<String>,
+    pub(super) blocked: Vec<String>,
 }
 
 impl HeldResult for PreviewClassification {
@@ -97,7 +97,7 @@ impl HeldResult for PreviewClassification {
 impl PreviewClassification {
     /// A preview over the memory limit of a query: nothing classified, the list is too large
     /// with `files` entries.
-    pub fn too_large(files: u64) -> Self {
+    fn too_large(files: u64) -> Self {
         let mut entries = ListBuilder::new(0);
         entries.push_dropped(files.max(1));
         Self {
@@ -157,7 +157,7 @@ pub struct TreeNode {
 pub struct SnapshotTree {
     pub nodes: HashMap<String, Vec<TreeNode>>,
     /// Memory of `nodes`, counted like a list entry (path plus overhead).
-    pub held_bytes: u64,
+    pub(super) held_bytes: u64,
     /// The walk exceeded the memory limit of a query: `nodes` is empty, the preview cannot
     /// classify anything.
     pub too_large: bool,
@@ -168,7 +168,7 @@ pub struct SnapshotTree {
 impl SnapshotTree {
     /// Collects the output lines of `restic ls --json --recursive <id> <folder>`, holding at
     /// most `limit_bytes`.
-    pub fn collector(folder: &str, limit_bytes: u64) -> TreeCollector {
+    fn collector(folder: &str, limit_bytes: u64) -> TreeCollector {
         TreeCollector {
             folder: folder.to_string(),
             tree: SnapshotTree::default(),
@@ -236,14 +236,14 @@ impl SnapshotTree {
 }
 
 /// Collector of [`SnapshotTree::collector`].
-pub struct TreeCollector {
+struct TreeCollector {
     folder: String,
     tree: SnapshotTree,
     limit_bytes: u64,
 }
 
 impl TreeCollector {
-    pub fn push_line(&mut self, line: &str) {
+    pub(crate) fn push_line(&mut self, line: &str) {
         let Some(node) = RawLsNode::parse(line).filter(RawLsNode::is_node) else {
             return;
         };
@@ -280,7 +280,7 @@ impl TreeCollector {
             });
     }
 
-    pub fn finish(self) -> SnapshotTree {
+    fn finish(self) -> SnapshotTree {
         self.tree
     }
 }
@@ -298,7 +298,7 @@ pub enum DryRunAction {
 
 impl DryRunAction {
     /// The action of a `verbose_status` line.
-    pub fn parse(action: &str) -> Self {
+    fn parse(action: &str) -> Self {
         match action {
             "restored" => Self::Restored,
             "updated" => Self::Updated,
@@ -560,12 +560,12 @@ fn pick_existing(
 }
 
 /// What lies at the target for one entry of a dry run.
-pub(crate) struct AtTarget {
+pub(super) struct AtTarget {
     /// Whether a folder above the entry is a symbolic link at the target.
-    pub(crate) behind_link: bool,
+    pub(super) behind_link: bool,
     /// The existing entries (`lstat`) with that name, sorted by their real name. A name with
     /// U+FFFD matches every real name that restic shows that way, so there can be several.
-    pub(crate) entries: Vec<(PathBuf, std::fs::Metadata)>,
+    pub(super) entries: Vec<(PathBuf, std::fs::Metadata)>,
 }
 
 /// The folders above the selection where the target has something else than a real folder: a
@@ -665,7 +665,7 @@ pub fn selection_reaches_folder(
 
 /// Looks up `item` (relative to `target`, starting with `/`) at the target. A segment with
 /// U+FFFD is matched against the real names of its folder, shown the way restic shows them.
-pub(crate) fn find_at_target(target: &Path, item: &str) -> AtTarget {
+pub(super) fn find_at_target(target: &Path, item: &str) -> AtTarget {
     let parts: Vec<&str> = item.split('/').filter(|s| !s.is_empty()).collect();
     let mut candidates = vec![target.to_path_buf()];
     for (i, part) in parts.iter().enumerate() {
@@ -798,7 +798,7 @@ fn walk_paths(plan: &RestorePlan, selection: &[String]) -> Vec<String> {
 
 /// One dry run of `plan` into `target` with `overwrite` (`--dry-run --no-lock -vv`); `None`
 /// when what it reports would hold more than `limit_bytes`.
-pub fn dry_run(
+fn dry_run(
     access: &SnapshotListAccess<'_>,
     plan: &RestorePlan,
     target: &Path,

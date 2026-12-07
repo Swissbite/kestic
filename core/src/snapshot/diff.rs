@@ -57,7 +57,8 @@ impl DiffResult {
     }
 
     /// All changes, held or not.
-    pub fn total(&self) -> u64 {
+    #[cfg(test)]
+    fn total(&self) -> u64 {
         self.changes.total()
     }
 

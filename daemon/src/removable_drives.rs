@@ -8,17 +8,17 @@ use crate::monitors::{MonitorBusConfig, connect_target_bus, name_has_owner};
 use std::collections::HashMap;
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Proxy, block_on};
 
-pub const UDISKS2_DEST: &str = "org.freedesktop.UDisks2";
+const UDISKS2_DEST: &str = "org.freedesktop.UDisks2";
 const UDISKS2_PATH: &str = "/org/freedesktop/UDisks2";
 const BLOCK_IFACE: &str = "org.freedesktop.UDisks2.Block";
 const FILESYSTEM_IFACE: &str = "org.freedesktop.UDisks2.Filesystem";
 const DRIVE_IFACE: &str = "org.freedesktop.UDisks2.Drive";
 
 /// Properties by interface name of one UDisks2 object.
-pub type ObjectInterfaces = HashMap<String, HashMap<String, OwnedVariant>>;
+type ObjectInterfaces = HashMap<String, HashMap<String, OwnedVariant>>;
 
 /// Result of `org.freedesktop.DBus.ObjectManager.GetManagedObjects`.
-pub type ManagedObjects = HashMap<OwnedObjectPath, ObjectInterfaces>;
+type ManagedObjects = HashMap<OwnedObjectPath, ObjectInterfaces>;
 
 fn prop<'a>(object: &'a ObjectInterfaces, iface: &str, name: &str) -> Option<&'a OwnedVariant> {
     object.get(iface)?.get(name)
@@ -87,7 +87,7 @@ fn prop_u64(object: &ObjectInterfaces, iface: &str, name: &str) -> u64 {
 
 /// Mounted filesystems on drives that can be unplugged (USB disks, SD cards, …), sorted by
 /// label and mount point.
-pub fn removable_drives(objects: &ManagedObjects) -> Vec<RemovableDriveDto> {
+fn removable_drives(objects: &ManagedObjects) -> Vec<RemovableDriveDto> {
     let mut drives: Vec<RemovableDriveDto> = objects
         .values()
         .filter(|object| !prop_bool(object, BLOCK_IFACE, "HintIgnore"))
@@ -112,7 +112,7 @@ pub fn removable_drives(objects: &ManagedObjects) -> Vec<RemovableDriveDto> {
 }
 
 /// Asks UDisks2 for its objects; empty when UDisks2 is not running or the call fails.
-pub fn list_removable_drives(cfg: &MonitorBusConfig) -> Vec<RemovableDriveDto> {
+pub(crate) fn list_removable_drives(cfg: &MonitorBusConfig) -> Vec<RemovableDriveDto> {
     block_on(async move {
         let Ok(conn) = connect_target_bus(cfg).await else {
             return Vec::new();

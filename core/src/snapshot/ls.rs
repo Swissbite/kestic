@@ -204,13 +204,13 @@ pub fn path_segments(dir: &str) -> Vec<(String, String)> {
 #[derive(Deserialize)]
 pub(crate) struct RawLsNode {
     #[serde(default)]
-    pub message_type: Option<String>,
+    pub(crate) message_type: Option<String>,
     #[serde(default)]
     struct_type: Option<String>,
     #[serde(default)]
     pub name: String,
     #[serde(default, rename = "type")]
-    pub node_type: String,
+    pub(super) node_type: String,
     #[serde(default)]
     pub path: String,
     #[serde(default)]
@@ -220,7 +220,7 @@ pub(crate) struct RawLsNode {
     #[serde(default)]
     pub uid: Option<u32>,
     #[serde(default)]
-    pub links: Option<u64>,
+    pub(super) links: Option<u64>,
     #[serde(default)]
     pub inode: Option<u64>,
 }

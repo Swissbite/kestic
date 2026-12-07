@@ -182,11 +182,6 @@ impl KeyAdded {
     pub fn entry(&self) -> &KeyEntry {
         &self.entry
     }
-
-    /// Further keys of this flow with the same password (a killed attempt that landed later).
-    pub fn duplicates(&self) -> &[KeyEntry] {
-        &self.duplicates
-    }
 }
 
 /// The new key opened the repository with a real `snapshots`. Only [`KeyFlow::prove`] makes one.
@@ -278,7 +273,7 @@ pub enum ExpectedRole<'a> {
 /// that opened the repository and the unforgeable grant required to remove the old daily key.
 pub struct DailyKeyConnected {
     pub entry: KeyEntry,
-    pub recovery_entry: KeyEntry,
+    pub(super) recovery_entry: KeyEntry,
     grant: RemovalGrant,
 }
 
@@ -1434,7 +1429,7 @@ fn strip_non_os_paths_and_urls(line: &str) -> String {
 
 /// Whether `stderr` from `restic key add` indicates the repository refused writing (read-only or
 /// append-only), as opposed to wrong password, lock conflict, or transient/generic failures.
-pub fn is_write_refusal_error(stderr: &str) -> bool {
+pub(crate) fn is_write_refusal_error(stderr: &str) -> bool {
     stderr.lines().any(|line| {
         let line_lower = line.to_ascii_lowercase();
         if line_lower.contains("subprocess ssh:")

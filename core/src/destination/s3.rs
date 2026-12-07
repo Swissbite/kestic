@@ -103,7 +103,7 @@ pub fn normalized_endpoint(endpoint: &str) -> Result<String, ModelError> {
 }
 
 /// restic repository address `s3:<endpoint>/<bucket>[/<path>]`.
-pub fn repository_uri(endpoint: &str, bucket: &str, path: Option<&str>) -> String {
+pub(crate) fn repository_uri(endpoint: &str, bucket: &str, path: Option<&str>) -> String {
     let endpoint = normalized_endpoint(endpoint)
         .unwrap_or_else(|_| endpoint.trim().trim_end_matches('/').to_string());
     format!("s3:{}", location(&endpoint, bucket, path))

@@ -54,14 +54,14 @@ use time::OffsetDateTime;
 use zbus::Connection;
 
 /// Runs catch-up retention (`forget`) for all backups on `destination_id` marked `pending_forget`.
-pub fn run_destination_maintenance_async(
+pub(crate) fn run_destination_maintenance_async(
     shared: &Arc<Mutex<DaemonCore>>,
     destination_id: &str,
 ) -> Result<String, KesticServiceErr> {
     run_destination_maintenance_internal(shared, destination_id, false, false, false)
 }
 
-pub(crate) fn run_scheduled_maintenance_async(
+pub(super) fn run_scheduled_maintenance_async(
     shared: &Arc<Mutex<DaemonCore>>,
     destination_id: &str,
     run_prune: bool,
@@ -752,7 +752,7 @@ struct StartAllDispatchOutcome {
     skipped_history_entries: Vec<(Backup, SkipReason, String)>,
 }
 
-pub fn start_all_backups_async(shared: &Arc<Mutex<DaemonCore>>) -> StartAllResultDto {
+pub(crate) fn start_all_backups_async(shared: &Arc<Mutex<DaemonCore>>) -> StartAllResultDto {
     // While the daemon stops, nothing starts, waits in the queue or is written down as skipped.
     if shared.lock_unpoisoned().stopping() {
         return StartAllResultDto {

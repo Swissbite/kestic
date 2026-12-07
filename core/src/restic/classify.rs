@@ -128,7 +128,7 @@ pub struct ResticStatusMessage {
     pub bytes_done: Option<u64>,
     pub seconds_elapsed: Option<u64>,
     pub seconds_remaining: Option<u64>,
-    pub current_files: Vec<String>,
+    pub(crate) current_files: Vec<String>,
 }
 
 /// Parsed `message_type = "error"` line from `restic --json`.
@@ -137,7 +137,7 @@ pub struct ResticStatusMessage {
 pub struct ResticErrorMessage {
     pub message: String,
     pub item: Option<String>,
-    pub during: Option<String>,
+    pub(super) during: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -168,9 +168,9 @@ struct RawExitErrorMessage {
 pub struct ResticVerboseStatusMessage {
     pub action: String,
     pub item: String,
-    pub duration: Option<serde_json::Value>,
-    pub data_size: Option<u64>,
-    pub metadata_size: Option<u64>,
+    pub(super) duration: Option<serde_json::Value>,
+    pub(crate) data_size: Option<u64>,
+    pub(super) metadata_size: Option<u64>,
     pub total_files: Option<u64>,
 }
 

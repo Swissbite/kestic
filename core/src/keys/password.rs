@@ -25,7 +25,7 @@ pub enum PasswordProblem {
 /// Whether `password` begins or ends with whitespace (which restic trims from `--password-file`
 /// and `RESTIC_PASSWORD_COMMAND`), or starts with a UTF-8 BOM (`\u{feff}`), which restic
 /// additionally strips from `--password-file`.
-pub fn has_edge_whitespace(password: &str) -> bool {
+pub(crate) fn has_edge_whitespace(password: &str) -> bool {
     password.trim() != password || password.starts_with('\u{feff}')
 }
 

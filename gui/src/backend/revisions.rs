@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
 /// The answer of a save that the daemon refused with `Conflict`; the page reloads and says so.
-pub(crate) const CONFLICT_ANSWER: &str = "conflict";
+pub(super) const CONFLICT_ANSWER: &str = "conflict";
 
 /// The saves of this window: each revision it saved from, with the revisions it led to.
 fn own_saves() -> &'static Mutex<HashMap<String, Vec<String>>> {
@@ -26,7 +26,7 @@ fn own_saves() -> &'static Mutex<HashMap<String, Vec<String>>> {
 /// The revision to send for a page that opened with `opened` while the daemon holds `current`:
 /// `current` when the window's own saves lead from `opened` to it (the page only missed saves of
 /// this window), else `opened`, so the daemon answers `Conflict` for a change made elsewhere.
-pub(crate) fn sent_revision(opened: &str, current: &str) -> String {
+pub(super) fn sent_revision(opened: &str, current: &str) -> String {
     if opened == current || opened.is_empty() {
         return opened.to_string();
     }
@@ -47,7 +47,7 @@ pub(crate) fn sent_revision(opened: &str, current: &str) -> String {
 }
 
 /// Records that a save of this window turned `from` into `to`.
-pub(crate) fn record_own(from: &str, to: &str) {
+pub(super) fn record_own(from: &str, to: &str) {
     if from.is_empty() || to.is_empty() || from == to {
         return;
     }
@@ -63,7 +63,7 @@ fn is_conflict_error<E: Clone + Into<KesticDbusError>>(err: &E) -> bool {
 }
 
 /// Whether `result` of a save is the daemon's `Conflict`.
-pub(crate) fn is_conflict_reply<T, E>(result: &Result<Result<T, E>, String>) -> bool
+pub(super) fn is_conflict_reply<T, E>(result: &Result<Result<T, E>, String>) -> bool
 where
     E: Clone + Into<KesticDbusError>,
 {
@@ -72,7 +72,7 @@ where
 
 /// [`is_conflict_reply`] for a save whose input is checked before the call (`Ok(Err(text))` is
 /// input it refused).
-pub(crate) fn is_conflict<T, E>(result: &Result<Result<Result<T, E>, String>, String>) -> bool
+pub(super) fn is_conflict<T, E>(result: &Result<Result<Result<T, E>, String>, String>) -> bool
 where
     E: Clone + Into<KesticDbusError>,
 {
@@ -80,7 +80,7 @@ where
 }
 
 /// The revision of the backup `backup_id` in the window's state (empty when it is unknown).
-pub(crate) fn cached_backup_revision(backup_id: &str) -> String {
+pub(super) fn cached_backup_revision(backup_id: &str) -> String {
     let guard = shared_state().lock_unpoisoned();
     guard
         .state
@@ -90,7 +90,7 @@ pub(crate) fn cached_backup_revision(backup_id: &str) -> String {
 }
 
 /// The revision of the destination `dest_id` in the window's state (empty when it is unknown).
-pub(crate) fn cached_destination_revision(dest_id: &str) -> String {
+pub(super) fn cached_destination_revision(dest_id: &str) -> String {
     let guard = shared_state().lock_unpoisoned();
     guard
         .state

@@ -60,7 +60,7 @@ pub struct RestoreSnapshotsModelRust {
 
 /// The further group of the `group` code of a snapshot list, and for one backup of another
 /// computer (`described:<destination ID>:<backup ID>`) that backup.
-pub(crate) fn parse_group_code(code: &str) -> (Option<SnapshotGroup>, Option<(String, String)>) {
+fn parse_group_code(code: &str) -> (Option<SnapshotGroup>, Option<(String, String)>) {
     if let Some(rest) = code.strip_prefix("described:")
         && let Some((dest_id, backup_id)) = rest.split_once(':')
     {
@@ -74,7 +74,7 @@ pub(crate) fn parse_group_code(code: &str) -> (Option<SnapshotGroup>, Option<(St
 
 /// Size of a snapshot: the newly written data («312 MB new»), the processed data when the
 /// summary lacks it, or «unknown» without a summary.
-pub(crate) fn snapshot_size_text(s: &SnapshotSummaryDto) -> String {
+pub(super) fn snapshot_size_text(s: &SnapshotSummaryDto) -> String {
     match SnapshotSize::from_summary(s.data_added, s.total_bytes_processed) {
         SnapshotSize::NewData(bytes) => i18n("%1 new").subs(&[&format_bytes(bytes)]),
         SnapshotSize::Processed(bytes) => format_bytes(bytes),
@@ -83,7 +83,7 @@ pub(crate) fn snapshot_size_text(s: &SnapshotSummaryDto) -> String {
 }
 
 /// Second line of a snapshot: size and host.
-pub(crate) fn snapshot_subtitle(s: &SnapshotSummaryDto) -> String {
+pub(super) fn snapshot_subtitle(s: &SnapshotSummaryDto) -> String {
     let size = snapshot_size_text(s);
     if s.hostname.is_empty() {
         size
@@ -93,7 +93,7 @@ pub(crate) fn snapshot_subtitle(s: &SnapshotSummaryDto) -> String {
 }
 
 /// Size, duration (when known) and host of a snapshot, for the header of the snapshot browser.
-pub(crate) fn snapshot_header_summary(s: &SnapshotSummaryDto) -> String {
+fn snapshot_header_summary(s: &SnapshotSummaryDto) -> String {
     let mut text = snapshot_size_text(s);
     if let Some(secs) = s.duration_seconds {
         text =
@@ -121,7 +121,7 @@ fn weekday_text(day: time::Weekday) -> String {
 /// Title and group of a snapshot taken at `t`: «12:00» under «Today» or «Yesterday», the
 /// weekday with the locale date and time under «This Week» (Monday to the day before yesterday),
 /// otherwise date and time under «Earlier».
-pub(crate) fn day_section(t: OffsetDateTime, now: OffsetDateTime) -> (String, String) {
+pub(super) fn day_section(t: OffsetDateTime, now: OffsetDateTime) -> (String, String) {
     let date = to_local(t).date();
     let today = to_local(now).date();
     if date == today || today.previous_day() == Some(date) {
@@ -144,7 +144,7 @@ fn parse_time(s: &SnapshotSummaryDto) -> Option<OffsetDateTime> {
 }
 
 /// Second line of a snapshot of a further group: host and backed-up paths.
-pub(crate) fn host_paths_subtitle(s: &SnapshotSummaryDto) -> String {
+fn host_paths_subtitle(s: &SnapshotSummaryDto) -> String {
     let paths = s.paths.join(", ");
     if s.hostname.is_empty() {
         paths
@@ -313,7 +313,7 @@ fn configured_destinations() -> Vec<(String, String)> {
 }
 
 /// (ID, name) of `destinations`, with the location added to a name more than one carries.
-pub(crate) fn destination_labels(destinations: &[Destination]) -> Vec<(String, String)> {
+pub(super) fn destination_labels(destinations: &[Destination]) -> Vec<(String, String)> {
     destinations
         .iter()
         .map(|d| {
@@ -418,28 +418,28 @@ impl RestoreSnapshotsModelRust {
 }
 
 impl qobject::RestoreSnapshotsModel {
-    pub fn row_of(&self, snapshot_id: &QString) -> i32 {
+    pub(crate) fn row_of(&self, snapshot_id: &QString) -> i32 {
         let id = snapshot_id.to_string();
         row_of(&self.rows, |r| r.snapshot_id == id)
     }
 
-    pub fn id_at(&self, row: i32) -> QString {
+    pub(crate) fn id_at(&self, row: i32) -> QString {
         id_at(&self.rows, row, |r| &r.snapshot_id)
     }
 
-    pub fn row_map(&self, snapshot_id: &QString) -> QVariant {
+    pub(crate) fn row_map(&self, snapshot_id: &QString) -> QVariant {
         let id = snapshot_id.to_string();
         row_map(self.rows.iter().find(|r| r.snapshot_id == id))
     }
 
-    pub fn set_group(self: std::pin::Pin<&mut Self>, group: &QString) {
+    pub(crate) fn set_group(self: std::pin::Pin<&mut Self>, group: &QString) {
         let (group, described_backup) = parse_group_code(&group.to_string());
         let mut this = self.rust_mut();
         this.group = group;
         this.described_backup = described_backup;
     }
 
-    pub fn group_error(&self) -> QString {
+    pub(crate) fn group_error(&self) -> QString {
         if self.group.is_none() {
             return QString::default();
         }

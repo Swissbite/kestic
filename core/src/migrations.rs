@@ -17,7 +17,7 @@ pub struct Migration {
     /// Short identifier for diagnostics and logging.
     pub name: &'static str,
     /// Transactional migration body.
-    pub apply: fn(&Transaction<'_>) -> Result<(), rusqlite::Error>,
+    pub(crate) apply: fn(&Transaction<'_>) -> Result<(), rusqlite::Error>,
 }
 
 /// Errors produced while validating or applying schema migrations.

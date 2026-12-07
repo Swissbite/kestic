@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 /// The finished result of a snapshot query.
-pub(crate) enum QueryResult {
+pub(super) enum QueryResult {
     Ls(LsListing),
     Find(FindResult),
     Diff(DiffResult),
@@ -53,7 +53,7 @@ impl HeldResult for QueryResult {
 /// A finished result as the daemon holds it: shared, so a page is cut without holding the lock
 /// of the whole daemon; its memory is counted once, when it is stored.
 #[derive(Clone)]
-pub(crate) struct SharedResult {
+pub(in crate::service) struct SharedResult {
     held: u64,
     inner: Arc<Mutex<QueryResult>>,
 }
@@ -67,7 +67,7 @@ impl SharedResult {
     }
 
     /// The result, locked.
-    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, QueryResult> {
+    pub(super) fn lock(&self) -> std::sync::MutexGuard<'_, QueryResult> {
         self.inner.lock_unpoisoned()
     }
 }
@@ -234,7 +234,7 @@ fn outcome_of(res: Result<SharedResult, BackupRunError>) -> QueryOutcome<SharedR
 
 /// Starts a snapshot query on a worker thread and returns its ID. The request is checked first;
 /// an invalid one is refused without running restic.
-pub fn start_snapshot_query_async(
+pub(crate) fn start_snapshot_query_async(
     shared: &Arc<Mutex<DaemonCore>>,
     request_json: &str,
 ) -> Result<String, KesticServiceErr> {
@@ -354,7 +354,7 @@ impl DaemonCore {
     }
 
     /// Cancels the running query `query_id`.
-    pub fn cancel_snapshot_query(&self, query_id: &str) -> Result<(), KesticServiceErr> {
+    pub(crate) fn cancel_snapshot_query(&self, query_id: &str) -> Result<(), KesticServiceErr> {
         self.snapshot_queries
             .cancel_handle(query_id)
             .ok_or_else(|| KesticServiceErr::NotFound(query_id.to_string()))?

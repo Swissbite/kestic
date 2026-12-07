@@ -247,7 +247,7 @@ fn display_host(host: &str) -> String {
 /// restic repository address `sftp://<user>@<host>:<port>/<path>`. A path relative to the home
 /// folder follows one slash after the port, an absolute path two (`sftp://u@h:22//srv/repo`).
 /// restic decodes the address as URL, so characters with a meaning there are percent-encoded.
-pub fn repository_uri(host: &str, port: u16, user: &str, path: &str) -> String {
+pub(crate) fn repository_uri(host: &str, port: u16, user: &str, path: &str) -> String {
     format!(
         "sftp://{}@{}:{port}/{}",
         percent_encode(user.trim()),
@@ -366,7 +366,7 @@ impl KnownHostsPaths {
     }
 
     /// The three `known_hosts` files in the order Kestic looks a server up.
-    pub fn all(&self) -> [&Path; 3] {
+    pub(super) fn all(&self) -> [&Path; 3] {
         [&self.kestic, &self.user, &self.system]
     }
 }
@@ -401,7 +401,7 @@ pub(super) fn ssh_config_args(config: Option<&Path>) -> Vec<String> {
 
 /// The ssh options of every connection Kestic makes or lets restic make: strict host key
 /// checking without any write by ssh, no prompts, and a connect time limit.
-pub(crate) fn strict_ssh_options() -> [String; 4] {
+fn strict_ssh_options() -> [String; 4] {
     [
         "StrictHostKeyChecking=yes".to_string(),
         "UpdateHostKeys=no".to_string(),
@@ -412,7 +412,7 @@ pub(crate) fn strict_ssh_options() -> [String; 4] {
 
 /// ssh arguments for connecting to `host`:`port` as `user` with `paths` to start the `sftp`
 /// subsystem (`-s -- <host> sftp`).
-pub(crate) fn sftp_ssh_args(
+pub(super) fn sftp_ssh_args(
     host: &str,
     port: u16,
     user: &str,
@@ -447,7 +447,7 @@ pub(crate) fn sftp_ssh_args(
 /// checking without any write by ssh, no prompts, and a connect time limit. restic splits it like
 /// a shell (single quotes keep the spaces), ssh reads the double-quoted paths of
 /// `UserKnownHostsFile` as a list.
-pub fn sftp_args(paths: &KnownHostsPaths) -> Result<String, KnownHostsPathError> {
+fn sftp_args(paths: &KnownHostsPaths) -> Result<String, KnownHostsPathError> {
     let kestic = quotable(&paths.kestic)?;
     let user = quotable(&paths.user)?;
     let mut parts = Vec::new();
@@ -474,7 +474,7 @@ pub(crate) fn restic_options(ssh_config: Option<&Path>) -> Vec<String> {
         })
 }
 
-/// restic arguments that set `sftp.args` to [`sftp_args`] of `paths`.
+/// restic arguments that set `sftp.args` to `sftp_args` of `paths`.
 pub fn restic_options_for(paths: &KnownHostsPaths) -> Result<Vec<String>, KnownHostsPathError> {
     Ok(option_args(&sftp_args(paths)?))
 }

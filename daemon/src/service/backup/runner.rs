@@ -101,7 +101,7 @@ pub(in crate::service) fn upsert_pending_run_entry(
 }
 
 /// Starts a backup manually (enforcing `RunConditions`).
-pub fn start_backup_async(
+pub(crate) fn start_backup_async(
     shared: &Arc<Mutex<DaemonCore>>,
     backup_id: &str,
 ) -> Result<String, KesticServiceErr> {
@@ -109,7 +109,7 @@ pub fn start_backup_async(
 }
 
 /// Starts a backup manually overriding unmet `RunConditions` for this single run.
-pub fn start_backup_override_async(
+pub(crate) fn start_backup_override_async(
     shared: &Arc<Mutex<DaemonCore>>,
     backup_id: &str,
 ) -> Result<String, KesticServiceErr> {
@@ -117,7 +117,7 @@ pub fn start_backup_override_async(
 }
 
 /// Starts a scheduled backup triggered by the scheduler.
-pub(crate) fn start_scheduled_backup_async(
+pub(in crate::service) fn start_scheduled_backup_async(
     shared: &Arc<Mutex<DaemonCore>>,
     backup_id: &str,
 ) -> Result<String, KesticServiceErr> {

@@ -82,7 +82,7 @@ fn failed_test(code: ConnectionTestCode, detail: String) -> ConnectionTestResult
 }
 
 /// Why the fields of the destination form do not make a [`Destination`].
-pub enum DestinationInputError {
+pub(crate) enum DestinationInputError {
     /// A refusal with its own text: a network address of the file dialog as path
     /// (`not_a_local_path`), an unknown scheme or a refused variable of the generic form.
     Coded(ConnectionTestCode, String),
@@ -91,7 +91,7 @@ pub enum DestinationInputError {
 
 impl DestinationInputError {
     /// Message in the GUI language.
-    pub fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         match self {
             Self::Coded(code, detail) => tr_text(&code.text(detail)),
             Self::Invalid(err) => err.clone(),
@@ -150,14 +150,14 @@ fn generic_error(err: GenericInputError) -> DestinationInputError {
 /// Why `core` refuses the repository URL of the generic form, as on saving; `None` when it is
 /// accepted. The form keeps «Test Connection», and so adding the destination, locked while there
 /// is one.
-pub fn generic_url_error(url: &str) -> Option<DestinationInputError> {
+pub(crate) fn generic_url_error(url: &str) -> Option<DestinationInputError> {
     generic::validate_url(url).err().map(generic_error)
 }
 
 /// Why `core` refuses the address of the REST form as entered: a user name or password in it;
 /// `None` when it has none. The form keeps «Test Connection», and so adding or saving the
 /// destination, locked while there is one.
-pub fn rest_url_error(url: &str) -> Option<DestinationInputError> {
+pub(crate) fn rest_url_error(url: &str) -> Option<DestinationInputError> {
     kestic_core::model::refuse_rest_login(url)
         .err()
         .map(input_error)
@@ -165,7 +165,7 @@ pub fn rest_url_error(url: &str) -> Option<DestinationInputError> {
 
 /// Why `core` refuses the variables of the generic form (`env_json`: the `env` list of
 /// `fieldsJson()`); `None` when they are accepted.
-pub fn generic_env_error(env_json: &str) -> Option<DestinationInputError> {
+pub(crate) fn generic_env_error(env_json: &str) -> Option<DestinationInputError> {
     let fields: Vec<EnvFieldInput> = match serde_json::from_str(env_json) {
         Ok(f) => f,
         Err(e) => return Some(DestinationInputError::Invalid(e.to_string())),
@@ -181,7 +181,10 @@ pub fn generic_env_error(env_json: &str) -> Option<DestinationInputError> {
 /// destination, see [`kestic_core::destination::generic::missing_credentials`]), naming the variables;
 /// `env_json` holds the variables with the values of the secret ones as typed. `None` when one
 /// is entered or the backend needs none.
-pub fn generic_credentials_error(url: &str, env_json: &str) -> Option<DestinationInputError> {
+pub(crate) fn generic_credentials_error(
+    url: &str,
+    env_json: &str,
+) -> Option<DestinationInputError> {
     let fields: Vec<EnvFieldInput> = serde_json::from_str(env_json).ok()?;
     let secrets: Vec<(String, EnvFieldInput)> = fields
         .into_iter()
@@ -209,7 +212,7 @@ pub fn generic_credentials_error(url: &str, env_json: &str) -> Option<Destinatio
 
 /// The destination and its backend credentials from the form, or the result of a test that
 /// the form's input already fails.
-pub fn connection_test_input(
+pub(crate) fn connection_test_input(
     fields_json: &str,
     backend_secrets_json: &str,
 ) -> Result<(Destination, BackendSecrets), ConnectionTestResultDto> {
@@ -234,7 +237,7 @@ pub fn connection_test_input(
 
 /// The result of the daemon's connection test as the form shows it: `Err` from the bus (no
 /// connection) or from the daemon becomes a failed test.
-pub fn connection_test_outcome(
+pub(crate) fn connection_test_outcome(
     answer: Result<Result<ConnectionTestResultDto, KesticDbusError>, String>,
 ) -> ConnectionTestResultDto {
     match answer {
@@ -247,7 +250,7 @@ pub fn connection_test_outcome(
 
 /// Text shown for a connection test result in the GUI language; SFTP `not_writable` failures show
 /// the Synology shared-folder hint.
-pub fn connection_test_message_text(res: &ConnectionTestResultDto, is_sftp: bool) -> String {
+pub(crate) fn connection_test_message_text(res: &ConnectionTestResultDto, is_sftp: bool) -> String {
     if !res.ok && is_sftp && res.error_kind == Some(ConnectionTestCode::NotWritable) {
         return tr(&sftp_not_writable_message());
     }
@@ -256,7 +259,7 @@ pub fn connection_test_message_text(res: &ConnectionTestResultDto, is_sftp: bool
 
 /// Text shown for a failed destination save/update call in the GUI language; SFTP `NotWritable`
 /// shows the Synology shared-folder hint.
-pub fn destination_action_error_text(err: &KesticDbusError, is_sftp: bool) -> String {
+pub(crate) fn destination_action_error_text(err: &KesticDbusError, is_sftp: bool) -> String {
     if is_sftp && err.code() == ServiceErrorCode::NotWritable {
         return tr(&sftp_not_writable_message());
     }
@@ -286,7 +289,7 @@ struct FieldsToCheck {
 /// Which S3 and SFTP fields `core` accepts, each as a boolean of the same name, for the form's
 /// messages next to the fields; unreadable input accepts nothing. `sftpPathError` holds the
 /// message for a `..` folder in the SFTP path in the GUI language, else is empty.
-pub fn field_checks(fields_json: &str) -> serde_json::Value {
+pub(crate) fn field_checks(fields_json: &str) -> serde_json::Value {
     use kestic_core::destination::{s3, sftp};
     let f: FieldsToCheck = serde_json::from_str(fields_json).unwrap_or_default();
     let s3_path = f.s3_path.trim();
@@ -307,7 +310,7 @@ pub fn field_checks(fields_json: &str) -> serde_json::Value {
 }
 
 /// The `revision` an edit page adds to the form fields (empty without one).
-pub fn revision_of_fields(fields_json: &str) -> String {
+pub(crate) fn revision_of_fields(fields_json: &str) -> String {
     #[derive(serde::Deserialize)]
     struct WithRevision {
         #[serde(default)]
@@ -317,7 +320,7 @@ pub fn revision_of_fields(fields_json: &str) -> String {
 }
 
 /// [`destination_from_fields`] with the error as text in the GUI language.
-pub fn build_destination(
+pub(crate) fn build_destination(
     existing_id: Option<&str>,
     fields_json: &str,
 ) -> Result<Destination, String> {
@@ -325,7 +328,7 @@ pub fn build_destination(
 }
 
 /// Destination from the fields of the destination form (`fieldsJson()` in QML).
-pub fn destination_from_fields(
+fn destination_from_fields(
     existing_id: Option<&str>,
     fields_json: &str,
 ) -> Result<Destination, DestinationInputError> {

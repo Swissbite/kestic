@@ -46,14 +46,14 @@ impl BuildId<'_> {
     }
 
     /// `0.1.0 · a561018`; only the version when the commit is not known.
-    pub fn line(&self) -> String {
+    fn line(&self) -> String {
         match self.shown_commit() {
             Some(commit) => format!("{} · {commit}", self.version),
             None => self.version.to_owned(),
         }
     }
 
-    /// The product name in front of [`Self::line`]: `Kestic 0.1.0 · a561018`. A name and two
+    /// The product name in front of `Self::line`: `Kestic 0.1.0 · a561018`. A name and two
     /// identifiers, the same in every language.
     pub fn product_line(&self) -> String {
         format!("Kestic {}", self.line())

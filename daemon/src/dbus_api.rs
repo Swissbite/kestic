@@ -203,7 +203,7 @@ pub struct DestinationAvailabilityDto {
 
 impl DestinationAvailabilityDto {
     /// Reachability of `destination_id` from the outcome of a preflight check.
-    pub fn from_probe<E: std::fmt::Display>(
+    pub(crate) fn from_probe<E: std::fmt::Display>(
         destination_id: &DestinationId,
         probe: &Result<(), E>,
         checked_at_unix: i64,
@@ -259,13 +259,13 @@ pub struct ActiveRunProgressDto {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OverallStatusDto {
     pub kind: OverallStatusKind,
-    pub tray_status: TrayStatus,
-    pub overlay_icon: String,
-    pub failed_count: usize,
-    pub warning_count: usize,
+    pub(crate) tray_status: TrayStatus,
+    pub(crate) overlay_icon: String,
+    pub(crate) failed_count: usize,
+    pub(crate) warning_count: usize,
     pub overdue_count: usize,
-    pub running_count: usize,
-    pub waiting_count: usize,
+    pub(crate) running_count: usize,
+    pub(crate) waiting_count: usize,
     pub paused: bool,
     #[serde(default)]
     pub now_unix: i64,
@@ -274,7 +274,7 @@ pub struct OverallStatusDto {
     #[serde(default)]
     pub paused_until_unix: Option<i64>,
     #[serde(default)]
-    pub next_scheduled_backup_name: Option<String>,
+    pub(crate) next_scheduled_backup_name: Option<String>,
     #[serde(default)]
     pub next_scheduled_at_unix: Option<i64>,
     pub active_run_progress: Option<ActiveRunProgressDto>,
@@ -420,7 +420,7 @@ pub struct DaemonStateDto {
     #[serde(default)]
     pub daemon_build_commit: String,
     pub has_config_file: bool,
-    pub config_load_error: Option<String>,
+    pub(crate) config_load_error: Option<String>,
     pub config: AppConfig,
     pub restic_status: ResticStatusDto,
     pub secret_store_status: SecretStoreStatusDto,
@@ -464,9 +464,9 @@ pub struct SnapshotSummaryDto {
     #[serde(default)]
     pub data_added: Option<u64>,
     #[serde(default)]
-    pub username: Option<String>,
+    username: Option<String>,
     #[serde(default)]
-    pub uid: Option<u32>,
+    uid: Option<u32>,
     /// Seconds the backup took; `null` without a usable `backup_start` and `backup_end`.
     #[serde(default)]
     pub duration_seconds: Option<u64>,
@@ -624,16 +624,16 @@ pub struct SnapshotQueryRequest {
     pub dir: Option<String>,
     /// `find`: the text to search for in the paths, taken literally, any case.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pattern: Option<String>,
+    pub(crate) pattern: Option<String>,
     /// `find`: the snapshots to search.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scope: Option<FindScope>,
+    pub(crate) scope: Option<FindScope>,
     /// `diff`: the full ID of the snapshot compared from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub from_snapshot_id: Option<String>,
+    pub(crate) from_snapshot_id: Option<String>,
     /// `diff`: the full ID of the snapshot compared to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub to_snapshot_id: Option<String>,
+    pub(crate) to_snapshot_id: Option<String>,
     /// `restore_preview`: absolute snapshot paths to restore; empty = everything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<Vec<String>>,
@@ -880,9 +880,9 @@ pub struct DestinationUpdateResultDto {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyEntryDto {
     pub id: String,
-    pub user_name: String,
-    pub host_name: String,
-    pub created: String,
+    pub(crate) user_name: String,
+    pub(crate) host_name: String,
+    pub(crate) created: String,
     pub current: bool,
     pub role: KeyRole,
 }
@@ -987,7 +987,7 @@ impl BackendSecrets {
     }
 
     /// The entered values by password store kind; empty fields are left out.
-    pub fn credentials(&self) -> BackendCredentials {
+    pub(crate) fn credentials(&self) -> BackendCredentials {
         let mut creds = BackendCredentials::none();
         for (kind, value) in [
             (SECRET_KIND_REST, &self.rest_password),
@@ -1149,17 +1149,17 @@ pub struct ResticInstallStatusDto {
 }
 
 /// Dry-run preview status returned by `GetBackupDryRunStatus`.
-pub type BackupDryRunStatusDto = PreviewStatusDto<BackupDryRunResult>;
+pub(crate) type BackupDryRunStatusDto = PreviewStatusDto<BackupDryRunResult>;
 
 /// Retention preview status returned by `GetRetentionPreviewStatus`.
-pub type RetentionPreviewStatusDto = PreviewStatusDto<ForgetPreviewResult>;
+pub(crate) type RetentionPreviewStatusDto = PreviewStatusDto<ForgetPreviewResult>;
 
 /// Preview of the exclude rule generated for an unreadable path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExcludeRulePreviewDto {
     pub is_dir: bool,
     pub rule: String,
-    pub is_expert_rule: bool,
+    pub(crate) is_expert_rule: bool,
 }
 
 #[cfg(test)]

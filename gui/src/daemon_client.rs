@@ -28,7 +28,7 @@ static GUI_CONNECTION: Mutex<Option<zbus::Connection>> = Mutex::new(None);
 
 /// The GUI's session-bus connection; opened on first use and kept for the whole session. A
 /// failed attempt is not cached, so the next call tries again.
-pub fn gui_connection() -> zbus::Result<zbus::Connection> {
+pub(crate) fn gui_connection() -> zbus::Result<zbus::Connection> {
     if let Some(conn) = GUI_CONNECTION.lock_unpoisoned().as_ref() {
         return Ok(conn.clone());
     }
@@ -38,12 +38,12 @@ pub fn gui_connection() -> zbus::Result<zbus::Connection> {
 }
 
 /// Forgets the GUI's connection after it was lost; the next call opens a new one.
-pub fn drop_gui_connection() {
+pub(crate) fn drop_gui_connection() {
     *GUI_CONNECTION.lock_unpoisoned() = None;
 }
 
 /// A daemon client on the GUI's connection.
-pub fn make_client() -> Result<KesticClient, String> {
+pub(crate) fn make_client() -> Result<KesticClient, String> {
     let conn = gui_connection().map_err(|e| e.to_string())?;
     let guard = shared_state().lock_unpoisoned();
     Ok(KesticClient::from_connection(
@@ -56,7 +56,7 @@ pub fn make_client() -> Result<KesticClient, String> {
 /// Starts the background threads that follow the daemon and has its state loaded in the
 /// background. A daemon that is not running yet is started in the background too, so the window
 /// shows at once.
-pub fn initialize_and_sync() {
+pub(crate) fn initialize_and_sync() {
     daemon_events::start();
     let no_autostart = shared_state().lock_unpoisoned().launch.no_autostart_daemon;
     if no_autostart {
@@ -76,7 +76,7 @@ pub fn initialize_and_sync() {
 /// Ensures the daemon is running (spawning `kestic daemon` without `--autostart` when needed,
 /// and waiting for it) and loads its state. It waits, so the Qt thread calls it only when the
 /// daemon already runs.
-pub fn ensure_daemon_and_refresh() {
+pub(crate) fn ensure_daemon_and_refresh() {
     let launch = {
         let guard = shared_state().lock_unpoisoned();
         guard.launch.clone()
@@ -182,7 +182,7 @@ fn retain_active_progress(
     }
 }
 
-pub fn refresh_state_now() {
+pub(crate) fn refresh_state_now() {
     daemon_events::start();
     let client = match make_client() {
         Ok(c) => c,

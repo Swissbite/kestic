@@ -37,7 +37,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 impl DaemonCore {
-    pub fn add_backup(&mut self, backup_json: &str) -> Result<String, KesticServiceErr> {
+    pub(crate) fn add_backup(&mut self, backup_json: &str) -> Result<String, KesticServiceErr> {
         let mut backup: Backup = serde_json::from_str(backup_json)
             .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid backup JSON: {e}")))?;
         // Only taking a backup over records where it came from.
@@ -100,7 +100,7 @@ impl DaemonCore {
     /// Saves `backup_json` when `revision` is the one of the saved backup; returns the new
     /// revision. Another revision (also an empty one) means the backup changed since the caller
     /// read it: `Conflict`, nothing saved.
-    pub fn update_backup(
+    pub(crate) fn update_backup(
         &mut self,
         backup_json: &str,
         revision: &str,
@@ -182,7 +182,7 @@ impl DaemonCore {
         Ok(revision_of(&self.config.backups[idx]))
     }
 
-    pub fn rename_backup(
+    pub(crate) fn rename_backup(
         &mut self,
         backup_id: &str,
         new_name: &str,
@@ -201,7 +201,7 @@ impl DaemonCore {
         Ok(())
     }
 
-    pub fn reassign_backup(
+    pub(crate) fn reassign_backup(
         &mut self,
         backup_id: &str,
         new_dest_id: &str,
@@ -231,7 +231,7 @@ impl DaemonCore {
         Ok(())
     }
 
-    pub fn remove_backup(&mut self, backup_id: &str) -> Result<(), KesticServiceErr> {
+    pub(crate) fn remove_backup(&mut self, backup_id: &str) -> Result<(), KesticServiceErr> {
         let id = parse_backup_id(backup_id)?;
         let mut next = self.config.clone();
         next.remove_backup(&id).map_err(|err| match err {
@@ -282,7 +282,7 @@ impl DaemonCore {
         })
     }
 
-    pub fn check_nested_sources(
+    pub(crate) fn check_nested_sources(
         &self,
         candidate_id: &str,
         candidate_path: &str,
@@ -306,7 +306,7 @@ impl DaemonCore {
         ))
     }
 
-    pub fn lint_excludes(
+    pub(crate) fn lint_excludes(
         &self,
         excludes_json: &str,
     ) -> Result<Vec<ExcludeLintWarning>, KesticServiceErr> {
@@ -315,7 +315,7 @@ impl DaemonCore {
         Ok(lint_exclude_rules(&rules))
     }
 
-    pub fn test_exclude_path(
+    pub(crate) fn test_exclude_path(
         &self,
         backup_id: &str,
         excludes_json: &str,

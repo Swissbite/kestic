@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// How long restic may take after `SIGTERM` to clean up, for all processes together.
-pub(super) const STOP_DEADLINE: Duration = Duration::from_secs(10);
+const STOP_DEADLINE: Duration = Duration::from_secs(10);
 /// How long the workers may take after `SIGKILL` to record their runs.
 const REAP_GRACE: Duration = Duration::from_millis(1500);
 const POLL: Duration = Duration::from_millis(25);

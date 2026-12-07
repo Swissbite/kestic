@@ -39,7 +39,7 @@ use std::thread;
 use time::OffsetDateTime;
 
 impl DaemonCore {
-    pub fn pause_global(&mut self, duration_json: &str) -> Result<(), KesticServiceErr> {
+    pub(crate) fn pause_global(&mut self, duration_json: &str) -> Result<(), KesticServiceErr> {
         let duration: PauseDuration = serde_json::from_str(duration_json).map_err(|e| {
             KesticServiceErr::InvalidInput(format!("invalid pause duration JSON: {e}"))
         })?;
@@ -62,7 +62,7 @@ impl DaemonCore {
         Ok(())
     }
 
-    pub fn resume_global(&mut self) -> Result<(), KesticServiceErr> {
+    pub(crate) fn resume_global(&mut self) -> Result<(), KesticServiceErr> {
         let now = self.clock.now_utc();
         self.set_global_pause_cached(None)
             .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
@@ -79,7 +79,7 @@ impl DaemonCore {
         Ok(())
     }
 
-    pub fn pause_backup(
+    pub(crate) fn pause_backup(
         &mut self,
         backup_id: &str,
         duration_json: &str,
@@ -108,7 +108,7 @@ impl DaemonCore {
         Ok(())
     }
 
-    pub fn resume_backup(&mut self, backup_id: &str) -> Result<(), KesticServiceErr> {
+    pub(crate) fn resume_backup(&mut self, backup_id: &str) -> Result<(), KesticServiceErr> {
         let b_id = parse_backup_id(backup_id)?;
         if self.config.backup(&b_id).is_none() {
             return Err(KesticServiceErr::NotFound(backup_id.to_string()));
@@ -124,7 +124,7 @@ impl DaemonCore {
         Ok(())
     }
 
-    pub fn update_settings(
+    pub(crate) fn update_settings(
         &mut self,
         default_overdue_threshold: u32,
         notifications_json: &str,
@@ -198,7 +198,7 @@ struct TickPlan {
 /// Runs on the daemon main loop, so it only evaluates and claims under the `DaemonCore` lock;
 /// everything that can block (restic/Secret Service probe, source stat, destination preflight,
 /// desktop notifications) runs on worker threads, keeping `PrepareForSleep` handling prompt.
-pub fn tick_scheduler_async(shared: &Arc<Mutex<DaemonCore>>) {
+pub(super) fn tick_scheduler_async(shared: &Arc<Mutex<DaemonCore>>) {
     trigger_background_source_probe(Arc::clone(shared));
 
     let plan = {

@@ -191,7 +191,7 @@ pub fn secret_kind(name: &str) -> String {
 }
 
 /// The program restic needs for `url` besides itself: `rclone` for the scheme `rclone:`.
-pub(super) fn required_program(url: &str) -> Option<RequiredProgram> {
+fn required_program(url: &str) -> Option<RequiredProgram> {
     (scheme(url) == Some("rclone")).then_some(RequiredProgram::Rclone)
 }
 
@@ -290,7 +290,7 @@ fn parses_as_true(value: &str) -> bool {
 
 /// The variables that may reach restic: a hand-edited configuration with a reserved name is
 /// refused when loaded, and this filter keeps such a name out of the process even so.
-pub(crate) fn allowed(vars: &[EnvVar]) -> impl Iterator<Item = &EnvVar> {
+pub(super) fn allowed(vars: &[EnvVar]) -> impl Iterator<Item = &EnvVar> {
     vars.iter()
         .filter(|v| validate_variable_name(&v.name).is_ok())
 }

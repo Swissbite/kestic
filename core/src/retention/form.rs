@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 /// out of range as the page's field holds it; writing the policy makes it at least 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CountRule {
-    pub on: bool,
-    pub all: bool,
-    pub num: i64,
+    pub(super) on: bool,
+    pub(super) all: bool,
+    pub(super) num: i64,
 }
 
 /// The unit of a duration rule as restic writes it (`48h`, `30d`, `6m`, `5y`).
@@ -54,7 +54,7 @@ impl DurationUnit {
 /// [`CountRule`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WithinRule {
-    pub on: bool,
+    pub(super) on: bool,
     pub num: i64,
     pub unit: DurationUnit,
 }
@@ -81,13 +81,13 @@ pub struct RetentionForm {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RetentionFormState {
     /// The policy the fields stand for.
-    pub policy: RetentionPolicy,
+    pub(super) policy: RetentionPolicy,
     /// The preset the policy matches, or `custom`.
-    pub preset: RetentionPreset,
+    pub(super) preset: RetentionPreset,
     /// The policy differs from the saved one.
-    pub dirty: bool,
+    pub(super) dirty: bool,
     /// At least one rule is on.
-    pub has_rule: bool,
+    pub(super) has_rule: bool,
 }
 
 const fn count_off(num: i64) -> CountRule {

@@ -53,13 +53,13 @@ use std::thread;
 use zbus::Connection;
 
 /// A restore waiting for maintenance of its destination to end.
-pub(crate) struct PendingRestore {
+pub(in crate::service) struct PendingRestore {
     pub(in crate::service) run: Run,
     setup: RestoreSetup,
 }
 
 /// What an accepted restore holds until its run ends.
-pub(crate) struct RestoreClaim {
+pub(in crate::service) struct RestoreClaim {
     destination_id: DestinationId,
     /// The resolved target folder; a second restore into it is refused meanwhile.
     target: PathBuf,
@@ -329,7 +329,7 @@ fn accept(
 
 /// Starts a restore (`StartRestore`); returns its run ID. While maintenance runs on the
 /// destination, the run waits as `ausstehend` (queue) and starts after it.
-pub fn start_restore_async(
+pub(crate) fn start_restore_async(
     shared: &Arc<Mutex<DaemonCore>>,
     request_json: &str,
 ) -> Result<String, KesticServiceErr> {
@@ -579,7 +579,7 @@ fn refused_right_before_run(plan: &RestorePlan, setup: &RestoreSetup) -> Option<
 }
 
 /// Starts the waiting restores of every destination (after waking up).
-pub(crate) fn start_all_pending_restores(shared: &Arc<Mutex<DaemonCore>>) {
+pub(in crate::service) fn start_all_pending_restores(shared: &Arc<Mutex<DaemonCore>>) {
     let mut dests: Vec<DestinationId> = Vec::new();
     for pending in &shared.lock_unpoisoned().pending_restores {
         if !dests.contains(&pending.run.destination_id) {
@@ -592,7 +592,10 @@ pub(crate) fn start_all_pending_restores(shared: &Arc<Mutex<DaemonCore>>) {
 }
 
 /// Starts the restores that waited for maintenance on `dest_id` to end.
-pub(crate) fn start_pending_restores(shared: &Arc<Mutex<DaemonCore>>, dest_id: &DestinationId) {
+pub(in crate::service) fn start_pending_restores(
+    shared: &Arc<Mutex<DaemonCore>>,
+    dest_id: &DestinationId,
+) {
     let waiting: Vec<RunId> = shared
         .lock_unpoisoned()
         .pending_restores
@@ -1019,7 +1022,7 @@ const ERROR_KIND_LINE: &str = "error_kind: ";
 
 /// The error code of a restore run: from its stats, for a run stored before they carried it
 /// from the first line of its log; `None` for a restore that did not fail.
-pub(crate) fn restore_error_kind(run: &Run, log_lines: &[String]) -> Option<ErrorKind> {
+pub(in crate::service) fn restore_error_kind(run: &Run, log_lines: &[String]) -> Option<ErrorKind> {
     if run.status != RunStatus::Error {
         return None;
     }

@@ -24,7 +24,7 @@ use time::OffsetDateTime;
 
 /// Waiting reason in the GUI locale from the daemon's reason code; the backoff reason uses
 /// `retry_at_unix` (`pending_retry_at_unix`).
-pub fn pending_reason_line(
+pub(crate) fn pending_reason_line(
     code: PendingReasonCode,
     retry_at_unix: Option<i64>,
     now: OffsetDateTime,
@@ -33,7 +33,7 @@ pub fn pending_reason_line(
 }
 
 /// Cause of the last run's error/warning of `summary` in the GUI locale (`error_kind`).
-pub fn localized_last_error(summary: &BackupSummaryDto) -> String {
+pub(crate) fn localized_last_error(summary: &BackupSummaryDto) -> String {
     let is_warning = summary
         .last_run
         .as_ref()
@@ -46,7 +46,7 @@ pub fn localized_last_error(summary: &BackupSummaryDto) -> String {
 }
 
 /// Unmet run conditions of `summary` as «Condition not met: …» in the GUI locale.
-pub fn localized_unmet_conditions(summary: &BackupSummaryDto) -> Option<String> {
+pub(crate) fn localized_unmet_conditions(summary: &BackupSummaryDto) -> Option<String> {
     if summary.unmet_run_conditions.is_empty() {
         return None;
     }
@@ -89,7 +89,7 @@ fn interrupted_status_text(reason: Option<InterruptionReason>) -> String {
 
 /// Status line, icon and colour of a backup card; `manual_only_hint_days` is the setting
 /// «Manual only: hint after».
-pub fn format_backup_status(
+pub(crate) fn format_backup_status(
     summary: &BackupSummaryDto,
     active_progress: Option<&ActiveRunProgressDto>,
     now: OffsetDateTime,
@@ -249,7 +249,7 @@ pub fn format_backup_status(
 /// The exact time behind the relative part of a backup's status line, for its tooltip:
 /// the end of the last run for «Backed up · 2 hours ago», the last success when overdue or when
 /// the last snapshot is missing, else empty. `status_icon` is the icon [`format_backup_status`] returned with the line.
-pub fn backup_status_tooltip(summary: &BackupSummaryDto, status_icon: &str) -> String {
+pub(crate) fn backup_status_tooltip(summary: &BackupSummaryDto, status_icon: &str) -> String {
     if summary.last_snapshot_missing {
         return format_exact_unix(summary.last_success_at_unix);
     }
@@ -262,7 +262,7 @@ pub fn backup_status_tooltip(summary: &BackupSummaryDto, status_icon: &str) -> S
     }
 }
 
-pub fn format_destination_status(
+pub(crate) fn format_destination_status(
     summary: &DestinationSummaryDto,
     now: OffsetDateTime,
 ) -> (String, String) {
@@ -298,7 +298,7 @@ pub fn format_destination_status(
     (text, "network-connect".to_string())
 }
 
-pub fn format_overall_visual(kind: OverallStatusKind) -> (&'static str, &'static str) {
+pub(crate) fn format_overall_visual(kind: OverallStatusKind) -> (&'static str, &'static str) {
     match kind {
         OverallStatusKind::Blocked | OverallStatusKind::Error => ("state-error", "negative"),
         OverallStatusKind::Overdue => ("alarm-symbolic", "negative"),
@@ -316,7 +316,7 @@ pub fn format_overall_visual(kind: OverallStatusKind) -> (&'static str, &'static
 }
 
 /// Warning of a run that could not read `count` files: what is in the snapshot, and what is not.
-pub fn unreadable_files_text(count: usize) -> String {
+pub(crate) fn unreadable_files_text(count: usize) -> String {
     i18np(
         "Backed up – except %1 file that Kestic could not read.",
         "Backed up – except %1 files that Kestic could not read.",
@@ -325,7 +325,7 @@ pub fn unreadable_files_text(count: usize) -> String {
     )
 }
 
-pub fn format_run_status(
+pub(crate) fn format_run_status(
     kind: &RunKind,
     status: RunStatus,
 ) -> (String, &'static str, &'static str) {
@@ -349,7 +349,11 @@ pub fn format_run_status(
 
 /// Title of a run in the history; a backup that no longer exists is named as deleted, never
 /// by its internal ID.
-pub fn format_run_kind_name(run: &Run, backup_name: Option<&str>, dest_name: &str) -> String {
+pub(crate) fn format_run_kind_name(
+    run: &Run,
+    backup_name: Option<&str>,
+    dest_name: &str,
+) -> String {
     match &run.kind {
         RunKind::Backup { .. } => {
             backup_name.map_or_else(|| GuiText::DeletedBackup.text(), ToOwned::to_owned)
@@ -370,11 +374,14 @@ pub fn format_run_kind_name(run: &Run, backup_name: Option<&str>, dest_name: &st
     }
 }
 
-pub fn localized_manual_block_message(backup_name: &str, reason: BlockedReason) -> String {
+pub(crate) fn localized_manual_block_message(backup_name: &str, reason: BlockedReason) -> String {
     tr(&reason.manual_block_message(backup_name))
 }
 
-pub fn localized_condition_override_message(backup_name: &str, unmet_text: Option<&str>) -> String {
+pub(crate) fn localized_condition_override_message(
+    backup_name: &str,
+    unmet_text: Option<&str>,
+) -> String {
     if let Some(detail) = unmet_text.filter(|s| !s.trim().is_empty()) {
         i18n("Run conditions for ‘%1’ are currently not met (%2). Start backup anyway?")
             .subs(&[backup_name, detail])
@@ -393,7 +400,7 @@ fn localized_skip_reason(skipped: &kestic_daemon::dbus_api::SkippedBackupDto) ->
     )
 }
 
-pub fn localized_start_all_summary(res: &StartAllResultDto) -> Option<String> {
+pub(crate) fn localized_start_all_summary(res: &StartAllResultDto) -> Option<String> {
     let queued = res.queued_backup_ids.len();
     let skipped = res.skipped.len();
     if queued == 0 && skipped == 0 {

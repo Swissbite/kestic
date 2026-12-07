@@ -12,10 +12,10 @@ use zbus::{Connection, OwnedObjectPath, Proxy, Variant, block_on};
 pub const CAPABILITY_KILLABLE: i32 = 1;
 
 /// Default D-Bus service name for Plasma's job view server.
-pub const DEFAULT_JOB_VIEW_DEST: &str = "org.kde.JobViewServer";
+pub(crate) const DEFAULT_JOB_VIEW_DEST: &str = "org.kde.JobViewServer";
 
 /// Object path of the job view server.
-pub const JOB_VIEW_SERVER_PATH: &str = "/JobViewServer";
+const JOB_VIEW_SERVER_PATH: &str = "/JobViewServer";
 
 /// Active handle to a registered Plasma job view (`org.kde.JobViewV3`).
 pub struct JobViewHandle {
@@ -27,13 +27,13 @@ pub struct JobViewHandle {
 
 /// Progress snapshot reported to `org.kde.JobViewV3.update`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct JobProgress {
-    pub percent: u32,
-    pub processed_bytes: u64,
+pub(crate) struct JobProgress {
+    pub(crate) percent: u32,
+    pub(crate) processed_bytes: u64,
     pub total_bytes: u64,
-    pub speed_bytes_per_sec: u64,
-    pub info_message: String,
-    pub elapsed_ms: u64,
+    pub(crate) speed_bytes_per_sec: u64,
+    pub(crate) info_message: String,
+    pub(crate) elapsed_ms: u64,
 }
 
 impl JobViewHandle {
@@ -77,7 +77,7 @@ impl JobViewHandle {
     }
 
     /// Pushes a progress update via `org.kde.JobViewV3.update`.
-    pub fn update(&self, progress: &JobProgress) -> zbus::Result<()> {
+    pub(crate) fn update(&self, progress: &JobProgress) -> zbus::Result<()> {
         let conn = self.conn.clone();
         let dest = self.dest.clone();
         let path = self.view_path.clone();

@@ -48,7 +48,7 @@ pub struct TimelineSnapshot {
     pub time: OffsetDateTime,
     pub keep: bool,
     /// The rules that keep it, from the finest to the coarsest.
-    pub rules: Vec<RetentionRule>,
+    pub(super) rules: Vec<RetentionRule>,
     /// The reasons as restic writes them.
     pub reasons: Vec<String>,
     /// The lane of its finest rule, whose colour and tick height it takes in the top lane;

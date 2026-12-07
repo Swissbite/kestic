@@ -137,12 +137,12 @@ impl qobject::KesticApp {
 
 impl qobject::KesticApp {
     /// A size as the models show it, for the sizes QML gets as numbers.
-    pub fn format_bytes(&self, bytes: i64) -> QString {
+    pub(super) fn format_bytes(&self, bytes: i64) -> QString {
         QString::from(&format_bytes(u64::try_from(bytes).unwrap_or(0)))
     }
 
     /// The exclude rule for `item_path` as JSON in the request's result (empty after a failure).
-    pub fn format_exclude_rule_for_item(self: Pin<&mut Self>, item_path: &QString) -> i32 {
+    pub(super) fn format_exclude_rule_for_item(self: Pin<&mut Self>, item_path: &QString) -> i32 {
         let path = item_path.to_string().trim().to_string();
         self.ask_daemon(Lane::Alone, move |client| {
             client
@@ -154,7 +154,7 @@ impl qobject::KesticApp {
 
     /// The warnings about `excludes_json` as a JSON list in the request's result (`[]` after a
     /// failure).
-    pub fn lint_excludes(self: Pin<&mut Self>, excludes_json: &QString) -> i32 {
+    pub(super) fn lint_excludes(self: Pin<&mut Self>, excludes_json: &QString) -> i32 {
         let excludes = serde_json::from_str::<ExcludeRules>(&excludes_json.to_string()).ok();
         self.ask_daemon(Lane::Alone, move |client| {
             let warnings = excludes.and_then(|e| client.lint_excludes(&e).ok());
@@ -164,7 +164,7 @@ impl qobject::KesticApp {
 
     /// Whether `test_path` would be excluded, as JSON in the request's result (empty after a
     /// failure).
-    pub fn test_exclude_path(
+    pub(super) fn test_exclude_path(
         self: Pin<&mut Self>,
         backup_id: &QString,
         excludes_json: &QString,
@@ -199,13 +199,13 @@ impl qobject::KesticApp {
         )
     }
 
-    pub fn normalize_exclude_folder(&self, folder_path: &QString) -> QString {
+    pub(super) fn normalize_exclude_folder(&self, folder_path: &QString) -> QString {
         let home = env::var_os("HOME").map(PathBuf::from);
         let normalized = normalize_folder_rule(&folder_path.to_string(), home.as_deref());
         QString::from(&normalized)
     }
 
-    pub fn start_backup_dry_run(
+    pub(super) fn start_backup_dry_run(
         mut self: Pin<&mut Self>,
         backup_id: &QString,
         excludes_json: &QString,
@@ -228,7 +228,7 @@ impl qobject::KesticApp {
         })
     }
 
-    pub fn start_draft_backup_dry_run(
+    pub(super) fn start_draft_backup_dry_run(
         self: Pin<&mut Self>,
         source_path: &QString,
         excludes_json: &QString,
@@ -243,7 +243,7 @@ impl qobject::KesticApp {
         })
     }
 
-    pub fn poll_backup_dry_run(self: Pin<&mut Self>, preview_id: &QString) -> i32 {
+    pub(super) fn poll_backup_dry_run(self: Pin<&mut Self>, preview_id: &QString) -> i32 {
         self.poll_preview(
             &DRY_RUN,
             preview_id,
@@ -252,7 +252,7 @@ impl qobject::KesticApp {
     }
 
     /// Cancels the dry run; its status shows what happened.
-    pub fn cancel_backup_dry_run(self: Pin<&mut Self>, preview_id: &QString) {
+    pub(super) fn cancel_backup_dry_run(self: Pin<&mut Self>, preview_id: &QString) {
         let pid = preview_id.to_string();
         if pid.is_empty() {
             return;
@@ -273,7 +273,7 @@ impl qobject::KesticApp {
         );
     }
 
-    pub fn retention_preset_json(&self, preset_name: &QString) -> QString {
+    pub(super) fn retention_preset_json(&self, preset_name: &QString) -> QString {
         let policy = match preset_name.to_string().as_str() {
             "economical" => RetentionPolicy::economical(),
             "long" => RetentionPolicy::long(),
@@ -282,7 +282,7 @@ impl qobject::KesticApp {
         QString::from(&json_or(&policy, "{}"))
     }
 
-    pub fn start_retention_preview(
+    pub(super) fn start_retention_preview(
         mut self: Pin<&mut Self>,
         backup_id: &QString,
         retention_json: &QString,
@@ -303,12 +303,12 @@ impl qobject::KesticApp {
 
     /// Status of the retention preview with its result as the page shows it (translated
     /// reasons, local times, summary).
-    pub fn poll_retention_preview(self: Pin<&mut Self>, preview_id: &QString) -> i32 {
+    pub(super) fn poll_retention_preview(self: Pin<&mut Self>, preview_id: &QString) -> i32 {
         self.poll_preview(&RETENTION, preview_id, retention_status)
     }
 
     /// Cancels the retention preview; its status shows what happened.
-    pub fn cancel_retention_preview(self: Pin<&mut Self>, preview_id: &QString) {
+    pub(super) fn cancel_retention_preview(self: Pin<&mut Self>, preview_id: &QString) {
         let pid = preview_id.to_string();
         if pid.is_empty() {
             return;
@@ -329,7 +329,7 @@ impl qobject::KesticApp {
         );
     }
 
-    pub fn preview_destination_maintenance(mut self: Pin<&mut Self>, dest_id: &QString) {
+    pub(super) fn preview_destination_maintenance(mut self: Pin<&mut Self>, dest_id: &QString) {
         let dest = dest_id.to_string();
         self.as_mut().set_maintenance_preview_loading(true);
         self.as_mut().set_last_action_error(QString::from(""));
@@ -356,7 +356,7 @@ impl qobject::KesticApp {
 
     /// What the daemon finds at `path` (`DetectedSourceDto`) as JSON in the request's result
     /// (empty after a failure).
-    pub fn detect_source(self: Pin<&mut Self>, path: &QString) -> i32 {
+    pub(super) fn detect_source(self: Pin<&mut Self>, path: &QString) -> i32 {
         let path = path.to_string().trim().to_string();
         self.ask_daemon(Lane::Alone, move |client| {
             client
@@ -368,7 +368,7 @@ impl qobject::KesticApp {
 
     /// The backups whose sources overlap the candidate's, as a JSON list in the request's result
     /// (`[]` after a failure).
-    pub fn check_nested_sources(
+    pub(super) fn check_nested_sources(
         self: Pin<&mut Self>,
         candidate_id: &QString,
         candidate_path: &QString,

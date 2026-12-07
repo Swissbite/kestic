@@ -3,7 +3,7 @@
 
 //! Core daemon state (`DaemonCore`), configuration, availability/run cache, and state/tray DTO builders.
 
-pub(super) mod cache;
+mod cache;
 pub(super) mod summary;
 
 use super::backup::previews::PreviewEntry;
@@ -62,14 +62,14 @@ use time::OffsetDateTime;
 use zbus::Connection;
 
 /// Cache TTL for destination/source availability checks.
-pub const AVAILABILITY_CACHE_TTL_SECS: i64 = 60;
+pub(super) const AVAILABILITY_CACHE_TTL_SECS: i64 = 60;
 
 /// Cooldown before scheduled runs re-probe a locked password store or unusable restic
 /// (`restic version` + Secret Service), so a blocking state is not re-probed on every tick.
-pub const BLOCKING_PROBE_RETRY_SECS: i64 = 60;
+const BLOCKING_PROBE_RETRY_SECS: i64 = 60;
 
 /// Probe result tuple cached for the state DTO.
-pub(super) type ProbeTuple = (
+type ProbeTuple = (
     ResticStatusDto,
     SecretStoreStatusDto,
     Option<BlockingStateDto>,
@@ -267,7 +267,7 @@ pub struct DaemonCore {
     pub(crate) secret_store: Arc<dyn SecretStore + Send + Sync>,
     pub(super) mount_inspector: Arc<dyn MountInspector>,
     pub(super) config: AppConfig,
-    pub(super) has_config_file: bool,
+    has_config_file: bool,
     pub(super) config_load_error: Option<String>,
     pub(super) history: RunHistory,
     pub(super) runs_cache: Vec<Run>,
@@ -283,11 +283,11 @@ pub struct DaemonCore {
     pub(super) source_probe_in_flight: bool,
     pub(super) source_probe_started_at: Option<OffsetDateTime>,
     pub(super) source_probe_generation: u64,
-    pub(super) cached_probe: ProbeTuple,
-    pub(super) blocking_probe_retry_at: Option<OffsetDateTime>,
-    pub(super) backup_state_cache: HashMap<BackupId, BackupRuntimeState>,
-    pub(super) dest_state_cache: HashMap<DestinationId, DestinationMaintenanceState>,
-    pub(super) global_pause_cache: Option<PauseState>,
+    cached_probe: ProbeTuple,
+    blocking_probe_retry_at: Option<OffsetDateTime>,
+    backup_state_cache: HashMap<BackupId, BackupRuntimeState>,
+    dest_state_cache: HashMap<DestinationId, DestinationMaintenanceState>,
+    global_pause_cache: Option<PauseState>,
     /// Destinations with a scheduled start/maintenance dispatched to a worker thread
     /// (value: the backup being started, `None` for maintenance).
     pub(super) scheduled_dispatch: HashMap<DestinationId, Option<BackupId>>,
@@ -298,7 +298,7 @@ pub struct DaemonCore {
     /// `DaemonCore` lock (startup / run worker), so state building never reads log files.
     pub(super) run_unreadable_cache: HashMap<RunId, Vec<String>>,
     /// Last-success snapshots the latest snapshot list of their destination did not contain.
-    pub(crate) missing_snapshots: MissingSnapshots,
+    pub(super) missing_snapshots: MissingSnapshots,
     pub(super) active_runs: HashMap<RunId, ActiveRunEntry>,
     pub(super) claiming_destinations: HashSet<DestinationId>,
     /// Destinations whose repository keys a key flow is changing; they cannot be edited or
@@ -331,24 +331,24 @@ pub struct DaemonCore {
     /// The hint on the first close of the window is on its way to the notification server.
     pub(super) close_hint_in_flight: bool,
     pub(crate) registered_gui_sender: Option<String>,
-    pub(super) simulated_status: Option<SimulatedOverallStatus>,
-    pub(super) icon_theme_path: String,
+    simulated_status: Option<SimulatedOverallStatus>,
+    icon_theme_path: String,
     pub(super) enable_job_view: bool,
     pub(super) job_view_dest: String,
     pub(super) enable_portal_inhibit: bool,
     pub(super) suppress_ui_spawn: bool,
     pub(super) timezone: TimezoneSpec,
     pub(crate) monitor_bus: MonitorBusConfig,
-    pub(crate) program_search_path: Option<OsString>,
+    program_search_path: Option<OsString>,
     pub(super) enable_system_monitors: bool,
     pub(super) system_env: SystemEnvironment,
     pub(super) dest_stale_locks: HashMap<DestinationId, usize>,
     pub(super) sleep_interrupted_backups: HashSet<BackupId>,
-    pub(crate) conn: Option<Connection>,
-    pub(crate) tray: Option<Arc<TrayHandle>>,
+    pub(super) conn: Option<Connection>,
+    pub(super) tray: Option<Arc<TrayHandle>>,
     pub(super) shutdown_flag: Arc<AtomicBool>,
     /// The flag of the `SIGTERM` handler, if one is installed.
-    pub(super) stop_signal: Option<Arc<AtomicBool>>,
+    stop_signal: Option<Arc<AtomicBool>>,
     pub(super) quit_tx: Option<mpsc::Sender<()>>,
     pub(super) meta: MetaTracker,
 }
@@ -689,7 +689,7 @@ impl DaemonCore {
         self.cached_probe.2.is_some() && self.blocking_probe_retry_at.is_some_and(|t| now < t)
     }
 
-    pub(super) fn format_pause_label(
+    fn format_pause_label(
         &self,
         paused_since: OffsetDateTime,
         paused_until: Option<OffsetDateTime>,
@@ -730,10 +730,7 @@ impl DaemonCore {
         tr(&PendingReasonCode::from(item).waiting_message(&hint))
     }
 
-    pub(super) fn persist_config_without_probe(
-        &mut self,
-        next: AppConfig,
-    ) -> Result<(), KesticServiceErr> {
+    fn persist_config_without_probe(&mut self, next: AppConfig) -> Result<(), KesticServiceErr> {
         if let Some(ref load_err) = self.config_load_error {
             return Err(KesticServiceErr::InvalidInput(format!(
                 "refusing to overwrite incompatible config.toml: {load_err}"
@@ -755,7 +752,7 @@ impl DaemonCore {
         self.window_page = page.to_string();
     }
 
-    pub fn set_expert_mode(&mut self, enabled: bool) -> Result<(), KesticServiceErr> {
+    pub(crate) fn set_expert_mode(&mut self, enabled: bool) -> Result<(), KesticServiceErr> {
         let mut next = self.config.clone();
         next.expert_mode = enabled;
         self.persist_config(next)
@@ -763,7 +760,7 @@ impl DaemonCore {
 
     /// Cancels the active run `run_id`, or a restore that still waits for maintenance (it ends
     /// as cancelled without starting).
-    pub fn cancel_run(&mut self, run_id: &str) -> Result<(), KesticServiceErr> {
+    pub(crate) fn cancel_run(&mut self, run_id: &str) -> Result<(), KesticServiceErr> {
         let id = RunId::parse(run_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
         if let Some(entry) = self.active_runs.get(&id) {
             entry.cancel.cancel();
@@ -775,7 +772,7 @@ impl DaemonCore {
         Err(KesticServiceErr::NotFound(run_id.to_string()))
     }
 
-    pub fn cancel_any_active_run(&self) -> bool {
+    pub(super) fn cancel_any_active_run(&self) -> bool {
         let mut any = false;
         for entry in self.active_runs.values() {
             entry.cancel.cancel();
@@ -791,13 +788,13 @@ impl DaemonCore {
     }
 
     /// Whether `SIGTERM` has arrived.
-    pub(super) fn signal_received(&self) -> bool {
+    fn signal_received(&self) -> bool {
         self.stop_signal
             .as_ref()
             .is_some_and(|flag| flag.load(Ordering::SeqCst))
     }
 
-    pub fn request_shutdown(&mut self) {
+    pub(crate) fn request_shutdown(&mut self) {
         for entry in self.active_runs.values_mut() {
             entry.interruption = Some(Interruption::Stop);
         }
@@ -830,7 +827,7 @@ fn load_run_unreadable_cache(runs: &[Run], config: &AppConfig) -> HashMap<RunId,
     cache
 }
 
-pub(super) fn probe_restic_and_secrets_raw(
+fn probe_restic_and_secrets_raw(
     provider: &ResticProvider,
     secret_store: &dyn SecretStore,
 ) -> ProbeTuple {
@@ -839,7 +836,7 @@ pub(super) fn probe_restic_and_secrets_raw(
 
 /// Probes restic and the password store once, returning the probe tuple and, if usable,
 /// the resolved restic binary.
-pub(super) fn probe_restic_and_secrets_resolved(
+fn probe_restic_and_secrets_resolved(
     provider: &ResticProvider,
     secret_store: &dyn SecretStore,
 ) -> (ProbeTuple, Result<ResolvedRestic, ResticProviderError>) {
@@ -909,7 +906,7 @@ pub(super) fn refresh_restic_probe_unlocked(shared: &Arc<Mutex<DaemonCore>>) {
 }
 
 /// Error for a locked password store; `detail` is the reason the probe reported.
-pub(super) fn secret_store_locked(detail: Option<String>) -> KesticServiceErr {
+fn secret_store_locked(detail: Option<String>) -> KesticServiceErr {
     KesticServiceErr::SecretStoreLocked(
         detail.unwrap_or_else(|| "password store is locked".to_string()),
     )

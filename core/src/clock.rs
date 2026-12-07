@@ -23,7 +23,7 @@ pub trait Clock: Send + Sync {
 
 /// Whole milliseconds from `start` to `end`: zero if `end` is earlier (clock set back),
 /// `u64::MAX` if the span does not fit.
-pub fn elapsed_ms(start: OffsetDateTime, end: OffsetDateTime) -> u64 {
+pub(crate) fn elapsed_ms(start: OffsetDateTime, end: OffsetDateTime) -> u64 {
     let ms = (end - start).whole_milliseconds().max(0);
     u64::try_from(ms).unwrap_or(u64::MAX)
 }

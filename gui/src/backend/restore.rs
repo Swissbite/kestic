@@ -17,14 +17,14 @@ use std::sync::{Mutex, OnceLock};
 
 /// Snapshot lists loaded for the restore area.
 #[derive(Default)]
-pub struct RestoreCache {
+pub(crate) struct RestoreCache {
     /// All snapshots per destination ID, or the error text of the call.
-    pub destinations: HashMap<String, Result<DestinationSnapshotsDto, String>>,
+    pub(crate) destinations: HashMap<String, Result<DestinationSnapshotsDto, String>>,
     /// Per destination ID, the names of its backups that are not configured here, by backup
     /// ID; asked for only while this computer has no backup of its own.
-    pub described_names: HashMap<String, HashMap<String, String>>,
+    pub(crate) described_names: HashMap<String, HashMap<String, String>>,
     /// The backup whose snapshots are loaded, and the result.
-    pub backup_snapshots: Option<(String, Result<BackupSnapshotsDto, String>)>,
+    pub(crate) backup_snapshots: Option<(String, Result<BackupSnapshotsDto, String>)>,
     overview_generation: u64,
     snapshots_generation: u64,
     /// Destinations of the current overview load that have not answered yet.
@@ -35,13 +35,13 @@ pub struct RestoreCache {
     snapshots_done: bool,
 }
 
-pub fn restore_cache() -> &'static Mutex<RestoreCache> {
+pub(crate) fn restore_cache() -> &'static Mutex<RestoreCache> {
     static CACHE: OnceLock<Mutex<RestoreCache>> = OnceLock::new();
     CACHE.get_or_init(Mutex::default)
 }
 
 /// Whether this computer has no backup of its own.
-pub fn without_own_backup() -> bool {
+pub(crate) fn without_own_backup() -> bool {
     shared_state()
         .lock_unpoisoned()
         .state
@@ -88,7 +88,7 @@ impl qobject::KesticApp {
     /// Loads the snapshots of every destination for the backup list of the restore area. Each
     /// destination is asked in its own thread, so a slow or unreachable one does not hold back
     /// the counts of the others.
-    pub fn load_restore_overview(mut self: Pin<&mut Self>) {
+    pub(super) fn load_restore_overview(mut self: Pin<&mut Self>) {
         let dest_ids = configured_destination_ids();
         let generation = {
             let mut cache = restore_cache().lock_unpoisoned();
@@ -136,7 +136,10 @@ impl qobject::KesticApp {
     }
 
     /// Loads the snapshots of `backup_id` for the snapshot list of the restore area.
-    pub fn load_restore_snapshots(mut self: Pin<&mut Self>, backup_id: &cxx_qt_lib::QString) {
+    pub(super) fn load_restore_snapshots(
+        mut self: Pin<&mut Self>,
+        backup_id: &cxx_qt_lib::QString,
+    ) {
         let backup_id = backup_id.to_string();
         let generation = {
             let mut cache = restore_cache().lock_unpoisoned();

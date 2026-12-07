@@ -53,7 +53,7 @@ pub struct SnapshotDiffModelRust {
 }
 
 /// Text of a kind of change, as the «Change» column and the filter chips show it.
-pub(crate) fn change_text(change: SnapshotChange) -> String {
+fn change_text(change: SnapshotChange) -> String {
     match change {
         // The same word as for a file a restore adds.
         SnapshotChange::Added => tr(&RestoreOutcome::New.message()),
@@ -67,7 +67,7 @@ pub(crate) fn change_text(change: SnapshotChange) -> String {
 }
 
 /// Icon of a kind of change, shown next to its text.
-pub(crate) fn change_icon(change: SnapshotChange) -> &'static str {
+fn change_icon(change: SnapshotChange) -> &'static str {
     match change {
         SnapshotChange::Added => "list-add-symbolic",
         SnapshotChange::Removed => "list-remove-symbolic",
@@ -89,7 +89,7 @@ fn row_for(change: &DiffChangeDto) -> DiffRow {
 }
 
 /// Number of changes line: «9 changes», with a filter «3 of 9».
-pub(crate) fn changes_count_text(total: u64, matched: u64, filtered: bool) -> String {
+fn changes_count_text(total: u64, matched: u64, filtered: bool) -> String {
     if filtered {
         count_text(total, matched, true)
     } else {
@@ -98,7 +98,7 @@ pub(crate) fn changes_count_text(total: u64, matched: u64, filtered: bool) -> St
 }
 
 /// Text of a filter chip: the kind of change and how many changes are of that kind.
-pub(crate) fn chip_text(change: SnapshotChange, count: u64) -> String {
+fn chip_text(change: SnapshotChange, count: u64) -> String {
     GuiText::TwoParts.with_args(&[&change_text(change), &format_count(count)])
 }
 
@@ -154,7 +154,7 @@ impl QueryListModel for qobject::SnapshotDiffModel {
 
 impl qobject::SnapshotDiffModel {
     /// Compares snapshot `from_snapshot_id` with `to_snapshot_id` of `destination_id`.
-    pub fn compare(
+    pub(crate) fn compare(
         mut self: Pin<&mut Self>,
         destination_id: &QString,
         from_snapshot_id: &QString,
@@ -186,7 +186,7 @@ impl qobject::SnapshotDiffModel {
     }
 
     /// Shows only the changes of the kinds `codes` (`SnapshotChange` codes); none shows all.
-    pub fn set_kinds(self: Pin<&mut Self>, codes: &QStringList) {
+    pub(crate) fn set_kinds(self: Pin<&mut Self>, codes: &QStringList) {
         let kinds: Vec<String> = codes
             .iter()
             .map(ToString::to_string)

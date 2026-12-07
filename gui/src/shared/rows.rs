@@ -143,7 +143,7 @@ macro_rules! list_model {
         changed: $changed:ident $(,)?
     ) => {
         impl $crate::models::qobject::$model {
-            pub fn sync(mut self: ::std::pin::Pin<&mut Self>) {
+            pub(crate) fn sync(mut self: ::std::pin::Pin<&mut Self>) {
                 let new_rows = self.as_ref().compute_rows();
                 match $crate::models::plan_model_sync(&self.rows, new_rows, |$a, $b| $same) {
                     $crate::models::SyncPlan::NoChange => {}
@@ -166,15 +166,15 @@ macro_rules! list_model {
                 }
             }
 
-            pub fn row_count(&self, _parent: &QModelIndex) -> i32 {
+            pub(crate) fn row_count(&self, _parent: &QModelIndex) -> i32 {
                 $crate::shared::rows::row_count(&self.rows)
             }
 
-            pub fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
+            pub(crate) fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
                 $crate::shared::rows::role_names::<$row>()
             }
 
-            pub fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
+            pub(crate) fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
                 $crate::shared::rows::row_data(&self.rows, index, role)
             }
         }

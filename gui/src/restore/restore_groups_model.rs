@@ -28,7 +28,7 @@ pub(crate) enum SnapshotGroup {
 }
 
 impl SnapshotGroup {
-    pub(crate) fn parse(code: &str) -> Option<Self> {
+    pub(super) fn parse(code: &str) -> Option<Self> {
         match code {
             "unassigned" => Some(Self::Unassigned),
             "orphaned" => Some(Self::Orphaned),
@@ -37,7 +37,7 @@ impl SnapshotGroup {
         }
     }
 
-    pub(crate) fn code(self) -> &'static str {
+    fn code(self) -> &'static str {
         match self {
             Self::Unassigned => "unassigned",
             Self::Orphaned => "orphaned",
@@ -46,7 +46,7 @@ impl SnapshotGroup {
     }
 
     /// Name of the group in the restore area; also the title of its snapshot list.
-    pub(crate) fn name(self) -> String {
+    fn name(self) -> String {
         match self {
             Self::Unassigned => i18n("Unassigned").to_string(),
             Self::Orphaned => i18n("Orphaned").to_string(),
@@ -133,7 +133,7 @@ struct LoadedDestination<'a> {
 
 /// The `group` code of the snapshot list for the backup `backup_id` of another computer on
 /// destination `dest_id`.
-pub(crate) fn described_backup_code(dest_id: &str, backup_id: &str) -> String {
+fn described_backup_code(dest_id: &str, backup_id: &str) -> String {
     format!("described:{dest_id}:{backup_id}")
 }
 

@@ -27,23 +27,23 @@ pub enum ScheduleFormKind {
 pub struct ScheduleForm {
     pub kind: ScheduleFormKind,
     pub weekdays: Vec<Weekday>,
-    pub interval_days: u32,
+    pub(super) interval_days: u32,
     /// `YYYY-MM-DD`, as typed or picked; checked by [`Schedule::validate`].
-    pub start_date: String,
-    pub hour: u8,
-    pub minute: u8,
+    pub(super) start_date: String,
+    pub(super) hour: u8,
+    pub(super) minute: u8,
     /// The backup uses the global overdue threshold.
-    pub use_global_overdue: bool,
+    pub(super) use_global_overdue: bool,
     /// The backup's own threshold, used when `use_global_overdue` is off.
-    pub custom_overdue_threshold: u32,
+    pub(super) custom_overdue_threshold: u32,
 }
 
 /// A calendar day for the date picker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct PickerDate {
-    pub year: i16,
-    pub month: i8,
-    pub day: i8,
+pub(super) struct PickerDate {
+    pub(super) year: i16,
+    pub(super) month: i8,
+    pub(super) day: i8,
 }
 
 /// What the editor shows for its current fields.
@@ -54,11 +54,11 @@ pub struct ScheduleFormState {
     /// The backup's overdue threshold; 0 = the global one.
     pub overdue_threshold: u32,
     /// The schedule or the threshold differs from the saved one.
-    pub dirty: bool,
+    pub(super) dirty: bool,
     /// The day the date picker opens on: the start date, or `today` when it is not a date.
-    pub picker_date: PickerDate,
+    pub(super) picker_date: PickerDate,
     /// The longest interval «every n days» allows; the page's field goes up to it.
-    pub interval_days_max: u32,
+    pub(super) interval_days_max: u32,
 }
 
 impl Default for ScheduleForm {
@@ -227,7 +227,7 @@ impl ScheduleForm {
     }
 
     /// The backup's overdue threshold; 0 = the global one.
-    pub fn overdue_threshold(&self) -> u32 {
+    fn overdue_threshold(&self) -> u32 {
         if self.use_global_overdue {
             0
         } else {

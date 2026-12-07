@@ -19,52 +19,52 @@ use serde::Serialize;
 /// Where the timeline comes from: the example on the assumed schedule, or the preview of the
 /// destination's snapshots.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TimelineSource {
+pub(crate) enum TimelineSource {
     Example,
     Preview,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct MarkView {
-    pub x: f64,
-    pub text: String,
+pub(super) struct MarkView {
+    x: f64,
+    pub(super) text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct LaneView {
+pub(super) struct LaneView {
     /// The rule as the policy names it (`keep_daily`).
-    pub rule: RetentionRule,
+    rule: RetentionRule,
     /// «7 daily», «daily within 14 days».
-    pub label: String,
-    pub color: usize,
-    pub tick_height: f64,
-    pub band_from: f64,
-    pub band_to: f64,
-    pub by_period: bool,
-    pub open_left: bool,
+    label: String,
+    color: usize,
+    tick_height: f64,
+    band_from: f64,
+    band_to: f64,
+    by_period: bool,
+    open_left: bool,
     /// The x positions of the snapshots the rule keeps.
-    pub ticks: Vec<f64>,
+    ticks: Vec<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct SnapshotView {
-    pub x: f64,
-    pub keep: bool,
+pub(super) struct SnapshotView {
+    x: f64,
+    keep: bool,
     /// The lane of its finest rule, −1 for none.
-    pub lane: i64,
-    pub time_text: String,
+    lane: i64,
+    time_text: String,
     /// The reasons in the GUI language, or that it would be removed.
-    pub detail: String,
+    detail: String,
 }
 
 /// One tick of the top lane as it is drawn: snapshots that fall on the same spot of the axis
 /// share it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct TickView {
-    pub x: f64,
-    pub keep: bool,
+pub(super) struct TickView {
+    x: f64,
+    keep: bool,
     /// The lane of its finest rule, −1 for none.
-    pub lane: i64,
+    lane: i64,
 }
 
 /// The positions the chart tells apart: finer than any window is wide.
@@ -77,16 +77,16 @@ fn tick_step(x: f64) -> f64 {
 
 /// The timeline with every text the page shows.
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct TimelineView {
-    pub marks: Vec<MarkView>,
-    pub lanes: Vec<LaneView>,
-    pub snapshots: Vec<SnapshotView>,
+pub(crate) struct TimelineView {
+    pub(super) marks: Vec<MarkView>,
+    pub(super) lanes: Vec<LaneView>,
+    pub(super) snapshots: Vec<SnapshotView>,
     /// The ticks of the top lane; [`Self::snapshots`] holds every snapshot for the details.
-    pub top_ticks: Vec<TickView>,
+    pub(super) top_ticks: Vec<TickView>,
     /// The text equivalent below the chart: the numbers per rule.
-    pub sentence: String,
-    pub kept: usize,
-    pub removed: usize,
+    pub(super) sentence: String,
+    kept: usize,
+    removed: usize,
 }
 
 fn mark_text(mark: &AxisMark) -> String {
@@ -131,7 +131,7 @@ fn rule_count_text(rule: RetentionRule, n: usize, policy: &RetentionPolicy) -> S
 
 /// The sentence below the chart: how many snapshots stay, by their finest rule, and in the
 /// preview how many would be removed.
-pub fn timeline_sentence(
+fn timeline_sentence(
     timeline: &Timeline,
     policy: &RetentionPolicy,
     source: TimelineSource,
@@ -242,7 +242,7 @@ fn top_ticks(timeline: &Timeline) -> Vec<TickView> {
 }
 
 /// The timeline of `policy` as the page draws it.
-pub fn timeline_view(
+pub(crate) fn timeline_view(
     timeline: &Timeline,
     policy: &RetentionPolicy,
     source: TimelineSource,
@@ -271,15 +271,15 @@ pub fn timeline_view(
 
 /// The snapshots of a preview row by row as the timeline reads them back from the page.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
-pub struct PreviewSnapshotInput {
-    pub time: String,
-    pub action: String,
+pub(crate) struct PreviewSnapshotInput {
+    pub(super) time: String,
+    action: String,
     #[serde(default)]
-    pub reasons: Vec<String>,
+    reasons: Vec<String>,
 }
 
 /// The preview result the timeline needs from the rows the page holds.
-pub fn preview_result_of(rows: &[PreviewSnapshotInput]) -> ForgetPreviewResult {
+pub(crate) fn preview_result_of(rows: &[PreviewSnapshotInput]) -> ForgetPreviewResult {
     let snapshots: Vec<ForgetPreviewSnapshot> = rows
         .iter()
         .map(|r| ForgetPreviewSnapshot {

@@ -393,7 +393,7 @@ pub fn normalize_rest_url_to_ascii(raw: &str) -> Result<String, ModelError> {
 
 /// Refuses a REST address with a user name or password in it: both would stand in `config.toml`
 /// and in restic's arguments. An address that does not parse passes here;
-/// [`Destination::validate`] refuses it.
+/// `Destination::validate` refuses it.
 pub fn refuse_rest_login(url: &str) -> Result<(), ModelError> {
     let cleaned = strip_invisible_url_chars(url);
     match url::Url::parse(cleaned.trim()) {
@@ -452,13 +452,13 @@ pub struct DestinationSecretRefs {
     pub rest_password_ref: Option<String>,
     /// Reference key for the S3 access key ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub s3_access_key_ref: Option<String>,
+    pub(crate) s3_access_key_ref: Option<String>,
     /// Reference key for the S3 secret access key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub s3_secret_key_ref: Option<String>,
+    pub(crate) s3_secret_key_ref: Option<String>,
     /// Reference keys of the secret variables of a generic destination, by variable name.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub env_refs: std::collections::BTreeMap<String, String>,
+    pub(crate) env_refs: std::collections::BTreeMap<String, String>,
 }
 
 impl DestinationSecretRefs {
@@ -504,16 +504,6 @@ pub enum Weekday {
 }
 
 impl Weekday {
-    pub const ALL: [Self; 7] = [
-        Self::Monday,
-        Self::Tuesday,
-        Self::Wednesday,
-        Self::Thursday,
-        Self::Friday,
-        Self::Saturday,
-        Self::Sunday,
-    ];
-
     pub fn from_iso_number(day: u8) -> Result<Self, ModelError> {
         match day {
             1 => Ok(Self::Monday),
@@ -597,7 +587,7 @@ impl MaintenanceEntrySchedule {
         }
     }
 
-    pub fn validate(&self) -> Result<(), ModelError> {
+    fn validate(&self) -> Result<(), ModelError> {
         let (hour, minute) = match *self {
             Self::ManualOnly => return Ok(()),
             Self::Daily { hour, minute }
@@ -642,14 +632,6 @@ impl MaintenanceSchedule {
         self.check.validate()?;
         Ok(())
     }
-}
-
-/// Maintenance action types (glossary: `Maintenance::Prune`, `Maintenance::Check`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Maintenance {
-    Prune,
-    Check,
 }
 
 /// The location part of a generic repository URL for comparing: without trailing slashes,
@@ -703,7 +685,7 @@ pub struct PendingKeyRemoval {
 }
 
 /// The recorded recovery key ID that counts as a kit: an empty or blank entry is no kit.
-pub fn recorded_kit_key(recovery_kit_key_id: Option<&str>) -> Option<&str> {
+pub(crate) fn recorded_kit_key(recovery_kit_key_id: Option<&str>) -> Option<&str> {
     recovery_kit_key_id.filter(|id| !id.trim().is_empty())
 }
 
@@ -767,7 +749,7 @@ impl Destination {
     }
 
     /// Validates invariants on this destination.
-    pub fn validate(&self) -> Result<(), ModelError> {
+    pub(crate) fn validate(&self) -> Result<(), ModelError> {
         if self.name.trim().is_empty() {
             return Err(ModelError::InvalidDestination(
                 "destination name must not be empty".to_string(),
@@ -829,10 +811,10 @@ impl Destination {
         Ok(())
     }
 
-    /// [`Self::validate`] plus the rules for a destination that is entered, added or changed: a
+    /// `Self::validate` plus the rules for a destination that is entered, added or changed: a
     /// REST address without a user name or password, an SFTP path without `..` folders and no
     /// reserved name among the variables of a generic destination.
-    /// Loading a config checks only [`Self::validate`], so destinations saved before these rules
+    /// Loading a config checks only `Self::validate`, so destinations saved before these rules
     /// keep loading.
     pub fn validate_input(&self) -> Result<(), ModelError> {
         self.validate()?;

@@ -288,7 +288,7 @@ pub fn parse_secret_get(args: &[String]) -> SecretGet<'_> {
 /// Whether `name` is the name of a secret Kestic keeps for a destination: `repo` (the repository
 /// password), `rest`, `s3_access_key`, `s3_secret_key`, or `env_<VARIABLE>` for a secret
 /// variable of a destination of another kind.
-pub fn is_secret_name(name: &str) -> bool {
+fn is_secret_name(name: &str) -> bool {
     use crate::destination::credentials::{
         SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
     };
@@ -322,7 +322,7 @@ fn check(args: &[String], spec: &ArgSpec<'_>) -> Result<(), UnknownArgument> {
 
 /// The public call that `typed` comes close to: the same word as `daemon` or `--version` up to a
 /// few typing errors, with or without leading dashes and in any case.
-pub fn suggestion(typed: &str) -> Option<PublicCall> {
+fn suggestion(typed: &str) -> Option<PublicCall> {
     let word = typed.trim_start_matches('-').to_lowercase();
     if word.is_empty() {
         return None;

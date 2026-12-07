@@ -13,13 +13,13 @@ use kestic_core::model::{
 use std::path::PathBuf;
 
 /// `value` as JSON text for QML; `fallback` when it cannot be serialised.
-pub fn json_or<T: serde::Serialize + ?Sized>(value: &T, fallback: &str) -> String {
+pub(crate) fn json_or<T: serde::Serialize + ?Sized>(value: &T, fallback: &str) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| fallback.to_string())
 }
 
 /// New backup as the wizard creates it; on a local destination it has no network run
 /// conditions.
-pub fn build_new_backup(
+pub(crate) fn build_new_backup(
     name: &str,
     source_path: &str,
     dest_id: &str,
@@ -38,7 +38,7 @@ pub fn build_new_backup(
 }
 
 /// New backup with structured [`ExcludeRules`]; used by the onboarding wizard defaults.
-pub fn build_new_backup_with_excludes(
+pub(crate) fn build_new_backup_with_excludes(
     name: &str,
     source_path: &str,
     dest_id: &str,
@@ -58,7 +58,7 @@ pub fn build_new_backup_with_excludes(
     Ok(backup)
 }
 
-pub fn clone_updated_backup_excludes(
+pub(crate) fn clone_updated_backup_excludes(
     existing: &Backup,
     excludes: ExcludeRules,
 ) -> Result<Backup, String> {
@@ -68,7 +68,7 @@ pub fn clone_updated_backup_excludes(
     Ok(updated)
 }
 
-pub fn clone_updated_backup_retention(
+pub(crate) fn clone_updated_backup_retention(
     existing: &Backup,
     retention: RetentionPolicy,
 ) -> Result<Backup, String> {
@@ -78,14 +78,17 @@ pub fn clone_updated_backup_retention(
     Ok(updated)
 }
 
-pub fn clone_updated_backup_source(existing: &Backup, source: Source) -> Result<Backup, String> {
+pub(crate) fn clone_updated_backup_source(
+    existing: &Backup,
+    source: Source,
+) -> Result<Backup, String> {
     let mut updated = existing.clone();
     updated.set_source(source).map_err(|e| e.to_string())?;
     updated.validate().map_err(|e| e.to_string())?;
     Ok(updated)
 }
 
-pub fn clone_updated_backup_schedule(
+pub(crate) fn clone_updated_backup_schedule(
     existing: &Backup,
     schedule: Schedule,
     overdue_threshold: Option<u32>,
@@ -99,7 +102,7 @@ pub fn clone_updated_backup_schedule(
 
 /// Backup with the edited run conditions; network conditions are dropped for a local
 /// destination.
-pub fn clone_updated_backup_conditions(
+pub(crate) fn clone_updated_backup_conditions(
     existing: &Backup,
     run_conditions: RunConditions,
     dest_kind: Option<&DestinationKind>,
@@ -113,14 +116,14 @@ pub fn clone_updated_backup_conditions(
     Ok(updated)
 }
 
-pub fn backup_exclude_file_path_str(backup_id: &BackupId) -> String {
+pub(super) fn backup_exclude_file_path_str(backup_id: &BackupId) -> String {
     let state_dir = default_state_dir().unwrap_or_else(|_| PathBuf::from("~/.local/state/kestic"));
     exclude_file_path(&state_dir, backup_id)
         .to_string_lossy()
         .into_owned()
 }
 
-pub fn build_provider(kind: &str, custom_path: &str) -> Result<ResticProvider, String> {
+pub(crate) fn build_provider(kind: &str, custom_path: &str) -> Result<ResticProvider, String> {
     match kind {
         "custom" => {
             let trimmed = custom_path.trim();

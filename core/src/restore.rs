@@ -276,7 +276,7 @@ fn relative_to<'a>(folder: &str, path: &'a str) -> &'a str {
 
 /// The selected entries of `plan` relative to its folder (each starting with `/`); `None` when
 /// the whole folder is restored.
-pub fn selected_paths(plan: &RestorePlan, selection: &[String]) -> Option<Vec<String>> {
+fn selected_paths(plan: &RestorePlan, selection: &[String]) -> Option<Vec<String>> {
     if plan.includes.is_empty() {
         return None;
     }
@@ -435,7 +435,7 @@ fn is_path_not_found(res: &ResticExecutionResult) -> bool {
 
 /// Fails with `PathNotInSnapshot` for restic's «path … not found», otherwise like any failed
 /// restic call.
-pub(crate) fn check_restore_succeeded(
+fn check_restore_succeeded(
     res: &ResticExecutionResult,
     plan: &RestorePlan,
 ) -> Result<(), BackupRunError> {
@@ -447,7 +447,7 @@ pub(crate) fn check_restore_succeeded(
 
 /// One `verbose_status` line of `restic restore -vv --json`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct RestoreItem {
+struct RestoreItem {
     pub action: String,
     /// Path relative to the target, starting with `/`.
     pub item: String,
@@ -458,17 +458,17 @@ pub struct RestoreItem {
 /// The `summary` line of `restic restore --json`; restic leaves the numbers out when nothing
 /// matched.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-pub struct RestoreSummary {
+struct RestoreSummary {
     pub total_files: Option<u64>,
-    pub files_restored: Option<u64>,
-    pub files_skipped: Option<u64>,
+    pub(crate) files_restored: Option<u64>,
+    pub(crate) files_skipped: Option<u64>,
     pub total_bytes: Option<u64>,
     pub bytes_restored: Option<u64>,
 }
 
 impl RestoreSummary {
     /// restic printed a summary without any number: the selection matched nothing.
-    pub fn is_empty(&self) -> bool {
+    fn is_empty(&self) -> bool {
         self.total_files.is_none()
             && self.files_restored.is_none()
             && self.files_skipped.is_none()
@@ -479,7 +479,7 @@ impl RestoreSummary {
 
 /// A line of `restic restore --json`.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum RestoreLine {
+enum RestoreLine {
     Item(RestoreItem),
     Status(ResticStatusMessage),
     Summary(RestoreSummary),
@@ -487,7 +487,7 @@ pub(crate) enum RestoreLine {
 }
 
 /// Parses one stdout line of `restic restore --json`; unknown lines are `Other`.
-pub(crate) fn parse_restore_line(line: &str) -> RestoreLine {
+fn parse_restore_line(line: &str) -> RestoreLine {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
         return RestoreLine::Other;
     };

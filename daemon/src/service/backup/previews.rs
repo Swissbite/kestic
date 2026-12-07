@@ -27,7 +27,7 @@ use std::thread;
 
 /// State of an asynchronous preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::service) enum PreviewState {
+enum PreviewState {
     Running,
     Done,
     Cancelled,
@@ -105,25 +105,28 @@ fn cancel_preview<T>(previews: &PreviewMap<T>, preview_id: &str) -> Result<(), K
 }
 
 impl DaemonCore {
-    pub fn get_backup_dry_run_status(
+    pub(crate) fn get_backup_dry_run_status(
         &self,
         preview_id: &str,
     ) -> Result<BackupDryRunStatusDto, KesticServiceErr> {
         preview_status(&self.dry_runs, preview_id)
     }
 
-    pub fn cancel_backup_dry_run(&self, preview_id: &str) -> Result<(), KesticServiceErr> {
+    pub(crate) fn cancel_backup_dry_run(&self, preview_id: &str) -> Result<(), KesticServiceErr> {
         cancel_preview(&self.dry_runs, preview_id)
     }
 
-    pub fn get_retention_preview_status(
+    pub(crate) fn get_retention_preview_status(
         &self,
         preview_id: &str,
     ) -> Result<RetentionPreviewStatusDto, KesticServiceErr> {
         preview_status(&self.retention_previews, preview_id)
     }
 
-    pub fn cancel_retention_preview(&self, preview_id: &str) -> Result<(), KesticServiceErr> {
+    pub(crate) fn cancel_retention_preview(
+        &self,
+        preview_id: &str,
+    ) -> Result<(), KesticServiceErr> {
         cancel_preview(&self.retention_previews, preview_id)
     }
 }
@@ -206,7 +209,7 @@ where
 }
 
 /// Starts an asynchronous dry-run preview (`restic backup --dry-run -vv`).
-pub fn start_backup_dry_run_async(
+pub(crate) fn start_backup_dry_run_async(
     shared: &Arc<Mutex<DaemonCore>>,
     backup_id: &str,
     excludes_json: &str,
@@ -268,7 +271,7 @@ pub fn start_backup_dry_run_async(
 
 /// Starts an asynchronous dry-run preview for an unsaved onboarding draft against an ephemeral
 /// local repository (`restic backup --dry-run -vv`).
-pub fn start_draft_backup_dry_run_async(
+pub(crate) fn start_draft_backup_dry_run_async(
     shared: &Arc<Mutex<DaemonCore>>,
     source_path: &str,
     excludes_json: &str,
@@ -344,7 +347,7 @@ pub fn start_draft_backup_dry_run_async(
 }
 
 /// Starts an asynchronous retention preview (`restic forget --dry-run --no-lock --json`).
-pub fn start_retention_preview_async(
+pub(crate) fn start_retention_preview_async(
     shared: &Arc<Mutex<DaemonCore>>,
     backup_id: &str,
     retention_json: &str,
