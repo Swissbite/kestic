@@ -55,8 +55,12 @@ Kirigami.Dialog {
     }
     onBusyChanged: {
         if (!busy && visible) {
-            var keepBtn = dialogFooter.buttonFor(keepAction);
-            if (keepBtn) keepBtn.forceActiveFocus(Qt.TabFocusReason);
+            Qt.callLater(function() {
+                if (!dialog.busy && dialog.visible) {
+                    var keepBtn = dialogFooter.buttonFor(keepAction);
+                    if (keepBtn && keepBtn.enabled) keepBtn.forceActiveFocus(Qt.TabFocusReason);
+                }
+            });
         }
     }
     onRejected: dismissIfPending()

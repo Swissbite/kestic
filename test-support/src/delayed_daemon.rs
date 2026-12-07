@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use zbus::Structure;
 use zbus::export::ordered_stream::OrderedStreamExt;
 use zbus::message::Type;
@@ -95,12 +95,9 @@ impl DelayedDaemon {
         }
     }
 
-    /// Blocks while `hold_file` exists on disk, up to `max_wait`, polling every 20 ms.
+    /// Blocks while `hold_file` exists on disk, up to `max_wait`, polling via [`crate::wait`].
     pub fn hold_until_removed(hold_file: &Path, max_wait: Duration) {
-        let deadline = Instant::now() + max_wait;
-        while hold_file.exists() && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(20));
-        }
+        let _ = crate::wait::try_poll_within(max_wait, || (!hold_file.exists()).then_some(()));
     }
 }
 
