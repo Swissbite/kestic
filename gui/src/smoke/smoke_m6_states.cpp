@@ -8,11 +8,15 @@
 
 #include "src/smoke/smoke_common.h"
 #include "src/smoke/smoke_helper.h"
+#include "src/smoke/smoke_m3_util.h"
+#include "src/smoke/smoke_m4_util.h"
 #include "src/smoke/smoke_m6.h"
 #include "src/smoke/smoke_m6_a11y.h"
 #include <cmath>
 #include <QAbstractItemModel>
 #include <QColor>
+#include <QCoreApplication>
+#include <QFile>
 #include <QImage>
 #include <QMetaObject>
 #include <QPointF>
@@ -465,6 +469,216 @@ int meta_cleared_checks(QQuickWindow* w, const QString&, const QString& out_path
     return shot(w, out_path, 17525);
 }
 
+// Checks DestinationDetailPage while `UnlockDestination` is held: busy row/indicator running and
+// localized, `destUnlockAction` and colliding actions disabled.
+int check_dest_unlock_held(QQuickWindow* w, QQuickItem* detail_page, const QString& lang) {
+    QQuickItem* row = lookup(w, "destUnlockingRow");
+    QQuickItem* ind = lookup(w, "destUnlockingIndicator");
+    QQuickItem* lbl = lookup(w, "destUnlockingLabel");
+    QObject* unlock_act = lookup<QObject>(w, "destUnlockAction");
+    QObject* maint_act = lookup<QObject>(w, "runDestinationMaintenanceAction");
+    QObject* edit_act = lookup<QObject>(w, "destEditConnectionAction");
+    QObject* pw_act = lookup<QObject>(w, "destUpdatePasswordAction");
+    QObject* remove_act = lookup<QObject>(w, "destRemoveAction");
+    QQuickItem* adopt_row = lookup(w, "adoptBackupsRow");
+    QQuickItem* kit_row = lookup(w, "recoveryKitRow");
+    CHECK(17540, row && ind && lbl && unlock_act && maint_act && edit_act && pw_act && remove_act
+        && adopt_row && kit_row && wait_until([&] {
+            return detail_page->property("unlocking").toBool()
+                && row->isVisible() && ind->isVisible() && ind->property("running").toBool()
+                && ind->width() > 0.0 && ind->height() > 0.0
+                && !unlock_act->property("enabled").toBool()
+                && !maint_act->property("enabled").toBool()
+                && !edit_act->property("enabled").toBool()
+                && !pw_act->property("enabled").toBool()
+                && !remove_act->property("enabled").toBool()
+                && !adopt_row->isEnabled() && !kit_row->isEnabled();
+        }, 5000),
+        "DestinationDetailPage: busy indicator running and colliding actions disabled while unlocking");
+    const QString expected = m3::loc(lang, "Removing lock\u2026", "Sperre wird entfernt\u2026");
+    CHECK_EQ(17541, lbl->property("text").toString(), expected, "DestinationDetailPage: unlocking label text");
+    CHECK_EQ(17542, m3::accessible_name(ind), expected, "DestinationDetailPage: BusyIndicator Accessible.name");
+    CHECK_EQ(17543, m3::accessible_name(lbl), expected, "DestinationDetailPage: unlocking label Accessible.name");
+    return 0;
+}
+
+// Issue #493 (1): DestinationDetailPage unlock busy state on error, success and Escape while held.
+int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+    const QString hold_file = qEnvironmentVariable("KESTIC_SMOKE_HOLD_FILE");
+    const QString repo_cfg = qEnvironmentVariable("KESTIC_SMOKE_REPO_CONFIG");
+    const bool leave_on_escape = qEnvironmentVariable("KESTIC_SMOKE_UNLOCK_ESCAPE") == QLatin1String("1");
+    CHECK(17530, !dest_id.isEmpty() && !hold_file.isEmpty(), "dest-unlock-busy env vars missing");
+    CHECK(17531, wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000), "models did not load");
+
+    QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
+    QQuickItem* detail = nullptr;
+    CHECK(17532, wait_until([&] {
+        finish_incubation(w);
+        return !pages_moving(w) && (detail = lookup(w, "destinationDetailPage")) != nullptr;
+    }, 5000), "destinationDetailPage did not open");
+    settle(w);
+
+    QQuickItem* banner = lookup(w, "destStaleLockBanner");
+    QQuickItem* row = lookup(w, "destUnlockingRow");
+    QQuickItem* ind = lookup(w, "destUnlockingIndicator");
+    QObject* unlock_act = lookup<QObject>(w, "destUnlockAction");
+    QQuickItem* adopt_row = lookup(w, "adoptBackupsRow");
+    QQuickItem* kit_row = lookup(w, "recoveryKitRow");
+    CHECK(17533, banner && row && ind && unlock_act && adopt_row && kit_row && wait_until([&] {
+        return banner->isVisible() && unlock_act->property("enabled").toBool()
+            && !row->isVisible() && !ind->isVisible() && !ind->property("running").toBool()
+            && adopt_row->isEnabled() && kit_row->isEnabled()
+            && action_button(w, QStringLiteral("destUnlockAction")) != nullptr;
+    }, 5000), "DestinationDetailPage: stale-lock banner ready and busy row hidden when idle");
+
+    // Error path: hide repo config so UnlockDestination fails, then verify unlocking clears and
+    // destUnlockAction + colliding actions re-enable.
+    if (!repo_cfg.isEmpty()) {
+        const QString hidden = repo_cfg + QStringLiteral(".hidden");
+        CHECK(17534, QFile::rename(repo_cfg, hidden), "failed to move repo config aside for error check");
+        HoldGate hold_err(hold_file);
+        CHECK(17535, click_ui_item(w, action_button(w, QStringLiteral("destUnlockAction")), "Unlock"),
+            "destUnlockAction button takes no click (error path)");
+        const int held_rc = check_dest_unlock_held(w, detail, lang);
+        hold_err.release();
+        if (held_rc != 0) {
+            QFile::rename(hidden, repo_cfg);
+            return held_rc;
+        }
+        const bool recovered = wait_until([&] {
+            return !detail->property("unlocking").toBool()
+                && !row->isVisible() && !ind->isVisible() && !ind->property("running").toBool()
+                && banner->isVisible() && unlock_act->property("enabled").toBool()
+                && adopt_row->isEnabled() && kit_row->isEnabled();
+        }, 15000);
+        CHECK(17536, QFile::rename(hidden, repo_cfg), "failed to restore repo config after error check");
+        CHECK(17537, recovered, "DestinationDetailPage: unlocking did not clear after UnlockDestination error");
+        settle(w);
+    }
+
+    // Success (or Escape-while-unlocking) path.
+    HoldGate hold(hold_file);
+    QQuickItem* unlock_btn = action_button(w, QStringLiteral("destUnlockAction"));
+    CHECK(17538, unlock_btn && click_ui_item(w, unlock_btn, "Unlock"), "destUnlockAction button takes no click");
+    CHECK_RC(check_dest_unlock_held(w, detail, lang));
+    settle(w);
+    CHECK_RC(shot(w, out_path, 17544));
+    if (leave_on_escape) {
+        send_key(w, Qt::Key_Escape);
+        CHECK(17545, wait_until([&] {
+            return lookup(w, "destinationDetailPage") == nullptr;
+        }, 3000), "DestinationDetailPage: Escape closes cleanly while unlocking");
+        hold.release();
+        return 0;
+    }
+
+    for (int step = 0; step < 6; ++step) {
+        send_key(w, Qt::Key_Tab);
+        QCoreApplication::processEvents();
+        CHECK(17546, lookup(w, "destinationDetailPage") == detail && ind->property("running").toBool()
+            && w->activeFocusItem() != nullptr && w->activeFocusItem()->isEnabled(),
+            "DestinationDetailPage: Tab stays clean and skips disabled controls while unlocking");
+    }
+
+    hold.release();
+    CHECK(17547, wait_until([&] {
+        return !detail->property("unlocking").toBool()
+            && !row->isVisible() && !ind->isVisible() && !ind->property("running").toBool()
+            && !banner->isVisible() && adopt_row->isEnabled() && kit_row->isEnabled();
+    }, 15000), "DestinationDetailPage: unlocking clears, banner hides and actions re-enable on success");
+    return 0;
+}
+
+// Issue #493 (2): Adopting one of two backups clears stale rows immediately and shows
+// `adoptLoadingIndicator` while `ListAdoptableBackups` reloads, then renders only the remaining
+// backup without leaving or re-entering `AdoptBackupsPage`.
+int adopt_reload_checks(QQuickWindow* w, const QString& /*lang*/, const QString& out_path) {
+    const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+    const QString first_id = qEnvironmentVariable("KESTIC_SMOKE_ADOPT_FIRST");
+    const QString second_id = qEnvironmentVariable("KESTIC_SMOKE_ADOPT_SECOND");
+    const QString hold_file = qEnvironmentVariable("KESTIC_SMOKE_HOLD_FILE");
+    const QString list_hold_file = qEnvironmentVariable("KESTIC_SMOKE_LIST_HOLD_FILE");
+    CHECK(17550, !dest_id.isEmpty() && !first_id.isEmpty() && !second_id.isEmpty()
+        && !hold_file.isEmpty() && !list_hold_file.isEmpty(),
+        "adopt-reload env vars missing");
+    CHECK(17551, wait_until([&] { return !destination_id_at(w, 0).isEmpty(); }, 5000), "models did not load");
+
+    QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
+    CHECK(17552, wait_until([&] { return lookup(w, "destinationDetailPage") != nullptr; }, 5000),
+        "no destination detail");
+    settle(w);
+    QQuickItem* adopt_row = lookup(w, "adoptBackupsRow");
+    m4::scroll_into_view(adopt_row);
+    settle(w);
+    CHECK(17553, click_ui_item(w, adopt_row, "Take backups over"), "Take backups over row takes no click");
+    QQuickItem* adopt_page = nullptr;
+    CHECK(17554, wait_until([&] { return (adopt_page = lookup(w, "adoptBackupsPage")) != nullptr; }, 5000),
+        "no AdoptBackupsPage");
+
+    const QByteArray first_row_name = QStringLiteral("adoptRow_%1").arg(first_id).toUtf8();
+    const QByteArray second_row_name = QStringLiteral("adoptRow_%1").arg(second_id).toUtf8();
+    const QByteArray first_check_name = QStringLiteral("adoptCheck_%1").arg(first_id).toUtf8();
+    const QByteArray second_check_name = QStringLiteral("adoptCheck_%1").arg(second_id).toUtf8();
+    QQuickItem* waiting_row = lookup(w, "adoptWaitingMessage");
+    QQuickItem* loading_ind = lookup(w, "adoptLoadingIndicator");
+    QObject* action = lookup<QObject>(w, "adoptSelectedAction");
+    CHECK(17555, waiting_row && loading_ind && action && wait_until([&] {
+        return !adopt_page->property("loading").toBool() && !loading_ind->isVisible()
+            && lookup(w, first_row_name.constData()) != nullptr
+            && lookup(w, second_row_name.constData()) != nullptr;
+    }, 20000), "AdoptBackupsPage: initial two adoptable backups did not load");
+    settle(w);
+
+    QQuickItem* first_check = lookup(w, first_check_name.constData());
+    CHECK(17556, first_check && click_ui_item(w, first_check, "first backup checkbox"),
+        "first backup checkbox takes no click");
+    CHECK(17557, wait_until([&] { return action->property("enabled").toBool(); }, 2000),
+        "Take Over Selected stayed disabled");
+    CHECK(17558, click_ui_item(w, action_button(w, QStringLiteral("adoptSelectedAction")), "Take Over Selected"),
+        "Take Over Selected takes no click");
+    QObject* dialog = lookup<QObject>(w, "confirmAdoptDialog");
+    CHECK(17559, dialog && wait_until([&] { return is_open(dialog); }, 2000), "confirmation dialog did not open");
+    settle(w);
+
+    HoldGate hold_adopt(hold_file);
+    HoldGate hold_list(list_hold_file);
+    QQuickItem* confirm_btn = action_button(w, QStringLiteral("confirmAdoptAction"));
+    CHECK(17560, confirm_btn && click_ui_item(w, confirm_btn, "Take Over"), "Take Over button takes no click");
+    CHECK(17561, wait_until([&] {
+        return is_closed(dialog) && waiting_row->isVisible() && !loading_ind->isVisible();
+    }, 5000), "AdoptBackupsPage: waiting state did not appear");
+
+    // Release AdoptBackups while keeping ListAdoptableBackups held: stale rows must disappear
+    // immediately and adoptLoadingIndicator must be visible and running while reloading.
+    hold_adopt.release();
+    CHECK(17562, wait_until([&] {
+        return !waiting_row->isVisible() && adopt_page->property("loading").toBool()
+            && loading_ind->isVisible() && loading_ind->property("running").toBool()
+            && loading_ind->width() > 0.0 && loading_ind->height() > 0.0
+            && lookup(w, first_row_name.constData()) == nullptr
+            && lookup(w, second_row_name.constData()) == nullptr
+            && m3::count_visible(w, "adoptEmptyMessage") == 0
+            && !action->property("enabled").toBool();
+    }, 60000), "AdoptBackupsPage: stale rows did not clear or loading indicator did not show during reload");
+    settle(w);
+    CHECK_RC(shot(w, out_path, 17563));
+
+    // Release ListAdoptableBackups: page updates in place to show only the remaining backup.
+    hold_list.release();
+    CHECK(17564, wait_until([&] {
+        QQuickItem* sr = lookup(w, second_row_name.constData());
+        QQuickItem* sc = lookup(w, second_check_name.constData());
+        return !adopt_page->property("loading").toBool()
+            && !loading_ind->isVisible() && !loading_ind->property("running").toBool()
+            && lookup(w, first_row_name.constData()) == nullptr
+            && sr && sr->isVisible() && sc && sc->isEnabled()
+            && m3::count_visible(w, "adoptEmptyMessage") == 0;
+    }, 30000), "AdoptBackupsPage: reloaded list did not show only the remaining un-adopted backup");
+    settle(w);
+    return shot(w, m4::screenshot_variant(out_path, "-after"), 17565);
+}
+
 } // namespace
 
 int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& lang, const QString& out_path) {
@@ -489,6 +703,12 @@ int states_scene_checks(QQuickWindow* w, const QString& scene, const QString& la
     }
     if (scene == QLatin1String("m6-forms-meta-cleared")) {
         return meta_cleared_checks(w, lang, out_path);
+    }
+    if (scene == QLatin1String("m6-forms-dest-unlock-busy")) {
+        return dest_unlock_busy_checks(w, lang, out_path);
+    }
+    if (scene == QLatin1String("m6-forms-adopt-reload")) {
+        return adopt_reload_checks(w, lang, out_path);
     }
     return -1;
 }

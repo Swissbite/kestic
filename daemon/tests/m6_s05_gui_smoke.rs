@@ -10,7 +10,10 @@
 
 mod common;
 
-use common::m3::{M3Rig, StdFakes, add_local_destination, latest_variant, restic_repo_cmd};
+use common::m3::{
+    LocalBackupFixture, M3Rig, StdFakes, add_local_destination, dest_summary, hold_repo_lock,
+    latest_variant, restic_repo_cmd, wait_for_state, write_incompressible_dataset,
+};
 use common::run_isolated_test;
 use kestic_core::excludes::Source;
 use kestic_core::meta_snapshot::{MetaDocument, MetaKeys};
@@ -19,6 +22,7 @@ use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::config::load_config;
 use kestic_test_support::delayed_daemon::DelayedDaemon;
 use kestic_test_support::repo_template::copy_template_repo;
+use kestic_test_support::tools::find_lock_file;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -578,6 +582,245 @@ fn adopt_page_busy_indicator() {
                     ("KESTIC_SMOKE_LIST_HOLD_FILE", list_hold_str.as_str()),
                 ],
             );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// Seeds a real stale exclusive lock on `fx.repo_dir` via a SIGKILLed `restic check --read-data`
+/// and triggers a manual backup so the daemon detects `has_stale_lock == true`.
+fn seed_stale_lock(root: &Path, rig: &M3Rig, fx: &LocalBackupFixture) {
+    let mut cmd = restic_repo_cmd(
+        &rig.variant.bin,
+        &fx.repo_dir,
+        &fx.password,
+        &root.join("restic-cache"),
+    );
+    cmd.args(["check", "--read-data"]);
+    let mut killed = hold_repo_lock(cmd, &fx.repo_dir);
+    killed.kill().expect("SIGKILL check");
+    killed.wait().expect("reap check");
+    assert!(
+        find_lock_file(&fx.repo_dir.join("locks")).is_some(),
+        "stale exclusive lock remains on disk"
+    );
+    rig.daemon
+        .client
+        .start_backup(&fx.backup_id_str)
+        .expect("start backup against stale lock");
+    wait_for_state(
+        &rig.daemon.client,
+        Duration::from_secs(30),
+        "stale lock detected",
+        |s| dest_summary(s, &fx.dest.id).has_stale_lock,
+    );
+}
+
+/// Issue #493 (1): on `DestinationDetailPage`, clicking «Unlock…» (`destUnlockAction`) shows a
+/// running `BusyIndicator` (`smallMedium`, `Accessible.name` = status text) alongside
+/// «Removing lock…» / «Sperre wird entfernt…», disables `destUnlockAction` and colliding actions
+/// while `UnlockDestination` is held, clears on both error and success, and cleans up on Escape.
+#[test]
+fn destination_detail_unlock_busy_state() {
+    run_isolated_test(
+        "destination_detail_unlock_busy_state",
+        "KESTIC_M6_493_UNLOCK_GUI_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let back = format!("{KESTIC_BUS_NAME}.Real");
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                &back,
+                datetime!(2026-12-01 09:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let hold_file = root.join("unlock-hold-gate");
+            let hold_str = hold_file.to_string_lossy().into_owned();
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let _stand_in =
+                DelayedDaemon::start_gated(&dbus_addr, KESTIC_BUS_NAME, &back, move |member, _| {
+                    if member == "UnlockDestination" {
+                        DelayedDaemon::hold_until_removed(&hold_file, HOLD_CAP);
+                    }
+                });
+
+            let fx = rig.add_backup("Docs", |_| {});
+            write_incompressible_dataset(&fx.src_dir, 4, 1024 * 1024);
+            let repo_cfg = fx.repo_dir.join("config");
+            let repo_cfg_str = repo_cfg.to_string_lossy().into_owned();
+
+            for (index, layout_lang) in [
+                ("wide", "en"),
+                ("wide", "de"),
+                ("narrow", "en"),
+                ("narrow", "de"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                seed_stale_lock(root, &rig, &fx);
+                let mut env = vec![
+                    ("KESTIC_SMOKE_DEST_ID", fx.dest.id.as_str()),
+                    ("KESTIC_SMOKE_HOLD_FILE", hold_str.as_str()),
+                ];
+                if index == 0 {
+                    env.push(("KESTIC_SMOKE_REPO_CONFIG", repo_cfg_str.as_str()));
+                }
+                smoke(root, "m6-forms-dest-unlock-busy", layout_lang, &env);
+                assert!(
+                    find_lock_file(&fx.repo_dir.join("locks")).is_none(),
+                    "stale lock removed after unlock ({layout_lang:?})"
+                );
+                let state = rig.daemon.client.get_state().expect("GetState");
+                assert!(
+                    !dest_summary(&state, &fx.dest.id).has_stale_lock,
+                    "has_stale_lock cleared after unlock ({layout_lang:?})"
+                );
+            }
+
+            // Leaving DestinationDetailPage via Escape in narrow mode pops and destroys the page
+            // while unlocking, exercising Component.onDestruction -> forgetPendingCall cleanly
+            // while the daemon still finishes removing the lock.
+            seed_stale_lock(root, &rig, &fx);
+            smoke(
+                root,
+                "m6-forms-dest-unlock-busy",
+                ("narrow", "en"),
+                &[
+                    ("KESTIC_SMOKE_DEST_ID", fx.dest.id.as_str()),
+                    ("KESTIC_SMOKE_HOLD_FILE", hold_str.as_str()),
+                    ("KESTIC_SMOKE_UNLOCK_ESCAPE", "1"),
+                ],
+            );
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(30),
+                "stale lock cleared after Escape",
+                |s| !dest_summary(s, &fx.dest.id).has_stale_lock,
+            );
+            assert!(
+                find_lock_file(&fx.repo_dir.join("locks")).is_none(),
+                "stale lock removed on disk after Escape"
+            );
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// Issue #493 (2): on `AdoptBackupsPage`, adopting one of two adoptable backups clears the stale
+/// list immediately and shows `adoptLoadingIndicator` while `ListAdoptableBackups` reloads, then
+/// displays only the remaining un-adopted backup without leaving/re-entering the page.
+#[test]
+fn adopt_page_reload_clears_stale_rows() {
+    run_isolated_test(
+        "adopt_page_reload_clears_stale_rows",
+        "KESTIC_M6_493_ADOPT_RELOAD_GUI_INNER",
+        |root| {
+            let _fakes = StdFakes::start();
+            let back = format!("{KESTIC_BUS_NAME}.Real");
+            let rig = M3Rig::start_on(
+                root,
+                &latest_variant(),
+                "",
+                &back,
+                datetime!(2026-12-01 09:00:00 UTC),
+                |o| o.enable_scheduler = false,
+            );
+            let hold_file = root.join("adopt-reload-hold-gate");
+            let hold_str = hold_file.to_string_lossy().into_owned();
+            let list_hold_file = root.join("adopt-reload-list-gate");
+            let list_hold_str = list_hold_file.to_string_lossy().into_owned();
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let _stand_in =
+                DelayedDaemon::start_gated(&dbus_addr, KESTIC_BUS_NAME, &back, move |member, _| {
+                    if member == "AdoptBackups" {
+                        DelayedDaemon::hold_until_removed(&hold_file, HOLD_CAP);
+                    } else if member == "ListAdoptableBackups" {
+                        DelayedDaemon::hold_until_removed(&list_hold_file, HOLD_CAP);
+                    }
+                });
+            let src = root.join("adopt-reload-src");
+            std::fs::create_dir_all(&src).expect("source folder");
+            std::fs::write(src.join("a.txt"), "a").expect("source file");
+
+            for (index, layout_lang) in [
+                ("wide", "en"),
+                ("wide", "de"),
+                ("narrow", "en"),
+                ("narrow", "de"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let repo = root.join(format!("adopt-reload-repo-{index}"));
+                let (dest, password) = add_local_destination(
+                    &rig.daemon.client,
+                    &rig.variant.bin,
+                    &repo,
+                    &format!("AdoptReload{index}"),
+                    |_| {},
+                );
+                let alt = Alt {
+                    bin: rig.variant.bin.clone(),
+                    repo,
+                    password,
+                    cache: root.join("alt-cache"),
+                    host: Some("alt"),
+                };
+                let ids = seed_adoptable_backups(&alt, &dest.id, &src, 2);
+
+                smoke(
+                    root,
+                    "m6-forms-adopt-reload",
+                    layout_lang,
+                    &[
+                        ("KESTIC_SMOKE_DEST_ID", dest.id.as_str()),
+                        ("KESTIC_SMOKE_ADOPT_FIRST", ids[0].as_str()),
+                        ("KESTIC_SMOKE_ADOPT_SECOND", ids[1].as_str()),
+                        ("KESTIC_SMOKE_HOLD_FILE", hold_str.as_str()),
+                        ("KESTIC_SMOKE_LIST_HOLD_FILE", list_hold_str.as_str()),
+                    ],
+                );
+
+                let state = rig.daemon.client.get_state().expect("GetState");
+                let adopted: Vec<_> = state
+                    .backups
+                    .iter()
+                    .filter(|b| b.backup.destination_id == dest.id)
+                    .collect();
+                assert_eq!(
+                    adopted.len(),
+                    1,
+                    "exactly one backup adopted ({layout_lang:?})"
+                );
+                assert_eq!(
+                    adopted[0]
+                        .backup
+                        .adopted_from
+                        .as_ref()
+                        .map(BackupId::as_str),
+                    Some(ids[0].as_str()),
+                    "adopted_from matches first backup ({layout_lang:?})"
+                );
+                let remaining = rig
+                    .daemon
+                    .client
+                    .list_adoptable_backups(dest.id.as_str())
+                    .expect("ListAdoptableBackups");
+                assert_eq!(
+                    remaining.backups.len(),
+                    1,
+                    "exactly one adoptable backup remains ({layout_lang:?})"
+                );
+                assert_eq!(
+                    remaining.backups[0].backup_id, ids[1],
+                    "remaining adoptable backup is the second one ({layout_lang:?})"
+                );
+            }
             rig.daemon.stop();
         },
     );
