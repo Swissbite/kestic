@@ -2488,6 +2488,10 @@ msgstr ""
 msgid "Unlock…"
 msgstr "Entsperren…"
 
+#: gui/src/destination/DestinationDetailPage.qml
+msgid "Removing lock…"
+msgstr "Sperre wird entfernt…"
+
 #: gui/src/destination/DestinationDetailPage.qml:110
 msgid "%1 backup still waits for retention because the destination was locked."
 msgid_plural "%1 backups still wait for retention because the destination was locked."

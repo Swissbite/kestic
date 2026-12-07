@@ -15,6 +15,7 @@ use crate::adopt::{
     found_backups_heading, orphaned_count, orphaned_text, summary_view,
 };
 use crate::backup::dto_builders::json_or;
+use crate::daemon_events::request_refresh;
 use crate::destination::destination_input::{
     self, DestinationInputError, build_destination, connection_test_input,
     connection_test_message_text, connection_test_outcome, destination_action_error_text,
@@ -791,19 +792,18 @@ impl qobject::KesticApp {
         )
     }
 
-    pub(super) fn unlock_destination(self: Pin<&mut Self>, dest_id: &QString) {
+    pub(super) fn unlock_destination(self: Pin<&mut Self>, dest_id: &QString) -> i32 {
         let dest_id = dest_id.to_string();
         // Removing the lock may take a while; other actions do not wait for it.
-        self.call_daemon_with(
+        self.request_daemon(
             Lane::slow(&format!("unlock:{dest_id}")),
             move |client| client.unlock_destination(&dest_id),
-            |_| false,
             |mut app, result| {
                 let Some(count) = app
                     .as_mut()
                     .finish_daemon_action(result, Finish::NotifyOnError)
                 else {
-                    return;
+                    return (false, String::new());
                 };
                 let msg = if count == 0 {
                     i18n("No stale locks found.").to_string()
@@ -816,8 +816,9 @@ impl qobject::KesticApp {
                     )
                 };
                 app.as_mut().passive_notification(QString::from(&msg));
+                (true, String::new())
             },
-        );
+        )
     }
 
     /// Loads the snapshot list of `backup_id`; `snapshotsUpdated` tells QML when it is there.
@@ -1064,6 +1065,8 @@ impl qobject::KesticApp {
 
     /// Takes the backups `ids_json` (a JSON list of backup IDs) on destination `dest_id` over;
     /// the request's result is the ID of the run that does it, or why it could not start.
+    /// Daemon state refreshes go through the serialized event loop so an earlier `GetState` on
+    /// this worker lane can never overwrite a finished adoption run.
     pub(super) fn adopt_backups(
         self: Pin<&mut Self>,
         dest_id: &QString,
@@ -1071,16 +1074,20 @@ impl qobject::KesticApp {
     ) -> i32 {
         let dest_id = dest_id.to_string();
         let ids: Vec<String> = serde_json::from_str(&ids_json.to_string()).unwrap_or_default();
-        self.request_daemon(
+        self.request_daemon_with(
             Lane::slow(&format!("adopt:{dest_id}")),
             move |client| {
                 let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
                 client.adopt_backups(&dest_id, &ids)
             },
-            |_, started| match started {
-                Ok(Ok(run_id)) => (true, run_id),
-                Ok(Err(err)) => (false, dbus_error_text(&err)),
-                Err(_) => (false, daemon_unavailable_text()),
+            |_| false,
+            |_, started| {
+                request_refresh();
+                match started {
+                    Ok(Ok(run_id)) => (true, run_id),
+                    Ok(Err(err)) => (false, dbus_error_text(&err)),
+                    Err(_) => (false, daemon_unavailable_text()),
+                }
             },
         )
     }
