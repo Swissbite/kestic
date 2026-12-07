@@ -16,6 +16,8 @@ mod m6_s13_manpage;
 mod m6_s23_appstream;
 #[path = "m0_s05_deb_packaging/m6_s36_qt_test.rs"]
 mod m6_s36_qt_test;
+#[path = "m0_s05_deb_packaging/m6_s36_shutdown_dropin.rs"]
+mod m6_s36_shutdown_dropin;
 #[path = "m0_s05_deb_packaging/m6_s37_cli.rs"]
 mod m6_s37_cli;
 
