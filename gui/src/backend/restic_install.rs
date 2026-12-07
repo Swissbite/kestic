@@ -83,7 +83,7 @@ impl qobject::KesticApp {
     }
 
     /// The oldest restic Kestic runs, for the texts of the settings.
-    pub(crate) fn restic_minimum_version(&self) -> QString {
+    pub(super) fn restic_minimum_version(&self) -> QString {
         QString::from(&kestic_core::provider::MIN_RESTIC_VERSION.to_string())
     }
 
@@ -130,7 +130,7 @@ impl qobject::KesticApp {
     }
 
     /// Switches to the source «Automatic» from the hint of the restic section.
-    pub(crate) fn switch_restic_to_automatic(mut self: Pin<&mut Self>) {
+    pub(super) fn switch_restic_to_automatic(mut self: Pin<&mut Self>) {
         self.as_mut()
             .rust_mut()
             .restic_switch_after_install
@@ -258,7 +258,7 @@ impl qobject::KesticApp {
     }
 
     /// Asks the daemon to stop the installation; what happened shows the next poll.
-    pub(crate) fn cancel_restic_install(self: Pin<&mut Self>) {
+    pub(super) fn cancel_restic_install(self: Pin<&mut Self>) {
         let install_id = self.restic_install_id.clone();
         if install_id.is_empty() {
             return;

@@ -193,7 +193,7 @@ pub(super) struct LeftoverSweep {
 
 /// Removes the leftovers of an earlier daemon's interrupted installation unless this daemon did
 /// already.
-pub(crate) fn remove_install_leftovers(shared: &Arc<Mutex<DaemonCore>>) {
+pub(super) fn remove_install_leftovers(shared: &Arc<Mutex<DaemonCore>>) {
     shared
         .lock_unpoisoned()
         .install_leftovers

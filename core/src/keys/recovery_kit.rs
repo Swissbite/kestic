@@ -525,7 +525,7 @@ pub fn load_kit_hint_snoozes(state_dir: &Path) -> KitHintSnoozes {
 }
 
 /// Whether the hint for `dest_id` is still put off at `now`: from the moment of «Later» for
-/// [`KIT_HINT_LATER`]. A moment after `now` (the clock was set back) puts nothing off.
+/// `KIT_HINT_LATER`. A moment after `now` (the clock was set back) puts nothing off.
 pub fn kit_hint_snoozed(snoozes: &KitHintSnoozes, dest_id: &str, now: OffsetDateTime) -> bool {
     snoozes
         .get(dest_id)

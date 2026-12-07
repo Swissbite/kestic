@@ -355,7 +355,7 @@ pub(crate) fn restic_options(ssh_config: Option<&Path>) -> Vec<String> {
         })
 }
 
-/// restic arguments that set `sftp.args` to [`sftp_args`] of `paths`.
+/// restic arguments that set `sftp.args` to `sftp_args` of `paths`.
 pub fn restic_options_for(paths: &KnownHostsPaths) -> Result<Vec<String>, KnownHostsPathError> {
     Ok(option_args(&sftp_args(paths)?))
 }

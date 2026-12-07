@@ -5,7 +5,7 @@
 //!
 //! - `pw/pw-<pid>-<random>`: a password restic reads with `--password-file` or
 //!   `--new-password-file`. Mode 0600 from the moment it exists, never overwritten, deleted
-//!   when its [`PasswordFile`] is dropped. A daemon that died leaves its files; the next daemon
+//!   when its `PasswordFile` is dropped. A daemon that died leaves its files; the next daemon
 //!   deletes those whose process is gone.
 //! - `key-flows/key-flow-<destination id>.json`: a record of a running key flow, without any
 //!   secret, so a flow cut short by a daemon restart can be noticed at the next start.

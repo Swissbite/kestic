@@ -61,7 +61,7 @@ pub(crate) fn run_destination_maintenance_async(
     run_destination_maintenance_internal(shared, destination_id, false, false, false)
 }
 
-pub(crate) fn run_scheduled_maintenance_async(
+pub(super) fn run_scheduled_maintenance_async(
     shared: &Arc<Mutex<DaemonCore>>,
     destination_id: &str,
     run_prune: bool,

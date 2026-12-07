@@ -50,10 +50,7 @@ pub(crate) use destination::{
     update_destination_password_unlocked,
 };
 pub(crate) use maintenance::{run_destination_maintenance_async, start_all_backups_async};
-pub(crate) use recovery_kit::{
-    KitRequest, activate_recovery_kit_unlocked, inspect_key_flow_files, remove_key_unlocked,
-};
-pub(crate) use restic_install::remove_install_leftovers;
+pub(crate) use recovery_kit::{KitRequest, activate_recovery_kit_unlocked, remove_key_unlocked};
 pub(crate) use restic_install::{remove_app_managed_restic, start_restic_install_async};
 pub(crate) use restore::runner::start_restore_async;
 pub(crate) use restore::snapshot_queries::start_snapshot_query_async;
@@ -61,9 +58,6 @@ pub(crate) use restore::snapshots::{
     list_backup_snapshots_unlocked, list_destination_snapshots_unlocked,
 };
 pub use runtime::run_daemon;
-pub use schedule::tick_scheduler_async;
 pub use shutdown::install_stop_signal;
-pub use state::{
-    AVAILABILITY_CACHE_TTL_SECS, DaemonCore, DaemonOutcome, DaemonRunConfig, SimulatedOverallStatus,
-};
+pub use state::{DaemonCore, DaemonOutcome, DaemonRunConfig, SimulatedOverallStatus};
 pub(crate) use state::{refresh_probe_unlocked, set_restic_provider_unlocked};

@@ -147,7 +147,7 @@ fn too_many_text(folder: &str) -> String {
 }
 
 /// Why a selected name cannot be restored on its own, and which folder can.
-pub(super) fn unmatchable_text(path: &str, folder: &str) -> String {
+fn unmatchable_text(path: &str, folder: &str) -> String {
     i18n("‘%1’ cannot be restored on its own: its name contains characters that are not valid UTF-8. Restore its folder ‘%2’ instead.")
         .subs(&[path, folder])
 }
@@ -236,7 +236,7 @@ fn mount_warning_text(mounts: &[String]) -> String {
 
 /// The share of a running restore for its progress bar: 0–100, or -1 while restic is still
 /// counting the files and no share is known yet.
-pub(super) fn run_percent_of(phase: RunProgressPhase, percent_done: f64) -> f64 {
+fn run_percent_of(phase: RunProgressPhase, percent_done: f64) -> f64 {
     match phase {
         RunProgressPhase::Scanning => -1.0,
         RunProgressPhase::ScanFinished => percent_done.clamp(0.0, 100.0),
@@ -267,7 +267,7 @@ fn restore_progress_text(progress: &str, speed_bps: u64) -> String {
 
 /// The state the restore message shows for an ended run. A cancelled run (the user's choice)
 /// and an interrupted one (sleep, daemon start) are no failures: their message stays neutral.
-pub(super) fn run_state_of(status: RunStatus) -> &'static str {
+fn run_state_of(status: RunStatus) -> &'static str {
     match status {
         RunStatus::Ok => "ok",
         RunStatus::Warning => "warning",
@@ -336,7 +336,7 @@ fn run_end_text(detail: &RunDetailDto, folder: &str) -> String {
 }
 
 /// Whether a preview failed because the daemon refuses its target; trying again does not help.
-pub(super) fn refuses_target(kind: Option<ErrorKind>) -> bool {
+fn refuses_target(kind: Option<ErrorKind>) -> bool {
     kind == Some(ErrorKind::InvalidTarget)
 }
 

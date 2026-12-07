@@ -70,7 +70,7 @@ impl DaemonCore {
         self.current_availability_snapshot()
     }
 
-    pub(super) fn current_availability_snapshot(&self) -> AvailabilitySnapshotDto {
+    fn current_availability_snapshot(&self) -> AvailabilitySnapshotDto {
         let backups = self
             .config
             .backups
@@ -341,11 +341,11 @@ fn spawn_restic_availability_checks(
 
 /// A background availability probe running longer than this is treated as hung (e.g. a local
 /// destination on a stale NFS mount blocking `stat`) and no longer blocks new probes.
-pub(in crate::service) const AVAILABILITY_PROBE_STALE_SECS: i64 = 120;
+const AVAILABILITY_PROBE_STALE_SECS: i64 = 120;
 
 /// Upper bound for one source check (`stat` / mountinfo) on a start path; a source that does
 /// not answer in time (hung mount) counts as unavailable instead of blocking forever.
-pub(in crate::service) const SOURCE_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+const SOURCE_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// [`check_source_status_with`] bounded by [`SOURCE_CHECK_TIMEOUT`] (the check runs on a helper
 /// thread; on timeout the source is reported unavailable and the helper is left behind).
@@ -406,7 +406,7 @@ pub(crate) fn trigger_background_availability_probe(shared: Arc<Mutex<DaemonCore
 
 /// A background source probe running longer than this is treated as hung (e.g. a stale NFS
 /// mount blocking `stat`) and replaced by a fresh probe; the late result is discarded.
-pub(in crate::service) const SOURCE_PROBE_STALE_SECS: i64 = 120;
+const SOURCE_PROBE_STALE_SECS: i64 = 120;
 
 pub(in crate::service) fn trigger_background_source_probe(shared: Arc<Mutex<DaemonCore>>) {
     let (backups, mount_inspector, generation) = {

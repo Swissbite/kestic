@@ -245,7 +245,7 @@ impl TrustAnchor {
 #[cfg(feature = "test-trust-anchor")]
 static TEST_ANCHOR: std::sync::Mutex<Option<TrustAnchor>> = std::sync::Mutex::new(None);
 
-/// Makes [`TrustAnchor::for_this_build`] return `anchor` (`None`: the anchor of the test
+/// Makes `TrustAnchor::for_this_build` return `anchor` (`None`: the anchor of the test
 /// variables again), for tests that run the installation inside the daemon.
 #[cfg(feature = "test-trust-anchor")]
 pub fn set_test_anchor(anchor: Option<TrustAnchor>) {

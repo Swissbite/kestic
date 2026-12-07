@@ -92,7 +92,7 @@ fn source_text(source: Option<&str>, mapped: Option<&str>) -> String {
 /// the warning, so a row that reads «6 days ago» warns and one that reads «7 days ago» does not.
 /// Within the last day, or ahead of `now`, the point in time («today 12:00»); without a host
 /// the computer is left out.
-pub(crate) fn latest_text(latest: OffsetDateTime, host: &str, now: OffsetDateTime) -> String {
+fn latest_text(latest: OffsetDateTime, host: &str, now: OffsetDateTime) -> String {
     let days = (now - latest).whole_days();
     match (days < 1, host.is_empty()) {
         (true, false) => {

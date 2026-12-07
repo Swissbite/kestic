@@ -53,7 +53,7 @@ impl BinaryIdentity {
     }
 
     /// Captures identity for a given executable path.
-    pub(crate) fn from_path(exe_path: PathBuf) -> io::Result<Self> {
+    fn from_path(exe_path: PathBuf) -> io::Result<Self> {
         let meta = fs::metadata(&exe_path)?;
         Ok(Self {
             exe_path,

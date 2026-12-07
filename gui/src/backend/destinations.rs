@@ -141,7 +141,7 @@ impl qobject::KesticApp {
     /// language, as `{"url": "<text or empty>", "env": "<text or empty>"}`; `env_json` holds the
     /// variables with the typed values of the secret ones, for the check of the credential
     /// variables an `azure:` or `gs:` destination needs.
-    pub(crate) fn generic_fields_errors(&self, url: &QString, env_json: &QString) -> QString {
+    pub(super) fn generic_fields_errors(&self, url: &QString, env_json: &QString) -> QString {
         let text = |err: Option<DestinationInputError>| err.map_or_else(String::new, |e| e.text());
         let (url, env_json) = (url.to_string(), env_json.to_string());
         let env_error =
@@ -155,12 +155,12 @@ impl qobject::KesticApp {
 
     /// Why the address of the REST form is refused, in the GUI language; empty when it is
     /// accepted.
-    pub(crate) fn rest_url_error(&self, url: &QString) -> QString {
+    pub(super) fn rest_url_error(&self, url: &QString) -> QString {
         QString::from(&rest_url_error(&url.to_string()).map_or_else(String::new, |e| e.text()))
     }
 
     /// Which S3 and SFTP fields of `fields_json` `core` accepts (JSON object of booleans).
-    pub(crate) fn destination_field_checks(&self, fields_json: &QString) -> QString {
+    pub(super) fn destination_field_checks(&self, fields_json: &QString) -> QString {
         QString::from(&destination_input::field_checks(&fields_json.to_string()).to_string())
     }
 

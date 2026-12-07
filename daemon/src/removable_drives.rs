@@ -8,7 +8,7 @@ use crate::monitors::{MonitorBusConfig, connect_target_bus, name_has_owner};
 use std::collections::HashMap;
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Proxy, block_on};
 
-pub(crate) const UDISKS2_DEST: &str = "org.freedesktop.UDisks2";
+const UDISKS2_DEST: &str = "org.freedesktop.UDisks2";
 const UDISKS2_PATH: &str = "/org/freedesktop/UDisks2";
 const BLOCK_IFACE: &str = "org.freedesktop.UDisks2.Block";
 const FILESYSTEM_IFACE: &str = "org.freedesktop.UDisks2.Filesystem";

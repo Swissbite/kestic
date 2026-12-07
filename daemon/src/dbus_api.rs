@@ -515,7 +515,7 @@ pub struct OrphanedBackupDto {
 /// Snapshots of a backup ID that is not configured here but described by a metadata snapshot of
 /// the destination: the backup can still be taken over, so they are not orphaned. Same fields
 /// as an orphaned backup.
-type DescribedBackupDto = OrphanedBackupDto;
+pub type DescribedBackupDto = OrphanedBackupDto;
 
 /// Result of `ListDestinationSnapshots`: all snapshots of a destination, sorted, newest first,
 /// without metadata snapshots.

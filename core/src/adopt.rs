@@ -693,7 +693,7 @@ const ADOPTION_RECENT: Duration = Duration::days(7);
 
 /// Whether taking over a backup whose newest snapshot was written at `latest_time` by
 /// `latest_hostname` warns that the other computer should stop running it: the snapshot is
-/// younger than [`ADOPTION_RECENT`] by `clock` (a time ahead of the clock counts as young) and its host
+/// younger than `ADOPTION_RECENT` by `clock` (a time ahead of the clock counts as young) and its host
 /// is not `this_hostname` (an unknown host counts as another one). Without a time there is
 /// nothing to judge, so no warning.
 pub fn adoption_warning(

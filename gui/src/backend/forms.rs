@@ -92,7 +92,7 @@ impl qobject::KesticApp {
 
     /// The timeline of a retention preview: its rows `snapshots_json` (time, action and reasons
     /// as restic writes them) with the previewed rules `policy_json`.
-    pub(crate) fn retention_timeline_preview(
+    pub(super) fn retention_timeline_preview(
         &self,
         snapshots_json: &QString,
         policy_json: &QString,
@@ -110,7 +110,7 @@ impl qobject::KesticApp {
 
     /// The fields after loading `schedule_json` with its threshold over the current fields
     /// `form_json` (empty: the fields the editor starts with).
-    pub(crate) fn schedule_form_json(
+    pub(super) fn schedule_form_json(
         &self,
         schedule_json: &QString,
         overdue_threshold: i32,

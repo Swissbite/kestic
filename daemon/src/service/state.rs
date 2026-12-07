@@ -63,7 +63,7 @@ use time::OffsetDateTime;
 use zbus::Connection;
 
 /// Cache TTL for destination/source availability checks.
-pub const AVAILABILITY_CACHE_TTL_SECS: i64 = 60;
+pub(super) const AVAILABILITY_CACHE_TTL_SECS: i64 = 60;
 
 /// Cooldown before scheduled runs re-probe a locked password store or unusable restic
 /// (`restic version` + Secret Service), so a blocking state is not re-probed on every tick.
@@ -768,7 +768,7 @@ impl DaemonCore {
         Err(KesticServiceErr::NotFound(run_id.to_string()))
     }
 
-    pub(crate) fn cancel_any_active_run(&self) -> bool {
+    pub(super) fn cancel_any_active_run(&self) -> bool {
         let mut any = false;
         for entry in self.active_runs.values() {
             entry.cancel.cancel();

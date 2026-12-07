@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 use std::fmt;
 
-/// Translation backend invoked by [`i18n`].
+/// Translation backend invoked by `i18n`.
 pub trait DaemonTranslator: Send + Sync {
     fn translate(&self, msgid: &str) -> String;
 

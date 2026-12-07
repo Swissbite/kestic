@@ -16,7 +16,7 @@ use std::thread;
 
 /// Status line of the active run: «‹Backup›: backing up · n%» for backups, maintenance
 /// wording («Maintaining ‹Destination›») for destination maintenance (no backup id).
-pub(crate) fn active_run_line(active: &ActiveRunProgressDto) -> String {
+fn active_run_line(active: &ActiveRunProgressDto) -> String {
     tr(&active_run_message(&active.info()))
 }
 
@@ -506,7 +506,7 @@ struct PendingTrayState {
 ///
 /// `ksni` holds its tray lock while the menu hook runs, and the hook reads the daemon state.
 /// Callers that hold the daemon state lock must therefore never wait for the tray lock:
-/// [`TrayHandle::set_full_state`] only hands the snapshot to an updater thread.
+/// `TrayHandle::set_full_state` only hands the snapshot to an updater thread.
 pub struct TrayHandle {
     inner: ksni::blocking::Handle<KesticTray>,
     pending: Arc<(Mutex<PendingTrayState>, Condvar)>,

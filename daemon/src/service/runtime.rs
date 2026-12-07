@@ -73,9 +73,9 @@ pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
     };
     // Only the daemon that holds the bus name installs restic, so what an earlier one left
     // behind can go; a daemon that lost the name must not touch a running installation.
-    super::remove_install_leftovers(&core);
+    super::restic_install::remove_install_leftovers(&core);
     // Likewise only the name-holding daemon looks at the key-flow files of an earlier one.
-    super::inspect_key_flow_files(&core);
+    super::recovery_kit::inspect_key_flow_files(&core);
 
     eprintln!(
         "{}",

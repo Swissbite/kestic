@@ -67,7 +67,7 @@ fn change_text(change: SnapshotChange) -> String {
 }
 
 /// Icon of a kind of change, shown next to its text.
-pub(super) fn change_icon(change: SnapshotChange) -> &'static str {
+fn change_icon(change: SnapshotChange) -> &'static str {
     match change {
         SnapshotChange::Added => "list-add-symbolic",
         SnapshotChange::Removed => "list-remove-symbolic",

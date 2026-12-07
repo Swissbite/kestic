@@ -45,7 +45,7 @@ fn daemon_log_label(version: &str, commit: &str) -> String {
     format!("kestic-daemon {version} ({commit})")
 }
 
-/// [`daemon_log_label`] of the running binary, in front of the lines that mark a start or a
+/// `daemon_log_label` of the running binary, in front of the lines that mark a start or a
 /// restart into a replaced binary.
 pub fn log_label() -> String {
     daemon_log_label(daemon_version(), build_commit())

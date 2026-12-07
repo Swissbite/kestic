@@ -939,7 +939,7 @@ fn simulated_headline(sim: SimulatedOverallStatus) -> Option<String> {
 }
 
 /// The code of a run kind for progress DTOs.
-pub(super) fn run_kind_code(kind: &RunKind) -> RunKindCode {
+fn run_kind_code(kind: &RunKind) -> RunKindCode {
     match kind {
         RunKind::Backup { .. } => RunKindCode::Backup,
         RunKind::Maintenance => RunKindCode::Maintenance,

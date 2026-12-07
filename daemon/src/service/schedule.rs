@@ -198,7 +198,7 @@ struct TickPlan {
 /// Runs on the daemon main loop, so it only evaluates and claims under the `DaemonCore` lock;
 /// everything that can block (restic/Secret Service probe, source stat, destination preflight,
 /// desktop notifications) runs on worker threads, keeping `PrepareForSleep` handling prompt.
-pub fn tick_scheduler_async(shared: &Arc<Mutex<DaemonCore>>) {
+pub(super) fn tick_scheduler_async(shared: &Arc<Mutex<DaemonCore>>) {
     trigger_background_source_probe(Arc::clone(shared));
 
     let plan = {

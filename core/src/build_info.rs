@@ -53,7 +53,7 @@ impl BuildId<'_> {
         }
     }
 
-    /// The product name in front of [`Self::line`]: `Kestic 0.1.0 · a561018`. A name and two
+    /// The product name in front of `Self::line`: `Kestic 0.1.0 · a561018`. A name and two
     /// identifiers, the same in every language.
     pub fn product_line(&self) -> String {
         format!("Kestic {}", self.line())

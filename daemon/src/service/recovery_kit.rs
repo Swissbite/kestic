@@ -579,7 +579,7 @@ fn take_back(
 /// At start: reads the records of key flows a previous daemon did not finish, then removes the
 /// password files of processes that no longer run. A record whose key is the destination's
 /// recorded kit belongs to a flow that only missed its last step and is dropped.
-pub(crate) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
+pub(super) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
     let Ok(dir) = KeyRuntimeDir::from_env() else {
         return;
     };
