@@ -24,18 +24,23 @@ Kirigami.ScrollablePage {
 
     // The recovery kit as the «Security» row shows it: `has_kit`, `key_id`, `created`.
     property var kitStatus: ({ has_kit: false, key_id: "", created: "" })
-    property bool unlocking: false
-    property int unlockRequest: -1
+    // Pending `UnlockDestination` calls keyed by destination ID so reusing this page in wide
+    // split view never leaks the busy state onto another destination.
+    property var unlockingRequests: ({})
+    readonly property bool unlocking: Boolean(unlockingRequests[destinationId])
 
     function unlockDestination() {
         if (unlocking || currentData === null || currentData.readOnly || appBackend.blocking_kind !== "") return;
-        unlocking = true;
-        var request = appBackend.unlockDestination(destinationId);
-        unlockRequest = request;
+        var targetId = destinationId;
+        var request = appBackend.unlockDestination(targetId);
+        var next = Object.assign({}, unlockingRequests);
+        next[targetId] = request;
+        unlockingRequests = next;
         rootWindow.afterDaemonCallFor(request, page, function() {
-            if (request !== page.unlockRequest) return;
-            page.unlockRequest = -1;
-            page.unlocking = false;
+            if (page.unlockingRequests[targetId] !== request) return;
+            var updated = Object.assign({}, page.unlockingRequests);
+            delete updated[targetId];
+            page.unlockingRequests = updated;
         });
     }
 
@@ -64,7 +69,12 @@ Kirigami.ScrollablePage {
     }
 
     Component.onCompleted: refreshFromModel()
-    Component.onDestruction: rootWindow.forgetPendingCall(unlockRequest)
+    Component.onDestruction: {
+        var keys = Object.keys(unlockingRequests);
+        for (var i = 0; i < keys.length; ++i) {
+            rootWindow.forgetPendingCall(unlockingRequests[keys[i]]);
+        }
+    }
 
     // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
     globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None

@@ -502,9 +502,11 @@ int check_dest_unlock_held(QQuickWindow* w, QQuickItem* detail_page, const QStri
     return 0;
 }
 
-// Issue #493 (1): DestinationDetailPage unlock busy state on error, success and Escape while held.
+// Issue #493 (1): DestinationDetailPage unlock busy state on error, wide destination switch,
+// success and Escape while held.
 int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
     const QString dest_id = qEnvironmentVariable("KESTIC_SMOKE_DEST_ID");
+    const QString other_dest_id = qEnvironmentVariable("KESTIC_SMOKE_OTHER_DEST_ID");
     const QString hold_file = qEnvironmentVariable("KESTIC_SMOKE_HOLD_FILE");
     const QString repo_cfg = qEnvironmentVariable("KESTIC_SMOKE_REPO_CONFIG");
     const bool leave_on_escape = qEnvironmentVariable("KESTIC_SMOKE_UNLOCK_ESCAPE") == QLatin1String("1");
@@ -523,9 +525,13 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
     QQuickItem* row = lookup(w, "destUnlockingRow");
     QQuickItem* ind = lookup(w, "destUnlockingIndicator");
     QObject* unlock_act = lookup<QObject>(w, "destUnlockAction");
+    QObject* edit_act = lookup<QObject>(w, "destEditConnectionAction");
+    QObject* pw_act = lookup<QObject>(w, "destUpdatePasswordAction");
+    QObject* remove_act = lookup<QObject>(w, "destRemoveAction");
     QQuickItem* adopt_row = lookup(w, "adoptBackupsRow");
     QQuickItem* kit_row = lookup(w, "recoveryKitRow");
-    CHECK(17533, banner && row && ind && unlock_act && adopt_row && kit_row && wait_until([&] {
+    CHECK(17533, banner && row && ind && unlock_act && edit_act && pw_act && remove_act
+        && adopt_row && kit_row && wait_until([&] {
         return banner->isVisible() && unlock_act->property("enabled").toBool()
             && !row->isVisible() && !ind->isVisible() && !ind->property("running").toBool()
             && adopt_row->isEnabled() && kit_row->isEnabled()
@@ -571,6 +577,28 @@ int dest_unlock_busy_checks(QQuickWindow* w, const QString& lang, const QString&
         }, 3000), "DestinationDetailPage: Escape closes cleanly while unlocking");
         hold.release();
         return 0;
+    }
+
+    // In wide split view, reusing DestinationDetailPage for another destination must not leak
+    // the busy indicator or disabled actions onto the other destination, and switching back must
+    // restore the busy state while the unlock is still in flight.
+    if (!other_dest_id.isEmpty()) {
+        QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, other_dest_id));
+        CHECK(17548, wait_until([&] {
+            return detail->property("destinationId").toString() == other_dest_id
+                && !detail->property("unlocking").toBool()
+                && !row->isVisible() && !ind->isVisible() && !ind->property("running").toBool()
+                && edit_act->property("enabled").toBool()
+                && pw_act->property("enabled").toBool()
+                && remove_act->property("enabled").toBool()
+                && adopt_row->isEnabled() && kit_row->isEnabled();
+        }, 5000), "DestinationDetailPage: switching to another destination leaked unlock busy state");
+        QMetaObject::invokeMethod(w, "openDestinationDetailById", Q_ARG(QVariant, dest_id));
+        CHECK(17549, wait_until([&] {
+            return detail->property("destinationId").toString() == dest_id;
+        }, 5000), "DestinationDetailPage: failed to switch back to unlocking destination");
+        CHECK_RC(check_dest_unlock_held(w, detail, lang));
+        settle(w);
     }
 
     for (int step = 0; step < 6; ++step) {
@@ -622,12 +650,14 @@ int adopt_reload_checks(QQuickWindow* w, const QString& /*lang*/, const QString&
     const QByteArray second_check_name = QStringLiteral("adoptCheck_%1").arg(second_id).toUtf8();
     QQuickItem* waiting_row = lookup(w, "adoptWaitingMessage");
     QQuickItem* loading_ind = lookup(w, "adoptLoadingIndicator");
+    QQuickItem* orphaned_line = lookup(w, "adoptOrphanedLine");
     QObject* action = lookup<QObject>(w, "adoptSelectedAction");
-    CHECK(17555, waiting_row && loading_ind && action && wait_until([&] {
+    CHECK(17555, waiting_row && loading_ind && orphaned_line && action && wait_until([&] {
         return !adopt_page->property("loading").toBool() && !loading_ind->isVisible()
             && lookup(w, first_row_name.constData()) != nullptr
-            && lookup(w, second_row_name.constData()) != nullptr;
-    }, 20000), "AdoptBackupsPage: initial two adoptable backups did not load");
+            && lookup(w, second_row_name.constData()) != nullptr
+            && orphaned_line->isVisible();
+    }, 20000), "AdoptBackupsPage: initial two adoptable backups and orphaned line did not load");
     settle(w);
 
     QQuickItem* first_check = lookup(w, first_check_name.constData());
@@ -649,8 +679,8 @@ int adopt_reload_checks(QQuickWindow* w, const QString& /*lang*/, const QString&
         return is_closed(dialog) && waiting_row->isVisible() && !loading_ind->isVisible();
     }, 5000), "AdoptBackupsPage: waiting state did not appear");
 
-    // Release AdoptBackups while keeping ListAdoptableBackups held: stale rows must disappear
-    // immediately and adoptLoadingIndicator must be visible and running while reloading.
+    // Release AdoptBackups while keeping ListAdoptableBackups held: stale rows and orphaned line
+    // must disappear immediately and adoptLoadingIndicator must be visible and running while reloading.
     hold_adopt.release();
     CHECK(17562, wait_until([&] {
         return !waiting_row->isVisible() && adopt_page->property("loading").toBool()
@@ -658,9 +688,10 @@ int adopt_reload_checks(QQuickWindow* w, const QString& /*lang*/, const QString&
             && loading_ind->width() > 0.0 && loading_ind->height() > 0.0
             && lookup(w, first_row_name.constData()) == nullptr
             && lookup(w, second_row_name.constData()) == nullptr
+            && !orphaned_line->isVisible()
             && m3::count_visible(w, "adoptEmptyMessage") == 0
             && !action->property("enabled").toBool();
-    }, 60000), "AdoptBackupsPage: stale rows did not clear or loading indicator did not show during reload");
+    }, 60000), "AdoptBackupsPage: stale rows/orphaned line did not clear or loading indicator did not show during reload");
     settle(w);
     CHECK_RC(shot(w, out_path, 17563));
 
@@ -673,6 +704,7 @@ int adopt_reload_checks(QQuickWindow* w, const QString& /*lang*/, const QString&
             && !loading_ind->isVisible() && !loading_ind->property("running").toBool()
             && lookup(w, first_row_name.constData()) == nullptr
             && sr && sr->isVisible() && sc && sc->isEnabled()
+            && orphaned_line->isVisible()
             && m3::count_visible(w, "adoptEmptyMessage") == 0;
     }, 30000), "AdoptBackupsPage: reloaded list did not show only the remaining un-adopted backup");
     settle(w);

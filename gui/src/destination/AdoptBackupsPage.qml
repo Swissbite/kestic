@@ -139,6 +139,7 @@ Kirigami.ScrollablePage {
         if (!progress.ended) return;
         runId = "";
         if (progress.ok) {
+            runErrorText = "";
             rootWindow.showToast(i18n("Backups taken over"));
         }
         if (!progress.ok) runErrorText = progress.errorText;

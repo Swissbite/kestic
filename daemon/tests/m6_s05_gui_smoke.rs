@@ -11,13 +11,15 @@
 mod common;
 
 use common::m3::{
-    LocalBackupFixture, M3Rig, StdFakes, add_local_destination, dest_summary, hold_repo_lock,
-    latest_variant, restic_repo_cmd, wait_for_state, write_incompressible_dataset,
+    LocalBackupFixture, M3Rig, StdFakes, add_local_destination, backup_summary, dest_summary,
+    hold_repo_lock, latest_variant, restic_repo_cmd, wait_for_state, write_incompressible_dataset,
 };
 use common::run_isolated_test;
 use kestic_core::excludes::Source;
 use kestic_core::meta_snapshot::{MetaDocument, MetaKeys};
-use kestic_core::model::{Backup, BackupId, DestinationId, MaintenanceEntrySchedule, RunKind};
+use kestic_core::model::{
+    Backup, BackupId, DestinationId, MaintenanceEntrySchedule, RunKind, RunStatus,
+};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::config::load_config;
 use kestic_test_support::delayed_daemon::DelayedDaemon;
@@ -587,6 +589,27 @@ fn adopt_page_busy_indicator() {
     );
 }
 
+/// Runs a manual backup on `fx` and waits for it to finish `Ok`, so packfiles exist in
+/// `fx.repo_dir` for `restic check --read-data` to hold an exclusive lock reliably.
+fn initial_backup_ok(rig: &M3Rig, fx: &LocalBackupFixture) {
+    rig.daemon
+        .client
+        .start_backup(&fx.backup_id_str)
+        .expect("initial manual backup");
+    wait_for_state(
+        &rig.daemon.client,
+        Duration::from_secs(30),
+        "initial backup Ok",
+        |s| {
+            let b = backup_summary(s, &fx.backup.id);
+            b.active_run.is_none()
+                && b.last_run
+                    .as_ref()
+                    .is_some_and(|r| r.status == RunStatus::Ok)
+        },
+    );
+}
+
 /// Seeds a real stale exclusive lock on `fx.repo_dir` via a SIGKILLed `restic check --read-data`
 /// and triggers a manual backup so the daemon detects `has_stale_lock == true`.
 fn seed_stale_lock(root: &Path, rig: &M3Rig, fx: &LocalBackupFixture) {
@@ -649,6 +672,15 @@ fn destination_detail_unlock_busy_state() {
 
             let fx = rig.add_backup("Docs", |_| {});
             write_incompressible_dataset(&fx.src_dir, 4, 1024 * 1024);
+            initial_backup_ok(&rig, &fx);
+            let other_repo = root.join("other-idle-repo");
+            let (other_dest, _) = add_local_destination(
+                &rig.daemon.client,
+                &rig.variant.bin,
+                &other_repo,
+                "Other Idle",
+                |_| {},
+            );
             let repo_cfg = fx.repo_dir.join("config");
             let repo_cfg_str = repo_cfg.to_string_lossy().into_owned();
 
@@ -668,6 +700,9 @@ fn destination_detail_unlock_busy_state() {
                 ];
                 if index == 0 {
                     env.push(("KESTIC_SMOKE_REPO_CONFIG", repo_cfg_str.as_str()));
+                }
+                if layout_lang.0 == "wide" {
+                    env.push(("KESTIC_SMOKE_OTHER_DEST_ID", other_dest.id.as_str()));
                 }
                 smoke(root, "m6-forms-dest-unlock-busy", layout_lang, &env);
                 assert!(
@@ -772,6 +807,14 @@ fn adopt_page_reload_clears_stale_rows() {
                     host: Some("alt"),
                 };
                 let ids = seed_adoptable_backups(&alt, &dest.id, &src, 2);
+                let orphaned = Backup::with_id(
+                    BackupId::parse(ORPHANED).expect("orphaned id"),
+                    "Orphaned",
+                    Source::folder(PathBuf::from("/home/owner/Orphaned")),
+                    dest.id.clone(),
+                )
+                .expect("orphaned backup");
+                alt.backup(&orphaned, &src, "2026-11-20 03:00:00");
 
                 smoke(
                     root,
