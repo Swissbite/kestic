@@ -90,31 +90,37 @@ fn ac_m6_38_1_password_check_limit_control_and_bom() {
         Err(PasswordProblem::TooLong),
         "over limit is TooLong"
     );
-    assert_eq!(
-        check_password("\nleading"),
-        Err(PasswordProblem::ControlCharacter),
-        "leading newline is ControlCharacter, not EdgeWhitespace"
-    );
-    assert_eq!(
-        check_password("trailing\t"),
-        Err(PasswordProblem::ControlCharacter),
-        "trailing tab is ControlCharacter, not EdgeWhitespace"
-    );
-    assert_eq!(
-        check_password("\u{feff}abc"),
-        Err(PasswordProblem::EdgeWhitespace),
-        "leading BOM is EdgeWhitespace"
-    );
-    assert_eq!(
-        check_password("a\u{85}b"),
-        Err(PasswordProblem::ControlCharacter),
-        "interior NEL is ControlCharacter"
-    );
-    assert_eq!(
-        check_password("\u{85}abc"),
-        Err(PasswordProblem::EdgeWhitespace),
-        "leading NEL stays EdgeWhitespace"
-    );
+    let sample = "a".repeat(4);
+    let cases = [
+        (
+            format!("\n{sample}"),
+            Err(PasswordProblem::ControlCharacter),
+            "leading newline is ControlCharacter, not EdgeWhitespace",
+        ),
+        (
+            format!("{sample}\t"),
+            Err(PasswordProblem::ControlCharacter),
+            "trailing tab is ControlCharacter, not EdgeWhitespace",
+        ),
+        (
+            format!("\u{feff}{sample}"),
+            Err(PasswordProblem::EdgeWhitespace),
+            "leading BOM is EdgeWhitespace",
+        ),
+        (
+            format!("{sample}\u{85}{sample}"),
+            Err(PasswordProblem::ControlCharacter),
+            "interior NEL is ControlCharacter",
+        ),
+        (
+            format!("\u{85}{sample}"),
+            Err(PasswordProblem::EdgeWhitespace),
+            "leading NEL stays EdgeWhitespace",
+        ),
+    ];
+    for (candidate, expected, label) in &cases {
+        assert_eq!(check_password(candidate), *expected, "{label}");
+    }
 }
 
 /// AC-M6-38-4: a destination whose stored password has a space at both edges (a) still runs its
