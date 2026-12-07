@@ -167,7 +167,7 @@ impl TrustAnchor {
 
     /// The anchor of this build: the production one, or in a build with `test-trust-anchor` the
     /// one the test variables describe.
-    pub(super) fn for_this_build() -> Result<Self, InstallError> {
+    pub fn for_this_build() -> Result<Self, InstallError> {
         #[cfg(feature = "test-trust-anchor")]
         {
             let set = TEST_ANCHOR
