@@ -31,8 +31,8 @@ use kestic_core::destination::local::{
 };
 use kestic_core::destination::types::cards_ready_first;
 use kestic_core::keys::recovery_kit::{
-    KitHint, KitHintSnoozes, kit_created_date, kit_file_sources, kit_hint_snoozed, kit_lines,
-    new_kit_passphrase, short_key_id, write_kit_file,
+    KitFileWrite, KitHint, KitHintSnoozes, kit_created_date, kit_file_sources, kit_hint_snoozed,
+    kit_lines, new_kit_passphrase, short_key_id, write_kit_file,
 };
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
@@ -543,21 +543,16 @@ impl qobject::KesticApp {
         QString::from(&text.unwrap_or_default())
     }
 
-    /// Writes the kit `text` to the file the save dialog chose (`file://` URL), never inside a
-    /// backup source or `chosen_source` (the source of a backup still being set up, may be
-    /// empty). Returns the error text, empty once the file is written.
+    /// Writes the kit `text` to the file the save dialog chose (`file://` URL), checking against
+    /// every saved backup source and `chosen_source` (the source of a backup still being set up,
+    /// may be empty). Returns JSON `{"status": "saved" | "saved_in_source" | "error", "message": "…"}`.
     pub fn save_recovery_kit_file(
         &self,
         url: &QString,
         text: &QString,
         chosen_source: &QString,
     ) -> QString {
-        let path = match local_path_from_dialog_url(&url.to_string()) {
-            Ok(path) => path,
-            Err(err) => return QString::from(&err.to_string()),
-        };
-        // Without the daemon's state the backup sources are unknown, and the kit could end up
-        // in a folder that is backed up.
+        // Without the daemon's state the backup sources are unknown, so we cannot warn reliably.
         let sources: Option<Vec<PathBuf>> = {
             let guard = shared_state().lock_unpoisoned();
             guard
@@ -565,13 +560,8 @@ impl qobject::KesticApp {
                 .as_ref()
                 .map(|state| kit_file_sources(&state.config.backups, &chosen_source.to_string()))
         };
-        let Some(sources) = sources else {
-            return QString::from(&tr(&Message::new(messages::KIT_FILE_SOURCES_UNKNOWN)));
-        };
-        match write_kit_file(&path, &text.to_string(), &sources) {
-            Ok(()) => QString::default(),
-            Err(err) => QString::from(&tr(&err.message())),
-        }
+        let reply = save_kit_file_reply(&url.to_string(), &text.to_string(), sources.as_deref());
+        QString::from(&reply.to_string())
     }
 
     /// Activates the kit of `dest_id` the user confirmed as stored safely, replacing the kit
@@ -1093,6 +1083,40 @@ impl qobject::KesticApp {
     }
 }
 
+/// Writes the kit text to the dialog URL and returns the structured JSON reply for QML:
+/// `{"status": "saved" | "saved_in_source" | "error", "message": "…"}`.
+fn save_kit_file_reply(url: &str, text: &str, sources: Option<&[PathBuf]>) -> serde_json::Value {
+    let path = match local_path_from_dialog_url(url) {
+        Ok(path) => path,
+        Err(NotALocalPath(address)) => {
+            return serde_json::json!({
+                "status": "error",
+                "message": tr_text(&ConnectionTestCode::NotALocalPath.text(&address)),
+            });
+        }
+    };
+    let Some(sources) = sources else {
+        return serde_json::json!({
+            "status": "error",
+            "message": tr(&Message::new(messages::KIT_FILE_SOURCES_UNKNOWN)),
+        });
+    };
+    match write_kit_file(&path, text, sources) {
+        Ok(KitFileWrite::Saved) => serde_json::json!({
+            "status": "saved",
+            "message": "",
+        }),
+        Ok(outcome @ KitFileWrite::SavedInsideBackupSource) => serde_json::json!({
+            "status": "saved_in_source",
+            "message": outcome.warning().map_or_default(|m| tr(&m)),
+        }),
+        Err(err) => serde_json::json!({
+            "status": "error",
+            "message": tr(&err.message()),
+        }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1156,6 +1180,98 @@ mod tests {
             kit_status_json(&dest)["full_key_id"],
             serde_json::json!(full),
             "the full recorded ID"
+        );
+    }
+
+    /// AC-M6-03-5 (a), (b), (c): `save_kit_file_reply` returns structured JSON for `saved`,
+    /// `saved_in_source` (incl. percent-encoded `%2e%2e` and `file://localhost`), and `error`
+    /// (unknown sources, non-local URLs, empty URLs, and existing files).
+    #[test]
+    fn ac_m6_03_5_save_kit_file_reply_outcomes() {
+        let dir = kestic_test_support::tools::short_tempdir("kestic-kit-save");
+        let root = dir.path().canonicalize().expect("canonical");
+        let home = root.join("home");
+        let usb = root.join("usb");
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::create_dir_all(&usb).expect("usb");
+        let sources = vec![home.clone()];
+
+        // Unknown daemon state refuses safely as JSON error.
+        let unknown =
+            save_kit_file_reply(&format!("file://{}/kit.txt", usb.display()), "kit", None);
+        assert_eq!(unknown["status"], "error", "unknown sources -> error");
+        assert!(
+            !unknown["message"].as_str().unwrap_or("").is_empty(),
+            "unknown sources has message"
+        );
+
+        // Non-local URLs return localized error JSON (never raw `not a local path:`).
+        for remote in [
+            "smb://user:pw@nas/share/kit.txt",
+            "file://nas/share/kit.txt",
+        ] {
+            let err = save_kit_file_reply(remote, "kit", Some(&sources));
+            assert_eq!(err["status"], "error", "{remote} -> error");
+            let msg = err["message"].as_str().unwrap_or("");
+            assert!(!msg.is_empty(), "{remote} has message");
+            assert!(
+                !msg.starts_with("not a local path:"),
+                "{remote} must be localized, got {msg:?}"
+            );
+            assert!(!msg.contains("pw"), "{remote} must not leak URL password");
+        }
+
+        // Empty URLs return error JSON.
+        for empty in ["", "file://"] {
+            let err = save_kit_file_reply(empty, "kit", Some(&sources));
+            assert_eq!(err["status"], "error", "{empty:?} -> error");
+            assert!(!err["message"].as_str().unwrap_or("").is_empty());
+        }
+
+        // Outside all sources -> `saved` with empty message.
+        let out_path = usb.join("kit.txt");
+        let saved = save_kit_file_reply(
+            &format!("file://{}", out_path.display()),
+            "kit outside",
+            Some(&sources),
+        );
+        assert_eq!(saved["status"], "saved", "(b) outside -> saved");
+        assert_eq!(saved["message"], "", "(b) outside has no warning");
+        assert_eq!(
+            std::fs::read_to_string(&out_path).expect("read"),
+            "kit outside"
+        );
+
+        // Inside source via percent-encoded `%2e%2e` -> `saved_in_source` with warning.
+        let encoded_url = format!("file://{}/%2e%2e/home/kit-enc.txt", usb.display());
+        let warn = save_kit_file_reply(&encoded_url, "kit enc", Some(&sources));
+        assert_eq!(
+            warn["status"], "saved_in_source",
+            "(a) %2e%2e traversal -> saved_in_source"
+        );
+        assert!(
+            !warn["message"].as_str().unwrap_or("").is_empty(),
+            "(a) warning message present"
+        );
+        assert_eq!(
+            std::fs::read_to_string(home.join("kit-enc.txt")).expect("read"),
+            "kit enc"
+        );
+
+        // `file://localhost/...` inside source -> `saved_in_source`.
+        let localhost_url = format!("file://localhost{}/kit-local.txt", home.display());
+        let warn2 = save_kit_file_reply(&localhost_url, "kit local", Some(&sources));
+        assert_eq!(
+            warn2["status"], "saved_in_source",
+            "(a) file://localhost -> saved_in_source"
+        );
+
+        // Overwriting existing file inside source -> `error`.
+        let exists = save_kit_file_reply(&localhost_url, "overwrite", Some(&sources));
+        assert_eq!(exists["status"], "error", "existing file -> error");
+        assert_eq!(
+            std::fs::read_to_string(home.join("kit-local.txt")).expect("read"),
+            "kit local"
         );
     }
 }

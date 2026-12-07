@@ -27,7 +27,8 @@ namespace kestic::smoke {
 
 void wait_message_shown(QQuickWindow* w, QQuickItem* item) {
     wait_until([&] {
-        return item->opacity() >= 1.0 && item->height() > 0.0 && item->height() >= item->implicitHeight();
+        return item->opacity() >= 1.0 && !item->property("animating").toBool()
+            && item->height() > 0.0 && item->height() >= item->implicitHeight();
     }, 2000);
     wait_settled(w, item);
 }
@@ -358,11 +359,34 @@ int onboarding_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     CHECK(16087, passphrase_in(kit_text).size() >= 22, qPrintable(QStringLiteral("no passphrase in the kit: %1").arg(kit_text)));
     CHECK(16088, !next->property("enabled").toBool(), "«Next» enabled before the confirmation");
     // A kit file saved before the source changes may lie in the new source: back at the kit, a
-    // new kit has to be saved and confirmed.
-    const QString moved = file + QStringLiteral(".moved");
-    QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(moved).toString()));
+    // new kit has to be saved and confirmed, and any earlier warning is cleared.
+    const QString warning_text = m3::loc(lang,
+        "Recovery kit saved inside a backed-up folder. Move it to a password manager or separate medium and delete this copy afterwards.",
+        "Wiederherstellungs-Kit wurde in einem gesicherten Ordner gespeichert. Legen Sie es in einem Passwortmanager oder auf einem getrennten Medium ab und löschen Sie diese Kopie danach.");
+    const QString saved_text = m3::loc(lang, "Recovery kit saved.", "Wiederherstellungs-Kit gespeichert.");
+    const QString exists_text = m3::loc(lang,
+        "A file with this name already exists. Choose another name.",
+        "Eine Datei mit diesem Namen existiert bereits. Wählen Sie einen anderen Namen.");
+    QQuickItem* save_msg = lookup(w, "wizBackupDestSaveMessage");
+    CHECK(16115, save_msg != nullptr, "no save message on kit sheet");
+
+    // Non-local URL -> Error (Kirigami.MessageType.Error == 3), saved == false.
+    QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QStringLiteral("smb://nas/share/kit.txt")));
     settle(w);
-    CHECK_EQ(16112, sheet->property("saveError").toString(), QString(), "saving the kit before the source changes");
+    CHECK(16116, !sheet->property("saved").toBool() && !sheet->property("saveError").toString().isEmpty()
+        && sheet->property("saveWarning").toString().isEmpty(), "non-local URL must set error only");
+    CHECK(16117, save_msg->isVisible() && save_msg->property("type").toInt() == 3,
+        "non-local URL must show Error banner");
+
+    // Error -> Warning (save inside source before moving sourcePath).
+    const QString in_source_before = QDir(source).filePath(QStringLiteral("kit-before.txt"));
+    QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(in_source_before).toString()));
+    settle(w);
+    CHECK_EQ(16112, sheet->property("saveError").toString(), QString(), "saving in source before source change");
+    CHECK_EQ(16118, sheet->property("saveWarning").toString(), warning_text, "warning before source change");
+    CHECK(16119, sheet->property("saved").toBool() && save_msg->isVisible() && save_msg->property("type").toInt() == 2,
+        "saving in source must show Warning banner");
+    const QString moved = file + QStringLiteral(".moved");
     wizard->setProperty("stepIndex", 0);
     wizard->setProperty("sourcePath", QFileInfo(moved).absolutePath());
     wizard->setProperty("stepIndex", 3);
@@ -370,28 +394,55 @@ int onboarding_checks(QQuickWindow* w, const QString& lang, const QString& out_p
     const QString renewed = passphrase_in(sheet->property("kitText").toString());
     CHECK(16113, renewed.size() >= 22 && renewed != passphrase_in(kit_text),
         "the kit keeps the passphrase of a file that may lie in the new source");
-    CHECK(16114, !sheet->property("saved").toBool() && !next->property("enabled").toBool(),
-        "the kit counts as saved and confirmed after the source changed");
+    CHECK(16114, !sheet->property("saved").toBool() && !next->property("enabled").toBool()
+        && sheet->property("saveWarning").toString().isEmpty() && !save_msg->isVisible(),
+        "the kit keeps saved/warning state after the source changed");
     wizard->setProperty("stepIndex", 0);
     wizard->setProperty("sourcePath", source);
     wizard->setProperty("stepIndex", 3);
     settle(w);
-    // The backup is not saved yet, but its chosen source is already off limits for the kit file.
+
+    // AC-M6-03-5: saving inside the chosen source writes the file (0600) and shows a Warning banner.
     const QString in_source = QDir(source).filePath(QStringLiteral("kit.txt"));
     QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(in_source).toString()));
     settle(w);
-    CHECK_EQ(16110, sheet->property("saveError").toString(),
-        m3::loc(lang, "The kit cannot be saved in a folder that is backed up. Choose a separate, safe medium.",
-            "Das Kit kann nicht in einem gesicherten Ordner gespeichert werden. Wählen Sie ein getrenntes, sicheres Medium."),
-        "the kit file in the chosen source");
-    CHECK(16111, !QFileInfo::exists(in_source), "a kit file was written in the chosen source");
+    CHECK_EQ(16110, sheet->property("saveError").toString(), QString(), "no error when saving inside chosen source");
+    CHECK_EQ(16120, sheet->property("saveWarning").toString(), warning_text, "AC-M6-03-5 (c) warning text inside chosen source");
+    CHECK(16111, QFileInfo::exists(in_source), "AC-M6-03-5 (a) kit file was not written inside chosen source");
+    {
+        QFile written(in_source);
+        CHECK(16121, written.open(QIODevice::ReadOnly)
+            && QString::fromUtf8(written.readAll()) == sheet->property("kitText").toString(),
+            "AC-M6-03-5 (a) kit file inside chosen source matches kitText");
+    }
+    CHECK(16122, sheet->property("saved").toBool() && save_msg->isVisible()
+        && save_msg->property("type").toInt() == 2
+        && save_msg->property("text").toString() == warning_text,
+        "AC-M6-03-5 (c) Warning banner (type 2) with warning text");
+    show_on_page(w, "newBackupWizard", save_msg);
+    wait_message_shown(w, save_msg);
+    CHECK_RC(shot(w, other_shot(out_path, "m6-kit-onboarding-", "m6-kit-onboarding-warning-"), 16123));
+
+    // Warning -> Error: saving again to the same path inside source refuses overwrite (AC-M6-03-8).
+    QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(in_source).toString()));
+    settle(w);
+    CHECK_EQ(16124, sheet->property("saveError").toString(), exists_text, "existing file inside source refused");
+    CHECK(16125, !sheet->property("saved").toBool() && sheet->property("saveWarning").toString().isEmpty()
+        && save_msg->isVisible() && save_msg->property("type").toInt() == 3,
+        "existing file inside source shows Error banner (type 3) and clears warning");
+
+    // Error -> Positive: saving outside all sources shows Positive banner (type 1) without warning.
     QMetaObject::invokeMethod(sheet, "saveTo", Q_ARG(QVariant, QUrl::fromLocalFile(file).toString()));
     settle(w);
     CHECK_EQ(16089, sheet->property("saveError").toString(), QString(), "saving the kit");
+    CHECK(16126, sheet->property("saved").toBool() && sheet->property("saveWarning").toString().isEmpty()
+        && save_msg->isVisible() && save_msg->property("type").toInt() == 1
+        && save_msg->property("text").toString() == saved_text,
+        "AC-M6-03-5 (b,c) outside save shows Positive banner (type 1) with saved text");
     show_on_page(w, "newBackupWizard", stored);
     CHECK(16090, click_ui_item(w, stored, "stored check"), "the confirmation does not take a click");
     CHECK(16091, next->property("enabled").toBool(), "«Next» stays disabled after the confirmation");
-    wait_message_shown(w, lookup(w, "wizBackupDestSaveMessage"));
+    wait_message_shown(w, save_msg);
     CHECK_RC(shot(w, other_shot(out_path, "m6-kit-onboarding-", "m6-kit-onboarding-kit-"), 16092));
     CHECK(16093, click_ui_item(w, next, "Next"), "«Next» at the kit");
     QQuickItem* save = nullptr;

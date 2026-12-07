@@ -84,9 +84,26 @@ fn ac_m6_08_1_accepted_and_risks() {
         .find(|r| r[0].contains("Kit-Datei") && r[0].contains("F8"))
         .expect("(b) risk row for the kit file (F8)");
     assert!(
-        kit[4].contains("Hinweistext") && kit[4].contains("nicht erlaubt"),
+        kit[4].contains("Hinweistext")
+            && kit[4].contains("Warnung beim Speichern in eine Quelle eines Backups")
+            && kit[4].contains("Kopie danach löschen"),
         "(b) kit file countermeasure: {}",
         kit[4]
+    );
+    let drive = rows
+        .iter()
+        .find(|r| r[0].contains("Backup-Datenträger") && r[4].contains("F8"))
+        .expect("(b) risk row for a lost or stolen backup drive (F8)");
+    assert!(
+        drive[4].contains("Warnung beim Speichern")
+            && drive[4].contains("Quelle eines Backups")
+            && drive[4].contains("Kopie danach löschen"),
+        "(b) backup drive countermeasure: {}",
+        drive[4]
+    );
+    assert!(
+        !section.contains("nicht erlaubt") && !section.contains("darf nicht in eine Quelle"),
+        "(b) outdated F8 prohibition wording still present"
     );
     let export = rows
         .iter()
