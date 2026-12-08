@@ -207,23 +207,18 @@ fn collect_anchors(body: &str) -> Vec<String> {
     let parser = Parser::new_ext(body, parser_options());
     let mut in_heading = false;
     let mut heading_text = String::new();
-    let mut heading_custom_id: Option<String> = None;
     for event in parser {
         match event {
             Event::Html(html) | Event::InlineHtml(html) => {
                 extract_html_ids(&html, &mut push_anchor);
             }
-            Event::Start(Tag::Heading { id, .. }) => {
+            Event::Start(Tag::Heading { .. }) => {
                 in_heading = true;
                 heading_text.clear();
-                heading_custom_id = id.map(|s| s.to_string());
             }
             Event::End(TagEnd::Heading(_)) => {
                 in_heading = false;
-                let anchor = heading_custom_id
-                    .take()
-                    .unwrap_or_else(|| slugify_heading(&heading_text));
-                push_anchor(anchor);
+                push_anchor(slugify_heading(&heading_text));
             }
             Event::Text(t) | Event::Code(t) if in_heading => {
                 heading_text.push_str(&t);
@@ -277,10 +272,7 @@ fn slugify_heading(text: &str) -> String {
 }
 
 fn parser_options() -> Options {
-    Options::ENABLE_TABLES
-        | Options::ENABLE_STRIKETHROUGH
-        | Options::ENABLE_TASKLISTS
-        | Options::ENABLE_HEADING_ATTRIBUTES
+    Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS
 }
 
 fn validate_links(pages: &[DocPage]) -> Result<(), String> {
@@ -463,23 +455,19 @@ fn render_markdown_body(
     let mut heading_events: Vec<Event<'_>> = Vec::new();
     let mut in_heading = false;
     let mut heading_level = pulldown_cmark::HeadingLevel::H1;
-    let mut heading_custom_id: Option<String> = None;
     let mut events: Vec<Event<'_>> = Vec::new();
 
     for event in Parser::new_ext(&page.body, parser_options()) {
         match event {
-            Event::Start(Tag::Heading { level, id, .. }) => {
+            Event::Start(Tag::Heading { level, .. }) => {
                 in_heading = true;
                 heading_level = level;
-                heading_custom_id = id.map(|s| s.to_string());
                 heading_text.clear();
                 heading_events.clear();
             }
             Event::End(TagEnd::Heading(_)) if in_heading => {
                 in_heading = false;
-                let id = heading_custom_id
-                    .take()
-                    .unwrap_or_else(|| slugify_heading(&heading_text));
+                let id = slugify_heading(&heading_text);
                 let tag = match heading_level {
                     pulldown_cmark::HeadingLevel::H1 => "h1",
                     pulldown_cmark::HeadingLevel::H2 => "h2",
@@ -490,8 +478,13 @@ fn render_markdown_body(
                 };
                 let mut inner_html = String::new();
                 html::push_html(&mut inner_html, heading_events.drain(..));
+                let id_attr = if id.is_empty() {
+                    String::new()
+                } else {
+                    format!(" id=\"{}\"", escape_html(&id))
+                };
                 events.push(Event::Html(CowStr::from(format!(
-                    "<{tag} id=\"{id}\">{inner_html}</{tag}>\n"
+                    "<{tag}{id_attr}>{inner_html}</{tag}>\n"
                 ))));
             }
             Event::Start(Tag::Link {
@@ -590,7 +583,8 @@ fn render_sidebar_nav(current: &DocPage, all_pages: &[DocPage]) -> String {
             };
             html_out.push_str(&format!(
                 "<li><a href=\"{href}\"{aria}>{}</a></li>",
-                escape_html(&item.title)
+                escape_html(&item.title),
+                href = escape_html(&href)
             ));
         }
         html_out.push_str("</ul></div>");
