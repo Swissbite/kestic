@@ -1,0 +1,89 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#![forbid(unsafe_code)]
+
+use kestic_test_support::tools::short_tempdir;
+use kestic_test_support::workspace::workspace_root;
+use std::fs;
+use std::process::Command;
+
+/// AC-M0-01-1 (Q1): Workspace layout with core, daemon, gui, rust-toolchain.toml,
+/// justfile, deny.toml, and LICENSES/ exists.
+#[test]
+fn ac_m0_01_1_workspace_layout_exists() {
+    let root = workspace_root();
+    for rel in [
+        "Cargo.toml",
+        "rust-toolchain.toml",
+        "justfile",
+        "deny.toml",
+        "core/Cargo.toml",
+        "daemon/Cargo.toml",
+        "gui/Cargo.toml",
+        "LICENSES/GPL-3.0-or-later.txt",
+        "LICENSES/BSD-2-Clause.txt",
+        "LICENSES/CC-BY-SA-4.0.txt",
+        "LICENSES/CC0-1.0.txt",
+    ] {
+        assert!(
+            root.join(rel).exists(),
+            "missing expected workspace file: {rel}"
+        );
+    }
+}
+
+/// AC-M0-01-2: A new file without an SPDX header causes `reuse lint` to fail;
+/// adding valid SPDX headers makes `reuse lint` succeed.
+#[test]
+fn ac_m0_01_2_reuse_lint_fails_without_spdx_header() {
+    let root = workspace_root();
+    let temp = short_tempdir("kestic-ac-m0-01-2");
+    let licenses_dir = temp.path().join("LICENSES");
+    fs::create_dir_all(&licenses_dir).expect("create LICENSES dir");
+    fs::copy(
+        root.join("LICENSES/CC0-1.0.txt"),
+        licenses_dir.join("CC0-1.0.txt"),
+    )
+    .expect("copy CC0-1.0.txt");
+
+    let sample_file = temp.path().join("sample.rs");
+    fs::write(&sample_file, "pub fn answer() -> u32 { 42 }\n").expect("write sample file");
+
+    let fail_output = Command::new("reuse")
+        .arg("--root")
+        .arg(temp.path())
+        .arg("lint")
+        .output()
+        .expect("run reuse lint (expected reuse installed)");
+
+    assert!(
+        !fail_output.status.success(),
+        "AC-M0-01-2 expected reuse lint to fail without SPDX header; stdout={}, stderr={}",
+        String::from_utf8_lossy(&fail_output.stdout),
+        String::from_utf8_lossy(&fail_output.stderr)
+    );
+
+    let licensed_content = concat!(
+        "// SPDX-FileCopyrightText",
+        ": 2026 David Däster <david@daester.net>\n",
+        "// SPDX-License-Identifier",
+        ": CC0-1.0\n",
+        "pub fn answer() -> u32 { 42 }\n",
+    );
+    fs::write(&sample_file, licensed_content).expect("write licensed sample file");
+
+    let ok_output = Command::new("reuse")
+        .arg("--root")
+        .arg(temp.path())
+        .arg("lint")
+        .output()
+        .expect("run reuse lint after adding header");
+
+    assert!(
+        ok_output.status.success(),
+        "expected reuse lint to pass with SPDX header; stdout={}, stderr={}",
+        String::from_utf8_lossy(&ok_output.stdout),
+        String::from_utf8_lossy(&ok_output.stderr)
+    );
+}

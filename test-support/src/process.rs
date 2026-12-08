@@ -6,6 +6,7 @@
 use std::fs;
 use std::io::Read;
 use std::ops::{Deref, DerefMut};
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus};
 
 /// Owns a spawned child and kills and reaps it when dropped, so a panicking test leaves no
@@ -87,4 +88,88 @@ pub fn is_process_alive(pid: u32) -> bool {
                 .map(|state| state != "Z" && state != "X")
         })
         .unwrap_or(false)
+}
+
+/// Resolves an unqualified test function name (or already-qualified module path) to the exact
+/// test name expected by `<test_exe> --exact` when tests live in submodules.
+pub fn resolve_exact_test_name(exe: &Path, test_name: &str) -> String {
+    if test_name.contains("::") {
+        return test_name.to_owned();
+    }
+    let suffix = format!("::{test_name}");
+    if let Some(current) = std::thread::current().name()
+        && (current == test_name || current.ends_with(&suffix))
+    {
+        return current.to_owned();
+    }
+    let out = Command::new(exe)
+        .args(["--list", "--format", "terse"])
+        .output()
+        .unwrap_or_else(|err| panic!("list tests in {}: {err}", exe.display()));
+    assert!(
+        out.status.success(),
+        "listing tests in {} failed:\n{}",
+        exe.display(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let matches: Vec<&str> = stdout
+        .lines()
+        .filter_map(|line| line.strip_suffix(": test"))
+        .filter(|name| *name == test_name || name.ends_with(&suffix))
+        .collect();
+    assert_eq!(
+        matches.len(),
+        1,
+        "expected exactly 1 test matching `{test_name}` in {}, got {matches:?}",
+        exe.display()
+    );
+    matches[0].to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::env;
+
+    #[test]
+    fn resolve_exact_test_name_returns_qualified_name_verbatim() {
+        let exe = Path::new("/nonexistent/test-bin");
+        assert_eq!(
+            resolve_exact_test_name(exe, "m1_s01_model::ac_m1_01_1"),
+            "m1_s01_model::ac_m1_01_1"
+        );
+    }
+
+    #[test]
+    fn resolve_exact_test_name_uses_current_thread_when_matching() {
+        let exe = Path::new("/nonexistent/test-bin");
+        let resolved = resolve_exact_test_name(
+            exe,
+            "resolve_exact_test_name_uses_current_thread_when_matching",
+        );
+        assert_eq!(
+            resolved,
+            "process::tests::resolve_exact_test_name_uses_current_thread_when_matching"
+        );
+    }
+
+    #[test]
+    fn resolve_exact_test_name_lists_binary_when_thread_name_differs() {
+        let exe = env::current_exe().expect("current test executable");
+        let handle = std::thread::Builder::new()
+            .name("worker".to_owned())
+            .spawn(move || {
+                resolve_exact_test_name(
+                    &exe,
+                    "resolve_exact_test_name_lists_binary_when_thread_name_differs",
+                )
+            })
+            .expect("spawn helper thread");
+        let resolved = handle.join().expect("helper thread panicked");
+        assert_eq!(
+            resolved,
+            "process::tests::resolve_exact_test_name_lists_binary_when_thread_name_differs"
+        );
+    }
 }
