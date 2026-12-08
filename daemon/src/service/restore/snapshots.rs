@@ -17,7 +17,7 @@ use kestic_core::backup::{
 };
 use kestic_core::clock::Clock;
 use kestic_core::model::{BackupId, Destination, DestinationId};
-use kestic_core::provider::{ResolvedRestic, resolve_and_check};
+use kestic_core::provider::{ResolvedRestic, resolve_and_check_in};
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::secrets::SecretStore;
 use kestic_core::snapshot::list::sort_destination_snapshots;
@@ -168,7 +168,8 @@ pub(crate) fn list_backup_snapshots_unlocked(
     };
     let configured: Vec<&str> = configured.iter().map(String::as_str).collect();
 
-    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+        .map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
     let list_deps = ListDeps {
         resolved: &resolved,
@@ -219,7 +220,8 @@ pub(crate) fn list_destination_snapshots_unlocked(
         (dest, backups, expected, guard.restic_deps())
     };
 
-    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+        .map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
     let list_deps = ListDeps {
         resolved: &resolved,

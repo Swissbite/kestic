@@ -28,7 +28,7 @@ use kestic_core::destination::{
     check_existing_repository_with_delivery, local, prepare_repository,
 };
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
-use kestic_core::provider::{ResticProviderError, resolve_and_check};
+use kestic_core::provider::{ResticProviderError, resolve_and_check_in};
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{ResticRuntime, SECRET_KIND_REPO};
 use kestic_core::revision::revision_of;
@@ -179,7 +179,11 @@ fn check_edited_connection(check: &EditCheck<'_>) -> Result<EditVerdict, EditErr
     let password = store
         .get_secret(check.saved.id.as_str(), SECRET_KIND_REPO)?
         .ok_or(EditError::MissingRepoPassword)?;
-    let resolved = resolve_and_check(&check.deps.provider).map_err(EditError::Restic)?;
+    let resolved = resolve_and_check_in(
+        &check.deps.provider,
+        check.deps.program_search_path.as_deref(),
+    )
+    .map_err(EditError::Restic)?;
     let temp_store = InMemorySecretStore::new();
     let runtime = ResticRuntime {
         resolved: &resolved,
@@ -613,7 +617,8 @@ fn init_in_place(
             "missing backend credential `{kind}`"
         )));
     }
-    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+        .map_err(|e| map_provider_err(&e))?;
     let prepared = prepare_repository(
         dest,
         DestinationSetupMode::InitNew,

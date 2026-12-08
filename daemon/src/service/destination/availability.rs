@@ -20,7 +20,7 @@ use kestic_core::model::{Backup, Destination, DestinationId};
 use kestic_core::mount::{
     MountInspector, SourceCheckResult, check_source_status_with, current_home_dir,
 };
-use kestic_core::provider::resolve_and_check;
+use kestic_core::provider::resolve_and_check_in;
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::BlockedReason;
@@ -309,7 +309,8 @@ fn spawn_restic_availability_checks(
     thread::spawn(move || {
         let mut run_lease = ResticBinaryGate::global().read();
         // Without a usable restic the destinations keep their last status.
-        let resolved = resolve_and_check(&deps.provider).ok();
+        let resolved =
+            resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref()).ok();
         if let Some(restic) = &resolved {
             run_lease.bind(&restic.binary);
         }
@@ -553,7 +554,12 @@ pub(crate) fn unlock_destination_async(
     // Held for the whole call, so the app-managed restic is not replaced between its restic
     // processes.
     let mut run_lease = ResticBinaryGate::global().read();
-    let resolved_bin = probe_for_run(&deps.provider, deps.secret_store.as_ref()).1?;
+    let resolved_bin = probe_for_run(
+        &deps.provider,
+        deps.secret_store.as_ref(),
+        deps.program_search_path.as_deref(),
+    )
+    .1?;
     run_lease.bind(&resolved_bin.binary);
     let runtime = deps.runtime(&resolved_bin);
 
