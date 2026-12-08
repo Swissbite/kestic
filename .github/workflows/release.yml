@@ -493,7 +493,7 @@ jobs:
         if: needs.prepare.outputs.dry-run != 'true'
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
       # The tag is created here, after the build succeeded, and points at the built commit. The
