@@ -65,8 +65,8 @@ fn names_this_story(line: &str) -> bool {
 /// message in the MVP.
 #[test]
 fn ac_m6_32_1_restic_update_after_mvp() {
-    let m1 = read("docs/spec/milestones/m1-walking-skeleton.md");
-    let ac_m1_11_2 = single_line(&m1, "**AC-M1-11-2**", "m1-walking-skeleton.md");
+    let surface = read("docs/spec/verhalten/oberflaeche.md");
+    let ac_m1_11_2 = single_line(&surface, "**AC-M1-11-2**", "oberflaeche.md");
     assert!(
         ac_m1_11_2.contains("«restic aktualisieren…» (nach MVP, FR-51)"),
         "(a) AC-M1-11-2: {ac_m1_11_2}"

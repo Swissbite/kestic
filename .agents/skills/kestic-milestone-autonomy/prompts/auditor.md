@@ -6,8 +6,8 @@ not write any of this code, and you do not trust summaries – check every claim
 repository.
 
 **Milestone:** {{MILESTONE}}, integration branch `{{BRANCH}}`, started at commit `{{START}}`.
-**Read:** `AGENTS.md`, `.agents/skills/kestic-milestone-autonomy/SKILL.md`, the milestone file in
-`docs/spec/milestones/`, the issues of the GitHub milestone «{{GH_MILESTONE}}»
+**Read:** `AGENTS.md`, `.agents/skills/kestic-milestone-autonomy/SKILL.md`, the relevant spec files in
+`docs/spec/verhalten/`, the issues of the GitHub milestone «{{GH_MILESTONE}}»
 (`gh issue list --milestone "{{GH_MILESTONE}}" --state all --json number,state,labels`, their
 text and comments with `kestic-agent thread <issue>`), the merged pull requests into `{{BRANCH}}`
 (`gh pr list --base {{BRANCH}} --state merged --json number,headRefName,mergeCommit`, their text

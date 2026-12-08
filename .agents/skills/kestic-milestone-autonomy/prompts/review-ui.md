@@ -10,29 +10,32 @@ the same style (`org.kde.desktop`), so a defect you see here is a defect on the 
 
 ## How to look
 
-Open every screenshot with the Read tool at full size. Then look again at each area with dense
-text (breadcrumbs, toolbars, table headers, footers, dialogs) in a crop or zoom: overlapping
-glyphs are easy to miss at full-window size. Compare the `-de` and `-en` variant and the
-`-wide` and `-narrow` variant of the same screen where both exist.
+Open every screenshot with your image/file-viewing tool at full size. Then inspect each area with
+dense text (breadcrumbs, toolbars, table headers, footers, dialogs) zoomed in or cropped:
+overlapping glyphs are easy to miss at full-window size. Compare the `-de` and `-en` variant and
+the `-wide` and `-narrow` variant of the same screen where both exist.
 
-## What counts as a finding
+## Severity firewall
 
-`must-fix` – a user would notice it as broken:
-- text or icons drawn twice, overlapping or shifted against each other
-- text cut off at an edge, clipped by another element, or a line cut in half
-- a control without a visible label, an icon without meaning and without text, a button that
-  looks disabled but is not (or the reverse)
-- content outside its area, overlapping panels, a scroll bar hiding content
-- placeholder, debug or raw text visible to the user (`undefined`, `NaN`, `%1`, an untranslated
-  msgid in the `-de` screenshot, raw JSON where the spec shows a table)
-- a screen that does not match its UI spec section (missing column, wrong order, wrong term
-  from the glossary)
+Keep `must-fix` strictly for objective defects — never for aesthetic taste or minor layout polish:
 
-`should-fix` – it works but looks unfinished: misaligned columns or baselines, inconsistent
-spacing between similar elements, a German text that only just fits, truncation with «…» where
-the space would allow the full text, an empty state without explanation.
-
-`note` – a suggestion that the spec does not cover.
+- **`must-fix`** – ONLY objective breaks, spec violations, collateral regressions on unchanged
+  elements, or unreadable truncation:
+  - text or icons drawn twice, overlapping or shifted against each other;
+  - text cut off at an edge, clipped by another element, a line cut in half, or unreadable
+    middle-truncation of paths/identifiers (such as `~/W…-40`);
+  - a control without a visible label, an icon without meaning and without text, or a button that
+    looks disabled when enabled (or vice versa);
+  - content outside its area, overlapping panels, or a scroll bar hiding content;
+  - placeholder, debug or raw text visible to the user (`undefined`, `NaN`, `%1`, an untranslated
+    `msgid` in `-de`, raw JSON where the spec shows a table, or unescaped HTML/RichText);
+  - a screen contradicting its UI spec section (missing column, wrong order, wrong glossary term)
+    or a regression on a previously working area of the screen.
+- **`should-fix`** – works and matches the spec, but has a clear usability rough edge (e.g. an
+  empty state without explanation, a German label that barely fits its container, or unnecessary
+  truncation where plenty of space exists).
+- **`note`** – aesthetic preferences, minor spacing/alignment polish, or suggestions the spec does
+  not require.
 
 Mnemonic underlines (the underlined letter in «Wie_derherstellen») are always visible in
 offscreen screenshots; they are not a finding. Test paths such as `/tmp/kestic-…` in the

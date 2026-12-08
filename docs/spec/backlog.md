@@ -1,43 +1,32 @@
-# Backlog
+# Backlog und Verhaltens-Spezifikation
 
-Meilensteine des MVP mit Stories und Akzeptanzkriterien (AC). Das MVP umfasst 38 MVP-Anforderungen aus [requirements.md](requirements.md); alle sind mindestens einem Meilenstein zugeordnet.
+Alle aktiven Akzeptanzkriterien (AC) des MVP (`v0.6.0`, 38 MVP-Anforderungen aus [requirements.md](requirements.md)) liegen nach Fachbereich gegliedert unter `docs/spec/verhalten/`. Meilensteine und Stories werden ab M7 direkt auf GitHub (Milestones und Issues) geplant; neue `docs/spec/milestones/m<n>-….md`-Dateien entstehen nicht mehr.
 
-## Reihenfolge
+## Verhalten nach Fachbereich
 
-```mermaid
-flowchart LR
-  M0[M0 Spike] --> M1[M1 Walking Skeleton]
-  M1 --> M2[M2 Backup-Konfiguration] --> M3[M3 Automatisierung]
-  M1 --> M4[M4 Restore]
-  M1 --> M5[M5 Ziele und restic-Bereitstellung]
-  M3 --> M6[M6 Onboarding und Sicherheit]
-  M4 --> M6
-  M5 --> M6
-```
+| Fachbereich | Inhalt | ACs | Datei |
+| --- | --- | --- | --- |
+| Backup & Verlauf | Domänenmodell, Config TOML, Quellen, Ausschluss-Regeln, Aufbewahrung, Backup-Lauf, Verlauf, Logs, Befehlstransparenz, Shell-Umgebung | 132 | [verhalten/backup.md](verhalten/backup.md) |
+| Wiederherstellen | Snapshot-Liste, Vergleichen, Durchsuchen, Suche, Wiederherstellen, Pfad-Abbildung, Einhängepunkt-Warnung, fremde Snapshots | 76 | [verhalten/wiederherstellen.md](verhalten/wiederherstellen.md) |
+| Ziele & restic | Ziel-Typen (Lokal, USB, REST, SFTP, S3, generisch), Host-Schlüssel, Verfügbarkeit, Repo-ID-Abgleich, restic-Runner und -Bereitstellung, Fehlerabbildung | 110 | [verhalten/ziele.md](verhalten/ziele.md) |
+| Onboarding & Schlüssel | Onboarding, Passwortprüfung, Secrets, Wiederherstellungs-Kit, Schlüssel-Schreibpfad, Metadaten-Snapshot, Backups übernehmen, Neuer Rechner, Bedrohungsmodell | 90 | [verhalten/schluessel.md](verhalten/schluessel.md) |
+| Zeitsteuerung & Daemon | D-Bus-API, Autostart, Zeitplan, Überfälligkeit, Laufbedingungen, Backoff, Warteschlange, Wartung, Locks, Pause, Monitoring, Ruhezustand, Nachholen, Paket-Update, Plasma-Fortschritt | 94 | [verhalten/zeitsteuerung.md](verhalten/zeitsteuerung.md) |
+| Oberfläche & Barrierefreiheit | Hauptfenster, Übersicht, Seitenaktionen, Darstellung, Texte, Tray, Benachrichtigungen, i18n, Tastenkürzel, Systemeinstellungen, Screenreader, Fokus | 82 | [verhalten/oberflaeche.md](verhalten/oberflaeche.md) |
+| Plattform & Qualität | Spike-Grundlagen (M0), `.deb`-Paket, AppStream, CLI, Hilfe im MVP, Release-Artefakte, CI, Spec-Prüfungen, Daemon-Ende (`SIGTERM`), Revision/Konflikte, Hygiene, Code-Struktur | 113 | [verhalten/plattform-und-qualitaet.md](verhalten/plattform-und-qualitaet.md) |
+| **Total** | | **697** | |
 
-M0 → M1 → M2 → M3; M4 und M5 hängen nur von M1 ab und können parallel zu M2/M3 laufen (wobei `M4-S00` Voraussetzung für `M4-S01` und `M5-S01` ist); M6 setzt M2, M3, M4 und M5 voraus und schliesst das MVP ab.
+## Meilensteine (Historie MVP und Planung auf GitHub)
 
-## Meilensteine
+Das MVP entstand in sieben abgeschlossenen und auf TUXEDO OS manuell abgenommenen Meilensteinen (M0 Spike → M1 Walking Skeleton → M2 Backup-Konfiguration → M3 Automatisierung, parallel M4 Restore `v0.4.0` und M5 Ziele/restic `v0.5.0`/`v0.5.1` → M6 Onboarding und Sicherheit als MVP `v0.6.0`). Ihre ehemaligen Meilenstein-Dateien sind in der Git-Historie archiviert; ihre Akzeptanzkriterien leben oben nach Fachbereich weiter.
 
-| Meilenstein | Ziel | Stories | ACs | Datei |
-| --- | --- | --- | --- | --- |
-| M0 Spike | Toolchain trägt; Risiken von CXX-Qt, Packaging, Secret Service, i18n und Daemon/Tray geklärt, bevor Feature-Arbeit beginnt. Ergebnis: Wegwerf-Code, festgelegte Versionen, ADR-0001. | 11 | 29 | [milestones/m0-spike.md](milestones/m0-spike.md) |
-| M1 Walking Skeleton | Ein Backup läuft durch alle Schichten: GUI → D-Bus → Daemon → restic → Historie → Tray und Notification. Minimal, aber echt und als `.deb` installierbar. | 23 | 102 | [milestones/m1-walking-skeleton.md](milestones/m1-walking-skeleton.md) |
-| M2 Backup-Konfiguration | Ein Backup lässt sich vollständig und verständlich konfigurieren: Ausschluss-Regeln (Hauptunterschied zu Déjà Dup), Aufbewahrung mit Vorschau, Quellen-Prüfung. Noch ohne Zeitplan. | 12 | 63 | [milestones/m2-backup-konfiguration.md](milestones/m2-backup-konfiguration.md) |
-| M3 Automatisierung | Backups laufen von selbst, zuverlässig und sichtbar: Zeitplan, Laufbedingungen, Neuversuch, Überfälligkeit, Wartung pro Ziel, Ruhezustand. | 14 | 79 | [milestones/m3-automatisierung.md](milestones/m3-automatisierung.md) |
-| M4 Restore | Daten kommen sicher zurück: Snapshots sehen, vergleichen, durchsuchen, wiederherstellen, ohne versehentlich zu überschreiben. | 8 | 72 | [milestones/m4-restore.md](milestones/m4-restore.md) |
-| M5 Ziele und restic-Bereitstellung | Alle restic-Backends sind nutzbar, und Kestic funktioniert auch dort, wo das System-restic zu alt ist (Ubuntu-24.04-Basis). | 9 | 68 | [milestones/m5-ziele-und-restic.md](milestones/m5-ziele-und-restic.md) |
-| M6 Onboarding und Sicherheit | Ein Endnutzer richtet sein erstes Backup in 5 Schritten ein, sichert sein Passwort und kommt auf einem neuen Rechner wieder an seine Daten. Abschluss des MVP; das Release heisst `v0.6.0`. Dazu Stories aus Issues und dem Kickoff vom 2026-11-26 (S14–S38). | 38 | 182 | [milestones/m6-onboarding-und-sicherheit.md](milestones/m6-onboarding-und-sicherheit.md) |
-| **Total** | | **115** | **595** | |
+Nach dem MVP: [milestones/nach-mvp.md](milestones/nach-mvp.md) (sortiert in «GUI», «Shell-Weg», «Gestrichen» sowie «Infrastruktur & Qualität»). Konkrete Meilensteine ab M7 werden auf GitHub geplant und verwalten ihre Stories als Issues; neue oder geänderte ACs landen beim Abschluss einer Story im passenden Fachbereich unter `docs/spec/verhalten/`.
 
-**Stand 2026-12-07:** M0 bis M6 abgeschlossen und auf TUXEDO OS manuell abgenommen; M4 ist als `v0.4.0`, M5 als `v0.5.0` (mit Wartungsrelease `v0.5.1`) veröffentlicht. Der Abschluss-PR von `m6` nach `main` bereitet das MVP-Release `v0.6.0` vor.
-
-Nach dem MVP: [milestones/nach-mvp.md](milestones/nach-mvp.md) (Phase 2, Luxus, P3). Versionen und Releases: ein Release pro Meilenstein ab M4 (`v0.4.0`), `v0.6.0` nach M6 (`v1.0.0` legt der Maintainer später fest), dazwischen ein Pre-Release pro Merge in `m<n>`; Releases ohne Zusatz sind normale Releases («Latest»), nur `-m<n>.<k>` und `-rc.<k>` sind Pre-Releases; Ablauf in [architecture.md](architecture.md) §Release (Q7).
+Versionen und Releases: ein Release pro Meilenstein ab M4 (`v0.4.0`, `v0.5.0`, `v0.6.0`; `v1.0.0` legt der Maintainer später fest), dazwischen ein Pre-Release pro Merge in `m<n>`; Releases ohne Zusatz sind normale Releases («Latest»), nur `-m<n>.<k>` und `-rc.<k>` sind Pre-Releases; Ablauf in [architecture.md](architecture.md) §Release (Q7).
 
 ## Definition of Done
 
-- **Story:** alle ACs der Story als automatisierte Tests grün in `just verify` (Test-Ebenen und Isolation: [test-strategy.md](test-strategy.md)); ACs mit «Test: manuell» in [manual-acceptance.md](manual-acceptance.md) abgehakt.
-- **Meilenstein:** alle Stories erledigt, Exit-Kriterien der Meilenstein-Datei erfüllt, manuelle Abnahme des Meilensteins in [manual-acceptance.md](manual-acceptance.md) vollständig; ab M4 bringt der Abschluss-PR nach `main` die Highlights `docs/releases/<tag>.md` ([architecture.md](architecture.md) §Release).
+- **Story:** alle ACs der Story als automatisierte Tests grün in `just verify` (Test-Ebenen und Isolation: [test-strategy.md](test-strategy.md)), in der passenden Datei unter `docs/spec/verhalten/` nachgeführt; ACs mit «Test: manuell» in [manual-acceptance.md](manual-acceptance.md) abgehakt.
+- **Meilenstein:** alle Stories des GitHub-Meilensteins erledigt, manuelle Abnahme des Meilensteins in [manual-acceptance.md](manual-acceptance.md) vollständig; der Abschluss-PR nach `main` bringt die Highlights `docs/releases/<tag>.md` ([architecture.md](architecture.md) §Release).
 
 ## Format der Akzeptanzkriterien
 

@@ -4,7 +4,7 @@ You review a change to Kestic, a KDE Plasma desktop app (Rust, CXX-Qt, Kirigami/
 restic for the user. You only read; you change no file.
 
 **Change:** `git diff {{BASE}}...HEAD` in the current worktree.
-**Stories:** {{STORIES}} – acceptance criteria in `docs/spec/milestones/`.
+**Stories:** {{STORIES}} – acceptance criteria in `docs/spec/verhalten/`.
 **Spec to read:** `AGENTS.md`, `docs/spec/glossary.md`, `docs/spec/test-strategy.md`,
 `docs/spec/restic-integration.md`, `.agents/skills/kestic-milestone-autonomy/SKILL.md` §2,
 {{SPEC_FILES}}.
