@@ -311,69 +311,10 @@ Kirigami.ApplicationWindow {
         return wizardLocked() || lockedPageFrom(0) !== null;
     }
 
-    function switchTab(idx) {
-        if (navigationLocked()) {
-            syncNavChecked();
-            return;
-        }
-        if (guardDirtyNavigation(function() { performSwitchTab(idx); })) return;
-        performSwitchTab(idx);
-    }
+    readonly property alias newBackupWizardComponent: pages.newBackupWizard
 
-    function performSwitchTab(idx) {
-        while (wizardPageStack.depth > 0) {
-            closeWizardLayer();
-        }
-        clearSavedFocus();
-        activeTab = idx;
-        syncNavChecked();
-        var primaryPage = null;
-        if (idx === 0) {
-            primaryPage = overviewPageComponent.createObject(pageStack, {});
-            replaceRootPage(primaryPage);
-        } else if (idx === 1) {
-            var firstId = backupsModel.idAt(0);
-            primaryPage = backupsPageComponent.createObject(pageStack, { selectedBackupId: firstId });
-            replaceRootPage(primaryPage);
-            if (!narrowMode && firstId !== "") {
-                pageStack.push(backupDetailComponent.createObject(pageStack, { backupId: firstId }));
-                pageStack.currentIndex = 0;
-            }
-        } else if (idx === 2) {
-            var firstDest = destinationsModel.idAt(0);
-            primaryPage = destinationsPageComponent.createObject(pageStack, { selectedDestinationId: firstDest });
-            replaceRootPage(primaryPage);
-            if (!narrowMode && firstDest !== "") {
-                pageStack.push(destinationDetailComponent.createObject(pageStack, { destinationId: firstDest }));
-                pageStack.currentIndex = 0;
-            }
-        } else if (idx === 4) {
-            restoreBackupsModel.sync();
-            var firstRestoreId = restoreBackupsModel.idAt(0);
-            primaryPage = restorePageComponent.createObject(pageStack, { selectedBackupId: firstRestoreId });
-            replaceRootPage(primaryPage);
-            if (!narrowMode && firstRestoreId !== "") {
-                pageStack.push(restoreSnapshotsComponent.createObject(pageStack, {
-                    backupId: firstRestoreId,
-                    backupName: backupNameOf(firstRestoreId)
-                }));
-                pageStack.currentIndex = 0;
-            }
-        } else if (idx === 3) {
-            runsModel.setFilter("", false, "");
-            var firstRun = runsModel.idAt(0);
-            primaryPage = historyPageComponent.createObject(pageStack, { selectedRunId: firstRun });
-            replaceRootPage(primaryPage);
-            if (!narrowMode && firstRun !== "") {
-                pageStack.push(runDetailComponent.createObject(pageStack, { runId: firstRun }));
-                pageStack.currentIndex = 0;
-            }
-        }
-        updatePageStackViewportAndFocusability();
-        if (primaryPage) {
-            focusPageContent(primaryPage, true);
-        }
-    }
+    function switchTab(idx) { router.switchTab(idx); }
+    function performSwitchTab(idx) { router.performSwitchTab(idx); }
 
     ReturnActivator {
         id: returnActivator
@@ -464,147 +405,18 @@ Kirigami.ApplicationWindow {
         return false;
     }
 
-    function openBackupDetailById(backupId) {
-        if (navigationLocked()) return;
-        if (guardDirtyNavigation(function() { openBackupDetailById(backupId); })) return;
-        if (activeTab !== 1) {
-            activeTab = 1;
-            clearSavedFocus();
-            replaceRootPage(backupsPageComponent.createObject(pageStack, { selectedBackupId: backupId }));
-            var detailFromOtherTab = backupDetailComponent.createObject(pageStack, { backupId: backupId });
-            pageStack.push(detailFromOtherTab);
-            updatePageStackViewportAndFocusability();
-            focusPageContent(detailFromOtherTab);
-            return;
-        }
-        var prevFocus = root.activeFocusItem;
-        while (pageStack.depth > 2) {
-            removeTopPageFromStack();
-        }
-        var rootListPage = pageStack.depth >= 1 ? pageStack.get(0) : null;
-        if (rootListPage && rootListPage.hasOwnProperty("selectedBackupId")) {
-            rootListPage.selectedBackupId = backupId;
-        }
-        var existingDetail = pageStack.depth === 2 ? pageStack.get(1) : null;
-        if (existingDetail && existingDetail.objectName === "backupDetailPage") {
-            existingDetail.backupId = backupId;
-            existingDetail.refreshFromModel();
-        } else {
-            while (pageStack.depth > 1) removeTopPageFromStack();
-            pageStack.push(backupDetailComponent.createObject(pageStack, { backupId: backupId }));
-        }
-        updatePageStackViewportAndFocusability();
-        Qt.callLater(function() {
-            updatePageStackViewportAndFocusability();
-            if (prevFocus && prevFocus.visible && prevFocus.enabled) {
-                focusItemInPageStack(prevFocus);
-            }
-        });
-    }
-
-    function openDestinationDetailById(destId) {
-        if (navigationLocked()) return;
-        if (guardDirtyNavigation(function() { openDestinationDetailById(destId); })) return;
-        if (activeTab !== 2) {
-            activeTab = 2;
-            clearSavedFocus();
-            replaceRootPage(destinationsPageComponent.createObject(pageStack, { selectedDestinationId: destId }));
-            var destDetailFromOtherTab = destinationDetailComponent.createObject(pageStack, { destinationId: destId });
-            pageStack.push(destDetailFromOtherTab);
-            updatePageStackViewportAndFocusability();
-            focusPageContent(destDetailFromOtherTab);
-            return;
-        }
-        var prevFocus = root.activeFocusItem;
-        while (pageStack.depth > 2) {
-            removeTopPageFromStack();
-        }
-        var existingDestDetail = pageStack.depth === 2 ? pageStack.get(1) : null;
-        if (existingDestDetail && existingDestDetail.objectName === "destinationDetailPage") {
-            existingDestDetail.destinationId = destId;
-            existingDestDetail.refreshFromModel();
-        } else {
-            while (pageStack.depth > 1) removeTopPageFromStack();
-            pageStack.push(destinationDetailComponent.createObject(pageStack, { destinationId: destId }));
-        }
-        updatePageStackViewportAndFocusability();
-        Qt.callLater(function() {
-            updatePageStackViewportAndFocusability();
-            if (prevFocus && prevFocus.visible && prevFocus.enabled) {
-                focusItemInPageStack(prevFocus);
-            }
-        });
-    }
-
-    function targetDepthForBackupEditor() {
-        var trig = nextTriggerItem || root.activeFocusItem;
-        if (trig && isItemInsidePage(trig, "backupFullConfigPage")) {
-            return 3;
-        }
-        return 2;
-    }
-
-    function openDestinationEditPage(destId) {
-        pushSubPageAtDepth(destinationEditComponent.createObject(pageStack, { destinationId: destId }), 2);
-    }
-
-    function openDestinationMaintenancePage(destId) {
-        pushSubPageAtDepth(destinationMaintenanceComponent.createObject(pageStack, { destinationId: destId }), 2);
-    }
-
-    function openBackupSourcePage(backupId) {
-        pushSubPageAtDepth(backupSourceEditComponent.createObject(pageStack, { backupId: backupId }), targetDepthForBackupEditor());
-    }
-
-    function openBackupExcludesPage(backupId) {
-        pushSubPageAtDepth(backupExcludesEditComponent.createObject(pageStack, { backupId: backupId }), targetDepthForBackupEditor());
-    }
-
-    function openBackupRetentionPage(backupId) {
-        pushSubPageAtDepth(backupRetentionComponent.createObject(pageStack, { backupId: backupId }), targetDepthForBackupEditor());
-    }
-
-    function openBackupSchedulePage(backupId) {
-        pushSubPageAtDepth(backupScheduleEditComponent.createObject(pageStack, { backupId: backupId }), targetDepthForBackupEditor());
-    }
-
-    function openBackupConditionsPage(backupId) {
-        pushSubPageAtDepth(backupConditionsEditComponent.createObject(pageStack, { backupId: backupId }), targetDepthForBackupEditor());
-    }
-
-    function openBackupDryRunPreviewPage(backupId, excludesJson) {
-        var topPage = pageStack.depth > 0 ? pageStack.get(pageStack.depth - 1) : pageStack.currentItem;
-        if (topPage && topPage.objectName === "backupPreviewPage") {
-            topPage.backupId = backupId;
-            topPage.mode = "dry_run";
-            topPage.excludesJson = excludesJson || "";
-            topPage.startDryRunIfNeeded();
-            focusPageContent(topPage);
-            return;
-        }
-        pushSubPageAtDepth(backupPreviewComponent.createObject(pageStack, {
-            backupId: backupId,
-            mode: "dry_run",
-            excludesJson: excludesJson || ""
-        }), Math.min(pageStack.depth, 3));
-    }
-
-    function openRetentionPreviewPage(backupId, retentionJson) {
-        var topPage = pageStack.depth > 0 ? pageStack.get(pageStack.depth - 1) : pageStack.currentItem;
-        if (topPage && topPage.objectName === "backupPreviewPage") {
-            topPage.backupId = backupId;
-            topPage.mode = "retention";
-            topPage.retentionJson = retentionJson || "";
-            topPage.startRetentionPreviewIfNeeded();
-            focusPageContent(topPage);
-            return;
-        }
-        pushSubPageAtDepth(backupPreviewComponent.createObject(pageStack, {
-            backupId: backupId,
-            mode: "retention",
-            retentionJson: retentionJson || ""
-        }), Math.min(pageStack.depth, 3));
-    }
+    function openBackupDetailById(backupId) { router.openBackupDetailById(backupId); }
+    function openDestinationDetailById(destId) { router.openDestinationDetailById(destId); }
+    function targetDepthForBackupEditor() { return router.targetDepthForBackupEditor(); }
+    function openDestinationEditPage(destId) { router.openDestinationEditPage(destId); }
+    function openDestinationMaintenancePage(destId) { router.openDestinationMaintenancePage(destId); }
+    function openBackupSourcePage(backupId) { router.openBackupSourcePage(backupId); }
+    function openBackupExcludesPage(backupId) { router.openBackupExcludesPage(backupId); }
+    function openBackupRetentionPage(backupId) { router.openBackupRetentionPage(backupId); }
+    function openBackupSchedulePage(backupId) { router.openBackupSchedulePage(backupId); }
+    function openBackupConditionsPage(backupId) { router.openBackupConditionsPage(backupId); }
+    function openBackupDryRunPreviewPage(backupId, excludesJson) { router.openBackupDryRunPreviewPage(backupId, excludesJson); }
+    function openRetentionPreviewPage(backupId, retentionJson) { router.openRetentionPreviewPage(backupId, retentionJson); }
 
     // Name of the configured backup `backupId`, empty if there is none.
     function backupNameOf(backupId) {
@@ -612,226 +424,28 @@ Kirigami.ApplicationWindow {
         return data ? data.name : "";
     }
 
-    // Shows the snapshots of `backupId` next to the backup list of the restore area.
-    function openRestoreSnapshots(backupId) {
-        showRestoreSnapshots(backupId, "", backupNameOf(backupId));
-    }
-
-    // Shows the further snapshot group `group` (unassigned, orphaned, not configured here),
-    // titled `name`, next to the backup list of the restore area.
-    function openRestoreGroup(group, name) {
-        showRestoreSnapshots("", group, name);
-    }
-
-    function showRestoreSnapshots(backupId, group, title) {
-        if (navigationLocked()) return;
-        if (activeTab !== 4) {
-            performSwitchTab(4);
-        }
-        var list = pageStack.get(0);
-        if (list && list.objectName === "restorePage") {
-            list.selectedBackupId = backupId;
-            list.selectedGroup = group;
-        }
-        while (pageStack.depth > 2) {
-            removeTopPageFromStack();
-        }
-        var existing = pageStack.depth === 2 ? pageStack.get(1) : null;
-        if (existing && existing.objectName === "restoreSnapshotsPage") {
-            existing.showSource(backupId, group, title);
-        } else {
-            while (pageStack.depth > 1) removeTopPageFromStack();
-            pageStack.push(restoreSnapshotsComponent.createObject(pageStack, {
-                backupId: backupId,
-                group: group,
-                backupName: title
-            }));
-        }
-        updatePageStackViewportAndFocusability();
-    }
-
-    // Opens snapshot `snapshotId` of the snapshot list for browsing, next to that list.
-    function openSnapshotBrowser(destinationId, snapshotId) {
-        var snap = restoreSnapshotsModel.rowMap(snapshotId);
-        pushSubPageAtDepth(restoreBrowseComponent.createObject(pageStack, {
-            destinationId: destinationId,
-            snapshotId: snapshotId,
-            startDir: snap ? snap.startDir : "/",
-            topDir: snap ? snap.startDir : "",
-            snapshotTitle: snap ? snap.dateTime : "",
-            snapshotSummary: snap ? snap.headerSummary : "",
-            snapshotTags: snap ? snap.tags : ""
-        }), 2);
-    }
-
-    // Shows the differences from snapshot `fromId` to `toId` of the snapshot list, next to
-    // that list.
-    function openSnapshotCompare(destinationId, fromId, toId) {
-        var from = restoreSnapshotsModel.rowMap(fromId);
-        var to = restoreSnapshotsModel.rowMap(toId);
-        pushSubPageAtDepth(restoreCompareComponent.createObject(pageStack, {
-            destinationId: destinationId,
-            fromSnapshotId: fromId,
-            toSnapshotId: toId,
-            fromSnapshotText: from ? from.dateTime : "",
-            toSnapshotText: to ? to.dateTime : ""
-        }), 2);
-    }
-
-    // Searches the snapshots of `backupId` for `text`, next to the snapshot list.
-    function openSnapshotSearch(backupId, text) {
-        var backup = backupsModel.rowMap(backupId);
-        pushSubPageAtDepth(restoreSearchComponent.createObject(pageStack, {
-            destinationId: backup ? backup.destinationId : "",
-            backupId: backupId,
-            searchText: text,
-            startDirOf: function(snapshotId) {
-                var snap = restoreSnapshotsModel.rowMap(snapshotId);
-                return snap ? snap.startDir : "";
-            }
-        }), 2);
-    }
-
-    // Opens the folder `folder` of snapshot `snapshotId` with the search hit `path` (a folder when
-    // `isDir`) selected, next to the hits.
+    function openRestoreSnapshots(backupId) { router.openRestoreSnapshots(backupId); }
+    function openRestoreGroup(group, name) { router.openRestoreGroup(group, name); }
+    function showRestoreSnapshots(backupId, group, title) { router.showRestoreSnapshots(backupId, group, title); }
+    function openSnapshotBrowser(destinationId, snapshotId) { router.openSnapshotBrowser(destinationId, snapshotId); }
+    function openSnapshotCompare(destinationId, fromId, toId) { router.openSnapshotCompare(destinationId, fromId, toId); }
+    function openSnapshotSearch(backupId, text) { router.openSnapshotSearch(backupId, text); }
     function openSearchHit(destinationId, snapshotId, folder, path, isDir, snapshotText) {
-        // The hits are snapshots of the backup whose snapshot list is shown.
-        var snap = restoreSnapshotsModel.rowMap(snapshotId);
-        pushSubPageAtDepth(restoreBrowseComponent.createObject(pageStack, {
-            destinationId: destinationId,
-            snapshotId: snapshotId,
-            startDir: folder,
-            topDir: snap ? snap.startDir : "",
-            focusPath: path,
-            focusIsDir: isDir,
-            snapshotTitle: snapshotText,
-            snapshotSummary: snap ? snap.headerSummary : "",
-            snapshotTags: snap ? snap.tags : ""
-        }), 3);
+        router.openSearchHit(destinationId, snapshotId, folder, path, isDir, snapshotText);
     }
-
-    function openBackupReassignPage(backupId) {
-        pushSubPageAtDepth(backupReassignComponent.createObject(pageStack, { backupId: backupId }), targetDepthForBackupEditor());
-    }
-
-    function openBackupSnapshotsPage(backupId, backupName) {
-        pushSubPageAtDepth(backupSnapshotsComponent.createObject(pageStack, { backupId: backupId, backupName: backupName }), 2);
-    }
-
-    function openBackupFullConfigPage(backupId) {
-        pushSubPageAtDepth(backupFullConfigComponent.createObject(pageStack, { backupId: backupId }), 2);
-    }
-
-    function openRunDetailById(runId) {
-        if (navigationLocked()) return;
-        if (guardDirtyNavigation(function() { openRunDetailById(runId); })) return;
-        if (activeTab !== 3) {
-            activeTab = 3;
-            clearSavedFocus();
-            replaceRootPage(historyPageComponent.createObject(pageStack, { selectedRunId: runId }));
-            var runDetailFromOtherTab = runDetailComponent.createObject(pageStack, { runId: runId });
-            pageStack.push(runDetailFromOtherTab);
-            updatePageStackViewportAndFocusability();
-            focusPageContent(runDetailFromOtherTab);
-            return;
-        }
-        var prevFocus = root.activeFocusItem;
-        while (pageStack.depth > 2) {
-            removeTopPageFromStack();
-        }
-        var listPage = pageStack.depth >= 1 ? pageStack.get(0) : null;
-        if (listPage && typeof listPage.selectedRunId !== "undefined") {
-            listPage.selectedRunId = runId;
-        }
-        var existingRunDetail = pageStack.depth === 2 ? pageStack.get(1) : null;
-        if (existingRunDetail && existingRunDetail.objectName === "runDetailPage") {
-            existingRunDetail.runId = runId;
-            existingRunDetail.refreshDetail();
-        } else {
-            while (pageStack.depth > 1) removeTopPageFromStack();
-            pageStack.push(runDetailComponent.createObject(pageStack, { runId: runId }));
-        }
-        updatePageStackViewportAndFocusability();
-        Qt.callLater(function() {
-            updatePageStackViewportAndFocusability();
-            if (prevFocus && prevFocus.visible && prevFocus.enabled) {
-                focusItemInPageStack(prevFocus);
-            }
-        });
-    }
-
-    // A notification button opens the run detail: its focus goes to the recovery action or the
-    // status of the run, and `fix` also runs that action.
-    function openRunDetailFromNotification(runId, fix) {
-        if (navigationLocked()) return;
-        if (guardDirtyNavigation(function() { openRunDetailFromNotification(runId, fix); })) return;
-        openRunDetailById(runId);
-        var detail = pageStack.depth === 2 ? pageStack.get(1) : null;
-        if (detail && detail.objectName === "runDetailPage" && detail.runId === runId) {
-            detail.focusAfterNotification(fix);
-        }
-    }
-
-    function closeWizardLayer() {
-        if (wizardPageStack.depth > 1) {
-            wizardPageStack.pop();
-        } else if (wizardPageStack.depth === 1) {
-            var p = wizardPageStack.currentItem;
-            wizardPageStack.clear();
-            if (p) {
-                p.destroy();
-            }
-        }
-    }
-
-    function openNewBackupWizard(firstSetup) {
-        var topLayer = wizardPageStack.currentItem;
-        if (topLayer && topLayer.objectName === "newBackupWizard") {
-            return;
-        }
-        var hasDestinations = destinationsModel.rowCount(destinationsModel.index(-1, -1)) > 0;
-        var integrated = !hasDestinations;
-        var titleText = firstSetup ? Texts.label("set_up_first_backup") : Texts.label("new_backup");
-        wizardPageStack.push(newBackupWizardComponent.createObject(wizardPageStack, {
-            integratedDestFlow: integrated,
-            wizardTitle: titleText
-        }));
-    }
-
-    function openRestoreFromTray() {
-        var hasDestinations = destinationsModel.rowCount(destinationsModel.index(-1, -1)) > 0;
-        if (!hasDestinations && appBackend.blocking_kind === "") {
-            pushAddDestinationWizard(null, "connect", null, "restore");
-        } else {
-            switchTab(4);
-        }
-    }
-
-    function openAddDestinationWizard(callback, initialSetupMode) {
-        pushAddDestinationWizard(callback, initialSetupMode, null, "");
-    }
-
-    function openConnectDestinationWizard(routeAfterConnect) {
-        pushAddDestinationWizard(null, "connect", null, routeAfterConnect || "");
-    }
-
-    // Opens «Add Destination» at its details with `prefill` (`DestinationDraft.prefillData()` of
-    // an edited connection).
-    function openAddDestinationWizardWith(prefill) {
-        pushAddDestinationWizard(null, prefill.setupMode, prefill, "");
-    }
-
+    function openBackupReassignPage(backupId) { router.openBackupReassignPage(backupId); }
+    function openBackupSnapshotsPage(backupId, backupName) { router.openBackupSnapshotsPage(backupId, backupName); }
+    function openBackupFullConfigPage(backupId) { router.openBackupFullConfigPage(backupId); }
+    function openRunDetailById(runId) { router.openRunDetailById(runId); }
+    function openRunDetailFromNotification(runId, fix) { router.openRunDetailFromNotification(runId, fix); }
+    function closeWizardLayer() { router.closeWizardLayer(); }
+    function openNewBackupWizard(firstSetup) { router.openNewBackupWizard(firstSetup); }
+    function openRestoreFromTray() { router.openRestoreFromTray(); }
+    function openAddDestinationWizard(callback, initialSetupMode) { router.openAddDestinationWizard(callback, initialSetupMode); }
+    function openConnectDestinationWizard(routeAfterConnect) { router.openConnectDestinationWizard(routeAfterConnect); }
+    function openAddDestinationWizardWith(prefill) { router.openAddDestinationWizardWith(prefill); }
     function pushAddDestinationWizard(callback, initialSetupMode, prefill, routeAfterConnect) {
-        var topLayer = wizardPageStack.currentItem;
-        if (topLayer && topLayer.objectName === "addDestinationWizard") {
-            return;
-        }
-        wizardPageStack.push(addDestinationWizardComponent.createObject(wizardPageStack, {
-            destinationCreatedCallback: callback || null,
-            setupMode: initialSetupMode || "init",
-            prefill: prefill,
-            routeAfterConnect: routeAfterConnect || ""
-        }));
+        router.pushAddDestinationWizard(callback, initialSetupMode, prefill, routeAfterConnect);
     }
 
     function openShowCommandDialog(cmdText, title) {
@@ -1052,29 +666,9 @@ Kirigami.ApplicationWindow {
         aboutWindow.openWindow();
     }
 
-    // Static main menu behind the ☰ button: no New Backup…, no Add Destination…, no Quit Kestic…
-    // Its action carries Ctrl+Shift+, also while the menu is closed.
-    Controls.Menu {
+    MainMenu {
         id: hamburgerMenu
-        objectName: "hamburgerMenu"
-
-        Controls.MenuItem {
-            objectName: "configureKesticMenuItem"
-            action: Kirigami.Action {
-                icon.name: "configure-symbolic"
-                text: i18n("Configure Kestic…")
-                shortcut: "Ctrl+Shift+,"
-                onTriggered: root.openSettingsWindow()
-            }
-        }
-        Controls.MenuItem {
-            objectName: "aboutKesticMenuItem"
-            action: Kirigami.Action {
-                icon.name: "help-about-symbolic"
-                text: Texts.label("about_kestic")
-                onTriggered: root.openAboutPage()
-            }
-        }
+        rootWindow: root
     }
 
     // Restore, Backups, Destinations and History show a list with its detail next to it.
@@ -1134,49 +728,9 @@ Kirigami.ApplicationWindow {
         restoreModel: restorePreviewModel
     }
 
-    footer: Kirigami.NavigationTabBar {
-        id: bottomNavBar
-        objectName: "bottomNavBar"
-        visible: root.narrowMode && !root.inWizardLayer
-        height: visible ? implicitHeight : 0
-        position: Controls.ToolBar.Footer
-        actions: root.navActions
-        delegate: Kirigami.NavigationTabButton {
-            id: bottomNavTab
-            required property Controls.Action modelData
-            parent: bottomNavBar.contentItem
-            action: modelData
-            onActionChanged: action.checkable = true
-            // All tabs are equally wide unless a label does not fit on one line: then it takes
-            // the room from the tabs with shorter labels («Wiederherstellen» in German).
-            Layout.minimumWidth: Math.ceil(bottomNavTabText.advanceWidth) + leftPadding + rightPadding + Kirigami.Units.smallSpacing * 2
-            Layout.preferredWidth: bottomNavBar.buttonWidth
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Accessible.description: bottomTabEmblem.visible ? Texts.label("needs_attention") : ""
-
-            TextMetrics {
-                id: bottomNavTabText
-                font: bottomNavTab.font
-                text: bottomNavTab.text
-            }
-
-            Kirigami.Icon {
-                id: bottomTabEmblem
-                objectName: "bottomTabEmblem"
-                // The tab's own icon: the first item of its content.
-                readonly property Item tabIcon: bottomNavTab.contentItem && bottomNavTab.contentItem.children.length > 0 ? bottomNavTab.contentItem.children[0] : null
-                source: "emblem-important-symbolic"
-                visible: (modelData.objectName === "backupsTabAction" && appBackend.backups_have_attention)
-                      || (modelData.objectName === "destinationsTabAction" && appBackend.destinations_have_attention)
-                color: Kirigami.Theme.negativeTextColor
-                width: Kirigami.Units.iconSizes.small
-                height: Kirigami.Units.iconSizes.small
-                // On the top right corner of the tab's icon, so it reads as part of the icon.
-                x: tabIcon ? bottomNavTab.contentItem.x + tabIcon.x + tabIcon.width - width / 2 : bottomNavTab.width - width
-                y: tabIcon ? Math.max(0, bottomNavTab.contentItem.y + tabIcon.y - height / 2) : 0
-            }
-        }
+    footer: MainBottomNavBar {
+        rootWindow: root
+        appBackend: root.backendRef
     }
 
     pageStack.visible: !root.inWizardLayer
@@ -1235,7 +789,7 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: {
         startGeometryApplied = true;
         appBackend.initialize();
-        pageStack.push(overviewPageComponent.createObject(pageStack, {}));
+        pageStack.push(pages.overviewPage.createObject(pageStack, {}));
         appBackend.windowActive(true, "overview");
         // Kirigami loads its own translations once the event loop runs; the About page reads
         // some of them only once, so it opens after that.
@@ -1262,237 +816,19 @@ Kirigami.ApplicationWindow {
         appBackend: root.backendRef
     }
 
-    // Page Components
-    Component {
-        id: overviewPageComponent
-        OverviewPage {
-            rootWindow: root
-            appBackend: root.backendRef
-            backupsModel: root.backupsModelRef
-        }
+    MainPages {
+        id: pages
+        rootWindow: root
+        appBackend: root.backendRef
+        restoreDialog: restoreDialog
     }
 
-    Component {
-        id: restorePageComponent
-        RestorePage {
-            rootWindow: root
-            appBackend: root.backendRef
-            restoreBackupsModel: root.restoreBackupsModelRef
-            restoreGroupsModel: root.restoreGroupsModelRef
-        }
-    }
-
-    Component {
-        id: restoreSnapshotsComponent
-        RestoreSnapshotsPage {
-            rootWindow: root
-            appBackend: root.backendRef
-            restoreSnapshotsModel: root.restoreSnapshotsModelRef
-            onBrowseRequested: function(destinationId, snapshotId) {
-                root.openSnapshotBrowser(destinationId, snapshotId);
-            }
-            onSearchRequested: function(backupId, text) {
-                root.openSnapshotSearch(backupId, text);
-            }
-            onCompareRequested: function(destinationId, fromSnapshotId, toSnapshotId) {
-                root.openSnapshotCompare(destinationId, fromSnapshotId, toSnapshotId);
-            }
-            onRestoreRequested: function(destinationId, snapshotId) {
-                restoreDialog.openFor(destinationId, snapshotId, [], primaryList);
-            }
-        }
-    }
-
-    Component {
-        id: restoreCompareComponent
-        RestoreComparePage {
-            rootWindow: root
-            appBackend: root.backendRef
-        }
-    }
-
-    Component {
-        id: restoreSearchComponent
-        RestoreSearchPage {
-            rootWindow: root
-            appBackend: root.backendRef
-            onShowRequested: function(destinationId, snapshotId, folder, path, isDir, snapshotText) {
-                root.openSearchHit(destinationId, snapshotId, folder, path, isDir, snapshotText);
-            }
-            onRestoreRequested: function(destinationId, snapshotId, selection) {
-                restoreDialog.openFor(destinationId, snapshotId, selection, primaryList);
-            }
-        }
-    }
-
-    Component {
-        id: restoreBrowseComponent
-        RestoreBrowsePage {
-            rootWindow: root
-            appBackend: root.backendRef
-            onRestoreRequested: function(destinationId, snapshotId, selection) {
-                restoreDialog.openFor(destinationId, snapshotId, selection, primaryList);
-            }
-        }
-    }
-
-    Component {
-        id: backupsPageComponent
-        BackupsPage {
-            rootWindow: root
-            appBackend: root.backendRef
-            backupsModel: root.backupsModelRef
-        }
-    }
-
-    Component {
-        id: backupDetailComponent
-        BackupDetailPage {
-            rootWindow: root
-            appBackend: root.backendRef
-        }
-    }
-
-    Component {
-        id: backupSourceEditComponent
-        BackupSourceEditPage {
-            rootWindow: root
-            appBackend: root.backendRef
-        }
-    }
-
-    Component {
-        id: backupExcludesEditComponent
-        BackupExcludesEditPage {
-            rootWindow: root
-            appBackend: root.backendRef
-        }
-    }
-
-    Component {
-        id: backupRetentionComponent
-        BackupRetentionPage {
-            rootWindow: root
-            appBackend: root.backendRef
-        }
-    }
-
-    Component {
-        id: backupScheduleEditComponent
-        BackupScheduleEditPage {
-            rootWindow: root
-            appBackend: root.backendRef
-        }
-    }
-
-    Component {
-        id: backupConditionsEditComponent
-        BackupConditionsEditPage {
-            rootWindow: root
-            appBackend: root.backendRef
-        }
-    }
-
-    Component {
-        id: backupPreviewComponent
-        BackupPreviewPage {
-            rootWindow: root
-            appBackend: root.backendRef
-        }
-    }
-
-    Component {
-        id: backupReassignComponent
-        BackupReassignPage {
-            rootWindow: root
-            appBackend: root.backendRef
-            destinationsModel: root.destinationsModelRef
-        }
-    }
-
-    Component {
-        id: backupSnapshotsComponent
-        BackupSnapshotsPage {
-            rootWindow: root
-            appBackend: root.backendRef
-            snapshotsModel: root.snapshotsModelRef
-        }
-    }
-
-    Component {
-        id: backupFullConfigComponent
-        BackupFullConfigPage {
-            rootWindow: root
-            appBackend: root.backendRef
-        }
-    }
-
-    Component {
-        id: destinationsPageComponent
-        DestinationsPage {
-            rootWindow: root
-            appBackend: root.backendRef
-            destinationsModel: root.destinationsModelRef
-        }
-    }
-
-    Component {
-        id: destinationDetailComponent
-        DestinationDetailPage {
-            rootWindow: root
-            appBackend: root.backendRef
-        }
-    }
-
-    Component {
-        id: destinationEditComponent
-        DestinationEditPage {
-            rootWindow: root
-            appBackend: root.backendRef
-        }
-    }
-
-    Component {
-        id: destinationMaintenanceComponent
-        DestinationMaintenancePage {
-            rootWindow: root
-            appBackend: root.backendRef
-        }
-    }
-
-    Component {
-        id: historyPageComponent
-        HistoryPage {
-            rootWindow: root
-            appBackend: root.backendRef
-            backupsModel: root.backupsModelRef
-            runsModel: root.runsModelRef
-        }
-    }
-
-    Component {
-        id: runDetailComponent
-        RunDetailPage {
-            rootWindow: root
-            appBackend: root.backendRef
-            runLogsModel: root.runLogsModelRef
-        }
-    }
-
-    Component {
-        id: addDestinationWizardComponent
-        AddDestinationWizard {
-            rootWindow: root
-            appBackend: root.backendRef
-        }
-    }
-
-    Component {
-        id: newBackupWizardComponent
-        NewBackupWizard {
-            rootWindow: root
-            appBackend: root.backendRef
-            destinationsModel: root.destinationsModelRef
-        }
+    MainRouter {
+        id: router
+        rootWindow: root
+        pageStack: root.pageStack
+        wizardPageStack: wizardPageStack
+        pages: pages
+        appBackend: root.backendRef
     }
 }

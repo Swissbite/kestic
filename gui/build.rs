@@ -102,6 +102,10 @@ fn main() {
 
     let qml_files = [
         "src/window/Main.qml",
+        "src/window/MainPages.qml",
+        "src/window/MainRouter.qml",
+        "src/window/MainBottomNavBar.qml",
+        "src/window/MainMenu.qml",
         "src/shared/DaemonAnswer.qml",
         "src/window/MainHeaderArea.qml",
         "src/window/MainDialogs.qml",
