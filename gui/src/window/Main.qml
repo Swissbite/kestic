@@ -17,54 +17,15 @@ Kirigami.ApplicationWindow {
     minimumHeight: Math.round(Kirigami.Units.gridUnit * 24)
     visible: true
 
-    // The geometry of the last start, applied before the window shows; afterwards the window
-    // keeps whatever size the user gives it.
-    readonly property var startGeometry: parseJsonOr(appBackend.startupWindowGeometry(
-        Qt.platform.pluginName, minimumWidth, minimumHeight, 1180, 740), ({}))
-    property bool startGeometryApplied: false
-    Binding on width {
-        when: !root.startGeometryApplied && root.startGeometry.width !== undefined
-        value: root.startGeometry.width
-        restoreMode: Binding.RestoreNone
+    MainGeometry {
+        id: windowGeometry
+        rootWindow: root
+        appBackend: root.backendRef
     }
-    Binding on height {
-        when: !root.startGeometryApplied && root.startGeometry.height !== undefined
-        value: root.startGeometry.height
-        restoreMode: Binding.RestoreNone
-    }
-    Binding on x {
-        when: !root.startGeometryApplied && root.startGeometry.x !== undefined
-        value: root.startGeometry.x
-        restoreMode: Binding.RestoreNone
-    }
-    Binding on y {
-        when: !root.startGeometryApplied && root.startGeometry.y !== undefined
-        value: root.startGeometry.y
-        restoreMode: Binding.RestoreNone
-    }
-
-    // Keeps the size (and, where the platform allows it, the position) for the next start, only
-    // of a normal window: a maximized or full-screen one keeps the size it had before, and a
-    // hidden one (after closing) has nothing new to keep.
-    function saveWindowGeometry() {
-        if (!startGeometryApplied || visibility !== Window.Windowed) {
-            return;
-        }
-        appBackend.saveWindowGeometry(Qt.platform.pluginName, width, height, x, y);
-    }
-    Timer {
-        id: saveGeometryTimer
-        interval: 500
-        onTriggered: root.saveWindowGeometry()
-    }
-    onWidthChanged: if (startGeometryApplied) saveGeometryTimer.restart()
-    onHeightChanged: if (startGeometryApplied) saveGeometryTimer.restart()
-    onXChanged: if (startGeometryApplied) saveGeometryTimer.restart()
-    onYChanged: if (startGeometryApplied) saveGeometryTimer.restart()
-    Connections {
-        target: Qt.application
-        function onAboutToQuit() { root.saveWindowGeometry(); }
-    }
+    onWidthChanged: windowGeometry.scheduleSave()
+    onHeightChanged: windowGeometry.scheduleSave()
+    onXChanged: windowGeometry.scheduleSave()
+    onYChanged: windowGeometry.scheduleSave()
 
     // Primary tabs: Overview (0), Restore (4), Backups (1), Destinations (2), History (3); the
     // number is the tab's `tabIndex`, not its position in the tab bar.
@@ -84,9 +45,6 @@ Kirigami.ApplicationWindow {
     property string removeBackupName: ""
     property string removeDestId: ""
     property string removeDestName: ""
-    property var pendingNavAction: null
-    property var pendingNavCancel: null
-    property bool navGuardBypass: false
     property bool pendingTrayRestore: false
 
     onActiveChanged: appBackend.windowActive(active, tabNameForIndex(activeTab))
@@ -95,8 +53,8 @@ Kirigami.ApplicationWindow {
             close.accepted = false;
             return;
         }
-        saveGeometryTimer.stop();
-        saveWindowGeometry();
+        windowGeometry.stopSaveTimer();
+        windowGeometry.saveWindowGeometry();
         appBackend.windowActive(false, "");
         appBackend.windowClosed();
         aboutWindow.visible = false;
@@ -232,87 +190,15 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    // The topmost page with unsaved changes at or above stack index `fromIdx`, or null. A page
-    // above the editor (such as a preview) must not hide the editor's changes.
-    function dirtyPageFrom(fromIdx) {
-        for (var i = pageStack.depth - 1; i >= fromIdx; --i) {
-            var page = pageStack.get(i);
-            if (page && page.dirty === true) return page;
-        }
-        return null;
-    }
-
-    function isActivePageDirty() {
-        return dirtyPageFrom(0) !== null;
-    }
-
-    // Saves the dirty page; `done(ok)` runs once it is saved or the save failed.
-    function saveActiveDirtyPage(done) {
-        var page = dirtyPageFrom(0);
-        if (!page) {
-            done(true);
-            return;
-        }
-        if (typeof page.saveForGuard !== "function") {
-            done(false);
-            return;
-        }
-        page.saveForGuard(done);
-    }
-
-    // every navigation that would leave a dirty editor goes through this guard.
-    function guardDirtyNavigation(action, cancel) {
-        if (navGuardBypass || !isActivePageDirty()) return false;
-        pendingNavAction = action;
-        pendingNavCancel = cancel || null;
-        syncNavChecked();
-        dialogs.unsavedTabSwitchDialog.open();
-        return true;
-    }
-
-    function runPendingNavigation() {
-        var action = pendingNavAction;
-        pendingNavAction = null;
-        pendingNavCancel = null;
-        if (action) {
-            navGuardBypass = true;
-            try {
-                action();
-            } finally {
-                navGuardBypass = false;
-            }
-        }
-    }
-
-    function cancelPendingNavigation() {
-        var cancel = pendingNavCancel;
-        pendingNavAction = null;
-        pendingNavCancel = null;
-        if (cancel) cancel();
-        syncNavChecked();
-    }
-
-    // A wizard that is saving or shows the outcome of its save stays until it is closed.
-    function wizardLocked() {
-        var wiz = wizardPageStack.depth > 0 ? wizardPageStack.currentItem : null;
-        return !!(wiz && wiz.locked);
-    }
-
-    // A sub-page waiting on a daemon call stays until it finishes.
-    function lockedPageFrom(fromIdx) {
-        for (var i = pageStack.depth - 1; i >= fromIdx; --i) {
-            var page = pageStack.get(i);
-            if (page && page.locked === true) return page;
-        }
-        return null;
-    }
-
-    function navigationLocked() {
-        return wizardLocked() || lockedPageFrom(0) !== null;
-    }
-
-    readonly property alias newBackupWizardComponent: pages.newBackupWizard
-
+    function dirtyPageFrom(fromIdx) { return router.dirtyPageFrom(fromIdx); }
+    function isActivePageDirty() { return router.isActivePageDirty(); }
+    function saveActiveDirtyPage(done) { router.saveActiveDirtyPage(done); }
+    function guardDirtyNavigation(action, cancel) { return router.guardDirtyNavigation(action, cancel); }
+    function runPendingNavigation() { router.runPendingNavigation(); }
+    function cancelPendingNavigation() { router.cancelPendingNavigation(); }
+    function wizardLocked() { return router.wizardLocked(); }
+    function lockedPageFrom(fromIdx) { return router.lockedPageFrom(fromIdx); }
+    function navigationLocked() { return router.navigationLocked(); }
     function switchTab(idx) { router.switchTab(idx); }
     function performSwitchTab(idx) { router.performSwitchTab(idx); }
 
@@ -328,82 +214,8 @@ Kirigami.ApplicationWindow {
         returnActivator.activate(root.activeFocusItem);
     }
 
-    // Closes `dlg` if it is open; true if it was.
-    function closeIfOpen(dlg) {
-        if (!dlg.opened && !dlg.visible) return false;
-        dlg.close();
-        return true;
-    }
-
-    // Escape closes the popup on top (`topPopup`, found by the key filter) and nothing below it;
-    // without a popup it leaves the assistant or the page.
-    function handleGlobalEscape(topPopup) {
-        var it = root.activeFocusItem;
-        // A field's own popup (a combo box list, a date picker) closes first, unless a popup
-        // above it holds the keys.
-        if (it && it.hasOwnProperty("popup") && it.popup && (!topPopup || topPopup === it.popup)
-                && closeIfOpen(it.popup)) {
-            return true;
-        }
-        if (topPopup === dialogs.unsavedTabSwitchDialog
-                || (!topPopup && (dialogs.unsavedTabSwitchDialog.opened || dialogs.unsavedTabSwitchDialog.visible))) {
-            dialogs.unsavedTabSwitchDialog.close();
-            root.cancelPendingNavigation();
-            return true;
-        }
-        if (topPopup) {
-            if (topPopup.closePolicy & Controls.Popup.CloseOnEscape) {
-                // Rejecting (not only closing) stops what a dialog runs, such as the restore preview.
-                if (typeof topPopup.reject === "function") {
-                    topPopup.reject();
-                } else {
-                    topPopup.close();
-                }
-            }
-            return true;
-        }
-        if (hamburgerMenu.visible) {
-            hamburgerMenu.close();
-            return true;
-        }
-        for (const dlg of [dialogs.quitConfirmDialog, dialogs.removeDestinationDialog, dialogs.removeBackupDialog,
-                           dialogs.renameBackupDialog, dialogs.updatePasswordDialog, dialogs.showCommandDialog,
-                           dialogs.conditionOverrideDialog]) {
-            if (closeIfOpen(dlg)) return true;
-        }
-        // Rejecting (not only closing) stops the restore dialog's running preview.
-        if (restoreDialog.opened || restoreDialog.visible) {
-            restoreDialog.reject();
-            return true;
-        }
-        if (root.inWizardLayer) {
-            var wiz = wizardPageStack.currentItem;
-            if (wiz && typeof wiz.handleEscape === "function") {
-                if (wiz.handleEscape()) return true;
-            }
-            closeWizardLayer();
-            return true;
-        }
-        var cur = pageStack.depth > 0 ? pageStack.get(pageStack.depth - 1) : pageStack.currentItem;
-        if (cur && typeof cur.handleEscape === "function") {
-            if (cur.handleEscape()) return true;
-        }
-        if (pageStack.depth > 1) {
-            var backEvent = { accepted: false };
-            if (cur && typeof cur.backRequested === "function") {
-                cur.backRequested(backEvent);
-            }
-            if (!backEvent.accepted) {
-                if (!root.narrowMode && pageStack.depth === 2 && root.isListDetailTab(root.activeTab)) {
-                    focusPrimaryListSelection();
-                } else {
-                    popSubPage();
-                }
-            }
-            return true;
-        }
-        return false;
-    }
+    function closeIfOpen(dlg) { return router.closeIfOpen(dlg); }
+    function handleGlobalEscape(topPopup) { return router.handleGlobalEscape(topPopup); }
 
     function openBackupDetailById(backupId) { router.openBackupDetailById(backupId); }
     function openDestinationDetailById(destId) { router.openDestinationDetailById(destId); }
@@ -603,63 +415,9 @@ Kirigami.ApplicationWindow {
         onActivated: root.openNewBackupWizard(false)
     }
 
-    function isMenuPopupFocused() {
-        if (hamburgerMenu.visible) {
-            return false;
-        }
-        var p = root.activeFocusItem;
-        for (var i = 0; i < 8 && p; ++i) {
-            if (p.Accessible && (p.Accessible.role === Accessible.MenuItem
-                    || p.Accessible.role === Accessible.PopupMenu)) {
-                return true;
-            }
-            if (("" + p).indexOf("QQuickMenu") !== -1) {
-                return true;
-            }
-            // The item of an open Menu popup (Qt names it after the popup type, Kirigami's ⋮
-            // menu is an ActionsMenu); a menu item with the focus (the pointer rests on it) lies
-            // below it.
-            if (("" + p).indexOf("QQuickPopupItem") !== -1
-                    && (p.objectName === "Menu" || p.objectName === "ActionsMenu")) {
-                return true;
-            }
-            p = p.parent;
-        }
-        return false;
-    }
-
-    // Opens the main menu below `button`, right-aligned with it.
-    function openMainMenu(button) {
-        hamburgerMenu.popup(button, button.width - hamburgerMenu.width, button.height);
-    }
-
-    // Opens `menu` at `anchor` (a button, card or row): below it, or above it where the window
-    // ends; at the top-right of its parent when no visible anchor item was passed.
-    function popupMenuAt(menu, anchor) {
-        if (!anchor || typeof anchor.mapToItem !== "function" || !anchor.visible) {
-            var parentItem = menu.parent;
-            if (parentItem) {
-                menu.popup(parentItem, Math.max(0, parentItem.width - menu.width - Kirigami.Units.largeSpacing), 0);
-            } else {
-                menu.popup();
-            }
-        } else {
-            var below = anchor.mapToItem(menu.parent, 0, anchor.height);
-            menu.popup(below.x, below.y);
-            // The open menu knows its height.
-            if (anchor.mapToItem(null, 0, anchor.height).y + menu.height > root.height) {
-                menu.y = anchor.mapToItem(menu.parent, 0, 0).y - menu.height;
-            }
-        }
-        for (var i = 0; i < menu.count; ++i) {
-            var item = menu.itemAt(i);
-            if (item && item.visible && item.enabled) {
-                menu.currentIndex = i;
-                item.forceActiveFocus(Qt.TabFocusReason);
-                break;
-            }
-        }
-    }
+    function isMenuPopupFocused() { return hamburgerMenu.isMenuPopupFocused(); }
+    function openMainMenu(button) { hamburgerMenu.openMainMenu(button); }
+    function popupMenuAt(menu, anchor) { hamburgerMenu.popupMenuAt(menu, anchor); }
 
     // Opens the «About Kestic» window, or brings an open one to the front.
     function openAboutPage() {
@@ -787,9 +545,9 @@ Kirigami.ApplicationWindow {
     }
 
     Component.onCompleted: {
-        startGeometryApplied = true;
+        windowGeometry.startGeometryApplied = true;
         appBackend.initialize();
-        pageStack.push(pages.overviewPage.createObject(pageStack, {}));
+        pageStack.push(overviewPageComponent.createObject(pageStack, {}));
         appBackend.windowActive(true, "overview");
         // Kirigami loads its own translations once the event loop runs; the About page reads
         // some of them only once, so it opens after that.
@@ -816,19 +574,275 @@ Kirigami.ApplicationWindow {
         appBackend: root.backendRef
     }
 
-    MainPages {
-        id: pages
-        rootWindow: root
-        appBackend: root.backendRef
-        restoreDialog: restoreDialog
-    }
-
     MainRouter {
         id: router
         rootWindow: root
         pageStack: root.pageStack
         wizardPageStack: wizardPageStack
-        pages: pages
         appBackend: root.backendRef
+        dialogs: dialogs
+        hamburgerMenu: hamburgerMenu
+        restoreDialog: restoreDialog
+        pages: ({
+            overviewPage: overviewPageComponent,
+            restorePage: restorePageComponent,
+            restoreSnapshots: restoreSnapshotsComponent,
+            restoreCompare: restoreCompareComponent,
+            restoreSearch: restoreSearchComponent,
+            restoreBrowse: restoreBrowseComponent,
+            backupsPage: backupsPageComponent,
+            backupDetail: backupDetailComponent,
+            backupSourceEdit: backupSourceEditComponent,
+            backupExcludesEdit: backupExcludesEditComponent,
+            backupRetention: backupRetentionComponent,
+            backupScheduleEdit: backupScheduleEditComponent,
+            backupConditionsEdit: backupConditionsEditComponent,
+            backupPreview: backupPreviewComponent,
+            backupReassign: backupReassignComponent,
+            backupSnapshots: backupSnapshotsComponent,
+            backupFullConfig: backupFullConfigComponent,
+            destinationsPage: destinationsPageComponent,
+            destinationDetail: destinationDetailComponent,
+            destinationEdit: destinationEditComponent,
+            destinationMaintenance: destinationMaintenanceComponent,
+            historyPage: historyPageComponent,
+            runDetail: runDetailComponent,
+            addDestinationWizard: addDestinationWizardComponent,
+            newBackupWizard: newBackupWizardComponent
+        })
+    }
+
+    // Page Components
+    Component {
+        id: overviewPageComponent
+        OverviewPage {
+            rootWindow: root
+            appBackend: root.backendRef
+            backupsModel: root.backupsModelRef
+        }
+    }
+
+    Component {
+        id: restorePageComponent
+        RestorePage {
+            rootWindow: root
+            appBackend: root.backendRef
+            restoreBackupsModel: root.restoreBackupsModelRef
+            restoreGroupsModel: root.restoreGroupsModelRef
+        }
+    }
+
+    Component {
+        id: restoreSnapshotsComponent
+        RestoreSnapshotsPage {
+            rootWindow: root
+            appBackend: root.backendRef
+            restoreSnapshotsModel: root.restoreSnapshotsModelRef
+            onBrowseRequested: function(destinationId, snapshotId) {
+                root.openSnapshotBrowser(destinationId, snapshotId);
+            }
+            onSearchRequested: function(backupId, text) {
+                root.openSnapshotSearch(backupId, text);
+            }
+            onCompareRequested: function(destinationId, fromSnapshotId, toSnapshotId) {
+                root.openSnapshotCompare(destinationId, fromSnapshotId, toSnapshotId);
+            }
+            onRestoreRequested: function(destinationId, snapshotId) {
+                restoreDialog.openFor(destinationId, snapshotId, [], primaryList);
+            }
+        }
+    }
+
+    Component {
+        id: restoreCompareComponent
+        RestoreComparePage {
+            rootWindow: root
+            appBackend: root.backendRef
+        }
+    }
+
+    Component {
+        id: restoreSearchComponent
+        RestoreSearchPage {
+            rootWindow: root
+            appBackend: root.backendRef
+            onShowRequested: function(destinationId, snapshotId, folder, path, isDir, snapshotText) {
+                root.openSearchHit(destinationId, snapshotId, folder, path, isDir, snapshotText);
+            }
+            onRestoreRequested: function(destinationId, snapshotId, selection) {
+                restoreDialog.openFor(destinationId, snapshotId, selection, primaryList);
+            }
+        }
+    }
+
+    Component {
+        id: restoreBrowseComponent
+        RestoreBrowsePage {
+            rootWindow: root
+            appBackend: root.backendRef
+            onRestoreRequested: function(destinationId, snapshotId, selection) {
+                restoreDialog.openFor(destinationId, snapshotId, selection, primaryList);
+            }
+        }
+    }
+
+    Component {
+        id: backupsPageComponent
+        BackupsPage {
+            rootWindow: root
+            appBackend: root.backendRef
+            backupsModel: root.backupsModelRef
+        }
+    }
+
+    Component {
+        id: backupDetailComponent
+        BackupDetailPage {
+            rootWindow: root
+            appBackend: root.backendRef
+        }
+    }
+
+    Component {
+        id: backupSourceEditComponent
+        BackupSourceEditPage {
+            rootWindow: root
+            appBackend: root.backendRef
+        }
+    }
+
+    Component {
+        id: backupExcludesEditComponent
+        BackupExcludesEditPage {
+            rootWindow: root
+            appBackend: root.backendRef
+        }
+    }
+
+    Component {
+        id: backupRetentionComponent
+        BackupRetentionPage {
+            rootWindow: root
+            appBackend: root.backendRef
+        }
+    }
+
+    Component {
+        id: backupScheduleEditComponent
+        BackupScheduleEditPage {
+            rootWindow: root
+            appBackend: root.backendRef
+        }
+    }
+
+    Component {
+        id: backupConditionsEditComponent
+        BackupConditionsEditPage {
+            rootWindow: root
+            appBackend: root.backendRef
+        }
+    }
+
+    Component {
+        id: backupPreviewComponent
+        BackupPreviewPage {
+            rootWindow: root
+            appBackend: root.backendRef
+        }
+    }
+
+    Component {
+        id: backupReassignComponent
+        BackupReassignPage {
+            rootWindow: root
+            appBackend: root.backendRef
+            destinationsModel: root.destinationsModelRef
+        }
+    }
+
+    Component {
+        id: backupSnapshotsComponent
+        BackupSnapshotsPage {
+            rootWindow: root
+            appBackend: root.backendRef
+            snapshotsModel: root.snapshotsModelRef
+        }
+    }
+
+    Component {
+        id: backupFullConfigComponent
+        BackupFullConfigPage {
+            rootWindow: root
+            appBackend: root.backendRef
+        }
+    }
+
+    Component {
+        id: destinationsPageComponent
+        DestinationsPage {
+            rootWindow: root
+            appBackend: root.backendRef
+            destinationsModel: root.destinationsModelRef
+        }
+    }
+
+    Component {
+        id: destinationDetailComponent
+        DestinationDetailPage {
+            rootWindow: root
+            appBackend: root.backendRef
+        }
+    }
+
+    Component {
+        id: destinationEditComponent
+        DestinationEditPage {
+            rootWindow: root
+            appBackend: root.backendRef
+        }
+    }
+
+    Component {
+        id: destinationMaintenanceComponent
+        DestinationMaintenancePage {
+            rootWindow: root
+            appBackend: root.backendRef
+        }
+    }
+
+    Component {
+        id: historyPageComponent
+        HistoryPage {
+            rootWindow: root
+            appBackend: root.backendRef
+            backupsModel: root.backupsModelRef
+            runsModel: root.runsModelRef
+        }
+    }
+
+    Component {
+        id: runDetailComponent
+        RunDetailPage {
+            rootWindow: root
+            appBackend: root.backendRef
+            runLogsModel: root.runLogsModelRef
+        }
+    }
+
+    Component {
+        id: addDestinationWizardComponent
+        AddDestinationWizard {
+            rootWindow: root
+            appBackend: root.backendRef
+        }
+    }
+
+    Component {
+        id: newBackupWizardComponent
+        NewBackupWizard {
+            rootWindow: root
+            appBackend: root.backendRef
+            destinationsModel: root.destinationsModelRef
+        }
     }
 }

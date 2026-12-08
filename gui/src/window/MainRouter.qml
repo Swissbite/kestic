@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import QtQuick
+import QtQuick.Controls as Controls
 import net.daester.kestic 1.0
 
-// Tab switching, subpage routing, and wizard-layer navigation for `Main.qml`.
+// Tab switching, subpage routing, navigation guards, and wizard-layer navigation for `Main.qml`.
 QtObject {
     id: router
 
@@ -13,6 +14,169 @@ QtObject {
     required property var wizardPageStack
     required property var pages
     required property var appBackend
+    required property var dialogs
+    required property var hamburgerMenu
+    required property var restoreDialog
+
+    property var pendingNavAction: null
+    property var pendingNavCancel: null
+    property bool navGuardBypass: false
+
+    // The topmost page with unsaved changes at or above stack index `fromIdx`, or null. A page
+    // above the editor (such as a preview) must not hide the editor's changes.
+    function dirtyPageFrom(fromIdx) {
+        for (var i = pageStack.depth - 1; i >= fromIdx; --i) {
+            var page = pageStack.get(i);
+            if (page && page.dirty === true) return page;
+        }
+        return null;
+    }
+
+    function isActivePageDirty() {
+        return dirtyPageFrom(0) !== null;
+    }
+
+    // Saves the dirty page; `done(ok)` runs once it is saved or the save failed.
+    function saveActiveDirtyPage(done) {
+        var page = dirtyPageFrom(0);
+        if (!page) {
+            done(true);
+            return;
+        }
+        if (typeof page.saveForGuard !== "function") {
+            done(false);
+            return;
+        }
+        page.saveForGuard(done);
+    }
+
+    // Every navigation that would leave a dirty editor goes through this guard.
+    function guardDirtyNavigation(action, cancel) {
+        if (navGuardBypass || !isActivePageDirty()) return false;
+        pendingNavAction = action;
+        pendingNavCancel = cancel || null;
+        rootWindow.syncNavChecked();
+        dialogs.unsavedTabSwitchDialog.open();
+        return true;
+    }
+
+    function runPendingNavigation() {
+        var action = pendingNavAction;
+        pendingNavAction = null;
+        pendingNavCancel = null;
+        if (action) {
+            navGuardBypass = true;
+            try {
+                action();
+            } finally {
+                navGuardBypass = false;
+            }
+        }
+    }
+
+    function cancelPendingNavigation() {
+        var cancel = pendingNavCancel;
+        pendingNavAction = null;
+        pendingNavCancel = null;
+        if (cancel) cancel();
+        rootWindow.syncNavChecked();
+    }
+
+    // A wizard that is saving or shows the outcome of its save stays until it is closed.
+    function wizardLocked() {
+        var wiz = wizardPageStack.depth > 0 ? wizardPageStack.currentItem : null;
+        return !!(wiz && wiz.locked);
+    }
+
+    // A sub-page waiting on a daemon call stays until it finishes.
+    function lockedPageFrom(fromIdx) {
+        for (var i = pageStack.depth - 1; i >= fromIdx; --i) {
+            var page = pageStack.get(i);
+            if (page && page.locked === true) return page;
+        }
+        return null;
+    }
+
+    function navigationLocked() {
+        return wizardLocked() || lockedPageFrom(0) !== null;
+    }
+
+    // Closes `dlg` if it is open; true if it was.
+    function closeIfOpen(dlg) {
+        if (!dlg.opened && !dlg.visible) return false;
+        dlg.close();
+        return true;
+    }
+
+    // Escape closes the popup on top (`topPopup`, found by the key filter) and nothing below it;
+    // without a popup it leaves the assistant or the page.
+    function handleGlobalEscape(topPopup) {
+        var it = rootWindow.activeFocusItem;
+        // A field's own popup (a combo box list, a date picker) closes first, unless a popup
+        // above it holds the keys.
+        if (it && it.hasOwnProperty("popup") && it.popup && (!topPopup || topPopup === it.popup)
+                && closeIfOpen(it.popup)) {
+            return true;
+        }
+        if (topPopup === dialogs.unsavedTabSwitchDialog
+                || (!topPopup && (dialogs.unsavedTabSwitchDialog.opened || dialogs.unsavedTabSwitchDialog.visible))) {
+            dialogs.unsavedTabSwitchDialog.close();
+            cancelPendingNavigation();
+            return true;
+        }
+        if (topPopup) {
+            if (topPopup.closePolicy & Controls.Popup.CloseOnEscape) {
+                // Rejecting (not only closing) stops what a dialog runs, such as the restore preview.
+                if (typeof topPopup.reject === "function") {
+                    topPopup.reject();
+                } else {
+                    topPopup.close();
+                }
+            }
+            return true;
+        }
+        if (hamburgerMenu.visible) {
+            hamburgerMenu.close();
+            return true;
+        }
+        for (const dlg of [dialogs.quitConfirmDialog, dialogs.removeDestinationDialog, dialogs.removeBackupDialog,
+                           dialogs.renameBackupDialog, dialogs.updatePasswordDialog, dialogs.showCommandDialog,
+                           dialogs.conditionOverrideDialog]) {
+            if (closeIfOpen(dlg)) return true;
+        }
+        // Rejecting (not only closing) stops the restore dialog's running preview.
+        if (restoreDialog.opened || restoreDialog.visible) {
+            restoreDialog.reject();
+            return true;
+        }
+        if (rootWindow.inWizardLayer) {
+            var wiz = wizardPageStack.currentItem;
+            if (wiz && typeof wiz.handleEscape === "function") {
+                if (wiz.handleEscape()) return true;
+            }
+            closeWizardLayer();
+            return true;
+        }
+        var cur = pageStack.depth > 0 ? pageStack.get(pageStack.depth - 1) : pageStack.currentItem;
+        if (cur && typeof cur.handleEscape === "function") {
+            if (cur.handleEscape()) return true;
+        }
+        if (pageStack.depth > 1) {
+            var backEvent = { accepted: false };
+            if (cur && typeof cur.backRequested === "function") {
+                cur.backRequested(backEvent);
+            }
+            if (!backEvent.accepted) {
+                if (!rootWindow.narrowMode && pageStack.depth === 2 && rootWindow.isListDetailTab(rootWindow.activeTab)) {
+                    rootWindow.focusPrimaryListSelection();
+                } else {
+                    rootWindow.popSubPage();
+                }
+            }
+            return true;
+        }
+        return false;
+    }
 
     function switchTab(idx) {
         if (rootWindow.navigationLocked()) {

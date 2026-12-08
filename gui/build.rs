@@ -65,7 +65,7 @@ const SMOKE_HEADERS: &[&str] = &[
 
 const QML_FILES: &[&str] = &[
     "src/window/Main.qml",
-    "src/window/MainPages.qml",
+    "src/window/MainGeometry.qml",
     "src/window/MainRouter.qml",
     "src/window/MainBottomNavBar.qml",
     "src/window/MainMenu.qml",
