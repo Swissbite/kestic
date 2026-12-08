@@ -22,6 +22,8 @@ Kirigami.ApplicationWindow {
         rootWindow: root
         appBackend: root.backendRef
     }
+    property alias startGeometryApplied: windowGeometry.startGeometryApplied
+    function saveWindowGeometry() { windowGeometry.saveWindowGeometry(); }
     onWidthChanged: windowGeometry.scheduleSave()
     onHeightChanged: windowGeometry.scheduleSave()
     onXChanged: windowGeometry.scheduleSave()
@@ -45,6 +47,9 @@ Kirigami.ApplicationWindow {
     property string removeBackupName: ""
     property string removeDestId: ""
     property string removeDestName: ""
+    property alias pendingNavAction: router.pendingNavAction
+    property alias pendingNavCancel: router.pendingNavCancel
+    property alias navGuardBypass: router.navGuardBypass
     property bool pendingTrayRestore: false
 
     onActiveChanged: appBackend.windowActive(active, tabNameForIndex(activeTab))
