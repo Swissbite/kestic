@@ -7,7 +7,7 @@
 //! ([`ResticBinaryGate`]).
 
 use super::error::KesticServiceErr;
-use super::state::{DaemonCore, refresh_probe_unlocked};
+use super::state::{DaemonCore, STOPPING, refresh_probe_unlocked};
 use crate::dbus_api::ResticInstallStatusDto;
 use kestic_core::clock::Clock;
 use kestic_core::config::default_data_dir;
@@ -15,13 +15,13 @@ use kestic_core::model::ResticProvider;
 use kestic_core::model::RunId;
 use kestic_core::provider::{ResticLocations, resolve_with, same_binary};
 // An installation has the states of a list query.
-use kestic_core::query_list::QueryState as InstallState;
-use kestic_core::restic_gate::ResticBinaryGate;
-use kestic_core::restic_install::{
+use kestic_core::restic::gate::ResticBinaryGate;
+use kestic_core::restic::install::{
     InstallObserver, InstallOutcome, InstallRequest, RemoveError, app_managed_binary,
     install_latest_observed, remove_app_managed, remove_leftovers,
 };
-use kestic_core::restic_release::{Arch, InstallError};
+use kestic_core::restic::release::{Arch, InstallError};
+use kestic_core::snapshot::query_list::QueryState as InstallState;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{ResticInstallCode, ResticInstallOutcome, ResticInstallPhase};
 use std::collections::HashMap;
@@ -38,7 +38,7 @@ const KEEP_FINISHED: time::Duration = time::Duration::minutes(10);
 /// `DaemonCore`, so it can report while it holds the replace lease and restic processes wait
 /// for it.
 #[derive(Debug)]
-pub(crate) struct InstallProgress {
+pub(super) struct InstallProgress {
     state: InstallState,
     phase: ResticInstallPhase,
     version: Option<String>,
@@ -110,7 +110,7 @@ impl InstallProgress {
             Err(err) => match err.code() {
                 Some(code) => {
                     self.state = InstallState::Error;
-                    self.error = Some((code, err.to_string()));
+                    self.error = Some((code, err.detail()));
                 }
                 None => self.state = InstallState::Cancelled,
             },
@@ -119,7 +119,7 @@ impl InstallProgress {
     }
 }
 
-pub(crate) type InstallMap = HashMap<String, Arc<Mutex<InstallProgress>>>;
+pub(super) type InstallMap = HashMap<String, Arc<Mutex<InstallProgress>>>;
 
 /// Reports the worker's progress into its [`InstallProgress`].
 struct Observer {
@@ -187,13 +187,13 @@ impl Drop for FinishGuard {
 /// run under the `DaemonCore` lock, so the sweep never meets the temp file of a running
 /// installation.
 #[derive(Debug, Default)]
-pub(crate) struct LeftoverSweep {
+pub(super) struct LeftoverSweep {
     done: bool,
 }
 
 /// Removes the leftovers of an earlier daemon's interrupted installation unless this daemon did
 /// already.
-pub(crate) fn remove_install_leftovers(shared: &Arc<Mutex<DaemonCore>>) {
+pub(super) fn remove_install_leftovers(shared: &Arc<Mutex<DaemonCore>>) {
     shared
         .lock_unpoisoned()
         .install_leftovers
@@ -202,7 +202,7 @@ pub(crate) fn remove_install_leftovers(shared: &Arc<Mutex<DaemonCore>>) {
 
 impl LeftoverSweep {
     /// Removes the leftovers in `dir` unless that happened already.
-    pub(crate) fn run_once(&mut self, dir: Option<&std::path::Path>) {
+    pub(super) fn run_once(&mut self, dir: Option<&std::path::Path>) {
         if self.done {
             return;
         }
@@ -238,7 +238,7 @@ impl DaemonCore {
             .ok_or_else(|| KesticServiceErr::NotFound(install_id.to_string()))
     }
 
-    pub fn get_restic_install_status(
+    pub(crate) fn get_restic_install_status(
         &mut self,
         install_id: &str,
     ) -> Result<ResticInstallStatusDto, KesticServiceErr> {
@@ -253,7 +253,21 @@ impl DaemonCore {
             .map(|(id, _)| id.clone())
     }
 
-    pub fn cancel_restic_install(&mut self, install_id: &str) -> Result<(), KesticServiceErr> {
+    /// Cancels every running installation, as `CancelResticInstall` would (the daemon stops).
+    pub(super) fn cancel_running_restic_installs(&mut self) {
+        let now = self.clock.now_utc();
+        for progress in self.restic_installs.values() {
+            let mut progress = progress.lock_unpoisoned();
+            if progress.state == InstallState::Running {
+                progress.cancel(now);
+            }
+        }
+    }
+
+    pub(crate) fn cancel_restic_install(
+        &mut self,
+        install_id: &str,
+    ) -> Result<(), KesticServiceErr> {
         let progress = self.install(install_id)?;
         let now = self.clock.now_utc();
         progress.lock_unpoisoned().cancel(now);
@@ -271,7 +285,7 @@ struct InstallWorker {
 
 /// `StartResticInstall`: registers the installation and runs it on a worker thread; refused
 /// while another one runs.
-pub fn start_restic_install_async(
+pub(crate) fn start_restic_install_async(
     shared: &Arc<Mutex<DaemonCore>>,
 ) -> Result<String, KesticServiceErr> {
     let (install_id, worker) = {
@@ -282,6 +296,9 @@ pub fn start_restic_install_async(
         guard
             .install_leftovers
             .run_once(default_data_dir().as_deref());
+        if guard.stopping() {
+            return Err(KesticServiceErr::Internal(STOPPING.to_string()));
+        }
         let running = guard
             .restic_installs
             .values()
@@ -306,11 +323,11 @@ pub fn start_restic_install_async(
         };
         (install_id, worker)
     };
-    thread::spawn(move || run_install(worker));
+    thread::spawn(move || run_install(&worker));
     Ok(install_id)
 }
 
-fn run_install(worker: InstallWorker) {
+fn run_install(worker: &InstallWorker) {
     let _guard = FinishGuard {
         progress: Arc::clone(&worker.progress),
         clock: Arc::clone(&worker.clock),
@@ -351,12 +368,17 @@ fn run_install(worker: InstallWorker) {
 /// it is the restic in use (its source, «Automatic» without a usable system restic, a system
 /// restic that links to it, or a custom path to it) or a restic process may run it; removing a
 /// missing binary changes nothing.
-pub fn remove_app_managed_restic(shared: &Arc<Mutex<DaemonCore>>) -> Result<(), KesticServiceErr> {
+pub(crate) fn remove_app_managed_restic(
+    shared: &Arc<Mutex<DaemonCore>>,
+) -> Result<(), KesticServiceErr> {
     let Some(dir) = default_data_dir() else {
         return Ok(());
     };
     let binary = app_managed_binary(&dir);
-    if binary.symlink_metadata().is_err() {
+    if matches!(
+        binary.symlink_metadata(),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound
+    ) {
         return Ok(());
     }
     let mut provider = shared.lock_unpoisoned().config.restic_provider.clone();
@@ -380,6 +402,11 @@ pub fn remove_app_managed_restic(shared: &Arc<Mutex<DaemonCore>>) -> Result<(), 
         Err(RemoveError::InUse) => {
             return Err(KesticServiceErr::InUse(
                 "a restic process uses the restic managed by Kestic".to_string(),
+            ));
+        }
+        Err(RemoveError::NotWritable { folder, .. }) => {
+            return Err(KesticServiceErr::NotWritable(
+                folder.to_string_lossy().into_owned(),
             ));
         }
         Err(RemoveError::Io(err)) => return Err(KesticServiceErr::Internal(err.to_string())),

@@ -10,12 +10,13 @@ use kestic_core::backup::{BackupRunError, SnapshotListAccess};
 use kestic_core::clock::FakeClock;
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
-use kestic_core::restore::{EntryKind, RestorePlan, normalize_selection, plan_restore};
-use kestic_core::restore_preview::{
+use kestic_core::restore::preview::{
     PreviewRun, SnapshotTree, TreeNode, execute_preview, special_file_in_selection,
 };
+use kestic_core::restore::{EntryKind, RestorePlan, normalize_selection, plan_restore};
 use kestic_core::secrets::InMemorySecretStore;
 use kestic_i18n::codes::RestoreOverwrite;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use semver::Version;
 use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
@@ -73,6 +74,8 @@ fn preview_error(target: &Path) -> Option<BackupRunError> {
         secret_store: &store,
         clock: &clock,
         extra_env: &[],
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     let (plan, _) = plan_of_null();
     let tree = tree_with_file_null();

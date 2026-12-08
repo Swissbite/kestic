@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #![forbid(unsafe_code)]
+#![warn(unreachable_pub)]
 
 //! Texts and codes shared by the Kestic daemon and GUI (`docs/spec/dbus-api.md`
 //! §Sprachunabhängige Codes): the language-independent codes that travel over D-Bus

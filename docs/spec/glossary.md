@@ -7,7 +7,7 @@ Verbindliche Begriffe für UI, Spec und Code. Nicht verwenden: «Profil», «Job
 | Ziel | Destination | `Destination` | Repository |
 | Backup | Backup | `Backup` | Snapshot-Reihe, erkannt am Tag `kestic:<backup-id>` |
 | Quelle | Source | `Source` | Backup-Pfad |
-| Ausschluss-Regeln | Exclude rules | `ExcludeRules` | `--exclude`, `--iexclude`, `--exclude-file`, `--exclude-caches`, `--exclude-if-present`, `--exclude-larger-than` |
+| Ausschluss-Regeln | Exclude rules | `ExcludeRules` | `--exclude`, `--iexclude`, `--exclude-file`, `--exclude-caches`, `--exclude-if-present`, `--exclude-larger-than`, `--one-file-system` |
 | Zeitplan | Schedule | `Schedule` | – |
 | Laufbedingungen | Run conditions | `RunConditions` | – |
 | Aufbewahrung | Retention | `RetentionPolicy` | `forget --keep-*` |
@@ -34,9 +34,11 @@ Verbindliche Begriffe für UI, Spec und Code. Nicht verwenden: «Profil», «Job
 | Dateien durchsehen (Suche) | Looking through files | `RunProgressPhase::Scanning` | Phase eines Backup-Laufs, in der restic noch Dateien findet (`seconds_remaining` fehlt); keine Prozentzahl |
 | Fortschrittsanzeige | Progress view | – | Eintrag im Plasma-Benachrichtigungsbereich (FR-53) |
 | Passwortspeicher | Password store | `SecretStore` | Secret Service / KWallet |
+| Backup-Passwort | Backup password | – | Repository-Passwort für das Backup (in den Key-Stories auch «Alltags-Passwort» genannt) |
 | Gespeichertes Passwort | Saved password | `SECRET_KIND_REPO` | Repository-Passwort, das Kestic im Passwortspeicher hält (nicht «stored password») |
 | Systemabschnitt | System Tray | – | Plasma-Bereich für Status-Symbole (StatusNotifierItem), in dem der Kestic-Tray-Eintrag erscheint |
-| Expertenmodus | Expert mode | `expert_mode` | – (ein einziger Schalter; Darstellungsart: volle Ausschluss-Syntax und Expertenoptionen in-place; E16, K2) |
+| Expertenmodus | Expert mode | `expert_mode` | – (ein einziger Schalter; Darstellungsart in-place; E16, K2). Einzige Definition, die Glossar, K2, die Frage beim Einschalten und «Kestic einrichten» wörtlich nennen: «restic-Syntax, restic-Begriffe, IDs und Tags, Expertenoptionen» |
+| Shell-Umgebung | Shell environment | `shell_environment` | `RESTIC_REPOSITORY`, `RESTIC_PASSWORD_COMMAND` und die Backend-Variablen eines Ziels als `export`-Zeilen nach einer Kommentarzeile (für eine eigene, neue Terminal-Sitzung) und einer Zeile `unset` für die Variablen, die Kestic für alle Ziel-Arten leert; Secrets über `kestic secret get` (FR-34, NFR-02) |
 | Metadaten-Snapshot | Metadata snapshot | `MetaSnapshot` | Snapshot mit Tag `kestic-meta:<backup-id>` (E10, FR-49) |
 | überfällig | overdue | `is_overdue` | – (zwei Termine des Zeitplans ohne erfolgreichen Lauf verpasst; Anzahl einstellbar) |
 | verwaist | orphaned | – | Snapshots mit Tag `kestic:<id>`, deren Backup-ID weder in der Config noch in einem Metadaten-Snapshot des Ziels vorkommt (eine Definition für FR-49, M4, M6) |

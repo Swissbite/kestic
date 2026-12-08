@@ -3,17 +3,25 @@
 
 //! Daemon runtime loop (`run_daemon`), system monitor event handling, and tray action dispatch.
 
-use super::availability::{drain_queued_backups_async, refresh_availability_unlocked};
-use super::backup_runner::start_backup_async;
+use super::backup::runner::start_backup_async;
+use super::destination::availability::{
+    drain_queued_backups_async, refresh_availability_unlocked,
+    trigger_background_availability_probe,
+};
+use super::destination::connect::prune_expired_offers_locked;
 use super::maintenance::start_all_backups_async;
-use super::scheduler::tick_scheduler_async;
-use super::state::{AVAILABILITY_CACHE_TTL_SECS, DaemonCore, DaemonOutcome, DaemonRunConfig};
+use super::restore::runner;
+use super::schedule::tick_scheduler_async;
+use super::shutdown::{stop_after_confirm_quit, stop_after_signal, stop_requested};
+use super::state::{
+    AVAILABILITY_CACHE_TTL_SECS, DaemonCore, DaemonOutcome, DaemonRunConfig, Interruption,
+};
 use crate::binary_watch::{BinaryIdentity, BinaryStatus};
 use crate::dbus_api::{DestinationAvailabilityDto, KESTIC_BUS_NAME};
 use crate::dbus_server::{
     close_after_pending_replies, emit_quit_confirmation_requested, emit_show_about_requested,
-    emit_show_restore_requested, emit_show_window_requested, emit_status_changed,
-    start_dbus_server,
+    emit_show_backup_requested, emit_show_restore_requested, emit_show_run_requested,
+    emit_show_window_requested, start_dbus_server,
 };
 use crate::i18n::{i18n, tr_text};
 use crate::monitors::{SystemMonitorEvent, SystemMonitorHandle, read_system_environment};
@@ -21,27 +29,36 @@ use crate::notifications::{KesticEvent, send_configured_notification};
 use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
 use crate::tray::{KesticTrayState, TrayAction, TrayHandle};
 use kestic_core::destination::{DEFAULT_CONNECT_TIMEOUT, preflight_check_destination};
-use kestic_core::history::BackoffKind;
+use kestic_core::keys::files::KeyRuntimeDir;
 use kestic_core::model::{BackupId, DestinationKind};
 use kestic_core::mount::{check_source_status_with, current_home_dir};
-use kestic_core::scheduler::SystemEnvironment;
+use kestic_core::process::hardening;
+use kestic_core::run::history::BackoffKind;
+use kestic_core::schedule::scheduler::{self, SystemEnvironment};
 use kestic_core::sync::LockUnpoisoned;
-use std::env;
-use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, mpsc};
-use std::thread;
 use std::time::{Duration, Instant};
+use std::{env, fs, thread};
 use zbus::Connection;
 
 /// How long the shutdown waits for replies still under way before it leaves the connection.
 const PENDING_REPLY_LIMIT: Duration = Duration::from_secs(2);
 
 /// Runs the Kestic daemon service loop (`SingleInstanceLock` + `net.daester.Kestic1` + `TrayHandle`).
-pub fn run_daemon(config: DaemonRunConfig) -> Result<DaemonOutcome, String> {
-    let core = Arc::new(Mutex::new(DaemonCore::new(&config)?));
+pub fn run_daemon(config: &DaemonRunConfig) -> Result<DaemonOutcome, String> {
+    // Passphrases and new passwords pass through this process during key flows.
+    if let Err(e) = hardening::harden_process() {
+        eprintln!("kestic-daemon: could not protect the process memory: {e}");
+    }
+    let core = Arc::new(Mutex::new(DaemonCore::new(config)?));
+    // `SIGTERM` during the start: nothing runs yet, so there is nothing to stop.
+    if stop_requested(config.stop_signal.as_ref()) {
+        eprintln!("kestic-daemon: SIGTERM before the start completed; exiting");
+        return Ok(DaemonOutcome::RanAndStopped);
+    }
     let (quit_tx, quit_rx) = mpsc::channel();
     let (action_tx, action_rx) = mpsc::channel();
 
@@ -56,7 +73,9 @@ pub fn run_daemon(config: DaemonRunConfig) -> Result<DaemonOutcome, String> {
     };
     // Only the daemon that holds the bus name installs restic, so what an earlier one left
     // behind can go; a daemon that lost the name must not touch a running installation.
-    super::remove_install_leftovers(&core);
+    super::restic_install::remove_install_leftovers(&core);
+    // Likewise only the name-holding daemon looks at the key-flow files of an earlier one.
+    super::recovery_kit::inspect_key_flow_files(&core);
 
     eprintln!(
         "{}",
@@ -71,28 +90,19 @@ pub fn run_daemon(config: DaemonRunConfig) -> Result<DaemonOutcome, String> {
     };
 
     let core_for_about = Arc::clone(&core);
-    // The hook takes the connection from the core when it runs and holds none itself: the tray
-    // service keeps the hook until its own executor has wound down, after the tray's shutdown,
-    // and a handle in it would make the shutdown wait for the D-Bus connection until its limit.
+    // Opening the menu shows the cached availability at once; a check that is due runs in the
+    // background and publishes its result, which updates the open menu.
     let about_to_show_hook: Arc<dyn Fn() -> Option<KesticTrayState> + Send + Sync> =
         Arc::new(move || {
-            let _ = refresh_availability_unlocked(&core_for_about, false);
-            let (state_dto, tray_state, conn) = {
-                let guard = core_for_about.lock_unpoisoned();
-                let (state_dto, tray_state) = guard.build_state_and_tray();
-                (state_dto, tray_state, guard.conn.clone())
-            };
-            if let Some(conn) = conn {
-                emit_status_changed(&conn, &state_dto);
-            }
-            Some(tray_state)
+            trigger_background_availability_probe(Arc::clone(&core_for_about));
+            Some(core_for_about.lock_unpoisoned().build_state_and_tray().1)
         });
 
     let tray = Arc::new(
         TrayHandle::spawn_with_actions(
             initial_tray_state,
             config.assume_sni_available,
-            Some(action_tx),
+            Some(action_tx.clone()),
             Some(quit_tx),
             Some(about_to_show_hook),
         )
@@ -126,36 +136,62 @@ pub fn run_daemon(config: DaemonRunConfig) -> Result<DaemonOutcome, String> {
         None
     };
 
+    // Clicks on notification buttons reach the event loop like clicks in the tray.
+    crate::notifications::install_action_router(action_tx);
+
     if config.enable_scheduler {
         tick_scheduler_async(&core);
     }
 
-    let pending_exec_path = run_daemon_event_loop(DaemonLoopContext {
+    let loop_exit = run_daemon_event_loop(DaemonLoopContext {
         core: &core,
         conn: &conn,
-        tray: &tray,
-        config: &config,
+        config,
         action_rx: &action_rx,
         quit_rx: &quit_rx,
         monitor_rx: monitor_rx_and_handle.as_ref().map(|(rx, _)| rx),
         bin_identity: bin_identity.as_ref(),
     });
 
+    // After `SIGTERM` restic is stopped first: the deadline counts from the signal.
+    let pending_exec_path = match loop_exit {
+        LoopExit::Signal(signal_at) => {
+            stop_after_signal(&core, signal_at);
+            None
+        }
+        LoopExit::Reexec(path) => Some(path),
+        LoopExit::Stop => {
+            stop_after_confirm_quit(&core);
+            None
+        }
+    };
+
+    crate::notifications::uninstall_action_router();
     while let Ok(action) = action_rx.try_recv() {
-        handle_tray_action(&core, &conn, &config, action);
+        handle_tray_action(&core, &conn, config, action);
     }
 
     if let Some((_, handle)) = monitor_rx_and_handle.take() {
         handle.stop();
     }
 
-    shutdown_daemon_and_maybe_reexec(&core, lock, conn, tray, &config, pending_exec_path)
+    shutdown_daemon_and_maybe_reexec(&core, lock, conn, tray, config, pending_exec_path)
 }
 
+/// Why the event loop ended.
+enum LoopExit {
+    /// Quit, the run duration, or the shutdown flag.
+    Stop,
+    /// The binary was replaced; the daemon starts the new one.
+    Reexec(PathBuf),
+    /// `SIGTERM`, noticed at this instant.
+    Signal(Instant),
+}
+
+#[derive(Clone, Copy)]
 struct DaemonLoopContext<'a> {
     core: &'a Arc<Mutex<DaemonCore>>,
     conn: &'a Connection,
-    tray: &'a Arc<TrayHandle>,
     config: &'a DaemonRunConfig,
     action_rx: &'a mpsc::Receiver<TrayAction>,
     quit_rx: &'a mpsc::Receiver<()>,
@@ -170,11 +206,10 @@ struct DaemonLoopState {
     last_network_reconnect_probe: Option<time::OffsetDateTime>,
 }
 
-fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> Option<PathBuf> {
+fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> LoopExit {
     let DaemonLoopContext {
         core,
         conn,
-        tray,
         config,
         action_rx,
         quit_rx,
@@ -189,6 +224,11 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> Option<PathBuf> {
     };
 
     loop {
+        // Checked first, so a replaced binary is not started after the signal.
+        if stop_requested(config.stop_signal.as_ref()) {
+            eprintln!("kestic-daemon: event loop ends: SIGTERM received");
+            return LoopExit::Signal(Instant::now());
+        }
         while let Ok(action) = action_rx.try_recv() {
             handle_tray_action(core, conn, config, action);
         }
@@ -197,8 +237,6 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> Option<PathBuf> {
             while let Ok(ev) = mon_rx.try_recv() {
                 handle_system_monitor_event(
                     core,
-                    conn,
-                    tray,
                     config,
                     ev,
                     &mut state.last_network_reconnect_probe,
@@ -206,9 +244,12 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> Option<PathBuf> {
             }
         }
 
-        if config.enable_scheduler && state.last_sched_tick.elapsed() >= Duration::from_secs(1) {
+        if state.last_sched_tick.elapsed() >= Duration::from_secs(1) {
             state.last_sched_tick = Instant::now();
-            tick_scheduler_async(core);
+            prune_expired_offers_locked(core);
+            if config.enable_scheduler {
+                tick_scheduler_async(core);
+            }
         }
 
         if let Some(bin_id) = bin_identity
@@ -226,14 +267,14 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> Option<PathBuf> {
                         crate::log_label(),
                         reason.as_str()
                     );
-                    return Some(bin_id.exe_path().to_path_buf());
+                    return LoopExit::Reexec(bin_id.exe_path().to_path_buf());
                 }
             }
         }
 
         if core.lock_unpoisoned().shutdown_flag.load(Ordering::SeqCst) {
             eprintln!("kestic-daemon: event loop ends: shutdown requested");
-            return None;
+            return LoopExit::Stop;
         }
 
         let step_wait = if monitor_rx.is_some() || bin_identity.is_some() {
@@ -246,16 +287,16 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> Option<PathBuf> {
             let now = Instant::now();
             if now >= end {
                 eprintln!("kestic-daemon: event loop ends: run duration elapsed");
-                return None;
+                return LoopExit::Stop;
             }
             let wait = (end - now).min(step_wait);
             if quit_rx.recv_timeout(wait).is_ok() {
                 eprintln!("kestic-daemon: event loop ends: quit requested");
-                return None;
+                return LoopExit::Stop;
             }
         } else if quit_rx.recv_timeout(step_wait).is_ok() {
             eprintln!("kestic-daemon: event loop ends: quit requested");
-            return None;
+            return LoopExit::Stop;
         }
     }
 }
@@ -268,6 +309,9 @@ fn shutdown_daemon_and_maybe_reexec(
     config: &DaemonRunConfig,
     pending_exec_path: Option<PathBuf>,
 ) -> Result<DaemonOutcome, String> {
+    if let Ok(dir) = KeyRuntimeDir::from_env() {
+        dir.remove_own_password_files();
+    }
     {
         let mut guard = core.lock_unpoisoned();
         // Runs cancelled by shutdown are interrupted, not user-cancelled (no slot handling).
@@ -290,7 +334,10 @@ fn shutdown_daemon_and_maybe_reexec(
         );
     }
 
-    if let Some(exe_path) = pending_exec_path {
+    // A `SIGTERM` that arrived after the loop ended still wins over the restart.
+    if let Some(exe_path) =
+        pending_exec_path.filter(|_| !stop_requested(config.stop_signal.as_ref()))
+    {
         use std::os::unix::process::CommandExt;
         let mut cmd = Command::new(&exe_path);
         if let Some(args) = &config.binary_watch_args {
@@ -311,41 +358,30 @@ fn shutdown_daemon_and_maybe_reexec(
 
 fn handle_system_monitor_event(
     core: &Arc<Mutex<DaemonCore>>,
-    conn: &Connection,
-    tray: &Arc<TrayHandle>,
     config: &DaemonRunConfig,
     ev: SystemMonitorEvent,
     last_network_reconnect_probe: &mut Option<time::OffsetDateTime>,
 ) {
     match ev {
         SystemMonitorEvent::EnvironmentChanged(new_env) => {
-            handle_environment_changed(
-                core,
-                conn,
-                tray,
-                config,
-                new_env,
-                last_network_reconnect_probe,
-            );
+            handle_environment_changed(core, config, new_env, last_network_reconnect_probe);
         }
         SystemMonitorEvent::MountChanged => {
-            handle_mount_changed(core, conn, tray, config);
+            handle_mount_changed(core, config);
         }
         SystemMonitorEvent::PrepareForSleep(going_to_sleep) => {
-            handle_prepare_for_sleep(core, conn, tray, config, going_to_sleep);
+            handle_prepare_for_sleep(core, config, going_to_sleep);
         }
     }
 }
 
 fn handle_environment_changed(
     core: &Arc<Mutex<DaemonCore>>,
-    conn: &Connection,
-    tray: &Arc<TrayHandle>,
     config: &DaemonRunConfig,
     new_env: SystemEnvironment,
     last_network_reconnect_probe: &mut Option<time::OffsetDateTime>,
 ) {
-    let ((state_dto, tray_state), network_changed, force_probe) = {
+    let (publication, network_changed, force_probe) = {
         let mut guard = core.lock_unpoisoned();
         let old_env = guard.system_env.clone();
         let network_changed = old_env.network_connected != new_env.network_connected
@@ -368,19 +404,16 @@ fn handle_environment_changed(
         } else {
             false
         };
-        (guard.build_state_and_tray(), network_changed, force_probe)
+        (guard.state_publication(), network_changed, force_probe)
     };
-    tray.set_full_state(tray_state);
-    emit_status_changed(conn, &state_dto);
+    publication.publish();
 
     if network_changed {
         let core_bg = Arc::clone(core);
-        let conn_bg = conn.clone();
-        let tray_bg = Arc::clone(tray);
         let enable_scheduler = config.enable_scheduler;
         thread::spawn(move || {
             let _ = refresh_availability_unlocked(&core_bg, force_probe);
-            let (state_dto, tray_state) = {
+            let publication = {
                 let mut guard = core_bg.lock_unpoisoned();
                 for backup in guard.config.backups.clone() {
                     let dest_ok = guard
@@ -394,14 +427,13 @@ fn handle_environment_changed(
                     if rs.backoff_kind == Some(BackoffKind::Network)
                         && (rs.backoff_until.is_some() || rs.backoff_attempt > 0)
                     {
-                        kestic_core::scheduler::clear_backup_backoff(&mut rs);
+                        scheduler::clear_backup_backoff(&mut rs);
                         let _ = guard.store_backup_runtime_state(&backup.id, &rs);
                     }
                 }
-                guard.build_state_and_tray()
+                guard.state_publication()
             };
-            tray_bg.set_full_state(tray_state);
-            emit_status_changed(&conn_bg, &state_dto);
+            publication.publish();
             if enable_scheduler {
                 tick_scheduler_async(&core_bg);
             }
@@ -411,15 +443,8 @@ fn handle_environment_changed(
     }
 }
 
-fn handle_mount_changed(
-    core: &Arc<Mutex<DaemonCore>>,
-    conn: &Connection,
-    tray: &Arc<TrayHandle>,
-    config: &DaemonRunConfig,
-) {
+fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig) {
     let core_bg = Arc::clone(core);
-    let conn_bg = conn.clone();
-    let tray_bg = Arc::clone(tray);
     let enable_scheduler = config.enable_scheduler;
     thread::spawn(move || {
         let (backups, destinations, mount_inspector, clock) = {
@@ -447,7 +472,7 @@ fn handle_mount_changed(
                 dest_updates.push((dest.id.clone(), dto));
             }
         }
-        let (state_dto, tray_state) = {
+        let publication = {
             let mut guard = core_bg.lock_unpoisoned();
             for (id, status) in source_updates {
                 guard.source_availability.insert(id, status);
@@ -455,10 +480,9 @@ fn handle_mount_changed(
             for (id, dto) in dest_updates {
                 guard.dest_availability.insert(id, dto);
             }
-            guard.build_state_and_tray()
+            guard.state_publication()
         };
-        tray_bg.set_full_state(tray_state);
-        emit_status_changed(&conn_bg, &state_dto);
+        publication.publish();
         if enable_scheduler {
             tick_scheduler_async(&core_bg);
         }
@@ -467,14 +491,12 @@ fn handle_mount_changed(
 
 fn handle_prepare_for_sleep(
     core: &Arc<Mutex<DaemonCore>>,
-    conn: &Connection,
-    tray: &Arc<TrayHandle>,
     config: &DaemonRunConfig,
     going_to_sleep: bool,
 ) {
     if going_to_sleep {
         // interrupt running jobs cleanly, lock scheduler until wake, and mark for resume.
-        let (state_dto, tray_state) = {
+        let publication = {
             let mut guard = core.lock_unpoisoned();
             guard.sleep_in_progress = true;
             let running_ids: Vec<BackupId> = guard
@@ -484,21 +506,18 @@ fn handle_prepare_for_sleep(
                 .collect();
             let queued_ids: Vec<BackupId> = guard.queued_backups.iter().cloned().collect();
             for entry in guard.active_runs.values_mut() {
-                entry.sleep_interrupted = true;
+                entry.interruption.get_or_insert(Interruption::Sleep);
             }
             for bid in running_ids.into_iter().chain(queued_ids) {
                 guard.sleep_interrupted_backups.insert(bid);
             }
             guard.cancel_any_active_run();
-            guard.build_state_and_tray()
+            guard.state_publication()
         };
-        tray.set_full_state(tray_state);
-        emit_status_changed(conn, &state_dto);
+        publication.publish();
     } else {
         // re-read environment, refresh availability, unlock, and catch up.
         let core_bg = Arc::clone(core);
-        let conn_bg = conn.clone();
-        let tray_bg = Arc::clone(tray);
         let enable_monitors = config.enable_system_monitors;
         let monitor_bus = config.monitor_bus.clone();
         let enable_scheduler = config.enable_scheduler;
@@ -509,16 +528,15 @@ fn handle_prepare_for_sleep(
                 SystemEnvironment::desktop_connected()
             };
             let _ = refresh_availability_unlocked(&core_bg, true);
-            let (state_dto, tray_state) = {
+            let publication = {
                 let mut guard = core_bg.lock_unpoisoned();
                 guard.system_env = new_env;
                 guard.sleep_in_progress = false;
-                guard.build_state_and_tray()
+                guard.state_publication()
             };
-            tray_bg.set_full_state(tray_state);
-            emit_status_changed(&conn_bg, &state_dto);
+            publication.publish();
             drain_queued_backups_async(&core_bg);
-            super::restore_runner::start_all_pending_restores(&core_bg);
+            runner::start_all_pending_restores(&core_bg);
             if enable_scheduler {
                 tick_scheduler_async(&core_bg);
             }
@@ -558,35 +576,38 @@ fn is_gui_live(core: &Arc<Mutex<DaemonCore>>, conn: &Connection) -> bool {
     }
 }
 
-/// What a GUI started from the tray shows first.
-#[derive(Debug, Clone, Copy)]
+/// What a GUI started from the tray or a notification shows first.
+#[derive(Debug, Clone)]
 enum GuiStart {
     Window,
     Restore,
     About,
     ConfirmQuit,
+    Run { run_id: String, fix: bool },
+    Backup(String),
 }
 
 impl GuiStart {
-    /// The GUI command-line flag for this start, if any.
-    fn flag(self) -> Option<&'static str> {
+    /// The GUI command-line arguments for this start.
+    fn args(&self) -> Vec<&str> {
         match self {
-            Self::Window => None,
-            Self::Restore => Some("--show-restore"),
-            Self::About => Some("--show-about"),
-            Self::ConfirmQuit => Some("--confirm-quit"),
+            Self::Window => Vec::new(),
+            Self::Restore => vec!["--show-restore"],
+            Self::About => vec!["--show-about"],
+            Self::ConfirmQuit => vec!["--confirm-quit"],
+            Self::Run { run_id, fix: false } => vec!["--show-run", run_id],
+            Self::Run { run_id, fix: true } => vec!["--show-run", run_id, "--fix"],
+            Self::Backup(backup_id) => vec!["--show-backup", backup_id],
         }
     }
 }
 
-fn spawn_gui_process(kestic_binary: &std::path::Path, bus_name: &str, start: GuiStart) {
+fn spawn_gui_process(kestic_binary: &std::path::Path, bus_name: &str, start: &GuiStart) {
     let mut cmd = Command::new(kestic_binary);
     if bus_name != KESTIC_BUS_NAME {
         cmd.arg("--bus-name").arg(bus_name);
     }
-    if let Some(flag) = start.flag() {
-        cmd.arg(flag);
-    }
+    cmd.args(start.args());
     // stderr stays the daemon's, so GUI warnings land in the same journal as the daemon's own.
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -604,7 +625,7 @@ fn spawn_gui_unless_live(
     core: &Arc<Mutex<DaemonCore>>,
     config: &DaemonRunConfig,
     gui_live: bool,
-    start: GuiStart,
+    start: &GuiStart,
 ) {
     let (kestic_binary, suppress) = {
         let guard = core.lock_unpoisoned();
@@ -656,6 +677,7 @@ fn handle_tray_action(
                         KesticEvent::ManualRunBlocked,
                         &title,
                         &body,
+                        &[],
                     );
                 }
             });
@@ -666,36 +688,28 @@ fn handle_tray_action(
         }
         TrayAction::PauseGlobal(duration) => {
             if let Ok(dur_json) = serde_json::to_string(&duration) {
-                let mut pair = None;
-                let tray_opt = {
+                let publication = {
                     let mut guard = core.lock_unpoisoned();
-                    if guard.pause_global(&dur_json).is_ok() {
-                        pair = Some(guard.build_state_and_tray());
-                    }
-                    guard.tray.clone()
+                    guard
+                        .pause_global(&dur_json)
+                        .is_ok()
+                        .then(|| guard.state_publication())
                 };
-                if let Some((dto, ts)) = pair {
-                    if let Some(tray) = tray_opt {
-                        tray.set_full_state(ts);
-                    }
-                    emit_status_changed(conn, &dto);
+                if let Some(publication) = publication {
+                    publication.publish();
                 }
             }
         }
         TrayAction::ResumeGlobal => {
-            let mut pair = None;
-            let tray_opt = {
+            let publication = {
                 let mut guard = core.lock_unpoisoned();
-                if guard.resume_global().is_ok() {
-                    pair = Some(guard.build_state_and_tray());
-                }
-                guard.tray.clone()
+                guard
+                    .resume_global()
+                    .is_ok()
+                    .then(|| guard.state_publication())
             };
-            if let Some((dto, ts)) = pair {
-                if let Some(tray) = tray_opt {
-                    tray.set_full_state(ts);
-                }
-                emit_status_changed(conn, &dto);
+            if let Some(publication) = publication {
+                publication.publish();
             }
             let core_bg = Arc::clone(core);
             thread::spawn(move || {
@@ -705,35 +719,47 @@ fn handle_tray_action(
         TrayAction::OpenWindow => {
             let gui_live = is_gui_live(core, conn);
             emit_show_window_requested(conn);
-            spawn_gui_unless_live(core, config, gui_live, GuiStart::Window);
+            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Window);
         }
         TrayAction::OpenRestore => {
             let gui_live = is_gui_live(core, conn);
             // A GUI that does not know `ShowRestoreRequested` yet still shows its window.
             emit_show_window_requested(conn);
             emit_show_restore_requested(conn);
-            spawn_gui_unless_live(core, config, gui_live, GuiStart::Restore);
+            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Restore);
         }
         TrayAction::OpenAbout => {
             let gui_live = is_gui_live(core, conn);
             // A GUI that does not know `ShowAboutRequested` yet still shows its window.
             emit_show_window_requested(conn);
             emit_show_about_requested(conn);
-            spawn_gui_unless_live(core, config, gui_live, GuiStart::About);
+            spawn_gui_unless_live(core, config, gui_live, &GuiStart::About);
+        }
+        TrayAction::OpenRun { run_id, fix } => {
+            let gui_live = is_gui_live(core, conn);
+            emit_show_window_requested(conn);
+            emit_show_run_requested(conn, &run_id, fix);
+            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Run { run_id, fix });
+        }
+        TrayAction::OpenBackup(backup_id) => {
+            let gui_live = is_gui_live(core, conn);
+            emit_show_window_requested(conn);
+            emit_show_backup_requested(conn, &backup_id);
+            spawn_gui_unless_live(core, config, gui_live, &GuiStart::Backup(backup_id));
         }
         TrayAction::RequestQuit => {
             // Never terminate immediately; ask user via warning confirmation first.
             let gui_live = is_gui_live(core, conn);
             let (has_running, running_name) = {
                 let guard = core.lock_unpoisoned();
-                let first_active = guard.active_runs.values().next();
+                let first_active = guard.active_runs.values().find(|e| !e.is_meta());
                 (
                     first_active.is_some(),
                     first_active.map_or_default(|a| a.backup_name.clone()),
                 )
             };
             emit_quit_confirmation_requested(conn, has_running, &running_name);
-            spawn_gui_unless_live(core, config, gui_live, GuiStart::ConfirmQuit);
+            spawn_gui_unless_live(core, config, gui_live, &GuiStart::ConfirmQuit);
         }
     }
 }

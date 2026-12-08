@@ -5,20 +5,23 @@
 //! connection may use, the repository ID per destination in `history.db`, restoring secrets
 //! after a failed write, and the stricter rules of the generic form.
 
-use kestic_core::backend_credentials::{
+use kestic_core::clock::FakeClock;
+use kestic_core::destination::credentials::{
     BackendCredentials, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
 };
-use kestic_core::clock::FakeClock;
-use kestic_core::destination::{DestinationSetupMode, setup_destination};
-use kestic_core::generic::{EnvVar, GenericInputError, secret_by_default, validate_url};
-use kestic_core::history::RunHistory;
-use kestic_core::model::{Destination, DestinationId, DestinationKind};
-use kestic_core::provider::ResolvedRestic;
-use kestic_core::repo_identity::{
+use kestic_core::destination::generic::{
+    EnvVar, GenericInputError, secret_by_default, validate_url,
+};
+use kestic_core::destination::repo_identity::{
     RepositoryId, RepositoryMatch, connection_changed, decide, same_server,
 };
+use kestic_core::destination::{DestinationSetupMode, generic, setup_destination};
+use kestic_core::model::{Destination, DestinationId, DestinationKind};
+use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{ResticRuntime, SECRET_KIND_REPO};
+use kestic_core::run::history::RunHistory;
 use kestic_core::secrets::{InMemorySecretStore, SecretError, SecretStore, SecretValue};
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -562,6 +565,8 @@ fn m5_09_failed_secret_write_restores_previous_values() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     assert!(
         setup_destination(
@@ -599,7 +604,7 @@ fn m5_09_q6_reserved_names_cleared_prefixes_secret_default_and_rclone_url_secret
         "TMPDIR",
     ] {
         assert_eq!(
-            kestic_core::generic::validate_variable_name(name),
+            generic::validate_variable_name(name),
             Err(GenericInputError::ReservedVariable(name.to_string())),
             "(a) {name}"
         );

@@ -3,16 +3,23 @@
 
 #![forbid(unsafe_code)]
 
-//! M4-S05 restoring files against real restic (0.18.0 and latest) with temp repositories:
+//! M4-S05 restoring files against real restic with temp repositories:
 //! the preview (`StartSnapshotQuery` kind `restore_preview`), `StartRestore` and the run.
 
 mod common;
+use common::VersionDependent;
 
-use common::m3::{ResticVariant, restic_variants};
+use common::revision::UpdateNow;
+
+use common::m3::{ResticVariant, restic_variants_all, restic_variants_latest};
 use common::m4::{big_page, small_tree};
-use common::m4_restore::{RestoreFixture, for_each_variant, set_mtime, tree_contents};
+use common::m4_restore::{
+    RestoreFixture, for_each_variant, for_variants, set_mtime, tree_contents,
+};
 use common::run_isolated_test;
 use kestic_core::model::{RunKind, RunStatus};
+use kestic_core::run::history::RunHistory;
+use kestic_core::snapshot::query_list::QueryLimits;
 use kestic_daemon::dbus_api::{
     BackendSecrets, KesticDbusError, PageFilter, RestoreOutcome, RestoreOverwrite,
     RestorePreviewResultDto, RestoreRequest, RestoreTarget, RestoreTargetCode, SnapshotQueryPage,
@@ -20,6 +27,8 @@ use kestic_daemon::dbus_api::{
 use kestic_test_support::tools::find_lock_file;
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::symlink;
+use std::os::unix::net::UnixListener;
 use std::path::Path;
 
 /// Outcome of every entry of a preview by its file name.
@@ -207,7 +216,7 @@ fn assert_refusal_text(detail: Option<&str>, folder: &str, case: &str) {
     );
     assert_eq!(
         english,
-        format!("Cannot safely restore to {folder}. Choose 'Into a new folder' instead."),
+        format!("Cannot safely restore to {folder}. Choose ‘Into a new folder’ instead."),
         "(c) {case}: English"
     );
 }
@@ -575,12 +584,7 @@ fn ac_m4_05_15_default_target_needs_no_dry_run_and_targets_are_checked() {
                     v.label
                 );
                 let run_id = fx
-                    .start_restore(
-                        &["a.txt"],
-                        p.target.target.clone(),
-                        RestoreOverwrite::Never,
-                        None,
-                    )
+                    .start_restore(&["a.txt"], p.target.target, RestoreOverwrite::Never, None)
                     .expect("(b) StartRestore without preview");
                 assert_eq!(
                     fx.wait_run(&run_id).run.status,
@@ -664,7 +668,7 @@ fn set_mode(path: &Path, mode: u32) {
 fn linked_tree(work: &Path) -> std::path::PathBuf {
     let src = small_tree(work);
     fs::hard_link(src.join("a.txt"), src.join("hard.txt")).expect("hard link");
-    std::os::unix::fs::symlink("a.txt", src.join("link")).expect("symlink");
+    symlink("a.txt", src.join("link")).expect("symlink");
     src
 }
 
@@ -678,7 +682,7 @@ fn ac_m4_05_16_notes_for_owner_hard_links_and_symlinks() {
         "ac_m4_05_16_notes_for_owner_hard_links_and_symlinks",
         "KESTIC_AC_M4_05_16_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let mut fx = RestoreFixture::start(root, &variant, "M4R16", linked_tree, |_| {});
                 let v = &variant;
                 fs::write(fx.src.join("a.txt"), "changed").expect("change a.txt");
@@ -944,60 +948,71 @@ fn ac_m4_05_18_special_names_restore_exactly_the_chosen_file() {
         "ac_m4_05_18_special_names_restore_exactly_the_chosen_file",
         "KESTIC_AC_M4_05_18_INNER",
         |root| {
-            for_each_variant(root, "M4R18", special_tree, |fx, v| {
-                for (i, name) in SPECIAL_NAMES.iter().enumerate() {
-                    let target = fx.new_dir(&format!("special-{i}"));
+            for_variants(
+                restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M4-05-18")),
+                root,
+                "M4R18",
+                special_tree,
+                |fx, v| {
+                    for (i, name) in SPECIAL_NAMES.iter().enumerate() {
+                        let target = fx.new_dir(&format!("special-{i}"));
+                        let run_id = fx
+                            .start_restore(
+                                &[name],
+                                new_folder(&target),
+                                RestoreOverwrite::Never,
+                                None,
+                            )
+                            .expect("StartRestore");
+                        let args = restore_args(fx, &run_id);
+                        let restored = tree_contents(&target);
+                        assert_eq!(
+                            restored.keys().collect::<Vec<_>>(),
+                            vec![*name],
+                            "(a) {}: only {name:?}",
+                            v.label
+                        );
+                        assert_eq!(
+                            restored.get(*name).map(String::as_str),
+                            Some(format!("content of {name}").as_str()),
+                            "(a) {}: content of {name:?}",
+                            v.label
+                        );
+                        let escaped = kestic_core::restore::escape_glob(name);
+                        assert!(
+                            args.contains(&format!("--include=/{escaped}")),
+                            "(c) {}: {name:?} as include in {args:?}",
+                            v.label
+                        );
+                    }
+                    let target = fx.new_dir("special-dir");
                     let run_id = fx
-                        .start_restore(&[name], new_folder(&target), RestoreOverwrite::Never, None)
+                        .start_restore(
+                            &["[dir]*"],
+                            new_folder(&target),
+                            RestoreOverwrite::Never,
+                            None,
+                        )
                         .expect("StartRestore");
                     let args = restore_args(fx, &run_id);
-                    let restored = tree_contents(&target);
-                    assert_eq!(
-                        restored.keys().collect::<Vec<_>>(),
-                        vec![*name],
-                        "(a) {}: only {name:?}",
-                        v.label
-                    );
-                    assert_eq!(
-                        restored.get(*name).map(String::as_str),
-                        Some(format!("content of {name}").as_str()),
-                        "(a) {}: content of {name:?}",
-                        v.label
-                    );
-                    let escaped = kestic_core::restore::escape_glob(name);
                     assert!(
-                        args.contains(&format!("--include=/{escaped}")),
-                        "(c) {}: {name:?} as include in {args:?}",
+                        args.contains(&format!("{}:{}", fx.snapshot_id, fx.path("[dir]*"))),
+                        "(b) {}: folder literally in {args:?}",
                         v.label
                     );
-                }
-                let target = fx.new_dir("special-dir");
-                let run_id = fx
-                    .start_restore(
-                        &["[dir]*"],
-                        new_folder(&target),
-                        RestoreOverwrite::Never,
-                        None,
-                    )
-                    .expect("StartRestore");
-                let args = restore_args(fx, &run_id);
-                assert!(
-                    args.contains(&format!("{}:{}", fx.snapshot_id, fx.path("[dir]*"))),
-                    "(b) {}: folder literally in {args:?}",
-                    v.label
-                );
-                assert!(
-                    !args.iter().any(|a| a.starts_with("--include")),
-                    "(b) {}: no include for a single folder: {args:?}",
-                    v.label
-                );
-                assert_eq!(
-                    tree_contents(&target).keys().collect::<Vec<_>>(),
-                    vec!["inner.txt"],
-                    "(b) {}",
-                    v.label
-                );
-            });
+                    assert!(
+                        !args.iter().any(|a| a.starts_with("--include")),
+                        "(b) {}: no include for a single folder: {args:?}",
+                        v.label
+                    );
+                    assert_eq!(
+                        tree_contents(&target).keys().collect::<Vec<_>>(),
+                        vec!["inner.txt"],
+                        "(b) {}",
+                        v.label
+                    );
+                },
+            );
         },
     );
 }
@@ -1050,7 +1065,7 @@ fn ac_m4_05_21_symlinked_target_folder_is_allowed_and_resolved() {
                 let real = fx.new_dir("real");
                 fs::create_dir_all(&real).expect("mkdir real");
                 let link = fx.new_dir("link");
-                std::os::unix::fs::symlink(&real, &link).expect("symlink");
+                symlink(&real, &link).expect("symlink");
                 let (_, p) =
                     fx.preview(&["a.txt"], Some(new_folder(&link)), RestoreOverwrite::Never);
                 assert_eq!(
@@ -1078,7 +1093,7 @@ fn ac_m4_05_22_restore_runs_with_restic_0_18_0() {
         "ac_m4_05_22_restore_runs_with_restic_0_18_0",
         "KESTIC_AC_M4_05_22_INNER",
         |root| {
-            let variant = restic_variants()
+            let variant = restic_variants_all(VersionDependent::AcceptanceCriterion("AC-M4-05-22"))
                 .into_iter()
                 .find(|v| v.label.contains("0.18.0"))
                 .expect("restic 0.18.0 variant");
@@ -1269,8 +1284,8 @@ fn scheduled_fixture(root: &Path, variant: &ResticVariant, base: &str) -> Restor
         o.enable_scheduler = true
     });
     // Maintenance becomes due only for slots after the baseline of the new destination.
-    common::m3::wait_until("maintenance baseline recorded", || {
-        kestic_core::history::RunHistory::open(&fx.rig.daemon.state_dir)
+    kestic_test_support::wait::wait_until("maintenance baseline recorded", || {
+        RunHistory::open(&fx.rig.daemon.state_dir)
             .expect("open history")
             .get_destination_maintenance_state(&fx.dest.id)
             .expect("maintenance state")
@@ -1298,7 +1313,7 @@ fn ac_m4_05_10_restore_waits_for_running_maintenance() {
         "KESTIC_AC_M4_05_10_INNER",
         |root| {
             let _fakes = common::m3::StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let fx = scheduled_fixture(root, &variant, "M4R10");
                 let v = &variant;
                 fx.rig.wrapper.hold("prune");
@@ -1364,7 +1379,7 @@ fn ac_m4_05_20_maintenance_waits_for_running_restore() {
         "KESTIC_AC_M4_05_20_INNER",
         |root| {
             let _fakes = common::m3::StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let fx = scheduled_fixture(root, &variant, "M4R20");
                 let v = &variant;
                 let locks = fx.repo.join("locks");
@@ -1496,7 +1511,7 @@ fn ac_m4_05_12_restore_run_carries_its_backup_from_the_start() {
                 let run_id = fx
                     .start_restore(
                         &["a.txt"],
-                        p.target.target.clone(),
+                        p.target.target,
                         RestoreOverwrite::Never,
                         Some(&id),
                     )
@@ -1805,7 +1820,7 @@ fn m4_s05_failed_restore_leaves_the_backup_status_alone() {
             let restore_run = fx
                 .start_restore(
                     &["a.txt"],
-                    p.target.target.clone(),
+                    p.target.target,
                     RestoreOverwrite::Never,
                     Some(&preview_id),
                 )
@@ -1845,7 +1860,7 @@ fn m4_s05_symlink_replaced_by_folder_counts_as_overwritten() {
                 fs::create_dir_all(&elsewhere).expect("mkdir elsewhere");
                 fs::write(elsewhere.join("x.txt"), "x").expect("same content behind the link");
                 fs::remove_dir_all(fx.src.join("docs")).expect("remove docs");
-                std::os::unix::fs::symlink(&elsewhere, fx.src.join("docs")).expect("symlink");
+                symlink(&elsewhere, fx.src.join("docs")).expect("symlink");
                 let (_, p) = fx.preview(&[], Some(fx.original()), RestoreOverwrite::Never);
                 let o = outcomes(&p);
                 assert_eq!(
@@ -2250,7 +2265,7 @@ fn m4_s05_target_with_a_real_path_that_is_not_utf8_is_refused() {
             let real = base.join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
             fs::create_dir(&real).expect("mkdir caf\\xe9");
             let link = base.join("link");
-            std::os::unix::fs::symlink(&real, &link).expect("symlink");
+            symlink(&real, &link).expect("symlink");
             let id = fx.start_preview(&["a.txt"], Some(new_folder(&link)), RestoreOverwrite::Never);
             let st = fx.wait_query(&id, &big_page());
             assert_eq!(st.state, "error", "preview refused: {st:?}");
@@ -2348,7 +2363,7 @@ fn ac_m4_05_15_target_holding_a_repository_reached_by_the_selection_is_refused()
         "ac_m4_05_15_target_holding_a_repository_reached_by_the_selection_is_refused",
         "KESTIC_AC_M4_05_15_REPO_BELOW_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let mut fx = RestoreFixture::start(root, &variant, "M4RH", small_tree, |_| {});
                 let v = &variant;
                 let before = fx.snapshot_id.clone();
@@ -2514,7 +2529,7 @@ fn ac_m4_05_25_refused_target_has_its_own_error_kind() {
             // With content, the folder would need a dry run if it were not refused.
             fs::write(real.join("other.txt"), "other").expect("content");
             let link = base.join("link");
-            std::os::unix::fs::symlink(&real, &link).expect("symlink");
+            symlink(&real, &link).expect("symlink");
             let id = fx.start_preview(&["b.bin"], Some(new_folder(&link)), RestoreOverwrite::Never);
             let st = fx.wait_query(&id, &big_page());
             assert_eq!(
@@ -2614,7 +2629,7 @@ fn real_restores(fx: &RestoreFixture) -> usize {
 
 /// Waits until a `restic version` call is held: started, but not ended.
 fn wait_for_held_version(fx: &RestoreFixture, ended_before: usize) {
-    common::m3::wait_until("a held restic version call", || {
+    kestic_test_support::wait::wait_until("a held restic version call", || {
         fx.rig.wrapper.of('S', "version").len() > fx.rig.wrapper.of('E', "version").len()
             && fx.rig.wrapper.of('E', "version").len() == ended_before
     });
@@ -2672,8 +2687,7 @@ fn m4_s05_second_restore_into_the_same_target_is_refused() {
             fx.rig
                 .wrapper
                 .wait_for('S', "restore", 1, std::time::Duration::from_secs(30));
-            let running =
-                fx.start_restore(&["b.bin"], target.clone(), RestoreOverwrite::Never, None);
+            let running = fx.start_restore(&["b.bin"], target, RestoreOverwrite::Never, None);
             assert!(
                 matches!(running, Err(KesticDbusError::AlreadyRunning(_))),
                 "(b) refused while the first runs: {running:?}"
@@ -2937,7 +2951,7 @@ fn m4_s05_destination_of_a_running_restore_cannot_change() {
                 .rig
                 .daemon
                 .client
-                .update_destination(&renamed, "connect", "", &BackendSecrets::default(), false)
+                .update_destination_now(&renamed, "connect", "", &BackendSecrets::default(), false)
                 .expect_err("(b) UpdateDestination refused");
             common::m3::assert_dbus_error_name(&updated, "net.daester.Kestic.Error.RestoreRunning");
             fx.rig.wrapper.release("restore");
@@ -3107,19 +3121,17 @@ fn m4_s05_symlink_above_the_selection_is_refused() {
                         );
                     }
                 };
-                std::os::unix::fs::symlink(&out, fx.src.join("docs")).expect("docs -> out");
+                symlink(&out, fx.src.join("docs")).expect("docs -> out");
                 refused_at("docs", "(1)");
                 fs::remove_file(fx.src.join("docs")).expect("remove link");
                 fs::create_dir(fx.src.join("docs")).expect("real docs");
-                std::os::unix::fs::symlink(out.join("deep"), fx.src.join("docs/deep"))
-                    .expect("docs/deep -> out/deep");
+                symlink(out.join("deep"), fx.src.join("docs/deep")).expect("docs/deep -> out/deep");
                 refused_at("docs/deep", "(2)");
                 fs::remove_dir_all(fx.src.join("docs")).expect("remove docs");
-                std::os::unix::fs::symlink("docs", fx.src.join("docs")).expect("docs -> docs");
+                symlink("docs", fx.src.join("docs")).expect("docs -> docs");
                 refused_at("docs", "(3)");
                 fs::remove_file(fx.src.join("docs")).expect("remove loop");
-                std::os::unix::fs::symlink(fx.new_dir("nowhere"), fx.src.join("docs"))
-                    .expect("docs -> nothing");
+                symlink(fx.new_dir("nowhere"), fx.src.join("docs")).expect("docs -> nothing");
                 refused_at("docs", "(4)");
                 assert_eq!(
                     fs::read_to_string(out.join("deep/y.txt")).expect("y.txt"),
@@ -3195,7 +3207,7 @@ fn m4_s05_link_above_the_selection_after_the_preview_ends_the_run() {
             fs::create_dir_all(out.join("deep")).expect("mkdir out/deep");
             fs::write(out.join("deep/y.txt"), "different").expect("file behind the link");
             fs::remove_dir_all(fx.src.join("docs")).expect("remove docs");
-            std::os::unix::fs::symlink(&out, fx.src.join("docs")).expect("docs -> out");
+            symlink(&out, fx.src.join("docs")).expect("docs -> out");
             let run_id = fx
                 .start_restore(
                     &selection,
@@ -3252,12 +3264,12 @@ fn m4_s05_destination_of_a_waiting_restore_cannot_change() {
                 .expect_err("(a) RemoveDestination refused");
             common::m3::assert_dbus_error_name(&removed, "net.daester.Kestic.Error.RestoreRunning");
             let updated = client
-                .update_destination(&fx.dest, "connect", "", &BackendSecrets::default(), false)
+                .update_destination_now(&fx.dest, "connect", "", &BackendSecrets::default(), false)
                 .expect_err("(b) UpdateDestination refused");
             common::m3::assert_dbus_error_name(&updated, "net.daester.Kestic.Error.RestoreRunning");
             client.cancel_run(&run_id).expect("CancelRun");
             assert_eq!(fx.wait_run(&run_id).run.status, RunStatus::Cancelled);
-            let renamed = client.update_destination(
+            let renamed = client.update_destination_now(
                 &fx.dest,
                 "connect",
                 "",
@@ -3296,7 +3308,7 @@ fn m4_s05_update_racing_a_restore_keeps_the_stored_password() {
             fx.rig.wrapper.hold("cat");
             let updated = std::thread::scope(|s| {
                 let call = s.spawn(|| {
-                    fx.rig.daemon.client.update_destination(
+                    fx.rig.daemon.client.update_destination_now(
                         &fx.dest,
                         "connect",
                         "second key",
@@ -3485,7 +3497,7 @@ fn m4_s05_preview_over_the_memory_limit_stops() {
         |root| {
             let variant = common::m3::latest_variant();
             let fx = RestoreFixture::start(root, &variant, "M4RL", thousand_tree, |o| {
-                o.query_limits = kestic_core::query_list::QueryLimits {
+                o.query_limits = QueryLimits {
                     per_query_bytes: 20_000,
                     total_bytes: 40_000,
                 };
@@ -3537,7 +3549,7 @@ fn m4_s05_preview_stops_when_the_dry_run_exceeds_the_memory_limit() {
             let variant = common::m3::latest_variant();
             // The walk of 1000 files holds about 74 000 bytes, each dry run about as much.
             let fx = RestoreFixture::start(root, &variant, "M4RD", thousand_tree, |o| {
-                o.query_limits = kestic_core::query_list::QueryLimits {
+                o.query_limits = QueryLimits {
                     per_query_bytes: 100_000,
                     total_bytes: 200_000,
                 };
@@ -3712,7 +3724,7 @@ fn ac_m4_05_25_fifo_at_a_file_is_refused_before_any_dry_run() {
             // The same for a socket in place of `b.bin`.
             let socket = fx.src.join("b.bin");
             fs::remove_file(&socket).expect("remove b.bin");
-            let _listener = std::os::unix::net::UnixListener::bind(&socket).expect("socket");
+            let _listener = UnixListener::bind(&socket).expect("socket");
             let id = fx.start_preview(&["b.bin"], Some(fx.original()), RestoreOverwrite::Always);
             let st = fx.wait_query(&id, &big_page());
             assert_eq!(
@@ -3999,8 +4011,7 @@ fn ac_m4_05_25_target_changed_after_the_preview_is_refused_right_before_restic()
                 let case = format!("{label} (1) socket");
                 let id = passing_preview(fx, &["b.bin"], &case);
                 fs::remove_file(fx.src.join("b.bin")).expect("remove b.bin");
-                let _listener =
-                    std::os::unix::net::UnixListener::bind(fx.src.join("b.bin")).expect("socket");
+                let _listener = UnixListener::bind(fx.src.join("b.bin")).expect("socket");
                 refused_at_run(fx, &["b.bin"], &id, &case);
 
                 let case = format!("{label} (2) repository");
@@ -4017,8 +4028,7 @@ fn ac_m4_05_25_target_changed_after_the_preview_is_refused_right_before_restic()
 
                 let case = format!("{label} (3) Kestic's folder at a selected folder");
                 let id = passing_preview(fx, &["a.txt", "docs"], &case);
-                std::os::unix::fs::symlink(fx.src.join("docs"), &kestic_data)
-                    .expect("Kestic's data folder -> docs");
+                symlink(fx.src.join("docs"), &kestic_data).expect("Kestic's data folder -> docs");
                 refused_at_run(fx, &["a.txt", "docs"], &id, &case);
                 fs::remove_file(&kestic_data).expect("remove the link");
 
@@ -4038,8 +4048,7 @@ fn ac_m4_05_25_target_changed_after_the_preview_is_refused_right_before_restic()
                 let started = std::thread::scope(|s| {
                     let call = s.spawn(|| fx.rig.daemon.client.start_restore(&request));
                     wait_for_held_version(fx, ended);
-                    std::os::unix::fs::symlink(&fx.src, &kestic_data)
-                        .expect("Kestic's data folder -> the target");
+                    symlink(&fx.src, &kestic_data).expect("Kestic's data folder -> the target");
                     fx.rig.wrapper.release("version");
                     call.join().expect("StartRestore thread")
                 });
@@ -4081,10 +4090,10 @@ fn ac_m4_05_25_folder_above_the_selection_changed_after_the_preview_is_refused()
                         fs::write(&docs, "a file").expect("file in its place");
                     }),
                     ("(2) a link to nothing at docs", &|| {
-                        std::os::unix::fs::symlink(&nowhere, &docs).expect("docs -> nothing");
+                        symlink(&nowhere, &docs).expect("docs -> nothing");
                     }),
                     ("(3) a link loop at docs", &|| {
-                        std::os::unix::fs::symlink("docs", &docs).expect("docs -> docs");
+                        symlink("docs", &docs).expect("docs -> docs");
                     }),
                 ];
                 for (name, replace) in cases {

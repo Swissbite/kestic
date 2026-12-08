@@ -8,7 +8,7 @@
 //! replaced the binary and only the background service restarted into it.
 
 /// Public source repository; commit links point into it.
-pub const REPOSITORY_URL: &str = "https://github.com/Swissbite/kestic";
+const REPOSITORY_URL: &str = "https://github.com/Swissbite/kestic";
 
 /// Project homepage.
 pub const HOMEPAGE_URL: &str = "https://swissbite.github.io/kestic/";
@@ -46,14 +46,14 @@ impl BuildId<'_> {
     }
 
     /// `0.1.0 · a561018`; only the version when the commit is not known.
-    pub fn line(&self) -> String {
+    fn line(&self) -> String {
         match self.shown_commit() {
             Some(commit) => format!("{} · {commit}", self.version),
             None => self.version.to_owned(),
         }
     }
 
-    /// The product name in front of [`Self::line`]: `Kestic 0.1.0 · a561018`. A name and two
+    /// The product name in front of `Self::line`: `Kestic 0.1.0 · a561018`. A name and two
     /// identifiers, the same in every language.
     pub fn product_line(&self) -> String {
         format!("Kestic {}", self.line())

@@ -8,16 +8,20 @@ mod common;
 use common::zurich::{zdt, zurich};
 use kestic_core::clock::FakeClock;
 use kestic_core::config::AppConfig;
-use kestic_core::history::{BackupRuntimeState, PauseState, RunHistory, last_successful_backup_at};
 use kestic_core::model::{
     Backup, Destination, DestinationKind, MaintenanceSchedule, PendingReason, Run, RunConditions,
     RunStatus, Schedule, Source, Weekday,
 };
-use kestic_core::scheduler::{
-    BackupScheduleEvalInput, DestinationMaintenanceEvalInput, DestinationMaintenanceNeed,
-    PauseDuration, SystemEnvironment, UnmetPrecondition, backup_slots_between,
-    compute_backoff_until, compute_pause_until, evaluate_backup_schedule,
-    evaluate_destination_maintenance, next_maintenance_slot, plan_destination_actions,
+use kestic_core::run::history::{
+    BackupRuntimeState, DestinationMaintenanceState, PauseState, RunHistory,
+    last_successful_backup_at,
+};
+use kestic_core::schedule::scheduler::{
+    BackupScheduleEvalInput, BackupScheduleEvaluation, DestinationMaintenanceEvalInput,
+    DestinationMaintenanceNeed, DestinationTickAction, PauseDuration, SystemEnvironment,
+    UnmetPrecondition, backup_slots_between, compute_backoff_until, compute_pause_until,
+    evaluate_backup_schedule, evaluate_destination_maintenance, next_maintenance_slot,
+    plan_destination_actions,
 };
 use std::collections::{HashMap, HashSet};
 use tempfile::TempDir;
@@ -70,6 +74,7 @@ fn ac_m3_01_1_daily_1200_due_exactly_once_next_day() {
         destination_reachable: true,
         destination_busy: false,
         has_permanent_error: false,
+        missing_last_snapshot: None,
     };
 
     let before = evaluate_backup_schedule(
@@ -170,6 +175,7 @@ fn ac_m3_01_4_missed_slots_catch_up_once_and_mark_overdue() {
             destination_reachable: true,
             destination_busy: false,
             has_permanent_error: false,
+            missing_last_snapshot: None,
         },
         &SystemEnvironment::desktop_connected(),
         tue_1400,
@@ -243,6 +249,7 @@ fn ac_m3_01_7_suspend_gap_triggers_single_catchup_after_wakeup() {
             destination_reachable: true,
             destination_busy: false,
             has_permanent_error: false,
+            missing_last_snapshot: None,
         },
         &SystemEnvironment::desktop_connected(),
         mon_1500,
@@ -297,6 +304,7 @@ fn ac_m3_02_1_and_02_5_pending_reasons_and_strict_precedence_order() {
             destination_reachable: false,
             destination_busy: true,
             has_permanent_error: false,
+            missing_last_snapshot: None,
         },
         &env_all_bad,
         mon_1203,
@@ -344,6 +352,7 @@ fn ac_m3_02_1_and_02_5_pending_reasons_and_strict_precedence_order() {
                 destination_reachable: dst,
                 destination_busy: busy,
                 has_permanent_error: false,
+                missing_last_snapshot: None,
             },
             &env,
             mon_1200,
@@ -424,6 +433,7 @@ fn ac_m3_02_2_and_02_3_overdue_threshold_is_configurable() {
             destination_reachable: true,
             destination_busy: false,
             has_permanent_error: false,
+            missing_last_snapshot: None,
         },
         &SystemEnvironment::desktop_connected(),
         wed_2001,
@@ -443,6 +453,7 @@ fn ac_m3_02_2_and_02_3_overdue_threshold_is_configurable() {
             destination_reachable: true,
             destination_busy: false,
             has_permanent_error: false,
+            missing_last_snapshot: None,
         },
         &SystemEnvironment::desktop_connected(),
         fri_2000,
@@ -471,6 +482,7 @@ fn ac_m3_02_2_and_02_3_overdue_threshold_is_configurable() {
             destination_reachable: true,
             destination_busy: false,
             has_permanent_error: false,
+            missing_last_snapshot: None,
         },
         &SystemEnvironment::desktop_connected(),
         tue_1200,
@@ -489,6 +501,7 @@ fn ac_m3_02_2_and_02_3_overdue_threshold_is_configurable() {
             destination_reachable: true,
             destination_busy: false,
             has_permanent_error: false,
+            missing_last_snapshot: None,
         },
         &SystemEnvironment::desktop_connected(),
         wed_1200,
@@ -537,6 +550,7 @@ fn ac_m3_02_4_ok_and_warning_clear_overdue_error_keeps_it() {
                 destination_reachable: true,
                 destination_busy: false,
                 has_permanent_error: false,
+                missing_last_snapshot: None,
             },
             &SystemEnvironment::desktop_connected(),
             wed_1200,
@@ -573,6 +587,7 @@ fn ac_m3_02_4_ok_and_warning_clear_overdue_error_keeps_it() {
                 destination_reachable: true,
                 destination_busy: false,
                 has_permanent_error: false,
+                missing_last_snapshot: None,
             },
             &SystemEnvironment::desktop_connected(),
             wed_1205,
@@ -657,7 +672,7 @@ fn ac_m3_05_2_default_maintenance_schedule_december_2026() {
 #[test]
 fn ac_m3_05_4_open_forget_waits_for_the_maintenance_slot() {
     let (dest, _bk) = make_backup("ForgetWaits", Schedule::ManualOnly);
-    let state = kestic_core::history::DestinationMaintenanceState {
+    let state = DestinationMaintenanceState {
         baseline_at: Some(zdt(2026, 12, 1, 10, 0)),
         ..Default::default()
     };
@@ -693,7 +708,7 @@ fn eval_pause_case(
     runtime_state: &BackupRuntimeState,
     last_success_at: OffsetDateTime,
     now: OffsetDateTime,
-) -> kestic_core::scheduler::BackupScheduleEvaluation {
+) -> BackupScheduleEvaluation {
     evaluate_backup_schedule(
         &BackupScheduleEvalInput {
             backup,
@@ -706,6 +721,7 @@ fn eval_pause_case(
             destination_reachable: true,
             destination_busy: false,
             has_permanent_error: false,
+            missing_last_snapshot: None,
         },
         &SystemEnvironment::desktop_connected(),
         now,
@@ -752,7 +768,7 @@ fn ac_m3_07_1_to_07_4_pause_per_backup_global_and_until_tomorrow() {
     assert!(eval_b.should_start_now, "unpaused backup starts");
 
     let mut dest_map = HashMap::new();
-    dest_map.insert(bk_a.id.clone(), dest.id.clone());
+    dest_map.insert(bk_a.id, dest.id.clone());
     dest_map.insert(bk_b.id.clone(), dest.id.clone());
     let actions = plan_destination_actions(&[eval_a, eval_b], &[], &HashSet::new(), &dest_map);
     assert_eq!(actions.len(), 1);
@@ -775,6 +791,7 @@ fn ac_m3_07_1_to_07_4_pause_per_backup_global_and_until_tomorrow() {
             destination_reachable: true,
             destination_busy: false,
             has_permanent_error: false,
+            missing_last_snapshot: None,
         },
         &SystemEnvironment::desktop_connected(),
         mon_1200,
@@ -783,7 +800,7 @@ fn ac_m3_07_1_to_07_4_pause_per_backup_global_and_until_tomorrow() {
     assert!(eval_global.is_paused, "(a) globally paused");
     assert!(!eval_global.should_start_now, "(a) no scheduled run");
     // (b) no maintenance run while globally paused (Sunday 15.11. prune slot is due).
-    let state_prune_due = kestic_core::history::DestinationMaintenanceState {
+    let state_prune_due = DestinationMaintenanceState {
         baseline_at: Some(zdt(2026, 11, 8, 13, 0)),
         ..Default::default()
     };
@@ -897,6 +914,7 @@ fn ac_m3_13_1_and_13_5_missing_source_stays_pending_and_checks_each_slot() {
             destination_reachable: true,
             destination_busy: false,
             has_permanent_error: false,
+            missing_last_snapshot: None,
         },
         &SystemEnvironment::desktop_connected(),
         mon_1200,
@@ -921,6 +939,7 @@ fn ac_m3_13_1_and_13_5_missing_source_stays_pending_and_checks_each_slot() {
             destination_reachable: true,
             destination_busy: false,
             has_permanent_error: false,
+            missing_last_snapshot: None,
         },
         &SystemEnvironment::desktop_connected(),
         tue_1200,
@@ -961,6 +980,7 @@ fn ac_m3_05_1_and_05_3_destination_queue_prefers_backups_over_maintenance() {
         destination_reachable: true,
         destination_busy: false,
         has_permanent_error: false,
+        missing_last_snapshot: None,
     };
     let eval_b = BackupScheduleEvalInput {
         backup: &bk_b,
@@ -991,12 +1011,12 @@ fn ac_m3_05_1_and_05_3_destination_queue_prefers_backups_over_maintenance() {
     };
     let mut map = HashMap::new();
     map.insert(bk_a.id.clone(), dest.id.clone());
-    map.insert(bk_b.id.clone(), dest.id.clone());
+    map.insert(bk_b.id.clone(), dest.id);
     let actions = plan_destination_actions(&[ea, eb], &[maint], &HashSet::new(), &map);
     assert_eq!(actions.len(), 1);
     assert!(matches!(
         actions[0],
-        kestic_core::scheduler::DestinationTickAction::StartBackup { .. }
+        DestinationTickAction::StartBackup { .. }
     ));
 }
 
@@ -1033,6 +1053,7 @@ fn ac_m3_04_1_exhausted_backoff_waits_for_next_regular_slot() {
             destination_reachable: true,
             destination_busy: false,
             has_permanent_error: false,
+            missing_last_snapshot: None,
         },
         &SystemEnvironment::desktop_connected(),
         mon_1400,
@@ -1053,6 +1074,7 @@ fn ac_m3_04_1_exhausted_backoff_waits_for_next_regular_slot() {
             destination_reachable: true,
             destination_busy: false,
             has_permanent_error: false,
+            missing_last_snapshot: None,
         },
         &SystemEnvironment::desktop_connected(),
         tue_1200,
@@ -1100,6 +1122,7 @@ fn ac_m3_07_4_manual_resume_resets_overdue_anchor() {
             destination_reachable: true,
             destination_busy: false,
             has_permanent_error: false,
+            missing_last_snapshot: None,
         },
         &SystemEnvironment::desktop_connected(),
         zdt(2026, 11, 19, 12, 0), // 1 slot after resume (< threshold 2)
@@ -1111,7 +1134,7 @@ fn ac_m3_07_4_manual_resume_resets_overdue_anchor() {
 
 #[test]
 fn pause_duration_u32_max_is_rejected_and_compute_pause_until_never_panics() {
-    use kestic_core::scheduler::{MAX_PAUSE_HOURS, validate_pause_duration};
+    use kestic_core::schedule::scheduler::{MAX_PAUSE_HOURS, validate_pause_duration};
     assert!(validate_pause_duration(PauseDuration::Hours { hours: 0 }).is_err());
     assert!(validate_pause_duration(PauseDuration::Hours { hours: u32::MAX }).is_err());
     assert!(
@@ -1134,8 +1157,8 @@ fn pause_duration_u32_max_is_rejected_and_compute_pause_until_never_panics() {
 
 #[test]
 fn failed_maintenance_respects_backoff_and_does_not_restart_every_tick() {
-    use kestic_core::history::DestinationMaintenanceState;
     use kestic_core::model::MaintenanceEntrySchedule;
+    use kestic_core::run::history::DestinationMaintenanceState;
     use std::path::PathBuf;
     let mut dest = Destination::new(
         "Local",

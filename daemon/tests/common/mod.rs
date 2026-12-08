@@ -4,29 +4,34 @@
 #![allow(dead_code)]
 
 pub mod fakes;
+pub mod key_flow;
 pub mod m3;
 pub mod m4;
 pub mod m4_restore;
 pub mod po_translator;
 pub mod release;
+pub mod revision;
 
 pub use kestic_test_support::bus::PrivateDbusGuard;
+pub use kestic_test_support::restic_versions::{self, VersionDependent};
 pub use kestic_test_support::workspace::find_kestic_binary;
 use kestic_test_support::{gui, tools};
 use tools::{dev_tools_bin_dir, rest_server_binary};
 
 use kestic_daemon::secrets::SecretServiceStore;
 use kestic_daemon::service::DaemonRunConfig;
+use kestic_test_support::wait::{poll_within, try_poll_every, try_poll_within, wait_until_within};
 use std::collections::HashMap;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicU32, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
+    mpsc,
 };
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use zbus::{Connection, OwnedVariant, Structure, Variant, block_on, interface};
 
 /// Connects a D-Bus client to the daemon under test on the current (private) session bus.
@@ -37,18 +42,16 @@ pub fn connect_default_client() -> zbus::Result<kestic_daemon::dbus_api::KesticC
     )
 }
 
-/// Loads an existing `config.toml` through the production loader (`load_optional_config`).
-pub fn load_config(
-    path: &Path,
-) -> Result<kestic_core::config::AppConfig, kestic_core::config::ConfigError> {
-    kestic_core::config::load_optional_config(path)?.ok_or_else(|| {
-        kestic_core::config::ConfigError::Io(std::io::Error::from(std::io::ErrorKind::NotFound))
-    })
+/// `(label, path)` of the current restic only; see [`restic_versions`] for when a test runs
+/// against both versions instead ([`restic_binaries_all`]).
+pub fn restic_binaries_latest() -> Vec<(&'static str, PathBuf)> {
+    restic_versions::latest()
 }
 
-/// Resolves restic 0.18.0 and latest test binaries (`AC-M1-Q-2`).
-pub fn restic_test_binaries() -> Vec<(&'static str, PathBuf)> {
-    tools::resolve_restic_binaries()
+/// `(label, path)` of restic 0.18.0 and of the current restic for a test whose behaviour differs
+/// between them (`reason`).
+pub fn restic_binaries_all(reason: VersionDependent) -> Vec<(&'static str, PathBuf)> {
+    restic_versions::all(reason)
 }
 
 /// Re-execs the current test (`test_name --exact`) inside an isolated subprocess with its own
@@ -57,7 +60,32 @@ pub fn restic_test_binaries() -> Vec<(&'static str, PathBuf)> {
 ///
 /// This guarantees zero process-global environment races across parallel Cargo test threads (`AC-M1-Q-1`).
 pub fn run_isolated_test(test_name: &str, inner_env: &str, body: impl FnOnce(&Path)) {
-    run_isolated(test_name, inner_env, false, body);
+    run_isolated(test_name, inner_env, false, &[], body);
+}
+
+/// File below the test root that holds the secrets of [`run_isolated_test_planted`], one per
+/// line.
+const PLANTED_FILE: &str = "planted-secrets";
+
+/// [`run_isolated_test`] for a leak scan: the test process generates `count` passwords with
+/// `strong_password()` and hands them to the body through a file below the test root (never
+/// through the environment, which restic would inherit). The child runs with `--nocapture`, so
+/// its output holds everything the daemon logged; it must contain none of the passwords and must
+/// hold at least one daemon log line.
+pub fn run_isolated_test_planted(
+    test_name: &str,
+    inner_env: &str,
+    count: usize,
+    body: impl FnOnce(&Path, &[String]),
+) {
+    let planted: Vec<String> = (0..count)
+        .map(|_| kestic_test_support::password::strong_password())
+        .collect();
+    run_isolated(test_name, inner_env, false, &planted, |root| {
+        let text = std::fs::read_to_string(root.join(PLANTED_FILE)).expect("planted secrets");
+        let secrets: Vec<String> = text.lines().map(str::to_owned).collect();
+        body(root, &secrets);
+    });
 }
 
 /// Name of the folder below the test root that [`run_isolated_test_with_system_programs`]
@@ -71,13 +99,14 @@ pub fn run_isolated_test_with_system_programs(
     inner_env: &str,
     body: impl FnOnce(&Path),
 ) {
-    run_isolated(test_name, inner_env, true, body);
+    run_isolated(test_name, inner_env, true, &[], body);
 }
 
 fn run_isolated(
     test_name: &str,
     inner_env: &str,
     system_programs_first: bool,
+    planted: &[String],
     body: impl FnOnce(&Path),
 ) {
     if env::var_os(inner_env).as_deref() == Some("1".as_ref()) {
@@ -90,15 +119,6 @@ fn run_isolated(
     let dbus = PrivateDbusGuard::start();
     let _keyring = dirs.start_keyring(&dbus.address);
     let tools_dir = dev_tools_bin_dir();
-    let restic_bins = restic_test_binaries();
-    let restic_bin = |label: &str| {
-        restic_bins
-            .iter()
-            .find(|(l, _)| *l == label)
-            .unwrap_or_else(|| panic!("restic binary `{label}` resolved"))
-            .1
-            .clone()
-    };
     let rest_server = rest_server_binary();
 
     let current_exe = env::current_exe().expect("current test executable");
@@ -119,12 +139,15 @@ fn run_isolated(
         .env(ISOLATED_BUS_ENV, &dbus.address)
         .env("KESTIC_TEST_ROOT", &dirs.root)
         .env("KESTIC_TOOLS_DIR", &tools_dir)
-        .env("KESTIC_RESTIC_0_18", restic_bin("restic-0.18.0"))
-        .env("KESTIC_RESTIC_LATEST", restic_bin("restic-latest"))
+        .envs(restic_versions::child_process_env())
         .env("KESTIC_REST_SERVER", &rest_server)
         .env("LC_ALL", "C.UTF-8")
         .env("LANG", "C.UTF-8")
         .env("LANGUAGE", "en");
+    if !planted.is_empty() {
+        std::fs::write(dirs.root.join(PLANTED_FILE), planted.join("\n")).expect("plant secrets");
+        cmd.arg("--nocapture");
+    }
     if system_programs_first {
         let programs = dirs.root.join(SYSTEM_PROGRAMS_DIR);
         std::fs::create_dir_all(&programs).expect("mkdir system programs");
@@ -136,6 +159,11 @@ fn run_isolated(
     let out = output_within(cmd, ISOLATED_TEST_LIMIT);
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
+    // Scanned before the output is shown in a failure message below.
+    for secret in planted {
+        kestic_test_support::password::assert_no_secret(&stdout, secret, "the test output");
+        kestic_test_support::password::assert_no_secret(&stderr, secret, "the daemon log");
+    }
     assert!(
         !out.timed_out,
         "isolated test `{test_name}` did not end within {ISOLATED_TEST_LIMIT:?} and was killed:\nstdout:\n{stdout}\nstderr:\n{stderr}"
@@ -148,6 +176,12 @@ fn run_isolated(
         stdout.contains("1 passed"),
         "isolated test `{test_name}` did not match/execute exactly 1 test:\nstdout:\n{stdout}\nstderr:\n{stderr}"
     );
+    if !planted.is_empty() {
+        assert!(
+            stderr.contains("kestic-daemon: "),
+            "isolated test `{test_name}`: the daemon log reached the scan"
+        );
+    }
 }
 
 /// Longest time the child of [`run_isolated_test`] may run. It lies below the limit of nextest
@@ -174,7 +208,7 @@ pub fn output_within(mut cmd: Command, limit: Duration) -> LimitedOutput {
         .stderr(Stdio::piped());
     let mut child = cmd.spawn().expect("run isolated test child");
     let read_all = |mut pipe: Box<dyn Read + Send>| {
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
             let mut buf = Vec::new();
             // A read error only shortens the output shown in the failure message.
@@ -186,25 +220,19 @@ pub fn output_within(mut cmd: Command, limit: Duration) -> LimitedOutput {
     let stdout_rx = read_all(Box::new(child.stdout.take().expect("child stdout")));
     let stderr_rx = read_all(Box::new(child.stderr.take().expect("child stderr")));
 
-    let deadline = Instant::now() + limit;
-    let mut timed_out = false;
-    let status = loop {
-        if let Some(status) = child.try_wait().expect("poll isolated test child") {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            timed_out = true;
-            kill_descendants(child.id());
-            // The child may have ended right now; `wait` reports its status either way.
-            child.kill().ok();
-            break child.wait().expect("wait for killed isolated test child");
-        }
-        thread::sleep(Duration::from_millis(50));
-    };
+    let ended = try_poll_every(limit, Duration::from_millis(50), || {
+        child.try_wait().expect("poll isolated test child")
+    });
+    let timed_out = ended.is_none();
+    let status = ended.unwrap_or_else(|| {
+        kill_descendants(child.id());
+        // The child may have ended right now; `wait` reports its status either way.
+        child.kill().ok();
+        child.wait().expect("wait for killed isolated test child")
+    });
     // A process the killed child started may still hold a pipe open; it is not waited for.
-    let collect = |rx: std::sync::mpsc::Receiver<Vec<u8>>| {
-        rx.recv_timeout(Duration::from_secs(5)).unwrap_or_default()
-    };
+    let collect =
+        |rx: mpsc::Receiver<Vec<u8>>| rx.recv_timeout(Duration::from_secs(5)).unwrap_or_default();
     LimitedOutput {
         status,
         stdout: collect(stdout_rx),
@@ -313,6 +341,16 @@ pub struct CapturedNotification {
     pub desktop_entry: Option<String>,
     pub event_id: Option<String>,
     pub urgency: Option<u8>,
+    /// The `resident` hint, if sent.
+    pub resident: Option<bool>,
+    /// `expire_timeout` in milliseconds: -1 server default, 0 never.
+    pub expire_timeout: i32,
+    /// Action keys and labels, alternating as on the wire.
+    pub actions: Vec<String>,
+    /// The id the fake returned for this notification.
+    pub id: u32,
+    /// Unique bus name of the connection that sent it.
+    pub sender: String,
 }
 
 /// Thread-safe store of captured `Notify` calls.
@@ -338,7 +376,8 @@ struct FakeNotificationsServer {
 
 #[interface(name = "org.freedesktop.Notifications")]
 impl FakeNotificationsServer {
-    #[allow(clippy::too_many_arguments)]
+    // The zbus interface macro passes the message header by value.
+    #[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
     fn notify(
         &self,
         app_name: &str,
@@ -346,10 +385,15 @@ impl FakeNotificationsServer {
         _app_icon: &str,
         summary: &str,
         body: &str,
-        _actions: Vec<String>,
-        hints: HashMap<String, OwnedVariant>,
-        _expire_timeout: i32,
+        actions: Vec<String>,
+        hints: &HashMap<String, OwnedVariant>,
+        expire_timeout: i32,
+        #[zbus(header)] header: zbus::message::Header<'_>,
     ) -> u32 {
+        let sender = header
+            .sender()
+            .map_or_else(String::new, ToString::to_string);
+        let id = self.capture.counter.fetch_add(1, Ordering::SeqCst) + 1;
         let desktop_entry = hints
             .get("desktop-entry")
             .and_then(|v| <&str>::try_from(v).ok())
@@ -359,6 +403,7 @@ impl FakeNotificationsServer {
             .and_then(|v| <&str>::try_from(v).ok())
             .map(ToOwned::to_owned);
         let urgency = hints.get("urgency").and_then(|v| u8::try_from(v).ok());
+        let resident = hints.get("resident").and_then(|v| bool::try_from(v).ok());
 
         self.capture
             .calls
@@ -371,8 +416,13 @@ impl FakeNotificationsServer {
                 desktop_entry,
                 event_id,
                 urgency,
+                resident,
+                expire_timeout,
+                actions,
+                id,
+                sender,
             });
-        self.capture.counter.fetch_add(1, Ordering::SeqCst) + 1
+        id
     }
 
     fn get_capabilities(&self) -> Vec<String> {
@@ -387,6 +437,23 @@ impl FakeNotificationsServer {
             "1.2".to_string(),
         )
     }
+}
+
+/// Sends `ActionInvoked(id, key)` for `notification` from `conn` to the connection that sent it,
+/// as Plasma does when the button `key` is clicked.
+pub fn invoke_notification_action(
+    conn: &Connection,
+    notification: &CapturedNotification,
+    key: &str,
+) {
+    block_on(conn.emit_signal(
+        Some(notification.sender.as_str()),
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+        "ActionInvoked",
+        &(notification.id, key),
+    ))
+    .expect("emit ActionInvoked");
 }
 
 /// Starts `org.freedesktop.Notifications` fake on the current session bus.
@@ -467,25 +534,21 @@ pub fn wait_for_sni_service_at(
     index: usize,
     timeout: Duration,
 ) -> String {
-    let deadline = Instant::now() + timeout;
-    loop {
-        let items = block_on(async {
-            let iface = watcher_conn
-                .object_server()
-                .interface::<_, FakeSniWatcher>("/StatusNotifierWatcher")
-                .await
-                .expect("get FakeSniWatcher interface");
-            iface.get().await.registered_status_notifier_items()
-        });
-        if let Some(item) = items.into_iter().nth(index) {
-            return item;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for StatusNotifierItem registration at index {index}"
-        );
-        thread::sleep(Duration::from_millis(20));
-    }
+    poll_within(
+        timeout,
+        &format!("StatusNotifierItem registration at index {index}"),
+        || {
+            let items = block_on(async {
+                let iface = watcher_conn
+                    .object_server()
+                    .interface::<_, FakeSniWatcher>("/StatusNotifierWatcher")
+                    .await
+                    .expect("get FakeSniWatcher interface");
+                iface.get().await.registered_status_notifier_items()
+            });
+            items.into_iter().nth(index)
+        },
+    )
 }
 
 /// Reads a string property from `org.kde.StatusNotifierItem` on `sni_service`.
@@ -709,45 +772,35 @@ fn collect_menu_variant(node: &Variant<'_>, out: &mut Vec<TrayMenuEntry>) {
 pub const DAEMON_READY_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub fn wait_for_file(path: &Path, timeout: Duration) {
-    let deadline = Instant::now() + timeout;
-    while !path.exists() {
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for file {}",
-            path.display()
-        );
-        thread::sleep(Duration::from_millis(20));
-    }
+    wait_until_within(timeout, &format!("file {}", path.display()), || {
+        path.exists()
+    });
 }
 
 /// Polls `org.freedesktop.DBus.NameHasOwner` until `bus_name` is no longer owned.
 pub fn wait_for_bus_name_released(conn: &Connection, bus_name: &str, timeout: Duration) {
-    let deadline = Instant::now() + timeout;
-    loop {
-        let owned = block_on(async {
-            conn.call_method(
-                Some("org.freedesktop.DBus"),
-                "/org/freedesktop/DBus",
-                Some("org.freedesktop.DBus"),
-                "NameHasOwner",
-                &(bus_name,),
-            )
-            .await
-            .ok()?
-            .body()
-            .deserialize::<bool>()
-            .ok()
-        })
-        .unwrap_or(false);
-        if !owned {
-            return;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "timed out waiting for D-Bus name `{bus_name}` to be released"
-        );
-        thread::sleep(Duration::from_millis(15));
-    }
+    wait_until_within(
+        timeout,
+        &format!("D-Bus name `{bus_name}` to be released"),
+        || {
+            let owned = block_on(async {
+                conn.call_method(
+                    Some("org.freedesktop.DBus"),
+                    "/org/freedesktop/DBus",
+                    Some("org.freedesktop.DBus"),
+                    "NameHasOwner",
+                    &(bus_name,),
+                )
+                .await
+                .ok()?
+                .body()
+                .deserialize::<bool>()
+                .ok()
+            })
+            .unwrap_or(false);
+            !owned
+        },
+    );
 }
 
 /// Captured D-Bus signal from `net.daester.Kestic1`.
@@ -763,6 +816,11 @@ pub enum CapturedKesticSignal {
     ShowWindowRequested,
     ShowAboutRequested,
     ShowRestoreRequested,
+    ShowRunRequested {
+        run_id: String,
+        fix: bool,
+    },
+    ShowBackupRequested(String),
     QuitConfirmationRequested {
         has_running_run: bool,
         running_backup_name: String,
@@ -773,7 +831,7 @@ pub enum CapturedKesticSignal {
 /// collecting them in arrival order on a background thread.
 pub struct KesticSignalCollector {
     signals: Arc<Mutex<Vec<CapturedKesticSignal>>>,
-    stop: Arc<std::sync::atomic::AtomicBool>,
+    stop: Arc<AtomicBool>,
     stop_waker: Arc<Mutex<Option<std::task::Waker>>>,
     handle: Option<thread::JoinHandle<()>>,
 }
@@ -786,10 +844,10 @@ impl KesticSignalCollector {
         let path_owned = object_path.to_string();
         let iface_owned = interface_name.to_string();
 
-        let (tx_ready, rx_ready) = std::sync::mpsc::channel::<()>();
+        let (tx_ready, rx_ready) = mpsc::channel::<()>();
         let signals = Arc::new(Mutex::new(Vec::new()));
         let signals_bg = Arc::clone(&signals);
-        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
         let stop_bg = Arc::clone(&stop);
         let stop_waker: Arc<Mutex<Option<std::task::Waker>>> = Arc::new(Mutex::new(None));
         let stop_waker_bg = Arc::clone(&stop_waker);
@@ -861,6 +919,20 @@ impl KesticSignalCollector {
                         "ShowWindowRequested" => Some(CapturedKesticSignal::ShowWindowRequested),
                         "ShowAboutRequested" => Some(CapturedKesticSignal::ShowAboutRequested),
                         "ShowRestoreRequested" => Some(CapturedKesticSignal::ShowRestoreRequested),
+                        "ShowRunRequested" => {
+                            msg.body()
+                                .deserialize::<(String, bool)>()
+                                .ok()
+                                .map(|(run_id, fix)| CapturedKesticSignal::ShowRunRequested {
+                                    run_id,
+                                    fix,
+                                })
+                        }
+                        "ShowBackupRequested" => msg
+                            .body()
+                            .deserialize::<String>()
+                            .ok()
+                            .map(CapturedKesticSignal::ShowBackupRequested),
                         "QuitConfirmationRequested" => {
                             msg.body().deserialize::<(bool, String)>().ok().map(
                                 |(has_running_run, running_backup_name)| {
@@ -904,18 +976,16 @@ impl KesticSignalCollector {
     where
         F: FnMut(&[CapturedKesticSignal]) -> bool,
     {
-        let deadline = Instant::now() + timeout;
-        loop {
+        try_poll_within(timeout, || {
             let snap = self.snapshot();
-            if pred(&snap) {
-                return snap;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "timed out waiting for expected D-Bus signal; captured so far: {snap:?}"
-            );
-            thread::sleep(Duration::from_millis(20));
-        }
+            pred(&snap).then_some(snap)
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "timed out waiting for expected D-Bus signal; captured so far: {:?}",
+                self.snapshot()
+            )
+        })
     }
 }
 

@@ -4,28 +4,29 @@
 //! Versioned D-Bus API v1 (`net.daester.Kestic1`) shared DTOs, error types, and client proxy
 //! (`docs/spec/dbus-api.md`).
 
-use kestic_core::backend_credentials::{
-    BackendCredentials, SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
-};
 use kestic_core::backup::{BackupDryRunResult, ForgetPreviewResult};
 use kestic_core::config::AppConfig;
+use kestic_core::destination::credentials::{
+    BackendCredentials, SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
+};
+use kestic_core::keys::recovery_kit::{KitHint, KitHintInput, kit_hint};
 use kestic_core::maintenance::PrunePreviewSummary;
 use kestic_core::model::{
     Backup, Destination, DestinationId, ExcludeLintWarning, ExcludePathTestResult, ExcludeRules,
     MaintenanceSchedule, NestedSourceConflict, NotificationSettings, RetentionPolicy, Run, Source,
 };
 use kestic_core::provider::MIN_RESTIC_VERSION;
-pub use kestic_core::query_list::{PageFilter, PageRequest as SnapshotQueryPage};
 use kestic_core::restic::RecoveryAction;
 pub use kestic_core::restore::RestoreTarget;
-pub use kestic_core::restore_preview::RestorePreviewEntry as RestorePreviewEntryDto;
-pub use kestic_core::restore_target::OriginalLocation as RestoreOriginalDto;
-use kestic_core::scheduler::PauseDuration;
+pub use kestic_core::restore::preview::RestorePreviewEntry as RestorePreviewEntryDto;
+pub use kestic_core::restore::target::OriginalLocation as RestoreOriginalDto;
+use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_core::secrets::SecretValue;
-use kestic_core::snapshot::ResticSnapshot;
-pub use kestic_core::snapshot_diff::DiffChange as DiffChangeDto;
-pub use kestic_core::snapshot_find::{FindHit as FindHitDto, FindScope};
-pub use kestic_core::snapshot_ls::LsEntry as LsEntryDto;
+pub use kestic_core::snapshot::diff::DiffChange as DiffChangeDto;
+pub use kestic_core::snapshot::find::{FindHit as FindHitDto, FindScope};
+pub use kestic_core::snapshot::ls::LsEntry as LsEntryDto;
+pub use kestic_core::snapshot::query_list::{PageFilter, PageRequest as SnapshotQueryPage};
+use kestic_core::snapshot::{ResticSnapshot, SnapshotSummary};
 use kestic_i18n::codes::{
     BlockedReason, BlockingKind, ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome,
     ErrorKind, PendingReasonCode, ResticInstallCode, ResticInstallOutcome, ResticInstallPhase,
@@ -33,16 +34,18 @@ use kestic_i18n::codes::{
     SourceStatus,
 };
 pub use kestic_i18n::codes::{
-    OverallStatusKind, RestoreNoteCode, RestoreOutcome, RestoreOverwrite, RestoreTargetCode,
-    RunKindCode, RunProgressPhase, SnapshotChange, SnapshotQueryKind,
+    KeyRole, OverallStatusKind, RestoreNoteCode, RestoreOutcome, RestoreOverwrite,
+    RestoreTargetCode, RunKindCode, RunProgressPhase, SnapshotChange, SnapshotQueryKind,
 };
 use kestic_i18n::messages::{ActiveRunInfo, Message, OverallCounts, ResticStatusParams};
 
 use crate::tray::TrayStatus;
+use kestic_core::destination::generic;
+use kestic_core::destination::types::DestinationTypeStatus;
+use kestic_core::snapshot::query_list::ListPage;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use zbus::zvariant::{DynamicDeserialize, DynamicType};
-use zbus::{Connection, DBusError, Proxy, block_on};
+use zbus::{Connection, DBusError, block_on};
 
 /// Well-known session bus name used as the daemon single-instance lock.
 pub const KESTIC_BUS_NAME: &str = "net.daester.Kestic";
@@ -54,8 +57,9 @@ pub const KESTIC_OBJECT_PATH: &str = "/net/daester/Kestic";
 pub const KESTIC_INTERFACE_V1: &str = "net.daester.Kestic1";
 
 mod client;
-pub use client::KesticClient;
+pub mod proxy;
 pub(crate) use client::to_json_arg;
+pub use client::{KesticClient, KitActivation};
 
 /// D-Bus error hierarchy under `net.daester.Kestic.Error.*`.
 #[derive(DBusError, Debug, Clone)]
@@ -79,6 +83,11 @@ pub enum KesticDbusError {
     HostKeyChanged(String),
     PreviewRequired(String),
     RestoreRunning(String),
+    KeyFlowFailed(String),
+    Conflict(String),
+    NotWritable(String),
+    InvalidPassword(String),
+    ReadOnlyDestination(String),
     Internal(String),
 }
 
@@ -103,6 +112,11 @@ impl KesticDbusError {
             Self::HostKeyChanged(_) => ServiceErrorCode::HostKeyChanged,
             Self::PreviewRequired(_) => ServiceErrorCode::PreviewRequired,
             Self::RestoreRunning(_) => ServiceErrorCode::RestoreRunning,
+            Self::KeyFlowFailed(_) => ServiceErrorCode::KeyFlowFailed,
+            Self::Conflict(_) => ServiceErrorCode::Conflict,
+            Self::NotWritable(_) => ServiceErrorCode::NotWritable,
+            Self::InvalidPassword(_) => ServiceErrorCode::InvalidPassword,
+            Self::ReadOnlyDestination(_) => ServiceErrorCode::ReadOnlyDestination,
             Self::Internal(_) => ServiceErrorCode::Internal,
         }
     }
@@ -189,7 +203,7 @@ pub struct DestinationAvailabilityDto {
 
 impl DestinationAvailabilityDto {
     /// Reachability of `destination_id` from the outcome of a preflight check.
-    pub fn from_probe<E: std::fmt::Display>(
+    pub(crate) fn from_probe<E: std::fmt::Display>(
         destination_id: &DestinationId,
         probe: &Result<(), E>,
         checked_at_unix: i64,
@@ -245,13 +259,13 @@ pub struct ActiveRunProgressDto {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OverallStatusDto {
     pub kind: OverallStatusKind,
-    pub tray_status: TrayStatus,
-    pub overlay_icon: String,
-    pub failed_count: usize,
-    pub warning_count: usize,
+    pub(crate) tray_status: TrayStatus,
+    pub(crate) overlay_icon: String,
+    pub(crate) failed_count: usize,
+    pub(crate) warning_count: usize,
     pub overdue_count: usize,
-    pub running_count: usize,
-    pub waiting_count: usize,
+    pub(crate) running_count: usize,
+    pub(crate) waiting_count: usize,
     pub paused: bool,
     #[serde(default)]
     pub now_unix: i64,
@@ -260,7 +274,7 @@ pub struct OverallStatusDto {
     #[serde(default)]
     pub paused_until_unix: Option<i64>,
     #[serde(default)]
-    pub next_scheduled_backup_name: Option<String>,
+    pub(crate) next_scheduled_backup_name: Option<String>,
     #[serde(default)]
     pub next_scheduled_at_unix: Option<i64>,
     pub active_run_progress: Option<ActiveRunProgressDto>,
@@ -272,6 +286,8 @@ pub struct OverallStatusDto {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BackupSummaryDto {
     pub backup: Backup,
+    /// Check value over the saved backup (`dbus-api.md` §Revision); `UpdateBackup` takes it.
+    pub revision: String,
     pub destination_name: String,
     pub last_run: Option<Run>,
     pub active_run: Option<Run>,
@@ -313,6 +329,15 @@ pub struct BackupSummaryDto {
     pub pending_retry_at_unix: Option<i64>,
     #[serde(default)]
     pub missed_slots_count: usize,
+    /// End of the newest backup run of this backup with status Ok or Warning (a warning still
+    /// made its snapshot); `None` without one. Read from the run history.
+    #[serde(default)]
+    pub last_success_at_unix: Option<i64>,
+    /// The snapshot of that last success was missing from the latest snapshot list of the
+    /// destination (`ListBackupSnapshots`, `ListDestinationSnapshots`), e.g. after a `forget`
+    /// from outside; `false` until such a list was read since the daemon started.
+    #[serde(default)]
+    pub last_snapshot_missing: bool,
     #[serde(default)]
     pub has_unmet_run_condition: bool,
     /// Run conditions not met right now (`on_battery` | `no_network` | `metered` |
@@ -322,12 +347,18 @@ pub struct BackupSummaryDto {
     /// Battery level while `on_battery` is listed.
     #[serde(default)]
     pub battery_percent: Option<u8>,
+    /// The destination does not hold the current metadata snapshot of this backup yet
+    /// («Metadaten ausstehend»).
+    #[serde(default)]
+    pub meta_pending: bool,
 }
 
 /// Enriched destination item returned in `DaemonStateDto`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DestinationSummaryDto {
     pub destination: Destination,
+    /// Check value over the saved destination; `UpdateDestination` takes it.
+    pub revision: String,
     pub backup_count: usize,
     pub availability: DestinationAvailabilityDto,
     pub password_rejected: bool,
@@ -356,6 +387,28 @@ pub struct DestinationSummaryDto {
     /// Next maintenance retry while `maintenance_pending_reason` is `backoff`.
     #[serde(default)]
     pub maintenance_retry_at_unix: Option<i64>,
+    /// The ID of the repository at the destination, as last read; `None` until one was read.
+    #[serde(default)]
+    pub repository_id: Option<String>,
+    /// The format version of that repository (`restic cat config`), only while the destination
+    /// is reachable.
+    #[serde(default)]
+    pub repository_format_version: Option<u8>,
+}
+
+impl DestinationSummaryDto {
+    /// Whether this destination needs the «kit missing» hint and whether «Create Kit…» can
+    /// start, from its recorded kit, its reachability and stored password, and the password
+    /// store; the overview and the tray show the same.
+    pub fn kit_hint(&self, secret_store_locked: bool) -> KitHint {
+        kit_hint(&KitHintInput {
+            recovery_kit_key_id: self.destination.recovery_kit_key_id.as_deref(),
+            read_only: self.destination.read_only,
+            reachable: self.availability.reachable,
+            secret_store_locked,
+            password_rejected: self.password_rejected,
+        })
+    }
 }
 
 /// Full daemon state snapshot returned by `GetState`.
@@ -367,7 +420,7 @@ pub struct DaemonStateDto {
     #[serde(default)]
     pub daemon_build_commit: String,
     pub has_config_file: bool,
-    pub config_load_error: Option<String>,
+    pub(crate) config_load_error: Option<String>,
     pub config: AppConfig,
     pub restic_status: ResticStatusDto,
     pub secret_store_status: SecretStoreStatusDto,
@@ -411,9 +464,12 @@ pub struct SnapshotSummaryDto {
     #[serde(default)]
     pub data_added: Option<u64>,
     #[serde(default)]
-    pub username: Option<String>,
+    username: Option<String>,
     #[serde(default)]
-    pub uid: Option<u32>,
+    uid: Option<u32>,
+    /// Seconds the backup took; `null` without a usable `backup_start` and `backup_end`.
+    #[serde(default)]
+    pub duration_seconds: Option<u64>,
 }
 
 impl From<ResticSnapshot> for SnapshotSummaryDto {
@@ -424,6 +480,7 @@ impl From<ResticSnapshot> for SnapshotSummaryDto {
             total_bytes_processed: summary.and_then(|x| x.total_bytes_processed),
             total_files_processed: summary.and_then(|x| x.total_files_processed),
             data_added: summary.and_then(|x| x.data_added),
+            duration_seconds: summary.and_then(SnapshotSummary::duration_seconds),
             id: s.id,
             time: s.time,
             hostname: s.hostname.unwrap_or_default(),
@@ -475,6 +532,61 @@ pub struct DestinationSnapshotsDto {
     pub described: Vec<DescribedBackupDto>,
 }
 
+/// A backup of another computer that `ListAdoptableBackups` offers to take over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdoptableBackupDto {
+    pub backup_id: String,
+    /// Name from the metadata snapshot; `null` when it cannot be read.
+    pub name: Option<String>,
+    /// Source folder as the other computer saved it.
+    pub source: Option<String>,
+    /// Source folder on this computer (mapped to the user's home where it lay in another one).
+    pub mapped_source: Option<String>,
+    /// Snapshots whose only backup ID is this backup's.
+    pub snapshot_count: u64,
+    pub latest_time: Option<String>,
+    pub latest_hostname: Option<String>,
+    /// Why the metadata snapshot cannot be read; such a backup cannot be taken over.
+    pub unreadable: Option<String>,
+}
+
+/// Result of `ListAdoptableBackups`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdoptableBackupsDto {
+    pub destination_id: String,
+    /// Why the destination could not be read; detail: `error_detail`.
+    pub error_kind: Option<ErrorKind>,
+    pub error_detail: Option<String>,
+    pub backups: Vec<AdoptableBackupDto>,
+}
+
+/// The Kestic backups of one host in `GetRepositorySummary`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositoryHostDto {
+    pub hostname: String,
+    /// Backups whose newest snapshot the host wrote.
+    pub backup_count: u64,
+    /// The host is the computer the daemon runs on.
+    pub this_computer: bool,
+}
+
+/// Result of `GetRepositorySummary`: what the repository of a destination holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepositorySummaryDto {
+    pub destination_id: String,
+    /// Why the snapshots could not be listed; detail: `error_detail`. The counts are then 0.
+    pub error_kind: Option<ErrorKind>,
+    pub error_detail: Option<String>,
+    /// The repository ID Kestic recorded for the destination; `null` when none is known.
+    pub repository_id: Option<String>,
+    /// Snapshots without Kestic's metadata snapshots.
+    pub snapshot_count: u64,
+    /// Hosts with at least one Kestic backup, sorted by host name.
+    pub hosts: Vec<RepositoryHostDto>,
+    /// Snapshots without exactly one Kestic backup ID.
+    pub untagged_count: u64,
+}
+
 /// Earlier snapshots on a previously assigned, still configured destination.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PreviousDestinationSnapshotsDto {
@@ -497,7 +609,7 @@ pub struct BackupSnapshotsDto {
 }
 
 /// Entry of `ListDestinationTypes`: a destination type and whether it is ready.
-pub type DestinationTypeDto = kestic_core::destination_types::DestinationTypeStatus;
+pub type DestinationTypeDto = DestinationTypeStatus;
 
 /// Request of `StartSnapshotQuery`: the kind, the destination and the fields of that kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -512,16 +624,16 @@ pub struct SnapshotQueryRequest {
     pub dir: Option<String>,
     /// `find`: the text to search for in the paths, taken literally, any case.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pattern: Option<String>,
+    pub(crate) pattern: Option<String>,
     /// `find`: the snapshots to search.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub scope: Option<FindScope>,
+    pub(crate) scope: Option<FindScope>,
     /// `diff`: the full ID of the snapshot compared from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub from_snapshot_id: Option<String>,
+    pub(crate) from_snapshot_id: Option<String>,
     /// `diff`: the full ID of the snapshot compared to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub to_snapshot_id: Option<String>,
+    pub(crate) to_snapshot_id: Option<String>,
     /// `restore_preview`: absolute snapshot paths to restore; empty = everything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<Vec<String>>,
@@ -612,7 +724,7 @@ impl SnapshotQueryRequest {
 
 /// A page of a query list (`ListPageDto`): the page, its offset, all entries of the query,
 /// those matching the filter, and whether the list was too large to hold.
-pub type ListPageDto<T> = kestic_core::query_list::ListPage<T>;
+pub type ListPageDto<T> = ListPage<T>;
 
 /// Result of an `ls` query: one folder level of a snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -682,6 +794,8 @@ pub struct RestorePreviewResultDto {
     pub bytes_to_write: u64,
     pub entries: ListPageDto<RestorePreviewEntryDto>,
     pub notes: Vec<RestoreNoteCode>,
+    #[serde(default)]
+    pub mount_warnings: Vec<String>,
 }
 
 /// Request of `StartRestore`.
@@ -723,6 +837,14 @@ pub struct SnapshotQueryStatusDto {
     pub result: Option<SnapshotQueryResultDto>,
 }
 
+/// Repository setup mode detected by `TestDestinationConnection(..., "probe", ...)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DetectedSetupMode {
+    Init,
+    Connect,
+}
+
 /// Result of `TestDestinationConnection`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConnectionTestResultDto {
@@ -737,19 +859,52 @@ pub struct ConnectionTestResultDto {
     /// The program that is not installed, with `program_missing`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
-    /// The host key to confirm, with `unknown_host_key`.
+    /// The host key to confirm, with `unknown_host_key`; with `host_key_changed` the new key
+    /// when only Kestic's own `known_hosts` has the old one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_key: Option<Box<HostKeyDto>>,
+    /// Detected repository mode when `mode = "probe"` is used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detected_mode: Option<DetectedSetupMode>,
 }
 
-/// Result of `UpdateDestination`: saved, or another repository at the edited connection.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Result of `UpdateDestination`: saved, or another repository at the edited connection, with
+/// the destination's revision afterwards (the new one when saved).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DestinationUpdateResultDto {
     pub outcome: DestinationUpdateOutcome,
+    pub revision: String,
+}
+
+/// One repository key entry returned by `ConnectDestination` (`ConnectDestinationResultDto.keys`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyEntryDto {
+    pub id: String,
+    pub(crate) user_name: String,
+    pub(crate) host_name: String,
+    pub(crate) created: String,
+    pub current: bool,
+    pub role: KeyRole,
+}
+
+/// Result of `ConnectDestination` for connecting an existing repository on a new computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConnectDestinationResultDto {
+    pub destination_id: String,
+    pub used_recovery_passphrase: bool,
+    pub new_daily_key_added: bool,
+    pub read_only: bool,
+    pub password_via_env: bool,
+    pub old_daily_key: Option<KeyEntryDto>,
+    pub keys: Vec<KeyEntryDto>,
+    pub removal_token: Option<String>,
 }
 
 /// Host key of an SFTP server that no `known_hosts` file knows yet (`unknown_host_key`);
-/// `TrustHostKey(host_key_id)` adds exactly this key to Kestic's `known_hosts`.
+/// `TrustHostKey(host_key_id)` adds exactly this key to Kestic's `known_hosts`. With
+/// `host_key_changed` it is the new key of a server whose old key only Kestic's `known_hosts`
+/// has (`old_key_type`, `old_fingerprint_sha256`); `ReplaceHostKey(host_key_id)` puts it in
+/// place of the old one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostKeyDto {
     pub host_key_id: String,
@@ -757,6 +912,10 @@ pub struct HostKeyDto {
     pub port: u16,
     pub key_type: String,
     pub fingerprint_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_key_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub old_fingerprint_sha256: Option<String>,
 }
 
 /// `backend_secrets_json` of `TestDestinationConnection`, `AddDestination` and
@@ -828,7 +987,7 @@ impl BackendSecrets {
     }
 
     /// The entered values by password store kind; empty fields are left out.
-    pub fn credentials(&self) -> BackendCredentials {
+    pub(crate) fn credentials(&self) -> BackendCredentials {
         let mut creds = BackendCredentials::none();
         for (kind, value) in [
             (SECRET_KIND_REST, &self.rest_password),
@@ -839,7 +998,7 @@ impl BackendSecrets {
         }
         for (name, value) in &self.env {
             creds.set(
-                &kestic_core::generic::secret_kind(name),
+                &generic::secret_kind(name),
                 Some(SecretValue::from_str_secret(value.as_str())),
             );
         }
@@ -990,17 +1149,17 @@ pub struct ResticInstallStatusDto {
 }
 
 /// Dry-run preview status returned by `GetBackupDryRunStatus`.
-pub type BackupDryRunStatusDto = PreviewStatusDto<BackupDryRunResult>;
+pub(crate) type BackupDryRunStatusDto = PreviewStatusDto<BackupDryRunResult>;
 
 /// Retention preview status returned by `GetRetentionPreviewStatus`.
-pub type RetentionPreviewStatusDto = PreviewStatusDto<ForgetPreviewResult>;
+pub(crate) type RetentionPreviewStatusDto = PreviewStatusDto<ForgetPreviewResult>;
 
 /// Preview of the exclude rule generated for an unreadable path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExcludeRulePreviewDto {
     pub is_dir: bool,
     pub rule: String,
-    pub is_expert_rule: bool,
+    pub(crate) is_expert_rule: bool,
 }
 
 #[cfg(test)]

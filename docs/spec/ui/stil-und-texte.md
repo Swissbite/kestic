@@ -8,14 +8,14 @@ Teil von [index.md](index.md) (§11–§13). Verbindlichkeit, Referenz-Datensatz
 
 - Nur `Kirigami.Theme`, keine Hex-Werte. Color-Sets setzen Kirigami-Komponenten selbst (`View` für Listen/Formulare, `Window` für Seiten, `Header` für Kopfleisten).
 - Semantik gemäss HIG: `highlightColor` (Auswahl), `neutralTextColor`/`neutralBackgroundColor` (Warnung, nicht-Default), `negativeTextColor`/`negativeBackgroundColor` (Fehler, überfällig, gefährliche Aktion, Gefahrenbereich), `positiveTextColor` (nur Icons/Akzente bei ok). Statustext sonst `textColor` (Kontrast, §6.2).
-- Hell/Dunkel und Akzentfarbe folgen dem Plasma-Farbschema (Referenzsystem: Breeze Dunkel **[verifiziert: Referenzsystem]**). Screenshots in Breeze, Breeze Dunkel, Breeze Hoher Kontrast (U16).
+- Hell/Dunkel und Akzentfarbe folgen dem Plasma-Farbschema (Referenzsystem: Breeze Dunkel **[verifiziert: Referenzsystem]**). Screenshots in Breeze und Breeze Dunkel (U16); Hoher Kontrast und RTL prüft ein Mensch (AC-M6-09-7).
 
 ### 11.2 Schrift, Abstände, Animation
 
 - System-Schrift; Überschriften nur `Kirigami.Heading`; Monospace (Pfade, Befehle, Logs, Regeln, Passphrase) `Kirigami.Theme.fixedWidthFont`; Hilfetexte `Kirigami.Theme.smallFont`.
 - Abstände nach HIG-Tabelle: zusammengehörig `smallSpacing`, Gruppen `largeSpacing`, Toolbar `mediumSpacing`, Seitenrand `largeSpacing`, feste Grössen in `gridUnit`. Icons: Toolbar/Listen ohne Untertitel `iconSizes.smallMedium`, Listen mit Untertitel `iconSizes.medium`, Menüs `iconSizes.small`.
 - Animationen nur mit `Kirigami.Units.*Duration`.
-- RTL: Layouts über Anker/Qt-Layouts, Richtungs-Icons `-rtl`, Test mit `LANGUAGE=ar_AR` (Screenshot).
+- RTL: Layouts über Anker/Qt-Layouts, Richtungs-Icons `-rtl`; ein Mensch sieht die Screens mit `LANGUAGE=ar_AR` an (M6-S09, AC-M6-09-7), `just verify` erzeugt dafür keine Screenshots.
 
 ### 11.3 Icons
 
@@ -67,6 +67,8 @@ Teil von [index.md](index.md) (§11–§13). Verbindlichkeit, Referenz-Datensatz
 | action.cancel_run | Cancel | Abbrechen |
 | action.show_command | Show Command | Befehl anzeigen |
 | action.copy_command | Copy Command | Befehl kopieren |
+| action.copy_shell_environment | Copy Shell Environment | Shell-Umgebung kopieren |
+| shell_environment.session_note | Paste into a new terminal session of its own. | In eine eigene, neue Terminal-Sitzung einfügen. |
 | action.create_kit | Create Recovery Kit… | Wiederherstellungs-Kit erzeugen… |
 | action.update_saved_password | Update Saved Password… | Gespeichertes Passwort aktualisieren… |
 | action.release_lock | Release Lock… | Sperre aufheben… |
@@ -94,13 +96,14 @@ Undo nur, wo es wirklich alles zurückholt; alles andere mit Vorschau und Bestä
 | Aktion | Muster |
 | --- | --- |
 | Ordner aus Ausschluss-Liste entfernen, Filter, Regel im Editor | im Editor bis zum Speichern umkehrbar; kein Dialog |
-| **Backup aus Kestic entfernen** (FR-56; Konfiguration weg, Snapshots und Metadaten bleiben im Ziel) | `PromptDialog` «‹Fotos› aus Kestic entfernen?» – «Die Konfiguration wird entfernt, die 12 Snapshots bleiben auf ‹USB-Disk›. Das Backup lässt sich über ‹Backups von diesem Ziel übernehmen› zurückholen.» `[Abbrechen]` `[Aus Kestic entfernen]` (AC-M1-19-2). Kein Undo |
-| **Ziel entfernen** | kein Undo: `PromptDialog` «Ziel ‹Alte-Disk› entfernen?» – «Das gespeicherte Passwort wird aus dem Passwortspeicher gelöscht. Die Daten bleiben auf dem Ziel und sind danach nur mit Passwort oder Wiederherstellungs-Kit lesbar.» `[Abbrechen]` `[Ziel entfernen]` |
+| **Backup aus Kestic entfernen** (FR-56; Konfiguration weg, Snapshots und Metadaten bleiben im Ziel) | `PromptDialog` «‹Fotos› aus Kestic entfernen?» – «Die Konfiguration wird entfernt, die 12 Snapshots bleiben auf ‹USB-Disk›. Das Backup lässt sich über ‹Backups von diesem Ziel übernehmen› zurückholen.» `[Aus Kestic entfernen]` `[Abbrechen]` (AC-M1-19-2). Kein Undo |
+| **Ziel entfernen** | kein Undo: `PromptDialog` «Ziel ‹Alte-Disk› entfernen?» – «Das gespeicherte Passwort wird aus dem Passwortspeicher gelöscht. Die Daten bleiben auf dem Ziel und sind danach nur mit Passwort oder Wiederherstellungs-Kit lesbar.» `[Ziel entfernen]` `[Abbrechen]` |
 | Aufbewahrung speichern, die Snapshots entfernt (P10); Aufräum-Zeitplan aktivieren/ändern; «Wartung jetzt ausführen» | `PromptDialog` mit Vorschau (Anzahl je Backup, Liste aufklappbar) |
 | Restore mit Überschreiben | Pflicht-Vorschau im Dialog, Knopf «Überschreiben und wiederherstellen» |
 | Kit erneuern, Key entfernen (F7) | `PromptDialog` mit Folge («Das bisherige Kit wird ungültig.») |
 | Gefahrenbereich: Backup komplett löschen (FR-48, P3) | nur im abgesetzten Abschnitt am Seitenende; Vorschau der Snapshots; Bestätigung durch Eintippen des Backup-Namens |
 
+- **Reihenfolge nach Plattform:** Dialoge mit Abbrechen und einer bestätigenden Schaltfläche geben der bestätigenden Schaltfläche eine Rolle der `DialogButtonBox` (Qt `AcceptRole`, Abbrechen `RejectRole`); die Plattform ordnet sie (KDE: Bestätigen links von Abbrechen). Die Spec schreibt `[Bestätigen]` `[Abbrechen]` in der Reihenfolge von KDE; unter anderen Plattformen kehrt sie sich um. Assistenten stehen für sich: `[Zurück]` `[Weiter]` `[Abbrechen]` am hinteren Rand. Abbrechen bleibt bei jeder destruktiven Frage der Default-Knopf.
 - Für alle `PromptDialog`s: Folge im Text, Knopf mit konkretem Verb in negativem Stil, Icon `edit-delete` wo Daten verschwinden, **Abbrechen ist Default** (Enter/Escape bricht ab). Undo-Frist für `showPassiveNotification` (harmlose Fälle): 10 Sekunden.
 - **Begriffe:** «entfernen» betrifft nur die Konfiguration in Kestic (Backup, Ziel, Regel; Snapshots bzw. Repo bleiben, FR-56); «komplett löschen» entfernt Daten im Ziel und kommt nur im Gefahrenbereich vor (FR-48). Entfernen hat einen Bestätigungsdialog mit klarer Folge, ohne Vorschau und ohne Rückgängig.
 
@@ -114,7 +117,7 @@ Standardaktionen über `KStandardShortcut`; Kürzel nie nur Funktionstaste (HIG)
 | --- | --- |
 | Neues Backup | Ctrl+N |
 | Suchen | Ctrl+F |
-| Aktualisieren | Ctrl+R (zusätzlich F5) |
+| Aktualisieren | Ctrl+R (zusätzlich F5) (nach MVP) |
 | Kestic einrichten (Einstellungen) | Ctrl+Shift+, |
 | Handbuch | F1 (Standard) |
 | Ziel 1–5 der Navigation | Alt+1 … Alt+5 |
@@ -134,4 +137,4 @@ Ctrl+Q und das Fenster-Kreuz beenden die **GUI**; der Daemon läuft weiter (getr
 - Eine Liste ist ein Tab-Halt, in der ganzen App: Tab führt auf ihren aktuellen Eintrag (beim ersten Mal den ersten), Hoch/Runter, Pos1/Ende und Bild auf/ab bewegen innerhalb, Leertaste setzt ein Kästchen, Enter öffnet, der nächste Tab bzw. Umschalt+Tab verlässt die Liste; Esc bleibt «eine Ebene zurück» (AC-M4-01-7). Ausgenommen sind die Backup-Karten in «Übersicht» (ein Kartenraster, keine Liste), die Karten der Befehle eines Laufs und die Karten der Ziel-Typen; jede Karte ist ein eigener Tab-Halt. Ebenso keine Listen sind Knopfreihen und Formularzeilen (Breadcrumb, Pfadzeile, Wochentage, Filter-Chips nach Art bei Unterschieden und Vorschau, Auswahl des Cloud-Dienstes, Zeilen der Ausschluss-Regeln, Zeilen der Umgebungsvariablen, Kästchen der bekannten Netzwerke). Ein Kontextmenü öffnet beim Drücken der rechten Maustaste an der Zeigerposition und ist nie der einzige Weg zu einer Aktion (HIG).
 - Keine Information nur über Farbe (unterschiedliche Icons je Zustand, §6.2), nur im Tooltip oder nur in `showPassiveNotification`; keine gleichen Beschriftungen zweimal in einem Fenster.
 - Fortschritt mit `Accessible.role: ProgressBar` und Textwert.
-- Abnahme pro Screen (M6-S09): Tastatur-Durchlauf, Orca liest Status, Screenshot Hoher Kontrast und RTL.
+- Abnahme pro Screen (M6-S09): Tastatur-Durchlauf, Orca liest Status, Hoher Kontrast und RTL von Hand angesehen (AC-M6-09-7).

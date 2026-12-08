@@ -60,10 +60,11 @@ M='{"login":"Swissbite","id":205621,"type":"User"}'
 A='{"login":"kestic-agent[bot]","id":359840804,"type":"Bot"}'
 O='{"login":"mallory","id":4242,"type":"User"}'
 
-# run: one watch pass from a fresh state; its event lines in $out.
+# run: one watch pass from a fresh state (time budget 0: the loop still polls once); its event lines
+# in $out.
 run() {
     rm -rf "$XDG_STATE_HOME"
-    out="$("$here/watch.sh" test 1 | grep -v '^[0-9][0-9]:[0-9][0-9] ' | grep -v '^disk:' || true)"
+    out="$("$here/watch.sh" test 0 | grep -v '^[0-9][0-9]:[0-9][0-9] ' | grep -v '^disk:' || true)"
 }
 
 reset() {
@@ -183,7 +184,7 @@ grep -q "^forge-error:m6:" <<< "$out" || fail "forge error: not reported"
 # Without the trust file the loop does not start
 sed -i "s|^LEITSTAND_TRUST_JQ=.*|LEITSTAND_TRUST_JQ=$tmp/missing.jq|" "$tmp/config/leitstand/test.env"
 rc=0
-"$here/watch.sh" test 1 > /dev/null 2>&1 || rc=$?
+"$here/watch.sh" test 0 > /dev/null 2>&1 || rc=$?
 [[ "$rc" == 2 ]] || fail "missing trust file: exit $rc, expected 2"
 
 # Legacy single-instance mode (no owners file, no LEITSTAND_PROJECT/LEITSTAND_DEFAULT_OWNER):

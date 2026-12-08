@@ -14,11 +14,15 @@ use common::m3::{FakeSetup, M3DaemonOpts, M3Rig, StdFakes, latest_variant};
 use common::release::{serve, trust};
 use common::{SYSTEM_PROGRAMS_DIR, run_isolated_test, run_isolated_test_with_system_programs};
 use kestic_core::config::{AppConfig, save_config};
+use kestic_core::destination::sftp::KnownHostsPaths;
 use kestic_core::model::{DestinationKind, ResticProvider};
 use kestic_core::mount::{FakeMountInspector, FakeMountState, MountInspector};
-use kestic_core::restic_install::{app_managed_binary, kestic_data_dir};
+use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_daemon::dbus_api::{DestinationTypeDto, KESTIC_BUS_NAME};
 use kestic_i18n::codes::DestinationTypeCode;
+use kestic_test_support::gui::{
+    DARK_ICON_THEME_ENV, IsolatedEnv, assert_smoke_png, set_dark_theme,
+};
 use kestic_test_support::release_mock::{ReleaseFiles, Route, TestSigningKey, asset_path};
 use kestic_test_support::s3_server::S3ServerGuard;
 use kestic_test_support::sftp_server::SftpServerGuard;
@@ -162,15 +166,33 @@ fn ac_m5_04_4_check_again_finds_rclone_added_later() {
 
             fs::remove_file(programs.join("rclone")).expect("remove rclone again");
             let program_dir = programs.to_str().expect("utf-8 path");
-            for lang in ["en", "de"] {
+            for (lang, dark) in [("en", false), ("de", false), ("en", true)] {
+                let cfg_dir = IsolatedEnv::adopt(root).cfg;
+                set_dark_theme(&cfg_dir, dark);
+                let shot = if dark {
+                    "destination-types-check-again-dark"
+                } else {
+                    "destination-types-check-again"
+                };
+                let mut env = vec![("KESTIC_SMOKE_PROGRAM_DIR", program_dir)];
+                if dark {
+                    env.push(DARK_ICON_THEME_ENV);
+                }
                 run_m5_gui_smoke(
                     root,
                     "m5-destination-types-check-again",
                     "wide",
                     lang,
-                    &smoke_artifact("destination-types-check-again", "wide", lang),
-                    &[("KESTIC_SMOKE_PROGRAM_DIR", program_dir)],
+                    &smoke_artifact(shot, "wide", lang),
+                    &env,
                 );
+                set_dark_theme(&cfg_dir, false);
+                if dark {
+                    assert_smoke_png(
+                        "target/smoke-artifacts/m5-destination-types-check-again-dark-wide-en.png",
+                        (1180, 740),
+                    );
+                }
                 fs::remove_file(programs.join("rclone")).expect("the scenario wrote rclone");
             }
             rig.daemon.stop();
@@ -417,17 +439,16 @@ fn m5_01_gui_sftp_form_asks_to_trust_an_unknown_server() {
         "KESTIC_M5_GUI_SFTP_INNER",
         |root| {
             let _fakes = StdFakes::start_with(FakeSetup::default());
+            let server = SftpServerGuard::start(&root.join("sshd"));
             let rig = M3Rig::start_on(
                 root,
                 &latest_variant(),
                 "",
                 KESTIC_BUS_NAME,
                 datetime!(2026-12-01 10:00:00 UTC),
-                |_| {},
+                |opts| opts.ssh_config = Some(server.ssh_config.clone()),
             );
-            let server = SftpServerGuard::start(&root.join("sshd"));
-            kestic_core::sftp::set_test_ssh_config(Some(server.ssh_config.clone()));
-            let paths = kestic_core::sftp::KnownHostsPaths::from_env().expect("known_hosts paths");
+            let paths = KnownHostsPaths::from_env().expect("known_hosts paths");
             let listed = std::process::Command::new("ssh-keygen")
                 .args(["-l", "-E", "sha256", "-f"])
                 .arg(root.join("sshd").join("host_key.pub"))
@@ -515,7 +536,8 @@ fn ac_m5_05_7_gui_other_repository_message_and_add_as_new() {
                     ],
                 );
             }
-            let config = common::load_config(&rig.daemon.config_path).expect("config");
+            let config =
+                kestic_test_support::config::load_config(&rig.daemon.config_path).expect("config");
             assert_eq!(
                 config.destination(&dest.id).map(|d| &d.kind),
                 Some(&dest.kind),

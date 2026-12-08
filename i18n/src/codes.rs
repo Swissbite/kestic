@@ -66,6 +66,8 @@ code_enum! {
         IncompleteSnapshot => "incomplete_snapshot",
         /// Backed up, but the retention (`forget`) did not run.
         RetentionPending => "retention_pending",
+        /// Destination only allows appending, so `forget` or `prune` was refused.
+        AppendOnly => "append_only",
         Cancelled => "cancelled",
         /// Only for skipped backups (`SkippedBackupDto`): the password store is locked.
         SecretStoreLocked => "secret_store_locked",
@@ -75,6 +77,8 @@ code_enum! {
         HostKeyUnknown => "host_key_unknown",
         /// SFTP: a `known_hosts` file has another host key of the same type for the server.
         HostKeyChanged => "host_key_changed",
+        /// HTTPS/TLS: the server's certificate is not trusted by the system.
+        CertificateUntrusted => "certificate_untrusted",
         /// A folder chosen for a restore does not exist in the snapshot.
         PathNotInSnapshot => "path_not_in_snapshot",
         /// A restore preview refused its target (`error_detail` is the folder concerned): restic
@@ -83,6 +87,16 @@ code_enum! {
         InvalidTarget => "invalid_target",
         /// Anything not recognised (never a transient code).
         Unknown => "unknown",
+    }
+}
+
+code_enum! {
+    /// Why the daemon stopped a run (`Run.interruption_reason`).
+    InterruptionReason {
+        /// The system went to sleep.
+        Sleep => "sleep",
+        /// The daemon was stopped (logout, shutdown, `SIGTERM`).
+        Stop => "stop",
     }
 }
 
@@ -239,6 +253,8 @@ code_enum! {
         /// SFTP: the server shows another key than a `known_hosts` file has; `detail` = that
         /// file.
         HostKeyChanged => "host_key_changed",
+        /// HTTPS/TLS: the server's certificate is not trusted by the system.
+        CertificateUntrusted => "certificate_untrusted",
         /// SFTP: the server rejected the SSH key.
         SshKeyRejected => "ssh_key_rejected",
         /// SFTP: ssh reaches the server through a jump host (`ProxyJump`, `ProxyCommand`).
@@ -253,6 +269,16 @@ code_enum! {
         /// An `azure:` or `gs:` destination without one of the credential variables its backend
         /// needs entered in the destination; `detail` = those variables.
         CredentialsNotEntered => "credentials_not_entered",
+        /// SFTP: the ssh configuration gives the server a name (`HostName`, `HostKeyAlias`) that
+        /// cannot stand in a `known_hosts` line; `detail` = that name.
+        UnusableSshName => "unusable_ssh_name",
+        /// SFTP: the path of a `known_hosts` file (from `HOME` or `XDG_DATA_HOME`) has a
+        /// character ssh options cannot carry; `detail` = the path.
+        UnquotablePath => "unquotable_path",
+        /// SFTP: ssh did not finish reading its configuration (`ssh -G`) in time.
+        SshConfigTimeout => "ssh_config_timeout",
+        /// SFTP: the server accepts the login but offers no SFTP (no `Subsystem sftp`).
+        SftpUnavailable => "sftp_unavailable",
     }
 }
 
@@ -263,6 +289,15 @@ code_enum! {
         Saved => "saved",
         /// Another repository ID at the edited connection: nothing saved.
         OtherRepository => "other_repository",
+    }
+}
+
+code_enum! {
+    /// Role of a repository key in `ConnectDestinationResultDto` (`KeyEntryDto.role`).
+    KeyRole {
+        Daily => "daily",
+        Recovery => "recovery",
+        Unknown => "unknown",
     }
 }
 
@@ -297,6 +332,40 @@ code_enum! {
 }
 
 code_enum! {
+    /// What went wrong in a key flow (`KeyFlowFailed`, its message).
+    KeyFlowCode {
+        /// `$XDG_RUNTIME_DIR` is missing or not private.
+        RuntimeDirUnusable => "runtime_dir_unusable",
+        /// The passphrase is empty, too long, or has blanks at the edges or control characters.
+        PasswordUnusable => "password_unusable",
+        /// A key of the destination already opens with this password.
+        PasswordInUse => "password_in_use",
+        StoredPasswordWrong => "stored_password_wrong",
+        /// Verified: restic stored no key.
+        NotAdded => "not_added",
+        /// A check could not decide (backend error, time limit); the new key may exist.
+        Unverifiable => "unverifiable",
+        /// The new key did not open the repository.
+        ProofFailed => "proof_failed",
+        SecretNotSecured => "secret_not_secured",
+        RemovalRefused => "removal_refused",
+        NotRemoved => "not_removed",
+        StayingKeyLost => "staying_key_lost",
+        /// A key is still due for removal; the kit is renewed only after it is gone.
+        OldKitPending => "old_kit_pending",
+        /// The kit the caller meant to replace (or none, for a first kit) is not the recorded
+        /// kit: another client created or renewed it meanwhile. Nothing was changed.
+        KitExists => "kit_exists",
+        /// The new kit is active, but the key of the previous kit could not be removed and stays
+        /// due for removal.
+        OldKitKept => "old_kit_kept",
+        /// The destination was changed or removed while the flow ran; nothing was recorded.
+        DestinationChanged => "destination_changed",
+        Failed => "failed",
+    }
+}
+
+code_enum! {
     /// Code of a D-Bus error: the error name `net.daester.Kestic.Error.<Name>`
     /// (`dbus-api.md` §Fehler-Namen). The error message is raw detail only.
     ServiceErrorCode {
@@ -324,6 +393,18 @@ code_enum! {
         /// A destination cannot be changed or removed while a restore from it starts, waits or
         /// runs.
         RestoreRunning => "RestoreRunning",
+        /// A step of a key flow failed; the message is the [`KeyFlowCode`].
+        KeyFlowFailed => "KeyFlowFailed",
+        /// `UpdateBackup` or `UpdateDestination` with an outdated revision: the backup or
+        /// destination was changed since it was read; nothing was saved.
+        Conflict => "Conflict",
+        /// The file system refused a write or delete (folder not writable or read-only); the
+        /// message is the folder.
+        NotWritable => "NotWritable",
+        /// An entered password starts or ends with whitespace or contains a control character.
+        InvalidPassword => "InvalidPassword",
+        /// A write operation was refused because the destination is read-only.
+        ReadOnlyDestination => "ReadOnlyDestination",
         Internal => "Internal",
         /// No D-Bus error name: the daemon could not be reached (transport error, set by the GUI).
         DaemonUnreachable => "DaemonUnreachable",
@@ -538,6 +619,8 @@ mod tests {
             "\"secret_store_locked\""
         );
         assert_eq!(json(OverallStatusKind::NeverRun), "\"never_run\"");
+        assert_eq!(json(InterruptionReason::Sleep), "\"sleep\"");
+        assert_eq!(json(InterruptionReason::Stop), "\"stop\"");
     }
 
     /// `parse` finds every variant by its code string and rejects unknown codes.
@@ -617,6 +700,14 @@ mod tests {
         }
         for v in RestoreNoteCode::ALL {
             assert_eq!(RestoreNoteCode::parse(v.as_str()), Some(v));
+        }
+        for v in KeyRole::ALL {
+            assert_eq!(KeyRole::parse(v.as_str()), Some(v));
+            assert_eq!(KeyRole::parse("nope"), None);
+        }
+        for v in InterruptionReason::ALL {
+            assert_eq!(InterruptionReason::parse(v.as_str()), Some(v));
+            assert_eq!(InterruptionReason::parse("nope"), None);
         }
     }
 }

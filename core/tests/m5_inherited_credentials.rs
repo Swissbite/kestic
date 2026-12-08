@@ -10,17 +10,18 @@
 //! configuration and the TLS certificates; AC-M5-03-8 refuses `azure:` and `gs:` destinations
 //! without a credential variable entered in them.
 
-use kestic_core::backend_credentials::{
+use kestic_core::clock::FakeClock;
+use kestic_core::destination::credentials::{
     BackendCredentials, SECRET_KIND_REST, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
 };
-use kestic_core::clock::FakeClock;
+use kestic_core::destination::generic::{EnvVar, secret_kind};
 use kestic_core::destination::{DestinationError, DestinationSetupMode, setup_destination};
-use kestic_core::generic::{EnvVar, secret_kind};
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{ResticCommandSpec, ResticRunError, ResticRuntime, run_restic};
 use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
 use kestic_test_support::password::{s3_key, strong_password};
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use std::fs;
 use std::net::TcpListener;
@@ -125,6 +126,8 @@ fn observed_environments(
         secret_store: &probe_store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     setup_destination(
         dest,
@@ -558,6 +561,8 @@ fn assert_refused(
         secret_store: store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     let probe = setup_destination(
         dest,

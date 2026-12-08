@@ -13,7 +13,7 @@ Folgen für Kestic:
 - **Keys:** Master-Key ändert sich nie → Wiederherstellungs-Kit als eigener, widerrufbarer Key (FR-35).
 - **Backends & Releases:** Grundlage für Onboarding ([architecture.md](architecture.md)) und Download inkl. Signaturprüfung (FR-33).
 - **Mindestversion 0.18.0** (Fehler als JSON, Exit-Codes 10–12, `check --json`). Ubuntu 24.04 und Derivate (inkl. TUXEDO OS, KDE neon) liefern 0.16.4 → FR-33 ist MVP.
-- **Getestete Versionen:** 0.18.0 (Mindestversion) und 0.20.0 (aktuell, `RESTIC_LATEST_VERSION` in `scripts/bootstrap.sh`); `just verify` führt die Integrationstests gegen beide aus.
+- **Getestete Versionen:** 0.18.0 (Mindestversion) und 0.20.0 (aktuell, `RESTIC_LATEST_VERSION` in `scripts/bootstrap.sh`); `just verify` führt die Integrationstests gegen die aktuelle aus und die Tests mit versionsabhängigem Verhalten (unten: `prune`, `forget`, `tag`, Exit-Codes, `exit_error`) zusätzlich gegen 0.18.0 ([test-strategy.md](test-strategy.md) §restic-Versionen). 0.19 hat keinen eigenen Code-Pfad und wird nicht getestet.
 - **Fehler älterer restic-Versionen** behebt restic, nicht Kestic. Ein Beispiel ist restic/restic#22180, behoben in 0.20.0: Ein präparierter Snapshot mit Symlink und Ordner gleichen Namens lässt `restore` ausserhalb des Ziels schreiben. Kestic fängt solche Fehler nicht ab; jede unterstützte Version ab 0.18.0 sichert und stellt wieder her, ohne Sperre, Warnung oder Download-Pflicht. Ist die verwendete Version älter als die aktuell getestete, zeigt die Einstellung «restic-Quelle» nur den Zusatz «· empfohlen: <getestete aktuelle Version>» (AC-M4-05-22).
 - **Fortschritt beim Sichern:** Die Prozentzahl gilt erst, wenn restic mit der Suche fertig ist; bis dahin zeigt Kestic keine Prozentzahl (Abschnitt «Fortschritt beim Sichern»).
 - **Ergebnis eines Wartungslaufs:** entfernte Snapshots aus `forget --json`, freigegebener Platz ab restic 0.20.0 aus `prune --json`, bei älteren Versionen aus der Textzeile `total prune:` (einzige Ausnahme von «nur JSON», tolerant ausgewertet), Fehlerzahl aus `check --json` (Abschnitt «Wartung»).
@@ -35,7 +35,7 @@ Folgen für Kestic:
 - `RESTIC_PASSWORD_COMMAND` holt das Repo-Passwort aus einem beliebigen Programm (Secret-Store, Passwortmanager). Für Backend-Credentials gibt es keine `_COMMAND`-Variante.
 - S3: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, optional `AWS_DEFAULT_REGION`; Repository `s3:<endpoint mit Schema>/<bucket>[/<pfad>]`, z. B. `s3:https://s3.example.com:9000/backup`. Vor dem Setzen eigener Werte entfernt Kestic jede geerbte Variable, deren Name mit `AWS_`, `RESTIC_AWS_` oder `MINIO_` beginnt (Zugangsdaten, Profil, Rolle, Region; restic liest auch die Variablen von MinIO), aus der Umgebung von restic, bei Läufen wie beim Verbindungstest: Zugangsdaten kommen nur aus dem Passwortspeicher (FR-08). Fehlt der Bucket, meldet der Verbindungstest das mit Namen («Bucket ‹name› gibt es noch nicht; Kestic legt ihn beim Anlegen des Ziels an.», Hinweis `bucket_missing`); `init` legt ihn beim Anlegen an. Der Pfad im Bucket enthält keine Leerzeichen, Anführungszeichen, `#`, `?` oder `%`: restic liest die Adresse als URL und wiederholt sie ungequotet in den Meldungen, die Kestic auswertet; das Formular weist darauf hin.
 - SFTP: Repository `sftp://<benutzer>@<host>:<port>/<pfad>`; ein Schrägstrich nach dem Host heisst «relativ zum Heimordner», ein absoluter Pfad braucht zwei (`sftp://u@h:22//srv/repo`) **[angenommen, prüft M5-S01 an der restic-Doku und im Test]**. Den Port gibt restic selbst an ssh weiter. ssh-Optionen über `-o sftp.args="…"` (Kestics Werte: [architecture.md](architecture.md) «SFTP und Host-Schlüssel»).
-- Kestic setzt `RESTIC_PASSWORD_COMMAND`, `RESTIC_REPOSITORY` und die Backend-Variablen selbst. Benutzer-Variablen des generischen Formulars, die damit kollidieren (`RESTIC_PASSWORD*`, `RESTIC_REPOSITORY*`) oder den Prozess umlenken (`PATH`, `HOME`, `LD_*`), weist `core` ab (AC-M5-03-7).
+- Kestic setzt `RESTIC_PASSWORD_COMMAND`, `RESTIC_REPOSITORY` und die Backend-Variablen selbst. Benutzer-Variablen des generischen Formulars, die damit kollidieren (`RESTIC_PASSWORD*`, `RESTIC_REPOSITORY*`, `RESTIC_KEY_HINT`) oder den Prozess umlenken (`PATH`, `HOME`, `LD_*`), weist `core` ab (AC-M5-03-7). Ein schon gespeichertes Ziel mit `RESTIC_KEY_HINT` lädt weiter; die Variable erreicht restic nie, und beim nächsten Ändern des Ziels weist `core` sie ab.
 - Ebenso weist `core` Variablen ab, die das Programm hinter `RESTIC_PASSWORD_COMMAND` (`kestic secret get`) umlenken würden: `XDG_*`, `DBUS_SESSION_BUS_ADDRESS`, `GCONV_PATH` und `TMPDIR`.
 - Für Ziele des generischen Formulars entfernt Kestic geerbte Variablen, deren Name mit `B2_`, `AZURE_`, `IDENTITY_`, `MSI_`, `IMDS_` (verwaltete Identität von Azure), `GOOGLE_`, `CLOUDSDK_`, `GCE_` (gcloud-Konfiguration und Metadaten-Server), `OS_`, `ST_` (Swift), `RCLONE_` oder `AWS_` (rclone liest sie für einen S3-Remote) beginnt, aus der Umgebung von restic, wie bei S3; die erfassten Variablen des Ziels setzt es danach.
 - Ein `azure:`-Ziel braucht `AZURE_ACCOUNT_KEY`, `AZURE_ACCOUNT_SAS` oder `AZURE_FORCE_CLI_CREDENTIAL=true` (ausdrücklich die Anmeldung der Azure-CLI des Benutzers), ein `gs:`-Ziel `GOOGLE_ACCESS_TOKEN` oder `GOOGLE_APPLICATION_CREDENTIALS`, jeweils im Ziel selbst erfasst (als Wert oder geheim). Sonst sucht restic selbst nach Zugangsdaten (verwaltete Identität, Azure-CLI, gcloud-Anmeldung, Metadaten-Server). Ohne eine davon weisen Formular, `AddDestination` und `UpdateDestination` das Ziel ab; Verbindungstest (`credentials_not_entered`) und Lauf enden mit derselben Meldung, die die Variablen nennt, ohne restic zu starten. Eine bestehende Config mit einem solchen Ziel lädt weiterhin (AC-M5-03-8).
@@ -49,6 +49,7 @@ Folgen für Kestic:
 - `backup` nimmt einen nicht-exklusiven Lock (mehrere Backups ins selbe Repo gleichzeitig möglich); `forget`, `prune`, `check` nehmen einen exklusiven und brechen bei laufendem Backup mit Exit 11 ab.
 - Lock-Verhalten (geprüft 2026-11-15, restic 0.19.1): SIGTERM → restic räumt auf und gibt den Lock frei; SIGKILL → Lock bleibt liegen, `restic unlock` entfernt ihn (Prozess auf demselben Host läuft nicht mehr). Ein so liegengebliebener **exklusiver** Lock (z. B. von `check`) blockiert danach `backup` und `forget` mit Exit 11, bis `unlock` läuft. Die Lock-Datei enthält System-Hostname, Benutzer, PID und `exclusive`; `RESTIC_HOST`/`--host` ändern nur den Snapshot-Host, nicht den Lock.
 - `forget --dry-run` und `prune --dry-run` nehmen ebenfalls einen Lock und scheitern während eines Backups mit Exit 11; mit `--no-lock` laufen sie. `restore --dry-run` läuft während eines Backups.
+- `restore` auf einem nur lesbaren Ziel (`read_only = true`) übergibt `--no-lock`, weil ein schreibgeschütztes Repository keine Lock-Datei anlegen kann; auf beschreibbaren Zielen bleibt der nicht-exklusive Lock erhalten.
 
 ### Exit-Codes & fehlende Quellen
 
@@ -62,6 +63,8 @@ Folgen für Kestic:
 - `backup` (Parent-Suche) und `forget` gruppieren per Default nach `host,paths`. Nach einem Hostname-Wechsel: `no parent snapshot found, will read all files` (vollständiges Neueinlesen) und `forget` bildet getrennte Gruppen → alte Snapshots werden nie mehr bereinigt.
 - `forget` gruppiert per Default **nicht** nach Tags.
 - Robustes Muster: pro Snapshot-Reihe ein eindeutiger Tag und `--group-by tags` für `backup` und `forget`.
+- `tag --remove <alt> --add <neu> <ids>` ändert die Tags in einem Aufruf; jeder geänderte Snapshot erhält eine neue ID, die alte steht im Feld `original`. Ohne Snapshot-IDs ändert `tag` **alle** Snapshots des Repos: Kestic ruft es nie ohne IDs auf. `tag` nimmt den exklusiven Lock. Fehlt eine genannte ID (inzwischen per `forget` entfernt), überspringt restic 0.18 sie mit Exit-Code 0, restic 0.20 bricht ab und ändert nichts; Kestic listet die Snapshots deshalb direkt vor `tag` neu und wiederholt einen fehlgeschlagenen Aufruf mit den noch vorhandenen IDs, solange welche verschwunden sind. `--group-by tags` gruppiert nach dem ganzen Tag-Satz: ein umgetaggter Snapshot mit weiteren Tags bildet eine eigene Gruppe.
+- `dump --no-lock <snapshot-id> /kestic-meta.json` liest das Dokument eines Metadaten-Snapshots (FR-49).
 
 ### Repo-Identität und Umzug
 
@@ -118,16 +121,20 @@ Folgen für Kestic:
 
 ### Wartung (`forget`, `prune`, `check`)
 
-_Geprüft 2026-11-21 mit restic 0.18.0 und 0.19.1 an echten Temp-Repos; Ausgaben als Fixtures in `core/tests/fixtures/` (`forget_remove_two_restic_*.json`, `prune_restic_*.txt`, `check_summary_restic_*.json`). `prune --json` geprüft 2026-11-22 mit restic 0.20.0 an echten Temp-Repos (mit und ohne Umpacken), Fixture `prune_restic_0.20.0.json`._
+_Geprüft 2026-11-21 mit restic 0.18.0 und 0.19.1 an echten Temp-Repos; Ausgaben als Fixtures in `core/tests/fixtures/` (`forget_remove_two_restic_*.json`, `prune_restic_*.txt`, `check_summary_restic_*.json`). `prune --json` geprüft 2026-11-22 mit restic 0.20.0 an echten Temp-Repos (mit und ohne Umpacken), Fixture `prune_restic_0.20.0.json`._ _`forget <id…>` geprüft 2026-11-27 mit restic 0.18.0 und 0.20.0 an echten Temp-Repos (M6-S17)._
 
-- `forget --json` schreibt eine Zeile mit einem JSON-Array von Gruppen; jede Gruppe hat `keep`, `remove` (Snapshots, sonst `null`) und `reasons`. Einen freigegebenen Platz nennt `forget` nicht.
+- `forget --json` schreibt eine Zeile mit einem JSON-Array von Gruppen; jede Gruppe hat `keep`, `remove` (Snapshots, sonst `null`) und `reasons`. Einen freigegebenen Platz nennt `forget` nicht. Passt kein Snapshot zum Filter, schreibt `forget --dry-run --json` nichts (keine Zeile `[]`) und endet mit Exit 0.
+- `forget --json <id…>` (Snapshots per ID, ohne Regeln) schreibt in 0.18.0 und 0.20.0 nichts auf stdout; welche Snapshots entfernt wurden, steht nur in den übergebenen IDs.
+- Filter (`--tag` u. a.) zusammen mit IDs: 0.18.0 meldet `Ignoring "filters": explicit snapshot ids are given`, ignoriert den Filter und entfernt die IDs (Exit 0); 0.20.0 bricht mit `explicit snapshot ids are given` ab (Exit 1) und entfernt nichts.
+- Eine ID, die es nicht (mehr) gibt: 0.18.0 meldet `Ignoring "<id>": failed to load snapshot …`, entfernt die übrigen IDs und endet mit Exit 0; 0.20.0 endet mit Exit 1 und entfernt keine der übergebenen IDs.
 - `prune` bis 0.19.x kennt kein JSON: Auch mit `--json` schreibt es dieselbe Textausgabe auf stdout. Die Zusammenfassung enthält die Zeile `total prune: <n> blobs / <Grösse>` (dazu `remaining:` und `unused size after prune:`); die Grösse ist `<n> B` oder eine Zahl mit drei Nachkommastellen und `KiB`, `MiB`, `GiB` oder `TiB` (Faktor 1024), in 0.18.0 und 0.19.1 gleich.
 - `prune --json` ab 0.20.0 schreibt statt der Textausgabe eine `summary`-Zeile `{"message_type":"summary","blobs":{…},"bytes":{…},"packfiles":{…}}`. `bytes.remove_total` (= `bytes.remove` + `bytes.repack_remove`) ist die Grösse, die die Textzeile `total prune:` nennt, in Bytes; Kestic nutzt nur dieses Feld. Weitere Felder von `bytes` sind u. a. `used`, `unused`, `total`, `repack`, `remaining`, `remaining_unused`.
 - `check --json` schreibt eine `summary`-Zeile: `{"message_type":"summary","num_errors":0,"broken_packs":null,"suggest_repair_index":false,"suggest_prune":false}`. Backup-Zusammenfassungen tragen ebenfalls `message_type: "summary"`, aber kein `num_errors`.
 
 Folgen für Kestic:
 
-- Entfernte Snapshots je Backup: Summe der `remove`-Listen; ohne lesbare Ergebniszeile keine Zahl.
+- Aufbewahrung in zwei Aufrufen (Entscheid «Aufbewahrung ohne Mehrfach-Tags», AC-M6-17-1 bis -17-4): Plan `forget --tag kestic:<backup-id> --group-by tags --keep-… --dry-run --no-lock --json` (derselbe Aufruf wie die Vorschau), daraus die Entfernen-Liste ohne jeden Snapshot, dessen `kestic:`-Tags nicht genau der eigene sind, dann genau ein `forget <id…>` mit vollen IDs und ohne Filter; bei leerer Liste kein `forget`. Den Plan liest Kestic aus der JSON-Zeile vor dem Schwärzen von Secrets. Bekannte Grenze: Alle IDs stehen in einer Befehlszeile (65 Bytes je ID); ab rund 30 000 zu entfernenden Snapshots in einem Lauf startet `forget` nicht (`E2BIG`), der Lauf endet mit `Warnung` und «forget offen» und entfernt nichts.
+- Entfernte Snapshots je Backup: Anzahl der IDs, die ein erfolgreiches `forget <id…>` bekommen hat (0 ohne `forget`). Hat ein anderer Rechner einen geplanten Snapshot zwischen Plan und `forget` schon entfernt, zählt 0.18.0 ihn mit (Exit 0); bei 0.20.0 scheitert `forget`, und der nächste Lauf plant neu.
 - Freigegebener Platz: Ab restic 0.20.0 startet Kestic das echte `prune` mit `--json` und liest `bytes.remove_total` aus der `summary`-Zeile; unbekannte Felder werden ignoriert. Bei 0.18.x und 0.19.x bleibt es ohne `--json`, und Kestic wertet die Zeile `total prune:` tolerant aus (Nachkommastellen abgeschnitten). Die Vorschau (`prune --dry-run --no-lock`) bleibt in allen Versionen ohne `--json`. Fehlt das Ergebnis oder ist es nicht lesbar (andere Version, andere Einheit, fehlendes Feld), gibt es keine Zahl und keinen Fehler; der Lauf bleibt `ok`.
 - Prüfung: nur eine `summary`-Zeile mit `num_errors` gilt als Ergebnis von `check`.
 
@@ -207,19 +214,25 @@ Debian testing («forky») hat aktuell kein restic, Debian 13 keine Backports.
 
 Gerüst; wächst je Meilenstein, vollständig in M6-S11. Unbekannte Exit-Codes gelten als Fehler (NFR-10).
 
-| Fall | Status | Text (DE) | Handlungsoption |
-| --- | --- | --- | --- |
-| Exit 0 | `ok` | – | – |
-| Exit 1 | `Fehler` | nach Meldung eingeteilt: Ziel nicht erreichbar / DNS / Auth / sonst (P32, M1-S15) | je Fall (M1: Anzeige + Rohmeldung; Backoff/Retry folgt ab M3) |
-| Exit 3 | `Warnung` | Snapshot unvollständig: Liste der nicht gelesenen Dateien | «zu Ausschluss-Regeln hinzufügen» (F4) |
-| Exit 10 | `Fehler` | Repository fehlt | – (M1-S15: Fehler ohne direkte Recovery-Aktion; in «Verbindung bearbeiten» lässt sich bei fehlendem Repo neu initialisieren) |
-| Exit 11 | M1: `Fehler`; ab M3: vorübergehend → `ausstehend` + Backoff (`backup`) bzw. `Warnung` + «forget offen» (`forget`) (P2, F2) | Repository gesperrt | ggf. `unlock` bei veraltetem Lock (FR-19, P16) |
-| Exit 12 | `Fehler` (dauerhaft, sofort Alert, F2) | «Gespeichertes Passwort passt nicht» | «Gespeichertes Passwort aktualisieren…» ersetzt «Jetzt sichern»; «Trotzdem jetzt sichern» im ⋮-Menü |
-| unbekannter Code n | `Fehler` | «Unbekannter Fehler (Exit n)» + Rohmeldung (P6) | – |
-| JSON `exit_error` (ab 0.18.0) | wie Exit-Code | Meldung aus `exit_error` | je Fall |
-| SFTP: `Host key verification failed` | `Fehler` (dauerhaft, F2) | Kestic prüft selbst nach (`ssh-keygen -F`, `ssh-keyscan`): «Unbekannter Server» bzw. «Der Server meldet sich anders als bisher» (AC-M5-01-4, AC-M5-01-7) | Verbindung prüfen; bei geändertem Schlüssel keine |
-| SFTP: `Permission denied (publickey…)` | `Fehler` (dauerhaft, F2) | Anmeldung mit SSH-Schlüssel abgelehnt (`ssh_key_rejected`, AC-M5-01-3) | Hinweis auf `ssh-copy-id` und ssh-agent |
-| restic zu alt / nicht gefunden | blockierend | «restic x ist zu alt, mindestens 0.18.0 nötig» bzw. «restic nicht gefunden» (FR-33, P31) | Einstellung «restic-Quelle» |
-| Passwortspeicher gesperrt | blockierend | in M6-S11 festzulegen | in M6-S11 festzulegen |
+| Fall | Status | Text (DE) | Text (EN) | Handlungsoption |
+| --- | --- | --- | --- | --- |
+| Exit 0 | `ok` | – | – | – |
+| Exit 1 (allgemein) | `Fehler` | «Backup-Befehl fehlgeschlagen» | «Backup command failed» | – |
+| Exit 1 (DNS-Fehler) | `Fehler` | «Name des Ziels nicht gefunden (DNS)» | «Destination name not found (DNS)» | – |
+| Exit 1 (Auth-Fehler am Backend) | `Fehler` | «Anmeldung am Ziel fehlgeschlagen» | «Login to the destination failed» | – |
+| Exit 1 (Ziel nicht erreichbar) | `Fehler` | «Ziel nicht erreichbar» | «Destination unreachable» | – |
+| Timeout (`not_responding`) | `Fehler` | «Der Server antwortet nicht. Prüfen Sie die Adresse und testen Sie erneut.» | «The server does not respond. Check the address and test again.» | – |
+| Exit 3 | `Warnung` | «Gesichert – bis auf einige Dateien, die Kestic nicht lesen durfte.» | «Backed up – except some files that Kestic could not read.» | «Zu Ausschluss-Regeln hinzufügen…» (F4) |
+| Exit 10 | `Fehler` | «Repository fehlt» | «Repository is missing» | – (in «Verbindung bearbeiten» lässt sich bei fehlendem Repo neu initialisieren) |
+| Exit 11 | M1: `Fehler`; ab M3: vorübergehend → `ausstehend` + Backoff (`backup`) bzw. `Warnung` + «forget offen» (`forget`) (P2, F2) | «Repository ist gesperrt» | «Repository is locked» | «Sperre aufheben…» (`unlock_repository`, FR-19, P16) |
+| Exit 12 | `Fehler` (dauerhaft, sofort Alert, F2) | «Gespeichertes Passwort stimmt nicht überein» | «Saved password does not match» | «Gespeichertes Passwort aktualisieren…» ersetzt «Jetzt sichern»; «Trotzdem jetzt sichern» im ⋮-Menü |
+| unbekannter Code n | `Fehler` | «Unbekannter Fehler (Code %1)» + Rohmeldung (P6) | «Unknown error (code %1)» + raw detail (P6) | – |
+| JSON `exit_error` (ab 0.18.0) | wie Exit-Code | Meldung aus `exit_error` (nach Fall eingeteilt) | Message from `exit_error` (classified per case) | je Fall |
+| SFTP: `Host key verification failed` | `Fehler` (dauerhaft, F2) | «Unbekannter Server» bzw. «Der Server meldet sich anders als bisher» (AC-M5-01-4, AC-M5-01-7) | «Unknown server» / «The server identifies itself differently than before» | Verbindung testen; bei geändertem Schlüssel «Schlüssel neu bestätigen…», wenn der alte Eintrag nur in Kestics eigener Datei steht (AC-M6-62-5), sonst – |
+| SFTP: `Permission denied (publickey…)` | `Fehler` (dauerhaft, F2) | «Der Server hat die Anmeldung mit Ihrem SSH-Schlüssel abgelehnt. Kopieren Sie Ihren öffentlichen Schlüssel mit ssh-copy-id auf den Server oder laden Sie den Schlüssel in den ssh-agent. Testen Sie danach erneut.» | «The server rejected the login with your SSH key. Copy your public key to the server with ssh-copy-id, or load the key into the ssh-agent. Then test again.» | – (Hinweis auf `ssh-copy-id` und ssh-agent) |
+| restic zu alt / nicht gefunden | blockierend | «restic %1 ist zu alt; Kestic benötigt mindestens %2» bzw. «restic nicht gefunden; mindestens %1 erforderlich» (FR-33, P31) | «restic %1 is too old; Kestic needs at least %2» / «restic not found; at least %1 required» | Einstellung «restic-Quelle» (`check_restic_source`) |
+| Passwortspeicher gesperrt | blockierend | «Der Passwortspeicher (KWallet) ist gesperrt. Kestic kann nicht auf die Ziele zugreifen.» (AC-M6-11-3) | «The password store (KWallet) is locked. Kestic cannot access the destinations.» (AC-M6-11-3) | «Entsperren…» löst die Entsperr-Abfrage des Secret Service aus; danach läuft die Aktion ohne Neustart weiter |
+| Zertifikat des Servers nicht vertrauenswürdig (`x509: certificate signed by unknown authority`) | `Fehler` | «Dem Zertifikat des Servers wird nicht vertraut. Installieren Sie die Zertifizierungsstelle des Servers im System.» (AC-M6-11-4) | «The server’s certificate is not trusted. Install the server’s certificate authority in the system.» (AC-M6-11-4) | – (keine Aktion im MVP; Anleitung folgt nach MVP) |
+| Ziel erlaubt nur Anhängen (Append-only: `forget`/`prune` mit HTTP 403 / Verweigerung) | `Warnung` | «Das Ziel erlaubt nur Anhängen. Die Aufbewahrung kann hier keine alten Snapshots entfernen.» (`append_only`) | «The destination only allows appending. Retention cannot remove old snapshots here.» (`append_only`) | – |
 
 Texte DE/EN und alle weiteren Fälle (DNS, Auth am Backend, Timeout) ergänzt die jeweilige Story; Abschluss M6-S11.

@@ -3,28 +3,39 @@
 
 //! Kestic GUI and CLI entrypoint.
 
+#[macro_use]
+mod shared;
+
+mod adopt;
 mod backend;
+mod backup;
 mod build_info;
-mod destination_input;
+mod command_line;
+mod daemon_client;
+mod daemon_events;
+mod destination;
+mod i18n;
 mod models;
-mod overall_text;
+mod overview;
 mod qt_bridge;
-mod restic_install_view;
-mod restic_section_view;
-mod retention_texts;
-mod run_texts;
+mod restore;
+mod run;
+mod settings;
 #[cfg(feature = "test-harness")]
 mod smoke;
 mod state_cache;
+mod status_texts;
 mod time_texts;
 mod ui_texts;
 
+use crate::qt_bridge::ffi;
 use cxx_kde_frameworks::ki18n::{self, KLocalizedString};
 use cxx_qt::casting::Upcast;
 use cxx_qt_lib::{QByteArray, QGuiApplication, QQmlApplicationEngine, QQuickStyle, QString, QUrl};
 use cxx_qt_lib_extras::QApplication;
 use kestic_core::sync::LockUnpoisoned;
 use std::env;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -115,6 +126,12 @@ fn parse_gui_launch_config(args: &[String]) -> state_cache::GuiLaunchConfig {
     if args.iter().any(|a| a == "--show-restore") {
         cfg.show_restore_on_start = true;
     }
+    if let Some(run_id) = flag_value(args, "--show-run") {
+        let fix = args.iter().any(|a| a == "--fix");
+        cfg.show_detail_on_start = Some(state_cache::DetailRequest::Run { run_id, fix });
+    } else if let Some(backup_id) = flag_value(args, "--show-backup") {
+        cfg.show_detail_on_start = Some(state_cache::DetailRequest::Backup(backup_id));
+    }
     if args.iter().any(|a| a == "--no-autostart") {
         cfg.no_autostart_daemon = true;
     }
@@ -197,12 +214,14 @@ fn configure_dev_locale_search_path() {
 }
 
 fn install_daemon_ki18n() {
+    use kestic_core::time_text::TimeFormat;
     use std::sync::{Arc, Mutex};
 
     let qt_lock = Arc::new(Mutex::new(()));
     let qt_lock_subs = Arc::clone(&qt_lock);
     let qt_lock_plural = Arc::clone(&qt_lock);
     let qt_lock_count = Arc::clone(&qt_lock);
+    let qt_lock_date = Arc::clone(&qt_lock);
     let translator = Arc::new(kestic_daemon::i18n::CallbackSubsTranslator {
         translate_fn: move |msgid: &str| {
             let _g = qt_lock.lock_unpoisoned();
@@ -210,26 +229,42 @@ fn install_daemon_ki18n() {
         },
         translate_subs_fn: move |msgid: &str, args: &[&str]| {
             let _g = qt_lock_subs.lock_unpoisoned();
-            crate::qt_bridge::ffi::i18n_subs(msgid, args)
+            ffi::i18n_subs(msgid, args)
         },
         translate_plural_fn: move |singular: &str, plural: &str, n: u64, args: &[&str]| {
             let _g = qt_lock_plural.lock_unpoisoned();
             let n = i64::try_from(n).unwrap_or(i64::MAX);
-            crate::qt_bridge::ffi::i18np_subs(singular, plural, n, args)
+            ffi::i18np_subs(singular, plural, n, args)
         },
         format_count_fn: move |n: i64| {
             let _g = qt_lock_count.lock_unpoisoned();
-            crate::qt_bridge::ffi::format_count(n)
+            ffi::format_count(n)
+        },
+        format_date_fn: move |date, length| {
+            let _g = qt_lock_date.lock_unpoisoned();
+            crate::time_texts::GuiTimeFormat.date(date, length)
         },
     });
     kestic_daemon::i18n::set_daemon_translator(translator);
 }
 
 fn run_daemon_subcommand(args: &[String]) -> ExitCode {
+    // First, so a `SIGTERM` during the start ends the daemon cleanly instead of killing it.
+    let stop_signal = kestic_daemon::service::install_stop_signal()
+        .inspect_err(|err| eprintln!("daemon: cannot handle SIGTERM: {err}"))
+        .ok();
     let autostart = args.iter().any(|a| a == "--autostart");
     let config_path = flag_value(args, "--config-path").map(PathBuf::from);
     if autostart && !has_kestic_config(config_path.as_ref()) {
         return ExitCode::SUCCESS;
+    }
+    // Tests start the daemon late on purpose, to see the GUI while the daemon is starting.
+    #[cfg(feature = "test-harness")]
+    if let Some(ms) = env::var("KESTIC_TEST_DAEMON_START_DELAY_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
+        std::thread::sleep(Duration::from_millis(ms));
     }
 
     configure_dev_locale_search_path();
@@ -255,6 +290,13 @@ fn run_daemon_subcommand(args: &[String]) -> ExitCode {
         .and_then(parse_simulated_status);
     #[cfg(not(feature = "test-harness"))]
     let simulated_status = None;
+    // Tests point every ssh call at their own configuration instead of the user's `~/.ssh`.
+    #[cfg(feature = "test-harness")]
+    let ssh_config = env::var_os("KESTIC_TEST_SSH_CONFIG")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from);
+    #[cfg(not(feature = "test-harness"))]
+    let ssh_config = None;
 
     let config = kestic_daemon::service::DaemonRunConfig {
         bus_name,
@@ -273,11 +315,14 @@ fn run_daemon_subcommand(args: &[String]) -> ExitCode {
         enable_system_monitors: !args.iter().any(|a| a == "--no-monitors"),
         enable_scheduler: !args.iter().any(|a| a == "--no-scheduler"),
         enable_binary_watch: !args.iter().any(|a| a == "--no-binary-watch"),
+        enable_meta_snapshots: !args.iter().any(|a| a == "--no-meta-snapshots"),
         simulated_status,
+        stop_signal,
+        ssh_config,
         ..Default::default()
     };
 
-    match kestic_daemon::service::run_daemon(config) {
+    match kestic_daemon::service::run_daemon(&config) {
         Ok(kestic_daemon::service::DaemonOutcome::AlreadyRunning) => {
             println!("Kestic daemon is already running; exiting.");
             ExitCode::SUCCESS
@@ -291,22 +336,31 @@ fn run_daemon_subcommand(args: &[String]) -> ExitCode {
 }
 
 fn run_secret_subcommand(args: &[String]) -> ExitCode {
+    use kestic_core::cli::SecretGet;
+    match kestic_core::cli::parse_secret_get(args) {
+        SecretGet::Secret {
+            destination_id,
+            name,
+        } => print_secret(destination_id, name),
+        SecretGet::Help => {
+            let text = translated(command_line::secret_get_help);
+            match writeln!(std::io::stdout(), "{text}") {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(_) => ExitCode::FAILURE,
+            }
+        }
+        SecretGet::UnknownName(name) => secret_usage_error(Some(name)),
+        SecretGet::Usage => secret_usage_error(None),
+    }
+}
+
+/// Prints the secret `name` of `dest_id` without a line break: exit 0, or exit 1 with nothing
+/// on stdout when none is saved or the password store cannot be read.
+fn print_secret(dest_id: &str, name: &str) -> ExitCode {
     use kestic_core::secrets::SecretStore;
     use std::io::Write;
 
-    let Some("get") = args.first().map(String::as_str) else {
-        return ExitCode::FAILURE;
-    };
-    let Some(dest_id) = args.get(1).map(String::as_str).filter(|s| !s.is_empty()) else {
-        return ExitCode::FAILURE;
-    };
-    let kind = args
-        .get(2)
-        .map(String::as_str)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("repo");
-
-    match kestic_daemon::secrets::SecretServiceStore::default().get_secret(dest_id, kind) {
+    match kestic_daemon::secrets::SecretServiceStore::default().get_secret(dest_id, name) {
         Ok(Some(secret)) => {
             if let Ok(text) = secret.as_str()
                 && std::io::stdout().write_all(text.as_bytes()).is_ok()
@@ -321,21 +375,65 @@ fn run_secret_subcommand(args: &[String]) -> ExitCode {
     }
 }
 
+/// Says on `stderr` what is wrong with a call of `kestic secret get` and how it is called, and
+/// ends with exit code 2.
+fn secret_usage_error(unknown_name: Option<&str>) -> ExitCode {
+    let text = translated(|| command_line::secret_get_usage_text(unknown_name));
+    // A closed stderr changes nothing: the exit code still tells the caller.
+    writeln!(std::io::stderr(), "{text}").ok();
+    ExitCode::from(2)
+}
+
+/// `text()` in the user's language, for a call that ends before any window or service starts.
+fn translated(text: impl FnOnce() -> String) -> String {
+    configure_dev_locale_search_path();
+    let _qt_core_app = cxx_qt_lib::QCoreApplication::new();
+    KLocalizedString::set_application_domain(&QByteArray::from("kestic"));
+    text()
+}
+
+/// Says on `stderr`, in the user's language, which argument is unknown and how `kestic` is called,
+/// and ends with exit code 2, before any window or service starts.
+fn reject_unknown_argument(unknown: &kestic_core::cli::UnknownArgument) -> ExitCode {
+    let text = translated(|| command_line::unknown_argument_text(unknown));
+    // A closed stderr changes nothing: the exit code still tells the caller.
+    writeln!(std::io::stderr(), "{text}").ok();
+    ExitCode::from(2)
+}
+
 fn main() -> ExitCode {
-    let raw_args: Vec<String> = env::args().skip(1).collect();
-    // Tests point every ssh call at their own configuration instead of the user's `~/.ssh`.
-    #[cfg(feature = "test-harness")]
-    kestic_core::sftp::set_test_ssh_config(
-        env::var_os("KESTIC_TEST_SSH_CONFIG")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from),
-    );
-    if let Some(subcmd) = raw_args.first().map(String::as_str) {
-        match subcmd {
-            "daemon" => return run_daemon_subcommand(&raw_args[1..]),
-            "secret" => return run_secret_subcommand(&raw_args[1..]),
-            _ => {}
+    // An argument that is not UTF-8 is read lossily, so it ends as an unknown argument instead of
+    // a panic.
+    let raw_args: Vec<String> = env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    match kestic_core::cli::parse_invocation(
+        &raw_args,
+        &command_line::WINDOW,
+        &command_line::DAEMON,
+    ) {
+        Ok(kestic_core::cli::Invocation::Window(_)) => {}
+        Ok(kestic_core::cli::Invocation::Daemon(args)) => return run_daemon_subcommand(args),
+        Ok(kestic_core::cli::Invocation::Secret(args)) => return run_secret_subcommand(args),
+        Ok(kestic_core::cli::Invocation::Version) => {
+            return match writeln!(
+                std::io::stdout(),
+                "kestic {}",
+                kestic_daemon::daemon_version()
+            ) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(_) => ExitCode::FAILURE,
+            };
         }
+        Ok(kestic_core::cli::Invocation::Help) => {
+            let text = translated(command_line::help_text);
+            return match writeln!(std::io::stdout(), "{text}") {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(_) => ExitCode::FAILURE,
+            };
+        }
+        Err(unknown) => return reject_unknown_argument(&unknown),
     }
 
     cxx_qt::init_crate!(cxx_qt);
@@ -343,6 +441,15 @@ fn main() -> ExitCode {
     #[cfg(feature = "test-harness")]
     let smoke_opts = parse_smoke_args();
     let launch_cfg = parse_gui_launch_config(&raw_args);
+    // Smoke scenes start at the default size, whatever an earlier scene of the same test left;
+    // only the scene about the window size reads and writes it.
+    #[cfg(feature = "test-harness")]
+    let launch_cfg = state_cache::GuiLaunchConfig {
+        remember_window_geometry: smoke_opts
+            .as_ref()
+            .is_none_or(|opts| opts.scenario == "m6-window-size"),
+        ..launch_cfg
+    };
     state_cache::set_launch_config(launch_cfg);
     configure_dev_locale_search_path();
 
@@ -356,7 +463,7 @@ fn main() -> ExitCode {
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine_pin) = engine.as_mut() {
         ki18n::setup_localized_context(engine_pin.as_mut().upcast_pin());
-        qt_bridge::ffi::install_keyboard_handlers(engine_pin.as_mut());
+        ffi::install_keyboard_handlers(engine_pin.as_mut());
         #[cfg(feature = "test-harness")]
         if let Some(opts) = smoke_opts.as_ref() {
             smoke::ffi::install_m1_smoke_check(
@@ -368,7 +475,7 @@ fn main() -> ExitCode {
             );
         }
         engine_pin.load(&QUrl::from(
-            "qrc:/qt/qml/net/daester/kestic/src/qml/Main.qml",
+            "qrc:/qt/qml/net/daester/kestic/src/window/Main.qml",
         ));
     }
 
@@ -377,6 +484,8 @@ fn main() -> ExitCode {
     } else {
         1
     };
+    // The daemon still learns what the window did last (it closed).
+    backend::finish_pending_calls(Duration::from_secs(3));
 
     ExitCode::from(u8::try_from(code).unwrap_or(1))
 }

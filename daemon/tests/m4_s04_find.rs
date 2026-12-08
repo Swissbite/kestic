@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-//! M4-S04 searching the snapshots of a backup against real restic (0.18.0 and latest) with temp
+//! M4-S04 searching the snapshots of a backup against real restic with temp
 //! repos: `StartSnapshotQuery` (kind `find`) and `GetSnapshotQueryStatus` over D-Bus.
 
 mod common;
@@ -15,7 +15,7 @@ use common::m4::{
 };
 use common::run_isolated_test;
 use kestic_core::model::Destination;
-use kestic_core::snapshot_ls::path_segments;
+use kestic_core::snapshot::ls::path_segments;
 use kestic_daemon::dbus_api::{
     FindResultDto, FindScope, LsResultDto, SnapshotQueryRequest, SnapshotQueryResultDto,
     SnapshotQueryStatusDto,

@@ -3,31 +3,29 @@
 
 //! Destination maintenance (`pending_forget`, `prune`, `check`) and `StartAllBackups` orchestration.
 
-use super::availability::{
+use super::backup::runner::record_retention;
+use super::backup::runner::{
+    load_dest_secrets, secret_strs, start_backup_async, upsert_pending_run_entry,
+};
+use super::destination::availability::{
     DestinationClaimGuard, check_source_status_bounded, drain_queued_backups_async,
     unlockable_stale_lock_count,
 };
-use super::backup_runner::{
-    load_dest_secrets, secret_strs, start_backup_async, upsert_pending_run_entry,
-};
 use super::error::{
-    KesticServiceErr, localized_backup_run_error, localized_source_check_reason,
-    manual_run_blocked_reason, run_error_detail, service_error_kind,
+    KesticServiceErr, backup_run_error_kind, localized_backup_run_error,
+    localized_source_check_reason, manual_run_blocked_reason, run_error_detail, service_error_kind,
 };
-use super::restore_runner::start_pending_restores;
-use super::run_errors::{destination_transport, run_blocks_schedule};
+use super::restore::runner::start_pending_restores;
+use super::run::errors::{destination_transport, run_blocks_schedule};
+use super::run::supervision::{RunSupervision, SupervisionConfig};
+use super::state::summary::{ActivatedRun, NewActiveRun};
 use super::state::{DaemonCore, ResticDeps, probe_before_run};
-use super::state_summary::{ActivatedRun, NewActiveRun};
-use super::supervision::{RunSupervision, SupervisionConfig};
 use crate::dbus_api::{DestinationAvailabilityDto, SkippedBackupDto, StartAllResultDto};
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use crate::i18n::{i18n, tr, tr_text};
 use crate::monitors::LogindSleepInhibitor;
-use crate::notifications::{KesticEvent, send_configured_notification};
-use crate::tray::TrayHandle;
-use kestic_core::backup::{
-    BackupRunError, execute_forget, is_forget_lock_failure, parse_forget_removed_count,
-};
+use crate::notifications::{KesticEvent, maintenance_actions, send_configured_notification};
+use kestic_core::backup::{BackupRunError, execute_retention, is_forget_lock_failure};
 use kestic_core::clock::Clock;
 use kestic_core::destination::{DestinationError, preflight_check_with_restic};
 use kestic_core::maintenance::{
@@ -39,10 +37,12 @@ use kestic_core::model::{
 };
 use kestic_core::mount::{MountInspector, SourceCheckResult, current_home_dir};
 use kestic_core::provider::ResolvedRestic;
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{CancelHandle, ResticRuntime, redact_secrets};
-use kestic_core::restic_gate::ResticBinaryGate;
-use kestic_core::scheduler::{
-    evaluate_run_conditions, mark_maintenance_slot_handled, record_maintenance_backoff_failure,
+use kestic_core::run::log::kestic_error_line;
+use kestic_core::schedule::scheduler::{
+    self, evaluate_run_conditions, mark_maintenance_slot_handled,
+    record_maintenance_backoff_failure,
 };
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{ErrorKind, PendingReasonCode, SkipReason};
@@ -54,14 +54,14 @@ use time::OffsetDateTime;
 use zbus::Connection;
 
 /// Runs catch-up retention (`forget`) for all backups on `destination_id` marked `pending_forget`.
-pub fn run_destination_maintenance_async(
+pub(crate) fn run_destination_maintenance_async(
     shared: &Arc<Mutex<DaemonCore>>,
     destination_id: &str,
 ) -> Result<String, KesticServiceErr> {
     run_destination_maintenance_internal(shared, destination_id, false, false, false)
 }
 
-pub(crate) fn run_scheduled_maintenance_async(
+pub(super) fn run_scheduled_maintenance_async(
     shared: &Arc<Mutex<DaemonCore>>,
     destination_id: &str,
     run_prune: bool,
@@ -89,12 +89,18 @@ fn claim_maintenance_destination(
         .destination(d_id)
         .cloned()
         .ok_or_else(|| KesticServiceErr::NotFound(destination_id.to_string()))?;
+    if dest.read_only {
+        return Err(KesticServiceErr::ReadOnlyDestination(
+            dest.id.as_str().to_string(),
+        ));
+    }
     if guard.has_active_restore(d_id) {
         return Err(KesticServiceErr::AlreadyRunning(format!(
             "a restore is running on destination '{}'",
             dest.name
         )));
     }
+    guard.refuse_while_meta(&dest)?;
     let claim_guard = guard.claim_destination(shared, &dest, is_scheduled)?;
     Ok(MaintenanceClaimContext {
         dest,
@@ -127,7 +133,6 @@ struct LaunchedMaintenanceRun {
     run: Run,
     cancel: CancelHandle,
     conn_opt: Option<Connection>,
-    tray_opt: Option<Arc<TrayHandle>>,
 }
 
 fn launch_maintenance_run_record(
@@ -160,11 +165,7 @@ fn launch_maintenance_run_record(
         .upsert_run_cached(&run, &[])
         .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
 
-    let ActivatedRun {
-        cancel,
-        conn_opt,
-        tray_opt,
-    } = guard.activate_run(
+    let ActivatedRun { cancel, conn_opt } = guard.activate_run(
         NewActiveRun {
             run: &run,
             backup_id: None,
@@ -178,7 +179,6 @@ fn launch_maintenance_run_record(
         run,
         cancel,
         conn_opt,
-        tray_opt,
     })
 }
 
@@ -219,16 +219,20 @@ fn run_destination_maintenance_internal(
         // A server whose host key is unknown, changed or cannot be checked is reachable;
         // maintenance stops at the key and says why.
         let reachable: Result<(), &DestinationError> = match &preflight_res {
-            Err(err) if !err.stops_at_host_key() => Err(err),
+            Err(err) if !err.stops_before_restic() => Err(err),
             _ => Ok(()),
         };
         let dto = DestinationAvailabilityDto::from_probe(&d_id, &reachable, now.unix_timestamp());
         guard.dest_availability.insert(d_id.clone(), dto);
 
         let host_key_failure = match preflight_res {
-            Err(err) if err.stops_at_host_key() => Some(localized_backup_run_error(
-                &BackupRunError::Destination(err),
-            )),
+            Err(err) if err.stops_before_restic() => {
+                let b_err = BackupRunError::Destination(err);
+                Some((
+                    backup_run_error_kind(&b_err),
+                    localized_backup_run_error(&b_err),
+                ))
+            }
             Err(err) => {
                 return Err(handle_maintenance_preflight_failure(
                     &mut guard,
@@ -264,7 +268,6 @@ fn run_destination_maintenance_internal(
             is_scheduled,
             host_key_failure,
             conn_opt: launched.conn_opt,
-            tray_opt: launched.tray_opt,
         });
     });
 
@@ -283,9 +286,8 @@ struct MaintenanceWorkerArgs {
     is_scheduled: bool,
     /// The run text when the SFTP host key is unknown or changed: the run ends at once, without
     /// restic.
-    host_key_failure: Option<String>,
+    host_key_failure: Option<(ErrorKind, String)>,
     conn_opt: Option<Connection>,
-    tray_opt: Option<Arc<TrayHandle>>,
 }
 
 struct MaintenanceOpOutcome {
@@ -298,6 +300,7 @@ struct MaintenanceOpOutcome {
     last_exit: i32,
     combined_logs: Vec<String>,
     failure_detail: Option<String>,
+    error_kind: Option<ErrorKind>,
     stats: MaintenanceStats,
     /// Stopped at an unknown or changed SFTP host key: a permanent error, no retry.
     host_key_failure: bool,
@@ -315,6 +318,7 @@ impl MaintenanceOpOutcome {
             last_exit: 0,
             combined_logs: Vec::new(),
             failure_detail: None,
+            error_kind: None,
             stats: MaintenanceStats::default(),
             host_key_failure: false,
         }
@@ -334,7 +338,6 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
         is_scheduled,
         host_key_failure,
         conn_opt,
-        tray_opt,
     } = args;
 
     let mut supervision = RunSupervision::start(
@@ -350,10 +353,11 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
     let secret_strs = secret_strs(&secrets_owned);
 
     let mut ops = match host_key_failure {
-        Some(text) => MaintenanceOpOutcome {
+        Some((kind, text)) => MaintenanceOpOutcome {
             prune_or_check_failed: true,
             last_exit: 1,
             failure_detail: Some(text),
+            error_kind: Some(kind),
             host_key_failure: true,
             ..MaintenanceOpOutcome::empty()
         },
@@ -373,9 +377,7 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
     };
     supervision.stop_cancel_watcher();
 
-    let sleep_interrupted = shared_worker
-        .lock_unpoisoned()
-        .run_sleep_interrupted(&run_id);
+    let interruption = shared_worker.lock_unpoisoned().run_interruption(&run_id);
 
     run.log_path = {
         let guard = shared_worker.lock_unpoisoned();
@@ -391,7 +393,7 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
         }
     };
 
-    let status = if sleep_interrupted {
+    let status = if interruption.is_some() {
         RunStatus::Interrupted
     } else if cancel.is_cancelled() {
         RunStatus::Cancelled
@@ -402,8 +404,14 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
     } else {
         RunStatus::Ok
     };
-    if run.summary_message.is_none() {
+    if let Some(cause) = interruption {
+        run.interruption_reason = Some(cause.reason());
+        run.summary_message = Some(cause.summary());
+    } else if run.summary_message.is_none() {
         run.summary_message = ops.failure_detail.take();
+    }
+    if matches!(status, RunStatus::Error | RunStatus::Warning) {
+        run.error_kind = ops.error_kind;
     }
     run.maintenance = Some(std::mem::take(&mut ops.stats));
     run.finish(ctx.deps.clock.as_ref(), status, Some(ops.last_exit));
@@ -423,10 +431,10 @@ fn execute_maintenance_worker(args: MaintenanceWorkerArgs) {
         secret_strs: &secret_strs,
         logind_sleep_guard: supervision.logind.as_mut(),
         conn_opt: conn_opt.as_ref(),
-        tray_opt: tray_opt.as_ref(),
     });
 }
 
+#[derive(Clone, Copy)]
 struct MaintenanceOpsInput<'a> {
     dest: &'a Destination,
     runtime: &'a ResticRuntime<'a>,
@@ -447,7 +455,7 @@ fn run_maintenance_operations(
         runtime,
         pending_backups,
         cancel,
-        clock: _,
+        clock,
         secret_strs,
         run_prune,
         run_check,
@@ -458,20 +466,42 @@ fn run_maintenance_operations(
         if cancel.is_cancelled() {
             break;
         }
-        match execute_forget(b, dest, runtime, Some(cancel), &[]) {
-            Ok(res) => {
-                run.commands.push(res.command_record.clone());
-                out.combined_logs.extend(res.log_lines.iter().cloned());
+        match execute_retention(b, dest, runtime, Some(cancel), &[]) {
+            Ok(retention) => {
+                record_retention(&retention, run, &mut out.combined_logs);
+                let res = retention.last();
                 out.last_exit = res.exit_code;
-                if res.exit_code == 0 {
+                if let Some(err) = &retention.error {
+                    out.last_exit = 1;
+                    let msg = redact_secrets(&run_error_detail(err), secret_strs);
+                    out.failure_detail = Some(msg.clone());
+                    out.combined_logs
+                        .push(kestic_error_line(clock.now_utc(), &msg));
+                }
+                if retention.succeeded() {
                     out.cleared_ids.push(b.id.clone());
                     out.stats.forgets.push(MaintenanceForget {
                         backup_id: b.id.clone(),
-                        removed_snapshots: parse_forget_removed_count(&res.log_lines),
+                        removed_snapshots: retention.removed_count(),
                     });
                 } else {
                     out.forget_failed = true;
-                    if is_forget_lock_failure(&res)
+                    out.error_kind = Some(
+                        if res.presentation.kind
+                            == kestic_core::restic::ResticFailureKind::AppendOnly
+                        {
+                            out.failure_detail =
+                                Some(tr(&ErrorKind::AppendOnly.message(None, false)));
+                            ErrorKind::AppendOnly
+                        } else if res.presentation.kind
+                            == kestic_core::restic::ResticFailureKind::None
+                        {
+                            ErrorKind::RetentionPending
+                        } else {
+                            res.presentation.kind.error_kind()
+                        },
+                    );
+                    if is_forget_lock_failure(res)
                         && let Ok(lock_class) = detect_stale_locks(dest, runtime, &[])
                     {
                         out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
@@ -481,9 +511,11 @@ fn run_maintenance_operations(
             Err(err) => {
                 out.forget_failed = true;
                 out.last_exit = 1;
+                out.error_kind = Some(backup_run_error_kind(&err));
                 let msg = redact_secrets(&run_error_detail(&err), secret_strs);
                 out.failure_detail = Some(msg.clone());
-                out.combined_logs.push(msg);
+                out.combined_logs
+                    .push(kestic_error_line(clock.now_utc(), &msg));
             }
         }
     }
@@ -521,7 +553,7 @@ fn run_single_maintenance_step(
     match res {
         Ok(step_res) => {
             run.commands.push(step_res.command_record.clone());
-            out.combined_logs.extend(step_res.log_lines.iter().cloned());
+            out.combined_logs.extend(step_res.timed_log_lines());
             out.last_exit = step_res.exit_code;
             if !is_prune {
                 out.stats.check = parse_check_summary(&step_res.log_lines);
@@ -537,16 +569,26 @@ fn run_single_maintenance_step(
                     out.stats.checked = true;
                 }
             } else if !input.cancel.is_cancelled() {
-                out.prune_or_check_failed = true;
-                let detail = redact_secrets(
-                    &step_res.presentation.detail_or_summary(),
-                    input.secret_strs,
-                );
-                out.failure_detail = Some(detail);
-                if step_res.exit_code == 11
-                    && let Ok(lock_class) = detect_stale_locks(input.dest, input.runtime, &[])
+                if is_prune
+                    && step_res.presentation.kind
+                        == kestic_core::restic::ResticFailureKind::AppendOnly
                 {
-                    out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
+                    out.forget_failed = true;
+                    out.error_kind = Some(ErrorKind::AppendOnly);
+                    out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
+                } else {
+                    out.prune_or_check_failed = true;
+                    out.error_kind = Some(step_res.presentation.kind.error_kind());
+                    let detail = redact_secrets(
+                        &step_res.presentation.detail_or_summary(),
+                        input.secret_strs,
+                    );
+                    out.failure_detail = Some(detail);
+                    if step_res.exit_code == 11
+                        && let Ok(lock_class) = detect_stale_locks(input.dest, input.runtime, &[])
+                    {
+                        out.detected_stale_locks = Some(unlockable_stale_lock_count(&lock_class));
+                    }
                 }
             }
         }
@@ -554,9 +596,11 @@ fn run_single_maintenance_step(
             if !input.cancel.is_cancelled() {
                 out.prune_or_check_failed = true;
                 out.last_exit = 1;
+                out.error_kind = Some(backup_run_error_kind(&err));
                 let msg = redact_secrets(&run_error_detail(&err), input.secret_strs);
                 out.failure_detail = Some(msg.clone());
-                out.combined_logs.push(msg);
+                out.combined_logs
+                    .push(kestic_error_line(input.clock.now_utc(), &msg));
             }
         }
     }
@@ -572,7 +616,6 @@ struct MaintenanceFinalizeInput<'a> {
     secret_strs: &'a [&'a str],
     logind_sleep_guard: Option<&'a mut LogindSleepInhibitor>,
     conn_opt: Option<&'a Connection>,
-    tray_opt: Option<&'a Arc<TrayHandle>>,
 }
 
 fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
@@ -586,7 +629,6 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
         secret_strs,
         logind_sleep_guard,
         conn_opt,
-        tray_opt,
     } = input;
     let run_id = run.id.clone();
     let (state_dto, notif_settings, maint_backoff_attempt) = {
@@ -608,12 +650,8 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
         if let Err(err) = guard.upsert_run_cached(&run, secret_strs) {
             eprintln!("kestic-daemon: failed to record maintenance run {run_id} in history: {err}");
         }
-        let (state_dto, tray_state) = guard.build_state_and_tray();
-        if let Some(tray) = tray_opt {
-            tray.set_full_state(tray_state);
-        }
         (
-            state_dto,
+            guard.push_tray_state(),
             guard.config.notifications.clone(),
             recorded_attempt,
         )
@@ -624,7 +662,7 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
     }
 
     if status == RunStatus::Error && (!is_scheduled || maint_backoff_attempt == 1) {
-        let summary = i18n("%1: Maintenance failed").subs(&[&ctx.dest.name]);
+        let summary = i18n(kestic_i18n::messages::MAINTENANCE_FAILED).subs(&[&ctx.dest.name]);
         let body = run
             .summary_message
             .clone()
@@ -634,6 +672,7 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
             KesticEvent::MaintenanceFailed,
             &summary,
             &body,
+            &maintenance_actions(run_id.as_str()),
         );
     }
 
@@ -677,7 +716,7 @@ fn update_maintenance_state_after_run(
         record_maintenance_backoff_failure(&mut ds, finish_now);
         recorded_attempt = ds.maintenance_backoff_attempt;
     } else if matches!(status, RunStatus::Ok | RunStatus::Warning) {
-        kestic_core::scheduler::clear_maintenance_backoff(&mut ds);
+        scheduler::clear_maintenance_backoff(&mut ds);
     } else if status == RunStatus::Cancelled && !guard.shutdown_flag.load(Ordering::SeqCst) {
         mark_maintenance_slot_handled(&mut ds, finish_now);
     }
@@ -713,7 +752,15 @@ struct StartAllDispatchOutcome {
     skipped_history_entries: Vec<(Backup, SkipReason, String)>,
 }
 
-pub fn start_all_backups_async(shared: &Arc<Mutex<DaemonCore>>) -> StartAllResultDto {
+pub(crate) fn start_all_backups_async(shared: &Arc<Mutex<DaemonCore>>) -> StartAllResultDto {
+    // While the daemon stops, nothing starts, waits in the queue or is written down as skipped.
+    if shared.lock_unpoisoned().stopping() {
+        return StartAllResultDto {
+            started_run_ids: Vec::new(),
+            skipped: Vec::new(),
+            queued_backup_ids: Vec::new(),
+        };
+    }
     let entries = collect_start_all_entries(shared);
     let outcome = dispatch_start_all_entries(shared, entries);
     record_start_all_pending_and_skipped(
@@ -743,6 +790,12 @@ fn collect_start_all_entries(shared: &Arc<Mutex<DaemonCore>>) -> Vec<StartAllEnt
         state_dto
             .backups
             .into_iter()
+            .filter(|s| {
+                !guard
+                    .config
+                    .destination(&s.backup.destination_id)
+                    .is_some_and(|d| d.read_only)
+            })
             .map(|s| {
                 let unmet = evaluate_run_conditions(&s.backup.run_conditions, &guard.system_env);
                 let unmet_text =
@@ -897,7 +950,7 @@ fn record_start_all_pending_and_skipped(
             upsert_pending_run_entry(&mut guard, &backup, PendingReason::Queued, msg);
         }
         for (backup, reason, reason_text) in skipped_history_entries {
-            let note = i18n("Skipped by 'Back Up All Now': %1").subs(&[&reason_text]);
+            let note = i18n("Skipped by ‘Back Up All Now’: %1").subs(&[&reason_text]);
             match reason {
                 SkipReason::SourceUnavailable => upsert_pending_run_entry(
                     &mut guard,
@@ -919,7 +972,7 @@ fn record_start_all_pending_and_skipped(
                 ),
                 SkipReason::PermanentError | SkipReason::Error => {
                     if let Ok(mut meta_run) =
-                        Run::new_meta(guard.clock.as_ref(), backup.destination_id.clone())
+                        Run::new_meta(guard.clock.as_ref(), backup.destination_id.clone(), None)
                     {
                         meta_run.summary_message =
                             Some(i18n("%1: %2").subs(&[&backup.name, &note]));

@@ -13,7 +13,7 @@ use common::m4::{RawSnapshot, small_tree, write_snapshot};
 use common::m4_restore::RestoreFixture;
 use common::{
     CapturedKesticSignal, KesticSignalCollector, TrayMenuEntry, click_dbusmenu_item,
-    fetch_dbusmenu_items, restic_test_binaries, run_isolated_test, sandbox_run_config,
+    fetch_dbusmenu_items, restic_binaries_latest, run_isolated_test, sandbox_run_config,
     start_fake_sni_watcher, wait_for_file, wait_for_sni_service, wait_for_sni_service_at,
 };
 use kestic_core::model::{Destination, DestinationKind, ResticProvider};
@@ -22,10 +22,11 @@ use kestic_daemon::dbus_api::{
 };
 use kestic_daemon::service::{DaemonRunConfig, run_daemon};
 use kestic_test_support::tools::write_executable;
+use kestic_test_support::wait::{try_poll_every, wait_for_value};
 use std::fs;
 use std::path::Path;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use zbus::{Connection, block_on};
 
 fn restore_entry(items: &[TrayMenuEntry]) -> TrayMenuEntry {
@@ -36,10 +37,11 @@ fn restore_entry(items: &[TrayMenuEntry]) -> TrayMenuEntry {
         .unwrap_or_else(|| panic!("no «Restore Files…» entry: {items:?}"))
 }
 
-/// AC-M4-05-24: the tray entry «Restore Files…» is (a) enabled with a destination that holds
-/// only snapshots without a Kestic tag, (b) disabled with its reason without any destination,
-/// and (c) a click opens the main window on the tab «Restore» (`ShowWindowRequested`, then
-/// `ShowRestoreRequested`; without a GUI it starts one with `--show-restore`).
+/// AC-M4-05-24 + AC-M6-06-6 (a): the tray entry «Restore Files…» is (a) enabled even without
+/// a configured destination (replacing AC-M4-05-24 (b)) and with a destination that holds only
+/// snapshots without a Kestic tag, and (c) a click opens the main window on the tab «Restore»
+/// (`ShowWindowRequested`, then `ShowRestoreRequested`; without a GUI it starts one with
+/// `--show-restore`).
 #[test]
 fn ac_m4_05_24_tray_entry_restore_files() {
     run_isolated_test(
@@ -48,14 +50,14 @@ fn ac_m4_05_24_tray_entry_restore_files() {
         |root| {
             let watcher_conn = start_fake_sni_watcher();
             let client_conn = block_on(Connection::session()).expect("session conn");
-            let (_, restic) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic) = restic_binaries_latest().pop().expect("restic binary");
 
             let handle = thread::spawn({
                 let cfg = DaemonRunConfig {
                     assume_sni_available: false,
                     ..sandbox_run_config(root)
                 };
-                move || run_daemon(cfg)
+                move || run_daemon(&cfg)
             });
             wait_for_file(&root.join("daemon.ready"), common::DAEMON_READY_TIMEOUT);
             let sni = wait_for_sni_service(&watcher_conn, Duration::from_secs(5));
@@ -67,10 +69,10 @@ fn ac_m4_05_24_tray_entry_restore_files() {
                 .expect("set provider");
 
             let entry = restore_entry(&fetch_dbusmenu_items(&client_conn, &sni));
-            assert!(!entry.enabled, "(b) disabled without destination");
+            assert!(entry.enabled, "AC-M6-06-6 (a): enabled without destination");
             assert_eq!(
-                entry.label, "Restore Files… (no destination connected)",
-                "(b) with its reason"
+                entry.label, "Restore Files…",
+                "AC-M6-06-6 (a): plain label without destination"
             );
 
             let repo = root.join("repo-foreign");
@@ -133,7 +135,7 @@ fn ac_m4_05_24_tray_entry_restore_files() {
                     suppress_ui_spawn: false,
                     ..sandbox_run_config(root)
                 };
-                move || run_daemon(cfg)
+                move || run_daemon(&cfg)
             });
             wait_for_file(&root.join("daemon.ready"), common::DAEMON_READY_TIMEOUT);
             let sni = wait_for_sni_service_at(&watcher_conn, 1, Duration::from_secs(5));
@@ -160,18 +162,12 @@ fn cancel_entry(conn: &Connection, sni: &str) -> TrayMenuEntry {
 /// Waits until the tray menu shows a line containing `text` (the tray follows the daemon's
 /// state asynchronously).
 fn wait_for_menu_line(conn: &Connection, sni: &str, text: &str) -> Vec<TrayMenuEntry> {
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
-        let items = fetch_dbusmenu_items(conn, sni);
-        if items.iter().any(|i| i.label.contains(text)) {
-            return items;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "no line with {text:?}: {items:?}"
-        );
-        thread::sleep(Duration::from_millis(50));
-    }
+    wait_for_value(
+        Duration::from_secs(15),
+        &format!("a tray menu line with {text:?}"),
+        || fetch_dbusmenu_items(conn, sni),
+        |items| items.iter().any(|i| i.label.contains(text)),
+    )
 }
 
 /// AC-M4-05-24: the tray entry «Cancel Running Backup» is (d) disabled while only a restore
@@ -226,18 +222,18 @@ fn ac_m4_05_24_cancel_backup_entry_ignores_a_running_restore() {
 }
 
 fn gui_starts(log: &Path) -> Vec<String> {
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        let lines: Vec<String> = fs::read_to_string(log)
+    let read = || -> Vec<String> {
+        fs::read_to_string(log)
             .unwrap_or_default()
             .lines()
             .map(str::to_string)
-            .collect();
-        if !lines.is_empty() || Instant::now() > deadline {
-            return lines;
-        }
-        thread::sleep(Duration::from_millis(20));
-    }
+            .collect()
+    };
+    // No line within the limit is a result too: the callers check the lines.
+    try_poll_every(Duration::from_secs(3), Duration::from_millis(20), || {
+        Some(read()).filter(|lines| !lines.is_empty())
+    })
+    .unwrap_or_else(read)
 }
 
 /// A running restore shows its progress in its Plasma job, not only at the end: (a) an update
@@ -266,7 +262,7 @@ fn m4_s05_restore_shows_its_progress_in_plasma() {
             let run_id = fx
                 .start_restore(&["a.txt"], target, RestoreOverwrite::Never, None)
                 .expect("StartRestore");
-            common::m3::wait_until("progress update", || {
+            kestic_test_support::wait::wait_until("progress update", || {
                 rec.updates
                     .lock()
                     .expect("lock")
@@ -321,7 +317,7 @@ fn ac_m4_05_30_restore_job_shows_the_speed_of_the_bytes_restored() {
             let run_id = fx
                 .start_restore(&["a.txt"], target, RestoreOverwrite::Never, None)
                 .expect("StartRestore");
-            common::m3::wait_until("first progress update", || {
+            kestic_test_support::wait::wait_until("first progress update", || {
                 !rec.sizes.lock().expect("lock").is_empty()
             });
             assert!(
@@ -339,7 +335,7 @@ fn ac_m4_05_30_restore_job_shows_the_speed_of_the_bytes_restored() {
                 line(5 * MIB),
             )
             .expect("write the next status line");
-            common::m3::wait_until("progress of the 5 MiB line", || {
+            kestic_test_support::wait::wait_until("progress of the 5 MiB line", || {
                 rec.sizes
                     .lock()
                     .expect("lock")
@@ -347,7 +343,7 @@ fn ac_m4_05_30_restore_job_shows_the_speed_of_the_bytes_restored() {
                     .any(|(bytes, _, _)| *bytes == 5 * MIB)
             });
             fx.rig.clock.advance(Duration::from_secs(1));
-            common::m3::wait_until("progress with a speed", || {
+            kestic_test_support::wait::wait_until("progress with a speed", || {
                 rec.sizes
                     .lock()
                     .expect("lock")

@@ -175,8 +175,11 @@ Podman keeps secrets unencrypted in its storage on the host
 (`~/.local/share/containers/storage/secrets/`), readable by the host user only.
 
 No AI attribution: Claude's [settings.json](agents/claude/settings.json) switches off
-Claude Code's `Co-Authored-By` and "Generated with" lines, and a `commit-msg`
-hook rejects such trailers for all backends.
+Claude Code's `Co-Authored-By` and "Generated with" lines and the session link
+(`attribution.sessionUrl`), and a `commit-msg` hook rejects such trailers and
+any link to an agent session for all backends. [gh-wrapper.sh](gh-wrapper.sh)
+refuses the same in text for GitHub: titles, bodies, comments, merge messages
+and the fields and input of `gh api`.
 
 Each backend's settings (hooks, attribution, deny rules) live under
 `agents/<backend>/` and are copied root-owned into the image. For Claude Code
@@ -485,7 +488,7 @@ KESTIC_AGENT_NAME=kestic-agent-2 KESTIC_AGENT_BACKEND=antigravity \
   (blocking unrelated Google storage/consumer domains), `altScreenMode=never` for
   tmux scrollback, `artifactReviewPolicy=always-proceed`, and
   `PreInvocation`/`Stop` hooks for turn/idle tracking. Put runtime overrides
-  (`KESTIC_AGENT_BACKEND`, `KESTIC_AGENT_MODEL`, `KESTIC_AGENT_EFFORT`) into
+  (`KESTIC_AGENT_BACKEND`, `KESTIC_AGENT_MODEL`, `KESTIC_AGENT_EFFORT`, `KESTIC_AGENT_COMPACT_WINDOW`) into
   `~/.config/kestic-agent/watch-<name>.env` so watcher resumes keep them.
 - **Additional agents (e.g. Codex CLI):** add a new backend directory following
   [agents/README.md](agents/README.md).

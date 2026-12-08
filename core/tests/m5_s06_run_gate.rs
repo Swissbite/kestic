@@ -6,19 +6,21 @@
 //! Integration tests for M5-S06b: restic processes pass the run gate, so none starts while the
 //! app-managed restic is being replaced, and the replacement waits for running ones.
 
-use kestic_core::backend_credentials::BackendCredentials;
 use kestic_core::clock::FakeClock;
+use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::probe_repository;
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::{ResolvedRestic, check_binary_version};
+use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{ResticCommandSpec, ResticRuntime, run_restic};
-use kestic_core::restic_gate::ResticBinaryGate;
 use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
+use kestic_test_support::wait::try_poll_every;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use time::macros::datetime;
 
 /// The tests share the gate of the process (`ResticBinaryGate::global`); under `cargo test`
@@ -55,11 +57,10 @@ fn starts(marker: &Path) -> usize {
 }
 
 fn wait_for_starts(marker: &Path, n: usize) {
-    let deadline = Instant::now() + DONE;
-    while starts(marker) < n {
-        assert!(Instant::now() < deadline, "restic did not start");
-        thread::sleep(Duration::from_millis(20));
-    }
+    try_poll_every(DONE, Duration::from_millis(20), || {
+        (starts(marker) >= n).then_some(())
+    })
+    .expect("restic did not start");
 }
 
 fn local_destination(dir: &Path) -> Destination {
@@ -94,6 +95,8 @@ fn probe(restic: &Path, dir: &Path) {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     // Only whether and when restic starts counts; the stand-in is no repository.
     drop(probe_repository(
@@ -129,7 +132,7 @@ fn ac_m5_06_8_restic_waits_during_replacement() {
     });
 
     let (probe_done, probe_rx) = mpsc::channel();
-    let probe_bin = restic.clone();
+    let probe_bin = restic;
     let probe_dir = dir.path().join("probe");
     let probing = thread::spawn(move || {
         probe(&probe_bin, &probe_dir);
@@ -202,6 +205,7 @@ fn run_restic_with_unusable_secret_starts_nothing() {
     let result = run_restic(&spec, &dest, Some(&store), &clock, None, &[], |_| {});
     // (a) the run fails
     assert!(result.is_err(), "a password that is no UTF-8 is refused");
+    // quiet window: restic must not start at all, so there is no event to wait for
     thread::sleep(BLOCKED);
     // (b) restic never started
     assert_eq!(starts(&marker), 0);

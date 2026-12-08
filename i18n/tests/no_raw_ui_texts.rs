@@ -120,7 +120,7 @@ const UI_PROPERTIES: &[&str] = &[
 #[test]
 fn qml_shows_texts_only_through_the_catalog() {
     let mut raw = Vec::new();
-    let qml = files("gui/src/qml", "qml");
+    let qml = files("gui/src", "qml");
     assert!(qml.len() > 20, "expected the QML pages");
     for file in qml {
         let src = fs::read_to_string(&file).expect("read qml");
@@ -197,7 +197,8 @@ fn rust_passes_no_raw_sentence_to_the_user() {
     let mut sources = files("daemon/src", "rs");
     sources.extend(files("gui/src", "rs"));
     for file in sources {
-        if file.to_string_lossy().ends_with("_tests.rs") {
+        let path = file.to_string_lossy();
+        if path.ends_with("_tests.rs") || path.ends_with("/tests.rs") {
             continue;
         }
         let src = fs::read_to_string(&file).expect("read rs");

@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Snapshot lists of the restore area for [`super::qobject::KesticApp`]. The daemon calls run
-//! in a background thread; `poll_restore` hands the results to QML.
+//! off the Qt thread; `poll_restore` hands the results to QML.
 
+use super::daemon_call::Lane;
 use super::qobject;
-use crate::state_cache::{daemon_unavailable_text, dbus_error_text, make_client, shared_state, tr};
+use crate::i18n::{daemon_unavailable_text, dbus_error_text, tr};
+use crate::state_cache::shared_state;
 use kestic_core::sync::LockUnpoisoned;
-use kestic_daemon::dbus_api::{BackupSnapshotsDto, DestinationSnapshotsDto};
+use kestic_daemon::dbus_api::{BackupSnapshotsDto, DestinationSnapshotsDto, KesticClient};
 use kestic_i18n::codes::ErrorKind;
 use std::collections::HashMap;
 use std::pin::Pin;
@@ -15,11 +17,14 @@ use std::sync::{Mutex, OnceLock};
 
 /// Snapshot lists loaded for the restore area.
 #[derive(Default)]
-pub struct RestoreCache {
+pub(crate) struct RestoreCache {
     /// All snapshots per destination ID, or the error text of the call.
-    pub destinations: HashMap<String, Result<DestinationSnapshotsDto, String>>,
+    pub(crate) destinations: HashMap<String, Result<DestinationSnapshotsDto, String>>,
+    /// Per destination ID, the names of its backups that are not configured here, by backup
+    /// ID; asked for only while this computer has no backup of its own.
+    pub(crate) described_names: HashMap<String, HashMap<String, String>>,
     /// The backup whose snapshots are loaded, and the result.
-    pub backup_snapshots: Option<(String, Result<BackupSnapshotsDto, String>)>,
+    pub(crate) backup_snapshots: Option<(String, Result<BackupSnapshotsDto, String>)>,
     overview_generation: u64,
     snapshots_generation: u64,
     /// Destinations of the current overview load that have not answered yet.
@@ -30,12 +35,45 @@ pub struct RestoreCache {
     snapshots_done: bool,
 }
 
-pub fn restore_cache() -> &'static Mutex<RestoreCache> {
+pub(crate) fn restore_cache() -> &'static Mutex<RestoreCache> {
     static CACHE: OnceLock<Mutex<RestoreCache>> = OnceLock::new();
     CACHE.get_or_init(Mutex::default)
 }
 
-fn configured_destination_ids() -> Vec<String> {
+/// Whether this computer has no backup of its own.
+pub(crate) fn without_own_backup() -> bool {
+    shared_state()
+        .lock_unpoisoned()
+        .state
+        .as_ref()
+        .is_some_and(|s| s.backups.is_empty())
+}
+
+/// The names of the backups of `dto` that are not configured here, by backup ID, as their
+/// metadata snapshots give them.
+fn described_names(
+    client: &KesticClient,
+    dto: &DestinationSnapshotsDto,
+) -> HashMap<String, String> {
+    if dto.described.is_empty() {
+        return HashMap::new();
+    }
+    client
+        .list_adoptable_backups(&dto.destination_id)
+        .map_or_else(
+            |_| HashMap::new(),
+            |listed| {
+                listed
+                    .backups
+                    .into_iter()
+                    .filter_map(|b| Some((b.backup_id, b.name?)))
+                    .collect()
+            },
+        )
+}
+
+/// The IDs of the configured destinations, in config order.
+pub(super) fn configured_destination_ids() -> Vec<String> {
     let guard = shared_state().lock_unpoisoned();
     guard.state.as_ref().map_or_else(Vec::new, |s| {
         s.config
@@ -46,25 +84,11 @@ fn configured_destination_ids() -> Vec<String> {
     })
 }
 
-fn fetch_destination(dest_id: &str) -> Result<DestinationSnapshotsDto, String> {
-    let client = make_client().map_err(|_| daemon_unavailable_text())?;
-    client
-        .list_destination_snapshots(dest_id)
-        .map_err(|e| dbus_error_text(&e))
-}
-
-fn fetch_backup(backup_id: &str) -> Result<BackupSnapshotsDto, String> {
-    let client = make_client().map_err(|_| daemon_unavailable_text())?;
-    client
-        .list_backup_snapshots(backup_id)
-        .map_err(|e| dbus_error_text(&e))
-}
-
 impl qobject::KesticApp {
     /// Loads the snapshots of every destination for the backup list of the restore area. Each
     /// destination is asked in its own thread, so a slow or unreachable one does not hold back
     /// the counts of the others.
-    pub fn load_restore_overview(mut self: Pin<&mut Self>) {
+    pub(super) fn load_restore_overview(mut self: Pin<&mut Self>) {
         let dest_ids = configured_destination_ids();
         let generation = {
             let mut cache = restore_cache().lock_unpoisoned();
@@ -73,27 +97,49 @@ impl qobject::KesticApp {
             cache.overview_done = dest_ids.is_empty();
             cache.overview_changed = false;
             cache.destinations.clear();
+            cache.described_names.clear();
             cache.overview_generation
         };
         self.as_mut()
             .set_restore_overview_loading(!dest_ids.is_empty());
         self.as_mut().restore_overview_updated();
         for id in dest_ids {
-            std::thread::spawn(move || {
-                let result = fetch_destination(&id);
-                let mut cache = restore_cache().lock_unpoisoned();
-                if cache.overview_generation == generation {
-                    cache.destinations.insert(id, result);
-                    cache.overview_pending -= 1;
-                    cache.overview_changed = true;
-                    cache.overview_done = cache.overview_pending == 0;
-                }
-            });
+            let asked = id.clone();
+            self.as_mut().call_daemon(
+                Lane::Alone,
+                move |client| {
+                    let listed = client
+                        .list_destination_snapshots(&asked)
+                        .map_err(|e| dbus_error_text(&e));
+                    let names = match &listed {
+                        Ok(dto) if dto.error_kind.is_none() => described_names(client, dto),
+                        _ => HashMap::new(),
+                    };
+                    (listed, names)
+                },
+                move |app, listed| {
+                    let (result, names) =
+                        listed.unwrap_or_else(|_| (Err(daemon_unavailable_text()), HashMap::new()));
+                    let mut cache = restore_cache().lock_unpoisoned();
+                    if cache.overview_generation == generation {
+                        cache.described_names.insert(id.clone(), names);
+                        cache.destinations.insert(id, result);
+                        cache.overview_pending -= 1;
+                        cache.overview_changed = true;
+                        cache.overview_done = cache.overview_pending == 0;
+                    }
+                    drop(cache);
+                    app.poll_restore();
+                },
+            );
         }
     }
 
     /// Loads the snapshots of `backup_id` for the snapshot list of the restore area.
-    pub fn load_restore_snapshots(mut self: Pin<&mut Self>, backup_id: &cxx_qt_lib::QString) {
+    pub(super) fn load_restore_snapshots(
+        mut self: Pin<&mut Self>,
+        backup_id: &cxx_qt_lib::QString,
+    ) {
         let backup_id = backup_id.to_string();
         let generation = {
             let mut cache = restore_cache().lock_unpoisoned();
@@ -106,14 +152,25 @@ impl qobject::KesticApp {
         self.as_mut()
             .set_restore_snapshots_error(cxx_qt_lib::QString::from(""));
         self.as_mut().restore_snapshots_updated();
-        std::thread::spawn(move || {
-            let result = fetch_backup(&backup_id);
-            let mut cache = restore_cache().lock_unpoisoned();
-            if cache.snapshots_generation == generation {
-                cache.backup_snapshots = Some((backup_id, result));
-                cache.snapshots_done = true;
-            }
-        });
+        let asked = backup_id.clone();
+        self.call_daemon(
+            Lane::Alone,
+            move |client| {
+                client
+                    .list_backup_snapshots(&asked)
+                    .map_err(|e| dbus_error_text(&e))
+            },
+            move |app, listed| {
+                let result = listed.unwrap_or_else(|_| Err(daemon_unavailable_text()));
+                let mut cache = restore_cache().lock_unpoisoned();
+                if cache.snapshots_generation == generation {
+                    cache.backup_snapshots = Some((backup_id, result));
+                    cache.snapshots_done = true;
+                }
+                drop(cache);
+                app.poll_restore();
+            },
+        );
     }
 
     /// Hands finished snapshot lists to QML (called by `poll_events`).

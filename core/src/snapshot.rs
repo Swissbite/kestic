@@ -5,6 +5,13 @@
 
 //! Tolerant restic snapshot JSON parser.
 
+pub mod diff;
+pub mod find;
+pub mod list;
+pub mod ls;
+pub mod presence;
+pub mod query_list;
+
 use serde::{Deserialize, Deserializer};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -12,7 +19,7 @@ use time::format_description::well_known::Rfc3339;
 /// Tag prefix of the snapshots of a backup (`kestic:<backup-id>`).
 pub const BACKUP_TAG_PREFIX: &str = "kestic:";
 /// Tag prefix of metadata snapshots (`kestic-meta:<backup-id>`).
-pub const META_TAG_PREFIX: &str = "kestic-meta:";
+pub(crate) const META_TAG_PREFIX: &str = "kestic-meta:";
 
 pub(crate) fn deserialize_null_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
@@ -30,6 +37,30 @@ pub struct SnapshotSummary {
     /// Data newly written to the repository by this snapshot.
     #[serde(default)]
     pub data_added: Option<u64>,
+    /// When restic started reading the sources (RFC 3339).
+    #[serde(default)]
+    pub(crate) backup_start: Option<String>,
+    /// When restic finished the snapshot (RFC 3339).
+    #[serde(default)]
+    pub(crate) backup_end: Option<String>,
+}
+
+impl SnapshotSummary {
+    /// A time restic wrote, or `None` when it does not parse or is restic's zero time
+    /// (`0001-01-01T00:00:00Z`, which `rewrite --snapshot-summary` leaves in the summary).
+    fn recorded_time(text: &str) -> Option<OffsetDateTime> {
+        let time = OffsetDateTime::parse(text, &Rfc3339).ok()?;
+        (time.year() > 1).then_some(time)
+    }
+
+    /// Seconds between `backup_start` and `backup_end`, rounded to whole seconds. `None` when a
+    /// time is missing or unparseable or the end lies before the start.
+    pub fn duration_seconds(&self) -> Option<u64> {
+        let start = Self::recorded_time(self.backup_start.as_deref()?)?;
+        let end = Self::recorded_time(self.backup_end.as_deref()?)?;
+        let nanos = u64::try_from((end - start).whole_nanoseconds()).ok()?;
+        Some(nanos.saturating_add(500_000_000) / 1_000_000_000)
+    }
 }
 
 /// Tolerant representation of a restic snapshot JSON entry.
@@ -48,7 +79,7 @@ pub struct ResticSnapshot {
     pub username: Option<String>,
     #[serde(default)]
     pub uid: Option<u32>,
-    pub program_version: Option<String>,
+    pub(crate) program_version: Option<String>,
     pub original: Option<String>,
     pub summary: Option<SnapshotSummary>,
 }
@@ -87,7 +118,7 @@ impl ResticSnapshot {
     }
 
     /// Backup IDs named by `kestic:<id>` tags, in tag order. A tag without an ID names none.
-    pub fn backup_ids(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn backup_ids(&self) -> impl Iterator<Item = &str> {
         self.tags
             .iter()
             .filter_map(|t| t.strip_prefix(BACKUP_TAG_PREFIX))
@@ -95,7 +126,7 @@ impl ResticSnapshot {
     }
 
     /// Backup IDs named by `kestic-meta:<id>` tags. A tag without an ID names none.
-    pub fn meta_backup_ids(&self) -> impl Iterator<Item = &str> {
+    pub(crate) fn meta_backup_ids(&self) -> impl Iterator<Item = &str> {
         self.tags
             .iter()
             .filter_map(|t| t.strip_prefix(META_TAG_PREFIX))
@@ -113,14 +144,14 @@ impl ResticSnapshot {
     }
 
     /// The one backup ID the `kestic:<id>` tags name; `None` without one or with several.
-    pub fn unique_backup_id(&self) -> Option<&str> {
+    pub(crate) fn unique_backup_id(&self) -> Option<&str> {
         let mut ids = self.backup_ids();
         let first = ids.next()?;
         ids.all(|id| id == first).then_some(first)
     }
 
     /// Whether this is a metadata snapshot (`kestic-meta:<id>`).
-    pub fn is_meta(&self) -> bool {
+    pub(crate) fn is_meta(&self) -> bool {
         self.meta_backup_ids().next().is_some()
     }
 
@@ -161,5 +192,43 @@ mod tests {
             snapshots[0].summary.is_none(),
             "pre-0.17 fixture must not contain a summary field"
         );
+    }
+
+    fn snapshot_with(summary: &str) -> ResticSnapshot {
+        let raw = format!(r#"{{"id":"a","time":"2026-11-21T16:56:25+01:00","summary":{summary}}}"#);
+        serde_json::from_str(&raw).expect("snapshot JSON")
+    }
+
+    fn duration_of(summary: &str) -> Option<u64> {
+        snapshot_with(summary).summary?.duration_seconds()
+    }
+
+    /// AC-M6-50-2 (b): the duration comes from `backup_start` and `backup_end` of the summary.
+    #[test]
+    fn ac_m6_50_2_b_duration_is_the_time_between_start_and_end() {
+        let both = r#"{"backup_start":"2026-11-21T16:56:00+01:00","backup_end":"2026-11-21T16:57:05.4+01:00"}"#;
+        assert_eq!(duration_of(both), Some(65), "(b) rounded to seconds");
+        let sub_second = r#"{"backup_start":"2026-11-21T16:56:25.0+01:00","backup_end":"2026-11-21T16:56:25.6+01:00"}"#;
+        assert_eq!(duration_of(sub_second), Some(1), "(b) 0.6 s rounds up");
+        let zones =
+            r#"{"backup_start":"2026-11-21T16:56:00+01:00","backup_end":"2026-11-21T15:56:30Z"}"#;
+        assert_eq!(duration_of(zones), Some(30), "(b) across offsets");
+    }
+
+    /// AC-M6-50-2 (c): without both usable times there is no duration.
+    #[test]
+    fn ac_m6_50_2_c_no_duration_without_usable_times() {
+        let only_start = r#"{"backup_start":"2026-11-21T16:56:00+01:00"}"#;
+        assert_eq!(duration_of(only_start), None, "(c) end missing");
+        assert_eq!(duration_of("{}"), None, "(c) both missing");
+        let reversed = r#"{"backup_start":"2026-11-21T16:57:00+01:00","backup_end":"2026-11-21T16:56:00+01:00"}"#;
+        assert_eq!(duration_of(reversed), None, "(c) end before start");
+        let zero = r#"{"backup_start":"0001-01-01T00:00:00Z","backup_end":"0001-01-01T00:00:00Z","total_files_processed":3}"#;
+        assert_eq!(duration_of(zero), None, "(c) restic's zero time is missing");
+        let garbage = r#"{"backup_start":"yesterday","backup_end":"2026-11-21T16:56:00+01:00"}"#;
+        assert_eq!(duration_of(garbage), None, "(c) unparseable start");
+        let raw = include_str!("../tests/fixtures/snapshot_pre_0_17_no_summary.json");
+        let old: Vec<ResticSnapshot> = serde_json::from_str(raw).expect("fixture");
+        assert!(old[0].summary.is_none(), "(c) pre-0.17 has no summary");
     }
 }

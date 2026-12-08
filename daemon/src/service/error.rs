@@ -8,6 +8,7 @@ use crate::i18n::tr;
 use kestic_core::backup::BackupRunError;
 use kestic_core::config::ConfigError;
 use kestic_core::destination::{DestinationError, DestinationSetupMode};
+use kestic_core::keys::password::{PasswordProblem, check_password};
 use kestic_core::model::BackupId;
 use kestic_core::mount::SourceCheckResult;
 use kestic_core::provider::ResticProviderError;
@@ -17,27 +18,47 @@ use kestic_i18n::codes::{BlockedReason, ErrorKind, SourceStatus};
 use kestic_i18n::messages::credentials_not_entered_message;
 
 /// Daemon-language summary of a classified restic failure (notifications, run history).
-pub(crate) fn localized_failure_summary(kind: &ResticFailureKind) -> String {
+pub(super) fn localized_failure_summary(kind: &ResticFailureKind) -> String {
     tr(&kind.summary_message())
 }
 
 /// Maps the failure of a dry-run preview (retention or prune) to the service error.
-pub(crate) fn map_backup_run_err(err: BackupRunError) -> KesticServiceErr {
+pub(super) fn map_backup_run_err(err: BackupRunError) -> KesticServiceErr {
     match err {
         BackupRunError::Destination(d) => map_destination_err(d),
+        BackupRunError::Runner(ResticRunError::Secret(e)) => match e {
+            SecretError::LockedOrPromptRequired(m) => KesticServiceErr::SecretStoreLocked(m),
+            other => KesticServiceErr::Internal(other.to_string()),
+        },
         BackupRunError::InvalidModel(m) => KesticServiceErr::InvalidInput(m.to_string()),
         other => KesticServiceErr::Internal(other.to_string()),
     }
 }
 
+/// Refuses an entered repository password that restic would not read back as typed: whitespace
+/// at its edges, a control character, or longer than restic accepts. Passwords already in the
+/// password store are never checked.
+pub(super) fn refuse_invalid_password(password: &str) -> Result<(), KesticServiceErr> {
+    check_password(password).map_err(|problem| {
+        KesticServiceErr::InvalidPassword(
+            match problem {
+                PasswordProblem::EdgeWhitespace => "password starts or ends with whitespace",
+                PasswordProblem::ControlCharacter => "password contains a control character",
+                PasswordProblem::TooLong => "password is too long",
+            }
+            .to_string(),
+        )
+    })
+}
+
 /// Parses a backup id received over D-Bus.
-pub(crate) fn parse_backup_id(raw: &str) -> Result<BackupId, KesticServiceErr> {
+pub(super) fn parse_backup_id(raw: &str) -> Result<BackupId, KesticServiceErr> {
     BackupId::parse(raw).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))
 }
 
 /// Internal service error mapped to `net.daester.Kestic.Error.*` D-Bus errors.
 #[derive(Debug)]
-pub enum KesticServiceErr {
+pub(crate) enum KesticServiceErr {
     InvalidInput(String),
     NotFound(String),
     InUse(String),
@@ -65,6 +86,16 @@ pub enum KesticServiceErr {
     PreviewRequired(String),
     /// A destination changed or removed while a restore from it starts, waits or runs.
     RestoreRunning(String),
+    /// A key flow step failed; the D-Bus message is the code, the detail goes to the journal.
+    KeyFlowFailed(kestic_i18n::codes::KeyFlowCode, String),
+    /// The backup or destination was changed since the caller read its revision.
+    Conflict(String),
+    /// The file system refused a write or delete; the message is the folder.
+    NotWritable(String),
+    /// An entered password starts or ends with whitespace or contains a control character.
+    InvalidPassword(String),
+    /// A write operation was refused because the destination is read-only.
+    ReadOnlyDestination(String),
     Internal(String),
 }
 
@@ -86,8 +117,13 @@ impl std::fmt::Display for KesticServiceErr {
             | Self::HostKeyChanged(m)
             | Self::PreviewRequired(m)
             | Self::RestoreRunning(m)
+            | Self::Conflict(m)
+            | Self::NotWritable(m)
+            | Self::InvalidPassword(m)
+            | Self::ReadOnlyDestination(m)
             | Self::Internal(m) => f.write_str(m),
             Self::ManualRunBlocked(reason) => f.write_str(reason.as_str()),
+            Self::KeyFlowFailed(code, detail) => write!(f, "{}: {detail}", code.as_str()),
             Self::SleepInProgress => f.write_str("sleep_in_progress"),
         }
     }
@@ -122,6 +158,17 @@ impl From<KesticServiceErr> for KesticDbusError {
             KesticServiceErr::HostKeyChanged(m) => KesticDbusError::HostKeyChanged(m),
             KesticServiceErr::PreviewRequired(m) => KesticDbusError::PreviewRequired(m),
             KesticServiceErr::RestoreRunning(m) => KesticDbusError::RestoreRunning(m),
+            KesticServiceErr::KeyFlowFailed(code, detail) => {
+                eprintln!(
+                    "kestic-daemon: key flow failed: {}: {detail}",
+                    code.as_str()
+                );
+                KesticDbusError::KeyFlowFailed(code.as_str().to_owned())
+            }
+            KesticServiceErr::Conflict(m) => KesticDbusError::Conflict(m),
+            KesticServiceErr::NotWritable(m) => KesticDbusError::NotWritable(m),
+            KesticServiceErr::InvalidPassword(m) => KesticDbusError::InvalidPassword(m),
+            KesticServiceErr::ReadOnlyDestination(m) => KesticDbusError::ReadOnlyDestination(m),
             KesticServiceErr::Internal(m) => KesticDbusError::Internal(m),
         }
     }
@@ -143,7 +190,7 @@ pub(super) fn map_config_err(err: ConfigError) -> KesticServiceErr {
     }
 }
 
-pub(super) fn map_provider_err(err: ResticProviderError) -> KesticServiceErr {
+pub(super) fn map_provider_err(err: &ResticProviderError) -> KesticServiceErr {
     KesticServiceErr::ResticUnavailable(err.to_string())
 }
 
@@ -160,18 +207,19 @@ pub(super) fn map_destination_err(err: DestinationError) -> KesticServiceErr {
         DestinationError::AuthFailed(m) | DestinationError::SshKeyRejected(m) => {
             KesticServiceErr::AuthFailed(m)
         }
-        DestinationError::Unreachable(m) | DestinationError::NotResponding(m) => {
-            KesticServiceErr::DestinationUnreachable(m)
+        DestinationError::Unreachable(m)
+        | DestinationError::NotResponding(m)
+        | DestinationError::UntrustedTls(m) => KesticServiceErr::DestinationUnreachable(m),
+        DestinationError::HostKeyCheck(err) if err.is_no_answer() => {
+            KesticServiceErr::DestinationUnreachable(err.to_string())
         }
-        err @ DestinationError::HostKeyCheck(kestic_core::known_hosts::HostKeyError::NoAnswer {
-            ..
-        }) => KesticServiceErr::DestinationUnreachable(err.to_string()),
         err @ DestinationError::HostKeyUnknown(_) => {
             KesticServiceErr::HostKeyUnknown(err.to_string())
         }
         DestinationError::HostKeyChanged(file) => {
-            KesticServiceErr::HostKeyChanged(file.to_string_lossy().into_owned())
+            KesticServiceErr::HostKeyChanged(file.file.to_string_lossy().into_owned())
         }
+        DestinationError::NotWritable(m) => KesticServiceErr::NotWritable(m),
         DestinationError::Secret(e) => map_secret_err(e),
         other => KesticServiceErr::InvalidInput(other.to_string()),
     }
@@ -215,12 +263,15 @@ pub(super) fn localized_source_check_reason(status: &SourceCheckResult) -> Strin
 /// Restic failure behind a destination error, if the error carries one.
 fn destination_failure(err: &DestinationError) -> Option<ResticFailureKind> {
     match err {
-        DestinationError::Unreachable(_) => Some(ResticFailureKind::DestinationUnreachable),
+        DestinationError::Unreachable(_) | DestinationError::NotResponding(_) => {
+            Some(ResticFailureKind::DestinationUnreachable)
+        }
         DestinationError::AuthFailed(_) => Some(ResticFailureKind::BackendAuthFailed),
         DestinationError::WrongPassword => Some(ResticFailureKind::WrongPassword),
         DestinationError::SshKeyRejected(_) => Some(ResticFailureKind::BackendAuthFailed),
         DestinationError::HostKeyUnknown(_) => Some(ResticFailureKind::HostKeyUnknown),
         DestinationError::HostKeyChanged(_) => Some(ResticFailureKind::HostKeyChanged),
+        DestinationError::UntrustedTls(_) => Some(ResticFailureKind::CertificateUntrusted),
         DestinationError::RepositoryMissing(_) => Some(ResticFailureKind::RepositoryMissing),
         DestinationError::CommandFailed { kind, .. } => Some(kind.clone()),
         _ => None,
@@ -235,7 +286,11 @@ pub(super) fn backup_run_error_kind(err: &BackupRunError) -> ErrorKind {
         BackupRunError::Cancelled => ErrorKind::Cancelled,
         BackupRunError::PathNotInSnapshot(_) => ErrorKind::PathNotInSnapshot,
         BackupRunError::InvalidTarget { .. } => ErrorKind::InvalidTarget,
-        BackupRunError::Destination(DestinationError::Secret(_)) => ErrorKind::SecretStoreLocked,
+        BackupRunError::Destination(DestinationError::Secret(_))
+        | BackupRunError::Runner(ResticRunError::Secret(_))
+        | BackupRunError::Destination(DestinationError::Runner(ResticRunError::Secret(_))) => {
+            ErrorKind::SecretStoreLocked
+        }
         BackupRunError::Destination(dest_err) => {
             destination_failure(dest_err).map_or(ErrorKind::Unknown, |kind| kind.error_kind())
         }

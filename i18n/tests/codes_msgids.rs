@@ -9,14 +9,16 @@
 
 use kestic_i18n::codes::{
     BlockedReason, BlockingKind, ConnectionNoteCode, ConnectionTestCode, ErrorKind,
-    OverallStatusKind, PendingReasonCode, RecoveryAction, ResticInstallCode, ResticInstallOutcome,
-    ResticInstallPhase, ResticPathProblem, ResticStatusCode, RestoreNoteCode, RestoreOutcome,
-    RestoreTargetCode, RunKindCode, RunProgressPhase, ServiceErrorCode, SkipReason, SourceStatus,
+    InterruptionReason, OverallStatusKind, PendingReasonCode, RecoveryAction, ResticInstallCode,
+    ResticInstallOutcome, ResticInstallPhase, ResticPathProblem, ResticStatusCode, RestoreNoteCode,
+    RestoreOutcome, RestoreTargetCode, RunKindCode, RunProgressPhase, ServiceErrorCode, SkipReason,
+    SourceStatus,
 };
 use kestic_i18n::messages::{
     ActiveRunInfo, Message, OverallCounts, ResticStatusParams, UiText, active_run_message,
     completed_message, connection_test_text, dns_failed_message, nothing_restored_message,
-    overall_headline, overall_subtitle, unmet_conditions_message,
+    overall_headline, overall_subtitle, restored_message, sftp_not_writable_message,
+    unmet_conditions_message,
 };
 use kestic_test_support::po::catalog;
 use kestic_test_support::workspace::workspace_root;
@@ -59,6 +61,9 @@ fn all_messages() -> Vec<(String, Message)> {
         }
     }
     push("completed".into(), completed_message());
+    for reason in InterruptionReason::ALL {
+        push(format!("interruption/{reason:?}"), reason.message());
+    }
     for phase in ResticInstallPhase::ALL {
         push(format!("{phase:?}"), phase.message());
     }
@@ -165,7 +170,9 @@ fn all_messages() -> Vec<(String, Message)> {
             push(format!("{code:?}"), m);
         }
     }
+    push("restored".into(), restored_message());
     push("nothing_restored".into(), nothing_restored_message());
+    push("sftp_not_writable".into(), sftp_not_writable_message());
     out.extend(overall_messages());
     out
 }

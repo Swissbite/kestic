@@ -8,14 +8,16 @@ mod common;
 
 use common::fakes::{FakeLogindHandle, FakePortalInhibitHandle};
 use common::m3::{
-    LocalBackupFixture, M3Rig, ResticVariant, StdFakes, backup_summary, restic_variants, settle,
-    wait_for_state, wait_until,
+    LocalBackupFixture, M3Rig, ResticVariant, StdFakes, backup_summary, restic_variants_latest,
+    settle, wait_for_state,
 };
 use common::run_isolated_test;
 use kestic_core::model::RunStatus;
+use kestic_test_support::wait::{try_poll_every, wait_until, wait_until_within};
 use std::path::Path;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
 use time::macros::datetime;
 
 /// XDG portal inhibit flags: 4 = suspend, 8 = idle.
@@ -44,7 +46,7 @@ fn ac_m3_09_1_run_holds_portal_and_logind_inhibitors_and_releases_them_at_end() 
             let _std_fakes = StdFakes::start();
             let logind = FakeLogindHandle::start();
             let portal = FakePortalInhibitHandle::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let portal_before = portal.recorder.inhibit_count.load(Ordering::SeqCst);
                 let closed_before = portal.recorder.closed_count.load(Ordering::SeqCst);
                 let logind_before = logind.inhibit_call_count();
@@ -136,7 +138,7 @@ fn ac_m3_09_2_prepare_for_sleep_terminates_restic_and_interrupts_run() {
             let _std_fakes = StdFakes::start();
             let logind = FakeLogindHandle::start();
             let _portal = FakePortalInhibitHandle::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (rig, fx) = start_rig(root, &variant, "M3S2");
                 let client = &rig.daemon.client;
                 rig.wrapper.hold("backup");
@@ -167,13 +169,20 @@ fn ac_m3_09_2_prepare_for_sleep_terminates_restic_and_interrupts_run() {
                     rig.wrapper.entries()
                 );
                 // (b) run interrupted.
+                let last_run = backup_summary(&state, &fx.backup.id)
+                    .last_run
+                    .as_ref()
+                    .expect("last_run present");
                 assert_eq!(
-                    backup_summary(&state, &fx.backup.id)
-                        .last_run
-                        .as_ref()
-                        .map(|r| r.status),
-                    Some(RunStatus::Interrupted),
+                    last_run.status,
+                    RunStatus::Interrupted,
                     "{}: (b)",
+                    variant.label
+                );
+                assert_eq!(
+                    last_run.interruption_reason,
+                    Some(kestic_i18n::codes::InterruptionReason::Sleep),
+                    "{}: (b) sleep interruption_reason",
                     variant.label
                 );
                 // (c) delay inhibitor released.
@@ -198,7 +207,7 @@ fn ac_m3_09_3_after_wake_up_interrupted_backup_is_pending_then_starts() {
             let std_fakes = StdFakes::start();
             let logind = FakeLogindHandle::start();
             let _portal = FakePortalInhibitHandle::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 std_fakes.upower.set_on_battery(false, 100.0);
                 let (rig, fx) = start_rig(root, &variant, "M3S3");
                 let client = &rig.daemon.client;
@@ -283,7 +292,7 @@ fn m3_acceptance_prepare_for_sleep_arrives_after_signal_burst() {
             let std_fakes = StdFakes::start();
             let logind = FakeLogindHandle::start();
             let _portal = FakePortalInhibitHandle::start();
-            let (tx, rx) = std::sync::mpsc::channel();
+            let (tx, rx) = mpsc::channel();
             let monitor = kestic_daemon::monitors::SystemMonitorHandle::start(
                 kestic_daemon::monitors::MonitorBusConfig {
                     use_session_bus: true,
@@ -292,25 +301,32 @@ fn m3_acceptance_prepare_for_sleep_arrives_after_signal_burst() {
                 tx,
                 None,
             );
-            std::thread::sleep(Duration::from_millis(500));
+            // The monitor reports a power change once all its match rules are registered.
+            let mut on_battery = false;
+            wait_until_within(Duration::from_secs(10), "the monitor's match rules", || {
+                on_battery = !on_battery;
+                std_fakes.upower.set_on_battery(on_battery, 80.0);
+                matches!(
+                    rx.recv_timeout(Duration::from_millis(100)),
+                    Ok(kestic_daemon::monitors::SystemMonitorEvent::EnvironmentChanged(_))
+                )
+            });
 
             for i in 0..300 {
                 std_fakes.upower.set_on_battery(i % 2 == 0, 80.0);
             }
             logind.emit_prepare_for_sleep(true);
 
-            let deadline = Instant::now() + Duration::from_secs(10);
-            let mut got_sleep = false;
-            while Instant::now() < deadline {
+            // Receiving waits by itself, so the poll needs no pause in between.
+            let got_sleep = try_poll_every(Duration::from_secs(10), Duration::ZERO, || {
                 match rx.recv_timeout(Duration::from_millis(200)) {
                     Ok(kestic_daemon::monitors::SystemMonitorEvent::PrepareForSleep(true)) => {
-                        got_sleep = true;
-                        break;
+                        Some(true)
                     }
-                    Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    Ok(_) | Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => Some(false),
                 }
-            }
+            }) == Some(true);
             monitor.stop();
 
             assert!(

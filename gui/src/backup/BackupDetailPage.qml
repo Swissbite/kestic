@@ -1,0 +1,522 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
+
+Kirigami.ScrollablePage {
+    id: page
+    objectName: "backupDetailPage"
+    title: currentData ? currentData.name : i18n("Backup")
+
+    required property var rootWindow
+    required property var appBackend
+    required property string backupId
+
+    // The page opens with the focus on «Back Up Now» (or what replaces it).
+    readonly property var defaultFocusAction: detailBackupNowAction
+    // The status of the backup, read out at the control that has the focus when the page opens.
+    readonly property string focusDescription: currentData
+        ? (currentData.statusText + (currentData.lastRunSummary !== "" ? " · " + currentData.lastRunSummary : ""))
+        : ""
+    // Shortcut of «Back Up Now» for the backup shown here.
+    readonly property string backUpNowShortcut: "Ctrl+Shift+B"
+    property var currentData: null
+    property var nestedWarnings: []
+    property var otherRepoWarnings: []
+    property var lintWarnings: []
+    property int detectRequest: -1
+
+    function findActionButton(item, act) {
+        if (!item || !item.visible) return null;
+        if (item.action === act && item.width > 0) return item;
+        var children = item.children ? item.children : [];
+        for (var i = 0; i < children.length; ++i) {
+            var found = findActionButton(children[i], act);
+            if (found) return found;
+        }
+        return null;
+    }
+
+    function pauseMenuAnchor(source) {
+        if (source && typeof source.mapToItem === "function" && source.visible) return source;
+        var bar = rootWindow.narrowMode ? detailActionsFooter : detailActionsHeader;
+        return findActionButton(bar, backupDetailPauseAction) || bar;
+    }
+
+    function refreshFromModel() {
+        var found = rootWindow.findBackupData(backupId);
+        currentData = found;
+        if (found) {
+            nestedWarnings = rootWindow.parseJsonOr(found.nestedWarningsJson, []);
+            otherRepoWarnings = rootWindow.parseJsonOr(
+                appBackend.sourceRepositoriesInPath(backupId, found.sourcePath, found.destinationId, found.excludesJson),
+                []
+            );
+            lintWarnings = rootWindow.parseJsonOr(found.excludeLintJson, []);
+        } else {
+            nestedWarnings = [];
+            otherRepoWarnings = [];
+            lintWarnings = [];
+        }
+    }
+
+    Connections {
+        target: appBackend
+        function onModelsUpdated() {
+            page.refreshFromModel();
+        }
+    }
+
+    Component.onCompleted: refreshFromModel()
+    Component.onDestruction: rootWindow.forgetPendingCall(detectRequest)
+
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    header: PageActionsBar {
+        id: detailActionsHeader
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+    }
+
+    footer: PageActionsBar {
+        id: detailActionsFooter
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+        atBottom: true
+    }
+
+    actions: [
+        Kirigami.Action {
+            id: detailBackupNowAction
+            objectName: "detailBackupNowAction"
+            icon.name: currentData && currentData.isRunning
+                ? "process-stop-symbolic"
+                : (currentData && currentData.hasError && currentData.errorAction === "update_stored_password"
+                    ? "dialog-password-symbolic"
+                    : "media-playback-start-symbolic")
+            text: currentData && currentData.isRunning
+                ? Texts.label("cancel")
+                : (currentData && currentData.hasError && currentData.errorAction === "update_stored_password"
+                    ? appBackend.recoveryActionLabel("update_stored_password")
+                    : Texts.label("back_up_now"))
+            enabled: currentData !== null && (currentData.isRunning
+                || (currentData.hasError && currentData.errorAction === "update_stored_password" && appBackend.blocking_kind === "")
+                || (currentData.available && appBackend.blocking_kind === ""))
+            // Ctrl+Shift+B starts this backup; it never cancels a run or opens the password dialog.
+            shortcut: currentData && !currentData.isRunning
+                && !(currentData.hasError && currentData.errorAction === "update_stored_password")
+                ? page.backUpNowShortcut : ""
+            tooltip: currentData && currentData.hasError && currentData.errorAction === "update_stored_password"
+                ? i18n("Update saved backup password before backing up")
+                : (currentData && !currentData.available
+                    ? currentData.availabilityReason
+                    : (appBackend.blocking_kind !== "" ? appBackend.blocking_message : i18n("Start backup now")))
+            onTriggered: {
+                if (!currentData) return;
+                if (currentData.isRunning) {
+                    appBackend.cancelRun(currentData.activeRunId);
+                } else if (currentData.hasError && currentData.errorAction === "update_stored_password") {
+                    rootWindow.openUpdatePasswordDialog(currentData.destinationId, currentData.destinationName);
+                } else {
+                    appBackend.startBackup(backupId);
+                }
+            }
+        },
+        Kirigami.Action {
+            id: backupDetailPauseAction
+            objectName: "backupDetailPauseAction"
+            icon.name: currentData && currentData.isPaused ? "media-playback-start-symbolic" : "state-pause-symbolic"
+            // The button opens a menu of durations, so it carries ▾.
+            text: currentData && currentData.isPaused ? Texts.label("resume") : i18n("Pause") + "\u00a0▾"
+            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            tooltip: currentData && currentData.isPaused ? currentData.pausedLine : i18n("Temporarily pause this backup’s schedule")
+            onTriggered: function(source) {
+                if (currentData && currentData.isPaused) {
+                    appBackend.resumeBackup(backupId);
+                } else {
+                    rootWindow.popupMenuAt(backupPauseMenu, page.pauseMenuAnchor(source));
+                }
+            }
+        },
+        Kirigami.Action {
+            objectName: "backupDetailBackUpAnywayAction"
+            icon.name: "media-playback-start-symbolic"
+            text: Texts.label("back_up_now_anyway")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            visible: currentData !== null && !currentData.isRunning && currentData.hasError && currentData.errorAction === "update_stored_password"
+            enabled: currentData !== null && currentData.available && !currentData.isRunning && appBackend.blocking_kind === ""
+            shortcut: visible ? page.backUpNowShortcut : ""
+            onTriggered: appBackend.startBackup(backupId)
+        },
+        Kirigami.Action {
+            objectName: "backupDetailPreviewAction"
+            icon.name: "document-preview-symbolic"
+            text: Texts.label("preview_what_would_be_backed_up")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            onTriggered: if (currentData) rootWindow.openBackupDryRunPreviewPage(backupId, "")
+        },
+        Kirigami.Action {
+            objectName: "backupDetailRenameAction"
+            icon.name: "edit-rename-symbolic"
+            text: Texts.label("rename_ellipsis")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            onTriggered: if (currentData) rootWindow.openRenameBackupDialog(backupId, currentData.name)
+        },
+        Kirigami.Action {
+            objectName: "backupDetailShowCommandAction"
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: currentData !== null
+            onTriggered: if (currentData) rootWindow.openShowCommandDialog(
+                appBackend.getBackupTransparentCommand(backupId),
+                currentData.name
+            )
+        },
+        Kirigami.Action {
+            objectName: "backupDetailRemoveAction"
+            icon.name: "list-remove-symbolic"
+            text: Texts.label("remove_from_kestic_ellipsis")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            onTriggered: if (currentData) rootWindow.openRemoveBackupDialog(backupId, currentData.name)
+        }
+    ]
+
+    Controls.Menu {
+        id: backupPauseMenu
+        objectName: "backupPauseMenu"
+
+        Controls.MenuItem {
+            objectName: "pauseBackup1hItem"
+            text: Texts.label("pause_one_hour")
+            Accessible.name: text
+            onTriggered: appBackend.pauseBackup(backupId, "1h")
+        }
+        Controls.MenuItem {
+            objectName: "pauseBackup3hItem"
+            text: Texts.label("pause_three_hours")
+            Accessible.name: text
+            onTriggered: appBackend.pauseBackup(backupId, "3h")
+        }
+        Controls.MenuItem {
+            objectName: "pauseBackupTomorrowItem"
+            text: Texts.label("pause_until_tomorrow")
+            Accessible.name: text
+            onTriggered: appBackend.pauseBackup(backupId, "tomorrow")
+        }
+        Controls.MenuItem {
+            objectName: "pauseBackupIndefiniteItem"
+            text: Texts.label("pause_until_resume")
+            Accessible.name: text
+            onTriggered: appBackend.pauseBackup(backupId, "indefinite")
+        }
+    }
+
+    ColumnLayout {
+        width: parent.width
+        spacing: Kirigami.Units.largeSpacing
+        visible: currentData !== null
+
+        Kirigami.InlineMessage {
+            objectName: "backupDetailPausedBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Information
+            visible: currentData !== null && currentData.isPaused
+            // «Resume» stands once, in the page actions above.
+            text: currentData ? currentData.pausedLine : ""
+        }
+
+        Kirigami.InlineMessage {
+            objectName: "backupDetailMetaPendingBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Information
+            visible: currentData !== null && currentData.metaPending
+            text: Texts.label("metadata_pending_detail")
+        }
+
+        Kirigami.InlineMessage {
+            objectName: "backupDetailErrorBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Error
+            visible: currentData !== null && currentData.hasError
+            text: currentData ? currentData.errorSummary : ""
+            actions: [
+                Kirigami.Action {
+                    visible: currentData !== null && currentData.errorAction !== ""
+                    // The action opens the exclude rules, where the path is added.
+                    text: !currentData ? ""
+                        : currentData.errorAction === "add_to_excludes" ? Texts.label("open_exclude_rules")
+                        : appBackend.recoveryActionLabel(currentData.errorAction)
+                    onTriggered: {
+                        if (!currentData) return;
+                        if (currentData.errorAction === "update_stored_password") {
+                            rootWindow.openUpdatePasswordDialog(currentData.destinationId, currentData.destinationName);
+                        } else if (currentData.errorAction === "add_to_excludes") {
+                            rootWindow.openBackupExcludesPage(backupId);
+                        } else if (currentData.errorAction === "check_restic_source") {
+                            rootWindow.openSettingsWindow();
+                        } else {
+                            appBackend.startBackup(backupId);
+                        }
+                    }
+                }
+            ]
+        }
+
+        Kirigami.InlineMessage {
+            id: nestedSourceWarningBanner
+            objectName: "nestedSourceWarningBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            visible: page.nestedWarnings.length > 0
+            text: page.nestedWarnings.length > 0
+                ? Texts.labelArgs("source_overlap", [page.nestedWarnings[0].other_backup_name,
+                       page.nestedWarnings[0].other_source_path])
+                : ""
+        }
+
+        Kirigami.InlineMessage {
+            id: otherRepoWarningBanner
+            objectName: "otherRepoWarningBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            visible: page.otherRepoWarnings.length > 0
+            text: page.otherRepoWarnings.length > 0
+                ? Texts.labelArgs("source_contains_repo", [page.otherRepoWarnings[0].destination_name])
+                : ""
+            actions: [
+                Kirigami.Action {
+                    objectName: "excludeOtherRepoAction"
+                    text: Texts.label("exclude")
+                    enabled: appBackend.blocking_kind !== "daemon_unreachable"
+                    onTriggered: {
+                        if (page.otherRepoWarnings.length === 0) return;
+                        var rule = page.otherRepoWarnings[0].normalized_rule;
+                        var req = appBackend.addExcludeFolderToBackup(backupId, rule, appBackend.backupRevision(backupId));
+                        page.detectRequest = req;
+                        rootWindow.afterDaemonCallFor(req, page, function(ok) {
+                            page.detectRequest = -1;
+                            if (ok) page.refreshFromModel();
+                        });
+                    }
+                }
+            ]
+        }
+
+        Kirigami.InlineMessage {
+            objectName: "backupDetailLintWarningBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            visible: page.lintWarnings.length > 0
+            text: page.lintWarnings.length > 0
+                ? i18n("Exclude rule warning on line %1: ‘%2’ has no effect with ‘%3’.",
+                       page.lintWarnings[0].line_number,
+                       page.lintWarnings[0].rule,
+                       page.lintWarnings[0].parent_rule)
+                : ""
+            actions: [
+                Kirigami.Action {
+                    objectName: "reviewExcludeRulesAction"
+                    text: i18n("Review Exclude Rules…")
+                    onTriggered: rootWindow.openBackupExcludesPage(backupId)
+                }
+            ]
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            RowLayout {
+                id: detailStatusRow
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+
+                Kirigami.Icon {
+                    source: currentData ? currentData.statusIcon : "state-information"
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
+                }
+
+                Controls.Label {
+                    objectName: "backupDetailStatusLine"
+                    text: page.focusDescription
+                    color: Kirigami.Theme.textColor
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+            }
+
+            // The further reasons why the backup waits, below the first one in the status line.
+            Controls.Label {
+                objectName: "backupDetailMorePendingReasonsLabel"
+                readonly property string reasons: currentData
+                    ? currentData.pendingReasonsText.split("\n")
+                        .filter(function(line) { return line !== "" && line !== currentData.statusText; })
+                        .join("\n")
+                    : ""
+                visible: currentData !== null && !currentData.isRunning && reasons !== ""
+                text: reasons
+                opacity: 0.8
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+
+            Controls.Label {
+                objectName: "backupDetailNextScheduledLabel"
+                visible: currentData !== null && !currentData.isRunning && currentData.nextScheduledAtText !== ""
+                text: currentData ? currentData.nextScheduledAtText : ""
+                opacity: 0.75
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+
+            Controls.ProgressBar {
+                // Fusion leaves the bar 0 px high and draws nothing; 6 px is the bar of Breeze.
+                Layout.minimumHeight: topInset + bottomInset + Math.round(Kirigami.Units.smallSpacing * 1.5)
+                visible: currentData !== null && currentData.isRunning
+                from: 0
+                to: 100
+                indeterminate: currentData !== null && currentData.activeScanning
+                value: currentData ? currentData.activePercent : 0
+                Layout.fillWidth: true
+            }
+
+            Controls.Label {
+                id: backupDetailUnavailableReason
+                objectName: "backupDetailUnavailableReason"
+                visible: currentData !== null && !currentData.isRunning && !currentData.available && currentData.availabilityReason !== ""
+                text: currentData ? currentData.availabilityReason : ""
+                opacity: 0.85
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+        }
+
+        Kirigami.Heading {
+            level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            text: i18n("Snapshots")
+        }
+
+        NavRow {
+            id: showSnapshotsButton
+            objectName: "showSnapshotsButton"
+            effect: i18n("Show all snapshots")
+            iconSource: "view-list-details-symbolic"
+            labelText: i18n("Show all snapshots")
+            onClicked: {
+                rootWindow.nextTriggerItem = showSnapshotsButton;
+                rootWindow.openBackupSnapshotsPage(backupId, currentData ? currentData.name : "");
+            }
+        }
+
+        Kirigami.Heading {
+            level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            text: Texts.label("settings")
+        }
+
+        NavRow {
+            id: editSourceRow
+            objectName: "editSourceRow"
+            effect: i18n("Edit source folder")
+            iconSource: currentData && currentData.sourceKind === "drive" ? "drive-harddisk-symbolic" : "folder-symbolic"
+            labelText: currentData
+                ? i18n("Source: %1 (%2)", currentData.sourcePath, currentData.sourceKindLabel)
+                : Texts.label("source")
+            onClicked: {
+                rootWindow.nextTriggerItem = editSourceRow;
+                rootWindow.openBackupSourcePage(backupId);
+            }
+        }
+
+        NavRow {
+            id: editExcludesRow
+            objectName: "editExcludesRow"
+            effect: i18n("Edit exclude rules")
+            iconSource: "filter-symbolic"
+            labelText: currentData
+                ? i18n("Exclude rules: %1", currentData.excludeSummary)
+                : i18n("Exclude rules")
+            onClicked: {
+                rootWindow.nextTriggerItem = editExcludesRow;
+                rootWindow.openBackupExcludesPage(backupId);
+            }
+        }
+
+        NavRow {
+            id: editRetentionRow
+            objectName: "editRetentionRow"
+            effect: i18n("Edit retention")
+            iconSource: "chronometer-symbolic"
+            labelText: currentData
+                ? i18n("Retention: %1", currentData.retentionSummary)
+                : Texts.label("retention")
+            onClicked: {
+                rootWindow.nextTriggerItem = editRetentionRow;
+                rootWindow.openBackupRetentionPage(backupId);
+            }
+        }
+
+        NavRow {
+            id: editScheduleRow
+            objectName: "editScheduleRow"
+            effect: i18n("Edit schedule")
+            iconSource: "view-calendar-symbolic"
+            labelText: currentData
+                ? i18n("Schedule: %1", currentData.scheduleSummary)
+                : Texts.label("schedule")
+            onClicked: {
+                rootWindow.nextTriggerItem = editScheduleRow;
+                rootWindow.openBackupSchedulePage(backupId);
+            }
+        }
+
+        NavRow {
+            id: editConditionsRow
+            objectName: "editConditionsRow"
+            effect: i18n("Edit run conditions")
+            iconSource: "configure-symbolic"
+            labelText: currentData
+                ? i18n("Run conditions: %1", currentData.conditionsSummary)
+                : Texts.label("run_conditions")
+            onClicked: {
+                rootWindow.nextTriggerItem = editConditionsRow;
+                rootWindow.openBackupConditionsPage(backupId);
+            }
+        }
+
+        NavRow {
+            id: editDestinationRow
+            objectName: "editDestinationRow"
+            effect: i18n("Assign destination")
+            iconSource: "network-server-symbolic"
+            labelText: Texts.labelArgs("destination_colon", [currentData ? currentData.destinationName : ""])
+            onClicked: {
+                rootWindow.nextTriggerItem = editDestinationRow;
+                rootWindow.openBackupReassignPage(backupId);
+            }
+        }
+
+        NavRow {
+            id: viewFullConfigRow
+            objectName: "viewFullConfigRow"
+            effect: i18n("View full configuration")
+            iconSource: "document-properties-symbolic"
+            labelText: i18n("View full configuration")
+            onClicked: {
+                rootWindow.nextTriggerItem = viewFullConfigRow;
+                rootWindow.openBackupFullConfigPage(backupId);
+            }
+        }
+    }
+}

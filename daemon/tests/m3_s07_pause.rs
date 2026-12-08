@@ -9,11 +9,11 @@ mod common;
 
 use common::m3::{
     LocalBackupFixture, M3Rig, ResticVariant, StdFakes, backup_summary, executed_runs,
-    notifications_for, restic_variants, settle, wait_for_notifications, wait_for_state,
+    notifications_for, restic_variants_latest, settle, wait_for_notifications, wait_for_state,
 };
 use common::{fetch_dbusmenu_items, read_sni_string_prop, run_isolated_test, wait_for_sni_service};
 use kestic_core::model::{Backup, RunStatus};
-use kestic_core::scheduler::PauseDuration;
+use kestic_core::schedule::scheduler::PauseDuration;
 use std::path::Path;
 use std::time::Duration;
 use time::OffsetDateTime;
@@ -29,7 +29,7 @@ fn start_rig(
     let rig = M3Rig::start(root, variant, base, start, |_| {});
     let fx = rig.add_backup("Docs", configure);
     // One tick so scheduler baselines (backup and maintenance) are recorded before pausing.
-    std::thread::sleep(Duration::from_millis(1300));
+    rig.clock.wait_ticks(2);
     (rig, fx)
 }
 
@@ -42,7 +42,7 @@ fn ac_m3_07_2_global_pause_blocks_schedule_and_maintenance_but_not_manual_runs()
         "KESTIC_M3_07_2_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 // Friday 11:59:30 CET; Sunday 12:00 brings backup slots and prune/check due.
                 let (rig, fx) = start_rig(
                     root,
@@ -111,7 +111,7 @@ fn ac_m3_07_3_timed_pause_expires_and_missed_slot_is_caught_up_once() {
         "KESTIC_M3_07_3_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 // 10:00 CET.
                 let (rig, fx) = start_rig(
                     root,

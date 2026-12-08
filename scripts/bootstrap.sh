@@ -40,8 +40,15 @@ APT_PACKAGES=(
     cmake
     extra-cmake-modules
     lld
+    clazy
+    # Clang's builtin headers (stddef.h …) for clazy, whose package does not pull them everywhere
+    clang
+    # The unversioned package, on the same LLVM as clazy
+    clang-tidy
     gettext
     desktop-file-utils
+    appstream
+    man-db
     gnome-keyring
     locales
     procps

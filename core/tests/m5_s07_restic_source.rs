@@ -5,13 +5,15 @@
 //! version is read, and the migration of `config.toml` from version 3 to 4.
 
 mod common;
+use common::VersionDependent;
 
 use kestic_core::config::{AppConfig, load_optional_config, parse_config_str, save_config};
 use kestic_core::model::ResticProvider;
 use kestic_core::provider::{
     ResticLocations, ResticProviderError, ResticSurvey, check_binary_version, resolve_with,
 };
-use kestic_core::restic_install::{app_managed_binary, kestic_data_dir};
+use kestic_core::restic::gate::ResticBinaryGate;
+use kestic_core::restic::install::{app_managed_binary, kestic_data_dir};
 use kestic_i18n::codes::{ResticPathProblem, ResticStatusCode};
 use kestic_i18n::messages::ResticStatusParams;
 use kestic_test_support::gui::run_with_temp_home;
@@ -246,11 +248,7 @@ fn ac_m5_07_7_custom_path_that_never_answers_is_refused_in_time() {
         "asked for {:?}",
         started.elapsed()
     );
-    assert_eq!(
-        kestic_core::restic_gate::ResticBinaryGate::global().readers(),
-        0,
-        "lease released"
-    );
+    assert_eq!(ResticBinaryGate::global().readers(), 0, "lease released");
 }
 
 /// AC-M5-07-8: a stand-in like the real 0.16.4 (no `version --json`) is recognised as 0.16.4
@@ -322,7 +320,7 @@ fn ac_m5_07_8_text_fallback_without_version_message() {
 #[test]
 fn ac_m5_07_9_real_restic_uses_version_json() {
     let dir = TempDir::new().expect("tempdir");
-    for (label, real) in common::restic_test_binaries() {
+    for (label, real) in common::restic_binaries_all(VersionDependent::VersionDetection) {
         let log = dir.path().join(format!("{label}.log"));
         let wrapper = dir.path().join(format!("{label}-restic"));
         write_executable(

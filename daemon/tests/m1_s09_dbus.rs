@@ -3,13 +3,15 @@
 
 mod common;
 
-use common::load_config;
+use common::revision::UpdateNow;
+
 use common::m3::{
-    LockableSecretStore, M3DaemonOpts, assert_dbus_error_name, connect_local_repo, spawn_m3_daemon,
+    LockableSecretStore, M3DaemonOpts, assert_dbus_error_name, connect_local_repo, settle,
+    spawn_m3_daemon, wait_for_notifications,
 };
 use common::{
     CapturedKesticSignal, KesticSignalCollector, connect_default_client, find_kestic_binary,
-    isolated_secret_store, restic_test_binaries, run_isolated_test, sandbox_run_config,
+    isolated_secret_store, restic_binaries_latest, run_isolated_test, sandbox_run_config,
     start_fake_notifications,
 };
 use kestic_core::model::{
@@ -24,6 +26,7 @@ use kestic_daemon::notifications::KESTIC_DESKTOP_ENTRY;
 use kestic_daemon::secrets::SecretServiceStore;
 use kestic_daemon::service::{DaemonOutcome, DaemonRunConfig, run_daemon};
 use kestic_i18n::codes::BlockedReason;
+use kestic_test_support::config::load_config;
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::tools::{free_loopback_port, install_marker_spy};
 use std::fs;
@@ -39,7 +42,7 @@ fn ac_m1_09_1_single_instance_lock_exits_cleanly_as_already_running() {
         "ac_m1_09_1_single_instance_lock_exits_cleanly_as_already_running",
         "KESTIC_M1_S09_SINGLE",
         |root| {
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
             let daemon = spawn_m3_daemon(
                 root,
                 M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
@@ -52,7 +55,7 @@ fn ac_m1_09_1_single_instance_lock_exits_cleanly_as_already_running() {
                 ready_file: None,
                 ..sandbox_run_config(root)
             };
-            let second_outcome = run_daemon(second_cfg).expect("second daemon run");
+            let second_outcome = run_daemon(&second_cfg).expect("second daemon run");
             assert_eq!(second_outcome, DaemonOutcome::AlreadyRunning);
 
             // Also verify CLI `kestic daemon` exits 0 cleanly while first daemon holds the name.
@@ -82,7 +85,7 @@ fn ac_m1_09_2_09_3_09_4_crud_validation_config_persistence_and_signals() {
         "ac_m1_09_2_09_3_09_4_crud_validation_config_persistence_and_signals",
         "KESTIC_M1_S09_CRUD",
         |root| {
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
             let daemon = spawn_m3_daemon(
                 root,
                 M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
@@ -102,20 +105,16 @@ fn ac_m1_09_2_09_3_09_4_crud_validation_config_persistence_and_signals() {
             fs::write(source_dir.join("hello.txt"), b"kestic backup data\n").expect("write file");
 
             // AC-M1-09-3: Add destination + backup purely over D-Bus; daemon writes config.toml.
-            let dest = Destination::new(
-                "Local Test Repo",
-                DestinationKind::Local {
-                    path: repo_dir.clone(),
-                },
-            )
-            .expect("valid dest");
+            let dest =
+                Destination::new("Local Test Repo", DestinationKind::Local { path: repo_dir })
+                    .expect("valid dest");
             let repo_password = strong_password();
             let dest_id = client
                 .add_destination(&dest, "init", &repo_password, &BackendSecrets::default())
                 .expect("AddDestination");
             assert_eq!(dest_id, dest.id.as_str());
 
-            let backup = Backup::new("Documents", Source::folder(&source_dir), dest.id.clone())
+            let backup = Backup::new("Documents", Source::folder(&source_dir), dest.id)
                 .expect("valid backup");
             let backup_id = client.add_backup(&backup).expect("AddBackup");
             assert_eq!(backup_id, backup.id.as_str());
@@ -143,7 +142,7 @@ fn ac_m1_09_2_09_3_09_4_crud_validation_config_persistence_and_signals() {
             let mut invalid_upd = backup.clone();
             invalid_upd.source = Source::folder("");
             let upd_err = client
-                .update_backup(&invalid_upd)
+                .update_backup_now(&invalid_upd)
                 .expect_err("empty source UpdateBackup must fail");
             assert_dbus_error_name(&upd_err, "net.daester.Kestic.Error.InvalidInput");
             assert_eq!(fs::read(&cfg_path).expect("read config"), before_bytes);
@@ -176,10 +175,10 @@ fn ac_m1_09_2_09_3_09_4_crud_validation_config_persistence_and_signals() {
             }));
 
             // Verify backup CRUD update + remove + destination remove.
-            let mut updated_backup = backup.clone();
+            let mut updated_backup = backup;
             updated_backup.excludes.lines = vec!["*.tmp".to_string()];
             client
-                .update_backup(&updated_backup)
+                .update_backup_now(&updated_backup)
                 .expect("UpdateBackup valid");
             let state = client.get_state().expect("GetState");
             assert_eq!(state.backups[0].backup.excludes.lines, vec!["*.tmp"]);
@@ -198,13 +197,13 @@ fn ac_m1_09_2_09_3_09_4_crud_validation_config_persistence_and_signals() {
 }
 
 #[test]
-fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_respects_window_active() {
+fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_notifies() {
     run_isolated_test(
-        "ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_respects_window_active",
+        "ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_notifies",
         "KESTIC_M1_S09_BLOCKED",
         |root| {
             let (_notif_conn, notif_capture) = start_fake_notifications();
-            let (_, real_restic) = restic_test_binaries().pop().expect("restic binary");
+            let (_, real_restic) = restic_binaries_latest().pop().expect("restic binary");
 
             // Spy wrapper that records if any non-`version` restic invocation happens.
             let (spy_script, spy_marker) = install_marker_spy(root, "restic-spy", &real_restic);
@@ -225,17 +224,12 @@ fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_respects_window_
             fs::create_dir_all(&repo_dir).expect("mkdir repo");
             fs::create_dir_all(&source_dir).expect("mkdir src");
 
-            let dest = Destination::new(
-                "Local Repo",
-                DestinationKind::Local {
-                    path: repo_dir.clone(),
-                },
-            )
-            .expect("dest");
+            let dest = Destination::new("Local Repo", DestinationKind::Local { path: repo_dir })
+                .expect("dest");
             connect_local_repo(client, &real_restic, &dest);
 
-            let backup = Backup::new("Photos", Source::folder(&source_dir), dest.id.clone())
-                .expect("backup");
+            let backup =
+                Backup::new("Photos", Source::folder(&source_dir), dest.id).expect("backup");
             let backup_id = client.add_backup(&backup).expect("add backup");
 
             // Install spy provider AFTER init so only StartBackup would hit it.
@@ -246,7 +240,7 @@ fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_respects_window_
             // Remove source directory so preflight fails before launching restic.
             fs::remove_dir_all(&source_dir).expect("remove source dir");
 
-            // 1. When window_active = true -> ManualRunBlocked error + signal, NO notification.
+            // 1. With the window open -> ManualRunBlocked error + signal for the GUI.
             client
                 .window_active(true, "overview")
                 .expect("WindowActive(true)");
@@ -274,12 +268,14 @@ fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_respects_window_
                 })
             });
             assert!(!sigs1.is_empty());
-            assert!(
-                notif_capture.snapshot().is_empty(),
-                "notification must be suppressed while window_active = true"
+            wait_for_notifications(
+                &notif_capture,
+                "ManualRunBlocked",
+                1,
+                Duration::from_secs(5),
             );
 
-            // 2. When window_active = false -> emits ManualRunBlocked AND sends notification.
+            // 2. Without a window (start from the tray) -> ManualRunBlocked AND a notification.
             client
                 .window_active(false, "")
                 .expect("WindowActive(false)");
@@ -307,6 +303,13 @@ fn ac_m1_09_6_and_09_7_missing_source_blocks_without_restic_and_respects_window_
                 })
             });
 
+            wait_for_notifications(
+                &notif_capture,
+                "ManualRunBlocked",
+                1,
+                Duration::from_secs(5),
+            );
+            settle();
             let notifs = notif_capture.snapshot();
             assert_eq!(notifs.len(), 1, "expected 1 ManualRunBlocked notification");
             assert_eq!(
@@ -326,7 +329,7 @@ fn ac_m1_19_1_19_4_19_6_rename_in_use_and_verify_connection() {
         "ac_m1_19_1_19_4_19_6_rename_in_use_and_verify_connection",
         "KESTIC_M1_S09_RENAME",
         |root| {
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
             let daemon = spawn_m3_daemon(
                 root,
                 M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
@@ -341,13 +344,8 @@ fn ac_m1_19_1_19_4_19_6_rename_in_use_and_verify_connection() {
             fs::create_dir_all(&repo_dir).expect("mkdir repo");
             fs::create_dir_all(&src_dir).expect("mkdir src");
 
-            let dest = Destination::new(
-                "Primary Repo",
-                DestinationKind::Local {
-                    path: repo_dir.clone(),
-                },
-            )
-            .expect("dest");
+            let dest = Destination::new("Primary Repo", DestinationKind::Local { path: repo_dir })
+                .expect("dest");
             let initial_password = connect_local_repo(client, &restic_bin, &dest);
             let dest_id = dest.id.as_str().to_string();
 
@@ -375,14 +373,14 @@ fn ac_m1_19_1_19_4_19_6_rename_in_use_and_verify_connection() {
 
             // AC-M1-19-6: UpdateDestination with verify_connection = true fails on unreachable endpoint,
             // leaving config.toml and stored password untouched.
-            let mut bad_dest = dest.clone();
+            let mut bad_dest = dest;
             bad_dest.name = "Broken Endpoint".to_string();
             bad_dest.kind = DestinationKind::Rest {
                 url: format!("http://127.0.0.1:{}/alice", free_loopback_port()),
                 username: Some("alice".to_string()),
             };
             let upd_dest_err = client
-                .update_destination(
+                .update_destination_now(
                     &bad_dest,
                     "connect",
                     &strong_password(),
@@ -416,7 +414,7 @@ fn ac_m1_20_1_20_2_20_3_update_password_verifies_without_changing_keys() {
         "ac_m1_20_1_20_2_20_3_update_password_verifies_without_changing_keys",
         "KESTIC_M1_S09_PASSWORD",
         |root| {
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
             let daemon = spawn_m3_daemon(
                 root,
                 M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
@@ -524,7 +522,7 @@ fn duplicate_destination_location_rejected_and_edit_reinit_empty_folder() {
         "duplicate_destination_location_rejected_and_edit_reinit_empty_folder",
         "KESTIC_M1_S09_DUP_REINIT",
         |root| {
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
             let daemon = spawn_m3_daemon(
                 root,
                 M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
@@ -609,12 +607,12 @@ fn duplicate_destination_location_rejected_and_edit_reinit_empty_folder() {
             .expect("dest2");
             connect_local_repo(client, &restic_bin, &dest2);
 
-            let mut dest2_collision = dest2.clone();
+            let mut dest2_collision = dest2;
             dest2_collision.kind = DestinationKind::Local {
                 path: PathBuf::from(format!("{}/", repo_dir.display())),
             };
             let upd_dup_err = client
-                .update_destination(
+                .update_destination_now(
                     &dest2_collision,
                     "connect",
                     "",
@@ -650,7 +648,7 @@ fn duplicate_destination_location_rejected_and_edit_reinit_empty_folder() {
             // UpdateDestination with mode="init" initializes the repo in the empty folder while
             // keeping DestinationId, stored secrets, and attached backup intact.
             client
-                .update_destination(&dest1, "init", "", &BackendSecrets::default(), true)
+                .update_destination_now(&dest1, "init", "", &BackendSecrets::default(), true)
                 .expect("UpdateDestination init on empty folder");
             assert!(
                 repo_dir.join("config").is_file(),
@@ -687,7 +685,7 @@ fn unlock_secret_store_over_dbus_clears_blocking_and_emits_status_changed() {
         "unlock_secret_store_over_dbus_clears_blocking_and_emits_status_changed",
         "KESTIC_M1_S09_UNLOCK_INNER",
         |root| {
-            let (_, restic_bin) = restic_test_binaries()
+            let (_, restic_bin) = restic_binaries_latest()
                 .into_iter()
                 .next()
                 .expect("restic binary");
@@ -789,7 +787,7 @@ fn reply_under_way_at_shutdown_reaches_its_caller() {
         "reply_under_way_at_shutdown_reaches_its_caller",
         "KESTIC_M1_S09_SHUTDOWN_REPLY",
         |root| {
-            let (_, restic_bin) = restic_test_binaries()
+            let (_, restic_bin) = restic_binaries_latest()
                 .into_iter()
                 .next()
                 .expect("restic binary");
@@ -818,6 +816,7 @@ fn reply_under_way_at_shutdown_reaches_its_caller() {
                 .expect("UnlockSecretStore is under way");
 
             let gate = thread::spawn(move || {
+                // quiet window: the unlock stays held while the daemon is asked to stop
                 thread::sleep(Duration::from_millis(300));
                 let opened = Instant::now();
                 gate_tx.send(()).expect("open the unlock gate");

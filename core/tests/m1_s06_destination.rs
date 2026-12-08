@@ -2,16 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 mod common;
+use common::VersionDependent;
 
-use kestic_core::backend_credentials::BackendCredentials;
+use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{
     DestinationError, DestinationSetupMode, preflight_check_destination,
-    remove_destination_secrets, setup_destination, verify_and_update_stored_password_with_cache,
+    remove_destination_secrets, setup_destination, verify_and_update_stored_password,
 };
 use kestic_core::model::{Destination, DestinationKind};
-use kestic_core::restic::{ResticCommandSpec, run_restic};
+use kestic_core::restic::{ResticCommandSpec, ResticRuntime, run_restic};
 use kestic_core::secrets::{SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use std::fs;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
@@ -19,7 +21,7 @@ use time::macros::datetime;
 
 #[test]
 fn ac_m1_06_1_06_3_06_4_06_7_local_destination_init_connect_and_missing() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("local-repo");
@@ -102,9 +104,7 @@ fn ac_m1_06_1_06_3_06_4_06_7_local_destination_init_connect_and_missing() {
         // AC-M1-06-4: connect existing repo with right password -> succeeds without init.
         let dest_ok = Destination::new(
             "Right Pw Connect",
-            DestinationKind::Local {
-                path: repo_dir.clone(),
-            },
+            DestinationKind::Local { path: repo_dir },
         )
         .expect("dest");
         setup_destination(
@@ -153,7 +153,7 @@ fn ac_m1_06_1_06_3_06_4_06_7_local_destination_init_connect_and_missing() {
 
 #[test]
 fn ac_m1_06_2_06_5_06_6_rest_destination_auth_and_unreachable_preflight() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ErrorText) {
         let dir = TempDir::new().expect("tempdir");
         let server_dir = dir.path().join("rest-data");
         let server = kestic_test_support::tools::RestServerGuard::start_with_auth(&server_dir);
@@ -210,7 +210,7 @@ fn ac_m1_06_2_06_5_06_6_rest_destination_auth_and_unreachable_preflight() {
             &bad_auth_dest,
             DestinationSetupMode::ConnectExisting,
             &repo_pw,
-            &BackendCredentials::rest(Some(wrong_rest_pw.clone())),
+            &BackendCredentials::rest(Some(wrong_rest_pw)),
             &runtime,
         )
         .expect_err("wrong REST auth must fail");
@@ -241,7 +241,7 @@ fn ac_m1_06_2_06_5_06_6_rest_destination_auth_and_unreachable_preflight() {
             &down_dest,
             DestinationSetupMode::ConnectExisting,
             &repo_pw,
-            &BackendCredentials::rest(Some(rest_pw.clone())),
+            &BackendCredentials::rest(Some(rest_pw)),
             &runtime,
         )
         .expect_err("stopped server must fail");
@@ -269,7 +269,7 @@ fn ac_m1_06_2_06_5_06_6_rest_destination_auth_and_unreachable_preflight() {
 
 #[test]
 fn ac_m1_20_1_20_2_20_3_verify_and_update_password_without_key_mutation() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("repo");
@@ -296,14 +296,18 @@ fn ac_m1_20_1_20_2_20_3_verify_and_update_password_without_key_mutation() {
 
         // AC-M1-20-2: Wrong candidate keeps stored password unchanged.
         let wrong_candidate = SecretValue::from_str_secret(strong_password());
-        let err = verify_and_update_stored_password_with_cache(
+        let err = verify_and_update_stored_password(
             &dest,
             &wrong_candidate,
-            &rig.store,
-            &rig.resolved,
-            &rig.helper,
-            &rig.clock,
-            Some(&cache_dir),
+            &ResticRuntime {
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                cache_dir: Some(&cache_dir),
+                runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
+            },
         )
         .expect_err("wrong candidate must fail");
         assert!(matches!(err, DestinationError::WrongPassword), "{label}");
@@ -313,14 +317,18 @@ fn ac_m1_20_1_20_2_20_3_verify_and_update_password_without_key_mutation() {
         );
 
         // AC-M1-20-1: Correct candidate updates Secret Service without touching repo keys.
-        verify_and_update_stored_password_with_cache(
+        verify_and_update_stored_password(
             &dest,
             &real_pw,
-            &rig.store,
-            &rig.resolved,
-            &rig.helper,
-            &rig.clock,
-            Some(&cache_dir),
+            &ResticRuntime {
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                cache_dir: Some(&cache_dir),
+                runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
+            },
         )
         .unwrap_or_else(|e| panic!("{label}: update stored pw failed: {e}"));
         assert_eq!(

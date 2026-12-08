@@ -3,12 +3,13 @@
 
 mod common;
 
-use common::load_config;
+use kestic_test_support::config::load_config;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 
 use kestic_test_support::tools::write_executable;
 
 use kestic_core::backup::{
-    BackupExecutionContext, BackupRunError, check_source_available_with,
+    BackupExecutionContext, BackupRunError, SnapshotListAccess, check_source_available_with,
     execute_backup_with_inspector, list_snapshots_for_backup,
 };
 use kestic_core::config::{AppConfig, save_config};
@@ -212,11 +213,11 @@ impl PreflightTestHarness<'_> {
         &self,
         backup: &Backup,
         inspector: &FakeMountInspector,
-        expected: SourceCheckResult,
+        expected: &SourceCheckResult,
     ) {
         assert_eq!(
             check_source_status_with(backup, Some(self.home_dir), inspector),
-            expected
+            *expected
         );
         let err = execute_backup_with_inspector(
             backup,
@@ -237,7 +238,7 @@ impl PreflightTestHarness<'_> {
             BackupRunError::SourceUnavailable(expected.clone()).to_string()
         );
         assert!(
-            matches!(err, BackupRunError::SourceUnavailable(ref got) if *got == expected),
+            matches!(err, BackupRunError::SourceUnavailable(ref got) if got == expected),
             "unexpected error: {err:?}"
         );
         assert!(
@@ -275,7 +276,7 @@ fn verify_drive_mismatch_cases(
     harness.assert_blocked(
         backup_uuid,
         &wrong_uuid_inspector,
-        SourceCheckResult::DriveMismatch,
+        &SourceCheckResult::DriveMismatch,
     );
 
     // Case (b2): Different mount_source or different fs_type on UUID-less mount.
@@ -291,7 +292,7 @@ fn verify_drive_mismatch_cases(
     harness.assert_blocked(
         backup_nfs,
         &wrong_source_inspector,
-        SourceCheckResult::DriveMismatch,
+        &SourceCheckResult::DriveMismatch,
     );
 
     let wrong_fstype_inspector = FakeMountInspector::new(FakeMountState {
@@ -306,7 +307,7 @@ fn verify_drive_mismatch_cases(
     harness.assert_blocked(
         backup_nfs,
         &wrong_fstype_inspector,
-        SourceCheckResult::DriveMismatch,
+        &SourceCheckResult::DriveMismatch,
     );
 }
 
@@ -340,13 +341,7 @@ fn ac_m2_09_4_drive_preflight_blocks_manual_run_with_zero_restic_invocations() {
     };
     let runtime = rig.runtime_with(&resolved);
 
-    let dest = Destination::new(
-        "Local",
-        DestinationKind::Local {
-            path: repo_dir.clone(),
-        },
-    )
-    .expect("dest");
+    let dest = Destination::new("Local", DestinationKind::Local { path: repo_dir }).expect("dest");
 
     let backup_uuid = Backup::new(
         "USB Drive",
@@ -405,7 +400,7 @@ fn ac_m2_09_4_drive_preflight_blocks_manual_run_with_zero_restic_invocations() {
     harness.assert_blocked(
         &backup_uuid,
         &unmounted_inspector,
-        SourceCheckResult::DriveNotMounted,
+        &SourceCheckResult::DriveNotMounted,
     );
 
     verify_drive_mismatch_cases(&harness, &backup_uuid, &backup_nfs, &mount_uuid, &mount_nfs);
@@ -432,13 +427,13 @@ fn ac_m2_09_4_drive_preflight_blocks_manual_run_with_zero_restic_invocations() {
     harness.assert_blocked(
         &backup_uuid,
         &empty_drive_inspector,
-        SourceCheckResult::DriveEmpty,
+        &SourceCheckResult::DriveEmpty,
     );
 }
 
 #[test]
 fn ac_m2_09_5_empty_unmounted_drive_mountpoint_creates_zero_snapshots_and_runs_no_backup() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -510,12 +505,16 @@ fn ac_m2_09_5_empty_unmounted_drive_mountpoint_creates_zero_snapshots_and_runs_n
 
         let snaps = list_snapshots_for_backup(
             &backup.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
+            },
         )
         .unwrap_or_else(|e| panic!("{label}: list snapshots failed: {e}"));
         assert!(
@@ -528,7 +527,7 @@ fn ac_m2_09_5_empty_unmounted_drive_mountpoint_creates_zero_snapshots_and_runs_n
 
 #[test]
 fn ac_m2_09_6_empty_folder_on_home_filesystem_runs_backup_normally() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -579,12 +578,16 @@ fn ac_m2_09_6_empty_folder_on_home_filesystem_runs_backup_normally() {
 
         let snaps = list_snapshots_for_backup(
             &backup.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
+            },
         )
         .unwrap_or_else(|e| panic!("{label}: list snapshots failed: {e}"));
         assert_eq!(
@@ -691,8 +694,7 @@ fn ac_m2_10_2_nested_sources_on_different_destinations_produce_no_warning() {
     )
     .expect("dest b");
 
-    let backup_home =
-        Backup::new("Home", Source::folder("/home/david"), dest_a.id.clone()).expect("home");
+    let backup_home = Backup::new("Home", Source::folder("/home/david"), dest_a.id).expect("home");
     let backup_pictures = Backup::new(
         "Bilder",
         Source::folder("/home/david/Bilder"),

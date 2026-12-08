@@ -14,6 +14,7 @@ use crate::provider::ResolvedRestic;
 use crate::restic::{
     CancelHandle, ResticCommandSpec, ResticExecutionResult, ResticFailureKind, ResticRuntime,
 };
+use crate::run::log;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -66,12 +67,55 @@ pub fn build_check_command_spec(
 pub struct PrunePreviewSummary {
     pub delete_packs: Option<u64>,
     pub keep_packs: Option<u64>,
-    pub freed_summary: Option<String>,
+    pub(crate) freed_summary: Option<String>,
     pub transparent_command: String,
 }
 
+impl PrunePreviewSummary {
+    /// The size restic names in its summary line (`3.4 MiB` of `to delete: 12 packs (3.4 MiB)`):
+    /// the first number with a binary unit. restic's line is English, so only this part is shown.
+    pub fn freed_size(&self) -> Option<String> {
+        let line = self.freed_summary.as_deref()?;
+        line.char_indices()
+            .filter(|(_, c)| c.is_ascii_digit())
+            .find_map(|(start, _)| size_at(&line[start..]))
+            .map(str::to_string)
+    }
+}
+
+/// The size at the start of `text`: digits, an optional fraction, at most one blank, and `B`,
+/// `KiB`, `MiB`, `GiB` or `TiB`.
+fn size_at(text: &str) -> Option<&str> {
+    let digits = |s: &str| s.find(|c: char| !c.is_ascii_digit()).unwrap_or(s.len());
+    let mut end = digits(text);
+    if end == 0 {
+        return None;
+    }
+    if let Some(fraction) = text[end..].strip_prefix('.') {
+        let n = digits(fraction);
+        if n > 0 {
+            end += 1 + n;
+        }
+    }
+    let mut rest = &text[end..];
+    if let Some(blank) = rest.chars().next().filter(|c| c.is_whitespace()) {
+        let after = &rest[blank.len_utf8()..];
+        if ["B", "KiB", "MiB", "GiB", "TiB"]
+            .iter()
+            .any(|u| after.starts_with(u))
+        {
+            end += blank.len_utf8();
+            rest = after;
+        }
+    }
+    let unit = ["B", "KiB", "MiB", "GiB", "TiB"]
+        .into_iter()
+        .find(|u| rest.starts_with(u))?;
+    Some(&text[..end + unit.len()])
+}
+
 /// Parses human-readable `restic prune --dry-run` output tolerantly.
-pub fn parse_prune_dry_run_output(
+fn parse_prune_dry_run_output(
     lines: &[String],
     transparent_command: String,
 ) -> PrunePreviewSummary {
@@ -166,6 +210,103 @@ fn parse_prune_json_freed_bytes(lines: &[String]) -> Option<u64> {
     })
 }
 
+/// One row of the result table of `prune --json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PruneTableRowKind {
+    /// Blobs in packs that `prune` repacks (`repack`).
+    Repacked,
+    /// Blobs that repacking removes (`repack_remove`).
+    Removed,
+    /// Blobs in packs that `prune` deletes whole (`remove`).
+    Deleted,
+    /// Everything `prune` frees (`remove_total`).
+    TotalFreed,
+    /// What stays in the repository (`remaining`).
+    Remaining,
+    /// Unused space left after `prune` (`remaining_unused`; restic counts no blobs for it).
+    UnusedAfterPrune,
+}
+
+/// A row of [`PruneTable`]: the number of blobs, when restic counts them, and their size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PruneTableRow {
+    pub kind: PruneTableRowKind,
+    pub blobs: Option<u64>,
+    pub bytes: u64,
+}
+
+/// The result of a real `prune --json` (restic 0.20.0 and later) as a table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PruneTable {
+    pub rows: Vec<PruneTableRow>,
+}
+
+/// The result table of the `summary` message of `prune --json` in the log `lines` (with or
+/// without the times they were read); `None` without one, in particular for restic versions that print `prune`'s result as text only.
+pub fn parse_prune_table(lines: &[String]) -> Option<PruneTable> {
+    let raw = lines.iter().rev().find_map(|line| {
+        let text = log::split_timed_line(line).1;
+        let raw: RawPruneTable = serde_json::from_str(text.trim()).ok()?;
+        (raw.message_type == "summary" && raw.bytes.remove_total.is_some()).then_some(raw)
+    })?;
+    let (blobs, bytes) = (&raw.blobs, &raw.bytes);
+    let rows = [
+        (PruneTableRowKind::Repacked, blobs.repack, bytes.repack),
+        (
+            PruneTableRowKind::Removed,
+            blobs.repack_remove,
+            bytes.repack_remove,
+        ),
+        (PruneTableRowKind::Deleted, blobs.remove, bytes.remove),
+        (
+            PruneTableRowKind::TotalFreed,
+            blobs.remove_total,
+            bytes.remove_total,
+        ),
+        (
+            PruneTableRowKind::Remaining,
+            blobs.remaining,
+            bytes.remaining,
+        ),
+        (
+            PruneTableRowKind::UnusedAfterPrune,
+            None,
+            bytes.remaining_unused,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(kind, blobs, bytes)| {
+        Some(PruneTableRow {
+            kind,
+            blobs,
+            bytes: bytes?,
+        })
+    })
+    .collect();
+    Some(PruneTable { rows })
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawPruneTable {
+    message_type: String,
+    blobs: RawPruneCounts,
+    bytes: RawPruneCounts,
+}
+
+/// The counts of `blobs` or `bytes` in the `summary` of `prune --json`; unknown fields are
+/// ignored.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct RawPruneCounts {
+    repack: Option<u64>,
+    repack_remove: Option<u64>,
+    remove: Option<u64>,
+    remove_total: Option<u64>,
+    remaining: Option<u64>,
+    remaining_unused: Option<u64>,
+}
+
 fn parse_prune_text_freed_bytes(lines: &[String]) -> Option<u64> {
     let rest = lines
         .iter()
@@ -234,7 +375,7 @@ pub fn execute_prune(
     extra_env: &[(&str, &str)],
 ) -> Result<ResticExecutionResult, BackupRunError> {
     preflight_check_destination(destination, DEFAULT_CONNECT_TIMEOUT)?;
-    verify_sftp_host_key(destination)?;
+    verify_sftp_host_key(destination, runtime.ssh_config)?;
     let spec = build_prune_command_spec(
         destination,
         false,
@@ -254,7 +395,7 @@ pub fn execute_check(
     extra_env: &[(&str, &str)],
 ) -> Result<ResticExecutionResult, BackupRunError> {
     preflight_check_destination(destination, DEFAULT_CONNECT_TIMEOUT)?;
-    verify_sftp_host_key(destination)?;
+    verify_sftp_host_key(destination, runtime.ssh_config)?;
     let spec = build_check_command_spec(destination, runtime.resolved, runtime.kestic_binary)
         .with_cache_dir(runtime.cache_dir);
     Ok(runtime.run(&spec, destination, cancel, extra_env, |_| {})?)
@@ -329,7 +470,7 @@ pub fn current_local_hostname() -> String {
 }
 
 /// Returns whether `pid` currently exists in `/proc` (excluding zombie `Z` processes if readable).
-pub fn is_local_pid_alive(pid: u32) -> bool {
+fn is_local_pid_alive(pid: u32) -> bool {
     let proc_dir = Path::new("/proc").join(pid.to_string());
     if !proc_dir.exists() {
         return false;
@@ -344,8 +485,27 @@ pub fn is_local_pid_alive(pid: u32) -> bool {
     true
 }
 
+/// The arguments of `restic list locks`.
+pub(crate) fn list_locks_args() -> Vec<String> {
+    vec![
+        "list".to_string(),
+        "locks".to_string(),
+        "--no-lock".to_string(),
+    ]
+}
+
+/// The arguments of `restic cat lock <id>`.
+pub(crate) fn cat_lock_args(lock_id: &str) -> Vec<String> {
+    vec![
+        "cat".to_string(),
+        "lock".to_string(),
+        lock_id.to_string(),
+        "--no-lock".to_string(),
+    ]
+}
+
 /// Lists and reads all lock objects currently present in `destination` using `--no-lock`.
-pub fn list_and_inspect_locks(
+fn list_and_inspect_locks(
     destination: &Destination,
     runtime: &ResticRuntime<'_>,
     extra_env: &[(&str, &str)],
@@ -355,11 +515,7 @@ pub fn list_and_inspect_locks(
         &runtime.resolved.binary,
         runtime.kestic_binary,
         destination,
-        vec![
-            "list".to_string(),
-            "locks".to_string(),
-            "--no-lock".to_string(),
-        ],
+        list_locks_args(),
     )
     .with_cache_dir(runtime.cache_dir);
     list_spec.json_output = false;
@@ -382,12 +538,7 @@ pub fn list_and_inspect_locks(
             &runtime.resolved.binary,
             runtime.kestic_binary,
             destination,
-            vec![
-                "cat".to_string(),
-                "lock".to_string(),
-                lock_id.clone(),
-                "--no-lock".to_string(),
-            ],
+            cat_lock_args(&lock_id),
         )
         .with_cache_dir(runtime.cache_dir);
         cat_spec.json_output = false;

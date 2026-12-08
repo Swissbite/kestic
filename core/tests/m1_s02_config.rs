@@ -3,11 +3,12 @@
 
 mod common;
 
-use common::load_config;
+use kestic_test_support::config::load_config;
 
 use kestic_core::config::{
     AppConfig, CURRENT_CONFIG_VERSION, ConfigError, default_config_path, save_config,
 };
+use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{DestinationSetupMode, setup_destination};
 use kestic_core::model::{
     Backup, Destination, DestinationKind, ExcludeRules, KeepCount, ResticProvider, RetentionPolicy,
@@ -30,7 +31,7 @@ fn ac_m1_02_1_and_02_2_config_toml_roundtrip_contains_no_secrets() {
     // and land in the secret store, which is where they could leak into the saved config.
     let server =
         kestic_test_support::tools::RestServerGuard::start_with_auth(&dir.path().join("rest-data"));
-    let (_label, restic_bin) = common::restic_test_binaries()
+    let (_label, restic_bin) = common::restic_binaries_latest()
         .into_iter()
         .next()
         .expect("restic binary");
@@ -49,9 +50,7 @@ fn ac_m1_02_1_and_02_2_config_toml_roundtrip_contains_no_secrets() {
         &dest,
         DestinationSetupMode::ConnectExisting,
         &SecretValue::from_str_secret(&repo.password),
-        &kestic_core::backend_credentials::BackendCredentials::rest(Some(
-            SecretValue::from_str_secret(server.password()).clone(),
-        )),
+        &BackendCredentials::rest(Some(SecretValue::from_str_secret(server.password()))),
         &rig.runtime(),
     )
     .expect("set up REST destination");

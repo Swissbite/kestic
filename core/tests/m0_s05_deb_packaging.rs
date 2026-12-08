@@ -4,10 +4,22 @@
 #![forbid(unsafe_code)]
 
 //! Unit and integration tests for M0-S05: `.deb` packaging, QML Depends, notifyrc, and autostart;
-//! plus the `Suggests` of M5-S04, and of M5-S06 the `gpgv` dependency and the trust anchor that
-//! only test builds can replace.
+//! plus the `Suggests` of M5-S04, of M5-S06 the `gpgv` dependency and the trust anchor that only
+//! test builds can replace, of M6-S22 the `.deb` without an exact Qt version, and of M6-S23 the
+//! AppStream metainfo (`m6_s23_appstream`) and of M6-S36 Qt Test only in the test harness
+//! (`m6_s36_qt_test`), and of M6-S37 the test options unknown to the shipped binary (`m6_s37_cli`).
 
 mod common;
+#[path = "m0_s05_deb_packaging/m6_s13_manpage.rs"]
+mod m6_s13_manpage;
+#[path = "m0_s05_deb_packaging/m6_s23_appstream.rs"]
+mod m6_s23_appstream;
+#[path = "m0_s05_deb_packaging/m6_s36_qt_test.rs"]
+mod m6_s36_qt_test;
+#[path = "m0_s05_deb_packaging/m6_s36_shutdown_dropin.rs"]
+mod m6_s36_shutdown_dropin;
+#[path = "m0_s05_deb_packaging/m6_s37_cli.rs"]
+mod m6_s37_cli;
 
 use kestic_test_support::tools::short_tempdir;
 use kestic_test_support::workspace::{
@@ -36,7 +48,8 @@ fn find_deb_package() -> PathBuf {
                 .is_some_and(|n| n.starts_with("kestic_") && n.ends_with(".deb"))
         })
         .collect();
-    debs.sort();
+    // The newest package: version strings do not sort as text (`~m6.9` after `~m6.10`).
+    debs.sort_by_key(|p| fs::metadata(p).and_then(|m| m.modified()).ok());
     debs.pop().unwrap_or_else(|| {
         panic!(
             "no kestic_*.deb found in {}; run `just deb` or `just verify` first",
@@ -170,8 +183,14 @@ fn ac_m0_05_1_deb_contains_qml_depends_recommends_notifyrc_and_autostart() {
 }
 
 /// Names of harness pieces that must never ship: CLI flags and environment variables of the smoke
-/// scenes and `--simulate-status` (strings), and Qt's synthetic input functions (imported symbols).
-const HARNESS_STRINGS: [&str; 3] = ["--smoke-m1", "--simulate-status", "KESTIC_SMOKE_"];
+/// scenes, `--simulate-status` and the ssh configuration of the tests (strings), and Qt's
+/// synthetic input functions (imported symbols).
+const HARNESS_STRINGS: [&str; 4] = [
+    "--smoke-m1",
+    "--simulate-status",
+    "KESTIC_SMOKE_",
+    "KESTIC_TEST_SSH_CONFIG",
+];
 const HARNESS_SYMBOLS: [&str; 2] = ["qt_handleKeyEvent", "qt_handleMouseEvent"];
 
 /// Extracts `/usr/bin/kestic` from the `.deb` into a fresh temp directory.
@@ -378,6 +397,154 @@ fn m5_s06_deb_depends_on_gpgv() {
     );
 }
 
+/// One alternative of a `Depends` entry: package name and the version relation, if any
+/// (`("libqt6qml6", Some((">=", "6.10")))`).
+type Relation = (String, Option<(String, String)>);
+
+/// All alternatives of the `Depends` field, `a (>= 1) | b` split into its parts.
+fn depends_relations(control: &str) -> Vec<Relation> {
+    let Some(value) = control.lines().find_map(|l| l.strip_prefix("Depends: ")) else {
+        return Vec::new();
+    };
+    value
+        .split([',', '|'])
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(|part| {
+            let (name, rest) = part.split_once(' ').unwrap_or((part, ""));
+            let version = rest
+                .trim()
+                .strip_prefix('(')
+                .and_then(|r| r.strip_suffix(')'))
+                .and_then(|r| r.trim().split_once(' '))
+                .map(|(op, v)| (op.to_string(), v.trim().to_string()));
+            (name.to_string(), version)
+        })
+        .collect()
+}
+
+/// `6.10.2` → `[6, 10, 2]`; a Debian revision or epoch is not expected in the Qt bounds.
+fn version_parts(version: &str) -> Vec<u32> {
+    version
+        .split('.')
+        .map(|p| p.parse().unwrap_or_else(|_| panic!("version {version}")))
+        .collect()
+}
+
+fn deb_control() -> String {
+    let out = Command::new("dpkg-deb")
+        .arg("-f")
+        .arg(find_deb_package())
+        .output()
+        .expect("run dpkg-deb -f");
+    assert!(out.status.success(), "dpkg-deb -f failed");
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// AC-M6-22-1: the `.deb` installs next to any Qt from 6.10 on: (a) `Depends` names no
+/// `qt6-*-private-abi` package (they pin one exact Qt patch version), (b) the shipped binary
+/// imports no symbol of Qt's private API, and (c) the Qt libraries are bounded only from below,
+/// Qt core and QML from exactly 6.10 on, the requirement of NFR-01.
+#[test]
+fn ac_m6_22_1_deb_needs_qt_6_10_without_private_abi() {
+    let control = deb_control();
+    let depends = depends_relations(&control);
+    let (_extracted, shipped) = extract_shipped_binary("kestic-m6-s22-abi");
+
+    // (a)
+    let private_abi: Vec<&Relation> = depends
+        .iter()
+        .filter(|(name, _)| name.ends_with("-private-abi"))
+        .collect();
+    assert!(
+        private_abi.is_empty(),
+        "Depends pins a private Qt ABI {private_abi:?}:\n{control}"
+    );
+
+    // (b)
+    let objdump = Command::new("objdump")
+        .arg("-T")
+        .arg(&shipped)
+        .output()
+        .expect("run objdump -T");
+    assert!(objdump.status.success(), "objdump -T failed");
+    let private_symbols: Vec<String> = String::from_utf8_lossy(&objdump.stdout)
+        .lines()
+        .filter(|l| l.contains("Qt_6_PRIVATE_API"))
+        .map(str::to_string)
+        .collect();
+    assert!(
+        private_symbols.is_empty(),
+        "shipped kestic imports private Qt symbols:\n{}",
+        private_symbols.join("\n")
+    );
+
+    // (c) no Qt package with an upper bound or an exact version
+    let qt: Vec<&Relation> = depends
+        .iter()
+        .filter(|(name, _)| name.starts_with("libqt6") || name.starts_with("qt6-"))
+        .collect();
+    let bounded_above: Vec<&&Relation> = qt
+        .iter()
+        .filter(|(_, v)| v.as_ref().is_some_and(|(op, _)| op != ">=" && op != ">>"))
+        .collect();
+    assert!(
+        bounded_above.is_empty(),
+        "Qt packages with an upper bound or exact version {bounded_above:?}:\n{control}"
+    );
+    // (c) Qt core and QML from 6.10 on: the highest lower bound, manual or from shlibdeps
+    for library in ["libqt6core6", "libqt6qml6"] {
+        let floor = qt
+            .iter()
+            .filter(|(name, _)| name.starts_with(library))
+            .filter_map(|(_, v)| v.as_ref())
+            .filter(|(op, _)| op == ">=")
+            .map(|(_, v)| version_parts(v))
+            .max();
+        assert_eq!(
+            floor,
+            Some(vec![6, 10]),
+            "Depends must require {library}* from 6.10 on, no lower or higher:\n{control}"
+        );
+    }
+}
+
+/// Mangled names of the functions that QML compiled ahead of time to C++ calls in QtQml.
+const AOT_SYMBOL: &str = "AOTCompiledContext";
+
+/// AC-M6-22-2 (a): the QML of the GUI is compiled to bytecode only, without the C++ that
+/// qmlcachegen generates by default: neither the shipped binary nor the test-harness build
+/// imports a function of `QQmlPrivate::AOTCompiledContext`, which every compiled binding calls.
+/// (b) is the GUI smoke of all milestones in `just verify`; (c) is manual.
+#[test]
+fn ac_m6_22_2_qml_compiled_to_bytecode_only() {
+    let (_extracted, shipped) = extract_shipped_binary("kestic-m6-s22-aot");
+    let harness = find_kestic_binary();
+
+    // (a) shipped binary
+    let shipped_aot: Vec<String> = undefined_dynamic_symbols(&shipped)
+        .lines()
+        .filter(|l| l.contains(AOT_SYMBOL))
+        .map(str::to_string)
+        .collect();
+    assert!(
+        shipped_aot.is_empty(),
+        "shipped kestic carries AOT-compiled QML:\n{}",
+        shipped_aot.join("\n")
+    );
+    // (a) test-harness build, the one the GUI smoke runs
+    let harness_aot: Vec<String> = undefined_dynamic_symbols(&harness)
+        .lines()
+        .filter(|l| l.contains(AOT_SYMBOL))
+        .map(str::to_string)
+        .collect();
+    assert!(
+        harness_aot.is_empty(),
+        "test-harness kestic carries AOT-compiled QML:\n{}",
+        harness_aot.join("\n")
+    );
+}
+
 /// The `[features]` and dependency tables of a workspace crate's `Cargo.toml`.
 fn manifest(crate_dir: &str) -> toml::Table {
     let path = workspace_root().join(crate_dir).join("Cargo.toml");
@@ -408,7 +575,7 @@ fn core_features(manifest: &toml::Table, table: &str) -> Vec<String> {
 /// `.deb` build never does.
 #[test]
 fn ac_m5_06_10_trust_anchor_only_with_test_feature() {
-    use kestic_core::restic_release::TrustAnchor;
+    use kestic_core::restic::release::TrustAnchor;
     const FEATURE: &str = "test-trust-anchor";
     let names = [
         TrustAnchor::RELEASE_URL_VAR,
@@ -551,14 +718,14 @@ struct FeaturelessProbe {
 
 impl FeaturelessProbe {
     const ANCHOR_BIN: &str = r#"
-use kestic_core::restic_release::TrustAnchor;
+use kestic_core::restic::release::TrustAnchor;
 fn main() {
     let anchor = TrustAnchor::for_this_build().expect("anchor of this build");
     print!("{}", if anchor == TrustAnchor::production() { "production" } else { "replaced" });
 }
 "#;
     const LOOKUP_BIN: &str = r#"
-use kestic_core::restic_release::TrustAnchor;
+use kestic_core::restic::release::TrustAnchor;
 fn main() {
     let anchor = TrustAnchor::from_lookup(|_| None);
     print!("{anchor:?}");

@@ -5,16 +5,19 @@
 //! warning, and wrong password (Exit 12) as permanent error (`AC-M3-04-4`, `-5`, `-8`).
 
 mod common;
+use common::VersionDependent;
+
+use common::revision::UpdateNow;
 
 use common::m3::{
     LocalBackupFixture, M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, StdFakes,
     add_local_backup, backup_summary, dest_summary, hold_repo_lock, notifications_for,
-    restic_repo_cmd, restic_variants, runtime_state, send_signal, settle, spawn_m3_daemon,
+    restic_repo_cmd, restic_variants_all, runtime_state, send_signal, settle, spawn_m3_daemon,
     wait_for_backoff_attempt, wait_for_notifications, wait_for_state, write_incompressible_dataset,
 };
 use common::run_isolated_test;
 use kestic_core::clock::FakeClock;
-use kestic_core::model::RunStatus;
+use kestic_core::model::{KeepCount, RetentionPolicy, RunStatus};
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::secrets::{SecretStore, SecretValue};
 use kestic_test_support::password::strong_password;
@@ -101,7 +104,7 @@ fn ac_m3_04_4_exclusive_lock_exit_11_backoff_5_15_60_without_notification() {
         "KESTIC_M3_04_4_INNER",
         |root| {
             let fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let rig = start_lock_rig(root, &variant, "M3E4", 16);
                 let client = &rig.daemon.client;
                 let bid = &rig.fixture.backup.id;
@@ -112,9 +115,9 @@ fn ac_m3_04_4_exclusive_lock_exit_11_backoff_5_15_60_without_notification() {
                 let mut cmd = rig.restic_cmd();
                 cmd.args(["check", "--read-data"]);
                 let mut check = hold_repo_lock(cmd, &rig.fixture.repo_dir);
-                send_signal(check.0.id(), "STOP");
+                send_signal(check.id(), "STOP");
                 assert!(
-                    check.0.try_wait().expect("try_wait").is_none(),
+                    check.try_wait().expect("try_wait").is_none(),
                     "{}: lock holder must still be alive",
                     variant.label
                 );
@@ -238,7 +241,7 @@ fn ac_m3_04_5_wrong_password_exit_12_is_permanent_error_without_retry() {
         "KESTIC_M3_04_5_INNER",
         |root| {
             let fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let rig = start_lock_rig(root, &variant, "M3E5", 1);
                 let client = &rig.daemon.client;
                 let bid = &rig.fixture.backup.id;
@@ -308,10 +311,20 @@ fn ac_m3_04_8_forget_exit_11_under_non_exclusive_lock_is_warning_without_backoff
         "KESTIC_M3_04_8_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let rig = start_lock_rig(root, &variant, "M3E8", 1);
                 let client = &rig.daemon.client;
                 let bid = &rig.fixture.backup.id;
+                // Keeping only the last snapshot gives the retention one to remove, so it calls
+                // `forget <id>`, which needs the exclusive lock.
+                let mut backup = rig.fixture.backup.clone();
+                backup.retention = RetentionPolicy {
+                    keep_last: Some(KeepCount::Count(1)),
+                    ..RetentionPolicy::empty()
+                };
+                client
+                    .update_backup_now(&backup)
+                    .expect("keep the last snapshot");
                 rig.seed_snapshot();
                 let backups_before = rig.wrapper.of('E', "backup").len();
                 let forgets_before = rig.wrapper.of('E', "forget").len();
@@ -352,8 +365,8 @@ fn ac_m3_04_8_forget_exit_11_under_non_exclusive_lock_is_warning_without_backoff
                 );
                 assert_eq!(
                     forget_exits,
-                    vec!["11".to_string()],
-                    "{}: (b)",
+                    vec!["0".to_string(), "11".to_string()],
+                    "{}: (b) the plan runs without lock, the removal hits exit 11",
                     variant.label
                 );
                 let summary = backup_summary(&state, bid);
@@ -391,7 +404,7 @@ fn ac_m3_04_8_forget_exit_11_under_non_exclusive_lock_is_warning_without_backoff
                     variant.label
                 );
 
-                if let Some(mut stdin) = holder.0.stdin.take() {
+                if let Some(mut stdin) = holder.stdin.take() {
                     let _ = stdin.write_all(b"done");
                 }
                 drop(holder);

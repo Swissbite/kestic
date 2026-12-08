@@ -66,6 +66,21 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "Regeln in restic-Syntax (eine pro Zeile: Globs, **, !Ausnahmen, $VAR; keine Regex):",
         "expert mode hint about restic syntax",
     ),
+    (
+        "prune",
+        "Clean Up (prune)",
+        "expert mode names the restic command",
+    ),
+    (
+        "prune",
+        "Aufräumen (prune)",
+        "expert mode names the restic command",
+    ),
+    (
+        "klartext",
+        "Enthält das Passwort im Klartext – ausdrucken oder auf einem getrennten, sicheren Medium aufbewahren, nicht im gesicherten Ordner.",
+        "the kit warning is given word for word by the specification",
+    ),
 ];
 
 /// Sentences of `text` longer than [`MAX_WORDS_PER_SENTENCE`] words.

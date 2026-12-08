@@ -13,6 +13,26 @@ use kestic_i18n::messages::{
     connection_test_text, overall_headline, overall_subtitle, rounded_percent,
 };
 
+/// AC-M6-45-4 (a): the text names both short IDs, the found one first.
+#[test]
+fn ac_m6_45_4_a_other_repository_names_both_short_ids() {
+    let text = kestic_i18n::messages::other_repository_message("1a2b3c4d 5e6f7a8b");
+    assert_eq!(
+        text.english(),
+        "There is a different repository at this address (ID 1a2b3c4d, expected 5e6f7a8b)."
+    );
+}
+
+/// AC-M6-45-4 (b): without a known ID the text stays free of the ID clause.
+#[test]
+fn ac_m6_45_4_b_other_repository_without_ids_has_no_id_clause() {
+    let text = kestic_i18n::messages::other_repository_message("");
+    assert_eq!(
+        text.english(),
+        "There is a different repository at this address."
+    );
+}
+
 /// `unknown` depends on exit code and warning; all other kinds ignore both
 /// (see `every_error_kind_maps_to_its_msgid`).
 #[test]
@@ -67,11 +87,13 @@ fn source_blocked_and_skip_codes_map_to_texts() {
         BlockedReason::SourceUnavailable
             .manual_block_message("Docs")
             .english(),
-        "Cannot back up 'Docs': source is unavailable."
+        "Cannot back up ‘Docs’: source is unavailable."
     );
     assert_eq!(
         SkipReason::Error.text(Some(ErrorKind::SecretStoreLocked), Some("raw")),
-        UiText::Message(Message::new("Password store is locked"))
+        UiText::Message(Message::new(
+            "The password store (KWallet) is locked. Kestic cannot access the destinations."
+        ))
     );
     assert_eq!(
         SkipReason::Error.text(Some(ErrorKind::Unknown), Some("raw detail")),
@@ -98,7 +120,7 @@ fn restic_blocking_and_connection_texts() {
     assert_eq!(
         connection_test_text(false, Some(ConnectionTestCode::DuplicateLocation), "NAS"),
         UiText::Message(Message::with_args(
-            "This location is already used by destination '%1'.",
+            "This location is already used by destination ‘%1’.",
             &["NAS"]
         ))
     );
@@ -240,14 +262,23 @@ fn every_error_kind_maps_to_its_msgid() {
         (E::AuthFailed, Some("Login to the destination failed")),
         (
             E::IncompleteSnapshot,
-            Some("Snapshot incomplete: some files could not be read"),
+            Some("Backed up – except some files that Kestic could not read."),
         ),
         (
             E::RetentionPending,
             Some("Backed up, retention not applied yet"),
         ),
+        (
+            E::AppendOnly,
+            Some(
+                "The destination only allows appending. Retention cannot remove old snapshots here.",
+            ),
+        ),
         (E::Cancelled, Some("Cancelled by user")),
-        (E::SecretStoreLocked, Some("Password store is locked")),
+        (
+            E::SecretStoreLocked,
+            Some("The password store (KWallet) is locked. Kestic cannot access the destinations."),
+        ),
         (
             E::ResticUnavailable,
             Some("restic is unavailable or too old."),
@@ -256,6 +287,12 @@ fn every_error_kind_maps_to_its_msgid() {
         (
             E::HostKeyChanged,
             Some("The server identifies itself differently than before"),
+        ),
+        (
+            E::CertificateUntrusted,
+            Some(
+                "The server’s certificate is not trusted. Install the server’s certificate authority in the system.",
+            ),
         ),
         (
             E::PathNotInSnapshot,
@@ -273,7 +310,7 @@ fn every_error_kind_maps_to_its_msgid() {
         E::Unknown => (k, None),
         E::InvalidTarget => (
             k,
-            Some("Cannot safely restore to %1. Choose 'Into a new folder' instead."),
+            Some("Cannot safely restore to %1. Choose ‘Into a new folder’ instead."),
         ),
         _ => (k, m),
     });
@@ -337,15 +374,15 @@ fn every_source_blocked_and_skip_code_maps_to_its_msgid() {
     let manual = [
         (
             B::SourceUnavailable,
-            Some("Cannot back up '%1': source is unavailable."),
+            Some("Cannot back up ‘%1’: source is unavailable."),
         ),
         (
             B::DestinationUnreachable,
-            Some("Cannot back up '%1': destination is unreachable."),
+            Some("Cannot back up ‘%1’: destination is unreachable."),
         ),
         (
             B::ConditionNotMet,
-            Some("Cannot back up '%1': run conditions are not met."),
+            Some("Cannot back up ‘%1’: run conditions are not met."),
         ),
     ];
     assert_table(&B::ALL, &manual, |r| msg(r.manual_block_message("B")));
@@ -386,9 +423,7 @@ fn every_restic_blocking_and_action_code_maps_to_its_msgid() {
     let blocking = [
         (
             BlockingKind::SecretStoreLocked,
-            Some(
-                "The system password store (Secret Service / KWallet) is locked. Kestic cannot access destinations.",
-            ),
+            Some("The password store (KWallet) is locked. Kestic cannot access the destinations."),
         ),
         (
             BlockingKind::ResticUnavailable,
@@ -408,19 +443,19 @@ fn every_restic_blocking_and_action_code_maps_to_its_msgid() {
 }
 
 #[test]
-fn every_connection_test_and_note_code_maps_to_its_msgid() {
+fn every_connection_test_code_maps_to_its_msgid() {
     use ConnectionTestCode as C;
     let connection = [
         (C::InvalidInput, None),
         (
             C::DuplicateLocation,
-            Some("This location is already used by destination '%1'."),
+            Some("This location is already used by destination ‘%1’."),
         ),
         (C::DestinationUnreachable, Some("Destination unreachable")),
         (
             C::RepositoryExists,
             Some(
-                "This folder already contains a restic repository. Choose 'Connect existing repository' instead.",
+                "This folder already contains a restic repository. Choose ‘Connect existing repository’ instead.",
             ),
         ),
         (
@@ -429,9 +464,12 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
         ),
         (
             C::MissingPassword,
-            Some("No repository password entered or saved."),
+            Some("No backup password entered or saved."),
         ),
-        (C::SecretStoreLocked, Some("Password store is locked")),
+        (
+            C::SecretStoreLocked,
+            Some("The password store (KWallet) is locked. Kestic cannot access the destinations."),
+        ),
         (C::Internal, None),
         (
             C::ResticUnavailable,
@@ -442,13 +480,13 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
             C::AuthFailed,
             Some("The destination rejected the login. Check the access data and test again."),
         ),
-        (C::RepositoryMissing, Some("Repository is missing")),
+        (C::RepositoryMissing, Some("No backup here.")),
         (C::CommandFailed, None),
         (C::DaemonUnreachable, None),
         (
             C::NotALocalPath,
             Some(
-                "'%1' is a network address, not a folder on this computer. restic cannot use it; choose a local or mounted folder.",
+                "‘%1’ is a network address, not a folder on this computer. restic cannot use it; choose a local or mounted folder.",
             ),
         ),
         (
@@ -462,13 +500,13 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
         (
             C::ReservedVariable,
             Some(
-                "Kestic does not pass the variable '%1' to restic. Use only capital letters, digits and underscores. Names starting with RESTIC_PASSWORD, RESTIC_REPOSITORY, LD_ or XDG_ are not allowed. Neither are PATH, HOME, TMPDIR, GCONV_PATH and the address of the session bus.",
+                "Kestic does not pass the variable ‘%1’ to restic. Use only capital letters, digits and underscores. Names starting with RESTIC_PASSWORD, RESTIC_REPOSITORY, LD_ or XDG_ are not allowed. Neither are RESTIC_KEY_HINT, PATH, HOME, TMPDIR, GCONV_PATH and the address of the session bus.",
             ),
         ),
         (
             C::ProgramMissing,
             Some(
-                "This destination needs the program '%1', which is not installed. Install it with 'sudo apt install %1' and test again.",
+                "This destination needs the program ‘%1’, which is not installed. Install it with ‘sudo apt install %1’ and test again.",
             ),
         ),
         (
@@ -479,6 +517,12 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
             C::HostKeyChanged,
             Some(
                 "The server identifies itself differently than before. This can be an attack. Ask the operator of the server. Old entry: %1",
+            ),
+        ),
+        (
+            C::CertificateUntrusted,
+            Some(
+                "The server’s certificate is not trusted. Install the server’s certificate authority in the system.",
             ),
         ),
         (
@@ -493,7 +537,7 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
         ),
         (
             C::OtherRepository,
-            Some("There is another backup destination at this address."),
+            Some("There is a different repository at this address."),
         ),
         (
             C::CredentialsRequired,
@@ -504,7 +548,7 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
         (
             C::SecretInUrl,
             Some(
-                "The repository URL contains the secret parameter '%1'. Enter it as a secret variable instead.",
+                "The repository URL contains the secret parameter ‘%1’. Enter it as a secret variable instead.",
             ),
         ),
         (
@@ -513,20 +557,47 @@ fn every_connection_test_and_note_code_maps_to_its_msgid() {
                 "Enter one of these variables in this destination: %1. Kestic uses no other access data.",
             ),
         ),
+        (
+            C::UnusableSshName,
+            Some(
+                "The ssh configuration gives this server the name ‘%1’, which Kestic cannot enter in known_hosts. Check HostName and HostKeyAlias in the ssh configuration.",
+            ),
+        ),
+        (
+            C::UnquotablePath,
+            Some(
+                "Kestic cannot pass the path ‘%1’ to ssh: it contains a quote, backslash, percent sign, dollar sign or control character. SFTP destinations do not work while HOME or XDG_DATA_HOME points to such a folder.",
+            ),
+        ),
+        (
+            C::SshConfigTimeout,
+            Some(
+                "ssh did not finish reading its configuration in time. Check the commands the ssh configuration runs (Match exec) and test again.",
+            ),
+        ),
+        (
+            C::SftpUnavailable,
+            Some(
+                "The server accepts the login but does not offer SFTP. Turn on SFTP on the server (in sshd_config: Subsystem sftp) and test again.",
+            ),
+        ),
     ];
     assert_table(&C::ALL, &connection, |c| c.text("x"));
+}
 
+#[test]
+fn every_connection_note_code_maps_to_its_msgid() {
     let notes = [
         (
             ConnectionNoteCode::CifsShare,
             Some(
-                "This folder is on a CIFS/SMB network share. restic advises against repositories on such shares.",
+                "This folder is on a CIFS/SMB network share. restic advises against repositories on such shares. Use ‘NAS / Server via SSH’ instead.",
             ),
         ),
         (
             ConnectionNoteCode::BucketMissing,
             Some(
-                "Bucket '%1' does not exist yet. Kestic creates it when the destination is added.",
+                "Bucket ‘%1’ does not exist yet. Kestic creates it when the destination is added.",
             ),
         ),
     ];
@@ -555,7 +626,10 @@ fn every_service_error_code_maps_to_its_msgid() {
             Some("Wrong password: the repository rejected this password."),
         ),
         (S::AuthFailed, Some("Login to the destination failed")),
-        (S::SecretStoreLocked, Some("Password store is locked")),
+        (
+            S::SecretStoreLocked,
+            Some("The password store (KWallet) is locked. Kestic cannot access the destinations."),
+        ),
         (
             S::ResticUnavailable,
             Some("restic is unavailable or too old."),
@@ -587,6 +661,25 @@ fn every_service_error_code_maps_to_its_msgid() {
         (
             S::RestoreRunning,
             Some("A restore from this destination is running or waiting."),
+        ),
+        (
+            S::Conflict,
+            Some("Changed elsewhere in the meantime; nothing was saved."),
+        ),
+        (S::NotWritable, Some("The folder is not writable.")),
+        (
+            S::KeyFlowFailed,
+            Some("The keys of this destination could not be changed as planned."),
+        ),
+        (
+            S::InvalidPassword,
+            Some(
+                "The password must not start or end with a space or contain control characters (line break, tab).",
+            ),
+        ),
+        (
+            S::ReadOnlyDestination,
+            Some("This destination is read-only."),
         ),
         (
             S::Internal,
@@ -641,4 +734,56 @@ fn rounded_percent_stays_between_zero_and_hundred() {
     assert_eq!(rounded_percent(-3.0), 0);
     assert_eq!(rounded_percent(250.0), 100);
     assert_eq!(rounded_percent(f64::NAN), 0);
+}
+
+/// AC-M6-42-1 (e): every warning, a missing snapshot as well as a run with a warning, gives a
+/// headline that names no run; (a) one backup, (b) several, (c) an error still comes first.
+#[test]
+fn ac_m6_42_1_e_warning_headline_says_needs_attention() {
+    let mut one = counts(OverallStatusKind::Warning);
+    one.warning = 1;
+    assert_eq!(
+        overall_headline(&one, None, None).english(),
+        "1 backup needs attention",
+        "(a) one backup"
+    );
+    let mut several = counts(OverallStatusKind::Warning);
+    several.warning = 3;
+    assert_eq!(
+        overall_headline(&several, None, None).english(),
+        "3 backups need attention",
+        "(b) several backups"
+    );
+    let mut with_error = counts(OverallStatusKind::Error);
+    with_error.warning = 2;
+    with_error.failed = 1;
+    assert_eq!(
+        overall_headline(&with_error, None, None).english(),
+        "1 backup failed",
+        "(c) an error comes before the warnings"
+    );
+}
+
+/// AC-M6-03-5 (FR-35, F8): saving a recovery kit inside a backed-up folder shows a post-save
+/// warning instructing the user to move it and delete the copy.
+#[test]
+fn ac_m6_03_5_kit_file_in_source_warning_text() {
+    assert_eq!(
+        kestic_i18n::messages::KIT_FILE_IN_SOURCE,
+        "Recovery kit saved inside a backed-up folder. Move it to a password manager or separate medium and delete this copy afterwards."
+    );
+}
+
+/// Issue #482: `InterruptionReason` maps each interruption cause to its shared msgid.
+#[test]
+fn issue_482_interruption_reason_maps_to_shared_messages() {
+    use kestic_i18n::codes::InterruptionReason;
+    assert_eq!(
+        InterruptionReason::Sleep.message().english(),
+        "Interrupted by system sleep"
+    );
+    assert_eq!(
+        InterruptionReason::Stop.message().english(),
+        "Interrupted because Kestic was stopped"
+    );
 }

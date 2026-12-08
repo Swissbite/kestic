@@ -6,6 +6,8 @@ Einstieg für alle Agenten (Claude Code, Antigravity u. a.). Zuerst lesen, dann 
 
 Kestic ist eine native KDE-Plasma-Desktop-App, die restic-Backups für Endnutzer einfach macht und gleichzeitig die volle restic-Konfiguration erlaubt («So einfach wie Déjà Dup, so mächtig wie restic»). Stack: Rust + CXX-Qt + Kirigami (QML). Lizenz: `GPL-3.0-or-later`, REUSE 3.0.
 
+**Leitprinzip:** Kestic macht restic für Alltags-Nutzer einfach. Es versteckt nichts – jeder Wert für die Fehlerbehebung oder den Shell-Weg ist erreichbar. Profis erhalten einen dokumentierten Shell-Weg statt exotischer GUI-Optionen, und Wege aus einem Fehler liegen immer in Kestic, nie «restic von Hand ausführen».
+
 ## Spec – was wann laden
 
 | Datei | Inhalt | Laden, wenn … |
@@ -46,16 +48,16 @@ Projektspezifische Skills liegen agenten-neutral unter [.agents/skills/](.agents
 1. Story aus dem aktuellen Meilenstein wählen (Reihenfolge laut `backlog.md`, Abhängigkeiten beachten).
 2. **Recherche & Parallelisierung:** Bei Stories mit mehreren Spec- oder Code-Abhängigkeiten zuerst mit Read-Only-Research-Subagenten eine kompakte AC-/UI-/Glossar-Checkliste extrahieren (falls das Agent-System Subagenten unterstützt). Unabhängige Teilaufgaben (`core` vs. `daemon` vs. `gui`, separate Testdateien) sinnvoll parallelisieren, jedoch nie zwei Schreibzugriffe gleichzeitig auf dieselbe Datei.
 3. Akzeptanzkriterien der Story lesen; jedes AC wird durch einen automatisierten Test belegt (ausser «Test: manuell»). Tests für Rust-Code entstehen zuerst und schlagen fehl, dann folgt der Code. Test-Namen bzw. Kommentare nennen die AC-ID; jede nummerierte Teil-Aussage `(a)`, `(b)`, ... hat eine eigene Assertion, ohne `||`-Rückfallebene und ohne `let _ =` auf Messwerte (Details in [docs/spec/test-strategy.md](docs/spec/test-strategy.md)).
-4. Umsetzen in kleinen Schritten gemäss [docs/spec/architecture.md](docs/spec/architecture.md) §Code-Struktur (`core/src/<bereich>.rs`, `daemon/src/service/<bereich>.rs`, `gui/src/models/<modell>.rs`, eigene QML-Datei unter `gui/src/qml/` statt `Main.qml`); GUI-Schicht dünn, Logik in `core`; während der Arbeit gezielte Teil-Tests (`cargo test -p …`) für schnelles Feedback nutzen.
+4. Umsetzen in kleinen Schritten gemäss [docs/spec/architecture.md](docs/spec/architecture.md) §Code-Struktur (`core/src/<modul>.rs` bzw. `core/src/<bereich>/<modul>.rs`, Unit-Tests in `<modul>/tests.rs`, `daemon/src/service/<modul>.rs` bzw. `daemon/src/service/<bereich>/<modul>.rs`, `gui/src/<bereich>/<modell>.rs`, eigene QML-Datei unter `gui/src/<bereich>/` statt `Main.qml`); GUI-Schicht dünn, Logik in `core`; während der Arbeit gezielte Teil-Tests (`cargo test -p …`) für schnelles Feedback nutzen.
 5. Vor Abschluss einer GUI-Story erzeugte Offscreen-Screenshots unter `target/smoke-artifacts/` visuell prüfen und neue UI-Strings direkt in `po/de/kestic.po` nachführen.
 6. `just verify` ausführen. **Grün = Story erledigt.** Sonst nicht als erledigt melden.
 7. Manuelle ACs nicht selbst abhaken, sondern in `manual-acceptance.md` offen lassen (Prüfung mit Schritt-für-Schritt-Anleitung gemäss `kestic-manual-acceptance`).
 8. **Meilenstein-Abschluss (Doku-Sync):** Bei Abschluss eines Meilensteins wird das englische [README.md](README.md) (und etwaige englische Einstiegsdoku) mit dem neuen Meilenstein-Stand abgeglichen; `docs/spec/` bleibt dabei einsprachig Deutsch.
-9. **Meilenstein-Abschluss (Release vorbereiten):** Der Abschluss-PR nach `main` legt die Highlights `docs/releases/<tag>.md` an (`v0.<n>.0` nach M<n>, `v1.0.0` nach M6; Format: [docs/releases/README.md](docs/releases/README.md)). Versionen kommen nur aus Git-Tags: keine Versionsnummer in `Cargo.toml` ändern. Tags und Releases legt nur der Release-Workflow an, gestartet vom Maintainer; Agenten können ihn nicht starten.
+9. **Meilenstein-Abschluss (Release vorbereiten):** Der Abschluss-PR nach `main` legt die Highlights `docs/releases/<tag>.md` an (`v0.<n>.0` nach M<n>, also `v0.6.0` nach M6; `v1.0.0` legt der Maintainer später fest; Format: [docs/releases/README.md](docs/releases/README.md)). Versionen kommen nur aus Git-Tags: keine Versionsnummer in `Cargo.toml` ändern. Tags und Releases legt nur der Release-Workflow an, gestartet vom Maintainer; Agenten können ihn nicht starten.
 
 ## Prüfbefehl
 
-`just verify` = `cargo fmt --check` + `cargo clippy -D warnings` (zusätzlich `kestic-gui` mit Feature `test-harness`) + Tests mit `cargo nextest` (Test-Binary mit Feature `test-harness`; ein Test prüft, dass das `kestic` im `.deb` keinen Test-Harness enthält) + `cargo deny check` (Lizenzen + Advisories) + Integrationstests gegen restic 0.18.0 **und** die aktuelle Version + QML-Smoke + Offscreen-Screenshots pro Screen (Artefakt für die menschliche Abnahme) + `reuse lint` + Grössenprüfung gemäss [docs/spec/architecture.md](docs/spec/architecture.md) §Code-Struktur.
+`just verify` = `cargo fmt --check` + `cargo clippy -D warnings` (zusätzlich `kestic-gui` mit Feature `test-harness`) + Tests mit `cargo nextest` (Test-Binary mit Feature `test-harness`; ein Test prüft, dass das `kestic` im `.deb` keinen Test-Harness enthält) + `cargo deny check` (Lizenzen + Advisories) + Integrationstests gegen die aktuelle restic-Version, Tests mit versionsabhängigem Verhalten zusätzlich gegen 0.18.0 ([docs/spec/test-strategy.md](docs/spec/test-strategy.md) §restic-Versionen) + QML-Smoke + Offscreen-Screenshots pro Screen (Artefakt für die menschliche Abnahme) + `reuse lint` + Grössenprüfung gemäss [docs/spec/architecture.md](docs/spec/architecture.md) §Code-Struktur. Lokal laufen Schritte, die nicht voneinander abhängen, gleichzeitig (`scripts/verify-parallel.sh`).
 
 ## Harte Regeln
 
@@ -83,7 +85,7 @@ Keine direkte Systemuhr-Abfrage (`SystemTime::now()`, `OffsetDateTime::now_utc()
 
 Jede Warnung in Rust (`clippy -D warnings`), C++ (`build.rs`), QML (`stderr` im Offscreen-Smoke), gettext/PO oder `reuse lint`, die sich sauber beheben lässt, muss an der Ursache behoben werden (Refactoring/Parameter-Structs, toten Code entfernen, Drittanbieter-/Systemheader via `-isystem` einbinden). Keine Warnungsunterdrückungen (`#[allow(...)]`, `#![allow(...)]`, `#pragma`, `#[ignore]` o. ä.) als Abkürzung — Ausnahmen nur lokal für unveränderliche externe Protokollsignaturen (z. B. `org.freedesktop.Notifications.Notify`) oder Cargo-Test-Hilfsmodule (`tests/common/mod.rs`), nie modul-/crateweit im Produktionscode.
 
-Zusätzlich gelten ohne Ausnahmen die Grössengrenzen aus [docs/spec/architecture.md](docs/spec/architecture.md) §Code-Struktur: `too_many_lines` (Schwelle 150 Zeilen in `clippy.toml`) und maximal 1500 Zeilen pro `.rs`- und `.qml`-Datei unter `src/` (ohne Tests und generierten Code), geprüft durch `just verify`.
+Zusätzlich gelten ohne Ausnahmen die Grössengrenzen aus [docs/spec/architecture.md](docs/spec/architecture.md) §Code-Struktur: `too_many_lines` (Schwelle 150 Zeilen in `clippy.toml`) und maximal 1500 Zeilen pro `.rs`-, `.qml`- und `.cpp`-Datei unter `src/` (ohne Tests und generierten Code), geprüft durch `just verify`.
 
 ### Stack- & Werkzeug-Leitplanken (aus M0)
 

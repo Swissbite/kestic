@@ -6,7 +6,8 @@
 
 use crate::dbus_api::{ActiveRunProgressDto, OverallStatusKind, RunKindCode};
 use crate::i18n::{i18n, tr};
-use kestic_core::scheduler::PauseDuration;
+use kestic_core::keys::recovery_kit::{KitBlock, KitHint};
+use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_i18n::messages::{Label, active_run_message, all_backed_up_message};
 use ksni::blocking::TrayMethods;
 use ksni::menu::{MenuItem, StandardItem, SubMenu};
@@ -15,7 +16,7 @@ use std::thread;
 
 /// Status line of the active run: «‹Backup›: backing up · n%» for backups, maintenance
 /// wording («Maintaining ‹Destination›») for destination maintenance (no backup id).
-pub(crate) fn active_run_line(active: &ActiveRunProgressDto) -> String {
+fn active_run_line(active: &ActiveRunProgressDto) -> String {
     tr(&active_run_message(&active.info()))
 }
 
@@ -28,16 +29,6 @@ pub enum TrayStatus {
     NeedsAttention,
 }
 
-impl TrayStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Passive => "Passive",
-            Self::Active => "Active",
-            Self::NeedsAttention => "NeedsAttention",
-        }
-    }
-}
-
 impl From<TrayStatus> for ksni::Status {
     fn from(value: TrayStatus) -> Self {
         match value {
@@ -48,10 +39,18 @@ impl From<TrayStatus> for ksni::Status {
     }
 }
 
-/// Action triggered by clicking the tray icon or a tray menu item.
+/// Action triggered by clicking the tray icon, a tray menu item or a notification button.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TrayAction {
+pub(crate) enum TrayAction {
     StartBackup(String),
+    /// Opens the run detail of a run; with `fix` the run detail carries out the action that
+    /// fixes the run's error.
+    OpenRun {
+        run_id: String,
+        fix: bool,
+    },
+    /// Opens the backup detail of a backup.
+    OpenBackup(String),
     StartAllBackups,
     CancelRun(String),
     PauseGlobal(PauseDuration),
@@ -68,7 +67,7 @@ pub enum TrayAction {
 pub struct TrayBackupItem {
     pub backup_id: String,
     pub label: String,
-    pub enabled: bool,
+    pub(crate) enabled: bool,
 }
 
 /// Computes `(TrayStatus, overlay_icon_name)` strictly following `docs/spec/ui/tray-und-benachrichtigungen.md`:
@@ -79,7 +78,7 @@ pub struct TrayBackupItem {
 /// - Paused -> `Active` + `"state-pause"`
 /// - Waiting / Interrupted / Cancelled / NeverRun / ManualOnly / Ok -> `Passive` + `""`
 ///   unless `running` or `paused` forces at least `Active`.
-pub fn compute_tray_presentation(
+pub(crate) fn compute_tray_presentation(
     worst_kind: OverallStatusKind,
     has_running_run: bool,
     is_paused: bool,
@@ -109,6 +108,11 @@ pub fn compute_tray_presentation(
     }
 }
 
+/// Why «Create Recovery Kit…» is disabled, as the overview names it too.
+fn kit_block_text(block: KitBlock) -> String {
+    tr(&block.message())
+}
+
 /// Snapshot of tray metadata and menu state presented via `org.kde.StatusNotifierItem`.
 #[derive(Debug, Clone)]
 pub struct KesticTrayState {
@@ -125,8 +129,8 @@ pub struct KesticTrayState {
     pub global_paused: bool,
     pub backups: Vec<TrayBackupItem>,
     pub blocking_active: bool,
-    /// At least one destination is configured: «Restore Files…» is enabled.
-    pub has_destinations: bool,
+    /// «Create Recovery Kit…» over all destinations (see [`combined_kit_hint`]).
+    pub recovery_kit: KitHint,
 }
 
 impl Default for KesticTrayState {
@@ -145,7 +149,7 @@ impl Default for KesticTrayState {
             global_paused: false,
             backups: Vec::new(),
             blocking_active: false,
-            has_destinations: false,
+            recovery_kit: KitHint::HasKit,
         }
     }
 }
@@ -162,11 +166,9 @@ struct KesticTray {
 impl KesticTray {
     fn emit(&self, action: TrayAction) {
         if let Some(tx) = &self.action_tx {
-            let _ = tx.send(action.clone());
-        }
-        if matches!(action, TrayAction::RequestQuit)
+            let _ = tx.send(action);
+        } else if matches!(action, TrayAction::RequestQuit)
             && let Some(tx) = &self.quit_tx
-            && self.action_tx.is_none()
         {
             let _ = tx.send(());
         }
@@ -417,21 +419,37 @@ impl ksni::Tray for KesticTray {
 }
 
 impl KesticTray {
-    /// «Restore Files…»: enabled with at least one destination (every snapshot there can be
-    /// restored), otherwise disabled with the reason. The menu is built from the daemon state
-    /// only, never by running restic.
+    /// «Restore Files…»: always enabled; without a destination the main window opens the
+    /// «Connect Existing Backup…» wizard and lands in «Restore» after connecting.
     fn build_restore_item(&self) -> MenuItem<Self> {
-        let label = if self.state.has_destinations {
-            i18n("Restore Files…").to_string()
-        } else {
-            i18n("Restore Files… (no destination connected)").to_string()
+        StandardItem {
+            label: i18n("Restore Files…").to_string(),
+            icon_name: "document-revert".to_string(),
+            enabled: true,
+            activate: Box::new(|this: &mut Self| {
+                this.emit(TrayAction::OpenRestore);
+            }),
+            ..Default::default()
+        }
+        .into()
+    }
+
+    /// «Create Recovery Kit…»: enabled when a destination without a kit can get one now; it
+    /// opens the window, whose overview leads to the kit. Blocked, it names the reason; with no
+    /// kit missing it is disabled without one.
+    fn build_kit_item(&self) -> MenuItem<Self> {
+        let label = match self.state.recovery_kit {
+            KitHint::Blocked(block) => {
+                i18n("Create Recovery Kit… (%1)").subs(&[&kit_block_text(block)])
+            }
+            KitHint::Missing | KitHint::HasKit => i18n("Create Recovery Kit…").to_string(),
         };
         StandardItem {
             label,
-            icon_name: "document-revert".to_string(),
-            enabled: self.state.has_destinations,
+            icon_name: "dialog-password".to_string(),
+            enabled: self.state.recovery_kit == KitHint::Missing,
             activate: Box::new(|this: &mut Self| {
-                this.emit(TrayAction::OpenRestore);
+                this.emit(TrayAction::OpenWindow);
             }),
             ..Default::default()
         }
@@ -444,6 +462,8 @@ impl KesticTray {
         items.push(self.build_backup_now_submenu());
         items.push(self.build_schedule_pause_item());
         items.push(self.build_cancel_item());
+        items.push(MenuItem::Separator);
+        items.push(self.build_kit_item());
         items.push(MenuItem::Separator);
         items.push(
             StandardItem {
@@ -486,7 +506,7 @@ struct PendingTrayState {
 ///
 /// `ksni` holds its tray lock while the menu hook runs, and the hook reads the daemon state.
 /// Callers that hold the daemon state lock must therefore never wait for the tray lock:
-/// [`TrayHandle::set_full_state`] only hands the snapshot to an updater thread.
+/// `TrayHandle::set_full_state` only hands the snapshot to an updater thread.
 pub struct TrayHandle {
     inner: ksni::blocking::Handle<KesticTray>,
     pending: Arc<(Mutex<PendingTrayState>, Condvar)>,
@@ -504,7 +524,7 @@ impl TrayHandle {
     }
 
     /// Spawns the `ksni` SNI service wired to full daemon actions and `menu_about_to_show` hook.
-    pub fn spawn_with_actions(
+    pub(crate) fn spawn_with_actions(
         state: KesticTrayState,
         assume_sni_available: bool,
         action_tx: Option<mpsc::Sender<TrayAction>>,
@@ -538,7 +558,7 @@ impl TrayHandle {
     /// Replaces the complete tray state snapshot (`Status`, overlay, tooltip, and menu entries).
     ///
     /// Returns at once; the updater thread applies the latest snapshot (older ones are dropped).
-    pub fn set_full_state(&self, next: KesticTrayState) {
+    pub(crate) fn set_full_state(&self, next: KesticTrayState) {
         let (slot, wake) = &*self.pending;
         slot.lock().unwrap_or_else(|p| p.into_inner()).next = Some(next);
         wake.notify_one();

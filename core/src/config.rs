@@ -3,16 +3,17 @@
 
 //! TOML configuration persistence with `config_version` checks.
 
+use crate::manual_hint::DEFAULT_MANUAL_ONLY_HINT_DAYS;
 use crate::model::{
     Backup, BackupId, DEFAULT_OVERDUE_THRESHOLD, Destination, DestinationId, DestinationKind,
     KeepCount, ModelError, NotificationSettings, ResticProvider, RetentionPolicy, RunId,
 };
+use crate::restic::install;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use std::env;
-use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::{env, fs};
 use thiserror::Error;
 
 /// Highest configuration schema version supported by this build of Kestic.
@@ -30,6 +31,10 @@ fn default_restic_release_check() -> bool {
 
 fn default_overdue_threshold() -> u32 {
     DEFAULT_OVERDUE_THRESHOLD
+}
+
+fn default_manual_only_hint_days() -> u32 {
+    DEFAULT_MANUAL_ONLY_HINT_DAYS
 }
 
 /// Errors occurring while locating, loading, validating, or saving `config.toml`.
@@ -87,6 +92,10 @@ pub struct AppConfig {
     pub expert_mode: bool,
     #[serde(default = "default_overdue_threshold")]
     pub default_overdue_threshold: u32,
+    /// Days after the last success of a manual-only backup before its card says it has not
+    /// been backed up for that long.
+    #[serde(default = "default_manual_only_hint_days")]
+    pub manual_only_hint_days: u32,
     #[serde(default)]
     pub notifications: NotificationSettings,
     #[serde(default)]
@@ -103,6 +112,7 @@ impl Default for AppConfig {
             restic_release_check: true,
             expert_mode: false,
             default_overdue_threshold: DEFAULT_OVERDUE_THRESHOLD,
+            manual_only_hint_days: DEFAULT_MANUAL_ONLY_HINT_DAYS,
             notifications: NotificationSettings::default(),
             destinations: Vec::new(),
             backups: Vec::new(),
@@ -127,6 +137,11 @@ impl AppConfig {
         if self.default_overdue_threshold == 0 {
             return Err(ConfigError::Validation(
                 "default_overdue_threshold must be >= 1".to_string(),
+            ));
+        }
+        if self.manual_only_hint_days == 0 {
+            return Err(ConfigError::Validation(
+                "manual_only_hint_days must be >= 1".to_string(),
             ));
         }
 
@@ -243,10 +258,10 @@ pub fn backup_toml_snippet(backup: &crate::model::Backup) -> String {
 }
 
 /// Kestic's data folder from this process's environment (`$XDG_DATA_HOME/kestic`, by default
-/// `~/.local/share/kestic`; see [`crate::restic_install::kestic_data_dir`]), where it keeps the
+/// `~/.local/share/kestic`; see [`crate::restic::install::kestic_data_dir`]), where it keeps the
 /// restic it manages and its `known_hosts`; `None` without an absolute `HOME`.
 pub fn default_data_dir() -> Option<PathBuf> {
-    crate::restic_install::kestic_data_dir(
+    install::kestic_data_dir(
         env::var_os("HOME").as_deref(),
         env::var_os("XDG_DATA_HOME").as_deref(),
     )
@@ -288,7 +303,7 @@ pub fn parse_config_str(raw: &str) -> Result<AppConfig, ConfigError> {
     let own_app_managed = legacy_app_managed_path
         .as_ref()
         .and_then(|_| default_data_dir())
-        .map(|dir| crate::restic_install::app_managed_binary(&dir));
+        .map(|dir| install::app_managed_binary(&dir));
     migrate(
         &mut config,
         legacy_app_managed_path,
@@ -435,6 +450,7 @@ pub fn save_config(path: &Path, config: &AppConfig) -> Result<(), ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::symlink;
 
     fn v3_app_managed() -> AppConfig {
         AppConfig {
@@ -453,7 +469,7 @@ mod tests {
         let real = dir.path().join("real");
         fs::create_dir_all(real.join("kestic")).expect("data dir");
         let link = dir.path().join("link");
-        std::os::unix::fs::symlink(&real, &link).expect("symlink");
+        symlink(&real, &link).expect("symlink");
         let own = real.join("kestic").join("restic");
         let migrated = |legacy: &str| {
             let mut config = v3_app_managed();

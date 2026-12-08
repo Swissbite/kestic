@@ -7,7 +7,7 @@
 //! to the home of the current user.
 
 use kestic_core::restore::RestoreTarget;
-use kestic_core::restore_target::{HomeMapping, check_target, map_to_home, original_location};
+use kestic_core::restore::target::{HomeMapping, check_target, map_to_home, original_location};
 use kestic_core::snapshot::ResticSnapshot;
 use kestic_i18n::codes::RestoreTargetCode;
 use std::path::{Path, PathBuf};

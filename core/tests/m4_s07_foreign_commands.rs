@@ -6,7 +6,7 @@
 //! M4-S07 without restic: the commands Kestic builds for a foreign or orphaned snapshot.
 
 use kestic_core::backup::{
-    SnapshotListAccess, build_forget_command_spec, list_destination_snapshots,
+    SnapshotListAccess, build_forget_plan_command_spec, list_destination_snapshots,
 };
 use kestic_core::clock::FakeClock;
 use kestic_core::model::{
@@ -19,11 +19,12 @@ use kestic_core::restore::{
 };
 use kestic_core::secrets::InMemorySecretStore;
 use kestic_core::snapshot::ResticSnapshot;
-use kestic_core::snapshot_diff::diff_args;
-use kestic_core::snapshot_find::find_args;
-use kestic_core::snapshot_list::sort_destination_snapshots;
-use kestic_core::snapshot_ls::ls_args;
+use kestic_core::snapshot::diff::diff_args;
+use kestic_core::snapshot::find::find_args;
+use kestic_core::snapshot::list::sort_destination_snapshots;
+use kestic_core::snapshot::ls::ls_args;
 use kestic_i18n::codes::RestoreOverwrite;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use semver::Version;
 use std::fs;
@@ -108,6 +109,8 @@ fn ac_m4_07_6_commands_on_foreign_snapshots_only_read() {
         secret_store: &store,
         clock: &clock,
         extra_env: &[],
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     let listed = list_destination_snapshots(&access).expect("listing");
     let mut calls = logged_subcommands(tmp.path(), &resolved.binary);
@@ -177,10 +180,10 @@ fn ac_m4_07_6_commands_on_foreign_snapshots_only_read() {
         );
     }
 
-    // The retention `forget` is built for the configured backup only and selects its snapshots
-    // by tag, so it cannot reach the foreign or the orphaned snapshot.
-    let forget = build_forget_command_spec(&backup, &dest, false, false, &resolved, &kestic_bin)
-        .expect("forget spec")
+    // The retention plans with `forget --dry-run` for the configured backup only and selects its
+    // snapshots by tag, so its remove list cannot reach the foreign or the orphaned snapshot.
+    let forget = build_forget_plan_command_spec(&backup, &dest, &resolved, &kestic_bin)
+        .expect("forget plan spec")
         .subcommand_args;
     let tag_filter = forget
         .iter()

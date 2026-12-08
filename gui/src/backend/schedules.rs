@@ -4,25 +4,37 @@
 //! Schedule/condition/maintenance editing, pause/resume controls, settings, run details,
 //! clipboard, and quit confirmation for [`super::qobject::KesticApp`].
 
+use super::daemon_call::Lane;
 use super::{Finish, qobject};
-use crate::qt_bridge;
-use crate::run_texts::{run_detail_subtitle, run_detail_title, run_result_summary, run_status};
-use crate::state_cache::{
-    build_provider, cached_destination_kind, clone_updated_backup_conditions,
-    clone_updated_backup_schedule, format_duration_ms, format_maintenance_summary, i18n, json_or,
-    make_client, preview_next_schedule_slots, shared_state,
+use crate::backup::dto_builders::{
+    build_provider, clone_updated_backup_conditions, clone_updated_backup_schedule, json_or,
 };
+use crate::backup::summary_texts::{
+    format_duration_ms, format_maintenance_summary, preview_next_schedule_slots,
+};
+use crate::i18n::{daemon_unavailable_text, i18n};
+use crate::qt_bridge;
+use crate::run::run_log_texts;
+use crate::run::run_texts::{
+    self, run_detail_subtitle, run_detail_title, run_result_summary, run_status,
+};
+use crate::state_cache::{cached_destination_kind, shared_state};
 use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
-use crate::ui_texts::GuiText;
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use kestic_core::model::{
-    BackupId, MaintenanceSchedule, NotificationSettings, RunConditions, Schedule,
+    BackupId, EVERY_N_DAYS_RANGE, MaintenanceSchedule, NotificationSettings, RunConditions,
+    Schedule,
 };
-use kestic_core::scheduler::PauseDuration;
+use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_core::sync::LockUnpoisoned;
+use kestic_i18n::messages::Label;
 use std::env;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// How many run details the window has asked for; a detail answers the latest one only.
+static RUN_DETAIL_ASKED: AtomicU64 = AtomicU64::new(0);
 
 /// Name of a configured backup from the cached daemon state.
 fn cached_backup_name(id: &BackupId) -> Option<String> {
@@ -46,129 +58,122 @@ fn parse_pause_duration(kind: &str) -> PauseDuration {
 }
 
 impl qobject::KesticApp {
-    pub fn run_destination_maintenance(self: Pin<&mut Self>, destination_id: &QString) -> QString {
-        let Ok(client) = make_client() else {
-            return QString::from("");
-        };
-        self.finish_action(
-            client.run_destination_maintenance(&destination_id.to_string()),
-            Finish::Plain,
-        )
-        .map_or_else(QString::default, |run_id| QString::from(&run_id))
+    pub(super) fn run_destination_maintenance(self: Pin<&mut Self>, destination_id: &QString) {
+        let dest_id = destination_id.to_string();
+        self.call_daemon(
+            Lane::slow(&format!("maintenance:{dest_id}")),
+            move |client| client.run_destination_maintenance(&dest_id),
+            |app, result| {
+                app.finish_daemon_action(result, Finish::Plain);
+            },
+        );
     }
 
-    pub fn update_destination_maintenance(
+    pub(super) fn update_destination_maintenance(
         mut self: Pin<&mut Self>,
         dest_id: &QString,
         maintenance_json: &QString,
-    ) -> bool {
+    ) -> i32 {
         let Some(maint) = self
             .as_mut()
             .parse_json_or_err::<MaintenanceSchedule>(maintenance_json)
         else {
-            return false;
+            return 0;
         };
         if self.as_mut().ok_or_show(maint.validate()).is_none() {
-            return false;
+            return 0;
         }
-        let Ok(client) = make_client() else {
-            return false;
-        };
-        self.finish_action(
-            client.update_destination_maintenance(&dest_id.to_string(), &maint),
-            Finish::Saved,
+        let dest_id = dest_id.to_string();
+        self.request_daemon(
+            Lane::settings(),
+            move |client| client.update_destination_maintenance(&dest_id, &maint),
+            |app, result| {
+                (
+                    app.finish_daemon_action(result, Finish::Plain).is_some(),
+                    String::new(),
+                )
+            },
         )
-        .is_some()
     }
 
-    pub fn update_backup_schedule(
+    pub(super) fn update_backup_schedule(
         mut self: Pin<&mut Self>,
         backup_id: &QString,
         schedule_json: &QString,
         overdue_threshold: i32,
-    ) -> bool {
+        revision: &QString,
+    ) -> i32 {
         let Some(existing) = self.as_mut().existing_backup_or_err(&backup_id.to_string()) else {
-            return false;
+            return 0;
         };
         let Some(schedule) = self.as_mut().parse_json_or_err::<Schedule>(schedule_json) else {
-            return false;
+            return 0;
         };
         let threshold_opt = u32::try_from(overdue_threshold).ok().filter(|&t| t > 0);
-        let Some(updated) = self.as_mut().ok_or_show(clone_updated_backup_schedule(
-            &existing,
-            schedule,
-            threshold_opt,
-        )) else {
-            return false;
-        };
-        let Ok(client) = make_client() else {
-            return false;
-        };
-        self.finish_action(client.update_backup(&updated), Finish::Saved)
-            .is_some()
+        self.save_backup_edit(existing.id, revision.to_string(), move |backup, _| {
+            clone_updated_backup_schedule(backup, schedule, threshold_opt)
+        })
     }
 
-    pub fn update_backup_conditions(
+    pub(super) fn update_backup_conditions(
         mut self: Pin<&mut Self>,
         backup_id: &QString,
         conditions_json: &QString,
-    ) -> bool {
+        revision: &QString,
+    ) -> i32 {
         let Some(existing) = self.as_mut().existing_backup_or_err(&backup_id.to_string()) else {
-            return false;
+            return 0;
         };
         let Some(conditions) = self
             .as_mut()
             .parse_json_or_err::<RunConditions>(conditions_json)
         else {
-            return false;
+            return 0;
         };
-        let dest_kind = cached_destination_kind(existing.destination_id.as_str());
-        let Some(updated) = self.as_mut().ok_or_show(clone_updated_backup_conditions(
-            &existing,
-            conditions,
-            dest_kind.as_ref(),
-        )) else {
-            return false;
-        };
-        let Ok(client) = make_client() else {
-            return false;
-        };
-        self.finish_action(client.update_backup(&updated), Finish::Saved)
-            .is_some()
+        self.save_backup_edit(existing.id, revision.to_string(), move |backup, _| {
+            // The destination as it is now: an earlier reassign on the same lane is in effect.
+            let dest_kind = cached_destination_kind(backup.destination_id.as_str());
+            clone_updated_backup_conditions(backup, conditions, dest_kind.as_ref())
+        })
     }
 
-    pub fn update_settings(
+    pub(super) fn update_settings(
         self: Pin<&mut Self>,
         default_overdue_threshold: i32,
+        manual_only_hint_days: i32,
         on_error: bool,
         on_warning: bool,
         on_overdue: bool,
         on_maintenance_failed: bool,
-        on_restic_update: bool,
-    ) -> bool {
-        let Ok(client) = make_client() else {
-            return false;
-        };
+    ) -> i32 {
         let threshold = u32::try_from(default_overdue_threshold).unwrap_or(0).max(1);
+        let hint_days = u32::try_from(manual_only_hint_days).unwrap_or(0).max(1);
         let notifications = NotificationSettings {
             on_error,
             on_warning,
             on_overdue,
             on_maintenance_failed,
-            on_restic_update,
+            // No control in the settings changes it, so it keeps its stored value.
+            on_restic_update: *self.notif_on_restic_update(),
         };
-        self.finish_action(
-            client.update_settings(threshold, &notifications),
-            Finish::Plain,
+        self.request_daemon(
+            Lane::settings(),
+            move |client| client.update_settings(threshold, hint_days, &notifications),
+            |app, result| {
+                (
+                    app.finish_daemon_action(result, Finish::Plain).is_some(),
+                    String::new(),
+                )
+            },
         )
-        .is_some()
     }
 
-    pub fn set_restic_provider(
+    /// Sets the source of restic; the request succeeds once the daemon took it.
+    pub(super) fn set_restic_provider(
         mut self: Pin<&mut Self>,
         kind: &QString,
         custom_path: &QString,
-    ) -> bool {
+    ) -> i32 {
         // A source chosen now wins over a switch that waits for a download.
         self.as_mut()
             .rust_mut()
@@ -179,79 +184,131 @@ impl qobject::KesticApp {
             .as_mut()
             .ok_or_show(build_provider(&kind.to_string(), &custom_path.to_string()))
         else {
-            return false;
+            return 0;
         };
-        let Ok(client) = make_client() else {
-            return false;
-        };
-        self.finish_action(client.set_restic_provider(&provider), Finish::Plain)
-            .is_some()
-    }
-
-    pub fn update_expert_mode(self: Pin<&mut Self>, enabled: bool) -> bool {
-        let Ok(client) = make_client() else {
-            return false;
-        };
-        self.finish_action(client.set_expert_mode(enabled), Finish::Plain)
-            .is_some()
-    }
-
-    pub fn pause_global(self: Pin<&mut Self>, duration_kind: &QString) -> bool {
-        let Ok(client) = make_client() else {
-            return false;
-        };
-        let duration = parse_pause_duration(&duration_kind.to_string());
-        self.finish_action(client.pause_global(&duration), Finish::NotifyOnError)
-            .is_some()
-    }
-
-    pub fn resume_global(self: Pin<&mut Self>) -> bool {
-        let Ok(client) = make_client() else {
-            return false;
-        };
-        self.finish_action(client.resume_global(), Finish::NotifyOnError)
-            .is_some()
-    }
-
-    pub fn pause_backup(
-        self: Pin<&mut Self>,
-        backup_id: &QString,
-        duration_kind: &QString,
-    ) -> bool {
-        let Ok(client) = make_client() else {
-            return false;
-        };
-        let duration = parse_pause_duration(&duration_kind.to_string());
-        self.finish_action(
-            client.pause_backup(&backup_id.to_string(), &duration),
-            Finish::NotifyOnError,
+        self.request_daemon(
+            Lane::slow("restic-source"),
+            move |client| client.set_restic_provider(&provider),
+            |app, result| {
+                (
+                    app.finish_daemon_action(result, Finish::Plain).is_some(),
+                    String::new(),
+                )
+            },
         )
-        .is_some()
     }
 
-    pub fn resume_backup(self: Pin<&mut Self>, backup_id: &QString) -> bool {
-        let Ok(client) = make_client() else {
-            return false;
-        };
-        self.finish_action(
-            client.resume_backup(&backup_id.to_string()),
-            Finish::NotifyOnError,
+    pub(super) fn update_expert_mode(self: Pin<&mut Self>, enabled: bool) {
+        self.call_daemon(
+            Lane::settings(),
+            move |client| client.set_expert_mode(enabled),
+            |app, result| {
+                app.finish_daemon_action(result, Finish::Plain);
+            },
+        );
+    }
+
+    pub(super) fn pause_global(self: Pin<&mut Self>, duration_kind: &QString) {
+        let duration = parse_pause_duration(&duration_kind.to_string());
+        self.call_daemon(
+            Lane::all_backups(),
+            move |client| client.pause_global(&duration),
+            |app, result| {
+                app.finish_daemon_action(result, Finish::NotifyOnError);
+            },
+        );
+    }
+
+    pub(super) fn resume_global(self: Pin<&mut Self>) {
+        self.call_daemon(
+            Lane::all_backups(),
+            |client| client.resume_global(),
+            |app, result| {
+                app.finish_daemon_action(result, Finish::NotifyOnError);
+            },
+        );
+    }
+
+    pub(super) fn pause_backup(self: Pin<&mut Self>, backup_id: &QString, duration_kind: &QString) {
+        let b_id = backup_id.to_string();
+        let duration = parse_pause_duration(&duration_kind.to_string());
+        self.call_daemon(
+            Lane::backup(&b_id),
+            move |client| client.pause_backup(&b_id, &duration),
+            |app, result| {
+                app.finish_daemon_action(result, Finish::NotifyOnError);
+            },
+        );
+    }
+
+    pub(super) fn resume_backup(self: Pin<&mut Self>, backup_id: &QString) {
+        let b_id = backup_id.to_string();
+        self.call_daemon(
+            Lane::backup(&b_id),
+            move |client| client.resume_backup(&b_id),
+            |app, result| {
+                app.finish_daemon_action(result, Finish::NotifyOnError);
+            },
+        );
+    }
+
+    /// Loads the detail of the run `run_id`; the request's result says whether it arrived (the
+    /// `selected_run_*` properties then hold it).
+    pub(super) fn load_run_detail(mut self: Pin<&mut Self>, run_id: &QString) -> i32 {
+        if self.selected_run_id() != run_id {
+            self.as_mut().clear_run_detail(run_id);
+        }
+        let run_id = run_id.to_string();
+        let asked = RUN_DETAIL_ASKED.fetch_add(1, Ordering::SeqCst) + 1;
+        self.request_daemon_with(
+            // A stale reply is dropped (below), so the requests need no order of their own.
+            Lane::Alone,
+            move |client| client.get_run_detail(&run_id),
+            |_| false,
+            move |mut app, result| {
+                // Only the detail asked for last is shown, whichever run the earlier ones were for.
+                if RUN_DETAIL_ASKED.load(Ordering::SeqCst) != asked {
+                    return (false, String::new());
+                }
+                let detail = match result {
+                    Ok(reply) => app.as_mut().ok_or_show_dbus(reply),
+                    Err(_) => {
+                        app.as_mut().show_action_error(&daemon_unavailable_text());
+                        None
+                    }
+                };
+                let Some(detail) = detail else {
+                    return (false, String::new());
+                };
+                app.as_mut().apply_run_detail(detail);
+                (true, String::new())
+            },
         )
-        .is_some()
     }
 
-    pub fn load_run_detail(mut self: Pin<&mut Self>, run_id: &QString) -> bool {
-        let Ok(client) = make_client() else {
-            return false;
-        };
-        let Some(detail) = self
-            .as_mut()
-            .ok_or_show_dbus(client.get_run_detail(&run_id.to_string()))
-        else {
-            return false;
-        };
-        self.as_mut().apply_run_detail(detail);
-        true
+    /// Shows no run while the detail of `run_id` is on its way, never the previous run's.
+    fn clear_run_detail(mut self: Pin<&mut Self>, run_id: &QString) {
+        let empty = QString::from("");
+        self.as_mut().set_selected_run_id(run_id.clone());
+        self.as_mut().set_selected_run_title(empty.clone());
+        self.as_mut().set_selected_run_status_line(empty.clone());
+        self.as_mut().set_selected_run_subtitle(empty.clone());
+        self.as_mut().set_selected_run_status_icon(empty.clone());
+        self.as_mut().set_selected_run_status_color(empty.clone());
+        self.as_mut().set_selected_run_result_summary(empty.clone());
+        self.as_mut().set_selected_run_error_summary(empty.clone());
+        self.as_mut().set_selected_run_error_action(empty.clone());
+        self.as_mut().set_selected_run_error_raw(empty.clone());
+        self.as_mut()
+            .set_selected_run_unreadable_json(QString::from("[]"));
+        self.as_mut()
+            .set_selected_run_clean_up_json(QString::from("[]"));
+        self.as_mut()
+            .set_selected_run_commands_json(QString::from("[]"));
+        self.as_mut()
+            .set_selected_run_transparent_command(empty.clone());
+        self.as_mut().set_selected_run_log_path(empty.clone());
+        self.as_mut().set_selected_run_backup_id(empty);
     }
 
     fn apply_run_detail(mut self: Pin<&mut Self>, detail: kestic_daemon::dbus_api::RunDetailDto) {
@@ -273,16 +330,24 @@ impl qobject::KesticApp {
             detail.backup_name.as_deref(),
             &detail.destination_name,
         );
-        let result_summary = run_result_summary(&detail.run, &cached_backup_name);
+        let lookup_backup_name = |bid: &kestic_core::model::BackupId| {
+            if detail.run.backup_id() == Some(bid) {
+                return detail.backup_name.clone();
+            }
+            cached_backup_name(bid)
+        };
+        let result_summary =
+            run_result_summary(&detail.run, &lookup_backup_name, &detail.destination_name);
         let cmds: Vec<CmdDisplay> = detail
             .transparent_commands
             .iter()
             .enumerate()
             .map(|(idx, cmd)| {
-                let meta = detail.run.commands.get(idx).map_or_default(|c| {
-                    i18n("Exit code %1 · %2")
-                        .subs(&[&c.exit_code.to_string(), &format_duration_ms(c.duration_ms)])
-                });
+                let meta = detail
+                    .run
+                    .commands
+                    .get(idx)
+                    .map_or_default(run_texts::command_meta);
                 CmdDisplay {
                     command: cmd.clone(),
                     meta,
@@ -292,6 +357,13 @@ impl qobject::KesticApp {
         let transparent_joined = detail.transparent_commands.join("\n");
         let commands_json = json_or(&cmds, "[]");
         let unreadable_json = json_or(&detail.unreadable_files, "[]");
+        let clean_up_rows = match detail.run.kind {
+            kestic_core::model::RunKind::Maintenance => {
+                run_log_texts::prune_rows(&detail.log_lines)
+            }
+            _ => Vec::new(),
+        };
+        let clean_up_json = json_or(&clean_up_rows, "[]");
         let log_path_str = detail
             .run
             .log_path
@@ -316,7 +388,12 @@ impl qobject::KesticApp {
         self.as_mut()
             .set_selected_run_result_summary(QString::from(&result_summary));
         let error_summary = detail.error_kind.map_or_default(|kind| {
-            crate::state_cache::tr(&kind.message(
+            if kind == kestic_i18n::codes::ErrorKind::IncompleteSnapshot
+                && !detail.unreadable_files.is_empty()
+            {
+                return crate::status_texts::unreadable_files_text(detail.unreadable_files.len());
+            }
+            crate::i18n::tr(&kind.message(
                 detail.error_exit_code,
                 detail.run.status == kestic_core::model::RunStatus::Warning,
             ))
@@ -331,6 +408,8 @@ impl qobject::KesticApp {
         ));
         self.as_mut()
             .set_selected_run_unreadable_json(QString::from(&unreadable_json));
+        self.as_mut()
+            .set_selected_run_clean_up_json(QString::from(&clean_up_json));
         self.as_mut()
             .set_selected_run_commands_json(QString::from(&commands_json));
         self.as_mut()
@@ -347,45 +426,58 @@ impl qobject::KesticApp {
         self.as_mut().models_updated();
     }
 
-    pub fn copy_to_clipboard(&self, text: &QString) {
+    pub(super) fn copy_to_clipboard(&self, text: &QString) {
         qt_bridge::ffi::copy_to_clipboard(&text.to_string());
     }
 
-    pub fn confirm_quit(self: Pin<&mut Self>) -> bool {
-        let Ok(client) = make_client() else {
-            return false;
-        };
-        self.ok_or_show_dbus(client.confirm_quit()).is_some()
+    /// Confirms quitting Kestic. The dialog quits at once: the call is sent on a thread of its
+    /// own, and the process waits for pending calls before it ends.
+    pub(super) fn confirm_quit(self: Pin<&mut Self>) -> i32 {
+        self.request_daemon(
+            Lane::Alone,
+            |client| client.confirm_quit(),
+            |mut app, result| match result {
+                Ok(reply) => (app.as_mut().ok_or_show_dbus(reply).is_some(), String::new()),
+                Err(_) => {
+                    app.as_mut().show_action_error(&daemon_unavailable_text());
+                    (false, String::new())
+                }
+            },
+        )
     }
 
-    pub fn home_dir(&self) -> QString {
+    pub(super) fn home_dir(&self) -> QString {
         let home = env::var("HOME").unwrap_or_else(|_| "/home".to_string());
         QString::from(&home)
     }
 
-    pub fn recovery_action_label(&self, action_code: &QString) -> QString {
+    pub(super) fn recovery_action_label(&self, action_code: &QString) -> QString {
         let label = match kestic_core::restic::RecoveryAction::parse(&action_code.to_string()) {
-            Some(action) => crate::state_cache::tr(&action.label_message()),
-            None => GuiText::Retry.text(),
+            Some(action) => crate::i18n::tr(&action.label_message()),
+            None => crate::i18n::tr(&Label::Retry.message()),
         };
         QString::from(&label)
     }
 
-    pub fn list_known_networks_json(&self) -> QString {
-        let Ok(client) = make_client() else {
-            return QString::from("[]");
-        };
-        match client.list_known_networks() {
-            Ok(list) => QString::from(&json_or(&list, "[]")),
-            Err(_) => QString::from("[]"),
-        }
+    /// The networks known to the system, as a JSON list in the request's result (empty when the
+    /// daemon cannot list them).
+    pub(super) fn list_known_networks_json(self: Pin<&mut Self>) -> i32 {
+        self.request_daemon_with(
+            Lane::slow("known-networks"),
+            |client| client.list_known_networks(),
+            |_| false,
+            |_, listed| match listed {
+                Ok(Ok(list)) => (true, json_or(&list, "[]")),
+                _ => (true, "[]".to_string()),
+            },
+        )
     }
 
-    pub fn today_iso_date(&self) -> QString {
+    pub(super) fn today_iso_date(&self) -> QString {
         QString::from(&cached_today_iso_date())
     }
 
-    pub fn validate_schedule_json(&self, schedule_json: &QString) -> QString {
+    pub(super) fn validate_schedule_json(&self, schedule_json: &QString) -> QString {
         let parsed = serde_json::from_str::<Schedule>(&schedule_json.to_string());
         let (field, message) = match parsed {
             Ok(schedule) => match schedule.validate() {
@@ -395,11 +487,14 @@ impl qobject::KesticApp {
                         ("weekdays", i18n("Select at least one weekday.").to_string())
                     }
                     Schedule::EveryNDays { interval_days, .. }
-                        if !(2..=365).contains(interval_days) =>
+                        if !EVERY_N_DAYS_RANGE.contains(interval_days) =>
                     {
                         (
                             "interval",
-                            i18n("Interval must be between 2 and 365 days.").to_string(),
+                            i18n("Interval must be between %1 and %2 days.").subs(&[
+                                &EVERY_N_DAYS_RANGE.start().to_string(),
+                                &EVERY_N_DAYS_RANGE.end().to_string(),
+                            ]),
                         )
                     }
                     Schedule::EveryNDays { .. } => (
@@ -418,7 +513,7 @@ impl qobject::KesticApp {
         QString::from(&payload.to_string())
     }
 
-    pub fn preview_schedule_slots_json(&self, schedule_json: &QString) -> QString {
+    pub(super) fn preview_schedule_slots_json(&self, schedule_json: &QString) -> QString {
         let Ok(schedule) = serde_json::from_str::<Schedule>(&schedule_json.to_string()) else {
             return QString::from("[]");
         };
@@ -429,7 +524,7 @@ impl qobject::KesticApp {
         QString::from(&json_or(&slots, "[]"))
     }
 
-    pub fn format_maintenance_summary_json(&self, maintenance_json: &QString) -> QString {
+    pub(super) fn format_maintenance_summary_json(&self, maintenance_json: &QString) -> QString {
         let Ok(maint) = serde_json::from_str::<MaintenanceSchedule>(&maintenance_json.to_string())
         else {
             return QString::from("");

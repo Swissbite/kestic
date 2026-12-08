@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use kestic_core::clock::{Clock, FakeClock};
-use kestic_core::history::RunHistory;
 use kestic_core::model::{
     Backup, CommandRecord, Destination, DestinationKind, Run, RunStats, RunStatus, Source,
 };
+use kestic_core::run::history::RunHistory;
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use std::fs;
 use std::time::Duration;
@@ -207,5 +207,157 @@ fn ac_m1_10_2_running_runs_become_interrupted_on_startup() {
 
     let loaded = history.get_run(&run.id).expect("get").expect("exists");
     assert_eq!(loaded.status, RunStatus::Interrupted);
+    assert_eq!(loaded.interruption_reason, None);
     assert_eq!(loaded.finished_at, Some(datetime!(2026-12-01 08:05:00 UTC)));
+}
+
+/// Issue #482: `interruption_reason` round-trips through SQLite for `Sleep`, `Stop`, and `None`.
+#[test]
+fn issue_482_interruption_reason_persists_in_history() {
+    use kestic_i18n::codes::InterruptionReason;
+
+    let dir = TempDir::new().expect("tempdir");
+    let state_dir = dir.path().join("state");
+    let clock = FakeClock::new(datetime!(2026-12-01 08:00:00 UTC));
+
+    let dest = Destination::new(
+        "Local",
+        DestinationKind::Local {
+            path: "/tmp/repo".into(),
+        },
+    )
+    .expect("dest");
+    let backup = Backup::new("Home", Source::folder("/home/alice"), dest.id).expect("bk");
+
+    let mut history = RunHistory::open(&state_dir).expect("open");
+    let mut ids = Vec::new();
+    for reason in [
+        Some(InterruptionReason::Stop),
+        Some(InterruptionReason::Sleep),
+        None,
+    ] {
+        let mut run = Run::new_backup(&clock, &backup).expect("run");
+        run.status = RunStatus::Interrupted;
+        run.interruption_reason = reason;
+        history.upsert_run(&run, &[]).expect("upsert");
+        ids.push((run.id, reason));
+        clock.advance(Duration::from_secs(60));
+    }
+    drop(history);
+
+    let reopened = RunHistory::open(&state_dir).expect("reopen");
+    for (id, expected) in &ids {
+        let loaded = reopened.get_run(id).expect("get").expect("run exists");
+        assert_eq!(
+            loaded.interruption_reason, *expected,
+            "get_run {expected:?}"
+        );
+    }
+    let listed = reopened.list_runs().expect("list_runs");
+    for (id, expected) in &ids {
+        let found = listed.iter().find(|r| r.id == *id).expect("listed");
+        assert_eq!(
+            found.interruption_reason, *expected,
+            "list_runs {expected:?}"
+        );
+    }
+}
+
+/// Issue #482: `mark_interrupted_on_shutdown` records `InterruptionReason::Stop` on unfinished
+/// runs (running backups and pending restores).
+#[test]
+fn issue_482_mark_interrupted_on_shutdown_sets_stop_reason() {
+    use kestic_i18n::codes::InterruptionReason;
+
+    let dir = TempDir::new().expect("tempdir");
+    let state_dir = dir.path().join("state");
+    let clock = FakeClock::new(datetime!(2026-12-01 08:00:00 UTC));
+
+    let dest = Destination::new(
+        "Local",
+        DestinationKind::Local {
+            path: "/tmp/repo".into(),
+        },
+    )
+    .expect("dest");
+    let backup = Backup::new("Home", Source::folder("/home/alice"), dest.id.clone()).expect("bk");
+
+    let running = Run::new_backup(&clock, &backup).expect("running");
+    let mut pending_restore = Run::new_restore(&clock, dest.id, None).expect("restore");
+    pending_restore.status = RunStatus::Pending;
+
+    let mut history = RunHistory::open(&state_dir).expect("open");
+    history.upsert_run(&running, &[]).expect("save running");
+    history
+        .upsert_run(&pending_restore, &[])
+        .expect("save pending restore");
+
+    clock.advance(Duration::from_secs(30));
+    let changed = history
+        .mark_interrupted_on_shutdown(&clock, "Interrupted because Kestic was stopped")
+        .expect("mark shutdown");
+    assert_eq!(changed, 2);
+
+    for id in [&running.id, &pending_restore.id] {
+        let loaded = history.get_run(id).expect("get").expect("exists");
+        assert_eq!(loaded.status, RunStatus::Interrupted);
+        assert_eq!(loaded.interruption_reason, Some(InterruptionReason::Stop));
+        assert_eq!(
+            loaded.summary_message.as_deref(),
+            Some("Interrupted because Kestic was stopped")
+        );
+    }
+}
+
+/// Issue #482: migrating a v9 database to v10 preserves pre-existing interrupted runs with
+/// `interruption_reason == None`, unknown DB strings are rejected on read, and `Run` JSON
+/// without `interruption_reason` deserializes as `None`.
+#[test]
+fn issue_482_v9_migration_and_unknown_interruption_reason() {
+    use kestic_core::migrations::{history_migrations, run_migrations};
+
+    let dir = TempDir::new().expect("tempdir");
+    let state_dir = dir.path().join("state");
+    std::fs::create_dir_all(&state_dir).expect("mkdir state");
+    let db_path = state_dir.join("history.db");
+
+    {
+        let mut conn = rusqlite::Connection::open(&db_path).expect("open v9 db");
+        run_migrations(&mut conn, &history_migrations()[..9]).expect("migrate to v9");
+        conn.execute(
+            "INSERT INTO runs (id, kind, backup_id, destination_id, status, started_at_unix, started_at, summary_message)
+             VALUES ('aaaaaaaa', 'backup', 'bbbbbbbb', 'cccccccc', 'interrupted', 1700000000, '2023-11-14T22:13:20Z', 'Interrupted by system sleep')",
+            [],
+        )
+        .expect("seed v9 row");
+    }
+
+    let history = RunHistory::open(&state_dir).expect("open migrates v9 -> v10");
+    let run_id = kestic_core::model::RunId::parse("aaaaaaaa").expect("run id");
+    let loaded = history
+        .get_run(&run_id)
+        .expect("get")
+        .expect("v9 row exists");
+    assert_eq!(loaded.status, RunStatus::Interrupted);
+    assert_eq!(loaded.interruption_reason, None);
+
+    // JSON without `interruption_reason` deserializes cleanly as `None`.
+    let mut json = serde_json::to_value(&loaded).expect("to_value");
+    json.as_object_mut()
+        .expect("object")
+        .remove("interruption_reason");
+    let decoded: Run = serde_json::from_value(json).expect("deserialize without field");
+    assert_eq!(decoded.interruption_reason, None);
+
+    // Corrupt / unknown DB value in `interruption_reason` is rejected on read.
+    let conn = rusqlite::Connection::open(&db_path).expect("reopen db");
+    conn.execute(
+        "UPDATE runs SET interruption_reason = 'cosmic_ray' WHERE id = 'aaaaaaaa'",
+        [],
+    )
+    .expect("write unknown interruption_reason");
+    assert!(
+        history.get_run(&run_id).is_err(),
+        "unknown interruption_reason in SQLite must fail deserialization"
+    );
 }

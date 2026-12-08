@@ -3,8 +3,9 @@
 
 //! Backup source types, exclude rules, linting, and path evaluation.
 
-use crate::model::ModelError;
+use crate::model::{Destination, DestinationId, DestinationKind, ModelError};
 use crate::mount::normalize_lexical_path;
+use crate::restore::target::resolve_path;
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::path::{Path, PathBuf};
@@ -82,14 +83,14 @@ impl Source {
 /// Parsed single exclude rule entry (glossary: `ExcludeRule::Negated`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "pattern", rename_all = "snake_case")]
-pub enum ExcludeRule {
+enum ExcludeRule {
     Pattern(String),
     Negated(String),
 }
 
 impl ExcludeRule {
     /// Parses a non-empty, non-comment line into an [`ExcludeRule`].
-    pub fn parse_line(line: &str) -> Option<Self> {
+    fn parse_line(line: &str) -> Option<Self> {
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             return None;
@@ -126,6 +127,8 @@ pub struct ExcludeRules {
     /// Passed via repeatable `--exclude-if-present <entry>` (e.g. `".nobackup"`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub exclude_if_present: Vec<String>,
+    /// Passed to `--one-file-system`: other drives and mounts below the source are skipped.
+    pub one_file_system: bool,
 }
 
 /// Validates restic `--exclude-larger-than` size literal (digits + optional `k/K/m/M/g/G/t/T`).
@@ -182,6 +185,45 @@ pub fn normalize_folder_rule(raw: &str, home_dir: Option<&Path>) -> String {
     norm.to_string_lossy().into_owned()
 }
 
+/// A restic exclude pattern that matches exactly `path`: `\` masks `\ [ ] * ?` for restic's
+/// pattern matcher, and `$` becomes `[$]`: restic expands variables in an exclude file but
+/// leaves a `$` before `]` alone, and the class then matches a literal `$`. A line break would
+/// end the line, so it becomes `?`, which matches it.
+pub fn literal_exclude_pattern(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    for c in path.chars() {
+        match c {
+            '\\' | '[' | ']' | '*' | '?' => {
+                out.push('\\');
+                out.push(c);
+            }
+            '$' => out.push_str("[$]"),
+            '\n' | '\r' => out.push('?'),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// The exclude-file line of a normalized folder rule: the folder taken literally, with the
+/// `$HOME` prefix Kestic writes itself left a variable.
+pub(crate) fn folder_rule_line(norm: &str) -> String {
+    if norm == "$HOME" {
+        return norm.to_string();
+    }
+    match norm.strip_prefix("$HOME/") {
+        Some(rest) => format!("$HOME/{}", literal_exclude_pattern(rest)),
+        None => {
+            let pat = literal_exclude_pattern(norm);
+            if pat.starts_with('!') || pat.starts_with('#') {
+                format!("\\{pat}")
+            } else {
+                pat
+            }
+        }
+    }
+}
+
 impl ExcludeRules {
     /// Creates [`ExcludeRules`] from multi-line expert syntax text input.
     pub fn from_text(text: &str) -> Self {
@@ -194,11 +236,12 @@ impl ExcludeRules {
             exclude_larger_than: None,
             ignore_case: false,
             exclude_if_present: Vec::new(),
+            one_file_system: false,
         }
     }
 
     /// Parses all active [`ExcludeRule`] entries from `self.lines` (ignoring comments and blank lines).
-    pub fn parsed_rules(&self) -> Vec<ExcludeRule> {
+    fn parsed_rules(&self) -> Vec<ExcludeRule> {
         self.lines
             .iter()
             .filter_map(|line| ExcludeRule::parse_line(line))
@@ -211,7 +254,7 @@ impl ExcludeRules {
     }
 
     /// Returns `true` if any rule contributes a line to the generated `--exclude-file`.
-    pub fn has_exclude_file_entries(&self) -> bool {
+    pub(crate) fn has_exclude_file_entries(&self) -> bool {
         self.exclude_trash
             || self.folders.iter().any(|f| !f.trim().is_empty())
             || self.lines.iter().any(|l| !l.trim().is_empty())
@@ -229,22 +272,24 @@ impl ExcludeRules {
         self.folders = out;
     }
 
-    /// Serializes all exclude file entries using the current process `HOME`.
-    pub fn to_exclude_file_contents(&self) -> String {
-        let home = env::var_os("HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from);
-        self.to_exclude_file_contents_with_home(home.as_deref())
-    }
-
     /// Serializes all exclude file entries for `$XDG_STATE_HOME/kestic/excludes/<backup-id>.txt`
     /// (verbatim expert syntax without regex conversion).
     pub fn to_exclude_file_contents_with_home(&self, home_dir: Option<&Path>) -> String {
+        self.to_exclude_file_contents_with_auto(home_dir, None)
+    }
+
+    /// Serializes all exclude file entries plus an optional automatic exclude folder rule
+    /// (for example, the backup's own local repository when it lies inside the source).
+    pub(crate) fn to_exclude_file_contents_with_auto(
+        &self,
+        home_dir: Option<&Path>,
+        auto_folder: Option<&str>,
+    ) -> String {
         let mut out = String::new();
         for folder in &self.folders {
             let norm = normalize_folder_rule(folder, home_dir);
             if !norm.is_empty() {
-                out.push_str(&norm);
+                out.push_str(&folder_rule_line(&norm));
                 out.push('\n');
             }
         }
@@ -261,15 +306,37 @@ impl ExcludeRules {
                 out.push('\n');
             }
         }
+        // Emit the automatic own-repository rule last so user `!` negations (e.g. `!*`) cannot
+        // re-include the repository.
+        if let Some(auto_raw) = auto_folder {
+            let norm = normalize_folder_rule(auto_raw, home_dir);
+            if !norm.is_empty() {
+                out.push_str(&folder_rule_line(&norm));
+                out.push('\n');
+            }
+        }
         out
     }
 
-    /// Validates exclude options (`exclude_larger_than`, `folders`, `exclude_if_present`).
+    /// Validates exclude options (`exclude_larger_than`, `folders`, `lines`, `exclude_if_present`).
     pub fn validate(&self) -> Result<(), ModelError> {
         for f in &self.folders {
-            if f.contains('\n') || f.contains('\r') {
+            if f.contains('\n') || f.contains('\r') || f.contains('\0') {
                 return Err(ModelError::InvalidBackup(
-                    "exclude folder rule must not contain newlines".to_string(),
+                    "exclude folder rule must not contain newlines or NUL".to_string(),
+                ));
+            }
+            let trimmed = f.trim();
+            if trimmed.starts_with('!') || trimmed.starts_with('#') {
+                return Err(ModelError::InvalidBackup(
+                    "exclude folder rule must not start with '!' or '#'".to_string(),
+                ));
+            }
+        }
+        for line in &self.lines {
+            if line.contains('\n') || line.contains('\r') || line.contains('\0') {
+                return Err(ModelError::InvalidBackup(
+                    "exclude rule line must not contain newlines or NUL".to_string(),
                 ));
             }
         }
@@ -279,7 +346,11 @@ impl ExcludeRules {
             validate_exclude_larger_than(size)?;
         }
         for marker in &self.exclude_if_present {
-            if marker.trim().is_empty() || marker.contains('\n') || marker.contains('\r') {
+            if marker.trim().is_empty()
+                || marker.contains('\n')
+                || marker.contains('\r')
+                || marker.contains('\0')
+            {
                 return Err(ModelError::InvalidBackup(
                     "exclude_if_present filename must not be empty".to_string(),
                 ));
@@ -359,8 +430,9 @@ pub fn lint_exclude_rules(rules: &ExcludeRules) -> Vec<ExcludeLintWarning> {
     for folder in &rules.folders {
         let trimmed = folder.trim();
         if !trimmed.is_empty() {
-            let clean = strip_trailing_slash(trimmed);
-            active_exclusions.push((trimmed.to_string(), Some(format!("{clean}/*"))));
+            let line = folder_rule_line(strip_trailing_slash(trimmed));
+            let fix = format!("{line}/*");
+            active_exclusions.push((line, Some(fix)));
         }
     }
 
@@ -454,6 +526,9 @@ fn glob_segment_rec(p: &[char], t: &[char]) -> bool {
             false
         }
         '?' => !t.is_empty() && glob_segment_rec(&p[1..], &t[1..]),
+        // As in restic, `\` takes the next character literally; a lone `\` at the end matches
+        // nothing.
+        '\\' => p.len() > 1 && !t.is_empty() && t[0] == p[1] && glob_segment_rec(&p[2..], &t[1..]),
         '[' => {
             if t.is_empty() {
                 return false;
@@ -587,7 +662,7 @@ impl<'a> ExcludeEvalState<'a> {
             if norm_folder.is_empty() {
                 continue;
             }
-            let expanded = expand_home_var(&norm_folder, self.home_dir);
+            let expanded = expand_home_var(&folder_rule_line(&norm_folder), self.home_dir);
             let comps = self.select_comps(&expanded);
             if restic_pattern_matches(&expanded, comps, true, self.ignore_case) {
                 self.excluded = true;
@@ -727,5 +802,209 @@ pub fn evaluate_exclude_path(
         matched_rule: state.matched_rule,
         matched_line: state.matched_line,
         matched_source: state.matched_source,
+    }
+}
+
+/// A local Kestic destination whose repository lies inside a backup source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceRepoMatch {
+    pub destination_id: DestinationId,
+    pub destination_name: String,
+    pub(crate) repo_path: PathBuf,
+    /// Normalized folder rule (`$HOME/...` or `/...`) to add to [`ExcludeRules::folders`].
+    pub normalized_rule: String,
+    /// Escaped restic exclude line for expert syntax (`ExcludeRules::lines`).
+    pub(crate) expert_line: String,
+}
+
+/// Resolves `source` and `repo_path` with [`resolve_path`] and, if
+/// `resolved_repo` lies inside or equals `resolved_source`, returns the path relative to
+/// `normalize_lexical_path(source)` plus its normalized folder rule (`$HOME/...` or `/...`).
+fn match_local_repo_in_source(
+    source: &Path,
+    repo_path: &Path,
+    home_dir: Option<&Path>,
+) -> Option<(PathBuf, String)> {
+    let resolved_source = resolve_path(source);
+    let resolved_repo = resolve_path(repo_path);
+    if resolved_source.as_os_str().is_empty() || resolved_repo.as_os_str().is_empty() {
+        return None;
+    }
+    let rel = resolved_repo.strip_prefix(&resolved_source).ok()?;
+    let base_source = if source.is_absolute() {
+        normalize_lexical_path(source)
+    } else {
+        resolved_source.clone()
+    };
+    let rule_path = if rel.as_os_str().is_empty() {
+        base_source
+    } else {
+        base_source.join(rel)
+    };
+    let normalized_rule = normalize_folder_rule(&rule_path.to_string_lossy(), home_dir);
+    if normalized_rule.is_empty() {
+        return None;
+    }
+    Some((rule_path, normalized_rule))
+}
+
+/// Returns the automatic normalized folder exclude rule when `destination` is a local destination
+/// whose repository lies inside (or equals) `source` after resolving symbolic links and `..`.
+pub fn own_repository_exclude_rule(
+    source: &Path,
+    destination: &Destination,
+    home_dir: Option<&Path>,
+) -> Option<String> {
+    let DestinationKind::Local { path } = &destination.kind else {
+        return None;
+    };
+    match_local_repo_in_source(source, path, home_dir).map(|(_, norm)| norm)
+}
+
+/// Returns all other local Kestic destinations whose repository lies inside (or equals) `source`
+/// and is not already excluded by `excludes`.
+pub fn find_other_repositories_in_source(
+    source: &Path,
+    own_destination_id: Option<&DestinationId>,
+    destinations: &[Destination],
+    excludes: Option<&ExcludeRules>,
+    home_dir: Option<&Path>,
+) -> Vec<SourceRepoMatch> {
+    let mut matches = Vec::new();
+    for dest in destinations {
+        if own_destination_id == Some(&dest.id) {
+            continue;
+        }
+        let DestinationKind::Local { path } = &dest.kind else {
+            continue;
+        };
+        let Some((rule_path, normalized_rule)) = match_local_repo_in_source(source, path, home_dir)
+        else {
+            continue;
+        };
+        if let Some(rules) = excludes {
+            let eval = evaluate_exclude_path(rules, source, home_dir, &rule_path.to_string_lossy());
+            if !eval.included {
+                continue;
+            }
+        }
+        let expert_line = folder_rule_line(&normalized_rule);
+        matches.push(SourceRepoMatch {
+            destination_id: dest.id.clone(),
+            destination_name: dest.name.clone(),
+            repo_path: path.clone(),
+            normalized_rule,
+            expert_line,
+        });
+    }
+    matches
+}
+
+/// Resolves the user's download directory from `user-dirs.dirs` (`XDG_DOWNLOAD_DIR`),
+/// falling back to `$HOME/Downloads` when `user-dirs.dirs` is absent or has no entry.
+pub fn user_downloads_dir(
+    home_dir: Option<&Path>,
+    xdg_config_home: Option<&Path>,
+) -> Option<PathBuf> {
+    let cfg_dir = xdg_config_home
+        .map(Path::to_path_buf)
+        .or_else(|| home_dir.map(|h| h.join(".config")));
+    if let Some(cfg) = cfg_dir {
+        let user_dirs = cfg.join("user-dirs.dirs");
+        if let Ok(contents) = std::fs::read_to_string(&user_dirs) {
+            for raw_line in contents.lines() {
+                let line = raw_line.trim();
+                if line.is_empty() || line.starts_with('#') {
+                    continue;
+                }
+                if let Some(val) = line.strip_prefix("XDG_DOWNLOAD_DIR=") {
+                    let unquoted = val.trim().trim_matches('"').trim_matches('\'');
+                    if !unquoted.is_empty() {
+                        if let Some(rest) = unquoted
+                            .strip_prefix("$HOME/")
+                            .or_else(|| unquoted.strip_prefix("${HOME}/"))
+                        {
+                            if let Some(home) = home_dir {
+                                return Some(home.join(rest));
+                            }
+                        } else if unquoted == "$HOME" || unquoted == "${HOME}" {
+                            if let Some(home) = home_dir {
+                                return Some(home.to_path_buf());
+                            }
+                        } else {
+                            return Some(PathBuf::from(unquoted));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    home_dir.map(|h| h.join("Downloads"))
+}
+
+/// Returns the default exclude rules for a backup created by the onboarding wizard:
+/// `$HOME/.cache`, Trash (`$HOME/.local/share/Trash`), the user's download folder from
+/// `user-dirs.dirs`, `--exclude-caches`, and `--one-file-system`.
+pub fn onboarding_default_excludes(
+    home_dir: Option<&Path>,
+    xdg_config_home: Option<&Path>,
+) -> ExcludeRules {
+    let mut folders = vec!["$HOME/.cache".to_string()];
+    if let Some(downloads) = user_downloads_dir(home_dir, xdg_config_home) {
+        let norm = normalize_folder_rule(&downloads.to_string_lossy(), home_dir);
+        if !norm.is_empty() && norm != "$HOME" && !folders.contains(&norm) {
+            folders.push(norm);
+        }
+    }
+    ExcludeRules {
+        folders,
+        exclude_caches: true,
+        exclude_trash: true,
+        one_file_system: true,
+        ..ExcludeRules::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folder_rule_line_escapes_leading_bang_and_hash() {
+        assert_eq!(folder_rule_line("!secret"), "\\!secret");
+        assert_eq!(folder_rule_line("#notes"), "\\#notes");
+        assert_eq!(folder_rule_line("$HOME/!secret"), "$HOME/!secret");
+    }
+
+    #[test]
+    fn validate_rejects_control_chars_and_leading_bang_or_hash_in_rules() {
+        for bad in [
+            ExcludeRules {
+                folders: vec!["!secret".to_string()],
+                ..ExcludeRules::default()
+            },
+            ExcludeRules {
+                folders: vec!["#notes".to_string()],
+                ..ExcludeRules::default()
+            },
+            ExcludeRules {
+                folders: vec!["/tmp/a\0b".to_string()],
+                ..ExcludeRules::default()
+            },
+            ExcludeRules {
+                lines: vec!["*.tmp\n*.log".to_string()],
+                ..ExcludeRules::default()
+            },
+            ExcludeRules {
+                lines: vec!["*.tmp\r*.log".to_string()],
+                ..ExcludeRules::default()
+            },
+            ExcludeRules {
+                lines: vec!["*.tmp\0".to_string()],
+                ..ExcludeRules::default()
+            },
+        ] {
+            assert!(bad.validate().is_err(), "must reject: {bad:?}");
+        }
     }
 }

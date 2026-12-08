@@ -5,24 +5,25 @@
 //! «Geheim» default, secret values only in the password store and in restic's environment, and
 //! the program a backend needs. A restic stand-in records its arguments and environment.
 
-use kestic_core::backend_credentials::BackendCredentials;
 use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, save_config};
-use kestic_core::destination::{DestinationSetupMode, setup_destination};
-use kestic_core::destination_types::RequiredProgram;
-use kestic_core::generic::{
+use kestic_core::destination::credentials::BackendCredentials;
+use kestic_core::destination::generic::{
     EnteredSecret, EnvVar, GenericInputError, missing_credentials, missing_program,
     secret_by_default, secret_kind, validate_variable_name,
 };
+use kestic_core::destination::types::RequiredProgram;
+use kestic_core::destination::{DestinationSetupMode, setup_destination};
 use kestic_core::model::{Destination, DestinationKind, ModelError};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::{ResticCommandSpec, ResticRuntime, SECRET_KIND_REPO, run_restic};
 use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
 use std::ffi::OsString;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tempfile::TempDir;
 use time::macros::datetime;
 
@@ -44,8 +45,8 @@ fn fake_restic(dir: &Path) -> ResolvedRestic {
     }
 }
 
-fn read(path: PathBuf) -> String {
-    fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+fn read(path: &Path) -> String {
+    fs::read_to_string(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 
 fn var(name: &str, secret: bool, value: Option<&str>) -> EnvVar {
@@ -74,7 +75,7 @@ fn env_value(env: &str, name: &str) -> Option<String> {
 
 /// AC-M5-03-1 (FR-01): (a) repository URLs with `b2:`, `azure:`, `gs:`, `swift:` and `rclone:`
 /// are accepted, (b) an unknown scheme is a validation error. (c) the GUI keeps «Anlegen» locked
-/// on this error: `gui/src/destination_input.rs` and the GUI smoke `m5_03_gui_generic_form`.
+/// on this error: `gui/src/destination/destination_input.rs` and the GUI smoke `m5_03_gui_generic_form`.
 #[test]
 fn ac_m5_03_1_known_schemes_are_accepted_and_unknown_ones_refused() {
     // (a)
@@ -134,6 +135,8 @@ fn ac_m5_03_2_secret_variable_only_in_store_and_restic_environment() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     setup_destination(
         &dest,
@@ -159,7 +162,7 @@ fn ac_m5_03_2_secret_variable_only_in_store_and_restic_environment() {
         ..AppConfig::default()
     };
     save_config(&config_path, &config).expect("save config");
-    let saved = read(config_path);
+    let saved = read(&config_path);
     assert_no_secret(&saved, &secret, "(b) config.toml");
     assert!(
         saved.contains("B2_ACCOUNT_KEY"),
@@ -177,7 +180,7 @@ fn ac_m5_03_2_secret_variable_only_in_store_and_restic_environment() {
         vec!["snapshots".to_string()],
     );
     run_restic(&spec, &dest, Some(&store), &clock, None, &[], |_| {}).expect("run");
-    let env = read(dir.path().join("env.log"));
+    let env = read(&dir.path().join("env.log"));
     assert_eq!(
         env_value(&env, "B2_ACCOUNT_KEY").as_deref(),
         Some(secret.as_str()),
@@ -189,7 +192,7 @@ fn ac_m5_03_2_secret_variable_only_in_store_and_restic_environment() {
         "(c) and the plain variable"
     );
     assert_no_secret(
-        &read(dir.path().join("args.log")),
+        &read(&dir.path().join("args.log")),
         &secret,
         "(c) restic arguments",
     );
@@ -286,7 +289,7 @@ fn ac_m5_03_4_secret_is_preselected_by_name_and_switchable() {
 /// `PATH`, `HOME`, `LD_PRELOAD` and names outside `[A-Z_][A-Z0-9_]*` are (a) refused by `core`
 /// with a message naming the variable, and (c) never handed to restic, even from a configuration
 /// that skipped the check. (a) over D-Bus: `daemon/tests/m5_s03_generic.rs`; (b) «Anlegen»
-/// locked: `gui/src/destination_input.rs` and the GUI smoke `m5_03_gui_generic_form`.
+/// locked: `gui/src/destination/destination_input.rs` and the GUI smoke `m5_03_gui_generic_form`.
 #[test]
 fn ac_m5_03_7_reserved_and_invalid_variable_names_are_refused() {
     let refused = [
@@ -310,7 +313,7 @@ fn ac_m5_03_7_reserved_and_invalid_variable_names_are_refused() {
         let err = generic("b2:bucket:laptop", vec![var(name, false, Some("x"))])
             .expect_err("destination with the variable");
         assert!(
-            err.to_string().contains(&format!("'{name}'")),
+            err.to_string().contains(&format!("‘{name}’")),
             "(a) message names {name:?}"
         );
     }
@@ -379,7 +382,7 @@ fn run_hand_edited(mut vars: Vec<EnvVar>, secret: Option<(&str, &str)>) -> Strin
     );
     let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
     run_restic(&spec, &dest, Some(&store), &clock, None, &[], |_| {}).expect("run");
-    read(dir.path().join("env.log"))
+    read(&dir.path().join("env.log"))
 }
 
 /// M5-S03, variables of the generic form: a variable named `RESTIC_CACHE_DIR` does not move
@@ -412,7 +415,7 @@ fn m5_03_kestic_cache_dir_wins_over_a_variable() {
     let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
     run_restic(&spec, &dest, Some(&store), &clock, None, &[], |_| {}).expect("run");
     assert_eq!(
-        env_value(&read(dir.path().join("env.log")), "RESTIC_CACHE_DIR").as_deref(),
+        env_value(&read(&dir.path().join("env.log")), "RESTIC_CACHE_DIR").as_deref(),
         Some(cache.to_string_lossy().as_ref()),
         "Kestic's cache directory"
     );
@@ -423,7 +426,7 @@ fn m5_03_kestic_cache_dir_wins_over_a_variable() {
 /// backend, instead of starting the actual command, which restic would retry for minutes.
 #[test]
 fn m5_03_snapshot_list_and_prune_preview_check_a_generic_destination_first() {
-    use kestic_core::backup::{BackupRunError, list_snapshots_for_backup};
+    use kestic_core::backup::{BackupRunError, SnapshotListAccess, list_snapshots_for_backup};
     use kestic_core::destination::DestinationError;
     use kestic_core::maintenance::execute_prune_dry_run;
     use kestic_core::model::BackupId;
@@ -462,12 +465,16 @@ fn m5_03_snapshot_list_and_prune_preview_check_a_generic_destination_first() {
 
     let listed = list_snapshots_for_backup(
         &BackupId::generate().expect("backup id"),
-        &dest,
-        &resolved,
-        &helper,
-        &store,
-        &clock,
-        &[],
+        &SnapshotListAccess {
+            destination: &dest,
+            resolved: &resolved,
+            kestic_binary: &helper,
+            secret_store: &store,
+            clock: &clock,
+            extra_env: &[],
+            runtime_dir: Some(private_runtime_dir()),
+            ssh_config: None,
+        },
     );
     assert!(
         listed.as_ref().is_err_and(unreachable),
@@ -480,6 +487,8 @@ fn m5_03_snapshot_list_and_prune_preview_check_a_generic_destination_first() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     let preview = execute_prune_dry_run(&dest, &runtime, None, &[]);
     assert!(
@@ -522,6 +531,8 @@ fn m5_03_rclone_connection_error_fails_the_pre_check() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
 
     assert!(

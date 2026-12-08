@@ -4,12 +4,17 @@
 #![forbid(unsafe_code)]
 
 mod common;
+use common::VersionDependent;
 
 use common::execute_backup;
 
+use kestic_test_support::process::KillOnDrop;
 use kestic_test_support::tools::find_lock_file;
+use kestic_test_support::wait::poll_within;
 
-use kestic_core::backup::{build_backup_command_spec, build_forget_command_spec};
+use kestic_core::backup::{
+    build_backup_command_spec, build_forget_ids_command_spec, build_forget_plan_command_spec,
+};
 use kestic_core::maintenance::{
     RepoLockInfo, build_check_command_spec, build_prune_command_spec, classify_locks,
     detect_stale_locks, detect_stale_locks_with, execute_check, execute_prune,
@@ -22,8 +27,7 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tempfile::TempDir;
 use time::macros::datetime;
 
@@ -54,7 +58,7 @@ fn ac_m3_04_9_no_command_spec_contains_retry_lock() {
         dest.id.clone(),
     )
     .expect("backup");
-    let (_, restic_bin) = common::restic_test_binaries()
+    let (_, restic_bin) = common::restic_binaries_latest()
         .into_iter()
         .next()
         .expect("bin");
@@ -64,9 +68,9 @@ fn ac_m3_04_9_no_command_spec_contains_retry_lock() {
 
     let specs = vec![
         build_backup_command_spec(&backup, &dest, &state_dir, &resolved, helper).expect("bk spec"),
-        build_forget_command_spec(&backup, &dest, false, false, &resolved, helper).expect("forget"),
-        build_forget_command_spec(&backup, &dest, true, true, &resolved, helper)
-            .expect("forget dry"),
+        build_forget_plan_command_spec(&backup, &dest, &resolved, helper).expect("forget plan"),
+        build_forget_ids_command_spec(&dest, &["a".repeat(64)], &resolved, helper)
+            .expect("forget ids"),
         build_prune_command_spec(&dest, false, false, &resolved, helper),
         build_prune_command_spec(&dest, true, true, &resolved, helper),
         build_check_command_spec(&dest, &resolved, helper),
@@ -84,7 +88,7 @@ fn ac_m3_04_9_no_command_spec_contains_retry_lock() {
 
 #[test]
 fn ac_m3_05_6_check_runs_without_read_data_and_succeeds() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let repo_dir = dir.path().join("repo");
         let state_dir = dir.path().join("state");
@@ -116,7 +120,7 @@ fn ac_m3_05_6_check_runs_without_read_data_and_succeeds() {
 
 #[test]
 fn ac_m3_05_7_and_05_8_prune_dry_run_uses_no_lock_during_active_backup() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Prune) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("repo");
@@ -139,29 +143,26 @@ fn ac_m3_05_7_and_05_8_prune_dry_run_uses_no_lock_during_active_backup() {
         );
 
         // Hold a non-exclusive lock via `restic backup --stdin`.
-        let mut stdin_child = Command::new(&rig.resolved.binary)
-            .args([
-                "-r",
-                &repo_dir.to_string_lossy(),
-                "backup",
-                "--stdin",
-                "--stdin-filename",
-                "lock-hold.txt",
-            ])
-            .env("RESTIC_PASSWORD", &repo_pw)
-            .env("RESTIC_CACHE_DIR", &cache_dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn stdin backup");
+        let mut stdin_child = KillOnDrop::spawn(
+            Command::new(&rig.resolved.binary)
+                .args([
+                    "-r",
+                    &repo_dir.to_string_lossy(),
+                    "backup",
+                    "--stdin",
+                    "--stdin-filename",
+                    "lock-hold.txt",
+                ])
+                .env("RESTIC_PASSWORD", &repo_pw)
+                .env("RESTIC_CACHE_DIR", &cache_dir)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+            "spawn stdin backup",
+        );
 
         let locks_dir = repo_dir.join("locks");
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while find_lock_file(&locks_dir).is_none() {
-            assert!(Instant::now() < deadline, "{label}: lock never appeared");
-            thread::sleep(Duration::from_millis(25));
-        }
+        wait_for_lock_file(&locks_dir, label, "lock never appeared");
 
         // AC-M3-05-8: prune --dry-run --no-lock succeeds while non-exclusive lock is held.
         let preview = execute_prune_dry_run(&dest, &runtime, None, &[])
@@ -190,14 +191,9 @@ fn ac_m3_05_7_and_05_8_prune_dry_run_uses_no_lock_during_active_backup() {
 }
 
 fn wait_for_lock_file(locks_dir: &Path, label: &str, msg: &str) -> std::path::PathBuf {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Some(lock) = find_lock_file(locks_dir) {
-            return lock;
-        }
-        assert!(Instant::now() < deadline, "{label}: {msg}");
-        thread::sleep(Duration::from_millis(25));
-    }
+    poll_within(Duration::from_secs(10), &format!("{label}: {msg}"), || {
+        find_lock_file(locks_dir)
+    })
 }
 
 fn verify_active_local_lock_refusal(
@@ -209,22 +205,23 @@ fn verify_active_local_lock_refusal(
     runtime: &ResticRuntime<'_>,
 ) {
     let locks_dir = repo_dir.join("locks");
-    let mut active_child = Command::new(&runtime.resolved.binary)
-        .args([
-            "-r",
-            &repo_dir.to_string_lossy(),
-            "backup",
-            "--stdin",
-            "--stdin-filename",
-            "active.txt",
-        ])
-        .env("RESTIC_PASSWORD", repo_pw)
-        .env("RESTIC_CACHE_DIR", cache_dir)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn active backup");
+    let mut active_child = KillOnDrop::spawn(
+        Command::new(&runtime.resolved.binary)
+            .args([
+                "-r",
+                &repo_dir.to_string_lossy(),
+                "backup",
+                "--stdin",
+                "--stdin-filename",
+                "active.txt",
+            ])
+            .env("RESTIC_PASSWORD", repo_pw)
+            .env("RESTIC_CACHE_DIR", cache_dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+        "spawn active backup",
+    );
     wait_for_lock_file(&locks_dir, label, "active lock never appeared");
 
     let active_cls = detect_stale_locks(dest, runtime, &[]).expect("active detect");
@@ -259,7 +256,7 @@ fn ac_m3_06_1_to_06_3_stale_lock_detection_sigterm_active_and_foreign_host() {
     assert!(!cls_unit.has_stale_local_lock);
     assert_eq!(cls_unit.foreign_host_locks.len(), 1);
 
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("repo");
@@ -284,15 +281,16 @@ fn ac_m3_06_1_to_06_3_stale_lock_detection_sigterm_active_and_foreign_host() {
         let locks_dir = repo_dir.join("locks");
 
         // 1. SIGTERM on exclusive `restic check --read-data` cleans up its lock -> no unlock offer (`AC-M3-06-1`).
-        let mut sigterm_child = Command::new(&rig.resolved.binary)
-            .args(["-r", &repo_dir.to_string_lossy(), "check", "--read-data"])
-            .env("RESTIC_PASSWORD", &repo_pw)
-            .env("RESTIC_CACHE_DIR", &cache_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn check");
+        let mut sigterm_child = KillOnDrop::spawn(
+            Command::new(&rig.resolved.binary)
+                .args(["-r", &repo_dir.to_string_lossy(), "check", "--read-data"])
+                .env("RESTIC_PASSWORD", &repo_pw)
+                .env("RESTIC_CACHE_DIR", &cache_dir)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+            "spawn check",
+        );
         wait_for_lock_file(&locks_dir, label, "lock never appeared");
         let _ = Command::new("kill")
             .args(["-TERM", &sigterm_child.id().to_string()])
@@ -305,16 +303,17 @@ fn ac_m3_06_1_to_06_3_stale_lock_detection_sigterm_active_and_foreign_host() {
         );
 
         // 2. SIGKILL on exclusive `restic check --read-data` leaves stale local lock (`AC-M3-06-1`).
-        let mut sigkill_child = Command::new(&rig.resolved.binary)
-            .args(["-r", &repo_dir.to_string_lossy(), "check", "--read-data"])
-            .env("RESTIC_PASSWORD", &repo_pw)
-            .env("RESTIC_CACHE_DIR", &cache_dir)
-            .env("RESTIC_HOST", "ignored-by-restic-lock")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("spawn check for kill");
+        let mut sigkill_child = KillOnDrop::spawn(
+            Command::new(&rig.resolved.binary)
+                .args(["-r", &repo_dir.to_string_lossy(), "check", "--read-data"])
+                .env("RESTIC_PASSWORD", &repo_pw)
+                .env("RESTIC_CACHE_DIR", &cache_dir)
+                .env("RESTIC_HOST", "ignored-by-restic-lock")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+            "spawn check for kill",
+        );
         wait_for_lock_file(&locks_dir, label, "lock never appeared");
         let _ = sigkill_child.kill();
         let _ = sigkill_child.wait();

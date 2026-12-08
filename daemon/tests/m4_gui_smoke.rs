@@ -7,6 +7,7 @@
 //! restic temp repository; screenshots in English and German under `target/smoke-artifacts/`.
 
 mod common;
+use common::VersionDependent;
 
 use common::m3::{
     FakeSetup, M3Rig, ResticVariant, StdFakes, add_local_destination, latest_variant,
@@ -19,9 +20,13 @@ use common::{
     click_dbusmenu_item, fetch_dbusmenu_items, find_kestic_binary, run_isolated_test,
     wait_for_sni_service,
 };
-use kestic_core::query_list::QueryLimits;
-use kestic_core::scheduler::TimezoneSpec;
+use kestic_core::schedule::scheduler::TimezoneSpec;
+use kestic_core::snapshot::query_list::QueryLimits;
 use kestic_daemon::dbus_api::{KESTIC_BUS_NAME, KESTIC_INTERFACE_V1};
+use kestic_test_support::gui::{
+    DARK_ICON_THEME_ENV, IsolatedEnv, assert_smoke_png, remove_smoke_png, set_dark_theme,
+};
+use kestic_test_support::wait::try_poll_every;
 use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -276,10 +281,11 @@ fn ac_m4_03_5_folder_list_loads_page_by_page_while_scrolling() {
 /// Releases a held `restic ls` once the smoke scene wrote the marker file `typed` (it typed
 /// into the window while the folder loaded), or after 60 s.
 fn release_ls_when_typed(hold_prefix: &Path, typed: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    while !typed.exists() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    // Released also when the scene never types; the scene then fails by itself.
+    try_poll_every(Duration::from_secs(60), Duration::from_millis(50), || {
+        typed.exists().then_some(())
+    })
+    .unwrap_or_default();
     let _ = std::fs::remove_file(typed);
     let _ = std::fs::remove_file(format!("{}.ls", hold_prefix.display()));
 }
@@ -327,10 +333,11 @@ fn m4_s03_leaving_a_loading_folder_stops_restic_ls() {
                 "en",
                 &smoke_artifact("restore-browse-leave", "wide", "en"),
             );
-            let deadline = Instant::now() + Duration::from_secs(15);
-            while rig.wrapper.of('T', "ls").is_empty() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(50));
-            }
+            // The assertion below reports a missing SIGTERM, after the hold is released.
+            try_poll_every(Duration::from_secs(15), Duration::from_millis(50), || {
+                (!rig.wrapper.of('T', "ls").is_empty()).then_some(())
+            })
+            .unwrap_or_default();
             rig.wrapper.release("ls");
             assert_eq!(rig.wrapper.of('T', "ls").len(), 1, "restic ls got SIGTERM");
             rig.daemon.stop();
@@ -432,6 +439,33 @@ fn ac_m4_04_1_search_hits_open_in_the_folder_list() {
     );
 }
 
+/// AC-M6-44-4: the search field reads (c) «Search for a file or folder»; each hit shows (a)
+/// «Restore…» next to «Show», which opens the restore dialog for the hit, and (b) its path
+/// relative to the backed-up folder; (d) the hits explain how to find a deleted file (scene
+/// `m4-search-hit-restore` in `smoke_m4_browse.cpp`).
+#[test]
+fn ac_m6_44_4_search_hits_restore_directly() {
+    run_isolated_test(
+        "ac_m6_44_4_search_hits_restore_directly",
+        "KESTIC_AC_M6_44_4_INNER",
+        |root| {
+            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "de")] {
+                let sub = root.join(format!("{layout}-{lang}"));
+                std::fs::create_dir_all(&sub).expect("mkdir scene root");
+                let (rig, _fakes) = search_env(&sub);
+                run_m4_gui_smoke(
+                    root,
+                    "m4-search-hit-restore",
+                    layout,
+                    lang,
+                    &smoke_artifact("restore-search-hit-restore", layout, lang),
+                );
+                rig.daemon.stop();
+            }
+        },
+    );
+}
+
 /// AC-M4-04-2 (smoke part): a search without hits shows (a) «No hits for ‹…›» and (b) no error.
 #[test]
 fn ac_m4_04_2_search_without_hits_shows_no_hits() {
@@ -470,10 +504,11 @@ fn m4_s04_cancelling_a_search_stops_restic_find() {
                 "en",
                 &smoke_artifact("restore-search-cancelled", "wide", "en"),
             );
-            let deadline = Instant::now() + Duration::from_secs(15);
-            while rig.wrapper.of('T', "find").is_empty() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(50));
-            }
+            // The assertion below reports a missing SIGTERM, after the hold is released.
+            try_poll_every(Duration::from_secs(15), Duration::from_millis(50), || {
+                (!rig.wrapper.of('T', "find").is_empty()).then_some(())
+            })
+            .unwrap_or_default();
             rig.wrapper.release("find");
             assert_eq!(
                 rig.wrapper.of('T', "find").len(),
@@ -653,25 +688,52 @@ fn ac_m4_05_1_4_11_15_restore_dialog() {
         "ac_m4_05_1_4_11_15_restore_dialog",
         "KESTIC_AC_M4_05_DIALOG_INNER",
         |root| {
-            for (layout, lang) in [
-                ("wide", "en"),
-                ("wide", "de"),
-                ("narrow", "en"),
-                ("narrow", "de"),
+            for (layout, lang, dark) in [
+                ("wide", "en", false),
+                ("wide", "de", false),
+                ("narrow", "en", false),
+                ("narrow", "de", false),
+                ("wide", "en", true),
             ] {
-                let sub = root.join(format!("{layout}-{lang}"));
+                let tag = if dark {
+                    format!("dark-{layout}-{lang}")
+                } else {
+                    format!("{layout}-{lang}")
+                };
+                let sub = root.join(tag);
                 std::fs::create_dir_all(&sub).expect("mkdir scene root");
                 common::po_translator::set_daemon_language(lang);
                 let (rig, _fakes, release) = restore_dialog_env(&sub, &latest_variant());
                 rig.wrapper.hold("restore");
+                let cfg_dir = IsolatedEnv::adopt(root).cfg;
+                set_dark_theme(&cfg_dir, dark);
+                let shot = if dark {
+                    "restore-dialog-dark"
+                } else {
+                    "restore-dialog"
+                };
+                let mut env = vec![("KESTIC_SMOKE_RELEASE_FILE", release.as_str())];
+                if dark {
+                    env.push(DARK_ICON_THEME_ENV);
+                    remove_smoke_png(
+                        "target/smoke-artifacts/m4-restore-dialog-dark-wide-en-overwrite.png",
+                    );
+                }
                 run_m4_gui_smoke_env(
                     root,
                     "m4-restore-dialog",
                     layout,
                     lang,
-                    &smoke_artifact("restore-dialog", layout, lang),
-                    &[("KESTIC_SMOKE_RELEASE_FILE", &release)],
+                    &smoke_artifact(shot, layout, lang),
+                    &env,
                 );
+                set_dark_theme(&cfg_dir, false);
+                if dark {
+                    assert_smoke_png(
+                        "target/smoke-artifacts/m4-restore-dialog-dark-wide-en-overwrite.png",
+                        (1180, 740),
+                    );
+                }
                 rig.daemon.stop();
             }
         },
@@ -868,7 +930,9 @@ fn ac_m4_05_22_settings_recommend_the_tested_restic() {
         "ac_m4_05_22_settings_recommend_the_tested_restic",
         "KESTIC_AC_M4_05_22_SMOKE_INNER",
         |root| {
-            for variant in common::m3::restic_variants() {
+            for variant in common::m3::restic_variants_all(VersionDependent::AcceptanceCriterion(
+                "AC-M4-05-22",
+            )) {
                 let recommended = if variant.label.contains("0.18.0") {
                     "1"
                 } else {
@@ -951,15 +1015,18 @@ fn click_restore_files_when_marked(
     registered: &mpsc::Receiver<()>,
     marker: &Path,
 ) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(60);
-    if registered.recv_timeout(Duration::from_secs(60)).is_err() {
+    const LIMIT: Duration = Duration::from_secs(60);
+    let started = Instant::now();
+    if registered.recv_timeout(LIMIT).is_err() {
         return false;
     }
-    while !marker.exists() {
-        if Instant::now() > deadline {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(50));
+    let marked = try_poll_every(
+        LIMIT.saturating_sub(started.elapsed()),
+        Duration::from_millis(50),
+        || marker.exists().then_some(()),
+    );
+    if marked.is_none() {
+        return false;
     }
     let conn = zbus::block_on(zbus::Connection::session()).expect("session conn");
     let entry = fetch_dbusmenu_items(&conn, sni)
@@ -1084,6 +1151,29 @@ fn ac_m4_07_8_foreign_and_orphaned_snapshots_say_not_managed_by_kestic() {
     );
 }
 
+/// AC-M6-50-4: the heading of the group of orphaned snapshots (a) reads «Tag kestic:…» instead
+/// of «ID …».
+#[test]
+fn ac_m6_50_4_orphaned_group_heading_names_the_tag() {
+    run_isolated_test(
+        "ac_m6_50_4_orphaned_group_heading_names_the_tag",
+        "KESTIC_AC_M6_50_4_INNER",
+        |root| {
+            let (rig, _fakes) = foreign_env(root);
+            for lang in ["en", "de"] {
+                run_m4_gui_smoke(
+                    root,
+                    "m4-foreign-tag",
+                    "wide",
+                    lang,
+                    &smoke_artifact("restore-orphaned-tag", "wide", lang),
+                );
+            }
+            rig.daemon.stop();
+        },
+    );
+}
+
 /// A daemon with one destination «NAS», the backup «Home» without snapshots and, written with the
 /// restic CLI, a snapshot without a Kestic tag of a small folder ([`small_tree`]) whose `a.txt`
 /// differs locally afterwards.
@@ -1178,9 +1268,9 @@ fn ac_m4_01_7_every_list_is_one_tab_stop() {
     );
 }
 
-/// AC-M4-01-4 (b): the Tab order follows the visible order: navigation, the content, the action
-/// bar at the bottom of the page, then the navigation again (scene `m4-tab-order`, «Restore»
-/// and «Backups»).
+/// AC-M4-01-4 (b): the Tab order follows the visible order: navigation, then column by column
+/// the actions in the header of the column and its content, then the navigation again (scene
+/// `m4-tab-order`, «Restore» and «Backups»).
 #[test]
 fn ac_m4_01_4_b_tab_order_follows_the_visible_order() {
     run_isolated_test(
@@ -1232,7 +1322,8 @@ fn ac_m4_01_7_b_snapshot_list_keeps_the_current_row_in_view() {
 }
 
 /// AC-M4-01-4 (b), search field of the snapshot list: with 30 snapshots, after End in the list
-/// (a) Shift+Tab focuses the search field and it is in the visible area, (b) the field is not
+/// (a) Shift+Tab reaches the search field through the actions beside it in the header, and the
+/// field is in the visible area, (b) the field is not
 /// part of the page's scrolling content (scene `m4-search-field-fixed`).
 #[test]
 fn ac_m4_01_4_b_snapshot_search_field_stays_in_view() {
@@ -1529,21 +1620,25 @@ fn ac_m4_05_29_restore_banner_shows_running_and_cancelled() {
                     // The daemon reads a 1 MiB line first; the 5 MiB line then comes at the same
                     // moment, which changes no speed, and the clock moves once it has been read.
                     scope.spawn(|| {
-                        let deadline = Instant::now() + Duration::from_secs(90);
+                        const LIMIT: Duration = Duration::from_secs(90);
+                        let started = Instant::now();
+                        // Without the progress the scene fails by itself; this thread then
+                        // only stops waiting.
                         let wait_for_bytes = |bytes: u64| {
-                            while Instant::now() < deadline {
-                                let read = rig
-                                    .daemon
-                                    .client
-                                    .get_state()
-                                    .ok()
-                                    .and_then(|state| state.overall.active_run_progress)
-                                    .is_some_and(|p| p.bytes_done == bytes);
-                                if read {
-                                    return;
-                                }
-                                std::thread::sleep(Duration::from_millis(100));
-                            }
+                            try_poll_every(
+                                LIMIT.saturating_sub(started.elapsed()),
+                                Duration::from_millis(100),
+                                || {
+                                    rig.daemon
+                                        .client
+                                        .get_state()
+                                        .ok()
+                                        .and_then(|state| state.overall.active_run_progress)
+                                        .is_some_and(|p| p.bytes_done == bytes)
+                                        .then_some(())
+                                },
+                            )
+                            .unwrap_or_default();
                         };
                         wait_for_bytes(MIB);
                         std::fs::write(

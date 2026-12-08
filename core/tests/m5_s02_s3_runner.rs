@@ -5,12 +5,13 @@
 //! variables, never as arguments, both for runs and for the setup probe; a restic stand-in
 //! records its arguments and environment.
 
-use kestic_core::backend_credentials::{
+use kestic_core::clock::FakeClock;
+use kestic_core::destination::credentials::{
     BackendCredentials, SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY,
 };
-use kestic_core::clock::FakeClock;
 use kestic_core::destination::{
-    DestinationError, DestinationSetupMode, setup_destination, verify_and_update_stored_password,
+    DestinationError, DestinationSetupMode, credentials, setup_destination,
+    verify_and_update_stored_password,
 };
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_core::provider::ResolvedRestic;
@@ -19,11 +20,11 @@ use kestic_core::restic::{
 };
 use kestic_core::secrets::{InMemorySecretStore, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, s3_key, strong_password};
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use kestic_test_support::tools::write_executable;
-use std::fs;
 use std::net::TcpListener;
-use std::path::{Path, PathBuf};
-use std::thread;
+use std::path::Path;
+use std::{fs, thread};
 use tempfile::TempDir;
 use time::macros::datetime;
 
@@ -88,13 +89,13 @@ fn s3_destination(endpoint: &str) -> Destination {
     .expect("S3 destination")
 }
 
-fn read(path: PathBuf) -> String {
-    fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+fn read(path: &Path) -> String {
+    fs::read_to_string(path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 
 fn assert_keys_only_in_env(dir: &Path, keys: &Keys, what: &str) {
-    let args = read(dir.join("args.log"));
-    let env = read(dir.join("env.log"));
+    let args = read(&dir.join("args.log"));
+    let env = read(&dir.join("env.log"));
     assert!(!args.contains(&keys.access), "{what}: access key in argv");
     assert_no_secret(&args, &keys.secret, &format!("{what}: argv"));
     assert!(
@@ -264,10 +265,15 @@ fn ac_m5_02_2_password_update_and_setup_refuse_without_s3_keys() {
     let update = verify_and_update_stored_password(
         &dest,
         &SecretValue::from_str_secret(strong_password()),
-        &store,
-        &resolved,
-        &helper,
-        &clock,
+        &ResticRuntime {
+            resolved: &resolved,
+            kestic_binary: &helper,
+            secret_store: &store,
+            clock: &clock,
+            cache_dir: None,
+            runtime_dir: Some(private_runtime_dir()),
+            ssh_config: None,
+        },
     );
     assert!(
         matches!(
@@ -295,6 +301,8 @@ fn ac_m5_02_2_password_update_and_setup_refuse_without_s3_keys() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     let setup = setup_destination(
         &dest,
@@ -344,6 +352,8 @@ fn ac_m5_02_2_setup_passes_s3_keys_only_as_environment_and_saves_them() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
 
     setup_destination(
@@ -479,7 +489,7 @@ fn m5_02_inherited_aws_variables_do_not_reach_restic() {
         vec!["snapshots".to_string()],
     );
     run_restic(&spec, &dest, Some(&store), &clock, None, &[], |_| {}).expect("run");
-    let run_env = read(dir.path().join("env.log"));
+    let run_env = read(&dir.path().join("env.log"));
     for (name, value) in &foreign {
         assert!(
             !run_env.contains(value),
@@ -537,6 +547,8 @@ fn m5_02_inherited_aws_variables_do_not_reach_restic() {
         secret_store: &probe_store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
     setup_destination(
         &no_region,
@@ -546,7 +558,7 @@ fn m5_02_inherited_aws_variables_do_not_reach_restic() {
         &runtime,
     )
     .expect("setup");
-    let probe_env = read(dir.path().join("env.log"));
+    let probe_env = read(&dir.path().join("env.log"));
     for (name, value) in &foreign {
         assert!(
             !probe_env.contains(value),
@@ -584,9 +596,7 @@ fn m5_02_empty_backend_password_is_absent_and_never_sent() {
     .expect("REST destination");
     let creds = BackendCredentials::rest(Some(SecretValue::from_bytes(Vec::new())));
     assert!(
-        creds
-            .get(kestic_core::backend_credentials::SECRET_KIND_REST)
-            .is_none(),
+        creds.get(credentials::SECRET_KIND_REST).is_none(),
         "an empty password is no password"
     );
     let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
@@ -597,6 +607,8 @@ fn m5_02_empty_backend_password_is_absent_and_never_sent() {
         secret_store: &store,
         clock: &clock,
         cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
     };
 
     setup_destination(
@@ -608,7 +620,7 @@ fn m5_02_empty_backend_password_is_absent_and_never_sent() {
     )
     .expect("setup");
 
-    let env = read(dir.path().join("env.log"));
+    let env = read(&dir.path().join("env.log"));
     assert_eq!(
         env_value(&env, "RESTIC_REST_PASSWORD"),
         None,
@@ -616,10 +628,7 @@ fn m5_02_empty_backend_password_is_absent_and_never_sent() {
     );
     assert!(
         store
-            .get_secret(
-                dest.id.as_str(),
-                kestic_core::backend_credentials::SECRET_KIND_REST
-            )
+            .get_secret(dest.id.as_str(), credentials::SECRET_KIND_REST)
             .expect("read store")
             .is_none(),
         "no REST password saved"

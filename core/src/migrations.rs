@@ -17,7 +17,7 @@ pub struct Migration {
     /// Short identifier for diagnostics and logging.
     pub name: &'static str,
     /// Transactional migration body.
-    pub apply: fn(&Transaction<'_>) -> Result<(), rusqlite::Error>,
+    pub(crate) apply: fn(&Transaction<'_>) -> Result<(), rusqlite::Error>,
 }
 
 /// Errors produced while validating or applying schema migrations.
@@ -43,7 +43,7 @@ pub enum MigrationError {
 }
 
 /// Validates that `migrations` are strictly sequential starting from `1` without duplicates.
-pub fn validate_migrations(migrations: &[Migration]) -> Result<(), MigrationError> {
+fn validate_migrations(migrations: &[Migration]) -> Result<(), MigrationError> {
     for (expected, m) in (1i32..).zip(migrations.iter()) {
         if m.version <= 0 {
             return Err(MigrationError::InvalidSequence {
@@ -64,7 +64,7 @@ pub fn validate_migrations(migrations: &[Migration]) -> Result<(), MigrationErro
 }
 
 /// Reads the current SQLite `PRAGMA user_version`.
-pub fn current_schema_version(conn: &Connection) -> Result<i32, MigrationError> {
+fn current_schema_version(conn: &Connection) -> Result<i32, MigrationError> {
     Ok(conn.pragma_query_value(None, "user_version", |row| row.get(0))?)
 }
 
@@ -129,6 +129,31 @@ const HISTORY_MIGRATIONS: &[Migration] = &[
         version: 5,
         name: "destination_repository_id",
         apply: apply_v5_destination_repository_id,
+    },
+    Migration {
+        version: 6,
+        name: "destination_repository_format_version",
+        apply: apply_v6_destination_repository_format_version,
+    },
+    Migration {
+        version: 7,
+        name: "close_hint_shown",
+        apply: apply_v7_close_hint_shown,
+    },
+    Migration {
+        version: 8,
+        name: "meta_state",
+        apply: apply_v8_meta_state,
+    },
+    Migration {
+        version: 9,
+        name: "run_error_kind",
+        apply: apply_v9_run_error_kind,
+    },
+    Migration {
+        version: 10,
+        name: "run_interruption_reason",
+        apply: apply_v10_run_interruption_reason,
     },
 ];
 
@@ -250,6 +275,41 @@ fn apply_v5_destination_repository_id(tx: &Transaction<'_>) -> Result<(), rusqli
     add_column_if_missing(tx, "destination_state", "repo_id", "TEXT")
 }
 
+fn apply_v6_destination_repository_format_version(
+    tx: &Transaction<'_>,
+) -> Result<(), rusqlite::Error> {
+    add_column_if_missing(tx, "destination_state", "repo_version", "INTEGER")
+}
+
+fn apply_v7_close_hint_shown(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    add_column_if_missing(
+        tx,
+        "app_state",
+        "close_hint_shown",
+        "INTEGER NOT NULL DEFAULT 0",
+    )
+}
+
+fn apply_v8_meta_state(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS meta_state (
+            backup_id TEXT NOT NULL,
+            destination_id TEXT NOT NULL,
+            written_sha256 TEXT NOT NULL,
+            written_at_unix INTEGER NOT NULL,
+            PRIMARY KEY (backup_id, destination_id)
+        );",
+    )
+}
+
+fn apply_v9_run_error_kind(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    add_column_if_missing(tx, "runs", "error_kind", "TEXT")
+}
+
+fn apply_v10_run_interruption_reason(tx: &Transaction<'_>) -> Result<(), rusqlite::Error> {
+    add_column_if_missing(tx, "runs", "interruption_reason", "TEXT")
+}
+
 /// Guard for upgrading pre-versioned databases that still had `user_version = 0`.
 /// Future migrations (`v3+`) can execute `ALTER TABLE` directly inside the transaction.
 fn add_column_if_missing(
@@ -340,12 +400,20 @@ mod tests {
             history_migrations().last().unwrap().version
         );
 
-        let pending_reason: Option<String> = conn
-            .query_row("SELECT pending_reason FROM runs WHERE id = 'r1'", [], |r| {
-                r.get(0)
-            })
-            .expect("pending_reason column exists");
+        let (pending_reason, error_kind, interruption_reason): (
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ) = conn
+            .query_row(
+                "SELECT pending_reason, error_kind, interruption_reason FROM runs WHERE id = 'r1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .expect("pending_reason, error_kind, and interruption_reason columns exist");
         assert!(pending_reason.is_none());
+        assert!(error_kind.is_none());
+        assert!(interruption_reason.is_none());
 
         let (pf, backoff, bkind): (i64, i64, Option<String>) = conn
             .query_row(

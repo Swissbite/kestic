@@ -28,8 +28,12 @@ cast_possible_wrap = "warn"
 cast_possible_truncation = "warn"
 map_unwrap_or = "warn"
 duration_suboptimal_units = "warn"
+redundant_clone = "warn"
+needless_pass_by_value = "warn"
+absolute_paths = "warn"
 
 [workspace.dependencies]
+cc = { version = "1.11", features = ["compile-commands"] }
 cxx = "1.0"
 cxx-qt = "0.10.0"
 cxx-qt-lib = { version = "0.10.0", features = ["qt_full"] }

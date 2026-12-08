@@ -3,19 +3,36 @@
 
 #![allow(dead_code)]
 
+pub mod key_flow_fake;
 pub mod zurich;
 
+use kestic_test_support::runtime_dir::private_runtime_dir;
 use std::env;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+use kestic_core::destination::credentials::BackendCredentials;
+use kestic_core::keys::flow::KeyFlowError;
+pub use kestic_test_support::restic_versions::{self, VersionDependent};
 use kestic_test_support::tools;
 
-/// Returns `(label, binary_path)` pairs for both restic 0.18.0 and latest (`AC-M1-Q-2`).
+/// `(label, binary_path)` of the current restic only; see [`restic_versions`] for when a test
+/// runs against both versions instead ([`restic_binaries_all`]).
 ///
 /// Each path is an isolation wrapper (see [`isolated_restic`]): restic child processes always run
 /// with `HOME` and all `XDG_*` directories inside `target/tmp`, never in the real user profile.
-pub fn restic_test_binaries() -> Vec<(&'static str, PathBuf)> {
-    tools::resolve_restic_binaries()
+pub fn restic_binaries_latest() -> Vec<(&'static str, PathBuf)> {
+    isolated(restic_versions::latest())
+}
+
+/// `(label, binary_path)` of restic 0.18.0 and of the current restic for a test whose behaviour
+/// differs between them (`reason`); isolation wrappers like [`restic_binaries_latest`].
+pub fn restic_binaries_all(reason: VersionDependent) -> Vec<(&'static str, PathBuf)> {
+    isolated(restic_versions::all(reason))
+}
+
+fn isolated(binaries: Vec<(&'static str, PathBuf)>) -> Vec<(&'static str, PathBuf)> {
+    binaries
         .into_iter()
         .map(|(label, real)| (label, isolated_restic(&real, label)))
         .collect()
@@ -23,11 +40,14 @@ pub fn restic_test_binaries() -> Vec<(&'static str, PathBuf)> {
 
 /// The wrapped latest restic, for scenarios that need only one binary.
 pub fn latest_restic() -> PathBuf {
-    restic_test_binaries()
-        .into_iter()
-        .last()
-        .expect("restic binary")
-        .1
+    isolated_restic(
+        &restic_versions::latest()
+            .into_iter()
+            .last()
+            .expect("restic binary")
+            .1,
+        restic_versions::LABEL_LATEST,
+    )
 }
 
 /// Writes (once, atomically) a shell wrapper that points `HOME`, `XDG_CONFIG_HOME`,
@@ -68,7 +88,10 @@ fn isolated_restic(real: &std::path::Path, tag: &str) -> PathBuf {
     if std::fs::read_to_string(&wrapper).is_ok_and(|existing| existing == script) {
         return wrapper;
     }
-    let tmp = root.join(format!("{tag}-isolated.sh.{}", std::process::id()));
+    // Tests of one binary run in parallel threads: each writes its own temp file.
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let tmp = root.join(format!("{tag}-isolated.sh.{}.{n}", std::process::id()));
     tools::write_executable(&tmp, &script);
     std::fs::rename(&tmp, &wrapper).expect("install restic isolation wrapper");
     wrapper
@@ -121,15 +144,6 @@ where
         extra_env,
     };
     kestic_core::backup::execute_backup_dry_run_with(backup, destination, runtime, &ctx, on_event)
-}
-
-/// Loads an existing `config.toml` through the production loader (`load_optional_config`).
-pub fn load_config(
-    path: &std::path::Path,
-) -> Result<kestic_core::config::AppConfig, kestic_core::config::ConfigError> {
-    kestic_core::config::load_optional_config(path)?.ok_or_else(|| {
-        kestic_core::config::ConfigError::Io(std::io::Error::from(std::io::ErrorKind::NotFound))
-    })
 }
 
 /// Writes an executable shell script emulating `kestic secret get <dest-id> [kind]` backed by
@@ -211,6 +225,8 @@ impl ResticRig {
             secret_store: &self.store,
             clock: &self.clock,
             cache_dir: Some(&self.cache_dir),
+            runtime_dir: Some(private_runtime_dir()),
+            ssh_config: None,
         }
     }
 
@@ -236,7 +252,7 @@ impl ResticRig {
             &dest,
             kestic_core::destination::DestinationSetupMode::ConnectExisting,
             &kestic_core::secrets::SecretValue::from_str_secret(&repo.password),
-            &kestic_core::backend_credentials::BackendCredentials::none(),
+            &BackendCredentials::none(),
             &self.runtime(),
         )
         .unwrap_or_else(|e| {
@@ -247,5 +263,34 @@ impl ResticRig {
             )
         });
         (dest, repo.password)
+    }
+}
+
+/// The kind of a key-flow error, without the values it carries, for assertion messages.
+pub fn flow_error_kind(err: &KeyFlowError) -> &'static str {
+    match err {
+        KeyFlowError::RuntimeDir(_) => "RuntimeDir(..)",
+        KeyFlowError::PasswordUnusable(_) => "PasswordUnusable(..)",
+        KeyFlowError::PasswordInUse => "PasswordInUse",
+        KeyFlowError::NotConfirmed => "NotConfirmed",
+        KeyFlowError::StoredPasswordWrong => "StoredPasswordWrong",
+        KeyFlowError::NotAdded => "NotAdded",
+        KeyFlowError::Unverifiable { .. } => "Unverifiable { .. }",
+        KeyFlowError::ProofFailed => "ProofFailed",
+        KeyFlowError::SecretNotSecured(_) => "SecretNotSecured(..)",
+        KeyFlowError::RemovalRefused(_) => "RemovalRefused(..)",
+        KeyFlowError::NotRemoved => "NotRemoved",
+        KeyFlowError::StayingKeyLost => "StayingKeyLost",
+        KeyFlowError::SecretStoreLocked(_) => "SecretStoreLocked",
+        KeyFlowError::ReadOnlyRepository(_) => "ReadOnlyRepository(..)",
+        KeyFlowError::Failed { .. } => "Failed { .. }",
+    }
+}
+
+/// The kind of a key-flow result, without the values it carries, for assertion messages.
+pub fn flow_result_kind<T>(result: &Result<T, KeyFlowError>) -> &'static str {
+    match result {
+        Ok(_) => "Ok(..)",
+        Err(err) => flow_error_kind(err),
     }
 }

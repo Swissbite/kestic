@@ -11,15 +11,17 @@
 
 mod common;
 
+use common::VersionDependent;
 use common::m3::{
     M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, assert_dbus_error_name, backup_summary,
-    dest_summary, latest_variant, restic_variants, spawn_m3_daemon, wait_for_state,
+    dest_summary, latest_variant, restic_variants_all, restic_variants_latest, spawn_m3_daemon,
+    wait_for_state,
 };
 use common::{
     CapturedKesticSignal, KesticSignalCollector, isolated_secret_store, run_isolated_test,
 };
-use kestic_core::backend_credentials::{SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY};
 use kestic_core::destination::DEFAULT_CONNECT_TIMEOUT;
+use kestic_core::destination::credentials::{SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY};
 use kestic_core::model::{Backup, BackupId, Destination, DestinationKind, RunStatus, Source};
 use kestic_core::secrets::SecretStore;
 use kestic_daemon::dbus_api::{BackendSecrets, KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH};
@@ -111,14 +113,14 @@ fn files_in(dir: &Path) -> Vec<PathBuf> {
 /// AC-M5-02-1 (FR-01): with `rclone serve s3` (bucket and key pair), entering endpoint, bucket,
 /// access key and secret key and adding the destination (a) runs `init` successfully (the
 /// repository config lies in the bucket), and (b) a following backup creates a snapshot in the
-/// bucket. Runs with restic 0.18.0 and the latest restic.
+/// bucket.
 #[test]
 fn ac_m5_02_1_s3_destination_is_initialised_and_backup_creates_snapshot_in_bucket() {
     run_isolated_test(
         "ac_m5_02_1_s3_destination_is_initialised_and_backup_creates_snapshot_in_bucket",
         "KESTIC_M5_02_1_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_s3_rig(root, &variant, "M5S3A");
                 let dest = rig.destination("Cloud");
                 let client = &rig.daemon.client;
@@ -145,8 +147,8 @@ fn ac_m5_02_1_s3_destination_is_initialised_and_backup_creates_snapshot_in_bucke
                 let src = root.join(&rig.sub).join("src");
                 fs::create_dir_all(&src).expect("mkdir src");
                 fs::write(src.join("file.txt"), b"hello s3").expect("write source");
-                let backup = Backup::new("Documents", Source::folder(&src), dest.id.clone())
-                    .expect("valid backup");
+                let backup =
+                    Backup::new("Documents", Source::folder(&src), dest.id).expect("valid backup");
                 let backup_id =
                     BackupId::parse(client.add_backup(&backup).expect("AddBackup")).expect("id");
                 client
@@ -189,7 +191,7 @@ fn ac_m5_02_2_keys_only_in_secret_service_and_never_in_restic_arguments() {
         "ac_m5_02_2_keys_only_in_secret_service_and_never_in_restic_arguments",
         "KESTIC_M5_02_2_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_s3_rig(root, &variant, "M5S3B");
                 let (dest, backup_id) = rig.add_destination_and_backup(root);
                 rig.daemon
@@ -277,7 +279,7 @@ fn ac_m5_02_3_wrong_secret_key_fails_with_action_and_creates_nothing() {
         "ac_m5_02_3_wrong_secret_key_fails_with_action_and_creates_nothing",
         "KESTIC_M5_02_3_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ErrorText) {
                 let rig = start_s3_rig(root, &variant, "M5S3C");
                 let dest = rig.destination("Cloud");
                 let wrong = BackendSecrets::s3(&rig.server.access_key, &s3_key(40));
@@ -363,7 +365,7 @@ fn ac_m5_02_4_stopped_s3_server_blocks_manual_run_within_15_seconds() {
         "ac_m5_02_4_stopped_s3_server_blocks_manual_run_within_15_seconds",
         "KESTIC_M5_02_4_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let mut rig = start_s3_rig(root, &variant, "M5S3D");
                 manual_run_blocked_within_15_seconds(root, &mut rig, |rig| rig.server.stop());
                 rig.daemon.stop();
@@ -525,7 +527,7 @@ fn m5_02_missing_bucket_is_named_before_adding_creates_it() {
         "m5_02_missing_bucket_is_named_before_adding_creates_it",
         "KESTIC_M5_02_BUCKET_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ErrorText) {
                 let rig = start_s3_rig(root, &variant, "M5S3E");
                 let new_bucket = "kestic-new-bucket";
                 let dest = Destination::new(
@@ -554,7 +556,7 @@ fn m5_02_missing_bucket_is_named_before_adding_creates_it() {
                     ConnectionNoteCode::BucketMissing
                         .message(new_bucket)
                         .english(),
-                    "Bucket 'kestic-new-bucket' does not exist yet. Kestic creates it when the destination is added.",
+                    "Bucket ‘kestic-new-bucket’ does not exist yet. Kestic creates it when the destination is added.",
                     "the text names the bucket"
                 );
                 assert!(

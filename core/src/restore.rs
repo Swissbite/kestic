@@ -8,6 +8,9 @@
 //! every call names `--overwrite` explicitly. This module is the only place that builds the
 //! arguments of `restic restore`.
 
+pub mod preview;
+pub mod target;
+
 use crate::backup::{
     BackupRunError, Priority, SnapshotListAccess, check_command_succeeded, run_streaming,
     run_streaming_to_end,
@@ -15,7 +18,7 @@ use crate::backup::{
 use crate::destination::{DEFAULT_CONNECT_TIMEOUT, preflight_check_destination};
 use crate::restic::{CancelHandle, ResticExecutionResult, ResticStatusMessage};
 use crate::snapshot::ResticSnapshot;
-use crate::snapshot_ls::{
+use crate::snapshot::ls::{
     RawLsNode, SnapshotPathError, common_dir, ls_args, normalize_snapshot_path, parent_dir,
     start_dir,
 };
@@ -180,9 +183,9 @@ fn common_folder(paths: &[String]) -> String {
 
 /// Most bytes the `--include` arguments of one restore may take together, so the call stays
 /// well below the system's limit for arguments.
-pub const MAX_INCLUDE_BYTES: usize = 512 * 1024;
+const MAX_INCLUDE_BYTES: usize = 512 * 1024;
 
-/// For a selection whose `--include` arguments could exceed [`MAX_INCLUDE_BYTES`], the folder
+/// For a selection whose `--include` arguments could exceed `MAX_INCLUDE_BYTES`, the folder
 /// to restore instead (the folder holding all of it); `None` for a selection that fits. Counted
 /// with the absolute paths, which are never shorter than the arguments restic gets.
 pub fn folder_instead_of_large(selection: &[String]) -> Option<String> {
@@ -273,7 +276,7 @@ fn relative_to<'a>(folder: &str, path: &'a str) -> &'a str {
 
 /// The selected entries of `plan` relative to its folder (each starting with `/`); `None` when
 /// the whole folder is restored.
-pub fn selected_paths(plan: &RestorePlan, selection: &[String]) -> Option<Vec<String>> {
+fn selected_paths(plan: &RestorePlan, selection: &[String]) -> Option<Vec<String>> {
     if plan.includes.is_empty() {
         return None;
     }
@@ -309,11 +312,12 @@ pub fn resolve_plan(
     Ok((snapshot, plan))
 }
 
-/// A dry run (preview: nothing is written, no lock) or the restore itself.
+/// A dry run (preview: nothing is written, no lock) or the restore itself (with or without lock).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RestoreCall {
     DryRun,
     Run,
+    RunNoLock,
 }
 
 /// The arguments of `restic restore` (`--json` comes from the command spec). `--overwrite` is
@@ -334,9 +338,15 @@ pub fn restore_args(
         overwrite_arg(overwrite).to_string(),
     ];
     args.extend(plan.includes.iter().cloned());
-    if call == RestoreCall::DryRun {
-        args.push("--dry-run".to_string());
-        args.push("--no-lock".to_string());
+    match call {
+        RestoreCall::DryRun => {
+            args.push("--dry-run".to_string());
+            args.push("--no-lock".to_string());
+        }
+        RestoreCall::RunNoLock => {
+            args.push("--no-lock".to_string());
+        }
+        RestoreCall::Run => {}
     }
     // One line per entry, so a preview can classify each file and a run can count them.
     args.push("-vv".to_string());
@@ -393,7 +403,7 @@ impl ProbeCollector {
 
 /// Reads the snapshot and the kind of `path` in it (`restic ls --no-lock`), after the
 /// reachability check of the destination.
-pub fn probe_snapshot_path(
+fn probe_snapshot_path(
     access: &SnapshotListAccess<'_>,
     snapshot_id: &str,
     path: &str,
@@ -425,7 +435,7 @@ fn is_path_not_found(res: &ResticExecutionResult) -> bool {
 
 /// Fails with `PathNotInSnapshot` for restic's «path … not found», otherwise like any failed
 /// restic call.
-pub(crate) fn check_restore_succeeded(
+fn check_restore_succeeded(
     res: &ResticExecutionResult,
     plan: &RestorePlan,
 ) -> Result<(), BackupRunError> {
@@ -437,7 +447,7 @@ pub(crate) fn check_restore_succeeded(
 
 /// One `verbose_status` line of `restic restore -vv --json`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct RestoreItem {
+struct RestoreItem {
     pub action: String,
     /// Path relative to the target, starting with `/`.
     pub item: String,
@@ -448,17 +458,17 @@ pub struct RestoreItem {
 /// The `summary` line of `restic restore --json`; restic leaves the numbers out when nothing
 /// matched.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-pub struct RestoreSummary {
+struct RestoreSummary {
     pub total_files: Option<u64>,
-    pub files_restored: Option<u64>,
-    pub files_skipped: Option<u64>,
+    pub(crate) files_restored: Option<u64>,
+    pub(crate) files_skipped: Option<u64>,
     pub total_bytes: Option<u64>,
     pub bytes_restored: Option<u64>,
 }
 
 impl RestoreSummary {
     /// restic printed a summary without any number: the selection matched nothing.
-    pub fn is_empty(&self) -> bool {
+    fn is_empty(&self) -> bool {
         self.total_files.is_none()
             && self.files_restored.is_none()
             && self.files_skipped.is_none()
@@ -469,7 +479,7 @@ impl RestoreSummary {
 
 /// A line of `restic restore --json`.
 #[derive(Debug, Clone, PartialEq)]
-pub enum RestoreLine {
+enum RestoreLine {
     Item(RestoreItem),
     Status(ResticStatusMessage),
     Summary(RestoreSummary),
@@ -477,7 +487,7 @@ pub enum RestoreLine {
 }
 
 /// Parses one stdout line of `restic restore --json`; unknown lines are `Other`.
-pub fn parse_restore_line(line: &str) -> RestoreLine {
+fn parse_restore_line(line: &str) -> RestoreLine {
     let Ok(value) = serde_json::from_str::<serde_json::Value>(line.trim()) else {
         return RestoreLine::Other;
     };
@@ -541,7 +551,12 @@ pub fn execute_restore(
     on_status: &mut dyn FnMut(&ResticStatusMessage),
 ) -> Result<RestoreRun, BackupRunError> {
     preflight_check_destination(access.destination, DEFAULT_CONNECT_TIMEOUT)?;
-    let args = restore_args(plan, target, overwrite, RestoreCall::Run);
+    let call = if access.destination.read_only {
+        RestoreCall::RunNoLock
+    } else {
+        RestoreCall::Run
+    };
+    let args = restore_args(plan, target, overwrite, call);
     let mut result = RestoreRunResult::default();
     let mut summary: Option<RestoreSummary> = None;
     // Each item is counted when restic reports it (the file is written by then), so a restore
@@ -550,7 +565,7 @@ pub fn execute_restore(
         // restic reports a file it could not write as restored too: only files that are there
         // count, folders never. A name restic shows with U+FFFD (bytes that are not UTF-8) is
         // looked up among the real names restic shows that way.
-        let found = crate::restore_preview::find_at_target(target, &item.item);
+        let found = preview::find_at_target(target, &item.item);
         if !found.entries.iter().any(|(_, m)| !m.is_dir()) {
             return;
         }

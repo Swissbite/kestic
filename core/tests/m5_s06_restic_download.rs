@@ -6,11 +6,11 @@
 //! Integration tests for M5-S06a: downloading, checking and installing the app-managed restic
 //! from a local release mock signed with a test key (feature `test-trust-anchor`).
 
-use kestic_core::restic_install::{
+use kestic_core::restic::install::{
     InstallOutcome, InstallRequest, PreparedInstall, TEMP_PREFIX, app_managed_binary,
     install_latest_with_anchor, kestic_data_dir, prepare_install_with_anchor,
 };
-use kestic_core::restic_release::{
+use kestic_core::restic::release::{
     Arch, InstallError, RELEASE_INFO_LIMIT, SIGNATURE_LIMIT, Transport, TrustAnchor, UreqTransport,
 };
 use kestic_i18n::codes::ResticInstallCode;
@@ -21,7 +21,7 @@ use kestic_test_support::release_mock::{
 use kestic_test_support::tools::write_executable;
 use std::ffi::OsString;
 use std::fs;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -414,7 +414,7 @@ fn ac_m5_06_7_foreign_target_and_failed_rename() {
     // a symlink at the target: replaced by a regular file, its target untouched
     let elsewhere = setup._root.path().join("system-restic");
     fs::write(&elsewhere, b"not kestic's").expect("link target");
-    std::os::unix::fs::symlink(&elsewhere, &binary).expect("symlink");
+    symlink(&elsewhere, &binary).expect("symlink");
     let prepared = prepare(&setup, &setup.anchor()).expect("prepare");
     assert!(prepared.commit().is_ok());
     let meta = fs::symlink_metadata(&binary).expect("binary");

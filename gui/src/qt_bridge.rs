@@ -5,7 +5,7 @@
 //! and global keyboard handling.
 
 #[cxx::bridge]
-pub mod ffi {
+pub(crate) mod ffi {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qqmlapplicationengine.h");
         type QQmlApplicationEngine = cxx_qt_lib::QQmlApplicationEngine;
@@ -28,6 +28,10 @@ pub mod ffi {
         /// the locale.
         #[namespace = "kestic::bridge"]
         fn format_decimal(value: f64, decimals: i32) -> String;
+
+        /// The date in the short or long date format of the locale.
+        #[namespace = "kestic::bridge"]
+        fn format_date(year: i32, month: i32, day: i32, long_format: bool) -> String;
 
         #[namespace = "kestic::bridge"]
         fn local_offset_seconds(unix_secs: i64) -> i32;

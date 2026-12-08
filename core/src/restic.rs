@@ -3,27 +3,40 @@
 
 //! Restic command construction, tolerant `--json` stream parsing, execution, and error mapping.
 
-use crate::backend_credentials::{BackendCredentials, BackendSecretSlot};
-use crate::child_guard::ChildGuard;
+mod classify;
+pub mod command_kinds;
+pub use classify::*;
+pub mod gate;
+pub mod install;
+pub mod release;
+
 use crate::clock::Clock;
+use crate::destination::credentials::{BackendCredentials, BackendSecretSlot};
+use crate::destination::sftp;
 use crate::model::{CommandRecord, Destination, DestinationId, RunStats, RunStatus};
+use crate::process::child_guard::ChildGuard;
+use crate::process::child_registry::{
+    ChildRegistry, descendants, group_members, proc_snapshot, process_table,
+};
 use crate::provider::ResolvedRestic;
+use crate::restic::gate::ResticBinaryGate;
+use crate::run::log;
 use crate::secrets::{SecretError, SecretStore, SecretValue};
 use crate::sync::LockUnpoisoned;
-use kestic_i18n::codes::ErrorKind;
-use kestic_i18n::messages::{Message, completed_message, dns_failed_message};
-use serde::Deserialize;
 use std::io::{BufRead, BufReader};
+use std::ops::ControlFlow;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use thiserror::Error;
+use time::OffsetDateTime;
 
 /// Secret kind selector passed to `kestic secret get <dest-id> [kind]`.
 pub const SECRET_KIND_REPO: &str = "repo";
-pub use crate::backend_credentials::SECRET_KIND_REST;
+pub use crate::destination::credentials::SECRET_KIND_REST;
 
 /// Shared runtime dependencies required to execute `restic` commands cleanly.
 #[derive(Clone, Copy)]
@@ -33,6 +46,12 @@ pub struct ResticRuntime<'a> {
     pub secret_store: &'a dyn SecretStore,
     pub clock: &'a dyn Clock,
     pub cache_dir: Option<&'a Path>,
+    /// The session's `$XDG_RUNTIME_DIR`: a connection check passes the repository password to
+    /// restic in a private file below it, and refuses to run without it.
+    pub runtime_dir: Option<&'a Path>,
+    /// The ssh configuration file every ssh call reads instead of the user's
+    /// (see [`crate::destination::sftp::KnownHostsPaths::ssh_config`]); `None` in the app.
+    pub ssh_config: Option<&'a Path>,
 }
 
 impl ResticRuntime<'_> {
@@ -49,7 +68,7 @@ impl ResticRuntime<'_> {
         F: FnMut(&ResticStreamEvent) + Send,
     {
         run_restic(
-            spec,
+            &spec.clone().with_ssh_config(self.ssh_config),
             destination,
             Some(self.secret_store),
             self.clock,
@@ -60,523 +79,55 @@ impl ResticRuntime<'_> {
     }
 }
 
-/// Action offered to the user for recoverable errors; a code from
-/// `kestic-i18n`, re-exported for the restic error mapping.
-pub use kestic_i18n::codes::RecoveryAction;
-
-/// Classified restic outcome.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ResticFailureKind {
-    None,
-    Cancelled,
-    IncompleteSnapshot {
-        unreadable_items: Vec<String>,
-    },
-    DestinationUnreachable,
-    DnsResolutionFailed,
-    BackendAuthFailed,
-    GenericFailure,
-    RepositoryMissing,
-    RepositoryLocked,
-    WrongPassword,
-    /// SFTP: the server's host key is not in any `known_hosts` file.
-    HostKeyUnknown,
-    /// SFTP: a `known_hosts` file has another host key of the same type for the server.
-    HostKeyChanged,
-    Unknown {
-        exit_code: i32,
-    },
-}
-
-impl ResticFailureKind {
-    /// Whether this failure needs the user before any further scheduled run makes sense
-    /// (e.g. exit 12 wrong password, exit 10 missing repository, rejected backend credentials). Other
-    /// failures (e.g. disk full, unknown errors) are alerted at once but do not
-    /// block the next regular slot.
-    pub fn is_permanent(&self) -> bool {
-        matches!(
-            self,
-            Self::WrongPassword
-                | Self::RepositoryMissing
-                | Self::BackendAuthFailed
-                | Self::HostKeyUnknown
-                | Self::HostKeyChanged
-        )
-    }
-
-    /// Stable, locale-independent error-kind code used in D-Bus DTOs (`error_kind`).
-    ///
-    /// DNS failures count as `destination_unreachable`, everything unrecognised as `unknown`;
-    /// the raw restic/daemon text is carried separately as detail.
-    pub fn error_kind(&self) -> ErrorKind {
-        match self {
-            Self::WrongPassword => ErrorKind::WrongPassword,
-            Self::RepositoryMissing => ErrorKind::RepoMissing,
-            Self::RepositoryLocked => ErrorKind::Locked,
-            Self::DestinationUnreachable | Self::DnsResolutionFailed => {
-                ErrorKind::DestinationUnreachable
-            }
-            Self::BackendAuthFailed => ErrorKind::AuthFailed,
-            Self::HostKeyUnknown => ErrorKind::HostKeyUnknown,
-            Self::HostKeyChanged => ErrorKind::HostKeyChanged,
-            Self::IncompleteSnapshot { .. } => ErrorKind::IncompleteSnapshot,
-            Self::Cancelled => ErrorKind::Cancelled,
-            Self::None | Self::GenericFailure | Self::Unknown { .. } => ErrorKind::Unknown,
-        }
-    }
-
-    /// One-sentence summary for notifications and the run history; finer than
-    /// [`ErrorKind`] (DNS, «Completed», exit code of unknown errors).
-    pub fn summary_message(&self) -> Message {
-        match self {
-            Self::None => completed_message(),
-            Self::DnsResolutionFailed => dns_failed_message(),
-            Self::Unknown { exit_code } => ErrorKind::Unknown.message(Some(*exit_code), false),
-            other => other.error_kind().message(None, false),
-        }
-    }
-
-    /// Canonical English summary; the translatable form is
-    /// [`ResticFailureKind::summary_message`].
-    pub fn default_summary(&self) -> String {
-        self.summary_message().english()
-    }
-}
-
-/// User-facing error metadata derived from exit code and stderr/`exit_error`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ErrorPresentation {
-    pub status: RunStatus,
-    pub kind: ResticFailureKind,
-    pub action: Option<RecoveryAction>,
-    pub raw_detail: Option<String>,
-}
-
-impl ErrorPresentation {
-    /// Returns `raw_detail` when present, falling back to [`ResticFailureKind::default_summary`].
-    pub fn detail_or_summary(&self) -> String {
-        self.raw_detail
-            .clone()
-            .unwrap_or_else(|| self.kind.default_summary())
-    }
-}
-
-/// Parsed `message_type = "status"` line from `restic backup --json`.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-#[serde(default)]
-pub struct ResticStatusMessage {
-    pub percent_done: f64,
-    pub total_files: Option<u64>,
-    pub files_done: Option<u64>,
-    pub total_bytes: Option<u64>,
-    pub bytes_done: Option<u64>,
-    pub seconds_elapsed: Option<u64>,
-    pub seconds_remaining: Option<u64>,
-    pub current_files: Vec<String>,
-}
-
-/// Parsed `message_type = "error"` line from `restic --json`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct ResticErrorMessage {
-    pub message: String,
-    pub item: Option<String>,
-    pub during: Option<String>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct RawSummaryMessage {
-    files_new: u64,
-    files_changed: u64,
-    files_unmodified: u64,
-    dirs_new: u64,
-    dirs_changed: u64,
-    dirs_unmodified: u64,
-    data_added: u64,
-    total_files_processed: u64,
-    total_bytes_processed: u64,
-    snapshot_id: Option<String>,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct RawExitErrorMessage {
-    code: Option<i32>,
-    message: String,
-}
-
-/// Parsed `message_type = "verbose_status"` line from `restic backup -vv --json`.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct ResticVerboseStatusMessage {
-    pub action: String,
-    pub item: String,
-    pub duration: Option<serde_json::Value>,
-    pub data_size: Option<u64>,
-    pub metadata_size: Option<u64>,
-    pub total_files: Option<u64>,
-}
-
-/// Tolerant event representation for NDJSON lines emitted by `restic --json`.
-#[derive(Debug, Clone, PartialEq)]
-pub enum ResticStreamEvent {
-    Status(ResticStatusMessage),
-    VerboseStatus(ResticVerboseStatusMessage),
-    Summary(RunStats),
-    Error(ResticErrorMessage),
-    ExitError { code: Option<i32>, message: String },
-    Unknown { message_type: Option<String> },
-}
-
-/// Parses one JSON line emitted by `restic --json`, ignoring unknown fields/types.
-pub fn parse_json_line(line: &str) -> Result<ResticStreamEvent, serde_json::Error> {
-    let value: serde_json::Value = serde_json::from_str(line.trim())?;
-    let msg_type = value
-        .get("message_type")
-        .and_then(|v| v.as_str())
-        .map(ToOwned::to_owned);
-
-    match msg_type.as_deref() {
-        Some("status") => {
-            let status: ResticStatusMessage = serde_json::from_value(value)?;
-            Ok(ResticStreamEvent::Status(status))
-        }
-        Some("verbose_status") => {
-            let vstatus: ResticVerboseStatusMessage = serde_json::from_value(value)?;
-            Ok(ResticStreamEvent::VerboseStatus(vstatus))
-        }
-        Some("summary") => {
-            let raw: RawSummaryMessage = serde_json::from_value(value)?;
-            Ok(ResticStreamEvent::Summary(RunStats {
-                files_new: raw.files_new,
-                files_changed: raw.files_changed,
-                files_unmodified: raw.files_unmodified,
-                dirs_new: raw.dirs_new,
-                dirs_changed: raw.dirs_changed,
-                dirs_unmodified: raw.dirs_unmodified,
-                data_added: raw.data_added,
-                total_files_processed: raw.total_files_processed,
-                total_bytes_processed: raw.total_bytes_processed,
-                snapshot_id: raw.snapshot_id,
-            }))
-        }
-        Some("error") => {
-            let err: ResticErrorMessage = serde_json::from_value(value)?;
-            Ok(ResticStreamEvent::Error(err))
-        }
-        Some("exit_error") => {
-            let err: RawExitErrorMessage = serde_json::from_value(value)?;
-            Ok(ResticStreamEvent::ExitError {
-                code: err.code,
-                message: err.message,
-            })
-        }
-        _ => Ok(ResticStreamEvent::Unknown {
-            message_type: msg_type,
-        }),
-    }
-}
-
-/// How restic reaches a destination, as far as it decides what its error output can mean: only
-/// an SFTP destination has lines of ssh and Kestic's own host key check.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Transport {
-    Sftp,
-    Other,
-}
-
-impl Transport {
-    pub fn of(kind: &crate::model::DestinationKind) -> Self {
-        if matches!(kind, crate::model::DestinationKind::Sftp { .. }) {
-            Self::Sftp
-        } else {
-            Self::Other
-        }
-    }
-}
-
-/// Maps restic exit code and error output of a destination that is not SFTP into
-/// [`ErrorPresentation`].
-pub fn classify_exit(
-    exit_code: i32,
-    exit_error_msg: Option<&str>,
-    unreadable_items: Vec<String>,
-    raw_stderr: &str,
-) -> ErrorPresentation {
-    classify_exit_for(
-        Transport::Other,
-        exit_code,
-        exit_error_msg,
-        unreadable_items,
-        raw_stderr,
-    )
-}
-
-/// Maps restic exit code and error output into [`ErrorPresentation`]. Lines of ssh and Kestic's
-/// host key markers count only for [`Transport::Sftp`]: elsewhere they can only come from file
-/// names or server texts.
-pub fn classify_exit_for(
-    transport: Transport,
-    exit_code: i32,
-    exit_error_msg: Option<&str>,
-    unreadable_items: Vec<String>,
-    raw_stderr: &str,
-) -> ErrorPresentation {
-    let raw_detail = exit_error_msg
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
-        .or_else(|| {
-            let trimmed = raw_stderr.trim();
-            (!trimmed.is_empty()).then(|| trimmed.to_string())
-        });
-
-    // restic only says the SFTP session ended; the reason is in the line of ssh.
-    let sftp_failure = exit_code == 1 && transport == Transport::Sftp;
-    // ssh's lines name a failure only when the SFTP session never started: after a login the
-    // server's banner, shown with the same prefix, can say anything.
-    // restic's own message, not its error lines, which carry file names: without the JSON
-    // message it is restic's last line, after any line a file name with line breaks may have
-    // added. ssh's lines are passed on by another thread of restic and may still follow it.
-    let session_not_started = exit_error_msg.map_or_else(
-        || {
-            raw_stderr
-                .lines()
-                .rfind(|l| !l.trim().is_empty() && !l.starts_with("subprocess ssh: "))
-                .is_some_and(|l| l.starts_with("Fatal: ") && l.contains(SFTP_SESSION_NOT_STARTED))
-        },
-        |msg| msg.contains(SFTP_SESSION_NOT_STARTED),
-    );
-    let ssh_failure =
-        crate::sftp::ssh_failure(raw_stderr).filter(|_| sftp_failure && session_not_started);
-    let raw_detail = ssh_failure
-        .as_ref()
-        .map_or(raw_detail, |failure| Some(failure.line().to_string()));
-    let detail_lower = raw_detail.as_deref().unwrap_or_default().to_lowercase();
-    let ssh_kind = ssh_failure.map(|failure| match failure {
-        crate::sftp::SshFailure::KeyRejected(_) => ResticFailureKind::BackendAuthFailed,
-        crate::sftp::SshFailure::HostKeyVerificationFailed(_) => ResticFailureKind::HostKeyUnknown,
-        crate::sftp::SshFailure::HostKeyChanged(_) => ResticFailureKind::HostKeyChanged,
-    });
-    if let Some(kind) = ssh_kind.or_else(|| {
-        sftp_failure
-            .then(|| host_key_failure(&detail_lower))
-            .flatten()
-    }) {
-        return ErrorPresentation {
-            status: RunStatus::Error,
-            kind,
-            action: None,
-            raw_detail,
-        };
-    }
-
-    match exit_code {
-        0 => ErrorPresentation {
-            status: RunStatus::Ok,
-            kind: ResticFailureKind::None,
-            action: None,
-            raw_detail,
-        },
-        3 => ErrorPresentation {
-            status: RunStatus::Warning,
-            kind: ResticFailureKind::IncompleteSnapshot { unreadable_items },
-            action: Some(RecoveryAction::AddToExcludes),
-            raw_detail,
-        },
-        10 => ErrorPresentation {
-            status: RunStatus::Error,
-            kind: ResticFailureKind::RepositoryMissing,
-            action: None,
-            raw_detail,
-        },
-        11 => ErrorPresentation {
-            status: RunStatus::Error,
-            kind: ResticFailureKind::RepositoryLocked,
-            action: Some(RecoveryAction::UnlockRepository),
-            raw_detail,
-        },
-        12 => ErrorPresentation {
-            status: RunStatus::Error,
-            kind: ResticFailureKind::WrongPassword,
-            action: Some(RecoveryAction::UpdateStoredPassword),
-            raw_detail,
-        },
-        1 => {
-            if detail_lower.contains("no such host")
-                || detail_lower.contains("temporary failure in name resolution")
-                || detail_lower.contains("name or service not known")
-                || detail_lower.contains("lookup ")
-            {
-                ErrorPresentation {
-                    status: RunStatus::Error,
-                    kind: ResticFailureKind::DnsResolutionFailed,
-                    action: None,
-                    raw_detail,
-                }
-            } else if is_backend_auth_failure(&detail_lower)
-                || transport == Transport::Sftp && ssh_rejected_key(&detail_lower)
-            {
-                ErrorPresentation {
-                    status: RunStatus::Error,
-                    kind: ResticFailureKind::BackendAuthFailed,
-                    action: None,
-                    raw_detail,
-                }
-            } else if detail_lower.contains("connection refused")
-                || detail_lower.contains("connection reset")
-                || detail_lower.contains("connection closed")
-                || detail_lower.contains("broken pipe")
-                || detail_lower.contains("unexpected eof")
-                || detail_lower.contains("use of closed network connection")
-                || detail_lower.contains("network is unreachable")
-                || detail_lower.contains("no route to host")
-                || detail_lower.contains("i/o timeout")
-                || detail_lower.contains("timed out")
-                || detail_lower.contains("handshake timeout")
-                || detail_lower.contains("context deadline exceeded")
-                // ssh ended before the SFTP session started and named no login or host key
-                // failure: the server was not reached.
-                || transport == Transport::Sftp
-                    && detail_lower.contains(SFTP_SESSION_NOT_STARTED)
-            {
-                ErrorPresentation {
-                    status: RunStatus::Error,
-                    kind: ResticFailureKind::DestinationUnreachable,
-                    action: None,
-                    raw_detail,
-                }
-            } else {
-                ErrorPresentation {
-                    status: RunStatus::Error,
-                    kind: ResticFailureKind::GenericFailure,
-                    action: None,
-                    raw_detail,
-                }
-            }
-        }
-        other => ErrorPresentation {
-            status: RunStatus::Error,
-            kind: ResticFailureKind::Unknown { exit_code: other },
-            action: None,
-            raw_detail,
-        },
-    }
-}
-
-/// Text Kestic records when its own host key check stops an SFTP run before restic starts
-/// (see `DestinationError`); a run's error kind is read back from it.
-pub const HOST_KEY_UNKNOWN_MARKER: &str = "unknown ssh host key of ";
-/// See [`HOST_KEY_UNKNOWN_MARKER`].
-pub const HOST_KEY_CHANGED_MARKER: &str = "ssh host key changed; the old entry is in ";
-
-/// The host key failure a lowercase message of an SFTP destination names: Kestic's own check,
-/// whose text starts the message, or a line of ssh (see [`ssh_lines`]). A marker elsewhere is
-/// part of a file name or a server text.
-fn host_key_failure(detail_lower: &str) -> Option<ResticFailureKind> {
-    let detail = detail_lower.trim_start();
-    let ssh_line = |test: &dyn Fn(&str) -> bool| ssh_lines(detail).any(test);
-    if detail.starts_with(HOST_KEY_CHANGED_MARKER)
-        || ssh_line(&|rest| {
-            rest.starts_with("host key for") && rest.contains("has changed and you have requested")
-        })
-    {
-        Some(ResticFailureKind::HostKeyChanged)
-    } else if detail.starts_with(HOST_KEY_UNKNOWN_MARKER)
-        || ssh_line(&|rest| rest.starts_with("host key verification failed"))
-    {
-        Some(ResticFailureKind::HostKeyUnknown)
-    } else {
-        None
-    }
-}
-
-/// What restic says when ssh ended before the SFTP session started.
-pub(crate) const SFTP_SESSION_NOT_STARTED: &str = "unable to start the sftp session";
-
-/// The line of ssh that a lowercase message is: the detail of an ssh failure, and a run's
-/// stored summary of one, is ssh's single line (restic starts it with `subprocess ssh: `).
-/// restic's own output around a banner has more lines.
-fn ssh_lines(detail_lower: &str) -> impl Iterator<Item = &str> {
-    let detail = detail_lower.trim();
-    (!detail.contains('\n'))
-        .then(|| detail.strip_prefix("subprocess ssh: "))
-        .flatten()
-        .into_iter()
-}
-
-/// Whether a lowercase message is a line of ssh saying that the SFTP server refused the login,
-/// as [`crate::sftp::ssh_failure`] reads it.
-fn ssh_rejected_key(detail_lower: &str) -> bool {
-    ssh_lines(detail_lower).any(|rest| {
-        rest.contains("permission denied (") || rest.contains("too many authentication failures")
-    })
-}
-
-/// Whether the lowercase restic message says the backend rejected the login: HTTP 401/403 or
-/// the S3 errors for a wrong access key or secret key.
-fn is_backend_auth_failure(detail_lower: &str) -> bool {
-    let text = without_locations(detail_lower);
-    // A status code counts only as a word of its own, apart from surrounding punctuation:
-    // ports (`:40312`), durations (`403.2ms`, `1.403s`), path parts (`/srv/403`) and ids in the
-    // same message must not look like one.
-    let status = text
-        .split_whitespace()
-        .filter(|word| !word.contains('/'))
-        .map(|word| word.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
-        .any(|token| token == "401" || token == "403");
-    status
-        || [
-            "unauthorized",
-            "forbidden",
-            "authentication",
-            "access denied",
-            "signature we calculated does not match",
-            "signaturedoesnotmatch",
-            "access key id you provided does not exist",
-            "invalidaccesskeyid",
-        ]
-        .iter()
-        .any(|needle| text.contains(needle))
-}
-
-/// `message` without the places it names: quoted URLs (`Get "http://host/bucket/…"`) and
-/// addresses (`127.0.0.1:9000`, `[fd00::403]:9000`). A bucket, path or host name there must not
-/// read as a login error.
-pub(crate) fn without_locations(message: &str) -> String {
-    let unquoted: String = message
-        .split('"')
-        .enumerate()
-        .filter(|(i, _)| i % 2 == 0)
-        .map(|(_, part)| part)
-        .collect::<Vec<_>>()
-        .join(" ");
-    unquoted
-        .split_whitespace()
-        .filter(|word| !is_location(word))
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// A URL, an IPv6 address or a `host:port` address.
-fn is_location(word: &str) -> bool {
-    let has_port = |w: &str| {
-        w.trim_end_matches(':')
-            .rsplit_once(':')
-            .is_some_and(|(_, port)| !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()))
-    };
-    word.contains("://") || word.contains('[') || has_port(word)
-}
-
-/// Replaces any known secret values in `text` with `***REDACTED***`.
+/// Replaces any known secret values in `text` with `***REDACTED***`, also where restic wrote
+/// them escaped inside a JSON message: the log view decodes those messages.
 pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
+    let mut forms: Vec<String> = Vec::with_capacity(secrets.len() * 3);
+    for secret in secrets.iter().filter(|s| !s.is_empty()) {
+        let go = go_json_escaped(secret);
+        if go != *secret {
+            let rfc = json_escaped(secret, true);
+            if rfc != go {
+                forms.push(rfc);
+            }
+            forms.push(go);
+        }
+        forms.push((*secret).to_string());
+    }
     // Longest first: a secret that contains a shorter one must not be cut apart before its turn.
-    let mut ordered: Vec<&str> = secrets.iter().copied().filter(|s| !s.is_empty()).collect();
-    ordered.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    forms.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    forms.dedup();
     let mut out = text.to_string();
-    for secret in ordered {
-        out = out.replace(secret, "***REDACTED***");
+    for form in forms {
+        out = out.replace(&form, "***REDACTED***");
+    }
+    out
+}
+
+/// `text` as Go's `encoding/json` writes it inside a JSON string (restic's `--json` output),
+/// without the quotes: besides quotes, backslashes and control characters it escapes `<`, `>`,
+/// `&`, U+2028 and U+2029.
+fn go_json_escaped(text: &str) -> String {
+    json_escaped(text, false)
+}
+
+fn json_escaped(text: &str, short_bf: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\x08' if short_bf => out.push_str("\\b"),
+            '\x0c' if short_bf => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' if !short_bf => {
+                out.push_str(&format!("\\u{:04x}", u32::from(c)));
+            }
+            c if u32::from(c) < 0x20 => out.push_str(&format!("\\u{:04x}", u32::from(c))),
+            c => out.push(c),
+        }
     }
     out
 }
@@ -608,23 +159,27 @@ pub struct ResticCommandSpec {
     pub restic_binary: PathBuf,
     pub kestic_binary: PathBuf,
     pub destination_id: DestinationId,
-    pub repository_uri: String,
+    pub(crate) repository_uri: String,
     /// How restic reaches the destination (which error output can name ssh or a host key).
-    pub transport: Transport,
+    pub(crate) transport: Transport,
     /// Backend options (`-o key=value`) after the repository: `sftp.args` for SFTP.
-    pub backend_options: Vec<String>,
+    pub(crate) backend_options: Vec<String>,
     pub subcommand_args: Vec<String>,
     /// Name prefixes of variables in the caller's environment restic must not see (inherited
     /// backend credentials and settings).
-    pub backend_env_cleared_prefixes: Vec<&'static str>,
+    pub(crate) backend_env_cleared_prefixes: Vec<&'static str>,
     /// Backend variables that are not secret (REST user name, S3 region).
-    pub backend_env: Vec<(String, String)>,
+    pub(crate) backend_env: Vec<(String, String)>,
     /// Backend credentials restic reads from the environment.
-    pub backend_secret_slots: Vec<BackendSecretSlot>,
+    pub(crate) backend_secret_slots: Vec<BackendSecretSlot>,
     pub low_priority: bool,
     pub json_output: bool,
+    pub password_via_env: bool,
     pub password_command_override: Option<String>,
+    pub(crate) password_file_override: Option<PathBuf>,
     pub cache_dir: Option<PathBuf>,
+    /// Bytes written to restic's standard input (`backup --stdin`); `None` gives restic no input.
+    pub(crate) stdin: Option<Arc<[u8]>>,
 }
 
 impl ResticCommandSpec {
@@ -648,9 +203,23 @@ impl ResticCommandSpec {
             backend_secret_slots: destination.kind.backend_secret_slots(),
             low_priority: true,
             json_output: true,
+            password_via_env: destination.password_via_env,
             password_command_override: None,
+            password_file_override: None,
             cache_dir: None,
+            stdin: None,
         }
+    }
+
+    /// Lets ssh read `config` instead of the user's configuration when restic reaches an SFTP
+    /// destination (see [`crate::destination::sftp::KnownHostsPaths::ssh_config`]); other
+    /// destinations are left as they are.
+    #[must_use]
+    pub(crate) fn with_ssh_config(mut self, config: Option<&Path>) -> Self {
+        if self.transport == Transport::Sftp {
+            self.backend_options = sftp::restic_options(config);
+        }
+        self
     }
 
     /// Sets an explicit `RESTIC_CACHE_DIR` for this command invocation.
@@ -679,23 +248,14 @@ impl ResticCommandSpec {
     ///
     /// Never includes plaintext secrets.
     pub fn to_transparent_shell_command(&self) -> String {
-        let mut parts: Vec<String> = Vec::new();
-        let pw_cmd = self
-            .password_command_override
-            .clone()
-            .unwrap_or_else(|| format!("kestic secret get {}", self.destination_id));
-        parts.push(format!("RESTIC_PASSWORD_COMMAND={}", quote_shell(&pw_cmd)));
-
-        for (name, value) in &self.backend_env {
-            parts.push(format!("{name}={}", quote_shell(value)));
+        let mut parts = Vec::new();
+        if let Some(input) = &self.stdin {
+            parts.push("printf".to_string());
+            parts.push("'%s'".to_string());
+            parts.push(quote_shell(&String::from_utf8_lossy(input)));
+            parts.push("|".to_string());
         }
-        for slot in &self.backend_secret_slots {
-            parts.push(format!(
-                "{}=\"$(kestic secret get {} {})\"",
-                slot.env_name, self.destination_id, slot.kind
-            ));
-        }
-
+        parts.extend(self.shell_assignments());
         if self.low_priority {
             parts.push("ionice".to_string());
             parts.push("-c".to_string());
@@ -710,6 +270,37 @@ impl ResticCommandSpec {
             parts.push(quote_shell(&arg));
         }
         parts.join(" ")
+    }
+
+    /// The variables restic needs besides its arguments, as shell assignments `NAME=value`: the
+    /// password command (or `RESTIC_PASSWORD` helper for `password_via_env`), the plain backend
+    /// settings, and every backend credential read through `kestic secret get <id> <name>` when
+    /// the shell runs the line.
+    fn shell_assignments(&self) -> Vec<String> {
+        let mut parts = if self.password_via_env && self.password_command_override.is_none() {
+            // Kept literally in `$(...)` form as required for pasted shell snippets; Kestic's own
+            // process runs pass the raw secret via `Command::env("RESTIC_PASSWORD", ...)`.
+            vec![format!(
+                "RESTIC_PASSWORD=\"$(kestic secret get {})\"",
+                self.destination_id
+            )]
+        } else {
+            let pw_cmd = self
+                .password_command_override
+                .clone()
+                .unwrap_or_else(|| format!("kestic secret get {}", self.destination_id));
+            vec![format!("RESTIC_PASSWORD_COMMAND={}", quote_shell(&pw_cmd))]
+        };
+        for (name, value) in &self.backend_env {
+            parts.push(format!("{name}={}", quote_shell(value)));
+        }
+        for slot in &self.backend_secret_slots {
+            parts.push(format!(
+                "{}=\"$(kestic secret get {} {})\"",
+                slot.env_name, self.destination_id, slot.kind
+            ));
+        }
+        parts
     }
 
     /// Returns the argument vector passed directly to `restic`.
@@ -821,7 +412,7 @@ pub fn parse_recorded_invocation(executable: &str, args: &[String]) -> RecordedI
     }
 }
 
-fn quote_shell(raw: &str) -> String {
+pub fn quote_shell(raw: &str) -> String {
     // `try_quote` refuses a NUL byte; single quotes with every `'` escaped keep the rest inert.
     shlex::try_quote(raw).map_or_else(
         |_| format!("'{}'", raw.replace('\'', "'\\''")),
@@ -853,13 +444,13 @@ impl CancelHandle {
     }
 
     /// Marks the run cancelled and sends `SIGTERM` if the child process is currently running.
+    /// A process gets one `SIGTERM` only, also when the daemon stops it as well: a second one
+    /// could cut short restic's own clean-up.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
         let pid_opt = *self.child_pid.lock_unpoisoned();
         if let Some(pid) = pid_opt {
-            // If `ionice`/`nice` wrapped `restic`, try signalling both the process group / child tree
-            // as well as the direct PID. First look up direct child `restic` processes if any.
-            send_sigterm_to_tree(pid);
+            ChildRegistry::global().terminate(pid);
         }
     }
 
@@ -874,39 +465,57 @@ impl CancelHandle {
     }
 }
 
-/// Sends `SIGTERM` to the children of `pid` (restic behind a wrapper) and to `pid` itself.
-pub(crate) fn send_sigterm_to_tree(pid: u32) {
-    send_signal_to_tree(pid, "-TERM");
+/// Sends `SIGTERM` to `pid` only, keeping transport children (`ssh`, `rclone`) alive so restic
+/// can remove its repository lock and shut them down cleanly.
+pub(crate) fn send_sigterm(pid: u32) {
+    if let Some(pid) = i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::TERM);
+    }
 }
 
-/// Sends `SIGTERM` to the process group led by `pid` (a process started with its own group) and
-/// to the direct children of `pid`, which may have a group of their own (restic starts `rclone`
-/// so).
-pub(crate) fn send_sigterm_to_group(pid: u32) {
-    send_signal_to_group(pid, "-TERM");
-}
-
-/// Like [`send_sigterm_to_group`] with `SIGKILL`, for processes that ignored `SIGTERM`.
+/// Sends `SIGKILL` to every descendant of `pid` (including children in their own process group,
+/// such as `rclone`), to the process group led by `pid`, and to `pid` itself, for processes that
+/// ignored `SIGTERM`. Descendants are read and killed before `pid` so none are reparented first.
+/// Call only while `pid` has not been reaped yet.
 pub(crate) fn send_sigkill_to_group(pid: u32) {
-    send_signal_to_group(pid, "-KILL");
+    let table = process_table();
+    for child_pid in descendants(pid, &table) {
+        if let Some(child_pid) = i32::try_from(child_pid)
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+        {
+            let _ = rustix::process::kill_process(child_pid, rustix::process::Signal::KILL);
+        }
+    }
+    send_sigkill_to_process_group(pid);
+    if let Some(pid) = i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        let _ = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+    }
 }
 
-fn send_signal_to_group(pid: u32, signal: &str) {
-    let _ = Command::new("kill")
-        .args([signal, "--", &format!("-{pid}")])
-        .status();
-    send_signal_to_tree(pid, signal);
+/// Sends `SIGKILL` to the process group `pgid` only when at least one process in `/proc` still
+/// belongs to `pgid`, avoiding a signal to a freed/reused PGID after the leader has been reaped.
+pub(crate) fn send_sigkill_to_live_process_group(pgid: u32) {
+    let (_, pgrps) = proc_snapshot();
+    if group_members(pgid, &pgrps).is_empty() {
+        return;
+    }
+    send_sigkill_to_process_group(pgid);
 }
 
-fn send_signal_to_tree(pid: u32, signal: &str) {
-    // `nice`/`ionice` exec into restic directly on Linux (`execve`), so `pid` IS restic,
-    // but signalling its children (`pkill -P <pid>`) first handles wrapper shells too.
-    let _ = Command::new("pkill")
-        .args([signal, "-P", &pid.to_string()])
-        .status();
-    let _ = Command::new("kill")
-        .args([signal, &pid.to_string()])
-        .status();
+fn send_sigkill_to_process_group(pgid: u32) {
+    if let Some(pgid) = i32::try_from(pgid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        let _ = rustix::process::kill_process_group(pgid, rustix::process::Signal::KILL);
+    }
 }
 
 /// Removes the password and repository file restic would take from the caller's environment:
@@ -915,12 +524,19 @@ fn send_signal_to_tree(pid: u32, signal: &str) {
 /// certificate and CA certificate, which would send a key to, or trust, a server the user did
 /// not set up for this destination; a generic destination can set them itself.
 pub(crate) fn remove_inherited_restic_access(cmd: &mut Command) {
-    cmd.env_remove("RESTIC_PASSWORD")
-        .env_remove("RESTIC_PASSWORD_FILE")
-        .env_remove("RESTIC_REPOSITORY_FILE")
-        .env_remove("RESTIC_TLS_CLIENT_CERT")
-        .env_remove("RESTIC_CACERT");
+    for name in INHERITED_RESTIC_ACCESS {
+        cmd.env_remove(name);
+    }
 }
+
+/// The variables [`remove_inherited_restic_access`] removes.
+const INHERITED_RESTIC_ACCESS: [&str; 5] = [
+    "RESTIC_PASSWORD",
+    "RESTIC_PASSWORD_FILE",
+    "RESTIC_REPOSITORY_FILE",
+    "RESTIC_TLS_CLIENT_CERT",
+    "RESTIC_CACERT",
+];
 
 /// Result of executing a restic command via [`run_restic`].
 #[derive(Debug, Clone)]
@@ -931,17 +547,34 @@ pub struct ResticExecutionResult {
     pub stats: Option<RunStats>,
     pub command_record: CommandRecord,
     pub log_lines: Vec<String>,
-    pub errors: Vec<ResticErrorMessage>,
+    /// When each line of `log_lines` was read.
+    pub log_times: Vec<OffsetDateTime>,
+    pub(crate) errors: Vec<ResticErrorMessage>,
     /// The first stdout line holding a JSON array (`restic snapshots --json`), before
     /// redaction: replacing a secret that happens to equal a tag, host name or key would change
     /// the data. It is only parsed, never logged.
-    pub stdout_json_array: Option<UnredactedLine>,
+    pub(crate) stdout_json_array: Option<UnredactedLine>,
+}
+
+impl ResticExecutionResult {
+    /// The log lines as a log file holds them, each with the time it was read (a line without
+    /// a recorded time stays as it is).
+    pub fn timed_log_lines(&self) -> Vec<String> {
+        self.log_lines
+            .iter()
+            .enumerate()
+            .map(|(i, line)| match self.log_times.get(i) {
+                Some(at) => log::timed_line(*at, line),
+                None => line.clone(),
+            })
+            .collect()
+    }
 }
 
 /// A restic output line before redaction; its `Debug` output leaves the text out, so it never
 /// reaches a log through `{:?}`.
 #[derive(Clone, PartialEq, Eq)]
-pub struct UnredactedLine(pub String);
+pub(crate) struct UnredactedLine(pub(crate) String);
 
 impl std::fmt::Debug for UnredactedLine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1004,6 +637,30 @@ struct PreparedCommand {
     env_keys: Vec<String>,
 }
 
+/// Removes inherited environment variables whose names start with any prefix in `prefixes`.
+pub(crate) fn clear_env_prefixes(cmd: &mut Command, prefixes: &[&str]) {
+    if prefixes.is_empty() {
+        return;
+    }
+    for (name, _) in std::env::vars_os() {
+        let bytes = name.as_encoded_bytes();
+        if prefixes
+            .iter()
+            .any(|prefix| bytes.starts_with(prefix.as_bytes()))
+        {
+            cmd.env_remove(&name);
+        }
+    }
+}
+
+/// Builds the `RESTIC_PASSWORD_COMMAND` value invoking `kestic secret get <destination_id>`.
+pub(crate) fn secret_get_command(kestic_binary: &Path, destination_id: &DestinationId) -> String {
+    format!(
+        "{} secret get {destination_id}",
+        quote_shell(&kestic_binary.to_string_lossy()),
+    )
+}
+
 /// Sets the cache directory and the backend variables of `spec` (credentials from `backend`) on
 /// `cmd`; returns the names of the variables set so a command record can list them without
 /// values.
@@ -1013,18 +670,7 @@ pub(crate) fn apply_backend_env(
     backend: &BackendCredentials,
 ) -> Result<Vec<String>, SecretError> {
     let mut env_keys = Vec::new();
-    if !spec.backend_env_cleared_prefixes.is_empty() {
-        for (name, _) in std::env::vars_os() {
-            let bytes = name.as_encoded_bytes();
-            if spec
-                .backend_env_cleared_prefixes
-                .iter()
-                .any(|prefix| bytes.starts_with(prefix.as_bytes()))
-            {
-                cmd.env_remove(&name);
-            }
-        }
-    }
+    clear_env_prefixes(cmd, &spec.backend_env_cleared_prefixes);
     for (name, value) in &spec.backend_env {
         cmd.env(name, value);
         env_keys.push(name.clone());
@@ -1041,26 +687,50 @@ pub(crate) fn apply_backend_env(
 fn build_restic_command(
     spec: &ResticCommandSpec,
     backend: &BackendCredentials,
+    repo_password: Option<&SecretValue>,
     extra_env: &[(&str, &str)],
 ) -> Result<PreparedCommand, ResticRunError> {
-    let pw_command = spec.password_command_override.clone().unwrap_or_else(|| {
-        format!(
-            "{} secret get {}",
-            quote_shell(&spec.kestic_binary.to_string_lossy()),
-            spec.destination_id
-        )
-    });
+    let pw_command = spec
+        .password_command_override
+        .clone()
+        .unwrap_or_else(|| secret_get_command(&spec.kestic_binary, &spec.destination_id));
 
     let (executable, args) = spec.resolve_invocation();
     let mut cmd = Command::new(&executable);
+    let stdin = if spec.stdin.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    };
     cmd.args(&args)
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .env("RESTIC_PASSWORD_COMMAND", &pw_command);
+        .process_group(0);
     remove_inherited_restic_access(&mut cmd);
 
-    let mut env_keys = vec!["RESTIC_PASSWORD_COMMAND".to_string()];
+    let mut env_keys = Vec::new();
+    if let Some(pw_file) = &spec.password_file_override {
+        cmd.env_remove("RESTIC_PASSWORD_COMMAND");
+        cmd.env("RESTIC_PASSWORD_FILE", pw_file);
+        env_keys.push("RESTIC_PASSWORD_FILE".to_string());
+    } else if spec.password_via_env
+        && let Some(pw) = repo_password
+    {
+        let pw_str = pw.as_str()?;
+        if pw_str.contains('\0') {
+            return Err(ResticRunError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "repository password contains NUL",
+            )));
+        }
+        cmd.env_remove("RESTIC_PASSWORD_COMMAND");
+        cmd.env("RESTIC_PASSWORD", pw_str);
+        env_keys.push("RESTIC_PASSWORD".to_string());
+    } else {
+        cmd.env("RESTIC_PASSWORD_COMMAND", &pw_command);
+        env_keys.push("RESTIC_PASSWORD_COMMAND".to_string());
+    }
 
     env_keys.extend(apply_backend_env(&mut cmd, spec, backend)?);
     for (k, v) in extra_env {
@@ -1076,25 +746,99 @@ fn build_restic_command(
     })
 }
 
+/// What a restic call wrote, collected while it runs.
+#[derive(Default)]
+struct StreamLog {
+    lines: Vec<String>,
+    times: Vec<OffsetDateTime>,
+    stderr_lines: Vec<String>,
+    stats: Option<RunStats>,
+    errors: Vec<ResticErrorMessage>,
+    exit_error: Option<String>,
+    stdout_json_array: Option<UnredactedLine>,
+}
+
+fn read_lossy_lines(
+    stream: impl std::io::Read,
+    mut on_line: impl FnMut(String) -> ControlFlow<()>,
+) {
+    for raw in BufReader::new(stream).split(b'\n').map_while(Result::ok) {
+        let raw = raw.strip_suffix(b"\r").unwrap_or(&raw);
+        if on_line(String::from_utf8_lossy(raw).into_owned()).is_break() {
+            break;
+        }
+    }
+}
+
+/// Sends every line of `stream` with the time it was read to `tx`, marked as stdout or stderr.
+fn send_lines(
+    stream: impl std::io::Read,
+    is_stdout: bool,
+    clock: &dyn Clock,
+    tx: &mpsc::Sender<(bool, OffsetDateTime, String)>,
+) {
+    read_lossy_lines(stream, |line| {
+        if tx.send((is_stdout, clock.now_utc(), line)).is_err() {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+}
+
+fn redact_stream_event(event: &mut ResticStreamEvent, secrets: &[&str]) {
+    match event {
+        ResticStreamEvent::Status(status) => {
+            for file in &mut status.current_files {
+                *file = redact_secrets(file, secrets);
+            }
+        }
+        ResticStreamEvent::VerboseStatus(status) => {
+            status.action = redact_secrets(&status.action, secrets);
+            status.item = redact_secrets(&status.item, secrets);
+        }
+        ResticStreamEvent::Summary(stats) => {
+            if let Some(id) = &mut stats.snapshot_id {
+                *id = redact_secrets(id, secrets);
+            }
+        }
+        ResticStreamEvent::Error(err) => {
+            err.message = redact_secrets(&err.message, secrets);
+            if let Some(item) = &mut err.item {
+                *item = redact_secrets(item, secrets);
+            }
+            if let Some(during) = &mut err.during {
+                *during = redact_secrets(during, secrets);
+            }
+        }
+        ResticStreamEvent::ExitError { message, .. } => {
+            *message = redact_secrets(message, secrets);
+        }
+        ResticStreamEvent::Unknown { message_type } => {
+            if let Some(kind) = message_type {
+                *kind = redact_secrets(kind, secrets);
+            }
+        }
+    }
+}
+
 fn handle_stream_line<F>(
     line: &str,
     secrets_to_redact: &[&str],
     is_stdout: bool,
-    stats: &mut Option<RunStats>,
-    error_messages: &mut Vec<ResticErrorMessage>,
-    exit_error_msg: &mut Option<String>,
+    log: &mut StreamLog,
     on_event: &mut F,
 ) -> String
 where
     F: FnMut(&ResticStreamEvent),
 {
-    let redacted = redact_secrets(line, secrets_to_redact);
-    if let Ok(event) = parse_json_line(&redacted) {
+    if let Ok(mut event) = parse_json_line(line) {
+        redact_stream_event(&mut event, secrets_to_redact);
         match &event {
-            ResticStreamEvent::Summary(s) if is_stdout => *stats = Some(s.clone()),
-            ResticStreamEvent::Error(e) => error_messages.push(e.clone()),
+            ResticStreamEvent::Summary(s) if is_stdout => log.stats = Some(s.clone()),
+            ResticStreamEvent::Error(e) => log.errors.push(e.clone()),
             ResticStreamEvent::ExitError { message, .. } => {
-                *exit_error_msg = Some(message.clone());
+                log.exit_error = Some(message.clone());
             }
             ResticStreamEvent::Summary(_)
             | ResticStreamEvent::Status(_)
@@ -1103,7 +847,7 @@ where
         }
         on_event(&event);
     }
-    redacted
+    redact_secrets(line, secrets_to_redact)
 }
 
 /// Executes `spec` with environment isolation (`RESTIC_PASSWORD_COMMAND`, `RESTIC_PASSWORD` unset).
@@ -1135,7 +879,7 @@ where
 /// Like [`run_restic`], but hands every stdout line unredacted to `on_line` instead of logging
 /// and parsing it: the lines are data (file names of a snapshot) that redaction would change
 /// and that must never reach a log. Errors and `exit_error` still come from stderr.
-pub fn run_restic_streaming(
+pub(crate) fn run_restic_streaming(
     spec: &ResticCommandSpec,
     destination: &Destination,
     secret_store: Option<&dyn SecretStore>,
@@ -1157,7 +901,7 @@ pub fn run_restic_streaming(
 /// Like [`run_restic_streaming`], but hands stdout to `read` as one reader, for output that is
 /// not split into lines (`find --json` prints one JSON array, possibly very long). Whatever
 /// `read` leaves unread is drained, so restic never blocks on a full pipe.
-pub fn run_restic_reading(
+pub(crate) fn run_restic_reading(
     spec: &ResticCommandSpec,
     destination: &Destination,
     secret_store: Option<&dyn SecretStore>,
@@ -1213,7 +957,12 @@ where
     } = *access;
     let started_at = clock.now_utc();
     let secrets = resolve_restic_secrets(destination, secret_store)?;
-    let mut prepared = build_restic_command(spec, &secrets.backend, extra_env)?;
+    let mut prepared = build_restic_command(
+        spec,
+        &secrets.backend,
+        secrets.repo_password_for_redaction.as_ref(),
+        extra_env,
+    )?;
 
     let mut secrets_to_redact: Vec<&str> = Vec::new();
     if let Some(s) = secrets.repo_password_for_redaction.as_ref() {
@@ -1223,12 +972,12 @@ where
 
     // Held until restic has ended, so the app-managed binary is not replaced meanwhile; an
     // early return stops restic before the lease ends.
-    let _lease = crate::restic_gate::ResticBinaryGate::global().read_for(&spec.restic_binary);
-    let mut child = ChildGuard::new(prepared.cmd.spawn()?);
+    let _lease = ResticBinaryGate::global().read_for(&spec.restic_binary);
+    let mut child = ChildGuard::spawn(&mut prepared.cmd)?;
     // On an early return or a panic it is dropped before `child`, so the pid is forgotten
     // before the process is reaped and its pid can be reused.
     let registration = PidRegistration(cancel);
-    let (mut stdout, stderr) = {
+    let (stdin, stdout, stderr) = {
         let mut started = child.lock();
         if let Some(handle) = cancel {
             handle.set_pid(Some(started.id()));
@@ -1236,66 +985,71 @@ where
                 handle.cancel();
             }
         }
-        (started.stdout.take(), started.stderr.take())
+        (
+            started.stdin.take(),
+            started.stdout.take(),
+            started.stderr.take(),
+        )
     };
 
-    let stderr_handle = thread::spawn(move || -> Vec<String> {
-        let mut lines = Vec::new();
-        if let Some(err_stream) = stderr {
-            let reader = BufReader::new(err_stream);
-            lines.extend(reader.lines().map_while(Result::ok));
+    let mut log = StreamLog::default();
+    thread::scope(|scope| {
+        // Written from its own thread, so a child that does not read cannot block the run; the
+        // pipe closes when the input is written or the child has gone.
+        if let (Some(mut pipe), Some(input)) = (stdin, spec.stdin.as_deref()) {
+            scope.spawn(move || {
+                use std::io::Write;
+                // A child that ends early closes the pipe; its exit status tells what happened.
+                let _ = pipe.write_all(input);
+            });
         }
-        lines
-    });
-
-    let mut log_lines = Vec::new();
-    let mut stats: Option<RunStats> = None;
-    let mut error_messages: Vec<ResticErrorMessage> = Vec::new();
-    let mut exit_error_msg: Option<String> = None;
-    let mut stdout_json_array: Option<UnredactedLine> = None;
-
-    if let (Some(out_stream), StdoutSink::Reader(read)) = (stdout.as_mut(), &mut sink) {
-        let mut reader = BufReader::new(out_stream);
-        read(&mut reader);
-        // Unread output is dropped; reading errors end the drain like the end of the output.
-        let _ = std::io::copy(&mut reader, &mut std::io::sink());
-    } else if let Some(out_stream) = stdout {
-        for line in BufReader::new(out_stream).lines().map_while(Result::ok) {
-            if let StdoutSink::Data(on_line) = &mut sink {
-                on_line(&line);
-                continue;
+        let (tx, rx) = mpsc::channel::<(bool, OffsetDateTime, String)>();
+        let stderr_tx = tx.clone();
+        scope.spawn(move || {
+            if let Some(err_stream) = stderr {
+                send_lines(err_stream, false, clock, &stderr_tx);
             }
-            if stdout_json_array.is_none() && line.trim_start().starts_with('[') {
-                stdout_json_array = Some(UnredactedLine(line.clone()));
+        });
+        match (stdout, &mut sink) {
+            (Some(mut out_stream), StdoutSink::Reader(read)) => {
+                let mut reader = BufReader::new(&mut out_stream);
+                read(&mut reader);
+                // Unread output is dropped; reading errors end the drain like the end of the output.
+                let _ = std::io::copy(&mut reader, &mut std::io::sink());
+            }
+            (Some(out_stream), StdoutSink::Data(on_line)) => {
+                read_lossy_lines(out_stream, |line| {
+                    on_line(&line);
+                    ControlFlow::Continue(())
+                });
+            }
+            (Some(out_stream), StdoutSink::Log) => {
+                let stdout_tx = tx.clone();
+                scope.spawn(move || send_lines(out_stream, true, clock, &stdout_tx));
+            }
+            (None, _) => {}
+        }
+        drop(tx);
+        // Lines of stdout and stderr in the order restic wrote them, each with the time it was
+        // read.
+        for (is_stdout, at, line) in rx {
+            if is_stdout && log.stdout_json_array.is_none() && line.trim_start().starts_with('[') {
+                log.stdout_json_array = Some(UnredactedLine(line.clone()));
             }
             let redacted = handle_stream_line(
                 &line,
                 &secrets_to_redact,
-                true,
-                &mut stats,
-                &mut error_messages,
-                &mut exit_error_msg,
+                is_stdout,
+                &mut log,
                 &mut on_event,
             );
-            log_lines.push(redacted);
+            if !is_stdout {
+                log.stderr_lines.push(redacted.clone());
+            }
+            log.lines.push(redacted);
+            log.times.push(at);
         }
-    }
-
-    let raw_stderr_lines = stderr_handle.join().unwrap_or_default();
-    let mut redacted_stderr_lines = Vec::with_capacity(raw_stderr_lines.len());
-    for line in raw_stderr_lines {
-        let redacted = handle_stream_line(
-            &line,
-            &secrets_to_redact,
-            false,
-            &mut stats,
-            &mut error_messages,
-            &mut exit_error_msg,
-            &mut on_event,
-        );
-        redacted_stderr_lines.push(redacted.clone());
-        log_lines.push(redacted);
-    }
+    });
 
     let status = child.wait();
     drop(registration);
@@ -1306,15 +1060,12 @@ where
     let exit_code = status.code().unwrap_or(130);
     let cancelled = cancel.is_some_and(CancelHandle::is_cancelled);
 
-    let raw_stderr = redacted_stderr_lines.join("\n");
-    let unreadable_items = error_messages
-        .iter()
-        .filter_map(|e| e.item.clone())
-        .collect();
+    let raw_stderr = log.stderr_lines.join("\n");
+    let unreadable_items = log.errors.iter().filter_map(|e| e.item.clone()).collect();
     let mut presentation = classify_exit_for(
         Transport::of(&destination.kind),
         exit_code,
-        exit_error_msg.as_deref(),
+        log.exit_error.as_deref(),
         unreadable_items,
         &raw_stderr,
     );
@@ -1328,7 +1079,7 @@ where
         exit_code,
         cancelled,
         presentation,
-        stats,
+        stats: log.stats,
         command_record: CommandRecord {
             executable: prepared.executable,
             args: prepared.args,
@@ -1337,15 +1088,22 @@ where
             duration_ms,
             exit_code,
         },
-        log_lines,
-        errors: error_messages,
-        stdout_json_array,
+        log_lines: log.lines,
+        log_times: log.times,
+        errors: log.errors,
+        stdout_json_array: log.stdout_json_array,
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::quote_shell;
+    use super::{
+        ResticStreamEvent, StreamLog, handle_stream_line, json_escaped, quote_shell,
+        redact_secrets, send_lines,
+    };
+    use crate::clock::FakeClock;
+    use std::sync::mpsc;
+    use time::macros::datetime;
 
     /// A value `shlex` cannot quote (a NUL byte) is still quoted so that a `'` in it cannot end
     /// the quotes in the shown command.
@@ -1353,5 +1111,90 @@ mod tests {
     fn quote_shell_escapes_quotes_when_shlex_refuses() {
         let quoted = quote_shell("x\u{0}';id;'");
         assert_eq!(quoted, "'x\u{0}'\\'';id;'\\'''");
+    }
+
+    #[test]
+    fn send_lines_preserves_lines_after_non_utf8_bytes_and_strips_cr() {
+        let clock = FakeClock::new(datetime!(2026-12-01 10:00:00 UTC));
+        let (tx, rx) = mpsc::channel();
+        let payload = b"prefix \xff invalid\r\n{\"message_type\":\"error\",\"error\":{\"message\":\"boom\"}}\n{\"message_type\":\"summary\",\"files_new\":1}\r\n";
+        send_lines(&payload[..], true, &clock, &tx);
+        drop(tx);
+        let received: Vec<String> = rx.into_iter().map(|(_, _, line)| line).collect();
+        assert_eq!(received.len(), 3, "all three lines must arrive");
+        assert!(received[0].starts_with("prefix "), "first line lossy");
+        assert_eq!(
+            received[1],
+            r#"{"message_type":"error","error":{"message":"boom"}}"#
+        );
+        assert_eq!(received[2], r#"{"message_type":"summary","files_new":1}"#);
+    }
+
+    #[test]
+    fn handle_stream_line_parses_json_before_redacting_json_keyword_secrets() {
+        let secrets = ["summary", "error", "1", ":"];
+        let mut log = StreamLog::default();
+        let mut events = Vec::new();
+
+        let summary_line =
+            r#"{"message_type":"summary","files_new":2,"snapshot_id":"snap:summary"}"#;
+        let out_summary = handle_stream_line(summary_line, &secrets, true, &mut log, &mut |ev| {
+            events.push(ev.clone());
+        });
+        assert!(
+            log.stats.as_ref().is_some_and(|s| s.files_new == 2),
+            "summary stats must be parsed even when secret matches JSON keys"
+        );
+        assert_eq!(
+            log.stats.as_ref().and_then(|s| s.snapshot_id.as_deref()),
+            Some("snap***REDACTED******REDACTED***")
+        );
+        assert!(!out_summary.contains("summary"));
+
+        let error_line =
+            r#"{"message_type":"error","error":{"message":"failed: error 1"},"item":"/tmp/error"}"#;
+        let out_error = handle_stream_line(error_line, &secrets, false, &mut log, &mut |ev| {
+            events.push(ev.clone());
+        });
+        assert_eq!(log.errors.len(), 1, "error must still be extracted");
+        assert_eq!(log.errors[0].item.as_deref(), Some("/tmp/***REDACTED***"));
+        assert!(!out_error.contains("error"));
+
+        let exit_line = r#"{"message_type":"exit_error","code":1,"message":"Fatal: 1"}"#;
+        let _ = handle_stream_line(exit_line, &secrets, false, &mut log, &mut |ev| {
+            events.push(ev.clone());
+        });
+        assert_eq!(
+            log.exit_error.as_deref(),
+            Some("Fatal***REDACTED*** ***REDACTED***")
+        );
+        assert!(matches!(
+            events.last(),
+            Some(ResticStreamEvent::ExitError { code: Some(1), .. })
+        ));
+    }
+
+    #[test]
+    fn redact_secrets_handles_backspace_and_formfeed_in_both_go_and_rfc_json() {
+        let secret = "pw\x08mid\x0cend";
+        let go_line = r#"{"message":"bad pw\u0008mid\u000cend"}"#;
+        let rfc_line = r#"{"message":"bad pw\bmid\fend"}"#;
+        assert_eq!(
+            redact_secrets(go_line, &[secret]),
+            r#"{"message":"bad ***REDACTED***"}"#
+        );
+        assert_eq!(
+            redact_secrets(rfc_line, &[secret]),
+            r#"{"message":"bad ***REDACTED***"}"#
+        );
+        assert_eq!(json_escaped("a<b>&c\x08", true), r"a<b>&c\b");
+        assert_eq!(
+            json_escaped("a<b>&c\x08", false),
+            r"a\u003cb\u003e\u0026c\u0008"
+        );
+        assert_eq!(
+            redact_secrets(r#"{"message":"a<b>&c\b"}"#, &["a<b>&c\x08"]),
+            r#"{"message":"***REDACTED***"}"#
+        );
     }
 }

@@ -28,6 +28,7 @@ toml = "1.2"
 ureq = { version = "3.5", default-features = false, features = ["native-tls-no-default"] }
 url = "2.5"
 which = "8.0"
+zeroize = "1.9"
 
 [features]
 # Lets tests replace the release URL, the embedded signing key and its fingerprint

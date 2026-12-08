@@ -10,22 +10,27 @@
 //! generic form (an rclone remote on the local disk).
 
 mod common;
+use common::VersionDependent;
+
+use common::revision::UpdateNow;
 
 use common::m3::{
     M3Daemon, M3DaemonOpts, ResticVariant, ResticWrapper, add_folder_backup, add_local_destination,
-    assert_dbus_error_name, latest_variant, restic_variants, seed_local_destination,
-    spawn_m3_daemon, wait_for_state,
+    assert_dbus_error_name, latest_variant, restic_variants_all, restic_variants_latest,
+    seed_local_destination, spawn_m3_daemon, wait_for_state,
 };
-use common::{isolated_secret_store, load_config, run_isolated_test};
-use kestic_core::backend_credentials::{SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY};
-use kestic_core::generic::{EnvVar, secret_kind};
+use common::{isolated_secret_store, run_isolated_test};
+use kestic_core::destination::credentials::{SECRET_KIND_S3_ACCESS_KEY, SECRET_KIND_S3_SECRET_KEY};
+use kestic_core::destination::generic::{EnvVar, secret_kind};
+use kestic_core::destination::repo_identity::RepositoryId;
+use kestic_core::destination::sftp::KnownHostsPaths;
 use kestic_core::model::{BackupId, Destination, DestinationKind, RunStatus};
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::secrets::SecretStore;
-use kestic_core::sftp::{KnownHostsPaths, set_test_ssh_config};
 use kestic_daemon::dbus_api::{BackendSecrets, ConnectionTestResultDto};
 use kestic_i18n::codes::{ConnectionTestCode, DestinationUpdateOutcome};
 use kestic_i18n::messages::{UiText, connection_test_text};
+use kestic_test_support::config::load_config;
 use kestic_test_support::password::{s3_key, strong_password};
 use kestic_test_support::repo_template::copy_template_repo;
 use kestic_test_support::s3_server::{S3ServerGuard, rclone_binary};
@@ -136,7 +141,7 @@ fn assert_other_repository(
     );
     let result = daemon
         .client
-        .update_destination(edited, "connect", "", &none(), true)
+        .update_destination_now(edited, "connect", "", &none(), true)
         .expect("UpdateDestination");
     assert_eq!(
         result.outcome,
@@ -191,7 +196,7 @@ fn ac_m5_05_4_local_path_change_checks_password_and_repository_id() {
         "ac_m5_05_4_local_path_change_checks_password_and_repository_id",
         "KESTIC_M5_09_054_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let (daemon, _wrapper, sub) = spawn(root, &variant, "M5E054");
                 let dir = root.join(&sub);
                 let client = &daemon.client;
@@ -211,7 +216,7 @@ fn ac_m5_05_4_local_path_change_checks_password_and_repository_id() {
                     "(a) {tested:?}"
                 );
                 let err = client
-                    .update_destination(&foreign, "connect", "", &none(), true)
+                    .update_destination_now(&foreign, "connect", "", &none(), true)
                     .expect_err("(a) UpdateDestination with a password that does not fit");
                 assert_dbus_error_name(&err, "net.daester.Kestic.Error.WrongPassword");
                 // (d)
@@ -229,7 +234,7 @@ fn ac_m5_05_4_local_path_change_checks_password_and_repository_id() {
                     "(b) {tested:?}"
                 );
                 let result = client
-                    .update_destination(&other, "connect", "", &none(), true)
+                    .update_destination_now(&other, "connect", "", &none(), true)
                     .expect("UpdateDestination");
                 assert_eq!(
                     result.outcome,
@@ -266,7 +271,7 @@ fn ac_m5_05_4_local_path_change_checks_password_and_repository_id() {
                     .expect("TestDestinationConnection");
                 assert!(tested.ok, "(c) the test passes: {tested:?}");
                 let result = client
-                    .update_destination(&moved, "connect", "", &none(), true)
+                    .update_destination_now(&moved, "connect", "", &none(), true)
                     .expect("UpdateDestination");
                 assert_eq!(result.outcome, DestinationUpdateOutcome::Saved, "(c)");
                 assert_eq!(saved(&daemon, &dest).kind, moved.kind, "(c) new path saved");
@@ -286,7 +291,7 @@ fn ac_m5_05_5_copied_repository_keeps_its_id_and_parent() {
         "ac_m5_05_5_copied_repository_keeps_its_id_and_parent",
         "KESTIC_M5_09_055_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (daemon, wrapper, sub) = spawn(root, &variant, "M5E055");
                 let dir = root.join(&sub);
                 let client = &daemon.client;
@@ -317,7 +322,7 @@ fn ac_m5_05_5_copied_repository_keeps_its_id_and_parent() {
                 // (b)
                 let calls_before = wrapper.entries().len();
                 let result = client
-                    .update_destination(&moved, "connect", "", &none(), true)
+                    .update_destination_now(&moved, "connect", "", &none(), true)
                     .expect("UpdateDestination");
                 assert_eq!(result.outcome, DestinationUpdateOutcome::Saved, "(b)");
                 assert_eq!(saved(&daemon, &dest).kind, moved.kind, "(b) saved");
@@ -342,15 +347,14 @@ fn ac_m5_05_5_copied_repository_keeps_its_id_and_parent() {
 /// AC-M5-05-7 (FR-56, P42): at the new path lies a repository of its own `init`, filled with
 /// `restic copy` from the destination's repository. Changing the connection to it (a) is not
 /// saved, (b) is reported as another backup destination; (c) the GUI offers «Als neues Ziel
-/// hinzufügen» with the entered values (GUI smoke). Runs with restic 0.18.0 and the latest
-/// restic.
+/// hinzufügen» with the entered values (GUI smoke).
 #[test]
 fn ac_m5_05_7_other_repository_is_refused() {
     run_isolated_test(
         "ac_m5_05_7_other_repository_is_refused",
         "KESTIC_M5_09_057_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (daemon, _wrapper, sub) = spawn(root, &variant, "M5E057");
                 let dir = root.join(&sub);
                 let client = &daemon.client;
@@ -382,14 +386,28 @@ fn ac_m5_05_7_other_repository_is_refused() {
                     Some(ConnectionTestCode::OtherRepository),
                     "(b) {tested:?}"
                 );
+                // AC-M6-45-4 (a): the message names the short IDs found and expected.
+                let id_of = |repo: &Path| {
+                    let out = Command::new(&variant.bin)
+                        .args(["-r", &repo.to_string_lossy(), "--no-cache", "cat", "config"])
+                        .env("RESTIC_PASSWORD", &password)
+                        .output()
+                        .expect("restic cat config");
+                    RepositoryId::from_cat_config(&String::from_utf8_lossy(&out.stdout))
+                        .expect("repository ID")
+                };
                 assert_eq!(
                     english(&tested),
-                    "There is another backup destination at this address.",
+                    format!(
+                        "There is a different repository at this address (ID {}, expected {}).",
+                        id_of(&copied).short(),
+                        id_of(&repo).short()
+                    ),
                     "(b) message"
                 );
                 // (a)
                 let result = client
-                    .update_destination(&edited, "connect", "", &none(), true)
+                    .update_destination_now(&edited, "connect", "", &none(), true)
                     .expect("UpdateDestination");
                 assert_eq!(
                     result.outcome,
@@ -406,14 +424,14 @@ fn ac_m5_05_7_other_repository_is_refused() {
 /// AC-M5-09-3 (FR-56, P42): (a) with the old address gone the ID is compared with the stored one
 /// and (b) saved without a question; (c) a destination without a stored ID (from before M5) is
 /// compared with the ID read at its old address when that answers, else every new ID counts as
-/// another backup destination. Runs with restic 0.18.0 and the latest restic.
+/// another backup destination.
 #[test]
 fn ac_m5_09_3_stored_id_decides_when_old_address_is_gone() {
     run_isolated_test(
         "ac_m5_09_3_stored_id_decides_when_old_address_is_gone",
         "KESTIC_M5_09_093_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let sub = variant.sub("M5E093");
                 let dir = root.join(&sub);
                 fs::create_dir_all(&dir).expect("mkdir");
@@ -439,7 +457,7 @@ fn ac_m5_09_3_stored_id_decides_when_old_address_is_gone() {
                 // (c) the old address answers: its ID decides, and is stored.
                 copy_dir(&dir.join("a"), &dir.join("a2"));
                 let result = client
-                    .update_destination(
+                    .update_destination_now(
                         &local(&old_answers, &dir.join("a2")),
                         "connect",
                         "",
@@ -464,7 +482,7 @@ fn ac_m5_09_3_stored_id_decides_when_old_address_is_gone() {
                 assert!(tested.ok, "(a) compared with the stored ID: {tested:?}");
                 // (b)
                 let result = client
-                    .update_destination(&edited, "connect", "", &none(), true)
+                    .update_destination_now(&edited, "connect", "", &none(), true)
                     .expect("UpdateDestination");
                 assert_eq!(result.outcome, DestinationUpdateOutcome::Saved, "(b)");
 
@@ -473,7 +491,7 @@ fn ac_m5_09_3_stored_id_decides_when_old_address_is_gone() {
                 fs::remove_dir_all(dir.join("g")).expect("remove old address");
                 let started = Instant::now();
                 let result = client
-                    .update_destination(
+                    .update_destination_now(
                         &local(&old_gone, &dir.join("g2")),
                         "connect",
                         "",
@@ -539,7 +557,7 @@ fn m5_09_saving_a_connection_keeps_the_maintenance_schedule() {
             let mut moved = local(&dest, &copy);
             moved.name = "Disk copy".to_string();
             let result = client
-                .update_destination(&moved, "connect", "", &none(), true)
+                .update_destination_now(&moved, "connect", "", &none(), true)
                 .expect("UpdateDestination");
             assert_eq!(result.outcome, DestinationUpdateOutcome::Saved);
             let after = saved(&daemon, &dest);
@@ -554,7 +572,7 @@ fn m5_09_saving_a_connection_keeps_the_maintenance_schedule() {
             fs::remove_dir_all(&copy).expect("remove repository");
             fs::create_dir_all(&copy).expect("mkdir");
             let result = client
-                .update_destination(&moved, "init", "", &none(), true)
+                .update_destination_now(&moved, "init", "", &none(), true)
                 .expect("UpdateDestination init in place");
             assert_eq!(result.outcome, DestinationUpdateOutcome::Saved);
             let renewed = saved(&daemon, &dest);
@@ -570,15 +588,14 @@ fn m5_09_saving_a_connection_keeps_the_maintenance_schedule() {
 
 /// AC-M5-09-1 (FR-56, P42): the `rest-server` of a REST destination serves the same repository
 /// on a new port; changing the URL (a) finds the same repository ID and (b) saves without a
-/// question, with the saved server password (same host). Runs with restic 0.18.0 and the latest
-/// restic.
+/// question, with the saved server password (same host).
 #[test]
 fn ac_m5_09_1_rest_server_on_new_port_is_the_same_repository() {
     run_isolated_test(
         "ac_m5_09_1_rest_server_on_new_port_is_the_same_repository",
         "KESTIC_M5_09_091_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (daemon, _wrapper, sub) = spawn(root, &variant, "M5E091");
                 let dir = root.join(&sub);
                 let client = &daemon.client;
@@ -605,8 +622,8 @@ fn ac_m5_09_1_rest_server_on_new_port_is_the_same_repository() {
                 );
                 let mut edited = dest.clone();
                 edited.kind = DestinationKind::Rest {
-                    url: moved_server.url.clone(),
-                    username: Some(user.clone()),
+                    url: moved_server.url,
+                    username: Some(user),
                 };
                 // (a)
                 let tested = client
@@ -615,7 +632,7 @@ fn ac_m5_09_1_rest_server_on_new_port_is_the_same_repository() {
                 assert!(tested.ok, "(a) same repository: {tested:?}");
                 // (b)
                 let result = client
-                    .update_destination(&edited, "connect", "", &none(), true)
+                    .update_destination_now(&edited, "connect", "", &none(), true)
                     .expect("UpdateDestination");
                 assert_eq!(result.outcome, DestinationUpdateOutcome::Saved, "(b)");
                 assert_eq!(saved(&daemon, &dest).kind, edited.kind, "(b) new URL saved");
@@ -637,10 +654,15 @@ fn start_sftp(root: &Path, variant: &ResticVariant, base: &str) -> SftpRig {
     let sub = variant.sub(base);
     let dir = root.join(&sub);
     let server = SftpServerGuard::start(&dir.join("sshd"));
-    set_test_ssh_config(Some(server.ssh_config.clone()));
     let wrapper = ResticWrapper::create(&dir.join("wrapper"), &variant.bin);
     let bus = variant.bus_name(base);
-    let daemon = spawn_m3_daemon(root, M3DaemonOpts::on_request(&sub, &bus, &wrapper.path));
+    let daemon = spawn_m3_daemon(
+        root,
+        M3DaemonOpts {
+            ssh_config: Some(server.ssh_config.clone()),
+            ..M3DaemonOpts::on_request(&sub, &bus, &wrapper.path)
+        },
+    );
     SftpRig {
         daemon,
         wrapper,
@@ -698,14 +720,14 @@ impl SftpRig {
 /// AC-M5-09-2 (FR-56, P42, P24): the repository of an SFTP destination is reachable under a new
 /// host name; changing the host (a) shows the host key first (nothing saved before it is
 /// trusted), (b) after trusting finds the same repository ID, and (c) saves without another
-/// question. Runs with restic 0.18.0 and the latest restic.
+/// question.
 #[test]
 fn ac_m5_09_2_sftp_new_host_asks_for_host_key_then_saves() {
     run_isolated_test(
         "ac_m5_09_2_sftp_new_host_asks_for_host_key_then_saves",
         "KESTIC_M5_09_092_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = start_sftp(root, &variant, "M5E092");
                 let client = &rig.daemon.client;
                 let (dest, _) = rig.add(&variant, "repo");
@@ -723,7 +745,7 @@ fn ac_m5_09_2_sftp_new_host_asks_for_host_key_then_saves() {
                     "(a) the host key comes first: {tested:?}"
                 );
                 let err = client
-                    .update_destination(&edited, "connect", "", &none(), true)
+                    .update_destination_now(&edited, "connect", "", &none(), true)
                     .expect_err("(a) UpdateDestination before the key is trusted");
                 assert_dbus_error_name(&err, "net.daester.Kestic.Error.HostKeyUnknown");
                 assert_eq!(config_bytes(&rig.daemon), before, "(a) nothing saved");
@@ -737,7 +759,7 @@ fn ac_m5_09_2_sftp_new_host_asks_for_host_key_then_saves() {
                 assert!(tested.ok, "(b) same repository: {tested:?}");
                 // (c)
                 let result = client
-                    .update_destination(&edited, "connect", "", &none(), true)
+                    .update_destination_now(&edited, "connect", "", &none(), true)
                     .expect("UpdateDestination");
                 assert_eq!(result.outcome, DestinationUpdateOutcome::Saved, "(c)");
                 assert_eq!(saved(&rig.daemon, &dest).kind, edited.kind, "(c) new host");
@@ -784,14 +806,13 @@ fn ac_m5_01_8_line_stays_for_a_destination_moved_meanwhile() {
                     .any(|l| l.starts_with(&format!("[localhost]:{} ", rig.server.port)))
             };
             assert!(localhost_line(), "the trusted line of localhost");
-            let mut moved = moving.clone();
+            let mut moved = moving;
             moved.kind = rig.kind("localhost", "a");
             let cats_before = rig.wrapper.of('S', "cat").len();
             rig.wrapper.hold("cat");
             let client = rig.daemon.client.clone();
-            let updating = std::thread::spawn({
-                let moved = moved.clone();
-                move || client.update_destination(&moved, "connect", &password, &none(), true)
+            let updating = std::thread::spawn(move || {
+                client.update_destination_now(&moved, "connect", &password, &none(), true)
             });
             // The update checks the repository at the new address with restic.
             rig.wrapper
@@ -827,7 +848,7 @@ fn ac_m5_01_6_sftp_path_change_is_checked_before_saving() {
         "ac_m5_01_6_sftp_path_change_is_checked_before_saving",
         "KESTIC_M5_09_016_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let rig = start_sftp(root, &variant, "M5E016");
                 let client = &rig.daemon.client;
                 let (dest, password) = rig.add(&variant, "repo");
@@ -847,7 +868,7 @@ fn ac_m5_01_6_sftp_path_change_is_checked_before_saving() {
                 );
                 assert!(
                     client
-                        .update_destination(&empty, "connect", "", &none(), true)
+                        .update_destination_now(&empty, "connect", "", &none(), true)
                         .is_err(),
                     "(c) UpdateDestination fails"
                 );
@@ -887,7 +908,7 @@ fn ac_m5_01_6_sftp_path_change_is_checked_before_saving() {
                     .expect("TestDestinationConnection");
                 assert!(tested.ok, "(a) {tested:?}");
                 let result = client
-                    .update_destination(&moved, "connect", "", &none(), true)
+                    .update_destination_now(&moved, "connect", "", &none(), true)
                     .expect("UpdateDestination");
                 assert_eq!(result.outcome, DestinationUpdateOutcome::Saved, "(b)");
                 assert_eq!(saved(&rig.daemon, &dest).kind, moved.kind, "(b) new path");
@@ -900,15 +921,14 @@ fn ac_m5_01_6_sftp_path_change_is_checked_before_saving() {
 /// AC-M5-02-5 (FR-56, U18): an S3 destination whose bucket, keys or endpoint change. (a) The test
 /// against `rclone serve s3` and the ID check run first, (b) `UpdateDestination` saves only
 /// after them, (c) keys entered are only in the Secret Service, and (d) a wrong key saves
-/// nothing. Saved keys never go to another endpoint. Runs with restic 0.18.0 and the latest
-/// restic.
+/// nothing. Saved keys never go to another endpoint.
 #[test]
 fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
     run_isolated_test(
         "ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service",
         "KESTIC_M5_09_025_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (daemon, wrapper, sub) = spawn(root, &variant, "M5E025");
                 let client = &daemon.client;
                 let mut server = S3ServerGuard::start(&root.join(&sub).join("s3-data"), "one");
@@ -953,7 +973,7 @@ fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
                     "(d) {tested:?}"
                 );
                 let err = client
-                    .update_destination(&other_bucket, "connect", "", &wrong, true)
+                    .update_destination_now(&other_bucket, "connect", "", &wrong, true)
                     .expect_err("(d) UpdateDestination with a wrong key");
                 assert_dbus_error_name(&err, "net.daester.Kestic.Error.AuthFailed");
                 assert_eq!(config_bytes(&daemon), before, "(d) config unchanged");
@@ -979,7 +999,7 @@ fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
                 );
                 assert!(
                     client
-                        .update_destination(&moved, "connect", "", &none(), true)
+                        .update_destination_now(&moved, "connect", "", &none(), true)
                         .is_err(),
                     "UpdateDestination without keys for a new endpoint"
                 );
@@ -1000,7 +1020,7 @@ fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
                     .expect("TestDestinationConnection");
                 assert!(tested.ok, "(a) {tested:?}");
                 let result = client
-                    .update_destination(&other_bucket, "connect", "", &none(), true)
+                    .update_destination_now(&other_bucket, "connect", "", &none(), true)
                     .expect("UpdateDestination");
                 assert_eq!(result.outcome, DestinationUpdateOutcome::Saved, "(b)");
                 assert_eq!(
@@ -1011,7 +1031,7 @@ fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
 
                 // (c) keys entered with the new endpoint are saved, only in the Secret Service.
                 let result = client
-                    .update_destination(&moved, "connect", "", &keys, true)
+                    .update_destination_now(&moved, "connect", "", &keys, true)
                     .expect("UpdateDestination with keys");
                 assert_eq!(result.outcome, DestinationUpdateOutcome::Saved, "(c)");
                 let config_text = fs::read_to_string(&daemon.config_path).expect("config");
@@ -1035,7 +1055,7 @@ fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
                     )
                     .expect("stale key");
                 let err = client
-                    .update_destination(&moved, "connect", "", &wrong, false)
+                    .update_destination_now(&moved, "connect", "", &wrong, false)
                     .expect_err("wrong keys without verify_connection");
                 assert_dbus_error_name(&err, "net.daester.Kestic.Error.AuthFailed");
                 assert_eq!(
@@ -1044,7 +1064,7 @@ fn ac_m5_02_5_s3_change_is_checked_and_keys_stay_in_secret_service() {
                     "wrong keys are not saved"
                 );
                 let result = client
-                    .update_destination(&moved, "connect", "", &keys, false)
+                    .update_destination_now(&moved, "connect", "", &keys, false)
                     .expect("keys without verify_connection");
                 assert_eq!(result.outcome, DestinationUpdateOutcome::Saved);
                 assert_eq!(
@@ -1107,15 +1127,14 @@ fn generic_kind(repo: &Path, plain: &str) -> DestinationKind {
 /// AC-M5-03-6 (FR-56, U18): a destination of the generic form whose URL or variables change. (a)
 /// The check runs `restic cat config` (15 s) and compares the repository ID, (b)
 /// `UpdateDestination` saves only after it, and (c) otherwise nothing changes. A changed variable
-/// that is not secret can name another server, so the secret values must be entered again. Runs
-/// with restic 0.18.0 and the latest restic.
+/// that is not secret can name another server, so the secret values must be entered again.
 #[test]
 fn ac_m5_03_6_generic_change_is_checked_before_saving() {
     run_isolated_test(
         "ac_m5_03_6_generic_change_is_checked_before_saving",
         "KESTIC_M5_09_036_INNER",
         |root| {
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (daemon, wrapper, dir) = spawn_generic(root, &variant, "M5E036");
                 let client = &daemon.client;
                 let token = strong_password();
@@ -1190,7 +1209,7 @@ fn ac_m5_03_6_generic_change_is_checked_before_saving() {
                     "(a) the repository ID is compared: {tested:?}"
                 );
                 let result = client
-                    .update_destination(&own_init, "connect", "", &none(), true)
+                    .update_destination_now(&own_init, "connect", "", &none(), true)
                     .expect("UpdateDestination");
                 assert_eq!(
                     result.outcome,
@@ -1205,7 +1224,7 @@ fn ac_m5_03_6_generic_change_is_checked_before_saving() {
                     .expect("TestDestinationConnection");
                 assert!(tested.ok, "(a) {tested:?}");
                 let result = client
-                    .update_destination(&moved, "connect", "", &none(), true)
+                    .update_destination_now(&moved, "connect", "", &none(), true)
                     .expect("UpdateDestination");
                 assert_eq!(result.outcome, DestinationUpdateOutcome::Saved, "(b)");
                 assert_eq!(saved(&daemon, &dest).kind, moved.kind, "(b) saved");
@@ -1241,7 +1260,7 @@ fn m5_09_verify_connection_false_still_checks_changes() {
             let before = config_bytes(&daemon);
             let calls_before = wrapper.entries().len();
             let result = client
-                .update_destination(
+                .update_destination_now(
                     &local(&dest, &dir.join("other")),
                     "connect",
                     "",
@@ -1262,7 +1281,7 @@ fn m5_09_verify_connection_false_still_checks_changes() {
             renamed.name = "Renamed".to_string();
             let calls_before = wrapper.entries().len();
             let result = client
-                .update_destination(&renamed, "connect", "", &none(), false)
+                .update_destination_now(&renamed, "connect", "", &none(), false)
                 .expect("UpdateDestination");
             assert_eq!(result.outcome, DestinationUpdateOutcome::Saved);
             assert_eq!(
@@ -1292,7 +1311,7 @@ fn m5_09_failed_config_write_restores_secrets() {
             let dest = Destination::new(
                 "Cloud",
                 DestinationKind::S3 {
-                    endpoint: server.endpoint.clone(),
+                    endpoint: server.endpoint,
                     bucket: "one".to_string(),
                     path: None,
                     region: None,
@@ -1321,7 +1340,7 @@ fn m5_09_failed_config_write_restores_secrets() {
                 .expect("config dir")
                 .to_path_buf();
             fs::set_permissions(&config_dir, fs::Permissions::from_mode(0o555)).expect("chmod");
-            let result = client.update_destination(&dest, "connect", "", &keys, true);
+            let result = client.update_destination_now(&dest, "connect", "", &keys, true);
             fs::set_permissions(&config_dir, fs::Permissions::from_mode(0o755)).expect("chmod");
             assert!(result.is_err(), "the config write failed: {result:?}");
             assert_eq!(
@@ -1374,7 +1393,7 @@ fn m5_09_init_only_in_place() {
                 "the test of init elsewhere: {tested:?}"
             );
             let result = client
-                .update_destination(
+                .update_destination_now(
                     &local(&dest, &dir.join("elsewhere")),
                     "init",
                     "",
@@ -1396,7 +1415,7 @@ fn m5_09_init_only_in_place() {
             fs::remove_dir_all(dir.join("repo")).expect("remove repository");
             fs::create_dir_all(dir.join("repo")).expect("mkdir");
             let result = client
-                .update_destination(&dest, "init", "", &none(), true)
+                .update_destination_now(&dest, "init", "", &none(), true)
                 .expect("UpdateDestination init in place");
             assert_eq!(result.outcome, DestinationUpdateOutcome::Saved);
             assert!(
@@ -1406,7 +1425,7 @@ fn m5_09_init_only_in_place() {
             // The new repository's ID is the one known now: a copy of it is the same repository.
             copy_dir(&dir.join("repo"), &dir.join("copy"));
             let result = client
-                .update_destination(
+                .update_destination_now(
                     &local(&dest, &dir.join("copy")),
                     "connect",
                     "",
@@ -1498,13 +1517,13 @@ fn m5_09_swapped_repository_at_the_saved_address_is_refused() {
                 "the swapped repository: {tested:?}"
             );
             let result = client
-                .update_destination(&dest, "connect", "", &none(), true)
+                .update_destination_now(&dest, "connect", "", &none(), true)
                 .expect("UpdateDestination");
             assert_eq!(result.outcome, DestinationUpdateOutcome::OtherRepository);
             assert_eq!(config_bytes(&daemon), before, "nothing saved");
 
             let result = client
-                .update_destination(
+                .update_destination_now(
                     &local(&dest, &dir.join("original")),
                     "connect",
                     "",

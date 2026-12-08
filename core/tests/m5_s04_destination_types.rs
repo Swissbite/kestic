@@ -7,7 +7,7 @@
 //! (a temp directory with stand-ins for `ssh` and `rclone`). The `Suggests` of the `.deb` are
 //! checked in `m0_s05_deb_packaging.rs`, which runs where the `.deb` is built.
 
-use kestic_core::destination_types::{
+use kestic_core::destination::types::{
     DestinationTypeCard, DestinationTypeStatus, RequiredProgram, cards_ready_first,
     destination_types,
 };

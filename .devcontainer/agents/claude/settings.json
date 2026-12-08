@@ -2,7 +2,8 @@
   "includeCoAuthoredBy": false,
   "attribution": {
     "commit": "",
-    "pr": ""
+    "pr": "",
+    "sessionUrl": false
   },
   "permissions": {
     "deny": [
@@ -39,5 +40,5 @@
     "BASH_MAX_TIMEOUT_MS": "2700000"
   },
   "effortLevel": "high",
-  "autoCompactWindow": 200000
+  "autoCompactWindow": 250000
 }

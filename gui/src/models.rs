@@ -5,7 +5,7 @@
 //! and redacted run logs to Kirigami/QML views.
 
 #[cxx_qt::bridge]
-pub mod qobject {
+pub(crate) mod qobject {
     unsafe extern "C++Qt" {
         include!(<QtCore/QAbstractListModel>);
         #[qobject]
@@ -143,6 +143,7 @@ pub mod qobject {
         #[qproperty(QString, consequence_text)]
         #[qproperty(bool, overwrites)]
         #[qproperty(QString, notes_text)]
+        #[qproperty(QString, mount_warning_text)]
         #[qproperty(bool, can_restore)]
         #[qproperty(i32, matched)]
         #[qproperty(bool, too_large)]
@@ -152,6 +153,7 @@ pub mod qobject {
         #[qproperty(QStringList, kind_texts)]
         #[qproperty(QString, run_state)]
         #[qproperty(QString, run_text)]
+        #[qproperty(f64, run_percent)]
         #[qproperty(QString, run_target)]
         #[qproperty(QString, folder_instead)]
         #[qproperty(bool, target_refused)]
@@ -164,6 +166,12 @@ pub mod qobject {
         #[qml_singleton]
         type Texts = super::TextsRust;
     }
+
+    // The query lists and the restore dialog get the daemon's answers on the Qt thread.
+    impl cxx_qt::Threading for SnapshotBrowseModel {}
+    impl cxx_qt::Threading for SnapshotSearchModel {}
+    impl cxx_qt::Threading for SnapshotDiffModel {}
+    impl cxx_qt::Threading for RestorePreviewModel {}
 
     unsafe extern "RustQt" {
         #[cxx_name = "beginResetModel"]
@@ -545,6 +553,12 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "setFilter"]
         fn set_filter(self: Pin<&mut RunLogsModel>, level_filter: &QString, query: &QString);
+        #[qinvokable]
+        #[cxx_name = "copyText"]
+        fn copy_text(self: &RunLogsModel) -> QString;
+        #[qinvokable]
+        #[cxx_name = "longestSeverityText"]
+        fn longest_severity_text(self: &RunLogsModel) -> QString;
 
         // RestoreBackupsModel
         #[qinvokable]
@@ -686,7 +700,7 @@ pub mod qobject {
         fn segment_paths(self: &SnapshotBrowseModel, dir: &QString) -> QStringList;
         #[qinvokable]
         #[cxx_name = "rowOfPath"]
-        fn row_of_path(self: Pin<&mut SnapshotBrowseModel>, path: &QString) -> i32;
+        fn row_of_path(self: &SnapshotBrowseModel, path: &QString) -> i32;
 
         // SnapshotSearchModel
         #[qinvokable]
@@ -722,6 +736,9 @@ pub mod qobject {
         fn set_filter(self: Pin<&mut SnapshotSearchModel>, text: &QString);
         #[qinvokable]
         fn cancel(self: Pin<&mut SnapshotSearchModel>);
+        #[qinvokable]
+        #[cxx_name = "sourcePath"]
+        fn source_path(self: &SnapshotSearchModel, start_dir: &QString, path: &QString) -> QString;
 
         // SnapshotDiffModel
         #[qinvokable]
@@ -830,47 +847,31 @@ pub mod qobject {
     }
 }
 
-#[macro_use]
-mod rows;
-#[macro_use]
-mod snapshot_query;
+pub(crate) use crate::backup::backups_model::BackupsModelRust;
+pub(crate) use crate::backup::snapshots_model::SnapshotsModelRust;
+pub(crate) use crate::destination::destinations_model::DestinationsModelRust;
+pub(crate) use crate::restore::restore_backups_model::RestoreBackupsModelRust;
+pub(crate) use crate::restore::restore_groups_model::RestoreGroupsModelRust;
+pub(crate) use crate::restore::restore_preview_model::RestorePreviewModelRust;
+pub(crate) use crate::restore::restore_snapshots_model::RestoreSnapshotsModelRust;
+pub(crate) use crate::restore::snapshot_browse_model::SnapshotBrowseModelRust;
+pub(crate) use crate::restore::snapshot_diff_model::SnapshotDiffModelRust;
+pub(crate) use crate::restore::snapshot_search_model::SnapshotSearchModelRust;
+pub(crate) use crate::run::run_logs_model::RunLogsModelRust;
+pub(crate) use crate::run::runs_model::RunsModelRust;
 
-mod backups_model;
-mod destinations_model;
-mod restore_backups_model;
-mod restore_groups_model;
-mod restore_preview_model;
-mod restore_snapshots_model;
-mod run_logs_model;
-mod runs_model;
-mod snapshot_browse_model;
-mod snapshot_diff_model;
-mod snapshot_search_model;
-mod snapshots_model;
-
-pub use backups_model::BackupsModelRust;
-pub use destinations_model::DestinationsModelRust;
-pub use restore_backups_model::RestoreBackupsModelRust;
-pub use restore_groups_model::RestoreGroupsModelRust;
-pub use restore_preview_model::RestorePreviewModelRust;
-pub use restore_snapshots_model::RestoreSnapshotsModelRust;
-pub use run_logs_model::RunLogsModelRust;
-pub use runs_model::RunsModelRust;
-pub use snapshot_browse_model::SnapshotBrowseModelRust;
-pub use snapshot_diff_model::SnapshotDiffModelRust;
-pub use snapshot_search_model::SnapshotSearchModelRust;
-pub use snapshots_model::SnapshotsModelRust;
+use crate::backup::summary_texts;
 
 /// Backing struct of the `Texts` QML singleton.
 #[derive(Default)]
 pub struct TextsRust;
 
 impl qobject::Texts {
-    pub fn label(&self, code: &cxx_qt_lib::QString) -> cxx_qt_lib::QString {
+    pub(crate) fn label(&self, code: &cxx_qt_lib::QString) -> cxx_qt_lib::QString {
         self.label_args(code, &cxx_qt_lib::QStringList::default())
     }
 
-    pub fn label_args(
+    fn label_args(
         &self,
         code: &cxx_qt_lib::QString,
         args: &cxx_qt_lib::QStringList,
@@ -878,8 +879,10 @@ impl qobject::Texts {
         let code = code.to_string();
         let args: Vec<String> = args.iter().map(ToString::to_string).collect();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let text = if let Some(label) = kestic_i18n::messages::Label::parse(&code) {
-            crate::state_cache::tr(&label.message())
+        let text = if let Some(preset) = summary_texts::preset_from_code(&code) {
+            summary_texts::preset_label(preset).unwrap_or_default()
+        } else if let Some(label) = kestic_i18n::messages::Label::parse(&code) {
+            crate::i18n::tr(&label.message())
         } else if let Some(text) = crate::ui_texts::GuiText::parse(&code) {
             text.with_args(&args)
         } else {

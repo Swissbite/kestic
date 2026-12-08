@@ -5,7 +5,7 @@ mod common;
 
 use common::m3::connect_rest_repo;
 use common::{
-    fetch_dbusmenu_items, restic_test_binaries, run_isolated_test, sandbox_run_config,
+    fetch_dbusmenu_items, restic_binaries_latest, run_isolated_test, sandbox_run_config,
     start_fake_notifications, start_fake_sni_watcher, wait_for_file, wait_for_sni_service,
 };
 use kestic_core::clock::FakeClock;
@@ -14,6 +14,7 @@ use kestic_core::model::{Backup, Destination, DestinationKind, ResticProvider, S
 use kestic_daemon::service::{DaemonCore, DaemonRunConfig, run_daemon};
 use kestic_i18n::codes::BlockedReason;
 use kestic_test_support::tools::RestServerGuard;
+use kestic_test_support::wait::wait_until_within;
 use std::fs;
 use std::sync::Arc;
 use std::thread;
@@ -45,7 +46,7 @@ fn ac_m1_23_3_daemon_core_availability_cache_respects_60s_fake_clock_ttl() {
             .expect("dest");
             let backup =
                 Backup::new("Docs", Source::folder(&src_dir), dest.id.clone()).expect("backup");
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
 
             save_config(
                 &cfg_path,
@@ -128,7 +129,7 @@ fn ac_m1_23_1_23_2_23_3_23_4_dbus_and_tray_availability_updates_with_rest_server
 
             let src_dir = root.join("src-avail");
             fs::create_dir_all(&src_dir).expect("mkdir src");
-            let (_, restic_bin) = restic_test_binaries().pop().expect("restic binary");
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
 
             let clock = Arc::new(FakeClock::new(datetime!(2026-11-16 14:00:00 UTC)));
             let ready_file = root.join("daemon.ready");
@@ -138,7 +139,7 @@ fn ac_m1_23_1_23_2_23_3_23_4_dbus_and_tray_availability_updates_with_rest_server
                 ..sandbox_run_config(root)
             };
 
-            let handle = thread::spawn(move || run_daemon(run_cfg));
+            let handle = thread::spawn(move || run_daemon(&run_cfg));
             wait_for_file(&ready_file, common::DAEMON_READY_TIMEOUT);
             let sni_svc = wait_for_sni_service(&watcher_conn, Duration::from_secs(5));
 
@@ -159,8 +160,8 @@ fn ac_m1_23_1_23_2_23_3_23_4_dbus_and_tray_availability_updates_with_rest_server
             .expect("dest");
             connect_rest_repo(&client, &restic_bin, &server, &dest);
 
-            let backup = Backup::new("REST Backup", Source::folder(&src_dir), dest.id.clone())
-                .expect("backup");
+            let backup =
+                Backup::new("REST Backup", Source::folder(&src_dir), dest.id).expect("backup");
             let backup_id = client.add_backup(&backup).expect("AddBackup");
 
             // Initially reachable & enabled in tray menu.
@@ -218,16 +219,19 @@ fn ac_m1_23_1_23_2_23_3_23_4_dbus_and_tray_availability_updates_with_rest_server
                 "cache within 60 s must not re-probe yet"
             );
 
-            // Advance past 60 s (> 60 s) and call tray AboutToShow + GetLayout -> marks available again!
+            // Advance past 60 s (> 60 s) and open the tray menu: the check it starts runs in the
+            // background and re-enables the backup in the menu once it is done.
             clock.advance(Duration::from_secs(35));
-            let menu_recovered = fetch_dbusmenu_items(&client_conn, &sni_svc);
-            let entry_rec = menu_recovered
-                .iter()
-                .find(|m| m.label.starts_with("REST Backup"))
-                .expect("tray item for REST Backup");
-            assert!(
-                entry_rec.enabled,
-                "AboutToShow after >60 s must refresh availability and re-enable backup in tray"
+            wait_until_within(
+                Duration::from_secs(10),
+                "AboutToShow after >60 s must refresh availability and re-enable backup in tray",
+                || {
+                    fetch_dbusmenu_items(&client_conn, &sni_svc)
+                        .iter()
+                        .find(|m| m.label.starts_with("REST Backup"))
+                        .expect("tray item for REST Backup")
+                        .enabled
+                },
             );
 
             let state_rec = client.get_state().expect("GetState");

@@ -10,103 +10,11 @@
 
 mod common;
 
+use kestic_test_support::source_texts::{literal_at, msgid_literals, production_source};
 use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-
-/// String literal starting at byte `start` (just after the opening quote), unescaped.
-fn literal_at(src: &str, start: usize) -> Option<String> {
-    let mut out = String::new();
-    let mut chars = src[start..].chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '"' => return Some(out),
-            '\\' => out.push(chars.next()?),
-            other => out.push(other),
-        }
-    }
-    None
-}
-
-/// Translating calls and the position of their msgid among the string arguments
-/// (`i18nc` and `i18ncp` start with a context).
-const TRANSLATING_CALLS: &[(&str, usize)] = &[
-    ("i18n", 0),
-    ("i18np", 0),
-    ("i18nc", 1),
-    ("i18ncp", 1),
-    ("ki18n", 0),
-    ("i18n_noop", 0),
-];
-
-/// The `index`-th string argument of the call whose arguments start at `src[from..]`, if the
-/// arguments up to it are string literals.
-fn string_argument(src: &str, from: usize, index: usize) -> Option<String> {
-    let mut at = from;
-    for n in 0..=index {
-        let rest = &src[at..];
-        let trimmed = rest.trim_start();
-        let trimmed = if n > 0 {
-            trimmed.strip_prefix(',')?.trim_start()
-        } else {
-            trimmed
-        };
-        let stripped = trimmed.strip_prefix('"')?;
-        let start = src.len() - stripped.len();
-        let lit = literal_at(src, start)?;
-        if n == index {
-            return Some(lit);
-        }
-        at = start + raw_literal_len(&src[start..]) + 1;
-    }
-    None
-}
-
-/// Length of the raw literal text up to (not including) its closing quote.
-fn raw_literal_len(s: &str) -> usize {
-    let mut escaped = false;
-    for (i, c) in s.char_indices() {
-        match c {
-            _ if escaped => escaped = false,
-            '\\' => escaped = true,
-            '"' => return i,
-            _ => {}
-        }
-    }
-    s.len()
-}
-
-/// Msgids of every translating call in `src`.
-fn msgid_literals(src: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    for (function, index) in TRANSLATING_CALLS {
-        let pattern = format!("{function}(");
-        let mut from = 0;
-        while let Some(pos) = src[from..].find(&pattern) {
-            let at = from + pos;
-            from = at + pattern.len();
-            let preceded_by_ident = src[..at]
-                .chars()
-                .next_back()
-                .is_some_and(|c| c.is_alphanumeric() || c == '_');
-            if !preceded_by_ident {
-                found.extend(string_argument(src, from, *index));
-            }
-        }
-    }
-    found
-}
-
-/// Production source of a file: unit tests at the end of a Rust file are left out.
-fn production_source(file: &Path) -> String {
-    let src = fs::read_to_string(file).expect("read source");
-    if file.extension().is_some_and(|e| e == "rs") {
-        src.split("#[cfg(test)]").next().unwrap_or("").to_string()
-    } else {
-        src
-    }
-}
 
 fn relative(file: &Path) -> String {
     let root = workspace_root();
@@ -116,14 +24,17 @@ fn relative(file: &Path) -> String {
         .to_string()
 }
 
-/// Production files below `dirs` (unit-test files `*_tests.rs` left out).
+/// Production files below `dirs` (unit-test files `tests.rs` and `*_tests.rs` left out).
 fn production_files(dirs: &[(&str, &str)]) -> Vec<PathBuf> {
     let root = workspace_root();
     let mut files = Vec::new();
     for (dir, ext) in dirs {
         files.extend(files_with_ext(&root.join(dir), ext));
     }
-    files.retain(|f| !f.to_string_lossy().ends_with("_tests.rs"));
+    files.retain(|f| {
+        let path = f.to_string_lossy();
+        !path.ends_with("_tests.rs") && !path.ends_with("/tests.rs")
+    });
     files.sort();
     files.dedup();
     files
@@ -143,7 +54,7 @@ fn literals_in(dirs: &[(&str, &str)]) -> BTreeMap<String, BTreeSet<String>> {
 const ALL_SOURCES: &[(&str, &str)] = &[
     ("daemon/src", "rs"),
     ("gui/src", "rs"),
-    ("gui/src/qml", "qml"),
+    ("gui/src", "qml"),
     ("i18n/src", "rs"),
 ];
 
@@ -162,11 +73,7 @@ fn shared_texts_are_not_repeated_as_literals() {
         "expected the shared msgids, got {}",
         shared.len()
     );
-    let literals = literals_in(&[
-        ("daemon/src", "rs"),
-        ("gui/src", "rs"),
-        ("gui/src/qml", "qml"),
-    ]);
+    let literals = literals_in(&[("daemon/src", "rs"), ("gui/src", "rs"), ("gui/src", "qml")]);
     assert!(
         literals.len() > 100,
         "expected the UI literals, got {}",
@@ -186,7 +93,7 @@ fn shared_texts_are_not_repeated_as_literals() {
 #[test]
 fn texts_used_by_daemon_and_gui_live_in_the_shared_crate() {
     let daemon = literals_in(&[("daemon/src", "rs")]);
-    let gui = literals_in(&[("gui/src", "rs"), ("gui/src/qml", "qml")]);
+    let gui = literals_in(&[("gui/src", "rs"), ("gui/src", "qml")]);
     assert!(!daemon.is_empty(), "expected daemon literals");
     assert!(!gui.is_empty(), "expected GUI literals");
     let both: Vec<_> = daemon
@@ -261,7 +168,7 @@ fn every_text_code_exists_and_is_used() {
         .collect();
     let mut used = BTreeSet::new();
     let mut unknown = Vec::new();
-    for file in production_files(&[("gui/src/qml", "qml")]) {
+    for file in production_files(&[("gui/src", "qml")]) {
         for code in qml_text_codes(&production_source(&file)) {
             if !gui_texts.contains_key(&code) && !labels.contains(&code) {
                 unknown.push(format!("{}: {code}", relative(&file)));

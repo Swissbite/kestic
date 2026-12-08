@@ -6,12 +6,12 @@
 //! M5-S01, how restic hands Kestic's ssh options to ssh (`architecture.md` «SFTP und
 //! Host-Schlüssel»): `sftp.args` with `known_hosts` paths and an ssh configuration that contain
 //! spaces, and an absolute repository path with a space (`sftp://u@h:p//abs%20path`), against a
-//! test `sshd`. Runs with restic 0.18.0 and the latest restic.
+//! test `sshd`.
 
 mod common;
 
+use kestic_core::destination::sftp::{KnownHostsPaths, restic_options_for};
 use kestic_core::model::DestinationKind;
-use kestic_core::sftp::{KnownHostsPaths, restic_options_for, set_test_ssh_config};
 use kestic_test_support::sftp_server::SftpServerGuard;
 use std::fs;
 use std::path::Path;
@@ -49,16 +49,16 @@ fn m5_01_sftp_args_with_spaces_reach_ssh_unsplit() {
         kestic: root.join("data dir").join("kestic").join("known_hosts"),
         user: root.join("home dir").join(".ssh").join("known_hosts"),
         system: "/etc/ssh/ssh_known_hosts".into(),
+        ssh_config: Some(server.ssh_config.clone()),
     };
     fs::create_dir_all(paths.kestic.parent().expect("parent")).expect("mkdir kestic data");
     fs::write(&paths.kestic, format!("{}\n", server.known_hosts_line()))
         .expect("write known_hosts");
-    set_test_ssh_config(Some(server.ssh_config.clone()));
     let options = restic_options_for(&paths).expect("quotable paths");
     let password_file = root.join("pw");
     fs::write(&password_file, "kestic-sftp-test").expect("write password file");
 
-    for (label, bin) in common::restic_test_binaries() {
+    for (label, bin) in common::restic_binaries_latest() {
         let repo_dir = root.join(format!("repo {label}"));
         let repo = DestinationKind::Sftp {
             host: "127.0.0.1".to_string(),
@@ -94,5 +94,4 @@ fn m5_01_sftp_args_with_spaces_reach_ssh_unsplit() {
         fs::write(&paths.kestic, format!("{}\n", server.known_hosts_line()))
             .expect("restore known_hosts");
     }
-    set_test_ssh_config(None);
 }

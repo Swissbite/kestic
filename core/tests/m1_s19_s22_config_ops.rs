@@ -5,9 +5,11 @@
 
 mod common;
 
-use common::{execute_backup, load_config};
+use common::execute_backup;
+use kestic_test_support::config::load_config;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 
-use kestic_core::backup::list_snapshots_for_backup;
+use kestic_core::backup::{SnapshotListAccess, list_snapshots_for_backup};
 use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, ConfigError, save_config};
 use kestic_core::destination::remove_destination_secrets;
@@ -61,7 +63,7 @@ fn list_meta_snapshots(
 
 #[test]
 fn ac_m1_19_2_remove_backup_keeps_snapshots() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -96,12 +98,16 @@ fn ac_m1_19_2_remove_backup_keeps_snapshots() {
 
         let snaps_before = list_snapshots_for_backup(
             &backup.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
+            },
         )
         .expect("list snapshots before remove");
         assert_eq!(snaps_before.len(), 2, "{label}");
@@ -117,12 +123,16 @@ fn ac_m1_19_2_remove_backup_keeps_snapshots() {
 
         let snaps_after = list_snapshots_for_backup(
             &backup.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
+            },
         )
         .expect("list snapshots after remove");
         assert_eq!(
@@ -135,7 +145,7 @@ fn ac_m1_19_2_remove_backup_keeps_snapshots() {
 
 #[test]
 fn ac_m1_19_3_remove_unused_destination_deletes_secrets_keeps_repo() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cfg_path = dir.path().join("config.toml");
@@ -324,7 +334,7 @@ fn ac_m1_19_5_aborting_removal_leaves_config_and_secrets_untouched() {
 
 #[test]
 fn ac_m1_22_1_reassign_backup_starts_fresh_chain_on_b_keeps_snapshots_on_a() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -401,12 +411,16 @@ fn ac_m1_22_1_reassign_backup_starts_fresh_chain_on_b_keeps_snapshots_on_a() {
 
         let snaps_b = list_snapshots_for_backup(
             &original_backup_id,
-            &dest_b,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest_b,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
+            },
         )
         .expect("list B");
         assert_eq!(snaps_b.len(), 1, "{label}: B should have 1 snapshot");
@@ -436,12 +450,16 @@ fn ac_m1_22_1_reassign_backup_starts_fresh_chain_on_b_keeps_snapshots_on_a() {
         // Destination A still retains its 2 snapshots untouched.
         let snaps_a = list_snapshots_for_backup(
             &original_backup_id,
-            &dest_a,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest_a,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
+            },
         )
         .expect("list A");
         assert_eq!(
@@ -536,7 +554,7 @@ fn ac_m1_22_2_old_destination_a_can_be_removed_after_reassign() {
 
 #[test]
 fn ac_m1_22_3_meta_snapshots_preserved_in_a_on_reassign() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_latest() {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_a = dir.path().join("repo-a");

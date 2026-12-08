@@ -9,10 +9,9 @@
 use kestic_test_support::workspace::workspace_root;
 use std::fs;
 
-/// The QML files of the GUI, also those in subdirectories, with their paths below `gui/src/qml`.
+/// The QML files of the GUI in all folders below `gui/src`, with their file names.
 fn qml_files() -> Vec<(String, String)> {
-    let root = workspace_root().join("gui/src/qml");
-    let mut dirs = vec![root.clone()];
+    let mut dirs = vec![workspace_root().join("gui/src")];
     let mut out: Vec<(String, String)> = Vec::new();
     while let Some(dir) = dirs.pop() {
         for entry in fs::read_dir(&dir).expect("read a QML directory") {
@@ -21,8 +20,8 @@ fn qml_files() -> Vec<(String, String)> {
                 dirs.push(path);
             } else if path.extension().is_some_and(|x| x == "qml") {
                 let name = path
-                    .strip_prefix(&root)
-                    .expect("below gui/src/qml")
+                    .file_name()
+                    .expect("file name")
                     .to_string_lossy()
                     .into_owned();
                 out.push((name, fs::read_to_string(&path).expect("read qml")));
@@ -170,7 +169,7 @@ fn tab_stops_in(block: &[&str]) -> Vec<usize> {
 /// The `Repeater`s with Tab-stop rows that AC-M4-01-7 exempts, as file and the reason in the
 /// comment line right above them (`// Not a list: <reason>`). The cards of the destination
 /// types are two `Repeater`s, the ready types and those that need a program.
-const EXEMPTIONS: [(&str, &str); 12] = [
+const EXEMPTIONS: [(&str, &str); 19] = [
     (
         "BackupConditionsEditPage.qml",
         "form rows, one check box per known network.",
@@ -180,12 +179,40 @@ const EXEMPTIONS: [(&str, &str); 12] = [
         "form rows, one exclude rule each with its own controls.",
     ),
     (
+        "BackupRetentionPage.qml",
+        "form rows of the retention table, the switch of each count rule.",
+    ),
+    (
+        "BackupRetentionPage.qml",
+        "form rows of the retention table, the number of each count rule.",
+    ),
+    (
+        "BackupRetentionPage.qml",
+        "form rows of the retention table, «All» of each count rule.",
+    ),
+    (
+        "BackupRetentionPage.qml",
+        "form rows of the retention table, the switch of each time rule.",
+    ),
+    (
+        "BackupRetentionPage.qml",
+        "form rows of the retention table, the amount of each time rule.",
+    ),
+    (
+        "BackupRetentionPage.qml",
+        "form rows of the retention table, the unit of each time rule.",
+    ),
+    (
         "BackupScheduleEditPage.qml",
         "a row of buttons, one per weekday.",
     ),
     (
         "DestinationDetailsForm.qml",
         "form rows of the environment variables",
+    ),
+    (
+        "DialogFooter.qml",
+        "the buttons of a dialog footer, one per action.",
     ),
     (
         "DestinationTypeChooser.qml",

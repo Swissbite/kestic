@@ -5,11 +5,12 @@
 
 mod common;
 
-use common::{execute_backup, load_config};
+use common::execute_backup;
+use kestic_test_support::config::load_config;
 
 use kestic_core::config::{AppConfig, save_config};
-use kestic_core::history::RunHistory;
 use kestic_core::model::{Backup, Run, RunStatus, Source};
+use kestic_core::run::history::RunHistory;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -113,7 +114,7 @@ fn ac_m1_q1_non_root_and_real_home_directories_stay_untouched() {
     fs::create_dir_all(&src_dir).expect("mkdir src");
     fs::write(src_dir.join("hello.txt"), b"isolated test").expect("write src");
 
-    let (_label, restic_bin) = common::restic_test_binaries()
+    let (_label, restic_bin) = common::restic_binaries_latest()
         .into_iter()
         .next()
         .expect("restic binary");

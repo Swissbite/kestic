@@ -4,7 +4,9 @@
 //! M5-S05 local destination folders: the CIFS/SMB note from mountinfo (`AC-M5-05-2`) and
 //! network addresses of the file dialog (`AC-M5-05-3`).
 
-use kestic_core::local_path::{NotALocalPath, connection_notes, local_path_from_dialog_url};
+use kestic_core::destination::local::{
+    NotALocalPath, connection_notes, local_path_from_dialog_url,
+};
 use kestic_core::model::{Destination, DestinationKind, ModelError};
 use kestic_core::mount::{FakeMountInspector, FakeMountState};
 use kestic_i18n::codes::ConnectionNoteCode;
@@ -126,7 +128,7 @@ fn ac_m5_05_3_kio_address_is_rejected_with_hint() {
     };
     assert_eq!(
         hint.msgid,
-        "'%1' is a network address, not a folder on this computer. restic cannot use it; choose a local or mounted folder.",
+        "‘%1’ is a network address, not a folder on this computer. restic cannot use it; choose a local or mounted folder.",
         "(a) hint text"
     );
     assert_eq!(

@@ -3,18 +3,26 @@
 
 //! Core daemon state (`DaemonCore`), configuration, availability/run cache, and state/tray DTO builders.
 
+mod cache;
+pub(super) mod summary;
+
+use super::backup::previews::PreviewEntry;
+use super::destination::availability::DestinationClaimGuard;
+use super::destination::connect::OldDailyKeyOffer;
+use super::destination::host_keys::SftpSetups;
 use super::error::{KesticServiceErr, map_provider_err};
-use super::previews::PreviewEntry;
+use super::meta::MetaTracker;
 use super::restic_status::restic_status_with;
-use super::restore_runner::{PendingRestore, RestoreClaim};
-use super::run_errors::unreadable_items_from_lines;
-use super::snapshot_queries::SharedResult;
-use super::supervision::SupervisionConfig;
+use super::restore::runner::{PendingRestore, RestoreClaim};
+use super::restore::snapshot_queries::SharedResult;
+use super::run::errors::unreadable_items_from_lines;
+use super::run::supervision::SupervisionConfig;
+use super::state::summary::StatePublication;
 use crate::dbus_api::{
-    ActiveRunProgressDto, BlockingStateDto, DaemonStateDto, DestinationAvailabilityDto,
-    KESTIC_BUS_NAME, ResticStatusDto, SecretStoreStatusDto,
+    ActiveRunProgressDto, BlockingStateDto, DestinationAvailabilityDto, KESTIC_BUS_NAME,
+    ResticStatusDto, SecretStoreStatusDto,
 };
-use crate::i18n::tr;
+use crate::i18n::{DaemonTimeFormat, tr};
 use crate::job_view::DEFAULT_JOB_VIEW_DEST;
 use crate::monitors::{MonitorBusConfig, read_system_environment};
 use crate::secrets::SecretServiceStore;
@@ -22,25 +30,28 @@ use crate::tray::{KesticTrayState, TrayHandle, TrayStatus};
 use kestic_core::backup::{BackupDryRunResult, ForgetPreviewResult, default_state_dir};
 use kestic_core::clock::{Clock, SystemClock};
 use kestic_core::config::{AppConfig, load_optional_config, save_config};
-use kestic_core::history::{
-    BackupRuntimeState, DestinationMaintenanceState, HistoryError, PauseState, RunHistory,
-    last_successful_backup_at,
-};
+use kestic_core::destination::sftp::{KnownHostsPathError, KnownHostsPaths};
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, ResticProvider, Run, RunId, RunKind, RunStatus,
 };
 use kestic_core::mount::{MountInspector, SourceCheckResult, SystemMountInspector};
 use kestic_core::provider::{ResolvedRestic, ResticLocations, ResticProviderError};
-use kestic_core::query_list::{QueryLimits, QueryStore};
 use kestic_core::restic::{CancelHandle, ResticRuntime};
-use kestic_core::scheduler::{
-    SystemEnvironment, TimezoneSpec, UnmetPrecondition, format_local_hhmm, format_local_slot_hint,
+use kestic_core::run::history::{
+    BackupRuntimeState, DestinationMaintenanceState, HistoryError, PauseState, RunHistory,
+    last_successful_backup_at,
+};
+use kestic_core::schedule::scheduler::{
+    SystemEnvironment, TimezoneSpec, UnmetPrecondition, format_local_hhmm,
 };
 use kestic_core::secrets::{SecretError, SecretStore};
+use kestic_core::snapshot::presence::MissingSnapshots;
+use kestic_core::snapshot::query_list::{QueryLimits, QueryStore};
 use kestic_core::sync::LockUnpoisoned;
-use kestic_i18n::codes::{BlockingKind, PendingReasonCode};
+use kestic_core::time_text::slot_time;
+use kestic_i18n::codes::{BlockingKind, InterruptionReason, PendingReasonCode};
 use kestic_i18n::messages::{pause_message, unmet_conditions_message};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::env;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -51,14 +62,14 @@ use time::OffsetDateTime;
 use zbus::Connection;
 
 /// Cache TTL for destination/source availability checks.
-pub const AVAILABILITY_CACHE_TTL_SECS: i64 = 60;
+pub(super) const AVAILABILITY_CACHE_TTL_SECS: i64 = 60;
 
 /// Cooldown before scheduled runs re-probe a locked password store or unusable restic
 /// (`restic version` + Secret Service), so a blocking state is not re-probed on every tick.
-pub const BLOCKING_PROBE_RETRY_SECS: i64 = 60;
+const BLOCKING_PROBE_RETRY_SECS: i64 = 60;
 
 /// Probe result tuple cached for the state DTO.
-pub(super) type ProbeTuple = (
+type ProbeTuple = (
     ResticStatusDto,
     SecretStoreStatusDto,
     Option<BlockingStateDto>,
@@ -71,6 +82,10 @@ pub(super) struct ResticDeps {
     pub(super) kestic_binary: PathBuf,
     pub(super) secret_store: Arc<dyn SecretStore + Send + Sync>,
     pub(super) clock: Arc<dyn Clock>,
+    /// `$XDG_RUNTIME_DIR`, where repository passwords pass to restic in private files.
+    pub(super) runtime_dir: Option<PathBuf>,
+    /// The ssh configuration file of every ssh call ([`DaemonRunConfig::ssh_config`]).
+    pub(super) ssh_config: Option<PathBuf>,
 }
 
 impl ResticDeps {
@@ -82,6 +97,8 @@ impl ResticDeps {
             secret_store: self.secret_store.as_ref(),
             clock: self.clock.as_ref(),
             cache_dir: None,
+            runtime_dir: self.runtime_dir.as_deref(),
+            ssh_config: self.ssh_config.as_deref(),
         }
     }
 }
@@ -127,6 +144,14 @@ pub struct DaemonRunConfig {
     pub program_search_path: Option<OsString>,
     /// Memory limits for the lists of snapshot queries.
     pub query_limits: QueryLimits,
+    /// Set on `SIGTERM` ([`super::install_stop_signal`]); the daemon then stops its runs and
+    /// ends. `None` without a handler.
+    pub stop_signal: Option<Arc<AtomicBool>>,
+    /// A configuration file every ssh call of the daemon reads instead of the user's
+    /// (see [`KnownHostsPaths::ssh_config`]); `None` reads the user's.
+    pub ssh_config: Option<PathBuf>,
+    /// The scheduler writes the metadata snapshot of every backup to its destination.
+    pub enable_meta_snapshots: bool,
 }
 
 impl Default for DaemonRunConfig {
@@ -159,6 +184,9 @@ impl Default for DaemonRunConfig {
             binary_watch_args: None,
             program_search_path: None,
             query_limits: QueryLimits::default(),
+            stop_signal: None,
+            ssh_config: None,
+            enable_meta_snapshots: true,
         }
     }
 }
@@ -172,13 +200,41 @@ pub enum DaemonOutcome {
     RanAndStopped,
 }
 
+/// The detail of a request refused because the daemon is stopping.
+pub(super) const STOPPING: &str = "the daemon is stopping";
+
+/// Why the daemon stopped a run: it ends as `Interrupted`, not as cancelled by the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Interruption {
+    /// The system goes to sleep.
+    Sleep,
+    /// The daemon got `SIGTERM` (logout, shutdown).
+    Stop,
+}
+
+impl Interruption {
+    /// Language-independent interruption code persisted on the run.
+    pub(super) fn reason(self) -> InterruptionReason {
+        match self {
+            Self::Sleep => InterruptionReason::Sleep,
+            Self::Stop => InterruptionReason::Stop,
+        }
+    }
+
+    /// The run's summary, in the daemon's language.
+    pub(super) fn summary(self) -> String {
+        tr(&self.reason().message())
+    }
+}
+
 pub(super) struct ActiveRunEntry {
     pub(super) run: Run,
     pub(super) backup_id: Option<BackupId>,
     pub(super) backup_name: String,
     pub(super) progress: ActiveRunProgressDto,
     pub(super) cancel: CancelHandle,
-    pub(super) sleep_interrupted: bool,
+    /// Why the run was stopped by the daemon, not the user (it ends as `Interrupted`).
+    pub(super) interruption: Option<Interruption>,
     /// The run holds the exclusive repository lock (a backup's `forget`).
     pub(super) exclusive: bool,
 }
@@ -187,6 +243,15 @@ impl ActiveRunEntry {
     pub(super) fn is_restore(&self) -> bool {
         matches!(self.run.kind, RunKind::Restore { .. })
     }
+
+    pub(super) fn is_meta(&self) -> bool {
+        super::meta::is_meta_kind(&self.run.kind)
+    }
+
+    /// A metadata run outside its `forget` lets a backup start beside it.
+    pub(super) fn admits_backup(&self) -> bool {
+        self.is_restore() || (self.is_meta() && !self.exclusive)
+    }
 }
 
 /// Core stateful daemon engine shared between D-Bus interface methods, tray actions, and unit tests.
@@ -194,11 +259,15 @@ pub struct DaemonCore {
     pub(super) config_path: PathBuf,
     pub(super) state_dir: PathBuf,
     pub(super) kestic_binary: PathBuf,
+    /// `$XDG_RUNTIME_DIR` of the session, read once at start.
+    pub(super) runtime_dir: Option<PathBuf>,
+    /// [`DaemonRunConfig::ssh_config`].
+    pub(super) ssh_config: Option<PathBuf>,
     pub(super) clock: Arc<dyn Clock>,
     pub(crate) secret_store: Arc<dyn SecretStore + Send + Sync>,
     pub(super) mount_inspector: Arc<dyn MountInspector>,
     pub(super) config: AppConfig,
-    pub(super) has_config_file: bool,
+    has_config_file: bool,
     pub(super) config_load_error: Option<String>,
     pub(super) history: RunHistory,
     pub(super) runs_cache: Vec<Run>,
@@ -214,19 +283,33 @@ pub struct DaemonCore {
     pub(super) source_probe_in_flight: bool,
     pub(super) source_probe_started_at: Option<OffsetDateTime>,
     pub(super) source_probe_generation: u64,
-    pub(super) cached_probe: ProbeTuple,
-    pub(super) blocking_probe_retry_at: Option<OffsetDateTime>,
-    pub(super) backup_state_cache: HashMap<BackupId, BackupRuntimeState>,
-    pub(super) dest_state_cache: HashMap<DestinationId, DestinationMaintenanceState>,
-    pub(super) global_pause_cache: Option<PauseState>,
+    cached_probe: ProbeTuple,
+    blocking_probe_retry_at: Option<OffsetDateTime>,
+    backup_state_cache: HashMap<BackupId, BackupRuntimeState>,
+    dest_state_cache: HashMap<DestinationId, DestinationMaintenanceState>,
+    global_pause_cache: Option<PauseState>,
     /// Destinations with a scheduled start/maintenance dispatched to a worker thread
     /// (value: the backup being started, `None` for maintenance).
     pub(super) scheduled_dispatch: HashMap<DestinationId, Option<BackupId>>,
+    /// The local day the scheduler last saw. Texts name days relative to today («tomorrow
+    /// 12:00»), so a new day rebuilds the state for tray and GUI.
+    pub(super) texts_day: Option<kestic_core::time_text::Date>,
     /// Unreadable items of finished backup runs, parsed from their logs outside the
     /// `DaemonCore` lock (startup / run worker), so state building never reads log files.
     pub(super) run_unreadable_cache: HashMap<RunId, Vec<String>>,
+    /// Last-success snapshots the latest snapshot list of their destination did not contain.
+    pub(super) missing_snapshots: MissingSnapshots,
     pub(super) active_runs: HashMap<RunId, ActiveRunEntry>,
     pub(super) claiming_destinations: HashSet<DestinationId>,
+    /// Destinations whose repository keys a key flow is changing; they cannot be edited or
+    /// removed until the flow has ended.
+    pub(super) key_flow_destinations: HashSet<DestinationId>,
+    /// Candidate destination IDs currently being connected so concurrent `ConnectDestination`
+    /// calls never collide before `config.toml` is written.
+    pub(super) connecting_dest_ids: HashSet<DestinationId>,
+    /// Short-lived single-use offers to remove an old everyday key after connecting with a
+    /// recovery passphrase.
+    pub(super) old_daily_key_offers: BTreeMap<String, OldDailyKeyOffer>,
     pub(super) queued_backups: VecDeque<BackupId>,
     /// Restores waiting for maintenance of their destination to end.
     pub(super) pending_restores: Vec<PendingRestore>,
@@ -241,28 +324,33 @@ pub struct DaemonCore {
     /// Removal of what an interrupted installation of an earlier daemon left behind.
     pub(super) install_leftovers: super::restic_install::LeftoverSweep,
     /// SFTP destinations being added or moved to another server right now.
-    pub(super) sftp_setups: super::host_keys::SftpSetups,
+    pub(super) sftp_setups: SftpSetups,
     pub(super) snapshot_queries: QueryStore<SharedResult>,
     pub(super) window_active: bool,
     pub(super) window_page: String,
+    /// The hint on the first close of the window is on its way to the notification server.
+    pub(super) close_hint_in_flight: bool,
     pub(crate) registered_gui_sender: Option<String>,
-    pub(super) simulated_status: Option<SimulatedOverallStatus>,
-    pub(super) icon_theme_path: String,
+    simulated_status: Option<SimulatedOverallStatus>,
+    icon_theme_path: String,
     pub(super) enable_job_view: bool,
     pub(super) job_view_dest: String,
     pub(super) enable_portal_inhibit: bool,
     pub(super) suppress_ui_spawn: bool,
     pub(super) timezone: TimezoneSpec,
     pub(crate) monitor_bus: MonitorBusConfig,
-    pub(crate) program_search_path: Option<OsString>,
+    program_search_path: Option<OsString>,
     pub(super) enable_system_monitors: bool,
     pub(super) system_env: SystemEnvironment,
     pub(super) dest_stale_locks: HashMap<DestinationId, usize>,
     pub(super) sleep_interrupted_backups: HashSet<BackupId>,
-    pub(crate) conn: Option<Connection>,
-    pub(crate) tray: Option<Arc<TrayHandle>>,
+    pub(super) conn: Option<Connection>,
+    pub(super) tray: Option<Arc<TrayHandle>>,
     pub(super) shutdown_flag: Arc<AtomicBool>,
+    /// The flag of the `SIGTERM` handler, if one is installed.
+    stop_signal: Option<Arc<AtomicBool>>,
     pub(super) quit_tx: Option<mpsc::Sender<()>>,
+    pub(super) meta: MetaTracker,
 }
 
 impl DaemonCore {
@@ -298,6 +386,7 @@ impl DaemonCore {
             eprintln!("kestic-daemon: failed to mark interrupted runs on startup: {err}");
         }
         let runs_cache = history.list_runs().unwrap_or_default();
+        let meta = MetaTracker::load(run_config.enable_meta_snapshots, &history);
 
         let (config, has_config_file, config_load_error) = match load_optional_config(&config_path)
         {
@@ -325,6 +414,8 @@ impl DaemonCore {
             config_path,
             state_dir,
             kestic_binary,
+            runtime_dir: std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from),
+            ssh_config: run_config.ssh_config.clone(),
             clock: Arc::clone(&run_config.clock),
             secret_store,
             mount_inspector,
@@ -350,9 +441,14 @@ impl DaemonCore {
             dest_state_cache: HashMap::new(),
             global_pause_cache: None,
             scheduled_dispatch: HashMap::new(),
+            texts_day: None,
             run_unreadable_cache,
+            missing_snapshots: MissingSnapshots::default(),
             active_runs: HashMap::new(),
             claiming_destinations: HashSet::new(),
+            key_flow_destinations: HashSet::new(),
+            connecting_dest_ids: HashSet::new(),
+            old_daily_key_offers: BTreeMap::new(),
             queued_backups: VecDeque::new(),
             pending_restores: Vec::new(),
             restore_claims: HashMap::new(),
@@ -361,10 +457,11 @@ impl DaemonCore {
             retention_previews: HashMap::new(),
             restic_installs: HashMap::new(),
             install_leftovers: super::restic_install::LeftoverSweep::default(),
-            sftp_setups: super::host_keys::SftpSetups::default(),
+            sftp_setups: SftpSetups::default(),
             snapshot_queries: QueryStore::new(run_config.query_limits),
             window_active: false,
             window_page: String::new(),
+            close_hint_in_flight: false,
             registered_gui_sender: None,
             simulated_status: run_config.simulated_status,
             icon_theme_path: run_config.tray_state.icon_theme_path.clone(),
@@ -382,7 +479,9 @@ impl DaemonCore {
             conn: None,
             tray: None,
             shutdown_flag: Arc::new(AtomicBool::new(false)),
+            stop_signal: run_config.stop_signal.clone(),
             quit_tx: None,
+            meta,
         };
         core.load_state_caches();
         core.ensure_baselines();
@@ -432,7 +531,14 @@ impl DaemonCore {
             kestic_binary: self.kestic_binary.clone(),
             secret_store: Arc::clone(&self.secret_store),
             clock: Arc::clone(&self.clock),
+            runtime_dir: self.runtime_dir.clone(),
+            ssh_config: self.ssh_config.clone(),
         }
+    }
+
+    /// The `known_hosts` files of this process with the daemon's ssh configuration file.
+    pub(super) fn known_hosts_paths(&self) -> Result<KnownHostsPaths, KnownHostsPathError> {
+        KnownHostsPaths::from_env().map(|paths| paths.with_ssh_config(self.ssh_config.as_deref()))
     }
 
     pub(super) fn supervision_config(&self) -> SupervisionConfig {
@@ -453,14 +559,15 @@ impl DaemonCore {
         &self.history
     }
 
-    /// Whether a backup or maintenance run holds or claims `dest_id`. Restores keep their own
-    /// accounting: they run beside backups ([`Self::has_active_restore`]).
+    /// Whether a backup or maintenance run holds or claims `dest_id`. Restores and metadata
+    /// runs keep their own accounting: they run beside backups ([`Self::has_active_restore`],
+    /// [`Self::has_active_meta`]).
     pub(super) fn is_destination_busy(&self, dest_id: &DestinationId) -> bool {
         self.claiming_destinations.contains(dest_id)
             || self
                 .active_runs
                 .values()
-                .any(|e| &e.run.destination_id == dest_id && !e.is_restore())
+                .any(|e| &e.run.destination_id == dest_id && !e.admits_backup())
     }
 
     /// Whether a restore runs on `dest_id`; maintenance waits for it.
@@ -470,13 +577,14 @@ impl DaemonCore {
             .any(|e| &e.run.destination_id == dest_id && e.is_restore())
     }
 
-    /// Whether a run on `dest_id` holds the exclusive lock (maintenance, or a backup in its
-    /// `forget`); a restore waits for it.
+    /// Whether a run or key flow on `dest_id` holds the exclusive lock (key flow, maintenance,
+    /// or a backup in its `forget`); a restore waits for it.
     pub(super) fn has_exclusive_run(&self, dest_id: &DestinationId) -> bool {
-        self.active_runs.values().any(|e| {
-            &e.run.destination_id == dest_id
-                && (e.exclusive || matches!(e.run.kind, RunKind::Maintenance))
-        })
+        self.key_flow_destinations.contains(dest_id)
+            || self.active_runs.values().any(|e| {
+                &e.run.destination_id == dest_id
+                    && (e.exclusive || matches!(e.run.kind, RunKind::Maintenance))
+            })
     }
 
     /// Marks run `run_id` as holding the exclusive lock unless a restore runs on `dest_id`;
@@ -486,7 +594,7 @@ impl DaemonCore {
         run_id: &RunId,
         dest_id: &DestinationId,
     ) -> bool {
-        if self.has_active_restore(dest_id) {
+        if self.has_active_restore(dest_id) || self.has_active_meta(dest_id) {
             return false;
         }
         if let Some(entry) = self.active_runs.get_mut(run_id) {
@@ -581,7 +689,7 @@ impl DaemonCore {
         self.cached_probe.2.is_some() && self.blocking_probe_retry_at.is_some_and(|t| now < t)
     }
 
-    pub(super) fn format_pause_label(
+    fn format_pause_label(
         &self,
         paused_since: OffsetDateTime,
         paused_until: Option<OffsetDateTime>,
@@ -589,7 +697,7 @@ impl DaemonCore {
     ) -> String {
         let since_str = format_local_hhmm(paused_since, &self.timezone);
         let until_str =
-            paused_until.map(|until| format_local_slot_hint(until, now, &self.timezone));
+            paused_until.map(|until| slot_time(until, now, &self.timezone, &DaemonTimeFormat));
         tr(&pause_message(&since_str, until_str.as_deref()))
     }
 
@@ -617,14 +725,12 @@ impl DaemonCore {
         backoff_until: Option<OffsetDateTime>,
         now: OffsetDateTime,
     ) -> String {
-        let hint = backoff_until.map_or_default(|u| format_local_slot_hint(u, now, &self.timezone));
+        let hint =
+            backoff_until.map_or_default(|u| slot_time(u, now, &self.timezone, &DaemonTimeFormat));
         tr(&PendingReasonCode::from(item).waiting_message(&hint))
     }
 
-    pub(super) fn persist_config_without_probe(
-        &mut self,
-        next: AppConfig,
-    ) -> Result<(), KesticServiceErr> {
+    fn persist_config_without_probe(&mut self, next: AppConfig) -> Result<(), KesticServiceErr> {
         if let Some(ref load_err) = self.config_load_error {
             return Err(KesticServiceErr::InvalidInput(format!(
                 "refusing to overwrite incompatible config.toml: {load_err}"
@@ -646,7 +752,7 @@ impl DaemonCore {
         self.window_page = page.to_string();
     }
 
-    pub fn set_expert_mode(&mut self, enabled: bool) -> Result<(), KesticServiceErr> {
+    pub(crate) fn set_expert_mode(&mut self, enabled: bool) -> Result<(), KesticServiceErr> {
         let mut next = self.config.clone();
         next.expert_mode = enabled;
         self.persist_config(next)
@@ -654,7 +760,7 @@ impl DaemonCore {
 
     /// Cancels the active run `run_id`, or a restore that still waits for maintenance (it ends
     /// as cancelled without starting).
-    pub fn cancel_run(&mut self, run_id: &str) -> Result<(), KesticServiceErr> {
+    pub(crate) fn cancel_run(&mut self, run_id: &str) -> Result<(), KesticServiceErr> {
         let id = RunId::parse(run_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
         if let Some(entry) = self.active_runs.get(&id) {
             entry.cancel.cancel();
@@ -666,7 +772,7 @@ impl DaemonCore {
         Err(KesticServiceErr::NotFound(run_id.to_string()))
     }
 
-    pub fn cancel_any_active_run(&self) -> bool {
+    pub(super) fn cancel_any_active_run(&self) -> bool {
         let mut any = false;
         for entry in self.active_runs.values() {
             entry.cancel.cancel();
@@ -675,12 +781,23 @@ impl DaemonCore {
         any
     }
 
-    /// Whether the daemon is stopping: nothing new starts.
+    /// Whether the daemon is stopping: nothing new starts. Also true from the moment `SIGTERM`
+    /// arrives, before the event loop notices it.
     pub(super) fn stopping(&self) -> bool {
-        self.shutdown_flag.load(Ordering::SeqCst)
+        self.shutdown_flag.load(Ordering::SeqCst) || self.signal_received()
     }
 
-    pub fn request_shutdown(&self) {
+    /// Whether `SIGTERM` has arrived.
+    fn signal_received(&self) -> bool {
+        self.stop_signal
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::SeqCst))
+    }
+
+    pub(crate) fn request_shutdown(&mut self) {
+        for entry in self.active_runs.values_mut() {
+            entry.interruption = Some(Interruption::Stop);
+        }
         self.cancel_any_active_run();
         self.shutdown_flag.store(true, Ordering::SeqCst);
         if let Some(tx) = &self.quit_tx {
@@ -710,7 +827,7 @@ fn load_run_unreadable_cache(runs: &[Run], config: &AppConfig) -> HashMap<RunId,
     cache
 }
 
-pub(super) fn probe_restic_and_secrets_raw(
+fn probe_restic_and_secrets_raw(
     provider: &ResticProvider,
     secret_store: &dyn SecretStore,
 ) -> ProbeTuple {
@@ -719,7 +836,7 @@ pub(super) fn probe_restic_and_secrets_raw(
 
 /// Probes restic and the password store once, returning the probe tuple and, if usable,
 /// the resolved restic binary.
-pub(super) fn probe_restic_and_secrets_resolved(
+fn probe_restic_and_secrets_resolved(
     provider: &ResticProvider,
     secret_store: &dyn SecretStore,
 ) -> (ProbeTuple, Result<ResolvedRestic, ResticProviderError>) {
@@ -789,7 +906,7 @@ pub(super) fn refresh_restic_probe_unlocked(shared: &Arc<Mutex<DaemonCore>>) {
 }
 
 /// Error for a locked password store; `detail` is the reason the probe reported.
-pub(super) fn secret_store_locked(detail: Option<String>) -> KesticServiceErr {
+fn secret_store_locked(detail: Option<String>) -> KesticServiceErr {
     KesticServiceErr::SecretStoreLocked(
         detail.unwrap_or_else(|| "password store is locked".to_string()),
     )
@@ -806,7 +923,7 @@ pub(super) fn probe_for_run(
     let (probe, resolved) = probe_restic_and_secrets_resolved(provider, secret_store);
     let result = match resolved {
         Ok(resolved) if probe.1.available => Ok(resolved),
-        Err(err) if probe.1.available => Err(map_provider_err(err)),
+        Err(err) if probe.1.available => Err(map_provider_err(&err)),
         _ => Err(secret_store_locked(probe.1.detail.clone())),
     };
     (probe, result)
@@ -831,7 +948,7 @@ pub(super) fn probe_before_run(
     provider: &ResticProvider,
     secret_store: &dyn SecretStore,
     dest_id: &DestinationId,
-    claim_guard: &mut super::availability::DestinationClaimGuard,
+    claim_guard: &mut DestinationClaimGuard,
 ) -> Result<(ProbeTuple, ResolvedRestic), KesticServiceErr> {
     let (probe, result) = probe_for_run(provider, secret_store);
     match result {
@@ -861,15 +978,7 @@ pub(crate) fn refresh_probe_unlocked(shared: &Arc<Mutex<DaemonCore>>) {
 pub(crate) fn set_restic_provider_unlocked(
     shared: &Arc<Mutex<DaemonCore>>,
     provider_json: &str,
-) -> Result<
-    (
-        ResticStatusDto,
-        Option<Connection>,
-        DaemonStateDto,
-        KesticTrayState,
-    ),
-    KesticServiceErr,
-> {
+) -> Result<(ResticStatusDto, StatePublication), KesticServiceErr> {
     let provider: ResticProvider = serde_json::from_str(provider_json)
         .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid provider JSON: {e}")))?;
     let secret_store = {
@@ -887,7 +996,7 @@ pub(crate) fn set_restic_provider_unlocked(
         Err(_) if provider == ResticProvider::AppManaged && probe.0.app_managed.is_none() => {
             return Err(not_installed());
         }
-        Err(err) => return Err(map_provider_err(err)),
+        Err(err) => return Err(map_provider_err(&err)),
     };
     let mut restic_status = probe.0.clone();
 
@@ -906,6 +1015,5 @@ pub(crate) fn set_restic_provider_unlocked(
     guard.persist_config(next)?;
     guard.record_probe(probe);
     restic_status.install_id = guard.running_restic_install();
-    let (state_dto, tray_state) = guard.build_state_and_tray();
-    Ok((restic_status, guard.conn.clone(), state_dto, tray_state))
+    Ok((restic_status, guard.state_publication()))
 }

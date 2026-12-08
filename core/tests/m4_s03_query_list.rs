@@ -5,15 +5,15 @@
 
 //! M4-S03 memory limit of query lists with synthetic paths (AC-M4-03-7, unit part).
 
-use kestic_core::query_list::{
+use kestic_core::restic::CancelHandle;
+use kestic_core::restore::preview::{
+    ClassifyInput, DryRunAction, DryRunActions, SnapshotTree, TreeNode, classify_preview,
+};
+use kestic_core::snapshot::diff::DiffCollector;
+use kestic_core::snapshot::query_list::{
     ENTRY_OVERHEAD_BYTES, HeldResult, ListBuilder, ListEntry, MAX_PAGE_LIMIT, PageFilter,
     PageRequest, QueryLimits, QueryOutcome, QueryStore,
 };
-use kestic_core::restic::CancelHandle;
-use kestic_core::restore_preview::{
-    ClassifyInput, DryRunAction, DryRunActions, SnapshotTree, TreeNode, classify_preview,
-};
-use kestic_core::snapshot_diff::DiffCollector;
 use kestic_i18n::codes::{RestoreOutcome, RestoreOverwrite};
 use time::Duration;
 use time::macros::datetime;

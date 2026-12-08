@@ -1,0 +1,555 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The passphrase of the recovery kit and the check every password must pass before it becomes
+//! a restic key.
+//!
+//! The passphrase has 28 characters from an alphabet of 32 without look-alikes, shown in seven
+//! groups of four joined by `-` (the dashes are part of it). Each character carries 5 bits, so
+//! the passphrase has 140 bits. The characters come only from the operating system's random
+//! generator (`getrandom`).
+
+use crate::keys::password::{
+    MAX_PASSWORD_BYTES, PasswordProblem as EntryPasswordProblem, check_password,
+};
+use crate::keys::secret_text::SecretText;
+use crate::model::{DestinationKind, recorded_kit_key};
+use crate::restic::command_kinds::{PASSWORD_PLACEHOLDER, redact_url_passwords};
+use kestic_i18n::messages::{self, Message};
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::{Component, Path, PathBuf};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+use zeroize::Zeroizing;
+
+/// The 32 characters: digits 2–9 and lower-case letters without `l` and `o`, so none of
+/// `0 O 1 l I` can be misread.
+const PASSPHRASE_ALPHABET: &[u8; 32] = b"23456789abcdefghijkmnpqrstuvwxyz";
+/// Number of groups and characters per group.
+const PASSPHRASE_GROUPS: usize = 7;
+const PASSPHRASE_GROUP_LEN: usize = 4;
+
+/// Bits of a passphrase: characters × log2(alphabet size).
+#[cfg(test)]
+fn passphrase_bits() -> u32 {
+    let characters =
+        u32::try_from(PASSPHRASE_GROUPS * PASSPHRASE_GROUP_LEN).expect("a small constant");
+    characters * PASSPHRASE_ALPHABET.len().ilog2()
+}
+
+/// The alphabet character for a random byte: the low 5 bits select it, so each of the 32
+/// characters belongs to exactly 8 of the 256 byte values and none is more likely.
+fn passphrase_char(byte: u8) -> u8 {
+    PASSPHRASE_ALPHABET[usize::from(byte & 0x1f)]
+}
+
+/// The operating system's random generator failed; no passphrase is made.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the system random generator failed: {0}")]
+pub struct RandomUnavailable(pub String);
+
+/// A new passphrase from the operating system's random generator.
+pub fn generate_passphrase() -> Result<SecretText, RandomUnavailable> {
+    let count = PASSPHRASE_GROUPS * PASSPHRASE_GROUP_LEN;
+    let mut random = Zeroizing::new(vec![0u8; count]);
+    getrandom::fill(random.as_mut_slice()).map_err(|e| RandomUnavailable(e.to_string()))?;
+    let mut text = Vec::with_capacity(count + PASSPHRASE_GROUPS - 1);
+    for (i, byte) in random.iter().enumerate() {
+        if i > 0 && i % PASSPHRASE_GROUP_LEN == 0 {
+            text.push(b'-');
+        }
+        text.push(passphrase_char(*byte));
+    }
+    Ok(SecretText::from_bytes(text))
+}
+
+/// A new passphrase as text, for the kit the user is shown and the call that activates it.
+pub fn new_kit_passphrase() -> Result<Zeroizing<String>, RandomUnavailable> {
+    let passphrase = generate_passphrase()?;
+    Ok(Zeroizing::new(
+        String::from_utf8_lossy(passphrase.expose()).into_owned(),
+    ))
+}
+
+/// Why a password cannot become a restic key as typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasswordProblem {
+    Empty,
+    TooLong,
+    /// Blank characters at the start or end, or a byte order mark at the start: restic would
+    /// drop them, so the key would have another password than the one the user wrote down.
+    BlankAtEdge,
+    /// A control character (C0, DEL or C1).
+    ControlCharacter,
+    NotUtf8,
+}
+
+/// Checks a password before it reaches restic: not empty, at most `MAX_PASSWORD_BYTES`,
+/// valid UTF-8, no blank at either edge (Unicode white space, as restic trims it), no leading
+/// byte order mark (restic strips it from a password file), no control character.
+pub fn password_problem(password: &SecretText) -> Option<PasswordProblem> {
+    let bytes = password.expose();
+    if bytes.is_empty() {
+        return Some(PasswordProblem::Empty);
+    }
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return if bytes.len() > MAX_PASSWORD_BYTES {
+            Some(PasswordProblem::TooLong)
+        } else {
+            Some(PasswordProblem::NotUtf8)
+        };
+    };
+    match check_password(text) {
+        Ok(()) => None,
+        Err(EntryPasswordProblem::TooLong) => Some(PasswordProblem::TooLong),
+        Err(EntryPasswordProblem::ControlCharacter) => Some(PasswordProblem::ControlCharacter),
+        Err(EntryPasswordProblem::EdgeWhitespace) => Some(PasswordProblem::BlankAtEdge),
+    }
+}
+
+/// What opens the storage of a destination besides the passphrase. The kit names it, never with
+/// a value: user names and variable names only.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum BackendAccess {
+    /// A local directory or drive: nothing else is needed.
+    None,
+    /// A REST server with a login: the user name and the server password.
+    Login { user: String },
+    /// An SFTP server: the user and the SSH key.
+    SshKey { user: String },
+    /// S3 storage: the access key ID and the secret access key.
+    AccessKeys,
+    /// A generic backend: the variables restic needs, by name.
+    Variables { names: Vec<String> },
+}
+
+/// The access hint of a destination for its recovery kit.
+fn backend_access(kind: &DestinationKind) -> BackendAccess {
+    match kind {
+        DestinationKind::Local { .. } => BackendAccess::None,
+        DestinationKind::Rest { username, .. } => match username.as_deref().map(str::trim) {
+            Some(user) if !user.is_empty() => BackendAccess::Login {
+                user: user.to_owned(),
+            },
+            _ => BackendAccess::None,
+        },
+        DestinationKind::Sftp { user, .. } => BackendAccess::SshKey { user: user.clone() },
+        DestinationKind::S3 { .. } => BackendAccess::AccessKeys,
+        DestinationKind::Generic { env, .. } if env.is_empty() => BackendAccess::None,
+        DestinationKind::Generic { env, .. } => BackendAccess::Variables {
+            names: env.iter().map(|var| var.name.clone()).collect(),
+        },
+    }
+}
+
+/// The repository address on the kit: the address restic opens, with a password in a URL
+/// replaced.
+fn kit_address(kind: &DestinationKind) -> String {
+    let address = kind.repository_uri();
+    match kind {
+        // A folder name is never an option list; it stays as restic needs it.
+        DestinationKind::Local { .. } => address,
+        _ => redact_option_secrets(&redact_url_passwords(&address)),
+    }
+}
+
+/// Option names whose value is secret in an address such as `rclone::sftp,pass=…:/path` or
+/// `https://host/path?sig=…`.
+const SECRET_OPTION_PARTS: [&str; 12] = [
+    "pass",
+    "pw",
+    "psk",
+    "secret",
+    "token",
+    "bearer",
+    "cookie",
+    "key",
+    "sig",
+    "sas",
+    "auth",
+    "credential",
+];
+
+/// `address` with the value of every `name=value` option whose name looks secret replaced. A
+/// query option (after `?` or `&`) runs to the next `&` or `#`; a connection string option (after
+/// `,` or `;`) runs to the next `,`, `;` or `:`, or to the closing quote of a quoted value.
+fn redact_option_secrets(address: &str) -> String {
+    const STARTS: [char; 4] = [',', '?', '&', ';'];
+    let mut out = String::with_capacity(address.len());
+    let mut rest = address;
+    while let Some(pos) = rest.find(STARTS) {
+        let (head, tail) = rest.split_at(pos + 1);
+        out.push_str(head);
+        let query = matches!(head.chars().last(), Some('?' | '&'));
+        let end = option_end(tail, query);
+        let (option, after) = tail.split_at(end);
+        match option.split_once('=') {
+            Some((name, _)) if is_secret_option(name) => {
+                out.push_str(name);
+                out.push('=');
+                out.push_str(PASSWORD_PLACEHOLDER);
+            }
+            _ => out.push_str(option),
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Where the option at the start of `tail` ends: see `redact_option_secrets`.
+fn option_end(tail: &str, query: bool) -> usize {
+    if query {
+        return tail.find(['&', '#']).unwrap_or(tail.len());
+    }
+    let value_start = tail.find('=').map_or(tail.len(), |eq| eq + 1);
+    let ends = |c: char| matches!(c, ',' | ';' | ':' | '?' | '&');
+    match tail.get(value_start..) {
+        Some(value) if value.starts_with('"') => {
+            // rclone writes a quote inside a quoted value as `""`.
+            let mut chars = value.char_indices().skip(1).peekable();
+            while let Some((i, c)) = chars.next() {
+                if c == '"' {
+                    if chars.peek().is_some_and(|&(_, next)| next == '"') {
+                        chars.next();
+                    } else {
+                        return value_start + i + 1;
+                    }
+                }
+            }
+            tail.len()
+        }
+        _ => tail.find(ends).unwrap_or(tail.len()),
+    }
+}
+
+fn is_secret_option(name: &str) -> bool {
+    let name = name.trim().to_ascii_lowercase();
+    // `key_file` and the like name a path, which the kit needs to open the repository.
+    !name.ends_with("_file") && SECRET_OPTION_PARTS.iter().any(|part| name.contains(part))
+}
+
+/// The key ID as the kit page shows it: the first 8 characters and «…».
+pub fn short_key_id(key_id: &str) -> String {
+    let id = key_id.trim();
+    match id.char_indices().nth(8) {
+        Some(_) => format!("{}…", id.chars().take(8).collect::<String>()),
+        None => id.to_owned(),
+    }
+}
+
+/// The day a recovery key was made, read from `created` as `key list` prints it
+/// (`2026-11-01 10:22:33`, local time without zone): the date as written, without conversion.
+pub fn kit_created_date(created: &str) -> Option<crate::time_text::Date> {
+    let day = created.trim().get(..10)?;
+    let mut parts = day.split('-');
+    let (Some(year), Some(month), Some(dd), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return None;
+    };
+    if year.len() != 4 || month.len() != 2 || dd.len() != 2 {
+        return None;
+    }
+    crate::time_text::Date::new(year.parse().ok()?, month.parse().ok()?, dd.parse().ok()?).ok()
+}
+
+/// The lines of a recovery kit, the same for the sheet on screen and the saved file: title,
+/// address, passphrase, access hint, use with restic and the plain-text warning.
+pub fn kit_lines(destination_name: &str, kind: &DestinationKind, passphrase: &str) -> Vec<Message> {
+    let address = kit_address(kind);
+    let mut lines = vec![
+        Message::with_args(messages::KIT_TITLE, &[destination_name]),
+        Message::with_args(messages::KIT_ADDRESS, &[&address]),
+        Message::with_args(messages::KIT_PASSPHRASE, &[passphrase]),
+    ];
+    match backend_access(kind) {
+        BackendAccess::None => {}
+        BackendAccess::Login { user } => {
+            lines.push(Message::with_args(messages::KIT_ACCESS_LOGIN, &[&user]));
+        }
+        BackendAccess::SshKey { user } => {
+            lines.push(Message::with_args(messages::KIT_ACCESS_SSH_KEY, &[&user]));
+        }
+        BackendAccess::AccessKeys => lines.push(Message::new(messages::KIT_ACCESS_KEYS)),
+        BackendAccess::Variables { names } => lines.push(Message::with_args(
+            messages::KIT_ACCESS_VARIABLES,
+            &[&names.join(", ")],
+        )),
+    }
+    lines.push(Message::with_args(messages::KIT_USAGE, &[&address]));
+    lines.push(Message::new(messages::KIT_PLAIN_TEXT));
+    lines
+}
+
+/// Outcome of writing a recovery kit file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KitFileWrite {
+    /// Written outside every known backup source.
+    Saved,
+    /// Written with mode 0600, but inside a backed-up folder; the caller must warn the user.
+    SavedInsideBackupSource,
+}
+
+impl KitFileWrite {
+    /// Warning text when the file landed inside a backup source; `None` for a normal save.
+    pub fn warning(&self) -> Option<Message> {
+        match self {
+            Self::Saved => None,
+            Self::SavedInsideBackupSource => Some(Message::new(messages::KIT_FILE_IN_SOURCE)),
+        }
+    }
+}
+
+/// Why a kit file was not written.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum KitFileError {
+    /// A file or link of that name exists; the kit never replaces one.
+    #[error("the file exists")]
+    Exists,
+    #[error("{0}")]
+    Failed(String),
+}
+
+impl KitFileError {
+    /// The text the user reads.
+    pub fn message(&self) -> Message {
+        match self {
+            Self::Exists => Message::new(messages::KIT_FILE_EXISTS),
+            Self::Failed(reason) => Message::with_args(messages::KIT_FILE_FAILED, &[reason]),
+        }
+    }
+}
+
+/// Resolves symbolic links along the existing prefix of `path` and lexically normalises `.` and
+/// `..` across any missing tail, so uncreated paths with `..` still match their real parent.
+fn resolved(path: &Path) -> PathBuf {
+    let abs = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+    };
+    let mut out = PathBuf::new();
+    for comp in abs.components() {
+        match comp {
+            Component::RootDir => out.push(comp.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if let Ok(real) = out.canonicalize() {
+                    out = real;
+                }
+                out.pop();
+            }
+            Component::Normal(seg) => {
+                out.push(seg);
+                if let Ok(real) = out.canonicalize() {
+                    out = real;
+                }
+            }
+            Component::Prefix(prefix) => out.push(prefix.as_os_str()),
+        }
+    }
+    out
+}
+
+/// The folders a kit file is checked against: the source of every saved backup and the source a
+/// wizard has chosen for a backup that is not saved yet (`chosen`, empty when there is none).
+pub fn kit_file_sources(backups: &[crate::model::Backup], chosen: &str) -> Vec<PathBuf> {
+    let mut sources: Vec<PathBuf> = backups.iter().map(|b| b.source.path.clone()).collect();
+    let chosen = chosen.trim();
+    if !chosen.is_empty() {
+        sources.push(PathBuf::from(chosen));
+    }
+    sources
+}
+
+/// Writes the kit text to a new file only the user can read (mode 0600, whatever the umask). The
+/// file must not exist yet (no link is followed, nothing is replaced). Returns
+/// [`KitFileWrite::SavedInsideBackupSource`] when the written file lies inside one of `sources`.
+pub fn write_kit_file(
+    path: &Path,
+    text: &str,
+    sources: &[PathBuf],
+) -> Result<KitFileWrite, KitFileError> {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => KitFileError::Exists,
+            _ => KitFileError::Failed(e.to_string()),
+        })?;
+    // The umask can take bits away from the mode at creation; set it again so the user can
+    // always read and write the kit, and nobody else can.
+    let written = file
+        .set_permissions(std::fs::Permissions::from_mode(0o600))
+        .and_then(|()| file.write_all(text.as_bytes()))
+        .and_then(|()| file.sync_all());
+    drop(file);
+    written.map_err(|e| {
+        // A half-written kit would look valid; the file is removed so nothing is relied on.
+        std::fs::remove_file(path).ok();
+        KitFileError::Failed(e.to_string())
+    })?;
+    let target = resolved(path);
+    let inside_source = sources
+        .iter()
+        .filter(|source| !source.as_os_str().is_empty())
+        .any(|source| target.starts_with(resolved(source)));
+    Ok(if inside_source {
+        KitFileWrite::SavedInsideBackupSource
+    } else {
+        KitFileWrite::Saved
+    })
+}
+
+/// Why «Create Kit…» cannot start for a destination without a kit: creating it needs the
+/// repository opened with the stored password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KitBlock {
+    /// The destination is not reachable.
+    Unreachable,
+    /// The password store is locked, so the stored password cannot be read.
+    SecretStoreLocked,
+    /// The stored password does not open the repository (restic exit 12).
+    PasswordRejected,
+}
+
+impl KitBlock {
+    #[cfg(test)]
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Unreachable => "unreachable",
+            Self::SecretStoreLocked => "secret_store_locked",
+            Self::PasswordRejected => "password_rejected",
+        }
+    }
+
+    /// The reason beside the disabled action, the same in the overview and the tray.
+    pub fn message(self) -> Message {
+        Message::new(match self {
+            Self::Unreachable => messages::KIT_BLOCK_UNREACHABLE,
+            Self::SecretStoreLocked => messages::KIT_BLOCK_SECRET_STORE_LOCKED,
+            Self::PasswordRejected => messages::KIT_BLOCK_PASSWORD_REJECTED,
+        })
+    }
+}
+
+/// What Kestic knows about a destination when it decides whether to offer «Create Kit…».
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KitHintInput<'a> {
+    /// The recorded key ID of the recovery kit, if any.
+    pub recovery_kit_key_id: Option<&'a str>,
+    pub read_only: bool,
+    pub reachable: bool,
+    pub secret_store_locked: bool,
+    pub password_rejected: bool,
+}
+
+/// Whether a destination needs the «kit missing» hint and whether «Create Kit…» can start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KitHint {
+    /// The destination has a kit.
+    HasKit,
+    /// No kit, and the kit can be created now.
+    Missing,
+    /// No kit, and creating it is blocked for the given reason.
+    Blocked(KitBlock),
+}
+
+/// The hint for one destination. With several reasons the first one the user has to fix is
+/// named: reach the destination, then unlock the password store, then update the password.
+pub fn kit_hint(input: &KitHintInput<'_>) -> KitHint {
+    if input.read_only || recorded_kit_key(input.recovery_kit_key_id).is_some() {
+        return KitHint::HasKit;
+    }
+    if !input.reachable {
+        KitHint::Blocked(KitBlock::Unreachable)
+    } else if input.secret_store_locked {
+        KitHint::Blocked(KitBlock::SecretStoreLocked)
+    } else if input.password_rejected {
+        KitHint::Blocked(KitBlock::PasswordRejected)
+    } else {
+        KitHint::Missing
+    }
+}
+
+/// The one «Create Recovery Kit…» entry of the tray over all destinations: enabled when any
+/// destination without a kit can get one now (`Missing`); otherwise the first blocked
+/// destination gives the reason; with no destination lacking a kit it is `HasKit` (disabled,
+/// without a reason).
+pub fn combined_kit_hint(hints: impl IntoIterator<Item = KitHint>) -> KitHint {
+    let mut first_block = None;
+    for hint in hints {
+        match hint {
+            KitHint::Missing => return KitHint::Missing,
+            KitHint::Blocked(block) => {
+                first_block.get_or_insert(block);
+            }
+            KitHint::HasKit => {}
+        }
+    }
+    first_block.map_or(KitHint::HasKit, KitHint::Blocked)
+}
+
+/// How long «Later» or × hides the overview hint of one destination without a kit.
+const KIT_HINT_LATER: time::Duration = time::Duration::days(7);
+
+/// Upper bound for the file read by [`load_kit_hint_snoozes`].
+const MAX_SNOOZE_FILE_BYTES: u64 = 64 * 1024;
+
+/// When the overview hint was put off, per destination ID.
+pub type KitHintSnoozes = BTreeMap<String, OffsetDateTime>;
+
+/// The file in the state directory that keeps [`KitHintSnoozes`] between starts.
+pub fn kit_hint_snooze_path(state_dir: &Path) -> PathBuf {
+    state_dir.join("kit-hint-later.json")
+}
+
+/// The kept [`KitHintSnoozes`]; a missing, oversized or unreadable file puts nothing off.
+pub fn load_kit_hint_snoozes(state_dir: &Path) -> KitHintSnoozes {
+    let path = kit_hint_snooze_path(state_dir);
+    let fits = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_SNOOZE_FILE_BYTES);
+    let Some(text) = fits.then(|| std::fs::read_to_string(&path).ok()).flatten() else {
+        return KitHintSnoozes::new();
+    };
+    let Ok(raw) = serde_json::from_str::<BTreeMap<String, String>>(&text) else {
+        return KitHintSnoozes::new();
+    };
+    raw.into_iter()
+        .filter_map(|(id, at)| OffsetDateTime::parse(&at, &Rfc3339).ok().map(|at| (id, at)))
+        .collect()
+}
+
+/// Whether the hint for `dest_id` is still put off at `now`: from the moment of «Later» for
+/// `KIT_HINT_LATER`. A moment after `now` (the clock was set back) puts nothing off.
+pub fn kit_hint_snoozed(snoozes: &KitHintSnoozes, dest_id: &str, now: OffsetDateTime) -> bool {
+    snoozes
+        .get(dest_id)
+        .is_some_and(|at| *at <= now && now < *at + KIT_HINT_LATER)
+}
+
+/// Drops «Later» for every destination not in `without_kit`: one that has a kit now or no
+/// longer exists. A kit that is lost later then shows the hint again at once. True when
+/// something was dropped, so the file needs writing.
+pub fn prune_kit_hint_snoozes(snoozes: &mut KitHintSnoozes, without_kit: &[&str]) -> bool {
+    let before = snoozes.len();
+    snoozes.retain(|id, _| without_kit.contains(&id.as_str()));
+    snoozes.len() != before
+}
+
+/// Keeps `snoozes` in the state directory, replacing the file as a whole.
+pub fn save_kit_hint_snoozes(state_dir: &Path, snoozes: &KitHintSnoozes) -> std::io::Result<()> {
+    let raw: BTreeMap<&str, String> = snoozes
+        .iter()
+        .filter_map(|(id, at)| at.format(&Rfc3339).ok().map(|at| (id.as_str(), at)))
+        .collect();
+    let text = serde_json::to_string(&raw).map_err(std::io::Error::other)?;
+    crate::window_state::write_replacing(&kit_hint_snooze_path(state_dir), text.as_bytes())
+}
+
+#[cfg(test)]
+mod tests;

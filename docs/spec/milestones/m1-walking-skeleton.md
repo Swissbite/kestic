@@ -40,7 +40,7 @@ FR-01 (Lokal, REST), FR-08, FR-13b, FR-15, FR-18, FR-21, FR-28, FR-33 (nur Erken
 
 ## Akzeptanzkriterien
 
-Test-Isolation gemäss [test-strategy.md](../test-strategy.md); Temp-Repos, lokaler `rest-server` auf Zufallsport; SSH zusätzlich mit `-F <Test-ssh_config>` und `-o IdentitiesOnly=yes` (AC-M1-Q-1). «Integration» = gegen restic 0.18.0 **und** aktuell (Q2).
+Test-Isolation gemäss [test-strategy.md](../test-strategy.md); Temp-Repos, lokaler `rest-server` auf Zufallsport; SSH zusätzlich mit `-F <Test-ssh_config>` und `-o IdentitiesOnly=yes` (AC-M1-Q-1). «Integration» = gegen echtes restic in der aktuellen Version, bei versionsabhängigem Verhalten auch in 0.18.0 (Q2, [test-strategy.md](../test-strategy.md) §restic-Versionen).
 
 ### M1-S01 Domänenmodell
 - **AC-M1-01-1** (F15) – *Gegeben* neues Backup und neues Ziel, *wenn* angelegt, *dann* erhält jedes eine ID aus 8 Zeichen Base32 (`[a-z2-7]{8}`); zwei nacheinander erzeugte IDs sind verschieden · Test: Unit
@@ -110,7 +110,7 @@ Test-Isolation gemäss [test-strategy.md](../test-strategy.md); Temp-Repos, loka
 
 ### M1-S11 Tray und Notification
 - **AC-M1-11-1** (NFR-11, K1) – *Gegeben* laufender Daemon mit Config, *wenn* der Tray abgefragt wird, *dann* ist ein StatusNotifierItem registriert, ohne Option zum Ausblenden; SNI-Status und Overlay folgen dem Gesamtstatus (schlechtester Zustand gewinnt, Lauf oder Pause erzwingt mindestens `Active`; [tray-und-benachrichtigungen.md](../ui/tray-und-benachrichtigungen.md) §10.1): blockierender Zustand (z. B. Passwortspeicher gesperrt, restic zu alt) und Fehler → `NeedsAttention` + Overlay Fehler; überfällig → `NeedsAttention` + Overlay überfällig; Warnung (Exit 3, Teilerfolg) → `Active` + Overlay Warnung; läuft (Backup, Restore, Wartung) → `Active` + Overlay läuft; pausiert → `Active` + Overlay pausiert; wartet, unterbrochen, nie gelaufen, nur manuell, ok → `Passive` ohne Overlay. In M1 mit echten Läufen geprüft: ok, läuft (Backup), Fehler, Warnung, blockierend, nie gelaufen, nur manuell; überfällig, pausiert, wartet, Wartung und Restore per Zustands-Fake (echt ab M3 bzw. M4) · Test: D-Bus (SNI `Status`, Overlay-Icon) je Zeile
-- **AC-M1-11-2** (NFR-11, FR-13b) – *Gegeben* Tray-Menü, *dann* enthält es «Jetzt sichern», «Laufendes Backup abbrechen» (FR-21, deaktiviert ohne laufenden Lauf), «Kestic öffnen», «Kestic beenden…»; «Jetzt sichern» startet einen Lauf; «Pausieren» (ab M3), «Dateien wiederherstellen…» (ab M4), «Kit erzeugen…» (ab M6) und «restic aktualisieren…» (ab M5) fehlen in M1 · Test: D-Bus
+- **AC-M1-11-2** (NFR-11, FR-13b) – *Gegeben* Tray-Menü, *dann* enthält es «Jetzt sichern», «Laufendes Backup abbrechen» (FR-21, deaktiviert ohne laufenden Lauf), «Kestic öffnen», «Kestic beenden…»; «Jetzt sichern» startet einen Lauf; «Pausieren» (ab M3), «Dateien wiederherstellen…» (ab M4), «Kit erzeugen…» (ab M6) und «restic aktualisieren…» (nach MVP, FR-51) fehlen in M1 · Test: D-Bus
 - **AC-M1-11-3** (NFR-11) – *Gegeben* Tray-Menü, *wenn* «Kestic beenden…», *dann* zuerst Warnung «Geplante Backups laufen erst wieder, wenn Kestic gestartet ist», Daemon endet erst nach Bestätigung · Test: D-Bus + manuell
 - **AC-M1-11-4** (F3) – *Gegeben* Lauf endet mit `Fehler` bzw. `Warnung`, *dann* Notification über `org.freedesktop.Notifications` mit Hint `desktop-entry` = App-ID; bei `ok` keine Notification, nur Tray-Status · Test: D-Bus (Notification-Fake)
 - **AC-M1-11-5** (NFR-11) – *Gegeben* laufendes Backup, *wenn* der Tray abgefragt wird, *dann* Status `läuft` mit Fortschritt · Test: D-Bus + manuell
@@ -193,7 +193,7 @@ Test-Isolation gemäss [test-strategy.md](../test-strategy.md); Temp-Repos, loka
 
 ### Querschnitt
 - **AC-M1-Q-1** (NFR-07) – *Gegeben* gesamte Testsuite, *wenn* `just verify` läuft, *dann*: `~/.config/kestic`, `~/.local/state/kestic`, `~/.local/share/kestic`, `~/.config/autostart` und `~/.ssh/known_hosts` des ausführenden Benutzers (Home aus `/etc/passwd`) bleiben unverändert; jeder SSH-Aufruf von Kestic enthält `-o UserKnownHostsFile=` mit Pfad im Test-Tempdir, in Tests zusätzlich `-F <Test-ssh_config>` und `-o IdentitiesOnly=yes` (weder echtes `~/.ssh/config` noch echte Schlüssel werden gelesen); `XDG_RUNTIME_DIR` zeigt auf ein Tempdir; kein Test läuft als root · Test: Unit (Test-Harness vergleicht vorher/nachher, prüft SSH-Argumente)
-- **AC-M1-Q-2** (Q2) – *Gegeben* `just verify`, *dann* laufen die Integrationstests je einmal gegen restic 0.18.0 und aktuell · Test: Integration
+- **AC-M1-Q-2** (Q2) – *Gegeben* `just verify`, *dann* laufen die Integrationstests gegen die aktuelle restic-Version und die Tests mit versionsabhängigem Verhalten zusätzlich gegen 0.18.0 · Test: Integration
 
 ## Exit-Kriterien
 

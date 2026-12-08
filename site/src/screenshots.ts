@@ -15,8 +15,10 @@ export interface Crop {
 }
 
 export interface Screenshot {
-  /** File name in the smoke artifact directory. */
+  /** Breeze Light file name in the smoke artifact directory. */
   readonly file: string;
+  /** Breeze Dark file name in the smoke artifact directory. */
+  readonly darkFile: string;
   readonly caption: string;
   readonly alt: string;
   readonly width: number;
@@ -27,107 +29,64 @@ export interface Screenshot {
 const wide = { width: 1180, height: 740 } as const;
 
 export const heroShot: Screenshot = {
-  file: "m3-overview-status-wide-en.png",
-  crop: { x: 0, y: 0, width: 980, height: 410 },
-  caption: "Overview: one backup overdue, one waiting for AC power, one done.",
-  alt: "Kestic overview with three backup cards: one overdue after four missed runs, one backed up just now, and one waiting for AC power.",
+  file: "m6-overview-reasons-wide-en.png",
+  darkFile: "m6-overview-reasons-dark-wide-en.png",
+  crop: { x: 0, y: 0, width: 1180, height: 576 },
+  caption: "Overview: backed up, waiting for AC power, or overdue.",
+  alt: "Kestic overview with a recovery kit notice banner and three backup cards: Photos overdue with source unavailable, Laptop waiting for AC power, and Home backed up just now.",
   ...wide,
 };
 
-/** The pictures next to one group of features: a large one and smaller ones below it. */
-export interface FeatureShots {
-  readonly main: Screenshot;
-  readonly more: readonly Screenshot[];
-}
-
-export const chooseShots: FeatureShots = {
-  main: {
-    file: "m2-dry-run-preview-en.png",
-    crop: { x: 580, y: 110, width: 600, height: 280 },
-    caption: "Backup preview before the first run.",
-    alt: "Backup preview listing the files to back up, their total size, and the estimated data added.",
-    ...wide,
-  },
-  more: [
-    {
-      file: "m3-page-backup-excludes-en.png",
-      crop: { x: 596, y: 120, width: 584, height: 240 },
-      caption: "Exclude rules: folders, templates, and expert mode for restic syntax.",
-      alt: "Exclude rules page with no excluded folders yet, templates for cache folders, trash folders and large files, and a button to enable expert mode for rules in restic syntax.",
-      ...wide,
-    },
-  ],
+export const setupShot: Screenshot = {
+  file: "m6-kit-s01-onboarding-wide-en-step5.png",
+  darkFile: "m6-kit-s01-onboarding-dark-wide-en-step5.png",
+  crop: { x: 155, y: 55, width: 955, height: 425 },
+  caption: "Setup summary: defaults and dry-run size estimate before the first backup.",
+  alt: "Step 5 of 5 Summary in Set Up First Backup showing the backup name, source folder, destination, default schedule and retention, this file system only, estimated backup size, and excluded folders Downloads, Trash, and Cache with a Change button.",
+  ...wide,
 };
 
-export const automateShots: FeatureShots = {
-  main: {
-    file: "m3-schedule-defaults-wide-en.png",
-    crop: { x: 580, y: 110, width: 600, height: 260 },
-    caption: "Schedule with the next three runs.",
-    alt: "Schedule page set to daily at 12:00, listing the next three scheduled runs.",
-    ...wide,
-  },
-  more: [
-    {
-      file: "m3-conditions-defaults-wide-en.png",
-      crop: { x: 590, y: 130, width: 590, height: 270 },
-      caption: "Run conditions: power, network, allowed Wi-Fi networks.",
-      alt: "Run conditions page with AC power and network required, metered networks unchecked, and a list of Wi-Fi networks.",
-      ...wide,
-    },
-  ],
+export const automateShot: Screenshot = {
+  file: "m6-timeline-example-wide-en.png",
+  darkFile: "m6-timeline-example-dark-wide-en.png",
+  crop: { x: 591, y: 110, width: 589, height: 595 },
+  caption: "Retention timeline: see which rule keeps each snapshot, with details on hover.",
+  alt: "Retention settings with the Standard preset of 7 daily, 4 weekly, and 12 monthly snapshots, a color-coded three-lane timeline with a hover callout listing the keeping rules for a snapshot, and a Preview button.",
+  ...wide,
 };
 
-export const restoreShots: FeatureShots = {
-  main: {
-    file: "m4-restore-browse-wide-en.png",
-    crop: { x: 590, y: 110, width: 590, height: 260 },
-    caption: "Browse a snapshot and mark what to restore.",
-    alt: "Folder list of a snapshot with a breadcrumb, showing files and folders with size and modification date, each with a checkbox.",
-    ...wide,
-  },
-  more: [
-    {
-      file: "m4-restore-dialog-wide-en-overwrite.png",
-      crop: { x: 290, y: 171, width: 600, height: 400 },
-      caption: "Restore to the original location only after a preview.",
-      alt: "Restore dialog set to the original location with the overwrite mode Always, warning that one file will be overwritten and that this cannot be undone, and listing that file.",
-      ...wide,
-    },
-  ],
+export const restoreShot: Screenshot = {
+  file: "m4-restore-dialog-wide-en-overwrite.png",
+  darkFile: "m4-restore-dialog-dark-wide-en-overwrite.png",
+  crop: { x: 278, y: 150, width: 624, height: 440 },
+  caption: "Restore preview warns before overwriting existing files.",
+  alt: "Restore dialog set to the original location with overwrite mode Always, warning that existing files will be overwritten and listing the affected file before confirming.",
+  ...wide,
 };
 
-export const storeShots: FeatureShots = {
-  main: {
-    file: "m5-destination-types-wide-en.png",
-    crop: { x: 155, y: 55, width: 870, height: 580 },
-    caption: "Add Destination: the types that are ready, then those that need a program.",
-    alt: "First step of Add Destination listing External Drive / USB, Folder / Other Disk, NAS / Server via SSH, REST Server and Cloud Storage as ready, and Cloud Services via rclone under Needs Installation with the package rclone and the command sudo apt install rclone.",
-    ...wide,
-  },
-  more: [
-    {
-      file: "m5-sftp-trust-dialog-wide-en.png",
-      crop: { x: 330, y: 290, width: 520, height: 170 },
-      caption: "Confirm an unknown server's key before Kestic trusts it.",
-      alt: "Dialog “Trust This Server?” showing the address, key type and SHA256 fingerprint of an unknown SSH server, with the buttons Cancel and Trust Server.",
-      ...wide,
-    },
-  ],
+export const destinationsShot: Screenshot = {
+  file: "m5-destination-types-check-again-wide-en.png",
+  darkFile: "m5-destination-types-check-again-dark-wide-en.png",
+  crop: { x: 155, y: 55, width: 870, height: 455 },
+  caption: "Add Destination: local drives, folders, SFTP, REST, S3, and rclone backends.",
+  alt: "Step 1 of 4 Destination Type in Add Destination listing External Drive / USB, Folder / Other Disk, NAS / Server via SSH, REST Server, Cloud Storage, and Cloud Services via rclone.",
+  ...wide,
 };
 
 export const commandShot: Screenshot = {
-  file: "m1-backups-show-cmd.png",
-  crop: { x: 300, y: 110, width: 600, height: 420 },
-  caption: "Show Command: the restic command of a backup, ready to copy.",
-  alt: "Dialog “Command · Documents” for the backup Documents, showing the restic command without passwords and the buttons Close and Copy.",
+  file: "m2-retention-wide-en-command.png",
+  darkFile: "m2-retention-dark-wide-en-command.png",
+  crop: { x: 196, y: 192, width: 788, height: 396 },
+  caption: "Show Command: inspect or copy the exact restic command.",
+  alt: "Dialog Command · Retention Preview showing the restic forget dry-run command using RESTIC_PASSWORD_COMMAND without secrets, with Copy and Close buttons.",
   ...wide,
 };
 
-const featureShots: readonly FeatureShots[] = [chooseShots, automateShots, restoreShots, storeShots];
-
 export const allShots: readonly Screenshot[] = [
   heroShot,
-  ...featureShots.flatMap((group) => [group.main, ...group.more]),
+  setupShot,
+  automateShot,
+  restoreShot,
+  destinationsShot,
   commandShot,
 ];

@@ -4,14 +4,19 @@
 #![forbid(unsafe_code)]
 
 mod common;
+use common::VersionDependent;
 
-use common::load_config;
+use kestic_test_support::config::load_config;
+use kestic_test_support::runtime_dir::private_runtime_dir;
 
+use kestic_test_support::process::KillOnDrop;
 use kestic_test_support::tools::{assert_has_flag_pair, find_lock_file};
+use kestic_test_support::wait::wait_until_within;
 
 use kestic_core::backup::{
-    build_forget_command_spec, execute_forget, execute_forget_dry_run_with,
-    list_snapshots_for_backup, parse_forget_json_output,
+    SnapshotListAccess, build_forget_ids_command_spec, build_forget_plan_command_spec,
+    execute_forget_dry_run_with, execute_retention, list_snapshots_for_backup,
+    parse_forget_json_output,
 };
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::model::{
@@ -24,8 +29,8 @@ use semver::Version;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::process::{ChildStdin, Command, Stdio};
+use std::time::Duration;
 use tempfile::TempDir;
 use time::OffsetDateTime;
 use time::format_description::FormatItem;
@@ -122,17 +127,11 @@ fn list_snapshots_by_tag(
     serde_json::from_str(String::from_utf8_lossy(&out.stdout).trim()).expect("parse snapshots")
 }
 
+/// A restic process holding a lock; its stdin closes before the process is killed (fields drop
+/// in declaration order).
 struct LockHolderGuard {
-    stdin: Option<ChildStdin>,
-    child: Child,
-}
-
-impl Drop for LockHolderGuard {
-    fn drop(&mut self) {
-        drop(self.stdin.take());
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
+    _stdin: ChildStdin,
+    child: KillOnDrop,
 }
 
 #[test]
@@ -171,7 +170,7 @@ fn ac_m2_05_1_all_keep_count_flags_numeric_and_unlimited() {
     );
 
     backup.retention = numeric_policy;
-    let spec_num = build_forget_command_spec(&backup, &dest, false, false, &resolved, kestic_bin)
+    let spec_num = build_forget_plan_command_spec(&backup, &dest, &resolved, kestic_bin)
         .expect("build forget spec");
     for pair in [
         ("--keep-last", "1"),
@@ -219,7 +218,7 @@ fn ac_m2_05_1_all_keep_count_flags_numeric_and_unlimited() {
     );
 
     backup.retention = unlimited_policy;
-    let spec_unlim = build_forget_command_spec(&backup, &dest, true, true, &resolved, kestic_bin)
+    let spec_unlim = build_forget_plan_command_spec(&backup, &dest, &resolved, kestic_bin)
         .expect("build forget spec unlimited");
     for flag in [
         "--keep-last",
@@ -286,7 +285,7 @@ fn ac_m2_05_2_keep_within_durations_passed_verbatim_and_invalid_rejected() {
         );
 
         backup.retention = policy;
-        let spec = build_forget_command_spec(&backup, &dest, false, false, &resolved, kestic_bin)
+        let spec = build_forget_plan_command_spec(&backup, &dest, &resolved, kestic_bin)
             .expect("build forget spec");
         for flag in [
             "--keep-within",
@@ -370,9 +369,8 @@ fn ac_m2_05_3_standard_preset_flags() {
     let (dest, mut backup) = dummy_dest_and_backup();
     backup.retention = policy;
     let resolved = dummy_resolved();
-    let spec =
-        build_forget_command_spec(&backup, &dest, false, false, &resolved, Path::new("kestic"))
-            .expect("build forget spec");
+    let spec = build_forget_plan_command_spec(&backup, &dest, &resolved, Path::new("kestic"))
+        .expect("build forget spec");
     assert_eq!(
         spec.subcommand_args,
         vec![
@@ -387,6 +385,8 @@ fn ac_m2_05_3_standard_preset_flags() {
             "4",
             "--keep-monthly",
             "12",
+            "--dry-run",
+            "--no-lock",
         ]
     );
 }
@@ -469,10 +469,13 @@ fn ac_m2_05_5_never_passes_unsafe_allow_remove_all() {
             "to_forget_args emitted forbidden flag: {args:?}"
         );
         backup.retention = policy;
-        for (dry_run, no_lock) in [(false, false), (true, false), (true, true)] {
-            let spec =
-                build_forget_command_spec(&backup, &dest, dry_run, no_lock, &resolved, kestic_bin)
-                    .expect("build spec");
+        let specs = [
+            build_forget_plan_command_spec(&backup, &dest, &resolved, kestic_bin)
+                .expect("build plan spec"),
+            build_forget_ids_command_spec(&dest, &["0".repeat(64)], &resolved, kestic_bin)
+                .expect("build ids spec"),
+        ];
+        for spec in specs {
             let argv = spec.restic_argv();
             assert!(
                 !argv.iter().any(|a| a == "--unsafe-allow-remove-all"),
@@ -489,7 +492,7 @@ fn ac_m2_05_5_never_passes_unsafe_allow_remove_all() {
 
 #[test]
 fn ac_m2_05_6_forget_scoped_by_tag_and_leaves_other_backup_and_meta_untouched() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -553,34 +556,41 @@ fn ac_m2_05_6_forget_scoped_by_tag_and_leaves_other_backup_and_meta_untouched() 
             );
         }
 
-        let spec =
-            build_forget_command_spec(&backup_a, &dest, false, false, &rig.resolved, &rig.helper)
-                .expect("build forget spec");
+        let spec = build_forget_plan_command_spec(&backup_a, &dest, &rig.resolved, &rig.helper)
+            .expect("build forget spec");
         assert_has_flag_pair(&spec.subcommand_args, "--tag", backup_a.tag().as_str());
         assert_has_flag_pair(&spec.subcommand_args, "--group-by", "tags");
 
-        let res = execute_forget(&backup_a, &dest, &runtime, None, &[])
-            .unwrap_or_else(|e| panic!("{label}: execute_forget failed: {e}"));
-        assert_eq!(res.exit_code, 0, "{label}: forget exit code");
+        let res = execute_retention(&backup_a, &dest, &runtime, None, &[])
+            .unwrap_or_else(|e| panic!("{label}: retention failed: {e}"));
+        assert!(res.succeeded(), "{label}: retention succeeded: {res:?}");
 
         let snaps_a = list_snapshots_for_backup(
             &backup_a.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
+            },
         )
         .expect("list snaps a");
         let snaps_b = list_snapshots_for_backup(
             &backup_b.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
+            },
         )
         .expect("list snaps b");
         let snaps_meta = list_snapshots_by_tag(
@@ -607,7 +617,7 @@ fn ac_m2_05_6_forget_scoped_by_tag_and_leaves_other_backup_and_meta_untouched() 
 
 #[test]
 fn ac_m2_05_7_keep_daily_vs_keep_within_daily_across_gap() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("repo");
@@ -735,7 +745,7 @@ fn ac_m2_05_7_keep_daily_vs_keep_within_daily_across_gap() {
 
 #[test]
 fn ac_m2_05_8_keep_within_anchors_at_newest_snapshot_not_wall_clock_now() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -810,17 +820,21 @@ fn ac_m2_05_8_keep_within_anchors_at_newest_snapshot_not_wall_clock_now() {
         );
 
         // Also execute real `forget` to verify the 60-day-old newest snapshot remains in repo.
-        let res = execute_forget(&backup, &dest, &runtime, None, &[("TZ", "UTC")])
-            .unwrap_or_else(|e| panic!("{label}: execute_forget failed: {e}"));
-        assert_eq!(res.exit_code, 0, "{label}");
+        let res = execute_retention(&backup, &dest, &runtime, None, &[("TZ", "UTC")])
+            .unwrap_or_else(|e| panic!("{label}: retention failed: {e}"));
+        assert!(res.succeeded(), "{label}: {res:?}");
         let remaining = list_snapshots_for_backup(
             &backup.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
+            },
         )
         .expect("list remaining");
         assert_eq!(
@@ -839,23 +853,24 @@ fn spawn_non_exclusive_lock_holder(
     pw: &str,
     cache_dir: &Path,
 ) -> LockHolderGuard {
-    let mut child = Command::new(restic_bin)
-        .args([
-            "-r",
-            &repo_dir.to_string_lossy(),
-            "backup",
-            "--stdin",
-            "--stdin-filename",
-            "slow-input.txt",
-        ])
-        .env("RESTIC_PASSWORD", pw)
-        .env("RESTIC_CACHE_DIR", cache_dir)
-        .env("RESTIC_HOST", "other-active-backup")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("spawn restic backup --stdin");
+    let mut child = KillOnDrop::spawn(
+        Command::new(restic_bin)
+            .args([
+                "-r",
+                &repo_dir.to_string_lossy(),
+                "backup",
+                "--stdin",
+                "--stdin-filename",
+                "slow-input.txt",
+            ])
+            .env("RESTIC_PASSWORD", pw)
+            .env("RESTIC_CACHE_DIR", cache_dir)
+            .env("RESTIC_HOST", "other-active-backup")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+        "restic backup --stdin",
+    );
 
     let mut stdin = child.stdin.take().expect("piped stdin");
     stdin
@@ -864,30 +879,28 @@ fn spawn_non_exclusive_lock_holder(
     stdin.flush().expect("flush stdin");
 
     let mut guard = LockHolderGuard {
-        stdin: Some(stdin),
+        _stdin: stdin,
         child,
     };
 
     let locks_dir = repo_dir.join("locks");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while find_lock_file(&locks_dir).is_none() {
-        if let Some(status) = guard.child.try_wait().expect("try_wait lock holder") {
-            panic!("{label}: restic backup --stdin exited early with {status}");
-        }
-        assert!(
-            Instant::now() < deadline,
-            "{label}: timed out waiting for non-exclusive lock in {}",
-            locks_dir.display()
-        );
-        std::thread::sleep(Duration::from_millis(25));
-    }
+    wait_until_within(
+        Duration::from_secs(10),
+        &format!("{label}: non-exclusive lock in {}", locks_dir.display()),
+        || {
+            if let Some(status) = guard.child.try_wait().expect("try_wait lock holder") {
+                panic!("{label}: restic backup --stdin exited early with {status}");
+            }
+            find_lock_file(&locks_dir).is_some()
+        },
+    );
     guard
 }
 
 #[test]
 fn ac_m2_06_2_and_06_6_retention_preview_uses_no_lock_with_reasons_while_backup_holds_non_exclusive_lock()
  {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let cache_str = cache_dir.to_string_lossy().into_owned();
@@ -923,12 +936,16 @@ fn ac_m2_06_2_and_06_6_retention_preview_uses_no_lock_with_reasons_while_backup_
 
         let before_ids: Vec<String> = list_snapshots_for_backup(
             &backup.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
+            },
         )
         .expect("list before")
         .into_iter()
@@ -938,7 +955,7 @@ fn ac_m2_06_2_and_06_6_retention_preview_uses_no_lock_with_reasons_while_backup_
 
         // Verify spec passes `--dry-run` and `--no-lock` (AC-M2-06-6).
         let preview_spec =
-            build_forget_command_spec(&backup, &dest, true, true, &rig.resolved, &rig.helper)
+            build_forget_plan_command_spec(&backup, &dest, &rig.resolved, &rig.helper)
                 .expect("build preview spec");
         assert!(
             preview_spec
@@ -998,12 +1015,16 @@ fn ac_m2_06_2_and_06_6_retention_preview_uses_no_lock_with_reasons_while_backup_
         // Zero snapshots deleted in repo.
         let after_ids: Vec<String> = list_snapshots_for_backup(
             &backup.id,
-            &dest,
-            &rig.resolved,
-            &rig.helper,
-            &rig.store,
-            &rig.clock,
-            &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+            &SnapshotListAccess {
+                destination: &dest,
+                resolved: &rig.resolved,
+                kestic_binary: &rig.helper,
+                secret_store: &rig.store,
+                clock: &rig.clock,
+                extra_env: &[("RESTIC_CACHE_DIR", cache_str.as_str())],
+                runtime_dir: Some(private_runtime_dir()),
+                ssh_config: None,
+            },
         )
         .expect("list after")
         .into_iter()
@@ -1021,7 +1042,7 @@ fn ac_m2_06_2_and_06_6_retention_preview_uses_no_lock_with_reasons_while_backup_
 /// rule with and without a duration.
 #[test]
 fn ac_m2_06_2_every_reason_of_restic_is_read() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::Forget) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let repo_dir = dir.path().join("repo");

@@ -19,6 +19,9 @@
 #   print no such text; `gh api` reads only from an allowlist of endpoints;
 #   `gh search` and `gh alias set|import` are refused.
 # - Refuses to add the label `adopted`: only the maintainer adopts an issue.
+# - Refuses text for GitHub (titles, bodies, comments, merge messages, `gh api`
+#   fields and input) with an AI attribution or a link to an agent session, as
+#   the `commit-msg` hook does for commits.
 #
 # Other commands go through unchanged. This guards against habits and
 # mistakes only: the token is readable in the container, so curl bypasses it.
@@ -123,6 +126,68 @@ check_labels() {
     done
 }
 
+# Text with an AI attribution or a link to an agent session (the repository is
+# public; such a link must never reach it). Same patterns as the commit-msg hook.
+ATTRIBUTION_RE='^[[:space:]]*claude-session:|claude\.ai/code|co-authored-by:.*(claude|anthropic|copilot|openai|codex|gemini|antigravity)|generated (with|by) .*(claude|copilot|codex|gemini|antigravity)'
+stdin_read=0 stdin_text=""
+
+check_text() {
+    if grep -Eiq "$ATTRIBUTION_RE" <<< "$1"; then
+        refuse "remove the AI attribution and every agent session link (Claude-Session, claude.ai/code);" \
+            "text on GitHub carries none"
+    fi
+}
+
+# read_text_file <path>: stores the content of a file or standard input (keeping
+# it for gh) in _file_content. Sets stdin_read=1 when reading "-".
+_file_content=""
+read_text_file() {
+    _file_content=""
+    if [[ "$1" == - ]]; then
+        if [[ "$stdin_read" == 0 ]]; then
+            stdin_text="$(cat)"
+            stdin_read=1
+        fi
+        _file_content="$stdin_text"
+    elif [[ -r "$1" ]]; then
+        _file_content="$(<"$1")"
+    fi
+}
+
+# check_text_file <path>: checks a file the text is read from; "-" is standard
+# input, which is kept and passed on to gh.
+check_text_file() {
+    read_text_file "$1"
+    check_text "$_file_content"
+}
+
+# check_api_field <flag> <value>: `-F key=@file` reads the value from a file;
+# sets labels_arg=1 if the field/file content names `adopted`.
+check_api_field() {
+    local flag="$1" value="$2"
+    case "$flag" in
+        --input)
+            read_text_file "$value"
+            check_text "$_file_content"
+            if [[ "${_file_content,,}" == *adopted* ]]; then labels_arg=1; fi
+            ;;
+        -F | --field)
+            if [[ "${value#*=}" == @* ]]; then
+                read_text_file "${value#*=@}"
+                check_text "$_file_content"
+                if [[ "${value,,}" == *adopted* || "${_file_content,,}" == *adopted* ]]; then labels_arg=1; fi
+            else
+                check_text "$value"
+                if [[ "${value,,}" == *adopted* ]]; then labels_arg=1; fi
+            fi
+            ;;
+        *)
+            check_text "$value"
+            if [[ "${value,,}" == *adopted* ]]; then labels_arg=1; fi
+            ;;
+    esac
+}
+
 original_args=("$@")
 
 case "${1:-}" in
@@ -147,12 +212,18 @@ case "${1:-}" in
                 -l | --label | --add-label) check_labels "${2:-}"; shift ;;
                 --label=* | --add-label=*) check_labels "${1#*=}" ;;
                 -l?*) check_labels "${1#-l}" ;;
+                -b | --body | -t | --title | --subject | --comment) check_text "${2:-}"; shift ;;
+                --body=* | --title=* | --subject=* | --comment=*) check_text "${1#*=}" ;;
+                -b?*) check_text "${1#-b}" ;;
+                -t?*) check_text "${1#-t}" ;;
+                -F | --body-file) check_text_file "${2:-}"; shift ;;
+                --body-file=*) check_text_file "${1#*=}" ;;
+                -F?*) check_text_file "${1#-F}" ;;
                 # Flags that take a value in every issue, pr and run subcommand.
-                -b | --body | -F | --body-file | -t | --title | --subject | --author-email | \
-                    --match-head-commit | -q | --jq | -T | --template | --search | --state | -L | --limit | \
+                --author-email | --match-head-commit | -q | --jq | -T | --template | --search | --state | -L | --limit | \
                     --assignee | --add-assignee | --remove-assignee | --remove-label | --milestone | \
                     --project | --add-project | --remove-project | --base | --head | --reviewer | \
-                    --add-reviewer | --remove-reviewer | --app | --author | --mention | --branch | --comment | \
+                    --add-reviewer | --remove-reviewer | --app | --author | --mention | --branch | \
                     --job | --workflow | --user | --event | --commit | --created | --interval | --attempt | \
                     --color) shift ;;
                 -*) ;;
@@ -187,11 +258,16 @@ case "${1:-}" in
                 --method=*) method="${1#--method=}" ;;
                 -f | --raw-field | -F | --field | --input)
                     has_fields=1
-                    [[ "${2,,}" == *adopted* ]] && labels_arg=1
+                    check_api_field "$1" "${2:-}"
                     shift ;;
+                -f?* | -F?*)
+                    has_fields=1
+                    val="${1#-f}"
+                    [[ "$1" == -F* ]] && val="${1#-F}"
+                    check_api_field "${1:0:2}" "$val" ;;
                 --raw-field=* | --field=* | --input=*)
                     has_fields=1
-                    [[ "${1,,}" == *adopted* ]] && labels_arg=1 ;;
+                    check_api_field "${1%%=*}" "${1#*=}" ;;
                 -H | --header | -q | --jq | -t | --template | --cache | -p | --preview | --hostname) shift ;;
                 --silent) silent=1 ;;
                 -*) ;;
@@ -234,4 +310,7 @@ case "${1:-}" in
         ;;
 esac
 
+if [[ "$stdin_read" == 1 ]]; then
+    exec "$REAL_GH" "${original_args[@]}" <<< "$stdin_text"
+fi
 exec "$REAL_GH" "${original_args[@]}"

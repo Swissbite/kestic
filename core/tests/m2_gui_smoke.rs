@@ -13,18 +13,21 @@
 
 mod common;
 
-use common::{execute_backup, load_config};
+use common::execute_backup;
+use kestic_test_support::config::load_config;
 
-use kestic_test_support::gui::SmokeFixture;
+use kestic_test_support::gui::{
+    DARK_ICON_THEME_ENV, SmokeFixture, assert_smoke_png, remove_smoke_png, set_dark_theme,
+};
 
 use kestic_core::backup::exclude_file_path;
 use kestic_core::clock::FakeClock;
 use kestic_core::config::{AppConfig, save_config};
-use kestic_core::history::RunHistory;
 use kestic_core::model::{
     Backup, Destination, ExcludeRules, KeepCount, ResticProvider, RetentionPolicy, Run, RunStatus,
     Source,
 };
+use kestic_core::run::history::RunHistory;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -57,6 +60,9 @@ fn count_repo_snapshots(restic: &Path, repo_dir: &Path, password: &str, cache_di
     snaps.as_array().expect("snapshots JSON array").len()
 }
 
+/// The exclude rules editor in simple and expert mode with the lint.
+/// Also AC-M6-34-2 (c) and AC-M6-34-4 (b): the editor, whose fields go through `core`, behaves
+/// as before, and the smoke fails on any QML warning.
 #[test]
 fn m2_gui_smoke_excludes_simple_expert_and_lint_wide_narrow_en_de() {
     let fx = SmokeFixture::new("excludes", common::latest_restic());
@@ -78,7 +84,7 @@ fn m2_gui_smoke_excludes_simple_expert_and_lint_wide_narrow_en_de() {
         ],
         ..ExcludeRules::default()
     };
-    backup.excludes = initial_excludes.clone();
+    backup.excludes = initial_excludes;
 
     let initial_cfg = AppConfig {
         restic_provider: ResticProvider::Custom {
@@ -212,6 +218,9 @@ fn m2_gui_smoke_dry_run_preview_real_restic() {
     );
 }
 
+/// The retention editor with the preview before saving.
+/// Also AC-M6-34-2 (c) and AC-M6-34-4 (b): the editor, whose fields go through `core`, behaves
+/// as before, and the smoke fails on any QML warning.
 #[test]
 fn m2_gui_smoke_retention_editor_preview_confirm_en_de_narrow() {
     let fx = SmokeFixture::new("retention", common::latest_restic());
@@ -327,6 +336,28 @@ fn m2_gui_smoke_retention_editor_preview_confirm_en_de_narrow() {
         );
     }
     assert_retention_saved_and_intact("narrow/en");
+
+    // 4. Reset config to RetentionPolicy::standard() and run Wide / EN (Breeze Dark)
+    save_config(&iso.config_path(), &initial_cfg).expect("reset config for dark wide/en");
+    remove_smoke_png("target/smoke-artifacts/m2-retention-dark-wide-en-command.png");
+    set_dark_theme(&iso.cfg, true);
+    {
+        let _daemon = fx.daemon("en");
+        ctx.run_with_env(
+            "m2-retention-editor-preview-confirm",
+            "wide",
+            "en",
+            "target/smoke-artifacts/m2-retention-dark-wide-en.png",
+            &[],
+            &[DARK_ICON_THEME_ENV],
+        );
+    }
+    set_dark_theme(&iso.cfg, false);
+    assert_retention_saved_and_intact("dark wide/en");
+    assert_smoke_png(
+        "target/smoke-artifacts/m2-retention-dark-wide-en-command.png",
+        (1180, 740),
+    );
 }
 
 #[test]

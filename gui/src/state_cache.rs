@@ -1,129 +1,50 @@
 // SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Shared D-Bus client state cache, signal listener, daemon auto-start,
-//! and localized formatting helpers for the Qt/CXX-Qt GUI.
+//! The GUI's cache of the daemon state and the launch options, shared between the Qt thread
+//! and the background threads.
 
-pub struct PendingI18n<'a>(pub &'a str);
-
-impl PendingI18n<'_> {
-    pub fn subs(self, args: &[&str]) -> String {
-        crate::qt_bridge::ffi::i18n_subs(self.0, args)
-    }
-}
-
-impl std::fmt::Display for PendingI18n<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&cxx_kde_frameworks::ki18n::i18n(self.0).to_string())
-    }
-}
-
-pub fn i18n(text: &str) -> PendingI18n<'_> {
-    PendingI18n(text)
-}
-
-/// `value` as JSON text for QML; `fallback` when it cannot be serialised.
-pub fn json_or<T: serde::Serialize + ?Sized>(value: &T, fallback: &str) -> String {
-    serde_json::to_string(value).unwrap_or_else(|_| fallback.to_string())
-}
-
-/// Plural-aware translation (`i18np`): `%1` is `n`, further `%N` come from `args`. A count
-/// beyond `i64` is shown as `i64::MAX`.
-pub fn i18np(singular: &str, plural: &str, n: impl TryInto<i64>, args: &[&str]) -> String {
-    crate::qt_bridge::ffi::i18np_subs(singular, plural, n.try_into().unwrap_or(i64::MAX), args)
-}
-
-/// Translates a `kestic-i18n` [`Message`] (code → msgid mapping in `kestic_i18n::messages`)
-/// in the GUI language with KI18n.
-pub fn tr(message: &Message) -> String {
-    if message.args.is_empty() {
-        i18n(message.msgid).to_string()
-    } else {
-        let args = message.rendered_args(format_percent);
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        i18n(message.msgid).subs(&args)
-    }
-}
-
-/// `percent` in the GUI language: the number from `QLocale`, the place of the percent sign and
-/// the space before it from the catalog («25%», German «25 %»); the one formatting path for
-/// percentages in the GUI.
-pub fn format_percent(percent: u8) -> String {
-    i18n(PERCENT_PATTERN).subs(&[&crate::qt_bridge::ffi::format_count(i64::from(percent))])
-}
-
-/// Translates a [`UiText`]: messages via [`tr`], raw detail unchanged.
-pub fn tr_text(text: &UiText) -> String {
-    match text {
-        UiText::Message(m) => tr(m),
-        UiText::Raw(raw) => raw.clone(),
-    }
-}
-
-/// Text of a failed D-Bus call in the GUI language: the error name is the code
-/// (`kestic_i18n::messages`), the error message is never shown as main text.
-pub fn dbus_error_text<E>(err: &E) -> String
-where
-    E: Clone + Into<kestic_daemon::dbus_api::KesticDbusError>,
-{
-    let err: kestic_daemon::dbus_api::KesticDbusError = err.clone().into();
-    tr(&err.code().message())
-}
-
-use crate::overall_text::localized_availability_reason;
-use crate::retention_texts::within_text;
-use crate::time_texts::{format_datetime_display, format_time_short};
-use crate::ui_texts::GuiText;
-use kestic_core::backup::{default_state_dir, exclude_file_path};
-use kestic_core::model::{
-    Backup, BackupId, DestinationId, DestinationKind, ExcludeRules, KeepCount,
-    MaintenanceEntrySchedule, MaintenanceSchedule, NthWeekday, ResticProvider, RetentionPeriod,
-    RetentionPolicy, RetentionPreset, Run, RunConditions, RunKind, RunStatus, Schedule, Source,
-    SourceKind, Weekday,
+use kestic_core::backup::default_state_dir;
+use kestic_core::keys::recovery_kit::{
+    KitHint, KitHintSnoozes, load_kit_hint_snoozes, prune_kit_hint_snoozes, save_kit_hint_snoozes,
 };
-use kestic_core::scheduler::{TimezoneSpec, format_local_slot_hint, next_backup_slots};
+use kestic_core::model::{BackupId, DestinationKind};
+use kestic_core::secrets::SecretValue;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_daemon::dbus_api::{
-    ActiveRunProgressDto, BackupAvailabilityDto, BackupSnapshotsDto, BackupSummaryDto,
-    DaemonStateDto, DestinationSummaryDto, KESTIC_BUS_NAME, KESTIC_INTERFACE_V1,
-    KESTIC_OBJECT_PATH, KesticClient, OverallStatusKind, RunDetailDto, StartAllResultDto,
+    ActiveRunProgressDto, BackupSnapshotsDto, BackupSummaryDto, DaemonStateDto, KESTIC_BUS_NAME,
+    KESTIC_OBJECT_PATH, RunDetailDto,
 };
-use kestic_i18n::codes::{BlockedReason, PendingReasonCode, RunProgressPhase};
-use kestic_i18n::codes::{ErrorKind, ServiceErrorCode};
-use kestic_i18n::messages::{
-    Message, PERCENT_PATTERN, UiText, completed_message, interrupted_by_sleep_message,
-    not_backed_up_message, pause_message, unmet_conditions_message,
-};
-
-/// «Background service unavailable.» (text of `ServiceErrorCode::DaemonUnreachable`).
-pub fn daemon_unavailable_text() -> String {
-    tr(&ServiceErrorCode::DaemonUnreachable.message())
-}
-
-/// The requested item no longer exists (text of `ServiceErrorCode::NotFound`).
-pub fn not_found_text() -> String {
-    tr(&ServiceErrorCode::NotFound.message())
-}
-use std::collections::{HashMap, HashSet};
-use std::env;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use kestic_i18n::codes::BlockedReason;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::thread;
-use std::time::{Duration, Instant};
-use time::OffsetDateTime;
-use zbus::export::ordered_stream::OrderedStreamExt;
+
+/// A detail the window opens for a click on a button of a notification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum DetailRequest {
+    /// The run detail; `fix` also runs the run's recovery action.
+    Run {
+        run_id: String,
+        fix: bool,
+    },
+    Backup(String),
+}
 
 /// Runtime options passed from `main.rs` CLI parsing.
 #[derive(Debug, Clone)]
-pub struct GuiLaunchConfig {
-    pub bus_name: String,
-    pub object_path: String,
-    pub no_autostart_daemon: bool,
-    pub show_quit_dialog_on_start: bool,
-    pub show_about_on_start: bool,
+pub(crate) struct GuiLaunchConfig {
+    pub(crate) bus_name: String,
+    pub(crate) object_path: String,
+    pub(crate) no_autostart_daemon: bool,
+    pub(crate) show_quit_dialog_on_start: bool,
+    pub(crate) show_about_on_start: bool,
     /// Open the window on the tab «Restore» (`--show-restore`, tray «Restore Files…»).
-    pub show_restore_on_start: bool,
+    pub(crate) show_restore_on_start: bool,
+    /// Open this detail (`--show-run <id> [--fix]`, `--show-backup <id>`).
+    pub(crate) show_detail_on_start: Option<DetailRequest>,
+    /// Read the window size of the last start and keep the current one
+    /// (`$XDG_STATE_HOME/kestic/window.toml`).
+    pub(crate) remember_window_geometry: bool,
 }
 
 impl Default for GuiLaunchConfig {
@@ -135,33 +56,73 @@ impl Default for GuiLaunchConfig {
             show_quit_dialog_on_start: false,
             show_about_on_start: false,
             show_restore_on_start: false,
+            show_detail_on_start: None,
+            remember_window_geometry: true,
         }
     }
 }
 
-pub struct SharedGuiState {
-    pub launch: GuiLaunchConfig,
-    pub daemon_reachable: bool,
-    pub daemon_error: Option<String>,
-    pub state: Option<DaemonStateDto>,
-    pub active_progress: HashMap<String, ActiveRunProgressDto>,
-    pub snapshots: Option<BackupSnapshotsDto>,
-    pub run_detail: Option<RunDetailDto>,
-    /// The daemon state changed (signal or action): fetch it with `GetState`.
-    pub state_dirty: bool,
+pub(crate) struct SharedGuiState {
+    pub(crate) launch: GuiLaunchConfig,
+    pub(crate) daemon_reachable: bool,
+    pub(crate) daemon_error: Option<String>,
+    pub(crate) state: Option<DaemonStateDto>,
+    pub(crate) active_progress: HashMap<String, ActiveRunProgressDto>,
+    pub(crate) snapshots: Option<BackupSnapshotsDto>,
+    pub(crate) run_detail: Option<RunDetailDto>,
     /// The cached state or the reachability changed: show it in the window.
-    pub state_fetched: bool,
-    /// When the GUI last asked the daemon for its state (`None` before the first attempt).
-    pub last_state_fetch: Option<Instant>,
-    pub progress_dirty: bool,
-    pub listener_started: bool,
-    pub pending_blocked: Option<(String, BlockedReason)>,
-    pub pending_show_window: bool,
-    pub pending_show_about: bool,
-    pub pending_show_restore: bool,
-    pub pending_quit: Option<(bool, String)>,
-    pub maintenance_preview: Option<(String, Result<String, String>)>,
-    pub signal_conn: Option<zbus::Connection>,
+    pub(crate) state_fetched: bool,
+    pub(crate) progress_dirty: bool,
+    /// The GUI started the daemon and waits for it to take its bus name.
+    pub(crate) daemon_starting: bool,
+    /// The first state of the daemon is still on its way.
+    pub(crate) first_fetch_pending: bool,
+    /// The quit dialog opened before the first state arrived; that state names the running
+    /// backup.
+    pub(crate) quit_dialog_waits_for_state: bool,
+    pub(crate) pending_blocked: Option<(String, BlockedReason)>,
+    /// A blocked manual run whose message waits for the state fetched after it, so the message
+    /// names the backup and its unmet conditions as they are now.
+    pub(crate) blocked_after_refresh: Option<(String, BlockedReason)>,
+    pub(crate) pending_show_window: bool,
+    pub(crate) pending_show_about: bool,
+    pub(crate) pending_show_restore: bool,
+    pub(crate) pending_show_detail: Option<DetailRequest>,
+    pub(crate) pending_quit: Option<(bool, String)>,
+    pub(crate) maintenance_preview: Option<(String, Result<String, String>)>,
+    /// The signal listener receives the daemon's signals (and has registered the GUI).
+    pub(crate) listening: bool,
+    /// When the overview hint of a destination without a recovery kit was put off; `None`
+    /// until the kept file was read off the Qt thread.
+    pub(crate) kit_hint_snoozes: Option<KitHintSnoozes>,
+    /// The one user action that last failed because the password store is locked, resent once
+    /// when unlocking succeeds.
+    pub(crate) blocked_action: Option<BlockedAction>,
+}
+
+/// One user action that failed with `secret_store_locked` and can run again once after
+/// `UnlockSecretStore` succeeds.
+pub(crate) enum BlockedAction {
+    StartBackup {
+        backup_id: String,
+        override_conditions: bool,
+    },
+    StartAllBackups,
+    TestDestination {
+        fields_json: String,
+        mode: String,
+        repo_pw: SecretValue,
+        backend_secrets_json: SecretValue,
+    },
+    ActivateKit {
+        dest_id: String,
+        passphrase: SecretValue,
+        replaces_key_id: String,
+    },
+    RemoveKey {
+        dest_id: String,
+        key_id: String,
+    },
 }
 
 impl SharedGuiState {
@@ -174,26 +135,31 @@ impl SharedGuiState {
             active_progress: HashMap::new(),
             snapshots: None,
             run_detail: None,
-            state_dirty: false,
             state_fetched: false,
-            last_state_fetch: None,
             progress_dirty: false,
-            listener_started: false,
+            daemon_starting: false,
+            first_fetch_pending: true,
+            quit_dialog_waits_for_state: false,
             pending_blocked: None,
+            blocked_after_refresh: None,
             pending_show_window: false,
             pending_show_about: false,
             pending_show_restore: false,
+            pending_show_detail: None,
             pending_quit: None,
             maintenance_preview: None,
-            signal_conn: None,
+            listening: false,
+            kit_hint_snoozes: None,
+            blocked_action: None,
         }
     }
 }
 
 static SHARED_STATE: OnceLock<Arc<Mutex<SharedGuiState>>> = OnceLock::new();
+
 static LAUNCH_CONFIG: OnceLock<Mutex<GuiLaunchConfig>> = OnceLock::new();
 
-pub fn set_launch_config(config: GuiLaunchConfig) {
+pub(crate) fn set_launch_config(config: GuiLaunchConfig) {
     let lock = LAUNCH_CONFIG.get_or_init(|| Mutex::new(GuiLaunchConfig::default()));
     if let Ok(mut guard) = lock.lock() {
         *guard = config.clone();
@@ -205,7 +171,7 @@ pub fn set_launch_config(config: GuiLaunchConfig) {
     }
 }
 
-pub fn shared_state() -> &'static Arc<Mutex<SharedGuiState>> {
+pub(crate) fn shared_state() -> &'static Arc<Mutex<SharedGuiState>> {
     SHARED_STATE.get_or_init(|| {
         let initial = LAUNCH_CONFIG
             .get()
@@ -215,270 +181,8 @@ pub fn shared_state() -> &'static Arc<Mutex<SharedGuiState>> {
     })
 }
 
-fn connect_client(shared: &SharedGuiState) -> Result<KesticClient, String> {
-    KesticClient::connect(&shared.launch.bus_name, &shared.launch.object_path)
-        .map_err(|e| e.to_string())
-}
-
-pub fn make_client() -> Result<KesticClient, String> {
-    let guard = shared_state().lock_unpoisoned();
-    connect_client(&guard)
-}
-
-/// Ensures the daemon is running (spawning `kestic daemon` without `--autostart` when needed)
-/// and starts the background D-Bus signal listener.
-pub fn initialize_and_sync() {
-    let launch = {
-        let mut guard = shared_state().lock_unpoisoned();
-        let start_listener = !guard.listener_started;
-        guard.listener_started = true;
-        (guard.launch.clone(), start_listener)
-    };
-
-    if launch.1 {
-        spawn_signal_listener(launch.0.bus_name.clone(), launch.0.object_path.clone());
-    }
-
-    ensure_daemon_and_refresh();
-}
-
-pub fn ensure_daemon_and_refresh() {
-    let launch = {
-        let guard = shared_state().lock_unpoisoned();
-        guard.launch.clone()
-    };
-
-    let client = match KesticClient::connect(&launch.bus_name, &launch.object_path) {
-        Ok(c) => c,
-        Err(err) => {
-            let mut guard = shared_state().lock_unpoisoned();
-            guard.daemon_reachable = false;
-            guard.daemon_error = Some(err.to_string());
-            guard.state_fetched = true;
-            return;
-        }
-    };
-
-    let mut owned = client.is_bus_owned().unwrap_or(false);
-    if !owned && !launch.no_autostart_daemon {
-        let exe = env::current_exe().unwrap_or_else(|_| PathBuf::from("kestic"));
-        let mut cmd = Command::new(&exe);
-        cmd.arg("daemon");
-        if launch.bus_name != KESTIC_BUS_NAME {
-            cmd.arg("--bus-name").arg(&launch.bus_name);
-        }
-        // stderr is inherited so the daemon's lifecycle messages reach the session journal.
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::inherit());
-
-        match cmd.spawn() {
-            Ok(_child) => {
-                let deadline = Instant::now() + Duration::from_millis(4500);
-                while Instant::now() < deadline {
-                    if client.is_bus_owned().unwrap_or(false) {
-                        owned = true;
-                        break;
-                    }
-                    thread::sleep(Duration::from_millis(50));
-                }
-            }
-            Err(err) => {
-                let mut guard = shared_state().lock_unpoisoned();
-                guard.daemon_reachable = false;
-                guard.daemon_error = Some(err.to_string());
-                guard.state_fetched = true;
-                return;
-            }
-        }
-    }
-
-    if !owned {
-        let mut guard = shared_state().lock_unpoisoned();
-        guard.daemon_reachable = false;
-        guard.daemon_error = Some(i18n("The background service did not start.").to_string());
-        guard.state_fetched = true;
-        return;
-    }
-
-    refresh_state_now();
-}
-
-/// Drops the progress of runs that ended. Still active are the run of each backup and every run
-/// the state lists as running: a restore or a maintenance also runs beside a backup, and only
-/// one run is the overall progress. That one is added when its progress has not arrived yet.
-fn retain_active_progress(
-    progress: &mut HashMap<String, ActiveRunProgressDto>,
-    backups: &[BackupSummaryDto],
-    recent_runs: &[Run],
-    overall: Option<&ActiveRunProgressDto>,
-) {
-    let active_ids: HashSet<&str> = backups
-        .iter()
-        .filter_map(|b| b.active_run.as_ref())
-        .chain(
-            recent_runs
-                .iter()
-                .filter(|r| r.status == RunStatus::Running),
-        )
-        .map(|r| r.id.as_str())
-        .collect();
-    progress.retain(|id, _| active_ids.contains(id.as_str()));
-    if let Some(p) = overall {
-        progress
-            .entry(p.run_id.clone())
-            .or_insert_with(|| p.clone());
-    }
-}
-
-pub fn refresh_state_now() {
-    shared_state().lock_unpoisoned().last_state_fetch = Some(Instant::now());
-    let client = match make_client() {
-        Ok(c) => c,
-        Err(err) => {
-            let mut guard = shared_state().lock_unpoisoned();
-            guard.daemon_reachable = false;
-            guard.daemon_error = Some(err);
-            guard.state_fetched = true;
-            return;
-        }
-    };
-
-    match client.get_state() {
-        Ok(state) => {
-            let (sig_conn_opt, bus_name, object_path, should_register) = {
-                let mut guard = shared_state().lock_unpoisoned();
-                let was_reachable = guard.daemon_reachable;
-                guard.daemon_reachable = true;
-                guard.daemon_error = None;
-                retain_active_progress(
-                    &mut guard.active_progress,
-                    &state.backups,
-                    &state.recent_runs,
-                    state.overall.active_run_progress.as_ref(),
-                );
-                guard.state = Some(state);
-                guard.state_fetched = true;
-                (
-                    guard.signal_conn.clone(),
-                    guard.launch.bus_name.clone(),
-                    guard.launch.object_path.clone(),
-                    !was_reachable,
-                )
-            };
-            if should_register && let Some(sig_conn) = sig_conn_opt {
-                let _ =
-                    KesticClient::from_connection(sig_conn, &bus_name, &object_path).register_gui();
-            }
-        }
-        Err(err) => {
-            let mut guard = shared_state().lock_unpoisoned();
-            guard.daemon_reachable = false;
-            guard.daemon_error = Some(err.to_string());
-            guard.state_fetched = true;
-        }
-    }
-}
-
-async fn register_gui_async(conn: &zbus::Connection, bus_name: &str, object_path: &str) {
-    if let Ok(proxy) = zbus::Proxy::new(conn, bus_name, object_path, KESTIC_INTERFACE_V1).await {
-        let _ = proxy.call::<_, _, ()>("RegisterGui", &()).await;
-    }
-}
-
-fn spawn_signal_listener(bus_name: String, object_path: String) {
-    thread::spawn(move || {
-        zbus::block_on(async move {
-            let Ok(conn) = zbus::Connection::session().await else {
-                return;
-            };
-            let Ok(rule) = zbus::MatchRule::builder()
-                .msg_type(zbus::message::Type::Signal)
-                .interface(KESTIC_INTERFACE_V1)
-                .path(object_path.as_str())
-                .build()
-            else {
-                return;
-            };
-            let Ok(mut stream) = zbus::MessageStream::for_match_rule(rule, &conn, None).await
-            else {
-                return;
-            };
-            {
-                let mut guard = shared_state().lock_unpoisoned();
-                guard.signal_conn = Some(conn.clone());
-            }
-            register_gui_async(&conn, &bus_name, &object_path).await;
-
-            while let Some(msg_res) = stream.next().await {
-                let Ok(msg) = msg_res else {
-                    continue;
-                };
-                let header = msg.header();
-                let member = header.member().map(|m| m.as_str().to_string());
-                match member.as_deref() {
-                    Some("StatusChanged") | Some("RunUpdated") => {
-                        let mut guard = shared_state().lock_unpoisoned();
-                        guard.state_dirty = true;
-                    }
-                    Some("RunProgress") => {
-                        if let Ok(json) = msg.body().deserialize::<String>()
-                            && let Ok(progress) =
-                                serde_json::from_str::<ActiveRunProgressDto>(&json)
-                        {
-                            let mut guard = shared_state().lock_unpoisoned();
-                            if let Some(active) = guard
-                                .state
-                                .as_mut()
-                                .and_then(|s| s.overall.active_run_progress.as_mut())
-                                .filter(|a| a.run_id == progress.run_id)
-                            {
-                                *active = progress.clone();
-                            }
-                            guard
-                                .active_progress
-                                .insert(progress.run_id.clone(), progress);
-                            guard.progress_dirty = true;
-                        }
-                    }
-                    Some("ManualRunBlocked") => {
-                        // A reason code this GUI does not know is ignored, never guessed.
-                        if let Ok((backup_id, code)) = msg.body().deserialize::<(String, String)>()
-                            && let Some(reason) = BlockedReason::parse(&code)
-                        {
-                            let mut guard = shared_state().lock_unpoisoned();
-                            guard.pending_blocked = Some((backup_id, reason));
-                            guard.state_dirty = true;
-                        }
-                    }
-                    Some("ShowWindowRequested") => {
-                        let mut guard = shared_state().lock_unpoisoned();
-                        guard.pending_show_window = true;
-                    }
-                    Some("ShowAboutRequested") => {
-                        let mut guard = shared_state().lock_unpoisoned();
-                        guard.pending_show_about = true;
-                    }
-                    Some("ShowRestoreRequested") => {
-                        let mut guard = shared_state().lock_unpoisoned();
-                        guard.pending_show_restore = true;
-                    }
-                    Some("QuitConfirmationRequested") => {
-                        if let Ok((has_running, name)) = msg.body().deserialize::<(bool, String)>()
-                        {
-                            let mut guard = shared_state().lock_unpoisoned();
-                            guard.pending_quit = Some((has_running, name));
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        });
-    });
-}
-
 /// Kind of the cached destination `dest_id`, if the daemon state knows it.
-pub fn cached_destination_kind(dest_id: &str) -> Option<DestinationKind> {
+pub(crate) fn cached_destination_kind(dest_id: &str) -> Option<DestinationKind> {
     let guard = shared_state().lock_unpoisoned();
     guard.state.as_ref().and_then(|s| {
         s.destinations
@@ -488,799 +192,7 @@ pub fn cached_destination_kind(dest_id: &str) -> Option<DestinationKind> {
     })
 }
 
-/// New backup as the wizard creates it; on a local destination it has no network run
-/// conditions.
-pub fn build_new_backup(
-    name: &str,
-    source_path: &str,
-    dest_id: &str,
-    excludes_text: &str,
-    detected_source: Option<Source>,
-    dest_kind: Option<&DestinationKind>,
-) -> Result<Backup, String> {
-    let d_id = DestinationId::parse(dest_id.trim()).map_err(|e| e.to_string())?;
-    let source =
-        detected_source.unwrap_or_else(|| Source::folder(PathBuf::from(source_path.trim())));
-    let mut backup = Backup::new(name.trim(), source, d_id).map_err(|e| e.to_string())?;
-    if let Some(kind) = dest_kind {
-        backup.run_conditions = backup.run_conditions.clone().for_destination(kind);
-    }
-    backup.schedule = Schedule::default_scheduled();
-    backup.excludes = ExcludeRules::from_text(excludes_text);
-    Ok(backup)
-}
-
-pub fn clone_updated_backup_excludes(
-    existing: &Backup,
-    excludes: ExcludeRules,
-) -> Result<Backup, String> {
-    let mut updated = existing.clone();
-    updated.excludes = excludes;
-    updated.validate().map_err(|e| e.to_string())?;
-    Ok(updated)
-}
-
-pub fn clone_updated_backup_retention(
-    existing: &Backup,
-    retention: RetentionPolicy,
-) -> Result<Backup, String> {
-    let mut updated = existing.clone();
-    updated.retention = retention;
-    updated.validate().map_err(|e| e.to_string())?;
-    Ok(updated)
-}
-
-pub fn clone_updated_backup_source(existing: &Backup, source: Source) -> Result<Backup, String> {
-    let mut updated = existing.clone();
-    updated.set_source(source).map_err(|e| e.to_string())?;
-    updated.validate().map_err(|e| e.to_string())?;
-    Ok(updated)
-}
-
-pub fn clone_updated_backup_schedule(
-    existing: &Backup,
-    schedule: Schedule,
-    overdue_threshold: Option<u32>,
-) -> Result<Backup, String> {
-    let mut updated = existing.clone();
-    updated.schedule = schedule;
-    updated.overdue_threshold = overdue_threshold;
-    updated.validate().map_err(|e| e.to_string())?;
-    Ok(updated)
-}
-
-/// Backup with the edited run conditions; network conditions are dropped for a local
-/// destination.
-pub fn clone_updated_backup_conditions(
-    existing: &Backup,
-    run_conditions: RunConditions,
-    dest_kind: Option<&DestinationKind>,
-) -> Result<Backup, String> {
-    let mut updated = existing.clone();
-    updated.run_conditions = match dest_kind {
-        Some(kind) => run_conditions.for_destination(kind),
-        None => run_conditions,
-    };
-    updated.validate().map_err(|e| e.to_string())?;
-    Ok(updated)
-}
-
-fn format_keep_count_part(kc: KeepCount, unit_singular_plural: &str) -> String {
-    match kc {
-        KeepCount::Unlimited => i18n("all %1").subs(&[unit_singular_plural]),
-        KeepCount::Count(n) => format!("{n} {unit_singular_plural}"),
-    }
-}
-
-pub fn format_retention_summary(policy: &RetentionPolicy) -> String {
-    match policy.preset() {
-        RetentionPreset::Standard => {
-            return GuiText::PresetStandard.text();
-        }
-        RetentionPreset::Economical => {
-            return GuiText::PresetEconomical.text();
-        }
-        RetentionPreset::Long => {
-            return GuiText::PresetLong.text();
-        }
-        RetentionPreset::Custom => {}
-    }
-
-    let mut parts: Vec<String> = Vec::new();
-    if let Some(kc) = policy.keep_last {
-        parts.push(match kc {
-            KeepCount::Unlimited => i18n("all snapshots").to_string(),
-            KeepCount::Count(n) => i18n("Last %1").subs(&[&n.to_string()]),
-        });
-    }
-    if let Some(kc) = policy.keep_hourly {
-        parts.push(format_keep_count_part(kc, &i18n("hourly").to_string()));
-    }
-    if let Some(kc) = policy.keep_daily {
-        parts.push(format_keep_count_part(kc, &i18n("daily").to_string()));
-    }
-    if let Some(kc) = policy.keep_weekly {
-        parts.push(format_keep_count_part(kc, &i18n("weekly").to_string()));
-    }
-    if let Some(kc) = policy.keep_monthly {
-        parts.push(format_keep_count_part(kc, &i18n("monthly").to_string()));
-    }
-    if let Some(kc) = policy.keep_yearly {
-        parts.push(format_keep_count_part(kc, &i18n("yearly").to_string()));
-    }
-    let within_rules = [
-        (None, &policy.keep_within),
-        (Some(RetentionPeriod::Hourly), &policy.keep_within_hourly),
-        (Some(RetentionPeriod::Daily), &policy.keep_within_daily),
-        (Some(RetentionPeriod::Weekly), &policy.keep_within_weekly),
-        (Some(RetentionPeriod::Monthly), &policy.keep_within_monthly),
-        (Some(RetentionPeriod::Yearly), &policy.keep_within_yearly),
-    ];
-    for (period, duration) in within_rules {
-        if let Some(duration) = duration {
-            parts.push(within_text(period, duration));
-        }
-    }
-    if parts.is_empty() {
-        i18n("No rules configured").to_string()
-    } else {
-        i18n("Custom (%1)").subs(&[&parts.join(", ")])
-    }
-}
-
-pub fn format_exclude_summary(excludes: &ExcludeRules) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    let folder_count = excludes
-        .folders
-        .iter()
-        .filter(|f| !f.trim().is_empty())
-        .count();
-    if folder_count > 0 {
-        parts.push(i18np("%1 folder", "%1 folders", folder_count, &[]));
-    }
-    if excludes.exclude_caches {
-        parts.push(i18n("caches").to_string());
-    }
-    if excludes.exclude_trash {
-        parts.push(i18n("trash").to_string());
-    }
-    if let Some(ref limit) = excludes.exclude_larger_than
-        && !limit.trim().is_empty()
-    {
-        parts.push(i18n("files over %1").subs(&[limit.trim()]));
-    }
-    let expert_count = excludes.expert_rule_count();
-    if expert_count > 0 {
-        parts.push(i18np(
-            "%1 expert rule",
-            "%1 expert rules",
-            expert_count,
-            &[],
-        ));
-    }
-    if !excludes.exclude_if_present.is_empty() {
-        parts.push(i18n("marker: %1").subs(&[&excludes.exclude_if_present.join(", ")]));
-    }
-    if parts.is_empty() {
-        GuiText::None.text()
-    } else {
-        parts.join(" · ")
-    }
-}
-
-pub fn format_source_kind_label(source: &Source) -> String {
-    match source.kind {
-        SourceKind::Drive => {
-            if let Some(lbl) = source
-                .drive_label
-                .as_deref()
-                .filter(|s| !s.trim().is_empty())
-            {
-                GuiText::DriveWithLabel.with_args(&[lbl.trim()])
-            } else {
-                GuiText::Drive.text()
-            }
-        }
-        SourceKind::Folder => GuiText::Folder.text(),
-    }
-}
-
-pub fn backup_exclude_file_path_str(backup_id: &BackupId) -> String {
-    let state_dir = default_state_dir().unwrap_or_else(|_| PathBuf::from("~/.local/state/kestic"));
-    exclude_file_path(&state_dir, backup_id)
-        .to_string_lossy()
-        .into_owned()
-}
-
-pub fn build_provider(kind: &str, custom_path: &str) -> Result<ResticProvider, String> {
-    match kind {
-        "custom" => {
-            let trimmed = custom_path.trim();
-            if trimmed.is_empty() {
-                return Err(i18n("Custom restic path must not be empty.").to_string());
-            }
-            Ok(ResticProvider::Custom {
-                path: PathBuf::from(trimmed),
-            })
-        }
-        "automatic" => Ok(ResticProvider::Automatic),
-        "app_managed" => Ok(ResticProvider::AppManaged),
-        "system" => Ok(ResticProvider::System),
-        other => Err(format!("unknown restic source '{other}'")),
-    }
-}
-
-pub fn format_relative_time(ts: OffsetDateTime, now: OffsetDateTime) -> String {
-    let diff = (now - ts).whole_seconds();
-    if diff < 60 {
-        return i18n("just now").to_string();
-    }
-    let mins = diff / 60;
-    if mins < 60 {
-        return i18np("%1 minute ago", "%1 minutes ago", mins, &[]);
-    }
-    let hours = mins / 60;
-    if hours < 24 {
-        return i18np("%1 hour ago", "%1 hours ago", hours, &[]);
-    }
-    i18np("%1 day ago", "%1 days ago", hours / 24, &[])
-}
-
-pub fn format_duration_ms(ms: u64) -> String {
-    let total_secs = ms / 1000;
-    if total_secs < 60 {
-        return i18n("%1 s").subs(&[&total_secs.to_string()]);
-    }
-    let mins = total_secs / 60;
-    let rem_secs = total_secs % 60;
-    if mins < 60 {
-        if rem_secs == 0 {
-            return i18n("%1 min").subs(&[&mins.to_string()]);
-        }
-        return i18n("%1 min %2 s").subs(&[&mins.to_string(), &rem_secs.to_string()]);
-    }
-    let hours = mins / 60;
-    let rem_mins = mins % 60;
-    i18n("%1 h %2 min").subs(&[&hours.to_string(), &rem_mins.to_string()])
-}
-
-/// A size in decimal units (B, KB, MB, GB) with the decimal separator of the locale; the one
-/// formatting path for sizes in models and QML.
-pub fn format_bytes(bytes: u64) -> String {
-    const KB: f64 = 1000.0;
-    const MB: f64 = 1_000_000.0;
-    const GB: f64 = 1_000_000_000.0;
-    let b = bytes as f64;
-    let decimal = crate::qt_bridge::ffi::format_decimal;
-    if b >= GB {
-        format!("{} GB", decimal(b / GB, 1))
-    } else if b >= MB {
-        format!("{} MB", decimal(b / MB, 1))
-    } else if b >= KB {
-        format!("{} KB", decimal(b / KB, 0))
-    } else {
-        format!("{bytes} B")
-    }
-}
-
-fn weekday_short_label(w: Weekday) -> String {
-    match w {
-        Weekday::Monday => GuiText::Mon.text(),
-        Weekday::Tuesday => GuiText::Tue.text(),
-        Weekday::Wednesday => GuiText::Wed.text(),
-        Weekday::Thursday => GuiText::Thu.text(),
-        Weekday::Friday => GuiText::Fri.text(),
-        Weekday::Saturday => GuiText::Sat.text(),
-        Weekday::Sunday => GuiText::Sun.text(),
-    }
-}
-
-fn weekday_full_label(w: Weekday) -> String {
-    match w {
-        Weekday::Monday => GuiText::Monday.text(),
-        Weekday::Tuesday => GuiText::Tuesday.text(),
-        Weekday::Wednesday => GuiText::Wednesday.text(),
-        Weekday::Thursday => GuiText::Thursday.text(),
-        Weekday::Friday => GuiText::Friday.text(),
-        Weekday::Saturday => GuiText::Saturday.text(),
-        Weekday::Sunday => GuiText::Sunday.text(),
-    }
-}
-
-fn nth_weekday_label(nth: NthWeekday) -> String {
-    match nth {
-        NthWeekday::First => i18n("first").to_string(),
-        NthWeekday::Second => i18n("second").to_string(),
-        NthWeekday::Third => i18n("third").to_string(),
-        NthWeekday::Fourth => i18n("fourth").to_string(),
-        NthWeekday::Last => i18n("last").to_string(),
-    }
-}
-
-fn weekday_plural_label(weekday: Weekday) -> String {
-    match weekday {
-        Weekday::Monday => i18n("Mondays").to_string(),
-        Weekday::Tuesday => i18n("Tuesdays").to_string(),
-        Weekday::Wednesday => i18n("Wednesdays").to_string(),
-        Weekday::Thursday => i18n("Thursdays").to_string(),
-        Weekday::Friday => i18n("Fridays").to_string(),
-        Weekday::Saturday => i18n("Saturdays").to_string(),
-        Weekday::Sunday => i18n("Sundays").to_string(),
-    }
-}
-
-pub fn format_schedule_summary(schedule: &Schedule) -> String {
-    match schedule {
-        Schedule::ManualOnly => GuiText::ManualOnly.text(),
-        Schedule::Daily { hour, minute } => {
-            let hhmm = format!("{hour:02}:{minute:02}");
-            i18n("Daily at %1").subs(&[&hhmm])
-        }
-        Schedule::SpecificWeekdays {
-            weekdays,
-            hour,
-            minute,
-        } => {
-            let mut sorted = weekdays.clone();
-            sorted.sort_by_key(|w| w.iso_number());
-            sorted.dedup();
-            let days: Vec<String> = sorted.into_iter().map(weekday_short_label).collect();
-            let hhmm = format!("{hour:02}:{minute:02}");
-            if days.is_empty() {
-                i18n("On weekdays at %1").subs(&[&hhmm])
-            } else {
-                i18n("On %1 at %2").subs(&[&days.join(", "), &hhmm])
-            }
-        }
-        Schedule::Weekly {
-            weekday,
-            hour,
-            minute,
-        } => {
-            let day = Weekday::from_iso_number(*weekday)
-                .map_or_else(|_| weekday.to_string(), weekday_full_label);
-            let hhmm = format!("{hour:02}:{minute:02}");
-            i18n("Weekly on %1 at %2").subs(&[&day, &hhmm])
-        }
-        Schedule::EveryNDays {
-            interval_days,
-            start_date,
-            hour,
-            minute,
-        } => {
-            let hhmm = format!("{hour:02}:{minute:02}");
-            i18np(
-                "Every %1 day from %2 at %3",
-                "Every %1 days from %2 at %3",
-                *interval_days,
-                &[start_date, &hhmm],
-            )
-        }
-    }
-}
-
-pub fn format_conditions_summary(conditions: &RunConditions) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    if conditions.require_ac_power {
-        parts.push(i18n("AC power only").to_string());
-    }
-    if conditions.require_network {
-        parts.push(i18n("Network required").to_string());
-    }
-    if conditions.skip_on_metered_network {
-        parts.push(i18n("Not on metered connection").to_string());
-    }
-    if !conditions.allowed_networks.is_empty() {
-        parts.push(i18n("Networks: %1").subs(&[&conditions.allowed_networks.join(", ")]));
-    }
-    if parts.is_empty() {
-        i18n("No restrictions").to_string()
-    } else {
-        parts.join(" · ")
-    }
-}
-
-pub fn format_maintenance_entry(entry: &MaintenanceEntrySchedule) -> String {
-    match entry {
-        MaintenanceEntrySchedule::ManualOnly => GuiText::ManualOnly.text(),
-        MaintenanceEntrySchedule::Daily { hour, minute } => {
-            let hhmm = format!("{hour:02}:{minute:02}");
-            i18n("Daily at %1").subs(&[&hhmm])
-        }
-        MaintenanceEntrySchedule::Weekly {
-            weekday,
-            hour,
-            minute,
-        } => {
-            let hhmm = format!("{hour:02}:{minute:02}");
-            i18n("%1 at %2").subs(&[&weekday_plural_label(*weekday), &hhmm])
-        }
-        MaintenanceEntrySchedule::Monthly {
-            nth,
-            weekday,
-            hour,
-            minute,
-        } => {
-            let hhmm = format!("{hour:02}:{minute:02}");
-            i18n("%1 %2 of the month at %3").subs(&[
-                &nth_weekday_label(*nth),
-                &weekday_full_label(*weekday),
-                &hhmm,
-            ])
-        }
-    }
-}
-
-pub fn format_maintenance_summary(maint: &MaintenanceSchedule) -> String {
-    i18n("Clean up: %1 · Verify: %2").subs(&[
-        &format_maintenance_entry(&maint.prune),
-        &format_maintenance_entry(&maint.check),
-    ])
-}
-
-pub fn format_slot_timestamp(unix_opt: Option<i64>, now: OffsetDateTime) -> String {
-    let Some(ts) = unix_opt else {
-        return String::new();
-    };
-    let Ok(dt) = OffsetDateTime::from_unix_timestamp(ts) else {
-        return String::new();
-    };
-    format_local_slot_hint(dt, now, &TimezoneSpec::System)
-}
-
-pub fn format_next_scheduled_line(
-    next_unix: Option<i64>,
-    schedule: &Schedule,
-    now: OffsetDateTime,
-) -> String {
-    let hint = format_slot_timestamp(next_unix, now);
-    if !hint.is_empty() {
-        return i18n("Next: %1").subs(&[&hint]);
-    }
-    if matches!(schedule, Schedule::ManualOnly) {
-        return i18n("Schedule: Manual only").to_string();
-    }
-    String::new()
-}
-
-pub fn preview_next_schedule_slots(schedule: &Schedule, now: OffsetDateTime) -> Vec<String> {
-    next_backup_slots(schedule, now, 3, &TimezoneSpec::System)
-        .into_iter()
-        .map(format_datetime_display)
-        .collect()
-}
-
-pub fn format_pause_line(
-    since_unix: Option<i64>,
-    until_unix: Option<i64>,
-    now: OffsetDateTime,
-) -> String {
-    let since_str = since_unix
-        .and_then(|s| OffsetDateTime::from_unix_timestamp(s).ok())
-        .map_or_else(|| "–".to_string(), format_time_short);
-    let until_str = format_slot_timestamp(until_unix, now);
-    let until = (!until_str.is_empty()).then_some(until_str.as_str());
-    tr(&pause_message(&since_str, until))
-}
-
-/// Waiting reason in the GUI locale from the daemon's reason code; the backoff reason uses
-/// `retry_at_unix` (`pending_retry_at_unix`).
-pub fn pending_reason_line(
-    code: PendingReasonCode,
-    retry_at_unix: Option<i64>,
-    now: OffsetDateTime,
-) -> String {
-    tr(&code.waiting_message(&format_slot_timestamp(retry_at_unix, now)))
-}
-
-/// Cause of the last run's error/warning of `summary` in the GUI locale (`error_kind`).
-pub fn localized_last_error(summary: &BackupSummaryDto) -> String {
-    let is_warning = summary
-        .last_run
-        .as_ref()
-        .is_some_and(|r| r.status == RunStatus::Warning);
-    match summary.error_kind {
-        Some(kind) => tr(&kind.message(summary.error_exit_code, is_warning)),
-        None if is_warning => String::new(),
-        None => i18n("Backup failed").to_string(),
-    }
-}
-
-/// Unmet run conditions of `summary` as «Condition not met: …» in the GUI locale.
-pub fn localized_unmet_conditions(summary: &BackupSummaryDto) -> Option<String> {
-    if summary.unmet_run_conditions.is_empty() {
-        return None;
-    }
-    let allowed = &summary.backup.run_conditions.allowed_networks;
-    let parts: Vec<String> = summary
-        .unmet_run_conditions
-        .iter()
-        .map(|code| tr(&code.condition_message(summary.battery_percent, allowed)))
-        .collect();
-    Some(tr(&unmet_conditions_message(&parts.join(", "))))
-}
-
-/// Status line of a backup whose source or destination is unavailable.
-///
-/// A manual-only backup is never due, so it never waits (glossary «wartet»): it shows the
-/// availability only, e.g. «Manual only · Destination unreachable».
-fn unavailable_status(
-    schedule: &Schedule,
-    availability: &BackupAvailabilityDto,
-) -> (String, String, String) {
-    if matches!(schedule, Schedule::ManualOnly) {
-        let text = GuiText::TwoParts.with_args(&[
-            &GuiText::ManualOnly.text(),
-            &localized_availability_reason(availability),
-        ]);
-        return (text, "state-information".to_string(), "text".to_string());
-    }
-    let reason_line = tr(&BlockedReason::waiting_message(
-        availability.blocked_reason,
-        availability.source_status,
-    ));
-    (reason_line, "chronometer".to_string(), "text".to_string())
-}
-
-pub fn format_backup_status(
-    summary: &BackupSummaryDto,
-    active_progress: Option<&ActiveRunProgressDto>,
-    now: OffsetDateTime,
-) -> (String, String, String) {
-    if summary.active_run.is_some() {
-        let text = match active_progress {
-            Some(p) if p.phase == RunProgressPhase::ScanFinished => {
-                let pct = kestic_i18n::messages::rounded_percent(p.percent_done);
-                i18n("Backing up · %1").subs(&[&format_percent(pct)])
-            }
-            _ => i18n("Backing up · looking through files").to_string(),
-        };
-        return (text, "state-sync".to_string(), "highlight".to_string());
-    }
-
-    if summary.has_error
-        && let Some(run) = &summary.last_run
-        && run.status == RunStatus::Error
-    {
-        let cause = localized_last_error(summary);
-        let text = i18n("Failed: %1").subs(&[&cause]);
-        return (text, "state-error".to_string(), "negative".to_string());
-    }
-
-    if summary.is_overdue {
-        let text = if summary.missed_slots_count > 0 {
-            i18n("Overdue (%1 missed)").subs(&[&summary.missed_slots_count.to_string()])
-        } else {
-            i18n("Overdue").to_string()
-        };
-        return (text, "alarm-symbolic".to_string(), "negative".to_string());
-    }
-
-    if summary.is_paused {
-        return (
-            format_pause_line(summary.paused_since_unix, summary.paused_until_unix, now),
-            "state-pause".to_string(),
-            "text".to_string(),
-        );
-    }
-
-    if let Some(code) = summary.pending_primary_code {
-        return (
-            pending_reason_line(code, summary.pending_retry_at_unix, now),
-            "chronometer".to_string(),
-            "text".to_string(),
-        );
-    }
-
-    if !summary.availability.available {
-        return unavailable_status(&summary.backup.schedule, &summary.availability);
-    }
-
-    if let Some(run) = &summary.last_run {
-        match run.status {
-            RunStatus::Error => {
-                let cause = localized_last_error(summary);
-                let text = i18n("Failed: %1").subs(&[&cause]);
-                return (text, "state-error".to_string(), "negative".to_string());
-            }
-            RunStatus::Warning => {
-                let count = summary.unreadable_files.len();
-                let text = if count > 0 {
-                    i18np(
-                        "Backed up, %1 file unreadable",
-                        "Backed up, %1 files unreadable",
-                        count,
-                        &[],
-                    )
-                } else if summary.pending_forget {
-                    tr(&ErrorKind::RetentionPending.message(None, false))
-                } else {
-                    tr(&ErrorKind::Unknown.message(None, true))
-                };
-                return (text, "state-warning".to_string(), "neutral".to_string());
-            }
-            RunStatus::Ok => {
-                let rel = format_relative_time(run.finished_at.unwrap_or(run.started_at), now);
-                let text = i18n("Backed up · %1").subs(&[&rel]);
-                return (text, "state-ok".to_string(), "positive".to_string());
-            }
-            RunStatus::Cancelled => {
-                return (
-                    i18n("Cancelled").to_string(),
-                    "process-stop".to_string(),
-                    "text".to_string(),
-                );
-            }
-            RunStatus::Interrupted => {
-                return (
-                    tr(&interrupted_by_sleep_message()),
-                    "state-offline".to_string(),
-                    "text".to_string(),
-                );
-            }
-            RunStatus::Pending => {
-                return (
-                    i18n("Waiting").to_string(),
-                    "chronometer".to_string(),
-                    "text".to_string(),
-                );
-            }
-            RunStatus::Running => {
-                return (
-                    i18n("Backing up · %1").subs(&[&format_percent(0)]),
-                    "state-sync".to_string(),
-                    "highlight".to_string(),
-                );
-            }
-        }
-    }
-
-    (
-        tr(&not_backed_up_message()),
-        "state-information".to_string(),
-        "text".to_string(),
-    )
-}
-
-pub fn format_destination_status(
-    summary: &DestinationSummaryDto,
-    now: OffsetDateTime,
-) -> (String, String) {
-    if summary.password_rejected {
-        return (
-            tr(&ErrorKind::WrongPassword.message(None, false)),
-            "state-error".to_string(),
-        );
-    }
-    if summary.has_stale_lock {
-        return (
-            i18n("Lock from an interrupted run").to_string(),
-            "object-locked".to_string(),
-        );
-    }
-    if !summary.availability.reachable {
-        return (
-            tr(&ErrorKind::DestinationUnreachable.message(None, false)),
-            "network-disconnect".to_string(),
-        );
-    }
-    let checked =
-        OffsetDateTime::from_unix_timestamp(summary.availability.checked_at_unix).unwrap_or(now);
-    let rel = format_relative_time(checked, now);
-    let text = i18n("Reachable · last checked %1").subs(&[&rel]);
-    (text, "network-connect".to_string())
-}
-
-pub fn format_overall_visual(kind: OverallStatusKind) -> (&'static str, &'static str) {
-    match kind {
-        OverallStatusKind::Blocked | OverallStatusKind::Error => ("state-error", "negative"),
-        OverallStatusKind::Overdue => ("alarm-symbolic", "negative"),
-        OverallStatusKind::Warning => ("state-warning", "neutral"),
-        OverallStatusKind::Running => ("state-sync", "highlight"),
-        OverallStatusKind::Paused => ("state-pause", "text"),
-        OverallStatusKind::Pending => ("chronometer", "text"),
-        OverallStatusKind::Interrupted => ("state-offline", "text"),
-        OverallStatusKind::Cancelled => ("process-stop", "text"),
-        OverallStatusKind::NeverRun | OverallStatusKind::ManualOnly => {
-            ("state-information", "text")
-        }
-        OverallStatusKind::Ok => ("state-ok", "positive"),
-    }
-}
-
-pub fn format_run_status(
-    kind: &RunKind,
-    status: RunStatus,
-) -> (String, &'static str, &'static str) {
-    match status {
-        // A maintenance run (`forget`/`prune`/`check`) backs nothing up.
-        RunStatus::Ok if matches!(kind, RunKind::Maintenance) => {
-            (tr(&completed_message()), "state-ok", "positive")
-        }
-        RunStatus::Ok => (i18n("Backed up").to_string(), "state-ok", "positive"),
-        RunStatus::Warning => (i18n("Warning").to_string(), "state-warning", "neutral"),
-        RunStatus::Error => (i18n("Failed").to_string(), "state-error", "negative"),
-        RunStatus::Running => (i18n("Running").to_string(), "state-sync", "highlight"),
-        RunStatus::Pending => (i18n("Waiting").to_string(), "chronometer", "text"),
-        RunStatus::Cancelled => (i18n("Cancelled").to_string(), "process-stop", "text"),
-        RunStatus::Interrupted => (GuiText::Interrupted.text(), "state-offline", "text"),
-    }
-}
-
-/// Title of a run in the history; a backup that no longer exists is named as deleted, never
-/// by its internal ID.
-pub fn format_run_kind_name(run: &Run, backup_name: Option<&str>, dest_name: &str) -> String {
-    match &run.kind {
-        RunKind::Backup { .. } => {
-            backup_name.map_or_else(|| GuiText::DeletedBackup.text(), ToOwned::to_owned)
-        }
-        RunKind::Maintenance => i18n("Maintenance %1").subs(&[dest_name]),
-        RunKind::Restore { .. } => i18n("Restore %1").subs(&[backup_name.unwrap_or(dest_name)]),
-        RunKind::Meta => i18n("Metadata %1").subs(&[dest_name]),
-    }
-}
-
-pub fn localized_manual_block_message(backup_name: &str, reason: BlockedReason) -> String {
-    tr(&reason.manual_block_message(backup_name))
-}
-
-pub fn localized_condition_override_message(backup_name: &str, unmet_text: Option<&str>) -> String {
-    if let Some(detail) = unmet_text.filter(|s| !s.trim().is_empty()) {
-        i18n("Run conditions for '%1' are currently not met (%2). Start backup anyway?")
-            .subs(&[backup_name, detail])
-    } else {
-        i18n("Run conditions for '%1' are currently not met. Start backup anyway?")
-            .subs(&[backup_name])
-    }
-}
-
-/// Localized reason for a skipped backup of «Back Up All Now».
-fn localized_skip_reason(skipped: &kestic_daemon::dbus_api::SkippedBackupDto) -> String {
-    tr_text(
-        &skipped
-            .reason
-            .text(skipped.error_kind, skipped.error_detail.as_deref()),
-    )
-}
-
-pub fn localized_start_all_summary(res: &StartAllResultDto) -> Option<String> {
-    let queued = res.queued_backup_ids.len();
-    let skipped = res.skipped.len();
-    if queued == 0 && skipped == 0 {
-        return None;
-    }
-    let details: Vec<String> = res
-        .skipped
-        .iter()
-        .map(|s| format!("{} ({})", s.backup_name, localized_skip_reason(s)))
-        .collect();
-    let details = details.join(", ");
-    if skipped == 0 {
-        return Some(i18np(
-            "%1 backup waits for the current run on its destination",
-            "%1 backups wait for the current run on their destination",
-            queued,
-            &[],
-        ));
-    }
-    let skipped_text = i18np(
-        "%1 backup skipped: %2",
-        "%1 backups skipped: %2",
-        skipped,
-        &[&details],
-    );
-    if queued == 0 {
-        return Some(skipped_text);
-    }
-    Some(i18np(
-        "%1 backup queued, %2",
-        "%1 backups queued, %2",
-        queued,
-        &[&skipped_text],
-    ))
-}
-
-pub fn lookup_backup_summary<'a>(
+pub(crate) fn lookup_backup_summary<'a>(
     state: &'a DaemonStateDto,
     backup_id: &str,
 ) -> Option<&'a BackupSummaryDto> {
@@ -1289,6 +201,57 @@ pub fn lookup_backup_summary<'a>(
         .and_then(|id| state.backups.iter().find(|b| b.backup.id == id))
 }
 
-#[cfg(test)]
-#[path = "state_cache_tests.rs"]
-mod tests;
+/// One write of the «Later» file at a time; each takes the newest entries.
+static KIT_HINT_FILE: Mutex<()> = Mutex::new(());
+
+/// The destinations of `state` that have no recovery kit (an overview hint each).
+fn destinations_without_kit(state: &DaemonStateDto) -> Vec<&str> {
+    state
+        .destinations
+        .iter()
+        .filter(|d| d.kit_hint(state.secret_store_status.locked) != KitHint::HasKit)
+        .map(|d| d.destination.id.as_str())
+        .collect()
+}
+
+/// Reads the kept «Later» entries of the kit hint once; call off the Qt thread, before the
+/// first state is stored.
+pub(crate) fn load_kit_hint_snoozes_once() {
+    if shared_state().lock_unpoisoned().kit_hint_snoozes.is_some() {
+        return;
+    }
+    let loaded = default_state_dir()
+        .map_or_else(|_| KitHintSnoozes::new(), |dir| load_kit_hint_snoozes(&dir));
+    shared_state()
+        .lock_unpoisoned()
+        .kit_hint_snoozes
+        .get_or_insert(loaded);
+}
+
+/// Drops «Later» of destinations that have a kit or are gone in `guard`'s state; true when the
+/// file needs writing ([`save_kit_hint_snoozes_now`]).
+pub(crate) fn prune_cached_kit_hint_snoozes(guard: &mut SharedGuiState) -> bool {
+    let Some(state) = guard.state.as_ref() else {
+        return false;
+    };
+    let without_kit = destinations_without_kit(state);
+    let snoozes = guard
+        .kit_hint_snoozes
+        .get_or_insert_with(KitHintSnoozes::new);
+    prune_kit_hint_snoozes(snoozes, &without_kit)
+}
+
+/// Writes the cached «Later» entries to the state directory. Blocks on the file: call off the
+/// Qt thread.
+pub(crate) fn save_kit_hint_snoozes_now() {
+    let _writing = KIT_HINT_FILE.lock_unpoisoned();
+    let Some(snoozes) = shared_state().lock_unpoisoned().kit_hint_snoozes.clone() else {
+        return;
+    };
+    let saved = default_state_dir()
+        .map_err(std::io::Error::other)
+        .and_then(|dir| save_kit_hint_snoozes(&dir, &snoozes));
+    if let Err(err) = saved {
+        eprintln!("kestic: cannot keep «Later» of the kit hint: {err}");
+    }
+}

@@ -1,0 +1,452 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import net.daester.kestic 1.0
+
+Kirigami.ScrollablePage {
+    id: page
+    objectName: "destinationDetailPage"
+    title: currentData ? currentData.name : Texts.label("destination")
+
+    required property var rootWindow
+    required property var appBackend
+    required property string destinationId
+
+    property var currentData: null
+    // The page opens with the focus on «Check Connection», which reads out the status.
+    readonly property var defaultFocusAction: destCheckConnectionAction
+    readonly property string focusDescription: currentData ? currentData.statusText : ""
+    readonly property string removeBlockedText: Texts.label("remove_backups_first")
+
+    // The recovery kit as the «Security» row shows it: `has_kit`, `key_id`, `created`.
+    property var kitStatus: ({ has_kit: false, key_id: "", created: "" })
+    // Pending `UnlockDestination` calls keyed by destination ID so reusing this page in wide
+    // split view never leaks the busy state onto another destination.
+    property var unlockingRequests: ({})
+    readonly property bool unlocking: Boolean(unlockingRequests[destinationId])
+
+    function unlockDestination() {
+        if (unlocking || currentData === null || currentData.readOnly || appBackend.blocking_kind !== "") return;
+        var targetId = destinationId;
+        var request = appBackend.unlockDestination(targetId);
+        var next = Object.assign({}, unlockingRequests);
+        next[targetId] = request;
+        unlockingRequests = next;
+        rootWindow.afterDaemonCallFor(request, page, function() {
+            if (page.unlockingRequests[targetId] !== request) return;
+            var updated = Object.assign({}, page.unlockingRequests);
+            delete updated[targetId];
+            page.unlockingRequests = updated;
+        });
+    }
+
+    // Opens the kit page of this destination; «Back» returns to the kit row.
+    function openRecoveryKit() {
+        rootWindow.nextTriggerItem = recoveryKitRow;
+        rootWindow.pushSubPageAtDepth(recoveryKitComponent.createObject(rootWindow.pageStack, { destinationId: page.destinationId }), 2);
+    }
+
+    // Opens the page «Take Backups Over» of this destination; «Back» returns to its row.
+    function openAdoptBackups() {
+        rootWindow.nextTriggerItem = adoptBackupsRow;
+        rootWindow.pushSubPageAtDepth(adoptBackupsComponent.createObject(rootWindow.pageStack, { destinationId: page.destinationId }), 2);
+    }
+
+    function refreshFromModel() {
+        currentData = rootWindow.findDestinationData(destinationId);
+        kitStatus = JSON.parse(appBackend.recoveryKitStatus(destinationId));
+    }
+
+    Connections {
+        target: appBackend
+        function onModelsUpdated() {
+            page.refreshFromModel();
+        }
+    }
+
+    Component.onCompleted: refreshFromModel()
+    Component.onDestruction: {
+        var keys = Object.keys(unlockingRequests);
+        for (var i = 0; i < keys.length; ++i) {
+            rootWindow.forgetPendingCall(unlockingRequests[keys[i]]);
+        }
+    }
+
+    // The page shows its actions in its own bars (PageActionsBar.qml), not in Kirigami's.
+    globalToolBarStyle: Kirigami.ApplicationHeaderStyle.None
+
+    header: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+    }
+
+    footer: PageActionsBar {
+        ownerPage: page
+        narrow: page.rootWindow.narrowMode
+        atBottom: true
+    }
+
+    actions: [
+        Kirigami.Action {
+            id: destCheckConnectionAction
+            objectName: "destCheckConnectionAction"
+            icon.name: "view-refresh-symbolic"
+            text: Texts.label("check_connection")
+            enabled: currentData !== null && appBackend.blocking_kind !== "daemon_unreachable"
+            onTriggered: appBackend.checkAvailability(true)
+        },
+        Kirigami.Action {
+            objectName: "destEditConnectionAction"
+            icon.name: "document-edit-symbolic"
+            text: i18n("Edit Connection…")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: currentData !== null && !page.unlocking && appBackend.blocking_kind !== "daemon_unreachable"
+            onTriggered: if (currentData) rootWindow.openDestinationEditPage(destinationId)
+        },
+        Kirigami.Action {
+            objectName: "destUpdatePasswordAction"
+            icon.name: "dialog-password-symbolic"
+            text: appBackend.recoveryActionLabel("update_stored_password")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: currentData !== null && !page.unlocking && appBackend.blocking_kind === ""
+            onTriggered: if (currentData) rootWindow.openUpdatePasswordDialog(destinationId, currentData.name)
+        },
+        Kirigami.Action {
+            objectName: "destShowCommandAction"
+            icon.name: "utilities-terminal-symbolic"
+            text: Texts.label("show_command")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: currentData !== null
+            onTriggered: if (currentData) rootWindow.openShowCommandDialog(
+                appBackend.getCommandText("cat_config", "", destinationId),
+                currentData.name
+            )
+        },
+        Kirigami.Action {
+            objectName: "destCopyShellEnvironmentAction"
+            icon.name: "edit-copy-symbolic"
+            text: i18n("Copy Shell Environment")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: currentData !== null
+            onTriggered: {
+                const environment = appBackend.getShellEnvironment(destinationId);
+                if (environment.length > 0) {
+                    appBackend.copyToClipboard(environment);
+                    rootWindow.showToast(i18n("Shell environment copied to clipboard"));
+                }
+            }
+        },
+        Kirigami.Action {
+            objectName: "destRemoveAction"
+            icon.name: "list-remove-symbolic"
+            text: i18n("Remove Destination…")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: currentData !== null && !page.unlocking && currentData.backupCount === 0 && appBackend.blocking_kind !== "daemon_unreachable"
+            tooltip: currentData && currentData.backupCount > 0
+                ? page.removeBlockedText
+                : i18n("Remove destination from Kestic")
+            onTriggered: if (currentData) rootWindow.openRemoveDestinationDialog(destinationId, currentData.name)
+        }
+    ]
+
+    ColumnLayout {
+        width: parent.width
+        spacing: Kirigami.Units.largeSpacing
+        visible: currentData !== null
+
+        Kirigami.InlineMessage {
+            objectName: "destReadOnlyBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Information
+            visible: currentData !== null && currentData.readOnly
+            text: i18n("Read-only destination: restoring works, while backups and maintenance are disabled.")
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Error
+            visible: currentData !== null && currentData.passwordRejected
+            text: i18n("The saved password does not match this destination.")
+            actions: [
+                Kirigami.Action {
+                    text: appBackend.recoveryActionLabel("update_stored_password")
+                    enabled: !page.unlocking
+                    onTriggered: rootWindow.openUpdatePasswordDialog(destinationId, currentData.name)
+                }
+            ]
+        }
+
+        Kirigami.InlineMessage {
+            objectName: "destStaleLockBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            visible: currentData !== null && currentData.hasStaleLock
+            text: i18n("An interrupted run left a repository lock on this destination.")
+            actions: [
+                Kirigami.Action {
+                    objectName: "destUnlockAction"
+                    icon.name: "unlock-symbolic"
+                    text: Texts.label("unlock_ellipsis")
+                    enabled: currentData !== null && !currentData.readOnly && !page.unlocking && appBackend.blocking_kind === ""
+                    onTriggered: page.unlockDestination()
+                },
+                Kirigami.Action {
+                    objectName: "destLockShowCommandAction"
+                    icon.name: "utilities-terminal-symbolic"
+                    text: Texts.label("show_command")
+                    onTriggered: if (currentData) rootWindow.openShowCommandDialog(
+                        appBackend.getCommandText("list_locks,cat_lock,unlock", "", destinationId),
+                        currentData.name
+                    )
+                }
+            ]
+        }
+
+        RowLayout {
+            objectName: "destUnlockingRow"
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+            visible: page.unlocking
+
+            Controls.BusyIndicator {
+                objectName: "destUnlockingIndicator"
+                running: visible
+                Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                Accessible.name: destUnlockingLabel.text
+            }
+
+            Controls.Label {
+                id: destUnlockingLabel
+                objectName: "destUnlockingLabel"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                text: i18n("Removing lock…")
+                Accessible.name: text
+            }
+        }
+
+        Kirigami.InlineMessage {
+            objectName: "destPendingForgetBanner"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            visible: currentData !== null && currentData.pendingForgetCount > 0
+            text: currentData
+                ? i18np("%1 backup still waits for retention because the destination was locked.", "%1 backups still wait for retention because the destination was locked.", currentData.pendingForgetCount)
+                : ""
+            actions: [
+                Kirigami.Action {
+                    objectName: "runDestinationMaintenanceAction"
+                    icon.name: "view-refresh-symbolic"
+                    text: i18n("Run Maintenance Now")
+                    enabled: currentData !== null && !currentData.readOnly && !page.unlocking
+                    onTriggered: appBackend.runDestinationMaintenance(destinationId)
+                },
+                Kirigami.Action {
+                    objectName: "destPendingForgetShowCommandAction"
+                    icon.name: "utilities-terminal-symbolic"
+                    text: Texts.label("show_command")
+                    onTriggered: if (currentData) rootWindow.openShowCommandDialog(
+                        appBackend.getCommandText("forget_plan,forget_snapshots", "", destinationId),
+                        currentData.name
+                    )
+                }
+            ]
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
+
+            Kirigami.Icon {
+                source: currentData ? currentData.statusIcon : "network-connect"
+                Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                Layout.preferredHeight: Kirigami.Units.iconSizes.small
+            }
+
+            Controls.Label {
+                text: currentData
+                    ? i18n("%1 · %2 · %3", currentData.statusText, currentData.kindLabel, currentData.location)
+                    : ""
+                textFormat: Text.PlainText
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+        }
+
+        // The repository ID is shown as last read, also while the destination is unreachable;
+        // the format version only while it is reachable.
+        Controls.Label {
+            objectName: "destRepositoryLabel"
+            Layout.fillWidth: true
+            visible: currentData !== null && currentData.repositoryId !== ""
+            text: !currentData || currentData.repositoryId === ""
+                ? ""
+                : currentData.repositoryFormatVersion > 0
+                    ? i18n("Repository %1 · Format version %2", currentData.repositoryId, currentData.repositoryFormatVersion)
+                    : i18n("Repository %1", currentData.repositoryId)
+            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+        }
+
+        Kirigami.FormLayout {
+            id: detailsForm
+            Controls.Label {
+                Kirigami.FormData.label: i18n("Type:")
+                text: currentData ? currentData.kindLabel : ""
+            }
+            Controls.Label {
+                Kirigami.FormData.label: i18n("Location:")
+                text: currentData ? currentData.location : ""
+                textFormat: Text.PlainText
+                // A path or address has no spaces to break at; it wraps within the column.
+                Layout.fillWidth: true
+                wrapMode: Text.WrapAnywhere
+            }
+            Controls.Label {
+                visible: currentData !== null && currentData.kindName === "rest" && currentData.username !== ""
+                Kirigami.FormData.label: Texts.label("username_label")
+                text: currentData ? currentData.username : ""
+                textFormat: Text.PlainText
+            }
+            Controls.Label {
+                Kirigami.FormData.label: i18n("Backups:")
+                text: currentData ? i18np("%1 configured backup", "%1 configured backups", currentData.backupCount) : ""
+            }
+            // Why «Remove Destination…» in the ⋮ menu is disabled.
+            Controls.Label {
+                objectName: "destRemoveReasonLabel"
+                visible: currentData !== null && currentData.backupCount > 0
+                text: page.removeBlockedText
+                opacity: 0.75
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+            }
+        }
+
+        Kirigami.Heading {
+            level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            text: Texts.label("maintenance")
+        }
+
+        Kirigami.FormLayout {
+            // Both blocks share one column for the labels.
+            twinFormLayouts: [detailsForm]
+            Layout.fillWidth: true
+
+            Controls.Label {
+                objectName: "maintenanceStatusLabel"
+                visible: currentData !== null && currentData.maintenanceStatusText !== ""
+                Kirigami.FormData.label: Texts.label("status_label")
+                text: currentData ? currentData.maintenanceStatusText : ""
+                wrapMode: Text.WordWrap
+            }
+            Controls.Label {
+                Kirigami.FormData.label: i18n("Clean up:")
+                text: currentData ? currentData.pruneSummary : ""
+                wrapMode: Text.WordWrap
+            }
+            Controls.Label {
+                visible: currentData !== null && currentData.lastPruneAtText !== ""
+                Kirigami.FormData.label: i18n("Last clean up:")
+                text: currentData ? currentData.lastPruneAtText : ""
+                wrapMode: Text.WordWrap
+            }
+            Controls.Label {
+                visible: currentData !== null && currentData.nextPruneAtText !== ""
+                Kirigami.FormData.label: i18n("Next clean up:")
+                text: currentData ? currentData.nextPruneAtText : ""
+                wrapMode: Text.WordWrap
+            }
+            Controls.Label {
+                Kirigami.FormData.label: i18n("Verify:")
+                text: currentData ? currentData.checkSummary : ""
+                wrapMode: Text.WordWrap
+            }
+            Controls.Label {
+                visible: currentData !== null && currentData.lastCheckAtText !== ""
+                Kirigami.FormData.label: i18n("Last verify:")
+                text: currentData ? currentData.lastCheckAtText : ""
+                wrapMode: Text.WordWrap
+            }
+            Controls.Label {
+                visible: currentData !== null && currentData.nextCheckAtText !== ""
+                Kirigami.FormData.label: i18n("Next verify:")
+                text: currentData ? currentData.nextCheckAtText : ""
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        NavRow {
+            id: editMaintenanceRow
+            objectName: "editMaintenanceRow"
+            effect: i18n("Edit maintenance schedule")
+            iconSource: "tools-wizard-symbolic"
+            labelText: i18n("Edit maintenance schedule")
+            enabled: currentData !== null && !currentData.readOnly
+            onClicked: {
+                rootWindow.nextTriggerItem = editMaintenanceRow;
+                rootWindow.openDestinationMaintenancePage(destinationId);
+            }
+        }
+
+        Kirigami.Heading {
+            level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            text: i18n("Security")
+        }
+
+        NavRow {
+            id: recoveryKitRow
+            objectName: "recoveryKitRow"
+            effect: i18n("Open the recovery kit")
+            iconSource: "dialog-password-symbolic"
+            enabled: currentData !== null && !currentData.readOnly && !page.unlocking
+            labelText: currentData && currentData.readOnly
+                ? i18n("Not available (read-only)")
+                : !page.kitStatus.has_kit
+                    ? i18n("Kit missing")
+                    : page.kitStatus.created !== ""
+                        ? i18n("Recovery kit · created on %1", page.kitStatus.created)
+                        : i18n("Recovery kit · Key ID %1", page.kitStatus.key_id)
+            onClicked: page.openRecoveryKit()
+        }
+
+        Kirigami.Heading {
+            level: 3
+            Layout.topMargin: Kirigami.Units.largeSpacing
+            text: i18n("More")
+        }
+
+        NavRow {
+            id: adoptBackupsRow
+            objectName: "adoptBackupsRow"
+            effect: i18n("Take backups over from this destination")
+            iconSource: "document-import-symbolic"
+            labelText: i18n("Take backups over from this destination")
+            enabled: currentData !== null && !currentData.readOnly && !page.unlocking
+            onClicked: page.openAdoptBackups()
+        }
+    }
+
+    Component {
+        id: recoveryKitComponent
+        RecoveryKitPage {
+            rootWindow: page.rootWindow
+            appBackend: page.appBackend
+        }
+    }
+
+    Component {
+        id: adoptBackupsComponent
+        AdoptBackupsPage {
+            rootWindow: page.rootWindow
+            appBackend: page.appBackend
+        }
+    }
+}

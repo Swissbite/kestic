@@ -6,14 +6,17 @@
 //! `core/tests/m3_s04_s05_s06_restic.rs`.
 
 mod common;
+use common::VersionDependent;
+
+use common::revision::UpdateNow;
 
 use common::m3::{
     LocalBackupFixture, M3Rig, ResticVariant, StdFakes, backup_summary, dest_summary,
-    hold_repo_lock, restic_repo_cmd, restic_variants, send_signal, wait_for_state,
-    write_incompressible_dataset,
+    hold_repo_lock, restic_repo_cmd, restic_variants_all, restic_variants_latest, send_signal,
+    wait_for_state, write_incompressible_dataset,
 };
 use common::run_isolated_test;
-use kestic_core::model::RunStatus;
+use kestic_core::model::{KeepCount, RetentionPolicy, RunStatus};
 use kestic_test_support::tools::find_lock_file;
 use std::io::Write;
 use std::path::Path;
@@ -79,7 +82,7 @@ fn ac_m3_06_1_stale_own_host_lock_is_recognised_and_unlock_offered() {
         "KESTIC_M3_06_1_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::ExitCodes) {
                 let (rig, fx) = start_rig(root, &variant, "M3L1");
                 let client = &rig.daemon.client;
                 let bid = &fx.backup.id;
@@ -92,8 +95,8 @@ fn ac_m3_06_1_stale_own_host_lock_is_recognised_and_unlock_offered() {
                     check_cmd(&rig, &fx, &["check", "--read-data"]),
                     &fx.repo_dir,
                 );
-                send_signal(term.0.id(), "TERM");
-                term.0.wait().expect("check ends after SIGTERM");
+                send_signal(term.id(), "TERM");
+                term.wait().expect("check ends after SIGTERM");
                 assert!(
                     find_lock_file(&locks).is_none(),
                     "{}: (d) SIGTERM leaves no lock behind",
@@ -113,8 +116,8 @@ fn ac_m3_06_1_stale_own_host_lock_is_recognised_and_unlock_offered() {
                     check_cmd(&rig, &fx, &["check", "--read-data"]),
                     &fx.repo_dir,
                 );
-                killed.0.kill().expect("SIGKILL check");
-                killed.0.wait().expect("reap check");
+                killed.kill().expect("SIGKILL check");
+                killed.wait().expect("reap check");
                 assert!(
                     find_lock_file(&locks).is_some(),
                     "{}: stale exclusive lock remains",
@@ -176,10 +179,20 @@ fn ac_m3_06_2_lock_of_running_backup_is_not_stale_and_not_unlocked() {
         "KESTIC_M3_06_2_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let (rig, fx) = start_rig(root, &variant, "M3L2");
                 let client = &rig.daemon.client;
                 let dest_id = &fx.dest.id;
+                // Keeping only the last snapshot gives the retention one to remove, so its
+                // `forget <id>` needs the exclusive lock the foreign backup holds.
+                let mut backup = fx.backup.clone();
+                backup.retention = RetentionPolicy {
+                    keep_last: Some(KeepCount::Count(1)),
+                    ..RetentionPolicy::empty()
+                };
+                client
+                    .update_backup_now(&backup)
+                    .expect("keep the last snapshot");
                 manual_run_ok(&rig, &fx);
 
                 let cmd = check_cmd(
@@ -219,10 +232,10 @@ fn ac_m3_06_2_lock_of_running_backup_is_not_stale_and_not_unlocked() {
                     "{}: (a) live lock untouched",
                     variant.label
                 );
-                if let Some(mut stdin) = holder.0.stdin.take() {
+                if let Some(mut stdin) = holder.stdin.take() {
                     let _ = stdin.write_all(b"done");
                 }
-                holder.0.wait().expect("foreign backup finishes");
+                holder.wait().expect("foreign backup finishes");
                 rig.daemon.stop();
             }
         },

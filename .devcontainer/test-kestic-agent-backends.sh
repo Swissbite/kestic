@@ -201,6 +201,8 @@ fi
 # --- 5. Driver unit tests: claude and antigravity -----------------------------
 (
     export HOME="$tmp/home-claude" REPO_DIR="$tmp/home-claude/kestic" HOSTNAME="test-box"
+    # Inside an agent container CLAUDE_CONFIG_DIR points at the real configuration.
+    unset CLAUDE_CONFIG_DIR
     AGENT_DIR="$here/agents/claude"
     # shellcheck source=/dev/null
     source "$AGENT_DIR/driver.sh"
@@ -212,6 +214,15 @@ fi
     printf '%s\n' "${AGENT_CMD[@]}" | grep -qx -- '--remote-control' || fail "claude driver: missing --remote-control"
     printf '%s\n' "${AGENT_CMD[@]}" | grep -qx 'test-box #42' || fail "claude driver: missing remote-control label"
     printf '%s\n' "${AGENT_CMD[@]}" | grep -qx 'opus' || fail "claude driver: missing model"
+    [[ "${AGENT_CMD[3]}" == "$AGENT_DIR/settings.json" ]] || fail "claude driver: image settings not used by default"
+    KESTIC_AGENT_COMPACT_WINDOW=300000 agent_launch_cmd start 42 "hello"
+    [[ "$(jq -r .autoCompactWindow "${AGENT_CMD[3]}")" == 300000 ]] \
+        || fail "claude driver: KESTIC_AGENT_COMPACT_WINDOW not applied"
+    [[ "$(jq -r .effortLevel "${AGENT_CMD[3]}")" == "$(jq -r .effortLevel "$AGENT_DIR/settings.json")" ]] \
+        || fail "claude driver: compact window override lost the other settings"
+    if KESTIC_AGENT_COMPACT_WINDOW='1;x' agent_launch_cmd start 42 "hello" 2>/dev/null; then
+        fail "claude driver: accepted a non-numeric compact window"
+    fi
     KESTIC_AGENT_REMOTE_CONTROL=0 agent_launch_cmd resume 42 "again"
     printf '%s\n' "${AGENT_CMD[@]}" | grep -qx -- '--continue' || fail "claude driver: resume missing --continue"
     ! printf '%s\n' "${AGENT_CMD[@]}" | grep -qx -- '--remote-control' || fail "claude driver: REMOTE_CONTROL=0 ignored"
@@ -322,7 +333,7 @@ for bad_domain in "." ".." "-bad.example" ".leading.dot" "no-tld"; do
     fi
 done
 
-# --- 8. commit-msg hook rejects Antigravity attribution -----------------------
+# --- 8. commit-msg hook rejects AI attribution and session links ---------------
 msg="$tmp/commit-msg.txt"
 printf 'feat: test\n\nCo-Authored-By: Antigravity <noreply@antigravity.google>\n' > "$msg"
 if "$here/git-hooks/commit-msg" "$msg" 2>/dev/null; then
@@ -331,6 +342,14 @@ fi
 printf 'feat: test\n\nGenerated with Antigravity\n' > "$msg"
 if "$here/git-hooks/commit-msg" "$msg" 2>/dev/null; then
     fail "commit-msg: did not reject Generated with Antigravity"
+fi
+printf 'feat: test\n\nClaude-Session: https://claude.ai/code/session_EXAMPLE\n' > "$msg"
+if "$here/git-hooks/commit-msg" "$msg" 2>/dev/null; then
+    fail "commit-msg: did not reject a Claude-Session line"
+fi
+printf 'feat: test\n\nSee https://claude.ai/code/session_EXAMPLE for the log.\n' > "$msg"
+if "$here/git-hooks/commit-msg" "$msg" 2>/dev/null; then
+    fail "commit-msg: did not reject a claude.ai/code link"
 fi
 printf 'feat: normal commit without attribution\n' > "$msg"
 "$here/git-hooks/commit-msg" "$msg" || fail "commit-msg: rejected normal commit"

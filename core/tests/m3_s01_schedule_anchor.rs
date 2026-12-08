@@ -9,12 +9,12 @@
 mod common;
 
 use common::zurich::{zdt, zurich};
-use kestic_core::history::{BackupRuntimeState, DestinationMaintenanceState};
 use kestic_core::model::{
     Backup, Destination, DestinationKind, MaintenanceEntrySchedule, MaintenanceSchedule, Schedule,
     Source,
 };
-use kestic_core::scheduler::{
+use kestic_core::run::history::{BackupRuntimeState, DestinationMaintenanceState};
+use kestic_core::schedule::scheduler::{
     BackupScheduleEvalInput, BackupScheduleEvaluation, DestinationMaintenanceEvalInput,
     DestinationMaintenanceNeed, SystemEnvironment, anchor_backup_schedule_at,
     anchor_changed_maintenance_schedules, evaluate_backup_schedule,
@@ -84,6 +84,7 @@ fn backup_at(
             destination_reachable: true,
             destination_busy: false,
             has_permanent_error: false,
+            missing_last_snapshot: None,
         },
         &SystemEnvironment::desktop_connected(),
         now,

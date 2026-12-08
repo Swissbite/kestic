@@ -15,14 +15,14 @@ use std::sync::{Arc, Mutex};
 
 /// Single parsed entry from `/proc/self/mountinfo`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MountEntry {
-    pub mount_id: u64,
-    pub parent_id: u64,
-    pub major_minor: String,
-    pub root: String,
+pub(crate) struct MountEntry {
+    pub(crate) mount_id: u64,
+    pub(crate) parent_id: u64,
+    pub(crate) major_minor: String,
+    pub(crate) root: String,
     pub mount_point: PathBuf,
-    pub fs_type: String,
-    pub mount_source: String,
+    pub(crate) fs_type: String,
+    pub(crate) mount_source: String,
 }
 
 /// Abstracts OS mountinfo + block-device UUID inspection for deterministic tests.
@@ -44,6 +44,11 @@ pub trait MountInspector: Send + Sync {
     }
 }
 
+/// Reads a mountinfo file; a mount point that is not UTF-8 does not make the whole file unreadable.
+pub fn read_mountinfo_lossy(path: &Path) -> std::io::Result<String> {
+    Ok(String::from_utf8_lossy(&fs::read(path)?).into_owned())
+}
+
 /// Whether `path` is a readable directory without entries.
 fn dir_is_empty(path: &Path) -> bool {
     path.is_dir() && fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
@@ -56,7 +61,7 @@ pub struct SystemMountInspector;
 
 impl MountInspector for SystemMountInspector {
     fn read_mountinfo(&self) -> std::io::Result<String> {
-        fs::read_to_string("/proc/self/mountinfo")
+        read_mountinfo_lossy(Path::new("/proc/self/mountinfo"))
     }
 
     fn fs_uuid_for_device(
@@ -194,7 +199,7 @@ impl MountInspector for FakeMountInspector {
 }
 
 /// Unescapes Linux procfs octal escapes (`\040`, `\011`, `\012`, `\134`).
-pub fn unescape_mountinfo_field(raw: &str) -> String {
+fn unescape_mountinfo_field(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let bytes = raw.as_bytes();
     let mut i = 0;
@@ -220,7 +225,7 @@ pub fn unescape_mountinfo_field(raw: &str) -> String {
 }
 
 /// Parses `/proc/self/mountinfo` contents into structured [`MountEntry`] rows.
-pub fn parse_mountinfo(content: &str) -> Vec<MountEntry> {
+pub(crate) fn parse_mountinfo(content: &str) -> Vec<MountEntry> {
     let mut entries = Vec::new();
     for line in content.lines() {
         let line = line.trim();
@@ -260,8 +265,55 @@ pub fn parse_mountinfo(content: &str) -> Vec<MountEntry> {
     entries
 }
 
+/// A mount point below a backup's source and whether the backup includes it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct SourceMount {
+    pub mount_point: String,
+    pub will_be_backed_up: bool,
+}
+
+/// The mount points strictly below `source` in `mountinfo`, sorted, once each. With
+/// `one_file_system` (`--one-file-system`) a mount point is skipped unless it is on the device of
+/// `source` (a bind mount), as restic compares devices.
+pub fn mounts_below_source(
+    source: &Path,
+    mountinfo: &str,
+    one_file_system: bool,
+) -> Vec<SourceMount> {
+    // The kernel lists real paths, so a source behind a symlink is resolved first.
+    let source = fs::canonicalize(source).unwrap_or_else(|_| normalize_lexical_path(source));
+    mounts_below_resolved(&source, mountinfo)
+        .into_iter()
+        .map(|point| SourceMount {
+            will_be_backed_up: !one_file_system || same_device(&source, &point),
+            mount_point: point.to_string_lossy().into_owned(),
+        })
+        .collect()
+}
+
+/// Mount points strictly below `resolved_root` in `mountinfo`, sorted and deduplicated.
+pub(crate) fn mounts_below_resolved(resolved_root: &Path, mountinfo: &str) -> Vec<PathBuf> {
+    let mut points: Vec<PathBuf> = parse_mountinfo(mountinfo)
+        .into_iter()
+        .map(|entry| normalize_lexical_path(&entry.mount_point))
+        .filter(|point| *point != resolved_root && point.starts_with(resolved_root))
+        .collect();
+    points.sort();
+    points.dedup();
+    points
+}
+
+/// Whether `a` and `b` are on one device; `false` if either cannot be read.
+fn same_device(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    match (fs::metadata(a), fs::metadata(b)) {
+        (Ok(a), Ok(b)) => a.dev() == b.dev(),
+        _ => false,
+    }
+}
+
 /// Normalizes a path lexically by resolving `.` and `..` without touching disk symlinks.
-pub fn normalize_lexical_path(path: &Path) -> PathBuf {
+pub(crate) fn normalize_lexical_path(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for comp in path.components() {
         match comp {
@@ -287,7 +339,7 @@ fn path_component_count(path: &Path) -> usize {
 
 /// Resolves the deepest matching mount entry for `path` (component-wise longest prefix).
 /// When stacked mounts exist on the same mountpoint, the later line in mountinfo wins.
-pub fn resolve_mount_for_path<'a>(
+pub(crate) fn resolve_mount_for_path<'a>(
     path: &Path,
     entries: &'a [MountEntry],
 ) -> Option<&'a MountEntry> {

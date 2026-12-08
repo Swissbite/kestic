@@ -8,18 +8,19 @@ Teil von [index.md](index.md) (§4–§5). Verbindlichkeit, Referenz-Datensatz u
 
 - **Tab-Leiste:** fünf nicht-lineare Ziele als `Kirigami.NavigationTabBar` über dem Inhalt (Desktop), unter dem Inhalt bei schmalem Fenster.
 - **Innerhalb eines Ziels:** `pageStack` Liste → Detail (Spalten nebeneinander, wenn Platz; sonst gestapelt mit «Zurück»).
-- **Hamburger-Menü:** Knopf `☰` (`application-menu`, Name «Hauptmenü» für Screenreader) am rechten Ende der obersten Kopfzeile, auf allen Seiten an derselben Stelle: breit rechts neben der Tab-Leiste, schmal (Tabs unten) allein in dieser Zeile; im Assistenten ausgeblendet. Ein Klick, Leertaste oder Enter öffnet das Menü darunter, Pfeiltasten wählen, Esc schliesst. Kirigamis eigener Menü-Knopf (`GlobalDrawer` mit `isMenu`) erscheint nur in der Seitenkopfleiste der ersten Seite, die Kestic zugunsten von Tab-Leiste und Breadcrumb ausblendet; daher ein eigener Knopf mit `Controls.Menu` (AC-M1-13-8).
+- **Hamburger-Menü:** Knopf `☰` (`application-menu`, Name «Hauptmenü» für Screenreader) am rechten Ende der obersten Kopfzeile, auf allen Seiten an derselben Stelle: breit rechts neben der Tab-Leiste, schmal (Tabs unten) am rechten Ende der Breadcrumb-Zeile, auf einer Hauptseite (ohne Breadcrumb) allein in einer Zeile an derselben Stelle; im Assistenten ausgeblendet. Ein Klick, Leertaste oder Enter öffnet das Menü darunter, Pfeiltasten wählen, Esc schliesst. Kirigamis eigener Menü-Knopf (`GlobalDrawer` mit `isMenu`) erscheint nur in der Seitenkopfleiste der ersten Seite, die Kestic zugunsten von Tab-Leiste und Breadcrumb ausblendet; daher ein eigener Knopf mit `Controls.Menu` (AC-M1-13-8).
+- **Seitenaktionen:** Im breiten Fenster trägt jede Spalte, deren Seite sichtbare Aktionen hat, oben eine Kopfzeile mit diesen Aktionen, rechtsbündig, Text neben dem Icon, der Rest hinter `⋮`. Die Kopfzeile trägt keinen Titel; der steht nach den Regeln zu «Seitentitel» im Breadcrumb. Eine Seite ohne sichtbare Aktionen hat keine Kopfzeile, und keine Spalte hat eine Aktionsleiste am unteren Rand. Im schmalen Fenster stehen die Aktionen in der Fusszeile unter der Seite (Text unter dem Icon). Die Auswahlleisten in «Wiederherstellen» (zum Vergleich gewählte Snapshots, zum Wiederherstellen gewählte Dateien) sind keine Seitenaktionen und bleiben am unteren Rand.
 - **Zustandsleiste** (§6.1) über den Tabs, nur wenn nötig.
 - **Seitentitel:** Die fünf Hauptseiten haben keinen (Leitlinie 7). Detailseiten neben einer Liste tragen den Objektnamen («Persönlicher Ordner»). Tiefere Unterseiten zeigen statt eines Titels den Breadcrumb in der Kopfleiste («Backups › Persönlicher Ordner › Aufbewahrung»), nie beides. Assistenten tragen ihren Namen als Titel.
 - **Fenstertitel** immer «Kestic» (auch mit Unterseiten und Assistenten); Einstellungsfenster «Kestic einrichten», Dialogfenster «Über Kestic».
 - **Trennzeichen:** «›» nur im Breadcrumb und für Pfade in Snapshots; «·» nur zwischen Angaben in Untertiteln und Statuszeilen; «–» und «—» kommen in UI-Titeln nicht vor.
 - **Tab-Embleme** (`emblem-important`): auf «Backups», wenn ein Backup Fehler hat oder überfällig ist; auf «Ziele», wenn ein Ziel ein Problem hat (Kit fehlt, gespeichertes Passwort passt nicht, Wartung fehlgeschlagen, veraltete Sperre). Auf allen Seiten gleich; keine Zahlen ohne Handlung.
 
-Fensteraufbau von oben nach unten: Titelleiste («Kestic») · Zustandsleiste (optional) · Tab-Leiste mit `☰` am rechten Ende · Breadcrumb (ab der zweiten Ebene) · Spalten (Liste │ Detail mit Titel und Aktionen, `⋮`).
+Fensteraufbau von oben nach unten: Titelleiste («Kestic») · Zustandsleiste (optional) · Tab-Leiste mit `☰` am rechten Ende · Breadcrumb (ab der zweiten Ebene) · Spalten (Liste │ Detail), jede mit der Kopfzeile ihrer Aktionen und `⋮`. Schmal: eine Zeile mit `☰` am rechten Ende (ab der zweiten Ebene der Breadcrumb) · eine Spalte · Fusszeile mit den Aktionen der Seite · Tab-Leiste.
 
 **Hamburger-Menü** (statisch, ≤ 15 Einträge, nicht passende deaktiviert, Einträge ohne umgesetztes Ziel fehlen, kein «Beenden» – den Daemon beendet nur das Tray, §9.5): Kestic einrichten… (Ctrl+Shift+,) · Über Kestic
 
-Das Kürzel hängt an der Aktion des Menüs und wirkt auch bei geschlossenem Menü. Weitere Einträge kommen mit ihren Stories: «Konfiguration als Script exportieren…» (FR-24) mit M6-S07, «Handbuch» (F1) mit M6-S13; bis dahin erscheinen sie nicht. «Tastenkürzel einrichten…» steht in [nach-mvp.md](../milestones/nach-mvp.md). «Zeitpläne pausieren» steht nicht im Menü, sondern in der Fusszeile der Übersicht neben «Alle jetzt sichern» und im Tray (Leitlinie 7).
+Das Kürzel hängt an der Aktion des Menüs und wirkt auch bei geschlossenem Menü. Weitere Einträge kommen mit ihren Stories: «Konfiguration als Script exportieren…» (FR-24, M6-S07) und «Handbuch» (F1, M6-S13) sind nach MVP verschoben, ebenso «Tastenkürzel einrichten…» ([nach-mvp.md](../milestones/nach-mvp.md)); bis dahin erscheinen sie nicht. «Zeitpläne pausieren» steht nicht im Menü, sondern in den Aktionen der Übersicht neben «Alle jetzt sichern» und im Tray (Leitlinie 7).
 
 Keine Doppelbeschriftung (Leitlinie 7): «Alle jetzt sichern» steht nur in der Übersicht, «Neues Backup…» (Ctrl+N) nur im Listenkopf «Backups», «Ziel hinzufügen…» nur im Listenkopf «Ziele»; Ctrl+N wirkt überall.
 
@@ -68,7 +69,7 @@ Tiefe Seiten zeigen den Breadcrumb anstelle des Titels in der Kopfleiste (`pageS
 
 - Standardgrösse ca. 65 × 41 `gridUnit` (≈ 1180 × 740 px), so dass deutsche Beschriftungen und zweispaltige Ansichten grosszügig Platz haben und keine Beschriftung abgeschnitten wird (HIG). Mindestgrösse ca. 26 × 24 `gridUnit`; Tab-Labels dürfen auch dort nicht abgeschnitten werden (Spike, §15).
 - **Breit:** Liste + Detail nebeneinander. **Schmal:** eine Spalte, Tab-Bar unten, «Zurück» in der Kopfleiste. Ein Umbruchpunkt (35 Rastereinheiten) schaltet beides zugleich: Tab-Leiste und Spalten (AC-M4-01-9).
-- Fenstergrösse, Position und aktives Ziel werden gemerkt (`~/.local/state/kestic/`, F13).
+- Die Fenstergrösse wird unter `~/.local/state/kestic/` gemerkt und beim Start wiederhergestellt; die Position nur, wo die Plattform es erlaubt (nicht unter Wayland); ohne gespeicherten Wert gilt die Standardgrösse (AC-M6-28-4). F13 regelt dort nur die Ablage. Den aktiven Tab und das aktive Ziel merkt Kestic nicht: Es startet immer auf der Übersicht, `window.toml` hält nur Grösse und Position (Entscheid 2026-11-30, #223).
 
 ## 5. Bausteine
 
@@ -77,7 +78,7 @@ Tiefe Seiten zeigen den Breadcrumb anstelle des Titels in der Kopfleiste (`pageS
 | Fenster | `Kirigami.ApplicationWindow` | `pageStack`; Tab-Bar und Zustandsleiste im `header` bzw. `footer` |
 | Navigation | `Kirigami.NavigationTabBar` mit `Kirigami.Action`s | K3 |
 | Seiten | `Kirigami.ScrollablePage` | Titel nach §4.1 |
-| Seitenaktionen | `Kirigami.Page.actions` | Hauptaktion zuerst, mit Icon + Text; Überlauf «⋮» automatisch |
+| Seitenaktionen | `Kirigami.Page.actions` | Hauptaktion zuerst, mit Icon + Text; Überlauf «⋮» automatisch; eigene Leiste der Seite (`Kirigami.ActionToolBar`): breit im `header`, schmal im `footer` der Seite; Kirigamis eigene Seitenleisten sind aus (§4.1) |
 | Formulare | **`Kirigami.FormLayout`** (Abschnitte über `Kirigami.FormData.isSection`) | HIG; kein FormCard (U2) |
 | Datum/Uhrzeit | Kirigami Addons `dateandtime` | installiert **[verifiziert: Referenzsystem]**; neue Abhängigkeit (U2) |
 | Tabellen | Kirigami Addons `tableview` | Vergleich, Vorschauen, Datei-Browser; neue Abhängigkeit (U2) |

@@ -7,7 +7,9 @@
 
 mod common;
 
-use kestic_core::backup_progress::{BackupProgress, BackupProgressTracker};
+use common::VersionDependent;
+
+use kestic_core::backup::progress::{BackupProgress, BackupProgressTracker};
 use kestic_core::restic::{ResticStatusMessage, ResticStreamEvent, parse_json_line};
 use kestic_i18n::codes::RunProgressPhase;
 use kestic_test_support::repo_template::copy_template_repo;
@@ -169,7 +171,7 @@ const MIN_LINES_WITH_SECONDS_REMAINING: usize = 10;
 /// `seconds_remaining`, and the shown percentage never falls.
 #[test]
 fn real_restic_backup_progress_follows_seconds_remaining_and_never_falls() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::BackupProgress) {
         let tmp = TempDir::new().expect("tempdir");
         let repo = tmp.path().join("repo");
         let src = tmp.path().join("src");

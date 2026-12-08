@@ -5,11 +5,12 @@
 //! the recorded result of a maintenance run (including `issue-42-AC2`, `-AC4`).
 
 mod common;
+use common::VersionDependent;
 
 use common::m3::{
     LocalBackupFixture, M3Rig, ResticVariant, StdFakes, backup_summary, connect_local_repo,
-    dest_summary, hold_repo_lock, latest_variant, restic_repo_cmd, restic_variants, settle,
-    wait_for_state,
+    dest_summary, hold_repo_lock, latest_variant, restic_repo_cmd, restic_variants_all,
+    restic_variants_latest, settle, wait_for_state,
 };
 use common::run_isolated_test;
 use kestic_core::maintenance::PRUNE_JSON_MIN_VERSION;
@@ -60,7 +61,7 @@ fn add_local_dest(rig: &M3Rig, root: &Path, name: &str) -> Destination {
     fs::create_dir_all(&repo).expect("mkdir repo");
     let dest = Destination::new(name, DestinationKind::Local { path: repo }).expect("dest");
     connect_local_repo(&rig.daemon.client, &rig.variant.bin, &dest);
-    std::thread::sleep(Duration::from_millis(1300));
+    rig.clock.wait_ticks(2);
     dest
 }
 
@@ -78,7 +79,7 @@ fn ac_m3_05_1_backups_on_same_destination_run_sequentially_second_is_queued() {
         "KESTIC_M3_05_1_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = M3Rig::start(
                     root,
                     &variant,
@@ -98,7 +99,7 @@ fn ac_m3_05_1_backups_on_same_destination_run_sequentially_second_is_queued() {
                         minute: 0,
                     },
                 );
-                let alpha_id = fx.backup.id.clone();
+                let alpha_id = fx.backup.id;
                 rig.wrapper.hold("backup");
 
                 rig.clock.set(TUESDAY_1200);
@@ -175,7 +176,7 @@ fn ac_m3_05_3_maintenance_waits_for_backup_and_blocks_backups_on_destination() {
         "KESTIC_M3_05_3_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = M3Rig::start(
                     root,
                     &variant,
@@ -196,7 +197,8 @@ fn ac_m3_05_3_maintenance_waits_for_backup_and_blocks_backups_on_destination() {
                     },
                 );
                 let dest_id = alpha.dest.id.clone();
-                std::thread::sleep(Duration::from_millis(1300));
+                // One whole scheduler tick records the baselines.
+                rig.clock.wait_ticks(2);
                 rig.wrapper.hold("backup");
                 rig.wrapper.hold("prune");
 
@@ -355,10 +357,10 @@ fn backup_with_open_forget(
         "{}: precondition: forget is open",
         rig.variant.label
     );
-    if let Some(mut stdin) = holder.0.stdin.take() {
+    if let Some(mut stdin) = holder.stdin.take() {
         let _ = stdin.write_all(b"done");
     }
-    holder.0.wait().expect("foreign backup finishes");
+    holder.wait().expect("foreign backup finishes");
     alpha
 }
 
@@ -371,10 +373,17 @@ fn ac_m3_05_4_maintenance_runs_open_forget_before_prune() {
         "KESTIC_M3_05_4_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = M3Rig::start(root, &variant, "M3Q4", FRIDAY, |_| {});
                 let client = &rig.daemon.client;
-                let alpha = backup_with_open_forget(&rig, root, |_| {});
+                // Keeping only the last snapshot gives the retention one to remove, so its
+                // `forget <id>` needs the exclusive lock the foreign backup holds.
+                let alpha = backup_with_open_forget(&rig, root, |b| {
+                    b.retention = RetentionPolicy {
+                        keep_last: Some(KeepCount::Count(1)),
+                        ..RetentionPolicy::empty()
+                    };
+                });
                 let alpha_id = alpha.backup.id.clone();
                 let seen = rig.wrapper.entries().len();
 
@@ -437,9 +446,8 @@ fn ac_m3_05_4_maintenance_runs_open_forget_before_prune() {
                     .expect("forget start");
                 let forget_end_idx = log
                     .iter()
-                    .skip(forget_start_idx)
-                    .position(|e| e.kind == 'E' && e.sub == "forget")
-                    .map(|i| i + forget_start_idx);
+                    .rposition(|e| e.kind == 'E' && e.sub == "forget")
+                    .filter(|end| *end > forget_start_idx);
                 let prune_start_idx = log
                     .iter()
                     .position(|e| e.kind == 'S' && e.sub == "prune")
@@ -468,7 +476,7 @@ fn finding1_maintenance_run_records_removed_snapshots_prune_and_check() {
         "KESTIC_FINDING1_MAINT_STATS_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_all(VersionDependent::Prune) {
                 let rig = M3Rig::start(root, &variant, "F1", FRIDAY, |_| {});
                 let client = &rig.daemon.client;
                 let alpha = backup_with_open_forget(&rig, root, |b| {
@@ -496,7 +504,7 @@ fn finding1_maintenance_run_records_removed_snapshots_prune_and_check() {
                 assert_eq!(
                     stats.forgets,
                     vec![MaintenanceForget {
-                        backup_id: alpha_id.clone(),
+                        backup_id: alpha_id,
                         removed_snapshots: Some(1),
                     }],
                     "{}: (a) removed snapshots per backup",
@@ -620,7 +628,7 @@ fn ac_m3_05_5_maintenance_deferred_on_battery_or_metered_connection() {
         "KESTIC_M3_05_5_INNER",
         |root| {
             let fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 fakes.upower.set_on_battery(true, 80.0);
                 fakes.nm.update(true, false, Some("Heim"));
                 let rig = M3Rig::start(root, &variant, "M3Q5", FRIDAY, |_| {});
@@ -722,7 +730,7 @@ fn ac_m3_05_6_check_without_read_data_is_recorded_as_maintenance_run() {
         "KESTIC_M3_05_6_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = M3Rig::start(root, &variant, "M3Q6", FRIDAY, |_| {});
                 let client = &rig.daemon.client;
                 let dest = add_local_dest(&rig, root, "Z");
@@ -768,7 +776,7 @@ fn ac_m3_05_8_prune_preview_under_non_exclusive_lock_uses_no_lock() {
         "KESTIC_M3_05_8_INNER",
         |root| {
             let _fakes = StdFakes::start();
-            for variant in restic_variants() {
+            for variant in restic_variants_latest() {
                 let rig = M3Rig::start(root, &variant, "M3Q8", FRIDAY, |_| {});
                 let client = &rig.daemon.client;
                 let fx = rig.add_backup("Docs", |_| {});
@@ -803,10 +811,10 @@ fn ac_m3_05_8_prune_preview_under_non_exclusive_lock_uses_no_lock() {
                     variant.label,
                     preview.transparent_command
                 );
-                if let Some(mut stdin) = holder.0.stdin.take() {
+                if let Some(mut stdin) = holder.stdin.take() {
                     let _ = stdin.write_all(b"ok");
                 }
-                holder.0.wait().expect("foreign backup finishes");
+                holder.wait().expect("foreign backup finishes");
                 rig.daemon.stop();
             }
         },

@@ -9,21 +9,26 @@ use crate::dbus_api::{
 use crate::monitors::list_known_networks;
 use crate::removable_drives::list_removable_drives;
 use crate::service::{
-    DaemonCore, add_destination_unlocked, add_exclude_rule_for_item_unlocked,
-    detect_source_unlocked, drain_queued_backups_async, format_exclude_rule_for_item,
-    get_run_detail_unlocked, list_backup_snapshots_unlocked, list_destination_snapshots_unlocked,
+    DaemonCore, KitRequest, activate_recovery_kit_unlocked, add_destination_unlocked,
+    add_exclude_rule_for_item_unlocked, adopt_backups_async, connect_destination_unlocked,
+    detect_source_unlocked, dismiss_old_daily_key_offer_unlocked, drain_queued_backups_async,
+    format_exclude_rule_for_item, get_run_detail_unlocked, list_adoptable_backups_unlocked,
+    list_backup_snapshots_unlocked, list_destination_snapshots_unlocked,
     preview_destination_maintenance_unlocked, refresh_availability_unlocked,
     refresh_probe_unlocked, remove_app_managed_restic, remove_destination_unlocked,
-    run_destination_maintenance_async, set_restic_provider_unlocked, start_all_backups_async,
-    start_backup_async, start_backup_dry_run_async, start_backup_override_async,
-    start_restic_install_async, start_restore_async, start_retention_preview_async,
-    start_snapshot_query_async, test_destination_connection_unlocked,
-    trigger_background_availability_probe, trust_host_key_unlocked, unlock_destination_async,
-    update_destination_password_unlocked, update_destination_unlocked,
+    remove_key_unlocked, remove_old_daily_key_unlocked, replace_host_key_unlocked,
+    repository_summary_unlocked, run_destination_maintenance_async, set_restic_provider_unlocked,
+    start_all_backups_async, start_backup_async, start_backup_dry_run_async,
+    start_backup_override_async, start_draft_backup_dry_run_async, start_restic_install_async,
+    start_restore_async, start_retention_preview_async, start_snapshot_query_async,
+    test_destination_connection_unlocked, trigger_background_availability_probe,
+    trust_host_key_unlocked, unlock_destination_async, update_destination_password_unlocked,
+    update_destination_unlocked, window_closed,
 };
 use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
-use crate::tray::KesticTrayState;
-use kestic_core::destination_types::destination_types;
+
+use kestic_core::destination::types::destination_types;
+use kestic_core::keys::secret_text::SecretText;
 use kestic_core::model::{BackupId, Run};
 use kestic_core::secrets::SecretError;
 use kestic_core::sync::LockUnpoisoned;
@@ -36,34 +41,13 @@ use std::time::Duration;
 use zbus::object_server::SignalEmitter;
 use zbus::{Connection, interface};
 
-pub(crate) struct KesticDbusV1Service {
+struct KesticDbusV1Service {
     core: Arc<Mutex<DaemonCore>>,
 }
 
 impl KesticDbusV1Service {
-    pub(crate) fn new(core: Arc<Mutex<DaemonCore>>) -> Self {
+    fn new(core: Arc<Mutex<DaemonCore>>) -> Self {
         Self { core }
-    }
-
-    /// Pushes the new state to the tray and emits `StatusChanged`; without a bus connection
-    /// there is nobody to tell.
-    async fn sync_tray_and_emit(
-        &self,
-        conn: Option<&Connection>,
-        state_dto: &DaemonStateDto,
-        tray_state: KesticTrayState,
-    ) {
-        let Some(conn) = conn else {
-            return;
-        };
-        let tray_opt = {
-            let guard = self.core.lock_unpoisoned();
-            guard.tray.clone()
-        };
-        if let Some(tray) = tray_opt {
-            tray.set_full_state(tray_state);
-        }
-        emit_status_changed_async(conn, state_dto).await;
     }
 
     /// Runs `f` on a worker thread with the shared core, so a slow restic call never blocks the
@@ -89,14 +73,12 @@ impl KesticDbusV1Service {
     where
         KesticDbusError: From<E>,
     {
-        let (out, conn_opt, state_dto, tray_state) = {
+        let (out, publication) = {
             let mut guard = self.core.lock_unpoisoned();
             let out = f(&mut guard)?;
-            let (state_dto, tray_state) = guard.build_state_and_tray();
-            (out, guard.conn.clone(), state_dto, tray_state)
+            (out, guard.state_publication())
         };
-        self.sync_tray_and_emit(conn_opt.as_ref(), &state_dto, tray_state)
-            .await;
+        publication.publish_async().await;
         Ok(out)
     }
 
@@ -113,13 +95,8 @@ impl KesticDbusV1Service {
 
     /// Publishes the current state after a change made elsewhere.
     async fn publish_current(&self) {
-        let (conn_opt, state_dto, tray_state) = {
-            let guard = self.core.lock_unpoisoned();
-            let (state_dto, tray_state) = guard.build_state_and_tray();
-            (guard.conn.clone(), state_dto, tray_state)
-        };
-        self.sync_tray_and_emit(conn_opt.as_ref(), &state_dto, tray_state)
-            .await;
+        let publication = self.core.lock_unpoisoned().state_publication();
+        publication.publish_async().await;
     }
 }
 
@@ -165,6 +142,43 @@ impl KesticDbusV1Service {
             .blocking(move |core| list_destination_snapshots_unlocked(core, &id))
             .await??;
         to_json_arg(&snaps)
+    }
+
+    #[zbus(name = "ListAdoptableBackups")]
+    async fn list_adoptable_backups(
+        &self,
+        destination_id: &str,
+    ) -> Result<String, KesticDbusError> {
+        let id = destination_id.to_string();
+        let list = self
+            .blocking(move |core| list_adoptable_backups_unlocked(core, &id))
+            .await??;
+        to_json_arg(&list)
+    }
+
+    #[zbus(name = "GetRepositorySummary")]
+    async fn get_repository_summary(
+        &self,
+        destination_id: &str,
+    ) -> Result<String, KesticDbusError> {
+        let id = destination_id.to_string();
+        let summary = self
+            .blocking(move |core| repository_summary_unlocked(core, &id))
+            .await??;
+        to_json_arg(&summary)
+    }
+
+    #[zbus(name = "AdoptBackups")]
+    async fn adopt_backups(
+        &self,
+        destination_id: &str,
+        backup_ids_json: &str,
+    ) -> Result<String, KesticDbusError> {
+        let id = destination_id.to_string();
+        let ids = backup_ids_json.to_string();
+        self.blocking(move |core| adopt_backups_async(core, &id, &ids))
+            .await?
+            .map_err(KesticDbusError::from)
     }
 
     #[zbus(name = "StartSnapshotQuery")]
@@ -235,7 +249,7 @@ impl KesticDbusV1Service {
         backend_secrets_json: &str,
     ) -> Result<String, KesticDbusError> {
         let form = DestinationForm::new(dest_json, mode, repo_password, backend_secrets_json);
-        let (new_id, conn_opt, state_dto, tray_state) = self
+        let (new_id, publication) = self
             .blocking(move |core| {
                 add_destination_unlocked(
                     core,
@@ -246,9 +260,64 @@ impl KesticDbusV1Service {
                 )
             })
             .await??;
-        self.sync_tray_and_emit(conn_opt.as_ref(), &state_dto, tray_state)
-            .await;
+        publication.publish_async().await;
         Ok(new_id)
+    }
+
+    #[zbus(name = "ConnectDestination")]
+    async fn connect_destination(
+        &self,
+        dest_json: &str,
+        repo_password: String,
+        backend_secrets_json: &str,
+        as_recovery_passphrase: bool,
+    ) -> Result<String, KesticDbusError> {
+        let dest_json = dest_json.to_string();
+        let backend_secrets_json = backend_secrets_json.to_string();
+        let entered = SecretText::from_string(repo_password);
+        let (result, publication) = self
+            .blocking(move |core| {
+                connect_destination_unlocked(
+                    core,
+                    &dest_json,
+                    entered,
+                    &backend_secrets_json,
+                    as_recovery_passphrase,
+                )
+            })
+            .await??;
+        publication.publish_async().await;
+        to_json_arg(&result)
+    }
+
+    #[zbus(name = "RemoveOldDailyKey")]
+    async fn remove_old_daily_key(
+        &self,
+        dest_id: &str,
+        key_id: &str,
+        removal_token: &str,
+    ) -> Result<(), KesticDbusError> {
+        let dest_id = dest_id.to_string();
+        let key_id = key_id.to_string();
+        let removal_token = removal_token.to_string();
+        let publication = self
+            .blocking(move |core| {
+                remove_old_daily_key_unlocked(core, &dest_id, &key_id, &removal_token)
+            })
+            .await??;
+        publication.publish_async().await;
+        Ok(())
+    }
+
+    #[zbus(name = "DismissOldDailyKeyOffer")]
+    async fn dismiss_old_daily_key_offer(
+        &self,
+        removal_token: &str,
+    ) -> Result<(), KesticDbusError> {
+        let removal_token = removal_token.to_string();
+        self.blocking(move |core| dismiss_old_daily_key_offer_unlocked(core, &removal_token))
+            .await?;
+        Ok(())
     }
 
     #[zbus(name = "UpdateDestination")]
@@ -259,9 +328,11 @@ impl KesticDbusV1Service {
         repo_password: &str,
         backend_secrets_json: &str,
         verify_connection: bool,
+        revision: &str,
     ) -> Result<String, KesticDbusError> {
         let form = DestinationForm::new(dest_json, mode, repo_password, backend_secrets_json);
-        let (result, conn_opt, state_dto, tray_state) = self
+        let revision = revision.to_string();
+        let (result, publication) = self
             .blocking(move |core| {
                 update_destination_unlocked(
                     core,
@@ -270,12 +341,49 @@ impl KesticDbusV1Service {
                     &form.repo_password,
                     &form.backend_secrets_json,
                     verify_connection,
+                    &revision,
                 )
             })
             .await??;
-        self.sync_tray_and_emit(conn_opt.as_ref(), &state_dto, tray_state)
-            .await;
+        publication.publish_async().await;
         serde_json::to_string(&result).map_err(|e| KesticDbusError::Internal(e.to_string()))
+    }
+
+    /// Creates or renews the recovery kit of a destination; the GUI generated `passphrase` and
+    /// the user confirmed the kit as stored safely. `replaces_key_id` is the kit the caller
+    /// showed as the one to replace, empty for a first kit. The passphrase leaves the daemon with
+    /// this call.
+    #[zbus(name = "ActivateRecoveryKit")]
+    async fn activate_recovery_kit(
+        &self,
+        dest_id: &str,
+        passphrase: String,
+        stored_safely: bool,
+        replaces_key_id: &str,
+    ) -> Result<(), KesticDbusError> {
+        let request = KitRequest {
+            dest_id: dest_id.to_string(),
+            stored_safely,
+            replaces_key_id: replaces_key_id.to_string(),
+        };
+        let secret = SecretText::from_string(passphrase);
+        let publication = self
+            .blocking(move |core| activate_recovery_kit_unlocked(core, &request, secret))
+            .await??;
+        publication.publish_async().await;
+        Ok(())
+    }
+
+    /// Removes the key a destination has recorded as due for removal.
+    #[zbus(name = "RemoveKey")]
+    async fn remove_key(&self, dest_id: &str, key_id: &str) -> Result<(), KesticDbusError> {
+        let id = dest_id.to_string();
+        let key = key_id.to_string();
+        let publication = self
+            .blocking(move |core| remove_key_unlocked(core, &id, &key))
+            .await??;
+        publication.publish_async().await;
+        Ok(())
     }
 
     #[zbus(name = "UpdateDestinationPassword")]
@@ -286,11 +394,10 @@ impl KesticDbusV1Service {
     ) -> Result<(), KesticDbusError> {
         let id = dest_id.to_string();
         let pw = new_password.to_string();
-        let (conn_opt, state_dto, tray_state) = self
+        let publication = self
             .blocking(move |core| update_destination_password_unlocked(core, &id, &pw))
             .await??;
-        self.sync_tray_and_emit(conn_opt.as_ref(), &state_dto, tray_state)
-            .await;
+        publication.publish_async().await;
         Ok(())
     }
 
@@ -302,14 +409,21 @@ impl KesticDbusV1Service {
         Ok(())
     }
 
+    #[zbus(name = "ReplaceHostKey")]
+    async fn replace_host_key(&self, host_key_id: &str) -> Result<(), KesticDbusError> {
+        let id = host_key_id.to_string();
+        self.blocking(move |core| replace_host_key_unlocked(core, &id))
+            .await??;
+        Ok(())
+    }
+
     #[zbus(name = "RemoveDestination")]
     async fn remove_destination(&self, dest_id: &str) -> Result<(), KesticDbusError> {
         let id = dest_id.to_string();
-        let (conn_opt, state_dto, tray_state) = self
+        let publication = self
             .blocking(move |core| remove_destination_unlocked(core, &id))
             .await??;
-        self.sync_tray_and_emit(conn_opt.as_ref(), &state_dto, tray_state)
-            .await;
+        publication.publish_async().await;
         Ok(())
     }
 
@@ -319,8 +433,12 @@ impl KesticDbusV1Service {
     }
 
     #[zbus(name = "UpdateBackup")]
-    async fn update_backup(&self, backup_json: &str) -> Result<(), KesticDbusError> {
-        self.mutate_unit(|core| core.update_backup(backup_json))
+    async fn update_backup(
+        &self,
+        backup_json: &str,
+        revision: &str,
+    ) -> Result<String, KesticDbusError> {
+        self.mutate(|core| core.update_backup(backup_json, revision))
             .await
     }
 
@@ -348,11 +466,10 @@ impl KesticDbusV1Service {
     #[zbus(name = "SetResticProvider")]
     async fn set_restic_provider(&self, provider_json: &str) -> Result<String, KesticDbusError> {
         let pj = provider_json.to_string();
-        let (res, conn_opt, state_dto, tray_state) = self
+        let (res, publication) = self
             .blocking(move |core| set_restic_provider_unlocked(core, &pj))
             .await??;
-        self.sync_tray_and_emit(conn_opt.as_ref(), &state_dto, tray_state)
-            .await;
+        publication.publish_async().await;
         to_json_arg(&res)
     }
 
@@ -402,6 +519,14 @@ impl KesticDbusV1Service {
         Ok(())
     }
 
+    #[zbus(name = "WindowClosed")]
+    async fn window_closed(&self) -> Result<(), KesticDbusError> {
+        window_closed(&self.core);
+        Ok(())
+    }
+
+    // The zbus interface macro passes the message header by value.
+    #[allow(clippy::needless_pass_by_value)]
     #[zbus(name = "RegisterGui")]
     fn register_gui(
         &self,
@@ -414,6 +539,8 @@ impl KesticDbusV1Service {
         Ok(())
     }
 
+    // The zbus interface macro passes the message header by value.
+    #[allow(clippy::needless_pass_by_value)]
     #[zbus(name = "ConfirmQuit")]
     fn confirm_quit(
         &self,
@@ -421,7 +548,7 @@ impl KesticDbusV1Service {
     ) -> Result<(), KesticDbusError> {
         let sender = header.sender().map_or("unknown", |s| s.as_str());
         eprintln!("kestic-daemon: quit confirmed by {sender}");
-        let guard = self.core.lock_unpoisoned();
+        let mut guard = self.core.lock_unpoisoned();
         guard.request_shutdown();
         Ok(())
     }
@@ -528,6 +655,21 @@ impl KesticDbusV1Service {
             .map_err(KesticDbusError::from)
     }
 
+    #[zbus(name = "StartDraftBackupDryRun")]
+    async fn start_draft_backup_dry_run(
+        &self,
+        source_path: &str,
+        excludes_json: &str,
+        destination_local_path: &str,
+    ) -> Result<String, KesticDbusError> {
+        let src = source_path.to_string();
+        let ex = excludes_json.to_string();
+        let dest = destination_local_path.to_string();
+        self.blocking(move |core| start_draft_backup_dry_run_async(core, &src, &ex, &dest))
+            .await?
+            .map_err(KesticDbusError::from)
+    }
+
     #[zbus(name = "CancelBackupDryRun")]
     fn cancel_backup_dry_run(&self, preview_id: &str) -> Result<(), KesticDbusError> {
         let guard = self.core.lock_unpoisoned();
@@ -586,11 +728,10 @@ impl KesticDbusV1Service {
     ) -> Result<String, KesticDbusError> {
         let id = backup_id.to_string();
         let item = item_path.to_string();
-        let (preview, conn_opt, state_dto, tray_state) = self
+        let (preview, publication) = self
             .blocking(move |core| add_exclude_rule_for_item_unlocked(core, &id, &item))
             .await??;
-        self.sync_tray_and_emit(conn_opt.as_ref(), &state_dto, tray_state)
-            .await;
+        publication.publish_async().await;
         to_json_arg(&preview)
     }
 
@@ -683,9 +824,16 @@ impl KesticDbusV1Service {
         &self,
         default_overdue_threshold: u32,
         notifications_json: &str,
+        manual_only_hint_days: u32,
     ) -> Result<(), KesticDbusError> {
-        self.mutate_unit(|core| core.update_settings(default_overdue_threshold, notifications_json))
-            .await
+        self.mutate_unit(|core| {
+            core.update_settings(
+                default_overdue_threshold,
+                notifications_json,
+                manual_only_hint_days,
+            )
+        })
+        .await
     }
 
     #[zbus(name = "ListKnownNetworks")]
@@ -746,6 +894,16 @@ impl KesticDbusV1Service {
     #[zbus(signal, name = "ShowRestoreRequested")]
     async fn show_restore_requested(ctxt: &SignalEmitter<'_>) -> zbus::Result<()>;
 
+    #[zbus(signal, name = "ShowRunRequested")]
+    async fn show_run_requested(
+        ctxt: &SignalEmitter<'_>,
+        run_id: &str,
+        fix: bool,
+    ) -> zbus::Result<()>;
+
+    #[zbus(signal, name = "ShowBackupRequested")]
+    async fn show_backup_requested(ctxt: &SignalEmitter<'_>, backup_id: &str) -> zbus::Result<()>;
+
     #[zbus(signal, name = "QuitConfirmationRequested")]
     async fn quit_confirmation_requested(
         ctxt: &SignalEmitter<'_>,
@@ -759,7 +917,7 @@ impl KesticDbusV1Service {
 /// to the call that stopped the daemon, such as `ConfirmQuit`, still reaches its caller instead of
 /// `NoReply`. After `limit` the connection closes as its last handle goes, at the latest when the
 /// process ends.
-pub fn close_after_pending_replies(conn: Connection, limit: Duration) -> bool {
+pub(crate) fn close_after_pending_replies(conn: Connection, limit: Duration) -> bool {
     let (closed_tx, closed_rx) = mpsc::channel();
     thread::spawn(move || {
         zbus::block_on(conn.graceful_shutdown());
@@ -826,7 +984,7 @@ fn panic_message(payload: &(dyn Any + Send)) -> &str {
         .unwrap_or("unknown panic")
 }
 
-async fn emit_status_changed_async(conn: &Connection, state_dto: &DaemonStateDto) {
+pub(crate) async fn emit_status_changed_async(conn: &Connection, state_dto: &DaemonStateDto) {
     if let Ok(json) = serde_json::to_string(&state_dto.overall)
         && let Ok(emitter) = SignalEmitter::new(conn, KESTIC_OBJECT_PATH)
     {
@@ -941,6 +1099,20 @@ pub(crate) fn emit_show_restore_requested(conn: &Connection) {
     });
 }
 
+pub(crate) fn emit_show_run_requested(conn: &Connection, run_id: &str, fix: bool) {
+    let run_id = run_id.to_string();
+    queue_signal(conn, async move |emitter| {
+        KesticDbusV1Service::show_run_requested(emitter, &run_id, fix).await
+    });
+}
+
+pub(crate) fn emit_show_backup_requested(conn: &Connection, backup_id: &str) {
+    let backup_id = backup_id.to_string();
+    queue_signal(conn, async move |emitter| {
+        KesticDbusV1Service::show_backup_requested(emitter, &backup_id).await
+    });
+}
+
 pub(crate) fn emit_quit_confirmation_requested(
     conn: &Connection,
     has_running_run: bool,
@@ -953,5 +1125,4 @@ pub(crate) fn emit_quit_confirmation_requested(
 }
 
 #[cfg(test)]
-#[path = "dbus_server_tests.rs"]
 mod tests;

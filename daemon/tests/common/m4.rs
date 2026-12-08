@@ -4,11 +4,12 @@
 //! Shared helpers for the M4 tests: one fixture per restic version, snapshot queries over
 //! D-Bus, and snapshots written and read directly with restic.
 
-use super::m3::{ResticVariant, restic_cmd, restic_variants};
+use super::m3::{ResticVariant, restic_cmd, restic_variants_latest};
 use kestic_daemon::dbus_api::{KesticClient, SnapshotQueryPage, SnapshotQueryStatusDto};
+use kestic_test_support::wait::wait_for_value;
 use std::fs;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A fixture around a daemon started for one restic version.
 pub trait VariantFixture {
@@ -16,14 +17,24 @@ pub trait VariantFixture {
     fn stop(self);
 }
 
-/// Runs `body` once per restic version (0.18.0 and latest) with the fixture `start` creates for
-/// it below the test root `root`, and stops the fixture's daemon afterwards.
+/// Runs `body` against the current restic (see [`restic_variants_latest`]) with the fixture
+/// `start` creates for it below the test root `root`, and stops the fixture's daemon afterwards.
 pub fn for_each_variant_with<F: VariantFixture>(
     root: &Path,
     start: impl Fn(&Path, &ResticVariant) -> F,
     body: impl Fn(&F, &ResticVariant),
 ) {
-    for variant in restic_variants() {
+    for_variants_with(restic_variants_latest(), root, start, body);
+}
+
+/// Like [`for_each_variant_with`], once per variant of `variants`.
+pub fn for_variants_with<F: VariantFixture>(
+    variants: Vec<ResticVariant>,
+    root: &Path,
+    start: impl Fn(&Path, &ResticVariant) -> F,
+    body: impl Fn(&F, &ResticVariant),
+) {
+    for variant in variants {
         let fixture = start(root, &variant);
         body(&fixture, &variant);
         fixture.stop();
@@ -45,17 +56,16 @@ pub fn wait_query(
     query_id: &str,
     page: &SnapshotQueryPage,
 ) -> SnapshotQueryStatusDto {
-    let deadline = Instant::now() + Duration::from_secs(90);
-    loop {
-        let st = client
-            .get_snapshot_query_status(query_id, page)
-            .expect("GetSnapshotQueryStatus");
-        if st.state != "running" {
-            return st;
-        }
-        assert!(Instant::now() < deadline, "query still running: {st:?}");
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    wait_for_value(
+        Duration::from_secs(90),
+        &format!("snapshot query {query_id} to end"),
+        || {
+            client
+                .get_snapshot_query_status(query_id, page)
+                .expect("GetSnapshotQueryStatus")
+        },
+        |st| st.state != "running",
+    )
 }
 
 /// A snapshot to write with restic: tag (empty: none), time in UTC (restic format «2026-11-15

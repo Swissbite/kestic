@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 mod common;
+use common::VersionDependent;
 
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::tools::write_executable;
@@ -110,17 +111,12 @@ fn ac_m1_15_1_failures_offer_recovery_action_and_unknown_code_is_named() {
 
 #[test]
 fn ac_m1_15_3_exit_error_json_from_real_restic_stderr_is_captured() {
-    for (label, restic_bin) in common::restic_test_binaries() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
         let dir = TempDir::new().expect("tempdir");
         let cache_dir = common::restic_cache_dir(dir.path());
         let missing_repo = dir.path().join("nonexistent-repo");
-        let dest = Destination::new(
-            "Missing",
-            DestinationKind::Local {
-                path: missing_repo.clone(),
-            },
-        )
-        .expect("dest");
+        let dest = Destination::new("Missing", DestinationKind::Local { path: missing_repo })
+            .expect("dest");
 
         let clock = FakeClock::new(datetime!(2026-12-01 12:00:00 UTC));
         let mut spec = ResticCommandSpec::for_destination(
@@ -224,12 +220,26 @@ printf '{{"message_type":"summary","files_new":1,"snapshot_id":"deadbeef"}}\n'
     let res = run_restic(&spec, &dest, Some(&store), &clock, None, &[], |_| {}).expect("run probe");
     assert_eq!(res.exit_code, 0);
 
+    let stat = fs::read_to_string("/proc/self/stat").expect("read /proc/self/stat");
+    let (_, after_comm) = stat.rsplit_once(')').expect("comm in /proc/self/stat");
+    // Fields after `comm` start at field 3 (state), so field 19 (nice) is index 16.
+    let own_nice: i32 = after_comm
+        .split_whitespace()
+        .nth(16)
+        .expect("nice field in /proc/self/stat")
+        .parse()
+        .expect("parse nice");
+    let expected_nice = (own_nice + 10).min(19);
+
     let captured = fs::read_to_string(&out_file).expect("read probe output");
     // Failure messages show the probe output with both secrets replaced.
     let shown = captured
         .replace(repo_secret, "<repo secret>")
         .replace(rest_secret, "<rest secret>");
-    assert!(captured.contains("nice=10\n"), "captured:\n{shown}");
+    assert!(
+        captured.contains(&format!("nice={expected_nice}\n")),
+        "captured:\n{shown}"
+    );
     assert!(captured.contains("io=idle\n"), "captured:\n{shown}");
     assert!(
         captured.contains("has_pw_env=\n"),

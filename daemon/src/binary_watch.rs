@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 /// Filesystem identity of the running binary captured at startup.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BinaryIdentity {
+pub(crate) struct BinaryIdentity {
     exe_path: PathBuf,
     dev: u64,
     ino: u64,
@@ -18,7 +18,7 @@ pub struct BinaryIdentity {
 
 /// Reason why a binary replacement was detected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReplaceReason {
+pub(crate) enum ReplaceReason {
     /// `/proc/self/exe` symlink target ends with `" (deleted)"`.
     ProcSelfExeDeleted,
     /// Path on disk now resolves to a different `(st_dev, st_ino)`.
@@ -29,7 +29,7 @@ pub enum ReplaceReason {
 
 impl ReplaceReason {
     /// Stable identifier for logs and test assertions.
-    pub fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::ProcSelfExeDeleted => "proc_self_exe_deleted",
             Self::InodeChanged => "inode_changed",
@@ -40,20 +40,20 @@ impl ReplaceReason {
 
 /// Current status of the running process executable relative to startup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BinaryStatus {
+pub(crate) enum BinaryStatus {
     Unchanged,
     Replaced(ReplaceReason),
 }
 
 impl BinaryIdentity {
     /// Captures the current executable path (via `/proc/self/exe`) and its device/inode.
-    pub fn capture_current() -> io::Result<Self> {
+    pub(crate) fn capture_current() -> io::Result<Self> {
         let exe_path = std::env::current_exe()?;
         Self::from_path(exe_path)
     }
 
     /// Captures identity for a given executable path.
-    pub fn from_path(exe_path: PathBuf) -> io::Result<Self> {
+    fn from_path(exe_path: PathBuf) -> io::Result<Self> {
         let meta = fs::metadata(&exe_path)?;
         Ok(Self {
             exe_path,
@@ -63,12 +63,12 @@ impl BinaryIdentity {
     }
 
     /// Path of the executable recorded at startup.
-    pub fn exe_path(&self) -> &Path {
+    pub(crate) fn exe_path(&self) -> &Path {
         &self.exe_path
     }
 
     /// Checks whether the executable on disk was replaced (e.g. via `dpkg` `rename`).
-    pub fn check(&self) -> BinaryStatus {
+    pub(crate) fn check(&self) -> BinaryStatus {
         if let Ok(target) = fs::read_link("/proc/self/exe")
             && target.to_string_lossy().ends_with(" (deleted)")
         {

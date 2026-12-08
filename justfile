@@ -12,22 +12,31 @@ fixtures_dir := absolute_path(env_var_or_default("CARGO_TARGET_DIR", "target")) 
 default:
     @just --list
 
-# The CI runs the same recipes in parallel jobs (.github/workflows/verify.yml).
+# The CI runs the same recipes in parallel jobs (.github/workflows/verify.yml). Locally, steps
+# that do not depend on each other run at the same time (scripts/verify-parallel.sh); each step's
+# output is printed as one block once it ends, and the first failing step stops the run.
 # Full suite pass (fmt, file sizes, deny, reuse, clippy, deb build, smoke, nextest)
 verify:
-    just _static-checks
-    just _clippy
-    just deb
-    just _build-test-harness
-    just _smoke-run
-    just _nextest
+    scripts/verify-parallel.sh \
+        _static-checks \
+        _clippy \
+        deb \
+        _build-test-harness \
+        _smoke-run:_build-test-harness \
+        _nextest:_build-test-harness,deb
 
-# Checks that build nothing: formatting, file sizes, licenses and advisories, REUSE, the merge
-# rule, the watcher, the GitHub token and the GitHub text rules of the agent container, the
-# Leitstand watch loop, the release version arithmetic, hidden Unicode characters in tracked files
+# Checks that build nothing: formatting, file sizes, the clazy and clang-tidy scripts, licenses
+# and advisories, REUSE, hidden Unicode characters in tracked files, the merge rule, the watcher,
+# the GitHub token and the GitHub text rules of the agent container, the Leitstand watch loop, the
+# release version arithmetic, the release asset names, screenshots and flags, the job selection of
+# the Verify workflow and the screenshot source of the Pages site
 _static-checks:
     cargo fmt --all -- --check
     just _check-file-sizes
+    scripts/test-check-file-sizes.sh
+    scripts/test-verify-parallel.sh
+    scripts/test-clazy.sh
+    scripts/test-clang-tidy.sh
     cargo deny check
     reuse lint
     .github/scripts/check-hidden-unicode.sh
@@ -39,26 +48,29 @@ _static-checks:
     .devcontainer/test-github-thread.sh
     .agents/skills/leitstand/test-watch.sh .devcontainer/github-trust.jq
     .github/scripts/test-release-version.sh
+    .github/scripts/test-release-assets.sh
+    .github/scripts/test-release-screenshots.sh
+    .github/scripts/test-release-flags.sh
+    .github/scripts/test-ci-scope.sh
+    .github/scripts/test-pages-screenshots.sh
 
-# clippy without and with the test harness
+# clippy without and with the test harness, then clazy over the C++ code of gui/src/ and
+# clang-tidy over qt_bridge.cpp with the compile commands of the test-harness build
+# (scripts/clazy.sh, scripts/clang-tidy.sh)
 _clippy:
-    cargo clippy --workspace --all-targets -- -D warnings
-    cargo clippy --workspace --all-targets --features kestic-gui/test-harness -- -D warnings
-
-_check-file-sizes:
     #!/usr/bin/env bash
     set -euo pipefail
-    oversized=0
-    while IFS= read -r -d '' f; do
-        lines=$(wc -l < "$f")
-        if [ "$lines" -gt 1500 ]; then
-            echo "ERROR: $f has $lines lines (limit 1500, NFR-12)" >&2
-            oversized=1
-        fi
-    done < <(find build-stamp/src core/src i18n/src daemon/src gui/src test-support/src -type f \( -name '*.rs' -o -name '*.qml' \) -print0 | sort -z)
-    if [ "$oversized" -ne 0 ]; then
-        exit 1
-    fi
+    cargo clippy --workspace --all-targets -- -D warnings
+    messages="$(mktemp)"
+    trap 'rm -f "$messages"' EXIT
+    {
+        cargo clippy --workspace --all-targets --features kestic-gui/test-harness --message-format=json-render-diagnostics -- -D warnings
+    } > "$messages"
+    scripts/clazy.sh - < "$messages"
+    scripts/clang-tidy.sh - < "$messages"
+
+_check-file-sizes:
+    scripts/check-file-sizes.sh
 
 # Format all Rust code in the workspace
 fmt:
@@ -69,7 +81,11 @@ fmt:
 # C/C++ code are remapped to fixed prefixes, so the package neither leaks them nor depends on them.
 # A plain `cargo deb` skips this remapping. Flags from RUSTFLAGS are kept. The package version
 # comes from the Git tags or KESTIC_VERSION, the same one the binary shows
-# (build-stamp/src/version.rs), with Debian revision 1.
+# (build-stamp/src/version.rs), with Debian revision 1. The AppStream metainfo gets the
+# screenshots of packaging/screenshots.tsv as assets of that version's release and its release
+# entry (build-stamp/src/screenshots.rs, metainfo.rs), then the German texts of the catalog, and
+# must pass `appstreamcli validate` without warnings; cargo-deb takes it from the release profile
+# directory like the binary.
 deb:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -90,6 +106,18 @@ deb:
         rust_flags+=("--remap-path-prefix=$map")
         c_flags+=("-ffile-prefix-map=$map")
     done
+    metainfo_tmp="$(mktemp -d)"
+    trap 'rm -rf "$metainfo_tmp"' EXIT
+    metainfo="$target/release/net.daester.Kestic.metainfo.xml"
+    mkdir -p "$target/release"
+    KESTIC_VERSION="$version" cargo run --quiet -p kestic-build-stamp -- metainfo \
+        packaging/net.daester.Kestic.metainfo.xml packaging/screenshots.tsv \
+        "$metainfo_tmp/net.daester.Kestic.metainfo.xml"
+    msgfmt --xml -l de --template "$metainfo_tmp/net.daester.Kestic.metainfo.xml" \
+        -o "$metainfo" po/de/kestic.po
+    appstreamcli validate --no-net --explain "$metainfo"
+    cargo run --quiet -p kestic-core --example manpage -- "$version" \
+        | gzip -n -c > "$target/release/kestic.1.gz"
     KESTIC_VERSION="$version" \
     CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${rust_flags[*]}")" \
     CFLAGS="${CFLAGS:-} ${c_flags[*]}" \
@@ -157,6 +185,18 @@ _nextest:
     fi
     cargo nextest run --workspace --features kestic-gui/test-harness -E 'package(kestic-test-support)'
     cargo nextest run --workspace --features kestic-gui/test-harness -E 'not package(kestic-test-support)'
+
+# Only the tests that read files under docs/spec/ (CI, for pull requests that change only the
+# specification; .github/scripts/ci-scope.sh lists them)
+_spec-tests:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tests="$(.github/scripts/ci-scope.sh spec-tests)"
+    args=()
+    while read -r package binary; do
+        args+=(-p "$package" --test "$binary")
+    done <<< "$tests"
+    cargo nextest run "${args[@]}"
 
 # Packs the test binaries of `_build-test-harness` into a nextest archive (CI)
 _nextest-archive archive:

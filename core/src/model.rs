@@ -4,6 +4,9 @@
 //! Core domain model and glossary types.
 
 use crate::clock::Clock;
+use crate::destination::generic::{EnvVar, GenericInputError};
+use crate::destination::local::NotALocalPath;
+use crate::destination::{credentials, generic, local, s3, sftp};
 pub use crate::excludes::*;
 use crate::mount::normalize_lexical_path;
 pub use crate::retention::*;
@@ -11,6 +14,7 @@ use crate::snapshot::{BACKUP_TAG_PREFIX, META_TAG_PREFIX};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
+use std::ops::Not;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use thiserror::Error;
@@ -20,7 +24,7 @@ use time::OffsetDateTime;
 const BASE32_ALPHABET: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz234567";
 
 /// Fixed character length for Kestic Base32 identifiers.
-pub const ID_LEN: usize = 8;
+const ID_LEN: usize = 8;
 
 /// Validation errors for domain identifiers and model invariants.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -33,12 +37,18 @@ pub enum ModelError {
     InvalidDestination(String),
     /// A network address (e.g. `smb://…`) given as the path of a local destination.
     #[error("invalid destination configuration: {0}")]
-    NotALocalPath(#[from] crate::local_path::NotALocalPath),
+    NotALocalPath(#[from] NotALocalPath),
     #[error("invalid backup configuration: {0}")]
     InvalidBackup(String),
     /// The repository URL or a variable of a generic destination is refused.
     #[error("invalid destination configuration: {0}")]
-    Generic(#[from] crate::generic::GenericInputError),
+    Generic(#[from] GenericInputError),
+    /// A REST address with a user name or password in it.
+    #[error("{}", kestic_i18n::messages::REST_ADDRESS_WITH_LOGIN)]
+    LoginInRestAddress,
+    /// An SFTP path with a `..` folder in it.
+    #[error("{}", kestic_i18n::messages::SFTP_PATH_WITH_PARENT)]
+    ParentSegmentInSftpPath,
 }
 
 fn is_valid_base32_id(raw: &str) -> bool {
@@ -188,18 +198,18 @@ pub enum DestinationKind {
     Generic {
         url: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        env: Vec<crate::generic::EnvVar>,
+        env: Vec<EnvVar>,
     },
 }
 
 fn default_sftp_port() -> u16 {
-    crate::sftp::DEFAULT_PORT
+    sftp::DEFAULT_PORT
 }
 
 impl DestinationKind {
     /// Whether the destination is reached over the network (all but a local directory or drive):
     /// only then do the network run conditions apply (a local directory or drive needs no network).
-    pub fn is_network(&self) -> bool {
+    fn is_network(&self) -> bool {
         !matches!(self, Self::Local { .. })
     }
 
@@ -219,13 +229,13 @@ impl DestinationKind {
                 port,
                 user,
                 path,
-            } => crate::sftp::repository_uri(host, *port, user, path),
+            } => sftp::repository_uri(host, *port, user, path),
             Self::S3 {
                 endpoint,
                 bucket,
                 path,
                 ..
-            } => crate::s3::repository_uri(endpoint, bucket, path.as_deref()),
+            } => s3::repository_uri(endpoint, bucket, path.as_deref()),
             Self::Generic { url, .. } => url.trim().to_string(),
         }
     }
@@ -248,13 +258,13 @@ impl DestinationKind {
     }
 
     /// Whether this destination uses separate REST backend credentials.
-    pub fn uses_rest_credentials(&self) -> bool {
+    pub(crate) fn uses_rest_credentials(&self) -> bool {
         matches!(self, Self::Rest { username: Some(u), .. } if !u.is_empty())
     }
 
     /// Normalized comparison key identifying the target repository location regardless of
     /// trailing slashes, `.` / `..` segments, symlinks, IDN/Punycode equivalence, or URL host casing.
-    pub fn canonical_location_key(&self) -> String {
+    fn canonical_location_key(&self) -> String {
         match self {
             Self::Local { path } => {
                 format!("local:{}", normalize_local_path(path).to_string_lossy())
@@ -265,13 +275,13 @@ impl DestinationKind {
                 port,
                 user,
                 path,
-            } => crate::sftp::location_key(host, *port, user, path),
+            } => sftp::location_key(host, *port, user, path),
             Self::S3 {
                 endpoint,
                 bucket,
                 path,
                 ..
-            } => crate::s3::location_key(endpoint, bucket, path.as_deref()),
+            } => s3::location_key(endpoint, bucket, path.as_deref()),
             Self::Generic { url, .. } => format!("generic:{}", generic_location(url)),
         }
     }
@@ -381,6 +391,19 @@ pub fn normalize_rest_url_to_ascii(raw: &str) -> Result<String, ModelError> {
     Ok(formatted)
 }
 
+/// Refuses a REST address with a user name or password in it: both would stand in `config.toml`
+/// and in restic's arguments. An address that does not parse passes here;
+/// `Destination::validate` refuses it.
+pub fn refuse_rest_login(url: &str) -> Result<(), ModelError> {
+    let cleaned = strip_invisible_url_chars(url);
+    match url::Url::parse(cleaned.trim()) {
+        Ok(parsed) if !parsed.username().is_empty() || parsed.password().is_some() => {
+            Err(ModelError::LoginInRestAddress)
+        }
+        _ => Ok(()),
+    }
+}
+
 fn normalize_rest_url(raw: &str) -> String {
     if let Ok(ascii) = normalize_rest_url_to_ascii(raw) {
         return ascii.trim_end_matches('/').to_string();
@@ -429,13 +452,13 @@ pub struct DestinationSecretRefs {
     pub rest_password_ref: Option<String>,
     /// Reference key for the S3 access key ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub s3_access_key_ref: Option<String>,
+    pub(crate) s3_access_key_ref: Option<String>,
     /// Reference key for the S3 secret access key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub s3_secret_key_ref: Option<String>,
+    pub(crate) s3_secret_key_ref: Option<String>,
     /// Reference keys of the secret variables of a generic destination, by variable name.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub env_refs: std::collections::BTreeMap<String, String>,
+    pub(crate) env_refs: std::collections::BTreeMap<String, String>,
 }
 
 impl DestinationSecretRefs {
@@ -449,15 +472,15 @@ impl DestinationSecretRefs {
         };
         Self {
             repo_password_ref: format!("kestic:dest:{id}:repo"),
-            rest_password_ref: slot_ref(crate::backend_credentials::SECRET_KIND_REST),
-            s3_access_key_ref: slot_ref(crate::backend_credentials::SECRET_KIND_S3_ACCESS_KEY),
-            s3_secret_key_ref: slot_ref(crate::backend_credentials::SECRET_KIND_S3_SECRET_KEY),
+            rest_password_ref: slot_ref(credentials::SECRET_KIND_REST),
+            s3_access_key_ref: slot_ref(credentials::SECRET_KIND_S3_ACCESS_KEY),
+            s3_secret_key_ref: slot_ref(credentials::SECRET_KIND_S3_SECRET_KEY),
             env_refs: match kind {
                 DestinationKind::Generic { env, .. } => env
                     .iter()
                     .filter(|v| v.secret)
                     .map(|v| {
-                        let kind = crate::generic::secret_kind(&v.name);
+                        let kind = generic::secret_kind(&v.name);
                         (v.name.clone(), format!("kestic:dest:{id}:{kind}"))
                     })
                     .collect(),
@@ -481,16 +504,6 @@ pub enum Weekday {
 }
 
 impl Weekday {
-    pub const ALL: [Self; 7] = [
-        Self::Monday,
-        Self::Tuesday,
-        Self::Wednesday,
-        Self::Thursday,
-        Self::Friday,
-        Self::Saturday,
-        Self::Sunday,
-    ];
-
     pub fn from_iso_number(day: u8) -> Result<Self, ModelError> {
         match day {
             1 => Ok(Self::Monday),
@@ -510,7 +523,7 @@ impl Weekday {
         self as u8
     }
 
-    pub fn from_jiff(w: jiff::civil::Weekday) -> Self {
+    pub(crate) fn from_jiff(w: jiff::civil::Weekday) -> Self {
         match w {
             jiff::civil::Weekday::Monday => Self::Monday,
             jiff::civil::Weekday::Tuesday => Self::Tuesday,
@@ -557,7 +570,7 @@ pub enum MaintenanceEntrySchedule {
 }
 
 impl MaintenanceEntrySchedule {
-    pub fn default_prune() -> Self {
+    fn default_prune() -> Self {
         Self::Weekly {
             weekday: Weekday::Sunday,
             hour: 12,
@@ -565,7 +578,7 @@ impl MaintenanceEntrySchedule {
         }
     }
 
-    pub fn default_check() -> Self {
+    fn default_check() -> Self {
         Self::Monthly {
             nth: NthWeekday::First,
             weekday: Weekday::Sunday,
@@ -574,7 +587,7 @@ impl MaintenanceEntrySchedule {
         }
     }
 
-    pub fn validate(&self) -> Result<(), ModelError> {
+    fn validate(&self) -> Result<(), ModelError> {
         let (hour, minute) = match *self {
             Self::ManualOnly => return Ok(()),
             Self::Daily { hour, minute }
@@ -621,14 +634,6 @@ impl MaintenanceSchedule {
     }
 }
 
-/// Maintenance action types (glossary: `Maintenance::Prune`, `Maintenance::Check`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Maintenance {
-    Prune,
-    Check,
-}
-
 /// The location part of a generic repository URL for comparing: without trailing slashes,
 /// except one right after a colon, where `remote:/` (the root) and `remote:` (the remote's own
 /// folder) are different folders.
@@ -651,8 +656,65 @@ pub struct Destination {
     pub secrets: DestinationSecretRefs,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recovery_kit_key_id: Option<String>,
+    /// `created` of the recovery key as `key list` printed it when the kit was made.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_kit_created: Option<String>,
+    /// `userName@hostName` of the recovery key, for the role check before a later removal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_kit_user_host: Option<String>,
+    /// An old recovery key that still has to be removed after its kit was renewed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_kit_pending_removal: Option<PendingKeyRemoval>,
+    /// Server-owned flag set when connecting to a read-only or append-only repository.
+    #[serde(default, skip_serializing_if = "Not::not")]
+    pub read_only: bool,
+    /// Server-owned flag set when a read-only destination's password has edge whitespace and must
+    /// reach restic via `RESTIC_PASSWORD`.
+    #[serde(default, skip_serializing_if = "Not::not")]
+    pub password_via_env: bool,
     #[serde(default)]
     pub maintenance: MaintenanceSchedule,
+}
+
+/// A key that is due for removal, with the data its role is checked against.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingKeyRemoval {
+    pub key_id: String,
+    pub user_host: String,
+    pub created: String,
+}
+
+/// The recorded recovery key ID that counts as a kit: an empty or blank entry is no kit.
+pub(crate) fn recorded_kit_key(recovery_kit_key_id: Option<&str>) -> Option<&str> {
+    recovery_kit_key_id.filter(|id| !id.trim().is_empty())
+}
+
+impl Destination {
+    /// The ID of the recovery key whose kit was recorded, if the destination has a kit.
+    pub fn recovery_kit_key(&self) -> Option<&str> {
+        recorded_kit_key(self.recovery_kit_key_id.as_deref())
+    }
+
+    /// Whether a recovery kit is recorded for this destination.
+    pub fn has_recovery_kit(&self) -> bool {
+        self.recovery_kit_key().is_some()
+    }
+
+    /// Forgets the recovery kit and everything recorded with it.
+    pub fn clear_recovery_kit(&mut self) {
+        self.recovery_kit_key_id = None;
+        self.recovery_kit_created = None;
+        self.recovery_kit_user_host = None;
+        self.recovery_kit_pending_removal = None;
+    }
+
+    /// Takes the recovery kit and everything recorded with it from `other`.
+    pub fn take_recovery_kit_from(&mut self, other: &Destination) {
+        self.recovery_kit_key_id = other.recovery_kit_key_id.clone();
+        self.recovery_kit_created = other.recovery_kit_created.clone();
+        self.recovery_kit_user_host = other.recovery_kit_user_host.clone();
+        self.recovery_kit_pending_removal = other.recovery_kit_pending_removal.clone();
+    }
 }
 
 impl Destination {
@@ -675,6 +737,11 @@ impl Destination {
             name,
             kind,
             recovery_kit_key_id: None,
+            recovery_kit_created: None,
+            recovery_kit_user_host: None,
+            recovery_kit_pending_removal: None,
+            read_only: false,
+            password_via_env: false,
             maintenance: MaintenanceSchedule::default(),
         };
         dest.validate()?;
@@ -682,7 +749,7 @@ impl Destination {
     }
 
     /// Validates invariants on this destination.
-    pub fn validate(&self) -> Result<(), ModelError> {
+    pub(crate) fn validate(&self) -> Result<(), ModelError> {
         if self.name.trim().is_empty() {
             return Err(ModelError::InvalidDestination(
                 "destination name must not be empty".to_string(),
@@ -698,19 +765,16 @@ impl Destination {
                 // restic gets the path as text: another path would be written to.
                 let Some(text) = path.to_str().filter(|t| !t.contains('\0')) else {
                     return Err(ModelError::InvalidDestination(format!(
-                        "local destination path must be valid UTF-8 without NUL characters: '{}'",
+                        "local destination path must be valid UTF-8 without NUL characters: ‘{}’",
                         path.display()
                     )));
                 };
-                if crate::local_path::kio_address_scheme(text).is_some() {
-                    return Err(crate::local_path::NotALocalPath(
-                        crate::local_path::address_for_display(text),
-                    )
-                    .into());
+                if local::kio_address_scheme(text).is_some() {
+                    return Err(NotALocalPath(local::address_for_display(text)).into());
                 }
                 if !path.is_absolute() {
                     return Err(ModelError::InvalidDestination(format!(
-                        "local destination path must be absolute: '{}'",
+                        "local destination path must be absolute: ‘{}’",
                         path.display()
                     )));
                 }
@@ -723,19 +787,19 @@ impl Destination {
                 port,
                 user,
                 path,
-            } => crate::sftp::validate(host, *port, user, path)?,
+            } => sftp::validate(host, *port, user, path)?,
             DestinationKind::S3 {
                 endpoint,
                 bucket,
                 path,
                 region,
             } => {
-                crate::s3::validate(endpoint, bucket, path.as_deref())?;
-                crate::s3::validate_region(region.as_deref())?;
+                s3::validate(endpoint, bucket, path.as_deref())?;
+                s3::validate_region(region.as_deref())?;
             }
             DestinationKind::Generic { url, env } => {
-                crate::generic::validate_url(url)?;
-                crate::generic::validate_env(env)?;
+                generic::validate_url(url)?;
+                generic::validate_saved_env(env)?;
             }
         }
         if self.secrets.repo_password_ref.trim().is_empty() {
@@ -744,6 +808,22 @@ impl Destination {
             ));
         }
         self.maintenance.validate()?;
+        Ok(())
+    }
+
+    /// `Self::validate` plus the rules for a destination that is entered, added or changed: a
+    /// REST address without a user name or password, an SFTP path without `..` folders and no
+    /// reserved name among the variables of a generic destination.
+    /// Loading a config checks only `Self::validate`, so destinations saved before these rules
+    /// keep loading.
+    pub fn validate_input(&self) -> Result<(), ModelError> {
+        self.validate()?;
+        match &self.kind {
+            DestinationKind::Rest { url, .. } => refuse_rest_login(url)?,
+            DestinationKind::Sftp { path, .. } => sftp::refuse_parent_segments(path)?,
+            DestinationKind::Generic { env, .. } => generic::validate_env(env)?,
+            _ => {}
+        }
         Ok(())
     }
 }
@@ -766,6 +846,35 @@ pub struct Backup {
     /// Optional per-backup override for missed-slot overdue threshold.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overdue_threshold: Option<u32>,
+    /// The backup of another computer this one was taken over from; its ID stays listed as
+    /// adoptable elsewhere, but not on this computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adopted_from: Option<BackupId>,
+}
+
+fn validate_source_path(path: &Path) -> Result<(), ModelError> {
+    if path.as_os_str().is_empty() {
+        return Err(ModelError::InvalidBackup(
+            "backup source path must not be empty".to_string(),
+        ));
+    }
+    let Some(utf8) = path.to_str() else {
+        return Err(ModelError::InvalidBackup(
+            "backup source path must be valid UTF-8".to_string(),
+        ));
+    };
+    if utf8.contains('\0') {
+        return Err(ModelError::InvalidBackup(
+            "backup source path must not contain NUL".to_string(),
+        ));
+    }
+    if !path.is_absolute() {
+        return Err(ModelError::InvalidBackup(format!(
+            "backup source path must be absolute: '{}'",
+            path.display()
+        )));
+    }
+    Ok(())
 }
 
 impl Backup {
@@ -796,13 +905,14 @@ impl Backup {
             run_conditions: RunConditions::default(),
             retention: RetentionPolicy::default(),
             overdue_threshold: None,
+            adopted_from: None,
         };
         backup.validate()?;
         Ok(backup)
     }
 
     /// Effective overdue threshold in missed slots (`>= 1`), falling back to `global_default`.
-    pub fn effective_overdue_threshold(&self, global_default: u32) -> u32 {
+    pub(crate) fn effective_overdue_threshold(&self, global_default: u32) -> u32 {
         self.overdue_threshold.unwrap_or(global_default).max(1)
     }
 
@@ -820,23 +930,13 @@ impl Backup {
 
     /// Updates the backup source while keeping its [`BackupId`] immutable.
     pub fn set_source(&mut self, source: Source) -> Result<(), ModelError> {
-        if source.path.as_os_str().is_empty() {
-            return Err(ModelError::InvalidBackup(
-                "backup source path must not be empty".to_string(),
-            ));
-        }
-        if !source.path.is_absolute() {
-            return Err(ModelError::InvalidBackup(format!(
-                "backup source path must be absolute: '{}'",
-                source.path.display()
-            )));
-        }
+        validate_source_path(&source.path)?;
         self.source = source;
         Ok(())
     }
 
     /// Assigns this backup to another [`DestinationId`], keeping `self.id` stable.
-    pub fn reassign_destination(&mut self, destination_id: DestinationId) {
+    pub(crate) fn reassign_destination(&mut self, destination_id: DestinationId) {
         self.destination_id = destination_id;
     }
 
@@ -857,17 +957,7 @@ impl Backup {
                 "backup name must not be empty".to_string(),
             ));
         }
-        if self.source.path.as_os_str().is_empty() {
-            return Err(ModelError::InvalidBackup(
-                "backup source path must not be empty".to_string(),
-            ));
-        }
-        if !self.source.path.is_absolute() {
-            return Err(ModelError::InvalidBackup(format!(
-                "backup source path must be absolute: '{}'",
-                self.source.path.display()
-            )));
-        }
+        validate_source_path(&self.source.path)?;
         if matches!(self.overdue_threshold, Some(0)) {
             return Err(ModelError::InvalidBackup(
                 "overdue_threshold must be at least 1".to_string(),
@@ -981,8 +1071,12 @@ pub enum RunKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         backup_id: Option<BackupId>,
     },
-    /// Metadata snapshot run, tied only to a [`DestinationId`].
-    Meta,
+    /// Metadata snapshot run of a [`DestinationId`], with the [`BackupId`] whose document it
+    /// writes; the record of a backup skipped by «Back Up All Now» has none.
+    Meta {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        backup_id: Option<BackupId>,
+    },
 }
 
 /// Adds `wire_name` / `from_wire_name` to an enum whose serde names are the strings stored in
@@ -998,7 +1092,7 @@ macro_rules! wire_names {
             }
 
             /// Parses a stored string; `None` when unknown.
-            pub fn from_wire_name(name: &str) -> Option<Self> {
+            pub(crate) fn from_wire_name(name: &str) -> Option<Self> {
                 match name {
                     $($wire => Some(Self::$variant),)+
                     _ => None,
@@ -1088,11 +1182,12 @@ pub struct RunStats {
     pub snapshot_id: Option<String>,
 }
 
-/// Snapshots one `forget` of a maintenance run removed for one backup.
+/// Snapshots the retention of a maintenance run removed for one backup.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MaintenanceForget {
     pub backup_id: BackupId,
-    /// `None` when `forget` succeeded but its output held no readable result.
+    /// Number of snapshots the successful `forget <id…>` was given (0 without one); `None` in
+    /// runs recorded before, whose `forget` output held no readable result.
     #[serde(default)]
     pub removed_snapshots: Option<u64>,
 }
@@ -1178,6 +1273,10 @@ pub struct Run {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_kind: Option<kestic_i18n::codes::ErrorKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interruption_reason: Option<kestic_i18n::codes::InterruptionReason>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary_message: Option<String>,
     #[serde(default)]
     pub commands: Vec<CommandRecord>,
@@ -1212,6 +1311,8 @@ impl Run {
             finished_at: None,
             duration_ms: None,
             exit_code: None,
+            error_kind: None,
+            interruption_reason: None,
             summary_message: None,
             commands: Vec::new(),
             stats: None,
@@ -1280,11 +1381,16 @@ impl Run {
         )
     }
 
-    /// Creates a metadata snapshot run belonging to `destination_id`.
-    pub fn new_meta(clock: &dyn Clock, destination_id: DestinationId) -> Result<Self, ModelError> {
+    /// Creates a metadata snapshot run belonging to `destination_id`, writing the document of
+    /// `backup_id` when it has one.
+    pub fn new_meta(
+        clock: &dyn Clock,
+        destination_id: DestinationId,
+        backup_id: Option<BackupId>,
+    ) -> Result<Self, ModelError> {
         Self::create(
             clock,
-            RunKind::Meta,
+            RunKind::Meta { backup_id },
             destination_id,
             RunStatus::Running,
             None,
@@ -1300,8 +1406,8 @@ impl Run {
     pub fn backup_id(&self) -> Option<&BackupId> {
         match &self.kind {
             RunKind::Backup { backup_id } => Some(backup_id),
-            RunKind::Restore { backup_id } => backup_id.as_ref(),
-            RunKind::Maintenance | RunKind::Meta => None,
+            RunKind::Restore { backup_id } | RunKind::Meta { backup_id } => backup_id.as_ref(),
+            RunKind::Maintenance => None,
         }
     }
 
