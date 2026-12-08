@@ -284,6 +284,14 @@ Kirigami.ApplicationWindow {
             spacing: Kirigami.Units.largeSpacing
 
             // Messages stand above the form.
+            LiteralMessage {
+                objectName: "settingsErrorMessage"
+                type: Kirigami.MessageType.Error
+                visible: appBackend.last_action_error !== ""
+                plainText: appBackend.last_action_error
+                Layout.fillWidth: true
+            }
+
             Kirigami.InlineMessage {
                 objectName: "resticSwitchMessage"
                 type: Kirigami.MessageType.Information
@@ -361,7 +369,11 @@ Kirigami.ApplicationWindow {
                     Kirigami.FormData.label: i18n("Expert mode:")
                     checked: appBackend.expert_mode
                     Accessible.name: i18n("Expert mode")
-                    onToggled: appBackend.updateExpertMode(checked)
+                    onToggled: {
+                        const next = checked;
+                        checked = Qt.binding(() => appBackend.expert_mode);
+                        appBackend.updateExpertMode(next);
+                    }
                 }
 
                 Controls.Label {
