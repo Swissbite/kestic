@@ -36,6 +36,8 @@ pub enum ResticFailureKind {
     HostKeyChanged,
     /// HTTPS/TLS: the server's certificate is not trusted by the system.
     CertificateUntrusted,
+    /// The snapshot ID no longer exists in the repository.
+    SnapshotMissing,
     Unknown {
         exit_code: i32,
     },
@@ -75,6 +77,7 @@ impl ResticFailureKind {
             Self::HostKeyUnknown => ErrorKind::HostKeyUnknown,
             Self::HostKeyChanged => ErrorKind::HostKeyChanged,
             Self::CertificateUntrusted => ErrorKind::CertificateUntrusted,
+            Self::SnapshotMissing => ErrorKind::SnapshotMissing,
             Self::IncompleteSnapshot { .. } => ErrorKind::IncompleteSnapshot,
             Self::Cancelled => ErrorKind::Cancelled,
             Self::None | Self::GenericFailure | Self::Unknown { .. } => ErrorKind::Unknown,
@@ -390,6 +393,10 @@ fn classify_exit_1(
 ) -> ErrorPresentation {
     let kind = if detail_lower.contains("x509: certificate signed by unknown authority") {
         ResticFailureKind::CertificateUntrusted
+    } else if detail_lower.contains("no matching id found")
+        || stderr_lower.contains("no matching id found")
+    {
+        ResticFailureKind::SnapshotMissing
     } else if is_append_only_refusal(stderr_lower, detail_lower) {
         ResticFailureKind::AppendOnly
     } else if detail_lower.contains("no such host")

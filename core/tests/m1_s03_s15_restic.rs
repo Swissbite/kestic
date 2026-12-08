@@ -110,6 +110,18 @@ fn ac_m1_15_1_failures_offer_recovery_action_and_unknown_code_is_named() {
 }
 
 #[test]
+fn classify_exit_maps_no_matching_id_found_to_snapshot_missing() {
+    let res = classify_exit(1, Some("Fatal: no matching ID found"), vec![], "");
+    assert_eq!(res.status, RunStatus::Error);
+    assert_eq!(res.kind, ResticFailureKind::SnapshotMissing);
+    assert_eq!(
+        res.kind.error_kind(),
+        kestic_i18n::codes::ErrorKind::SnapshotMissing
+    );
+    assert!(!res.kind.is_permanent());
+}
+
+#[test]
 fn ac_m1_15_3_exit_error_json_from_real_restic_stderr_is_captured() {
     for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
         let dir = TempDir::new().expect("tempdir");

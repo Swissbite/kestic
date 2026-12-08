@@ -299,6 +299,10 @@ fn every_error_kind_maps_to_its_msgid() {
             Some("The chosen folder does not exist in the snapshot"),
         ),
         (
+            E::SnapshotMissing,
+            Some("The snapshot no longer exists at the destination"),
+        ),
+        (
             E::InvalidTarget,
             Some("This folder cannot be used for the restore"),
         ),

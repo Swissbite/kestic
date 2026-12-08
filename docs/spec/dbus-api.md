@@ -87,7 +87,7 @@ Strukturierte DTOs werden als UTF-8-JSON übergeben (mit festem Schema in `kesti
 | `RemoveAppManagedRestic` | `() -> ()` | Löscht das App-verwaltete Binary sofort; verweigert mit `InUse`, solange es die aktive restic-Quelle ist oder ein Lauf es benutzt (kein Warten im Aufruf); verweigert das Dateisystem das Löschen, mit `NotWritable` (Meldung = Ordner) | FR-33, AC-M5-07-5, M6-S20 |
 | `GetResticInstallStatus` | `(install_id: s) -> s` (`ResticInstallStatusDto`-JSON) | Status, Fortschritt, Ergebnis oder Fehler einer Installation | FR-33, M5-S06 |
 | `CancelResticInstall` | `(install_id: s) -> ()` | Bricht eine Installation vor dem `rename` ab; das alte Binary bleibt | FR-33, M5-S06 |
-| `SetExpertMode` | `(enabled: b) -> ()` | Speichert `expert_mode` in `config.toml` | E16, K2 |
+| `SetExpertMode` | `(enabled: b) -> ()` | Speichert `expert_mode` in `config.toml` (Standard `false`) | E16, K2 |
 | `StartBackup` | `(backup_id: s) -> s` (`run_id`) | Führt Vorab-Verfügbarkeitscheck für Quelle & Ziel (`P32`) aus; bei Nichtverfügbarkeit **kein** restic-Prozess, Signal `ManualRunBlocked` + Notification (auch bei aktivem Fenster, AC-M6-25-4) + Fehler `Error.ManualRunBlocked`; sonst asynchroner Backup-Lauf | FR-13b, FR-30, AC-M1-09-6/7 |
 | `StartAllBackups` | `() -> s` (`StartAllResultDto`-JSON) | Startet alle verfügbaren Backups und liefert Liste gestarteter sowie übersprungener Backups inkl. Grund | FR-13b, §7.1 |
 | `CancelRun` | `(run_id: s) -> ()` | Sendet `SIGTERM` an den laufenden restic-Prozess (`CancelHandle`), setzt Lauf auf `cancelled` | FR-21, AC-M1-10-1/3 |
