@@ -13,12 +13,14 @@ use crate::provider::ResolvedRestic;
 use crate::restic::{ResticFailureKind, ResticRuntime, SECRET_KIND_REPO};
 use crate::secrets::{SecretError, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
+use kestic_test_support::restic_versions::{VersionDependent, all as restic_binaries_all};
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Duration;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 fn probe_with_timeout<'a>(
     resolved: &'a crate::provider::ResolvedRestic,
@@ -1296,23 +1298,10 @@ fn abort_on_conclusive_retry_error_does_not_wait_for_lingering_stdout_and_kills_
     );
 }
 
-/// AC-470-2 (b): `dump_with_password_delivery` closes stdout once `max_bytes + 1` is read instead
-/// of draining an oversized metadata stream until EOF or the 15 s connection-test timeout.
-#[test]
-fn ac_470_2_dump_closes_oversized_stdout_promptly() {
+fn run_mock_dump(script_body: &str, max_bytes: u64) -> (Vec<u8>, Duration) {
     let dir = tempfile::tempdir().expect("tempdir");
     let script = dir.path().join("restic");
-    kestic_test_support::tools::write_executable(
-        &script,
-        "#!/bin/sh\n\
-         trap '' PIPE\n\
-         i=0\n\
-         while [ \"$i\" -lt 4096 ]; do\n\
-           printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' || exit 0\n\
-           i=$((i + 1))\n\
-         done\n\
-         sleep 30\n",
-    );
+    kestic_test_support::tools::write_executable(&script, script_body);
     let resolved = ResolvedRestic {
         binary: script,
         version: semver::Version::new(0, 18, 0),
@@ -1336,8 +1325,7 @@ fn ac_470_2_dump_closes_oversized_stdout_promptly() {
         runtime_dir: Some(private_runtime_dir()),
         ssh_config: None,
     };
-
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     let bytes = dump_with_password_delivery(
         &dest,
         vec![
@@ -1348,18 +1336,161 @@ fn ac_470_2_dump_closes_oversized_stdout_promptly() {
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
         &runtime,
-        64,
+        max_bytes,
         false,
     )
-    .expect("dump exits 0 once stdout closes or finishes");
+    .expect("dump succeeds once max_bytes + 1 is captured");
+    (bytes, started.elapsed())
+}
+
+/// AC-M7-470-2 (b): `dump_with_password_delivery` closes stdout once `max_bytes + 1` is read,
+/// returning the captured bytes promptly without failing on SIGPIPE.
+#[test]
+fn ac_m7_470_2_dump_closes_oversized_stdout_promptly() {
+    let (bytes, elapsed) = run_mock_dump(
+        "#!/bin/sh\n\
+         i=0\n\
+         while [ \"$i\" -lt 4096 ]; do\n\
+           printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'\n\
+           i=$((i + 1))\n\
+         done\n\
+         sleep 30\n",
+        64,
+    );
     assert!(
-        started.elapsed() < Duration::from_secs(3),
-        "dump stalled instead of closing oversized stdout promptly: {:?}",
-        started.elapsed()
+        elapsed < Duration::from_secs(3),
+        "dump stalled instead of closing oversized stdout promptly: {elapsed:?}"
     );
     assert_eq!(
         bytes.len(),
         65,
         "dump must stop at max_bytes + 1 rather than buffering/draining the entire stream"
     );
+}
+
+/// AC-M7-470-2 (b): When a child writes `max_bytes + 1` bytes and then pauses without hitting
+/// a second write/EPIPE, the watchdog stops it promptly instead of waiting 15 s for `NotResponding`.
+#[test]
+fn ac_m7_470_2_dump_stops_child_that_pauses_after_exceeding_cap() {
+    let (bytes, elapsed) = run_mock_dump(
+        "#!/bin/sh\n\
+         printf '%065d' 0\n\
+         sleep 30\n",
+        64,
+    );
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "dump waited for connection-test timeout instead of stopping child promptly: {elapsed:?}"
+    );
+    assert_eq!(bytes.len(), 65);
+}
+
+/// AC-M7-470-2 (b): Real `restic dump --no-lock` on an oversized `/kestic-meta.json` across both
+/// restic 0.18.0 and latest returns `Ok` with `max_bytes + 1` bytes without failing on SIGPIPE.
+#[test]
+fn ac_m7_470_2_dump_real_restic_oversized_file_returns_capped_bytes() {
+    let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
+    let store = crate::secrets::InMemorySecretStore::default();
+    let payload = vec![b'M'; 200 * 1024];
+
+    for (label, restic_bin) in
+        restic_binaries_all(VersionDependent::AcceptanceCriterion("AC-M7-470-2"))
+    {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo_dir = dir.path().join("repo");
+        let cache_dir = dir.path().join("cache");
+        let home_dir = dir.path().join("home");
+        fs::create_dir_all(&repo_dir).expect("mkdir repo");
+        fs::create_dir_all(&cache_dir).expect("mkdir cache");
+        fs::create_dir_all(&home_dir).expect("mkdir home");
+        let pw = strong_password();
+
+        let init_status = Command::new(&restic_bin)
+            .args(["--no-cache", "-r"])
+            .arg(&repo_dir)
+            .arg("init")
+            .env("HOME", &home_dir)
+            .env("XDG_CACHE_HOME", &cache_dir)
+            .env("RESTIC_PASSWORD", &pw)
+            .stdin(Stdio::null())
+            .status()
+            .expect("run restic init");
+        assert!(init_status.success(), "{label}: restic init must succeed");
+
+        let mut backup = Command::new(&restic_bin)
+            .args([
+                "--no-cache",
+                "-r",
+                &repo_dir.to_string_lossy(),
+                "backup",
+                "--json",
+                "--stdin",
+                "--stdin-filename",
+                "kestic-meta.json",
+            ])
+            .env("HOME", &home_dir)
+            .env("XDG_CACHE_HOME", &cache_dir)
+            .env("RESTIC_PASSWORD", &pw)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn restic backup --stdin");
+        backup
+            .stdin
+            .take()
+            .expect("stdin")
+            .write_all(&payload)
+            .expect("write 200 KiB payload");
+        let backup_out = backup.wait_with_output().expect("wait restic backup");
+        assert!(
+            backup_out.status.success(),
+            "{label}: restic backup failed: {}",
+            String::from_utf8_lossy(&backup_out.stderr)
+        );
+        let snap_id = String::from_utf8_lossy(&backup_out.stdout)
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .find(|v| v.get("message_type").and_then(|m| m.as_str()) == Some("summary"))
+            .and_then(|v| {
+                v.get("snapshot_id")
+                    .and_then(|s| s.as_str())
+                    .map(ToOwned::to_owned)
+            })
+            .expect("snapshot_id in restic backup JSON");
+
+        let resolved = ResolvedRestic {
+            binary: restic_bin,
+            version: semver::Version::new(0, 18, 0),
+        };
+        let dest = Destination::new("RealDump", DestinationKind::Local { path: repo_dir })
+            .expect("destination");
+        let helper = dir.path().join("kestic");
+        let runtime = ResticRuntime {
+            resolved: &resolved,
+            kestic_binary: &helper,
+            secret_store: &store,
+            clock: &clock,
+            cache_dir: Some(&cache_dir),
+            runtime_dir: Some(private_runtime_dir()),
+            ssh_config: None,
+        };
+
+        let bytes = dump_with_password_delivery(
+            &dest,
+            vec![
+                "dump".into(),
+                "--no-lock".into(),
+                snap_id,
+                "/kestic-meta.json".into(),
+            ],
+            &SecretValue::from_str_secret(&pw),
+            &BackendCredentials::none(),
+            &runtime,
+            64,
+            true,
+        )
+        .unwrap_or_else(|e| panic!("{label}: oversized real dump failed: {e:?}"));
+        assert_eq!(bytes.len(), 65, "{label}: must return max_bytes + 1 bytes");
+    }
 }

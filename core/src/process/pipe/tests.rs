@@ -7,10 +7,16 @@ use std::io::Write;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// AC-470-2 (a): BoundedPipeReader caps stored bytes at `limit` while sinking overflow so a
+fn deadline_in(duration: Duration) -> Instant {
+    Instant::now()
+        .checked_add(duration)
+        .expect("test deadline overflow")
+}
+
+/// AC-M7-470-2 (a): BoundedPipeReader caps stored bytes at `limit` while sinking overflow so a
 /// writer sending more than the pipe buffer + `limit` finishes without blocking or EPIPE.
 #[test]
-fn ac_470_2_bounded_pipe_caps_and_sinks_overflow() {
+fn ac_m7_470_2_bounded_pipe_caps_and_sinks_overflow() {
     let (reader_end, mut writer_end) = std::io::pipe().expect("pipe");
     let total = usize::try_from(OUTPUT_LIMIT).expect("limit") + 16_384;
     let writer = thread::spawn(move || {
@@ -24,7 +30,7 @@ fn ac_470_2_bounded_pipe_caps_and_sinks_overflow() {
     });
 
     let pipe_reader = BoundedPipeReader::spawn(reader_end, Some(OUTPUT_LIMIT));
-    let (bytes, timed_out) = pipe_reader.drain_bytes(Instant::now() + Duration::from_secs(5));
+    let (bytes, timed_out) = pipe_reader.drain_bytes(deadline_in(Duration::from_secs(5)));
     writer.join().expect("writer must finish without EPIPE");
 
     assert!(!timed_out, "pipe closed cleanly before deadline");
@@ -35,26 +41,26 @@ fn ac_470_2_bounded_pipe_caps_and_sinks_overflow() {
     );
 }
 
-/// AC-470-2 (a): When a child holds the write end open past `deadline`, `drain_bytes` returns the
+/// AC-M7-470-2 (a): When a child holds the write end open past `deadline`, `drain_bytes` returns the
 /// partial bytes already written and reports `timed_out == true`.
 #[test]
-fn ac_470_2_bounded_pipe_deadline_returns_partial_bytes_and_timed_out() {
+fn ac_m7_470_2_bounded_pipe_deadline_returns_partial_bytes_and_timed_out() {
     let (reader_end, mut writer_end) = std::io::pipe().expect("pipe");
     writer_end.write_all(b"hello").expect("write partial");
     writer_end.flush().expect("flush");
 
     let pipe_reader = BoundedPipeReader::spawn(reader_end, Some(1024));
-    let (bytes, timed_out) = pipe_reader.drain_bytes(Instant::now() + Duration::from_millis(80));
+    let (bytes, timed_out) = pipe_reader.drain_bytes(deadline_in(Duration::from_millis(80)));
     drop(writer_end);
 
     assert!(timed_out, "open writer past deadline must report timeout");
     assert_eq!(bytes, b"hello", "partial bytes must be preserved");
 }
 
-/// AC-470-2 (a): `spawn_line_reader` preserves non-UTF-8 lines within the limit and sinks
+/// AC-M7-470-2 (a): `spawn_line_reader` preserves non-UTF-8 lines within the limit and sinks
 /// overflow without blocking the writer.
 #[test]
-fn ac_470_2_line_reader_handles_non_utf8_and_limit() {
+fn ac_m7_470_2_line_reader_handles_non_utf8_and_limit() {
     let (reader_end, mut writer_end) = std::io::pipe().expect("pipe");
     let writer = thread::spawn(move || {
         writer_end
@@ -75,10 +81,10 @@ fn ac_470_2_line_reader_handles_non_utf8_and_limit() {
     assert_eq!(lines[2].len(), 5, "third line truncated at 25-byte limit");
 }
 
-/// AC-470-2 (a): `spawn_lines_with` invokes the line callback for each line and `drain_utf8_lossy`
-/// returns the collected output with newlines preserved.
+/// AC-M7-470-2 (a): `spawn_lines_with` invokes the line callback for each line and `drain_utf8_lossy`
+/// returns the collected output without synthesizing a missing trailing newline.
 #[test]
-fn ac_470_2_lines_with_invokes_callback_and_collects() {
+fn ac_m7_470_2_lines_with_invokes_callback_and_collects() {
     use std::sync::{Arc, Mutex};
 
     let (reader_end, mut writer_end) = std::io::pipe().expect("pipe");
@@ -92,7 +98,7 @@ fn ac_470_2_lines_with_invokes_callback_and_collects() {
     let pipe_reader = BoundedPipeReader::spawn_lines_with(reader_end, 1024, move |line| {
         seen_cb.lock().expect("lock").push(line.to_vec());
     });
-    let text = pipe_reader.drain_utf8_lossy(Instant::now() + Duration::from_secs(2));
+    let text = pipe_reader.drain_utf8_lossy(deadline_in(Duration::from_secs(2)));
 
     let captured = seen.lock().expect("lock");
     assert_eq!(captured.len(), 2);
@@ -100,12 +106,18 @@ fn ac_470_2_lines_with_invokes_callback_and_collects() {
     assert_eq!(captured[1], b"beta \xff");
     assert!(text.contains("alpha\n"));
     assert!(text.contains("beta \u{FFFD}\n"));
+
+    let (no_nl_read, mut no_nl_write) = std::io::pipe().expect("pipe");
+    no_nl_write.write_all(b"abc").expect("write");
+    drop(no_nl_write);
+    let no_nl = BoundedPipeReader::spawn_lines_with(no_nl_read, 1024, |_| {});
+    assert_eq!(no_nl.wait_bytes(), b"abc");
 }
 
-/// AC-470-2 (a): `spawn_lines_with` strictly caps buffered bytes at `limit` (even without a
+/// AC-M7-470-2 (a): `spawn_lines_with` strictly caps buffered bytes at `limit` (even without a
 /// trailing `\n`) and sinks overflow so a large writer finishes without blocking or EPIPE.
 #[test]
-fn ac_470_2_lines_with_caps_at_limit_without_newline_and_sinks_overflow() {
+fn ac_m7_470_2_lines_with_caps_at_limit_without_newline_and_sinks_overflow() {
     let (reader_end, mut writer_end) = std::io::pipe().expect("pipe");
     let total = usize::try_from(OUTPUT_LIMIT).expect("limit") + 16_384;
     let writer = thread::spawn(move || {
@@ -119,7 +131,7 @@ fn ac_470_2_lines_with_caps_at_limit_without_newline_and_sinks_overflow() {
     });
 
     let pipe_reader = BoundedPipeReader::spawn_lines_with(reader_end, 1024, |_| {});
-    let (bytes, timed_out) = pipe_reader.drain_bytes(Instant::now() + Duration::from_secs(5));
+    let (bytes, timed_out) = pipe_reader.drain_bytes(deadline_in(Duration::from_secs(5)));
     writer.join().expect("writer must drain cleanly");
 
     assert!(!timed_out, "pipe closed cleanly before deadline");

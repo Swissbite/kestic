@@ -846,10 +846,12 @@ fn reply_under_way_at_shutdown_reaches_its_caller() {
     );
 }
 
+/// AC-M7-470-4 (c): symlinked local repositories and symlinked parents are rejected as duplicates
+/// by TestDestinationConnection, AddDestination, ConnectDestination, and UpdateDestination.
 #[test]
-fn ac_470_4_symlink_duplicate_destination_rejected() {
+fn ac_m7_470_4_symlink_duplicate_destination_rejected() {
     run_isolated_test(
-        "ac_470_4_symlink_duplicate_destination_rejected",
+        "ac_m7_470_4_symlink_duplicate_destination_rejected",
         "KESTIC_M7_S470_SYM_DUP",
         |root| {
             let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");

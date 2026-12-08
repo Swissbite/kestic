@@ -7,6 +7,7 @@
 
 use crate::sync::LockUnpoisoned;
 use std::io::{BufRead, BufReader, ErrorKind, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Instant;
@@ -15,29 +16,43 @@ use std::time::Instant;
 pub(crate) struct BoundedPipeReader {
     buf: Arc<Mutex<Vec<u8>>>,
     done: mpsc::Receiver<()>,
+    hit_limit: Arc<AtomicBool>,
 }
 
 impl BoundedPipeReader {
     /// Spawns a background reader that keeps up to `limit` bytes (or all bytes if `None`) and
     /// sinks any remaining output until EOF so the child never stalls on a full pipe.
     pub(crate) fn spawn(pipe: impl Read + Send + 'static, limit: Option<u64>) -> Self {
-        Self::spawn_inner(pipe, limit, true)
+        Self::spawn_inner::<fn()>(pipe, limit, true, None)
     }
 
-    /// Spawns a background reader that keeps at most `limit` bytes and immediately closes the pipe
-    /// once `limit` bytes have been read (sending `SIGPIPE` on further writes).
-    pub(crate) fn spawn_closing_at(pipe: impl Read + Send + 'static, limit: u64) -> Self {
-        Self::spawn_inner(pipe, Some(limit), false)
+    /// Spawns a background reader that keeps at most `limit` bytes, immediately closes the pipe
+    /// once `limit` bytes have been read, and invokes `on_limit` so the caller can stop the child.
+    pub(crate) fn spawn_closing_at_with<F>(
+        pipe: impl Read + Send + 'static,
+        limit: u64,
+        on_limit: F,
+    ) -> Self
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        Self::spawn_inner(pipe, Some(limit), false, Some(on_limit))
     }
 
-    fn spawn_inner(
+    fn spawn_inner<F>(
         mut pipe: impl Read + Send + 'static,
         limit: Option<u64>,
         sink_overflow: bool,
-    ) -> Self {
+        on_limit: Option<F>,
+    ) -> Self
+    where
+        F: FnOnce() + Send + 'static,
+    {
         let buf = Arc::new(Mutex::new(Vec::new()));
         let (tx, done) = mpsc::channel();
         let shared = Arc::clone(&buf);
+        let hit_limit = Arc::new(AtomicBool::new(false));
+        let hit_limit_flag = Arc::clone(&hit_limit);
         thread::spawn(move || {
             let mut chunk = [0u8; 8192];
             let mut remaining = limit;
@@ -59,13 +74,31 @@ impl BoundedPipeReader {
                     *r = r.saturating_sub(u64::try_from(n).unwrap_or(u64::MAX));
                 }
             }
-            if sink_overflow && remaining == Some(0) {
+            let capped = remaining == Some(0);
+            if capped {
+                // Record the cap before closing `pipe` or waking `done` so the caller never races
+                // against an EPIPE child exit.
+                hit_limit_flag.store(true, Ordering::SeqCst);
+            }
+            if sink_overflow && capped {
                 let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+            } else {
+                drop(pipe);
             }
             // The receiver may have already dropped after a drain deadline.
             let _ = tx.send(());
+            if !sink_overflow
+                && capped
+                && let Some(cb) = on_limit
+            {
+                cb();
+            }
         });
-        Self { buf, done }
+        Self {
+            buf,
+            done,
+            hit_limit,
+        }
     }
 
     /// Spawns a background reader splitting output on `\n`, keeping up to `limit` bytes in the
@@ -81,27 +114,42 @@ impl BoundedPipeReader {
         let buf = Arc::new(Mutex::new(Vec::new()));
         let (tx, done) = mpsc::channel();
         let shared = Arc::clone(&buf);
+        let hit_limit = Arc::new(AtomicBool::new(false));
         let limit_usize = usize::try_from(limit).unwrap_or(usize::MAX);
         thread::spawn(move || {
-            for raw in BufReader::new(pipe.by_ref().take(limit))
-                .split(b'\n')
-                .map_while(Result::ok)
-            {
-                {
-                    let mut guard = shared.lock_unpoisoned();
-                    let avail = limit_usize.saturating_sub(guard.len());
-                    let take_raw = raw.len().min(avail);
-                    guard.extend_from_slice(&raw[..take_raw]);
-                    if guard.len() < limit_usize {
-                        guard.push(b'\n');
+            let mut reader = BufReader::new(pipe.by_ref().take(limit));
+            let mut raw = Vec::new();
+            loop {
+                raw.clear();
+                match reader.read_until(b'\n', &mut raw) {
+                    Ok(0) => break,
+                    Ok(_) => {
+                        {
+                            let mut guard = shared.lock_unpoisoned();
+                            let avail = limit_usize.saturating_sub(guard.len());
+                            let take = raw.len().min(avail);
+                            guard.extend_from_slice(&raw[..take]);
+                        }
+                        let line = raw.strip_suffix(b"\n").unwrap_or(&raw);
+                        on_line(line);
                     }
+                    Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+                    Err(_) => break,
                 }
-                on_line(&raw);
             }
             let _ = std::io::copy(&mut pipe, &mut std::io::sink());
             let _ = tx.send(());
         });
-        Self { buf, done }
+        Self {
+            buf,
+            done,
+            hit_limit,
+        }
+    }
+
+    /// Whether reading reached the configured byte cap.
+    pub(crate) fn hit_limit(&self) -> bool {
+        self.hit_limit.load(Ordering::SeqCst)
     }
 
     /// Waits until EOF or `deadline` and returns the collected bytes plus whether the wait timed
@@ -112,7 +160,7 @@ impl BoundedPipeReader {
                 .recv_timeout(deadline.saturating_duration_since(Instant::now())),
             Err(mpsc::RecvTimeoutError::Timeout)
         );
-        let bytes = self.buf.lock_unpoisoned().clone();
+        let bytes = std::mem::take(&mut *self.buf.lock_unpoisoned());
         (bytes, timed_out)
     }
 
@@ -125,13 +173,13 @@ impl BoundedPipeReader {
     /// Returns whatever bytes were already collected without waiting for EOF.
     pub(crate) fn try_take_bytes(self) -> Vec<u8> {
         let _ = self.done.try_recv();
-        self.buf.lock_unpoisoned().clone()
+        std::mem::take(&mut *self.buf.lock_unpoisoned())
     }
 
     /// Waits until EOF without a deadline and returns the collected bytes.
     pub(crate) fn wait_bytes(self) -> Vec<u8> {
         let _ = self.done.recv();
-        self.buf.lock_unpoisoned().clone()
+        std::mem::take(&mut *self.buf.lock_unpoisoned())
     }
 }
 

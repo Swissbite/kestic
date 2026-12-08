@@ -22,10 +22,10 @@ fn line_count(rel: &str) -> usize {
         .count()
 }
 
-/// AC-470-1 (a): `core/src/keys/flow.rs` is split into focused submodules (`flow`, `flow_ops`,
+/// AC-M7-470-1 (a): `core/src/keys/flow.rs` is split into focused submodules (`flow`, `flow_ops`,
 /// `flow_types`, `write_refusal`) and sits well below the 1500-line ceiling (`<= 1000` lines).
 #[test]
-fn ac_470_1_keys_flow_split_and_headroom() {
+fn ac_m7_470_1_keys_flow_split_and_headroom() {
     let root = workspace_root();
     for rel in [
         "core/src/keys/flow.rs",
@@ -42,10 +42,10 @@ fn ac_470_1_keys_flow_split_and_headroom() {
     }
 }
 
-/// AC-470-3 (a), (b): `core/src/backup/retention.rs` is extracted and every `core/src/<area>.rs`
+/// AC-M7-470-3 (a), (b): `core/src/backup/retention.rs` is extracted and every `core/src/<area>.rs`
 /// area root is a thin module index (`<= 100` lines).
 #[test]
-fn ac_470_3_core_area_roots_thin_and_backup_retention_extracted() {
+fn ac_m7_470_3_core_area_roots_thin_and_backup_retention_extracted() {
     let root = workspace_root();
     assert!(
         root.join("core/src/backup/retention.rs").is_file(),
@@ -72,9 +72,9 @@ fn ac_470_3_core_area_roots_thin_and_backup_retention_extracted() {
     }
 }
 
-/// AC-470-4 (a): `core/src/model.rs` performs no `std::fs` canonicalization.
+/// AC-M7-470-4 (a): `core/src/model.rs` performs no `std::fs` canonicalization.
 #[test]
-fn ac_470_4_model_has_no_fs_canonicalize() {
+fn ac_m7_470_4_model_has_no_fs_canonicalize() {
     let src =
         fs::read_to_string(workspace_root().join("core/src/model.rs")).expect("read model.rs");
     assert!(
@@ -87,11 +87,11 @@ fn ac_470_4_model_has_no_fs_canonicalize() {
     );
 }
 
-/// AC-470-4 (a), (b): `DestinationKind::same_location` is pure lexical (ignores symlinks on disk
+/// AC-M7-470-4 (a), (b): `DestinationKind::same_location` is pure lexical (ignores symlinks on disk
 /// while normalizing `.`/`..`/trailing slashes), and `same_location_with(..., canonicalize_local_path)`
 /// resolves symlinks at the caller boundary.
 #[test]
-fn ac_470_4_same_location_is_pure_and_ignores_disk_symlinks() {
+fn ac_m7_470_4_same_location_is_pure_and_ignores_disk_symlinks() {
     let dir = tempfile::tempdir().expect("tempdir");
     let real_repo = dir.path().join("real-repo");
     fs::create_dir_all(&real_repo).expect("mkdir");
@@ -120,10 +120,10 @@ fn ac_470_4_same_location_is_pure_and_ignores_disk_symlinks() {
     );
 }
 
-/// AC-470-4 (b): `canonicalize_local_path` resolves existing symlinks as well as non-existent
+/// AC-M7-470-4 (b): `canonicalize_local_path` resolves existing symlinks as well as non-existent
 /// leaf components under a symlinked parent directory.
 #[test]
-fn ac_470_4_canonicalize_local_path_resolves_symlinks_and_missing_leaf() {
+fn ac_m7_470_4_canonicalize_local_path_resolves_symlinks_and_missing_leaf() {
     let dir = tempfile::tempdir().expect("tempdir");
     let real_parent = dir.path().join("real-parent");
     fs::create_dir_all(&real_parent).expect("mkdir");
@@ -140,10 +140,10 @@ fn ac_470_4_canonicalize_local_path_resolves_symlinks_and_missing_leaf() {
     );
 }
 
-/// AC-470-4 (b): `AppConfig::find_duplicate_destination_with` detects symlinked duplicates when
+/// AC-M7-470-4 (b): `AppConfig::find_duplicate_destination_with` detects symlinked duplicates when
 /// given `canonicalize_local_path`, while `find_duplicate_destination` stays pure lexical.
 #[test]
-fn ac_470_4_find_duplicate_destination_with_resolves_symlinks() {
+fn ac_m7_470_4_find_duplicate_destination_with_resolves_symlinks() {
     let dir = tempfile::tempdir().expect("tempdir");
     let real_repo = dir.path().join("real-repo");
     fs::create_dir_all(&real_repo).expect("mkdir");

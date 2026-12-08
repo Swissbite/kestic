@@ -379,7 +379,17 @@ fn execute_probe_command(
     let probe_started = Instant::now();
     let watchdog = timeout.map(|limit| Watchdog::start(Arc::clone(&child), limit, KILL_GRACE));
     let stdout_reader = stdout.map(|out| match limits.max_stdout_bytes {
-        Some(cap) => BoundedPipeReader::spawn_closing_at(out, cap),
+        Some(cap) => {
+            let trigger = watchdog.as_ref().map(Watchdog::trigger_handle);
+            let child_for_cap = Arc::clone(&child);
+            BoundedPipeReader::spawn_closing_at_with(out, cap, move || {
+                if let Some(t) = trigger {
+                    t.trigger_now();
+                } else {
+                    let _ = snapshot_and_signal_if_running(&child_for_cap, send_sigterm);
+                }
+            })
+        }
         None => BoundedPipeReader::spawn(out, None),
     });
     let ProbeStderrResult {
@@ -399,11 +409,14 @@ fn execute_probe_command(
     let status = wait_shared(&child)?;
     guard.mark_waited();
     let timed_out = watchdog.is_some_and(Watchdog::stop);
+    let stdout_capped = stdout_reader
+        .as_ref()
+        .is_some_and(BoundedPipeReader::hit_limit);
     if abort_line.is_some() {
         kill_recorded_descendants(&abort_below);
         send_sigkill_to_live_process_group(pgid);
     }
-    if timed_out && abort_line.is_none() {
+    if timed_out && abort_line.is_none() && !stdout_capped {
         return Err(DestinationError::NotResponding(format!(
             "restic did not finish within {} s",
             timeout.unwrap_or_default().as_secs()
@@ -419,6 +432,8 @@ fn execute_probe_command(
     let finished_at = clock.now_utc();
     let exit_code = if abort_line.is_some() {
         1
+    } else if stdout_capped {
+        0
     } else {
         status.code().unwrap_or(1)
     };
