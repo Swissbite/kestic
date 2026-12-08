@@ -130,3 +130,65 @@ fn ac_511_2_exit_codes_unreadable_lines_and_restore_error_kind() {
     ok_restore.status = RunStatus::Ok;
     assert_eq!(restore_error_kind(&ok_restore, &[]), None);
 }
+
+/// AC-M7-511-2 (a), (b): all structured `error_kind` codes map directly without re-scanning
+/// localized `summary_message` text, including `AuthFailed`, `WrongPassword`, `RepoMissing`,
+/// `HostKey*`, `Unknown`, `AppendOnly` warnings, and `run_detail_error_info`.
+#[test]
+fn ac_511_2_all_structured_error_kinds_and_recovery_actions() {
+    let mut auth = sample_run(RunStatus::Error, Some(1));
+    auth.error_kind = Some(ErrorKind::AuthFailed);
+    auth.summary_message = Some("Login to the destination failed".to_string());
+    assert!(run_blocks_schedule(&auth, Transport::Other));
+    let info = extract_last_run_error_info(Some(&auth), Transport::Other, false, None);
+    assert_eq!(info.error_kind, Some(ErrorKind::AuthFailed));
+    assert!(info.blocks_schedule);
+
+    let mut wrong_pw = sample_run(RunStatus::Error, Some(1));
+    wrong_pw.error_kind = Some(ErrorKind::WrongPassword);
+    wrong_pw.summary_message = Some("Falsches Passwort".to_string());
+    assert!(run_blocks_schedule(&wrong_pw, Transport::Other));
+    assert_eq!(
+        run_recovery_action(&wrong_pw, Transport::Other, &[]),
+        Some(RecoveryAction::UpdateStoredPassword)
+    );
+    let info = extract_last_run_error_info(Some(&wrong_pw), Transport::Other, false, None);
+    assert!(info.wrong_password);
+    assert_eq!(
+        info.error_action,
+        Some(RecoveryAction::UpdateStoredPassword)
+    );
+
+    for kind in [
+        ErrorKind::RepoMissing,
+        ErrorKind::HostKeyUnknown,
+        ErrorKind::HostKeyChanged,
+    ] {
+        let mut r = sample_run(RunStatus::Error, Some(1));
+        r.error_kind = Some(kind);
+        r.summary_message = Some("lokalisierte Meldung".to_string());
+        assert!(run_blocks_schedule(&r, Transport::Sftp));
+    }
+
+    // Stored `Unknown` must not re-match backend keywords inside file paths in `summary_message`.
+    let mut unknown = sample_run(RunStatus::Error, Some(1));
+    unknown.error_kind = Some(ErrorKind::Unknown);
+    unknown.summary_message = Some("/srv/forbidden/file: disk full".to_string());
+    assert!(!run_blocks_schedule(&unknown, Transport::Other));
+    assert_eq!(
+        error_run_kind(&unknown, Transport::Other),
+        ErrorKind::Unknown
+    );
+
+    // Warning with exit 3 and `AppendOnly` must not suggest `AddToExcludes` or override kind.
+    let mut append_warn = sample_run(RunStatus::Warning, Some(3));
+    append_warn.error_kind = Some(ErrorKind::AppendOnly);
+    append_warn.summary_message = Some("Das Ziel erlaubt nur das Hinzufügen.".to_string());
+    assert_eq!(
+        run_recovery_action(&append_warn, Transport::Other, &[]),
+        None
+    );
+    let detail = run_detail_error_info(&append_warn, Transport::Other, &[]);
+    assert_eq!(detail.error_kind, Some(ErrorKind::AppendOnly));
+    assert_eq!(detail.error_action, None);
+}

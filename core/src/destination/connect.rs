@@ -6,9 +6,14 @@
 //! shared-repository manual maintenance, and password checks.
 
 use crate::adopt::has_other_host;
+use crate::destination::DestinationSetupMode;
+use crate::destination::credentials::BackendCredentials;
 use crate::keys::list::{KeyEntry, KeyList};
+use crate::keys::password::{PasswordProblem, check_password};
 use crate::meta_snapshot::MetaDocument;
-use crate::model::{Destination, DestinationSecretRefs, MaintenanceEntrySchedule};
+use crate::model::{
+    Destination, DestinationId, DestinationKind, DestinationSecretRefs, MaintenanceEntrySchedule,
+};
 use crate::snapshot::ResticSnapshot;
 use kestic_i18n::codes::KeyRole;
 
@@ -156,9 +161,76 @@ pub fn validate_connect_password(password: &str) -> Result<(), ConnectPasswordEr
     }
 }
 
+/// Why a new repository password entered for `AddDestination` is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewDestinationPasswordError {
+    Empty,
+    ContainsNul,
+    InvalidPassword(PasswordProblem),
+}
+
+/// Why an old-daily-key offer cannot be redeemed against the current destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OfferValidationError {
+    ReadOnlyDestination,
+    MismatchedOffer,
+    DestinationChanged,
+}
+
+/// Validates a repository password entered when adding a destination: must not be empty, and
+/// `InitNew` applies full key password rules whereas `ConnectExisting` rejects only NUL bytes.
+pub fn validate_new_destination_password(
+    setup_mode: DestinationSetupMode,
+    repo_password: &str,
+) -> Result<(), NewDestinationPasswordError> {
+    if repo_password.is_empty() {
+        return Err(NewDestinationPasswordError::Empty);
+    }
+    if setup_mode == DestinationSetupMode::InitNew {
+        check_password(repo_password).map_err(NewDestinationPasswordError::InvalidPassword)
+    } else if repo_password.contains('\0') {
+        Err(NewDestinationPasswordError::ContainsNul)
+    } else {
+        Ok(())
+    }
+}
+
+/// The first missing credential variable for backends requiring explicit login (`S3`,
+/// `Generic`); REST passwords remain optional when the server accepts a user without one.
+pub fn missing_login(creds: &BackendCredentials, kind: &DestinationKind) -> Option<String> {
+    if matches!(
+        kind,
+        DestinationKind::S3 { .. } | DestinationKind::Generic { .. }
+    ) {
+        creds.first_missing(kind)
+    } else {
+        None
+    }
+}
+
+/// Validates an old-daily-key offer against the destination and requested key ID.
+pub fn validate_old_daily_key_offer(
+    dest: &Destination,
+    offer_dest_id: &DestinationId,
+    offer_dest_kind: &DestinationKind,
+    offer_old_daily_key_id: &str,
+    requested_key_id: &str,
+) -> Result<(), OfferValidationError> {
+    if dest.read_only {
+        return Err(OfferValidationError::ReadOnlyDestination);
+    }
+    if offer_dest_id != &dest.id || offer_old_daily_key_id != requested_key_id {
+        return Err(OfferValidationError::MismatchedOffer);
+    }
+    if offer_dest_kind != &dest.kind {
+        return Err(OfferValidationError::DestinationChanged);
+    }
+    Ok(())
+}
+
 /// Sets prune and check of `dest` to `ManualOnly` when its repository holds snapshots of another
 /// host (or when `snapshots` could not be listed, i.e. `None`). Returns `true` if shared.
-pub fn apply_manual_maintenance_when_shared(
+pub fn manual_maintenance_when_shared(
     dest: &mut Destination,
     snapshots: Option<&[ResticSnapshot]>,
     this_hostname: &str,

@@ -22,16 +22,13 @@ use kestic_core::model::{
 };
 use kestic_core::mount::{current_home_dir, detect_source_with};
 use kestic_core::provider::resolve_and_check;
-use kestic_core::restic::{
-    ResticCommandSpec, Transport, classify_exit_for, parse_recorded_invocation,
-};
+use kestic_core::restic::{ResticCommandSpec, Transport, parse_recorded_invocation};
 use kestic_core::revision::revision_of;
 use kestic_core::run::errors::{
-    error_run_kind, restore_error_kind, run_recovery_action, unreadable_items_from_lines,
+    restore_error_kind, run_detail_error_info, unreadable_items_from_lines,
 };
 use kestic_core::schedule::scheduler;
 use kestic_core::sync::LockUnpoisoned;
-use kestic_i18n::codes::ErrorKind;
 use kestic_i18n::messages::deleted_destination_message;
 use std::fs;
 use std::path::PathBuf;
@@ -479,34 +476,15 @@ pub(crate) fn get_run_detail_unlocked(
         error_kind = restore_error_kind(&run, &log_lines);
     } else if matches!(run.status, RunStatus::Error | RunStatus::Warning) {
         unreadable_files = unreadable_items_from_lines(log_lines.iter().map(String::as_str));
-        if run.status == RunStatus::Error
-            || run.exit_code == Some(3)
-            || !unreadable_files.is_empty()
-        {
-            let transport = snap
-                .destination
-                .as_ref()
-                .map_or(Transport::Other, |d| Transport::of(&d.kind));
-            let pres = classify_exit_for(
-                transport,
-                run.exit_code.unwrap_or(1),
-                run.summary_message.as_deref(),
-                unreadable_files.clone(),
-                "",
-            );
-            error_action = run_recovery_action(&run, transport, &unreadable_files);
-            error_kind = Some(if run.status == RunStatus::Error {
-                error_run_kind(&run, transport)
-            } else {
-                ErrorKind::IncompleteSnapshot
-            });
-            if error_raw_detail.is_none() {
-                error_raw_detail = pres.raw_detail;
-            }
-        } else if let Some(kind) = run.error_kind {
-            error_kind = Some(kind);
-        } else {
-            error_kind = Some(ErrorKind::RetentionPending);
+        let transport = snap
+            .destination
+            .as_ref()
+            .map_or(Transport::Other, |d| Transport::of(&d.kind));
+        let detail = run_detail_error_info(&run, transport, &unreadable_files);
+        error_action = detail.error_action;
+        error_kind = detail.error_kind;
+        if error_raw_detail.is_none() {
+            error_raw_detail = detail.error_raw_detail;
         }
     }
 

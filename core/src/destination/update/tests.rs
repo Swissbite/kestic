@@ -145,8 +145,8 @@ fn ac_511_1_repository_id_decisions_and_detail() {
     assert!(!should_remember_repository_id(Some(&id_a), &id_b));
 }
 
-/// AC-M7-511-1 (a): `update_edits_connection`, `validate_update_password`, and
-/// `merge_preserved_fields`.
+/// AC-M7-511-1 (a), (b): `update_edits_connection`, `validate_update_password`,
+/// `validate_password_change`, `apply_password_change`, and `apply_destination_edit`.
 #[test]
 fn ac_511_1_update_helpers_and_field_preservation() {
     let mut saved = Destination::new(
@@ -188,8 +188,19 @@ fn ac_511_1_update_helpers_and_field_preservation() {
         ))
     );
 
+    // Password change (`UpdateDestinationPassword`) rejects empty input and NUL bytes.
+    assert_eq!(
+        validate_password_change(""),
+        Err(ConnectPasswordError::Empty)
+    );
+    assert_eq!(
+        validate_password_change("a\0b"),
+        Err(ConnectPasswordError::ContainsNul)
+    );
+    assert!(validate_password_change("valid-pass").is_ok());
+
     let mut target = renamed.clone();
-    merge_preserved_fields(&saved, &mut target, false);
+    apply_destination_edit(&saved, &mut target, false);
     assert!(target.read_only);
     assert!(target.password_via_env);
     assert_eq!(target.recovery_kit_key_id.as_deref(), Some("k1"));
@@ -198,8 +209,12 @@ fn ac_511_1_update_helpers_and_field_preservation() {
         MaintenanceEntrySchedule::ManualOnly
     );
 
+    assert!(!apply_password_change(&mut target, true));
+    assert!(apply_password_change(&mut target, false));
+    assert!(!target.password_via_env);
+
     let mut target_new = renamed;
-    merge_preserved_fields(&saved, &mut target_new, true);
+    apply_destination_edit(&saved, &mut target_new, true);
     assert!(!target_new.read_only);
     assert!(!target_new.password_via_env);
     assert_eq!(target_new.recovery_kit_key_id, None);

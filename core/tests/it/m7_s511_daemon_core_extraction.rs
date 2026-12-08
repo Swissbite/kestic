@@ -30,15 +30,28 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// AC-M7-511-1: `core/src/destination/update.rs` exists and `core/src/destination.rs` stays a
-/// thin area root (`<= 100` lines).
+/// AC-M7-511-1: `core/src/destination/update.rs` exists with the pure edit and password-change
+/// functions, `core/src/destination.rs` stays a thin area root (`<= 100` lines), and daemon callers
+/// delegate without duplicating domain logic.
 #[test]
 fn ac_m7_511_1_destination_update_extracted() {
     let root = workspace_root();
-    assert!(
-        root.join("core/src/destination/update.rs").is_file(),
-        "core/src/destination/update.rs must exist"
-    );
+    let update_src = read("core/src/destination/update.rs");
+    for sym in [
+        "pub fn resolve_edit_credentials",
+        "pub fn apply_destination_edit",
+        "pub fn decide_unchanged_connection",
+        "pub fn other_repository_detail",
+        "pub fn validate_update_password",
+        "pub fn validate_password_change",
+        "pub fn apply_password_change",
+        "pub fn update_edits_connection",
+    ] {
+        assert!(
+            update_src.contains(sym),
+            "core/src/destination/update.rs must define `{sym}`"
+        );
+    }
     let lines = line_count("core/src/destination.rs");
     assert!(
         lines <= 100,
@@ -46,8 +59,21 @@ fn ac_m7_511_1_destination_update_extracted() {
     );
     let daemon_update = read("daemon/src/service/destination/update.rs");
     assert!(
-        daemon_update.contains("kestic_core::destination::update"),
+        daemon_update.contains("kestic_core::destination::update")
+            && daemon_update.contains("apply_destination_edit"),
         "daemon destination/update.rs must delegate to kestic_core::destination::update"
+    );
+    let daemon_dest = read("daemon/src/service/destination.rs");
+    assert!(
+        daemon_dest.contains("validate_password_change")
+            && daemon_dest.contains("apply_password_change"),
+        "daemon destination.rs must delegate password changes to kestic_core::destination::update"
+    );
+    assert!(
+        !root
+            .join("daemon/src/service/destination/update.rs")
+            .is_dir(),
+        "daemon destination/update.rs remains a file"
     );
 }
 
@@ -91,21 +117,44 @@ fn ac_m7_511_2_run_errors_extracted_and_no_summary_matching() {
         !core_errors.contains("matches_summary") && !core_errors.contains("tr("),
         "core/src/run/errors.rs must not contain matches_summary or tr("
     );
+    let daemon_backup = read("daemon/src/service/backup.rs");
+    assert!(
+        !daemon_backup.contains("classify_exit_for"),
+        "daemon/src/service/backup.rs must delegate run detail classification to kestic_core::run::errors"
+    );
 }
 
-/// AC-M7-511-3: `core/src/destination/connect.rs` exists and `daemon/src/service/destination/connect.rs`
-/// delegates key-role and connect decision logic to `kestic_core::destination::connect`.
+/// AC-M7-511-3: `core/src/destination/connect.rs` exists with the pure connect/add/offer rules
+/// and `daemon/src/service/destination/connect.rs` + `daemon/src/service/destination.rs` delegate
+/// without duplicating those rules.
 #[test]
 fn ac_m7_511_3_destination_connect_extracted() {
-    let root = workspace_root();
-    assert!(
-        root.join("core/src/destination/connect.rs").is_file(),
-        "core/src/destination/connect.rs must exist"
-    );
+    let core_connect = read("core/src/destination/connect.rs");
+    for sym in [
+        "pub fn classify_key_list",
+        "pub fn decide_connect_strategy",
+        "pub fn validate_new_destination_password",
+        "pub fn missing_login",
+        "pub fn validate_old_daily_key_offer",
+        "pub fn manual_maintenance_when_shared",
+    ] {
+        assert!(
+            core_connect.contains(sym),
+            "core/src/destination/connect.rs must define `{sym}`"
+        );
+    }
     let daemon_connect = read("daemon/src/service/destination/connect.rs");
     assert!(
-        daemon_connect.contains("kestic_core::destination::connect"),
-        "daemon connect.rs must delegate to kestic_core::destination::connect"
+        daemon_connect.contains("kestic_core::destination::connect")
+            && daemon_connect.contains("validate_old_daily_key_offer")
+            && !daemon_connect.contains("offer.old_daily_key.id !="),
+        "daemon destination/connect.rs must delegate offer validation to core without duplication"
+    );
+    let daemon_dest = read("daemon/src/service/destination.rs");
+    assert!(
+        daemon_dest.contains("kestic_core::destination::connect")
+            && !daemon_dest.contains("fn missing_login("),
+        "daemon destination.rs must delegate login/password/shared checks to kestic_core::destination::connect"
     );
 }
 
@@ -150,8 +199,10 @@ fn ac_m7_511_5_status_aggregation_extracted() {
     );
     let summary = read("daemon/src/service/state/summary.rs");
     assert!(
-        summary.contains("kestic_core::status"),
-        "daemon state/summary.rs must delegate to kestic_core::status"
+        summary.contains("kestic_core::status")
+            && !summary.contains("fn collect_overall_counts(")
+            && !summary.contains("fn select_worst_overall_kind("),
+        "daemon state/summary.rs must delegate status aggregation to kestic_core::status without local loops"
     );
 }
 

@@ -38,6 +38,75 @@ pub fn destination_transport(config: &AppConfig, id: &DestinationId) -> Transpor
         .map_or(Transport::Other, |d| Transport::of(&d.kind))
 }
 
+/// Error details extracted for `GetRunDetail`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunDetailErrorInfo {
+    pub error_action: Option<RecoveryAction>,
+    pub error_kind: Option<ErrorKind>,
+    pub error_raw_detail: Option<String>,
+}
+
+/// Converts a structured [`ErrorKind`] directly into its [`ErrorPresentation`] without inspecting
+/// localized summary strings.
+pub fn presentation_from_error_kind(
+    kind: ErrorKind,
+    exit_code: i32,
+    unreadable_items: Vec<String>,
+    raw_detail: Option<String>,
+) -> ErrorPresentation {
+    let (status, failure_kind, action) = match kind {
+        ErrorKind::WrongPassword => (
+            RunStatus::Error,
+            ResticFailureKind::WrongPassword,
+            Some(RecoveryAction::UpdateStoredPassword),
+        ),
+        ErrorKind::RepoMissing => (RunStatus::Error, ResticFailureKind::RepositoryMissing, None),
+        ErrorKind::Locked => (
+            RunStatus::Error,
+            ResticFailureKind::RepositoryLocked,
+            Some(RecoveryAction::UnlockRepository),
+        ),
+        ErrorKind::AppendOnly => (RunStatus::Warning, ResticFailureKind::AppendOnly, None),
+        ErrorKind::DestinationUnreachable => (
+            RunStatus::Error,
+            ResticFailureKind::DestinationUnreachable,
+            None,
+        ),
+        ErrorKind::AuthFailed => (RunStatus::Error, ResticFailureKind::BackendAuthFailed, None),
+        ErrorKind::HostKeyUnknown => (RunStatus::Error, ResticFailureKind::HostKeyUnknown, None),
+        ErrorKind::HostKeyChanged => (RunStatus::Error, ResticFailureKind::HostKeyChanged, None),
+        ErrorKind::CertificateUntrusted => (
+            RunStatus::Error,
+            ResticFailureKind::CertificateUntrusted,
+            None,
+        ),
+        ErrorKind::SnapshotMissing => (RunStatus::Error, ResticFailureKind::SnapshotMissing, None),
+        ErrorKind::IncompleteSnapshot => (
+            RunStatus::Warning,
+            ResticFailureKind::IncompleteSnapshot { unreadable_items },
+            Some(RecoveryAction::AddToExcludes),
+        ),
+        ErrorKind::Cancelled => (RunStatus::Cancelled, ResticFailureKind::Cancelled, None),
+        ErrorKind::SourceUnavailable
+        | ErrorKind::RetentionPending
+        | ErrorKind::SecretStoreLocked
+        | ErrorKind::ResticUnavailable
+        | ErrorKind::PathNotInSnapshot
+        | ErrorKind::InvalidTarget
+        | ErrorKind::Unknown => (
+            RunStatus::Error,
+            ResticFailureKind::Unknown { exit_code },
+            None,
+        ),
+    };
+    ErrorPresentation {
+        status,
+        kind: failure_kind,
+        action,
+        raw_detail,
+    }
+}
+
 /// The action from the error table that fixes the error or warning of finished `run`, as its run
 /// detail offers it; `unreadable` are the files restic could not read.
 pub fn run_recovery_action(
@@ -51,10 +120,19 @@ pub fn run_recovery_action(
     if !offers_action {
         return None;
     }
+    if let Some(error_kind) = run.error_kind {
+        return presentation_from_error_kind(
+            error_kind,
+            run.exit_code.unwrap_or(1),
+            unreadable.to_vec(),
+            run.summary_message.clone(),
+        )
+        .action;
+    }
     classify_exit_for(
         transport,
         run.exit_code.unwrap_or(1),
-        run.summary_message.as_deref(),
+        None,
         unreadable.to_vec(),
         "",
     )
@@ -64,34 +142,15 @@ pub fn run_recovery_action(
 /// Classifies the failure of `run`, which ended with `exit_code`, from its structured
 /// `error_kind` or restic exit code; `transport` is that of its destination.
 pub fn classify_run(run: &Run, exit_code: i32, transport: Transport) -> ErrorPresentation {
-    let raw_detail = run.summary_message.as_deref().unwrap_or("");
-    let stored = [
-        (
-            ErrorKind::CertificateUntrusted,
-            RunStatus::Error,
-            ResticFailureKind::CertificateUntrusted,
-        ),
-        (
-            ErrorKind::AppendOnly,
-            RunStatus::Warning,
-            ResticFailureKind::AppendOnly,
-        ),
-        (
-            ErrorKind::SnapshotMissing,
-            RunStatus::Error,
-            ResticFailureKind::SnapshotMissing,
-        ),
-    ];
-    for (error_kind, status, failure_kind) in stored {
-        if run.error_kind == Some(error_kind) {
-            return ErrorPresentation {
-                status,
-                kind: failure_kind,
-                action: None,
-                raw_detail: Some(raw_detail.to_string()),
-            };
-        }
+    if let Some(error_kind) = run.error_kind {
+        return presentation_from_error_kind(
+            error_kind,
+            exit_code,
+            Vec::new(),
+            run.summary_message.clone(),
+        );
     }
+    let raw_detail = run.summary_message.as_deref().unwrap_or("");
     classify_exit_for(transport, exit_code, None, Vec::new(), raw_detail)
 }
 
@@ -215,6 +274,65 @@ pub fn restore_error_kind(run: &Run, log_lines: &[String]) -> Option<ErrorKind> 
             .and_then(ErrorKind::parse)
     });
     Some(kind.unwrap_or(ErrorKind::Unknown))
+}
+
+/// Computes `GetRunDetail` error code, recovery action, and raw detail without inspecting
+/// localized summary strings.
+pub fn run_detail_error_info(
+    run: &Run,
+    transport: Transport,
+    unreadable_files: &[String],
+) -> RunDetailErrorInfo {
+    if !matches!(run.status, RunStatus::Error | RunStatus::Warning) {
+        return RunDetailErrorInfo {
+            error_action: None,
+            error_kind: None,
+            error_raw_detail: None,
+        };
+    }
+    if run.status == RunStatus::Error || run.exit_code == Some(3) || !unreadable_files.is_empty() {
+        let error_action = run_recovery_action(run, transport, unreadable_files);
+        let error_kind = Some(if run.status == RunStatus::Error {
+            error_run_kind(run, transport)
+        } else {
+            run.error_kind.unwrap_or(ErrorKind::IncompleteSnapshot)
+        });
+        let raw_detail = if let Some(kind) = run.error_kind {
+            presentation_from_error_kind(
+                kind,
+                run.exit_code.unwrap_or(1),
+                unreadable_files.to_vec(),
+                run.summary_message.clone(),
+            )
+            .raw_detail
+        } else {
+            classify_exit_for(
+                transport,
+                run.exit_code.unwrap_or(1),
+                None,
+                unreadable_files.to_vec(),
+                "",
+            )
+            .raw_detail
+        };
+        RunDetailErrorInfo {
+            error_action,
+            error_kind,
+            error_raw_detail: raw_detail,
+        }
+    } else if let Some(kind) = run.error_kind {
+        RunDetailErrorInfo {
+            error_action: None,
+            error_kind: Some(kind),
+            error_raw_detail: None,
+        }
+    } else {
+        RunDetailErrorInfo {
+            error_action: None,
+            error_kind: Some(ErrorKind::RetentionPending),
+            error_raw_detail: None,
+        }
+    }
 }
 
 #[cfg(test)]

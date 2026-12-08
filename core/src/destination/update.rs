@@ -6,6 +6,7 @@
 //! preserved destination fields.
 
 use crate::clock::Clock;
+use crate::destination::connect::{ConnectPasswordError, validate_connect_password};
 use crate::destination::credentials::BackendCredentials;
 use crate::destination::repo_identity::{
     RepositoryId, RepositoryMatch, connection_changed, decide, same_server,
@@ -176,7 +177,7 @@ pub fn validate_update_password(
 /// Copies daemon-owned destination fields (`maintenance`, `recovery_kit`, `read_only`,
 /// `password_via_env`) onto `updated` before saving: a newly initialized repository clears
 /// kit/read-only/env-password flags, while a regular edit preserves them from `current`.
-pub fn merge_preserved_fields(
+pub fn apply_destination_edit(
     current: &Destination,
     updated: &mut Destination,
     new_repository: bool,
@@ -191,6 +192,22 @@ pub fn merge_preserved_fields(
         updated.read_only = current.read_only;
         updated.password_via_env = current.password_via_env;
     }
+}
+
+/// Validates a new repository password entered for changing the stored password: must be
+/// non-empty and free of NUL bytes.
+pub fn validate_password_change(new_password: &str) -> Result<(), ConnectPasswordError> {
+    validate_connect_password(new_password)
+}
+
+/// Applies the `password_via_env` outcome of a verified password change to `dest`, returning
+/// `true` when `dest.password_via_env` changed and configuration must be saved.
+pub fn apply_password_change(dest: &mut Destination, used_env_password: bool) -> bool {
+    if dest.password_via_env == used_env_password {
+        return false;
+    }
+    dest.password_via_env = used_env_password;
+    true
 }
 
 /// Whether a newly read repository ID should be persisted for `dest`: only when none was stored

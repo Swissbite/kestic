@@ -6,10 +6,7 @@
 //! `DismissOldDailyKeyOffer`).
 
 use super::host_keys::SftpSetupGuard;
-use super::{
-    manual_maintenance_when_shared, missing_login, refuse_missing_credentials,
-    refuse_missing_program,
-};
+use super::{manual_maintenance_when_shared, refuse_missing_credentials, refuse_missing_program};
 use crate::dbus_api::{BackendSecrets, ConnectDestinationResultDto, KeyEntryDto};
 use crate::service::error::{
     KesticServiceErr, map_destination_err, map_provider_err, map_secret_err,
@@ -19,10 +16,11 @@ use crate::service::state::summary::StatePublication;
 use crate::service::state::{DaemonCore, ResticDeps};
 use kestic_core::adopt::read_meta_documents_with_password_delivery;
 use kestic_core::destination::connect::{
-    ConnectPasswordError, ConnectStrategy, KeyRoleContext, apply_key_add_connect_invariants,
-    apply_read_only_connect_invariants, classify_key_list, decide_connect_strategy,
-    eligible_old_daily_candidate, is_recovery_key_in_meta, normalize_new_destination_fields,
-    recovery_fallback_entries, validate_connect_password,
+    ConnectPasswordError, ConnectStrategy, KeyRoleContext, OfferValidationError,
+    apply_key_add_connect_invariants, apply_read_only_connect_invariants, classify_key_list,
+    decide_connect_strategy, eligible_old_daily_candidate, is_recovery_key_in_meta, missing_login,
+    normalize_new_destination_fields, recovery_fallback_entries, validate_connect_password,
+    validate_old_daily_key_offer,
 };
 use kestic_core::destination::credentials::{BackendCredentials, PreviousSecrets};
 use kestic_core::destination::local::canonicalize_local_path;
@@ -664,6 +662,21 @@ pub(crate) fn connect_destination_unlocked(
     }
 }
 
+fn map_offer_validation_err(err: OfferValidationError, dest: &Destination) -> KesticServiceErr {
+    match err {
+        OfferValidationError::ReadOnlyDestination => {
+            KesticServiceErr::ReadOnlyDestination(dest.id.as_str().to_string())
+        }
+        OfferValidationError::MismatchedOffer => {
+            KesticServiceErr::InvalidInput("offer does not match destination or key ID".to_string())
+        }
+        OfferValidationError::DestinationChanged => KesticServiceErr::KeyFlowFailed(
+            KeyFlowCode::DestinationChanged,
+            "destination changed after connecting".to_string(),
+        ),
+    }
+}
+
 fn validate_offer_before_claim(
     shared: &Arc<Mutex<DaemonCore>>,
     id: &DestinationId,
@@ -676,28 +689,20 @@ fn validate_offer_before_claim(
     let dest = guard
         .config
         .destination(id)
-        .ok_or_else(|| KesticServiceErr::NotFound(id.as_str().to_string()))?
-        .clone();
-    if dest.read_only {
-        return Err(KesticServiceErr::ReadOnlyDestination(
-            dest.id.as_str().to_string(),
-        ));
-    }
-    let Some(offer) = guard.ephemeral.old_daily_key_offers.get(removal_token) else {
-        return Err(KesticServiceErr::NotFound(removal_token.to_string()));
-    };
-    if &offer.dest_id != id || offer.old_daily_key.id != key_id {
-        return Err(KesticServiceErr::InvalidInput(
-            "offer does not match destination or key ID".to_string(),
-        ));
-    }
-    if offer.dest_kind != dest.kind {
-        return Err(KesticServiceErr::KeyFlowFailed(
-            KeyFlowCode::DestinationChanged,
-            "destination changed after connecting".to_string(),
-        ));
-    }
-    Ok(())
+        .ok_or_else(|| KesticServiceErr::NotFound(id.as_str().to_string()))?;
+    let offer = guard
+        .ephemeral
+        .old_daily_key_offers
+        .get(removal_token)
+        .ok_or_else(|| KesticServiceErr::NotFound(removal_token.to_string()))?;
+    validate_old_daily_key_offer(
+        dest,
+        &offer.dest_id,
+        &offer.dest_kind,
+        &offer.old_daily_key.id,
+        key_id,
+    )
+    .map_err(|err| map_offer_validation_err(err, dest))
 }
 
 pub(crate) fn remove_old_daily_key_unlocked(
@@ -728,17 +733,14 @@ pub(crate) fn remove_old_daily_key_unlocked(
             .remove(removal_token)
             .ok_or_else(|| KesticServiceErr::NotFound(removal_token.to_string()))?
     };
-    if offer.dest_id != id || offer.old_daily_key.id != key_id {
-        return Err(KesticServiceErr::InvalidInput(
-            "offer does not match destination or key ID".to_string(),
-        ));
-    }
-    if offer.dest_kind != session.dest.kind {
-        return Err(KesticServiceErr::KeyFlowFailed(
-            KeyFlowCode::DestinationChanged,
-            "destination changed after connecting".to_string(),
-        ));
-    }
+    validate_old_daily_key_offer(
+        &session.dest,
+        &offer.dest_id,
+        &offer.dest_kind,
+        &offer.old_daily_key.id,
+        key_id,
+    )
+    .map_err(|err| map_offer_validation_err(err, &session.dest))?;
     let flow = session.flow(runtime_dir)?;
     let role = ExpectedRole::OldDailyKey {
         user_name: &offer.old_daily_key.user_name,

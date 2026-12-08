@@ -14,7 +14,7 @@ use crate::service::destination::{
 };
 use crate::service::error::{
     KesticServiceErr, map_destination_err, map_provider_err, map_secret_err, parse_setup_mode,
-    refuse_invalid_password,
+    password_problem_err, refuse_invalid_password,
 };
 use crate::service::state::summary::StatePublication;
 use crate::service::state::{DaemonCore, ResticDeps};
@@ -23,12 +23,11 @@ use kestic_core::destination::local::canonicalize_local_path;
 use kestic_core::destination::repo_identity::{RepositoryId, connection_changed};
 use kestic_core::destination::update::{
     DestinationEditCheck, DestinationEditDeps, DestinationEditError, DestinationEditVerdict,
-    DestinationUpdatePasswordError, check_edited_connection, merge_preserved_fields,
+    DestinationUpdatePasswordError, apply_destination_edit, check_edited_connection,
     other_repository_detail, should_remember_repository_id, update_edits_connection,
     validate_update_password,
 };
 use kestic_core::destination::{DestinationSetupMode, prepare_repository};
-use kestic_core::keys::password::PasswordProblem;
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
 use kestic_core::provider::resolve_and_check;
 use kestic_core::restic::SECRET_KIND_REPO;
@@ -92,16 +91,7 @@ fn map_update_password_err(err: DestinationUpdatePasswordError) -> KesticService
         DestinationUpdatePasswordError::ContainsNul => {
             KesticServiceErr::InvalidInput("repository password must not contain NUL".to_string())
         }
-        DestinationUpdatePasswordError::InvalidPassword(problem) => {
-            KesticServiceErr::InvalidPassword(
-                match problem {
-                    PasswordProblem::EdgeWhitespace => "password starts or ends with whitespace",
-                    PasswordProblem::ControlCharacter => "password contains a control character",
-                    PasswordProblem::TooLong => "password is too long",
-                }
-                .to_string(),
-            )
-        }
+        DestinationUpdatePasswordError::InvalidPassword(problem) => password_problem_err(problem),
     }
 }
 
@@ -488,7 +478,7 @@ fn save_update(
     // own and keeps its saved value. The recovery kit belongs to the repository: it is kept for
     // the same repository at a new address and dropped for one created anew.
     let mut updated = updated;
-    merge_preserved_fields(
+    apply_destination_edit(
         &guard.config.destinations[idx],
         &mut updated,
         accepted.new_repository,

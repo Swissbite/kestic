@@ -168,7 +168,7 @@ fn ac_511_3_connect_invariants_strategy_and_shared_maintenance() {
     .expect("snap");
 
     let mut d_own = dest();
-    assert!(!apply_manual_maintenance_when_shared(
+    assert!(!manual_maintenance_when_shared(
         &mut d_own,
         Some(&[own_snap]),
         "this-host",
@@ -179,7 +179,7 @@ fn ac_511_3_connect_invariants_strategy_and_shared_maintenance() {
     );
 
     let mut d_foreign = dest();
-    assert!(apply_manual_maintenance_when_shared(
+    assert!(manual_maintenance_when_shared(
         &mut d_foreign,
         Some(&[foreign_snap]),
         "this-host",
@@ -190,7 +190,7 @@ fn ac_511_3_connect_invariants_strategy_and_shared_maintenance() {
     );
 
     let mut d_err = dest();
-    assert!(apply_manual_maintenance_when_shared(
+    assert!(manual_maintenance_when_shared(
         &mut d_err,
         None,
         "this-host"
@@ -198,5 +198,73 @@ fn ac_511_3_connect_invariants_strategy_and_shared_maintenance() {
     assert_eq!(
         d_err.maintenance.check,
         MaintenanceEntrySchedule::ManualOnly
+    );
+}
+
+/// AC-M7-511-3 (a): `validate_new_destination_password`, `missing_login`, and
+/// `validate_old_daily_key_offer`.
+#[test]
+fn ac_511_3_add_password_login_and_offer_validation() {
+    use crate::destination::DestinationSetupMode;
+    use crate::destination::credentials::BackendCredentials;
+    use crate::keys::password::PasswordProblem;
+    use crate::model::{DestinationId, DestinationKind};
+
+    assert_eq!(
+        validate_new_destination_password(DestinationSetupMode::ConnectExisting, ""),
+        Err(NewDestinationPasswordError::Empty)
+    );
+    assert_eq!(
+        validate_new_destination_password(DestinationSetupMode::InitNew, ""),
+        Err(NewDestinationPasswordError::Empty)
+    );
+    assert_eq!(
+        validate_new_destination_password(DestinationSetupMode::ConnectExisting, "a\0b"),
+        Err(NewDestinationPasswordError::ContainsNul)
+    );
+    assert_eq!(
+        validate_new_destination_password(DestinationSetupMode::InitNew, " leading"),
+        Err(NewDestinationPasswordError::InvalidPassword(
+            PasswordProblem::EdgeWhitespace
+        ))
+    );
+    assert!(validate_new_destination_password(DestinationSetupMode::InitNew, "good-pass").is_ok());
+
+    let s3 = DestinationKind::S3 {
+        endpoint: "s3.example.com".to_string(),
+        bucket: "bucket-1".to_string(),
+        path: None,
+        region: None,
+    };
+    let rest = DestinationKind::Rest {
+        url: "https://rest.example.com".to_string(),
+        username: Some("alice".to_string()),
+    };
+    assert_eq!(
+        missing_login(&BackendCredentials::none(), &s3).as_deref(),
+        Some("s3_access_key")
+    );
+    assert_eq!(missing_login(&BackendCredentials::none(), &rest), None);
+
+    let mut d = dest();
+    let other_id = DestinationId::generate().expect("other");
+    let other_kind = s3;
+    assert!(validate_old_daily_key_offer(&d, &d.id, &d.kind, "k1", "k1").is_ok());
+    assert_eq!(
+        validate_old_daily_key_offer(&d, &other_id, &d.kind, "k1", "k1"),
+        Err(OfferValidationError::MismatchedOffer)
+    );
+    assert_eq!(
+        validate_old_daily_key_offer(&d, &d.id, &d.kind, "k1", "k2"),
+        Err(OfferValidationError::MismatchedOffer)
+    );
+    assert_eq!(
+        validate_old_daily_key_offer(&d, &d.id, &other_kind, "k1", "k1"),
+        Err(OfferValidationError::DestinationChanged)
+    );
+    d.read_only = true;
+    assert_eq!(
+        validate_old_daily_key_offer(&d, &d.id, &d.kind, "k1", "k1"),
+        Err(OfferValidationError::ReadOnlyDestination)
     );
 }
