@@ -48,6 +48,37 @@ struct SmokeOptions {
     lang: String,
 }
 
+#[cfg(feature = "test-harness")]
+fn parse_fake_now(raw: &str) -> Result<time::OffsetDateTime, String> {
+    if let Ok(dt) = time::OffsetDateTime::parse(raw, &time::format_description::well_known::Rfc3339)
+    {
+        return Ok(dt.to_offset(time::UtcOffset::UTC));
+    }
+    if let Ok(secs) = raw.parse::<i64>()
+        && let Ok(dt) = time::OffsetDateTime::from_unix_timestamp(secs)
+    {
+        return Ok(dt);
+    }
+    Err(format!(
+        "expected RFC 3339 timestamp or unix seconds, got '{raw}'"
+    ))
+}
+
+#[cfg(feature = "test-harness")]
+fn fake_clock_from_args_or_env(
+    args: &[String],
+) -> Result<Option<std::sync::Arc<dyn kestic_core::clock::Clock>>, String> {
+    let raw = flag_value(args, "--fake-now")
+        .or_else(|| env::var("KESTIC_TEST_NOW").ok().filter(|v| !v.is_empty()));
+    raw.map(|s| {
+        parse_fake_now(&s).map(|dt| {
+            std::sync::Arc::new(kestic_core::clock::FakeClock::new(dt))
+                as std::sync::Arc<dyn kestic_core::clock::Clock>
+        })
+    })
+    .transpose()
+}
+
 fn has_kestic_config(explicit_path: Option<&PathBuf>) -> bool {
     if let Some(p) = explicit_path {
         return p.is_file();
@@ -298,6 +329,19 @@ fn run_daemon_subcommand(args: &[String]) -> ExitCode {
     #[cfg(not(feature = "test-harness"))]
     let ssh_config = None;
 
+    #[cfg(feature = "test-harness")]
+    let clock = match fake_clock_from_args_or_env(args) {
+        Ok(Some(c)) => c,
+        Ok(None) => std::sync::Arc::new(kestic_core::clock::SystemClock),
+        Err(err) => {
+            eprintln!("daemon: invalid --fake-now: {err}");
+            return ExitCode::from(2);
+        }
+    };
+    #[cfg(not(feature = "test-harness"))]
+    let clock: std::sync::Arc<dyn kestic_core::clock::Clock> =
+        std::sync::Arc::new(kestic_core::clock::SystemClock);
+
     let config = kestic_daemon::service::DaemonRunConfig {
         bus_name,
         assume_sni_available: !args.iter().any(|a| a == "--require-sni"),
@@ -319,6 +363,7 @@ fn run_daemon_subcommand(args: &[String]) -> ExitCode {
         simulated_status,
         stop_signal,
         ssh_config,
+        clock,
         ..Default::default()
     };
 

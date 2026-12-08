@@ -347,3 +347,126 @@ fn ac_m6_13_8_help_exits_0_and_lists_all_calls() {
         },
     );
 }
+
+/// AC-M7-509-1 (a): `kestic daemon --fake-now <ts>` and `KESTIC_TEST_NOW=<ts>` run the daemon
+/// with a `FakeClock` pinned to `<ts>`.
+#[test]
+fn ac_m7_509_1_fake_now_used_by_daemon() {
+    run_isolated_test(
+        "ac_m7_509_1_fake_now_used_by_daemon",
+        "KESTIC_M7_509_1_INNER",
+        |root| {
+            let dbus_addr =
+                std::env::var("DBUS_SESSION_BUS_ADDRESS").expect("isolated session bus");
+            let ready_flag = root.join("flag.ready");
+            let bus_flag = "net.daester.KesticM7509Flag";
+            let _flag_daemon = kestic_test_support::process::KillOnDrop::spawn(
+                Command::new(find_kestic_binary())
+                    .args([
+                        "daemon",
+                        "--no-job-view",
+                        "--no-portal-inhibit",
+                        "--suppress-ui-spawn",
+                        "--no-meta-snapshots",
+                        "--bus-name",
+                        bus_flag,
+                        "--fake-now",
+                        "2026-11-16T12:00:00Z",
+                        "--config-path",
+                    ])
+                    .arg(root.join("cfg/kestic/config.toml"))
+                    .arg("--state-dir")
+                    .arg(root.join("state/kestic"))
+                    .arg("--ready-file")
+                    .arg(&ready_flag)
+                    .env("DBUS_SESSION_BUS_ADDRESS", &dbus_addr)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped()),
+                "kestic daemon --fake-now",
+            );
+            kestic_test_support::wait::wait_until_within(
+                Duration::from_secs(8),
+                "daemon --fake-now ready",
+                || ready_flag.is_file(),
+            );
+            let client = kestic_daemon::dbus_api::KesticClient::connect(
+                bus_flag,
+                kestic_daemon::dbus_api::KESTIC_OBJECT_PATH,
+            )
+            .expect("connect");
+            let state = client.get_state().expect("GetState");
+            assert_eq!(
+                state.overall.now_unix, 1_794_830_400,
+                "(a) --fake-now pins daemon clock to 2026-11-16T12:00:00Z"
+            );
+
+            let ready_env = root.join("env.ready");
+            let bus_env = "net.daester.KesticM7509Env";
+            let _env_daemon = kestic_test_support::process::KillOnDrop::spawn(
+                Command::new(find_kestic_binary())
+                    .args([
+                        "daemon",
+                        "--no-job-view",
+                        "--no-portal-inhibit",
+                        "--suppress-ui-spawn",
+                        "--no-meta-snapshots",
+                        "--bus-name",
+                        bus_env,
+                        "--config-path",
+                    ])
+                    .arg(root.join("cfg/kestic/config2.toml"))
+                    .arg("--state-dir")
+                    .arg(root.join("state/kestic2"))
+                    .arg("--ready-file")
+                    .arg(&ready_env)
+                    .env("DBUS_SESSION_BUS_ADDRESS", &dbus_addr)
+                    .env("KESTIC_TEST_NOW", "2026-11-17T08:30:00Z")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped()),
+                "kestic daemon KESTIC_TEST_NOW",
+            );
+            kestic_test_support::wait::wait_until_within(
+                Duration::from_secs(8),
+                "daemon KESTIC_TEST_NOW ready",
+                || ready_env.is_file(),
+            );
+            let client_env = kestic_daemon::dbus_api::KesticClient::connect(
+                bus_env,
+                kestic_daemon::dbus_api::KESTIC_OBJECT_PATH,
+            )
+            .expect("connect env");
+            let state_env = client_env.get_state().expect("GetState env");
+            assert_eq!(
+                state_env.overall.now_unix, 1_794_904_200,
+                "(a) KESTIC_TEST_NOW pins daemon clock to 2026-11-17T08:30:00Z"
+            );
+        },
+    );
+}
+
+/// AC-M7-509-1 (c): `just _smoke-run` uses `LANG=en_US.UTF-8` and `--fake-now`.
+#[test]
+fn ac_m7_509_1_smoke_run_uses_en_us_utf8_and_fake_now() {
+    let justfile =
+        std::fs::read_to_string(kestic_test_support::gui::workspace_root().join("justfile"))
+            .expect("read justfile");
+    let smoke_section = justfile
+        .split("\n_smoke-run:")
+        .nth(1)
+        .expect("_smoke-run recipe");
+    let smoke_body = smoke_section.split("\n# ").next().unwrap_or(smoke_section);
+    assert!(
+        smoke_body.contains("LANG=en_US.UTF-8"),
+        "(c) _smoke-run must set LANG=en_US.UTF-8"
+    );
+    assert!(
+        !smoke_body.contains("LANG=C.UTF-8"),
+        "(c) _smoke-run must not set LANG=C.UTF-8"
+    );
+    assert!(
+        smoke_body.contains("--fake-now"),
+        "(c) _smoke-run must pass --fake-now"
+    );
+}

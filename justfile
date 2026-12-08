@@ -36,6 +36,7 @@ _static-checks:
     scripts/test-check-file-sizes.sh
     scripts/check-qml-tokens.sh
     scripts/test-check-qml-tokens.sh
+    scripts/test-smoke-gallery.sh
     scripts/test-verify-parallel.sh
     scripts/test-clazy.sh
     scripts/test-clang-tidy.sh
@@ -155,12 +156,13 @@ _smoke-run:
     XDG_STATE_HOME="$tmpdir/state" \
     XDG_RUNTIME_DIR="$tmpdir/run" \
     LC_ALL= \
-    LANG=C.UTF-8 \
+    LANG=en_US.UTF-8 \
     LANGUAGE=en \
+    KESTIC_TEST_NOW=2026-11-16T12:00:00Z \
     QT_QPA_PLATFORM=offscreen \
     dbus-run-session --config-file=test-support/fixtures/private-session-bus.xml -- bash -c '
         ./target/debug/kestic daemon --no-job-view --no-portal-inhibit --suppress-ui-spawn \
-            --ready-file "$HOME/daemon.ready" &
+            --fake-now 2026-11-16T12:00:00Z --ready-file "$HOME/daemon.ready" &
         daemon=$!
         trap "kill $daemon 2>/dev/null; wait $daemon 2>/dev/null" EXIT
         for _ in $(seq 100); do [ -e "$HOME/daemon.ready" ] && break; sleep 0.1; done
@@ -236,3 +238,7 @@ site-dev:
 # Serve the built showcase site (after `just site`)
 site-preview:
     pnpm --dir site preview
+
+# Generate the static HTML screenshot gallery (and optional advisory diff against `baseline`)
+gallery baseline="":
+    python3 scripts/smoke-gallery.py target/smoke-artifacts {{ if baseline == "" { "" } else { "--baseline " + quote(baseline) } }}

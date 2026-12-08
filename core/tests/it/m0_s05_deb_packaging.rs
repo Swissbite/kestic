@@ -179,11 +179,13 @@ fn ac_m0_05_1_deb_contains_qml_depends_recommends_notifyrc_and_autostart() {
 /// Names of harness pieces that must never ship: CLI flags and environment variables of the smoke
 /// scenes, `--simulate-status` and the ssh configuration of the tests (strings), and Qt's
 /// synthetic input functions (imported symbols).
-const HARNESS_STRINGS: [&str; 4] = [
+const HARNESS_STRINGS: [&str; 6] = [
     "--smoke-m1",
     "--simulate-status",
+    "--fake-now",
     "KESTIC_SMOKE_",
     "KESTIC_TEST_SSH_CONFIG",
+    "KESTIC_TEST_NOW",
 ];
 const HARNESS_SYMBOLS: [&str; 2] = ["qt_handleKeyEvent", "qt_handleMouseEvent"];
 
