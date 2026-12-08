@@ -102,7 +102,8 @@ impl BoundedPipeReader {
     }
 
     /// Spawns a background reader splitting output on `\n`, keeping up to `limit` bytes in the
-    /// buffer, invoking `on_line` for each line, and sinking any remaining bytes until EOF.
+    /// buffer immediately as chunks arrive, invoking `on_line` for each line, and sinking any
+    /// remaining bytes until EOF.
     pub(crate) fn spawn_lines_with<F>(
         mut pipe: impl Read + Send + 'static,
         limit: u64,
@@ -118,32 +119,42 @@ impl BoundedPipeReader {
         let hit_limit_flag = Arc::clone(&hit_limit);
         let limit_usize = usize::try_from(limit).unwrap_or(usize::MAX);
         thread::spawn(move || {
-            let mut reader = BufReader::new(pipe.by_ref().take(limit));
-            let mut raw = Vec::new();
-            let mut total = 0u64;
-            loop {
-                raw.clear();
-                match reader.read_until(b'\n', &mut raw) {
+            let mut chunk = [0u8; 8192];
+            let mut remaining = limit;
+            let mut pending_line = Vec::new();
+            while remaining > 0 {
+                let max_read = usize::try_from(remaining)
+                    .unwrap_or(usize::MAX)
+                    .min(chunk.len());
+                let n = match pipe.read(&mut chunk[..max_read]) {
                     Ok(0) => break,
-                    Ok(n) => {
-                        total = total.saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
-                        if total >= limit {
-                            hit_limit_flag.store(true, Ordering::SeqCst);
-                        }
-                        {
-                            let mut guard = shared.lock_unpoisoned();
-                            let avail = limit_usize.saturating_sub(guard.len());
-                            let take = raw.len().min(avail);
-                            guard.extend_from_slice(&raw[..take]);
-                        }
-                        let line = raw.strip_suffix(b"\n").unwrap_or(&raw);
-                        on_line(line);
-                    }
+                    Ok(n) => n,
                     Err(e) if e.kind() == ErrorKind::Interrupted => continue,
                     Err(_) => break,
+                };
+                {
+                    let mut guard = shared.lock_unpoisoned();
+                    let avail = limit_usize.saturating_sub(guard.len());
+                    let take = n.min(avail);
+                    guard.extend_from_slice(&chunk[..take]);
                 }
+                let mut rest = &chunk[..n];
+                while let Some(nl) = rest.iter().position(|&b| b == b'\n') {
+                    pending_line.extend_from_slice(&rest[..nl]);
+                    on_line(&pending_line);
+                    pending_line.clear();
+                    rest = &rest[nl + 1..];
+                }
+                pending_line.extend_from_slice(rest);
+                remaining = remaining.saturating_sub(u64::try_from(n).unwrap_or(u64::MAX));
             }
-            let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+            if !pending_line.is_empty() {
+                on_line(&pending_line);
+            }
+            let overflow = std::io::copy(&mut pipe, &mut std::io::sink()).unwrap_or(0);
+            if overflow > 0 || (limit > 0 && remaining == 0) {
+                hit_limit_flag.store(true, Ordering::SeqCst);
+            }
             let _ = tx.send(());
         });
         Self {

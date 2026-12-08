@@ -682,8 +682,22 @@ fn ac_m6_02_10_key_added_is_unforgeable() {
             !body
                 .lines()
                 .skip(1)
-                .any(|l| l.trim_start().starts_with("pub ")),
-            "{token} has public fields"
+                .any(|l| l.trim_start().starts_with("pub")),
+            "{token} has non-private fields"
+        );
+    }
+    let flow_types = fs::read_to_string(root.join("core/src/keys/flow_types.rs")).expect("types");
+    for token in ["DailyKeyConnected", "RecoveryKeyRenewed"] {
+        let start = flow_types
+            .find(&format!("pub struct {token} {{"))
+            .unwrap_or_else(|| panic!("{token} defined"));
+        let body = &flow_types[start..start + flow_types[start..].find('}').expect("end")];
+        assert!(
+            !body.lines().skip(1).any(|l| {
+                let t = l.trim_start();
+                t.contains("grant:") && (t.starts_with("pub ") || t.starts_with("pub(crate)"))
+            }),
+            "{token}.grant is exposed outside keys"
         );
     }
     let mut builders = Vec::new();

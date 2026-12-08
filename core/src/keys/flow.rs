@@ -46,10 +46,10 @@ pub(crate) use super::write_refusal::is_write_refusal_error;
 /// A key added by this flow and identified by the reconciliation. Only [`KeyFlow::add_key`]
 /// makes one.
 pub struct KeyAdded {
-    pub(super) destination: DestinationId,
-    pub(super) flow: u64,
-    pub(super) entry: KeyEntry,
-    pub(super) duplicates: Vec<KeyEntry>,
+    destination: DestinationId,
+    flow: u64,
+    entry: KeyEntry,
+    duplicates: Vec<KeyEntry>,
 }
 
 impl KeyAdded {
@@ -57,25 +57,33 @@ impl KeyAdded {
     pub fn entry(&self) -> &KeyEntry {
         &self.entry
     }
+
+    pub(super) fn duplicates(&self) -> &[KeyEntry] {
+        &self.duplicates
+    }
+
+    pub(super) fn into_entry(self) -> KeyEntry {
+        self.entry
+    }
 }
 
 /// The new key opened the repository with a real `snapshots`. Only [`KeyFlow::prove`] makes one.
 pub struct KeyProven {
-    pub(super) flow: u64,
-    pub(super) id: String,
+    flow: u64,
+    id: String,
 }
 
 /// The new password is secured. Only [`KeyFlow::secure_stored`] and
 /// [`KeyFlow::confirm_recovery_kit`] make one.
 pub struct NewSecretSecured {
-    pub(super) flow: u64,
-    pub(super) id: String,
+    flow: u64,
+    id: String,
 }
 
 /// Permission to remove keys, built from the three steps of this flow.
 pub struct RemovalGrant {
-    pub(super) destination: DestinationId,
-    pub(super) flow: u64,
+    destination: DestinationId,
+    flow: u64,
 }
 
 impl RemovalGrant {
@@ -88,17 +96,21 @@ impl RemovalGrant {
             flow: added.flow,
         })
     }
+
+    pub(super) fn belongs_to(&self, destination: &DestinationId) -> bool {
+        &self.destination == destination
+    }
 }
 
 /// One key flow on one destination.
 pub struct KeyFlow<'a> {
-    pub(super) deps: KeyFlowDeps<'a>,
-    pub(super) destination: Destination,
+    deps: KeyFlowDeps<'a>,
+    destination: Destination,
     backend: BackendCredentials,
     flow: u64,
     /// The keys the last successful [`KeyFlow::add_key`] found for the new password, the
     /// adopted one first, each until it is removed.
-    pub(super) added: RefCell<Vec<KeyEntry>>,
+    added: RefCell<Vec<KeyEntry>>,
     /// The key of the stored password, once a listing showed it. Later listings name it with
     /// `--key-hint`, so restic tries it first even in a repository with many keys.
     stored_id: RefCell<Option<String>>,
@@ -703,6 +715,14 @@ impl<'a> KeyFlow<'a> {
 
     pub(super) fn forget_added(&self, id: &str) {
         self.added.borrow_mut().retain(|entry| entry.id != id);
+    }
+
+    pub(super) fn destination_id(&self) -> &DestinationId {
+        &self.destination.id
+    }
+
+    pub(super) fn has_added_keys(&self) -> bool {
+        !self.added.borrow().is_empty()
     }
 
     /// Removes the keys this flow added, when the flow cannot finish: each must open with

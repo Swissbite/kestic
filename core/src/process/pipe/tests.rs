@@ -160,3 +160,45 @@ fn ac_m7_470_2_lines_with_caps_at_limit_without_newline_and_sinks_overflow() {
     assert!(!flag_timed_out);
     assert_eq!(flag_bytes.len(), 16);
 }
+
+/// AC-M7-470-2 (a): `spawn_lines_with` exposes partial bytes written without `\n` when
+/// `drain_bytes` hits its deadline, and handles `limit == 0` accurately for overflow vs EOF.
+#[test]
+fn ac_m7_470_2_lines_with_partial_bytes_before_deadline_and_zero_limit() {
+    let (part_read, mut part_write) = std::io::pipe().expect("pipe");
+    part_write.write_all(b"partial").expect("write partial");
+    part_write.flush().expect("flush");
+
+    let part_reader = BoundedPipeReader::spawn_lines_with(part_read, 1024, |_| {});
+    let (part_bytes, part_timed_out) =
+        part_reader.drain_bytes(deadline_in(Duration::from_millis(80)));
+    drop(part_write);
+    assert!(part_timed_out, "open writer past deadline must time out");
+    assert_eq!(
+        part_bytes, b"partial",
+        "partial bytes without newline must survive drain deadline"
+    );
+
+    let (empty_read, empty_write) = std::io::pipe().expect("pipe");
+    drop(empty_write);
+    let empty_zero = BoundedPipeReader::spawn_lines_with(empty_read, 0, |_| {});
+    assert!(!empty_zero.hit_limit());
+    let (empty_bytes, empty_to) = empty_zero.drain_bytes(deadline_in(Duration::from_secs(2)));
+    assert!(!empty_to);
+    assert!(empty_bytes.is_empty());
+
+    let (non_empty_read, mut non_empty_write) = std::io::pipe().expect("pipe");
+    non_empty_write.write_all(b"overflow").expect("write");
+    drop(non_empty_write);
+    let non_empty_zero = BoundedPipeReader::spawn_lines_with(non_empty_read, 0, |_| {});
+    kestic_test_support::wait::wait_until_within(
+        Duration::from_secs(2),
+        "zero-limit overflow sets hit_limit",
+        || non_empty_zero.hit_limit(),
+    );
+    assert!(non_empty_zero.hit_limit());
+    let (overflow_bytes, overflow_to) =
+        non_empty_zero.drain_bytes(deadline_in(Duration::from_secs(2)));
+    assert!(!overflow_to);
+    assert!(overflow_bytes.is_empty());
+}

@@ -55,13 +55,13 @@ impl KeyFlow<'_> {
         let grant = RemovalGrant::new(&added, &proven, &secured).ok_or(
             KeyFlowError::RemovalRefused(RemovalRefusal::OtherDestination),
         )?;
-        for duplicate in &added.duplicates {
+        for duplicate in added.duplicates() {
             self.remove_key(
                 &grant,
                 &duplicate.id,
                 &ExpectedRole::DuplicateOf(passphrase),
                 &[Staying {
-                    id: added.entry.id.clone(),
+                    id: added.entry().id.clone(),
                     access: StayingAccess::Secret(passphrase),
                 }],
                 &[],
@@ -71,7 +71,7 @@ impl KeyFlow<'_> {
         // The stored Alltags key is untouched and still opens the repository.
         let stored_current = self.list_stored(KeyStep::ProveKey)?.current().id.clone();
         self.prove_with(&stored_current, StepAccess::Stored, &[passphrase])?;
-        Ok((added.entry, grant))
+        Ok((added.into_entry(), grant))
     }
 
     /// Removes `old`, the recovery key `renewed` replaces, with the role recorded for it: the
@@ -175,14 +175,14 @@ impl KeyFlow<'_> {
         let grant = RemovalGrant::new(&added, &proven, &secured).ok_or(
             KeyFlowError::RemovalRefused(RemovalRefusal::OtherDestination),
         )?;
-        for duplicate in &added.duplicates {
+        for duplicate in added.duplicates() {
             self.remove_key(
                 &grant,
                 &duplicate.id,
                 &ExpectedRole::DuplicateOf(new_daily),
                 &[
                     Staying {
-                        id: added.entry.id.clone(),
+                        id: added.entry().id.clone(),
                         access: StayingAccess::Stored,
                     },
                     Staying {
@@ -195,7 +195,7 @@ impl KeyFlow<'_> {
             self.forget_added(&duplicate.id);
         }
         Ok(DailyKeyConnected {
-            entry: added.entry,
+            entry: added.into_entry(),
             recovery_entry,
             grant,
         })
@@ -209,7 +209,7 @@ impl KeyFlow<'_> {
         new_daily: &SecretText,
         via_env: bool,
     ) -> Result<(), KeyFlowError> {
-        if self.added.borrow().is_empty() {
+        if !self.has_added_keys() {
             return Ok(());
         }
         let recovery_id = self
@@ -237,7 +237,7 @@ impl KeyFlow<'_> {
         target: &str,
         role: &ExpectedRole<'_>,
     ) -> Result<(), KeyFlowError> {
-        if grant.destination != self.destination.id {
+        if !grant.belongs_to(self.destination_id()) {
             return Err(KeyFlowError::RemovalRefused(
                 RemovalRefusal::OtherDestination,
             ));
