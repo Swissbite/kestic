@@ -23,6 +23,7 @@ use kestic_core::config::ConfigError;
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::generic::{GenericInputError, missing_program};
 use kestic_core::destination::known_hosts::HostKeyError;
+use kestic_core::destination::local::canonicalize_local_path;
 use kestic_core::destination::local::{NotALocalPath, connection_notes};
 use kestic_core::destination::repo_identity::connection_changed;
 use kestic_core::destination::sftp::KnownHostsPathError;
@@ -724,7 +725,11 @@ pub(crate) fn add_destination_unlocked(
 
     let pub_state = {
         let mut guard = shared.lock_unpoisoned();
-        let saved = match guard.config.find_duplicate_destination(&dest.kind, None) {
+        let saved = match guard.config.find_duplicate_destination_with(
+            &dest.kind,
+            None,
+            canonicalize_local_path,
+        ) {
             Some(existing) => Err(KesticServiceErr::DuplicateLocation(existing.name.clone())),
             None => {
                 let mut next = guard.config.clone();
@@ -885,7 +890,7 @@ pub(crate) fn test_destination_connection_unlocked(
         let exclude_id = is_existing.then_some(&dest.id);
         let dup_name = guard
             .config
-            .find_duplicate_destination(&dest.kind, exclude_id)
+            .find_duplicate_destination_with(&dest.kind, exclude_id, canonicalize_local_path)
             .map(|d| d.name.clone());
         (
             saved,

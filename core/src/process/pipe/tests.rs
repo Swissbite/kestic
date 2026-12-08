@@ -1,0 +1,103 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::{BoundedPipeReader, spawn_line_reader};
+use crate::process::bounded_command::OUTPUT_LIMIT;
+use std::io::Write;
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// AC-470-2 (a): BoundedPipeReader caps stored bytes at `limit` while sinking overflow so a
+/// writer sending more than the pipe buffer + `limit` finishes without blocking or EPIPE.
+#[test]
+fn ac_470_2_bounded_pipe_caps_and_sinks_overflow() {
+    let (reader_end, mut writer_end) = std::io::pipe().expect("pipe");
+    let total = usize::try_from(OUTPUT_LIMIT).expect("limit") + 16_384;
+    let writer = thread::spawn(move || {
+        let chunk = vec![b'x'; 8192];
+        let mut remaining = total;
+        while remaining > 0 {
+            let n = remaining.min(chunk.len());
+            writer_end.write_all(&chunk[..n]).expect("write chunk");
+            remaining -= n;
+        }
+    });
+
+    let pipe_reader = BoundedPipeReader::spawn(reader_end, Some(OUTPUT_LIMIT));
+    let (bytes, timed_out) = pipe_reader.drain_bytes(Instant::now() + Duration::from_secs(5));
+    writer.join().expect("writer must finish without EPIPE");
+
+    assert!(!timed_out, "pipe closed cleanly before deadline");
+    assert_eq!(
+        u64::try_from(bytes.len()).ok(),
+        Some(OUTPUT_LIMIT),
+        "stored output must be capped at OUTPUT_LIMIT"
+    );
+}
+
+/// AC-470-2 (a): When a child holds the write end open past `deadline`, `drain_bytes` returns the
+/// partial bytes already written and reports `timed_out == true`.
+#[test]
+fn ac_470_2_bounded_pipe_deadline_returns_partial_bytes_and_timed_out() {
+    let (reader_end, mut writer_end) = std::io::pipe().expect("pipe");
+    writer_end.write_all(b"hello").expect("write partial");
+    writer_end.flush().expect("flush");
+
+    let pipe_reader = BoundedPipeReader::spawn(reader_end, Some(1024));
+    let (bytes, timed_out) = pipe_reader.drain_bytes(Instant::now() + Duration::from_millis(80));
+    drop(writer_end);
+
+    assert!(timed_out, "open writer past deadline must report timeout");
+    assert_eq!(bytes, b"hello", "partial bytes must be preserved");
+}
+
+/// AC-470-2 (a): `spawn_line_reader` preserves non-UTF-8 lines within the limit and sinks
+/// overflow without blocking the writer.
+#[test]
+fn ac_470_2_line_reader_handles_non_utf8_and_limit() {
+    let (reader_end, mut writer_end) = std::io::pipe().expect("pipe");
+    let writer = thread::spawn(move || {
+        writer_end
+            .write_all(b"first \xff line\nsecond\n")
+            .expect("write initial");
+        let overflow = vec![b'z'; 16_384];
+        writer_end.write_all(&overflow).expect("write overflow");
+        writer_end.write_all(b"\ntrailing\n").expect("write tail");
+    });
+
+    let rx = spawn_line_reader(reader_end, 25);
+    let lines: Vec<Vec<u8>> = rx.into_iter().collect();
+    writer.join().expect("writer must drain cleanly");
+
+    assert_eq!(lines.len(), 3, "bounded lines before cap must arrive");
+    assert_eq!(lines[0], b"first \xff line");
+    assert_eq!(lines[1], b"second");
+    assert_eq!(lines[2].len(), 5, "third line truncated at 25-byte limit");
+}
+
+/// AC-470-2 (a): `spawn_lines_with` invokes the line callback for each line and `drain_utf8_lossy`
+/// returns the collected output with newlines preserved.
+#[test]
+fn ac_470_2_lines_with_invokes_callback_and_collects() {
+    use std::sync::{Arc, Mutex};
+
+    let (reader_end, mut writer_end) = std::io::pipe().expect("pipe");
+    writer_end
+        .write_all(b"alpha\nbeta \xff\n")
+        .expect("write lines");
+    drop(writer_end);
+
+    let seen: Arc<Mutex<Vec<Vec<u8>>>> = Arc::new(Mutex::new(Vec::new()));
+    let seen_cb = Arc::clone(&seen);
+    let pipe_reader = BoundedPipeReader::spawn_lines_with(reader_end, 1024, move |line| {
+        seen_cb.lock().expect("lock").push(line.to_vec());
+    });
+    let text = pipe_reader.drain_utf8_lossy(Instant::now() + Duration::from_secs(2));
+
+    let captured = seen.lock().expect("lock");
+    assert_eq!(captured.len(), 2);
+    assert_eq!(captured[0], b"alpha");
+    assert_eq!(captured[1], b"beta \xff");
+    assert!(text.contains("alpha\n"));
+    assert!(text.contains("beta \u{FFFD}\n"));
+}

@@ -19,6 +19,7 @@ use crate::service::error::{
 use crate::service::state::summary::StatePublication;
 use crate::service::state::{DaemonCore, ResticDeps};
 use kestic_core::destination::credentials::BackendCredentials;
+use kestic_core::destination::local::canonicalize_local_path;
 use kestic_core::destination::repo_identity::{
     RepositoryId, RepositoryMatch, connection_changed, decide, same_server,
 };
@@ -567,10 +568,11 @@ fn refuse_stale_revision(saved: &Destination, revision: &str) -> Result<(), Kest
 impl DaemonCore {
     /// Refuses `dest` when another destination uses its location.
     fn refuse_duplicate(&self, dest: &Destination) -> Result<(), KesticServiceErr> {
-        match self
-            .config
-            .find_duplicate_destination(&dest.kind, Some(&dest.id))
-        {
+        match self.config.find_duplicate_destination_with(
+            &dest.kind,
+            Some(&dest.id),
+            canonicalize_local_path,
+        ) {
             Some(existing) => Err(KesticServiceErr::DuplicateLocation(existing.name.clone())),
             None => Ok(()),
         }

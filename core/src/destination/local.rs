@@ -143,6 +143,36 @@ fn percent_decode(text: &str) -> Vec<u8> {
     out
 }
 
+/// Normalizes a local repository path by canonicalizing its deepest existing prefix and
+/// lexically normalizing any non-existent trailing components.
+pub fn canonicalize_local_path(path: &Path) -> PathBuf {
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        return canon;
+    }
+
+    let mut base = PathBuf::new();
+    let mut tail_components: Vec<std::path::Component<'_>> = Vec::new();
+    let raw_components: Vec<std::path::Component<'_>> = path.components().collect();
+
+    // Canonicalize the deepest existing prefix so symlinks like `/var` or `/tmp` resolve
+    // consistently even when the leaf directory does not exist yet or was removed.
+    for split in (1..=raw_components.len()).rev() {
+        let prefix: PathBuf = raw_components[..split].iter().collect();
+        if let Ok(canon) = std::fs::canonicalize(&prefix) {
+            base = canon;
+            tail_components = raw_components[split..].to_vec();
+            break;
+        }
+    }
+
+    let components = if base.as_os_str().is_empty() {
+        &raw_components
+    } else {
+        &tail_components
+    };
+    crate::model::apply_lexical_components(base, components)
+}
+
 /// Whether Kestic can create files in the folder `path`: it creates and removes an empty file
 /// with a random name there. The error says why not.
 pub fn probe_writable(path: &Path) -> std::io::Result<()> {

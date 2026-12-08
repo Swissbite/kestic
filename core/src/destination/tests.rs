@@ -4,12 +4,44 @@
 //! Unit tests of `destination`: connection test time limits, early stops and probe output.
 
 use super::*;
+use crate::destination::credentials::BackendCredentials;
 use crate::destination::generic::EnvVar;
+use crate::destination::known_hosts::{ChangedHostKey, HostKeyError, ScannedHostKey};
+use crate::destination::sftp::{KnownHostsPaths, SshFailure};
+use crate::model::{Destination, DestinationKind};
+use crate::provider::ResolvedRestic;
+use crate::restic::{ResticFailureKind, ResticRuntime, SECRET_KIND_REPO};
+use crate::secrets::{SecretError, SecretStore, SecretValue};
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::runtime_dir::private_runtime_dir;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+fn probe_with_timeout<'a>(
+    resolved: &'a crate::provider::ResolvedRestic,
+    kestic_binary: &'a Path,
+    secret_store: &'a dyn crate::secrets::SecretStore,
+    clock: &'a dyn crate::clock::Clock,
+    runtime_dir: Option<&'a Path>,
+    timeout: Duration,
+) -> ProbeRuntime<'a> {
+    let runtime = crate::restic::ResticRuntime {
+        resolved,
+        kestic_binary,
+        secret_store,
+        clock,
+        cache_dir: None,
+        runtime_dir,
+        ssh_config: None,
+    };
+    ProbeRuntime {
+        timeout: Some(timeout),
+        ..ProbeRuntime::connection_test(&runtime)
+    }
+}
 
 #[test]
 fn retry_duration_is_not_read_as_http_status() {
@@ -147,23 +179,20 @@ fn connection_test_kills_restic_that_ignores_sigterm() {
     let helper = dir.path().join("kestic");
     let started = std::time::Instant::now();
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let res = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_secs(1)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_secs(1),
+        ),
     );
 
     assert!(
@@ -211,23 +240,20 @@ fn connection_test_stops_processes_below_restic() {
     let helper = dir.path().join("kestic");
     let started = std::time::Instant::now();
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let res = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_secs(1)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_secs(1),
+        ),
     );
 
     assert!(
@@ -275,23 +301,20 @@ fn connection_test_does_not_wait_for_output_held_after_restic_ended() {
     let helper = dir.path().join("kestic");
     let started = std::time::Instant::now();
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let res = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_secs(1)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_secs(1),
+        ),
     );
 
     assert!(
@@ -341,23 +364,20 @@ fn connection_test_kills_left_behind_group_member_after_early_exit() {
     let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
     let helper = dir.path().join("kestic");
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let res = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_millis(200)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_millis(200),
+        ),
     );
 
     assert!(
@@ -405,23 +425,20 @@ fn connection_test_does_not_hang_when_stdout_held_open_after_stderr_closes() {
     let helper = dir.path().join("kestic");
     let started = std::time::Instant::now();
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let res = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_millis(200)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_millis(200),
+        ),
     );
 
     assert!(
@@ -575,23 +592,20 @@ fn connection_test_stops_restic_that_does_not_answer() {
     let helper = dir.path().join("kestic");
     let started = std::time::Instant::now();
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let res = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_secs(1)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_secs(1),
+        ),
     );
 
     assert!(
@@ -801,23 +815,20 @@ fn connection_test_reads_on_after_a_line_that_is_no_utf8() {
     let helper = dir.path().join("kestic");
     let started = std::time::Instant::now();
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let res = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_secs(1)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_secs(1),
+        ),
     );
 
     assert!(
@@ -859,23 +870,21 @@ fn probe_with_script(
     )
     .expect("destination");
     let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
+    let store = crate::secrets::InMemorySecretStore::default();
+    let kestic_bin = work.join("kestic");
     run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(password),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &work.join("kestic"),
-            clock: &clock,
-            cache_dir: None,
+        probe_with_timeout(
+            &resolved,
+            &kestic_bin,
+            &store,
+            &clock,
             runtime_dir,
-            timeout: Some(Duration::from_secs(1)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+            Duration::from_secs(1),
+        ),
     )
 }
 
@@ -1257,23 +1266,20 @@ fn abort_on_conclusive_retry_error_does_not_wait_for_lingering_stdout_and_kills_
     let helper = dir.path().join("kestic");
     let started = std::time::Instant::now();
 
+    let store = crate::secrets::InMemorySecretStore::default();
     let out = run_with_temp_repo_password_file(
         &dest,
         mode_subcommand(DestinationSetupMode::ConnectExisting),
         &SecretValue::from_str_secret(strong_password()),
         &BackendCredentials::none(),
-        ProbeRuntime {
-            resolved: &resolved,
-            kestic_binary: &helper,
-            clock: &clock,
-            cache_dir: None,
-            runtime_dir: Some(private_runtime_dir()),
-            timeout: Some(Duration::from_secs(10)),
-            stop_on_unreachable: true,
-            host_key_checked: false,
-            max_stdout_bytes: None,
-            ssh_config: None,
-        },
+        probe_with_timeout(
+            &resolved,
+            &helper,
+            &store,
+            &clock,
+            Some(private_runtime_dir()),
+            Duration::from_secs(10),
+        ),
     )
     .expect("abort should return conclusive probe output");
 
