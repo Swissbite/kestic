@@ -415,6 +415,8 @@ fn classify_exit_1(
 ) -> ErrorPresentation {
     let kind = if detail_lower.contains("x509: certificate signed by unknown authority") {
         ResticFailureKind::CertificateUntrusted
+    } else if is_snapshot_missing_message(snapshot_missing_line) {
+        ResticFailureKind::SnapshotMissing
     } else if is_append_only_refusal(stderr_lower, detail_lower) {
         ResticFailureKind::AppendOnly
     } else if detail_lower.contains("no such host")
@@ -444,8 +446,6 @@ fn classify_exit_1(
         || transport == Transport::Sftp && detail_lower.contains(SFTP_SESSION_NOT_STARTED)
     {
         ResticFailureKind::DestinationUnreachable
-    } else if is_snapshot_missing_message(snapshot_missing_line) {
-        ResticFailureKind::SnapshotMissing
     } else {
         ResticFailureKind::GenericFailure
     };

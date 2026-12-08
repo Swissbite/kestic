@@ -91,6 +91,7 @@ Kirigami.ApplicationWindow {
     function openWindow(section) {
         settingsErrorText = "";
         awaitingExpertModeChange = false;
+        expertModeSwitch.checked = appBackend.expert_mode;
         visible = true;
         if (Qt.platform.pluginName !== "offscreen") {
             raise();

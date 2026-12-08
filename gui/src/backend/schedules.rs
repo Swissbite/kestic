@@ -198,7 +198,8 @@ impl qobject::KesticApp {
         )
     }
 
-    pub(super) fn update_expert_mode(self: Pin<&mut Self>, enabled: bool) {
+    pub(super) fn update_expert_mode(mut self: Pin<&mut Self>, enabled: bool) {
+        self.as_mut().set_last_action_error(QString::from(""));
         self.call_daemon(
             Lane::settings(),
             move |client| client.set_expert_mode(enabled),

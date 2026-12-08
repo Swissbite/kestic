@@ -147,6 +147,27 @@ fn classify_exit_maps_no_matching_id_found_to_snapshot_missing() {
         "{\"message_type\":\"error\",\"error\":{\"message\":\"permission denied\"},\"during\":\"archival\",\"item\":\"/tmp/src/no matching ID found/secret\"}\nFatal: disk full",
     );
     assert_ne!(disk_full.kind, ResticFailureKind::SnapshotMissing);
+
+    // Repo paths containing DNS/auth keywords must not mask a missing-snapshot prefix.
+    let lookup_path = classify_exit(
+        1,
+        Some(
+            "failed to load snapshot 739d1379: open /tmp/my lookup dir/repo/snapshots/739d1379: no such file or directory",
+        ),
+        vec![],
+        "",
+    );
+    assert_eq!(lookup_path.kind, ResticFailureKind::SnapshotMissing);
+
+    let auth_path = classify_exit(
+        1,
+        Some(
+            "Fatal: failed to find snapshot: failed to load snapshot 739d1379: open /tmp/unauthorized/repo/snapshots/739d1379: no such file or directory",
+        ),
+        vec![],
+        "",
+    );
+    assert_eq!(auth_path.kind, ResticFailureKind::SnapshotMissing);
 }
 
 #[test]
