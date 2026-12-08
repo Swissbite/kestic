@@ -5,11 +5,18 @@
 //! written back to them and compared with the saved ones.
 
 use crate::model::Weekday;
-use crate::retention::{EVERY_N_DAYS_RANGE, Schedule};
+use crate::retention::{EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE, Schedule};
 use serde::{Deserialize, Serialize};
 
 /// The interval the editor offers for «every n days» before the user picks one.
 const DEFAULT_EVERY_N_DAYS: u32 = 3;
+
+/// The interval the editor offers for «every n hours» before the user picks one.
+const DEFAULT_EVERY_N_HOURS: u32 = 1;
+
+fn default_every_n_hours() -> u32 {
+    DEFAULT_EVERY_N_HOURS
+}
 
 /// How often the editor runs a backup. A weekly schedule is shown as one weekday.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +25,7 @@ pub enum ScheduleFormKind {
     Daily,
     SpecificWeekdays,
     EveryNDays,
+    EveryNHours,
     ManualOnly,
 }
 
@@ -28,6 +36,8 @@ pub struct ScheduleForm {
     pub kind: ScheduleFormKind,
     pub weekdays: Vec<Weekday>,
     pub(super) interval_days: u32,
+    #[serde(default = "default_every_n_hours")]
+    pub(super) interval_hours: u32,
     /// `YYYY-MM-DD`, as typed or picked; checked by [`Schedule::validate`].
     pub(super) start_date: String,
     pub(super) hour: u8,
@@ -59,6 +69,8 @@ pub struct ScheduleFormState {
     pub(super) picker_date: PickerDate,
     /// The longest interval «every n days» allows; the page's field goes up to it.
     pub(super) interval_days_max: u32,
+    /// The longest interval «every n hours» allows; the page's field goes up to it.
+    pub(super) interval_hours_max: u32,
 }
 
 impl Default for ScheduleForm {
@@ -68,6 +80,7 @@ impl Default for ScheduleForm {
             kind: ScheduleFormKind::Daily,
             weekdays: vec![Weekday::Monday],
             interval_days: DEFAULT_EVERY_N_DAYS,
+            interval_hours: DEFAULT_EVERY_N_HOURS,
             start_date: String::new(),
             hour: 12,
             minute: 0,
@@ -193,6 +206,10 @@ impl ScheduleForm {
                 self.start_date.clone_from(start_date);
                 (self.hour, self.minute) = (*hour, *minute);
             }
+            Schedule::EveryNHours { interval_hours } => {
+                self.kind = ScheduleFormKind::EveryNHours;
+                self.interval_hours = *interval_hours;
+            }
         }
         if self.start_date.is_empty() {
             self.start_date = today.to_string();
@@ -223,6 +240,9 @@ impl ScheduleForm {
                 hour,
                 minute,
             },
+            ScheduleFormKind::EveryNHours => Schedule::EveryNHours {
+                interval_hours: self.interval_hours,
+            },
         }
     }
 
@@ -249,6 +269,7 @@ impl ScheduleForm {
                 || overdue_threshold != saved_overdue,
             picker_date: picker_date(&self.start_date).unwrap_or(fallback),
             interval_days_max: *EVERY_N_DAYS_RANGE.end(),
+            interval_hours_max: *EVERY_N_HOURS_RANGE.end(),
             schedule,
             overdue_threshold,
         }

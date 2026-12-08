@@ -25,6 +25,7 @@ EditorPage {
     property string scheduleKind: "daily"
     property var selectedWeekdays: []
     property int intervalDays: 0
+    property int intervalHours: 1
     property string startDate: ""
     property int hour: 0
     property int minute: 0
@@ -36,6 +37,7 @@ EditorPage {
         { key: "daily", label: Texts.label("daily") },
         { key: "specific_weekdays", label: i18n("On specific weekdays") },
         { key: "every_n_days", label: i18n("Every n days") },
+        { key: "every_n_hours", label: i18n("Every n hours") },
         { key: "manual_only", label: Texts.label("manual_only") }
     ]
 
@@ -59,6 +61,7 @@ EditorPage {
             kind: scheduleKind,
             weekdays: selectedWeekdays,
             interval_days: intervalDays,
+            interval_hours: intervalHours,
             start_date: startDate,
             hour: hour,
             minute: minute,
@@ -106,6 +109,7 @@ EditorPage {
         scheduleKind = form.kind;
         selectedWeekdays = form.weekdays;
         intervalDays = form.interval_days;
+        intervalHours = form.interval_hours;
         startDate = form.start_date;
         hour = form.hour;
         minute = form.minute;
@@ -365,6 +369,63 @@ EditorPage {
 
                 Controls.Label {
                     text: i18np("day", "days", page.intervalDays)
+                }
+            }
+
+            RowLayout {
+                Kirigami.FormData.label: i18n("Interval:")
+                visible: page.scheduleKind === "every_n_hours"
+                spacing: Kirigami.Units.smallSpacing
+
+                Controls.Label {
+                    text: i18n("Every")
+                }
+
+                Item {
+                    implicitWidth: intervalHoursSpinBox.implicitWidth + 4
+                    implicitHeight: intervalHoursSpinBox.implicitHeight + 4
+
+                    Controls.SpinBox {
+                        id: intervalHoursSpinBox
+                        objectName: "scheduleIntervalHoursSpinBox"
+                        // The digits are centred in the whole box: Fusion makes the box lower than the
+                        // padding of the style allows and would cut them.
+                        topPadding: 0
+                        bottomPadding: 0
+                        anchors.centerIn: parent
+                        from: 0
+                        to: page.formState.interval_hours_max
+                        value: page.intervalHours
+                        editable: true
+                        Accessible.name: i18n("Interval in hours")
+                        Accessible.description: page.intervalInvalid ? page.validationError : ""
+                        onValueModified: {
+                            if (!page.hydrating) {
+                                page.intervalHours = value;
+                                page.refreshPreview();
+                            }
+                        }
+                        onValueChanged: {
+                            if (!page.hydrating && page.intervalHours !== value) {
+                                page.intervalHours = value;
+                                page.refreshPreview();
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        objectName: "scheduleIntervalHoursInvalidBorder"
+                        anchors.fill: parent
+                        color: "transparent"
+                        radius: Kirigami.Units.cornerRadius
+                        border.width: page.intervalInvalid ? 2 : 0
+                        border.color: Kirigami.Theme.negativeTextColor
+                        visible: page.intervalInvalid
+                    }
+                }
+
+                Controls.Label {
+                    text: i18np("hour", "hours", page.intervalHours)
                 }
             }
 

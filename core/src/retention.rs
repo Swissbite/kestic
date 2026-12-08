@@ -10,7 +10,7 @@ pub mod timeline;
 
 pub(crate) use policy::DEFAULT_OVERDUE_THRESHOLD;
 pub use policy::{
-    EVERY_N_DAYS_RANGE, ForgetReason, KeepCount, NotificationSettings, RetentionPeriod,
-    RetentionPolicy, RetentionPreset, RetentionReach, RunConditions, Schedule,
+    EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE, ForgetReason, KeepCount, NotificationSettings,
+    RetentionPeriod, RetentionPolicy, RetentionPreset, RetentionReach, RunConditions, Schedule,
     validate_restic_duration,
 };

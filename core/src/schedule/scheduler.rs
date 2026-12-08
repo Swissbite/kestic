@@ -143,6 +143,7 @@ fn schedule_matches_date(schedule: &Schedule, date: Date) -> Option<(u8, u8)> {
             let step = i64::from(*interval_days);
             (delta_days >= 0 && delta_days % step == 0).then_some((*hour, *minute))
         }
+        Schedule::EveryNHours { .. } => None,
     }
 }
 
@@ -225,6 +226,66 @@ fn slots_between(
     slots
 }
 
+fn first_hourly_slot_after(interval_hours: u32, after_exclusive: OffsetDateTime) -> Option<i64> {
+    if !crate::retention::EVERY_N_HOURS_RANGE.contains(&interval_hours) {
+        return None;
+    }
+    let step = i64::from(interval_hours) * 3600;
+    let after_sec = after_exclusive.unix_timestamp();
+    Some(after_sec - after_sec.rem_euclid(step) + step)
+}
+
+fn hourly_slots_between(
+    interval_hours: u32,
+    after_exclusive: OffsetDateTime,
+    up_to_inclusive: OffsetDateTime,
+) -> Vec<OffsetDateTime> {
+    if up_to_inclusive <= after_exclusive {
+        return Vec::new();
+    }
+    let Some(mut cur_sec) = first_hourly_slot_after(interval_hours, after_exclusive) else {
+        return Vec::new();
+    };
+    let step = i64::from(interval_hours) * 3600;
+    let up_to_sec = up_to_inclusive.unix_timestamp();
+    let mut slots = Vec::new();
+    while cur_sec <= up_to_sec {
+        if let Ok(dt) = OffsetDateTime::from_unix_timestamp(cur_sec) {
+            slots.push(dt);
+        }
+        let Some(next) = cur_sec.checked_add(step) else {
+            break;
+        };
+        cur_sec = next;
+    }
+    slots
+}
+
+fn next_hourly_slots(
+    interval_hours: u32,
+    after_exclusive: OffsetDateTime,
+    count: usize,
+) -> Vec<OffsetDateTime> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let Some(mut cur_sec) = first_hourly_slot_after(interval_hours, after_exclusive) else {
+        return Vec::new();
+    };
+    let step = i64::from(interval_hours) * 3600;
+    let mut slots = Vec::with_capacity(count);
+    for _ in 0..count {
+        if let Ok(dt) = OffsetDateTime::from_unix_timestamp(cur_sec) {
+            slots.push(dt);
+        }
+        let Some(next) = cur_sec.checked_add(step) else {
+            break;
+        };
+        cur_sec = next;
+    }
+    slots
+}
+
 /// Returns all scheduled backup timestamps strictly after `after_exclusive` and `<= up_to_inclusive`,
 /// sorted chronologically.
 pub fn backup_slots_between(
@@ -235,6 +296,9 @@ pub fn backup_slots_between(
 ) -> Vec<OffsetDateTime> {
     if matches!(schedule, Schedule::ManualOnly) {
         return Vec::new();
+    }
+    if let Schedule::EveryNHours { interval_hours } = schedule {
+        return hourly_slots_between(*interval_hours, after_exclusive, up_to_inclusive);
     }
     slots_between(after_exclusive, up_to_inclusive, tz_spec, |date| {
         schedule_matches_date(schedule, date)
@@ -250,6 +314,9 @@ pub fn next_backup_slots(
 ) -> Vec<OffsetDateTime> {
     if count == 0 || matches!(schedule, Schedule::ManualOnly) {
         return Vec::new();
+    }
+    if let Schedule::EveryNHours { interval_hours } = schedule {
+        return next_hourly_slots(*interval_hours, after_exclusive, count);
     }
 
     let tz = tz_spec.resolve();
@@ -1015,5 +1082,184 @@ mod tests {
         assert_eq!(resolve_local_slot(date, 24, 0, &tz), None);
         assert_eq!(resolve_local_slot(date, 12, 60, &tz), None);
         assert_eq!(resolve_local_slot(date, 200, 0, &tz), None);
+    }
+
+    #[test]
+    fn ac_m7_211_1_every_n_hours_validation_slots_and_dst() {
+        use crate::retention::EVERY_N_HOURS_RANGE;
+
+        // (a) validate() rejects 0 and >= 24, accepts 1..=23.
+        assert!(
+            Schedule::EveryNHours { interval_hours: 0 }
+                .validate()
+                .is_err(),
+            "(a) 0 refused"
+        );
+        assert!(
+            Schedule::EveryNHours { interval_hours: 24 }
+                .validate()
+                .is_err(),
+            "(a) 24 refused"
+        );
+        assert!(
+            Schedule::EveryNHours { interval_hours: 1 }
+                .validate()
+                .is_ok(),
+            "(a) 1 allowed"
+        );
+        assert!(
+            Schedule::EveryNHours { interval_hours: 23 }
+                .validate()
+                .is_ok(),
+            "(a) 23 allowed"
+        );
+        assert_eq!(
+            (*EVERY_N_HOURS_RANGE.start(), *EVERY_N_HOURS_RANGE.end()),
+            (1, 23),
+            "(a) range"
+        );
+
+        // (b) backup_slots_between & next_backup_slots emit slots every interval_hours hours.
+        let tz = TimezoneSpec::Named("Europe/Zurich".to_string());
+        let sched_4h = Schedule::EveryNHours { interval_hours: 4 };
+        let start = OffsetDateTime::from_unix_timestamp(1_796_083_200).expect("valid"); // 2026-12-01 00:00:00Z
+        let end = start + time::Duration::hours(12);
+        let slots = backup_slots_between(&sched_4h, start, end, &tz);
+        assert_eq!(
+            slots,
+            vec![
+                start + time::Duration::hours(4),
+                start + time::Duration::hours(8),
+                start + time::Duration::hours(12),
+            ],
+            "(b) 4h slots"
+        );
+        let next = next_backup_slots(&sched_4h, start, 3, &tz);
+        assert_eq!(next, slots, "(b) next_backup_slots matches");
+
+        // (c) DST spring-forward (Europe/Zurich 2027-03-28 02:00 -> 03:00) and fall-back (2026-10-25 03:00 -> 02:00).
+        let sched_1h = Schedule::EveryNHours { interval_hours: 1 };
+        // Spring forward: 2027-03-28 00:30+01:00 (2027-03-27 23:30Z) to 04:30+02:00 (2027-03-28 02:30Z) -> 3 real hours -> 3 slots: 00Z, 01Z, 02Z
+        let spring_from = time::macros::datetime!(2027-03-27 23:30:00 UTC);
+        let spring_to = time::macros::datetime!(2027-03-28 02:30:00 UTC);
+        let spring_slots = backup_slots_between(&sched_1h, spring_from, spring_to, &tz);
+        assert_eq!(
+            spring_slots.len(),
+            3,
+            "(c) spring-forward has 3 hourly slots without skip"
+        );
+        for pair in spring_slots.windows(2) {
+            assert_eq!(
+                pair[1] - pair[0],
+                time::Duration::hours(1),
+                "(c) spring-forward spacing"
+            );
+        }
+
+        // Fall back: 2026-10-24 23:30Z (01:30+02) to 2026-10-25 02:30Z (03:30+01) -> 3 real hours -> 3 slots: 00Z, 01Z, 02Z
+        let fall_from = time::macros::datetime!(2026-10-24 23:30:00 UTC);
+        let fall_to = time::macros::datetime!(2026-10-25 02:30:00 UTC);
+        let fall_slots = backup_slots_between(&sched_1h, fall_from, fall_to, &tz);
+        assert_eq!(
+            fall_slots.len(),
+            3,
+            "(c) fall-back has 3 hourly slots without duplicate or skip"
+        );
+        for pair in fall_slots.windows(2) {
+            assert_eq!(
+                pair[1] - pair[0],
+                time::Duration::hours(1),
+                "(c) fall-back spacing"
+            );
+        }
+    }
+
+    #[test]
+    fn ac_m7_211_2_every_n_hours_catchup_overdue_and_anchor() {
+        let tz = TimezoneSpec::Named("Europe/Zurich".to_string());
+        let sched_1h = Schedule::EveryNHours { interval_hours: 1 };
+        let last_ok = time::macros::datetime!(2026-12-01 10:00:00 UTC);
+        let now_5h = time::macros::datetime!(2026-12-01 15:05:00 UTC);
+
+        // (a) Missed 5 slots -> at most ONE catch-up slot (the latest: 15:00Z).
+        let due = catchup_due_slot(&sched_1h, Some(last_ok), None, None, now_5h, &tz);
+        assert_eq!(
+            due,
+            Some(time::macros::datetime!(2026-12-01 15:00:00 UTC)),
+            "(a) single latest catch-up slot"
+        );
+
+        // (b) Overdue threshold scales with interval_hours (4h * 2 = 8h).
+        let mut backup = Backup::new(
+            "hourly",
+            crate::model::Source::folder("/tmp/src"),
+            DestinationId::generate().expect("id"),
+        )
+        .expect("backup");
+        backup.schedule = Schedule::EveryNHours { interval_hours: 4 };
+        backup.overdue_threshold = Some(2);
+        let rs = BackupRuntimeState::default();
+        let env = SystemEnvironment::desktop_connected();
+        let t0 = time::macros::datetime!(2026-12-01 00:00:00 UTC);
+        // After 1 missed slot (04:00Z, checked at 04:05Z): not overdue yet.
+        let eval_1 = evaluate_backup_schedule(
+            &BackupScheduleEvalInput {
+                backup: &backup,
+                runtime_state: &rs,
+                last_success_at: Some(t0),
+                overdue_anchor_at: None,
+                global_pause: None,
+                global_overdue_threshold: 2,
+                source_available: true,
+                destination_reachable: true,
+                destination_busy: false,
+                has_permanent_error: false,
+                missing_last_snapshot: None,
+            },
+            &env,
+            t0 + time::Duration::hours(4) + time::Duration::minutes(5),
+            &tz,
+        );
+        assert_eq!(eval_1.missed_slots_for_overdue, 1, "(b) 1 missed 4h slot");
+        assert!(!eval_1.is_overdue, "(b) not overdue after 1 missed slot");
+
+        // After 2 missed slots (08:00Z, checked at 08:05Z): overdue.
+        let eval_2 = evaluate_backup_schedule(
+            &BackupScheduleEvalInput {
+                backup: &backup,
+                runtime_state: &rs,
+                last_success_at: Some(t0),
+                overdue_anchor_at: None,
+                global_pause: None,
+                global_overdue_threshold: 2,
+                source_available: true,
+                destination_reachable: true,
+                destination_busy: false,
+                has_permanent_error: false,
+                missing_last_snapshot: None,
+            },
+            &env,
+            t0 + time::Duration::hours(8) + time::Duration::minutes(5),
+            &tz,
+        );
+        assert_eq!(eval_2.missed_slots_for_overdue, 2, "(b) 2 missed 4h slots");
+        assert!(eval_2.is_overdue, "(b) overdue after 2 missed 4h slots");
+
+        // (c) Changing schedule anchors at now so past slots are not caught up.
+        let mut rs_anchored = BackupRuntimeState::default();
+        let changed_at = time::macros::datetime!(2026-12-01 15:30:00 UTC);
+        anchor_backup_schedule_at(&mut rs_anchored, changed_at);
+        let due_after_change = catchup_due_slot(
+            &sched_1h,
+            Some(last_ok),
+            None,
+            rs_anchored.baseline_at,
+            changed_at,
+            &tz,
+        );
+        assert_eq!(
+            due_after_change, None,
+            "(c) no immediate catch-up after schedule change"
+        );
     }
 }

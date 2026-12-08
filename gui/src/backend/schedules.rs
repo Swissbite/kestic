@@ -23,8 +23,8 @@ use crate::time_texts::{cached_daemon_now, cached_today_iso_date};
 use cxx_qt::CxxQtType;
 use cxx_qt_lib::QString;
 use kestic_core::model::{
-    BackupId, EVERY_N_DAYS_RANGE, MaintenanceSchedule, NotificationSettings, RunConditions,
-    Schedule,
+    BackupId, EVERY_N_DAYS_RANGE, EVERY_N_HOURS_RANGE, MaintenanceSchedule, NotificationSettings,
+    RunConditions, Schedule,
 };
 use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_core::sync::LockUnpoisoned;
@@ -504,6 +504,17 @@ impl qobject::KesticApp {
                         "start_date",
                         i18n("Enter a valid start date in YYYY-MM-DD format.").to_string(),
                     ),
+                    Schedule::EveryNHours { interval_hours }
+                        if !EVERY_N_HOURS_RANGE.contains(interval_hours) =>
+                    {
+                        (
+                            "interval",
+                            i18n("Interval must be between %1 and %2 hours.").subs(&[
+                                &EVERY_N_HOURS_RANGE.start().to_string(),
+                                &EVERY_N_HOURS_RANGE.end().to_string(),
+                            ]),
+                        )
+                    }
                     _ => ("", i18n("Invalid schedule.").to_string()),
                 },
             },

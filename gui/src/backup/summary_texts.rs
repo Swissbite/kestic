@@ -327,6 +327,13 @@ pub(super) fn format_schedule_summary(schedule: &Schedule) -> String {
                 &[start_date, &hhmm],
             )
         }
+        Schedule::EveryNHours { interval_hours } => {
+            if *interval_hours == 1 {
+                i18n("Every hour").to_string()
+            } else {
+                i18np("Every %1 hour", "Every %1 hours", *interval_hours, &[])
+            }
+        }
     }
 }
 
