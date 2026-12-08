@@ -38,6 +38,7 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
 
     let html_root = temp.path().join("usr/share/doc/kestic/html");
     for rel in [
+        "docs.css",
         "index.html",
         "explanation/concepts/index.html",
         "guides/first-backup/index.html",
@@ -72,7 +73,9 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
     let destinations_html = fs::read_to_string(html_root.join("guides/destinations/index.html"))
         .expect("read guides/destinations/index.html");
     assert!(
-        destinations_html.contains("known-limitations/index.html"),
-        "offline destinations HTML must link to known-limitations/index.html for file:// browsing"
+        destinations_html.contains(
+            "href=\"../../reference/known-limitations/index.html#append-only-destinations\""
+        ),
+        "offline destinations HTML must link to ../../reference/known-limitations/index.html#append-only-destinations for file:// browsing"
     );
 }

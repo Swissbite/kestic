@@ -20,11 +20,26 @@ fn docs_root() -> PathBuf {
     repo_root().join("site/src/content/docs")
 }
 
-fn temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("kestic-docs-test-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).expect("create temp dir");
-    dir
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("kestic-docs-test-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp dir");
+        Self(dir)
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
 }
 
 /// AC-M6-13-1 (a), (b): handbook Markdown lives in `site/src/content/docs/`, builds cleanly,
@@ -43,42 +58,56 @@ fn ac_m6_13_1_docs_source_and_link_check() {
         "(a) handbook must contain Markdown pages"
     );
 
-    let out = temp_dir("render");
-    let rendered = render_offline_html(&root, &out, "body { color: #111; }")
+    let out = TempDir::new("render");
+    let rendered = render_offline_html(&root, out.path(), "body { color: #111; }")
         .expect("(a) offline HTML render must succeed");
     assert!(
         rendered.iter().any(|p| p.ends_with("index.html")),
         "(a) rendered output must include index.html"
     );
-    let _ = fs::remove_dir_all(&out);
+    assert!(
+        rendered.iter().any(|p| p.ends_with("docs.css")),
+        "(a) rendered output must include docs.css"
+    );
 
     // (b) Dead internal link must fail the build.
-    let broken_src = temp_dir("broken-link");
+    let broken_src = TempDir::new("broken-link");
     fs::write(
-        broken_src.join("index.md"),
+        broken_src.path().join("index.md"),
         "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\nSee [Missing](./does-not-exist.md).\n",
     )
     .expect("write broken index.md");
-    let err = load_docs(&broken_src).expect_err("(b) dead internal .md link must fail");
+    let err = load_docs(broken_src.path()).expect_err("(b) dead internal .md link must fail");
     assert!(
         err.contains("does-not-exist.md"),
         "(b) error must name the dead link, got: {err}"
     );
-    let _ = fs::remove_dir_all(&broken_src);
 
     // (b) Dead internal anchor must fail the build.
-    let broken_anchor = temp_dir("broken-anchor");
+    let broken_anchor = TempDir::new("broken-anchor");
     fs::write(
-        broken_anchor.join("index.md"),
+        broken_anchor.path().join("index.md"),
         "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\nSee [Missing](#no-such-anchor).\n",
     )
     .expect("write broken anchor index.md");
-    let err = load_docs(&broken_anchor).expect_err("(b) dead internal #anchor must fail");
+    let err = load_docs(broken_anchor.path()).expect_err("(b) dead internal #anchor must fail");
     assert!(
         err.contains("no-such-anchor"),
         "(b) error must name the dead anchor, got: {err}"
     );
-    let _ = fs::remove_dir_all(&broken_anchor);
+
+    // (b) Empty link URL must fail the build.
+    let empty_link = TempDir::new("empty-link");
+    fs::write(
+        empty_link.path().join("index.md"),
+        "---\ntitle: Home\ndescription: Test\nsection: overview\norder: 1\n---\n\nSee [Empty]().\n",
+    )
+    .expect("write empty link index.md");
+    let err = load_docs(empty_link.path()).expect_err("(b) empty link URL must fail");
+    assert!(
+        err.contains("empty link URL"),
+        "(b) error must report empty link URL, got: {err}"
+    );
 }
 
 /// AC-M6-13-2 (a)–(h) plus Diátaxis Explanation & FAQ: all required chapters exist, and
@@ -143,7 +172,9 @@ fn ac_m6_13_5_custom_certificate_guide_content() {
         "(a) custom-certificate guide must explain /usr/local/share/ca-certificates/ and sudo update-ca-certificates"
     );
     assert!(
-        cert_page.body.contains("does not have") || cert_page.body.contains("no separate field"),
+        cert_page.body.contains(
+            "does not have a separate field for per-destination CA certificates or client certificates in the MVP"
+        ),
         "(b) custom-certificate guide must state that Kestic has no per-destination CA or client certificate field in the MVP"
     );
 }

@@ -112,6 +112,15 @@ fn parse_page(rel_md_path: &Path, raw: &str) -> Result<DocPage, String> {
     let title = fm_value(&fm, "title", rel_md_path)?;
     let description = fm_value(&fm, "description", rel_md_path)?;
     let section = fm_value(&fm, "section", rel_md_path)?;
+    if !matches!(
+        section.as_str(),
+        "overview" | "explanation" | "guides" | "troubleshooting" | "reference" | "faq"
+    ) {
+        return Err(format!(
+            "{}: unknown frontmatter section '{section}'",
+            rel_md_path.display()
+        ));
+    }
     let order_str = fm_value(&fm, "order", rel_md_path)?;
     let order: u32 = order_str.parse().map_err(|_| {
         format!(
@@ -153,7 +162,15 @@ fn split_frontmatter(raw: &str, path: &Path) -> Result<(BTreeMap<String, String>
         let (key, val) = trimmed
             .split_once(':')
             .ok_or_else(|| format!("{}: malformed frontmatter line '{trimmed}'", path.display()))?;
-        let unquoted = val.trim().trim_matches('"').trim_matches('\'').to_owned();
+        let trimmed_val = val.trim();
+        let unquoted = if (trimmed_val.starts_with('"') && trimmed_val.ends_with('"')
+            || trimmed_val.starts_with('\'') && trimmed_val.ends_with('\''))
+            && trimmed_val.len() >= 2
+        {
+            trimmed_val[1..trimmed_val.len() - 1].to_owned()
+        } else {
+            trimmed_val.to_owned()
+        };
         map.insert(key.trim().to_owned(), unquoted);
     }
     Ok((map, body.to_owned()))
@@ -187,34 +204,26 @@ fn collect_anchors(body: &str) -> Vec<String> {
         }
     };
 
-    // Extract explicit id="..." or id='...' attributes from inline/block HTML.
-    for attr in ["id=\"", "id='"] {
-        let quote = if attr.ends_with('"') { '"' } else { '\'' };
-        let mut rest = body;
-        while let Some(pos) = rest.find(attr) {
-            let after = &rest[pos + attr.len()..];
-            if let Some(end) = after.find(quote) {
-                push_anchor(after[..end].to_owned());
-                rest = &after[end + 1..];
-            } else {
-                break;
-            }
-        }
-    }
-
-    // Extract heading slugs matching GitHub/Astro slugger conventions.
     let parser = Parser::new_ext(body, parser_options());
     let mut in_heading = false;
     let mut heading_text = String::new();
+    let mut heading_custom_id: Option<String> = None;
     for event in parser {
         match event {
-            Event::Start(Tag::Heading { .. }) => {
+            Event::Html(html) | Event::InlineHtml(html) => {
+                extract_html_ids(&html, &mut push_anchor);
+            }
+            Event::Start(Tag::Heading { id, .. }) => {
                 in_heading = true;
                 heading_text.clear();
+                heading_custom_id = id.map(|s| s.to_string());
             }
             Event::End(TagEnd::Heading(_)) => {
                 in_heading = false;
-                push_anchor(slugify_heading(&heading_text));
+                let anchor = heading_custom_id
+                    .take()
+                    .unwrap_or_else(|| slugify_heading(&heading_text));
+                push_anchor(anchor);
             }
             Event::Text(t) | Event::Code(t) if in_heading => {
                 heading_text.push_str(&t);
@@ -224,6 +233,28 @@ fn collect_anchors(body: &str) -> Vec<String> {
     }
 
     anchors
+}
+
+fn extract_html_ids(html: &str, push_anchor: &mut impl FnMut(String)) {
+    for quote in ['"', '\''] {
+        let pattern = format!("id={quote}");
+        let mut offset = 0;
+        while let Some(rel_pos) = html[offset..].find(&pattern) {
+            let abs_pos = offset + rel_pos;
+            let valid_boundary = abs_pos == 0
+                || html.as_bytes()[abs_pos - 1].is_ascii_whitespace()
+                || html.as_bytes()[abs_pos - 1] == b'<';
+            let after = &html[abs_pos + pattern.len()..];
+            if let Some(end) = after.find(quote) {
+                if valid_boundary {
+                    push_anchor(after[..end].to_owned());
+                }
+                offset = abs_pos + pattern.len() + end + 1;
+            } else {
+                break;
+            }
+        }
+    }
 }
 
 fn slugify_heading(text: &str) -> String {
@@ -260,8 +291,10 @@ fn validate_links(pages: &[DocPage]) -> Result<(), String> {
         let links = extract_links(&page.body);
         for link in links {
             let url = link.url.trim();
-            if url.is_empty()
-                || url.starts_with("http://")
+            if url.is_empty() {
+                return Err(format!("{}: empty link URL", page.rel_md_path.display()));
+            }
+            if url.starts_with("http://")
                 || url.starts_with("https://")
                 || url.starts_with("mailto:")
             {
@@ -427,20 +460,26 @@ fn render_markdown_body(
     index_map: &BTreeMap<PathBuf, &DocPage>,
 ) -> Result<String, String> {
     let mut heading_text = String::new();
+    let mut heading_events: Vec<Event<'_>> = Vec::new();
     let mut in_heading = false;
     let mut heading_level = pulldown_cmark::HeadingLevel::H1;
+    let mut heading_custom_id: Option<String> = None;
     let mut events: Vec<Event<'_>> = Vec::new();
 
     for event in Parser::new_ext(&page.body, parser_options()) {
         match event {
-            Event::Start(Tag::Heading { level, .. }) => {
+            Event::Start(Tag::Heading { level, id, .. }) => {
                 in_heading = true;
                 heading_level = level;
+                heading_custom_id = id.map(|s| s.to_string());
                 heading_text.clear();
+                heading_events.clear();
             }
             Event::End(TagEnd::Heading(_)) if in_heading => {
                 in_heading = false;
-                let id = slugify_heading(&heading_text);
+                let id = heading_custom_id
+                    .take()
+                    .unwrap_or_else(|| slugify_heading(&heading_text));
                 let tag = match heading_level {
                     pulldown_cmark::HeadingLevel::H1 => "h1",
                     pulldown_cmark::HeadingLevel::H2 => "h2",
@@ -449,13 +488,11 @@ fn render_markdown_body(
                     pulldown_cmark::HeadingLevel::H5 => "h5",
                     pulldown_cmark::HeadingLevel::H6 => "h6",
                 };
+                let mut inner_html = String::new();
+                html::push_html(&mut inner_html, heading_events.drain(..));
                 events.push(Event::Html(CowStr::from(format!(
-                    "<{tag} id=\"{id}\">{}</{tag}>\n",
-                    escape_html(&heading_text)
+                    "<{tag} id=\"{id}\">{inner_html}</{tag}>\n"
                 ))));
-            }
-            Event::Text(t) | Event::Code(t) if in_heading => {
-                heading_text.push_str(&t);
             }
             Event::Start(Tag::Link {
                 link_type,
@@ -464,18 +501,28 @@ fn render_markdown_body(
                 id,
             }) => {
                 let rewritten = rewrite_url(page, dest_url.as_ref(), index_map)?;
-                events.push(Event::Start(Tag::Link {
+                let start = Event::Start(Tag::Link {
                     link_type,
                     dest_url: CowStr::from(rewritten),
                     title,
                     id,
-                }));
+                });
+                if in_heading {
+                    heading_events.push(start);
+                } else {
+                    events.push(start);
+                }
             }
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))) => {
                 events.push(Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(lang))));
             }
             other => {
-                if !in_heading {
+                if in_heading {
+                    if let Event::Text(ref t) | Event::Code(ref t) = other {
+                        heading_text.push_str(t);
+                    }
+                    heading_events.push(other);
+                } else {
                     events.push(other);
                 }
             }

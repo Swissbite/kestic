@@ -65,7 +65,7 @@ function toDocsHref(fromFile: string, rawUrl: string): string {
 export default function remarkDocsLinks() {
   return function transformer(tree: MdastNode, file: VFileLike): void {
     const fromFile = file.history[0];
-    if (!fromFile || !fromFile.startsWith(docsRoot)) {
+    if (!fromFile || !fromFile.startsWith(docsRoot + path.sep)) {
       return;
     }
     visitLinks(tree, (link) => {
