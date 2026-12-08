@@ -1464,12 +1464,17 @@ fn ac_m6_13_5_c_error_help_actions_open_matching_doc_targets() {
                 .client
                 .start_backup(pw_id.as_str())
                 .expect("start failed backup");
-            wait_for_state(&rig.daemon.client, Duration::from_secs(15), "pw error", |s| {
-                backup_summary(s, &pw_id)
-                    .last_run
-                    .as_ref()
-                    .is_some_and(|r| r.status == RunStatus::Error)
-            });
+            wait_for_state(
+                &rig.daemon.client,
+                Duration::from_secs(15),
+                "pw error",
+                |s| {
+                    backup_summary(s, &pw_id)
+                        .last_run
+                        .as_ref()
+                        .is_some_and(|r| r.status == RunStatus::Error)
+                },
+            );
 
             let missing_dir = root.join("no-offline-docs");
             let missing_str = missing_dir.to_string_lossy().into_owned();

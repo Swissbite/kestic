@@ -84,9 +84,9 @@ pub fn help_target_for_connection_test(code: ConnectionTestCode) -> Option<DocTa
         ConnectionTestCode::RepositoryMissing => {
             Some(help_target_for_error_kind(ErrorKind::RepoMissing))
         }
-        ConnectionTestCode::DestinationUnreachable | ConnectionTestCode::NotResponding => {
-            Some(help_target_for_error_kind(ErrorKind::DestinationUnreachable))
-        }
+        ConnectionTestCode::DestinationUnreachable | ConnectionTestCode::NotResponding => Some(
+            help_target_for_error_kind(ErrorKind::DestinationUnreachable),
+        ),
         ConnectionTestCode::AuthFailed | ConnectionTestCode::SshKeyRejected => {
             Some(help_target_for_error_kind(ErrorKind::AuthFailed))
         }
