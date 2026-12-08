@@ -120,6 +120,9 @@ deb:
     appstreamcli validate --no-net --explain "$metainfo"
     cargo run --quiet -p kestic-core --example manpage -- "$version" \
         | gzip -n -c > "$target/release/kestic.1.gz"
+    rm -rf "$target/release/docs-html"
+    cargo run --quiet -p kestic-build-stamp -- docs \
+        site/src/content/docs "$target/release/docs-html" site/src/styles/docs.css
     KESTIC_VERSION="$version" \
     CARGO_ENCODED_RUSTFLAGS="$(IFS=$'\x1f'; echo "${rust_flags[*]}")" \
     CFLAGS="${CFLAGS:-} ${c_flags[*]}" \

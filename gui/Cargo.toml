@@ -64,6 +64,19 @@ assets = [
     ["../packaging/icons/hicolor/scalable/status/kestic-symbolic.svg", "usr/share/icons/hicolor/scalable/status/kestic-symbolic.svg", "644"],
     ["target/release/locale/de/LC_MESSAGES/kestic.mo", "usr/share/locale/de/LC_MESSAGES/kestic.mo", "644"],
     ["target/release/kestic.1.gz", "usr/share/man/man1/kestic.1.gz", "644"],
+    ["target/release/docs-html/docs.css", "usr/share/doc/kestic/html/docs.css", "644"],
+    ["target/release/docs-html/index.html", "usr/share/doc/kestic/html/index.html", "644"],
+    ["target/release/docs-html/explanation/concepts/index.html", "usr/share/doc/kestic/html/explanation/concepts/index.html", "644"],
+    ["target/release/docs-html/guides/first-backup/index.html", "usr/share/doc/kestic/html/guides/first-backup/index.html", "644"],
+    ["target/release/docs-html/guides/restore-files/index.html", "usr/share/doc/kestic/html/guides/restore-files/index.html", "644"],
+    ["target/release/docs-html/guides/new-computer/index.html", "usr/share/doc/kestic/html/guides/new-computer/index.html", "644"],
+    ["target/release/docs-html/guides/destinations/index.html", "usr/share/doc/kestic/html/guides/destinations/index.html", "644"],
+    ["target/release/docs-html/guides/exclude-rules/index.html", "usr/share/doc/kestic/html/guides/exclude-rules/index.html", "644"],
+    ["target/release/docs-html/guides/schedule-and-retention/index.html", "usr/share/doc/kestic/html/guides/schedule-and-retention/index.html", "644"],
+    ["target/release/docs-html/guides/custom-certificate/index.html", "usr/share/doc/kestic/html/guides/custom-certificate/index.html", "644"],
+    ["target/release/docs-html/troubleshooting/index.html", "usr/share/doc/kestic/html/troubleshooting/index.html", "644"],
+    ["target/release/docs-html/reference/known-limitations/index.html", "usr/share/doc/kestic/html/reference/known-limitations/index.html", "644"],
+    ["target/release/docs-html/faq/index.html", "usr/share/doc/kestic/html/faq/index.html", "644"],
 ]
 
 [lints]
