@@ -13,50 +13,56 @@ use std::sync::Arc;
 /// installed translator receives both forms and the count.
 #[test]
 fn finding2_daemon_i18np_uses_singular_for_one() {
-    assert_eq!(
-        i18np(
-            "%1 scheduled backup missed",
-            "%1 scheduled backups missed",
-            1,
-            &[]
-        ),
-        "1 scheduled backup missed",
-        "(a)"
-    );
-    assert_eq!(
-        i18np(
-            "%1 scheduled backup missed",
-            "%1 scheduled backups missed",
-            3,
-            &[]
-        ),
-        "3 scheduled backups missed",
-        "(b)"
-    );
-    assert_eq!(
-        i18np("%2: %1 snapshot", "%2: %1 snapshots", 2, &["NAS"]),
-        "NAS: 2 snapshots",
-        "(c)"
-    );
+    kestic_test_support::process::run_in_isolated_process(
+        "finding2_daemon_i18np_uses_singular_for_one",
+        "KESTIC_I18N_PLURAL_INNER",
+        || {
+            assert_eq!(
+                i18np(
+                    "%1 scheduled backup missed",
+                    "%1 scheduled backups missed",
+                    1,
+                    &[]
+                ),
+                "1 scheduled backup missed",
+                "(a)"
+            );
+            assert_eq!(
+                i18np(
+                    "%1 scheduled backup missed",
+                    "%1 scheduled backups missed",
+                    3,
+                    &[]
+                ),
+                "3 scheduled backups missed",
+                "(b)"
+            );
+            assert_eq!(
+                i18np("%2: %1 snapshot", "%2: %1 snapshots", 2, &["NAS"]),
+                "NAS: 2 snapshots",
+                "(c)"
+            );
 
-    set_daemon_translator(Arc::new(CallbackSubsTranslator {
-        translate_fn: |msgid: &str| msgid.to_string(),
-        translate_subs_fn: |msgid: &str, _args: &[&str]| msgid.to_string(),
-        translate_plural_fn: |singular: &str, plural: &str, n: u64, _args: &[&str]| {
-            format!("{singular}|{plural}|{n}")
+            set_daemon_translator(Arc::new(CallbackSubsTranslator {
+                translate_fn: |msgid: &str| msgid.to_string(),
+                translate_subs_fn: |msgid: &str, _args: &[&str]| msgid.to_string(),
+                translate_plural_fn: |singular: &str, plural: &str, n: u64, _args: &[&str]| {
+                    format!("{singular}|{plural}|{n}")
+                },
+                format_count_fn: |n: i64| n.to_string(),
+                format_date_fn: |date: kestic_core::time_text::Date, _| date.to_string(),
+            }));
+            assert_eq!(
+                i18np(
+                    "%1 scheduled backup missed",
+                    "%1 scheduled backups missed",
+                    1,
+                    &[]
+                ),
+                "%1 scheduled backup missed|%1 scheduled backups missed|1",
+                "(d)"
+            );
+            set_daemon_translator(Arc::new(PassthroughTranslator));
         },
-        format_count_fn: |n: i64| n.to_string(),
-        format_date_fn: |date: kestic_core::time_text::Date, _| date.to_string(),
-    }));
-    assert_eq!(
-        i18np(
-            "%1 scheduled backup missed",
-            "%1 scheduled backups missed",
-            1,
-            &[]
-        ),
-        "%1 scheduled backup missed|%1 scheduled backups missed|1",
-        "(d)"
     );
-    set_daemon_translator(Arc::new(PassthroughTranslator));
 }

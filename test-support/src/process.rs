@@ -90,12 +90,9 @@ pub fn is_process_alive(pid: u32) -> bool {
         .unwrap_or(false)
 }
 
-/// Resolves an unqualified test function name (or already-qualified module path) to the exact
-/// test name expected by `<test_exe> --exact` when tests live in submodules.
+/// Resolves an unqualified or partially qualified test name to the exact test name expected by
+/// `<test_exe> --exact` when tests live in submodules.
 pub fn resolve_exact_test_name(exe: &Path, test_name: &str) -> String {
-    if test_name.contains("::") {
-        return test_name.to_owned();
-    }
     let suffix = format!("::{test_name}");
     if let Some(current) = std::thread::current().name()
         && (current == test_name || current.ends_with(&suffix))
@@ -127,17 +124,49 @@ pub fn resolve_exact_test_name(exe: &Path, test_name: &str) -> String {
     matches[0].to_owned()
 }
 
+/// Runs `body` inside its own test process (`<test_exe> <exact> --exact` with `inner_env=1`)
+/// so tests that inspect or mutate process-global statics keep process isolation under `cargo test`.
+pub fn run_in_isolated_process(test_name: &str, inner_env: &str, body: impl FnOnce()) {
+    if std::env::var_os(inner_env).as_deref() == Some("1".as_ref()) {
+        body();
+        return;
+    }
+    let exe = std::env::current_exe().expect("current test executable");
+    let exact = resolve_exact_test_name(&exe, test_name);
+    let out = Command::new(&exe)
+        .args([exact.as_str(), "--exact"])
+        .env(inner_env, "1")
+        .output()
+        .unwrap_or_else(|err| panic!("spawn isolated process for `{test_name}`: {err}"));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && stdout.contains("1 passed"),
+        "isolated process test `{test_name}` failed:\n{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::env;
 
     #[test]
-    fn resolve_exact_test_name_returns_qualified_name_verbatim() {
+    fn resolve_exact_test_name_accepts_qualified_name_via_thread() {
         let exe = Path::new("/nonexistent/test-bin");
         assert_eq!(
-            resolve_exact_test_name(exe, "m1_s01_model::ac_m1_01_1"),
-            "m1_s01_model::ac_m1_01_1"
+            resolve_exact_test_name(
+                exe,
+                "process::tests::resolve_exact_test_name_accepts_qualified_name_via_thread"
+            ),
+            "process::tests::resolve_exact_test_name_accepts_qualified_name_via_thread"
+        );
+        assert_eq!(
+            resolve_exact_test_name(
+                exe,
+                "tests::resolve_exact_test_name_accepts_qualified_name_via_thread"
+            ),
+            "process::tests::resolve_exact_test_name_accepts_qualified_name_via_thread"
         );
     }
 
@@ -157,6 +186,7 @@ mod tests {
     #[test]
     fn resolve_exact_test_name_lists_binary_when_thread_name_differs() {
         let exe = env::current_exe().expect("current test executable");
+        let exe_for_partial = exe.clone();
         let handle = std::thread::Builder::new()
             .name("worker".to_owned())
             .spawn(move || {
@@ -169,6 +199,20 @@ mod tests {
         let resolved = handle.join().expect("helper thread panicked");
         assert_eq!(
             resolved,
+            "process::tests::resolve_exact_test_name_lists_binary_when_thread_name_differs"
+        );
+
+        let handle_partial = std::thread::Builder::new()
+            .name("worker".to_owned())
+            .spawn(move || {
+                resolve_exact_test_name(
+                    &exe_for_partial,
+                    "tests::resolve_exact_test_name_lists_binary_when_thread_name_differs",
+                )
+            })
+            .expect("spawn helper thread");
+        assert_eq!(
+            handle_partial.join().expect("helper thread panicked"),
             "process::tests::resolve_exact_test_name_lists_binary_when_thread_name_differs"
         );
     }
