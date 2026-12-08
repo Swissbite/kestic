@@ -30,19 +30,23 @@ def _paeth(a: int, b: int, c: int) -> int:
     return c
 
 
-def _read_ihdr(data: bytes) -> tuple[int, int, int, int]:
-    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+def _read_ihdr(data: bytes) -> tuple[int, int, int, int, int]:
+    if len(data) < 29 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
         raise ValueError("not a valid PNG")
-    w, h, bit_depth, color_type = struct.unpack(">IIBB", data[16:26])
-    return w, h, bit_depth, color_type
+    w, h, bit_depth, color_type, _comp, _filt, interlace = struct.unpack(
+        ">IIBBBBB", data[16:29]
+    )
+    return w, h, bit_depth, color_type, interlace
 
 
 def decode_png_rgba(path: pathlib.Path) -> tuple[int, int, bytearray]:
     """Decode an 8-bit non-interlaced PNG into (width, height, RGBA bytearray)."""
     data = path.read_bytes()
-    w, h, bit_depth, color_type = _read_ihdr(data)
+    w, h, bit_depth, color_type, interlace = _read_ihdr(data)
     if bit_depth != 8:
         raise ValueError(f"{path}: unsupported bit depth {bit_depth}")
+    if interlace != 0:
+        raise ValueError(f"{path}: interlaced PNGs are not pixel-diffed")
 
     pos = 8
     idat = bytearray()
@@ -162,10 +166,34 @@ def compare_pngs(
     if curr_path.read_bytes() == base_path.read_bytes():
         return 0.0, 0, ""
 
-    w1, h1, rgba1 = decode_png_rgba(curr_path)
-    w2, h2, rgba2 = decode_png_rgba(base_path)
+    try:
+        w1, h1, rgba1 = decode_png_rgba(curr_path)
+        w2, h2, rgba2 = decode_png_rgba(base_path)
+    except (ValueError, zlib.error, IndexError, struct.error) as err:
+        print(f"warning: non-blocking fallback for {curr_path.name}: {err}", file=sys.stderr)
+        encode_rgba_png(diff_out, 1, 1, bytes([255, 0, 128, 255]))
+        return 100.0, 1, str(err)
+
     if (w1, h1) != (w2, h2):
-        return 100.0, w1 * h1, f"size {w2}x{h2} -> {w1}x{h1}"
+        mw, mh = max(w1, w2), max(h1, h2)
+        overlay = bytearray(mw * mh * 4)
+        changed = 0
+        for y in range(mh):
+            for x in range(mw):
+                di = (y * mw + x) * 4
+                in1 = x < w1 and y < h1
+                in2 = x < w2 and y < h2
+                if in1 and in2:
+                    i1 = (y * w1 + x) * 4
+                    i2 = (y * w2 + x) * 4
+                    if rgba1[i1 : i1 + 4] == rgba2[i2 : i2 + 4]:
+                        luma = (rgba1[i1] + rgba1[i1 + 1] + rgba1[i1 + 2]) // 6
+                        overlay[di : di + 4] = bytes((luma, luma, luma, 255))
+                        continue
+                changed += 1
+                overlay[di : di + 4] = bytes((255, 0, 128, 255))
+        encode_rgba_png(diff_out, mw, mh, overlay)
+        return 100.0, max(changed, 1), f"size {w2}x{h2} -> {w1}x{h1}"
     if rgba1 == rgba2:
         return 0.0, 0, ""
 
@@ -221,11 +249,15 @@ class ShotEntry:
 def _infer_meta_from_png(path: pathlib.Path) -> dict:
     stem = path.stem
     theme = "dark" if "-dark" in stem else "light"
-    locale = "de" if (stem.endswith("-de") or "-de-" in stem) else "en"
-    layout = "narrow" if "-narrow" in stem else "wide"
+    m = re.search(r"-(wide|narrow)-(en|de)(?=-|$)", stem)
+    if m:
+        layout, locale = m.group(1), m.group(2)
+    else:
+        layout = "narrow" if "-narrow" in stem else "wide"
+        locale = "de" if (stem.endswith("-de") or "-de-" in stem) else "en"
     screen = re.sub(r"-(dark|light|wide|narrow|en|de)(?=-|$)", "", stem)
     try:
-        w, h, _, _ = _read_ihdr(path.read_bytes())
+        w, h, _, _, _ = _read_ihdr(path.read_bytes())
     except Exception:
         w, h = 0, 0
     return {
@@ -538,6 +570,13 @@ def main() -> int:
 
     artifacts_dir: pathlib.Path = args.artifacts_dir
     artifacts_dir.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(artifacts_dir / "diffs", ignore_errors=True)
+    (artifacts_dir / "changed-screenshots.txt").unlink(missing_ok=True)
+    if args.baseline is not None and not args.baseline.is_dir():
+        print(
+            f"warning: baseline directory does not exist, skipping diff: {args.baseline}",
+            file=sys.stderr,
+        )
     entries, has_baseline = build_entries(artifacts_dir, args.baseline)
     if has_baseline:
         write_changed_list(artifacts_dir, entries)

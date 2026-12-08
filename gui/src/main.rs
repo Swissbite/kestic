@@ -49,29 +49,13 @@ struct SmokeOptions {
 }
 
 #[cfg(feature = "test-harness")]
-fn parse_fake_now(raw: &str) -> Result<time::OffsetDateTime, String> {
-    if let Ok(dt) = time::OffsetDateTime::parse(raw, &time::format_description::well_known::Rfc3339)
-    {
-        return Ok(dt.to_offset(time::UtcOffset::UTC));
-    }
-    if let Ok(secs) = raw.parse::<i64>()
-        && let Ok(dt) = time::OffsetDateTime::from_unix_timestamp(secs)
-    {
-        return Ok(dt);
-    }
-    Err(format!(
-        "expected RFC 3339 timestamp or unix seconds, got '{raw}'"
-    ))
-}
-
-#[cfg(feature = "test-harness")]
 fn fake_clock_from_args_or_env(
     args: &[String],
 ) -> Result<Option<std::sync::Arc<dyn kestic_core::clock::Clock>>, String> {
     let raw = flag_value(args, "--fake-now")
         .or_else(|| env::var("KESTIC_TEST_NOW").ok().filter(|v| !v.is_empty()));
     raw.map(|s| {
-        parse_fake_now(&s).map(|dt| {
+        time_texts::parse_test_now(&s).map(|dt| {
             std::sync::Arc::new(kestic_core::clock::FakeClock::new(dt))
                 as std::sync::Arc<dyn kestic_core::clock::Clock>
         })
@@ -483,6 +467,17 @@ fn main() -> ExitCode {
 
     cxx_qt::init_crate!(cxx_qt);
     cxx_qt::init_qml_module!("net.daester.kestic");
+    #[cfg(feature = "test-harness")]
+    if let Some(raw) = flag_value(&raw_args, "--fake-now") {
+        if let Err(err) = time_texts::parse_test_now(&raw) {
+            eprintln!("kestic: invalid --fake-now: {err}");
+            return ExitCode::from(2);
+        }
+        // SAFETY: Called in single-threaded `main` before constructing QApplication or spawning threads.
+        unsafe {
+            env::set_var("KESTIC_TEST_NOW", &raw);
+        }
+    }
     #[cfg(feature = "test-harness")]
     let smoke_opts = parse_smoke_args();
     let launch_cfg = parse_gui_launch_config(&raw_args);

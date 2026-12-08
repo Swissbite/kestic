@@ -251,6 +251,14 @@ impl SmokeContext<'_> {
         };
         let png = outcome.assert_passed(&format!("{scenario} ({layout}/{lang})"), &screenshot);
         self.write_sidecar(&screenshot, scenario, layout, lang, extra_env, &png);
+        if scenario == "m3-main-menu"
+            && let Some(parent) = screenshot.parent()
+        {
+            let sibling = parent.join(format!("m3-about-{layout}-{lang}.png"));
+            if let Ok(sib_png) = fs::read(&sibling) {
+                self.write_sidecar(&sibling, "about", layout, lang, extra_env, &sib_png);
+            }
+        }
         outcome.stderr
     }
 
@@ -356,6 +364,11 @@ impl SmokeContext<'_> {
         .arg(screenshot)
         .args(extra_args);
         self.iso.apply_env(&mut cmd, self.dbus_addr, lang);
+        if env::var_os("KESTIC_TEST_NOW").is_none()
+            && !extra_env.iter().any(|(k, _)| *k == "KESTIC_TEST_NOW")
+        {
+            cmd.env("KESTIC_TEST_NOW", DEFAULT_FAKE_NOW);
+        }
         for (k, v) in extra_env {
             cmd.env(k, v);
         }

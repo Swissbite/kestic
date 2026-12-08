@@ -94,6 +94,33 @@ fn m1_gui_smoke_welcome_wide_narrow_en_and_de() {
         "target/smoke-artifacts/m1-welcome-wide-en.png",
         &[],
     );
+    let sidecar_raw = std::fs::read_to_string(
+        kestic_test_support::gui::workspace_root()
+            .join("target/smoke-artifacts/m1-welcome-wide-en.json"),
+    )
+    .expect("AC-M7-509-2 (a): SmokeContext wrote m1-welcome-wide-en.json");
+    let sidecar: serde_json::Value =
+        serde_json::from_str(&sidecar_raw).expect("AC-M7-509-2 (a): valid sidecar json");
+    assert_eq!(sidecar["screen"], "welcome", "AC-M7-509-2 (a) screen");
+    assert_eq!(sidecar["theme"], "light", "AC-M7-509-2 (a) theme");
+    assert_eq!(sidecar["locale"], "en", "AC-M7-509-2 (a) locale");
+    assert_eq!(sidecar["layout"], "wide", "AC-M7-509-2 (a) layout");
+    assert!(
+        sidecar["viewport"]["width"].as_u64().unwrap_or(0) > 0,
+        "AC-M7-509-2 (a) viewport width"
+    );
+    assert!(
+        sidecar["test_name"]
+            .as_str()
+            .unwrap_or("")
+            .contains("m1_gui_smoke_welcome"),
+        "AC-M7-509-2 (a) test_name"
+    );
+    assert_eq!(
+        sidecar["dynamic_regions"],
+        serde_json::json!([]),
+        "AC-M7-509-2 (a) dynamic_regions"
+    );
     ctx.run(
         "welcome",
         "narrow",

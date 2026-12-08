@@ -442,6 +442,45 @@ fn ac_m7_509_1_fake_now_used_by_daemon() {
                 state_env.overall.now_unix, 1_794_904_200,
                 "(a) KESTIC_TEST_NOW pins daemon clock to 2026-11-17T08:30:00Z"
             );
+
+            // (a) GUI mode rejects invalid --fake-now with exit code 2.
+            let invalid_gui = output_within(
+                kestic(
+                    &[
+                        "--fake-now",
+                        "not-a-timestamp",
+                        "--no-autostart",
+                        "--smoke-m1",
+                        "welcome",
+                    ],
+                    "en",
+                ),
+                "kestic --fake-now invalid",
+            );
+            assert_eq!(
+                invalid_gui.status.code(),
+                Some(2),
+                "(a) GUI --fake-now invalid exits 2"
+            );
+
+            // (c) DaemonProcessGuard (used by m1, m2, m6_s37_cli) pins daemon clock to DEFAULT_FAKE_NOW.
+            let guard_iso = kestic_test_support::gui::IsolatedEnv::create("m7-509-guard", None);
+            let _guard_daemon = kestic_test_support::gui::DaemonProcessGuard::spawn(
+                &find_kestic_binary(),
+                &guard_iso,
+                &dbus_addr,
+                "en",
+            );
+            let guard_client = kestic_daemon::dbus_api::KesticClient::connect(
+                kestic_daemon::dbus_api::KESTIC_BUS_NAME,
+                kestic_daemon::dbus_api::KESTIC_OBJECT_PATH,
+            )
+            .expect("connect guard daemon");
+            let guard_state = guard_client.get_state().expect("GetState guard");
+            assert_eq!(
+                guard_state.overall.now_unix, 1_794_830_400,
+                "(c) DaemonProcessGuard pins external daemon to DEFAULT_FAKE_NOW"
+            );
         },
     );
 }

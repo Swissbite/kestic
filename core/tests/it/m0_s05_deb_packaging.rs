@@ -214,9 +214,10 @@ fn undefined_dynamic_symbols(path: &std::path::Path) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// The `kestic` binary in the `.deb` is the product without the test harness (architecture.md
-/// §Code-Struktur: test harness only with the `test-harness` feature, never in the `.deb`), and it
-/// runs. The same probes find the harness in the test build, so they are proven to work.
+/// AC-M7-509-1 (b): The `kestic` binary in the `.deb` is the product without the test harness
+/// (architecture.md §Code-Struktur: test harness only with the `test-harness` feature, never in the
+/// `.deb`), and it runs. The same probes find the harness in the test build, so they are proven to
+/// work.
 #[test]
 fn shipped_binary_runs_and_carries_no_test_harness() {
     let (extracted, shipped) = extract_shipped_binary("kestic-m0-s05-shipped");
