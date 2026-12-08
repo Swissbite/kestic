@@ -19,8 +19,22 @@ pub(crate) struct BoundedPipeReader {
 
 impl BoundedPipeReader {
     /// Spawns a background reader that keeps up to `limit` bytes (or all bytes if `None`) and
-    /// sinks any remaining output until EOF.
-    pub(crate) fn spawn(mut pipe: impl Read + Send + 'static, limit: Option<u64>) -> Self {
+    /// sinks any remaining output until EOF so the child never stalls on a full pipe.
+    pub(crate) fn spawn(pipe: impl Read + Send + 'static, limit: Option<u64>) -> Self {
+        Self::spawn_inner(pipe, limit, true)
+    }
+
+    /// Spawns a background reader that keeps at most `limit` bytes and immediately closes the pipe
+    /// once `limit` bytes have been read (sending `SIGPIPE` on further writes).
+    pub(crate) fn spawn_closing_at(pipe: impl Read + Send + 'static, limit: u64) -> Self {
+        Self::spawn_inner(pipe, Some(limit), false)
+    }
+
+    fn spawn_inner(
+        mut pipe: impl Read + Send + 'static,
+        limit: Option<u64>,
+        sink_overflow: bool,
+    ) -> Self {
         let buf = Arc::new(Mutex::new(Vec::new()));
         let (tx, done) = mpsc::channel();
         let shared = Arc::clone(&buf);
@@ -45,7 +59,7 @@ impl BoundedPipeReader {
                     *r = r.saturating_sub(u64::try_from(n).unwrap_or(u64::MAX));
                 }
             }
-            if remaining == Some(0) {
+            if sink_overflow && remaining == Some(0) {
                 let _ = std::io::copy(&mut pipe, &mut std::io::sink());
             }
             // The receiver may have already dropped after a drain deadline.
@@ -67,6 +81,7 @@ impl BoundedPipeReader {
         let buf = Arc::new(Mutex::new(Vec::new()));
         let (tx, done) = mpsc::channel();
         let shared = Arc::clone(&buf);
+        let limit_usize = usize::try_from(limit).unwrap_or(usize::MAX);
         thread::spawn(move || {
             for raw in BufReader::new(pipe.by_ref().take(limit))
                 .split(b'\n')
@@ -74,8 +89,12 @@ impl BoundedPipeReader {
             {
                 {
                     let mut guard = shared.lock_unpoisoned();
-                    guard.extend_from_slice(&raw);
-                    guard.push(b'\n');
+                    let avail = limit_usize.saturating_sub(guard.len());
+                    let take_raw = raw.len().min(avail);
+                    guard.extend_from_slice(&raw[..take_raw]);
+                    if guard.len() < limit_usize {
+                        guard.push(b'\n');
+                    }
                 }
                 on_line(&raw);
             }

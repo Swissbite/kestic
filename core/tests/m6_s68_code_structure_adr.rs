@@ -120,9 +120,13 @@ fn ac_m6_68_2_modules_grouped_by_glossary_areas() {
             assert!(exists(file), "(b) {file} is missing");
         }
     }
+    let backup_row = architecture
+        .lines()
+        .find(|line| line.starts_with("| `backup` |"))
+        .expect("(b) architecture.md has no core area row `backup`");
     assert!(
-        architecture.contains("| `backup` | `progress` |"),
-        "(b) architecture.md has no core area row `backup`: `progress`"
+        backup_row.contains("`progress`"),
+        "(b) architecture.md core area row `backup` does not list `progress`: {backup_row}"
     );
     assert!(
         exists("core/src/backup/progress.rs"),

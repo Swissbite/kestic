@@ -33,5 +33,8 @@ fn redact_secrets_handles_backspace_and_formfeed_in_both_go_and_rfc_json() {
         redact_secrets(r#"{"message":"a<b>&c\b"}"#, &["a<b>&c\x08"]),
         r#"{"message":"***REDACTED***"}"#
     );
-    let _ = go_json_escaped("a");
+    assert_eq!(
+        go_json_escaped("a<b>&c\x08"),
+        r"a\u003cb\u003e\u0026c\u0008"
+    );
 }

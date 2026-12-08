@@ -378,7 +378,10 @@ fn execute_probe_command(
     let child: SharedChild = guard.shared();
     let probe_started = Instant::now();
     let watchdog = timeout.map(|limit| Watchdog::start(Arc::clone(&child), limit, KILL_GRACE));
-    let stdout_reader = stdout.map(|out| BoundedPipeReader::spawn(out, limits.max_stdout_bytes));
+    let stdout_reader = stdout.map(|out| match limits.max_stdout_bytes {
+        Some(cap) => BoundedPipeReader::spawn_closing_at(out, cap),
+        None => BoundedPipeReader::spawn(out, None),
+    });
     let ProbeStderrResult {
         lines: stderr_unredacted_lines,
         abort_line,

@@ -30,6 +30,7 @@ use kestic_test_support::config::load_config;
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::tools::{free_loopback_port, install_marker_spy};
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, Mutex, mpsc};
@@ -841,6 +842,106 @@ fn reply_under_way_at_shutdown_reaches_its_caller() {
                 "(c) the daemon must stop once the reply is out, not when the 2 s limit ends: \
                  stopped {waited:?} after the gate opened"
             );
+        },
+    );
+}
+
+#[test]
+fn ac_470_4_symlink_duplicate_destination_rejected() {
+    run_isolated_test(
+        "ac_470_4_symlink_duplicate_destination_rejected",
+        "KESTIC_M7_S470_SYM_DUP",
+        |root| {
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
+            let daemon = spawn_m3_daemon(
+                root,
+                M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
+            );
+            let client = &daemon.client;
+
+            let repo_dir = root.join("repo-shared");
+            let other_repo_dir = root.join("repo-other");
+            fs::create_dir_all(&repo_dir).expect("mkdir repo");
+            fs::create_dir_all(&other_repo_dir).expect("mkdir other repo");
+
+            let dest1 = Destination::new(
+                "Primary Local",
+                DestinationKind::Local {
+                    path: repo_dir.clone(),
+                },
+            )
+            .expect("dest1");
+            let repo_password = connect_local_repo(client, &restic_bin, &dest1);
+
+            let mut dest2 = Destination::new(
+                "Second Local",
+                DestinationKind::Local {
+                    path: other_repo_dir,
+                },
+            )
+            .expect("dest2");
+            connect_local_repo(client, &restic_bin, &dest2);
+
+            let symlink_repo = root.join("repo-symlink");
+            symlink(&repo_dir, &symlink_repo).expect("symlink repo");
+            let symlink_parent = root.join("parent-symlink");
+            symlink(root, &symlink_parent).expect("symlink parent");
+            let parent_dup_path = symlink_parent.join("repo-shared");
+
+            for (label, dup_path) in [
+                ("direct symlink", symlink_repo.clone()),
+                ("symlinked parent", parent_dup_path),
+            ] {
+                let sym_dest = Destination::new(
+                    "Symlink Duplicate",
+                    DestinationKind::Local { path: dup_path },
+                )
+                .expect("sym_dest");
+                let sym_test = client
+                    .test_destination_connection(
+                        &sym_dest,
+                        "connect",
+                        &repo_password,
+                        &BackendSecrets::default(),
+                    )
+                    .expect("TestDestinationConnection symlink dup");
+                assert!(!sym_test.ok, "{label}: test must reject symlink duplicate");
+                assert_eq!(
+                    sym_test.error_kind.map(|c| c.as_str()),
+                    Some("duplicate_location"),
+                    "{label}: error_kind must be duplicate_location"
+                );
+            }
+
+            let sym_dest = Destination::new(
+                "Symlink Duplicate",
+                DestinationKind::Local {
+                    path: symlink_repo.clone(),
+                },
+            )
+            .expect("sym_dest");
+            let sym_add_err = client
+                .add_destination(
+                    &sym_dest,
+                    "connect",
+                    &repo_password,
+                    &BackendSecrets::default(),
+                )
+                .expect_err("AddDestination via symlink must fail");
+            assert_dbus_error_name(&sym_add_err, "net.daester.Kestic.Error.DuplicateLocation");
+
+            let sym_conn_err = client
+                .connect_destination(&sym_dest, &repo_password, &BackendSecrets::default(), false)
+                .expect_err("ConnectDestination via symlink must fail");
+            assert_dbus_error_name(&sym_conn_err, "net.daester.Kestic.Error.DuplicateLocation");
+
+            dest2.kind = DestinationKind::Local { path: symlink_repo };
+            let sym_upd_err = client
+                .update_destination_now(&dest2, "connect", "", &BackendSecrets::default(), true)
+                .expect_err("UpdateDestination into symlinked dest1 location must fail");
+            assert_dbus_error_name(&sym_upd_err, "net.daester.Kestic.Error.DuplicateLocation");
+
+            daemon.stop();
         },
     );
 }

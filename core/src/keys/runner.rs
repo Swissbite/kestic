@@ -148,14 +148,13 @@ pub(super) fn run_step(
     limit: Duration,
     grace: Duration,
 ) -> std::io::Result<StepOutput> {
-    let extra_vars = ["RESTIC_KEY_HINT", "RESTIC_REPOSITORY"];
     let prefixes = [CLEARED_PREFIX];
     let mut prepared = match access {
         StepAccess::Stored => prepare_restic_command(
             spec,
             ResticPasswordSource::StoredCommand,
             backend,
-            &extra_vars,
+            &CLEARED_VARIABLES,
             &prefixes,
             &[],
         )
@@ -164,7 +163,7 @@ pub(super) fn run_step(
             spec,
             ResticPasswordSource::PasswordFileArg(path),
             backend,
-            &extra_vars,
+            &CLEARED_VARIABLES,
             &prefixes,
             &[],
         )
@@ -175,7 +174,7 @@ pub(super) fn run_step(
                     spec,
                     ResticPasswordSource::PasswordEnv(pw),
                     backend,
-                    &extra_vars,
+                    &CLEARED_VARIABLES,
                     &prefixes,
                     &[],
                 )

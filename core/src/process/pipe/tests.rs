@@ -101,3 +101,31 @@ fn ac_470_2_lines_with_invokes_callback_and_collects() {
     assert!(text.contains("alpha\n"));
     assert!(text.contains("beta \u{FFFD}\n"));
 }
+
+/// AC-470-2 (a): `spawn_lines_with` strictly caps buffered bytes at `limit` (even without a
+/// trailing `\n`) and sinks overflow so a large writer finishes without blocking or EPIPE.
+#[test]
+fn ac_470_2_lines_with_caps_at_limit_without_newline_and_sinks_overflow() {
+    let (reader_end, mut writer_end) = std::io::pipe().expect("pipe");
+    let total = usize::try_from(OUTPUT_LIMIT).expect("limit") + 16_384;
+    let writer = thread::spawn(move || {
+        let chunk = vec![b'y'; 8192];
+        let mut remaining = total;
+        while remaining > 0 {
+            let n = remaining.min(chunk.len());
+            writer_end.write_all(&chunk[..n]).expect("write chunk");
+            remaining -= n;
+        }
+    });
+
+    let pipe_reader = BoundedPipeReader::spawn_lines_with(reader_end, 1024, |_| {});
+    let (bytes, timed_out) = pipe_reader.drain_bytes(Instant::now() + Duration::from_secs(5));
+    writer.join().expect("writer must drain cleanly");
+
+    assert!(!timed_out, "pipe closed cleanly before deadline");
+    assert_eq!(
+        bytes.len(),
+        1024,
+        "buffer must not exceed limit even when line lacks trailing newline"
+    );
+}

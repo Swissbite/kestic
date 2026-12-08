@@ -1295,3 +1295,71 @@ fn abort_on_conclusive_retry_error_does_not_wait_for_lingering_stdout_and_kills_
         "grandchild must be killed after abort"
     );
 }
+
+/// AC-470-2 (b): `dump_with_password_delivery` closes stdout once `max_bytes + 1` is read instead
+/// of draining an oversized metadata stream until EOF or the 15 s connection-test timeout.
+#[test]
+fn ac_470_2_dump_closes_oversized_stdout_promptly() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let script = dir.path().join("restic");
+    kestic_test_support::tools::write_executable(
+        &script,
+        "#!/bin/sh\n\
+         trap '' PIPE\n\
+         i=0\n\
+         while [ \"$i\" -lt 4096 ]; do\n\
+           printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' || exit 0\n\
+           i=$((i + 1))\n\
+         done\n\
+         sleep 30\n",
+    );
+    let resolved = ResolvedRestic {
+        binary: script,
+        version: semver::Version::new(0, 18, 0),
+    };
+    let dest = Destination::new(
+        "OversizedDump",
+        DestinationKind::Local {
+            path: dir.path().to_path_buf(),
+        },
+    )
+    .expect("destination");
+    let clock = crate::clock::FakeClock::new(time::macros::datetime!(2026-12-01 10:00 UTC));
+    let helper = dir.path().join("kestic");
+    let store = crate::secrets::InMemorySecretStore::default();
+    let runtime = ResticRuntime {
+        resolved: &resolved,
+        kestic_binary: &helper,
+        secret_store: &store,
+        clock: &clock,
+        cache_dir: None,
+        runtime_dir: Some(private_runtime_dir()),
+        ssh_config: None,
+    };
+
+    let started = std::time::Instant::now();
+    let bytes = dump_with_password_delivery(
+        &dest,
+        vec![
+            "dump".to_string(),
+            "snap".to_string(),
+            "/kestic-meta.json".to_string(),
+        ],
+        &SecretValue::from_str_secret(strong_password()),
+        &BackendCredentials::none(),
+        &runtime,
+        64,
+        false,
+    )
+    .expect("dump exits 0 once stdout closes or finishes");
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "dump stalled instead of closing oversized stdout promptly: {:?}",
+        started.elapsed()
+    );
+    assert_eq!(
+        bytes.len(),
+        65,
+        "dump must stop at max_bytes + 1 rather than buffering/draining the entire stream"
+    );
+}
