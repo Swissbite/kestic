@@ -110,6 +110,276 @@ fn ac_m1_15_1_failures_offer_recovery_action_and_unknown_code_is_named() {
 }
 
 #[test]
+fn classify_exit_maps_no_matching_id_found_to_snapshot_missing() {
+    let res = classify_exit(1, Some("Fatal: no matching ID found"), vec![], "");
+    assert_eq!(res.status, RunStatus::Error);
+    assert_eq!(res.kind, ResticFailureKind::SnapshotMissing);
+    assert_eq!(
+        res.kind.error_kind(),
+        kestic_i18n::codes::ErrorKind::SnapshotMissing
+    );
+    assert!(!res.kind.is_permanent());
+
+    // Source item paths containing "no matching ID found" in stderr JSON must not mask a network error.
+    let net = classify_exit(
+        1,
+        Some("dial tcp 127.0.0.1:8000: connection refused"),
+        vec![],
+        r#"{"message_type":"error","error":{"message":"permission denied"},"during":"archival","item":"/tmp/src/no matching ID found/secret"}"#,
+    );
+    assert_eq!(net.kind, ResticFailureKind::DestinationUnreachable);
+
+    // Path substrings in exit_error or JSON error lines must not misclassify as SnapshotMissing.
+    let target_perm = classify_exit(
+        1,
+        Some(
+            "cannot create target directory: mkdir /tmp/no matching ID found/ro/out: permission denied",
+        ),
+        vec![],
+        "",
+    );
+    assert_ne!(target_perm.kind, ResticFailureKind::SnapshotMissing);
+
+    let disk_full = classify_exit(
+        1,
+        None,
+        vec![],
+        "{\"message_type\":\"error\",\"error\":{\"message\":\"permission denied\"},\"during\":\"archival\",\"item\":\"/tmp/src/no matching ID found/secret\"}\nFatal: disk full",
+    );
+    assert_ne!(disk_full.kind, ResticFailureKind::SnapshotMissing);
+
+    // Repo paths containing DNS/auth keywords must not mask a missing-snapshot prefix.
+    let lookup_path = classify_exit(
+        1,
+        Some(
+            "failed to load snapshot 739d1379: open /tmp/my lookup dir/repo/snapshots/739d1379: no such file or directory",
+        ),
+        vec![],
+        "",
+    );
+    assert_eq!(lookup_path.kind, ResticFailureKind::SnapshotMissing);
+
+    let auth_path = classify_exit(
+        1,
+        Some(
+            "Fatal: failed to find snapshot: failed to load snapshot 739d1379: open /tmp/unauthorized/repo/snapshots/739d1379: no such file or directory",
+        ),
+        vec![],
+        "",
+    );
+    assert_eq!(auth_path.kind, ResticFailureKind::SnapshotMissing);
+
+    // Non-missing-snapshot failures during snapshot load must still classify by their real cause.
+    assert_eq!(
+        classify_exit(
+            1,
+            Some(
+                "failed to load snapshot 237b6993: unexpected HTTP response (401): 401 Unauthorized"
+            ),
+            vec![],
+            "",
+        )
+        .kind,
+        ResticFailureKind::BackendAuthFailed
+    );
+    assert_eq!(
+        classify_exit(
+            1,
+            Some("Fatal: failed to find snapshot: failed to load snapshot 237b6993: unexpected HTTP response (403): 403 Forbidden"),
+            vec![],
+            "",
+        )
+        .kind,
+        ResticFailureKind::BackendAuthFailed
+    );
+    assert_eq!(
+        classify_exit(
+            1,
+            Some("failed to load snapshot 237b6993: open /tmp/repo/snapshots/237b6993: permission denied"),
+            vec![],
+            "",
+        )
+        .kind,
+        ResticFailureKind::GenericFailure
+    );
+    assert_eq!(
+        classify_exit(
+            1,
+            Some("failed to load snapshot 07f0d233: LoadRaw(<snapshot/07f0d23304>): invalid data returned"),
+            vec![],
+            "",
+        )
+        .kind,
+        ResticFailureKind::GenericFailure
+    );
+    assert_eq!(
+        classify_exit(
+            1,
+            Some("failed to load snapshot 237b6993: Get \"http://127.0.0.1:1/snapshots/237b6993\": dial tcp 127.0.0.1:1: connection refused"),
+            vec![],
+            "",
+        )
+        .kind,
+        ResticFailureKind::DestinationUnreachable
+    );
+    assert_eq!(
+        classify_exit(
+            1,
+            Some("failed to load snapshot 7d8f6558: <snapshot/7d8f6558c6> does not exist"),
+            vec![],
+            "",
+        )
+        .kind,
+        ResticFailureKind::SnapshotMissing
+    );
+    assert_eq!(
+        classify_exit(
+            1,
+            Some("failed to load snapshot 7d8f6558: The specified key does not exist."),
+            vec![],
+            "",
+        )
+        .kind,
+        ResticFailureKind::SnapshotMissing
+    );
+}
+
+#[test]
+fn deleted_64hex_snapshot_classifies_as_snapshot_missing_across_restic_versions() {
+    for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
+        let dir = TempDir::new().expect("tempdir");
+        let cache_dir = common::restic_cache_dir(dir.path());
+        let repo_dir = dir.path().join("repo");
+        let src_dir = dir.path().join("src");
+        let restore_dir = dir.path().join("restore");
+        fs::create_dir_all(&src_dir).expect("src");
+        fs::create_dir_all(&restore_dir).expect("restore");
+        fs::write(src_dir.join("file.txt"), b"hello").expect("write");
+
+        let dest =
+            Destination::new("Local", DestinationKind::Local { path: repo_dir }).expect("dest");
+        let clock = FakeClock::new(datetime!(2026-12-01 12:00:00 UTC));
+        let password_file = dir.path().join("repo-password");
+        fs::write(&password_file, format!("{}\n", strong_password())).expect("write password");
+        let pw_cmd = format!(
+            "cat {}",
+            shlex::try_quote(&password_file.to_string_lossy()).expect("quote path")
+        );
+
+        let make_spec = |args: Vec<String>| {
+            let mut spec = ResticCommandSpec::for_destination(&restic_bin, "kestic", &dest, args)
+                .with_cache_dir(Some(&cache_dir));
+            spec.low_priority = false;
+            spec.password_command_override = Some(pw_cmd.clone());
+            spec
+        };
+
+        let init_res = run_restic(
+            &make_spec(vec!["init".into()]),
+            &dest,
+            None,
+            &clock,
+            None,
+            &[],
+            |_| {},
+        )
+        .expect("init");
+        assert_eq!(init_res.exit_code, 0, "[{label}] init failed");
+
+        let mut snap_id = None;
+        let backup_res = run_restic(
+            &make_spec(vec![
+                "backup".into(),
+                "--json".into(),
+                src_dir.display().to_string(),
+            ]),
+            &dest,
+            None,
+            &clock,
+            None,
+            &[],
+            |ev| {
+                if let ResticStreamEvent::Summary(s) = ev {
+                    snap_id = s.snapshot_id.clone();
+                }
+            },
+        )
+        .expect("backup");
+        assert_eq!(backup_res.exit_code, 0, "[{label}] backup failed");
+        let id = snap_id.expect("snapshot id");
+        assert_eq!(id.len(), 64, "[{label}] expected 64-hex snapshot id");
+
+        let forget_res = run_restic(
+            &make_spec(vec!["forget".into(), "--prune".into(), id.clone()]),
+            &dest,
+            None,
+            &clock,
+            None,
+            &[],
+            |_| {},
+        )
+        .expect("forget");
+        assert_eq!(forget_res.exit_code, 0, "[{label}] forget failed");
+
+        let ls_res = run_restic(
+            &make_spec(vec![
+                "ls".into(),
+                "--no-lock".into(),
+                "--json".into(),
+                id.clone(),
+            ]),
+            &dest,
+            None,
+            &clock,
+            None,
+            &[],
+            |_| {},
+        )
+        .expect("ls");
+        assert_eq!(ls_res.exit_code, 1, "[{label}] ls on deleted snapshot");
+        assert_eq!(
+            ls_res.presentation.kind,
+            ResticFailureKind::SnapshotMissing,
+            "[{label}] ls detail: {:?}",
+            ls_res.presentation.raw_detail
+        );
+        assert_eq!(
+            ls_res.presentation.kind.error_kind(),
+            kestic_i18n::codes::ErrorKind::SnapshotMissing
+        );
+
+        let restore_res = run_restic(
+            &make_spec(vec![
+                "restore".into(),
+                "--dry-run".into(),
+                "--no-lock".into(),
+                "--json".into(),
+                "--target".into(),
+                restore_dir.display().to_string(),
+                id,
+            ]),
+            &dest,
+            None,
+            &clock,
+            None,
+            &[],
+            |_| {},
+        )
+        .expect("restore");
+        assert_eq!(
+            restore_res.exit_code, 1,
+            "[{label}] restore --dry-run on deleted snapshot"
+        );
+        assert_eq!(
+            restore_res.presentation.kind,
+            ResticFailureKind::SnapshotMissing,
+            "[{label}] restore detail: {:?}",
+            restore_res.presentation.raw_detail
+        );
+    }
+}
+
+#[test]
 fn ac_m1_15_3_exit_error_json_from_real_restic_stderr_is_captured() {
     for (label, restic_bin) in common::restic_binaries_all(VersionDependent::ExitCodes) {
         let dir = TempDir::new().expect("tempdir");

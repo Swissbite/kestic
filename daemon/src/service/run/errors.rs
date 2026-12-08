@@ -74,25 +74,32 @@ fn matches_summary(summary: &str, kind: ErrorKind) -> bool {
 /// `transport` is that of its destination.
 fn classify_run(run: &Run, exit_code: i32, transport: Transport) -> ErrorPresentation {
     let raw_detail = run.summary_message.as_deref().unwrap_or("");
-    if run.error_kind == Some(ErrorKind::CertificateUntrusted)
-        || matches_summary(raw_detail, ErrorKind::CertificateUntrusted)
-    {
-        return ErrorPresentation {
-            status: RunStatus::Error,
-            kind: ResticFailureKind::CertificateUntrusted,
-            action: None,
-            raw_detail: Some(raw_detail.to_string()),
-        };
-    }
-    if run.error_kind == Some(ErrorKind::AppendOnly)
-        || matches_summary(raw_detail, ErrorKind::AppendOnly)
-    {
-        return ErrorPresentation {
-            status: RunStatus::Warning,
-            kind: ResticFailureKind::AppendOnly,
-            action: None,
-            raw_detail: Some(raw_detail.to_string()),
-        };
+    let stored = [
+        (
+            ErrorKind::CertificateUntrusted,
+            RunStatus::Error,
+            ResticFailureKind::CertificateUntrusted,
+        ),
+        (
+            ErrorKind::AppendOnly,
+            RunStatus::Warning,
+            ResticFailureKind::AppendOnly,
+        ),
+        (
+            ErrorKind::SnapshotMissing,
+            RunStatus::Error,
+            ResticFailureKind::SnapshotMissing,
+        ),
+    ];
+    for (error_kind, status, failure_kind) in stored {
+        if run.error_kind == Some(error_kind) || matches_summary(raw_detail, error_kind) {
+            return ErrorPresentation {
+                status,
+                kind: failure_kind,
+                action: None,
+                raw_detail: Some(raw_detail.to_string()),
+            };
+        }
     }
     classify_exit_for(transport, exit_code, None, Vec::new(), raw_detail)
 }
@@ -271,6 +278,31 @@ mod tests {
             assert_eq!(
                 error_run_kind(&err, Transport::Other),
                 ErrorKind::AppendOnly
+            );
+        }
+    }
+
+    #[test]
+    fn replayed_snapshot_missing_run_preserves_error_kind() {
+        let mut by_kind = sample_run(RunStatus::Error, Some(1));
+        by_kind.error_kind = Some(ErrorKind::SnapshotMissing);
+        by_kind.summary_message = Some("custom translated summary".to_string());
+        assert!(!run_blocks_schedule(&by_kind, Transport::Other));
+        let info = extract_last_run_error_info(Some(&by_kind), Transport::Other, false, None);
+        assert_eq!(info.error_kind, Some(ErrorKind::SnapshotMissing));
+        assert!(!info.blocks_schedule);
+        assert_eq!(
+            classify_run(&by_kind, 1, Transport::Other).kind,
+            ResticFailureKind::SnapshotMissing
+        );
+
+        let missing_msg = ErrorKind::SnapshotMissing.message(None, false);
+        for summary in [missing_msg.english(), tr(&missing_msg)] {
+            let mut by_summary = sample_run(RunStatus::Error, Some(1));
+            by_summary.summary_message = Some(summary);
+            assert_eq!(
+                error_run_kind(&by_summary, Transport::Other),
+                ErrorKind::SnapshotMissing
             );
         }
     }

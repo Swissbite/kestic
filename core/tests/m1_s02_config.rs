@@ -167,3 +167,13 @@ fn default_config_path_uses_xdg_config_home() {
     let path = default_config_path().expect("default config path");
     assert!(path.ends_with("kestic/config.toml"));
 }
+
+#[test]
+fn expert_mode_defaults_to_false_when_omitted_from_toml() {
+    let dir = TempDir::new().expect("tempdir");
+    let config_file = dir.path().join("config.toml");
+    fs::write(&config_file, "config_version = 4\n").expect("write config");
+    let loaded = load_config(&config_file).expect("load config");
+    assert!(!loaded.expert_mode);
+    assert!(!AppConfig::default().expert_mode);
+}
