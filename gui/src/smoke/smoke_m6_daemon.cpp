@@ -173,7 +173,7 @@ void run_slow_daemon_scene(
         QMetaObject::invokeMethod(window, "switchTab", Q_ARG(QVariant, tab));
         QCoreApplication::processEvents();
         const qint64 wait_gap = std::max<qint64>(0, wall.elapsed() - (thread_cpu_ms() - cpu_before));
-        SMOKE_CHECK("M6", 12178, wait_gap <= 100,
+        SMOKE_CHECK("M6", 160812, wait_gap <= 100,
             QStringLiteral("(a) switching to tab %1 blocked the main thread for %2 ms while the daemon was slow")
                 .arg(tab).arg(wait_gap));
     };
