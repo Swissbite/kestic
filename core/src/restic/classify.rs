@@ -463,7 +463,8 @@ fn classify_exit_1(
 }
 
 /// Whether restic's own exit error / final stderr line reports a missing snapshot ID
-/// (`no matching ID found` or `failed to load snapshot …`), without matching file paths.
+/// (`no matching ID found` or `failed to load snapshot …` with a not-found backend cause),
+/// without matching auth, permission, corruption, or network errors.
 fn is_snapshot_missing_message(line_lower: &str) -> bool {
     let s = line_lower.trim();
     let s = s.strip_prefix("fatal: ").unwrap_or(s).trim_start();
@@ -471,7 +472,14 @@ fn is_snapshot_missing_message(line_lower: &str) -> bool {
         .strip_prefix("failed to find snapshot: ")
         .unwrap_or(s)
         .trim_start();
-    s.starts_with("no matching id found") || s.starts_with("failed to load snapshot ")
+    if s.starts_with("no matching id found") {
+        return true;
+    }
+    s.starts_with("failed to load snapshot ")
+        && (s.ends_with(": no such file or directory")
+            || s.ends_with(" does not exist")
+            || s.ends_with("the specified key does not exist.")
+            || s.ends_with("the specified key does not exist"))
 }
 
 /// Text Kestic records when its own host key check stops an SFTP run before restic starts

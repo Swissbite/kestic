@@ -168,6 +168,80 @@ fn classify_exit_maps_no_matching_id_found_to_snapshot_missing() {
         "",
     );
     assert_eq!(auth_path.kind, ResticFailureKind::SnapshotMissing);
+
+    // Non-missing-snapshot failures during snapshot load must still classify by their real cause.
+    assert_eq!(
+        classify_exit(
+            1,
+            Some(
+                "failed to load snapshot 237b6993: unexpected HTTP response (401): 401 Unauthorized"
+            ),
+            vec![],
+            "",
+        )
+        .kind,
+        ResticFailureKind::BackendAuthFailed
+    );
+    assert_eq!(
+        classify_exit(
+            1,
+            Some("Fatal: failed to find snapshot: failed to load snapshot 237b6993: unexpected HTTP response (403): 403 Forbidden"),
+            vec![],
+            "",
+        )
+        .kind,
+        ResticFailureKind::BackendAuthFailed
+    );
+    assert_eq!(
+        classify_exit(
+            1,
+            Some("failed to load snapshot 237b6993: open /tmp/repo/snapshots/237b6993: permission denied"),
+            vec![],
+            "",
+        )
+        .kind,
+        ResticFailureKind::GenericFailure
+    );
+    assert_eq!(
+        classify_exit(
+            1,
+            Some("failed to load snapshot 07f0d233: LoadRaw(<snapshot/07f0d23304>): invalid data returned"),
+            vec![],
+            "",
+        )
+        .kind,
+        ResticFailureKind::GenericFailure
+    );
+    assert_eq!(
+        classify_exit(
+            1,
+            Some("failed to load snapshot 237b6993: Get \"http://127.0.0.1:1/snapshots/237b6993\": dial tcp 127.0.0.1:1: connection refused"),
+            vec![],
+            "",
+        )
+        .kind,
+        ResticFailureKind::DestinationUnreachable
+    );
+    assert_eq!(
+        classify_exit(
+            1,
+            Some("failed to load snapshot 7d8f6558: <snapshot/7d8f6558c6> does not exist"),
+            vec![],
+            "",
+        )
+        .kind,
+        ResticFailureKind::SnapshotMissing
+    );
+    assert_eq!(
+        classify_exit(
+            1,
+            Some("failed to load snapshot 7d8f6558: The specified key does not exist."),
+            vec![],
+            "",
+        )
+        .kind,
+        ResticFailureKind::SnapshotMissing
+    );
 }
 
 #[test]
