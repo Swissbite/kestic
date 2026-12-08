@@ -326,7 +326,7 @@ int scenario_handbook_f1(const Ctx& c) {
     expected_count += 1;
     CHECK(12264, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "(a) Handbook menu item did not open URL");
-    CHECK_EQ(12265, read_url_log(log_path).last(), expected_url, "(a) Handbook menu URL");
+    CHECK_EQ(12265, read_url_log(log_path).constLast(), expected_url, "(a) Handbook menu URL");
 
     // (b) F1 on Overview, Backups, Destinations, History, Settings, and New Backup Wizard.
     w->requestActivate();
@@ -340,7 +340,7 @@ int scenario_handbook_f1(const Ctx& c) {
         expected_count += 1;
         CHECK(12266, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
               "(b) F1 did not trigger on tab");
-        CHECK_EQ(12267, read_url_log(log_path).last(), expected_url, "(b) F1 tab URL");
+        CHECK_EQ(12267, read_url_log(log_path).constLast(), expected_url, "(b) F1 tab URL");
     }
 
     // Settings window
@@ -354,7 +354,7 @@ int scenario_handbook_f1(const Ctx& c) {
     expected_count += 1;
     CHECK(12270, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "(b) F1 did not trigger in Settings window");
-    CHECK_EQ(12271, read_url_log(log_path).last(), expected_url, "(b) F1 Settings URL");
+    CHECK_EQ(12271, read_url_log(log_path).constLast(), expected_url, "(b) F1 Settings URL");
     settings->close();
     CHECK(12272, wait_until([&] { return !settings->isVisible(); }, 1000), "(b) settings did not close");
 
@@ -368,7 +368,7 @@ int scenario_handbook_f1(const Ctx& c) {
     expected_count += 1;
     CHECK(12274, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "(b) F1 did not trigger in New Backup Wizard");
-    CHECK_EQ(12275, read_url_log(log_path).last(), expected_url, "(b) F1 Wizard URL");
+    CHECK_EQ(12275, read_url_log(log_path).constLast(), expected_url, "(b) F1 Wizard URL");
     CHECK_RC(shot(w, c.out_path, 12276));
     return 0;
 }
@@ -399,7 +399,7 @@ int scenario_error_help_actions(const Ctx& c) {
     expected_count += 1;
     CHECK(12284, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "runHelpAction did not log URL");
-    CHECK_EQ(12285, read_url_log(log_path).last(), expected_troubleshoot, "runHelpAction URL");
+    CHECK_EQ(12285, read_url_log(log_path).constLast(), expected_troubleshoot, "runHelpAction URL");
 
     // 2. BackupDetailPage help action (AC-M6-11-1: wrong_password)
     send_key(w, Qt::Key_3, Qt::AltModifier);
@@ -412,7 +412,7 @@ int scenario_error_help_actions(const Ctx& c) {
     expected_count += 1;
     CHECK(12288, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "backupHelpAction did not log URL");
-    CHECK_EQ(12289, read_url_log(log_path).last(), expected_troubleshoot, "backupHelpAction URL");
+    CHECK_EQ(12289, read_url_log(log_path).constLast(), expected_troubleshoot, "backupHelpAction URL");
 
     // 3. AC-M6-11-4: certificate_untrusted -> guides/custom-certificate
     QString fallback;
@@ -427,7 +427,7 @@ int scenario_error_help_actions(const Ctx& c) {
     expected_count += 1;
     CHECK(12291, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "certificate_untrusted help did not log URL");
-    CHECK_EQ(12292, read_url_log(log_path).last(), expected_cert, "certificate_untrusted URL");
+    CHECK_EQ(12292, read_url_log(log_path).constLast(), expected_cert, "certificate_untrusted URL");
     CHECK_RC(shot(w, c.out_path, 12293));
     return 0;
 }
