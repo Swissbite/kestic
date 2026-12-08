@@ -334,15 +334,17 @@ pub fn classify_exit_for(
     let snapshot_missing_line = exit_error_msg
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| s.to_lowercase())
-        .unwrap_or_else(|| {
-            raw_stderr
-                .lines()
-                .rfind(|l| !l.trim().is_empty() && !l.starts_with("subprocess ssh: "))
-                .unwrap_or_default()
-                .trim()
-                .to_lowercase()
-        });
+        .map_or_else(
+            || {
+                raw_stderr
+                    .lines()
+                    .rfind(|l| !l.trim().is_empty() && !l.starts_with("subprocess ssh: "))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_lowercase()
+            },
+            str::to_lowercase,
+        );
 
     let stderr_lower = raw_stderr.to_lowercase();
 
