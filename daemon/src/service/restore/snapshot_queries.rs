@@ -260,12 +260,13 @@ pub(crate) fn start_snapshot_query_async(
             .map(|b| b.id.as_str().to_string())
             .collect();
         let now = guard.clock.now_utc();
-        let limit_bytes = guard.snapshot_queries.limits().per_query_bytes;
+        let limit_bytes = guard.ephemeral.snapshot_queries.limits().per_query_bytes;
         let restore_ctx =
             RestoreContext::from_config(&guard.config, dest.clone(), guard.timezone.clone())
                 .with_kestic_dirs(&guard.config_path, &guard.state_dir)
                 .with_mount_inspector(Arc::clone(&guard.mount_inspector));
         guard
+            .ephemeral
             .snapshot_queries
             .register(query_id.clone(), cancel.clone(), now);
         (
@@ -279,7 +280,11 @@ pub(crate) fn start_snapshot_query_async(
     let resolved = match probe_for_run(&deps.provider, deps.secret_store.as_ref()).1 {
         Ok(resolved) => resolved,
         Err(err) => {
-            shared.lock_unpoisoned().snapshot_queries.remove(&query_id);
+            shared
+                .lock_unpoisoned()
+                .ephemeral
+                .snapshot_queries
+                .remove(&query_id);
             return Err(err);
         }
     };
@@ -325,6 +330,7 @@ pub(crate) fn start_snapshot_query_async(
         let now = deps.clock.now_utc();
         shared_worker
             .lock_unpoisoned()
+            .ephemeral
             .snapshot_queries
             .finish(&id, outcome, now);
     });
@@ -342,6 +348,7 @@ impl DaemonCore {
         let page = PageRequest::parse(page_json).map_err(invalid)?;
         let now = self.clock.now_utc();
         let query = self
+            .ephemeral
             .snapshot_queries
             .fetch(query_id, now)
             .ok_or_else(|| KesticServiceErr::NotFound(query_id.to_string()))?;
@@ -355,7 +362,8 @@ impl DaemonCore {
 
     /// Cancels the running query `query_id`.
     pub(crate) fn cancel_snapshot_query(&self, query_id: &str) -> Result<(), KesticServiceErr> {
-        self.snapshot_queries
+        self.ephemeral
+            .snapshot_queries
             .cancel_handle(query_id)
             .ok_or_else(|| KesticServiceErr::NotFound(query_id.to_string()))?
             .cancel();

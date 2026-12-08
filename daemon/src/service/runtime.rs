@@ -259,7 +259,7 @@ fn run_daemon_event_loop(ctx: DaemonLoopContext<'_>) -> LoopExit {
             if let BinaryStatus::Replaced(reason) = bin_id.check() {
                 let has_active_runs = {
                     let guard = core.lock_unpoisoned();
-                    !guard.active_runs.is_empty()
+                    !guard.claims.active_runs.is_empty()
                 };
                 if !has_active_runs {
                     eprintln!(
@@ -417,6 +417,7 @@ fn handle_environment_changed(
                 let mut guard = core_bg.lock_unpoisoned();
                 for backup in guard.config.backups.clone() {
                     let dest_ok = guard
+                        .probes
                         .dest_availability
                         .get(&backup.destination_id)
                         .is_none_or(|d| d.reachable);
@@ -475,10 +476,10 @@ fn handle_mount_changed(core: &Arc<Mutex<DaemonCore>>, config: &DaemonRunConfig)
         let publication = {
             let mut guard = core_bg.lock_unpoisoned();
             for (id, status) in source_updates {
-                guard.source_availability.insert(id, status);
+                guard.probes.source_availability.insert(id, status);
             }
             for (id, dto) in dest_updates {
-                guard.dest_availability.insert(id, dto);
+                guard.probes.dest_availability.insert(id, dto);
             }
             guard.state_publication()
         };
@@ -500,12 +501,14 @@ fn handle_prepare_for_sleep(
             let mut guard = core.lock_unpoisoned();
             guard.sleep_in_progress = true;
             let running_ids: Vec<BackupId> = guard
+                .claims
                 .active_runs
                 .values()
                 .filter_map(|e| e.backup_id.clone())
                 .collect();
-            let queued_ids: Vec<BackupId> = guard.queued_backups.iter().cloned().collect();
-            for entry in guard.active_runs.values_mut() {
+            let queued_ids: Vec<BackupId> =
+                guard.ephemeral.queued_backups.iter().cloned().collect();
+            for entry in guard.claims.active_runs.values_mut() {
                 entry.interruption.get_or_insert(Interruption::Sleep);
             }
             for bid in running_ids.into_iter().chain(queued_ids) {
@@ -752,7 +755,7 @@ fn handle_tray_action(
             let gui_live = is_gui_live(core, conn);
             let (has_running, running_name) = {
                 let guard = core.lock_unpoisoned();
-                let first_active = guard.active_runs.values().find(|e| !e.is_meta());
+                let first_active = guard.claims.active_runs.values().find(|e| !e.is_meta());
                 (
                     first_active.is_some(),
                     first_active.map_or_default(|a| a.backup_name.clone()),

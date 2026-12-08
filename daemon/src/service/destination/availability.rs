@@ -35,7 +35,7 @@ impl DaemonCore {
     pub fn refresh_availability_if_needed(&mut self, force: bool) -> AvailabilitySnapshotDto {
         let now = self.clock.now_utc();
         let should_run = force
-            || match self.last_availability_check {
+            || match self.probes.last_availability_check {
                 None => true,
                 Some(prev) => (now - prev) > time::Duration::seconds(AVAILABILITY_CACHE_TTL_SECS),
             };
@@ -51,9 +51,9 @@ impl DaemonCore {
                 .filter(|d| !d.kind.needs_restic_preflight())
             {
                 let res = reachability(preflight_check_destination(dest, DEFAULT_CONNECT_TIMEOUT));
-                self.availability_probe_count += 1;
+                self.probes.availability_probe_count += 1;
                 let dto = DestinationAvailabilityDto::from_probe(&dest.id, &res, now_unix);
-                self.dest_availability.insert(dest.id.clone(), dto);
+                self.probes.dest_availability.insert(dest.id.clone(), dto);
             }
 
             for backup in &self.config.backups {
@@ -62,9 +62,11 @@ impl DaemonCore {
                     current_home_dir().as_deref(),
                     self.mount_inspector.as_ref(),
                 );
-                self.source_availability.insert(backup.id.clone(), status);
+                self.probes
+                    .source_availability
+                    .insert(backup.id.clone(), status);
             }
-            self.last_availability_check = Some(now);
+            self.probes.last_availability_check = Some(now);
         }
 
         self.current_availability_snapshot()
@@ -84,7 +86,10 @@ impl DaemonCore {
             .map(|d| self.availability_for_destination(d))
             .collect();
         AvailabilitySnapshotDto {
-            checked_at_unix: self.last_availability_check.map(|t| t.unix_timestamp()),
+            checked_at_unix: self
+                .probes
+                .last_availability_check
+                .map(|t| t.unix_timestamp()),
             backups,
             destinations,
         }
@@ -94,7 +99,8 @@ impl DaemonCore {
         &self,
         dest: &Destination,
     ) -> DestinationAvailabilityDto {
-        self.dest_availability
+        self.probes
+            .dest_availability
             .get(&dest.id)
             .cloned()
             .unwrap_or_else(|| DestinationAvailabilityDto {
@@ -110,12 +116,14 @@ impl DaemonCore {
         backup: &Backup,
     ) -> BackupAvailabilityDto {
         let source_status = self
+            .probes
             .source_availability
             .get(&backup.id)
             .cloned()
             .unwrap_or(SourceCheckResult::Available);
         let source_available = source_status.is_ok();
         let dest_available = self
+            .probes
             .dest_availability
             .get(&backup.destination_id)
             .is_none_or(|d| d.reachable);
@@ -192,7 +200,7 @@ impl DaemonCore {
                 dest.name
             )));
         }
-        self.claiming_destinations.insert(dest.id.clone());
+        self.claims.claiming_destinations.insert(dest.id.clone());
         Ok(DestinationClaimGuard::new(
             Arc::clone(shared),
             dest.id.clone(),
@@ -204,15 +212,13 @@ impl Drop for DestinationClaimGuard {
     fn drop(&mut self) {
         if self.armed {
             let mut guard = self.shared.lock_unpoisoned();
-            guard.claiming_destinations.remove(&self.dest_id);
+            guard.claims.claiming_destinations.remove(&self.dest_id);
         }
     }
 }
 
 fn destination_in_use(core: &DaemonCore, dest_id: &DestinationId) -> bool {
-    core.is_destination_busy(dest_id)
-        || core.has_active_meta(dest_id)
-        || core.has_restore_on(dest_id)
+    core.claims.destination_in_use(dest_id)
 }
 
 /// Refreshes the availability of all destinations and sources. The destinations only restic can
@@ -226,7 +232,7 @@ pub(crate) fn refresh_availability_unlocked(
         let guard = shared.lock_unpoisoned();
         let now = guard.clock.now_utc();
         let should_run = force
-            || match guard.last_availability_check {
+            || match guard.probes.last_availability_check {
                 None => true,
                 Some(prev) => (now - prev) > time::Duration::seconds(AVAILABILITY_CACHE_TTL_SECS),
             };
@@ -283,16 +289,16 @@ pub(crate) fn refresh_availability_unlocked(
     let mut guard = shared.lock_unpoisoned();
     let dest_count = dest_updates.len() as u64;
     for (id, dto) in dest_updates {
-        guard.dest_availability.insert(id, dto);
+        guard.probes.dest_availability.insert(id, dto);
     }
     for (id, status) in source_updates {
-        guard.source_availability.insert(id, status);
+        guard.probes.source_availability.insert(id, status);
     }
-    guard.availability_probe_count += dest_count;
-    guard.last_availability_check = Some(now);
+    guard.probes.availability_probe_count += dest_count;
+    guard.probes.last_availability_check = Some(now);
     let snapshot = guard.current_availability_snapshot();
-    if !restic_checks.is_empty() && !guard.restic_availability_in_flight {
-        guard.restic_availability_in_flight = true;
+    if !restic_checks.is_empty() && !guard.probes.restic_availability_in_flight {
+        guard.probes.restic_availability_in_flight = true;
         drop(guard);
         spawn_restic_availability_checks(Arc::clone(shared), restic_checks, deps);
     }
@@ -325,12 +331,12 @@ fn spawn_restic_availability_checks(
         }
         let publication = {
             let mut guard = shared.lock_unpoisoned();
-            guard.restic_availability_in_flight = false;
-            guard.availability_probe_count += updates.len() as u64;
+            guard.probes.restic_availability_in_flight = false;
+            guard.probes.availability_probe_count += updates.len() as u64;
             for (dest, dto) in destinations.iter().zip(updates) {
                 // A run that started meanwhile has its own, newer result.
                 if !destination_in_use(&guard, &dest.id) {
-                    guard.dest_availability.insert(dest.id.clone(), dto);
+                    guard.probes.dest_availability.insert(dest.id.clone(), dto);
                 }
             }
             guard.state_publication()
@@ -373,30 +379,32 @@ pub(crate) fn trigger_background_availability_probe(shared: Arc<Mutex<DaemonCore
     let generation = {
         let mut guard = shared.lock_unpoisoned();
         let now = guard.clock.now_utc();
-        let ttl_elapsed = match guard.last_availability_check {
+        let ttl_elapsed = match guard.probes.last_availability_check {
             None => true,
             Some(prev) => (now - prev) > time::Duration::seconds(AVAILABILITY_CACHE_TTL_SECS),
         };
-        let fresh_in_flight = guard.availability_probe_in_flight
+        let fresh_in_flight = guard.probes.availability_probe_in_flight
             && guard
+                .probes
                 .availability_probe_started_at
                 .is_some_and(|t| now - t < time::Duration::seconds(AVAILABILITY_PROBE_STALE_SECS));
         if !ttl_elapsed || fresh_in_flight {
             return;
         }
-        guard.availability_probe_in_flight = true;
-        guard.availability_probe_started_at = Some(now);
-        guard.availability_probe_generation = guard.availability_probe_generation.wrapping_add(1);
-        guard.availability_probe_generation
+        guard.probes.availability_probe_in_flight = true;
+        guard.probes.availability_probe_started_at = Some(now);
+        guard.probes.availability_probe_generation =
+            guard.probes.availability_probe_generation.wrapping_add(1);
+        guard.probes.availability_probe_generation
     };
 
     thread::spawn(move || {
         let _ = refresh_availability_unlocked(&shared, false);
         let publication = {
             let mut guard = shared.lock_unpoisoned();
-            if guard.availability_probe_generation == generation {
-                guard.availability_probe_in_flight = false;
-                guard.availability_probe_started_at = None;
+            if guard.probes.availability_probe_generation == generation {
+                guard.probes.availability_probe_in_flight = false;
+                guard.probes.availability_probe_started_at = None;
             }
             guard.state_publication()
         };
@@ -412,20 +420,21 @@ pub(in crate::service) fn trigger_background_source_probe(shared: Arc<Mutex<Daem
     let (backups, mount_inspector, generation) = {
         let mut guard = shared.lock_unpoisoned();
         let now = guard.clock.now_utc();
-        let fresh_in_flight = guard.source_probe_in_flight
+        let fresh_in_flight = guard.probes.source_probe_in_flight
             && guard
+                .probes
                 .source_probe_started_at
                 .is_some_and(|t| now - t < time::Duration::seconds(SOURCE_PROBE_STALE_SECS));
         if fresh_in_flight {
             return;
         }
-        guard.source_probe_in_flight = true;
-        guard.source_probe_started_at = Some(now);
-        guard.source_probe_generation = guard.source_probe_generation.wrapping_add(1);
+        guard.probes.source_probe_in_flight = true;
+        guard.probes.source_probe_started_at = Some(now);
+        guard.probes.source_probe_generation = guard.probes.source_probe_generation.wrapping_add(1);
         (
             guard.config.backups.clone(),
             Arc::clone(&guard.mount_inspector),
-            guard.source_probe_generation,
+            guard.probes.source_probe_generation,
         )
     };
 
@@ -440,18 +449,18 @@ pub(in crate::service) fn trigger_background_source_probe(shared: Arc<Mutex<Daem
 
         let changed_conn = {
             let mut guard = shared.lock_unpoisoned();
-            if guard.source_probe_generation != generation {
+            if guard.probes.source_probe_generation != generation {
                 // Superseded after being considered hung: a newer probe owns the state.
                 return;
             }
-            guard.source_probe_in_flight = false;
-            guard.source_probe_started_at = None;
+            guard.probes.source_probe_in_flight = false;
+            guard.probes.source_probe_started_at = None;
             let mut any_changed = false;
             for (bid, status) in updates {
-                if guard.source_availability.get(&bid) != Some(&status) {
+                if guard.probes.source_availability.get(&bid) != Some(&status) {
                     any_changed = true;
                 }
-                guard.source_availability.insert(bid, status);
+                guard.probes.source_availability.insert(bid, status);
             }
             if any_changed {
                 let state_dto = guard.push_tray_state();
@@ -470,11 +479,14 @@ pub(crate) fn drain_queued_backups_async(shared: &Arc<Mutex<DaemonCore>>) {
     loop {
         let next_backup_id = {
             let mut guard = shared.lock_unpoisoned();
-            if guard.sleep_in_progress || guard.stopping() || guard.queued_backups.is_empty() {
+            if guard.sleep_in_progress
+                || guard.stopping()
+                || guard.ephemeral.queued_backups.is_empty()
+            {
                 None
             } else {
                 let mut picked_idx = None;
-                for (idx, bid) in guard.queued_backups.iter().enumerate() {
+                for (idx, bid) in guard.ephemeral.queued_backups.iter().enumerate() {
                     if let Some(backup) = guard.config.backup(bid) {
                         if !guard.is_destination_busy(&backup.destination_id) {
                             picked_idx = Some(idx);
@@ -485,7 +497,7 @@ pub(crate) fn drain_queued_backups_async(shared: &Arc<Mutex<DaemonCore>>) {
                         break;
                     }
                 }
-                picked_idx.and_then(|idx| guard.queued_backups.remove(idx))
+                picked_idx.and_then(|idx| guard.ephemeral.queued_backups.remove(idx))
             }
         };
 
@@ -505,8 +517,9 @@ pub(crate) fn drain_queued_backups_async(shared: &Arc<Mutex<DaemonCore>>) {
             // Lost the race for the destination (another start claimed it after the pick):
             // keep the backup queued; the finishing run drains the queue again.
             let mut guard = shared.lock_unpoisoned();
-            if !guard.queued_backups.contains(&bid) && guard.config.backup(&bid).is_some() {
-                guard.queued_backups.push_front(bid);
+            if !guard.ephemeral.queued_backups.contains(&bid) && guard.config.backup(&bid).is_some()
+            {
+                guard.ephemeral.queued_backups.push_front(bid);
             }
             break;
         }
@@ -542,7 +555,7 @@ pub(crate) fn unlock_destination_async(
         }
         guard.refuse_while_meta(&dest)?;
 
-        guard.claiming_destinations.insert(d_id.clone());
+        guard.claims.claiming_destinations.insert(d_id.clone());
         (
             dest,
             guard.restic_deps(),
@@ -598,7 +611,7 @@ fn release_unlock_claim(
 ) {
     {
         let mut guard = shared.lock_unpoisoned();
-        guard.dest_stale_locks.insert(d_id.clone(), 0);
+        guard.caches.dest_stale_locks.insert(d_id.clone(), 0);
         guard.release_claim(d_id, claim_guard);
     }
     drain_queued_backups_async(shared);

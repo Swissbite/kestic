@@ -17,9 +17,12 @@ use super::error::{
 use super::state::DaemonCore;
 use super::state::summary::StatePublication;
 use crate::dbus_api::{BackendSecrets, ConnectionTestResultDto, DetectedSetupMode};
-use kestic_core::adopt::has_other_host;
 use kestic_core::clock::Clock;
 use kestic_core::config::ConfigError;
+use kestic_core::destination::connect::{
+    ConnectPasswordError, apply_manual_maintenance_when_shared, normalize_new_destination_fields,
+    validate_connect_password,
+};
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::generic::{GenericInputError, missing_program};
 use kestic_core::destination::known_hosts::HostKeyError;
@@ -35,8 +38,7 @@ use kestic_core::destination::{
 };
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{
-    Destination, DestinationId, DestinationKind, DestinationSecretRefs, MaintenanceEntrySchedule,
-    MaintenanceSchedule, ModelError, ResticProvider,
+    Destination, DestinationId, DestinationKind, MaintenanceSchedule, ModelError, ResticProvider,
 };
 use kestic_core::provider::resolve_and_check;
 use kestic_core::restic::gate::ResticBinaryGate;
@@ -59,12 +61,7 @@ impl DaemonCore {
         &self,
         id: &DestinationId,
     ) -> Result<(), KesticServiceErr> {
-        if self.has_restore_on(id) {
-            return Err(KesticServiceErr::RestoreRunning(format!(
-                "a restore from destination {id} runs or waits"
-            )));
-        }
-        Ok(())
+        self.claims.refuse_while_restoring(id)
     }
 
     /// A destination stays as it is while a run, maintenance, adoption or metadata write uses it.
@@ -72,12 +69,7 @@ impl DaemonCore {
         &self,
         id: &DestinationId,
     ) -> Result<(), KesticServiceErr> {
-        if self.is_destination_busy(id) || self.has_active_meta(id) {
-            return Err(KesticServiceErr::AlreadyRunning(format!(
-                "a run is already active on destination {id}"
-            )));
-        }
-        Ok(())
+        self.claims.refuse_while_destination_active(id)
     }
 
     /// Removes the destination from the configuration and its secrets; returns it.
@@ -104,8 +96,8 @@ impl DaemonCore {
         self.persist_config(next)?;
         clear_offers_for(self, &id);
         remove_destination_secrets(&removed, self.secret_store.as_ref()).map_err(map_secret_err)?;
-        self.dest_availability.remove(&id);
-        self.dest_stale_locks.remove(&id);
+        self.probes.dest_availability.remove(&id);
+        self.caches.dest_stale_locks.remove(&id);
         let _ = self.clear_destination_state_cached(&id);
         Ok(removed)
     }
@@ -684,10 +676,7 @@ pub(crate) fn add_destination_unlocked(
         )));
     }
 
-    dest.secrets = DestinationSecretRefs::for_destination(&dest.id, &dest.kind);
-    dest.read_only = false;
-    dest.password_via_env = false;
-    dest.clear_recovery_kit();
+    normalize_new_destination_fields(&mut dest);
     dest.validate_input()
         .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
 
@@ -758,20 +747,17 @@ pub(super) fn manual_maintenance_when_shared(
     dest: &mut Destination,
     listed: Result<&[ResticSnapshot], &DestinationError>,
 ) {
-    let shared = match listed {
-        Ok(snapshots) => has_other_host(snapshots, &current_local_hostname()),
+    let snapshots = match listed {
+        Ok(snapshots) => Some(snapshots),
         Err(err) => {
             eprintln!(
                 "kestic-daemon: snapshots of the connected destination {} not listed: {err}",
                 dest.id
             );
-            true
+            None
         }
     };
-    if shared {
-        dest.maintenance.prune = MaintenanceEntrySchedule::ManualOnly;
-        dest.maintenance.check = MaintenanceEntrySchedule::ManualOnly;
-    }
+    apply_manual_maintenance_when_shared(dest, snapshots, &current_local_hostname());
 }
 
 /// `RemoveDestination`: removes the destination, then the lines of its SFTP server from Kestic's
@@ -795,14 +781,13 @@ pub(crate) fn update_destination_password_unlocked(
     let mut run_lease = ResticBinaryGate::global().read();
     let id =
         DestinationId::parse(dest_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
-    if new_password.is_empty() {
+    if let Err(err) = validate_connect_password(new_password) {
         return Err(KesticServiceErr::InvalidInput(
-            "password must not be empty".to_string(),
-        ));
-    }
-    if new_password.contains('\0') {
-        return Err(KesticServiceErr::InvalidInput(
-            "password must not contain NUL".to_string(),
+            match err {
+                ConnectPasswordError::Empty => "password must not be empty",
+                ConnectPasswordError::ContainsNul => "password must not contain NUL",
+            }
+            .to_string(),
         ));
     }
     // Held until the new password is stored, so no key flow starts while it changes.

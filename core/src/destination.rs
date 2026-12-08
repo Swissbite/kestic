@@ -3,6 +3,7 @@
 
 //! Destination initialization, connection verification, password updates, and preflight reachability checks.
 
+pub mod connect;
 pub mod credentials;
 pub mod generic;
 pub mod known_hosts;
@@ -15,6 +16,7 @@ mod setup;
 pub mod sftp;
 mod sftp_probe;
 pub mod types;
+pub mod update;
 
 pub(crate) use probe::explain_sftp_failure;
 pub(crate) use probe_classify::retry_error_reason;

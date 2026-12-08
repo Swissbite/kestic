@@ -21,8 +21,8 @@ use crate::dbus_api::{
 };
 use crate::dbus_server::{emit_run_updated, emit_status_changed};
 use kestic_core::adopt::{
-    AdoptAccess, AdoptRun, AdoptableBackup, execute_adoption, list_adoptable_backups,
-    list_repository_snapshots, mapped_source, summarize_repository,
+    AdoptAccess, AdoptRun, AdoptableBackup, execute_adoption, find_known_backup_id,
+    list_adoptable_backups, list_repository_snapshots, mapped_source, summarize_repository,
 };
 use kestic_core::backup::{BackupRunError, is_forget_lock_failure};
 use kestic_core::destination::DestinationError;
@@ -206,17 +206,10 @@ fn requested_ids(backup_ids_json: &str) -> Result<Vec<BackupId>, KesticServiceEr
 
 /// Refuses IDs that are configured here or that a backup here was taken over from.
 fn refuse_known(guard: &DaemonCore, ids: &[BackupId]) -> Result<(), KesticServiceErr> {
-    for id in ids {
-        let known = guard
-            .config
-            .backups
-            .iter()
-            .any(|b| &b.id == id || b.adopted_from.as_ref() == Some(id));
-        if known {
-            return Err(KesticServiceErr::InvalidInput(format!(
-                "backup {id} is already on this computer"
-            )));
-        }
+    if let Some(id) = find_known_backup_id(&guard.config.backups, ids) {
+        return Err(KesticServiceErr::InvalidInput(format!(
+            "backup {id} is already on this computer"
+        )));
     }
     Ok(())
 }
@@ -296,7 +289,7 @@ pub(crate) fn adopt_backups_async(
             Some(&mut start.claim),
         );
         // `restic tag` takes the exclusive lock: nothing else starts on the destination.
-        if let Some(entry) = guard.active_runs.get_mut(&run.id) {
+        if let Some(entry) = guard.claims.active_runs.get_mut(&run.id) {
             entry.exclusive = true;
         }
         (run, activated)
@@ -423,9 +416,10 @@ impl AdoptWorker {
     fn finish(self, detected_stale_locks: Option<usize>, secrets: &[&str]) {
         {
             let mut guard = self.shared.lock_unpoisoned();
-            guard.active_runs.remove(&self.run.id);
+            guard.claims.active_runs.remove(&self.run.id);
             if let Some(stale_count) = detected_stale_locks {
                 guard
+                    .caches
                     .dest_stale_locks
                     .insert(self.dest.id.clone(), stale_count);
             }

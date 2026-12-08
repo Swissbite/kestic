@@ -8,8 +8,6 @@ pub(super) mod runner;
 
 use super::error::parse_backup_id;
 use super::error::{KesticServiceErr, map_config_err};
-use super::restore::runner::restore_error_kind;
-use super::run::errors::{error_run_kind, run_recovery_action, unreadable_items_from_lines};
 use super::state::DaemonCore;
 use super::state::summary::StatePublication;
 use crate::dbus_api::{ExcludeRulePreviewDto, RunDetailDto};
@@ -28,6 +26,9 @@ use kestic_core::restic::{
     ResticCommandSpec, Transport, classify_exit_for, parse_recorded_invocation,
 };
 use kestic_core::revision::revision_of;
+use kestic_core::run::errors::{
+    error_run_kind, restore_error_kind, run_recovery_action, unreadable_items_from_lines,
+};
 use kestic_core::schedule::scheduler;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::ErrorKind;
@@ -173,7 +174,7 @@ impl DaemonCore {
             if matches!(updated_schedule, Schedule::ManualOnly) {
                 scheduler::clear_backup_backoff(&mut rs);
                 rs.last_overdue_notified_at = None;
-                self.queued_backups.retain(|id| id != &updated_for_file.id);
+                self.ephemeral.remove_queued_backup(&updated_for_file.id);
             } else {
                 scheduler::anchor_backup_schedule_at(&mut rs, now);
             }
@@ -241,9 +242,9 @@ impl DaemonCore {
             other => map_config_err(other),
         })?;
         self.persist_config(next)?;
-        self.source_availability.remove(&id);
-        self.queued_backups.retain(|q| q != &id);
-        self.runs_cache.retain(|r| r.backup_id() != Some(&id));
+        self.probes.source_availability.remove(&id);
+        self.ephemeral.remove_queued_backup(&id);
+        self.caches.runs.retain(|r| r.backup_id() != Some(&id));
         self.meta.remove_backup(&id);
         let _ = fs::remove_file(exclude_file_path(&self.state_dir, &id));
         if let Err(err) = self.clear_backup_state_cached(&id) {
@@ -256,7 +257,7 @@ impl DaemonCore {
     /// `restic version`); see [`get_run_detail_unlocked`].
     fn run_detail_snapshot(&self, run_id: &str) -> Result<RunDetailSnapshot, KesticServiceErr> {
         let id = RunId::parse(run_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
-        let run = if let Some(active) = self.active_runs.get(&id) {
+        let run = if let Some(active) = self.claims.active_runs.get(&id) {
             active.run.clone()
         } else {
             self.history
@@ -504,10 +505,6 @@ pub(crate) fn get_run_detail_unlocked(
             }
         } else if let Some(kind) = run.error_kind {
             error_kind = Some(kind);
-        } else if run.summary_message.as_deref()
-            == Some(tr(&ErrorKind::AppendOnly.message(None, false)).as_str())
-        {
-            error_kind = Some(ErrorKind::AppendOnly);
         } else {
             error_kind = Some(ErrorKind::RetentionPending);
         }

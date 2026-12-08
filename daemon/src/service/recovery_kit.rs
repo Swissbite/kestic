@@ -11,11 +11,12 @@ use super::error::KesticServiceErr;
 use super::state::summary::StatePublication;
 use super::state::{DaemonCore, ResticDeps};
 use kestic_core::keys::files::{FlowKind, FlowRecord, KeyRuntimeDir};
-use kestic_core::keys::flow::{
-    ExpectedRole, KeyFlow, KeyFlowDeps, KeyFlowError, KeyFlowLimits, recovery_key_removable,
-};
+use kestic_core::keys::flow::{ExpectedRole, KeyFlow, KeyFlowDeps, KeyFlowError, KeyFlowLimits};
 use kestic_core::keys::list::{KeyEntry, KeyList};
-use kestic_core::keys::recovery_kit::password_problem;
+use kestic_core::keys::recovery_kit::{
+    KitReplaceError, OldKit, kit_still_applies, kit_to_replace, password_problem,
+    refuse_unseen_kit, split_user_host,
+};
 use kestic_core::keys::secret_text::SecretText;
 use kestic_core::model::{Destination, DestinationId, PendingKeyRemoval};
 use kestic_core::provider::{ResolvedRestic, resolve_and_check};
@@ -63,7 +64,7 @@ impl KeyFlowMark {
         shared: &Arc<Mutex<DaemonCore>>,
         id: &DestinationId,
     ) -> Self {
-        core.key_flow_destinations.insert(id.clone());
+        core.claims.key_flow_destinations.insert(id.clone());
         Self {
             shared: Arc::clone(shared),
             dest_id: id.clone(),
@@ -75,8 +76,9 @@ impl Drop for KeyFlowMark {
     fn drop(&mut self) {
         let has_pending = {
             let mut guard = self.shared.lock_unpoisoned();
-            guard.key_flow_destinations.remove(&self.dest_id);
+            guard.claims.key_flow_destinations.remove(&self.dest_id);
             guard
+                .ephemeral
                 .pending_restores
                 .iter()
                 .any(|p| p.run.destination_id == self.dest_id)
@@ -94,19 +96,8 @@ impl Drop for KeyFlowMark {
 impl DaemonCore {
     /// A destination whose keys a key flow changes stays as it is until the flow has ended.
     pub(super) fn refuse_while_key_flow(&self, id: &DestinationId) -> Result<(), KesticServiceErr> {
-        if self.key_flow_destinations.contains(id) {
-            return Err(KesticServiceErr::AlreadyRunning(format!(
-                "the keys of destination {id} are being changed"
-            )));
-        }
-        Ok(())
+        self.claims.refuse_while_key_flow(id)
     }
-}
-
-/// Whether the key created for `original` may still be recorded: the destination exists and
-/// points at the same repository as when the flow started.
-fn kit_still_applies(original: &Destination, current: Option<&Destination>) -> bool {
-    current.is_some_and(|d| d.kind == original.kind)
 }
 
 /// What a key flow on one destination holds while it runs: the destination as it was at the
@@ -185,88 +176,39 @@ impl KeyFlowSession {
     }
 }
 
-/// The recorded recovery key a renewal replaces, with the role it is checked against.
-struct OldKit {
-    id: String,
-    user_name: String,
-    host_name: String,
-    created: String,
-}
-
-impl OldKit {
-    fn role(&self) -> ExpectedRole<'_> {
-        ExpectedRole::RecoveryKey {
-            user_name: &self.user_name,
-            host_name: &self.host_name,
-            created: &self.created,
-        }
-    }
-
-    fn pending(&self) -> PendingKeyRemoval {
-        PendingKeyRemoval {
-            key_id: self.id.clone(),
-            user_host: format!("{}@{}", self.user_name, self.host_name),
-            created: self.created.clone(),
-        }
-    }
-}
-
-/// Splits a recorded `user@host` at its last `@` (a host name has none).
-fn split_user_host(user_host: &str) -> Option<(&str, &str)> {
-    user_host.rsplit_once('@')
-}
-
 fn removal_refused(message: String) -> KesticServiceErr {
     KesticServiceErr::KeyFlowFailed(KeyFlowCode::RemovalRefused, message)
+}
+
+fn map_replace_err(err: KitReplaceError) -> KesticServiceErr {
+    match err {
+        KitReplaceError::OldKitPending(key_id) => KesticServiceErr::KeyFlowFailed(
+            KeyFlowCode::OldKitPending,
+            format!("key {key_id} is still due for removal"),
+        ),
+        KitReplaceError::MissingKitMetadata => removal_refused(
+            "the recorded recovery kit has no user, host or creation time".to_owned(),
+        ),
+        KitReplaceError::RemovalRefused(refusal) => removal_refused(format!(
+            "the recorded recovery kit cannot be replaced: {refusal:?}"
+        )),
+    }
 }
 
 /// The recovery key a new kit replaces: the recorded kit when it is listed, else nothing (a new
 /// kit is then created as the first one). Refused before any key is added when a key is still
 /// due for removal, or when the recorded key could not be removed afterwards.
-fn kit_to_replace(
+fn select_kit_to_replace(
     shared: &Arc<Mutex<DaemonCore>>,
     dest: &Destination,
     keys: &KeyList,
 ) -> Result<Option<OldKit>, KesticServiceErr> {
-    let Some(kit) = dest.recovery_kit_key() else {
-        return Ok(None);
-    };
-    if keys.get(kit).is_none() {
-        return Ok(None);
-    }
     let pending = shared
         .lock_unpoisoned()
         .config
         .destination(&dest.id)
         .and_then(|d| d.recovery_kit_pending_removal.clone());
-    if let Some(pending) = pending {
-        return Err(KesticServiceErr::KeyFlowFailed(
-            KeyFlowCode::OldKitPending,
-            format!("key {} is still due for removal", pending.key_id),
-        ));
-    }
-    let recorded = dest
-        .recovery_kit_user_host
-        .as_deref()
-        .and_then(split_user_host);
-    let (Some((user_name, host_name)), Some(created)) =
-        (recorded, dest.recovery_kit_created.as_deref())
-    else {
-        return Err(removal_refused(
-            "the recorded recovery kit has no user, host or creation time".to_owned(),
-        ));
-    };
-    recovery_key_removable(keys, kit, user_name, host_name, created).map_err(|refusal| {
-        removal_refused(format!(
-            "the recorded recovery kit cannot be replaced: {refusal:?}"
-        ))
-    })?;
-    Ok(Some(OldKit {
-        id: kit.to_owned(),
-        user_name: user_name.to_owned(),
-        host_name: host_name.to_owned(),
-        created: created.to_owned(),
-    }))
+    kit_to_replace(dest, keys, pending.as_ref()).map_err(map_replace_err)
 }
 
 /// A call of `ActivateRecoveryKit` without its passphrase.
@@ -280,17 +222,16 @@ pub(crate) struct KitRequest {
 
 /// Refuses a kit request made for another kit than the recorded one: a caller that still shows
 /// no kit, or an older kit, would otherwise replace a kit another client has just shown.
-fn refuse_unseen_kit(dest: &Destination, replaces_key_id: &str) -> Result<(), KesticServiceErr> {
-    let recorded = dest.recovery_kit_key().unwrap_or_default();
-    if recorded == replaces_key_id {
-        return Ok(());
-    }
-    Err(KesticServiceErr::KeyFlowFailed(
-        KeyFlowCode::KitExists,
-        format!(
-            "the caller meant to replace kit {replaces_key_id:?}, but kit {recorded:?} is recorded"
-        ),
-    ))
+fn check_unseen_kit(dest: &Destination, replaces_key_id: &str) -> Result<(), KesticServiceErr> {
+    refuse_unseen_kit(dest, replaces_key_id).map_err(|err| {
+        KesticServiceErr::KeyFlowFailed(
+            KeyFlowCode::KitExists,
+            format!(
+                "the caller meant to replace kit {:?}, but kit {:?} is recorded",
+                err.expected, err.recorded
+            ),
+        )
+    })
 }
 
 /// Creates or renews the recovery kit of the requested destination with `passphrase`, confirmed
@@ -314,7 +255,7 @@ pub(crate) fn activate_recovery_kit_unlocked(
         )));
     }
     let (session, runtime_dir) = KeyFlowSession::open(shared, &id, |dest| {
-        refuse_unseen_kit(dest, &request.replaces_key_id)
+        check_unseen_kit(dest, &request.replaces_key_id)
     })?;
     let dest = &session.dest;
     let left_over = left_over_key(&runtime_dir, dest);
@@ -334,7 +275,7 @@ pub(crate) fn activate_recovery_kit_unlocked(
             ),
         ));
     }
-    let result = match kit_to_replace(shared, dest, &keys)? {
+    let result = match select_kit_to_replace(shared, dest, &keys)? {
         None => create_kit(shared, &flow, dest, &passphrase),
         Some(old) => renew_kit(shared, &flow, dest, &passphrase, &old),
     };

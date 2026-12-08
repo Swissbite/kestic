@@ -161,9 +161,7 @@ fn is_unfinished_adoption(child: &AdoptableBackup, parent: &AdoptionCandidate) -
 /// source whose snapshots all moved to a backup taken over from it. An unfinished adoption
 /// ([`is_unfinished_adoption`]) is hidden, too: taking its origin over finishes it.
 fn adoptable(entries: Vec<AdoptableBackup>, configured: &[Backup]) -> Vec<AdoptableBackup> {
-    let mut hidden: BTreeSet<String> = configured
-        .iter()
-        .flat_map(|b| std::iter::once(&b.id).chain(b.adopted_from.as_ref()))
+    let mut hidden: BTreeSet<String> = known_backup_ids(configured)
         .map(|id| id.as_str().to_string())
         .collect();
     let parent = |e: &AdoptableBackup| {
@@ -771,6 +769,28 @@ pub fn has_other_host(snapshots: &[ResticSnapshot], this_hostname: &str) -> bool
             .as_deref()
             .is_none_or(|h| h.is_empty() || h != this_hostname)
     })
+}
+
+/// Every backup ID configured here, including the `adopted_from` origins of configured backups.
+fn known_backup_ids(configured: &[Backup]) -> impl Iterator<Item = &BackupId> {
+    configured
+        .iter()
+        .flat_map(|b| std::iter::once(&b.id).chain(b.adopted_from.as_ref()))
+}
+
+/// Whether `id` is already configured on this computer or is the origin (`adopted_from`) of a
+/// configured backup.
+pub fn is_known_backup_id(configured: &[Backup], id: &BackupId) -> bool {
+    known_backup_ids(configured).any(|known| known == id)
+}
+
+/// First ID in `ids` that is already configured here or that a configured backup was adopted
+/// from.
+pub fn find_known_backup_id<'a>(
+    configured: &[Backup],
+    ids: &'a [BackupId],
+) -> Option<&'a BackupId> {
+    ids.iter().find(|id| is_known_backup_id(configured, id))
 }
 
 /// Lists every snapshot of `destination` after checking that it is reachable.

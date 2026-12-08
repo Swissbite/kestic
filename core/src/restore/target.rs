@@ -464,6 +464,73 @@ pub struct PreviewFingerprint {
     pub overwrite: RestoreOverwrite,
 }
 
+/// Inputs for checking whether a preview is fresh, unused, finished, and matches a restore's
+/// parameters.
+pub struct PreviewMatchInput<'a> {
+    pub is_done: bool,
+    pub finished_at: Option<OffsetDateTime>,
+    pub now: OffsetDateTime,
+    pub used: bool,
+    pub preview_fingerprint: &'a PreviewFingerprint,
+    pub wanted_fingerprint: &'a PreviewFingerprint,
+}
+
+/// Outcome of validating a matched (or absent) preview against the target requirements of
+/// `StartRestore`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PreviewAcceptance {
+    Accepted,
+    BlockedTarget(RestoreTargetCode),
+    PreviewRequired,
+}
+
+/// Whether a preview is done, fresh (within [`PREVIEW_MAX_AGE`]), unused, and matches `wanted`.
+pub fn preview_matches(input: &PreviewMatchInput<'_>) -> bool {
+    input.is_done
+        && input
+            .finished_at
+            .is_some_and(|t| input.now - t <= PREVIEW_MAX_AGE)
+        && !input.used
+        && input.preview_fingerprint == input.wanted_fingerprint
+}
+
+/// Evaluates whether `StartRestore` may proceed with the matched preview (or no preview): refuses
+/// `InsideRepository`/`KesticData` reported by the preview, and requires a dry-run preview when
+/// `preview_required` is true.
+pub fn evaluate_preview_for_restore(
+    preview_required: bool,
+    preview_target_code: Option<RestoreTargetCode>,
+    preview_dry_run: Option<bool>,
+) -> PreviewAcceptance {
+    if let Some(code) = preview_target_code.filter(|c| {
+        matches!(
+            c,
+            RestoreTargetCode::InsideRepository | RestoreTargetCode::KesticData
+        )
+    }) {
+        return PreviewAcceptance::BlockedTarget(code);
+    }
+    if preview_required && !preview_dry_run.unwrap_or(false) {
+        return PreviewAcceptance::PreviewRequired;
+    }
+    PreviewAcceptance::Accepted
+}
+
+/// Whether two resolved restore target folders overlap (one equals or lies inside the other).
+pub fn targets_overlap(a: &Path, b: &Path) -> bool {
+    a.starts_with(b) || b.starts_with(a)
+}
+
+/// Whether `candidate` overlaps with any existing restore target folder.
+pub fn any_target_overlaps<'a>(
+    targets: impl IntoIterator<Item = &'a Path>,
+    candidate: &Path,
+) -> bool {
+    targets
+        .into_iter()
+        .any(|existing| targets_overlap(existing, candidate))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -521,5 +588,114 @@ mod tests {
         assert_eq!(resolve_path(Path::new("missing/..")), cwd);
         assert_eq!(resolve_path(Path::new("..")), parent);
         assert_eq!(resolve_path(Path::new("../repo")), parent.join("repo"));
+    }
+
+    fn sample_fp(target: &str) -> PreviewFingerprint {
+        PreviewFingerprint {
+            destination_id: "dest-1".to_string(),
+            snapshot_id: "a".repeat(64),
+            selection: vec!["/docs".to_string()],
+            original: false,
+            target: PathBuf::from(target),
+            overwrite: RestoreOverwrite::Never,
+        }
+    }
+
+    /// AC-M7-511-6 (a): preview freshness/match, dry-run/blocked evaluation, and target overlap.
+    #[test]
+    fn ac_511_6_preview_validity_and_target_overlap() {
+        let now = time::macros::datetime!(2026-12-01 12:00 UTC);
+        let fp = sample_fp("/tmp/out");
+        let other = sample_fp("/tmp/other");
+
+        assert!(preview_matches(&PreviewMatchInput {
+            is_done: true,
+            finished_at: Some(now - Duration::minutes(9)),
+            now,
+            used: false,
+            preview_fingerprint: &fp,
+            wanted_fingerprint: &fp,
+        }));
+        assert!(!preview_matches(&PreviewMatchInput {
+            is_done: false,
+            finished_at: Some(now),
+            now,
+            used: false,
+            preview_fingerprint: &fp,
+            wanted_fingerprint: &fp,
+        }));
+        assert!(!preview_matches(&PreviewMatchInput {
+            is_done: true,
+            finished_at: Some(now - PREVIEW_MAX_AGE - Duration::seconds(1)),
+            now,
+            used: false,
+            preview_fingerprint: &fp,
+            wanted_fingerprint: &fp,
+        }));
+        assert!(!preview_matches(&PreviewMatchInput {
+            is_done: true,
+            finished_at: Some(now),
+            now,
+            used: true,
+            preview_fingerprint: &fp,
+            wanted_fingerprint: &fp,
+        }));
+        assert!(!preview_matches(&PreviewMatchInput {
+            is_done: true,
+            finished_at: Some(now),
+            now,
+            used: false,
+            preview_fingerprint: &fp,
+            wanted_fingerprint: &other,
+        }));
+
+        assert_eq!(
+            evaluate_preview_for_restore(
+                true,
+                Some(RestoreTargetCode::InsideRepository),
+                Some(true)
+            ),
+            PreviewAcceptance::BlockedTarget(RestoreTargetCode::InsideRepository)
+        );
+        assert_eq!(
+            evaluate_preview_for_restore(false, Some(RestoreTargetCode::KesticData), Some(false)),
+            PreviewAcceptance::BlockedTarget(RestoreTargetCode::KesticData)
+        );
+        assert_eq!(
+            evaluate_preview_for_restore(
+                true,
+                Some(RestoreTargetCode::ExistsNotEmpty),
+                Some(false)
+            ),
+            PreviewAcceptance::PreviewRequired
+        );
+        assert_eq!(
+            evaluate_preview_for_restore(true, None, None),
+            PreviewAcceptance::PreviewRequired
+        );
+        assert_eq!(
+            evaluate_preview_for_restore(true, Some(RestoreTargetCode::ExistsNotEmpty), Some(true)),
+            PreviewAcceptance::Accepted
+        );
+        assert_eq!(
+            evaluate_preview_for_restore(false, None, None),
+            PreviewAcceptance::Accepted
+        );
+
+        assert!(targets_overlap(Path::new("/tmp/a"), Path::new("/tmp/a")));
+        assert!(targets_overlap(Path::new("/tmp/a"), Path::new("/tmp/a/b")));
+        assert!(targets_overlap(Path::new("/tmp/a/b"), Path::new("/tmp/a")));
+        assert!(!targets_overlap(
+            Path::new("/tmp/foo"),
+            Path::new("/tmp/foobar")
+        ));
+        assert!(any_target_overlaps(
+            [Path::new("/tmp/foo"), Path::new("/tmp/bar")],
+            Path::new("/tmp/bar/sub"),
+        ));
+        assert!(!any_target_overlaps(
+            [Path::new("/tmp/foo")],
+            Path::new("/tmp/foobar"),
+        ));
     }
 }
