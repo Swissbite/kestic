@@ -24,7 +24,6 @@ Kirigami.ApplicationWindow {
     // Checked each time the window opens, so a program installed in the meantime counts.
     property bool systemSettingsAvailable: false
     property string settingsErrorText: ""
-    property bool awaitingExpertModeChange: false
 
     function showToast(msg) {
         settingsWindow.showPassiveNotification(msg);
@@ -69,6 +68,17 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    DaemonAnswer {
+        id: expertModeAnswer
+        backend: settingsWindow.appBackend
+        onAnswered: function(ok, result) {
+            if (!ok) {
+                settingsWindow.settingsErrorText = settingsWindow.appBackend.last_action_error;
+                expertModeSwitch.checked = settingsWindow.appBackend.expert_mode;
+            }
+        }
+    }
+
     function saveSettingsFromUi() {
         appBackend.updateSettings(
             defaultOverdueSpinBox.value,
@@ -82,7 +92,6 @@ Kirigami.ApplicationWindow {
 
     onClosing: function(close) {
         settingsErrorText = "";
-        awaitingExpertModeChange = false;
         close.accepted = false;
         visible = false;
     }
@@ -90,7 +99,6 @@ Kirigami.ApplicationWindow {
     // Opens the window; with `section` "restic" it scrolls to the restic section.
     function openWindow(section) {
         settingsErrorText = "";
-        awaitingExpertModeChange = false;
         expertModeSwitch.checked = appBackend.expert_mode;
         visible = true;
         if (Qt.platform.pluginName !== "offscreen") {
@@ -378,23 +386,7 @@ Kirigami.ApplicationWindow {
                     Accessible.name: i18n("Expert mode")
                     onToggled: {
                         settingsWindow.settingsErrorText = "";
-                        settingsWindow.awaitingExpertModeChange = true;
-                        appBackend.updateExpertMode(checked);
-                    }
-                }
-
-                Connections {
-                    target: appBackend
-                    function onExpert_modeChanged() {
-                        settingsWindow.awaitingExpertModeChange = false;
-                        expertModeSwitch.checked = appBackend.expert_mode;
-                    }
-                    function onLast_action_errorChanged() {
-                        if (!settingsWindow.awaitingExpertModeChange) return;
-                        if (appBackend.last_action_error === "") return;
-                        settingsWindow.awaitingExpertModeChange = false;
-                        settingsWindow.settingsErrorText = appBackend.last_action_error;
-                        expertModeSwitch.checked = appBackend.expert_mode;
+                        expertModeAnswer.track(appBackend.updateExpertMode(checked));
                     }
                 }
 

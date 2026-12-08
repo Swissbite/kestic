@@ -198,15 +198,17 @@ impl qobject::KesticApp {
         )
     }
 
-    pub(super) fn update_expert_mode(mut self: Pin<&mut Self>, enabled: bool) {
-        self.as_mut().set_last_action_error(QString::from(""));
-        self.call_daemon(
+    pub(super) fn update_expert_mode(self: Pin<&mut Self>, enabled: bool) -> i32 {
+        self.request_daemon(
             Lane::settings(),
             move |client| client.set_expert_mode(enabled),
             |app, result| {
-                app.finish_daemon_action(result, Finish::Plain);
+                (
+                    app.finish_daemon_action(result, Finish::Plain).is_some(),
+                    String::new(),
+                )
             },
-        );
+        )
     }
 
     pub(super) fn pause_global(self: Pin<&mut Self>, duration_kind: &QString) {

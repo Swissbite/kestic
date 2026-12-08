@@ -12,7 +12,9 @@ use crate::backup::{
     BackupRunError, SnapshotListAccess, check_command_succeeded, list_destination_snapshots,
     run_reading,
 };
+use crate::destination::DestinationError;
 use crate::restic::CancelHandle;
+use crate::restic::ResticFailureKind;
 use crate::restore::escape_glob;
 use crate::snapshot::ResticSnapshot;
 use crate::snapshot::list::sort_destination_snapshots;
@@ -511,6 +513,18 @@ pub fn execute_find(
             parsed = collector.read(reader);
         })?;
         check_command_succeeded(&res)?;
+        // restic 0.18.0 exits 0 with `Ignoring "<id>": failed to load snapshot …` on stderr.
+        if let Some(detail) = res.presentation.raw_detail.as_deref()
+            && detail.to_lowercase().contains("failed to load snapshot ")
+        {
+            return Err(BackupRunError::Destination(
+                DestinationError::CommandFailed {
+                    exit_code: 1,
+                    message: detail.to_string(),
+                    kind: ResticFailureKind::SnapshotMissing,
+                },
+            ));
+        }
         parsed?;
     }
     Ok(collector.finish())
