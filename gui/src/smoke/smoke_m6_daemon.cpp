@@ -176,6 +176,7 @@ void run_slow_daemon_scene(
             QStringLiteral("(b) %1 is shown while the state loads").arg(QLatin1String(name)));
     }
     QMetaObject::invokeMethod(window, "switchTab", Q_ARG(QVariant, 0));
+    QCoreApplication::processEvents();
 
     auto stop = std::make_shared<bool>(false);
     auto building_page = std::make_shared<bool>(false);

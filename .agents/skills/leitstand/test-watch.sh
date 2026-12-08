@@ -470,7 +470,8 @@ framed=$(LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" read "$no_nl_id")
 grep -qx "no-newline-body" <<< "$framed" || fail "framing: body line merged with END marker"
 grep -q "^=== END LEITSTAND MESSAGE " <<< "$framed" || fail "framing: END marker not on its own line"
 LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" done "$no_nl_id"
-LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" read "$no_nl_id" | grep -qx "no-newline-body" || fail "msg: read from done/ failed"
+framed_done=$(LEITSTAND_INSTANCE=inst-b "$here/leitstand-msg.sh" read "$no_nl_id")
+grep -qx "no-newline-body" <<< "$framed_done" || fail "msg: read from done/ failed"
 
 # Empty LEITSTAND_DEFAULT_OWNER= in legacy single-instance env must NOT drop unowned events.
 reset
