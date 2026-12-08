@@ -100,7 +100,8 @@ impl ResticLocations {
         let app_managed =
             crate::config::default_data_dir().map(|dir| install::app_managed_binary(&dir));
         let system = match search_path {
-            Some(path) => which::which_in("restic", Some(path), ".").ok(),
+            Some(path) if path.is_empty() => None,
+            Some(path) => which::which_in("restic", Some(path), "/").ok(),
             None => which::which("restic").ok(),
         };
         Self {
@@ -224,7 +225,16 @@ fn resolve_by(
 /// Resolves and validates the restic executable configured by `provider` (see
 /// [`resolve_with`]) at the locations of this process.
 pub fn resolve_and_check(provider: &ResticProvider) -> Result<ResolvedRestic, ResticProviderError> {
-    resolve_with(provider, &ResticLocations::from_env())
+    resolve_and_check_in(provider, None)
+}
+
+/// Resolves and validates the restic executable configured by `provider` using `search_path`
+/// (or `PATH` when `None`).
+pub fn resolve_and_check_in(
+    provider: &ResticProvider,
+    search_path: Option<&std::ffi::OsStr>,
+) -> Result<ResolvedRestic, ResticProviderError> {
+    resolve_with(provider, &ResticLocations::from_search_path(search_path))
 }
 
 /// Validates that `path` exists, is a regular file (or symlink to one), and has an executable bit.
@@ -416,6 +426,8 @@ mod tests {
         std::fs::create_dir_all(&empty).expect("mkdir empty");
         let none = ResticLocations::from_search_path(Some(empty.as_os_str()));
         assert_eq!(none.system, None);
+        let empty_str = ResticLocations::from_search_path(Some(std::ffi::OsStr::new("")));
+        assert_eq!(empty_str.system, None);
 
         let populated = dir.path().join("bin");
         std::fs::create_dir_all(&populated).expect("mkdir bin");

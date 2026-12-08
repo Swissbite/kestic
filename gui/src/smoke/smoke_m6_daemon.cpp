@@ -166,17 +166,26 @@ void run_slow_daemon_scene(
     loading_shot.replace(QStringLiteral("m6-slow-daemon"), QStringLiteral("m6-slow-daemon-loading"));
     SMOKE_CHECK("M6", 12174, save_screenshot(window, loading_shot), "screenshot of the loading state");
     // (b) no tab claims that nothing is configured while the state loads.
+    const auto check_tab_switch = [&](int tab) {
+        QElapsedTimer wall;
+        wall.start();
+        const qint64 cpu_before = thread_cpu_ms();
+        QMetaObject::invokeMethod(window, "switchTab", Q_ARG(QVariant, tab));
+        QCoreApplication::processEvents();
+        const qint64 wait_gap = std::max<qint64>(0, wall.elapsed() - (thread_cpu_ms() - cpu_before));
+        SMOKE_CHECK("M6", 12178, wait_gap <= 100,
+            QStringLiteral("(a) switching to tab %1 blocked the main thread for %2 ms while the daemon was slow")
+                .arg(tab).arg(wait_gap));
+    };
     const std::vector<std::pair<int, const char*>> empty_texts = {
         {1, "backupsEmptyPlaceholder"}, {2, "destinationsEmptyPlaceholder"}, {3, "historyEmptyPlaceholder"}};
     for (const auto& [tab, name] : empty_texts) {
-        QMetaObject::invokeMethod(window, "switchTab", Q_ARG(QVariant, tab));
-        QCoreApplication::processEvents();
+        check_tab_switch(tab);
         QQuickItem* empty = child_item(window, name);
         SMOKE_CHECK2("M6", 12175, empty, !empty->property("visible").toBool(),
             QStringLiteral("(b) %1 is shown while the state loads").arg(QLatin1String(name)));
     }
-    QMetaObject::invokeMethod(window, "switchTab", Q_ARG(QVariant, 0));
-    QCoreApplication::processEvents();
+    check_tab_switch(0);
 
     auto stop = std::make_shared<bool>(false);
     auto largest_gap = watch_main_thread_gaps(window, stop);

@@ -38,7 +38,7 @@ use kestic_core::model::{
     Destination, DestinationId, DestinationKind, DestinationSecretRefs, MaintenanceEntrySchedule,
     RunId,
 };
-use kestic_core::provider::{ResolvedRestic, resolve_and_check};
+use kestic_core::provider::{ResolvedRestic, resolve_and_check_in};
 use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::secrets::{SecretStore, SecretValue};
@@ -639,7 +639,8 @@ pub(crate) fn connect_destination_unlocked(
     let (dest, backend) = parse_connect_input(dest_json, &entered_password, backend_secrets_json)?;
     let (mut dest, deps, _id_guard, _setup_guard) = claim_connect_destination(shared, dest)?;
 
-    let resolved = resolve_and_check(&deps.provider).map_err(|e| map_provider_err(&e))?;
+    let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+        .map_err(|e| map_provider_err(&e))?;
     run_lease.bind(&resolved.binary);
     let runtime_dir = KeyRuntimeDir::open(deps.runtime_dir.as_deref().map(Path::as_os_str))
         .map_err(|e| key_flow_err(&e.into()))?;
