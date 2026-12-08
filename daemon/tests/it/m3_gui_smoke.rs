@@ -1359,3 +1359,143 @@ fn load_destination(
         .cloned()
         .expect("destination")
 }
+
+/// AC-M6-13-3: (a) Main Menu «Handbook» and F1 open bundled offline HTML when installed, falling
+/// back to `https://swissbite.github.io/kestic/docs/` when absent; (b) F1 works identically on
+/// every tab, settings window, and wizard; (c) without a browser, Kestic shows the URL to copy.
+#[test]
+fn ac_m6_13_3_handbook_menu_and_f1_open_url_or_show_copy_dialog() {
+    run_isolated_test(
+        "ac_m6_13_3_handbook_menu_and_f1_open_url_or_show_copy_dialog",
+        "KESTIC_M6_13_3_HANDBOOK_INNER",
+        |root| {
+            let (rig, _fakes) = status_rows_env(root);
+
+            let offline_dir = root.join("offline-docs");
+            fs::create_dir_all(offline_dir.join("troubleshooting")).expect("mkdir troubleshooting");
+            fs::create_dir_all(offline_dir.join("guides/custom-certificate"))
+                .expect("mkdir custom-certificate");
+            fs::write(offline_dir.join("index.html"), "<html></html>").expect("write index");
+            fs::write(
+                offline_dir.join("troubleshooting/index.html"),
+                "<html></html>",
+            )
+            .expect("write troubleshooting");
+            fs::write(
+                offline_dir.join("guides/custom-certificate/index.html"),
+                "<html></html>",
+            )
+            .expect("write custom-certificate");
+
+            let offline_str = offline_dir.to_string_lossy().into_owned();
+            let offline_url = format!("file://{offline_str}/index.html");
+            let log_offline = root.join("url-log-offline.txt");
+            let log_offline_str = log_offline.to_string_lossy().into_owned();
+            run_m3_gui_smoke_with_env(
+                root,
+                "m3-handbook-f1",
+                "wide",
+                "en",
+                &smoke_artifact("handbook-offline", "wide", "en"),
+                &[
+                    ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &offline_str),
+                    ("KESTIC_SMOKE_URL_LOG", &log_offline_str),
+                    ("KESTIC_SMOKE_EXPECTED_URL", &offline_url),
+                ],
+            );
+
+            let missing_dir = root.join("no-offline-docs");
+            let missing_str = missing_dir.to_string_lossy().into_owned();
+            let web_url = "https://swissbite.github.io/kestic/docs/";
+            let log_web = root.join("url-log-web.txt");
+            let log_web_str = log_web.to_string_lossy().into_owned();
+            run_m3_gui_smoke_with_env(
+                root,
+                "m3-handbook-f1",
+                "wide",
+                "de",
+                &smoke_artifact("handbook-web", "wide", "de"),
+                &[
+                    ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &missing_str),
+                    ("KESTIC_SMOKE_URL_LOG", &log_web_str),
+                    ("KESTIC_SMOKE_EXPECTED_URL", web_url),
+                ],
+            );
+
+            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "en")] {
+                let log_fail = root.join(format!("url-log-fail-{layout}-{lang}.txt"));
+                let log_fail_str = log_fail.to_string_lossy().into_owned();
+                run_m3_gui_smoke_with_env(
+                    root,
+                    "m3-handbook-f1",
+                    layout,
+                    lang,
+                    &smoke_artifact("handbook-url-dialog", layout, lang),
+                    &[
+                        ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &missing_str),
+                        ("KESTIC_SMOKE_URL_LOG", &log_fail_str),
+                        ("KESTIC_SMOKE_EXPECTED_URL", web_url),
+                        ("KESTIC_SMOKE_URL_FAIL", "1"),
+                    ],
+                );
+            }
+
+            rig.daemon.stop();
+        },
+    );
+}
+
+/// AC-M6-13-5 (c): Error banners on RunDetailPage and BackupDetailPage (AC-M6-11-1) and
+/// `certificate_untrusted` (AC-M6-11-4) open the matching troubleshooting anchor or
+/// custom-certificate guide.
+#[test]
+fn ac_m6_13_5_c_error_help_actions_open_matching_doc_targets() {
+    run_isolated_test(
+        "ac_m6_13_5_c_error_help_actions_open_matching_doc_targets",
+        "KESTIC_M6_13_5_C_ERROR_HELP_INNER",
+        |root| {
+            let _fakes = gui_fakes(false, &["HomeWifi"]);
+            let rig = start_rig(root, datetime!(2026-12-01 10:00:00 UTC), false);
+            let pw = rig.add_backup("ErrBk", |b| b.schedule = Schedule::ManualOnly);
+            let pw_id = pw.backup.id;
+            rig.wrapper
+                .fail("backup", 12, "Fatal: wrong password or no key found");
+            rig.daemon
+                .client
+                .start_backup(pw_id.as_str())
+                .expect("start failed backup");
+            wait_for_state(&rig.daemon.client, Duration::from_secs(15), "pw error", |s| {
+                backup_summary(s, &pw_id)
+                    .last_run
+                    .as_ref()
+                    .is_some_and(|r| r.status == RunStatus::Error)
+            });
+
+            let missing_dir = root.join("no-offline-docs");
+            let missing_str = missing_dir.to_string_lossy().into_owned();
+            let log_file = root.join("url-log-error-help.txt");
+            let log_str = log_file.to_string_lossy().into_owned();
+            run_m3_gui_smoke_with_env(
+                root,
+                "m3-error-help-actions",
+                "wide",
+                "en",
+                &smoke_artifact("error-help-actions", "wide", "en"),
+                &[
+                    ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &missing_str),
+                    ("KESTIC_SMOKE_URL_LOG", &log_str),
+                    (
+                        "KESTIC_SMOKE_EXPECTED_TROUBLESHOOT_URL",
+                        "https://swissbite.github.io/kestic/docs/troubleshooting/#wrong_password",
+                    ),
+                    (
+                        "KESTIC_SMOKE_EXPECTED_CERT_URL",
+                        "https://swissbite.github.io/kestic/docs/guides/custom-certificate/",
+                    ),
+                ],
+            );
+
+            rig.daemon.stop();
+        },
+    );
+}

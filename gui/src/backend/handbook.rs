@@ -1,0 +1,89 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Handbook URL resolution and external browser opening for `KesticApp`.
+
+use super::qobject::KesticApp;
+use crate::qt_bridge::ffi::open_external_url;
+use cxx_qt_lib::QString;
+use kestic_core::docs::{
+    DocTarget, OFFLINE_DOCS_DIR, help_target_for_connection_test, help_target_for_error_kind,
+    resolve_doc_url_with_root,
+};
+use kestic_i18n::codes::{ConnectionTestCode, ErrorKind};
+use std::path::PathBuf;
+
+fn offline_docs_root() -> PathBuf {
+    #[cfg(feature = "test-harness")]
+    if let Ok(dir) = std::env::var("KESTIC_SMOKE_OFFLINE_DOCS_DIR") {
+        return PathBuf::from(dir);
+    }
+    PathBuf::from(OFFLINE_DOCS_DIR)
+}
+
+fn try_open_url(url: &str) -> bool {
+    #[cfg(feature = "test-harness")]
+    if let Ok(log_path) = std::env::var("KESTIC_SMOKE_URL_LOG") {
+        if !log_path.is_empty() {
+            let _ = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&log_path)
+                .and_then(|mut f| std::io::Write::write_all(&mut f, format!("{url}\n").as_bytes()));
+        }
+        return std::env::var("KESTIC_SMOKE_URL_FAIL").as_deref() != Ok("1");
+    }
+    open_external_url(url)
+}
+
+fn open_doc_target(target: DocTarget) -> QString {
+    let url = resolve_doc_url_with_root(target, &offline_docs_root());
+    if try_open_url(&url) {
+        QString::default()
+    } else {
+        QString::from(&url)
+    }
+}
+
+impl KesticApp {
+    /// Opens the handbook index in the browser; returns the resolved URL if no browser is
+    /// available so the UI can show it for copying.
+    pub(super) fn open_handbook(&self) -> QString {
+        open_doc_target(DocTarget {
+            page: "",
+            anchor: None,
+        })
+    }
+
+    /// Opens the troubleshooting anchor (or custom-certificate guide) for `error_kind`; returns
+    /// the resolved URL if opening the browser failed.
+    pub(super) fn open_help_for_error_kind(&self, error_kind: &QString) -> QString {
+        let target = ErrorKind::parse(&error_kind.to_string()).map_or(
+            DocTarget {
+                page: "troubleshooting",
+                anchor: None,
+            },
+            help_target_for_error_kind,
+        );
+        open_doc_target(target)
+    }
+
+    /// Opens the troubleshooting anchor (or custom-certificate guide) for a destination
+    /// connection-test code; returns the resolved URL if opening the browser failed.
+    pub(super) fn open_help_for_connection_test(&self, code: &QString) -> QString {
+        let target = ConnectionTestCode::parse(&code.to_string())
+            .and_then(help_target_for_connection_test)
+            .unwrap_or(DocTarget {
+                page: "troubleshooting",
+                anchor: None,
+            });
+        open_doc_target(target)
+    }
+
+    /// Whether `code` maps to a troubleshooting anchor or guide chapter.
+    pub(super) fn connection_test_has_help(&self, code: &QString) -> bool {
+        ConnectionTestCode::parse(&code.to_string())
+            .and_then(help_target_for_connection_test)
+            .is_some()
+    }
+}

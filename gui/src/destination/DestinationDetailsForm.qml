@@ -1031,6 +1031,22 @@ ColumnLayout {
                 visible: !form.draft.testFeedbackOk
                     && form.appBackend.connection_test_error_kind === "secret_store_locked"
                 onTriggered: form.appBackend.unlockSecretStore()
+            },
+            Kirigami.Action {
+                objectName: form.namePrefix + "HelpAction"
+                icon.name: "help-contents-symbolic"
+                text: Texts.label("help")
+                visible: !form.draft.testFeedbackOk
+                    && form.appBackend.connectionTestHasHelp(form.appBackend.connection_test_error_kind)
+                onTriggered: {
+                    var fallbackUrl = form.appBackend.openHelpForConnectionTest(form.appBackend.connection_test_error_kind);
+                    if (fallbackUrl !== "") {
+                        var win = Controls.ApplicationWindow.window;
+                        if (win && typeof win.openHandbookUrlDialog === "function") {
+                            win.openHandbookUrlDialog(fallbackUrl);
+                        }
+                    }
+                }
             }
         ]
     }

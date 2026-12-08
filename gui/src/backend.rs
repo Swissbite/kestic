@@ -74,6 +74,7 @@ pub(crate) mod qobject {
         #[qproperty(QString, selected_run_status_color)]
         #[qproperty(QString, selected_run_result_summary)]
         #[qproperty(QString, selected_run_error_summary)]
+        #[qproperty(QString, selected_run_error_kind)]
         #[qproperty(QString, selected_run_error_action)]
         #[qproperty(QString, selected_run_error_raw)]
         #[qproperty(QString, selected_run_unreadable_json)]
@@ -767,6 +768,22 @@ pub(crate) mod qobject {
         fn recovery_action_label(self: &KesticApp, action_code: &QString) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "openHandbook"]
+        fn open_handbook(self: &KesticApp) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "openHelpForErrorKind"]
+        fn open_help_for_error_kind(self: &KesticApp, error_kind: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "openHelpForConnectionTest"]
+        fn open_help_for_connection_test(self: &KesticApp, code: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "connectionTestHasHelp"]
+        fn connection_test_has_help(self: &KesticApp, code: &QString) -> bool;
+
+        #[qinvokable]
         #[cxx_name = "pauseGlobal"]
         fn pause_global(self: Pin<&mut KesticApp>, duration_kind: &QString);
 
@@ -1002,6 +1019,7 @@ pub(crate) use daemon_call::finish_pending_calls;
 pub(crate) use daemon_call::{Lane, call_daemon_on, send_to_daemon};
 mod destinations;
 mod forms;
+mod handbook;
 mod previews;
 mod restic_install;
 pub(crate) mod restore;
@@ -1100,6 +1118,7 @@ pub struct KesticAppRust {
     selected_run_status_color: QString,
     selected_run_result_summary: QString,
     selected_run_error_summary: QString,
+    selected_run_error_kind: QString,
     selected_run_error_action: QString,
     selected_run_error_raw: QString,
     selected_run_unreadable_json: QString,

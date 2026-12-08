@@ -13,6 +13,7 @@ pub mod cli;
 pub mod clock;
 pub mod config;
 pub mod destination;
+pub mod docs;
 pub mod exclude_form;
 pub mod excludes;
 pub mod keys;

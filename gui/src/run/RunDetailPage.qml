@@ -402,6 +402,13 @@ Kirigami.ScrollablePage {
                             visible: appBackend.selected_run_error_raw !== ""
                             text: page.rawErrorExpanded ? Texts.label("hide_details") : Texts.label("details")
                             onTriggered: page.rawErrorExpanded = !page.rawErrorExpanded
+                        },
+                        Kirigami.Action {
+                            objectName: "runHelpAction"
+                            icon.name: "help-contents-symbolic"
+                            visible: appBackend.selected_run_error_kind !== ""
+                            text: Texts.label("help")
+                            onTriggered: rootWindow.openHelpForErrorKind(appBackend.selected_run_error_kind)
                         }
                     ]
                 }

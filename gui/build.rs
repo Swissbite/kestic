@@ -72,6 +72,7 @@ const QML_FILES: &[&str] = &[
     "src/shared/DaemonAnswer.qml",
     "src/window/MainHeaderArea.qml",
     "src/window/MainDialogs.qml",
+    "src/window/HandbookUrlDialog.qml",
     "src/window/MainAboutPage.qml",
     "src/window/AboutWindow.qml",
     "src/window/PageFocusManager.qml",

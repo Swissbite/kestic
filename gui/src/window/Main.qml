@@ -39,6 +39,7 @@ Kirigami.ApplicationWindow {
 
     property string cmdDialogText: ""
     property string cmdDialogTitle: ""
+    property string handbookUrlText: ""
     property string pwdDialogDestId: ""
     property string pwdDialogDestName: ""
     property string renameBackupId: ""
@@ -271,6 +272,29 @@ Kirigami.ApplicationWindow {
         dialogs.showCommandDialog.open();
     }
 
+    function openHandbookUrlDialog(url) {
+        handbookUrlText = url;
+        dialogs.handbookUrlDialog.open();
+    }
+
+    function handleUrlOpenResult(fallbackUrl) {
+        if (fallbackUrl !== "") {
+            openHandbookUrlDialog(fallbackUrl);
+        }
+    }
+
+    function openHandbook() {
+        handleUrlOpenResult(appBackend.openHandbook());
+    }
+
+    function openHelpForErrorKind(kind) {
+        handleUrlOpenResult(appBackend.openHelpForErrorKind(kind));
+    }
+
+    function openHelpForConnectionTest(code) {
+        handleUrlOpenResult(appBackend.openHelpForConnectionTest(code));
+    }
+
     function openUpdatePasswordDialog(destId, destName) {
         pwdDialogDestId = destId;
         pwdDialogDestName = destName;
@@ -418,6 +442,13 @@ Kirigami.ApplicationWindow {
         context: Qt.ApplicationShortcut
         enabled: appBackend.daemon_reachable && appBackend.blocking_kind !== "daemon_unreachable" && !root.inWizardLayer
         onActivated: root.openNewBackupWizard(false)
+    }
+
+    Shortcut {
+        objectName: "handbookShortcut"
+        sequence: "F1"
+        context: Qt.ApplicationShortcut
+        onActivated: root.openHandbook()
     }
 
     function isMenuPopupFocused() { return hamburgerMenu.isMenuPopupFocused(); }

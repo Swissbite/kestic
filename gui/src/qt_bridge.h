@@ -11,6 +11,8 @@ namespace kestic::bridge {
 
 void copy_to_clipboard(rust::Str text);
 
+bool open_external_url(rust::Str url);
+
 rust::String i18n_subs(rust::Str msgid, rust::Slice<const rust::Str> args);
 
 rust::String i18np_subs(rust::Str singular, rust::Str plural, std::int64_t n, rust::Slice<const rust::Str> args);

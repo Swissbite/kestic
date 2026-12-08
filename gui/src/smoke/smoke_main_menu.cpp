@@ -7,7 +7,9 @@
 
 #include "src/smoke/smoke_m3_util.h"
 
+#include <QClipboard>
 #include <QFileInfo>
+#include <QGuiApplication>
 
 namespace kestic::smoke {
 
@@ -64,6 +66,7 @@ int check_menu_entries(const Ctx& c) {
     };
     const Entry entries[] = {
         { "configureKesticMenuItem", "Configure Kestic…", "Kestic einrichten…", 5110, 5111, 5112, 5113, 5114 },
+        { "handbookMenuItem", "Handbook", "Handbuch", 5122, 5123, 5124, 5125, 5126 },
         { "aboutKesticMenuItem", "About Kestic", "Über Kestic", 5115, 5116, 5117, 5118, 5119 },
     };
     for (const Entry& e : entries) {
@@ -76,7 +79,7 @@ int check_menu_entries(const Ctx& c) {
     }
     auto* menu = qobject_cast<QQuickItem*>(lookup<QObject>(c.window, "hamburgerMenu")->property("contentItem").value<QObject*>());
     CHECK(5120, menu != nullptr, "menu content missing");
-    CHECK(5121, menu->property("count").toInt() == 2, "the menu has other entries than the two");
+    CHECK(5121, menu->property("count").toInt() == 3, "the menu has other entries than the three");
     return 0;
 }
 
@@ -265,6 +268,170 @@ int scenario_show_about_on_start(const Ctx& c) {
     return 0;
 }
 
+QStringList read_url_log(const QString& log_path) {
+    QFile f(log_path);
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return {};
+    }
+    QStringList lines;
+    while (!f.atEnd()) {
+        const QString line = QString::fromUtf8(f.readLine()).trimmed();
+        if (!line.isEmpty()) {
+            lines.append(line);
+        }
+    }
+    return lines;
+}
+
+/// AC-M6-13-3: (a) Main Menu «Handbook» and F1 open the resolved URL (offline HTML or web
+/// fallback); (b) F1 works the same on every page, wizard, and settings window; (c) without a
+/// browser (`KESTIC_SMOKE_URL_FAIL=1`), the fallback dialog shows the URL to copy.
+int scenario_handbook_f1(const Ctx& c) {
+    QQuickWindow* w = c.window;
+    const QString log_path = qEnvironmentVariable("KESTIC_SMOKE_URL_LOG");
+    const QString expected_url = qEnvironmentVariable("KESTIC_SMOKE_EXPECTED_URL");
+    const bool fail_mode = qEnvironmentVariable("KESTIC_SMOKE_URL_FAIL") == QLatin1String("1");
+    CHECK3(12250, !log_path.isEmpty(), !expected_url.isEmpty(), true,
+           "KESTIC_SMOKE_URL_LOG and KESTIC_SMOKE_EXPECTED_URL must be set");
+
+    if (fail_mode) {
+        w->requestActivate();
+        wait_until([&] { return w->isActive(); }, 1000);
+        send_key(w, Qt::Key_F1);
+        QObject* dlg = lookup<QObject>(w, "handbookUrlDialog");
+        CHECK(12251, dlg != nullptr, "(c) handbookUrlDialog missing");
+        CHECK(12252, wait_until([&] { return dlg->property("opened").toBool(); }, 2000),
+              "(c) handbookUrlDialog did not open on F1 without browser");
+        QQuickItem* area = lookup(w, "handbookUrlTextArea");
+        CHECK(12253, area != nullptr, "(c) handbookUrlTextArea missing");
+        CHECK_EQ(12254, area->property("text").toString(), expected_url, "(c) shown URL");
+        CHECK_RC(shot(w, c.out_path, 12255));
+        QObject* copy_action = lookup<QObject>(w, "handbookUrlCopyAction");
+        CHECK(12256, copy_action != nullptr, "(c) handbookUrlCopyAction missing");
+        CHECK(12257, QMetaObject::invokeMethod(copy_action, "trigger"), "(c) copy action trigger failed");
+        CHECK_EQ(12258, QGuiApplication::clipboard()->text(), expected_url, "(c) clipboard URL");
+        CHECK(12259, press_until(w, Qt::Key_Escape, [&] { return !dlg->property("opened").toBool(); }, 1000),
+              "(c) Escape did not close handbookUrlDialog");
+        return 0;
+    }
+
+    int expected_count = read_url_log(log_path).size();
+    QQuickItem* button = lookup(w, "mainMenuButton");
+    QObject* menu = lookup<QObject>(w, "hamburgerMenu");
+    CHECK2(12260, button, menu, "main menu button or menu missing");
+    CHECK(12261, click_ui_item(w, button, "main menu button"), "(a) click main menu failed");
+    CHECK(12262, wait_until([&] { return is_open(menu); }, 1000), "(a) menu did not open");
+    QQuickItem* handbook_item = lookup(w, "handbookMenuItem");
+    CHECK(12263, click_ui_item(w, handbook_item, "Handbook"), "(a) click Handbook failed");
+    expected_count += 1;
+    CHECK(12264, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+          "(a) Handbook menu item did not open URL");
+    CHECK_EQ(12265, read_url_log(log_path).last(), expected_url, "(a) Handbook menu URL");
+
+    // (b) F1 on Overview, Backups, Destinations, History, Settings, and New Backup Wizard.
+    w->requestActivate();
+    wait_until([&] { return w->isActive(); }, 1000);
+    for (int tab : { 0, 3, 4, 5 }) {
+        if (tab > 0) {
+            send_key(w, static_cast<Qt::Key>(Qt::Key_0 + tab), Qt::AltModifier);
+            wait_ms(100);
+        }
+        send_key(w, Qt::Key_F1);
+        expected_count += 1;
+        CHECK(12266, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+              "(b) F1 did not trigger on tab");
+        CHECK_EQ(12267, read_url_log(log_path).last(), expected_url, "(b) F1 tab URL");
+    }
+
+    // Settings window
+    auto* settings = qobject_cast<QQuickWindow*>(lookup<QObject>(w, "settingsWindow"));
+    CHECK(12268, settings != nullptr, "settingsWindow missing");
+    send_key(w, Qt::Key_Comma, Qt::ControlModifier | Qt::ShiftModifier);
+    CHECK(12269, wait_until([&] { return settings->isVisible(); }, 2000), "(b) settings did not open");
+    settings->requestActivate();
+    wait_until([&] { return settings->isActive(); }, 1000);
+    send_key(settings, Qt::Key_F1);
+    expected_count += 1;
+    CHECK(12270, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+          "(b) F1 did not trigger in Settings window");
+    CHECK_EQ(12271, read_url_log(log_path).last(), expected_url, "(b) F1 Settings URL");
+    settings->close();
+    CHECK(12272, wait_until([&] { return !settings->isVisible(); }, 1000), "(b) settings did not close");
+
+    // New Backup Wizard
+    w->requestActivate();
+    wait_until([&] { return w->isActive(); }, 1000);
+    send_key(w, Qt::Key_N, Qt::ControlModifier);
+    CHECK(12273, wait_until([&] { return w->property("inWizardLayer").toBool(); }, 2000),
+          "(b) New Backup Wizard did not open");
+    send_key(w, Qt::Key_F1);
+    expected_count += 1;
+    CHECK(12274, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+          "(b) F1 did not trigger in New Backup Wizard");
+    CHECK_EQ(12275, read_url_log(log_path).last(), expected_url, "(b) F1 Wizard URL");
+    CHECK_RC(shot(w, c.out_path, 12276));
+    return 0;
+}
+
+/// AC-M6-13-5 (c): Error banners on RunDetailPage, BackupDetailPage, and DestinationDetailsForm
+/// offer a Help action that opens the matching troubleshooting anchor or custom-certificate guide.
+int scenario_error_help_actions(const Ctx& c) {
+    QQuickWindow* w = c.window;
+    const QString log_path = qEnvironmentVariable("KESTIC_SMOKE_URL_LOG");
+    const QString expected_troubleshoot = qEnvironmentVariable("KESTIC_SMOKE_EXPECTED_TROUBLESHOOT_URL");
+    const QString expected_cert = qEnvironmentVariable("KESTIC_SMOKE_EXPECTED_CERT_URL");
+    CHECK3(12280, !log_path.isEmpty(), !expected_troubleshoot.isEmpty(), !expected_cert.isEmpty(),
+           "KESTIC_SMOKE_URL_LOG, KESTIC_SMOKE_EXPECTED_TROUBLESHOOT_URL, KESTIC_SMOKE_EXPECTED_CERT_URL must be set");
+
+    int expected_count = read_url_log(log_path).size();
+
+    // 1. RunDetailPage help action (AC-M6-11-1: wrong_password)
+    QAbstractItemModel* runs = model_named(w, "runsModel");
+    CHECK(12281, runs != nullptr && wait_until([&] { return runs->rowCount() > 0; }, 5000),
+          "runsModel empty");
+    send_key(w, Qt::Key_5, Qt::AltModifier);
+    QObject* run_help = nullptr;
+    CHECK(12282, wait_until([&] {
+        run_help = lookup<QObject>(w, "runHelpAction");
+        return run_help != nullptr && run_help->property("visible").toBool();
+    }, 5000), "runHelpAction not visible on RunDetailPage");
+    CHECK(12283, QMetaObject::invokeMethod(run_help, "trigger"), "trigger runHelpAction failed");
+    expected_count += 1;
+    CHECK(12284, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+          "runHelpAction did not log URL");
+    CHECK_EQ(12285, read_url_log(log_path).last(), expected_troubleshoot, "runHelpAction URL");
+
+    // 2. BackupDetailPage help action (AC-M6-11-1: wrong_password)
+    send_key(w, Qt::Key_3, Qt::AltModifier);
+    QObject* backup_help = nullptr;
+    CHECK(12286, wait_until([&] {
+        backup_help = lookup<QObject>(w, "backupHelpAction");
+        return backup_help != nullptr && backup_help->property("visible").toBool();
+    }, 5000), "backupHelpAction not visible on BackupDetailPage");
+    CHECK(12287, QMetaObject::invokeMethod(backup_help, "trigger"), "trigger backupHelpAction failed");
+    expected_count += 1;
+    CHECK(12288, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+          "backupHelpAction did not log URL");
+    CHECK_EQ(12289, read_url_log(log_path).last(), expected_troubleshoot, "backupHelpAction URL");
+
+    // 3. AC-M6-11-4: certificate_untrusted -> guides/custom-certificate
+    QString fallback;
+    QMetaObject::invokeMethod(
+        c.backend,
+        "openHelpForConnectionTest",
+        Qt::DirectConnection,
+        Q_RETURN_ARG(QString, fallback),
+        Q_ARG(QString, QStringLiteral("certificate_untrusted"))
+    );
+    CHECK(12290, fallback.isEmpty(), "openHelpForConnectionTest returned unexpected fallback");
+    expected_count += 1;
+    CHECK(12291, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
+          "certificate_untrusted help did not log URL");
+    CHECK_EQ(12292, read_url_log(log_path).last(), expected_cert, "certificate_untrusted URL");
+    CHECK_RC(shot(w, c.out_path, 12293));
+    return 0;
+}
+
 } // namespace
 
 int run_main_menu_scenario(const m3::Ctx& ctx, const QString& scen, bool* handled) {
@@ -273,6 +440,8 @@ int run_main_menu_scenario(const m3::Ctx& ctx, const QString& scen, bool* handle
         { "m3-main-menu-configured", scenario_main_menu_configured },
         { "m3-about-builds-differ", scenario_about_builds_differ },
         { "m3-show-about-on-start", scenario_show_about_on_start },
+        { "m3-handbook-f1", scenario_handbook_f1 },
+        { "m3-error-help-actions", scenario_error_help_actions },
     };
     if (auto* fn = find_scenario(kScenarios, scen)) {
         *handled = true;

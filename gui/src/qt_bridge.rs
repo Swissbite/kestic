@@ -15,6 +15,9 @@ pub(crate) mod ffi {
         fn copy_to_clipboard(text: &str);
 
         #[namespace = "kestic::bridge"]
+        fn open_external_url(url: &str) -> bool;
+
+        #[namespace = "kestic::bridge"]
         fn i18n_subs(msgid: &str, args: &[&str]) -> String;
 
         #[namespace = "kestic::bridge"]

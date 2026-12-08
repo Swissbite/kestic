@@ -267,6 +267,13 @@ Kirigami.ScrollablePage {
                             appBackend.startBackup(backupId);
                         }
                     }
+                },
+                Kirigami.Action {
+                    objectName: "backupHelpAction"
+                    icon.name: "help-contents-symbolic"
+                    visible: currentData !== null && currentData.errorKind !== ""
+                    text: Texts.label("help")
+                    onTriggered: if (currentData) rootWindow.openHelpForErrorKind(currentData.errorKind)
                 }
             ]
         }

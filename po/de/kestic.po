@@ -6202,3 +6202,19 @@ msgstr "%1 wiederhergestellt"
 #: gui/src/run/run_texts.rs
 msgid "Folder: %1"
 msgstr "Ordner: %1"
+
+#: gui/src/ui_texts.rs
+msgid "Address copied"
+msgstr "Adresse kopiert"
+
+#: gui/src/ui_texts.rs
+msgid "Handbook"
+msgstr "Handbuch"
+
+#: gui/src/ui_texts.rs
+msgid "Help"
+msgstr "Hilfe"
+
+#: gui/src/window/HandbookUrlDialog.qml
+msgid "No browser could be opened. Copy this address to open it in a browser:"
+msgstr "Es konnte kein Browser geöffnet werden. Kopieren Sie diese Adresse, um sie im Browser zu öffnen:"
