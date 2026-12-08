@@ -276,7 +276,13 @@ pub(crate) fn start_snapshot_query_async(
             restore_ctx,
         )
     };
-    let resolved = match probe_for_run(&deps.provider, deps.secret_store.as_ref()).1 {
+    let resolved = match probe_for_run(
+        &deps.provider,
+        deps.secret_store.as_ref(),
+        deps.program_search_path.as_deref(),
+    )
+    .1
+    {
         Ok(resolved) => resolved,
         Err(err) => {
             shared.lock_unpoisoned().snapshot_queries.remove(&query_id);

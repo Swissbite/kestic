@@ -179,8 +179,7 @@ void run_slow_daemon_scene(
     QCoreApplication::processEvents();
 
     auto stop = std::make_shared<bool>(false);
-    auto building_page = std::make_shared<bool>(false);
-    auto largest_gap = watch_main_thread_gaps(window, stop, building_page);
+    auto largest_gap = watch_main_thread_gaps(window, stop);
     auto waited = std::make_shared<QElapsedTimer>();
     waited->start();
     auto stage = std::make_shared<int>(0);
@@ -237,9 +236,6 @@ void run_slow_daemon_scene(
                 });
                 break;
             default: {
-                // Building the tab's page is QML work of its own, the same with any daemon; the
-                // pause it causes is not a wait for the daemon and is not counted.
-                *building_page = true;
                 QElapsedTimer switching;
                 switching.start();
                 QMetaObject::invokeMethod(window, "switchTab", Q_ARG(QVariant, 2));
@@ -393,8 +389,7 @@ void run_close_window_scene(QQuickWindow* window, QObject* backend,
 void run_slow_edits_scene(QQuickWindow* window, QObject* backend,
     const std::shared_ptr<QStringList>& warnings, const QString& out_path) {
     auto stop = std::make_shared<bool>(false);
-    auto building_page = std::make_shared<bool>(false);
-    auto largest_gap = watch_main_thread_gaps(window, stop, building_page);
+    auto largest_gap = watch_main_thread_gaps(window, stop);
     auto step = std::make_shared<int>(-1);
     auto waited = std::make_shared<QElapsedTimer>();
     waited->start();
@@ -465,8 +460,6 @@ void run_slow_edits_scene(QQuickWindow* window, QObject* backend,
             break;
         }
         case 6:
-            // Building the wizard is QML work, not a wait for the daemon.
-            *building_page = true;
             QMetaObject::invokeMethod(window, "openAddDestinationWizard", Q_ARG(QVariant, QVariant()), Q_ARG(QVariant, QStringLiteral("init")));
             break;
         case 7: {
@@ -489,7 +482,6 @@ void run_slow_edits_scene(QQuickWindow* window, QObject* backend,
             SMOKE_CHECK("M6", 12185, wizard, "addDestinationWizard missing");
             auto* draft = wizard->property("draft").value<QObject*>();
             SMOKE_CHECK("M6", 12186, draft, "the wizard's draft missing");
-            *building_page = true;
             draft->setProperty("typeCard", QStringLiteral("drive"));
             wizard->setProperty("step", 2);
             break;

@@ -553,7 +553,12 @@ pub(crate) fn unlock_destination_async(
     // Held for the whole call, so the app-managed restic is not replaced between its restic
     // processes.
     let mut run_lease = ResticBinaryGate::global().read();
-    let resolved_bin = probe_for_run(&deps.provider, deps.secret_store.as_ref()).1?;
+    let resolved_bin = probe_for_run(
+        &deps.provider,
+        deps.secret_store.as_ref(),
+        deps.program_search_path.as_deref(),
+    )
+    .1?;
     run_lease.bind(&resolved_bin.binary);
     let runtime = deps.runtime(&resolved_bin);
 

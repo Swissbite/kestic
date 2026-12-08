@@ -59,7 +59,7 @@ fn start_rig(root: &Path, variant: &ResticVariant, base: &str, with_rclone: bool
     write_executable(
         &script,
         &format!(
-            "#!/bin/sh\n( /usr/bin/flock 9; echo \"== $*\"; /usr/bin/env ) 9>>'{log}.lock' >> '{log}'\nPATH='{rclone}':\"$PATH\"\nexport PATH\nexec '{wrapper}' \"$@\"\n",
+            "#!/bin/sh\n( /usr/bin/flock 9 && {{ printf '== %s\\n' \"$*\"; /usr/bin/env; }} ) 9>>'{log}.lock' >> '{log}'\nPATH='{rclone}':\"$PATH\"\nexport PATH\nexec '{wrapper}' \"$@\"\n",
             log = env_log.display(),
             rclone = rclone_dir.display(),
             wrapper = wrapper.path.display()

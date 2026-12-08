@@ -26,9 +26,7 @@ inline qint64 thread_cpu_ms() {
 // Largest non-CPU pause of the main thread (ms) between ticks of a 20 ms timer, until `stop`
 // is set. Subtracting the thread's own CPU time keeps QML layout/rendering work from looking like
 // a blocking wait on the daemon, while any synchronous D-Bus/sleep wait still counts in full.
-// While `skip` is set, the next pause is not counted and `skip` is cleared.
-inline std::shared_ptr<qint64> watch_main_thread_gaps(QQuickWindow* window, const std::shared_ptr<bool>& stop,
-    const std::shared_ptr<bool>& skip = std::make_shared<bool>(false)) {
+inline std::shared_ptr<qint64> watch_main_thread_gaps(QQuickWindow* window, const std::shared_ptr<bool>& stop) {
     auto largest = std::make_shared<qint64>(0);
     auto since_tick = std::make_shared<QElapsedTimer>();
     since_tick->start();
@@ -40,11 +38,7 @@ inline std::shared_ptr<qint64> watch_main_thread_gaps(QQuickWindow* window, cons
         const qint64 cpu_delta = now_cpu - *last_cpu;
         *last_cpu = now_cpu;
         const qint64 wait_gap = std::max<qint64>(0, gap - cpu_delta);
-        if (*skip) {
-            *skip = false;
-        } else {
-            *largest = std::max(*largest, wait_gap);
-        }
+        *largest = std::max(*largest, wait_gap);
         if (*stop) {
             ticker->stop();
         }

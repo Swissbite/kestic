@@ -339,14 +339,15 @@ fn run_meta_write(shared: &Arc<Mutex<DaemonCore>>, dispatch: &MetaDispatch) {
     // Held until the metadata run (or deferred recheck) has ended, so the app-managed restic is
     // not replaced between its restic processes.
     let mut run_lease = ResticBinaryGate::global().read();
-    let (provider, secret_store) = {
+    let (provider, secret_store, search_path) = {
         let guard = shared.lock_unpoisoned();
         (
             guard.config.restic_provider.clone(),
             Arc::clone(&guard.secret_store),
+            guard.program_search_path(),
         )
     };
-    let (probe, resolved) = probe_for_run(&provider, secret_store.as_ref());
+    let (probe, resolved) = probe_for_run(&provider, secret_store.as_ref(), search_path.as_deref());
     let resolved = match resolved {
         Ok(resolved) => resolved,
         Err(_) => {

@@ -215,7 +215,11 @@ export FAKE_RUNNING=false
 # a running agent container (e.g. Antigravity), so limit-reset always tests
 # the Claude driver in the repo.
 inner="$tmp/kestic-agent-inner.sh"
-sed "s|^LIB=.*|LIB=$tmp/no-lib|" "$here/kestic-agent-inner.sh" > "$inner"
+awk -v lib="$tmp/no-lib" '
+    /^LIB=/ { print "LIB=" lib; replaced=1; next }
+    { print }
+    END { if (!replaced) exit 1 }
+' "$here/kestic-agent-inner.sh" > "$inner"
 chmod +x "$inner"
 export KESTIC_AGENT_DRIVER_DIR="$here/agents/claude"
 # Fake tmux: no session unless FAKE_PANE names a file with the pane's text, so
