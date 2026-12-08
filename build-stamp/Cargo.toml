@@ -12,5 +12,11 @@ authors.workspace = true
 rust-version.workspace = true
 publish = false
 
+[dependencies]
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+
+[dev-dependencies]
+kestic-i18n = { path = "../i18n" }
+
 [lints]
 workspace = true

@@ -1,0 +1,103 @@
+---
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { getCollection, render, type CollectionEntry } from "astro:content";
+import Base from "../../layouts/Base.astro";
+import "../../styles/docs.css";
+
+type DocEntry = CollectionEntry<"docs">;
+
+function docSlug(entry: DocEntry): string {
+  const id = entry.id.replace(/\.md$/, "");
+  if (id === "index") {
+    return "";
+  }
+  return id.replace(/\/index$/, "");
+}
+
+function docHref(slug: string): string {
+  const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+  return slug === "" ? `${base}/docs/` : `${base}/docs/${slug}/`;
+}
+
+export async function getStaticPaths() {
+  const entries = await getCollection("docs");
+  return entries.map((entry) => {
+    const slug = docSlug(entry);
+    return {
+      params: { slug: slug === "" ? undefined : slug },
+      props: { entry },
+    };
+  });
+}
+
+interface Props {
+  entry: DocEntry;
+}
+
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+
+const allEntries = (await getCollection("docs")).sort(
+  (a, b) => a.data.order - b.data.order || docSlug(a).localeCompare(docSlug(b)),
+);
+const currentSlug = docSlug(entry);
+
+const sections = [
+  { key: "overview", label: "Overview" },
+  { key: "explanation", label: "Explanation" },
+  { key: "guides", label: "How-to guides" },
+  { key: "troubleshooting", label: "Troubleshooting" },
+  { key: "reference", label: "Reference" },
+  { key: "faq", label: "FAQ" },
+] as const;
+
+const homeHref = import.meta.env.BASE_URL;
+---
+
+<Base title={`${entry.data.title} — Kestic Handbook`} description={entry.data.description}>
+  <header class="topbar">
+    <a class="brand" href={homeHref}>kestic</a>
+    {" / "}
+    <a class="brand" href={docHref("")}>Handbook</a>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" aria-label="Handbook navigation">
+      {
+        sections.map((section) => {
+          const items = allEntries.filter((item) => item.data.section === section.key);
+          if (items.length === 0) {
+            return null;
+          }
+          return (
+            <div class="nav-group">
+              <p class="nav-heading">{section.label}</p>
+              <ul>
+                {items.map((item) => {
+                  const slug = docSlug(item);
+                  return (
+                    <li>
+                      <a
+                        href={docHref(slug)}
+                        aria-current={slug === currentSlug ? "page" : undefined}
+                      >
+                        {item.data.title}
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          );
+        })
+      }
+    </nav>
+    <main id="main" class="content">
+      <article>
+        <h1>{entry.data.title}</h1>
+        <Content />
+      </article>
+    </main>
+  </div>
+</Base>

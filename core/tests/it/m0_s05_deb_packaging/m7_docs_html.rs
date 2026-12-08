@@ -1,0 +1,78 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! M7 (#402): static offline HTML handbook bundled in `.deb` under `/usr/share/doc/kestic/html/`.
+
+use super::find_deb_package;
+use kestic_i18n::codes::ErrorKind;
+use kestic_test_support::tools::short_tempdir;
+use std::fs;
+use std::process::Command;
+
+/// Offline HTML handbook is bundled in `/usr/share/doc/kestic/html/` of the `.deb`, contains all
+/// Diátaxis pages, uses `index.html` links for `file://` browsing, and includes every `ErrorKind`
+/// troubleshooting anchor.
+#[test]
+fn ac_m6_13_1_offline_html_bundled_in_deb() {
+    let deb = find_deb_package();
+    let list = Command::new("dpkg-deb")
+        .arg("-c")
+        .arg(&deb)
+        .output()
+        .expect("run dpkg-deb -c");
+    assert!(list.status.success(), "dpkg-deb -c failed");
+    let contents = String::from_utf8_lossy(&list.stdout);
+    assert!(
+        contents.contains("./usr/share/doc/kestic/html/index.html"),
+        ".deb must contain /usr/share/doc/kestic/html/index.html:\n{contents}"
+    );
+
+    let temp = short_tempdir("kestic-m7-docs-deb");
+    let extract = Command::new("dpkg-deb")
+        .arg("-x")
+        .arg(&deb)
+        .arg(temp.path())
+        .output()
+        .expect("run dpkg-deb -x");
+    assert!(extract.status.success(), "dpkg-deb -x failed");
+
+    let html_root = temp.path().join("usr/share/doc/kestic/html");
+    for rel in [
+        "index.html",
+        "explanation/concepts/index.html",
+        "guides/first-backup/index.html",
+        "guides/restore-files/index.html",
+        "guides/new-computer/index.html",
+        "guides/destinations/index.html",
+        "guides/exclude-rules/index.html",
+        "guides/schedule-and-retention/index.html",
+        "guides/custom-certificate/index.html",
+        "troubleshooting/index.html",
+        "reference/known-limitations/index.html",
+        "faq/index.html",
+    ] {
+        let p = html_root.join(rel);
+        assert!(
+            p.is_file(),
+            "extracted offline HTML missing {}",
+            p.display()
+        );
+    }
+
+    let troubleshooting_html = fs::read_to_string(html_root.join("troubleshooting/index.html"))
+        .expect("read troubleshooting/index.html");
+    for kind in ErrorKind::ALL {
+        let marker = format!("id=\"{}\"", kind.as_str());
+        assert!(
+            troubleshooting_html.contains(&marker),
+            "troubleshooting/index.html missing anchor {marker}"
+        );
+    }
+
+    let destinations_html = fs::read_to_string(html_root.join("guides/destinations/index.html"))
+        .expect("read guides/destinations/index.html");
+    assert!(
+        destinations_html.contains("known-limitations/index.html"),
+        "offline destinations HTML must link to known-limitations/index.html for file:// browsing"
+    );
+}
