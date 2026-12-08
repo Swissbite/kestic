@@ -37,6 +37,13 @@ test-group = "heavy-integration"
 filter = "test(/^[^:]*_gui_smoke::/) | test(/^m3_s04_unreachable::/)"
 priority = 50
 
+# These tests measure a 20 ms main-thread timer gap (<= 100 ms) while talking to a
+# slow daemon; running them without parallel CPU contention prevents OS scheduling
+# jitter from tripping the 100 ms threshold.
+[[profile.default.overrides]]
+filter = "test(/^m6_s33_gui_events::ac_m6_33_1_(window|edits|queries)/)"
+threads-required = "num-cpus"
+
 # The CI runs the tests from an archive in separate jobs (verify.yml). Besides
 # the test binaries they need the test-harness `kestic` and the compiled German
 # catalog, both found below the workspace's target directory.

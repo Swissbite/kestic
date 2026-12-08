@@ -310,8 +310,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
     QObject* answers = create_in_window(window, ANSWERS_QML);
     SMOKE_CHECK("M6", 12154, answers, "precondition: the answer counter");
     auto stop = std::make_shared<bool>(false);
-    auto building = std::make_shared<bool>(false);
-    auto largest_gap = watch_main_thread_gaps(window, stop, building);
+    auto largest_gap = watch_main_thread_gaps(window, stop);
     auto requests = std::make_shared<QMap<QString, int>>();
     auto browse = std::make_shared<QObject*>(nullptr);
     auto diff = std::make_shared<QObject*>(nullptr);
@@ -415,8 +414,6 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
             });
             break;
         case 9:
-            // Making the model is QML work, not a wait for the daemon.
-            *building = true;
             *browse = create_in_window(window, BROWSE_QML);
             *diff = create_in_window(window, DIFF_QML);
             SMOKE_CHECK2("M6", 12156, *browse, *diff, "the list models could not be made");

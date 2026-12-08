@@ -381,12 +381,22 @@ pub(crate) fn remove_app_managed_restic(
     ) {
         return Ok(());
     }
-    let mut provider = shared.lock_unpoisoned().config.restic_provider.clone();
+    let (mut provider, search_path) = {
+        let guard = shared.lock_unpoisoned();
+        (
+            guard.config.restic_provider.clone(),
+            guard.program_search_path(),
+        )
+    };
     let removed = loop {
         // The check runs restic, so it runs without the lock; the removal then holds the lock,
         // and a source chosen meanwhile is checked again. `SetResticProvider` checks under the
         // same lock that the binary it chose still exists.
-        if is_active_source(&provider, &binary, &ResticLocations::from_env()) {
+        if is_active_source(
+            &provider,
+            &binary,
+            &ResticLocations::from_search_path(search_path.as_deref()),
+        ) {
             return Err(KesticServiceErr::InUse(
                 "the restic managed by Kestic is the restic in use".to_string(),
             ));

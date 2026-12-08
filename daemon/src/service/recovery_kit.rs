@@ -18,7 +18,7 @@ use kestic_core::keys::list::{KeyEntry, KeyList};
 use kestic_core::keys::recovery_kit::password_problem;
 use kestic_core::keys::secret_text::SecretText;
 use kestic_core::model::{Destination, DestinationId, PendingKeyRemoval};
-use kestic_core::provider::{ResolvedRestic, resolve_and_check};
+use kestic_core::provider::{ResolvedRestic, resolve_and_check_in};
 use kestic_core::restic::gate::{ReadLease, ResticBinaryGate};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::KeyFlowCode;
@@ -148,8 +148,8 @@ impl KeyFlowSession {
             let claim = (claim, KeyFlowMark::new(&mut guard, shared, id));
             (dest, guard.restic_deps(), claim)
         };
-        let resolved =
-            resolve_and_check(&deps.provider).map_err(|e| super::error::map_provider_err(&e))?;
+        let resolved = resolve_and_check_in(&deps.provider, deps.program_search_path.as_deref())
+            .map_err(|e| super::error::map_provider_err(&e))?;
         lease.bind(&resolved.binary);
         let runtime_dir =
             KeyRuntimeDir::open(deps.runtime_dir.as_deref().map(std::path::Path::as_os_str))

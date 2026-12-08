@@ -211,7 +211,17 @@ export FAKE_RUNNING=false
 [[ ! -e "$tmp/curl.log" ]] || fail "stop, container off: called GitHub"
 
 # --- kestic-agent-inner.sh: store-token, state and limit-reset ----------------------
-inner="$here/kestic-agent-inner.sh"
+# Isolate from any root-owned /usr/local/lib/kestic-agent/agent/driver.sh inside
+# a running agent container (e.g. Antigravity), so limit-reset always tests
+# the Claude driver in the repo.
+inner="$tmp/kestic-agent-inner.sh"
+awk -v lib="$tmp/no-lib" '
+    /^LIB=/ { print "LIB=" lib; replaced=1; next }
+    { print }
+    END { if (!replaced) exit 1 }
+' "$here/kestic-agent-inner.sh" > "$inner"
+chmod +x "$inner"
+export KESTIC_AGENT_DRIVER_DIR="$here/agents/claude"
 # Fake tmux: no session unless FAKE_PANE names a file with the pane's text, so
 # the test never reads a real agent session (inside the agent's own container).
 cat > "$tmp/bin/tmux" <<'FAKE'

@@ -315,7 +315,11 @@ fn accept(
     deps: &ResticDeps,
 ) -> Result<ReadyRestic, KesticServiceErr> {
     let mut lease = ResticBinaryGate::global().read();
-    let resolved = match probe_for_run(&deps.provider, deps.secret_store.as_ref()) {
+    let resolved = match probe_for_run(
+        &deps.provider,
+        deps.secret_store.as_ref(),
+        deps.program_search_path.as_deref(),
+    ) {
         (_, Ok(resolved)) => resolved,
         (probe, Err(err)) => {
             shared.lock_unpoisoned().record_probe(probe);
@@ -630,13 +634,17 @@ fn start_pending_restore(shared: &Arc<Mutex<DaemonCore>>, dest_id: &DestinationI
         .map_err(|reason| (reason, ErrorKind::InvalidTarget))
         .and_then(|()| {
             let mut lease = ResticBinaryGate::global().read();
-            probe_for_run(&deps.provider, deps.secret_store.as_ref())
-                .1
-                .map(|resolved| {
-                    lease.bind(&resolved.binary);
-                    ReadyRestic { resolved, lease }
-                })
-                .map_err(|e| localized_start_failure(&e))
+            probe_for_run(
+                &deps.provider,
+                deps.secret_store.as_ref(),
+                deps.program_search_path.as_deref(),
+            )
+            .1
+            .map(|resolved| {
+                lease.bind(&resolved.binary);
+                ReadyRestic { resolved, lease }
+            })
+            .map_err(|e| localized_start_failure(&e))
         });
     let mut guard = shared.lock_unpoisoned();
     // Cancelled meanwhile, or started by another caller.
