@@ -35,7 +35,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: outcomeView.detail !== ""
         wrapMode: Text.WordWrap
-        color: Kirigami.Theme.disabledTextColor
+        opacity: 0.75
         text: outcomeView.detail
     }
 }

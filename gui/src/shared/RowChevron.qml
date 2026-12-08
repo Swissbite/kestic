@@ -16,6 +16,7 @@ Controls.Label {
 
     text: Qt.application.layoutDirection === Qt.RightToLeft ? "‹" : "›"
     color: onSelection ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+    // qml-token-allow: V-03 Text glyph sized to Kirigami.Units.iconSizes.small
     font.pixelSize: Kirigami.Units.iconSizes.small * 1.5
     horizontalAlignment: Text.AlignHCenter
     verticalAlignment: Text.AlignVCenter

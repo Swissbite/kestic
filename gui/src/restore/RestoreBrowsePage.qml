@@ -273,7 +273,7 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     visible: page.appBackend.expert_mode
                     elide: Text.ElideMiddle
-                    color: Kirigami.Theme.disabledTextColor
+                    opacity: 0.75
                     text: page.snapshotTags === ""
                         ? i18n("ID %1", page.snapshotId)
                         : i18n("ID %1 · Tags %2", page.snapshotId, page.snapshotTags)
@@ -363,6 +363,7 @@ Kirigami.ScrollablePage {
                                     Controls.ToolTip.visible: crumb.index === 0 && (hovered || visualFocus)
                                     Controls.ToolTip.text: label
                                     // Folder names from the snapshot are shown literally, never as rich text.
+                                    // qml-token-allow: V-04 Own text/icon left empty so Breeze does not double-draw; Label uses Text.PlainText
                                     contentItem: RowLayout {
                                         spacing: 0
                                         Kirigami.Icon {

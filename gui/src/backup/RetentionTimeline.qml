@@ -97,6 +97,7 @@ ColumnLayout {
     function laneColor(lane) {
         return lane >= 0 && lane < lanes.length
             ? laneColors[lanes[lane].color % laneColors.length]
+            // qml-token-allow: V-05 Fallback color for out-of-range chart lane
             : Kirigami.Theme.disabledTextColor;
     }
 
@@ -226,6 +227,7 @@ ColumnLayout {
                     width: chart.plotWidth
                     y: parent.height - 1
                     height: 1
+                    // qml-token-allow: V-05 1 px chart grid divider line, not an active label
                     color: Kirigami.Theme.disabledTextColor
                     opacity: 0.4
                 }
