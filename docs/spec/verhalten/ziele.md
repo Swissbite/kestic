@@ -1,35 +1,47 @@
-# M5 Ziele und restic-Bereitstellung
+# Ziele, Backends, restic-Bereitstellung und Fehlerabbildung
 
-Teil von [backlog.md](../backlog.md).
+Akzeptanzkriterien für Ziel-Typen (Lokal, Externes Laufwerk/USB, REST, SFTP, S3-kompatibel, generisches Formular), Host-Schlüssel, Verfügbarkeit, Repo-ID-Abgleich, restic-Runner, restic-Quelle, Download/Aktualisierung und Fehlerabbildung. Test-Isolation gemäss [test-strategy.md](../test-strategy.md); kein echter Netzzugriff, simulierte Uhr aus `core` (P36).
 
-**Ziel:** Alle restic-Backends sind nutzbar, und Kestic funktioniert auch dort, wo das System-restic zu alt ist (Ubuntu-24.04-Basis).
+## restic-Runner (M1-S03)
 
-**Voraussetzung:** M1; M4-S00 für M5-S01 (Aufteilung gemäss §Code-Struktur).
+- **AC-M1-03-1** (NFR-10) – *Gegeben* restic-JSON mit unbekanntem Feld und unbekanntem `message_type`, *wenn* geparst, *dann* werden beide ignoriert und bekannte Felder (z. B. Snapshot-ID, Dateizahlen) korrekt gelesen · Test: Unit
+- **AC-M1-03-2** (NFR-10) – *Gegeben* Exit 0, 1, 3, 10, 11, 12 bzw. undokumentiert (z. B. 99), *wenn* der Runner abbildet, *dann* `ok`, `Fehler`, `Warnung`, `Fehler` (Repo fehlt), `Fehler` (Lock), `Fehler` (falsches Passwort) bzw. `Fehler` mit Rohmeldung · Test: Unit + Integration
+- **AC-M1-03-3** (FR-42, P3) – *Gegeben* Backup-Lauf, *wenn* restic startet, *dann* zeigt Feld 19 von `/proc/<pid>/stat` nice 10, und `ioprio_get` bzw. `ionice -p <pid>` meldet IO-Klasse idle · Test: Integration
+- **AC-M1-03-4** (NFR-02) – *Gegeben* Lauf mit Repo- und REST-Passwort, *wenn* restic läuft, *dann* steht keines in `/proc/<pid>/cmdline` · Test: Integration
 
-Ablage gemäss [architecture.md](../architecture.md) §Code-Struktur.
+## restic-Quelle (M1-S04)
 
-## Anforderungen
+- **AC-M1-04-1** (FR-33, NFR-05, P31) – *Gegeben* Attrappe im `PATH` wie echtes restic 0.16.4 (`restic version --json` endet mit Fehler, `restic version` gibt «restic 0.16.4 compiled with go…»), *wenn* Kestic die restic-Quelle prüft, *dann* meldet es «restic 0.16.4 ist zu alt, mindestens 0.18.0 nötig» mit Begründung und startet keinen Lauf · Test: Unit
+- **AC-M1-04-2** (FR-33, NFR-05) – *Gegeben* restic 0.18.0 bzw. aktuell im `PATH`, *dann* ist die Quelle gültig und die Version wird angezeigt · Test: Integration
+- **AC-M1-04-3** (FR-33) – *Gegeben* «Eigener Pfad» nicht existierend bzw. nicht ausführbar, *wenn* gespeichert, *dann* lehnt Kestic mit Meldung ab · Test: Unit
+- **AC-M1-04-4** (FR-33) – *Gegeben* kein restic im `PATH`, kein eigener Pfad, *dann* Meldung «restic nicht gefunden» mit Hinweis auf Mindestversion 0.18.0 · Test: Unit
+- **AC-M1-04-5** (P31) – *Gegeben* `restic version --json` scheitert, *dann* wertet Kestic den Text von `restic version` aus; ist auch der unlesbar, gilt die Quelle als ungültig mit «Version von restic nicht erkennbar» · Test: Unit
 
-FR-01 (alle Ziel-Typen), FR-33 (Download, Umstellen), FR-56 · NFR-05 · F20, P21–P24, P31, P32, P42, U18 · [architecture.md](../architecture.md) «Onboarding und Ziel-Typen» (Ziel-Typen)
+## Ziel anlegen oder verbinden (M1-S06)
 
-## Stories
+- **AC-M1-06-1** (FR-01, FR-15) – *Gegeben* leerer Ordner, *wenn* Ziel Lokal mit «neu initialisieren» angelegt wird, *dann* existiert ein Repository und `restic snapshots` endet mit Exit 0 · Test: Integration
+- **AC-M1-06-2** (FR-01, FR-15) – *Gegeben* lokaler `rest-server` mit Auth auf Zufallsport, *wenn* Ziel REST mit Benutzer und Passwort angelegt wird, *dann* wird initialisiert, Zugangsdaten über `RESTIC_REST_USERNAME`/`RESTIC_REST_PASSWORD`, nicht in der Repo-URL · Test: Integration
+- **AC-M1-06-3** (FR-15) – *Gegeben* bestehendes Repo, *wenn* «verbinden» mit falschem Passwort, *dann* «Passwort falsch» (Exit 12), Ziel nicht gespeichert · Test: Integration
+- **AC-M1-06-4** (FR-15) – *Gegeben* bestehendes Repo, *wenn* «verbinden» mit korrektem Passwort, *dann* gespeichert ohne `init` · Test: Integration
+- **AC-M1-06-5** (FR-01, P32) – *Gegeben* REST-Ziel mit gestopptem `rest-server`, *wenn* Ziel angelegt oder Lauf gestartet wird, *dann* scheitert der Vorab-Check (Connect-Timeout 10 s), «Ziel nicht erreichbar» spätestens nach 15 s, kein restic-Prozess, neues Ziel nicht gespeichert · Test: Integration
+- **AC-M1-06-6** (FR-01) – *Gegeben* laufender `rest-server`, falsche Zugangsdaten im Formular, *wenn* angelegt, *dann* verständlicher Anmeldefehler, Ziel nicht gespeichert · Test: Integration
+- **AC-M1-06-7** (P32) – *Gegeben* Lokal-Ziel, dessen Ordner fehlt, *wenn* Lauf gestartet, *dann* meldet der Vorab-Check «Ziel nicht erreichbar», kein restic-Prozess · Test: Integration
 
-| ID | Story |
-| --- | --- |
-| M5-S01 | Ziel-Typ SFTP: Formular, Verbindungstest, Hinweis auf SSH-Schlüssel |
-| M5-S02 | Ziel-Typ S3-kompatibel: Formular, Credentials im Secret Service |
-| M5-S03 | Generisches Formular (URL + Umgebungsvariablen) für B2, Azure, GCS, Swift, rclone |
-| M5-S04 | Erkennung «bereit» / «braucht Installation» (z. B. `ssh`, `rclone`), Hinweis mit Paketname und `apt install` (Discover-Link nur mit AppStream-Komponente) |
-| M5-S05 | Externes Laufwerk / USB: Wechseldatenträger erkennen (UDisks2), Hinweis bei SMB/CIFS-Ordner |
-| M5-S06 | restic herunterladen: Architektur (amd64/arm64), `SHA256SUMS` + `.asc` prüfen (Fingerprint im Code), atomar ersetzen, nie während Lauf (FR-33) |
-| M5-S07 | Einstellung «restic-Quelle» (Automatisch / System / Von Kestic verwaltet / Eigener Pfad), Anzeige beider Versionen, Umstellen auf «Automatisch», App-Binary löschen, Migration der Config (FR-33) |
-| M5-S09 | Verbindung bearbeiten mit Vergleich der Repo-ID für alle Ziel-Typen: gleiche ID → speichern, andere ID → «als neues Ziel hinzufügen» (FR-56, P42, U18); ACs AC-M5-01-6, -02-5, -03-6, -05-4, -05-5, -05-7, -09-1 bis -09-3 |
+## Fehlertexte (M1-S15)
 
-## Akzeptanzkriterien
+- **AC-M1-15-1** (FR-37) – *Gegeben* Lauf endet mit Exit 1, 3, 10, 11 bzw. 12, *dann* erscheinen Text und Handlungsoption aus der Tabelle in `restic-integration.md` (z. B. Exit 12 → «Gespeichertes Passwort passt nicht» mit Aktion «Gespeichertes Passwort aktualisieren…») · Test: Unit
+- **AC-M1-15-2** (FR-37) – *Gegeben* unbekannter Exit-Code, *dann* «Unbekannter Fehler» mit Rohmeldung von restic · Test: Unit
+- **AC-M1-15-3** (FR-37) – *Gegeben* restic liefert mit `--json` eine `exit_error`-Meldung auf stderr, *dann* wird deren Text als Rohmeldung übernommen · Test: Integration
 
-Test-Isolation gemäss [test-strategy.md](../test-strategy.md). Zusätzlich: kein echter Netzzugriff (Release-Mock), simulierte Uhr aus `core` (M1, P36); restic-Attrappen unter 0.17 verhalten sich wie das echte Binary (kein `version --json`, P31); SSH-Server im Test-Setup (`sshd` oder Container) mit `known_hosts`-Pfad im Tempdir.
+## Verfügbarkeitsstatus (M1-S23)
 
-### M5-S01 Ziel-Typ SFTP
+- **AC-M1-23-1** (FR-30, FR-29) – *Gegeben* Backup mit fehlendem Quellpfad, *wenn* Fenster oder Tray-Menü geöffnet werden, *dann* meldet der Daemon «Quelle nicht verfügbar», «Jetzt sichern» ist in GUI und Tray deaktiviert, Grund daneben und im Tooltip · Test: D-Bus + GUI-Smoke
+- **AC-M1-23-2** (FR-30, P32) – *Gegeben* REST-Ziel mit gestopptem `rest-server`, *wenn* das Fenster geöffnet wird, *dann* führt der Daemon den Vorab-Check aus, und spätestens nach 15 s ist «Jetzt sichern» für alle Backups dieses Ziels mit «Ziel nicht erreichbar» deaktiviert · Test: Integration (`rest-server`) + D-Bus
+- **AC-M1-23-3** (FR-30) – *Gegeben* Fenster innerhalb von 60 s zweimal geöffnet (simulierte Uhr, M1-S18), *dann* läuft der Vorab-Check nur einmal; nach mehr als 60 s erneut · Test: Unit
+- **AC-M1-23-4** (FR-30) – *Gegeben* der Server läuft wieder, *wenn* nach mehr als 60 s das Tray-Menü geöffnet wird, *dann* ist «Jetzt sichern» wieder aktiv · Test: Integration (`rest-server`)
+
+## Ziel-Typ SFTP (M5-S01)
+
 - **AC-M5-01-1** (FR-01, P24) – *Gegeben* SSH-Server mit Schlüssel-Login, `ssh` im `PATH`, *wenn* im SFTP-Formular Host, Benutzer, Pfad angegeben und «Verbindung testen» gewählt wird, *dann* (a) meldet Kestic Erfolg, (b) erkennt es «kein Repo vorhanden», (c) legt `AddDestination` das Repository erst beim Abschluss des Assistenten per `init` an (der Test speichert nichts), und (d) enthält jeder ssh-Aufruf von restic `-o UserKnownHostsFile=<Kestic-Datei> <~/.ssh/known_hosts>` (über `sftp.args`, im Test beide im Tempdir) · Test: Integration (SSH)
 - **AC-M5-01-2** (FR-01) – *Gegeben* derselbe Server mit bestehendem Repo, *wenn* der Test läuft und das Passwort stimmt, *dann* (a) wird das bestehende Repo verbunden statt initialisiert, und (b) nutzt ssh nur die übergebenen `known_hosts`-Pfade · Test: Integration (SSH)
 - **AC-M5-01-3** (FR-01) – *Gegeben* kein passender Schlüssel, *wenn* der Test läuft, *dann* (a) erscheint eine verständliche Meldung mit Hinweis auf SSH-Schlüssel und ssh-agent, und (b) wird kein Ziel angelegt · Test: Integration (SSH)
@@ -40,14 +52,16 @@ Test-Isolation gemäss [test-strategy.md](../test-strategy.md). Zusätzlich: kei
   - *Status:* (b) für einen Host, dessen Einträge alle nur in Kestics Datei stehen, abgelöst am 2026-12-05 durch M6-S62 (#382): der Test bietet «Schlüssel neu bestätigen…» an (AC-M6-62-1, AC-M6-62-5); sonst gilt (b) weiter. (a), (c) und (d) gelten unverändert.
 - **AC-M5-01-8** (FR-01, FR-56) – *Gegeben* zwei SFTP-Ziele auf demselben Host und Port, *wenn* das erste entfernt wird, *dann* (a) bleibt der Eintrag in Kestics `known_hosts`, und (b) verschwindet er erst, wenn auch das zweite entfernt ist; Einträge in `~/.ssh/known_hosts` bleiben immer · Test: Integration
 
-### M5-S02 Ziel-Typ S3-kompatibel
+## Ziel-Typ S3-kompatibel (M5-S02)
+
 - **AC-M5-02-1** (FR-01) – *Gegeben* S3-Testserver (`rclone serve s3` mit `--auth-key`) mit Bucket und Schlüssel, *wenn* Endpoint, Bucket, Access-Key, Secret-Key eingegeben und das Ziel angelegt wird, *dann* (a) gelingt `init`, und (b) erzeugt ein anschliessendes Backup einen Snapshot im Bucket · Test: Integration (`rclone serve s3`)
 - **AC-M5-02-2** (FR-01, FR-08) – *Gegeben* das S3-Ziel, *wenn* die Config gelesen wird, *dann* (a) enthält sie Endpoint und Bucket, (b) enthält sie weder Access- noch Secret-Key, (c) liegen beide im Secret Service, und (d) gehen sie an restic nur als Umgebungsvariablen, nie in argv · Test: Integration (`rclone serve s3`) + Unit (Runner)
 - **AC-M5-02-3** (FR-01) – *Gegeben* falscher Secret-Key, *wenn* der Test läuft, *dann* (a) erscheint eine Fehlermeldung mit Handlungsoption, und (b) wird kein Ziel angelegt · Test: Integration (`rclone serve s3`)
 - **AC-M5-02-4** (FR-30, P32) – *Gegeben* S3-Ziel mit gestopptem Testserver, das der Status (M1-S23) noch als erreichbar führt, *wenn* «Jetzt sichern» geklickt wird, *dann* (a) scheitert der Vorab-Check (TCP/HTTP, Connect-Timeout 10 s), (b) startet restic nicht, (c) kommt spätestens nach 15 s `ManualRunBlocked` mit «Ziel nicht erreichbar», (d) wird der Status «nicht erreichbar», und (e) ist «Jetzt sichern» danach deaktiviert (geplante Läufe deckt M3 ab; hier nur der manuelle Lauf) · Test: Integration (`rclone serve s3`)
 - **AC-M5-02-5** (FR-56, U18) – *Gegeben* ein S3-Ziel, *wenn* Endpoint, Bucket oder Schlüssel geändert und gespeichert werden, *dann* (a) laufen wie AC-M5-01-6 Verbindungstest gegen `rclone serve s3` und Repo-ID-Abgleich (M5-S09), (b) folgt `UpdateDestination` nur bei Erfolg, (c) stehen geänderte Schlüssel nur im Secret Service, und (d) wird bei falschem Schlüssel nichts gespeichert · Test: Integration (`rclone serve s3`) + D-Bus
 
-### M5-S03 Generisches Formular
+## Generisches Formular (M5-S03)
+
 - **AC-M5-03-1** (FR-01) – *Gegeben* das generische Formular, *wenn* eine Repo-URL mit `b2:`, `azure:`, `gs:`, `swift:` oder `rclone:` eingegeben wird, *dann* (a) werden sie akzeptiert, (b) ergibt ein unbekanntes Schema einen Validierungsfehler, und (c) bleibt «Anlegen» bei ungültigem Schema gesperrt · Test: Unit
 - **AC-M5-03-2** (FR-01, FR-08) – *Gegeben* erfasste Umgebungsvariablen, eine davon als Secret markiert, *wenn* gespeichert und ein Lauf gestartet wird, *dann* (a) steht der Secret-Wert nur im Secret Service, (b) steht er nicht in der Config, und (c) erhält restic ihn als Umgebungsvariable · Test: Unit (Runner) + Integration
 - **AC-M5-03-3** (FR-01) – *Gegeben* rclone-Ziel ohne `rclone` im `PATH`, *wenn* das Ziel angelegt werden soll, *dann* (a) verweist Kestic auf die fehlende Installation (M5-S04), und (b) startet es restic nicht mit unverständlichem Fehler · Test: Unit (PATH-Fake)
@@ -58,13 +72,15 @@ Test-Isolation gemäss [test-strategy.md](../test-strategy.md). Zusätzlich: kei
 - **AC-M5-03-8** (FR-01, NFR-02) – *Gegeben* ein `azure:`-Ziel ohne `AZURE_ACCOUNT_KEY`, `AZURE_ACCOUNT_SAS` oder `AZURE_FORCE_CLI_CREDENTIAL=true` bzw. ein `gs:`-Ziel ohne `GOOGLE_ACCESS_TOKEN` oder `GOOGLE_APPLICATION_CREDENTIALS`, im Ziel erfasst, *wenn* es angelegt, geändert, getestet oder ein Lauf darauf gestartet wird, *dann* (a) bleiben «Verbindung testen» und «Anlegen» gesperrt mit einer Meldung, die die fehlenden Variablen nennt, (b) weist der Daemon `AddDestination` und `UpdateDestination` ab (`InvalidInput`), (c) enden Verbindungstest (`credentials_not_entered`) und Lauf mit derselben Meldung, ohne restic zu starten, (d) lädt eine bestehende Config mit einem solchen Ziel weiterhin, und (e) erreicht eine im Ziel erfasste dieser Variablen restic · Test: Unit + Integration (restic-Ersatz) + D-Bus + GUI-Smoke
 - **AC-M5-03-9** (NFR-02) – *Gegeben* geerbte Variablen mit `IDENTITY_`, `MSI_`, `IMDS_` (Azure), `CLOUDSDK_`, `GCE_` (gcloud) sowie `RESTIC_TLS_CLIENT_CERT` und `RESTIC_CACERT`, *wenn* restic für ein Ziel startet, *dann* (a) erreichen sie restic nicht (die TLS-Variablen bei jedem Ziel, die übrigen bei Zielen des generischen Formulars), und (b) erreicht eine im Ziel erfasste Variable dieser Namen restic · Test: Integration (restic-Ersatz)
 
-### M5-S04 Erkennung «bereit» / «braucht Installation»
+## Erkennung «bereit» / «braucht Installation» (M5-S04)
+
 - **AC-M5-04-1** (§9.1) – *Gegeben* `ssh` im `PATH`, `rclone` nicht, *wenn* die Ziel-Typ-Liste entsteht, *dann* (a) sind Externes Laufwerk, Ordner, NAS per SSH, REST-Server und Cloud-Speicher (S3, B2, Azure, Google Cloud, Swift) «bereit», (b) ist rclone «braucht Installation», und (c) stehen alle «bereit» davor · Test: Unit (PATH-Fake) + GUI-Smoke
 - **AC-M5-04-2** (§9.1) – *Gegeben* `ssh` fehlt im `PATH`, *wenn* die Liste entsteht, *dann* (a) ist «NAS / Server per SSH» «braucht Installation» · Test: Unit (PATH-Fake)
 - **AC-M5-04-3** (§9.1) – *Gegeben* rclone «braucht Installation», *wenn* der Eintrag geöffnet wird, *dann* (a) zeigt er Paketname `rclone`, (b) zeigt er keinen Knopf «In Discover öffnen» (`rclone` hat keine AppStream-Komponente), und (c) zeigt er `sudo apt install rclone` · Test: GUI-Smoke (Screenshot)
 - **AC-M5-04-4** (§9.1) – *Gegeben* rclone wurde nachträglich in den `PATH` gelegt, *wenn* «erneut prüfen» gewählt wird, *dann* (a) wechselt der Eintrag auf «bereit» · Test: Unit (PATH-Fake)
 
-### M5-S05 Externes Laufwerk / USB
+## Externes Laufwerk / USB (M5-S05)
+
 - **AC-M5-05-1** (§9.1) – *Gegeben* UDisks2-Fake meldet einen eingehängten Wechseldatenträger, *wenn* «Externes Laufwerk / USB» gewählt wird, *dann* (a) erscheint er mit Name und Mountpoint zur Auswahl · Test: D-Bus (Fake)
 - **AC-M5-05-2** (§9.1) – *Gegeben* ein Ordner auf einem CIFS/SMB-Mount (Mountinfo-Fake), *wenn* das Ziel angelegt wird, *dann* (a) warnt Kestic, dass restic von Repos auf CIFS/SMB abrät, und (b) bleibt Anlegen nach Bestätigung möglich · Test: Unit (Mountinfo-Fake)
 - **AC-M5-05-3** (§9.1) – *Gegeben* der Dateidialog liefert eine KIO-Adresse (z. B. `smb://…`) statt eines lokalen Pfads, *wenn* sie als Ziel übernommen werden soll, *dann* (a) lehnt Kestic sie mit Hinweis ab · Test: Unit
@@ -72,7 +88,8 @@ Test-Isolation gemäss [test-strategy.md](../test-strategy.md). Zusätzlich: kei
 - **AC-M5-05-5** (FR-56, P42; Story M5-S09) – *Gegeben* ein lokales Ziel, dessen Repo-Verzeichnis per `cp -r` an einen neuen Pfad kopiert wurde, *wenn* die Verbindung auf den neuen Pfad geändert und gespeichert wird, *dann* (a) erkennt Kestic die gleiche Repo-ID (`restic cat config`), (b) speichert es ohne Rückfrage, und (c) findet das nächste Backup seinen Parent · Test: Integration
 - **AC-M5-05-7** (FR-56, P42, negativ; Story M5-S09) – *Gegeben* ein lokales Ziel und am neuen Pfad ein Repo mit anderer Repo-ID (eigenes `init`, auch wenn per `restic copy` dieselben Snapshots darin sind), *wenn* die Verbindung darauf geändert wird, *dann* (a) bleibt Speichern gesperrt, (b) nennt Kestic «anderes Backup-Ziel», und (c) bietet es «Als neues Ziel hinzufügen» mit den eingegebenen Werten an · Test: Integration + GUI-Smoke
 
-### M5-S06 restic herunterladen
+## restic herunterladen (M5-S06)
+
 - **AC-M5-06-1** (FR-33) – *Gegeben* Release-Mock mit `restic_0.19.1_linux_amd64.bz2`, gültigen `SHA256SUMS` und `SHA256SUMS.asc` (signiert mit Test-Key, Fingerprint über das Cargo-Feature `test-trust-anchor` gesetzt), CPU amd64, *wenn* der Download läuft, *dann* (a) liegt ein ausführbares Binary unter `~/.local/share/kestic/` (im Test `XDG_DATA_HOME` auf Tempdir), und (b) meldet `version --json` 0.19.1 · Test: Integration (Release-Mock)
 - **AC-M5-06-2** (FR-33) – *Gegeben* CPU arm64, *wenn* der Download-Plan entsteht, *dann* (a) wird `restic_<v>_linux_arm64.bz2` gewählt · Test: Unit
 - **AC-M5-06-3** (FR-33) – *Gegeben* der Produktions-Build, *wenn* der eingebaute Signatur-Fingerprint gelesen wird, *dann* (a) lautet er `CF8F 18F2 8445 7597 3F79 D4E1 91A6 868B D3F7 A907` · Test: Unit
@@ -87,7 +104,8 @@ Test-Isolation gemäss [test-strategy.md](../test-strategy.md). Zusätzlich: kei
 - **AC-M5-06-12** (FR-33, P23) – *Gegeben* «Automatisch», System-restic 0.16.4, kein App-verwaltetes restic, *wenn* Kestic startet, *dann* (a) lädt es nichts selbst (0 Zugriffe auf den Release-Mock vor dem Klick), (b) bietet es den Download an, und (c) startet der Download erst nach Klick · Test: Integration (Release-Mock zählt 0 Zugriffe vor dem Klick)
 - **AC-M5-06-13** (FR-33) – *Gegeben* das `.deb`, *wenn* seine Abhängigkeiten gelesen werden, *dann* (a) steht `gpgv` unter `Depends`, und (b) bricht ein Download ohne vertrauenswürdiges `gpgv` mit Meldung ab, ohne ein Binary abzulegen und ohne andere Prüfung; vertrauenswürdig ist ein `gpgv`, das nur root ändern kann (Datei und alle übergeordneten Ordner gehören root, niemand sonst darf schreiben), zuerst `/usr/bin/gpgv`, sonst eines aus dem `PATH`; ein anderes `gpgv` zählt als fehlend · Test: Unit (`.deb`-Metadaten) + Integration (PATH-Fake)
 
-### M5-S07 Einstellung «restic-Quelle»
+## Einstellung «restic-Quelle» (M5-S07)
+
 - **AC-M5-07-1** (FR-33) – *Gegeben* «Automatisch» und System-restic 0.18.1, *wenn* ein Lauf startet, *dann* (a) nutzt Kestic das System-restic · Test: Unit (restic-Attrappe)
 - **AC-M5-07-2** (FR-33, NFR-05) – *Gegeben* «Automatisch», System 0.16.4, App-verwaltet 0.19.1, *wenn* ein Lauf startet, *dann* (a) nutzt Kestic das App-verwaltete · Test: Unit
 - **AC-M5-07-3** (FR-33, NFR-05) – *Gegeben* «Automatisch», System 0.16.4, kein App-verwaltetes, *wenn* die Einstellungen öffnen, *dann* (a) erklärt Kestic, warum 0.18.0 nötig ist, und (b) bietet es den Download an · Test: GUI-Smoke (Screenshot)
@@ -99,19 +117,63 @@ Test-Isolation gemäss [test-strategy.md](../test-strategy.md). Zusätzlich: kei
 - **AC-M5-07-9** (FR-33, P31) – *Gegeben* restic 0.18.0 bzw. aktuell, *wenn* Kestic die Version prüft, *dann* (a) nutzt es `version --json`, und (b) nicht den Text-Fallback · Test: Integration
 - **AC-M5-07-10** (FR-33, F13) – *Gegeben* eine Config mit `config_version = 3`, *wenn* sie geladen wird, *dann* (a) wird `restic_provider.kind = "system"` zu `"automatic"`, (b) bleibt `custom` mit seinem Pfad unverändert, und (c) schreibt Kestic die Datei erst beim nächsten Speichern mit Version 4 · Test: Unit
 
-### M5-S08 (nach dem MVP)
-Die Prüfung auf neue Releases (FR-51) ist seit 2026-11-23 nicht mehr Teil des MVP ([nach-mvp.md](nach-mvp.md)). Ein Update des App-verwalteten restic gibt es im MVP nur über `[Jetzt aktualisieren]` (M5-S06).
+## Verbindung bearbeiten: Repo-ID-Abgleich (M5-S09)
 
-### M5-S09 Verbindung bearbeiten: Repo-ID-Abgleich
-Fälle für lokale Ziele: AC-M5-05-5 bis -7.
 - **AC-M5-09-1** (FR-56, P42) – *Gegeben* ein REST-Ziel, dessen `rest-server` mit demselben Repo unter neuem Port läuft, *wenn* die URL geändert und gespeichert wird, *dann* (a) erkennt Kestic die gleiche Repo-ID, und (b) speichert es ohne Rückfrage · Test: Integration (`rest-server`) + D-Bus
 - **AC-M5-09-2** (FR-56, P42, P24) – *Gegeben* ein SFTP-Ziel, dessen Repo unter neuem Host erreichbar ist, *wenn* der Host geändert und gespeichert wird, *dann* (a) erscheint zuerst der Host-Key-Dialog, (b) erkennt Kestic nach Bestätigung die gleiche Repo-ID, und (c) speichert es ohne weitere Rückfrage · Test: Integration (SSH)
 - **AC-M5-09-3** (FR-56, P42) – *Gegeben* ein Ziel, dessen alte Adresse nicht mehr antwortet, *wenn* die Verbindung auf eine Adresse mit demselben Repo geändert wird, *dann* (a) vergleicht Kestic mit der gespeicherten Repo-ID, und (b) speichert ohne Rückfrage; (c) bei einem Ziel aus der Zeit vor M5 ohne gespeicherte ID liest Kestic sie von der alten Adresse, wenn sie antwortet, sonst gilt jede neue ID als anderes Backup-Ziel · Test: Integration
 
-Ein umgezogenes Repo mit neuer Repo-ID (Abgleich über Snapshots, früher AC-M5-05-6, AC-M5-09-3 bis -9) kommt nach dem MVP mit FR-14 ([nach-mvp.md](nach-mvp.md)).
+## Fehlerabbildung vollständig (M6-S11)
 
-## Exit-Kriterien
+- **AC-M6-11-1** (FR-37) – *Gegeben* die Fehlertabelle in `restic-integration.md`, *wenn* M6 abgeschlossen ist, *dann* (a) enthält sie mindestens Exit 1, 3, 10, 11, 12, unbekannte Codes, JSON `exit_error`, DNS-Fehler, Auth-Fehler am Backend, Timeout, KWallet gesperrt, restic zu alt bzw. nicht gefunden, und (b) hat jeder Eintrag Text DE/EN und Handlungsoption · Test: Unit (Tabelle vollständig)
+- **AC-M6-11-2** (FR-37) – *Gegeben* je Tabelleneintrag ein provozierter Fehler (Temp-Repo, gestoppter `rest-server`, falsches Passwort, gesperrter Secret-Fake), *wenn* er auftritt, *dann* (a) zeigt Kestic genau Text und Aktion aus der Tabelle · Test: Integration
+- **AC-M6-11-3** (FR-37) – *Gegeben* der gesperrte Passwortspeicher (Secret-Fake), *wenn* ein Lauf, ein Verbindungstest oder eine Kit-Aktion ihn braucht, *dann* (a) zeigt Kestic «Der Passwortspeicher (KWallet) ist gesperrt. Kestic kann nicht auf die Ziele zugreifen.» (Text wie [ui/zustaende.md](../ui/zustaende.md) Zeile 2; englisch «The password store (KWallet) is locked. Kestic cannot access the destinations.»), (b) bietet die Aktion «Entsperren…» an, die die Entsperr-Abfrage des Secret Service auslöst, (c) läuft die blockierte Aktion nach dem Entsperren ohne Neustart weiter, und (d) steht genau dieser Text mit dieser Aktion in der Fehlertabelle von `restic-integration.md` · Test: Integration (Secret-Fake gesperrt) + GUI-Smoke
+- **AC-M6-11-4** (FR-37, #63) – *Gegeben* ein Server (z. B. `rest-server` mit `https`), dessen Zertifikat das System nicht als vertrauenswürdig kennt, *wenn* der Verbindungstest oder ein Lauf scheitert (restic meldet `x509: certificate signed by unknown authority`), *dann* (a) zeigt Kestic «Dem Zertifikat des Servers wird nicht vertraut» statt der Rohmeldung, (b) sagt die Meldung in einem Satz, was zu tun ist: die Zertifizierungsstelle des Servers im System installieren; eine Aktion «Anleitung öffnen» gibt es im MVP nicht, sie kommt mit dem Handbuch nach MVP, und (c) steht der Fall mit Text DE/EN in der Fehlertabelle · Test: Integration (`rest-server` mit selbst signiertem Zertifikat) + Unit (Tabelle)
 
-- Auf TUXEDO ohne System-restic: Kestic lädt restic geprüft herunter und sichert.
-- Ziele Lokal, REST, SFTP, S3 getestet; übrige über generisches Formular.
-- Manuelle Abnahme: echtes Netzwerk-Ziel (z. B. NAS) (REST oder SFTP).
+## REST-Adresse ohne Anmeldedaten (#191) (M6-S18)
+
+- **AC-M6-18-1** (#191, NFR-02) – *Gegeben* `AddDestination`, `UpdateDestination` oder `TestDestinationConnection` mit der REST-Adresse `https://u:p@h/`, *wenn* sie aufgerufen werden, *dann* (a) lehnt der Daemon sie mit einer Meldung ab, die auf die Felder Benutzername und Passwort zeigt, (b) startet restic nicht, und (c) speichert er weder Config noch Secret · Test: D-Bus
+- **AC-M6-18-2** (#191) – *Gegeben* das Formular für ein REST-Ziel, *wenn* die Adresse eine Anmeldung enthält, *dann* (a) zeigt das Adressfeld dieselbe Meldung, und (b) sind «Weiter»/«Speichern» gesperrt · Test: GUI-Smoke
+- **AC-M6-18-3** (#191) – *Gegeben* eine REST-Adresse ohne Anmeldung bzw. eine Config-Datei mit einer Anmeldung in der Adresse, *wenn* hinzugefügt bzw. geladen wird, *dann* (a) wird die Adresse ohne Anmeldung angenommen, und (b) lädt die Config mit Anmeldung weiterhin (Fixture) · Test: Unit + D-Bus
+
+## SFTP-Pfade ohne `..` (#192) (M6-S19)
+
+- **AC-M6-19-1** (#192) – *Gegeben* `AddDestination` oder `UpdateDestination` für den SFTP-Pfad `/srv/x/../repo`, *wenn* sie aufgerufen werden, *dann* (a) lehnt der Daemon sie mit einer Meldung ab, und (b) startet restic nicht · Test: D-Bus
+- **AC-M6-19-2** (#192) – *Gegeben* das SFTP-Formular, *wenn* der Pfad ein ganzes Segment `..` enthält, *dann* (a) zeigt das Feld die Meldung, und (b) sind «Weiter»/«Speichern» gesperrt; ein Segment wie `a..b` bleibt erlaubt · Test: GUI-Smoke + Unit
+- **AC-M6-19-3** (#192) – *Gegeben* eine gespeicherte Config mit einem Ziel, dessen SFTP-Pfad `..` enthält, *wenn* sie geladen wird, *dann* (a) lädt sie ohne Fehler (nicht in `validate()` beim Laden abgewiesen) · Test: Unit (Fixture)
+
+## Codes für drei Fehlerfälle (#193) (M6-S20)
+
+- **AC-M6-20-1** (#193) – *Gegeben* das Löschen des von Kestic verwalteten restic scheitert am Dateisystem (Ordner nicht beschreibbar), *wenn* `RemoveAppManagedRestic` aufgerufen wird, *dann* (a) antwortet der Daemon mit einem eigenen Fehler-Namen statt `Internal` (festgelegt in [dbus-api.md](../dbus-api.md) §Fehler-Namen), und (b) zeigt die GUI den übersetzten Text und nicht «Interner Fehler im Hintergrunddienst» · Test: D-Bus
+- **AC-M6-20-2** (#193) – *Gegeben* ein von `ssh -G` gelieferter Name, der nicht in `known_hosts` stehen kann, nicht quotierbare `HOME`-/`XDG_DATA_HOME`-Pfade oder eine Zeitüberschreitung von `ssh -G`, *wenn* der Verbindungstest läuft, *dann* (a) meldet er je Fall einen eigenen Code statt `command_failed` bzw. `not_responding`, und (b) gibt es je Code einen deutschen und englischen Text · Test: D-Bus + Unit
+- **AC-M6-20-3** (#193) – *Gegeben* ein SFTP-Server ohne `Subsystem sftp` (Benutzer-`sshd`), *wenn* der Verbindungstest läuft, *dann* (a) meldet er einen eigenen Code mit übersetztem Text, und (b) zeigt er nicht «Ziel nicht erreichbar» mit dem Rohtext von restic · Test: Integration (`sshd`)
+
+## SFTP: Pfad nicht beschreibbar (#213) (M6-S21)
+
+- **AC-M6-21-1** (#213) – *Gegeben* ein SFTP-Ziel mit einem Pfad, in den der Benutzer nicht schreiben darf, *wenn* das Repository angelegt wird (`init` scheitert mit «permission denied»), *dann* (a) meldet der Daemon `not_writable` statt `InvalidInput`, und (b) nennt der Text «nicht beschreibbar» und weist darauf hin, dass SFTP-Server wie Synology nur Freigaben zeigen (`/<Freigabe>/…` statt `/volume1/…`) · Test: Integration (`sshd`, Ordner ohne Schreibrecht) + Unit (Text DE/EN)
+- **AC-M6-21-2** (#213, FR-15) – *Gegeben* der Verbindungstest für ein neues SFTP-Repository, *wenn* er läuft, *dann* (a) prüft er vor dem Anlegen, ob Kestic im Pfad schreiben darf, ohne etwas zurückzulassen, (b) meldet er bei nicht beschreibbarem Pfad `not_writable`, und (c) bleibt er bei beschreibbarem Pfad grün · Test: Integration (`sshd`)
+- **AC-M6-21-3** (#213, NFR-02) – *Gegeben* ein Pfad ohne Secret in einer Log-Zeile, *wenn* die Zeile geschrieben wird, *dann* (a) steht der Pfad im Klartext (nicht `***REDACTED***`), und (b) bleiben echte Secrets redacted · Test: Unit
+
+## Ziel-Formulare nachbessern (#196) (M6-S30)
+
+- **AC-M6-30-1** (#196, Punkt 15) – *Gegeben* die Bearbeiten-Seite eines Ziels im breiten englischen Fenster, *wenn* sie gezeigt wird, *dann* (a) beginnen Beschriftungen und Felder am selben linken Rand wie der Fehlerhinweis und «Add as New Destination…» (kein Einrücken), in Deutsch und Englisch · Test: GUI-Smoke (Geometrie)
+- **AC-M6-30-2** (#196, 16a, §9.1) – *Gegeben* das Formular mit «Verbindung prüfen», *wenn* das Ergebnis erscheint, *dann* (a) steht es neben bzw. direkt unter der Schaltfläche und nicht am Anfang des Formulars · Test: GUI-Smoke (Geometrie)
+- **AC-M6-30-3** (#196, 16b) – *Gegeben* die englischen UI-Texte, *wenn* sie durchsucht werden, *dann* (a) enthält keiner ASCII-Apostrophe als Anführung um Namen (`'rclone'`), sondern die typografischen Zeichen ‘…’ · Test: Unit (Suchtest über `msgid` und Texte)
+- **AC-M6-30-4** (#196, 16c) – *Gegeben* ein Fehler des restic-Downloads, *wenn* die Details deutsch angezeigt werden, *dann* (a) enthalten sie keine englischen Umschlag-Sätze von Kestic («download from the restic release server failed: …»), nur den übersetzten Satz und den rohen restic-Text · Test: Unit (Text-Snapshot de)
+- **AC-M6-30-5** (#196, 16d) – *Gegeben* die Variablen im generischen Formular, *wenn* die Kopfzeile «Name»/«Wert» gezeigt wird, *dann* (a) sitzt sie direkt über der ersten Zeile (Abstand höchstens `Kirigami.Units.smallSpacing`) · Test: GUI-Smoke (Geometrie)
+- **AC-M6-30-6** (NFR-09, UX-Review #107, A-22) – *Gegeben* der Dialog «Unbekannter Host-Schlüssel» (SFTP), *wenn* er per Tastatur bedient wird, *dann* (a) erreicht Tab den Fingerprint, (b) lässt er sich auswählen und kopieren, und (c) ist er im `Accessible.name` bzw. in der Beschreibung vollständig enthalten · Test: GUI-Smoke
+
+## Repository-Identität im Ziel-Detail (#107, B18) (M6-S51)
+
+- **AC-M6-51-1** (FR-01, FR-56, #107, B18) – *Gegeben* ein Ziel mit gespeicherter Repository-ID, *wenn* das Ziel-Detail gezeigt wird, *dann* (a) steht in der Zeile «Repository» unter der Statuszeile die Repository-ID, auch wenn das Ziel nicht erreichbar ist, und (b) steht dort bei erreichbarem Ziel die Format-Version des Repositorys (aus `restic cat config`) · Test: Integration + GUI-Smoke
+
+## SFTP: geänderten Host-Schlüssel neu bestätigen (#382) (M6-S62)
+
+Die Regel aus M5 bleibt: Kestic übersteuert einen geänderten Host-Schlüssel nie still. Steht der alte Schlüssel nur in Kestics eigener Datei, bietet der Verbindungstest an, den neuen nach dem Vergleich der Fingerprints zu übernehmen; das löst AC-M5-01-7 (b) für diesen Fall ab. Ein Zeitplan, den der Fehler angehalten hat, bleibt angehalten, bis ein Lauf ohne den Fehler endet. Spec: FR-01, [architecture.md](../architecture.md) «SFTP und Host-Schlüssel», [ui/nebenseiten.md](../ui/nebenseiten.md) §8.7, [dbus-api.md](../dbus-api.md) `ReplaceHostKey`, [restic-integration.md](../restic-integration.md) «Fehlerabbildung».
+
+- **AC-M6-62-1** (FR-01, P24) – *Gegeben* ein SFTP-Ziel, dessen Server einen neuen Host-Schlüssel zeigt, während nur Kestics Datei den alten enthält, *wenn* ein Lauf startet bzw. der Verbindungstest läuft, *dann* (a) endet der Lauf mit `host_key_changed`, ohne restic zu starten, (b) meldet der Test `host_key_changed` mit `host_key`: Server, Typ und Fingerprint des neuen Schlüssels sowie Typ und Fingerprint des gespeicherten, und (c) bleiben Kestics Datei und `~/.ssh/known_hosts` unverändert, bis der Benutzer bestätigt · Test: Integration (SSH)
+- **AC-M6-62-2** (FR-01, P24) – *Gegeben* das Angebot aus AC-M6-62-1, *wenn* der Benutzer es mit `ReplaceHostKey` bestätigt, *dann* (a) enthält Kestics Datei für den Server genau den bestätigten Schlüssel und keine alte Zeile, (b) endet der nächste Lauf des Backups ohne Fehler, und (c) ist `~/.ssh/known_hosts` Byte für Byte unverändert · Test: Integration (SSH)
+- **AC-M6-62-3** (P24) – *Gegeben* Kestics Datei mit Kommentaren, Zeilen anderer Server, einer Zeile mehrerer Server, einer gehashten und einer anders geschriebenen Zeile des Servers, einer `@cert-authority`-Zeile und einer Zeile, die kein UTF-8 ist, *wenn* der Schlüssel des Servers ersetzt wird, *dann* (a) findet `ssh-keygen -F` für den Server nur noch den neuen Schlüssel, (b) steht dieser als eine neue Zeile am Ende, (c) behalten alle anderen Zeilen und die anderen Server der gemeinsamen Zeile Bytes und Reihenfolge, und (d) bleibt die Datei `0600` · Test: Unit
+- **AC-M6-62-4** (P24) – *Gegeben* ein geänderter Host-Schlüssel, *wenn* Kestic das Ersetzen anbietet bzw. ausführt, *dann* (a) bietet es nichts an, wenn `~/.ssh/known_hosts` oder die Systemdatei einen Eintrag für den Server hat (Fehler wie AC-M5-01-7; diese Dateien ändert Kestic nie), (b) bietet es nichts an, wenn ein Schlüssel des Servers als `@revoked` markiert ist, (c) nennt das Angebot den Schlüsseltyp, der im Konflikt steht; zeigt der Server nur noch andere Typen, ersetzt sein bevorzugter Schlüssel (ed25519, ecdsa, rsa) den Eintrag, (d) schreibt `ReplaceHostKey` nichts, wenn sich die Dateien seit dem Angebot geändert haben (anderer Schlüssel, Eintrag in einer anderen Datei, alte Zeile entfernt), und (e) antwortet `ReplaceHostKey` mit `NotFound`, ohne zu schreiben, für eine unbekannte, abgelaufene (10 Minuten über `Clock`) oder schon verwendete `host_key_id` und für die eines unbekannten Servers; `TrustHostKey` lehnt die `host_key_id` eines Ersetzens ebenso ab · Test: Unit + Integration (SSH)
+- **AC-M6-62-5** (FR-01, NFR-09) – *Gegeben* das Ergebnis aus AC-M6-62-1 im Formular, *wenn* es gezeigt wird, *dann* (a) bleibt es eine Fehlermeldung mit der Aktion «Schlüssel neu bestätigen…» statt «Server vertrauen…», und kein Dialog öffnet von selbst, (b) zeigt der Dialog «Den neuen Schlüssel des Servers übernehmen?» den gespeicherten und den neuen Fingerprint (Monospace, auswählbar, im zugänglichen Namen) und die Warnung «Bestätigen Sie nur, wenn Sie wissen, warum sich der Schlüssel geändert hat. Sonst fragen Sie den Betreiber des Servers.», (c) hat «Abbrechen» beim Öffnen den Fokus und Return übernimmt den Schlüssel nicht, und (d) übernimmt «Neuen Schlüssel übernehmen» den Schlüssel und testet erneut, der Test gelingt · Test: GUI-Smoke
+- **AC-M6-62-6** (FR-37) – *Gegeben* ein Backup, das «Alle jetzt sichern» wegen `host_key_changed` übersprungen hat, *wenn* die Aktion zum Beheben genannt wird, *dann* (a) lautet sie «beim Ziel mit «Verbindung bearbeiten…» die Verbindung testen und den neuen Schlüssel des Servers prüfen», und (b) unterscheidet sie sich vom Hinweis bei einem unbekannten Server · Test: Unit

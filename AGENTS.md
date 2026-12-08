@@ -12,8 +12,8 @@ Kestic ist eine native KDE-Plasma-Desktop-App, die restic-Backups für Endnutzer
 
 | Datei | Inhalt | Laden, wenn … |
 | --- | --- | --- |
-| [docs/spec/backlog.md](docs/spec/backlog.md) | Meilensteine, Reihenfolge, Definition of Done | immer (kurz) |
-| `docs/spec/milestones/<mx>.md` | Stories + Akzeptanzkriterien des aktuellen Meilensteins | immer, nur der aktuelle |
+| [docs/spec/backlog.md](docs/spec/backlog.md) | Übersicht der Funktionsbereiche, Meilenstein-Stand, Definition of Done | immer (kurz) |
+| `docs/spec/verhalten/<bereich>.md` | Akzeptanzkriterien (Verhaltensvertrag) nach Funktionsbereich (Meilensteine und Stories liegen auf GitHub) | der Funktionsbereich der Story |
 | [docs/spec/glossary.md](docs/spec/glossary.md) | verbindliche Begriffe UI ↔ Code ↔ restic | immer (Begriffe nie selbst erfinden) |
 | [docs/spec/requirements.md](docs/spec/requirements.md) | FR/NFR mit IDs, Prioritäten, Festlegungen | die IDs, die die Story nennt |
 | [docs/spec/decisions.md](docs/spec/decisions.md), [docs/spec/adr/](docs/spec/adr/) | Entscheide und Begründungen | wenn eine Story einen Entscheid berührt |
@@ -34,26 +34,26 @@ Projektspezifische Skills liegen agenten-neutral unter [.agents/skills/](.agents
 
 | Skill | Datei | Laden, wenn … |
 | --- | --- | --- |
-| Story-Orchestrierung | [kestic-story-execution](.agents/skills/kestic-story-execution/SKILL.md) | neue Story oder Meilenstein startet (Subagent-Recherche, Parallelisierung) |
 | CXX-Qt & Kirigami | [kestic-cxxqt-kirigami](.agents/skills/kestic-cxxqt-kirigami/SKILL.md) | `gui/`, QML, `QAbstractListModel`, Offscreen-Smoke, Barrierefreiheit (NFR-09) |
 | D-Bus, Daemon & Fakes | [kestic-dbus-and-fakes](.agents/skills/kestic-dbus-and-fakes/SKILL.md) | `daemon/`, `zbus`, Tray, Notifications, Secret Service, System-Fakes (UPower/NM/logind/UDisks2) |
-| restic-Integration | [kestic-restic-integration](.agents/skills/kestic-restic-integration/SKILL.md) | `restic`-Aufrufe, JSON-Parsing, Exit-Codes, SFTP/S3/REST-Tests, Download/PGP |
-| i18n & Packaging | [kestic-i18n-packaging](.agents/skills/kestic-i18n-packaging/SKILL.md) | neue/geänderte UI-Strings (`po/de/kestic.po`), `packaging/`, `.deb` |
+| restic-Integration | [kestic-restic-integration](.agents/skills/kestic-restic-integration/SKILL.md) | `restic`-Aufrufe, JSON-Parsing, Exit-Codes, SFTP/S3/REST-Tests, Download/PGP, Keys |
+| i18n | [kestic-i18n](.agents/skills/kestic-i18n/SKILL.md) | neue/geänderte UI-Strings (`po/de/kestic.po`), `kestic-i18n`, sprachunabhängige Codes, Text-Lints |
+| Packaging | [kestic-packaging](.agents/skills/kestic-packaging/SKILL.md) | `packaging/`, `just deb`, `.deb`-Invariants, Metainfo, systemd-Drop-in |
 | Manuelle Abnahme | [kestic-manual-acceptance](.agents/skills/kestic-manual-acceptance/SKILL.md) | Punkte in [docs/spec/manual-acceptance.md](docs/spec/manual-acceptance.md) mit dem Menschen geprüft werden |
-| Meilenstein-Autonomie | [kestic-milestone-autonomy](.agents/skills/kestic-milestone-autonomy/SKILL.md) | ein Meilenstein weitgehend selbstständig auf einem Integrationsbranch `m<n>` läuft (Milestone und Issues, Entscheidungsstufen, Merge und Sync, Berichte, geschützte Pfade) |
-| Leitstand | [leitstand](.agents/skills/leitstand/SKILL.md) | eine Session die Agenten eines Meilensteins überwacht und als Maintainer auf `m<n>` handelt; Instanz-Vorlage [.devcontainer/leitstand.env.example](.devcontainer/leitstand.env.example), das Projektwissen liegt dort, wo die Instanz-Datei `LEITSTAND_KNOWLEDGE` hinzeigt |
+| Meilenstein-Autonomie | [kestic-milestone-autonomy](.agents/skills/kestic-milestone-autonomy/SKILL.md) | ein Meilenstein weitgehend selbstständig auf einem Integrationsbranch `m<n>` läuft (Story-Alltag in `SKILL.md`, Vertrag in `story-contract.md`, Kickoff/Sync/DoD in `milestone-lifecycle.md`) |
+| Leitstand | [leitstand](.agents/skills/leitstand/SKILL.md) | eine Session die Agenten eines Meilensteins überwacht und als Maintainer auf `m<n>` handelt (Mehr-Instanz-Übergabe in `multi-instance.md`, Instanz-Vorlage [.devcontainer/leitstand.env.example](.devcontainer/leitstand.env.example), Projektwissen unter `LEITSTAND_KNOWLEDGE`) |
 
 ## Arbeitsweise
 
-1. Story aus dem aktuellen Meilenstein wählen (Reihenfolge laut `backlog.md`, Abhängigkeiten beachten).
-2. **Recherche & Parallelisierung:** Bei Stories mit mehreren Spec- oder Code-Abhängigkeiten zuerst mit Read-Only-Research-Subagenten eine kompakte AC-/UI-/Glossar-Checkliste extrahieren (falls das Agent-System Subagenten unterstützt). Unabhängige Teilaufgaben (`core` vs. `daemon` vs. `gui`, separate Testdateien) sinnvoll parallelisieren, jedoch nie zwei Schreibzugriffe gleichzeitig auf dieselbe Datei.
-3. Akzeptanzkriterien der Story lesen; jedes AC wird durch einen automatisierten Test belegt (ausser «Test: manuell»). Tests für Rust-Code entstehen zuerst und schlagen fehl, dann folgt der Code. Test-Namen bzw. Kommentare nennen die AC-ID; jede nummerierte Teil-Aussage `(a)`, `(b)`, ... hat eine eigene Assertion, ohne `||`-Rückfallebene und ohne `let _ =` auf Messwerte (Details in [docs/spec/test-strategy.md](docs/spec/test-strategy.md)).
-4. Umsetzen in kleinen Schritten gemäss [docs/spec/architecture.md](docs/spec/architecture.md) §Code-Struktur (`core/src/<modul>.rs` bzw. `core/src/<bereich>/<modul>.rs`, Unit-Tests in `<modul>/tests.rs`, `daemon/src/service/<modul>.rs` bzw. `daemon/src/service/<bereich>/<modul>.rs`, `gui/src/<bereich>/<modell>.rs`, eigene QML-Datei unter `gui/src/<bereich>/` statt `Main.qml`); GUI-Schicht dünn, Logik in `core`; während der Arbeit gezielte Teil-Tests (`cargo test -p …`) für schnelles Feedback nutzen.
+1. Story aus dem aktuellen GitHub-Meilenstein wählen (Reihenfolge und Abhängigkeiten im Issue, Verhaltensvertrag in `docs/spec/verhalten/`).
+2. **Recherche, Parallelisierung & Inner-Loop:** Bei Stories mit mehreren Spec- oder Code-Abhängigkeiten zuerst mit Read-Only-Research-Subagenten eine kompakte AC-/UI-/Glossar-Checkliste extrahieren (falls das Agent-System Subagenten unterstützt). Unabhängige Teilaufgaben (`core` vs. `daemon` vs. `gui`, separate Testdateien) im **gemeinsamen Checkout** parallelisieren (spart Kompilierzeit und ~5 GB `target/` pro Kopie), jedoch nie zwei Schreibzugriffe gleichzeitig auf dieselbe Datei. Im Inner-Loop nur gezielte Teil-Tests (`cargo test -p …`, `clippy`, betroffene Smoke-Szenen) ausführen; auf Hintergrund-Tasks und Subagenten reaktiv warten statt pollen.
+3. Akzeptanzkriterien der Story lesen (und neue bzw. geänderte ACs im selben PR direkt in der passenden Datei unter `docs/spec/verhalten/` eintragen); jedes AC wird durch einen automatisierten Test belegt (ausser «Test: manuell»). Tests für Rust-Code entstehen zuerst und schlagen fehl, dann folgt der Code. Test-Namen bzw. Kommentare nennen die AC-ID; jede nummerierte Teil-Aussage `(a)`, `(b)`, ... hat eine eigene Assertion, ohne `||`-Rückfallebene und ohne `let _ =` auf Messwerte (Details in [docs/spec/test-strategy.md](docs/spec/test-strategy.md)).
+4. Umsetzen in kleinen Schritten gemäss [docs/spec/architecture.md](docs/spec/architecture.md) §Code-Struktur (`core/src/<modul>.rs` bzw. `core/src/<bereich>/<modul>.rs`, Unit-Tests in `<modul>/tests.rs`, `daemon/src/service/<modul>.rs` bzw. `daemon/src/service/<bereich>/<modul>.rs`, `gui/src/<bereich>/<modell>.rs`, eigene QML-Datei unter `gui/src/<bereich>/` statt `Main.qml`); GUI-Schicht dünn, Logik in `core`.
 5. Vor Abschluss einer GUI-Story erzeugte Offscreen-Screenshots unter `target/smoke-artifacts/` visuell prüfen und neue UI-Strings direkt in `po/de/kestic.po` nachführen.
 6. `just verify` ausführen. **Grün = Story erledigt.** Sonst nicht als erledigt melden.
 7. Manuelle ACs nicht selbst abhaken, sondern in `manual-acceptance.md` offen lassen (Prüfung mit Schritt-für-Schritt-Anleitung gemäss `kestic-manual-acceptance`).
 8. **Meilenstein-Abschluss (Doku-Sync):** Bei Abschluss eines Meilensteins wird das englische [README.md](README.md) (und etwaige englische Einstiegsdoku) mit dem neuen Meilenstein-Stand abgeglichen; `docs/spec/` bleibt dabei einsprachig Deutsch.
-9. **Meilenstein-Abschluss (Release vorbereiten):** Der Abschluss-PR nach `main` legt die Highlights `docs/releases/<tag>.md` an (`v0.<n>.0` nach M<n>, also `v0.6.0` nach M6; `v1.0.0` legt der Maintainer später fest; Format: [docs/releases/README.md](docs/releases/README.md)). Versionen kommen nur aus Git-Tags: keine Versionsnummer in `Cargo.toml` ändern. Tags und Releases legt nur der Release-Workflow an, gestartet vom Maintainer; Agenten können ihn nicht starten.
+9. **Meilenstein-Abschluss (Release vorbereiten):** Der Abschluss-PR nach `main` legt die Highlights `docs/releases/<tag>.md` an (`v0.<n>.0` nach M`<n>`, z. B. `v0.7.0` nach M7; `v1.0.0` legt der Maintainer später fest; Format: [docs/releases/README.md](docs/releases/README.md)). Versionen kommen nur aus Git-Tags: keine Versionsnummer in `Cargo.toml` ändern. Tags und Releases legt nur der Release-Workflow an, gestartet vom Maintainer; Agenten können ihn nicht starten.
 
 ## Prüfbefehl
 

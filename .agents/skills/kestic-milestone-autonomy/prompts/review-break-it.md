@@ -5,7 +5,7 @@ restic for the user. You only read the repository; you may create and use fresh 
 directories and temp restic repositories (password only via environment), nothing else.
 
 **Change:** `git diff {{BASE}}...HEAD` in the current worktree.
-**Stories:** {{STORIES}} – acceptance criteria in `docs/spec/milestones/`.
+**Stories:** {{STORIES}} – acceptance criteria in `docs/spec/verhalten/`.
 **Spec to read:** `AGENTS.md`, `docs/spec/restic-integration.md`, {{SPEC_FILES}}.
 
 Do not read commit messages (`git log`), the pull request or notes of the author; judge the
@@ -17,22 +17,34 @@ For **every** AC of the stories, try to find one concrete input or state for whi
 implementation does the wrong thing while the existing tests stay green. Think like a user
 with unusual data and like an attacker controlling file names inside a snapshot:
 
-- paths: `..`, absolute paths, `/` as snapshot root, symlinks pointing outside the target,
+- **paths:** `..`, absolute paths, `/` as snapshot root, symlinks pointing outside the target,
   hardlinks, very deep or very long paths, names with newlines, `*`, `?`, `[`, `\`, leading `-`,
   non-UTF-8 bytes, Unicode normalisation (NFC vs NFD), case differences;
-- data: empty snapshot, 100 000 files, files changed between dry-run and restore, target
+- **data:** empty snapshot, 100 000 files, files changed between dry-run and restore, target
   folder appearing or filling between check and write, read-only target, full disk;
-- users: snapshot of another user or host, different user name, missing home directory;
-- timing: cancel during dry-run, during restore, daemon restart, a backup or maintenance run
+- **users:** snapshot of another user or host, different user name, missing home directory;
+- **timing:** cancel during dry-run, during restore, daemon restart, a backup or maintenance run
   on the same destination;
-- restic versions: 0.18.0 vs latest – fields that are missing or differ in the JSON;
-- binaries (M5): a tampered archive, `SHA256SUMS` signed by another key, an asset from another
+- **restic versions:** 0.18.0 vs latest – fields that are missing or differ in the JSON;
+- **binaries:** a tampered archive, `SHA256SUMS` signed by another key, an asset from another
   host, a symlink or foreign file at the target path, an interrupted download or `rename`, a run
   starting during the replacement, a custom path to a non-executable or too old restic;
-- connections (M5): unknown or changed host key, `known_hosts` written outside its path,
+- **connections:** unknown or changed host key, `known_hosts` written outside its path,
   credentials in argv, config, logs or the environment of other processes, user variables that
   override Kestic's own (`RESTIC_PASSWORD_COMMAND`, `RESTIC_REPOSITORY`), an edited destination
-  that points at another repository.
+  that points at another repository;
+- **key lifecycle & runtime dir:** `key add` / `key remove` / `key passwd` removing the active or
+  last key, interrupted key flow across daemon restart, missing/unusable/symlinked
+  `$XDG_RUNTIME_DIR/kestic/` (must fail closed, never fall back to `/tmp`), password files left
+  behind or wrong mode (`!= 0600`);
+- **metadata snapshots & `adopt`:** `kestic-meta:<id>` parsing/versioning edge cases, `adopt`
+  rewriting tags on snapshots belonging to other backups/hosts or failing halfway through;
+- **QML text injection:** user- or data-driven `Label`/`Text` (paths, hostnames, backup names,
+  error text) missing `textFormat: Text.PlainText`, allowing RichText/HTML injection or broken
+  rendering on `<` / `&`;
+- **process termination:** `SIGTERM` sent to a whole process group instead of only the `restic`
+  PID, killing SFTP/rclone transport children before restic can release remote repository locks,
+  or orphaned child processes when `SIGTERM` is ignored.
 
 For each AC give: the attack, what happens (by reading the code or by trying it in a temp
 directory), and whether a test covers it. An attack that succeeds and is not covered is

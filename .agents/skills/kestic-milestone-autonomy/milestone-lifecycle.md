@@ -1,0 +1,42 @@
+# Milestone lifecycle: setup, sync, reports and Definition of Done
+
+Companion to [SKILL.md](SKILL.md). Load when setting up a milestone, syncing `main` → `m<n>`, running a halt or closing issue, or checking the milestone Definition of Done.
+
+## 1. Milestone setup, issues and branches
+
+- **GitHub milestone** `M<n> <name>` with one issue per story (`M<n>-S<NN>: …`), plus milestone issues (`M<n>: …`) for halt, milestone review and closing. Issues are in English.
+- **Spec link, never a copy:** Each story issue links the relevant behaviour and acceptance criteria in `docs/spec/verhalten/` as a checklist; `docs/spec/` remains the single source of truth.
+- **Order and parallelism:** Issue number sets default priority; dependencies are GitHub «blocked by» links. Multiple agent pods may work in parallel on independent lanes/issues (see [SKILL.md](SKILL.md) §4). The watcher (`.devcontainer/kestic-agent-watch.sh`) starts the lowest-numbered open issue with no open blocker and no `needs-maintainer` label on its lane.
+- **Maintainer-reviewed stories:** Risky write-path stories (writing/overwriting user data, trust/credentials, restic binaries, repository keys or destructive snapshot changes) are identified at kickoff and tagged with the label `maintainer-review` (plus the milestone review's clean-up PR).
+- **Integration branch** `m<n>` (number only, e.g. `m6`), created from `main`; never rebased or force-pushed. Tag `m<n>-start` marks its state right after kickoff approval. `main` keeps hard branch protection (PR, `verify`, no direct push by the agent's App).
+- **Story branch** `agent/issue-<issue>` from current `origin/m<n>`; one PR into `m<n>` titled like the issue. Milestone issues without code need no branch, no `just verify` and no PR.
+- **Never** merge or push into `main`; never touch real repositories or user data.
+
+## 2. Sync `main` → `m<n>`
+
+Renovate and other sessions work on `main`; their changes reach `m<n>` only through a sync created outside the agent container (the agent's token cannot push workflow changes):
+
+- Fast-forward while `m<n>` has no commits of its own; afterwards a merge commit on branch `leitstand/m<n>-sync-<yyyymmdd>`, never a rebase or force-push.
+- Bundle syncs: after weekly Renovate merges, whenever a story needs a change from `main`, and before closing.
+- An agent needing a change from `main` says so on its issue with `needs-maintainer`.
+
+## 3. Records and reports to the maintainer
+
+The milestone, its issues (state, labels, comments) and the pull requests are the record. Dates are absolute; never put secrets or real user paths into issues, comments or pull requests.
+
+| Moment | How |
+| --- | --- |
+| **Kickoff** | The maintainer approves the issues, `SKILL.md` / `prompts/` and spec changes, tags `m<n>-start`, marks write-path stories with `maintainer-review`, and removes `needs-maintainer` from the opening stories. |
+| **Questions** | Story issues labelled `needs-maintainer`. |
+| **Halt** | Issue «M<n>: halt …» runs before the first write-path story: auditor report (`prompts/auditor.md`), level-2 list and write-path design posted as comments, then `needs-maintainer`. The first write-path story starts labelled `needs-maintainer`; approval removes that label and closes the halt issue (meanwhile other independent stories continue). |
+| **Closing** | Issue «M<n>: closing …»: closing PR `gh pr create --base main --head m<n>` with auditor report, write-path diff for line-by-line review, level-2 and level-3 log, test deltas, release highlights (`docs/releases/v0.<n>.0.md`), and manual acceptance cards (`kestic-manual-acceptance`), then `needs-maintainer`. The maintainer merges it as a merge commit. |
+
+## 4. Definition of Done of a milestone
+
+- All stories done: non-manual ACs green as automated tests in `just verify`; manual ACs open in `docs/spec/manual-acceptance.md` with step-by-step instructions.
+- Exit criteria of the milestone met (`docs/spec/backlog.md` and `docs/spec/verhalten/`).
+- Milestone review: `prompts/review-milestone-quality.md` plus the two story review prompts over `git diff m<n>-start...origin/m<n>`, and `prompts/review-ui.md` over all smoke screenshots; findings fixed in one clean-up PR (maintainer-reviewed).
+- English `README.md` updated to match the milestone (`AGENTS.md` step 8).
+- Release highlights added at `docs/releases/v0.<n>.0.md` following `docs/releases/README.md` (`AGENTS.md` step 9; never bump versions in `Cargo.toml` — versions come from Git tags).
+- Showcase site `site/`: roadmap updated, new features in «What it does» (glossary terms), smoke screenshots in the manifest; `just site` green.
+- Closing PR `m<n>` → `main` reviewed and merged by the maintainer.

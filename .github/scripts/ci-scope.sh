@@ -40,6 +40,7 @@ kestic-core m6_s47_one_file_system
 kestic-core m6_s61_spec_sync
 kestic-core m6_s67_code_areas
 kestic-core m6_s68_code_structure_adr
+kestic-core spec_verhalten_sync
 kestic-daemon m6_s42_dbus_api_spec
 kestic-i18n m6_s11_error_table"
 

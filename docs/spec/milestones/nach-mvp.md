@@ -15,6 +15,7 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 | FR-32 | P2 | Ausschluss-Regeln kopieren / Vorlagen |
 | FR-35 | M6-Kickoff | Kit **drucken**: `v0.6.0` zeigt das Kit und exportiert es als Datei |
 | FR-38 | M6-Kickoff | «Erwartung für das erste Backup kommunizieren»: Dauer und Fortsetzen nach Unterbrechung (die Grössenschätzung hat AC-M6-01-5) |
+| FR-41a | P2 (#386) | Alltags-Passwort eines Ziels ändern (`key passwd` bzw. sicherer Schlüssel-Schreibpfad: neuen Key anlegen, prüfen, speichern, alten entfernen); allgemeines Key-Management (Keys auflisten, beliebige Keys hinzufügen/entfernen) bleibt unter «Shell-Weg» (FR-41) |
 | FR-44 | P2 | Fremde Snapshots einem Backup zuordnen |
 | FR-51 | P2 | Wöchentliche Prüfung auf neue restic-Releases mit Hinweis im Tray (früher M5-S08); im MVP aktualisiert `[Jetzt aktualisieren]` |
 | FR-54 | P2 | Fortschritt in der Taskleiste |
@@ -49,7 +50,7 @@ Noch nicht in Meilensteine geschnitten. Sortiert nach dem Leitprinzip (Entscheid
 | FR-16 | P2 | Ausschluss-Regeln rückwirkend anwenden (`rewrite --forget`) |
 | FR-20 | P2 | Pre/Post-Hooks |
 | FR-40 | P2 | `check --read-data-subset` |
-| FR-41 | P2 | Key-Management |
+| FR-41 | P2 | Allgemeines Key-Management (Keys auflisten, beliebige Keys hinzufügen/entfernen; «Alltags-Passwort ändern» ist eine eigene GUI-Story unter «GUI», FR-41a / #386) |
 | FR-43 | P2 | Bandbreitenlimits |
 | FR-47 | P2 | Expertenoptionen für `prune` |
 | B13 (ii) | UX-Review (#107) | «Mit restic prüfen» bei «Pfad testen»: `backup --dry-run -vv` auf genau diesen Pfad, damit auch Marker-Dateien und Grössenregeln geprüft sind (in M6 nennt «Pfad testen» nur, was es nicht prüft, AC-M6-47-3) |

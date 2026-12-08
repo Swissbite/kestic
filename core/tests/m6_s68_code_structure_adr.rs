@@ -13,14 +13,14 @@ fn read(rel: &str) -> String {
     fs::read_to_string(workspace_root().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
-/// The acceptance criteria of all milestone files: lines that start with `- **AC-`.
+/// The acceptance criteria of all behaviour spec files: lines that start with `- **AC-`.
 fn acceptance_criteria() -> Vec<String> {
-    let dir = workspace_root().join("docs/spec/milestones");
+    let dir = workspace_root().join("docs/spec/verhalten");
     let mut lines = Vec::new();
-    for entry in fs::read_dir(&dir).expect("milestones dir") {
+    for entry in fs::read_dir(&dir).expect("verhalten dir") {
         let path = entry.expect("dir entry").path();
         if path.extension().is_some_and(|ext| ext == "md") {
-            let text = fs::read_to_string(&path).expect("milestone file");
+            let text = fs::read_to_string(&path).expect("verhalten file");
             lines.extend(
                 text.lines()
                     .filter(|line| line.starts_with("- **AC-"))
@@ -42,11 +42,11 @@ fn ac_m6_68_1_code_structure_adr_supersedes_core_api_freeze() {
         "(a) ADR 0011 with status «angenommen»"
     );
 
-    let m4 = read("docs/spec/milestones/m4-restore.md");
-    let after_ac = m4
+    let platform = read("docs/spec/verhalten/plattform-und-qualitaet.md");
+    let after_ac = platform
         .split("- **AC-M4-00-1**")
         .nth(1)
-        .expect("AC-M4-00-1 in m4-restore.md");
+        .expect("AC-M4-00-1 in plattform-und-qualitaet.md");
     let status = after_ac.lines().nth(1).expect("line after AC-M4-00-1");
     assert!(
         status.trim_start().starts_with("- *Status:*")

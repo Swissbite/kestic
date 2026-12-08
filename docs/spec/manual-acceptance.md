@@ -4,7 +4,7 @@ Prüfungen, die ein Mensch auf dem Referenzsystem (TUXEDO OS mit Plasma) machen 
 
 ## M0 Spike
 
-Quelle: [milestones/m0-spike.md](milestones/m0-spike.md)
+Quelle: [verhalten/plattform-und-qualitaet.md](verhalten/plattform-und-qualitaet.md)
 
 - [x] **AC-M0-02-1** – wenn `scripts/bootstrap.sh` läuft, dann sind vorhanden: Rust-Toolchain gemäss `rust-toolchain.toml`, restic 0.18.0 und aktuell, `rest-server`, `rclone` ≥ 1.65 (offizielles Release, nicht Ubuntu-Paket 1.60.1), `sshd`; jedes heruntergeladene Binary per SHA256 geprüft, restic zusätzlich per PGP, rest-server und rclone zusätzlich per PGP, sofern der Spike-Bericht eine veröffentlichte Signatur festhält
 - [x] **AC-M0-02-6** – dann nennt der Spike-Bericht für rest-server und rclone je «signiert (PGP)» oder «nur SHA256», und `bootstrap.sh` prüft genau so
@@ -23,7 +23,7 @@ Quelle: [milestones/m0-spike.md](milestones/m0-spike.md)
 
 ## M1 Walking Skeleton
 
-Quelle: [milestones/m1-walking-skeleton.md](milestones/m1-walking-skeleton.md)
+Quelle: [verhalten/zeitsteuerung.md](verhalten/zeitsteuerung.md), [verhalten/oberflaeche.md](verhalten/oberflaeche.md), [verhalten/plattform-und-qualitaet.md](verhalten/plattform-und-qualitaet.md)
 
 - [x] **AC-M1-09-5** – dann beschreibt `docs/spec/dbus-api.md` alle Methoden und Signale von v1, darunter `ManualRunBlocked`
 - [x] **AC-M1-11-3** – wenn «Kestic beenden…», dann zuerst Warnung «Geplante Backups laufen erst wieder, wenn Kestic gestartet ist», Daemon endet erst nach Bestätigung
@@ -36,7 +36,7 @@ Quelle: [milestones/m1-walking-skeleton.md](milestones/m1-walking-skeleton.md)
 
 ## M2 Backup-Konfiguration
 
-Quelle: [milestones/m2-backup-konfiguration.md](milestones/m2-backup-konfiguration.md)
+Quelle: [verhalten/backup.md](verhalten/backup.md)
 
 - [x] **AC-M2-02-4** – wenn nur Tastatur (Tab, Enter, Leertaste, Esc), dann Regel hinzufügen, ändern, entfernen, speichern möglich; jedes Bedienelement mit zugänglichem Namen
 - [x] **AC-M2-06-4** – wenn nur Tastatur, dann Felder, Vorlagen, Vorschau und Bestätigung erreichbar
@@ -45,7 +45,7 @@ Quelle: [milestones/m2-backup-konfiguration.md](milestones/m2-backup-konfigurati
 
 ## M3 Automatisierung
 
-Quelle: [milestones/m3-automatisierung.md](milestones/m3-automatisierung.md)
+Quelle: [verhalten/zeitsteuerung.md](verhalten/zeitsteuerung.md)
 
 - [x] **AC-M3-08-4** – wenn ein geplanter Lauf läuft, dann zeigt das Tray Status und Fortschritt, danach steht der Lauf in der Historie
 - [x] **AC-M3-09-4** – (F9, manuell) – Deckel schliessen während eines echten Laufs; nach dem Aufwachen läuft das Backup weiter bzw. neu an; PowerDevil verhindert den automatischen Ruhezustand bei Inaktivität während eines Laufs
@@ -57,7 +57,7 @@ Quelle: [milestones/m3-automatisierung.md](milestones/m3-automatisierung.md)
 
 ## M4 Restore
 
-Quelle: [milestones/m4-restore.md](milestones/m4-restore.md)
+Quelle: [verhalten/wiederherstellen.md](verhalten/wiederherstellen.md)
 
 Vorbereitung für alle Punkte: `.deb` aus dem Abschluss-PR installieren (`just deb`, dann `sudo apt install ./target/debian/kestic_*.deb`), Plasma-Sitzung neu starten. Ein Test-Backup auf ein Test-Ziel mit mindestens zwei Snapshots (zweimal «Jetzt sichern» mit einer Änderung dazwischen); nie ein produktives Repository. Wiederherstellen nur in einen neuen Ordner oder in einen Testordner, nie über echte Daten.
 
@@ -96,7 +96,7 @@ Vorbereitung für alle Punkte: `.deb` aus dem Abschluss-PR installieren (`just d
 
 ## M5 Ziele und restic-Bereitstellung
 
-Quelle: [milestones/m5-ziele-und-restic.md](milestones/m5-ziele-und-restic.md)
+Quelle: [verhalten/ziele.md](verhalten/ziele.md)
 
 Vorbereitung für alle Punkte: `.deb` aus dem Abschluss-PR installieren (`just deb`, dann `sudo apt install ./target/debian/kestic_*.deb`), Plasma-Sitzung neu starten. Nur Test-Ziele und Test-Repositorys verwenden, nie ein produktives Repository. Das Exit-Kriterium «Ziele Lokal, REST, SFTP, S3 getestet; übrige über generisches Formular» belegen die Integrationstests in `just verify`.
 
@@ -120,7 +120,7 @@ Vorbereitung für alle Punkte: `.deb` aus dem Abschluss-PR installieren (`just d
 
 ## M6 Onboarding und Sicherheit
 
-Quelle: [milestones/m6-onboarding-und-sicherheit.md](milestones/m6-onboarding-und-sicherheit.md)
+Quelle: [verhalten/schluessel.md](verhalten/schluessel.md), [verhalten/oberflaeche.md](verhalten/oberflaeche.md), [verhalten/plattform-und-qualitaet.md](verhalten/plattform-und-qualitaet.md)
 
 - [x] **AC-M6-01-7** – wenn er das erste Backup «Home → externe Disk» einrichtet, dann gelingt das ohne Hilfe in höchstens 5 Schritten. Geprüft auf `m6.127` (nach #460, #464, #465): Home → externes Laufwerk in ≤ 5 Schritten.
 - [x] **AC-M6-08-1** – wenn der Abschnitt «Bedrohungsmodell» gelesen wird, dann nennt er als akzeptiert, dass Prozesse desselben Benutzers Secrets lesen (Secret Service, `kestic secret get`, `/proc/<pid>/environ`), und als Risiken mit Gegenmassnahme Kit-Datei (F8) und Export-Script ohne Secrets (F16). Bedrohungsmodell durch den Maintainer gelesen und bestätigt.

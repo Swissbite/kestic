@@ -142,7 +142,7 @@ Keine offenen Punkte.
 
 ## 15. Folgen für Spike und Meilensteine
 
-Prüfungen im Spike ([m0-spike.md](../milestones/m0-spike.md), Kriterium 7 «GUI-Grundlagen»; M0-S11) – **alle abgeschlossen**:
+Prüfungen im Spike ([plattform-und-qualitaet.md](../verhalten/plattform-und-qualitaet.md), Kriterium 7 «GUI-Grundlagen»; M0-S11) – **alle abgeschlossen**:
 
 | Prüfung | Ergebnis (Spike, Referenzsystem Plasma 6.6.6 / Kirigami 6.24 / Qt 6.10.2) |
 | --- | --- |

@@ -1,38 +1,9 @@
-# M4 Restore
+# Wiederherstellen und Snapshots
 
-Teil von [backlog.md](../backlog.md).
+Akzeptanzkriterien für Snapshot-Liste, Vergleichen, Durchsuchen, Suche über Snapshots, Wiederherstellen (inkl. Pfad-Abbildung und Einhängepunkt-Warnung) sowie fremde Snapshots. Test-Isolation gemäss [test-strategy.md](../test-strategy.md); nur Temp-Repos.
 
-**Ziel:** Daten kommen sicher zurück: Snapshots sehen, vergleichen, durchsuchen, wiederherstellen, ohne versehentlich zu überschreiben.
+## Snapshot-Liste (M4-S01)
 
-**Voraussetzung:** M1 (fachlich unabhängig von M2/M3, parallel möglich); `M4-S00` ist Voraussetzung für `M4-S01` und `M5-S01`. M4 bringt den Bereich «Wiederherstellen» in die Tab-Leiste (in M1 fehlt er). Ablage gemäss [architecture.md](../architecture.md) §Code-Struktur.
-
-## Anforderungen
-
-FR-06, FR-07, FR-10, FR-36 · NFR-08 (Restore mit Überschreiben), NFR-09, NFR-12 · F5, F6, P17–P20, P38
-
-## Stories
-
-| ID | Story |
-| --- | --- |
-| M4-S00 | Strukturelle Vorbereitung: `service.rs`, `backend.rs`, `models.rs`, `model.rs` und `Main.qml` gemäss §Code-Struktur aufteilen |
-| M4-S01 | Snapshot-Liste pro Backup (Zeit, Grösse, Host), Metadaten-Snapshots ausgeblendet; Tab «Wiederherstellen» (FR-06) |
-| M4-S02 | Unterschiede zwischen zwei Snapshots (`diff --json`) (FR-07) |
-| M4-S03 | Browsing: Ordnerliste mit Breadcrumb eines Snapshots via `ls --json`, lazy geladen (FR-10) |
-| M4-S04 | Suche über Snapshots (`find`) (FR-10) |
-| M4-S05 | Wiederherstellen: Default neuer Ordner; Originalort oder nicht leerer Ordner nur mit Wahl `never` (Default) / `if-newer` / `if-changed` / `always` und Pflicht-Vorschau `--dry-run`, vom Daemon erzwungen (F5, NFR-08) |
-| M4-S06 | Pfad-Abbildung bei anderem Benutzernamen auf den Heimordner des Benutzers (F6) |
-| M4-S07 | Fremde Snapshots (ohne Kestic-Tag) als «nicht zugeordnet» anzeigen, durchsuchen, wiederherstellen (FR-36) |
-
-## Akzeptanzkriterien
-
-Test-Isolation gemäss [test-strategy.md](../test-strategy.md); nur Temp-Repos. «Integration» = gegen echtes restic mit Temp-Repo.
-
-### M4-S00 Strukturelle Vorbereitung
-- **AC-M4-00-1** (NFR-12) – *Gegeben* die bisher gewachsenen Quelldateien `daemon/src/service.rs`, `gui/src/backend.rs`, `gui/src/models.rs`, `core/src/model.rs` und `gui/src/qml/Main.qml`, *wenn* gemäss [architecture.md](../architecture.md) §Code-Struktur aufgeteilt wird, *dann* (a) liegen alle Module, Modelle und Dialoge an den vorgegebenen Orten, (b) überschreitet keine `.rs`- oder `.qml`-Datei unter `src/` 1500 Zeilen und keine Funktion 150 Zeilen, und (c) bleiben die öffentliche API von `core` und das D-Bus-Interface unverändert · Test: Unit + Clippy/Grössenprüfung
-  - *Status:* (c) im Teil «öffentliche API von `core` bleibt unverändert» abgelöst am 2026-12-02 durch [ADR 0011](../adr/0011-code-nach-fachbereichen.md); der Teil zum D-Bus-Interface gilt weiter und ist durch AC-M6-67-2 (a) belegt.
-- **AC-M4-00-2** (NFR-12) – *Gegeben* die aufgeteilte Codebasis, *wenn* die gesamte Suite läuft, *dann* (a) bleibt das Verhalten unverändert, (b) ändern sich bestehende Tests höchstens bei den `use`-Pfaden, und (c) ist `just verify` vollständig grün · Test: Integration + GUI-Smoke (`just verify`)
-
-### M4-S01 Snapshot-Liste
 - **AC-M4-01-1** (FR-06) – *Gegeben* drei Snapshots von `b1` (Tag `kestic:b1`), *wenn* die Liste von `b1` lädt, *dann* (a) zeigt sie genau diese drei Snapshots, (b) sind sie neueste zuerst sortiert, (c) trägt jeder Eintrag Zeitpunkt, Grösse und Host, und (d) ist die Grösse die neu geschriebene Datenmenge (`data_added`, «312 MB neu»); fehlt `data_added` bei vorhandener Zusammenfassung, gilt `total_bytes_processed` · Test: Integration
 - **AC-M4-01-2** (FR-06, E10) – *Gegeben* zusätzlich zwei Metadaten-Snapshots `kestic-meta:b1`, *wenn* die Liste von `b1` lädt, *dann* (a) erscheinen sie nicht in der Liste, und (b) fliessen sie nicht in die Anzahl ein · Test: Integration
 - **AC-M4-01-3** (FR-06) – *Gegeben* Snapshots von `b1` und `b2` im selben Repo, *wenn* die Liste von `b1` lädt, *dann* (a) enthält sie keinen Snapshot mit `kestic:b2` · Test: Integration
@@ -43,13 +14,15 @@ Test-Isolation gemäss [test-strategy.md](../test-strategy.md); nur Temp-Repos. 
 - **AC-M4-01-8** (NFR-09, Entscheid auf #154) – *Gegeben* die Snapshot-Liste, *wenn* ein Snapshot mit der rechten Maustaste angeklickt wird, *dann* (a) öffnet sich sein Kontextmenü beim Drücken, auch wenn die Taste lange gehalten oder der Zeiger vor dem Loslassen bewegt wird, (b) an der Zeigerposition, (c) auf jedem Eintrag, jedes Mal, und (d) schliesst Esc das Menü, auch wenn der Zeiger auf einem Eintrag des Menüs steht · Test: GUI-Smoke
 - **AC-M4-01-9** (ui/struktur.md, Entscheid auf #154) – *Gegeben* das Hauptfenster, *wenn* seine Breite den einen Umbruchpunkt (35 Rastereinheiten) unterschreitet bzw. erreicht, *dann* (a) zeigt es knapp darunter eine Spalte und die Tab-Leiste unten, an ihm zwei Spalten und die Tab-Leiste oben, nie die Tab-Leiste unten mit zwei Spalten, und (b) zeigt die Ordnerliste in einer Spalte dieser Breite kurze Namen (z. B. «david») ungekürzt · Test: GUI-Smoke
 
-### M4-S02 Unterschiede zwischen Snapshots
+## Unterschiede zwischen Snapshots (M4-S02)
+
 - **AC-M4-02-1** (FR-07) – *Gegeben* Snapshot A mit `docs/a.txt` und B, in dem `a.txt` geändert, `b.txt` neu, `c.txt` entfernt ist, *wenn* A → B angezeigt wird, *dann* (a) erscheinen `a.txt` als geändert, `b.txt` als neu und `c.txt` als entfernt, und (b) ist das Ergebnis deckungsgleich mit `restic diff --json A B` · Test: Integration
 - **AC-M4-02-2** (FR-07, NFR-10) – *Gegeben* `diff`-JSON mit unbekanntem Feld bzw. Message-Typ, *wenn* geparst wird, *dann* (a) entsteht die Anzeige ohne Fehler, und (b) wird Unbekanntes ignoriert · Test: Unit
 - **AC-M4-02-3** (FR-07) – *Gegeben* zwei identische Snapshots, *wenn* Unterschiede angezeigt werden, *dann* (a) erscheint «keine Unterschiede» statt einer leeren Liste · Test: Integration
 - **AC-M4-02-4** (FR-07) – *Gegeben* A → B mit 3 hinzugefügten, 2 entfernten und 4 geänderten Dateien, *wenn* nach der Art «hinzugefügt» gefiltert wird, *dann* (a) enthält die Liste genau die 3 hinzugefügten, (b) ist `matched` 3, und (c) bleiben `added_files`, `removed_files` und `changed_files` bei 3, 2 und 4 · Test: Integration
 
-### M4-S03 Browsing
+## Browsing (M4-S03)
+
 - **AC-M4-03-1** (FR-10) – *Gegeben* ein Snapshot von `/tmp/…/src` mit Unterordnern, *wenn* er durchsucht wird, *dann* (a) zeigt die Ordnerliste mit Breadcrumb Ordner und Dateien mit Name, Grösse und Änderungszeit gemäss `restic ls --json`, und (b) wird `restic mount` nicht verwendet · Test: Integration
 - **AC-M4-03-2** (FR-10) – *Gegeben* ein Snapshot mit 100 000 Dateien in 1 000 Ordnern, *wenn* der Wurzelordner öffnet, *dann* (a) ruft Kestic `restic ls` mit der Snapshot-ID und genau einem Ordner-Argument ohne Rekursion auf (nicht den ganzen Baum vorab), (b) entspricht die Zahl der geladenen Einträge dem Inhalt dieser einen Ebene (nicht 100 000), und (c) reagiert die Ansicht weiter auf Eingaben · Test: Integration, GUI-Smoke
 - **AC-M4-03-3** (FR-10, NFR-09) – *Gegeben* die offene Snapshot-Ansicht, *wenn* nur die Tastatur benutzt wird, *dann* (a) geht es per Ordnerliste in Unterordner, (b) geht es per Breadcrumb in jede übergeordnete Ebene zurück (keine Baumansicht zum Auf- und Zuklappen), und (c) lassen sich Einträge zum Wiederherstellen markieren · Test: GUI-Smoke, manuell
@@ -58,13 +31,15 @@ Test-Isolation gemäss [test-strategy.md](../test-strategy.md); nur Temp-Repos. 
 - **AC-M4-03-7** (FR-10) – *Gegeben* die Speichergrenze für Abfrage-Ergebnisse (dbus-api.md), *wenn* eine Liste sie überschreitet, *dann* (a) ist `too_large` `true` und `items` leer, (b) sind `total` und die Zähler genau, (c) zeigt die GUI «Zu viele Einträge für die Anzeige» statt einer Teil-Liste, (d) gibt der Daemon bei voller Gesamtgrenze zuerst die am längsten nicht abgerufene fertige Abfrage frei, und (e) bleibt eine Liste mit 10⁶ Pfaden von je 100 Bytes unter der Grenze und vollständig abrufbar · Test: Unit (synthetische Pfade), GUI-Smoke (kleinere Grenze über den Test-Harness)
 - **AC-M4-03-8** (FR-10, NFR-09, Entscheid auf #154) – *Gegeben* ein Ordner mit 1 000 Einträgen, von denen 200 geladen sind, *wenn* «Alles auswählen» gewählt wird (dreiwertiges Kästchen im Tabellenkopf links von «Name» oder Ctrl+A), *dann* (a) sind alle 1 000 Einträge des gezeigten Ordners markiert, auch die noch nicht geladenen, ohne dass die Liste sie lädt, (b) zeigt das Kästchen keine / einige / alle markiert, (c) hebt ein Klick bei «alle» die Markierung des gezeigten Ordners auf, (d) markiert Ctrl+A in einem Textfeld dessen Text statt der Einträge, und (e) markiert es bei einem Filter die passenden Einträge · Test: Unit, GUI-Smoke
 
-### M4-S04 Suche über Snapshots
+## Suche über Snapshots (M4-S04)
+
 - **AC-M4-04-1** (FR-10) – *Gegeben* `bericht.pdf` in zwei von drei Snapshots von `b1` unter verschiedenen Pfaden, *wenn* danach gesucht wird, *dann* (a) erscheinen genau zwei Treffer mit Snapshot und Pfad, und (b) öffnet sich ein Treffer direkt in der Ordnerliste mit Breadcrumb · Test: Integration
 - **AC-M4-04-2** (FR-10) – *Gegeben* ein Suchbegriff ohne Treffer, *wenn* gesucht wird, *dann* (a) erscheint «keine Treffer», und (b) tritt kein Fehler auf · Test: Integration
 - **AC-M4-04-3** (FR-10, E10) – *Gegeben* Metadaten-Snapshots `kestic-meta:b1`, *wenn* gesucht wird, *dann* (a) liefern sie keine Treffer · Test: Integration
 - **AC-M4-04-4** (FR-10, P18) – *Gegeben* `bericht.pdf` in Snapshots von `b1` und `b2` im selben Ziel, *wenn* in `b1` gesucht wird, *dann* (a) erscheinen nur Treffer aus Snapshots mit `kestic:b1` · Test: Integration
 
-### M4-S05 Wiederherstellen
+## Wiederherstellen (M4-S05)
+
 - **AC-M4-05-1** (F5) – *Gegeben* ein Snapshot mit `docs/a.txt`, *wenn* der Restore-Dialog öffnet, *dann* (a) ist ein **neuer Ordner** als Ziel vorausgewählt, und (b) nicht der Originalort · Test: GUI-Smoke
 - **AC-M4-05-2** (F5) – *Gegeben* Restore in einen neuen, leeren Ordner, *wenn* wiederhergestellt wird, *dann* (a) liegt `a.txt` mit identischem Inhalt dort, und (b) endet der Lauf mit `ok` · Test: Integration
 - **AC-M4-05-3** (F5, NFR-08) – *Gegeben* Restore an den Originalort mit abweichender `a.txt`, *wenn* der Modus nicht geändert wird, *dann* (a) gilt `never`, (b) bleibt `a.txt` unverändert, und (c) nennt die Vorschau sie «nicht überschrieben» · Test: Integration
@@ -96,7 +71,8 @@ Test-Isolation gemäss [test-strategy.md](../test-strategy.md); nur Temp-Repos. 
 - **AC-M4-05-29** (F5, zustaende.md, Entscheid auf #154) – *Gegeben* ein laufender Restore, *wenn* er im Kopf des Fensters gezeigt wird, *dann* (a) trägt er ein Icon, das Breeze und Breeze Dark haben (`document-revert`), und *wenn* er abgebrochen wird, (b) zeigt die Meldung ihn neutral (Information, Icon `process-stop`) als «Wiederherstellen abgebrochen», nicht als Fehler, einen unterbrochenen (Ruhezustand, Daemon-Start) ebenso neutral mit Icon `state-offline` (zustaende.md), und (c) zeigt ein weiterer Restore wieder die Meldung mit «Abbrechen», auch wenn die vorige Meldung mit ihrem Schliessen-Knopf geschlossen wurde. Bekannte Grenze: Fehler, die restic während des Laufs meldet (z. B. Ziel verschwunden), zeigt Kestic erst am Ende des Laufs · Test: GUI-Smoke
 - **AC-M4-05-30** (F5, Entscheid auf #154) – *Gegeben* die Statuszeilen eines Restores (restic nennt keine Geschwindigkeit), *wenn* sie eintreffen, *dann* (a) ergibt die erste keine Geschwindigkeit, (b) ergibt eine zweite 1 s später (nach `Clock`) mit 4 MiB mehr `bytes_restored` 4 MiB/s, (c) glättet Kestic weitere Werte über wenige Sekunden, und (d) erhalten der Plasma-Job und die Meldung im Fenster die Geschwindigkeit · Test: Unit, Integration
 
-### M4-S06 Pfad-Abbildung bei anderem Benutzernamen
+## Pfad-Abbildung bei anderem Benutzernamen (M4-S06)
+
 - **AC-M4-06-1** (F6) – *Gegeben* ein Snapshot mit `/home/alt/Dokumente/a.txt`, aktueller Benutzer `neu`, *wenn* «Originalort» gewählt wird, *dann* (a) schlägt Kestic `Dokumente/a.txt` unter dem Heimordner des Benutzers vor (hier `/home/neu/Dokumente/a.txt`), und (b) zeigt es die Abbildung `alt → neu` · Test: Unit, GUI-Smoke
 - **AC-M4-06-2** (F6) – *Gegeben* derselbe Snapshot, *wenn* der Benutzer das vorgeschlagene Ziel ändert, *dann* (a) gilt das gewählte Ziel · Test: Unit
 - **AC-M4-06-3** (F6) – *Gegeben* ein Pfad ausserhalb von `/home/<name>/` (z. B. `/media/daten/Fotos`), *wenn* «Originalort» gewählt wird, *dann* (a) bleibt er unverändert · Test: Unit
@@ -105,7 +81,8 @@ Test-Isolation gemäss [test-strategy.md](../test-strategy.md); nur Temp-Repos. 
 - **AC-M4-06-6** (F6) – *Gegeben* ein Snapshot mit Pfaden unter `/home/alt/…`, dessen `username` nicht `alt` ist, *wenn* «Originalort» gewählt wird, *dann* (a) liefert die Vorschau `suggestion.original.needs_user_choice = true`, und (b) kein `mapped_dir`; der alte Name stammt aus den gewählten Pfaden und wird gegen `snapshot.username` geprüft · Test: Unit
 - **AC-M4-06-7** (F6) – *Gegeben* die Pfade `/home/alt/../neu/x`, `/home/alt/..`, `/home/altx/a.txt` und `/home/alt` (ohne Unterpfad), *wenn* abgebildet wird, *dann* (a) bildet Kestic keinen davon ausserhalb des Heimordners des Benutzers ab, und (b) bildet es `/home/altx/a.txt` nicht als Pfad von `alt` ab · Test: Unit
 
-### M4-S07 Fremde Snapshots
+## Fremde Snapshots (M4-S07)
+
 - **AC-M4-07-1** (FR-36) – *Gegeben* ein per restic-CLI ohne Kestic-Tag angelegter Snapshot, *wenn* das Ziel öffnet, *dann* (a) erscheint er unter «nicht zugeordnet», und (b) erscheint er in keiner Backup-Liste · Test: Integration
 - **AC-M4-07-2** (FR-36, P38) – *Gegeben* ein fremder Snapshot, *wenn* er durchsucht und eine Datei daraus wiederhergestellt wird, *dann* (a) gelten AC-M4-03-1 und AC-M4-05-1 bis -05-7, und (b) gehört der Lauf der Art `Restore` zum Ziel ohne Backup-Bezug · Test: Integration
 - **AC-M4-07-3** (FR-36, E10) – *Gegeben* Metadaten-Snapshots `kestic-meta:b1` und Snapshots mit `kestic:b1`, *wenn* «nicht zugeordnet» lädt, *dann* (a) erscheint keiner davon dort · Test: Integration
@@ -115,8 +92,15 @@ Test-Isolation gemäss [test-strategy.md](../test-strategy.md); nur Temp-Repos. 
 - **AC-M4-07-7** (FR-36, E10) – *Gegeben* Snapshots mit `kestic-meta:b1`, mit `kestic:b1` (`b1` in der Config), mit `kestic:x9` (ohne Metadaten-Snapshot, `x9` nicht in der Config), ohne Kestic-Tag und ein Snapshot mit den eigenen Tags `daily` und ohne Kestic-Tag, *wenn* das Ziel öffnet, *dann* (a) ist der erste ausgeblendet, (b) gehört der zweite zu Backup `b1`, (c) ist der dritte «verwaist», (d) ist der vierte «nicht zugeordnet», und (e) ist der fünfte ebenfalls «nicht zugeordnet» (eigene Tags ändern die Einordnung nicht). Die Reihenfolge der Einordnung ist Metadaten-Snapshot, Backup, verwaist, nicht zugeordnet · Test: Unit
 - **AC-M4-07-8** (FR-36) – *Gegeben* fremde und verwaiste Snapshots in der Liste, *wenn* das Ziel öffnet, *dann* (a) trägt jeder den Hinweis «Von Kestic nicht verwaltet» · Test: GUI-Smoke (offscreen + Screenshot)
 
-## Exit-Kriterien
+## Texte im Bereich «Wiederherstellen» (#107, B10) (M6-S44)
 
-- Datei und Ordner aus einem Snapshot an neuen Ort und an Originalort (mit Vorschau; Pflicht bei Originalort und nicht leerem Ordner) wiederhergestellt.
-- `just verify` grün; Screenshots Snapshot-Liste, Diff, Browser, Restore-Dialog.
-- Manuelle Abnahme: Restore aus einem echten Netzwerk-Ziel (z. B. NAS).
+- **AC-M6-44-1** (#107, B10 (i), #53) – *Gegeben* ein abgeschlossenes Wiederherstellen, *wenn* die Erfolgsmeldung erscheint, *dann* (a) nennt sie Anzahl und Ordner («1 Datei wiederhergestellt nach ~/Wiederhergestellt/…»), und (b) kürzt sie einen langen Pfad in der Mitte · Test: Unit (Text, Plural) + GUI-Smoke
+- **AC-M6-44-2** (#107, B10 (ii), #53) – *Gegeben* der Wiederherstellen-Dialog, *wenn* ein nicht leerer Ordner gewählt ist, *dann* (a) lautet die Option «In einen Ordner» · Test: GUI-Smoke
+- **AC-M6-44-3** (#107, B10 (iii)) – *Gegeben* die Texte des Bereichs «Wiederherstellen», *wenn* sie durchsucht werden, *dann* (a) heisst der Ordner, in den wiederhergestellt wird, nie «Ziel» oder «Zielordner» («an diesem Ort», «Ordner wählen»), weil das Glossar «Ziel» für das Backup-Ziel vergibt, und (b) bleibt «Ziel» für das Backup-Ziel erlaubt («Frühere Snapshots auf ‹NAS›») · Test: Unit (Suchtest über die `msgstr` der Wiederherstellen-Dateien mit einer Liste der erlaubten Stellen)
+- **AC-M6-44-4** (#107, B10 (iv)) – *Gegeben* die Suche im Bereich «Wiederherstellen», *wenn* Treffer erscheinen, *dann* (a) hat jeder Treffer «Wiederherstellen…» neben «Anzeigen», (b) steht der Pfad relativ zur Quelle, (c) lautet der Platzhalter «Datei oder Ordner suchen», und (d) erklärt die rechte Spalte, wie man eine gelöschte Datei findet · Test: GUI-Smoke
+
+## Warnung bei Einhängepunkten unter Wiederherstellungspfaden (M6-S59)
+
+- **AC-M6-59-1** (FR-11, [ui/hauptbereiche.md](../ui/hauptbereiche.md) §7.6) – *Gegeben* eine Wiederherstellung an den ursprünglichen Ort mit einem Einhängepunkt unterhalb eines wiederhergestellten Pfads (feste `mountinfo`), *wenn* die Vorschau gerechnet wird, *dann* (a) listet sie diesen Einhängepunkt, und (b) listet sie keine Einhängepunkte ausserhalb der wiederhergestellten Pfade · Test: Unit
+- **AC-M6-59-2** (FR-11) – *Gegeben* eine Wiederherstellung in einen neuen Ordner, *wenn* der Wiederherstellen-Dialog die Vorschau zeigt, *dann* (a) erscheint keine Einhängepunkt-Warnung · Test: Unit + GUI-Smoke
+- **AC-M6-59-3** (FR-11) – *Gegeben* eine Wiederherstellung an den ursprünglichen Ort mit einem Einhängepunkt unterhalb eines wiederhergestellten Pfads, *wenn* der Wiederherstellen-Dialog die Vorschau zeigt, *dann* (a) erscheint die Warnmeldung mit dem Namen des Einhängepunkts, und (b) bleibt «Jetzt wiederherstellen» aktiv · Test: GUI-Smoke
