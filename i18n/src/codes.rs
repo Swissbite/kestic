@@ -81,6 +81,8 @@ code_enum! {
         CertificateUntrusted => "certificate_untrusted",
         /// A folder chosen for a restore does not exist in the snapshot.
         PathNotInSnapshot => "path_not_in_snapshot",
+        /// The snapshot ID no longer exists in the repository (restic `no matching ID found`).
+        SnapshotMissing => "snapshot_missing",
         /// A restore preview refused its target (`error_detail` is the folder concerned): restic
         /// would fail there or write into another folder. A restore run ends with it when its
         /// target is missing, another folder or needs a preview right before restic writes.

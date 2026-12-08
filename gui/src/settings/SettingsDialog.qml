@@ -23,6 +23,7 @@ Kirigami.ApplicationWindow {
     property string pendingCustomPath: ""
     // Checked each time the window opens, so a program installed in the meantime counts.
     property bool systemSettingsAvailable: false
+    property string settingsErrorText: ""
 
     function showToast(msg) {
         settingsWindow.showPassiveNotification(msg);
@@ -67,6 +68,17 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    DaemonAnswer {
+        id: expertModeAnswer
+        backend: settingsWindow.appBackend
+        onAnswered: function(ok, result) {
+            if (!ok) {
+                settingsWindow.settingsErrorText = settingsWindow.appBackend.last_action_error;
+                expertModeSwitch.checked = settingsWindow.appBackend.expert_mode;
+            }
+        }
+    }
+
     function saveSettingsFromUi() {
         appBackend.updateSettings(
             defaultOverdueSpinBox.value,
@@ -79,12 +91,15 @@ Kirigami.ApplicationWindow {
     }
 
     onClosing: function(close) {
+        settingsErrorText = "";
         close.accepted = false;
         visible = false;
     }
 
     // Opens the window; with `section` "restic" it scrolls to the restic section.
     function openWindow(section) {
+        settingsErrorText = "";
+        expertModeSwitch.checked = appBackend.expert_mode;
         visible = true;
         if (Qt.platform.pluginName !== "offscreen") {
             raise();
@@ -284,6 +299,14 @@ Kirigami.ApplicationWindow {
             spacing: Kirigami.Units.largeSpacing
 
             // Messages stand above the form.
+            LiteralMessage {
+                objectName: "settingsErrorMessage"
+                type: Kirigami.MessageType.Error
+                visible: settingsWindow.settingsErrorText !== ""
+                plainText: settingsWindow.settingsErrorText
+                Layout.fillWidth: true
+            }
+
             Kirigami.InlineMessage {
                 objectName: "resticSwitchMessage"
                 type: Kirigami.MessageType.Information
@@ -361,7 +384,10 @@ Kirigami.ApplicationWindow {
                     Kirigami.FormData.label: i18n("Expert mode:")
                     checked: appBackend.expert_mode
                     Accessible.name: i18n("Expert mode")
-                    onToggled: appBackend.updateExpertMode(checked)
+                    onToggled: {
+                        settingsWindow.settingsErrorText = "";
+                        expertModeAnswer.track(appBackend.updateExpertMode(checked));
+                    }
                 }
 
                 Controls.Label {

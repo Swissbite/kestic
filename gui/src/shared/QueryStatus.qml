@@ -77,13 +77,13 @@ Item {
         }
     }
 
-    Kirigami.InlineMessage {
+    LiteralMessage {
         objectName: status.namePrefix + "ErrorMessage"
         anchors.top: parent.top
         width: parent.width
         type: Kirigami.MessageType.Error
         visible: status.queryModel.state === "error"
-        text: status.queryModel.error_text
+        plainText: status.queryModel.error_text
         actions: [
             Kirigami.Action {
                 text: Texts.label("retry")

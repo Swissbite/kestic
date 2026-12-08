@@ -4456,6 +4456,9 @@ msgstr "Dateien wiederherstellen… (kein Ziel verbunden)"
 msgid "The chosen folder does not exist in the snapshot"
 msgstr "Der gewählte Ordner fehlt im Snapshot"
 
+msgid "The snapshot no longer exists at the destination"
+msgstr "Der Snapshot existiert am Ziel nicht mehr"
+
 msgid "This folder cannot be used for the restore"
 msgstr "Dieser Ordner lässt sich zum Wiederherstellen nicht verwenden"
 

@@ -315,4 +315,15 @@ mod tests {
             "Unknown error (code 2): Fatal: disk full"
         );
     }
+
+    #[test]
+    fn snapshot_missing_translates_in_runs_model() {
+        let mut run = sample_run(RunKind::Restore { backup_id: None }, RunStatus::Error);
+        run.error_kind = Some(ErrorKind::SnapshotMissing);
+        run.summary_message = Some("Fatal: no matching ID found".to_string());
+        assert_eq!(
+            run_summary_text(&run),
+            "The snapshot no longer exists at the destination"
+        );
+    }
 }

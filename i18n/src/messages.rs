@@ -230,6 +230,7 @@ impl ErrorKind {
             Self::PathNotInSnapshot => {
                 i18n_noop("The chosen folder does not exist in the snapshot")
             }
+            Self::SnapshotMissing => i18n_noop("The snapshot no longer exists at the destination"),
             Self::InvalidTarget => i18n_noop("This folder cannot be used for the restore"),
             Self::Unknown if is_warning => i18n_noop("Backed up with warning"),
             Self::Unknown => {

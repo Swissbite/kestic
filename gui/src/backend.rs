@@ -744,7 +744,7 @@ pub(crate) mod qobject {
 
         #[qinvokable]
         #[cxx_name = "updateExpertMode"]
-        fn update_expert_mode(self: Pin<&mut KesticApp>, enabled: bool);
+        fn update_expert_mode(self: Pin<&mut KesticApp>, enabled: bool) -> i32;
 
         #[qinvokable]
         #[cxx_name = "copyToClipboard"]
