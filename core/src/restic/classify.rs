@@ -331,6 +331,19 @@ pub fn classify_exit_for(
         };
     }
 
+    let snapshot_missing_line = exit_error_msg
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_lowercase())
+        .unwrap_or_else(|| {
+            raw_stderr
+                .lines()
+                .rfind(|l| !l.trim().is_empty() && !l.starts_with("subprocess ssh: "))
+                .unwrap_or_default()
+                .trim()
+                .to_lowercase()
+        });
+
     let stderr_lower = raw_stderr.to_lowercase();
 
     match exit_code {
@@ -375,7 +388,13 @@ pub fn classify_exit_for(
             action: Some(RecoveryAction::UpdateStoredPassword),
             raw_detail,
         },
-        1 => classify_exit_1(transport, &detail_lower, &stderr_lower, raw_detail),
+        1 => classify_exit_1(
+            transport,
+            &detail_lower,
+            &stderr_lower,
+            &snapshot_missing_line,
+            raw_detail,
+        ),
         other => ErrorPresentation {
             status: RunStatus::Error,
             kind: ResticFailureKind::Unknown { exit_code: other },
@@ -389,6 +408,7 @@ fn classify_exit_1(
     transport: Transport,
     detail_lower: &str,
     stderr_lower: &str,
+    snapshot_missing_line: &str,
     raw_detail: Option<String>,
 ) -> ErrorPresentation {
     let kind = if detail_lower.contains("x509: certificate signed by unknown authority") {
@@ -422,9 +442,7 @@ fn classify_exit_1(
         || transport == Transport::Sftp && detail_lower.contains(SFTP_SESSION_NOT_STARTED)
     {
         ResticFailureKind::DestinationUnreachable
-    } else if detail_lower.contains("no matching id found")
-        || detail_lower.contains("failed to load snapshot ")
-    {
+    } else if is_snapshot_missing_message(snapshot_missing_line) {
         ResticFailureKind::SnapshotMissing
     } else {
         ResticFailureKind::GenericFailure
@@ -440,6 +458,18 @@ fn classify_exit_1(
         action: None,
         raw_detail,
     }
+}
+
+/// Whether restic's own exit error / final stderr line reports a missing snapshot ID
+/// (`no matching ID found` or `failed to load snapshot …`), without matching file paths.
+fn is_snapshot_missing_message(line_lower: &str) -> bool {
+    let s = line_lower.trim();
+    let s = s.strip_prefix("fatal: ").unwrap_or(s).trim_start();
+    let s = s
+        .strip_prefix("failed to find snapshot: ")
+        .unwrap_or(s)
+        .trim_start();
+    s.starts_with("no matching id found") || s.starts_with("failed to load snapshot ")
 }
 
 /// Text Kestic records when its own host key check stops an SFTP run before restic starts

@@ -128,6 +128,25 @@ fn classify_exit_maps_no_matching_id_found_to_snapshot_missing() {
         r#"{"message_type":"error","error":{"message":"permission denied"},"during":"archival","item":"/tmp/src/no matching ID found/secret"}"#,
     );
     assert_eq!(net.kind, ResticFailureKind::DestinationUnreachable);
+
+    // Path substrings in exit_error or JSON error lines must not misclassify as SnapshotMissing.
+    let target_perm = classify_exit(
+        1,
+        Some(
+            "cannot create target directory: mkdir /tmp/no matching ID found/ro/out: permission denied",
+        ),
+        vec![],
+        "",
+    );
+    assert_ne!(target_perm.kind, ResticFailureKind::SnapshotMissing);
+
+    let disk_full = classify_exit(
+        1,
+        None,
+        vec![],
+        "{\"message_type\":\"error\",\"error\":{\"message\":\"permission denied\"},\"during\":\"archival\",\"item\":\"/tmp/src/no matching ID found/secret\"}\nFatal: disk full",
+    );
+    assert_ne!(disk_full.kind, ResticFailureKind::SnapshotMissing);
 }
 
 #[test]
