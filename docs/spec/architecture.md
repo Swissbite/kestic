@@ -104,7 +104,7 @@ Für weitgehend selbständige Arbeit eines Coding-Agenten (z. B. Claude Code) gi
 - SFTP meldet sich nur mit einem SSH-Schlüssel ohne Passphrase oder über den ssh-agent an (`BatchMode=yes`); Kestic speichert keine SSH-Passphrase (nach dem MVP, [milestones/nach-mvp.md](milestones/nach-mvp.md)).
 - Übergabe an restic: NFR-02.
 - **[verifiziert: Referenzsystem]** KWallet stellt `org.freedesktop.secrets` bereit; mit PAM-Entsperrung (`libpam-kwallet5`) ist die Wallet nach dem Login offen, Autostart-Dienste laufen in der Session und erreichen KWallet. `secret-tool` (`libsecret-tools`) ist keine Voraussetzung.
-- Ohne PAM-Entsperrung erkennt `SecretServiceStore` gesperrte Collections (`LockedOrPromptRequired`) und löst über `org.freedesktop.Secret.Prompt` die interaktive Entsperrung (`unlock_interactive()`) aus **[verifiziert: D-Bus-Fake (`daemon/tests/m1_s05_secrets.rs`) + Live-Unlock auf TUXEDO OS; isolierte PAM-freie Session bleibt für M6]** → App erkennt und meldet das (AC-M1-13-5).
+- Ohne PAM-Entsperrung erkennt `SecretServiceStore` gesperrte Collections (`LockedOrPromptRequired`) und löst über `org.freedesktop.Secret.Prompt` die interaktive Entsperrung (`unlock_interactive()`) aus **[verifiziert: D-Bus-Fake (`daemon/tests/it/m1_s05_secrets.rs`) + Live-Unlock auf TUXEDO OS; isolierte PAM-freie Session bleibt für M6]** → App erkennt und meldet das (AC-M1-13-5).
 - Bedrohungsmodell: siehe Abschnitt «Bedrohungsmodell» (F18).
 
 **Flatpak (Phase 2):**

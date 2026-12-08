@@ -16,7 +16,7 @@
 #       Reads `<job> <result>` lines (the `needs` of the `verify` job) and fails unless every job
 #       of the scope succeeded and every other job succeeded or was skipped.
 #   ci-scope.sh spec-tests
-#       `<package> <test binary>` of each test that reads files under docs/spec/.
+#       `<package> <test module>` of each test that reads files under docs/spec/.
 #
 # Sourced by test-ci-scope.sh, which tests the functions below.
 

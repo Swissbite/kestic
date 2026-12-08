@@ -192,11 +192,18 @@ _spec-tests:
     #!/usr/bin/env bash
     set -euo pipefail
     tests="$(.github/scripts/ci-scope.sh spec-tests)"
-    args=()
-    while read -r package binary; do
-        args+=(-p "$package" --test "$binary")
+    pkgs=()
+    seen=" "
+    filter=""
+    while read -r package module; do
+        if [[ "$seen" != *" $package "* ]]; then
+            pkgs+=(-p "$package")
+            seen+="$package "
+        fi
+        term="(package($package) & test(/^$module::/))"
+        filter="${filter:+$filter | }$term"
     done <<< "$tests"
-    cargo nextest run "${args[@]}"
+    cargo nextest run "${pkgs[@]}" --test it -E "$filter"
 
 # Packs the test binaries of `_build-test-harness` into a nextest archive (CI)
 _nextest-archive archive:

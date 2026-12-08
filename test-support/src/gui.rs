@@ -434,8 +434,10 @@ pub fn run_with_temp_home(test_name: &str, inner_env: &str, body: impl FnOnce(&P
         return;
     }
     let dirs = IsolatedEnv::create(inner_env, None);
-    let out = Command::new(std::env::current_exe().expect("current test executable"))
-        .args([test_name, "--exact"])
+    let exe = std::env::current_exe().expect("current test executable");
+    let exact = crate::process::resolve_exact_test_name(&exe, test_name);
+    let out = Command::new(&exe)
+        .args([exact.as_str(), "--exact"])
         .env(inner_env, "1")
         .env("KESTIC_TEST_ROOT", &dirs.root)
         .env("HOME", &dirs.home)
