@@ -34,6 +34,8 @@ _static-checks:
     cargo fmt --all -- --check
     just _check-file-sizes
     scripts/test-check-file-sizes.sh
+    scripts/check-qml-tokens.sh
+    scripts/test-check-qml-tokens.sh
     scripts/test-verify-parallel.sh
     scripts/test-clazy.sh
     scripts/test-clang-tidy.sh

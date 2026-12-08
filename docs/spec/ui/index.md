@@ -13,6 +13,7 @@ Kapitelnummern gelten über alle Teile; «§x» verweist auf das Kapitel in der 
 | Kapitel | Datei | Laden für | Braucht zusätzlich |
 | --- | --- | --- | --- |
 | §0–§3, §14–§16 | dieses Dokument (dieses) | jede GUI-Aufgabe: Verbindlichkeit, Datensatz, Defaults, Leitlinien, HIG-Abweichungen, Festlegungen, Rückverfolgung | – |
+| Verfassung | [verfassung.md](verfassung.md) | verbindliche Token-, Baustein-, `objectName`- und Verbotsregeln (`V-01`–`V-08`) für QML-Code und UI-Reviews | – |
 | §4–§5 | [struktur.md](struktur.md) | Navigation, Seitenhierarchie, Fenstergrössen, Kirigami-Bausteine | §6.1, §6.5 |
 | §6 | [zustaende.md](zustaende.md) | Status-Anzeigen, Wartet-Gründe, Ziel-Zustände, leer/lädt/offline/Fehler | §9.1, §9.4, §10.1, §12.2 |
 | §7 | [hauptbereiche.md](hauptbereiche.md) | Übersicht, Backups, Ausschluss-Regeln, Zeitplan, Aufbewahrung, Wiederherstellen, Ziele, Verlauf | §4.1, §5, §6.1–§6.5, §9.1, §9.4, §12.2, §12.3 |

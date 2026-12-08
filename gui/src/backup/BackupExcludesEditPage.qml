@@ -581,7 +581,7 @@ EditorPage {
                             width: parent.width - Kirigami.Units.smallSpacing * 2
                             font: excludesTextArea.font
                             horizontalAlignment: Text.AlignRight
-                            color: Kirigami.Theme.disabledTextColor
+                            opacity: 0.6
                             textFormat: Text.PlainText
                             text: {
                                 var count = Math.max(1, excludesTextArea.lineCount);
