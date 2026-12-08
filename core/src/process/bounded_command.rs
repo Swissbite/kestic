@@ -5,11 +5,10 @@
 //! with a time limit and at most [`OUTPUT_LIMIT`] bytes of each output.
 
 use crate::process::child_registry::ChildRegistry;
-use std::io::{Read, Write};
+use crate::process::pipe::BoundedPipeReader;
+use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::mpsc;
-use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 /// The most bytes kept of stdout and of stderr.
@@ -49,8 +48,14 @@ pub(crate) fn output_with_stdin(
     // Each pipe is read on its own thread. A process the child left in the background may keep
     // a pipe open; the reader then never finishes, so the result is awaited only until the
     // deadline.
-    let stdout = read_on_thread(child.stdout.take().map(|p| Box::new(p) as _));
-    let stderr = read_on_thread(child.stderr.take().map(|p| Box::new(p) as _));
+    let stdout = child
+        .stdout
+        .take()
+        .map(|p| BoundedPipeReader::spawn(p, Some(OUTPUT_LIMIT)));
+    let stderr = child
+        .stderr
+        .take()
+        .map(|p| BoundedPipeReader::spawn(p, Some(OUTPUT_LIMIT)));
     let deadline = Instant::now() + limit;
     let timed_out = |what: &str| {
         std::io::Error::new(
@@ -77,33 +82,23 @@ pub(crate) fn output_with_stdin(
     drop(registration);
     // The child is reaped: its PID may belong to another process by now. Its process group
     // number stays reserved while a member lives, so only the group may still be signalled.
-    let collected = |receiver: Receiver<Vec<u8>>| {
-        receiver
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .map_err(|_| {
+    let collected = |reader: Option<BoundedPipeReader>| match reader {
+        Some(r) => {
+            let (bytes, timed_out_drain) = r.drain_bytes(deadline);
+            if timed_out_drain {
                 kill_group(child.id());
-                timed_out("output not closed")
-            })
+                Err(timed_out("output not closed"))
+            } else {
+                Ok(bytes)
+            }
+        }
+        None => Ok(Vec::new()),
     };
     Ok(Output {
         status,
         stdout: collected(stdout)?,
         stderr: collected(stderr)?,
     })
-}
-
-fn read_on_thread(pipe: Option<Box<dyn Read + Send>>) -> Receiver<Vec<u8>> {
-    let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(pipe) = pipe {
-            // Whatever arrived before an error is all there is.
-            let _ = pipe.take(OUTPUT_LIMIT).read_to_end(&mut buf);
-        }
-        // The receiver is gone once the deadline has passed.
-        let _ = sender.send(buf);
-    });
-    receiver
 }
 
 /// Ends the child that has not been reaped yet, with its process group.

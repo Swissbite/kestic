@@ -8,4 +8,5 @@ pub(crate) mod bounded_command;
 pub(crate) mod child_guard;
 pub mod child_registry;
 pub mod hardening;
+pub(crate) mod pipe;
 pub(crate) mod watchdog;

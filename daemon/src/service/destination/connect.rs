@@ -19,6 +19,7 @@ use crate::service::state::summary::StatePublication;
 use crate::service::state::{DaemonCore, ResticDeps};
 use kestic_core::adopt::read_meta_documents_with_password_delivery;
 use kestic_core::destination::credentials::{BackendCredentials, PreviousSecrets};
+use kestic_core::destination::local::canonicalize_local_path;
 use kestic_core::destination::repo_identity::RepositoryId;
 use kestic_core::destination::{
     is_repository_write_refused, list_snapshots_with_password_delivery,
@@ -103,7 +104,11 @@ pub(super) fn claim_new_destination<'a>(
     dest.password_via_env = false;
     dest.clear_recovery_kit();
     refuse_missing_program(&dest.kind, guard)?;
-    if let Some(existing) = guard.config.find_duplicate_destination(&dest.kind, None) {
+    if let Some(existing) =
+        guard
+            .config
+            .find_duplicate_destination_with(&dest.kind, None, canonicalize_local_path)
+    {
         return Err(KesticServiceErr::DuplicateLocation(existing.name.clone()));
     }
     guard.connecting_dest_ids.insert(dest.id.clone());
@@ -321,7 +326,11 @@ fn persist_destination_and_offer_under_lock(
     recovery_passphrase: Option<SecretText>,
 ) -> Result<PersistDestinationOutcome, PersistDestinationError> {
     let mut guard = shared.lock_unpoisoned();
-    if let Some(existing) = guard.config.find_duplicate_destination(&dest.kind, None) {
+    if let Some(existing) =
+        guard
+            .config
+            .find_duplicate_destination_with(&dest.kind, None, canonicalize_local_path)
+    {
         return Err(PersistDestinationError {
             err: KesticServiceErr::DuplicateLocation(existing.name.clone()),
             recovery_passphrase,

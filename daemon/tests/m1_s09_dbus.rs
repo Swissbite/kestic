@@ -29,7 +29,10 @@ use kestic_i18n::codes::BlockedReason;
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::tools::{free_loopback_port, install_marker_spy};
+use std::ffi::OsStr;
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::{Arc, Mutex, mpsc};
@@ -841,6 +844,193 @@ fn reply_under_way_at_shutdown_reaches_its_caller() {
                 "(c) the daemon must stop once the reply is out, not when the 2 s limit ends: \
                  stopped {waited:?} after the gate opened"
             );
+        },
+    );
+}
+
+/// AC-M7-470-4 (c): symlinked local repositories and symlinked parents are rejected as duplicates
+/// by TestDestinationConnection, AddDestination, ConnectDestination, and UpdateDestination.
+#[test]
+fn ac_m7_470_4_symlink_duplicate_destination_rejected() {
+    run_isolated_test(
+        "ac_m7_470_4_symlink_duplicate_destination_rejected",
+        "KESTIC_M7_S470_SYM_DUP",
+        |root| {
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
+            let daemon = spawn_m3_daemon(
+                root,
+                M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
+            );
+            let client = &daemon.client;
+
+            let repo_dir = root.join("repo-shared");
+            let other_repo_dir = root.join("repo-other");
+            fs::create_dir_all(&repo_dir).expect("mkdir repo");
+            fs::create_dir_all(&other_repo_dir).expect("mkdir other repo");
+
+            let dest1 = Destination::new(
+                "Primary Local",
+                DestinationKind::Local {
+                    path: repo_dir.clone(),
+                },
+            )
+            .expect("dest1");
+            let repo_password = connect_local_repo(client, &restic_bin, &dest1);
+
+            let mut dest2 = Destination::new(
+                "Second Local",
+                DestinationKind::Local {
+                    path: other_repo_dir,
+                },
+            )
+            .expect("dest2");
+            connect_local_repo(client, &restic_bin, &dest2);
+
+            let symlink_repo = root.join("repo-symlink");
+            symlink(&repo_dir, &symlink_repo).expect("symlink repo");
+            let symlink_parent = root.join("parent-symlink");
+            symlink(root, &symlink_parent).expect("symlink parent");
+            let parent_dup_path = symlink_parent.join("repo-shared");
+
+            for (label, dup_path) in [
+                ("direct symlink", symlink_repo.clone()),
+                ("symlinked parent", parent_dup_path),
+            ] {
+                let sym_dest = Destination::new(
+                    "Symlink Duplicate",
+                    DestinationKind::Local { path: dup_path },
+                )
+                .expect("sym_dest");
+                let sym_test = client
+                    .test_destination_connection(
+                        &sym_dest,
+                        "connect",
+                        &repo_password,
+                        &BackendSecrets::default(),
+                    )
+                    .expect("TestDestinationConnection symlink dup");
+                assert!(!sym_test.ok, "{label}: test must reject symlink duplicate");
+                assert_eq!(
+                    sym_test.error_kind.map(|c| c.as_str()),
+                    Some("duplicate_location"),
+                    "{label}: error_kind must be duplicate_location"
+                );
+            }
+
+            let sym_dest = Destination::new(
+                "Symlink Duplicate",
+                DestinationKind::Local {
+                    path: symlink_repo.clone(),
+                },
+            )
+            .expect("sym_dest");
+            let sym_add_err = client
+                .add_destination(
+                    &sym_dest,
+                    "connect",
+                    &repo_password,
+                    &BackendSecrets::default(),
+                )
+                .expect_err("AddDestination via symlink must fail");
+            assert_dbus_error_name(&sym_add_err, "net.daester.Kestic.Error.DuplicateLocation");
+
+            let sym_conn_err = client
+                .connect_destination(&sym_dest, &repo_password, &BackendSecrets::default(), false)
+                .expect_err("ConnectDestination via symlink must fail");
+            assert_dbus_error_name(&sym_conn_err, "net.daester.Kestic.Error.DuplicateLocation");
+
+            dest2.kind = DestinationKind::Local { path: symlink_repo };
+            let sym_upd_err = client
+                .update_destination_now(&dest2, "connect", "", &BackendSecrets::default(), true)
+                .expect_err("UpdateDestination into symlinked dest1 location must fail");
+            assert_dbus_error_name(&sym_upd_err, "net.daester.Kestic.Error.DuplicateLocation");
+
+            daemon.stop();
+        },
+    );
+}
+
+/// AC-M7-470-4 (c): Dangling symlink duplicate targets are rejected as `duplicate_location` /
+/// `DuplicateLocation`, while distinct non-UTF-8 symlink targets are accepted as separate repos.
+#[test]
+fn ac_m7_470_4_dangling_symlink_and_non_utf8_targets() {
+    run_isolated_test(
+        "ac_m7_470_4_dangling_symlink_and_non_utf8_targets",
+        "KESTIC_M7_S470_DANGLING_UTF8",
+        |root| {
+            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
+            let daemon = spawn_m3_daemon(
+                root,
+                M3DaemonOpts::on_request("", KESTIC_BUS_NAME, &restic_bin),
+            );
+            let client = &daemon.client;
+
+            let mountpoint = root.join("mountpoint");
+            let mounted_repo = mountpoint.join("repo");
+            fs::create_dir_all(&mounted_repo).expect("mkdir mounted");
+            let dangling_link = root.join("unmounted-link");
+            symlink(&mounted_repo, &dangling_link).expect("symlink mounted");
+            let dest1 = Destination::new(
+                "Unmounted Link",
+                DestinationKind::Local {
+                    path: dangling_link,
+                },
+            )
+            .expect("dest1");
+            let pw = connect_local_repo(client, &restic_bin, &dest1);
+
+            // Simulate unmounting while preserving mountpoint so `dangling_link` becomes dangling.
+            fs::remove_dir_all(&mounted_repo).expect("unmount repo");
+            let unmounted_dest = Destination::new(
+                "Direct Unmounted Path",
+                DestinationKind::Local { path: mounted_repo },
+            )
+            .expect("unmounted_dest");
+            let dup_test = client
+                .test_destination_connection(
+                    &unmounted_dest,
+                    "init",
+                    &pw,
+                    &BackendSecrets::default(),
+                )
+                .expect("TestDestinationConnection dangling");
+            assert!(!dup_test.ok, "dangling symlink duplicate must fail test");
+            assert_eq!(
+                dup_test.error_kind.map(|c| c.as_str()),
+                Some("duplicate_location")
+            );
+            let dup_add = client
+                .add_destination(&unmounted_dest, "init", &pw, &BackendSecrets::default())
+                .expect_err("AddDestination(init) on dangling symlink target must fail");
+            assert_dbus_error_name(&dup_add, "net.daester.Kestic.Error.DuplicateLocation");
+
+            let non_utf8_a = root.join(OsStr::from_bytes(b"repo-\xff"));
+            let non_utf8_b = root.join(OsStr::from_bytes(b"repo-\xfe"));
+            fs::create_dir_all(&non_utf8_a).expect("mkdir a");
+            fs::create_dir_all(&non_utf8_b).expect("mkdir b");
+            let link_a = root.join("link-a");
+            let link_b = root.join("link-b");
+            symlink(&non_utf8_a, &link_a).expect("symlink a");
+            symlink(&non_utf8_b, &link_b).expect("symlink b");
+
+            let dest_a = Destination::new("NonUTF8 A", DestinationKind::Local { path: link_a })
+                .expect("dest_a");
+            connect_local_repo(client, &restic_bin, &dest_a);
+
+            let dest_b = Destination::new("NonUTF8 B", DestinationKind::Local { path: link_b })
+                .expect("dest_b");
+            let ok_b = client
+                .test_destination_connection(&dest_b, "init", &pw, &BackendSecrets::default())
+                .expect("TestDestinationConnection non-UTF-8 B");
+            assert!(
+                ok_b.ok,
+                "distinct non-UTF-8 symlink target must pass: {ok_b:?}"
+            );
+            client
+                .add_destination(&dest_b, "init", &pw, &BackendSecrets::default())
+                .expect("AddDestination(init) for distinct non-UTF-8 symlink target must succeed");
+
+            daemon.stop();
         },
     );
 }

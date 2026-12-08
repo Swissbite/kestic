@@ -206,6 +206,12 @@ fn default_sftp_port() -> u16 {
     sftp::DEFAULT_PORT
 }
 
+#[derive(PartialEq, Eq)]
+enum LocationKey {
+    Local(PathBuf),
+    Remote(String),
+}
+
 impl DestinationKind {
     /// Whether the destination is reached over the network (all but a local directory or drive):
     /// only then do the network run conditions apply (a local directory or drive needs no network).
@@ -263,65 +269,55 @@ impl DestinationKind {
     }
 
     /// Normalized comparison key identifying the target repository location regardless of
-    /// trailing slashes, `.` / `..` segments, symlinks, IDN/Punycode equivalence, or URL host casing.
-    fn canonical_location_key(&self) -> String {
+    /// trailing slashes, `.` / `..` segments, IDN/Punycode equivalence, or URL host casing.
+    /// Local paths stay as raw `PathBuf`s so distinct non-UTF-8 symlink targets never collapse.
+    fn location_key_with(
+        &self,
+        normalize_local: impl Fn(&std::path::Path) -> PathBuf,
+    ) -> LocationKey {
         match self {
-            Self::Local { path } => {
-                format!("local:{}", normalize_local_path(path).to_string_lossy())
+            Self::Local { path } => LocationKey::Local(normalize_local(path)),
+            Self::Rest { url, .. } => {
+                LocationKey::Remote(format!("rest:{}", normalize_rest_url(url)))
             }
-            Self::Rest { url, .. } => format!("rest:{}", normalize_rest_url(url)),
             Self::Sftp {
                 host,
                 port,
                 user,
                 path,
-            } => sftp::location_key(host, *port, user, path),
+            } => LocationKey::Remote(sftp::location_key(host, *port, user, path)),
             Self::S3 {
                 endpoint,
                 bucket,
                 path,
                 ..
-            } => s3::location_key(endpoint, bucket, path.as_deref()),
-            Self::Generic { url, .. } => format!("generic:{}", generic_location(url)),
+            } => LocationKey::Remote(s3::location_key(endpoint, bucket, path.as_deref())),
+            Self::Generic { url, .. } => {
+                LocationKey::Remote(format!("generic:{}", generic_location(url)))
+            }
         }
     }
 
-    /// Returns `true` if `self` and `other` point to the same underlying repository location.
+    /// Returns `true` if `self` and `other` point to the same underlying repository location
+    /// using pure lexical normalization (no filesystem I/O; use [`Self::same_location_with`] when
+    /// disk symlinks must be resolved).
     pub fn same_location(&self, other: &Self) -> bool {
-        self.canonical_location_key() == other.canonical_location_key()
+        self.same_location_with(other, normalize_local_path_lexically)
+    }
+
+    /// Returns `true` if `self` and `other` point to the same underlying repository location,
+    /// using `normalize_local` to normalize [`Self::Local`] paths.
+    pub fn same_location_with(
+        &self,
+        other: &Self,
+        normalize_local: impl Fn(&std::path::Path) -> PathBuf,
+    ) -> bool {
+        self.location_key_with(&normalize_local) == other.location_key_with(&normalize_local)
     }
 }
 
-fn normalize_local_path(path: &std::path::Path) -> PathBuf {
-    if let Ok(canon) = std::fs::canonicalize(path) {
-        return canon;
-    }
-
-    let mut base = PathBuf::new();
-    let mut tail_components: Vec<std::path::Component<'_>> = Vec::new();
-    let raw_components: Vec<std::path::Component<'_>> = path.components().collect();
-
-    // Try canonicalizing the deepest existing prefix so symlinks like `/var` or `/tmp` resolve
-    // consistently even when the leaf directory was deleted from disk.
-    for split in (1..=raw_components.len()).rev() {
-        let prefix: PathBuf = raw_components[..split].iter().collect();
-        if let Ok(canon) = std::fs::canonicalize(&prefix) {
-            base = canon;
-            tail_components = raw_components[split..].to_vec();
-            break;
-        }
-    }
-
-    let components = if base.as_os_str().is_empty() {
-        raw_components
-    } else {
-        let mut combined: Vec<std::path::Component<'_>> = Vec::new();
-        combined.extend(tail_components);
-        combined
-    };
-
-    let mut out = base;
-    for comp in components {
+fn apply_lexical_components(mut out: PathBuf, components: &[std::path::Component<'_>]) -> PathBuf {
+    for &comp in components {
         match comp {
             std::path::Component::CurDir => {}
             std::path::Component::ParentDir => {
@@ -338,6 +334,11 @@ fn normalize_local_path(path: &std::path::Path) -> PathBuf {
         }
     }
     out
+}
+
+fn normalize_local_path_lexically(path: &std::path::Path) -> PathBuf {
+    let raw_components: Vec<std::path::Component<'_>> = path.components().collect();
+    apply_lexical_components(PathBuf::new(), &raw_components)
 }
 
 fn strip_invisible_url_chars(raw: &str) -> String {

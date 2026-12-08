@@ -215,16 +215,16 @@ Verbindliche Ablage neuer und aufgeteilter Module √ºber alle Meilensteine. Begr√
 
 | Bereich | Module in `core/src/<bereich>/` |
 | --- | --- |
-| `backup` | `progress` |
-| `destination` | `credentials`, `generic`, `known_hosts`, `local`, `probe_classify`, `repo_identity`, `s3`, `sftp`, `sftp_probe`, `types` |
-| `keys` | `files`, `flow`, `list`, `password`, `recovery_kit`, `runner`, `secret_text` |
-| `process` | `bounded_command`, `child_guard`, `child_registry`, `hardening`, `watchdog` |
-| `restic` | `classify`, `command_kinds`, `gate`, `install`, `release` |
-| `restore` | `preview`, `target` |
-| `retention` | `form`, `sim`, `timeline` |
+| `backup` | `dry_run`, `progress`, `retention`, `run`, `snapshots` |
+| `destination` | `credentials`, `generic`, `known_hosts`, `local`, `probe`, `probe_classify`, `repo_identity`, `s3`, `setup`, `sftp`, `sftp_probe`, `types` |
+| `keys` | `files`, `flow`, `flow_ops`, `flow_types`, `list`, `password`, `recovery_kit`, `runner`, `secret_text`, `write_refusal` |
+| `process` | `bounded_command`, `child_guard`, `child_registry`, `hardening`, `pipe`, `watchdog` |
+| `restic` | `classify`, `command`, `command_kinds`, `exec`, `gate`, `install`, `release` |
+| `restore` | `plan`, `preview`, `target` |
+| `retention` | `form`, `policy`, `sim`, `timeline` |
 | `run` | `history`, `log` |
 | `schedule` | `form`, `scheduler` |
-| `snapshot` | `diff`, `find`, `list`, `ls`, `presence`, `query_list` |
+| `snapshot` | `diff`, `find`, `list`, `ls`, `presence`, `query_list`, `types` |
 
 | Bereich | Module in `daemon/src/service/<bereich>/` |
 | --- | --- |

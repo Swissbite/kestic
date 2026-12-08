@@ -193,6 +193,18 @@ impl AppConfig {
             .find(|d| exclude_id != Some(&d.id) && d.kind.same_location(kind))
     }
 
+    /// Like [`Self::find_duplicate_destination`], using `normalize_local` for local paths.
+    pub fn find_duplicate_destination_with(
+        &self,
+        kind: &DestinationKind,
+        exclude_id: Option<&DestinationId>,
+        normalize_local: impl Fn(&std::path::Path) -> std::path::PathBuf,
+    ) -> Option<&Destination> {
+        self.destinations.iter().find(|d| {
+            exclude_id != Some(&d.id) && d.kind.same_location_with(kind, &normalize_local)
+        })
+    }
+
     /// Looks up a [`Backup`] by ID.
     pub fn backup(&self, id: &BackupId) -> Option<&Backup> {
         self.backups.iter().find(|b| &b.id == id)

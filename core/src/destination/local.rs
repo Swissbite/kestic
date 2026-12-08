@@ -9,9 +9,10 @@ use crate::mount::{
     MountInspector, normalize_lexical_path, parse_mountinfo, resolve_mount_for_path,
 };
 use kestic_i18n::codes::ConnectionNoteCode;
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use thiserror::Error;
 
 /// Filesystem types of CIFS/SMB mounts in `/proc/self/mountinfo`.
@@ -141,6 +142,79 @@ fn percent_decode(text: &str) -> Vec<u8> {
         }
     }
     out
+}
+
+const MAX_SYMLINK_HOPS: usize = 40;
+
+enum OwnedComponent {
+    Prefix(OsString),
+    RootDir,
+    CurDir,
+    ParentDir,
+    Normal(OsString),
+}
+
+fn push_path_components_front(queue: &mut VecDeque<OwnedComponent>, path: &Path) {
+    let owned: Vec<OwnedComponent> = path
+        .components()
+        .map(|comp| match comp {
+            Component::Prefix(p) => OwnedComponent::Prefix(p.as_os_str().to_os_string()),
+            Component::RootDir => OwnedComponent::RootDir,
+            Component::CurDir => OwnedComponent::CurDir,
+            Component::ParentDir => OwnedComponent::ParentDir,
+            Component::Normal(n) => OwnedComponent::Normal(n.to_os_string()),
+        })
+        .collect();
+    for item in owned.into_iter().rev() {
+        queue.push_front(item);
+    }
+}
+
+/// Normalizes a local repository path by resolving symlinks component-by-component (including
+/// dangling symlinks and symlinks before missing trailing segments) and normalizing `.`/`..`.
+pub fn canonicalize_local_path(path: &Path) -> PathBuf {
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        return canon;
+    }
+
+    let mut cur = PathBuf::new();
+    let mut queue = VecDeque::new();
+    push_path_components_front(&mut queue, path);
+    let mut hops = 0usize;
+
+    while let Some(comp) = queue.pop_front() {
+        match comp {
+            OwnedComponent::Prefix(p) => cur.push(p),
+            OwnedComponent::RootDir => {
+                cur.clear();
+                cur.push(Path::new("/"));
+            }
+            OwnedComponent::CurDir => {}
+            OwnedComponent::ParentDir => {
+                if matches!(cur.components().next_back(), Some(Component::Normal(_))) {
+                    cur.pop();
+                } else if !cur.has_root() {
+                    cur.push("..");
+                }
+            }
+            OwnedComponent::Normal(name) => {
+                cur.push(name);
+                if let Ok(canon) = std::fs::canonicalize(&cur) {
+                    cur = canon;
+                } else if hops < MAX_SYMLINK_HOPS
+                    && let Ok(target) = std::fs::read_link(&cur)
+                {
+                    hops += 1;
+                    cur.pop();
+                    if target.is_absolute() {
+                        cur.clear();
+                    }
+                    push_path_components_front(&mut queue, &target);
+                }
+            }
+        }
+    }
+    cur
 }
 
 /// Whether Kestic can create files in the folder `path`: it creates and removes an empty file
