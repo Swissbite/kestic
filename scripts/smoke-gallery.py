@@ -280,7 +280,7 @@ def load_shot_entry(png_path: pathlib.Path, rel_img: str) -> ShotEntry:
     vp = meta.get("viewport") or {}
     dyn = [
         r.get("name", str(r)) if isinstance(r, dict) else str(r)
-        for r in meta.get("dynamic_regions", [])
+        for r in (meta.get("dynamic_regions") or [])
     ]
     return ShotEntry(
         filename=png_path.name,

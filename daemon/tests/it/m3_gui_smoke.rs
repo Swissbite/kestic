@@ -1156,6 +1156,19 @@ fn ac_m1_13_8_main_menu_button_works_with_mouse_and_keyboard() {
                     &smoke_artifact("main-menu", layout, lang),
                     &build_env(),
                 );
+                let about_sidecar_path = kestic_test_support::gui::workspace_root().join(format!(
+                    "target/smoke-artifacts/m3-about-{layout}-{lang}.json"
+                ));
+                let about_raw = std::fs::read_to_string(&about_sidecar_path)
+                    .expect("AC-M7-509-2 (b): m3-about sibling sidecar json exists");
+                let about_val: serde_json::Value =
+                    serde_json::from_str(&about_raw).expect("AC-M7-509-2 (b): valid about json");
+                assert!(
+                    about_val["dynamic_regions"]
+                        .as_array()
+                        .is_some_and(|arr| arr.iter().any(|r| r["name"] == "commit_sha")),
+                    "AC-M7-509-2 (b): m3-about sibling annotates commit_sha: {about_val}"
+                );
             }
             rig.daemon.stop();
         },

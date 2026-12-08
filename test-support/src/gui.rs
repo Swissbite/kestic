@@ -250,15 +250,7 @@ impl SmokeContext<'_> {
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
         };
         let png = outcome.assert_passed(&format!("{scenario} ({layout}/{lang})"), &screenshot);
-        self.write_sidecar(&screenshot, scenario, layout, lang, extra_env, &png);
-        if scenario == "m3-main-menu"
-            && let Some(parent) = screenshot.parent()
-        {
-            let sibling = parent.join(format!("m3-about-{layout}-{lang}.png"));
-            if let Ok(sib_png) = fs::read(&sibling) {
-                self.write_sidecar(&sibling, "about", layout, lang, extra_env, &sib_png);
-            }
-        }
+        self.write_sidecars(&screenshot, scenario, layout, lang, extra_env, &png);
         outcome.stderr
     }
 
@@ -304,17 +296,17 @@ impl SmokeContext<'_> {
             stderr: gui_lines(&err_path),
         };
         let png = outcome.assert_passed(&format!("{scenario} ({layout}/{lang})"), &screenshot);
-        self.write_sidecar(&screenshot, scenario, layout, lang, extra_env, &png);
+        self.write_sidecars(&screenshot, scenario, layout, lang, extra_env, &png);
     }
 
-    fn write_sidecar(
+    fn write_sidecars(
         &self,
         screenshot: &Path,
         scenario: &str,
         layout: &str,
         lang: &str,
         extra_env: &[(&str, &str)],
-        png: &[u8],
+        primary_png: &[u8],
     ) {
         let env_dark = extra_env
             .iter()
@@ -338,8 +330,37 @@ impl SmokeContext<'_> {
                 layout,
                 test_name: &test_name,
             },
-            png,
+            primary_png,
         );
+        let manifest_path = self.iso.root.join("smoke-manifest.txt");
+        if let Ok(manifest) = fs::read_to_string(&manifest_path) {
+            let mut seen = std::collections::BTreeSet::new();
+            seen.insert(screenshot.to_path_buf());
+            for line in manifest.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                let path = PathBuf::from(line);
+                if !seen.insert(path.clone()) {
+                    continue;
+                }
+                if let Ok(sib_png) = fs::read(&path) {
+                    let sib_screen = path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .filter(|n| n.contains("about"))
+                        .map_or(scenario, |_| "about");
+                    write_sidecar_metadata(
+                        &SidecarInput {
+                            screenshot: &path,
+                            screen: sib_screen,
+                            theme,
+                            locale: lang,
+                            layout,
+                            test_name: &test_name,
+                        },
+                        &sib_png,
+                    );
+                }
+            }
+        }
     }
 
     fn smoke_command(
@@ -351,6 +372,8 @@ impl SmokeContext<'_> {
         extra_args: &[&str],
         extra_env: &[(&str, &str)],
     ) -> Command {
+        let manifest = self.iso.root.join("smoke-manifest.txt");
+        let _ = fs::remove_file(&manifest);
         let mut cmd = Command::new(self.kestic_bin);
         cmd.args([
             "--smoke-m1",
@@ -364,6 +387,7 @@ impl SmokeContext<'_> {
         .arg(screenshot)
         .args(extra_args);
         self.iso.apply_env(&mut cmd, self.dbus_addr, lang);
+        cmd.env("KESTIC_SMOKE_MANIFEST", &manifest);
         if env::var_os("KESTIC_TEST_NOW").is_none()
             && !extra_env.iter().any(|(k, _)| *k == "KESTIC_TEST_NOW")
         {

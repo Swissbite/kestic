@@ -296,6 +296,14 @@ bool save_screenshot(QQuickWindow* window, const QString& out_path) {
         );
         return false;
     }
+    const QString manifest_path = qEnvironmentVariable("KESTIC_SMOKE_MANIFEST");
+    if (!manifest_path.isEmpty()) {
+        QFile mf(manifest_path);
+        if (mf.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+            mf.write(out_path.toUtf8());
+            mf.write("\n");
+        }
+    }
     return true;
 }
 
