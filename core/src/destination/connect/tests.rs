@@ -249,22 +249,30 @@ fn ac_511_3_add_password_login_and_offer_validation() {
     let mut d = dest();
     let other_id = DestinationId::generate().expect("other");
     let other_kind = s3;
-    assert!(validate_old_daily_key_offer(&d, &d.id, &d.kind, "k1", "k1").is_ok());
     assert_eq!(
-        validate_old_daily_key_offer(&d, &other_id, &d.kind, "k1", "k1"),
+        validate_old_daily_key_offer(&d, None, "k1"),
+        Err(OfferValidationError::NotFound)
+    );
+    assert!(validate_old_daily_key_offer(&d, Some((&d.id, &d.kind, "k1")), "k1").is_ok());
+    assert_eq!(
+        validate_old_daily_key_offer(&d, Some((&other_id, &d.kind, "k1")), "k1"),
         Err(OfferValidationError::MismatchedOffer)
     );
     assert_eq!(
-        validate_old_daily_key_offer(&d, &d.id, &d.kind, "k1", "k2"),
+        validate_old_daily_key_offer(&d, Some((&d.id, &d.kind, "k1")), "k2"),
         Err(OfferValidationError::MismatchedOffer)
     );
     assert_eq!(
-        validate_old_daily_key_offer(&d, &d.id, &other_kind, "k1", "k1"),
+        validate_old_daily_key_offer(&d, Some((&d.id, &other_kind, "k1")), "k1"),
         Err(OfferValidationError::DestinationChanged)
     );
     d.read_only = true;
     assert_eq!(
-        validate_old_daily_key_offer(&d, &d.id, &d.kind, "k1", "k1"),
+        validate_old_daily_key_offer(&d, None, "k1"),
+        Err(OfferValidationError::ReadOnlyDestination)
+    );
+    assert_eq!(
+        validate_old_daily_key_offer(&d, Some((&d.id, &d.kind, "k1")), "k1"),
         Err(OfferValidationError::ReadOnlyDestination)
     );
 }

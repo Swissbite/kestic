@@ -662,11 +662,16 @@ pub(crate) fn connect_destination_unlocked(
     }
 }
 
-fn map_offer_validation_err(err: OfferValidationError, dest: &Destination) -> KesticServiceErr {
+fn map_offer_validation_err(
+    err: OfferValidationError,
+    dest: &Destination,
+    removal_token: &str,
+) -> KesticServiceErr {
     match err {
         OfferValidationError::ReadOnlyDestination => {
             KesticServiceErr::ReadOnlyDestination(dest.id.as_str().to_string())
         }
+        OfferValidationError::NotFound => KesticServiceErr::NotFound(removal_token.to_string()),
         OfferValidationError::MismatchedOffer => {
             KesticServiceErr::InvalidInput("offer does not match destination or key ID".to_string())
         }
@@ -694,15 +699,9 @@ fn validate_offer_before_claim(
         .ephemeral
         .old_daily_key_offers
         .get(removal_token)
-        .ok_or_else(|| KesticServiceErr::NotFound(removal_token.to_string()))?;
-    validate_old_daily_key_offer(
-        dest,
-        &offer.dest_id,
-        &offer.dest_kind,
-        &offer.old_daily_key.id,
-        key_id,
-    )
-    .map_err(|err| map_offer_validation_err(err, dest))
+        .map(|o| (&o.dest_id, &o.dest_kind, o.old_daily_key.id.as_str()));
+    validate_old_daily_key_offer(dest, offer, key_id)
+        .map_err(|err| map_offer_validation_err(err, dest, removal_token))
 }
 
 pub(crate) fn remove_old_daily_key_unlocked(
@@ -727,20 +726,19 @@ pub(crate) fn remove_old_daily_key_unlocked(
         let mut guard = shared.lock_unpoisoned();
         let now = guard.clock.now_utc();
         prune_expired_offers(&mut guard, now);
-        guard
-            .ephemeral
-            .old_daily_key_offers
-            .remove(removal_token)
-            .ok_or_else(|| KesticServiceErr::NotFound(removal_token.to_string()))?
+        guard.ephemeral.old_daily_key_offers.remove(removal_token)
     };
     validate_old_daily_key_offer(
         &session.dest,
-        &offer.dest_id,
-        &offer.dest_kind,
-        &offer.old_daily_key.id,
+        offer
+            .as_ref()
+            .map(|o| (&o.dest_id, &o.dest_kind, o.old_daily_key.id.as_str())),
         key_id,
     )
-    .map_err(|err| map_offer_validation_err(err, &session.dest))?;
+    .map_err(|err| map_offer_validation_err(err, &session.dest, removal_token))?;
+    let Some(offer) = offer else {
+        return Err(KesticServiceErr::NotFound(removal_token.to_string()));
+    };
     let flow = session.flow(runtime_dir)?;
     let role = ExpectedRole::OldDailyKey {
         user_name: &offer.old_daily_key.user_name,

@@ -173,6 +173,7 @@ pub enum NewDestinationPasswordError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OfferValidationError {
     ReadOnlyDestination,
+    NotFound,
     MismatchedOffer,
     DestinationChanged,
 }
@@ -211,14 +212,15 @@ pub fn missing_login(creds: &BackendCredentials, kind: &DestinationKind) -> Opti
 /// Validates an old-daily-key offer against the destination and requested key ID.
 pub fn validate_old_daily_key_offer(
     dest: &Destination,
-    offer_dest_id: &DestinationId,
-    offer_dest_kind: &DestinationKind,
-    offer_old_daily_key_id: &str,
+    offer: Option<(&DestinationId, &DestinationKind, &str)>,
     requested_key_id: &str,
 ) -> Result<(), OfferValidationError> {
     if dest.read_only {
         return Err(OfferValidationError::ReadOnlyDestination);
     }
+    let Some((offer_dest_id, offer_dest_kind, offer_old_daily_key_id)) = offer else {
+        return Err(OfferValidationError::NotFound);
+    };
     if offer_dest_id != &dest.id || offer_old_daily_key_id != requested_key_id {
         return Err(OfferValidationError::MismatchedOffer);
     }
