@@ -115,15 +115,21 @@ impl BoundedPipeReader {
         let (tx, done) = mpsc::channel();
         let shared = Arc::clone(&buf);
         let hit_limit = Arc::new(AtomicBool::new(false));
+        let hit_limit_flag = Arc::clone(&hit_limit);
         let limit_usize = usize::try_from(limit).unwrap_or(usize::MAX);
         thread::spawn(move || {
             let mut reader = BufReader::new(pipe.by_ref().take(limit));
             let mut raw = Vec::new();
+            let mut total = 0u64;
             loop {
                 raw.clear();
                 match reader.read_until(b'\n', &mut raw) {
                     Ok(0) => break,
-                    Ok(_) => {
+                    Ok(n) => {
+                        total = total.saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
+                        if total >= limit {
+                            hit_limit_flag.store(true, Ordering::SeqCst);
+                        }
                         {
                             let mut guard = shared.lock_unpoisoned();
                             let avail = limit_usize.saturating_sub(guard.len());

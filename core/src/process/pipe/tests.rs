@@ -140,4 +140,23 @@ fn ac_m7_470_2_lines_with_caps_at_limit_without_newline_and_sinks_overflow() {
         1024,
         "buffer must not exceed limit even when line lacks trailing newline"
     );
+
+    let (flag_read, mut flag_write) = std::io::pipe().expect("pipe");
+    let flag_writer = thread::spawn(move || {
+        flag_write.write_all(&[b'm'; 64]).expect("write 64B");
+    });
+    let flag_reader = BoundedPipeReader::spawn_lines_with(flag_read, 16, |_| {});
+    flag_writer.join().expect("writer finished");
+    kestic_test_support::wait::wait_until_within(
+        Duration::from_secs(2),
+        "spawn_lines_with sets hit_limit",
+        || flag_reader.hit_limit(),
+    );
+    assert!(
+        flag_reader.hit_limit(),
+        "spawn_lines_with must set hit_limit"
+    );
+    let (flag_bytes, flag_timed_out) = flag_reader.drain_bytes(deadline_in(Duration::from_secs(5)));
+    assert!(!flag_timed_out);
+    assert_eq!(flag_bytes.len(), 16);
 }

@@ -206,6 +206,12 @@ fn default_sftp_port() -> u16 {
     sftp::DEFAULT_PORT
 }
 
+#[derive(PartialEq, Eq)]
+enum LocationKey {
+    Local(PathBuf),
+    Remote(String),
+}
+
 impl DestinationKind {
     /// Whether the destination is reached over the network (all but a local directory or drive):
     /// only then do the network run conditions apply (a local directory or drive needs no network).
@@ -264,25 +270,31 @@ impl DestinationKind {
 
     /// Normalized comparison key identifying the target repository location regardless of
     /// trailing slashes, `.` / `..` segments, IDN/Punycode equivalence, or URL host casing.
-    fn location_key_with(&self, normalize_local: impl Fn(&std::path::Path) -> PathBuf) -> String {
+    /// Local paths stay as raw `PathBuf`s so distinct non-UTF-8 symlink targets never collapse.
+    fn location_key_with(
+        &self,
+        normalize_local: impl Fn(&std::path::Path) -> PathBuf,
+    ) -> LocationKey {
         match self {
-            Self::Local { path } => {
-                format!("local:{}", normalize_local(path).to_string_lossy())
+            Self::Local { path } => LocationKey::Local(normalize_local(path)),
+            Self::Rest { url, .. } => {
+                LocationKey::Remote(format!("rest:{}", normalize_rest_url(url)))
             }
-            Self::Rest { url, .. } => format!("rest:{}", normalize_rest_url(url)),
             Self::Sftp {
                 host,
                 port,
                 user,
                 path,
-            } => sftp::location_key(host, *port, user, path),
+            } => LocationKey::Remote(sftp::location_key(host, *port, user, path)),
             Self::S3 {
                 endpoint,
                 bucket,
                 path,
                 ..
-            } => s3::location_key(endpoint, bucket, path.as_deref()),
-            Self::Generic { url, .. } => format!("generic:{}", generic_location(url)),
+            } => LocationKey::Remote(s3::location_key(endpoint, bucket, path.as_deref())),
+            Self::Generic { url, .. } => {
+                LocationKey::Remote(format!("generic:{}", generic_location(url)))
+            }
         }
     }
 
@@ -304,10 +316,7 @@ impl DestinationKind {
     }
 }
 
-pub(crate) fn apply_lexical_components(
-    mut out: PathBuf,
-    components: &[std::path::Component<'_>],
-) -> PathBuf {
+fn apply_lexical_components(mut out: PathBuf, components: &[std::path::Component<'_>]) -> PathBuf {
     for &comp in components {
         match comp {
             std::path::Component::CurDir => {}

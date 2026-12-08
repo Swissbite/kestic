@@ -12,7 +12,9 @@ use kestic_core::config::AppConfig;
 use kestic_core::destination::local::canonicalize_local_path;
 use kestic_core::model::{Destination, DestinationKind};
 use kestic_test_support::workspace::workspace_root;
+use std::ffi::OsStr;
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::symlink;
 
 fn line_count(rel: &str) -> usize {
@@ -137,6 +139,55 @@ fn ac_m7_470_4_canonicalize_local_path_resolves_symlinks_and_missing_leaf() {
     assert_eq!(
         canonicalize_local_path(&missing_via_link),
         canon_parent.join("new-repo")
+    );
+
+    // Symlink following a missing `missing/..` segment still resolves.
+    let link_via_missing_parent = dir.path().join("missing/../link-parent");
+    assert_eq!(
+        canonicalize_local_path(&link_via_missing_parent),
+        canon_parent
+    );
+}
+
+/// AC-M7-470-4 (b): `canonicalize_local_path` follows dangling symlinks to unmounted/missing
+/// targets and keeps distinct non-UTF-8 symlink targets separate in `same_location_with`.
+#[test]
+fn ac_m7_470_4_dangling_symlink_and_distinct_non_utf8_targets() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let real_parent = dir.path().join("mountpoint");
+    fs::create_dir_all(&real_parent).expect("mkdir mountpoint");
+    let unmounted_repo = real_parent.join("repo");
+    let dangling_link = dir.path().join("unmounted-link");
+    symlink(&unmounted_repo, &dangling_link).expect("dangling symlink");
+
+    assert!(
+        DestinationKind::Local {
+            path: dangling_link,
+        }
+        .same_location_with(
+            &DestinationKind::Local {
+                path: unmounted_repo,
+            },
+            canonicalize_local_path,
+        ),
+        "dangling symlink and its missing target must compare equal"
+    );
+
+    let non_utf8_a = dir.path().join(OsStr::from_bytes(b"repo-\xff"));
+    let non_utf8_b = dir.path().join(OsStr::from_bytes(b"repo-\xfe"));
+    fs::create_dir_all(&non_utf8_a).expect("mkdir a");
+    fs::create_dir_all(&non_utf8_b).expect("mkdir b");
+    let link_a = dir.path().join("link-a");
+    let link_b = dir.path().join("link-b");
+    symlink(&non_utf8_a, &link_a).expect("symlink a");
+    symlink(&non_utf8_b, &link_b).expect("symlink b");
+
+    assert!(
+        !DestinationKind::Local { path: link_a }.same_location_with(
+            &DestinationKind::Local { path: link_b },
+            canonicalize_local_path,
+        ),
+        "distinct non-UTF-8 canonical targets must not collapse under location comparison"
     );
 }
 

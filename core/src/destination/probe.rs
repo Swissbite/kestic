@@ -424,7 +424,7 @@ fn execute_probe_command(
     }
     let stdout_bytes = collect_probe_stdout(
         stdout_reader,
-        timeout,
+        if stdout_capped { None } else { timeout },
         probe_started,
         pgid,
         gave_up_reading || abort_line.is_some(),
