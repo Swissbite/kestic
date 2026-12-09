@@ -8,8 +8,9 @@ use crate::keys::recovery_kit::redact_recovery_passphrases;
 use crate::restic::redact_secrets;
 use crate::restic::redaction::{
     counts_as_secret, find_json_escaped_multiline_close, find_multiline_close,
-    find_unescaped_json_string_end, has_secret_keyword, quoted_value_end,
-    redact_option_secrets_with, redact_url_passwords_with, starts_with_field_assignment,
+    find_unescaped_json_string_end, has_secret_keyword, is_inside_json_string, quoted_value_end,
+    quoted_value_end_with_context, redact_option_secrets_with, redact_url_passwords_with,
+    starts_with_field_assignment,
 };
 
 /// Passes `text` through the shared log redaction pipeline and structural redaction rules.
@@ -839,12 +840,13 @@ fn redact_colon_secret_fields(
                 && !is_bare_boolean_token(val_tail)
             {
                 let in_braces = enclosing_braces(line, colon_idx).is_some();
+                let in_json = is_inside_json_string(&line[..colon_idx + 1 + ws2]);
                 if val_tail.starts_with('[') {
                     redacted_bracket_array(val_tail)
                 } else if starts_with_auth_scheme(val_tail) {
                     redacted_auth_value(val_tail)
                 } else {
-                    redacted_rhs_token_with_context(val_tail, in_braces)
+                    redacted_rhs_token_with_context(val_tail, in_braces, in_json)
                 }
             } else {
                 (String::new(), 0)
@@ -872,10 +874,11 @@ fn redact_colon_secret_fields(
             )
         {
             let in_braces = enclosing_braces(line, colon_idx).is_some();
+            let in_json = is_inside_json_string(&line[..colon_idx + 1 + ws2]);
             let (rep, consumed) = if starts_with_auth_scheme(val_tail) {
                 redacted_auth_value(val_tail)
             } else {
-                redacted_rhs_token_with_context(val_tail, in_braces)
+                redacted_rhs_token_with_context(val_tail, in_braces, in_json)
             };
             if consumed > 0 {
                 let prefix_end = colon_idx + 1 + ws2;
@@ -903,26 +906,24 @@ fn enclosing_key_quote_start(
     }
     let key_start = prefix.len().checked_sub(key.len())?;
     let before_key = &prefix[..key_start];
-    let (open_pos, delim, is_ansi_c) = if let Some(b) = before_key.strip_suffix("\\\"") {
+    let (open_pos, delim) = if let Some(b) = before_key.strip_suffix("\\\"") {
         if b.ends_with('\\') {
             return None;
         }
-        (b.len(), "\\\"", false)
+        (b.len(), "\\\"")
     } else if let Some(b) = before_key.strip_suffix('"') {
-        (b.len(), "\"", false)
+        (b.len(), "\"")
     } else if let Some(b) = before_key.strip_suffix("$'") {
-        (b.len(), "'", true)
+        (b.len(), "'")
     } else {
         let b = before_key.strip_suffix('\'')?;
-        (b.len(), "'", false)
+        (b.len(), "'")
     };
     let before_quote = &prefix[..open_pos];
     let boundary_ok = before_quote.is_empty()
         || ends_with_escaped_delimiter(before_quote)
         || before_quote.chars().next_back().is_some_and(|c| {
-            c.is_whitespace()
-                || matches!(c, ',' | ';' | ':' | '(' | '[' | '{' | '=')
-                || (is_ansi_c && matches!(c, '"' | '\''))
+            c.is_whitespace() || matches!(c, ',' | ';' | ':' | '(' | '[' | '{' | '=' | '"' | '\'')
         });
     boundary_ok.then_some((open_pos, delim))
 }
@@ -934,7 +935,8 @@ fn redacted_whole_quoted_option(
     val_start: usize,
 ) -> Option<(String, usize)> {
     let (open_q_pos, delim) = enclosing_key_quote_start(line, eq_idx, key)?;
-    let qlen = quoted_value_end(&line[open_q_pos..])?;
+    let in_json = is_inside_json_string(&line[..open_q_pos]);
+    let qlen = quoted_value_end_with_context(&line[open_q_pos..], in_json)?;
     let end = open_q_pos + qlen;
     if end <= val_start {
         return None;
@@ -946,7 +948,11 @@ fn redacted_whole_quoted_option(
         end - val_start
     };
     if consumed == 0 {
-        return (span == delim).then(|| (delim.to_string(), delim.len()));
+        let after_delim = &line[end..];
+        let at_boundary = after_delim.chars().next().is_none_or(|c| {
+            c.is_whitespace() || matches!(c, ',' | ';' | ')' | ']' | '}') || (in_json && c == '"')
+        });
+        return (span == delim && at_boundary).then(|| (delim.to_string(), delim.len()));
     }
     Some((DIAGNOSTIC_REDACTED.to_string(), consumed))
 }
@@ -998,8 +1004,9 @@ fn redact_assignment_line(line: &str, treat_value_as_secret: bool, env_secret: b
         out.push_str(&rhs[..ws_len]);
         let val_start = eq_idx + 1 + ws_len;
         let in_braces = enclosing_braces(line, eq_idx).is_some();
+        let in_json = is_inside_json_string(&line[..val_start]);
         let (replacement, consumed) = redacted_whole_quoted_option(line, eq_idx, key, val_start)
-            .unwrap_or_else(|| redacted_rhs_token_with_context(val_tail, in_braces));
+            .unwrap_or_else(|| redacted_rhs_token_with_context(val_tail, in_braces, in_json));
         if consumed == 0 {
             cursor = val_start;
         } else {
@@ -1137,10 +1144,10 @@ fn unquoted_rhs_end_in_braces(tail: &str) -> usize {
 }
 
 fn redacted_rhs_token(tail: &str) -> (String, usize) {
-    redacted_rhs_token_with_context(tail, false)
+    redacted_rhs_token_with_context(tail, false, false)
 }
 
-fn redacted_rhs_token_with_context(tail: &str, in_braces: bool) -> (String, usize) {
+fn redacted_rhs_token_with_context(tail: &str, in_braces: bool, in_json: bool) -> (String, usize) {
     if let Some(after_open) = tail.strip_prefix("\\\"\\\"\\\"") {
         if let Some(close_end) = find_json_escaped_multiline_close(after_open) {
             if close_end == 6 {
@@ -1183,23 +1190,29 @@ fn redacted_rhs_token_with_context(tail: &str, in_braces: bool) -> (String, usiz
         }
         return (format!("{delim}{DIAGNOSTIC_REDACTED}{delim}"), tail.len());
     }
-    if let Some(end) = quoted_value_end(tail) {
-        let delim = if tail.starts_with("\\\"") {
-            "\\\""
+    if let Some(end) = quoted_value_end_with_context(tail, in_json) {
+        let (open_delim, close_delim) = if tail.starts_with("\\\"") {
+            ("\\\"", "\\\"")
         } else if tail.starts_with('"') {
-            "\""
+            ("\"", "\"")
+        } else if tail.starts_with("$'") {
+            ("$'", "'")
         } else {
-            "'"
+            ("'", "'")
         };
-        let inner_end = if tail[..end].ends_with(delim) && end >= delim.len() * 2 {
-            end - delim.len()
-        } else {
-            end
-        };
-        if inner_end <= delim.len() {
+        let inner_end =
+            if tail[..end].ends_with(close_delim) && end >= open_delim.len() + close_delim.len() {
+                end - close_delim.len()
+            } else {
+                end
+            };
+        if inner_end <= open_delim.len() {
             return (String::new(), 0);
         }
-        return (format!("{delim}{DIAGNOSTIC_REDACTED}{delim}"), end);
+        return (
+            format!("{open_delim}{DIAGNOSTIC_REDACTED}{close_delim}"),
+            end,
+        );
     }
     if tail.starts_with(DIAGNOSTIC_REDACTED) {
         return (DIAGNOSTIC_REDACTED.to_string(), DIAGNOSTIC_REDACTED.len());

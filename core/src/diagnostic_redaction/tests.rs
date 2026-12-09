@@ -1310,3 +1310,93 @@ fn issue_548_ansi_c_quoted_secrets_redact_completely() {
         "AC-M7-425-2: empty whole-quoted ANSI-C option must preserve trailing args"
     );
 }
+
+/// Issue #548 / AC-M7-425-2: JSON single-backslash escapes before `\\'`, truncated JSON ANSI-C
+/// lines, plain ANSI-C values ending in `\\'` without earlier escapes, JSON-array whole-quoted
+/// options, and concatenated empty whole-quoted options.
+#[test]
+fn issue_548_ansi_c_json_and_whole_quoted_option_edge_cases() {
+    for json_raw in [
+        r#"{"cmd":"-o sftp.pass=$'a\"b\\' SecretTail99'","msg":"don't"}"#,
+        r#"{"cmd":"-o sftp.pass=$'a\u0026b\\' SecretTail99'","msg":"don't"}"#,
+        r#"{"cmd":"-o sftp.pass=$'a\tb\\' SecretTail99'","msg":"don't"}"#,
+        r#"{"cmd":"-o sftp.pass=$'a\nb\\' SecretTail99'","msg":"don't"}"#,
+        r#"["-o", "$'sftp.pass=My\\\"Secret\\'Tail99'", "--json"]"#,
+    ] {
+        let out = redact_diagnostic_text(json_raw, &[]);
+        assert!(
+            !out.contains("SecretTail99") && !out.contains("Tail99"),
+            "AC-M7-425-2: JSON ANSI-C with single-backslash escape leaked tail for {json_raw}:\n{out}"
+        );
+        if json_raw.contains(r#""msg":"don't""#) {
+            assert!(
+                out.contains(r#""msg":"don't""#),
+                "AC-M7-425-2: sibling JSON field corrupted for {json_raw}:\n{out}"
+            );
+        }
+    }
+
+    for truncated in [
+        r#"{"cmd":"-o sftp.pass=$'a\\' SecretTail99"#,
+        r#"{"cmd":"-o sftp.pass=$'a\\' SecretTail99'"#,
+    ] {
+        let out = redact_diagnostic_text(truncated, &[]);
+        assert!(
+            !out.contains("SecretTail99"),
+            "AC-M7-425-2: truncated JSON ANSI-C leaked tail for {truncated}:\n{out}"
+        );
+    }
+
+    for (raw, suffix) in [
+        (
+            r#"cmd -o sftp.pass=$'SecretTail99\\' /home/bob's --tag "ok""#,
+            r#"/home/bob's --tag "ok""#,
+        ),
+        (
+            r#"cmd -o sftp.pass=$'SecretTail99\\' /srv/bob\\share"#,
+            r#"/srv/bob\\share"#,
+        ),
+    ] {
+        let out = redact_diagnostic_text(raw, &[]);
+        assert!(
+            !out.contains("SecretTail99") && out.ends_with(suffix),
+            "AC-M7-425-2: plain ANSI-C ending in backslash corrupted path for {raw}:\n{out}"
+        );
+    }
+
+    for (raw, suffix) in [
+        (
+            r#"["-o", "'sftp.pass=My SecretTail99'", "/home/bob/my-docs"]"#,
+            r#"'", "/home/bob/my-docs"]"#,
+        ),
+        (
+            r#"["-o", "\"sftp.pass=My SecretTail99\"", "--json"]"#,
+            r#"\"", "--json"]"#,
+        ),
+    ] {
+        let out = redact_diagnostic_text(raw, &[]);
+        assert!(
+            !out.contains("SecretTail99") && out.ends_with(suffix),
+            "AC-M7-425-2: JSON array whole-quoted option corrupted suffix for {raw}:\n{out}"
+        );
+    }
+
+    let empty_arr = r#"["-o", "'sftp.pass='", "/home/bob/docs"]"#;
+    assert_eq!(
+        redact_diagnostic_text(empty_arr, &[]),
+        empty_arr,
+        "AC-M7-425-2: empty JSON array whole-quoted option must preserve trailing path"
+    );
+
+    for concat in [
+        "cmd -o $'sftp.pass='SecretTail99 --json",
+        "cmd -o $'sftp.pass='\"SecretTail99\" --json",
+        "cmd -o $'sftp.pass=''SecretTail99' --json",
+    ] {
+        let out = redact_diagnostic_text(concat, &[]);
+        assert!(
+            !out.contains("SecretTail99"),
+            "AC-M7-425-2: concatenated empty whole-quoted option leaked secret for {concat}:\n{out}"
+        );
+    }
+}
