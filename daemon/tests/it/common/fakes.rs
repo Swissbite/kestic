@@ -634,6 +634,27 @@ impl FakeUDisks2Handle {
 
 // --- JobViewServerV2 & JobViewV3 Fake ---------------------------------------------------------
 
+/// Destination description fields passed to Plasma JobView (`labelName0`, `label0`, `destUrl`).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct JobDestFields {
+    pub label_name: Option<String>,
+    pub label_value: Option<String>,
+    pub dest_url: Option<String>,
+}
+
+fn extract_dest_fields(map: &HashMap<String, OwnedVariant>) -> JobDestFields {
+    let string = |key: &str| {
+        map.get(key)
+            .and_then(|v| <&str>::try_from(v).ok())
+            .map(ToOwned::to_owned)
+    };
+    JobDestFields {
+        label_name: string("labelName0"),
+        label_value: string("label0"),
+        dest_url: string("destUrl"),
+    }
+}
+
 #[derive(Default)]
 pub struct FakeJobViewRecorder {
     pub request_count: AtomicU32,
@@ -642,6 +663,10 @@ pub struct FakeJobViewRecorder {
     pub updates: Mutex<Vec<(u32, String)>>,
     /// `(processedBytes, totalBytes, speed)` of every `update`, in the order of `updates`.
     pub sizes: Mutex<Vec<(u64, u64, u64)>>,
+    /// Destination description fields passed in `requestView` `hints`.
+    pub request_dest: Mutex<JobDestFields>,
+    /// Destination description fields passed in every `update`, in the order of `updates`.
+    pub update_dests: Mutex<Vec<JobDestFields>>,
     pub terminated: AtomicBool,
     /// Every `terminate(error_code, error_message, ..)` call in arrival order.
     pub terminations: Mutex<Vec<(u32, String)>>,
@@ -676,6 +701,7 @@ impl FakeJobViewServerV2 {
         if let Some(imm) = hints.get("immediate").and_then(|v| bool::try_from(v).ok()) {
             self.recorder.immediate.store(imm, Ordering::SeqCst);
         }
+        *self.recorder.request_dest.lock().expect("lock") = extract_dest_fields(hints);
         self.recorder.request_count.fetch_add(1, Ordering::SeqCst);
         *self.recorder.desktop_entry.lock().expect("lock") = desktop_entry.to_string();
         self.recorder
@@ -722,6 +748,11 @@ impl FakeJobViewV3 {
             number("totalBytes"),
             number("speed"),
         ));
+        self.recorder
+            .update_dests
+            .lock()
+            .expect("lock")
+            .push(extract_dest_fields(properties));
         self.recorder.updates.lock().expect("lock").push((pct, msg));
     }
 
