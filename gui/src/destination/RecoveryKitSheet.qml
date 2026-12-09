@@ -121,7 +121,7 @@ ColumnLayout {
         Controls.Button {
             objectName: sheet.namePrefix + "SaveMediaButton"
             text: i18n("Save to Removable Media…")
-            icon.name: "drive-removable-media"
+            icon.name: "drive-removable-media-symbolic"
             enabled: sheet.kitText !== ""
             Accessible.name: text
             onClicked: removableMediaDialogComponent.createObject(sheet).open()
