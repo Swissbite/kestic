@@ -461,7 +461,7 @@ void scene_keyboard_navigation(const Scene& s) {
     QQuickItem* run_cmd_area = tab_to(window, "runCommandTextArea", 10);
     SMOKE_CHECK("M1 keyboard", 132, run_cmd_area, "Tab did not reach runCommandTextArea on Commands tab");
     const QString cmd_before = run_cmd_area->property("text").toString();
-    SMOKE_CHECK("M1 keyboard", 182, !cmd_before.isEmpty() && !cmd_before.contains(QLatin1Char('\n')),
+    SMOKE_CHECK("M1 keyboard", 185, !cmd_before.isEmpty() && !cmd_before.contains(QLatin1Char('\n')),
         QStringLiteral("#548-2 (c): runCommandTextArea must hold a single unwrapped command without newlines: '%1'").arg(cmd_before));
     press_tab(window);
     SMOKE_CHECK2("M1 keyboard", 133, window->activeFocusItem() != run_cmd_area, run_cmd_area->property("text").toString() == cmd_before,

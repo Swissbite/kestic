@@ -433,6 +433,23 @@ pub fn parse_recorded_invocation(executable: &str, args: &[String]) -> RecordedI
 }
 
 pub fn quote_shell(raw: &str) -> String {
+    if raw.contains(['\n', '\r']) {
+        // ANSI-C `$'...'` keeps every argument on a single line so read-only text areas neither
+        // break commands across lines nor turn `\r` into `\n` when selected and copied.
+        let mut out = String::with_capacity(raw.len() + 4);
+        out.push_str("$'");
+        for ch in raw.chars() {
+            match ch {
+                '\\' => out.push_str("\\\\"),
+                '\'' => out.push_str("\\'"),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                _ => out.push(ch),
+            }
+        }
+        out.push('\'');
+        return out;
+    }
     // `try_quote` refuses a NUL byte; single quotes with every `'` escaped keep the rest inert.
     shlex::try_quote(raw).map_or_else(
         |_| format!("'{}'", raw.replace('\'', "'\\''")),

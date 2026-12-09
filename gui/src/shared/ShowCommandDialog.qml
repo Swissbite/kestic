@@ -41,20 +41,41 @@ Kirigami.Dialog {
         var commands = [];
         var current = "";
         var inSingle = false;
+        var inAnsiSingle = false;
         var inDouble = false;
+        var inComment = false;
         var escaped = false;
         for (var i = 0; i < text.length; ++i) {
             var ch = text.charAt(i);
-            if (escaped) {
+            if (inComment) {
+                if (ch === "\n") {
+                    commands.push(current);
+                    current = "";
+                    inComment = false;
+                } else {
+                    current += ch;
+                }
+            } else if (escaped) {
                 current += ch;
                 escaped = false;
             } else if (inSingle) {
                 current += ch;
                 if (ch === "'") inSingle = false;
+            } else if (inAnsiSingle) {
+                current += ch;
+                if (ch === "\\") escaped = true;
+                else if (ch === "'") inAnsiSingle = false;
             } else if (inDouble) {
                 current += ch;
                 if (ch === "\\") escaped = true;
                 else if (ch === "\"") inDouble = false;
+            } else if (ch === "#" && current.trim().length === 0) {
+                current += ch;
+                inComment = true;
+            } else if (ch === "$" && i + 1 < text.length && text.charAt(i + 1) === "'") {
+                current += "$'";
+                inAnsiSingle = true;
+                ++i;
             } else if (ch === "\\") {
                 current += ch;
                 escaped = true;
@@ -79,6 +100,7 @@ Kirigami.Dialog {
         var tokens = [];
         var current = "";
         var inSingle = false;
+        var inAnsiSingle = false;
         var inDouble = false;
         var escaped = false;
         for (var i = 0; i < line.length; ++i) {
@@ -89,10 +111,18 @@ Kirigami.Dialog {
             } else if (inSingle) {
                 current += ch;
                 if (ch === "'") inSingle = false;
+            } else if (inAnsiSingle) {
+                current += ch;
+                if (ch === "\\") escaped = true;
+                else if (ch === "'") inAnsiSingle = false;
             } else if (inDouble) {
                 current += ch;
                 if (ch === "\\") escaped = true;
                 else if (ch === "\"") inDouble = false;
+            } else if (ch === "$" && i + 1 < line.length && line.charAt(i + 1) === "'") {
+                current += "$'";
+                inAnsiSingle = true;
+                ++i;
             } else if (ch === "\\") {
                 current += ch;
                 escaped = true;
@@ -155,6 +185,7 @@ Kirigami.Dialog {
 
     function updateWrappedText() {
         var avail = Math.max(0, commandScroll.availableWidth - commandTextArea.leftPadding - commandTextArea.rightPadding - Kirigami.Units.smallSpacing);
+        commandTextArea.deselect();
         commandTextArea.text = wrapCommandByArguments(dialog.cmdText, avail);
     }
 
@@ -178,6 +209,7 @@ Kirigami.Dialog {
             id: commandScroll
             objectName: "showCommandScrollView"
             Layout.fillWidth: true
+            Layout.preferredWidth: 0
             Layout.preferredHeight: Kirigami.Units.gridUnit * 10
             onAvailableWidthChanged: dialog.updateWrappedText()
 

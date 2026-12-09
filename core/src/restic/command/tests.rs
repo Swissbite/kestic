@@ -233,3 +233,73 @@ fn issue_548_sftp_transparent_command_round_trips_in_shell() {
         }
     }
 }
+
+/// Issue #548 (#548-2 (b), (c)): `quote_shell` and `to_transparent_shell_command()` escape `\n`
+/// and `\r` with ANSI-C `$'...'` so commands stay single-line (no mid-command newlines or `\r` ->
+/// `\n` corruption in Qt text areas) while `bash` reconstructs the exact original `argv`.
+#[test]
+fn issue_548_quote_shell_escapes_newlines_and_carriage_returns() {
+    use super::ResticCommandSpec;
+    use crate::model::{Destination, DestinationKind};
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let fake_restic = tmp.path().join("restic");
+    std::fs::write(
+        &fake_restic,
+        "#!/bin/sh\nprintf '%s\\0' \"$RESTIC_PASSWORD_COMMAND\" \"$@\"\n",
+    )
+    .expect("write fake restic");
+    std::fs::set_permissions(&fake_restic, std::fs::Permissions::from_mode(0o755))
+        .expect("chmod fake restic");
+
+    let dest = Destination::new(
+        "CR Repo",
+        DestinationKind::Local {
+            path: std::path::PathBuf::from("/tmp/my\rrepo"),
+        },
+    )
+    .expect("local destination");
+
+    let mut spec = ResticCommandSpec::for_destination(
+        &fake_restic,
+        "kestic",
+        &dest,
+        vec![
+            "backup".to_string(),
+            "/tmp/dir\nname".to_string(),
+            "/tmp/a'b\\c\n0\r\n".to_string(),
+        ],
+    );
+    spec.low_priority = false;
+    spec.json_output = true;
+
+    let cmd = spec.to_transparent_shell_command();
+    assert!(
+        !cmd.contains('\n') && !cmd.contains('\r'),
+        "(c) transparent command must contain neither literal LF nor CR: {cmd:?}"
+    );
+
+    let mut expected_out = vec![format!("kestic secret get {}", dest.id)];
+    expected_out.extend(spec.restic_argv());
+
+    let out = Command::new("bash")
+        .args(["-c", &cmd])
+        .output()
+        .expect("spawn bash");
+    assert!(
+        out.status.success(),
+        "(c) bash failed on CR/LF command `{cmd}`: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bytes = out.stdout.strip_suffix(b"\0").unwrap_or(&out.stdout);
+    let actual: Vec<String> = bytes
+        .split(|&b| b == 0)
+        .map(|s| String::from_utf8(s.to_vec()).expect("utf8"))
+        .collect();
+    assert_eq!(
+        actual, expected_out,
+        "(c) bash must reconstruct exact env + argv for paths containing LF and CR"
+    );
+}

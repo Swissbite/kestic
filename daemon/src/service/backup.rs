@@ -649,6 +649,21 @@ mod tests {
             duration_ms: 10,
             exit_code: 0,
         });
+        let crlf_args = vec![
+            "-r".to_string(),
+            "/tmp/my\rrepo".to_string(),
+            "backup".to_string(),
+            "/tmp/dir\nname".to_string(),
+            "/tmp/trail\n".to_string(),
+        ];
+        run.push_command(CommandRecord {
+            executable: "/usr/bin/restic".to_string(),
+            args: crlf_args.clone(),
+            env_keys: Vec::new(),
+            started_at: clock.now_utc(),
+            duration_ms: 20,
+            exit_code: 0,
+        });
 
         let snap = RunDetailSnapshot {
             run,
@@ -663,12 +678,13 @@ mod tests {
         };
 
         let cmds = build_transparent_commands(&snap);
-        assert_eq!(cmds.len(), 2, "(a) one formatted command per CommandRecord");
-        assert!(
-            !cmds[0].contains('\n'),
-            "(a) fallback command must not contain unescaped newlines: {}",
-            cmds[0]
-        );
+        assert_eq!(cmds.len(), 3, "(a) one formatted command per CommandRecord");
+        for cmd in &cmds {
+            assert!(
+                !cmd.contains('\n') && !cmd.contains('\r'),
+                "(a)/(c) fallback command must not contain literal LF or CR: {cmd:?}"
+            );
+        }
         assert_eq!(
             cmds[1], "'/opt/my restic/bin/restic'",
             "(a) empty args must not leave trailing whitespace"
@@ -690,5 +706,13 @@ mod tests {
                 "(a) {shell} must parse zero-arg command back to exact executable"
             );
         }
+        let mut expected_crlf = vec!["/usr/bin/restic".to_string()];
+        expected_crlf.extend(crlf_args);
+        assert_eq!(
+            parse_argv_with_shell("bash", &cmds[2]),
+            expected_crlf,
+            "(a)/(c) bash must parse LF/CR fallback command back to exact argv: {}",
+            cmds[2]
+        );
     }
 }

@@ -364,6 +364,41 @@ int ac_m6_40_9_checks(QQuickWindow* w, const QString& backup) {
     QMetaObject::invokeMethod(cmd_dlg, "close");
     CHECK(14620, wait_until([&] { return is_closed(cmd_dlg); }, 2000), "showCommandDialog did not close");
 
+    // Issue #548 / AC-M6-40-9 (a): an SFTP command with an overlong unbroken `sftp.args` token,
+    // an ANSI-C `$'...'` path with escaped quote and space, and a `#` comment with an apostrophe
+    // must keep the dialog within 36..44 grid units and wrap only between shell arguments.
+    const QString sftp_comment = QStringLiteral("# Don't run blindly");
+    const QString sftp_cmd = QStringLiteral(
+        "RESTIC_PASSWORD_COMMAND='kestic secret get 12345678' /usr/bin/restic "
+        "-r sftp://alice@nas.example.test:22//srv/backup "
+        "-o \"\\\"sftp.args=-o 'UserKnownHostsFile=\\\"\\\"/home/alice bob/.local/share/kestic/known_hosts\\\"\\\" "
+        "\\\"\\\"/home/alice bob/.ssh/known_hosts\\\"\\\"' -o StrictHostKeyChecking=yes -o UpdateHostKeys=no "
+        "-o BatchMode=yes -o ConnectTimeout=10\\\"\" --json backup $'/tmp/a\\' b\\nc\\rd'");
+    const QString sftp_payload = sftp_comment + QLatin1Char('\n') + sftp_cmd;
+    QMetaObject::invokeMethod(w, "openShowCommandDialog",
+        Q_ARG(QVariant, sftp_payload), Q_ARG(QVariant, QStringLiteral("SFTP")));
+    CHECK(14638, wait_until([&] { return is_open(cmd_dlg); }, 3000),
+        "#548-1: showCommandDialog did not open for SFTP payload");
+    settle(w);
+    const qreal sftp_width_gu = cmd_dlg->property("width").toReal() / grid_unit;
+    CHECK(14639, sftp_width_gu >= 36.0 && sftp_width_gu <= 44.0,
+        qPrintable(QStringLiteral("AC-M6-40-9 (a): SFTP ShowCommandDialog width is %1 gu, expected 36..44").arg(sftp_width_gu)));
+    const QString sftp_wrapped = cmd_area->property("text").toString();
+    const QStringList sftp_lines = sftp_wrapped.split(QLatin1Char('\n'));
+    CHECK(14640, sftp_lines.size() >= 3 && sftp_lines.first() == sftp_comment,
+        qPrintable(QStringLiteral("#548-1 (b): comment line was altered or swallowed command: %1").arg(sftp_wrapped)));
+    CHECK(14641, !sftp_lines.last().endsWith(QLatin1Char('\\')) && sftp_wrapped.contains(QStringLiteral(" \\\n")),
+        qPrintable(QStringLiteral("#548-1 (a)/(b): SFTP command did not wrap with continuation backslashes: %1").arg(sftp_wrapped)));
+    CHECK(14642, sftp_wrapped.contains(QStringLiteral("$'/tmp/a\\' b\\nc\\rd'")),
+        qPrintable(QStringLiteral("#548-1: ANSI-C quoted token was split or corrupted: %1").arg(sftp_wrapped)));
+    QString sftp_unfolded = sftp_wrapped;
+    sftp_unfolded.replace(QStringLiteral("\\\n"), QString());
+    CHECK(14643, sftp_unfolded == sftp_payload,
+        qPrintable(QStringLiteral("#548-1 (d): SFTP POSIX unfolding mismatch:\n%1").arg(sftp_unfolded)));
+    QMetaObject::invokeMethod(cmd_dlg, "close");
+    CHECK(14644, wait_until([&] { return is_closed(cmd_dlg); }, 2000),
+        "#548-1: SFTP showCommandDialog did not close");
+
     QQuickItem* excl_page = open_backup_editor(w, "editExcludesRow", "backupExcludesEditPage");
     CHECK(14621, excl_page != nullptr, "backupExcludesEditPage did not open for AC-M6-40-9");
     QObject* backend = child_object(w, "appBackend");
