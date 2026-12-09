@@ -398,6 +398,11 @@ fn find_multiline_close(slice: &str, delim: &str) -> Option<usize> {
 }
 
 fn extract_first_quoted_string(rhs: &str) -> Option<&str> {
+    if let Some(after) = rhs.strip_prefix("\\\"")
+        && let Some(end) = after.find("\\\"")
+    {
+        return Some(&after[..end]);
+    }
     if let Some(after) = rhs.strip_prefix('"')
         && let Some(end) = after.find('"')
     {
@@ -441,37 +446,41 @@ fn is_unquoted_authorization_lhs(prefix: &str) -> bool {
             .is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_')
 }
 
-fn redacted_auth_value(val_tail: &str) -> (String, usize) {
-    if val_tail.starts_with('[') {
-        let mut depth = 0usize;
-        let mut i = 0;
-        while i < val_tail.len() {
-            let slice = &val_tail[i..];
-            if let Some(qlen) = quoted_value_end(slice) {
-                i += qlen;
-                continue;
-            }
-            let Some(ch) = slice.chars().next() else {
-                break;
-            };
-            i += ch.len_utf8();
-            if ch == '[' {
-                depth += 1;
-            } else if ch == ']' {
-                depth -= 1;
-                if depth == 0 {
-                    if i <= 2 {
-                        return (String::new(), 0);
-                    }
-                    return (format!("[{DIAGNOSTIC_REDACTED}]"), i);
+fn redacted_bracket_array(val_tail: &str) -> (String, usize) {
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < val_tail.len() {
+        let slice = &val_tail[i..];
+        if let Some(qlen) = quoted_value_end(slice) {
+            i += qlen;
+            continue;
+        }
+        let Some(ch) = slice.chars().next() else {
+            break;
+        };
+        i += ch.len_utf8();
+        if ch == '[' {
+            depth += 1;
+        } else if ch == ']' {
+            depth -= 1;
+            if depth == 0 {
+                if i <= 2 {
+                    return (String::new(), 0);
                 }
+                return (format!("[{DIAGNOSTIC_REDACTED}]"), i);
             }
         }
-        return if val_tail.len() <= 1 {
-            (String::new(), 0)
-        } else {
-            (format!("[{DIAGNOSTIC_REDACTED}]"), val_tail.len())
-        };
+    }
+    if val_tail.len() <= 1 {
+        (String::new(), 0)
+    } else {
+        (format!("[{DIAGNOSTIC_REDACTED}]"), val_tail.len())
+    }
+}
+
+fn redacted_auth_value(val_tail: &str) -> (String, usize) {
+    if val_tail.starts_with('[') {
+        return redacted_bracket_array(val_tail);
     }
     if val_tail.starts_with("\"\"\"")
         || val_tail.starts_with("'''")
@@ -490,9 +499,10 @@ fn redacted_auth_value(val_tail: &str) -> (String, usize) {
     }
 }
 
-fn redact_colon_secret_fields(line: &str, env_secret: bool) -> String {
+fn redact_colon_secret_fields(line: &str, treat_value_as_secret: bool, env_secret: bool) -> String {
     let mut out = String::with_capacity(line.len());
     let mut cursor = 0;
+    let mut current_env_secret = env_secret;
     while let Some(rel_colon) = line[cursor..].find(':') {
         let colon_idx = cursor + rel_colon;
         let lhs = &line[cursor..colon_idx];
@@ -504,13 +514,19 @@ fn redact_colon_secret_fields(line: &str, env_secret: bool) -> String {
             .sum();
         let val_tail = &after_colon[ws2..];
         if let Some(key) = extract_quoted_key(lhs.trim_end_matches([' ', '\t'])) {
+            if key == "name"
+                && let Some(var_name) = extract_first_quoted_string(val_tail)
+            {
+                current_env_secret = treat_value_as_secret || counts_as_secret(var_name);
+            }
             let (rep, consumed) = if key.eq_ignore_ascii_case("authorization") {
                 redacted_auth_value(val_tail)
-            } else if is_assignment_secret_key(key, env_secret) {
+            } else if is_assignment_secret_key(key, current_env_secret) {
                 if val_tail.starts_with('[') {
-                    redacted_auth_value(val_tail)
+                    redacted_bracket_array(val_tail)
                 } else if val_tail.starts_with("\"\"\"")
                     || val_tail.starts_with("'''")
+                    || val_tail.starts_with("\\\"\\\"\\\"")
                     || quoted_value_end(val_tail).is_some()
                 {
                     redacted_rhs_token(val_tail)
@@ -541,7 +557,7 @@ fn redact_colon_secret_fields(line: &str, env_secret: bool) -> String {
 }
 
 fn redact_assignment_line(line: &str, treat_value_as_secret: bool, env_secret: bool) -> String {
-    let line_owned = redact_colon_secret_fields(line, env_secret);
+    let line_owned = redact_colon_secret_fields(line, treat_value_as_secret, env_secret);
     let line = line_owned.as_str();
     let mut out = String::with_capacity(line.len());
     let mut cursor = 0;
@@ -587,6 +603,9 @@ fn redact_assignment_line(line: &str, treat_value_as_secret: bool, env_secret: b
 fn extract_quoted_key(trimmed: &str) -> Option<&str> {
     let valid_boundary = |before: &str| {
         before.is_empty()
+            || before.ends_with("\\n")
+            || before.ends_with("\\r")
+            || before.ends_with("\\t")
             || before.chars().next_back().is_some_and(|c| {
                 c.is_whitespace() || matches!(c, ',' | ';' | '{' | '(' | '[' | '"' | '\'' | '=')
             })
@@ -632,7 +651,49 @@ fn extract_key_before_eq(prefix: &str) -> Option<&str> {
     (!key.is_empty()).then_some(key)
 }
 
+fn find_json_escaped_multiline_close(slice: &str) -> Option<usize> {
+    let mut i = 0;
+    while i < slice.len() {
+        let rest = &slice[i..];
+        if rest.starts_with("\\\"\\\"\\\"") {
+            return Some(i + 6);
+        }
+        if rest.starts_with("\\\\\\\"") {
+            i += 4;
+            continue;
+        }
+        let ch = rest.chars().next()?;
+        if matches!(ch, '"' | '\n' | '\r') {
+            return None;
+        }
+        i += ch.len_utf8();
+    }
+    None
+}
+
 fn redacted_rhs_token(tail: &str) -> (String, usize) {
+    if let Some(after_open) = tail.strip_prefix("\\\"\\\"\\\"") {
+        if let Some(close_end) = find_json_escaped_multiline_close(after_open) {
+            if close_end == 6 {
+                return (String::new(), 0);
+            }
+            return (
+                format!("\\\"\\\"\\\"{DIAGNOSTIC_REDACTED}\\\"\\\"\\\""),
+                6 + close_end,
+            );
+        }
+        let end = tail.find(['"', '\n', '\r']).unwrap_or(tail.len());
+        if end <= 6 {
+            return (String::new(), 0);
+        }
+        return (
+            format!("\\\"\\\"\\\"{DIAGNOSTIC_REDACTED}\\\"\\\"\\\""),
+            end,
+        );
+    }
+    if tail.starts_with('[') {
+        return redacted_bracket_array(tail);
+    }
     if let Some(delim) = if tail.starts_with("\"\"\"") {
         Some("\"\"\"")
     } else if tail.starts_with("'''") {

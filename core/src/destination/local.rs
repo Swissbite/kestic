@@ -47,9 +47,13 @@ fn is_valid_display_host(host_part: &str) -> bool {
     }
     if host_part.starts_with('[') {
         return host_part.ends_with(']')
-            || host_part
-                .split_once("]:")
-                .is_some_and(|(_, p)| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+            || host_part.split_once("]:").is_some_and(|(h, p)| {
+                h.len() > 1
+                    && !p.is_empty()
+                    && h[1..]
+                        .chars()
+                        .all(|c| c.is_ascii_hexdigit() || matches!(c, ':' | '.' | '%' | '_' | '-'))
+            });
     }
     if let Some((host, port)) = host_part.split_once(':') {
         !host.is_empty()

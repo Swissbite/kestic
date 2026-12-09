@@ -768,6 +768,7 @@ fn ac_m7_425_4_nested_and_empty_user_urls_redact_credentials() {
             "smb://nas.local:445",
         ),
         ("smb://:Sec/ret123@nas.local/repo", "smb://nas.local/repo"),
+        ("smb://alice:1234/s3cr3t@[::1]:path", "smb://[::1]:path"),
     ] {
         let err = resolve_diagnostic_save_path(raw).expect_err("nested/empty-user URL rejected");
         assert!(
@@ -778,6 +779,11 @@ fn ac_m7_425_4_nested_and_empty_user_urls_redact_credentials() {
         assert!(
             !err.0.contains("Sec/ret123"),
             "AC-M7-425-4: error leaked Sec/ret123 for {raw}: {}",
+            err.0
+        );
+        assert!(
+            !err.0.contains("s3cr3t"),
+            "AC-M7-425-4: error leaked s3cr3t for {raw}: {}",
             err.0
         );
         assert_eq!(
@@ -1111,5 +1117,73 @@ fn ac_m7_425_2_r5_nested_url_empty_user_env_and_key_id_redaction() {
     assert!(
         redacted.contains("https://alice:***REDACTED***@nas.local/repo bob@example.org/docs"),
         "AC-M7-425-2: following email/path after space must not be swallowed:\n{redacted}"
+    );
+}
+
+/// AC-M7-425-2, AC-M7-425-3: regression tests for IPv6 rclone `:path` with `/` in password,
+/// pathless digit-space URLs, JSON-escaped TOML multiline strings, array RHS values, escaped
+/// `\n` before quoted keys, JSON `EnvVar` objects, and passwords containing whitespace + `://`.
+#[test]
+fn ac_m7_425_2_r6_json_multiline_arrays_env_and_ipv6_rclone_redaction() {
+    let journal_lines = vec![
+        "rclone::webdav,url=https://u:pw/1@[::1]:path".to_string(),
+        "rclone::webdav,url=https://u:pw/1@[::1]:path/sub".to_string(),
+        "https://alice:1234/sec ret@nas.local".to_string(),
+        "https://:1234/sec ret@nas.local:8000".to_string(),
+        "https://alice:1234 DigitSpaceSecret@nas.local".to_string(),
+        r#"{"err":"password = \"\"\"JsonMultilineSecret\"\"\"","ok":true}"#.to_string(),
+        r#"{"err":"line 5\n\"password\"=\"LeakedNewlineEq\""}"#.to_string(),
+        r#"{"err":"line 5\n\"password\":\"LeakedNewlineColon\""}"#.to_string(),
+        r#"[{"name":"REGION","value":"eu-central-1"},{"name":"AWS_SECRET_ACCESS_KEY","secret":false,"value":"LeakedJsonEnv"}]"#.to_string(),
+        "https://alice:foo bar://baz@nas.local/repo".to_string(),
+    ];
+
+    let raw_broken = [
+        r#"password = ["ArraySecret1", "ArraySecret2"]"#,
+        r#"value = ["ArrayEnvSecret"]"#,
+        "[invalid",
+    ]
+    .join("\n");
+
+    let report = regression_report(
+        journal_lines,
+        DiagnosticConfigSource::Unreadable {
+            error: "array secret test".to_string(),
+            raw_content: Some(raw_broken),
+        },
+        &[],
+    );
+
+    for leaked in [
+        "pw/1",
+        "sec ret",
+        "DigitSpaceSecret",
+        "JsonMultilineSecret",
+        "ArraySecret1",
+        "ArraySecret2",
+        "ArrayEnvSecret",
+        "LeakedNewlineEq",
+        "LeakedNewlineColon",
+        "LeakedJsonEnv",
+        "foo",
+        "baz",
+    ] {
+        assert!(
+            !report.contains(leaked),
+            "AC-M7-425-2: report must not leak {leaked}:\n{report}"
+        );
+    }
+    assert!(
+        report.contains("https://u:***REDACTED***@[::1]:path\n")
+            && report.contains("https://u:***REDACTED***@[::1]:path/sub"),
+        "AC-M7-425-2: IPv6 rclone :path with / in password must preserve @[::1]:path:\n{report}"
+    );
+    assert!(
+        report.contains(r#""ok":true"#),
+        "AC-M7-425-2: JSON sibling after escaped multiline must stay intact:\n{report}"
+    );
+    assert!(
+        report.contains(r#""value":"eu-central-1""#) && report.contains(r#""secret":false"#),
+        "AC-M7-425-2: non-secret JSON EnvVar fields must stay intact:\n{report}"
     );
 }

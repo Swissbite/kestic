@@ -540,11 +540,10 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
         let url_part = &tail[..url_end];
         let auth_end = url_part.find('/').unwrap_or(url_part.len());
         let authority = &url_part[..auth_end];
-        let line_end = tail.find(['\n', '\r']).unwrap_or(tail.len()).min(
-            tail[url_end..]
-                .find("://")
-                .map_or(tail.len(), |i| url_end + i),
-        );
+        let line_end = tail
+            .find(['\n', '\r'])
+            .unwrap_or(tail.len())
+            .min(find_next_url_scheme_offset(tail, url_end).unwrap_or(tail.len()));
         let glued_delim = tail
             .as_bytes()
             .get(url_end)
@@ -584,7 +583,10 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
         {
             let all_digits =
                 !after_colon.is_empty() && after_colon.bytes().all(|b| b.is_ascii_digit());
-            let plain_limit = if all_digits && !glued_delim {
+            let plain_limit = if all_digits
+                && !glued_delim
+                && (user.eq_ignore_ascii_case("host") || is_real_url_host(user))
+            {
                 url_end
             } else {
                 line_end
@@ -631,6 +633,29 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
     }
     out.push_str(rest);
     out
+}
+
+fn find_next_url_scheme_offset(tail: &str, from: usize) -> Option<usize> {
+    const KNOWN_SCHEMES: [&str; 15] = [
+        "http", "https", "ftp", "ftps", "sftp", "ssh", "smb", "s3", "rest", "rclone", "file", "b2",
+        "azure", "gs", "swift",
+    ];
+    let mut search = from;
+    while let Some(rel) = tail[search..].find("://") {
+        let idx = search + rel;
+        let prefix = &tail[from..idx];
+        let scheme = prefix
+            .rsplit(|c: char| {
+                c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';' | '<' | '(' | '[' | '{')
+            })
+            .next()
+            .unwrap_or("");
+        if KNOWN_SCHEMES.iter().any(|s| scheme.eq_ignore_ascii_case(s)) {
+            return Some(idx);
+        }
+        search = idx + 3;
+    }
+    None
 }
 
 fn is_real_url_host(host_part: &str) -> bool {
@@ -694,8 +719,14 @@ fn find_valid_host_at_in_slice(slice: &str) -> Option<usize> {
             continue;
         }
         let next = after.as_bytes().get(host_len).copied();
+        let ipv6_rclone_path = after.starts_with('[')
+            && next == Some(b':')
+            && after
+                .get(host_len + 1..)
+                .is_some_and(|r| !r.is_empty() && !r.starts_with(char::is_whitespace));
         if next.is_none()
             || next == Some(b'/')
+            || ipv6_rclone_path
             || next.is_some_and(|b| {
                 b.is_ascii_whitespace()
                     || matches!(
@@ -801,7 +832,12 @@ fn find_host_at(tail: &str, auth_end: usize, url_end: usize, limit: usize) -> Op
             continue;
         }
         let next = after.as_bytes().get(host_len).copied();
-        if next == Some(b'/') {
+        let ipv6_rclone_path = after.starts_with('[')
+            && next == Some(b':')
+            && after
+                .get(host_len + 1..)
+                .is_some_and(|r| !r.is_empty() && !r.starts_with(char::is_whitespace));
+        if next == Some(b'/') || ipv6_rclone_path {
             best_with_slash = Some(auth_end + rel);
         } else if next.is_none()
             || next.is_some_and(|b| {
