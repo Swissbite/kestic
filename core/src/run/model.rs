@@ -358,47 +358,101 @@ pub struct Run {
     log_path: Option<PathBuf>,
 }
 
-/// Flat SQLite / D-Bus wire representation of a [`Run`].
-#[derive(Serialize, Deserialize)]
+/// Flat SQLite / D-Bus wire representation of a [`Run`] for deserialization.
+#[derive(Deserialize)]
+#[cfg_attr(test, derive(Serialize))]
 pub(crate) struct RunWire {
     pub id: RunId,
     pub kind: RunKind,
     pub destination_id: DestinationId,
     pub status: RunStatus,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub pending_reason: Option<PendingReason>,
     #[serde(with = "time::serde::rfc3339")]
     pub started_at: OffsetDateTime,
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub finished_at: Option<OffsetDateTime>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub duration_ms: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub exit_code: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub error_kind: Option<ErrorKind>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub interruption_reason: Option<InterruptionReason>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub summary_message: Option<String>,
     #[serde(default)]
     pub commands: Vec<CommandRecord>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub stats: Option<RunStats>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub maintenance: Option<MaintenanceStats>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub restore: Option<RestoreStats>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub log_path: Option<PathBuf>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum RunKindRef<'a> {
+    Backup { backup_id: &'a BackupId },
+    Maintenance,
+    Restore { backup_id: Option<&'a BackupId> },
+    Meta { backup_id: Option<&'a BackupId> },
+}
+
+/// Borrowed flat D-Bus wire view of a [`Run`] for zero-allocation serialization.
+#[derive(Serialize)]
+struct RunWireRef<'a> {
+    id: &'a RunId,
+    kind: RunKindRef<'a>,
+    destination_id: &'a DestinationId,
+    status: RunStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pending_reason: Option<PendingReason>,
+    #[serde(with = "time::serde::rfc3339")]
+    started_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    finished_at: Option<OffsetDateTime>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    duration_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exit_code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error_kind: Option<ErrorKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    interruption_reason: Option<InterruptionReason>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary_message: Option<&'a str>,
+    commands: &'a [CommandRecord],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stats: Option<&'a RunStats>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    maintenance: Option<&'a MaintenanceStats>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    restore: Option<&'a RestoreStats>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    log_path: Option<&'a Path>,
 }
 
 impl Serialize for Run {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let wire = RunWire {
-            id: self.id.clone(),
-            kind: self.kind(),
-            destination_id: self.destination_id.clone(),
+        let kind = match &self.payload {
+            RunPayload::Backup { backup_id, .. } => RunKindRef::Backup { backup_id },
+            RunPayload::Maintenance { .. } => RunKindRef::Maintenance,
+            RunPayload::Restore { backup_id, .. } => RunKindRef::Restore {
+                backup_id: backup_id.as_ref(),
+            },
+            RunPayload::Meta { backup_id } => RunKindRef::Meta {
+                backup_id: backup_id.as_ref(),
+            },
+        };
+        let wire = RunWireRef {
+            id: &self.id,
+            kind,
+            destination_id: &self.destination_id,
             status: self.status(),
             pending_reason: self.pending_reason(),
             started_at: self.started_at,
@@ -407,12 +461,12 @@ impl Serialize for Run {
             exit_code: self.exit_code(),
             error_kind: self.error_kind(),
             interruption_reason: self.interruption_reason(),
-            summary_message: self.summary_message.clone(),
-            commands: self.commands.clone(),
-            stats: self.stats().cloned(),
-            maintenance: self.maintenance().cloned(),
-            restore: self.restore().cloned(),
-            log_path: self.log_path.clone(),
+            summary_message: self.summary_message.as_deref(),
+            commands: &self.commands,
+            stats: self.stats(),
+            maintenance: self.maintenance(),
+            restore: self.restore(),
+            log_path: self.log_path.as_deref(),
         };
         wire.serialize(serializer)
     }

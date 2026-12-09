@@ -862,27 +862,49 @@ pub struct Destination {
 }
 
 /// Flat TOML / JSON wire schema for [`Destination`], preserving existing `config.toml` keys and
-/// D-Bus JSON compatibility.
-#[derive(Serialize, Deserialize)]
+/// Flat TOML / D-Bus JSON representation of [`Destination`] for deserialization.
+#[derive(Deserialize)]
 struct DestinationWire {
     id: DestinationId,
     name: String,
     kind: DestinationKind,
     secrets: DestinationSecretRefs,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     recovery_kit_key_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     recovery_kit_created: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     recovery_kit_user_host: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     recovery_kit_pending_removal: Option<PendingKeyRemoval>,
-    #[serde(default, skip_serializing_if = "Not::not")]
+    #[serde(default)]
     read_only: bool,
-    #[serde(default, skip_serializing_if = "Not::not")]
+    #[serde(default)]
     password_via_env: bool,
     #[serde(default)]
     maintenance: MaintenanceSchedule,
+}
+
+/// Borrowed flat TOML / D-Bus JSON view of [`Destination`] for zero-allocation serialization.
+#[derive(Serialize)]
+struct DestinationWireRef<'a> {
+    id: &'a DestinationId,
+    name: &'a str,
+    kind: &'a DestinationKind,
+    secrets: &'a DestinationSecretRefs,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_kit_key_id: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_kit_created: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_kit_user_host: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    recovery_kit_pending_removal: Option<&'a PendingKeyRemoval>,
+    #[serde(skip_serializing_if = "Not::not")]
+    read_only: bool,
+    #[serde(skip_serializing_if = "Not::not")]
+    password_via_env: bool,
+    maintenance: &'a MaintenanceSchedule,
 }
 
 impl Serialize for Destination {
@@ -891,19 +913,19 @@ impl Serialize for Destination {
         let pending = self
             .recovery_kit
             .as_ref()
-            .and_then(|s| s.pending_removal.clone());
-        let wire = DestinationWire {
-            id: self.id.clone(),
-            name: self.name.clone(),
-            kind: self.kind.clone(),
-            secrets: self.secrets.clone(),
-            recovery_kit_key_id: active.map(|a| a.key_id.clone()),
-            recovery_kit_created: active.and_then(|a| a.created.clone()),
-            recovery_kit_user_host: active.and_then(|a| a.user_host.clone()),
+            .and_then(|s| s.pending_removal.as_ref());
+        let wire = DestinationWireRef {
+            id: &self.id,
+            name: &self.name,
+            kind: &self.kind,
+            secrets: &self.secrets,
+            recovery_kit_key_id: active.map(|a| a.key_id.as_str()),
+            recovery_kit_created: active.and_then(|a| a.created.as_deref()),
+            recovery_kit_user_host: active.and_then(|a| a.user_host.as_deref()),
             recovery_kit_pending_removal: pending,
             read_only: self.read_only,
             password_via_env: self.password_via_env,
-            maintenance: self.maintenance.clone(),
+            maintenance: &self.maintenance,
         };
         wire.serialize(serializer)
     }
