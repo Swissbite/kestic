@@ -358,6 +358,23 @@ fn m2_gui_smoke_retention_editor_preview_confirm_en_de_narrow() {
         "target/smoke-artifacts/m2-retention-dark-wide-en-command.png",
         (1180, 740),
     );
+    let sib_raw = std::fs::read_to_string(
+        kestic_test_support::gui::workspace_root()
+            .join("target/smoke-artifacts/m2-retention-dark-wide-en-command.json"),
+    )
+    .expect("AC-M7-509-2 (a): sibling sidecar m2-retention-dark-wide-en-command.json exists");
+    let sib: serde_json::Value =
+        serde_json::from_str(&sib_raw).expect("AC-M7-509-2 (a): valid sibling json");
+    assert_eq!(sib["theme"], "dark", "AC-M7-509-2 (a) sibling theme");
+    assert_eq!(sib["layout"], "wide", "AC-M7-509-2 (a) sibling layout");
+    assert_eq!(sib["locale"], "en", "AC-M7-509-2 (a) sibling locale");
+    assert!(
+        sib["test_name"]
+            .as_str()
+            .unwrap_or("")
+            .contains("m2_gui_smoke_retention"),
+        "AC-M7-509-2 (a) sibling test_name"
+    );
 }
 
 #[test]

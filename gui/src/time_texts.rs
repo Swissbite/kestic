@@ -118,7 +118,33 @@ pub(crate) fn format_datetime_display(ts: OffsetDateTime) -> String {
     time_text::list_time(ts, &TimezoneSpec::System, &GuiTimeFormat)
 }
 
+#[cfg(feature = "test-harness")]
+pub(crate) fn parse_test_now(raw: &str) -> Result<OffsetDateTime, String> {
+    use time::UtcOffset;
+    use time::format_description::well_known::Rfc3339;
+
+    if let Ok(dt) = OffsetDateTime::parse(raw, &Rfc3339) {
+        return Ok(dt.to_offset(UtcOffset::UTC));
+    }
+    if let Ok(secs) = raw.parse::<i64>()
+        && let Ok(dt) = OffsetDateTime::from_unix_timestamp(secs)
+    {
+        return Ok(dt);
+    }
+    Err(format!(
+        "expected RFC 3339 timestamp or unix seconds, got '{raw}'"
+    ))
+}
+
 fn current_now() -> OffsetDateTime {
+    #[cfg(feature = "test-harness")]
+    if let Some(raw) = std::env::var("KESTIC_TEST_NOW")
+        .ok()
+        .filter(|v| !v.is_empty())
+        && let Ok(dt) = parse_test_now(&raw)
+    {
+        return dt;
+    }
     SystemClock.now_utc()
 }
 

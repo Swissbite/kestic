@@ -1156,6 +1156,19 @@ fn ac_m1_13_8_main_menu_button_works_with_mouse_and_keyboard() {
                     &smoke_artifact("main-menu", layout, lang),
                     &build_env(),
                 );
+                let about_sidecar_path = kestic_test_support::gui::workspace_root().join(format!(
+                    "target/smoke-artifacts/m3-about-{layout}-{lang}.json"
+                ));
+                let about_raw = std::fs::read_to_string(&about_sidecar_path)
+                    .expect("AC-M7-509-2 (b): m3-about sibling sidecar json exists");
+                let about_val: serde_json::Value =
+                    serde_json::from_str(&about_raw).expect("AC-M7-509-2 (b): valid about json");
+                assert!(
+                    about_val["dynamic_regions"]
+                        .as_array()
+                        .is_some_and(|arr| arr.iter().any(|r| r["name"] == "commit_sha")),
+                    "AC-M7-509-2 (b): m3-about sibling annotates commit_sha: {about_val}"
+                );
             }
             rig.daemon.stop();
         },
@@ -1225,6 +1238,19 @@ fn ac_m1_13_9_about_page_links_commits_and_flags_another_build() {
                     &smoke_artifact("show-about-on-start", "wide", lang),
                     &["--show-about"],
                     &build_env(),
+                );
+                let sidecar_path = kestic_test_support::gui::workspace_root().join(format!(
+                    "target/smoke-artifacts/m3-show-about-on-start-wide-{lang}.json"
+                ));
+                let sidecar_raw = std::fs::read_to_string(&sidecar_path)
+                    .expect("AC-M7-509-2 (b): about sidecar json exists");
+                let sidecar: serde_json::Value =
+                    serde_json::from_str(&sidecar_raw).expect("AC-M7-509-2 (b): valid json");
+                assert!(
+                    sidecar["dynamic_regions"]
+                        .as_array()
+                        .is_some_and(|arr| arr.iter().any(|r| r["name"] == "commit_sha")),
+                    "AC-M7-509-2 (b): AboutWindow scenario annotates commit_sha: {sidecar}"
                 );
             }
             rig.daemon.stop();

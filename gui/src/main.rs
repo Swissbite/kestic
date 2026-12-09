@@ -48,6 +48,21 @@ struct SmokeOptions {
     lang: String,
 }
 
+#[cfg(feature = "test-harness")]
+fn fake_clock_from_args_or_env(
+    args: &[String],
+) -> Result<Option<std::sync::Arc<dyn kestic_core::clock::Clock>>, String> {
+    let raw = flag_value(args, "--fake-now")
+        .or_else(|| env::var("KESTIC_TEST_NOW").ok().filter(|v| !v.is_empty()));
+    raw.map(|s| {
+        time_texts::parse_test_now(&s).map(|dt| {
+            std::sync::Arc::new(kestic_core::clock::FakeClock::new(dt))
+                as std::sync::Arc<dyn kestic_core::clock::Clock>
+        })
+    })
+    .transpose()
+}
+
 fn has_kestic_config(explicit_path: Option<&PathBuf>) -> bool {
     if let Some(p) = explicit_path {
         return p.is_file();
@@ -298,6 +313,19 @@ fn run_daemon_subcommand(args: &[String]) -> ExitCode {
     #[cfg(not(feature = "test-harness"))]
     let ssh_config = None;
 
+    #[cfg(feature = "test-harness")]
+    let clock = match fake_clock_from_args_or_env(args) {
+        Ok(Some(c)) => c,
+        Ok(None) => std::sync::Arc::new(kestic_core::clock::SystemClock),
+        Err(err) => {
+            eprintln!("daemon: invalid --fake-now: {err}");
+            return ExitCode::from(2);
+        }
+    };
+    #[cfg(not(feature = "test-harness"))]
+    let clock: std::sync::Arc<dyn kestic_core::clock::Clock> =
+        std::sync::Arc::new(kestic_core::clock::SystemClock);
+
     let config = kestic_daemon::service::DaemonRunConfig {
         bus_name,
         assume_sni_available: !args.iter().any(|a| a == "--require-sni"),
@@ -319,6 +347,7 @@ fn run_daemon_subcommand(args: &[String]) -> ExitCode {
         simulated_status,
         stop_signal,
         ssh_config,
+        clock,
         ..Default::default()
     };
 
@@ -438,6 +467,17 @@ fn main() -> ExitCode {
 
     cxx_qt::init_crate!(cxx_qt);
     cxx_qt::init_qml_module!("net.daester.kestic");
+    #[cfg(feature = "test-harness")]
+    if let Some(raw) = flag_value(&raw_args, "--fake-now") {
+        if let Err(err) = time_texts::parse_test_now(&raw) {
+            eprintln!("kestic: invalid --fake-now: {err}");
+            return ExitCode::from(2);
+        }
+        // SAFETY: Called in single-threaded `main` before constructing QApplication or spawning threads.
+        unsafe {
+            env::set_var("KESTIC_TEST_NOW", &raw);
+        }
+    }
     #[cfg(feature = "test-harness")]
     let smoke_opts = parse_smoke_args();
     let launch_cfg = parse_gui_launch_config(&raw_args);

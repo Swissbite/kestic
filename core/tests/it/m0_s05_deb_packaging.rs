@@ -180,11 +180,13 @@ fn ac_m0_05_1_deb_contains_qml_depends_recommends_notifyrc_and_autostart() {
 /// Names of harness pieces that must never ship: CLI flags and environment variables of the smoke
 /// scenes, `--simulate-status` and the ssh configuration of the tests (strings), and Qt's
 /// synthetic input functions (imported symbols).
-const HARNESS_STRINGS: [&str; 4] = [
+const HARNESS_STRINGS: [&str; 6] = [
     "--smoke-m1",
     "--simulate-status",
+    "--fake-now",
     "KESTIC_SMOKE_",
     "KESTIC_TEST_SSH_CONFIG",
+    "KESTIC_TEST_NOW",
 ];
 const HARNESS_SYMBOLS: [&str; 2] = ["qt_handleKeyEvent", "qt_handleMouseEvent"];
 
@@ -213,9 +215,10 @@ fn undefined_dynamic_symbols(path: &std::path::Path) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// The `kestic` binary in the `.deb` is the product without the test harness (architecture.md
-/// §Code-Struktur: test harness only with the `test-harness` feature, never in the `.deb`), and it
-/// runs. The same probes find the harness in the test build, so they are proven to work.
+/// AC-M7-509-1 (b): The `kestic` binary in the `.deb` is the product without the test harness
+/// (architecture.md §Code-Struktur: test harness only with the `test-harness` feature, never in the
+/// `.deb`), and it runs. The same probes find the harness in the test build, so they are proven to
+/// work.
 #[test]
 fn shipped_binary_runs_and_carries_no_test_harness() {
     let (extracted, shipped) = extract_shipped_binary("kestic-m0-s05-shipped");
