@@ -9,7 +9,9 @@ use crate::diagnostics::{
     build_diagnostic_report, resolve_diagnostic_save_path,
 };
 use crate::restic::quote_shell;
-use kestic_test_support::password::{assert_no_markerless_secret, assert_no_secret};
+use kestic_test_support::password::{
+    assert_no_markerless_secret, assert_no_secret, strong_password,
+};
 use time::Duration;
 use time::macros::datetime;
 
@@ -965,5 +967,115 @@ fn ac_m7_425_2_recovery_passphrase_after_escaped_delimiters_redacted() {
     assert!(
         !redacted.contains(phrase),
         "AC-M7-425-2: recovery passphrase leaked after escaped delimiter:\n{redacted}"
+    );
+}
+
+/// AC-M7-425-2, AC-M7-425-3: escaped delimiters before `secret = true` strip to `secret` so
+/// non-keyword `[[destinations.kind.env]]` values redact cleanly.
+#[test]
+fn ac_m7_425_2_escaped_newline_before_secret_flag_redacts_env_value() {
+    for esc in ["\\n", "\\r", "\\t", "\\b", "\\f", "\\x0a", "\\0"] {
+        let input = format!(
+            "{{\"err\":\"[[destinations.kind.env]]{esc}name = \\\"CUSTOM_FIELD\\\"{esc}secret = true{esc}value = \\\"LeakedNonKeyword99\\\"\"}}"
+        );
+        let redacted = redact_diagnostic_text(&input, &[]);
+        assert!(
+            !redacted.contains("LeakedNonKeyword99"),
+            "AC-M7-425-2: non-keyword env value leaked after `{esc}secret = true`:\n{redacted}"
+        );
+        assert!(
+            redacted.contains("secret = true"),
+            "AC-M7-425-2: expected intact `secret = true` flag after `{esc}`:\n{redacted}"
+        );
+    }
+}
+
+/// AC-M7-425-2, AC-M7-425-3: multi-segment `quote_shell` values redact completely without splitting
+/// at intermediate shell quote transitions, while nested outer quotes and JSON remain intact.
+#[test]
+fn ac_m7_425_2_shlex_multisegment_option_and_assignment_redacts_completely() {
+    let deterministic_samples = [
+        "pw1'$b\":mid\"SecretTail99\"y",
+        "a\"'SecretTail99",
+        "'\"'SecretTail99",
+        "a' ,b\"SecretTail99'd",
+        "abc'\"d'e:SecretTail99'g\"",
+        "a'b\"c:d,e;f$g\\hSecretTail99",
+    ];
+    for pw in deterministic_samples {
+        let sq = quote_shell(pw);
+        for line in [
+            format!("cmd: -o sftp.pass={sq}"),
+            format!("rclone::sftp,pass={sq}:/srv"),
+            format!("password = {sq}"),
+        ] {
+            let redacted = redact_diagnostic_text(&line, &[]);
+            assert!(
+                !redacted.contains("SecretTail99"),
+                "AC-M7-425-2: multi-segment shell quote leaked tail for `{line}`:\n{redacted}"
+            );
+        }
+    }
+
+    for _ in 0..200 {
+        let pw = strong_password();
+        let sq = quote_shell(&pw);
+        for line in [
+            format!("cmd: -o sftp.pass={sq}"),
+            format!("rclone::sftp,pass={sq}:/srv"),
+            format!("password = {sq}"),
+        ] {
+            let redacted = redact_diagnostic_text(&line, &[]);
+            assert_no_markerless_secret(&redacted, &pw, "multi-segment quote_shell probe");
+        }
+    }
+
+    let preserved = redact_diagnostic_text(
+        concat!(
+            "{\"msg\": \"pass='abc_JsonSq'\", \"user\": \"bob\"}\n",
+            "sh -c \"pass='abc_ShSq'\"\n",
+            "sh -c 'pass=\"abc_ShDq\"'"
+        ),
+        &[],
+    );
+    for secret in ["abc_JsonSq", "abc_ShSq", "abc_ShDq"] {
+        assert!(
+            !preserved.contains(secret),
+            "AC-M7-425-2: embedded secret leaked:\n{preserved}"
+        );
+    }
+    assert!(
+        preserved.contains(r#""user": "bob""#),
+        "AC-M7-425-2: neighboring JSON field damaged:\n{preserved}"
+    );
+}
+
+/// AC-M7-425-2, AC-M7-425-1: passwordless `host:port` URLs do not swallow subsequent `@` paths or
+/// email addresses on the same line, while real passwords before `@host:port` still redact.
+#[test]
+fn ac_m7_425_2_passwordless_port_url_preserves_later_at_path() {
+    for safe in [
+        "cmd: /usr/bin/restic -r rest:https://nas.local:8000/repo backup /home/alice/backup@2026",
+        "cmd: /usr/bin/restic -r rest:https://nas.local:8000 backup /home/alice/backup@2026",
+        "[\"https://nas.local:8000/repo\",\"/home/alice/backup@2026\"]",
+    ] {
+        let redacted = redact_diagnostic_text(safe, &[]);
+        assert_eq!(
+            redacted, safe,
+            "AC-M7-425-2: passwordless port URL must not corrupt trailing `@` path"
+        );
+    }
+
+    let with_pw = "cmd: /usr/bin/restic -r rest:https://alice:SecretPw99@nas.local:8000/repo backup /home/alice/backup@2026";
+    let redacted = redact_diagnostic_text(with_pw, &[]);
+    assert!(
+        !redacted.contains("SecretPw99"),
+        "AC-M7-425-2: URL password must be redacted:\n{redacted}"
+    );
+    assert!(
+        redacted.contains(
+            "https://alice:***REDACTED***@nas.local:8000/repo backup /home/alice/backup@2026"
+        ),
+        "AC-M7-425-2: expected intact repo host and backup path:\n{redacted}"
     );
 }

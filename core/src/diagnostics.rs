@@ -525,15 +525,16 @@ pub fn resolve_diagnostic_save_path(url: &str) -> Result<PathBuf, NotALocalPath>
     }
     let lower = trimmed.to_ascii_lowercase();
     if lower.starts_with("file:") && !lower.starts_with("file://") {
-        return Err(NotALocalPath(redact_single_slash_file_url(trimmed)));
+        return Err(NotALocalPath(redact_diagnostic_text(
+            &redact_single_slash_file_url(trimmed),
+            &[],
+        )));
     }
-    let path = local_path_from_dialog_url(trimmed)?;
+    let path = local_path_from_dialog_url(trimmed)
+        .map_err(|NotALocalPath(addr)| NotALocalPath(redact_diagnostic_text(&addr, &[])))?;
     let bytes = path.as_os_str().as_bytes();
     if bytes.is_empty() || bytes.contains(&0) {
-        return Err(NotALocalPath(redact_url_passwords_with(
-            trimmed,
-            DIAGNOSTIC_REDACTED,
-        )));
+        return Err(NotALocalPath(redact_diagnostic_text(trimmed, &[])));
     }
     Ok(path)
 }

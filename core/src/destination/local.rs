@@ -106,8 +106,19 @@ pub(crate) fn address_for_display(address: &str) -> String {
     };
     let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..authority_end];
-    if authority.starts_with('[') && authority.contains(']') && !authority.contains('@') {
-        return address.to_string();
+    if authority.starts_with('[')
+        && let Some(close) = authority.find(']')
+        && !authority.contains('@')
+    {
+        let inner = &authority[1..close];
+        let tail = &authority[close + 1..];
+        let valid_port = tail.is_empty()
+            || tail
+                .strip_prefix(':')
+                .is_some_and(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+        if inner.contains(':') && valid_port {
+            return address.to_string();
+        }
     }
     if authority.contains(':') {
         if let Some(at) = find_last_display_host_at(rest).or_else(|| rest.rfind('@')) {

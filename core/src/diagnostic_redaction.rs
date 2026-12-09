@@ -928,7 +928,7 @@ fn redact_assignment_line(line: &str, treat_value_as_secret: bool, env_secret: b
         let effective_env_secret = current_env_secret
             || object_marks_value_secret(line, eq_idx)
             || inline_toml_section_marks_secret(line, eq_idx);
-        if !is_assignment_secret_key(key, effective_env_secret) {
+        if !is_assignment_secret_key(key, effective_env_secret) || is_bare_boolean_token(val_tail) {
             out.push_str(&line[cursor..=eq_idx]);
             cursor = eq_idx + 1;
             continue;
@@ -1003,14 +1003,26 @@ fn extract_key_before_eq(prefix: &str) -> Option<&str> {
             && key[1..5].bytes().all(|b| b.is_ascii_hexdigit())
         {
             key = &key[5..];
-        } else if key.len() > 1
-            && matches!(key.as_bytes()[0], b'n' | b'r' | b't' | b'b' | b'f')
-            && !has_secret_keyword(key)
-            && !key.eq_ignore_ascii_case("value")
-            && !key.eq_ignore_ascii_case("name")
-            && !key.eq_ignore_ascii_case("secret")
+        } else if key.len() > 3
+            && key.as_bytes()[0] == b'x'
+            && key[1..3].bytes().all(|b| b.is_ascii_hexdigit())
         {
+            key = &key[3..];
+        } else if key.len() > 1 && key.as_bytes()[0] == b'0' {
             key = &key[1..];
+        } else if key.len() > 1 && matches!(key.as_bytes()[0], b'n' | b'r' | b't' | b'b' | b'f') {
+            let tail = &key[1..];
+            let tail_is_known = tail.eq_ignore_ascii_case("secret")
+                || tail.eq_ignore_ascii_case("name")
+                || tail.eq_ignore_ascii_case("value")
+                || has_secret_keyword(tail);
+            let key_is_literal = key.eq_ignore_ascii_case("value")
+                || key.eq_ignore_ascii_case("name")
+                || key.eq_ignore_ascii_case("secret")
+                || has_secret_keyword(key);
+            if tail_is_known || !key_is_literal {
+                key = tail;
+            }
         }
     }
     (!key.is_empty()).then_some(key)

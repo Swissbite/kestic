@@ -868,3 +868,43 @@ fn ac_m7_425_4_nested_and_empty_user_urls_redact_credentials() {
         );
     }
 }
+
+/// AC-M7-425-4: bracketed non-IPv6 usernames and query/option secrets in rejected URLs redact even
+/// when `resolve_diagnostic_save_path` is called directly without the GUI wrapper.
+#[test]
+fn ac_m7_425_4_resolve_save_path_redacts_bracket_user_and_query_secrets() {
+    let e1 = resolve_diagnostic_save_path("smb://[user]:SecPw99/abc@nas/diag.txt")
+        .expect_err("bracketed non-IPv6 userinfo rejected");
+    assert!(
+        !e1.0.contains("SecPw99"),
+        "AC-M7-425-4: bracketed-user password leaked in: {}",
+        e1.0
+    );
+    let e2 = resolve_diagnostic_save_path("smb://[user]:1234/abc@nas/diag.txt")
+        .expect_err("bracketed non-IPv6 numeric userinfo rejected");
+    assert!(
+        !e2.0.contains("1234"),
+        "AC-M7-425-4: bracketed-user numeric password leaked in: {}",
+        e2.0
+    );
+    let e3 = resolve_diagnostic_save_path("https://nas.local/diag.txt?token=SecretTok99")
+        .expect_err("HTTP query URL rejected");
+    assert!(
+        !e3.0.contains("SecretTok99"),
+        "AC-M7-425-4: query token leaked in: {}",
+        e3.0
+    );
+    let e4 =
+        resolve_diagnostic_save_path("file:/alice:SecretPw99@nas.local/diag.txt?token=SecretTok99")
+            .expect_err("single-slash file URL with query token rejected");
+    assert!(
+        !e4.0.contains("SecretPw99"),
+        "AC-M7-425-4: file:/ password leaked in: {}",
+        e4.0
+    );
+    assert!(
+        !e4.0.contains("SecretTok99"),
+        "AC-M7-425-4: file:/ query token leaked in: {}",
+        e4.0
+    );
+}
