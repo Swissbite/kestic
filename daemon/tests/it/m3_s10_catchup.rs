@@ -191,8 +191,9 @@ fn ac_m3_10_2_daemon_start_with_unmet_condition_keeps_overdue_backup_pending() {
     );
 }
 
-/// AC-M3-10-3 (§5.1): a run still marked `läuft` in the history is set to `unterbrochen` when the
-/// daemon starts, before new runs are planned.
+/// AC-M3-10-3 (§5.1) & AC-M1-10-2: a run still marked `läuft` in the history is set to
+/// `unterbrochen` (with `finished_at` recorded) when the daemon starts, before new runs are
+/// planned.
 #[test]
 fn ac_m3_10_3_daemon_start_marks_running_run_interrupted_before_planning() {
     run_isolated_test(
@@ -221,12 +222,20 @@ fn ac_m3_10_3_daemon_start_marks_running_run_interrupted_before_planning() {
                 RunStatus::Interrupted,
                 "the stuck run is interrupted at daemon start"
             );
+            assert!(
+                detail.run.finished_at().is_some(),
+                "AC-M1-10-2: interrupted run has finished_at over D-Bus"
+            );
             let persisted = RunHistory::open(&daemon.state_dir)
                 .expect("open history")
                 .get_run(seed.stuck_run.id())
                 .expect("query")
                 .expect("run persisted");
             assert_eq!(persisted.status(), RunStatus::Interrupted, "persisted");
+            assert!(
+                persisted.finished_at().is_some(),
+                "AC-M1-10-2: interrupted run persists finished_at"
+            );
             daemon.stop();
         },
     );

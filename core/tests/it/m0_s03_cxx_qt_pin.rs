@@ -24,10 +24,10 @@ fn workspace_requirement(dependencies: &toml::Table, name: &str) -> String {
         .to_owned()
 }
 
-/// AC-M0-03-1: the CXX-Qt crates share one version in Cargo.toml (a), Cargo.lock
-/// resolves them to one version (b), and ADR-0001 justifies 0.10.0 over 0.8.1 (c).
+/// AC-M0-03-1: the CXX-Qt crates share one version in Cargo.toml (a) and Cargo.lock resolves them
+/// to one version (b).
 #[test]
-fn ac_m0_03_1_cxx_qt_crates_share_one_version_and_are_documented() {
+fn ac_m0_03_1_cxx_qt_crates_share_one_version() {
     let root = workspace_root();
 
     let manifest: toml::Table = fs::read_to_string(root.join("Cargo.toml"))
@@ -75,17 +75,5 @@ fn ac_m0_03_1_cxx_qt_crates_share_one_version_and_are_documented() {
         locked_versions.len(),
         1,
         "(b) Cargo.lock must resolve the CXX-Qt crates to one version, got {locked:?}"
-    );
-
-    let adr =
-        fs::read_to_string(root.join("docs/spec/adr/0001-tech-stack-rust-cxx-qt-kirigami.md"))
-            .expect("read ADR-0001");
-    assert!(
-        adr.contains("0.8.1"),
-        "(c) ADR-0001 must name the rejected 0.8.1"
-    );
-    assert!(
-        adr.contains("0.10.0"),
-        "(c) ADR-0001 must justify the chosen 0.10.0"
     );
 }

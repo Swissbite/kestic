@@ -485,10 +485,6 @@ impl DaemonCore {
         }
     }
 
-    pub fn availability_probe_count(&self) -> u64 {
-        self.probes.availability_probe_count
-    }
-
     pub fn history(&self) -> &RunHistory {
         &self.history
     }

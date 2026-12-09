@@ -4,7 +4,8 @@
 //! M6-S37: the `kestic` in the `.deb`, built without the test harness, does not know the options
 //! that only tests use.
 
-use super::extract_shipped_binary;
+use super::shipped_binary;
+use kestic_test_support::tools::short_tempdir;
 use std::fs;
 use std::process::Command;
 
@@ -13,8 +14,9 @@ use std::process::Command;
 /// still work there (`--version`).
 #[test]
 fn ac_m6_37_4_b_test_options_unknown_without_harness() {
-    let (extracted, shipped) = extract_shipped_binary("kestic-m6-s37-cli");
-    let home = extracted.path().join("home");
+    let shipped = shipped_binary();
+    let scratch = short_tempdir("kestic-m6-s37-cli");
+    let home = scratch.path().join("home");
     fs::create_dir_all(&home).expect("create home dir");
     let run = |args: &[&str]| {
         Command::new(&shipped)
@@ -73,8 +75,9 @@ fn ac_m6_37_4_b_test_options_unknown_without_harness() {
 /// test options.
 #[test]
 fn ac_m6_13_8_d_no_test_options_without_harness() {
-    let (extracted, shipped) = extract_shipped_binary("kestic-m6-s13-help");
-    let home = extracted.path().join("home");
+    let shipped = shipped_binary();
+    let scratch = short_tempdir("kestic-m6-s13-help");
+    let home = scratch.path().join("home");
     fs::create_dir_all(&home).expect("create home dir");
     let out = Command::new(&shipped)
         .arg("--help")

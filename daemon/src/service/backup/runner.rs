@@ -372,7 +372,6 @@ fn start_backup_internal(
             .source_availability
             .insert(ctx.backup.id.clone(), source_status.clone());
         if source_ok {
-            guard.probes.availability_probe_count += 1;
             let dto = DestinationAvailabilityDto::from_probe(
                 &ctx.dest.id,
                 &dest_res,

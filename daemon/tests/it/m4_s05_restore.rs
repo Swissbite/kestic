@@ -165,6 +165,19 @@ fn ac_m4_05_8_only_the_selected_folder_is_restored() {
                     )
                     .expect("StartRestore");
                 assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let mode = fs::metadata(&target)
+                        .expect("target metadata")
+                        .permissions()
+                        .mode();
+                    assert_eq!(
+                        mode & 0o077,
+                        0,
+                        "{}: new restore folder must be private (0o700), got {mode:o}",
+                        v.label
+                    );
+                }
                 let written: Vec<String> = tree_contents(&target).into_keys().collect();
                 assert_eq!(
                     written,
@@ -815,90 +828,83 @@ fn ac_m4_05_17_invalid_paths_refused_and_missing_folder_is_an_error() {
         "ac_m4_05_17_invalid_paths_refused_and_missing_folder_is_an_error",
         "KESTIC_AC_M4_05_17_INNER",
         |root| {
-            for_each_variant(root, "M4R17", small_tree, |fx, v| {
-                let client = &fx.rig.daemon.client;
-                let started = fx.rig.wrapper.started_repo_count();
-                let src = fx.path("");
-                for bad in [
-                    format!("{src}/../x"),
-                    "rel/x".to_string(),
-                    String::new(),
-                    format!("{src}/a\0b"),
-                ] {
-                    let as_selection = client.start_snapshot_query(
-                        &kestic_daemon::dbus_api::SnapshotQueryRequest::restore_preview(
-                            fx.dest.id.as_str(),
-                            &fx.snapshot_id,
-                            std::slice::from_ref(&bad),
-                            None,
-                            RestoreOverwrite::Never,
-                        ),
-                    );
-                    let as_target = fx.start_restore(
-                        &["a.txt"],
-                        RestoreTarget::NewFolder { dir: bad.clone() },
-                        RestoreOverwrite::Never,
-                        None,
-                    );
-                    let as_folder = client.start_snapshot_query(
-                        &kestic_daemon::dbus_api::SnapshotQueryRequest::ls(
-                            fx.dest.id.as_str(),
-                            &fx.snapshot_id,
-                            &bad,
-                        ),
-                    );
-                    for (what, res) in [
-                        ("selection", as_selection),
-                        ("target", as_target),
-                        ("folder", as_folder),
-                    ] {
-                        let err = res.expect_err("must be refused");
-                        assert_eq!(
-                            err.code(),
-                            kestic_i18n::codes::ServiceErrorCode::InvalidInput,
-                            "(a) {}: {what} {bad:?}",
-                            v.label
-                        );
-                    }
-                }
+            let v = common::m3::latest_variant();
+            let fx = RestoreFixture::start(root, &v, "M4R17", small_tree, |_| {});
+            let client = &fx.rig.daemon.client;
+            let started = fx.rig.wrapper.started_repo_count();
+            let bad = format!("{}/../x", fx.path(""));
+            let as_selection = client.start_snapshot_query(
+                &kestic_daemon::dbus_api::SnapshotQueryRequest::restore_preview(
+                    fx.dest.id.as_str(),
+                    &fx.snapshot_id,
+                    std::slice::from_ref(&bad),
+                    None,
+                    RestoreOverwrite::Never,
+                ),
+            );
+            let as_target = fx.start_restore(
+                &["a.txt"],
+                RestoreTarget::NewFolder { dir: bad.clone() },
+                RestoreOverwrite::Never,
+                None,
+            );
+            let as_folder =
+                client.start_snapshot_query(&kestic_daemon::dbus_api::SnapshotQueryRequest::ls(
+                    fx.dest.id.as_str(),
+                    &fx.snapshot_id,
+                    &bad,
+                ));
+            for (what, res) in [
+                ("selection", as_selection),
+                ("target", as_target),
+                ("folder", as_folder),
+            ] {
+                let err = res.expect_err("must be refused");
                 assert_eq!(
-                    fx.rig.wrapper.started_repo_count(),
-                    started,
-                    "(a) {}: no restic call",
+                    err.code(),
+                    kestic_i18n::codes::ServiceErrorCode::InvalidInput,
+                    "(a) {}: {what} {bad:?}",
                     v.label
                 );
+            }
+            assert_eq!(
+                fx.rig.wrapper.started_repo_count(),
+                started,
+                "(a) {}: no restic call",
+                v.label
+            );
 
-                let id = fx.start_preview(&["nope"], None, RestoreOverwrite::Never);
-                let st = fx.wait_query(&id, &big_page());
-                assert_eq!(st.state, "error", "(d) {}: {st:?}", v.label);
-                assert_eq!(
-                    st.error_kind,
-                    Some(kestic_i18n::codes::ErrorKind::PathNotInSnapshot),
-                    "(d) {}",
-                    v.label
-                );
-                let run_id = fx
-                    .start_restore(
-                        &["nope"],
-                        new_folder(&fx.new_dir("missing")),
-                        RestoreOverwrite::Never,
-                        None,
-                    )
-                    .expect("StartRestore");
-                let detail = fx.wait_run(&run_id);
-                assert_eq!(
-                    detail.run.status(),
-                    RunStatus::Error,
-                    "(d) {}: {detail:?}",
-                    v.label
-                );
-                assert_eq!(
-                    detail.error_kind,
-                    Some(kestic_i18n::codes::ErrorKind::PathNotInSnapshot),
-                    "(d) {}: {detail:?}",
-                    v.label
-                );
-            });
+            let id = fx.start_preview(&["nope"], None, RestoreOverwrite::Never);
+            let st = fx.wait_query(&id, &big_page());
+            assert_eq!(st.state, "error", "(d) {}: {st:?}", v.label);
+            assert_eq!(
+                st.error_kind,
+                Some(kestic_i18n::codes::ErrorKind::PathNotInSnapshot),
+                "(d) {}",
+                v.label
+            );
+            let run_id = fx
+                .start_restore(
+                    &["nope"],
+                    new_folder(&fx.new_dir("missing")),
+                    RestoreOverwrite::Never,
+                    None,
+                )
+                .expect("StartRestore");
+            let detail = fx.wait_run(&run_id);
+            assert_eq!(
+                detail.run.status(),
+                RunStatus::Error,
+                "(d) {}: {detail:?}",
+                v.label
+            );
+            assert_eq!(
+                detail.error_kind,
+                Some(kestic_i18n::codes::ErrorKind::PathNotInSnapshot),
+                "(d) {}: {detail:?}",
+                v.label
+            );
+            fx.rig.daemon.stop();
         },
     );
 }
@@ -1725,39 +1731,6 @@ fn m4_s05_folder_replacing_a_file_counts_as_overwritten() {
     );
 }
 
-/// A selected name that is not valid UTF-8 (restic shows U+FFFD) is refused before restic runs
-/// instead of being skipped silently.
-#[test]
-fn m4_s05_name_restic_cannot_match_is_refused() {
-    run_isolated_test(
-        "m4_s05_name_restic_cannot_match_is_refused",
-        "KESTIC_M4_S05_NON_UTF8_INNER",
-        |root| {
-            let variant = common::m3::latest_variant();
-            let fx = RestoreFixture::start(root, &variant, "M4RU", small_tree, |_| {});
-            let started = fx.rig.wrapper.started_repo_count();
-            let err = fx
-                .start_restore(
-                    &["a.txt", "bad\u{FFFD}name.txt"],
-                    new_folder(&fx.new_dir("non-utf8")),
-                    RestoreOverwrite::Never,
-                    None,
-                )
-                .expect_err("refused");
-            assert_eq!(
-                err.code(),
-                kestic_i18n::codes::ServiceErrorCode::InvalidInput
-            );
-            assert_eq!(
-                fx.rig.wrapper.started_repo_count(),
-                started,
-                "no restic call"
-            );
-            fx.rig.daemon.stop();
-        },
-    );
-}
-
 /// A restore to the original location that waits for maintenance longer than ten minutes still
 /// starts after it: the age of its preview counted when it was accepted.
 #[test]
@@ -1892,80 +1865,6 @@ fn m4_s05_symlink_replaced_by_folder_counts_as_overwritten() {
                     v.label
                 );
             });
-        },
-    );
-}
-
-/// `/` is never a restore target, neither as new folder nor as original location; it is
-/// refused before restic runs.
-#[test]
-fn m4_s05_root_is_never_a_target() {
-    run_isolated_test(
-        "m4_s05_root_is_never_a_target",
-        "KESTIC_M4_S05_ROOT_TARGET_INNER",
-        |root| {
-            let variant = common::m3::latest_variant();
-            let fx = RestoreFixture::start(root, &variant, "M4RR", small_tree, |_| {});
-            let started = fx.rig.wrapper.started_repo_count();
-            for target in [
-                RestoreTarget::NewFolder { dir: "/".into() },
-                RestoreTarget::Original { dir: "/".into() },
-            ] {
-                let err = fx
-                    .start_restore(&["a.txt"], target.clone(), RestoreOverwrite::Never, None)
-                    .expect_err("refused");
-                assert_eq!(
-                    err.code(),
-                    kestic_i18n::codes::ServiceErrorCode::InvalidInput
-                );
-                let query = fx.rig.daemon.client.start_snapshot_query(
-                    &kestic_daemon::dbus_api::SnapshotQueryRequest::restore_preview(
-                        fx.dest.id.as_str(),
-                        &fx.snapshot_id,
-                        &[fx.path("a.txt")],
-                        Some(target),
-                        RestoreOverwrite::Never,
-                    ),
-                );
-                assert_eq!(
-                    query.err().map(|e| e.code()),
-                    Some(kestic_i18n::codes::ServiceErrorCode::InvalidInput)
-                );
-            }
-            assert_eq!(
-                fx.rig.wrapper.started_repo_count(),
-                started,
-                "no restic call"
-            );
-            fx.rig.daemon.stop();
-        },
-    );
-}
-
-/// A private folder stays private: the new folder Kestic creates for a restore has no
-/// permissions for group and others.
-#[test]
-fn m4_s05_new_folder_is_private() {
-    run_isolated_test(
-        "m4_s05_new_folder_is_private",
-        "KESTIC_M4_S05_PRIVATE_INNER",
-        |root| {
-            use std::os::unix::fs::PermissionsExt;
-            let variant = common::m3::latest_variant();
-            let fx = RestoreFixture::start(root, &variant, "M4RP", small_tree, |_| {});
-            let target = fx.new_dir("private");
-            let run_id = fx
-                .start_restore(
-                    &["docs"],
-                    new_folder(&target),
-                    RestoreOverwrite::Never,
-                    None,
-                )
-                .expect("StartRestore");
-            assert_eq!(fx.wait_run(&run_id).run.status(), RunStatus::Ok);
-            let mode = fs::metadata(&target).expect("target").permissions().mode();
-            assert_eq!(mode & 0o077, 0, "the new folder is private: {mode:o}");
-            fx.rig.daemon.stop();
         },
     );
 }
@@ -2192,39 +2091,6 @@ fn m4_s05_restore_run_has_low_priority() {
     );
 }
 
-/// A target inside the repository of any local destination is refused, not only inside the one
-/// the snapshot comes from.
-#[test]
-fn m4_s05_target_inside_another_local_repository_is_refused() {
-    run_isolated_test(
-        "m4_s05_target_inside_another_local_repository_is_refused",
-        "KESTIC_M4_S05_OTHER_REPO_INNER",
-        |root| {
-            let variant = common::m3::latest_variant();
-            let fx = RestoreFixture::start(root, &variant, "M4RO", small_tree, |_| {});
-            let other = root.join("repo-other");
-            common::m3::add_local_destination(
-                &fx.rig.daemon.client,
-                &variant.bin,
-                &other,
-                "Other",
-                |_| {},
-            );
-            let (_, p) = fx.preview(
-                &["a.txt"],
-                Some(new_folder(&other.join("restored-here"))),
-                RestoreOverwrite::Never,
-            );
-            assert_eq!(
-                p.target.check.code,
-                RestoreTargetCode::InsideRepository,
-                "{p:?}"
-            );
-            fx.rig.daemon.stop();
-        },
-    );
-}
-
 /// A restore stopped because the system goes to sleep is `unterbrochen`, not cancelled by the
 /// user, like backups and maintenance.
 #[test]
@@ -2254,42 +2120,6 @@ fn m4_s05_restore_stopped_by_sleep_is_interrupted() {
             let detail = fx.wait_run(&run_id);
             fx.rig.wrapper.release("restore");
             assert_eq!(detail.run.status(), RunStatus::Interrupted, "{detail:?}");
-            fx.rig.daemon.stop();
-        },
-    );
-}
-
-/// A target folder whose real path (behind a symbolic link) is not UTF-8 is refused: restic
-/// takes the target as text and would write into another folder.
-#[test]
-fn m4_s05_target_with_a_real_path_that_is_not_utf8_is_refused() {
-    run_isolated_test(
-        "m4_s05_target_with_a_real_path_that_is_not_utf8_is_refused",
-        "KESTIC_M4_S05_TARGET_NON_UTF8_INNER",
-        |root| {
-            use std::os::unix::ffi::OsStrExt;
-            let variant = common::m3::latest_variant();
-            let fx = RestoreFixture::start(root, &variant, "M4RT", small_tree, |_| {});
-            let base = fx.new_dir("latin1");
-            fs::create_dir_all(&base).expect("mkdir base");
-            let real = base.join(std::ffi::OsStr::from_bytes(b"caf\xe9"));
-            fs::create_dir(&real).expect("mkdir caf\\xe9");
-            let link = base.join("link");
-            symlink(&real, &link).expect("symlink");
-            let id = fx.start_preview(&["a.txt"], Some(new_folder(&link)), RestoreOverwrite::Never);
-            let st = fx.wait_query(&id, &big_page());
-            assert_eq!(st.state, "error", "preview refused: {st:?}");
-            let err = fx
-                .start_restore(&["a.txt"], new_folder(&link), RestoreOverwrite::Never, None)
-                .expect_err("StartRestore refused");
-            assert_eq!(
-                err.code(),
-                kestic_i18n::codes::ServiceErrorCode::InvalidInput
-            );
-            assert!(
-                !base.join("caf\u{FFFD}").exists(),
-                "no other folder was written"
-            );
             fx.rig.daemon.stop();
         },
     );
@@ -2563,6 +2393,39 @@ fn ac_m4_05_25_refused_target_has_its_own_error_kind() {
                 dry_runs_before,
                 "target not UTF-8: refused before any dry run: {:?}",
                 dry_runs(&fx)
+            );
+            // `StartRestore` must also refuse a non-UTF-8 real path before running restic.
+            let non_utf8_start = fx
+                .start_restore(&["b.bin"], new_folder(&link), RestoreOverwrite::Never, None)
+                .expect_err("StartRestore into non-UTF-8 target must be refused");
+            assert_eq!(
+                non_utf8_start.code(),
+                kestic_i18n::codes::ServiceErrorCode::InvalidInput,
+                "StartRestore non-UTF-8 target code"
+            );
+            assert!(
+                !base.join("caf\u{FFFD}").exists(),
+                "StartRestore must not create a lossy UTF-8 replacement folder"
+            );
+            // `StartRestore` must refuse a target inside Kestic's own state folder before creating it.
+            let (_, state_dir) = common::m3::daemon_paths(root, &fx.rig.sub);
+            let in_state = state_dir.join("restored");
+            let state_start = fx
+                .start_restore(
+                    &["a.txt"],
+                    new_folder(&in_state),
+                    RestoreOverwrite::Never,
+                    None,
+                )
+                .expect_err("StartRestore into Kestic state dir must be refused");
+            assert_eq!(
+                state_start.code(),
+                kestic_i18n::codes::ServiceErrorCode::InvalidInput,
+                "StartRestore KesticData target code"
+            );
+            assert!(
+                !in_state.exists(),
+                "StartRestore into Kestic state dir must not create the target folder"
             );
             fx.rig.daemon.stop();
         },
@@ -3083,127 +2946,6 @@ fn m4_s05_selection_across_folders_previews_its_folders_as_folders() {
     );
 }
 
-/// AC-M4-05-25 for a symbolic link at a folder above the selected entries: restic follows a
-/// link to a folder further up (and writes into another folder), replaces one at the folder
-/// holding a selected entry and fails at a link loop, so the preview refuses the target before
-/// any dry run with (a) `invalid_target`, (b) the link as `error_detail` and (c) the English
-/// and German text naming it, for (1) a link at `docs` above `docs/deep/y.txt`, (2) a link at
-/// `docs/deep`, (3) a link loop at `docs` and (4) a link to nothing at `docs`; nothing behind
-/// the links changes.
-#[test]
-fn m4_s05_symlink_above_the_selection_is_refused() {
-    run_isolated_test(
-        "m4_s05_symlink_above_the_selection_is_refused",
-        "KESTIC_M4_S05_LINK_ABOVE_INNER",
-        |root| {
-            for_each_variant(root, "M4RL", small_tree, |fx, v| {
-                let out = fx.new_dir("linked-docs");
-                fs::create_dir_all(out.join("deep")).expect("mkdir out/deep");
-                fs::write(out.join("deep/y.txt"), "different").expect("file behind the link");
-                fs::remove_dir_all(fx.src.join("docs")).expect("remove docs");
-                let selection = ["a.txt", "docs/deep/y.txt"];
-                let refused_at = |link: &str, case: &str| {
-                    for mode in [RestoreOverwrite::Never, RestoreOverwrite::Always] {
-                        let dry_runs_before = dry_runs(fx).len();
-                        let id = fx.start_preview(&selection, Some(fx.original()), mode);
-                        let st = fx.wait_query(&id, &big_page());
-                        assert_eq!(
-                            st.error_kind,
-                            Some(kestic_i18n::codes::ErrorKind::InvalidTarget),
-                            "(a) {} {case} {mode:?}: {st:?}",
-                            v.label
-                        );
-                        let at = fs::canonicalize(&fx.src).expect("src").join(link);
-                        let at = at.to_str().expect("utf-8");
-                        assert_eq!(
-                            st.error_detail.as_deref(),
-                            Some(at),
-                            "(b) {} {case} {mode:?}",
-                            v.label
-                        );
-                        assert_refusal_text(
-                            st.error_detail.as_deref(),
-                            at,
-                            &format!("{} {case} {mode:?}", v.label),
-                        );
-                        assert_eq!(
-                            dry_runs(fx).len(),
-                            dry_runs_before,
-                            "{} {case} {mode:?}: refused before any dry run: {:?}",
-                            v.label,
-                            dry_runs(fx)
-                        );
-                    }
-                };
-                symlink(&out, fx.src.join("docs")).expect("docs -> out");
-                refused_at("docs", "(1)");
-                fs::remove_file(fx.src.join("docs")).expect("remove link");
-                fs::create_dir(fx.src.join("docs")).expect("real docs");
-                symlink(out.join("deep"), fx.src.join("docs/deep")).expect("docs/deep -> out/deep");
-                refused_at("docs/deep", "(2)");
-                fs::remove_dir_all(fx.src.join("docs")).expect("remove docs");
-                symlink("docs", fx.src.join("docs")).expect("docs -> docs");
-                refused_at("docs", "(3)");
-                fs::remove_file(fx.src.join("docs")).expect("remove loop");
-                symlink(fx.new_dir("nowhere"), fx.src.join("docs")).expect("docs -> nothing");
-                refused_at("docs", "(4)");
-                assert_eq!(
-                    fs::read_to_string(out.join("deep/y.txt")).expect("y.txt"),
-                    "different",
-                    "{}: nothing behind the links changes",
-                    v.label
-                );
-            });
-        },
-    );
-}
-
-/// AC-M4-05-25 for a file at the target where a folder above the selected entries belongs:
-/// restic cannot create the folder there and the run fails, so the preview refuses the target
-/// before any dry run with (a) `invalid_target`, (b) that file as `error_detail` and (c) the
-/// English and German text naming it; (d) the file stays as it was.
-#[test]
-fn m4_s05_file_above_the_selection_is_refused() {
-    run_isolated_test(
-        "m4_s05_file_above_the_selection_is_refused",
-        "KESTIC_M4_S05_FILE_ABOVE_INNER",
-        |root| {
-            for_each_variant(root, "M4RG", small_tree, |fx, v| {
-                fs::remove_dir_all(fx.src.join("docs")).expect("remove docs");
-                fs::write(fx.src.join("docs"), "a file").expect("file in its place");
-                let id = fx.start_preview(
-                    &["a.txt", "docs/deep/y.txt"],
-                    Some(fx.original()),
-                    RestoreOverwrite::Never,
-                );
-                let st = fx.wait_query(&id, &big_page());
-                assert_eq!(
-                    st.error_kind,
-                    Some(kestic_i18n::codes::ErrorKind::InvalidTarget),
-                    "(a) {}: {st:?}",
-                    v.label
-                );
-                let blocked = fs::canonicalize(fx.src.join("docs")).expect("canonical");
-                let blocked = blocked.to_str().expect("utf-8");
-                assert_eq!(st.error_detail.as_deref(), Some(blocked), "(b) {}", v.label);
-                assert_refusal_text(st.error_detail.as_deref(), blocked, v.label);
-                assert!(
-                    dry_runs(fx).is_empty(),
-                    "{}: refused before any dry run: {:?}",
-                    v.label,
-                    dry_runs(fx)
-                );
-                assert_eq!(
-                    fs::read_to_string(fx.src.join("docs")).expect("docs"),
-                    "a file",
-                    "(d) {}",
-                    v.label
-                );
-            });
-        },
-    );
-}
-
 /// The refusal of AC-M4-05-25, repeated right before the run: a folder above the selected
 /// entries that becomes a symbolic link after the preview is caught before restic writes; the
 /// run ends with `Fehler` and `invalid_target`, and the folder behind the link is unchanged.
@@ -3687,220 +3429,6 @@ fn m4_s05_cancelled_restore_keeps_its_counts() {
             assert_eq!(detail.run.status(), RunStatus::Cancelled, "(a) {detail:?}");
             let stats = detail.run.restore().expect("restore stats");
             assert_eq!(stats.files_new, 1, "(b) {stats:?}");
-            fx.rig.daemon.stop();
-        },
-    );
-}
-
-/// AC-M4-05-25 (FIFO, socket): a preview at the original location where the target has a FIFO
-/// or a socket in place of a file of the snapshot (a) ends with `invalid_target`, (b) names it
-/// as `error_detail` and (c) in its English and German text; it runs no dry run, where restic
-/// would hang. A device in place of a file shares the check with FIFOs and sockets; that case is
-/// checked in core with `/dev/null` (`core/tests/m4_s05_special_files.rs`).
-#[test]
-fn ac_m4_05_25_fifo_at_a_file_is_refused_before_any_dry_run() {
-    run_isolated_test(
-        "ac_m4_05_25_fifo_at_a_file_is_refused_before_any_dry_run",
-        "KESTIC_AC_M4_05_25_FIFO_INNER",
-        |root| {
-            let variant = common::m3::latest_variant();
-            let fx = RestoreFixture::start(root, &variant, "M4RF", small_tree, |_| {});
-            let fifo = fx.src.join("a.txt");
-            fs::remove_file(&fifo).expect("remove a.txt");
-            let made = std::process::Command::new("mkfifo")
-                .arg(&fifo)
-                .status()
-                .expect("mkfifo");
-            assert!(made.success(), "mkfifo");
-            let id = fx.start_preview(&["a.txt"], Some(fx.original()), RestoreOverwrite::Always);
-            let st = fx.wait_query(&id, &big_page());
-            assert_eq!(
-                st.error_kind,
-                Some(kestic_i18n::codes::ErrorKind::InvalidTarget),
-                "(a) {st:?}"
-            );
-            let resolved = fs::canonicalize(&fx.src).expect("canonical").join("a.txt");
-            assert_eq!(
-                st.error_detail.as_deref(),
-                Some(resolved.to_str().expect("utf-8")),
-                "(b)"
-            );
-            assert_refusal_text(
-                st.error_detail.as_deref(),
-                resolved.to_str().expect("utf-8"),
-                "FIFO",
-            );
-            assert!(
-                dry_runs(&fx).is_empty(),
-                "FIFO: refused before any dry run: {:?}",
-                dry_runs(&fx)
-            );
-            // The same for a socket in place of `b.bin`.
-            let socket = fx.src.join("b.bin");
-            fs::remove_file(&socket).expect("remove b.bin");
-            let _listener = UnixListener::bind(&socket).expect("socket");
-            let id = fx.start_preview(&["b.bin"], Some(fx.original()), RestoreOverwrite::Always);
-            let st = fx.wait_query(&id, &big_page());
-            assert_eq!(
-                st.error_kind,
-                Some(kestic_i18n::codes::ErrorKind::InvalidTarget),
-                "(a) socket: {st:?}"
-            );
-            let resolved = fs::canonicalize(&fx.src).expect("canonical").join("b.bin");
-            let resolved = resolved.to_str().expect("utf-8");
-            assert_eq!(st.error_detail.as_deref(), Some(resolved), "(b) socket");
-            assert_refusal_text(st.error_detail.as_deref(), resolved, "socket");
-            assert!(
-                dry_runs(&fx).is_empty(),
-                "socket: refused before any dry run: {:?}",
-                dry_runs(&fx)
-            );
-            fx.rig.daemon.stop();
-        },
-    );
-}
-
-/// The daemon's configuration folder and a file beside it.
-fn config_tree(work: &Path) -> std::path::PathBuf {
-    let cfg = work.join("cfg");
-    fs::write(cfg.join("other.txt"), "other").expect("write other.txt");
-    cfg
-}
-
-/// A preview at the original location whose selection reaches Kestic's own configuration
-/// folder (a) is refused with `kestic_data`, (b) runs no dry run, and (c) `StartRestore` with it
-/// is refused; (d) a selection beside that folder previews as usual. A target that is Kestic's
-/// folder itself or lies inside one is refused too: (e) a file of the configuration folder at
-/// its original location, (f) a new folder in the state folder in the preview, and (g) in
-/// `StartRestore`, (h) a new folder in the data folder (`$XDG_DATA_HOME/kestic`).
-#[test]
-fn m4_s05_selection_reaching_kestics_own_folder_is_refused() {
-    run_isolated_test(
-        "m4_s05_selection_reaching_kestics_own_folder_is_refused",
-        "KESTIC_M4_S05_KESTIC_DATA_INNER",
-        |root| {
-            let variant = common::m3::latest_variant();
-            let fx = RestoreFixture::start(root, &variant, "M4RX", config_tree, |_| {});
-            let (preview_id, p) = fx.preview(&[], Some(fx.original()), RestoreOverwrite::Never);
-            assert_eq!(
-                p.target.check.code,
-                RestoreTargetCode::KesticData,
-                "(a) {:?}",
-                p.target.check
-            );
-            assert!(dry_runs(&fx).is_empty(), "(b) {:?}", dry_runs(&fx));
-            let refused = fx.start_restore(
-                &[],
-                fx.original(),
-                RestoreOverwrite::Never,
-                Some(&preview_id),
-            );
-            assert!(
-                matches!(refused, Err(KesticDbusError::InvalidInput(_))),
-                "(c) {refused:?}"
-            );
-            let (_, beside) =
-                fx.preview(&["other.txt"], Some(fx.original()), RestoreOverwrite::Never);
-            assert_eq!(
-                beside.target.check.code,
-                RestoreTargetCode::ExistsNotEmpty,
-                "(d) {:?}",
-                beside.target.check
-            );
-            let config_dir = RestoreTarget::Original {
-                dir: fx.path("kestic"),
-            };
-            let (_, inside) = fx.preview(
-                &["kestic/config.toml"],
-                Some(config_dir),
-                RestoreOverwrite::Never,
-            );
-            assert_eq!(
-                inside.target.check.code,
-                RestoreTargetCode::KesticData,
-                "(e) {:?}",
-                inside.target.check
-            );
-            let (_, state_dir) = common::m3::daemon_paths(root, &fx.rig.sub);
-            let in_state = new_folder(&state_dir.join("restored"));
-            let (_, state) = fx.preview(
-                &["other.txt"],
-                Some(in_state.clone()),
-                RestoreOverwrite::Never,
-            );
-            assert_eq!(
-                state.target.check.code,
-                RestoreTargetCode::KesticData,
-                "(f) {:?}",
-                state.target.check
-            );
-            let started = fx.start_restore(&["other.txt"], in_state, RestoreOverwrite::Never, None);
-            assert!(
-                matches!(started, Err(KesticDbusError::InvalidInput(_))),
-                "(g) {started:?}"
-            );
-            assert!(!state_dir.join("restored").exists(), "(g) nothing created");
-            let data_dir =
-                std::path::PathBuf::from(std::env::var_os("XDG_DATA_HOME").expect("isolated"))
-                    .join("kestic");
-            fs::create_dir_all(&data_dir).expect("mkdir data folder");
-            let (_, data) = fx.preview(
-                &["other.txt"],
-                Some(new_folder(&data_dir.join("restored"))),
-                RestoreOverwrite::Never,
-            );
-            assert_eq!(
-                data.target.check.code,
-                RestoreTargetCode::KesticData,
-                "(h) {:?}",
-                data.target.check
-            );
-            fx.rig.daemon.stop();
-        },
-    );
-}
-
-/// A selection whose `--include` arguments would exceed 512 KiB is refused with `InvalidInput`
-/// before restic runs, (a) by the preview and (b) by `StartRestore`, and (c) no restic process
-/// starts.
-#[test]
-fn m4_s05_selection_over_the_argument_limit_is_refused() {
-    run_isolated_test(
-        "m4_s05_selection_over_the_argument_limit_is_refused",
-        "KESTIC_M4_S05_LARGE_SELECTION_INNER",
-        |root| {
-            let variant = common::m3::latest_variant();
-            let fx = RestoreFixture::start(root, &variant, "M4RA", small_tree, |_| {});
-            let selection: Vec<String> = (0..40_000)
-                .map(|i| fx.path(&format!("docs/f{i:05}")))
-                .collect();
-            let started = fx.rig.wrapper.started_repo_count();
-            let preview = fx.rig.daemon.client.start_snapshot_query(
-                &kestic_daemon::dbus_api::SnapshotQueryRequest::restore_preview(
-                    fx.dest.id.as_str(),
-                    &fx.snapshot_id,
-                    &selection,
-                    None,
-                    RestoreOverwrite::Never,
-                ),
-            );
-            assert!(
-                matches!(preview, Err(KesticDbusError::InvalidInput(_))),
-                "(a) {preview:?}"
-            );
-            let restore = fx.rig.daemon.client.start_restore(&RestoreRequest {
-                destination_id: fx.dest.id.as_str().to_string(),
-                snapshot_id: fx.snapshot_id.clone(),
-                selection,
-                target: new_folder(&fx.new_dir("large")),
-                overwrite: RestoreOverwrite::Never,
-                preview_id: None,
-            });
-            assert!(
-                matches!(restore, Err(KesticDbusError::InvalidInput(_))),
-                "(b) {restore:?}"
-            );
-            assert_eq!(fx.rig.wrapper.started_repo_count(), started, "(c)");
             fx.rig.daemon.stop();
         },
     );

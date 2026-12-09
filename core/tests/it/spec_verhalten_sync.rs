@@ -173,8 +173,7 @@ fn find_legacy_milestone_files(milestones_dir: &Path) -> Vec<String> {
 }
 
 /// Finds AC IDs referenced under `scan_roots` that are missing from `defined`.
-/// `deferred_allowed_files` may also reference IDs from `deferred` (e.g. `m6_s61_spec_sync.rs`
-/// checking deferred ACs in `docs/spec/milestones/nach-mvp.md`).
+/// `deferred_allowed_files` may also reference IDs from `deferred`.
 fn find_missing_ac_refs(
     root: &Path,
     scan_dirs: &[&str],
@@ -276,7 +275,7 @@ fn every_referenced_ac_in_code_and_tests_exists_in_verhalten() {
         &SCAN_DIRS,
         &defined,
         &deferred,
-        &["core/tests/it/m6_s61_spec_sync.rs"],
+        &[],
         &["core/tests/it/spec_verhalten_sync.rs"],
     );
     assert!(
@@ -344,5 +343,143 @@ fn detects_duplicate_missing_and_legacy_milestone_violations() {
             "core/tests/sample.rs:1: AC-M1-Q-9".to_owned(),
         ],
         "must report every missing AC reference with path and line number"
+    );
+}
+
+/// All Markdown files under `dir`, recursively.
+fn markdown_files(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+        let path = entry.expect("directory entry").path();
+        if path.is_dir() {
+            found.extend(markdown_files(&path));
+        } else if path.extension().is_some_and(|e| e == "md") {
+            found.push(path);
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Whether a spec line marks what it says as coming after the MVP.
+fn marked_after_mvp(line: &str) -> bool {
+    ["nach MVP", "Nach MVP", "nach dem MVP", "Nach dem MVP"]
+        .iter()
+        .any(|marker| line.contains(marker))
+}
+
+/// Phrases that promise something for a milestone, each followed by the milestone number.
+const MILESTONE_PROMISES: [&str; 3] = ["ab M", "in M", "from M"];
+
+/// Byte offsets in `line` where something is promised for a milestone: one of
+/// [`MILESTONE_PROMISES`] as whole words, followed by a digit.
+fn milestone_promises(line: &str) -> Vec<usize> {
+    let mut found: Vec<usize> = MILESTONE_PROMISES
+        .iter()
+        .flat_map(|phrase| {
+            line.match_indices(phrase).filter_map(move |(at, _)| {
+                let word_start = line[..at]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|c| !c.is_alphanumeric());
+                let number = line[at + phrase.len()..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_digit());
+                (word_start && number).then_some(at)
+            })
+        })
+        .collect();
+    found.sort_unstable();
+    found
+}
+
+/// The part of `line` around offset `at` that a marker can refer to: the innermost parentheses
+/// around it, or the text between the neighbouring parentheses when it stands outside them.
+fn clause_around(line: &str, at: usize) -> &str {
+    let start = line[..at].rfind(['(', ')']).map_or(0, |i| i + 1);
+    let end = line[at..].find(['(', ')']).map_or(line.len(), |i| at + i);
+    &line[start..end]
+}
+
+/// Whether a milestone promise at `at` is backed: the line names an AC, or the clause of the
+/// promise itself carries «nach MVP».
+fn promise_backed(line: &str, at: usize) -> bool {
+    names_ac(line) || marked_after_mvp(clause_around(line, at))
+}
+
+/// Whether `line` names an acceptance criterion such as `AC-M5-09-1`.
+fn names_ac(line: &str) -> bool {
+    line.match_indices("AC-M").any(|(at, _)| {
+        line[at + "AC-M".len()..]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_digit())
+    })
+}
+
+/// `file:line` of every line in `files` with a milestone promise that neither the line's AC nor a
+/// «nach MVP» in the promise's own clause backs.
+fn unbacked_milestone_promises(root: &Path, files: &[PathBuf]) -> Vec<String> {
+    let mut found = Vec::new();
+    for file in files {
+        let text = fs::read_to_string(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+        for (n, line) in text.lines().enumerate() {
+            if milestone_promises(line)
+                .into_iter()
+                .any(|at| !promise_backed(line, at))
+            {
+                let rel = file.strip_prefix(root).expect("file under the root");
+                found.push(format!("{}:{}", rel.display(), n + 1));
+            }
+        }
+    }
+    found
+}
+
+/// AC-M6-32-5 (a) every line in `docs/spec/ui/` and architecture.md that promises something «ab
+/// M<n>», «in M<n>» or «from M<n>» names an AC or carries «nach MVP»; (b) the check reports a line
+/// without either by file and line number.
+#[test]
+fn ac_m6_32_5_milestone_promises_name_an_ac() {
+    let spec = workspace_root().join("docs/spec");
+    let mut files = markdown_files(&spec.join("ui"));
+    files.push(spec.join("architecture.md"));
+    let promises = files
+        .iter()
+        .map(|f| fs::read_to_string(f).unwrap_or_else(|e| panic!("{}: {e}", f.display())))
+        .map(|text| {
+            text.lines()
+                .map(|l| milestone_promises(l).len())
+                .sum::<usize>()
+        })
+        .sum::<usize>();
+    assert!(
+        promises >= 5,
+        "(a) expected milestone promises in the spec, found {promises}"
+    );
+    let unbacked = unbacked_milestone_promises(&spec, &files);
+    assert!(
+        unbacked.is_empty(),
+        "(a) milestone promise without an AC or «nach MVP»: {unbacked:?}"
+    );
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let sample = dir.path().join("sample.md");
+    fs::write(
+        &sample,
+        "«Pausieren» (ab M3, AC-M3-02-1)\n\
+         «restic aktualisieren…» (nach MVP, FR-51)\n\
+         Verlauf (in M1: nur Läufe)\n\
+         Grab M5 und Pin M4 sind keine Versprechen\n\
+         Export from M6 on\n\
+         «Kit erzeugen…» (ab M6), «restic aktualisieren…» (nach MVP, FR-51)\n\
+         «restic aktualisieren…» (Nach MVP, ab M7)\n",
+    )
+    .expect("write sample");
+    assert_eq!(
+        unbacked_milestone_promises(dir.path(), &[sample]),
+        ["sample.md:3", "sample.md:5", "sample.md:6"],
+        "(b) reports the unbacked lines by file and line number"
     );
 }

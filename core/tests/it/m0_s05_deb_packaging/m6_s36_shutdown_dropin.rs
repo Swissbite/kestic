@@ -6,7 +6,7 @@
 //! `SIGTERM` only to the Kestic daemon (`KillMode=mixed`) and grants enough time for the daemon's
 //! 10 s graceful shutdown (`TimeoutStopSec=15s`).
 
-use super::find_deb_package;
+use super::{find_deb_package, unpacked_deb_root};
 use kestic_test_support::tools::short_tempdir;
 use kestic_test_support::workspace::workspace_root;
 use std::fs;
@@ -71,14 +71,7 @@ fn deb_contains_systemd_user_shutdown_dropin() {
     // (b) Extracted drop-in matches the repo source and sets only `[Service]`
     // `KillMode=mixed` and `TimeoutStopSec=15s`.
     let temp = short_tempdir("kestic-m6-shutdown-dropin");
-    let root = temp.path().join("root");
-    let extract_status = Command::new("dpkg-deb")
-        .arg("-x")
-        .arg(&deb_path)
-        .arg(&root)
-        .status()
-        .expect("run dpkg-deb -x");
-    assert!(extract_status.success(), "dpkg-deb -x failed");
+    let root = unpacked_deb_root();
 
     let packaged = fs::read_to_string(root.join(DROPIN_REL)).expect("read packaged drop-in");
     let source = fs::read_to_string(workspace_root().join(

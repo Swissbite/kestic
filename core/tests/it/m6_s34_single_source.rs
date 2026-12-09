@@ -3,9 +3,10 @@
 
 #![forbid(unsafe_code)]
 
-//! M6-S34, read from the source tree: the editor pages leave their domain logic to `core`, the
-//! GUI layer has no API nothing uses, `state_cache.rs` holds only the cache, and the daemon
-//! shares its progress tail and state push and waits for JobView without polling.
+//! Architecture lints read from the source tree: editor pages leave their domain logic to
+//! `core`, every `KesticApp` `qproperty` is read, the daemon shares its progress tail and waits
+//! for JobView without polling, and daemon/core error handling never matches translated summary
+//! strings.
 
 use kestic_test_support::workspace::workspace_root;
 use std::fs;
@@ -224,32 +225,6 @@ fn ac_m6_34_3_interval_values_come_from_core() {
     );
 }
 
-/// AC-M6-34-4 (a): the invokables nobody calls stay gone.
-#[test]
-fn ac_m6_34_4_dead_invokables_are_gone() {
-    let sources: Vec<(String, String)> = files("gui/src", "rs")
-        .into_iter()
-        .chain(files("gui/src", "qml"))
-        .chain(files("gui/src", "cpp"))
-        .collect();
-    for gone in [
-        "updateBackup",
-        "clone_updated_backup",
-        "buildExcludeFilePreview",
-        "build_exclude_file_preview",
-        "formatScheduleSummaryJson",
-        "formatConditionsSummaryJson",
-        "formatRetentionSummaryJson",
-    ] {
-        let hits: Vec<&str> = sources
-            .iter()
-            .filter(|(_, text)| has_word(text, gone))
-            .map(|(path, _)| path.as_str())
-            .collect();
-        assert!(hits.is_empty(), "(a) {gone} is still in {hits:?}");
-    }
-}
-
 /// AC-M6-34-4 (a): every property of `KesticApp` is read by QML, by the smoke tests or by the
 /// GUI's Rust code; a property only written is gone.
 #[test]
@@ -294,80 +269,6 @@ fn ac_m6_34_4_every_qproperty_is_read() {
     );
 }
 
-/// AC-M6-34-5 (a) and (b): `state_cache.rs` holds only the cache; the KI18n wrapper, the daemon
-/// client, the DTO builders and the `format_*` texts have their own modules.
-#[test]
-fn ac_m6_34_5_state_cache_holds_only_the_cache() {
-    let cache = read("gui/src/state_cache.rs");
-    for gone in [
-        "fn i18n(",
-        "struct PendingI18n",
-        "fn tr(",
-        "fn gui_connection(",
-        "fn make_client(",
-        "fn ensure_daemon_and_refresh(",
-        "fn refresh_state_now(",
-        "fn build_new_backup(",
-        "fn clone_updated_backup_",
-        "fn build_provider(",
-        "fn format_",
-        "fn localized_",
-        "fn json_or(",
-    ] {
-        assert!(
-            !cache.contains(gone),
-            "(a) state_cache.rs still has `{gone}`"
-        );
-    }
-    for kept in [
-        "pub(crate) struct SharedGuiState",
-        "pub(crate) fn shared_state(",
-    ] {
-        assert!(cache.contains(kept), "(a) the cache keeps `{kept}`");
-    }
-    let lines = cache.lines().count();
-    assert!(
-        lines <= 300,
-        "(a) state_cache.rs has {lines} lines; the cache alone is small"
-    );
-
-    for (module, item) in [
-        ("gui/src/i18n.rs", "pub(crate) struct PendingI18n"),
-        ("gui/src/i18n.rs", "pub(crate) fn tr("),
-        ("gui/src/daemon_client.rs", "pub(crate) fn make_client("),
-        (
-            "gui/src/daemon_client.rs",
-            "pub(crate) fn ensure_daemon_and_refresh(",
-        ),
-        (
-            "gui/src/backup/dto_builders.rs",
-            "pub(crate) fn build_new_backup(",
-        ),
-        (
-            "gui/src/backup/dto_builders.rs",
-            "pub(crate) fn build_provider(",
-        ),
-        (
-            "gui/src/backup/summary_texts.rs",
-            "pub(super) fn format_retention_summary(",
-        ),
-        (
-            "gui/src/backup/summary_texts.rs",
-            "pub(super) fn format_schedule_summary(",
-        ),
-        (
-            "gui/src/status_texts.rs",
-            "pub(crate) fn format_backup_status(",
-        ),
-        (
-            "gui/src/status_texts.rs",
-            "pub(crate) fn format_run_status(",
-        ),
-    ] {
-        assert!(read(module).contains(item), "(b) {module} has `{item}`");
-    }
-}
-
 /// AC-M6-34-6 (b): the JobView cancel watcher waits for its message or its stop, with no loop
 /// that sleeps; (a) backup and restore share one progress tail, and only the state helpers push
 /// the tray state.
@@ -407,5 +308,27 @@ fn ac_m6_34_6_job_view_has_no_sleep_loop() {
     assert!(
         by_hand.is_empty(),
         "(a) the tray state is pushed by hand in {by_hand:?}"
+    );
+}
+
+/// AC-M7-511-2: daemon service modules and `core/src/run/errors.rs` never match translated summary
+/// strings (`matches_summary` / `AppendOnly` summary text); error classification uses structured
+/// `ErrorKind` values.
+#[test]
+fn ac_m7_511_2_no_translated_summary_matching() {
+    for (path, src) in files("daemon/src/service", "rs") {
+        assert!(
+            !src.contains("matches_summary"),
+            "{path} must not contain legacy matches_summary"
+        );
+        assert!(
+            !src.contains("== Some(tr(&ErrorKind::AppendOnly"),
+            "{path} must not match translated AppendOnly summary text"
+        );
+    }
+    let core_errors = read("core/src/run/errors.rs");
+    assert!(
+        !core_errors.contains("matches_summary") && !core_errors.contains("tr("),
+        "core/src/run/errors.rs must not contain matches_summary or tr("
     );
 }

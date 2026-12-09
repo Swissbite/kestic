@@ -7,23 +7,16 @@
 //! titles (`Kirigami.FormData.label` of an `isSection` item) are in Title Case and end without a
 //! colon. Headings that ask a question stay in sentence case.
 
-use kestic_test_support::workspace::{files_with_ext, workspace_root};
+use kestic_test_support::source_texts::{
+    qml_block as block, qml_files as load_qml_files, qml_own_lines as own_lines,
+};
+use kestic_test_support::workspace::workspace_root;
 use std::collections::BTreeMap;
 use std::fs;
 
 /// The QML files of the GUI in all folders below `gui/src`, with their names.
 fn qml_files() -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = files_with_ext(&workspace_root().join("gui/src"), "qml")
-        .into_iter()
-        .map(|p| {
-            (
-                p.file_name().expect("name").to_string_lossy().into_owned(),
-                fs::read_to_string(&p).expect("read qml"),
-            )
-        })
-        .collect();
-    out.sort();
-    out
+    load_qml_files(&workspace_root())
 }
 
 /// The msgids of `Texts.label(code)`, from `gui/src/ui_texts.rs`.
@@ -69,21 +62,6 @@ fn texts_of(value: &str, labels: &BTreeMap<String, String>) -> Vec<String> {
                 .cloned()
                 .unwrap_or_else(|| panic!("unknown text code {code}")),
         );
-    }
-    out
-}
-
-/// The lines of the QML block that opens on line `start`.
-fn block(lines: &[&str], start: usize) -> Vec<String> {
-    let (mut opened, mut closed) = (0usize, 0usize);
-    let mut out = Vec::new();
-    for line in &lines[start..] {
-        opened += line.matches('{').count();
-        closed += line.matches('}').count();
-        out.push((*line).to_string());
-        if closed >= opened {
-            break;
-        }
     }
     out
 }
@@ -143,20 +121,6 @@ fn headings() -> Vec<(String, String)> {
                 }
             }
         }
-    }
-    out
-}
-
-/// The lines of `block` at its own depth (without nested items).
-fn own_lines(block: &[String]) -> Vec<String> {
-    let (mut opened, mut closed) = (0usize, 0usize);
-    let mut out = Vec::new();
-    for line in block {
-        if opened == closed + 1 {
-            out.push(line.clone());
-        }
-        opened += line.matches('{').count();
-        closed += line.matches('}').count();
     }
     out
 }

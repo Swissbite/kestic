@@ -3,7 +3,7 @@
 
 //! M6-S13: `kestic.1.gz` in `/usr/share/man/man1/` of the `.deb` (AC-M6-13-4).
 
-use super::find_deb_package;
+use super::{find_deb_package, unpacked_deb_root};
 use kestic_core::cli::{CliCall, EXIT_CODES};
 use kestic_test_support::tools::short_tempdir;
 use std::fs;
@@ -26,17 +26,11 @@ fn ac_m6_13_4_manpage_in_deb_and_matches_table() {
         "(a) .deb must contain /usr/share/man/man1/kestic.1.gz:\n{contents}"
     );
 
-    let temp = short_tempdir("kestic-m6-s13-man");
-    let extract = Command::new("dpkg-deb")
-        .arg("-x")
-        .arg(&deb)
-        .arg(temp.path())
-        .output()
-        .expect("run dpkg-deb -x");
-    assert!(extract.status.success(), "dpkg-deb -x failed");
-    let gz_path = temp.path().join("usr/share/man/man1/kestic.1.gz");
+    let root = unpacked_deb_root();
+    let gz_path = root.join("usr/share/man/man1/kestic.1.gz");
     assert!(gz_path.is_file(), "(a) extracted kestic.1.gz must exist");
 
+    let temp = short_tempdir("kestic-m6-s13-man");
     let gunzip = Command::new("gzip")
         .args(["-dc"])
         .arg(&gz_path)

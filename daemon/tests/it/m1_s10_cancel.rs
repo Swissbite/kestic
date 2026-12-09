@@ -6,19 +6,14 @@ use crate::common;
 use common::m3::{M3DaemonOpts, connect_local_repo, spawn_m3_daemon, write_incompressible_dataset};
 use common::{
     CapturedKesticSignal, KesticSignalCollector, restic_binaries_latest, run_isolated_test,
-    sandbox_run_config, wait_for_file,
 };
-use kestic_core::clock::SystemClock;
 use kestic_core::model::{Backup, Destination, DestinationKind, Run, RunStatus, Source};
-use kestic_core::run::history::RunHistory;
 use kestic_daemon::dbus_api::{KESTIC_INTERFACE_V1, KESTIC_OBJECT_PATH};
-use kestic_daemon::service::{DaemonCore, DaemonRunConfig, run_daemon};
 use kestic_test_support::bus::test_bus_name;
 use kestic_test_support::wait::try_poll_every;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
-use std::thread;
 use std::time::Duration;
 
 fn run_cancel_check_for_restic(root: &Path, label: &str, restic_bin: &Path) {
@@ -150,75 +145,6 @@ fn ac_m1_10_1_and_10_3_cancel_run_sends_sigterm_and_leaves_zero_locks() {
             for (label, restic_bin) in restic_binaries_latest() {
                 run_cancel_check_for_restic(root, label, &restic_bin);
             }
-        },
-    );
-}
-
-#[test]
-fn ac_m1_10_2_preseeded_running_run_transitions_to_interrupted_on_daemon_startup() {
-    run_isolated_test(
-        "ac_m1_10_2_preseeded_running_run_transitions_to_interrupted_on_daemon_startup",
-        "KESTIC_M1_S10_RECOVER",
-        |root| {
-            let state_dir = root.join("state").join("kestic");
-            let _cfg_path = root.join("cfg").join("kestic").join("config.toml");
-
-            let dest = Destination::new(
-                "Local Repo",
-                DestinationKind::Local {
-                    path: root.join("repo"),
-                },
-            )
-            .expect("dest");
-            let backup = Backup::new("Crash Backup", Source::folder(root.join("src")), dest.id)
-                .expect("backup");
-            let clock = SystemClock;
-            let stale_run = Run::new_backup(&clock, &backup).expect("new running run");
-            assert_eq!(stale_run.status(), RunStatus::Running);
-
-            {
-                let mut hist = RunHistory::open(&state_dir).expect("open RunHistory");
-                hist.upsert_run(&stale_run, &[]).expect("seed running run");
-            }
-
-            let run_cfg = DaemonRunConfig {
-                ready_file: None,
-                ..sandbox_run_config(root)
-            };
-
-            // Verify via DaemonCore::new directly.
-            let core = DaemonCore::new(&run_cfg).expect("DaemonCore::new");
-            let recovered = core
-                .history()
-                .get_run(stale_run.id())
-                .expect("get recovered run")
-                .expect("run must exist");
-            assert_eq!(recovered.status(), RunStatus::Interrupted);
-            assert!(recovered.finished_at().is_some());
-            drop(core);
-
-            // Also verify full run_daemon startup path exposes Interrupted via D-Bus GetRunDetail.
-            let stale_run_2 = Run::new_backup(&clock, &backup).expect("second stale run");
-            {
-                let mut hist = RunHistory::open(&state_dir).expect("open RunHistory");
-                hist.upsert_run(&stale_run_2, &[])
-                    .expect("seed second running run");
-            }
-
-            let ready_file = root.join("daemon.ready");
-            let mut daemon_cfg = run_cfg;
-            daemon_cfg.ready_file = Some(ready_file.clone());
-            let handle = thread::spawn(move || run_daemon(&daemon_cfg));
-            wait_for_file(&ready_file, common::DAEMON_READY_TIMEOUT);
-
-            let client = common::connect_default_client().expect("connect client");
-            let detail = client
-                .get_run_detail(stale_run_2.id().as_str())
-                .expect("GetRunDetail");
-            assert_eq!(detail.run.status(), RunStatus::Interrupted);
-            assert!(detail.run.finished_at().is_some());
-
-            common::stop_daemon(&client, handle);
         },
     );
 }

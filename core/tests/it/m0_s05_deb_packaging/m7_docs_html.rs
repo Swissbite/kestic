@@ -3,9 +3,8 @@
 
 //! M7 (#402): static offline HTML handbook bundled in `.deb` under `/usr/share/doc/kestic/html/`.
 
-use super::find_deb_package;
+use super::{find_deb_package, unpacked_deb_root};
 use kestic_i18n::codes::ErrorKind;
-use kestic_test_support::tools::short_tempdir;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -39,16 +38,7 @@ fn ac_m6_13_1_offline_html_bundled_in_deb() {
         ".deb must contain /usr/share/doc/kestic/html/index.html:\n{contents}"
     );
 
-    let temp = short_tempdir("kestic-m7-docs-deb");
-    let extract = Command::new("dpkg-deb")
-        .arg("-x")
-        .arg(&deb)
-        .arg(temp.path())
-        .output()
-        .expect("run dpkg-deb -x");
-    assert!(extract.status.success(), "dpkg-deb -x failed");
-
-    let html_root = temp.path().join("usr/share/doc/kestic/html");
+    let html_root = unpacked_deb_root().join("usr/share/doc/kestic/html");
     for rel in [
         "docs.css",
         "index.html",

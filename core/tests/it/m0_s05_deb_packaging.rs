@@ -22,8 +22,10 @@ use kestic_test_support::workspace::{
     file_contains, find_kestic_binary, find_target_dir, workspace_root,
 };
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
+use std::time::UNIX_EPOCH;
 
 fn find_deb_package() -> PathBuf {
     let deb_dir = find_target_dir().join("debian");
@@ -191,19 +193,73 @@ const HARNESS_STRINGS: [&str; 6] = [
 ];
 const HARNESS_SYMBOLS: [&str; 2] = ["qt_handleKeyEvent", "qt_handleMouseEvent"];
 
-/// Extracts `/usr/bin/kestic` from the `.deb` into a fresh temp directory.
-fn extract_shipped_binary(tag: &str) -> (tempfile::TempDir, PathBuf) {
-    let deb_path = find_deb_package();
-    let extracted = short_tempdir(tag);
-    let status = Command::new("dpkg-deb")
-        .arg("-x")
-        .arg(&deb_path)
-        .arg(extracted.path().join("root"))
-        .status()
-        .expect("run dpkg-deb -x");
-    assert!(status.success(), "dpkg-deb -x failed");
-    let shipped = extracted.path().join("root/usr/bin/kestic");
-    (extracted, shipped)
+/// Shared read-only unpacked root of the current `.deb` package, cached in-process via
+/// [`OnceLock`] and across `nextest` processes under `target/kestic-test-fixtures/` keyed by the
+/// `.deb` filename, size, and mtime. Tests that write scratch files must allocate their own
+/// `short_tempdir` instead of writing into this directory.
+fn unpacked_deb_root() -> &'static Path {
+    static UNPACKED: OnceLock<PathBuf> = OnceLock::new();
+    UNPACKED
+        .get_or_init(|| {
+            let deb_path = find_deb_package();
+            let meta = fs::metadata(&deb_path).expect("stat .deb package");
+            let mtime_nanos = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
+            let deb_name = deb_path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("kestic.deb");
+
+            let mut base = find_target_dir().join("kestic-test-fixtures");
+            if let Ok(run) = std::env::var("KESTIC_TEST_FIXTURE_RUN")
+                && !run.is_empty()
+            {
+                base = base.join(run);
+            }
+            fs::create_dir_all(&base).expect("create fixture cache dir");
+
+            let key = format!("deb-unpacked-{deb_name}-{}-{mtime_nanos}", meta.len());
+            let cache_dir = base.join(&key);
+            let ready = cache_dir.join(".ready");
+            if !ready.is_file() {
+                let staging = tempfile::Builder::new()
+                    .prefix(&format!("{key}.staging."))
+                    .tempdir_in(&base)
+                    .expect("create .deb staging dir");
+                let staging_root = staging.path().join("root");
+                fs::create_dir_all(&staging_root).expect("create .deb staging root");
+                let status = Command::new("dpkg-deb")
+                    .arg("-x")
+                    .arg(&deb_path)
+                    .arg(&staging_root)
+                    .status()
+                    .expect("run dpkg-deb -x");
+                assert!(status.success(), "dpkg-deb -x failed");
+                fs::write(staging.path().join(".ready"), b"ok").expect("write .deb ready marker");
+                match fs::rename(staging.path(), &cache_dir) {
+                    Ok(()) => {
+                        let _ = staging.keep();
+                    }
+                    Err(_) if ready.is_file() => {}
+                    Err(e) => {
+                        panic!(
+                            "failed to install unpacked .deb cache at {}: {e}",
+                            cache_dir.display()
+                        );
+                    }
+                }
+            }
+            cache_dir.join("root")
+        })
+        .as_path()
+}
+
+/// Path to the read-only `/usr/bin/kestic` binary inside [`unpacked_deb_root`].
+fn shipped_binary() -> PathBuf {
+    unpacked_deb_root().join("usr/bin/kestic")
 }
 
 fn undefined_dynamic_symbols(path: &std::path::Path) -> String {
@@ -222,16 +278,17 @@ fn undefined_dynamic_symbols(path: &std::path::Path) -> String {
 /// work.
 #[test]
 fn shipped_binary_runs_and_carries_no_test_harness() {
-    let (extracted, shipped) = extract_shipped_binary("kestic-m0-s05-shipped");
+    let shipped = shipped_binary();
+    let scratch = short_tempdir("kestic-m0-s05-shipped");
     let harness = find_kestic_binary();
 
     // (a) the shipped binary runs: `kestic daemon --autostart` without config exits 0 (NFR-11)
-    fs::create_dir_all(extracted.path().join("cfg")).expect("create cfg dir");
-    fs::create_dir_all(extracted.path().join("home")).expect("create home dir");
+    fs::create_dir_all(scratch.path().join("cfg")).expect("create cfg dir");
+    fs::create_dir_all(scratch.path().join("home")).expect("create home dir");
     let out = Command::new(&shipped)
         .args(["daemon", "--autostart"])
-        .env("HOME", extracted.path().join("home"))
-        .env("XDG_CONFIG_HOME", extracted.path().join("cfg"))
+        .env("HOME", scratch.path().join("home"))
+        .env("XDG_CONFIG_HOME", scratch.path().join("cfg"))
         .env("QT_QPA_PLATFORM", "offscreen")
         .output()
         .expect("run shipped kestic");
@@ -280,7 +337,7 @@ fn tool_home(var: &str, default_below_home: &str) -> PathBuf {
 /// elsewhere (as in CI) it uses `/rustc/<commit>/`.
 #[test]
 fn shipped_binary_carries_no_build_paths() {
-    let (_extracted, shipped) = extract_shipped_binary("kestic-m0-s05-paths");
+    let shipped = shipped_binary();
     let harness = find_kestic_binary();
     let workspace = workspace_root();
     let gui_manifest_dir = workspace.join("gui");
@@ -448,7 +505,7 @@ fn deb_control() -> String {
 fn ac_m6_22_1_deb_needs_qt_6_10_without_private_abi() {
     let control = deb_control();
     let depends = depends_relations(&control);
-    let (_extracted, shipped) = extract_shipped_binary("kestic-m6-s22-abi");
+    let shipped = shipped_binary();
 
     // (a)
     let private_abi: Vec<&Relation> = depends
@@ -517,7 +574,7 @@ const AOT_SYMBOL: &str = "AOTCompiledContext";
 /// (b) is the GUI smoke of all milestones in `just verify`; (c) is manual.
 #[test]
 fn ac_m6_22_2_qml_compiled_to_bytecode_only() {
-    let (_extracted, shipped) = extract_shipped_binary("kestic-m6-s22-aot");
+    let shipped = shipped_binary();
     let harness = find_kestic_binary();
 
     // (a) shipped binary
@@ -617,7 +674,7 @@ fn ac_m5_06_10_trust_anchor_only_with_test_feature() {
         "the feature build ignores the variables, so the probe proves nothing"
     );
     // the shipped binary does not carry the variable names either
-    let (_extracted, shipped) = extract_shipped_binary("kestic-m5-s06-anchor");
+    let shipped = shipped_binary();
     let test_binary = std::env::current_exe().expect("test binary");
     for name in names {
         assert!(

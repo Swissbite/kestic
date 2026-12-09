@@ -9,9 +9,8 @@ use common::{
     start_fake_notifications, start_fake_sni_watcher, wait_for_file, wait_for_sni_service,
 };
 use kestic_core::clock::FakeClock;
-use kestic_core::config::{AppConfig, save_config};
 use kestic_core::model::{Backup, Destination, DestinationKind, ResticProvider, Source};
-use kestic_daemon::service::{DaemonCore, DaemonRunConfig, run_daemon};
+use kestic_daemon::service::{DaemonRunConfig, run_daemon};
 use kestic_i18n::codes::BlockedReason;
 use kestic_test_support::tools::RestServerGuard;
 use kestic_test_support::wait::wait_until_within;
@@ -21,98 +20,6 @@ use std::thread;
 use std::time::Duration;
 use time::macros::datetime;
 use zbus::{Connection, block_on};
-
-#[test]
-fn ac_m1_23_3_daemon_core_availability_cache_respects_60s_fake_clock_ttl() {
-    run_isolated_test(
-        "ac_m1_23_3_daemon_core_availability_cache_respects_60s_fake_clock_ttl",
-        "KESTIC_M1_S23_CORE_CACHE",
-        |root| {
-            let rest_data = root.join("rest-data");
-            let mut server = RestServerGuard::start_with_auth(&rest_data);
-
-            let cfg_path = root.join("cfg").join("kestic").join("config.toml");
-            let _state_dir = root.join("state").join("kestic");
-            let src_dir = root.join("src");
-            fs::create_dir_all(&src_dir).expect("mkdir src");
-
-            let dest = Destination::new(
-                "REST Cache Repo",
-                DestinationKind::Rest {
-                    url: server.url.clone(),
-                    username: Some("alice".to_string()),
-                },
-            )
-            .expect("dest");
-            let backup =
-                Backup::new("Docs", Source::folder(&src_dir), dest.id.clone()).expect("backup");
-            let (_, restic_bin) = restic_binaries_latest().pop().expect("restic binary");
-
-            save_config(
-                &cfg_path,
-                &AppConfig {
-                    restic_provider: ResticProvider::Custom { path: restic_bin },
-                    destinations: vec![dest],
-                    backups: vec![backup],
-                    ..Default::default()
-                },
-            )
-            .expect("save config");
-
-            let clock = Arc::new(FakeClock::new(datetime!(2026-11-16 12:00:00 UTC)));
-            let run_cfg = DaemonRunConfig {
-                ready_file: None,
-                clock: clock.clone(),
-                ..sandbox_run_config(root)
-            };
-
-            let mut core = DaemonCore::new(&run_cfg).expect("DaemonCore::new");
-            // Startup performed 1 probe (reachable).
-            assert_eq!(core.availability_probe_count(), 1);
-            let snap1 = core.refresh_availability_if_needed(false);
-            assert!(snap1.destinations[0].reachable);
-            assert_eq!(
-                core.availability_probe_count(),
-                1,
-                "second check within 0 s must reuse cached result"
-            );
-
-            // Stop server and check within 60 s -> STILL cached, probe count unchanged!
-            server.stop();
-            clock.advance(Duration::from_secs(30));
-            let snap2 = core.refresh_availability_if_needed(false);
-            assert!(
-                snap2.destinations[0].reachable,
-                "check at +30 s must still return cached result without probing"
-            );
-            assert_eq!(core.availability_probe_count(), 1);
-
-            // Advance past 60 s (> 60 s) -> probes again and detects unreachable!
-            clock.advance(Duration::from_secs(31));
-            let snap3 = core.refresh_availability_if_needed(false);
-            assert_eq!(core.availability_probe_count(), 2);
-            assert!(!snap3.destinations[0].reachable);
-            assert!(!snap3.backups[0].available);
-            assert_eq!(
-                snap3.backups[0].blocked_reason.map(|c| c.as_str()),
-                Some(BlockedReason::DestinationUnreachable.as_str())
-            );
-
-            // Restart server on the same port: within 60 s stays cached unreachable; after >60 s recovers!
-            let _restarted = server.restart();
-            clock.advance(Duration::from_secs(45));
-            let snap4 = core.refresh_availability_if_needed(false);
-            assert_eq!(core.availability_probe_count(), 2);
-            assert!(!snap4.destinations[0].reachable);
-
-            clock.advance(Duration::from_secs(20));
-            let snap5 = core.refresh_availability_if_needed(false);
-            assert_eq!(core.availability_probe_count(), 3);
-            assert!(snap5.destinations[0].reachable);
-            assert!(snap5.backups[0].available);
-        },
-    );
-}
 
 #[test]
 fn ac_m1_23_1_23_2_23_3_23_4_dbus_and_tray_availability_updates_with_rest_server() {

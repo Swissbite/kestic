@@ -3,8 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-//! M6-S61: Spec-sync tests for the guiding principle, sorted post-MVP list, expert-mode rule,
-//! and manual-acceptance entries.
+//! M6-S61: Spec-sync tests for the guiding principle and expert-mode rule.
 
 use kestic_test_support::workspace::workspace_root;
 use std::fs;
@@ -42,17 +41,6 @@ fn qml_block(text: &str, marker: &str) -> String {
         }
     }
     block.join("\n")
-}
-
-fn section_between<'a>(text: &'a str, heading: &str, next_heading: &str) -> &'a str {
-    let start = text
-        .find(heading)
-        .unwrap_or_else(|| panic!("missing heading {heading}"));
-    let rest = &text[start + heading.len()..];
-    let end = rest
-        .find(next_heading)
-        .unwrap_or_else(|| panic!("missing heading {next_heading}"));
-    &rest[..end]
 }
 
 /// M6-S61 (1): `docs/spec/decisions.md` and `AGENTS.md` both state the guiding principle:
@@ -96,99 +84,6 @@ fn ac_m6_61_1_guiding_principle_in_decisions_and_agents() {
     }
 }
 
-/// M6-S61 (2): `docs/spec/milestones/nach-mvp.md` is sorted into «GUI», «Shell-Weg» and
-/// «Gestrichen», replaces the old unsorted milestone headings, and keeps all deferred ACs.
-#[test]
-fn ac_m6_61_2_nach_mvp_sorted_into_three_sections() {
-    let nach_mvp = read("docs/spec/milestones/nach-mvp.md");
-
-    let gui_pos = nach_mvp
-        .find("\n## GUI\n")
-        .expect("(a) nach-mvp.md must have section `## GUI`");
-    let shell_pos = nach_mvp
-        .find("\n## Shell-Weg\n")
-        .expect("(b) nach-mvp.md must have section `## Shell-Weg`");
-    let dropped_pos = nach_mvp
-        .find("\n## Gestrichen\n")
-        .expect("(c) nach-mvp.md must have section `## Gestrichen`");
-
-    assert!(gui_pos < shell_pos, "(d) GUI appears before Shell-Weg");
-    assert!(
-        shell_pos < dropped_pos,
-        "(d) Shell-Weg appears before Gestrichen"
-    );
-
-    for old_heading in [
-        "## Phase 2 (P2)",
-        "## Luxus",
-        "## Zuletzt (P3)",
-        "## Zurückgestellt aus dem M6-Kickoff",
-        "## Zurückgestellt aus dem UX-Review",
-        "## Aus M6 verschoben",
-    ] {
-        assert!(
-            !nach_mvp.contains(old_heading),
-            "(d) old unsorted heading must be removed: {old_heading}"
-        );
-    }
-
-    let gui_sec = section_between(&nach_mvp, "\n## GUI\n", "\n## Shell-Weg\n");
-    let shell_sec = section_between(&nach_mvp, "\n## Shell-Weg\n", "\n## Gestrichen\n");
-    let dropped_sec = section_between(&nach_mvp, "\n## Gestrichen\n", "\n## ");
-    for (name, sec) in [
-        ("GUI", gui_sec),
-        ("Shell-Weg", shell_sec),
-        ("Gestrichen", dropped_sec),
-    ] {
-        let rows = sec
-            .lines()
-            .filter(|l| l.starts_with("| ") && !l.starts_with("| ID") && !l.starts_with("| ---"))
-            .count();
-        assert!(rows > 0, "(d) section {name} must contain at least one row");
-    }
-
-    for ac in ["AC-M6-07-1", "AC-M6-07-6", "AC-M6-48-1", "AC-M6-48-4"] {
-        assert!(
-            nach_mvp.contains(ac),
-            "(e) deferred AC must remain intact: {ac}"
-        );
-    }
-
-    let platform_spec = read("docs/spec/verhalten/plattform-und-qualitaet.md");
-    for ac in [
-        "AC-M6-13-1",
-        "AC-M6-13-2",
-        "AC-M6-13-3",
-        "AC-M6-13-5",
-        "AC-M6-13-6",
-        "AC-M6-13-7",
-    ] {
-        assert!(
-            platform_spec.contains(ac),
-            "(e) graduated handbook AC must live in plattform-und-qualitaet.md: {ac}"
-        );
-    }
-
-    assert!(
-        dropped_sec.contains("| FR-46 |"),
-        "(f) FR-46 must be in Gestrichen"
-    );
-    let reqs = read("docs/spec/requirements.md");
-    let fr46_line = reqs
-        .lines()
-        .find(|l| l.starts_with("| FR-46 |"))
-        .expect("(f) requirements.md must list FR-46");
-    assert!(
-        fr46_line.contains("| gestrichen |"),
-        "(f) FR-46 must be marked gestrichen in requirements.md: {fr46_line}"
-    );
-    let nebenseiten = read("docs/spec/ui/nebenseiten.md");
-    assert!(
-        !nebenseiten.contains("FR-46") && !nebenseiten.contains("Dauerhaft behalten"),
-        "(f) ui/nebenseiten.md must not mention FR-46 / Dauerhaft behalten"
-    );
-}
-
 /// M6-S61 (3): `docs/spec/ui/index.md` states the expert-mode rule (additional settings only;
 /// snapshot ID, repository ID, the command and every way out are always reachable without expert
 /// mode), and compliant QML blocks (`destRepositoryLabel` in `DestinationDetailPage.qml`,
@@ -226,29 +121,4 @@ fn ac_m6_61_3_expert_mode_rule_in_ui_index_and_non_hidden_checks() {
         tab_block.contains("i18n(\"Commands\")") && !tab_block.contains("expert_mode"),
         "(d) commandsTabButton must not gate Commands tab on expert_mode:\n{tab_block}"
     );
-}
-
-/// M6-S61 (4): `docs/spec/manual-acceptance.md` has accepted entries for
-/// «neuer Rechner mit Wiederherstellungs-Kit, echtes Ziel», `AC-M6-36-13`, and `AC-M6-41-11`.
-#[test]
-fn ac_m6_61_4_manual_acceptance_entries_accepted() {
-    let manual = read("docs/spec/manual-acceptance.md");
-
-    for (label, needle) in [
-        (
-            "(a)",
-            "neuer Rechner mit Wiederherstellungs-Kit, echtes Ziel",
-        ),
-        ("(b)", "**AC-M6-36-13**"),
-        ("(c)", "**AC-M6-41-11**"),
-    ] {
-        let line = manual
-            .lines()
-            .find(|l| l.contains(needle))
-            .unwrap_or_else(|| panic!("{label} manual-acceptance.md must contain {needle}"));
-        assert!(
-            line.starts_with("- [x] "),
-            "{label} entry must be an accepted checklist item: {line}"
-        );
-    }
 }

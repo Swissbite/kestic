@@ -233,6 +233,8 @@ fn is_running_as_root() -> bool {
         .is_some_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
 }
 
+/// AC-M2-02-5, AC-M2-02-6 & AC-M3-14-8: `UpdateBackup` validates in `core` before writing
+/// `config.toml` (leaving it unchanged on invalid input) and regenerates exclude files on save.
 #[test]
 fn ac_m2_02_5_and_02_6_update_backup_validates_writes_config_and_regenerates_excludes() {
     run_isolated_test(

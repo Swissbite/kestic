@@ -148,7 +148,7 @@ pub fn built_german_catalog() -> PathBuf {
 
 /// Copies the compiled German catalog, if built, to `<data_dir>/locale/de/LC_MESSAGES/` so the
 /// EN and DE runs of a process using `XDG_DATA_HOME=<data_dir>` both find it.
-pub fn install_german_catalog(data_dir: &Path) {
+pub(crate) fn install_german_catalog(data_dir: &Path) {
     let built = built_german_catalog();
     if built.is_file() {
         let dest_dir = data_dir.join("locale/de/LC_MESSAGES");

@@ -357,16 +357,7 @@ fn ac_m7_276_1_deb_ships_pinned_archive_keyring() {
         "(a) keyring mode must be 0644, got: {keyring_line}"
     );
 
-    let unpacked = tmp.path().join("deb");
-    let status = Command::new("dpkg-deb")
-        .args(["-x"])
-        .arg(&deb)
-        .arg(&unpacked)
-        .status()
-        .expect("dpkg-deb -x");
-    assert!(status.success(), "dpkg-deb -x failed");
-
-    let packaged_gpg = unpacked.join(KEYRING_PKG_PATH);
+    let packaged_gpg = super::unpacked_deb_root().join(KEYRING_PKG_PATH);
     let gpg_bytes = fs::read(&packaged_gpg).expect("(a) read packaged keyring");
     assert!(
         !gpg_bytes.is_empty()

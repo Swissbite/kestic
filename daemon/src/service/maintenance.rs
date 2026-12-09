@@ -226,7 +226,6 @@ fn run_destination_maintenance_internal(
             Err(KesticServiceErr::SleepInProgress)
         } else {
             let now = guard.clock.now_utc();
-            guard.probes.availability_probe_count += 1;
             // A server whose host key is unknown, changed or cannot be checked is reachable;
             // maintenance stops at the key and says why.
             let reachable: Result<(), &DestinationError> = match &preflight_res {

@@ -6,12 +6,15 @@
 //! AC-M6-40-6 (a) and (d) over every QML file: action and decoration icons up to 22 px use their
 //! `-symbolic` name, and every field for a secret is a `Kirigami.PasswordField`.
 
+use kestic_test_support::source_texts::{
+    qml_block as block, qml_files as load_qml_files, qml_own_lines as own_lines,
+};
 use kestic_test_support::workspace::{files_with_ext, workspace_root};
 use std::fs;
 
 /// The QML files of the GUI with their names.
 fn qml_files() -> Vec<(String, String)> {
-    sources("gui/src", "qml")
+    load_qml_files(&workspace_root())
 }
 
 /// The files with extension `ext` below the workspace folder `dir`, with their names.
@@ -26,35 +29,6 @@ fn sources(dir: &str, ext: &str) -> Vec<(String, String)> {
         })
         .collect();
     out.sort();
-    out
-}
-
-/// The lines of the block that opens on line `start`.
-fn block(lines: &[&str], start: usize) -> Vec<String> {
-    let (mut opened, mut closed) = (0usize, 0usize);
-    let mut out = Vec::new();
-    for line in &lines[start..] {
-        opened += line.matches('{').count();
-        closed += line.matches('}').count();
-        out.push((*line).to_string());
-        if closed >= opened {
-            break;
-        }
-    }
-    out
-}
-
-/// The lines of `block` at its own depth (without nested items).
-fn own_lines(block: &[String]) -> Vec<String> {
-    let (mut opened, mut closed) = (0usize, 0usize);
-    let mut out = Vec::new();
-    for line in block {
-        if opened == closed + 1 {
-            out.push(line.clone());
-        }
-        opened += line.matches('{').count();
-        closed += line.matches('}').count();
-    }
     out
 }
 
