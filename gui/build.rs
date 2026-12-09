@@ -118,6 +118,7 @@ const QML_FILES: &[&str] = &[
     "src/destination/OldDailyKeyDialog.qml",
     "src/destination/DestinationPasswordForm.qml",
     "src/destination/RecoveryKitSheet.qml",
+    "src/destination/RemovableMediaKitDialog.qml",
     "src/destination/AdoptBackupsPage.qml",
     "src/destination/RecoveryKitPage.qml",
     "src/destination/KitOutcomeMessage.qml",
