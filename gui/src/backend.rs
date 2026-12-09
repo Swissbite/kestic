@@ -66,6 +66,7 @@ pub(crate) mod qobject {
         #[qproperty(bool, snapshots_loading)]
         #[qproperty(QString, snapshots_backup_id)]
         #[qproperty(QString, snapshots_error)]
+        #[qproperty(QString, snapshots_error_kind)]
         #[qproperty(QString, selected_run_id)]
         #[qproperty(QString, selected_run_title)]
         #[qproperty(QString, selected_run_status_line)]
@@ -92,7 +93,9 @@ pub(crate) mod qobject {
         #[qproperty(bool, quit_has_running_run)]
         #[qproperty(QString, quit_running_backup_name)]
         #[qproperty(QString, dry_run_error)]
+        #[qproperty(QString, dry_run_error_kind)]
         #[qproperty(QString, retention_preview_error)]
+        #[qproperty(QString, retention_preview_error_kind)]
         #[qproperty(bool, global_paused)]
         #[qproperty(QString, global_paused_line)]
         #[qproperty(i32, default_overdue_threshold)]
@@ -110,6 +113,7 @@ pub(crate) mod qobject {
         #[qproperty(bool, restore_overview_loading)]
         #[qproperty(bool, restore_snapshots_loading)]
         #[qproperty(QString, restore_snapshots_error)]
+        #[qproperty(QString, restore_snapshots_error_kind)]
         type KesticApp = super::KesticAppRust;
 
         #[qsignal]
@@ -1118,6 +1122,7 @@ pub struct KesticAppRust {
     snapshots_loading: bool,
     snapshots_backup_id: QString,
     snapshots_error: QString,
+    snapshots_error_kind: QString,
     selected_run_id: QString,
     selected_run_title: QString,
     selected_run_status_line: QString,
@@ -1145,7 +1150,9 @@ pub struct KesticAppRust {
     quit_has_running_run: bool,
     quit_running_backup_name: QString,
     dry_run_error: QString,
+    dry_run_error_kind: QString,
     retention_preview_error: QString,
+    retention_preview_error_kind: QString,
     global_paused: bool,
     global_paused_line: QString,
     default_overdue_threshold: i32,
@@ -1163,6 +1170,7 @@ pub struct KesticAppRust {
     restore_overview_loading: bool,
     restore_snapshots_loading: bool,
     restore_snapshots_error: QString,
+    restore_snapshots_error_kind: QString,
 }
 
 use crate::i18n::dbus_error_text;

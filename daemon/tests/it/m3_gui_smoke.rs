@@ -1520,6 +1520,23 @@ fn ac_m6_13_5_c_error_help_actions_open_matching_doc_targets() {
                 ],
             );
 
+            run_m3_gui_smoke_with_env(
+                root,
+                "m3-error-help-actions",
+                "wide",
+                "en",
+                &smoke_artifact("error-help-actions-fallback", "wide", "en"),
+                &[
+                    ("KESTIC_SMOKE_OFFLINE_DOCS_DIR", &missing_str),
+                    ("KESTIC_SMOKE_URL_LOG", &log_str),
+                    (
+                        "KESTIC_SMOKE_EXPECTED_BASE",
+                        "https://swissbite.github.io/kestic/docs/",
+                    ),
+                    ("KESTIC_SMOKE_URL_FAIL", "1"),
+                ],
+            );
+
             rig.daemon.stop();
         },
     );

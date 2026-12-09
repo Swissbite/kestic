@@ -850,6 +850,7 @@ impl qobject::KesticApp {
     pub(super) fn load_backup_snapshots(mut self: Pin<&mut Self>, backup_id: &QString) {
         self.as_mut().set_snapshots_loading(true);
         self.as_mut().set_snapshots_error(QString::from(""));
+        self.as_mut().set_snapshots_error_kind(QString::default());
         let b_id = backup_id.to_string();
         let wanted = b_id.clone();
         let asked = SNAPSHOTS_ASKED.fetch_add(1, Ordering::SeqCst) + 1;
@@ -862,17 +863,20 @@ impl qobject::KesticApp {
                 if SNAPSHOTS_ASKED.load(Ordering::SeqCst) != asked {
                     return;
                 }
-                let (dto, error) = match listed {
+                let (dto, error, error_kind) = match listed {
                     Ok(Ok(dto)) => {
                         let error = dto.current_error.clone().unwrap_or_default();
-                        (Some(dto), error)
+                        let kind = dto.current_error_kind.map_or("", |k| k.as_str());
+                        (Some(dto), error, kind)
                     }
-                    Ok(Err(err)) => (None, dbus_error_text(&err)),
-                    Err(_) => (None, daemon_unavailable_text()),
+                    Ok(Err(err)) => (None, dbus_error_text(&err), ""),
+                    Err(_) => (None, daemon_unavailable_text(), ""),
                 };
                 shared_state().lock_unpoisoned().snapshots = dto;
                 app.as_mut().set_snapshots_loading(false);
                 app.as_mut().set_snapshots_error(QString::from(&error));
+                app.as_mut()
+                    .set_snapshots_error_kind(QString::from(error_kind));
                 app.as_mut().set_snapshots_backup_id(QString::from(&wanted));
                 app.as_mut().snapshots_updated();
             },

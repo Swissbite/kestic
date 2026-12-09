@@ -345,6 +345,22 @@ int scenario_handbook_f1(const Ctx& c) {
         CHECK_EQ(18102, settings_area->property("text").toString(), expected_url, "(c) settings URL");
         CHECK(18103, press_until(settings, Qt::Key_Escape, [&] { return !settings_dlg->property("opened").toBool(); }, 1000),
               "(c) Escape did not close settingsHandbookUrlDialog");
+
+        // Never stack settingsHandbookUrlDialog on top of resticSourceDialog.
+        QObject* restic_src_dlg = lookup<QObject>(settings, "resticSourceDialog");
+        CHECK(18135, restic_src_dlg != nullptr, "(c) resticSourceDialog missing");
+        QMetaObject::invokeMethod(restic_src_dlg, "open");
+        CHECK(18136, wait_until([&] { return restic_src_dlg->property("opened").toBool(); }, 1000),
+              "(c) resticSourceDialog did not open");
+        QGuiApplication::clipboard()->clear();
+        send_key(settings, Qt::Key_F1);
+        CHECK(18137, wait_until([&] { return QGuiApplication::clipboard()->text() == expected_url; }, 2000),
+              "(c) F1 over resticSourceDialog did not copy fallback URL");
+        CHECK(18138, !settings_dlg->property("opened").toBool(),
+              "(c) settingsHandbookUrlDialog stacked on top of resticSourceDialog");
+        CHECK(18139, press_until(settings, Qt::Key_Escape, [&] { return !restic_src_dlg->property("opened").toBool(); }, 1000),
+              "(c) Escape did not close resticSourceDialog");
+
         settings->close();
         CHECK(18104, wait_until([&] { return !settings->isVisible(); }, 1000), "(c) settings did not close");
 
@@ -461,6 +477,7 @@ int scenario_error_help_actions(const Ctx& c) {
     const QString expected_unreachable = expected_base + QStringLiteral("troubleshooting/#destination_unreachable");
     int expected_count = read_url_log(log_path).size();
 
+    if (qEnvironmentVariable("KESTIC_SMOKE_URL_FAIL") != QLatin1String("1")) {
     // 1. RunDetailPage help action (AC-M6-11-1: Exit 3 incomplete_snapshot, latest run)
     QAbstractItemModel* runs = model_named(w, "runsModel");
     CHECK(18081, runs != nullptr && wait_until([&] { return runs->rowCount() >= 2; }, 5000),
@@ -521,6 +538,7 @@ int scenario_error_help_actions(const Ctx& c) {
     const bool saw_both = (first_url == expected_cert && second_url == expected_incomplete)
         || (first_url == expected_incomplete && second_url == expected_cert);
     CHECK(18089, saw_both, "BackupDetailPage did not open both custom-certificate and #incomplete_snapshot");
+    }
 
     // 3. DestinationDetailsForm HelpAction via AddDestinationWizard connection test failure
     send_key(w, Qt::Key_4, Qt::AltModifier);
@@ -555,6 +573,18 @@ int scenario_error_help_actions(const Ctx& c) {
         return form_help != nullptr && form_help->property("visible").toBool();
     }, 10000), "wizDestHelpAction not visible after failed connection test");
     CHECK(18091, QMetaObject::invokeMethod(form_help, "trigger"), "trigger wizDestHelpAction failed");
+    if (qEnvironmentVariable("KESTIC_SMOKE_URL_FAIL") == QLatin1String("1")) {
+        QObject* dlg = lookup<QObject>(w, "handbookUrlDialog");
+        CHECK(18140, dlg != nullptr && wait_until([&] { return dlg->property("opened").toBool(); }, 2000),
+              "wizDestHelpAction without browser did not open handbookUrlDialog");
+        QQuickItem* area = lookup(w, "handbookUrlTextArea");
+        CHECK(18141, area != nullptr, "handbookUrlTextArea missing after wizDestHelpAction");
+        CHECK_EQ(18142, area->property("text").toString(), expected_unreachable, "wizDestHelpAction fallback URL");
+        CHECK_RC(shot(w, c.out_path, 18144));
+        CHECK(18143, press_until(w, Qt::Key_Escape, [&] { return !dlg->property("opened").toBool(); }, 1000),
+              "Escape did not close handbookUrlDialog after wizDestHelpAction");
+        return 0;
+    }
     expected_count += 1;
     CHECK(18092, wait_until([&] { return read_url_log(log_path).size() == expected_count; }, 2000),
           "addDestHelpAction did not log URL");
