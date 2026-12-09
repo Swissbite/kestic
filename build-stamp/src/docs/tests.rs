@@ -979,36 +979,35 @@ fn issue_553_auto_sidebar_h2_subnav_and_sticky_css() {
         !gsp_body.contains("docSlug("),
         "Astro 7 getStaticPaths() must stay self-contained and not call top-level docSlug()"
     );
-    for needle in [
-        "class=\"sidebar-toc\"",
-        "maskCodeAndComments",
-        "normalizeSetextHeadings",
-        "<!--",
-        "extractIdAttr",
-        "decodeHtmlEntities",
-        "^[ ]{0,3}(#{1,6})",
-        "anyTagStripRe",
-    ] {
-        assert!(
-            astro.contains(needle),
-            "[...slug].astro missing parser parity construct: {needle}"
-        );
-    }
+    assert!(
+        astro.contains("class=\"sidebar-toc\"") && astro.contains("collectDocOutline"),
+        "[...slug].astro must render <ul class=\"sidebar-toc\"> from shared collectDocOutline"
+    );
 
     let docs_links = fs::read_to_string(repo_root().join("site/src/integrations/docs-links.ts"))
         .expect("read docs-links.ts");
+    assert!(
+        docs_links.contains("collectDocOutline"),
+        "docs-links.ts must share collectDocOutline from docs-markdown.ts"
+    );
+
+    let docs_md = fs::read_to_string(repo_root().join("site/src/docs-markdown.ts"))
+        .expect("read site/src/docs-markdown.ts");
     for needle in [
-        "maskCodeAndComments",
+        "maskBlockCodeAndComments",
         "normalizeSetextHeadings",
-        "<!--",
+        "maskParagraphInlineCode",
+        "splitInlineCodeSpans",
+        "stripHtmlTags",
+        "findTagEnd",
         "extractIdAttr",
         "decodeHtmlEntities",
-        "^[ ]{0,3}(#{1,6})",
-        "anyTagStripRe",
+        "isThematicBreak",
+        "<!-->",
     ] {
         assert!(
-            docs_links.contains(needle),
-            "docs-links.ts missing parser parity construct: {needle}"
+            docs_md.contains(needle),
+            "site/src/docs-markdown.ts missing parser parity construct: {needle}"
         );
     }
 }
