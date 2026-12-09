@@ -91,7 +91,17 @@ fn find_last_display_host_at(rest: &str) -> Option<usize> {
 /// `address` without user name and password (`smb://user:pw@nas/x` → `smb://nas/x`), so it can
 /// be shown in a message.
 pub(crate) fn address_for_display(address: &str) -> String {
-    let Some((scheme, rest)) = address.split_once("://") else {
+    let (prefix, rest) = if let Some((scheme, rest)) = address.split_once("://") {
+        (format!("{scheme}://"), rest)
+    } else if let Some(scheme) = kio_address_scheme(address)
+        && let Some(after_colon) = address.get(scheme.len() + 1..)
+    {
+        let slashes = after_colon.bytes().take_while(|&b| b == b'/').count();
+        (
+            format!("{scheme}:{}", &after_colon[..slashes]),
+            &after_colon[slashes..],
+        )
+    } else {
         return address.to_string();
     };
     let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
@@ -101,10 +111,10 @@ pub(crate) fn address_for_display(address: &str) -> String {
     }
     if authority.contains(':') {
         if let Some(at) = find_last_display_host_at(rest).or_else(|| rest.rfind('@')) {
-            return format!("{scheme}://{}", &rest[at + 1..]);
+            return format!("{prefix}{}", &rest[at + 1..]);
         }
     } else if let Some(at) = authority.rfind('@') {
-        return format!("{scheme}://{}", &rest[at + 1..]);
+        return format!("{prefix}{}", &rest[at + 1..]);
     }
     address.to_string()
 }

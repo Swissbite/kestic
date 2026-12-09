@@ -749,3 +749,66 @@ fn ac_m7_425_2_and_4_escaped_url_rclone_colon_header_and_multiline_brace_redacti
         file_err.0
     );
 }
+
+/// AC-M7-425-2, AC-M7-425-3: regression tests for non-ASCII URL punctuation/apostrophe usernames,
+/// triple-quoted TOML env names, quoted/escaped JSON `EnvVar` objects, unquoted colon values, TOML
+/// section headers with comments, `# ]` inside bracket arrays, and comma-separated quoted halves.
+#[test]
+fn ac_m7_425_2_and_3_punctuation_url_toml_comment_bracket_and_colon_redaction() {
+    let input = [
+        "«https://alice:SecretPass99@nas.local»",
+        "“https://alice:SecretPass99@nas.local”",
+        "https://alice:SecretPass99@nas.local!",
+        "https://o'malley:SecretPass99@nas.local/repo",
+        "[[destinations.kind.env]]\nname = \"\"\"AWS_SECRET_ACCESS_KEY\"\"\"\nvalue = \"LeakedTripleDqName\"",
+        "[[destinations.kind.env]]\nname = '''AWS_SECRET_ACCESS_KEY'''\nvalue = \"LeakedTripleSqName\"",
+        r#"err="{\"value\":\"LeakedQuotedJsonEnv\",\"name\":\"AWS_SECRET_ACCESS_KEY\"}""#,
+        r#"err='{"value":"LeakedSingleQuotedEnv","secret":true}'"#,
+        r#"{"password": UnquotedJsonSec99} {"err":"\"token\": UnquotedTok99"}"#,
+        "password:ColonNoSpaceSec99 X-Auth-Token:HeaderNoSpaceTok99",
+        "[[destinations.kind.env]] # token\nvalue = \"LeakedCommentSectionSecret\"\n\nname = \"API_TOKEN\"",
+        "[[destinations.kind.env]]\nsecret = true\nvalue = [\n  # ]\n  \"LeakedAfterCommentBracket\"\n]",
+        "password = \"a\", \"b_LeakedDq\"",
+        "rclone::sftp,pass='a','b_LeakedSq':/srv",
+        "password = 'a','b_LeakedSq2'",
+        r#"{"secret":true,"password":"UnquotedSafeCheck","host":"nas.local"}"#,
+        "Secret store: unlocked",
+    ]
+    .join("\n");
+
+    let redacted = redact_diagnostic_text(&input, &[]);
+    for leaked in [
+        "SecretPass99",
+        "LeakedTripleDqName",
+        "LeakedTripleSqName",
+        "LeakedQuotedJsonEnv",
+        "LeakedSingleQuotedEnv",
+        "UnquotedJsonSec99",
+        "UnquotedTok99",
+        "ColonNoSpaceSec99",
+        "HeaderNoSpaceTok99",
+        "LeakedCommentSectionSecret",
+        "LeakedAfterCommentBracket",
+        "b_LeakedDq",
+        "b_LeakedSq",
+        "b_LeakedSq2",
+        "UnquotedSafeCheck",
+    ] {
+        assert!(
+            !redacted.contains(leaked),
+            "AC-M7-425-2: redacted output must not leak {leaked}:\n{redacted}"
+        );
+    }
+    for preserved in [
+        r#""secret":true"#,
+        r#""host":"nas.local""#,
+        "Secret store: unlocked",
+        "https://o'malley:***REDACTED***@nas.local/repo",
+        "rclone::sftp,pass=***REDACTED***",
+    ] {
+        assert!(
+            redacted.contains(preserved),
+            "AC-M7-425-2: expected intact output containing `{preserved}`:\n{redacted}"
+        );
+    }
+}

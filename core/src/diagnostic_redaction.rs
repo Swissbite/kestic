@@ -73,7 +73,11 @@ fn enclosing_braces(line: &str, pos: usize) -> Option<&str> {
     while i < line.len() {
         let slice = &line[i..];
         if let Some(qlen) = quoted_value_end(slice) {
-            i += qlen;
+            if i < pos && pos < i + qlen {
+                i += if slice.starts_with("\\\"") { 2 } else { 1 };
+            } else {
+                i += qlen;
+            }
             continue;
         }
         let Some(ch) = slice.chars().next() else {
@@ -164,6 +168,9 @@ fn advance_bracket_depth(
         let Some(ch) = slice.chars().next() else {
             break;
         };
+        if ch == '#' {
+            break;
+        }
         i += ch.len_utf8();
         if ch == '[' {
             depth += 1;
@@ -177,11 +184,28 @@ fn advance_bracket_depth(
     Err((depth, inner_quote))
 }
 
+fn strip_toml_comment(line: &str) -> &str {
+    let mut i = 0;
+    while i < line.len() {
+        let slice = &line[i..];
+        if let Some(qlen) = quoted_value_end(slice) {
+            i += qlen;
+            continue;
+        }
+        let Some(ch) = slice.chars().next() else {
+            break;
+        };
+        if ch == '#' {
+            return &line[..i];
+        }
+        i += ch.len_utf8();
+    }
+    line
+}
+
 fn is_toml_section_header(trimmed: &str) -> bool {
-    trimmed.starts_with('[')
-        && trimmed.ends_with(']')
-        && !trimmed.contains('=')
-        && !trimmed.contains(':')
+    let head = strip_toml_comment(trimmed).trim_end();
+    head.starts_with('[') && head.ends_with(']') && !head.contains('=')
 }
 
 fn line_marks_colon_env_secret(line: &str) -> bool {
@@ -545,6 +569,21 @@ fn opens_unclosed_multiline(
 }
 
 fn extract_first_quoted_string(rhs: &str) -> Option<&str> {
+    if let Some(after) = rhs.strip_prefix("\\\"\\\"\\\"")
+        && let Some(end) = after.find("\\\"\\\"\\\"")
+    {
+        return Some(&after[..end]);
+    }
+    if let Some(after) = rhs.strip_prefix("\"\"\"")
+        && let Some(end) = after.find("\"\"\"")
+    {
+        return Some(&after[..end]);
+    }
+    if let Some(after) = rhs.strip_prefix("'''")
+        && let Some(end) = after.find("'''")
+    {
+        return Some(&after[..end]);
+    }
     if let Some(after) = rhs.strip_prefix("\\\"")
         && let Some(end) = after.find("\\\"")
     {
@@ -704,17 +743,15 @@ fn redact_colon_secret_fields(
                 current_env_secret || object_marks_value_secret(line, colon_idx);
             let (rep, consumed) = if key.eq_ignore_ascii_case("authorization") {
                 redacted_auth_value(val_tail)
-            } else if is_assignment_secret_key(key, effective_env_secret) {
+            } else if is_assignment_secret_key(key, effective_env_secret)
+                && !is_bare_boolean_token(val_tail)
+            {
                 if val_tail.starts_with('[') {
                     redacted_bracket_array(val_tail)
-                } else if val_tail.starts_with("\"\"\"")
-                    || val_tail.starts_with("'''")
-                    || val_tail.starts_with("\\\"\\\"\\\"")
-                    || quoted_value_end(val_tail).is_some()
-                {
-                    redacted_rhs_token(val_tail)
+                } else if starts_with_auth_scheme(val_tail) {
+                    redacted_auth_value(val_tail)
                 } else {
-                    (String::new(), 0)
+                    redacted_rhs_token(val_tail)
                 }
             } else {
                 (String::new(), 0)
@@ -732,7 +769,8 @@ fn redact_colon_secret_fields(
             out.push_str(DIAGNOSTIC_REDACTED);
             return (out, current_env_secret);
         } else if !after_colon.starts_with("//")
-            && (ws2 > 0 || val_tail.starts_with(['"', '\'', '[', '\\']))
+            && !lhs.ends_with(':')
+            && !after_colon.starts_with(':')
             && !is_bare_boolean_token(val_tail)
             && let Some(key) = extract_key_before_eq(lhs)
             && is_assignment_secret_key(

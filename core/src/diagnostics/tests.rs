@@ -824,9 +824,24 @@ fn ac_m7_425_4_nested_and_empty_user_urls_redact_credentials() {
             "smb://alice:Sec@[bad host]/Secret123@nas.local",
             "smb://nas.local",
         ),
+        (
+            "sftp:/alice:SecretPass99@nas.local/diag.txt",
+            "sftp:/nas.local/diag.txt",
+        ),
+        (
+            "smb:alice:SecretPass99@nas.local/diag.txt",
+            "smb:nas.local/diag.txt",
+        ),
     ] {
         let err = resolve_diagnostic_save_path(raw).expect_err("nested/empty-user URL rejected");
-        for secret in ["Secret123", "Sec/ret123", "s3cr3t", "MySecret", "alice:"] {
+        for secret in [
+            "Secret123",
+            "Sec/ret123",
+            "s3cr3t",
+            "MySecret",
+            "SecretPass99",
+            "alice:",
+        ] {
             assert!(
                 !err.0.contains(secret),
                 "AC-M7-425-4: error leaked {secret} for {raw}: {}",
@@ -836,6 +851,18 @@ fn ac_m7_425_4_nested_and_empty_user_urls_redact_credentials() {
         assert_eq!(
             err.0, expected,
             "AC-M7-425-4: expected host output for {raw}"
+        );
+    }
+
+    for single_slash_raw in [
+        "file:/o'malley:SecretPass99@nas.local/diag.txt",
+        "file:/alice:SecretPass99@nas.local»",
+    ] {
+        let err = resolve_diagnostic_save_path(single_slash_raw).expect_err("file:/ URL rejected");
+        assert!(
+            !err.0.contains("SecretPass99"),
+            "AC-M7-425-4: file:/ save error leaked password for {single_slash_raw}: {}",
+            err.0
         );
     }
 }

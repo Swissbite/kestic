@@ -535,7 +535,10 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
         let (head, tail) = rest.split_at(at + 3);
         out.push_str(head);
         let url_end = tail
-            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>'))
+            .find(|c: char| {
+                c.is_whitespace()
+                    || matches!(c, '"' | '<' | '>' | '«' | '»' | '“' | '”' | '„' | '‹' | '›')
+            })
             .unwrap_or(tail.len());
         let url_part = &tail[..url_end];
         let auth_end = url_part.find(['/', '?', '#']).unwrap_or(url_part.len());
@@ -618,17 +621,8 @@ fn find_valid_host_at_in_slice(slice: &str) -> Option<usize> {
         if !is_valid_url_host_port(host) {
             continue;
         }
-        let next = after.as_bytes().get(host_len).copied();
-        if next.is_none()
-            || matches!(next, Some(b'/' | b':' | b'\\'))
-            || next.is_some_and(|b| {
-                b.is_ascii_whitespace()
-                    || matches!(
-                        b,
-                        b'"' | b'\'' | b')' | b'>' | b']' | b'}' | b',' | b';' | b'?' | b'#'
-                    )
-            })
-        {
+        let next_char = after[host_len..].chars().next();
+        if next_char.is_none_or(|c| !c.is_alphanumeric() && c != '@') {
             best = Some(rel);
         }
     }
@@ -915,6 +909,29 @@ fn count_unescaped_quotes(s: &str) -> usize {
     count
 }
 
+fn count_single_quotes(s: &str) -> usize {
+    let mut count = 0usize;
+    let mut i = 0;
+    while i < s.len() {
+        let tail = &s[i..];
+        if let Some(esc) = ["'\"'\"'", "'\\''"]
+            .iter()
+            .find(|pat| tail.starts_with(**pat))
+        {
+            i += esc.len();
+            continue;
+        }
+        let Some(ch) = tail.chars().next() else {
+            break;
+        };
+        if ch == '\'' {
+            count += 1;
+        }
+        i += ch.len_utf8();
+    }
+    count
+}
+
 fn starts_with_field_assignment(s: &str) -> bool {
     let trimmed = s.trim_start();
     if trimmed.is_empty() {
@@ -927,7 +944,8 @@ fn starts_with_field_assignment(s: &str) -> bool {
         let q = trimmed.chars().next().unwrap_or('"');
         if let Some(end) = after_q.find(q) {
             let after_key = after_q[end + 1..].trim_start();
-            return after_key.starts_with(':') || after_key.starts_with('=');
+            return (after_key.starts_with(':') && !after_key.starts_with(":/"))
+                || after_key.starts_with('=');
         }
         return false;
     }
@@ -962,14 +980,15 @@ fn double_quoted_value_end(value: &str) -> usize {
             }
             if rest.chars().next().is_some_and(is_quote_boundary) {
                 let line_odd = !count_unescaped_quotes(line_rest).is_multiple_of(2);
-                let seg = line_rest
+                let after_delim = line_rest.trim_start_matches([' ', '\t', ',', ';']);
+                let seg = after_delim
                     .split([',', ';', '}', ']'])
                     .next()
-                    .unwrap_or(line_rest);
-                let space_non_key_quotes = rest.starts_with([' ', '\t'])
+                    .unwrap_or(after_delim);
+                let non_key_quoted_tail = rest.starts_with([' ', '\t', ',', ';'])
                     && seg.contains('"')
-                    && !starts_with_field_assignment(seg);
-                if !line_odd && !space_non_key_quotes {
+                    && !starts_with_field_assignment(after_delim);
+                if !line_odd && !non_key_quoted_tail {
                     return i + 1;
                 }
             }
@@ -992,23 +1011,39 @@ fn single_quoted_value_end(value: &str) -> usize {
             continue;
         }
         if let Some(rest) = tail.strip_prefix('\'') {
-            let nested_outer_close = rest.starts_with('\'')
-                && rest[1..]
+            if rest.is_empty() {
+                return i + 1;
+            }
+            let line_rest = rest.split(['\n', '\r']).next().unwrap_or(rest);
+            if rest.starts_with('\'') {
+                let after_second = &line_rest[1..];
+                let nested_boundary = after_second
                     .chars()
                     .next()
                     .is_none_or(|c| matches!(c, '"' | '\\') || is_quote_boundary(c));
-            if rest.is_empty()
-                || nested_outer_close
-                || rest
-                    .chars()
-                    .next()
-                    .is_some_and(|c| matches!(c, '"' | '\\') || is_quote_boundary(c))
-            {
-                return i + 1;
-            }
-            if rest.starts_with('\'') {
+                if nested_boundary && count_single_quotes(after_second).is_multiple_of(2) {
+                    return i + 1;
+                }
                 i += 2;
                 continue;
+            }
+            if rest
+                .chars()
+                .next()
+                .is_some_and(|c| matches!(c, '"' | '\\') || is_quote_boundary(c))
+            {
+                let line_odd = !count_single_quotes(line_rest).is_multiple_of(2);
+                let after_delim = line_rest.trim_start_matches([' ', '\t', ',', ';']);
+                let seg = after_delim
+                    .split([',', ';', '}', ']'])
+                    .next()
+                    .unwrap_or(after_delim);
+                let non_key_quoted_tail = rest.starts_with([' ', '\t', ',', ';'])
+                    && seg.contains('\'')
+                    && !starts_with_field_assignment(after_delim);
+                if !line_odd && !non_key_quoted_tail {
+                    return i + 1;
+                }
             }
         }
         let Some(ch) = tail.chars().next() else {
