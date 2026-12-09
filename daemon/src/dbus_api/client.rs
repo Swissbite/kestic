@@ -91,6 +91,14 @@ impl KesticClient {
         self.call_json(async |p| p.get_run_detail(run_id).await)
     }
 
+    pub fn export_diagnostics(
+        &self,
+        gui_version: &str,
+        gui_build_commit: &str,
+    ) -> Result<DiagnosticExportDto, KesticDbusError> {
+        self.call_json(async |p| p.export_diagnostics(gui_version, gui_build_commit).await)
+    }
+
     pub fn list_backup_snapshots(
         &self,
         backup_id: &str,

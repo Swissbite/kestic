@@ -519,37 +519,312 @@ pub fn counts_as_secret(name: &str) -> bool {
 }
 
 /// `text` with the password of every `scheme://user:password@host` replaced.
-///
-/// The part before the host runs to the next `/`, and the last `@` in it ends the user info: a
-/// password may hold `,`, quotes and further `@`. An address without a path followed by an option
-/// holding an `@` loses its host in the shown text; that errs on the safe side.
 pub fn redact_url_passwords(text: &str) -> String {
+    redact_url_passwords_with(text, PASSWORD_PLACEHOLDER)
+}
+
+/// `text` with the password of every `scheme://user:password@host` replaced by `placeholder`.
+///
+/// Stops URL scanning at whitespace, quotes, or angle brackets so a passwordless URL followed by
+/// an email address (`https://host user@example.org`) is not misparsed, and allows `/` inside a
+/// password when the segment before `/` carries `user:` rather than a numeric `host:port`.
+pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find("://") {
         let (head, tail) = rest.split_at(at + 3);
         out.push_str(head);
-        let mut end = tail.find('/').unwrap_or(tail.len());
-        // A `/` that belongs to the next `://` must stay with it.
-        if tail[..end].ends_with(':') && tail[end..].starts_with("//") {
-            end -= 1;
+        let url_end = tail
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>'))
+            .unwrap_or(tail.len());
+        let url_part = &tail[..url_end];
+        let mut auth_end = url_part.find('/').unwrap_or(url_part.len());
+        if tail.get(..auth_end).is_some_and(|s| s.ends_with(':'))
+            && tail.get(auth_end..).is_some_and(|s| s.starts_with("//"))
+        {
+            auth_end = auth_end.saturating_sub(1);
         }
-        let (authority, after) = tail.split_at(end);
-        let Some((userinfo, host)) = authority.rsplit_once('@') else {
-            rest = tail;
-            continue;
-        };
-        out.push_str(userinfo.split_once(':').map_or(userinfo, |(user, _)| user));
-        if userinfo.contains(':') {
+        let authority = &url_part[..auth_end];
+        let line_end = tail
+            .find(['\n', '\r'])
+            .unwrap_or(tail.len())
+            .min(tail.find("://").unwrap_or(tail.len()));
+        if let Some((user, after_colon)) = authority.split_once(':')
+            && !user.is_empty()
+            && !user.contains('@')
+            && !after_colon.is_empty()
+            && !after_colon.bytes().all(|b| b.is_ascii_digit())
+            && let Some(at_idx) = find_host_slash_at(tail, line_end)
+        {
+            out.push_str(user);
             out.push(':');
-            out.push_str(PASSWORD_PLACEHOLDER);
+            out.push_str(placeholder);
+            out.push('@');
+            rest = &tail[at_idx + 1..];
+            continue;
         }
-        out.push('@');
-        out.push_str(host);
-        rest = after;
+        if let Some((userinfo, _)) = authority.rsplit_once('@') {
+            let at_idx = userinfo.len();
+            append_redacted_userinfo(&mut out, userinfo, placeholder);
+            out.push('@');
+            rest = &tail[at_idx + 1..];
+            continue;
+        }
+        if let Some((user, after_colon)) = authority.split_once(':')
+            && !user.is_empty()
+            && !after_colon.is_empty()
+            && !after_colon.bytes().all(|b| b.is_ascii_digit())
+            && let Some(at_idx) = find_host_at(tail, auth_end, url_end, line_end)
+        {
+            out.push_str(user);
+            out.push(':');
+            out.push_str(placeholder);
+            out.push('@');
+            rest = &tail[at_idx + 1..];
+            continue;
+        }
+        if auth_end == 0 {
+            out.push_str(url_part);
+            rest = &tail[url_end..];
+        } else {
+            out.push_str(&tail[..auth_end]);
+            rest = &tail[auth_end..];
+        }
     }
     out.push_str(rest);
     out
+}
+
+/// Finds the rightmost `@<host>/` on `tail[..line_end]` when a password may contain `@` or `/`.
+fn find_host_slash_at(tail: &str, line_end: usize) -> Option<usize> {
+    let slice = &tail[..line_end];
+    let mut best = None;
+    for (rel, ch) in slice.char_indices() {
+        if ch != '@' {
+            continue;
+        }
+        let after = &slice[rel + 1..];
+        let host_len = after
+            .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '-' | ':'))
+            .unwrap_or(after.len());
+        if host_len > 0
+            && after[..host_len].bytes().any(|b| b.is_ascii_alphanumeric())
+            && after.as_bytes().get(host_len) == Some(&b'/')
+        {
+            best = Some(rel);
+        }
+    }
+    best
+}
+
+/// Finds the `@` introducing the host of a URL whose password contained `/` or whitespace/quotes.
+fn find_host_at(tail: &str, auth_end: usize, url_end: usize, line_end: usize) -> Option<usize> {
+    if let Some(at_rel) = tail[auth_end..url_end].find('@') {
+        return Some(auth_end + at_rel);
+    }
+    let slice = &tail[auth_end..line_end];
+    // Prefer the rightmost `@<host>/` on the line, otherwise `@<host>` at token boundary.
+    let mut best_with_slash = None;
+    let mut best_plain = None;
+    for (rel, ch) in slice.char_indices() {
+        if ch != '@' {
+            continue;
+        }
+        let after = &slice[rel + 1..];
+        let host_len = after
+            .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '-' | ':'))
+            .unwrap_or(after.len());
+        if host_len == 0 {
+            continue;
+        }
+        let host = &after[..host_len];
+        if !host.bytes().any(|b| b.is_ascii_alphanumeric()) {
+            continue;
+        }
+        let next = after.as_bytes().get(host_len).copied();
+        if next == Some(b'/') {
+            best_with_slash = Some(auth_end + rel);
+        } else if next.is_none()
+            || next.is_some_and(|b| b.is_ascii_whitespace() || matches!(b, b'"' | b'\''))
+        {
+            best_plain = Some(auth_end + rel);
+        }
+    }
+    best_with_slash.or(best_plain)
+}
+
+fn append_redacted_userinfo(out: &mut String, userinfo: &str, placeholder: &str) {
+    out.push_str(userinfo.split_once(':').map_or(userinfo, |(user, _)| user));
+    if userinfo.contains(':') {
+        out.push(':');
+        out.push_str(placeholder);
+    }
+}
+
+/// Option names whose value is secret in an address or CLI option such as
+/// `rclone::sftp,pass=…:/path`, `https://host/path?sig=…`, or `-o sftp.pass=…`.
+const SECRET_OPTION_PARTS: [&str; 12] = [
+    "pass",
+    "pw",
+    "psk",
+    "secret",
+    "token",
+    "bearer",
+    "cookie",
+    "key",
+    "sig",
+    "sas",
+    "auth",
+    "credential",
+];
+
+/// Safe suffixes naming references, flags, or key identifiers rather than secret values.
+const SAFE_OPTION_SUFFIXES: [&str; 10] = [
+    "_file", "_ref", "_refs", "_key_id", "_key_ids", "_via_env", "_path", "_count", "_status",
+    "_kind",
+];
+
+/// `address` with the value of every secret `name=value` option replaced by `<password>`.
+pub(crate) fn redact_option_secrets(address: &str) -> String {
+    redact_option_secrets_with(address, PASSWORD_PLACEHOLDER)
+}
+
+/// `text` with the value of every `name=value` option whose name looks secret replaced by
+/// `placeholder`. Recognizes comma/semicolon/query/whitespace-delimited options and JSON `\"`
+/// quoted values without swallowing trailing prose.
+pub(crate) fn redact_option_secrets_with(text: &str, placeholder: &str) -> String {
+    const STARTS: [char; 6] = [',', '?', '&', ';', ' ', '\t'];
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    let mut at_start = true;
+    while !rest.is_empty() {
+        let (tail, query) = if at_start {
+            at_start = false;
+            if let Some(pos) = rest.find(STARTS)
+                && pos > 0
+                && looks_like_option_prefix(&rest[..pos])
+            {
+                (rest, false)
+            } else if let Some(pos) = rest.find(STARTS) {
+                let (head, after) = rest.split_at(pos + 1);
+                out.push_str(head);
+                let q = matches!(head.chars().last(), Some('?' | '&'));
+                (after, q)
+            } else if looks_like_option_prefix(rest) {
+                (rest, false)
+            } else {
+                out.push_str(rest);
+                break;
+            }
+        } else if let Some(pos) = rest.find(STARTS) {
+            let (head, after) = rest.split_at(pos + 1);
+            out.push_str(head);
+            let q = matches!(head.chars().last(), Some('?' | '&'));
+            (after, q)
+        } else {
+            out.push_str(rest);
+            break;
+        };
+        let end = option_end(tail, query);
+        let (option, after) = tail.split_at(end);
+        match option.split_once('=') {
+            Some((name, _)) if is_secret_option(name) => {
+                out.push_str(name);
+                out.push('=');
+                out.push_str(placeholder);
+            }
+            _ => out.push_str(option),
+        }
+        rest = after;
+    }
+    out
+}
+
+fn looks_like_option_prefix(segment: &str) -> bool {
+    let token = segment
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '?' | '&' | ';'))
+        .next()
+        .unwrap_or("");
+    token
+        .split_once('=')
+        .is_some_and(|(name, _)| is_secret_option(name))
+}
+
+/// Where the option at the start of `tail` ends: see `redact_option_secrets_with`.
+fn option_end(tail: &str, query: bool) -> usize {
+    if query {
+        return tail
+            .find(|c: char| matches!(c, '&' | '#' | '"' | '\'' | '\\') || c.is_whitespace())
+            .unwrap_or(tail.len());
+    }
+    let Some(eq) = tail.find('=') else {
+        return 0;
+    };
+    let name = &tail[..eq];
+    if name.chars().any(char::is_whitespace) {
+        return 0;
+    }
+    let value_start = eq + 1;
+    let ends = |c: char| matches!(c, ',' | ';' | ':' | '?' | '&' | '"' | '\'') || c.is_whitespace();
+    match tail.get(value_start..) {
+        Some(value) if value.starts_with("\\\"") => {
+            let bytes = value.as_bytes();
+            let mut i = 2;
+            while i < bytes.len() {
+                if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                    if bytes[i + 1] == b'"' {
+                        return value_start + i + 2;
+                    }
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == b'\n' || bytes[i] == b'\r' {
+                    return value_start + i;
+                }
+                i += 1;
+            }
+            tail.len()
+        }
+        Some(value) if value.starts_with('"') => {
+            let mut chars = value.char_indices().skip(1).peekable();
+            while let Some((i, c)) = chars.next() {
+                if c == '\\' {
+                    chars.next();
+                    continue;
+                }
+                if c == '"' {
+                    if chars.peek().is_some_and(|&(_, next)| next == '"') {
+                        chars.next();
+                    } else {
+                        return value_start + i + 1;
+                    }
+                } else if matches!(c, '\n' | '\r') {
+                    return value_start + i;
+                }
+            }
+            tail.len()
+        }
+        _ => tail[value_start..]
+            .find(ends)
+            .map_or(tail.len(), |rel| value_start + rel),
+    }
+}
+
+fn is_secret_option(name: &str) -> bool {
+    let trimmed = name.trim();
+    if trimmed.is_empty()
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+    {
+        return false;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower == "restic_password_command" {
+        return false;
+    }
+    !SAFE_OPTION_SUFFIXES.iter().any(|suf| lower.ends_with(suf))
+        && SECRET_OPTION_PARTS.iter().any(|part| lower.contains(part))
 }
 
 /// `spec` as it is shown: no password inside an address, and the value of a backend variable

@@ -629,6 +629,23 @@ pub(crate) mod qobject {
         #[cxx_name = "forgetDaemonCall"]
         fn forget_daemon_call(self: &KesticApp, request: i32);
 
+        /// Default filename (`kestic-diagnostics-<YYYY-MM-DD>.txt`) from `SystemClock`.
+        #[qinvokable]
+        #[cxx_name = "suggestedDiagnosticFilename"]
+        fn suggested_diagnostic_filename(self: &KesticApp) -> QString;
+
+        /// Fetches the redacted diagnostic export from the daemon off the Qt thread; answers with
+        /// JSON `{"suggestedFilename": "…", "suggestedFileUrl": "…", "report": "…"}` on success.
+        #[qinvokable]
+        #[cxx_name = "fetchDiagnostics"]
+        fn fetch_diagnostics(self: Pin<&mut KesticApp>) -> i32;
+
+        /// Writes `report` to the local file selected by `url` with `0600` permissions and
+        /// `create_new`; returns JSON `{"status": "saved" | "error", "message": "…", "path": "…"}`.
+        #[qinvokable]
+        #[cxx_name = "saveDiagnosticFile"]
+        fn save_diagnostic_file(self: &KesticApp, url: &QString, report: &QString) -> QString;
+
         #[qinvokable]
         #[cxx_name = "detectSource"]
         fn detect_source(self: Pin<&mut KesticApp>, path: &QString) -> i32;
@@ -1030,6 +1047,7 @@ mod daemon_call;
 pub(crate) use daemon_call::finish_pending_calls;
 pub(crate) use daemon_call::{Lane, call_daemon_on, send_to_daemon};
 mod destinations;
+mod diagnostics;
 mod forms;
 mod handbook;
 mod previews;

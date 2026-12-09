@@ -27,9 +27,9 @@ pub(crate) const INHERITED_RESTIC_ACCESS: [&str; 5] = [
 ];
 
 /// Replaces any known secret values in `text` with `***REDACTED***`, also where restic wrote
-/// them escaped inside a JSON message: the log view decodes those messages.
+/// them escaped inside a JSON message, TOML string, shell quote, or Rust debug format.
 pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
-    let mut forms: Vec<String> = Vec::with_capacity(secrets.len() * 3);
+    let mut forms: Vec<String> = Vec::with_capacity(secrets.len() * 6);
     for secret in secrets.iter().filter(|s| !s.is_empty()) {
         let go = go_json_escaped(secret);
         if go != *secret {
@@ -39,6 +39,29 @@ pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
             }
             forms.push(go);
         }
+        if secret.contains('\'') {
+            forms.push(secret.replace('\'', "'\\''"));
+        }
+        let shlex_quoted = quote_shell(secret);
+        if shlex_quoted != *secret {
+            if let Some(inner) = shlex_quoted
+                .strip_prefix('\'')
+                .and_then(|s| s.strip_suffix('\''))
+            {
+                forms.push(inner.to_string());
+            }
+            forms.push(shlex_quoted);
+        }
+        let dq = shell_double_quoted_escaped(secret);
+        if dq != *secret {
+            forms.push(dq);
+        }
+        let dbg = format!("{secret:?}");
+        if let Some(inner) = dbg.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+            && inner != *secret
+        {
+            forms.push(inner.to_string());
+        }
         forms.push((*secret).to_string());
     }
     // Longest first: a secret that contains a shorter one must not be cut apart before its turn.
@@ -47,6 +70,17 @@ pub fn redact_secrets(text: &str, secrets: &[&str]) -> String {
     let mut out = text.to_string();
     for form in forms {
         out = out.replace(&form, "***REDACTED***");
+    }
+    out
+}
+
+fn shell_double_quoted_escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '\\' | '"' | '$' | '`') {
+            out.push('\\');
+        }
+        out.push(c);
     }
     out
 }

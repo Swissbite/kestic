@@ -89,7 +89,7 @@ ColumnLayout {
 
         Controls.Button {
             objectName: sheet.namePrefix + "SaveFileButton"
-            text: i18n("Save as File…")
+            text: Texts.label("save_as_file")
             icon.name: "document-save-as-symbolic"
             Accessible.name: text
             onClicked: saveDialogComponent.createObject(sheet).open()
@@ -128,7 +128,7 @@ ColumnLayout {
             // An existing file is refused when saving, never replaced.
             options: FileDialog.DontConfirmOverwrite
             defaultSuffix: "txt"
-            nameFilters: [i18n("Text files (*.txt)")]
+            nameFilters: [Texts.label("text_files_filter")]
             onAccepted: {
                 sheet.saveTo(selectedFile.toString());
                 destroy();

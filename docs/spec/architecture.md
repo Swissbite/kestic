@@ -238,7 +238,7 @@ In der GUI liegen die Modelle, Texte und QML-Dateien einer Seite im Ordner ihres
 
 | Bereich | Module in `gui/src/<bereich>/` |
 | --- | --- |
-| `backend` | `backups`, `daemon_call`, `destinations`, `forms`, `handbook`, `previews`, `restic_install`, `restore`, `revisions`, `schedules`, `state`, `system_settings`, `window` |
+| `backend` | `backups`, `daemon_call`, `destinations`, `diagnostics`, `forms`, `handbook`, `previews`, `restic_install`, `restore`, `revisions`, `schedules`, `state`, `system_settings`, `window` |
 | `backup` | `backups_model`, `dto_builders`, `retention_texts`, `retention_timeline_view`, `snapshots_model`, `summary_texts` |
 | `destination` | `destination_input`, `destinations_model` |
 | `overview` | `announcements`, `overall_text` |

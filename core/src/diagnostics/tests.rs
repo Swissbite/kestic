@@ -1,0 +1,554 @@
+// SPDX-FileCopyrightText: 2026 David Däster <david@daester.net>
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::{
+    DEFAULT_JOURNAL_DAYS, DiagnosticBuildStamp, DiagnosticConfigSource, DiagnosticFileError,
+    DiagnosticReportInput, DiagnosticResticInfo, JournalOutput, JournalReader, MAX_DIAGNOSTIC_RUNS,
+    SystemJournalReader, build_diagnostic_report, redact_diagnostic_text,
+    resolve_diagnostic_save_path, sanitize_untrusted_label, suggested_filename,
+    write_diagnostic_file, write_diagnostic_file_with,
+};
+use crate::clock::{Clock, FakeClock};
+use crate::config::AppConfig;
+use crate::destination::generic::EnvVar;
+use crate::destination::local::NotALocalPath;
+use crate::keys::recovery_kit::new_kit_passphrase;
+use crate::model::{
+    Backup, CommandRecord, Destination, DestinationKind, Run, RunKind, RunStatus, Source,
+};
+use crate::restic::quote_shell;
+use kestic_test_support::password::{
+    assert_no_markerless_secret, assert_no_secret, s3_key, strong_password,
+};
+use std::fs;
+use std::io::Write;
+use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::PathBuf;
+use std::time::Instant;
+use time::Duration;
+use time::macros::datetime;
+
+fn base_restic_info() -> DiagnosticResticInfo {
+    DiagnosticResticInfo {
+        configured_provider: "automatic".to_string(),
+        active_source: Some("system".to_string()),
+        version: Some("0.18.1".to_string()),
+        binary_path: Some("/usr/bin/restic".to_string()),
+        system_version: Some("0.18.1".to_string()),
+        app_managed_version: None,
+        available: true,
+        detail: None,
+    }
+}
+
+/// AC-M7-425-1 (a), (b), (c), (d), (e), (f): report contains all required sections and Clock filename.
+#[test]
+fn ac_m7_425_1_report_includes_all_sections_and_clock_filename() {
+    let clock = FakeClock::new(datetime!(2026-12-09 14:32:10 UTC));
+    assert_eq!(
+        suggested_filename(&clock),
+        "kestic-diagnostics-2026-12-09.txt",
+        "(f) suggested filename uses Clock UTC date"
+    );
+
+    let dest = Destination::new(
+        "Local NAS",
+        DestinationKind::Local {
+            path: PathBuf::from("/srv/kestic-repo"),
+        },
+    )
+    .expect("destination");
+    let backup =
+        Backup::new("Home", Source::folder("/home/alice"), dest.id.clone()).expect("backup");
+    let mut cfg = AppConfig::default();
+    cfg.destinations.push(dest);
+    cfg.backups.push(backup.clone());
+
+    let mut run = Run::new_backup(&clock, &backup).expect("run");
+    run.commands.push(CommandRecord {
+        executable: "/usr/bin/restic".to_string(),
+        args: vec![
+            "-r".to_string(),
+            "/srv/kestic-repo".to_string(),
+            "backup".to_string(),
+        ],
+        env_keys: vec!["RESTIC_PASSWORD_COMMAND".to_string()],
+        started_at: clock.now_utc(),
+        duration_ms: 420,
+        exit_code: 12,
+    });
+    run.finish(&clock, RunStatus::Error, Some(12));
+
+    let since = clock.now_utc() - Duration::days(DEFAULT_JOURNAL_DAYS);
+    let report = build_diagnostic_report(
+        &DiagnosticReportInput {
+            generated_at: clock.now_utc(),
+            gui_build: Some(DiagnosticBuildStamp {
+                version: "0.7.0".to_string(),
+                commit: "1111111".to_string(),
+            }),
+            daemon_build: DiagnosticBuildStamp {
+                version: "0.7.0".to_string(),
+                commit: "2222222".to_string(),
+            },
+            restic: base_restic_info(),
+            secret_store_note: "unlocked".to_string(),
+            journal_since: since,
+            journal: Ok(JournalOutput {
+                lines: vec![
+                    "2026-12-09T10:00:00+00:00 host kestic[12]: started".to_string(),
+                    "2026-12-01T10:00:00+00:00 host kestic[12]: too old".to_string(),
+                ],
+                truncated: false,
+            }),
+            runs: vec![run],
+            config: DiagnosticConfigSource::Loaded(cfg),
+        },
+        &[],
+    );
+
+    assert!(
+        report.contains("0.7.0") && report.contains("1111111") && report.contains("2222222"),
+        "(a) versions & commits"
+    );
+    assert!(
+        report.contains("0.18.1")
+            && report.contains("/usr/bin/restic")
+            && report.contains("automatic"),
+        "(b) restic info"
+    );
+    assert!(
+        report.contains("2026-12-09T10:00:00+00:00 host kestic[12]: started"),
+        "(c) journal within window"
+    );
+    assert!(
+        !report.contains("too old"),
+        "(c) journal line older than 7 days filtered at Clock boundary"
+    );
+    assert!(
+        report.contains("exit_code=12") && report.contains("status=error"),
+        "(d) run exit code and status"
+    );
+    assert!(
+        report.contains("Local NAS") && report.contains("config_version"),
+        "(e) config TOML present"
+    );
+}
+
+/// AC-M7-425-1 (c): SystemJournalReader builds expected query args and handles missing binary.
+#[test]
+fn ac_m7_425_1_journal_reader_queries_and_handles_missing_binary() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let args_log = dir.path().join("args.txt");
+    let script = dir.path().join("fake-journalctl.sh");
+    fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nprintf '2026-12-09T12:00:00+00:00 h kestic[1]: line one\\n'\n",
+            args_log.display()
+        ),
+    )
+    .expect("write script");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("chmod");
+
+    let reader = SystemJournalReader::with_program(&script);
+    let since = datetime!(2026-12-02 12:00:00 UTC);
+    let out = reader.read_lines(since, 250).expect("read fake journal");
+    assert_eq!(
+        out.lines,
+        vec!["2026-12-09T12:00:00+00:00 h kestic[1]: line one"]
+    );
+    assert!(!out.truncated);
+
+    let recorded = fs::read_to_string(&args_log).expect("read args");
+    assert!(recorded.contains("--user"));
+    assert!(recorded.contains("2026-12-02 12:00:00 UTC"));
+    assert!(recorded.contains("_COMM=kestic"));
+    assert!(recorded.contains("SYSLOG_IDENTIFIER=kestic"));
+    assert!(
+        recorded.contains("_SYSTEMD_USER_UNIT=app-net.daester.Kestic.daemon@autostart.service")
+    );
+
+    let missing = SystemJournalReader::with_program(dir.path().join("no-such-journalctl"));
+    assert!(
+        missing.read_lines(since, 100).is_err(),
+        "missing binary returns Err"
+    );
+}
+
+/// AC-M7-425-1 (c): SystemJournalReader handles timeout, non-UTF-8 bytes, truncation cap, and
+/// non-zero exit status cleanly.
+#[test]
+fn ac_m7_425_1_journal_reader_timeout_size_cap_non_utf8_and_window_bounds() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let since = datetime!(2026-12-02 12:00:00 UTC);
+
+    let non_utf8 = dir.path().join("non-utf8.sh");
+    fs::write(
+        &non_utf8,
+        "#!/bin/sh\nprintf 'ok \\377\\376 end\\nline2\\nline3\\n'\n",
+    )
+    .expect("write non-utf8");
+    fs::set_permissions(&non_utf8, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let out = SystemJournalReader::with_program(&non_utf8)
+        .read_lines(since, 2)
+        .expect("lossy UTF-8");
+    assert_eq!(out.lines.len(), 2, "capped to max_lines");
+    assert!(out.truncated, "truncated flag set when capped");
+    assert!(out.lines[1].contains("line3") || out.lines[0].contains("ok "));
+
+    let failing = dir.path().join("fail.sh");
+    fs::write(
+        &failing,
+        "#!/bin/sh\necho 'permission denied' >&2\nexit 1\n",
+    )
+    .expect("write fail");
+    fs::set_permissions(&failing, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let err = SystemJournalReader::with_program(&failing)
+        .read_lines(since, 10)
+        .expect_err("non-zero exit returns Err");
+    assert!(err.contains("permission denied"));
+
+    // Hanging journalctl (or background child keeping stdout open) times out cleanly.
+    let hanging = dir.path().join("hang.sh");
+    fs::write(&hanging, "#!/bin/sh\nsleep 30 &\nexec sleep 30\n").expect("write hang");
+    fs::set_permissions(&hanging, fs::Permissions::from_mode(0o755)).expect("chmod");
+    let started = Instant::now();
+    let timeout_err = SystemJournalReader::with_program(&hanging)
+        .with_timeout(std::time::Duration::from_millis(200))
+        .read_lines(since, 10)
+        .expect_err("hanging journalctl must time out");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(3),
+        "timeout should abort promptly, took {:?}",
+        started.elapsed()
+    );
+    assert!(timeout_err.contains("journalctl failed"), "{timeout_err}");
+
+    // Sanitize untrusted build stamps.
+    assert_eq!(sanitize_untrusted_label("0.7.0\n## Fake"), "0.7.0 ## Fake");
+}
+
+/// AC-M7-425-1 & AC-M7-425-2: broken config.toml on disk and URL passwords / secret options in
+/// RunHistory commands are redacted, and runs are capped to MAX_DIAGNOSTIC_RUNS.
+#[test]
+fn ac_m7_425_1_and_2_broken_config_and_run_history_url_redaction() {
+    let clock = FakeClock::new(datetime!(2026-12-09 14:32:10 UTC));
+    let url_secret = strong_password();
+    let opt_secret = s3_key(18);
+    let broken_pw = strong_password();
+
+    let mut runs = Vec::new();
+    for i in 0..=MAX_DIAGNOSTIC_RUNS + 5 {
+        let mut r =
+            Run::new_maintenance(&clock, crate::model::DestinationId::generate().expect("id"))
+                .expect("run");
+        r.kind = RunKind::Maintenance;
+        if i == 0 {
+            r.summary_message = Some(format!(
+                "failed against https://alice:{url_secret}@nas/repo"
+            ));
+            r.commands.push(CommandRecord {
+                executable: "/usr/bin/restic".to_string(),
+                args: vec![
+                    "-r".to_string(),
+                    format!("rclone::sftp,pass={opt_secret}:/srv"),
+                    "check".to_string(),
+                ],
+                env_keys: vec![],
+                started_at: clock.now_utc(),
+                duration_ms: 10,
+                exit_code: 1,
+            });
+        }
+        r.finish(&clock, RunStatus::Error, Some(1));
+        runs.push(r);
+    }
+
+    let report = build_diagnostic_report(
+        &DiagnosticReportInput {
+            generated_at: clock.now_utc(),
+            gui_build: None,
+            daemon_build: DiagnosticBuildStamp {
+                version: "0.7.0".to_string(),
+                commit: "abcdef0".to_string(),
+            },
+            restic: base_restic_info(),
+            secret_store_note: "unlocked".to_string(),
+            journal_since: clock.now_utc() - Duration::days(7),
+            journal: Ok(JournalOutput {
+                lines: Vec::new(),
+                truncated: false,
+            }),
+            runs,
+            config: DiagnosticConfigSource::Unreadable {
+                error: "TOML parse error".to_string(),
+                raw_content: Some(format!(
+                    "password = \"{broken_pw}\"\nurl = \"https://bob:{url_secret}@nas/x\"\n"
+                )),
+            },
+        },
+        &[],
+    );
+
+    assert_no_secret(&report, &url_secret, "run summary / broken config URL");
+    assert_no_markerless_secret(&report, &opt_secret, "run command option");
+    assert_no_secret(&report, &broken_pw, "broken config secret");
+    assert!(report.contains("TOML parse error"));
+}
+
+/// AC-M7-425-2 (a), (b): shared redaction covers raw, JSON/TOML-escaped, shell-quoted,
+/// Debug-escaped, URL passwords, secret options, recovery passphrases, and secret assignments.
+#[test]
+fn ac_m7_425_2_redaction_covers_raw_escaped_shell_url_option_and_recovery() {
+    let clock = FakeClock::new(datetime!(2026-12-09 14:32:10 UTC));
+    let repo_pw = strong_password();
+    let rest_pw = strong_password();
+    let s3_access = s3_key(20);
+    let s3_secret = strong_password();
+    let generic_secret = strong_password();
+    let kit_phrase = new_kit_passphrase().expect("passphrase");
+    let kit_str = kit_phrase.as_str();
+    let url_only_secret = s3_key(24);
+
+    let mut cfg = AppConfig::default();
+    let generic = Destination::new(
+        "Cloud",
+        DestinationKind::Generic {
+            url: "rclone::sftp:/backups".to_string(),
+            env: vec![
+                EnvVar {
+                    name: "MY_CUSTOM_TOKEN".to_string(),
+                    secret: false,
+                    value: Some(generic_secret.clone()),
+                },
+                EnvVar {
+                    name: "AWS_DEFAULT_REGION".to_string(),
+                    secret: false,
+                    value: Some("eu-central-1".to_string()),
+                },
+            ],
+        },
+    )
+    .expect("generic");
+    cfg.destinations.push(generic);
+
+    let json_escaped = serde_json::to_string(&repo_pw).expect("json");
+    let journal_lines = vec![
+        format!("raw={repo_pw}"),
+        format!("json={json_escaped}"),
+        format!("shell={}", quote_shell(&rest_pw)),
+        format!("s3={s3_access} {s3_secret:?}"),
+        format!("recovery={kit_str}"),
+        format!("https://user:{url_only_secret}/sub@example.org/repo"),
+        format!("rclone::sftp,pass={url_only_secret}:/backups"),
+        format!(r#"{{"url":"rclone::sftp,pass=\"json {url_only_secret}\":/backups"}}"#),
+        format!("-o sftp.pass={url_only_secret}"),
+        format!("AWS_SECRET_ACCESS_KEY={url_only_secret}"),
+    ];
+
+    let report = build_diagnostic_report(
+        &DiagnosticReportInput {
+            generated_at: clock.now_utc(),
+            gui_build: None,
+            daemon_build: DiagnosticBuildStamp {
+                version: "0.7.0".to_string(),
+                commit: "abcdef0".to_string(),
+            },
+            restic: base_restic_info(),
+            secret_store_note: "unlocked".to_string(),
+            journal_since: clock.now_utc() - Duration::days(7),
+            journal: Ok(JournalOutput {
+                lines: journal_lines,
+                truncated: false,
+            }),
+            runs: Vec::new(),
+            config: DiagnosticConfigSource::Loaded(cfg),
+        },
+        &[&repo_pw, &rest_pw, &s3_access, &s3_secret, kit_str],
+    );
+
+    assert_no_secret(&report, &repo_pw, "repo password");
+    assert_no_secret(&report, &rest_pw, "REST password");
+    assert_no_markerless_secret(&report, &s3_access, "S3 access key");
+    assert_no_secret(&report, &s3_secret, "S3 secret key");
+    assert_no_secret(&report, &generic_secret, "generic env secret");
+    assert_no_markerless_secret(&report, kit_str, "recovery passphrase");
+    assert_no_markerless_secret(&report, &url_only_secret, "URL/option secret");
+    assert!(
+        report.contains("eu-central-1"),
+        "non-secret generic env preserved"
+    );
+}
+
+/// AC-M7-425-2 (c): plain paths and safe config references without secrets stay verbatim.
+#[test]
+fn ac_m7_425_2_plain_paths_stay_verbatim() {
+    let secret = strong_password();
+    let sample = concat!(
+        "Fatal: /volume1/NetBackup/test-ssh-backup failed\n",
+        "url = https://nas.local user@example.org\n",
+        "query = https://nas.local?token=abc benign trailing text\n",
+        "repo_password_ref = \"kestic:dest:abc12345:repo\"\n",
+        "RESTIC_PASSWORD_COMMAND='kestic secret get abc12345'\n",
+        "recovery_kit_key_id = \"4f2a9c0b12345678\"\n",
+    );
+    let redacted = redact_diagnostic_text(sample, &[&secret]);
+    assert!(redacted.contains("/volume1/NetBackup/test-ssh-backup"));
+    assert!(redacted.contains("user@example.org"));
+    assert!(redacted.contains("benign trailing text"));
+    assert!(redacted.contains("kestic:dest:abc12345:repo"));
+    assert!(redacted.contains("kestic secret get abc12345"));
+    assert!(redacted.contains("4f2a9c0b12345678"));
+}
+
+/// AC-M7-425-3 (a), (b), (c): degraded sources still produce a redacted report.
+#[test]
+fn ac_m7_425_3_degraded_sources_still_export_and_redact() {
+    let clock = FakeClock::new(datetime!(2026-12-09 14:32:10 UTC));
+    let inline_pw = strong_password();
+    let kit_phrase = new_kit_passphrase().expect("passphrase");
+    let kit_str = kit_phrase.as_str();
+
+    let report = build_diagnostic_report(
+        &DiagnosticReportInput {
+            generated_at: clock.now_utc(),
+            gui_build: None,
+            daemon_build: DiagnosticBuildStamp {
+                version: "0.7.0".to_string(),
+                commit: "unknown".to_string(),
+            },
+            restic: base_restic_info(),
+            secret_store_note: "locked (Secret Service locked)".to_string(),
+            journal_since: clock.now_utc() - Duration::days(7),
+            journal: Err("journalctl unavailable: not found".to_string()),
+            runs: Vec::new(),
+            config: DiagnosticConfigSource::Unreadable {
+                error: format!("invalid config with https://u:{inline_pw}@host/repo and {kit_str}"),
+                raw_content: None,
+            },
+        },
+        &[],
+    );
+
+    assert!(report.contains("Secret Service locked"), "(b) locked note");
+    assert!(
+        report.contains("journalctl unavailable"),
+        "(b) journal note"
+    );
+    assert_no_secret(&report, &inline_pw, "(c) inline URL password redacted");
+    assert_no_markerless_secret(&report, kit_str, "(c) inline recovery passphrase redacted");
+}
+
+/// AC-M7-425-4 (a), (b), (d): file write uses 0600 regardless of umask and never overwrites
+/// existing files, symlinks, or directories.
+#[test]
+fn ac_m7_425_4_write_diagnostic_file_permissions_no_overwrite_and_cleanup() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let target = dir.path().join("diag.txt");
+    write_diagnostic_file(&target, "report body").expect("write new file");
+    let mode = fs::metadata(&target).expect("meta").permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "(a) file created with mode 0600");
+
+    // Existing regular file must not be overwritten or unlinked.
+    let err = write_diagnostic_file(&target, "overwrite").expect_err("(b) existing file refused");
+    assert_eq!(err, DiagnosticFileError::Exists);
+    assert_eq!(
+        fs::read_to_string(&target).expect("keep original"),
+        "report body"
+    );
+
+    // Live symlink and dangling symlink must not be followed or unlinked.
+    let live_link = dir.path().join("live-link.txt");
+    symlink(&target, &live_link).expect("live symlink");
+    assert!(
+        write_diagnostic_file(&live_link, "x").is_err(),
+        "(b) live symlink refused"
+    );
+    assert!(
+        fs::symlink_metadata(&live_link).is_ok(),
+        "(b) live symlink untouched"
+    );
+
+    let dangling_link = dir.path().join("dangling-link.txt");
+    symlink(dir.path().join("missing.txt"), &dangling_link).expect("dangling symlink");
+    assert!(
+        write_diagnostic_file(&dangling_link, "x").is_err(),
+        "(b) dangling symlink refused"
+    );
+    assert!(
+        fs::symlink_metadata(&dangling_link).is_ok(),
+        "(b) dangling symlink untouched"
+    );
+
+    // Directory target fails without removing directory.
+    let subdir = dir.path().join("subdir");
+    fs::create_dir(&subdir).expect("mkdir");
+    assert!(
+        write_diagnostic_file(&subdir, "x").is_err(),
+        "(b) directory refused"
+    );
+    assert!(subdir.is_dir(), "(b) directory untouched");
+
+    // Partial file is removed on post-open write failure without touching pre-existing files.
+    let partial = dir.path().join("partial.txt");
+    let write_err = write_diagnostic_file_with(&partial, |f| {
+        f.write_all(b"partial")?;
+        Err(std::io::Error::other("simulated disk full"))
+    })
+    .expect_err("(d) write error returned");
+    assert!(matches!(write_err, DiagnosticFileError::Failed(_)));
+    assert!(
+        !partial.exists(),
+        "(d) partial file cleaned up after write error"
+    );
+
+    // Child process umask check (000, 022, 0277) isolated from parallel tests.
+    kestic_test_support::gui::run_with_temp_home(
+        "diagnostics::tests::ac_m7_425_4_write_diagnostic_file_permissions_no_overwrite_and_cleanup",
+        "KESTIC_CORE_M7_425_UMASK_INNER",
+        |_| {
+            let umask_dir = tempfile::tempdir().expect("tempdir");
+            let prev = rustix::process::umask(rustix::fs::Mode::empty());
+            for (label, mask) in [("000", 0o000), ("022", 0o022), ("0277", 0o277)] {
+                rustix::process::umask(rustix::fs::Mode::from_raw_mode(mask));
+                let path = umask_dir.path().join(format!("diag-{label}.txt"));
+                write_diagnostic_file(&path, "report").expect("write under umask");
+                let actual = fs::metadata(&path).expect("meta").permissions().mode() & 0o777;
+                assert_eq!(actual, 0o600, "(a) mode 0600 under umask {label}");
+            }
+            rustix::process::umask(prev);
+        },
+    );
+}
+
+/// AC-M7-425-4 (c): rejects non-local, empty, single-slash `file:/...`, and NUL-byte URLs while
+/// redacting credentials in errors and preserving non-UTF-8 Linux paths.
+#[test]
+fn ac_m7_425_4_rejects_non_local_urls() {
+    let secret = strong_password();
+    for bad in [
+        "",
+        "file://",
+        "file://localhost",
+        "file:/tmp/diag.txt",
+        "file:///tmp/a%00b.txt",
+    ] {
+        assert!(
+            matches!(resolve_diagnostic_save_path(bad), Err(NotALocalPath(_))),
+            "{bad:?} must be rejected"
+        );
+    }
+
+    let err = resolve_diagnostic_save_path(&format!("smb://alice:{secret}@nas/diag.txt"))
+        .expect_err("smb:// rejected");
+    assert_no_secret(&err.0, &secret, "non-local error redacts credentials");
+
+    let non_utf8 =
+        resolve_diagnostic_save_path("file:///tmp/%FFdiag.txt").expect("non-utf8 Linux path");
+    assert_eq!(
+        non_utf8,
+        PathBuf::from(std::ffi::OsString::from_vec(b"/tmp/\xffdiag.txt".to_vec()))
+    );
+}

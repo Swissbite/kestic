@@ -11,6 +11,7 @@ use super::{
 use kestic_core::clock::{Clock, FakeClock, SystemClock};
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::{DestinationSetupMode, setup_destination};
+use kestic_core::diagnostics::JournalReader;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, DestinationKind, ResticProvider, RunStatus,
     Schedule, Source,
@@ -134,6 +135,8 @@ pub struct M3DaemonOpts<'a> {
     /// The scheduler writes metadata snapshots; off by default, so the restic calls of the
     /// other stories stay as they were.
     pub enable_meta_snapshots: bool,
+    /// Injectable journal reader for diagnostic export tests.
+    pub journal_reader: Option<Arc<dyn JournalReader>>,
 }
 
 impl<'a> M3DaemonOpts<'a> {
@@ -164,6 +167,7 @@ impl<'a> M3DaemonOpts<'a> {
             gui_binary: None,
             ssh_config: None,
             enable_meta_snapshots: false,
+            journal_reader: None,
         }
     }
 
@@ -255,6 +259,7 @@ pub fn spawn_m3_daemon(root: &Path, opts: M3DaemonOpts<'_>) -> M3Daemon {
         stop_signal: opts.stop_signal,
         ssh_config: opts.ssh_config,
         enable_meta_snapshots: opts.enable_meta_snapshots,
+        journal_reader: opts.journal_reader,
         ..Default::default()
     };
 

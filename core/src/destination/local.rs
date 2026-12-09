@@ -51,13 +51,17 @@ pub(crate) fn address_for_display(address: &str) -> String {
     if let Some(at) = rest[..authority_end].rfind('@') {
         return format!("{scheme}://{}", &rest[at + 1..]);
     }
-    // A password may contain `/`: `user:pa/ss@nas/x`.
-    match rest.find('@') {
-        Some(at) if rest[..authority_end].contains(':') => {
-            format!("{scheme}://{}", &rest[at + 1..])
+    // A password may contain `/` and `@`: `user:pa/ss@nas/x`.
+    if let Some((_, after_colon)) = rest[..authority_end].split_once(':')
+        && !after_colon.is_empty()
+        && !after_colon.bytes().all(|b| b.is_ascii_digit())
+    {
+        // Prefer the last `@` before the remaining path host segment if multiple `@` exist.
+        if let Some(at) = rest.rfind('@') {
+            return format!("{scheme}://{}", &rest[at + 1..]);
         }
-        _ => address.to_string(),
     }
+    address.to_string()
 }
 
 /// Local folder for the URL or path the folder dialog returns: a `file://` URL becomes its

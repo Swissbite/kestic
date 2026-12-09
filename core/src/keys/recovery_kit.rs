@@ -16,7 +16,7 @@ use crate::keys::password::{
 };
 use crate::keys::secret_text::SecretText;
 use crate::model::{Destination, DestinationKind, PendingKeyRemoval, recorded_kit_key};
-use crate::restic::command_kinds::{PASSWORD_PLACEHOLDER, redact_url_passwords};
+use crate::restic::command_kinds::{redact_option_secrets, redact_url_passwords};
 use kestic_i18n::messages::{self, Message};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -157,80 +157,56 @@ fn kit_address(kind: &DestinationKind) -> String {
     }
 }
 
-/// Option names whose value is secret in an address such as `rclone::sftp,pass=…:/path` or
-/// `https://host/path?sig=…`.
-const SECRET_OPTION_PARTS: [&str; 12] = [
-    "pass",
-    "pw",
-    "psk",
-    "secret",
-    "token",
-    "bearer",
-    "cookie",
-    "key",
-    "sig",
-    "sas",
-    "auth",
-    "credential",
-];
-
-/// `address` with the value of every `name=value` option whose name looks secret replaced. A
-/// query option (after `?` or `&`) runs to the next `&` or `#`; a connection string option (after
-/// `,` or `;`) runs to the next `,`, `;` or `:`, or to the closing quote of a quoted value.
-fn redact_option_secrets(address: &str) -> String {
-    const STARTS: [char; 4] = [',', '?', '&', ';'];
-    let mut out = String::with_capacity(address.len());
-    let mut rest = address;
-    while let Some(pos) = rest.find(STARTS) {
-        let (head, tail) = rest.split_at(pos + 1);
-        out.push_str(head);
-        let query = matches!(head.chars().last(), Some('?' | '&'));
-        let end = option_end(tail, query);
-        let (option, after) = tail.split_at(end);
-        match option.split_once('=') {
-            Some((name, _)) if is_secret_option(name) => {
-                out.push_str(name);
-                out.push('=');
-                out.push_str(PASSWORD_PLACEHOLDER);
-            }
-            _ => out.push_str(option),
-        }
-        rest = after;
+/// Replaces any 7-group-of-4 recovery passphrase generated from [`PASSPHRASE_ALPHABET`] in
+/// `text` with `replacement`.
+pub(crate) fn redact_recovery_passphrases(text: &str, replacement: &str) -> String {
+    let group_span = PASSPHRASE_GROUP_LEN;
+    let total_len = PASSPHRASE_GROUPS * group_span + (PASSPHRASE_GROUPS - 1);
+    let bytes = text.as_bytes();
+    if bytes.len() < total_len {
+        return text.to_string();
     }
-    out.push_str(rest);
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if i + total_len <= bytes.len()
+            && is_passphrase_boundary(bytes, i, total_len)
+            && is_recovery_passphrase(&bytes[i..i + total_len])
+        {
+            out.push_str(replacement);
+            i += total_len;
+        } else {
+            let ch = text[i..].chars().next().expect("valid utf8");
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
     out
 }
 
-/// Where the option at the start of `tail` ends: see `redact_option_secrets`.
-fn option_end(tail: &str, query: bool) -> usize {
-    if query {
-        return tail.find(['&', '#']).unwrap_or(tail.len());
-    }
-    let value_start = tail.find('=').map_or(tail.len(), |eq| eq + 1);
-    let ends = |c: char| matches!(c, ',' | ';' | ':' | '?' | '&');
-    match tail.get(value_start..) {
-        Some(value) if value.starts_with('"') => {
-            // rclone writes a quote inside a quoted value as `""`.
-            let mut chars = value.char_indices().skip(1).peekable();
-            while let Some((i, c)) = chars.next() {
-                if c == '"' {
-                    if chars.peek().is_some_and(|&(_, next)| next == '"') {
-                        chars.next();
-                    } else {
-                        return value_start + i + 1;
-                    }
-                }
-            }
-            tail.len()
-        }
-        _ => tail.find(ends).unwrap_or(tail.len()),
-    }
+fn is_passphrase_boundary(bytes: &[u8], start: usize, len: usize) -> bool {
+    let before_ok =
+        start == 0 || (!bytes[start - 1].is_ascii_alphanumeric() && bytes[start - 1] != b'-');
+    let end = start + len;
+    let after_ok =
+        end == bytes.len() || (!bytes[end].is_ascii_alphanumeric() && bytes[end] != b'-');
+    before_ok && after_ok
 }
 
-fn is_secret_option(name: &str) -> bool {
-    let name = name.trim().to_ascii_lowercase();
-    // `key_file` and the like name a path, which the kit needs to open the repository.
-    !name.ends_with("_file") && SECRET_OPTION_PARTS.iter().any(|part| name.contains(part))
+fn is_recovery_passphrase(slice: &[u8]) -> bool {
+    for group in 0..PASSPHRASE_GROUPS {
+        let base = group * (PASSPHRASE_GROUP_LEN + 1);
+        if group > 0 && slice[base - 1] != b'-' {
+            return false;
+        }
+        if !slice[base..base + PASSPHRASE_GROUP_LEN]
+            .iter()
+            .all(|b| PASSPHRASE_ALPHABET.contains(b))
+        {
+            return false;
+        }
+    }
+    true
 }
 
 /// The key ID as the kit page shows it: the first 8 characters and «…».

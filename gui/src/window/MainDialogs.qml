@@ -21,6 +21,7 @@ Item {
     readonly property alias quitConfirmDialog: quitConfirmDialog
     readonly property alias conditionOverrideDialog: conditionOverrideDialog
     readonly property alias unsavedTabSwitchDialog: unsavedTabSwitchDialog
+    readonly property alias diagnosticExportDialog: diagnosticExportDialog
 
     ShowCommandDialog {
         id: showCommandDialog
@@ -81,6 +82,12 @@ Item {
 
     UnsavedTabSwitchDialog {
         id: unsavedTabSwitchDialog
+        rootWindow: host.rootWindow
+        appBackend: host.appBackend
+    }
+
+    DiagnosticExportDialog {
+        id: diagnosticExportDialog
         rootWindow: host.rootWindow
         appBackend: host.appBackend
     }
