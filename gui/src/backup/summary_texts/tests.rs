@@ -88,6 +88,18 @@ fn finding2_every_n_days_uses_singular_for_one() {
     );
 }
 
+#[test]
+fn ac_m7_211_3_every_n_hours_summary_text() {
+    assert_eq!(
+        format_schedule_summary(&Schedule::EveryNHours { interval_hours: 1 }),
+        "Every hour"
+    );
+    assert_eq!(
+        format_schedule_summary(&Schedule::EveryNHours { interval_hours: 4 }),
+        "Every 4 hours"
+    );
+}
+
 /// AC-M6-45-2 (a): every preset names how far back it reaches, next to its rules.
 #[test]
 fn ac_m6_45_2_a_presets_name_their_reach() {

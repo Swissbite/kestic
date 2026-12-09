@@ -257,3 +257,40 @@ fn ac_m6_34_3_every_n_days_values_match() {
         "(a) the page's field ends where the range ends"
     );
 }
+
+#[test]
+fn ac_m7_211_3_every_n_hours_form_roundtrip_and_default() {
+    use crate::retention::EVERY_N_HOURS_RANGE;
+
+    let form = ScheduleForm::default();
+    assert_eq!(form.interval_hours, 1, "default interval_hours is 1");
+    assert!(EVERY_N_HOURS_RANGE.contains(&form.interval_hours));
+    assert_eq!(
+        form.state(&Schedule::ManualOnly, 0, TODAY)
+            .interval_hours_max,
+        23
+    );
+
+    let loaded =
+        ScheduleForm::default().load(&Schedule::EveryNHours { interval_hours: 6 }, 0, TODAY, 2);
+    assert_eq!(loaded.kind, ScheduleFormKind::EveryNHours);
+    assert_eq!(loaded.interval_hours, 6);
+    assert!(
+        !loaded
+            .state(&Schedule::EveryNHours { interval_hours: 6 }, 0, TODAY)
+            .dirty
+    );
+    assert_eq!(
+        loaded
+            .state(
+                &Schedule::Daily {
+                    hour: 12,
+                    minute: 0
+                },
+                0,
+                TODAY
+            )
+            .schedule,
+        Schedule::EveryNHours { interval_hours: 6 }
+    );
+}

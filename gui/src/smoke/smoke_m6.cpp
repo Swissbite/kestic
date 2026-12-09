@@ -1373,7 +1373,7 @@ int edit_pages_height_checks(QQuickWindow* w, const QString&, const QString& out
     // Every frequency, with the global overdue threshold and with one of its own (one more row).
     for (const bool global_overdue : { true, false }) {
         page->setProperty("useGlobalOverdue", global_overdue);
-        for (const char* kind : { "daily", "specific_weekdays", "every_n_days", "manual_only" }) {
+        for (const char* kind : { "daily", "specific_weekdays", "every_n_days", "every_n_hours", "manual_only" }) {
             page->setProperty("scheduleKind", QString::fromLatin1(kind));
             lay_out(w);
             CHECK(2878, fits(flick), qPrintable(QStringLiteral("(a) the schedule «%1» (global overdue threshold: %2) scrolls: %3")

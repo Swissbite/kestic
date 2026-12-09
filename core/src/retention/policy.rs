@@ -11,6 +11,9 @@ use std::ops::RangeInclusive;
 /// The intervals «every n days» allows, in days.
 pub const EVERY_N_DAYS_RANGE: RangeInclusive<u32> = 2..=365;
 
+/// The intervals «every n hours» allows, in hours.
+pub const EVERY_N_HOURS_RANGE: RangeInclusive<u32> = 1..=23;
+
 /// Schedule definition (glossary: `Schedule`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -37,6 +40,9 @@ pub enum Schedule {
         start_date: String,
         hour: u8,
         minute: u8,
+    },
+    EveryNHours {
+        interval_hours: u32,
     },
 }
 
@@ -92,6 +98,16 @@ impl Schedule {
                     ))
                 })?;
                 validate_hh_mm(*hour, *minute)
+            }
+            Self::EveryNHours { interval_hours } => {
+                if !EVERY_N_HOURS_RANGE.contains(interval_hours) {
+                    return Err(ModelError::InvalidBackup(format!(
+                        "interval_hours must be between {} and {}, got {interval_hours}",
+                        EVERY_N_HOURS_RANGE.start(),
+                        EVERY_N_HOURS_RANGE.end()
+                    )));
+                }
+                Ok(())
             }
         }
     }

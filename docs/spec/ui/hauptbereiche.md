@@ -84,6 +84,7 @@ Aufbau (`FormLayout`, rechtsbündige Labels), Breadcrumb «Backups › Projekte 
 | Täglich | Uhrzeit |
 | An bestimmten Wochentagen | Tage (Toggle-Knöpfe, mind. einer), Uhrzeit |
 | Alle n Tage | «Alle [n] Tage» (SpinBox 2–365), «ab [Datum]» (Datumswähler, Default heute), Uhrzeit |
+| Alle n Stunden | «Alle [n] Stunden» (SpinBox 1–23, Default 1; Zusammenfassung «Stündlich» bei 1, «Alle N Stunden» bei 2–23) |
 | Nur manuell | keine; Hinweis «Kestic meldet nie ‹überfällig›» |
 
 - ComboBox statt vier Radios (HIG ≤ 3).

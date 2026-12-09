@@ -6218,3 +6218,31 @@ msgstr "Hilfe"
 #: gui/src/window/HandbookUrlDialog.qml
 msgid "No browser could be opened. Copy this address to open it in a browser:"
 msgstr "Es konnte kein Browser geöffnet werden. Kopieren Sie diese Adresse, um sie im Browser zu öffnen:"
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Every n hours"
+msgstr "Alle n Stunden"
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "Interval in hours"
+msgstr "Intervall in Stunden"
+
+#: gui/src/backup/BackupScheduleEditPage.qml
+msgid "hour"
+msgid_plural "hours"
+msgstr[0] "Stunde"
+msgstr[1] "Stunden"
+
+#: gui/src/backup/summary_texts.rs
+msgid "Every hour"
+msgstr "Stündlich"
+
+#: gui/src/backup/summary_texts.rs
+msgid "Every %1 hour"
+msgid_plural "Every %1 hours"
+msgstr[0] "Alle %1 Stunde"
+msgstr[1] "Alle %1 Stunden"
+
+#: gui/src/backend/schedules.rs
+msgid "Interval must be between %1 and %2 hours."
+msgstr "Das Intervall muss zwischen %1 und %2 Stunden liegen."

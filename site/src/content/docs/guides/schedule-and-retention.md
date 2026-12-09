@@ -11,7 +11,7 @@ Kestic's **Background service** (`kestic daemon`) runs your backups automaticall
 
 ## Schedule
 
-Each backup can run **daily**, on **specific weekdays**, or **every N days** at a chosen time, or **manual only**.
+Each backup can run **hourly** (**every N hours**, from 1 to 23), **daily**, on **specific weekdays**, or **every N days** at a chosen time, or **manual only**.
 
 - If your computer was turned off or asleep when a backup was due, Kestic catches up on the missed run as soon as the computer wakes up and the destination is available.
 - If a backup misses multiple scheduled slots without a successful run, Kestic marks it as **overdue** in the overview and sends a notification.
