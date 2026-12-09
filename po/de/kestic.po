@@ -6247,6 +6247,66 @@ msgstr[1] "Alle %1 Stunden"
 msgid "Interval must be between %1 and %2 hours."
 msgstr "Das Intervall muss zwischen %1 und %2 Stunden liegen."
 
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Delete…"
+msgstr "Löschen…"
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "1 snapshot chosen"
+msgid_plural "%1 snapshots chosen"
+msgstr[0] "1 Snapshot gewählt"
+msgstr[1] "%1 Snapshots gewählt"
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Choose %1 to delete"
+msgstr "%1 zum Löschen wählen"
+
+#: gui/src/restore/RestoreSnapshotsPage.qml
+msgid "Delete Snapshot…"
+msgstr "Snapshot löschen…"
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Delete Snapshots"
+msgstr "Snapshots löschen"
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Delete Permanently"
+msgstr "Endgültig löschen"
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Calculating space to be freed…"
+msgstr "Freizugebender Speicherplatz wird berechnet…"
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Failed to start delete preview."
+msgstr "Löschvorschau konnte nicht gestartet werden."
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Failed to load delete preview."
+msgstr "Löschvorschau konnte nicht geladen werden."
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Failed to delete snapshots."
+msgstr "Snapshots konnten nicht gelöscht werden."
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "This deletes all remaining snapshots of: %1."
+msgstr "Damit werden alle verbleibenden Snapshots entfernt für: %1."
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "1 snapshot will be permanently deleted from %2. This cannot be undone."
+msgid_plural "%1 snapshots will be permanently deleted from %2. This cannot be undone."
+msgstr[0] "1 Snapshot wird endgültig von %2 entfernt. Das lässt sich nicht rückgängig machen."
+msgstr[1] "%1 Snapshots werden endgültig von %2 entfernt. Das lässt sich nicht rückgängig machen."
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Estimated space freed: %1"
+msgstr "Geschätzter freigegebener Platz: %1"
+
+#: gui/src/restore/DeleteSnapshotsDialog.qml
+msgid "Estimated space freed: unknown"
+msgstr "Geschätzter freigegebener Platz: unbekannt"
+
 #: gui/src/window/MainMenu.qml
 msgid "Export Diagnostics…"
 msgstr "Diagnose exportieren…"

@@ -47,6 +47,7 @@ model_row!(DestinationRow {
     repository_id: String => "repositoryId",
     repository_format_version: i32 => "repositoryFormatVersion",
     read_only: bool => "readOnly",
+    busy: bool => "busy",
 });
 
 #[derive(Default)]
@@ -154,6 +155,7 @@ fn build_destination_row(
             now,
         ),
         read_only: d.destination.read_only,
+        busy: d.busy,
         repository_id: d.repository_id.clone().unwrap_or_default(),
         repository_format_version: d.repository_format_version.map_or(0, i32::from),
     }

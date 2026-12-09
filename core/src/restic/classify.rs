@@ -349,6 +349,12 @@ pub fn classify_exit_for(
     let stderr_lower = raw_stderr.to_lowercase();
 
     match exit_code {
+        0 if is_append_only_refusal(&stderr_lower, &detail_lower) => ErrorPresentation {
+            status: RunStatus::Warning,
+            kind: ResticFailureKind::AppendOnly,
+            action: None,
+            raw_detail,
+        },
         0 => ErrorPresentation {
             status: RunStatus::Ok,
             kind: ResticFailureKind::None,
