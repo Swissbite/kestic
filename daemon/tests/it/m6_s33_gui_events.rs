@@ -137,9 +137,8 @@ fn owner_pid(conn: &zbus::Connection, bus: &str) -> Option<u32> {
     })
 }
 
-/// How late the daemon stand-in answers every call (`AC-M6-33-1`).
-/// Still 20x above the 100 ms main-thread stall threshold.
-const SLOW_REPLY: Duration = Duration::from_secs(2);
+/// How late the daemon stand-in answers every call (`AC-M6-33-1` requires 5 s).
+const SLOW_REPLY: Duration = Duration::from_secs(5);
 
 /// AC-M6-33-1: a daemon stand-in answers every call 5 s late. (a) The Qt main thread never
 /// blocks longer than 100 ms: the window is up at once, each action returns at once, a 20 ms

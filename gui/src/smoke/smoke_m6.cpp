@@ -246,8 +246,8 @@ void run_slow_stale_scene(QQuickWindow* window, QObject* backend,
         case 9: {
             QQuickItem* page = child_item(window, "restoreBrowsePage");
             QQuickItem* list = child_item(window, "browseListView");
-            // The filtered list and the page the hit asked for are in (> 2x SLOW_REPLY).
-            if (!list || list->property("count").toInt() >= 200 || settle->elapsed() < 5000) return;
+            // The filtered list and the page the hit asked for are in.
+            if (!list || list->property("count").toInt() >= 200 || settle->elapsed() < 12000) return;
             SMOKE_CHECK("M6", 12149, page->property("focusPath").toString().isEmpty(),
                 "(e) a hit the user left for a filter is still looked for");
             QMetaObject::invokeMethod(window, "popSubPage");
@@ -457,7 +457,7 @@ void run_slow_queries_scene(QQuickWindow* window, QObject* backend,
                 since_done->start();
                 return;
             }
-            if (since_done->elapsed() < 3000) return;
+            if (since_done->elapsed() < 6000) return;
             poll->stop();
             SMOKE_CHECK("M6", 12160, *diff_resets == *resets_when_done,
                 QStringLiteral("(b) the comparison's list was reset %1 more times after it was shown")

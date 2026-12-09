@@ -1340,7 +1340,7 @@ fn ac_m4_01_4_b_search_results_have_one_field_and_a_one_line_header() {
         |root| {
             let (rig, _fakes) = search_env(root);
             let hold_find = format!("{}.find", rig.wrapper.hold.display());
-            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
+            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "de")] {
                 run_m4_gui_smoke_env(
                     root,
                     "m4-search-header",

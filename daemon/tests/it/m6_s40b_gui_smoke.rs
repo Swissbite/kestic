@@ -157,7 +157,7 @@ fn ac_m6_40_2_highlighted_rows() {
 /// - AC-M6-40-4 (a), (b), (d)–(f): lasting help as small text, «Check Again» action, running
 ///   restore progress bar, single «Resume» when paused, distinct icons (EN/DE).
 /// - AC-M6-40-10 (a)–(d): dialog spacing, narrow toast placement above bars, deferred «Name is
-///   required.», «Open Exclude Rules…» in run detail banner (wide/EN, narrow/DE).
+///   required.», «Open Exclude Rules…» in run detail banner (wide/EN, wide/DE, narrow/DE).
 #[test]
 fn ac_m6_40_3_4_10_headings_messages_and_findings() {
     run_isolated_test(
@@ -171,7 +171,7 @@ fn ac_m6_40_3_4_10_headings_messages_and_findings() {
             for (layout, lang) in WIDE_EN_DE {
                 smoke(root, "m6-forms-messages", layout, lang, &[]);
             }
-            for (layout, lang) in [("wide", "en"), ("narrow", "de")] {
+            for (layout, lang) in [("wide", "en"), ("wide", "de"), ("narrow", "de")] {
                 smoke(
                     root,
                     "m6-forms-findings",
