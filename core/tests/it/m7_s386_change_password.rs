@@ -177,8 +177,7 @@ fn ac_m7_386_1_core_change_daily_password_order_and_keys() {
     ] {
         assert!(
             prove_snap.argv.iter().any(|a| a == expected),
-            "(b) prove snapshots missing {expected}: {:?}",
-            prove_snap.argv
+            "(b) prove snapshots missing required flag or key-hint"
         );
     }
     assert!(
@@ -202,8 +201,7 @@ fn ac_m7_386_1_core_change_daily_password_order_and_keys() {
     ] {
         assert!(
             prove_list.argv.iter().any(|a| a == expected),
-            "(b) prove key list missing {expected}: {:?}",
-            prove_list.argv
+            "(b) prove key list missing required flag or key-hint"
         );
     }
     assert!(
@@ -219,8 +217,7 @@ fn ac_m7_386_1_core_change_daily_password_order_and_keys() {
     ] {
         assert!(
             remove_call.argv.iter().any(|a| a == expected),
-            "(d) key remove missing {expected}: {:?}",
-            remove_call.argv
+            "(d) key remove missing target id or key-hint"
         );
     }
 
