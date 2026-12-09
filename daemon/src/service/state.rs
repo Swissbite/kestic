@@ -483,15 +483,9 @@ impl DaemonCore {
     }
 
     /// Whether a backup or maintenance run holds or claims `dest_id`. Restores and metadata
-    /// runs keep their own accounting: they run beside backups ([`Self::has_active_restore`],
-    /// [`Self::has_active_meta`]).
+    /// runs keep their own accounting: they run beside backups ([`Self::has_active_meta`]).
     pub(super) fn is_destination_busy(&self, dest_id: &DestinationId) -> bool {
         self.claims.is_destination_busy(dest_id)
-    }
-
-    /// Whether a restore runs on `dest_id`; maintenance waits for it.
-    pub(super) fn has_active_restore(&self, dest_id: &DestinationId) -> bool {
-        self.claims.has_active_restore(dest_id)
     }
 
     /// Whether a run or key flow on `dest_id` holds the exclusive lock (key flow, maintenance,

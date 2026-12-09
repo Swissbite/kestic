@@ -282,4 +282,10 @@ void run_m6_smoke_scenario(
     qint64 since_load_ms
 );
 
+void run_m7_s385_delete_snapshots_scene(
+    QQuickWindow* w,
+    const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path,
+    const QString& lang);
+
 } // namespace kestic::smoke

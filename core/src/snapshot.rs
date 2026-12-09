@@ -5,6 +5,7 @@
 
 //! Tolerant restic snapshot JSON parser.
 
+pub mod delete;
 pub mod diff;
 pub mod find;
 pub mod list;

@@ -1395,6 +1395,9 @@ void run_m6_smoke_scenario(
         { "m6-49-show-command", [](QQuickWindow* w, QObject* b, const auto& warn, const QString& out, const QString& lang, qint64) {
             run_m6_49_show_command_scene(w, b, warn, out, lang);
         } },
+        { "m7-s385-delete-snapshots", [](QQuickWindow* w, QObject*, const auto& warn, const QString& out, const QString& lang, qint64) {
+            run_m7_s385_delete_snapshots_scene(w, warn, out, lang);
+        } },
     };
     using PrefixFn = void (*)(QQuickWindow*, const QString&, const std::shared_ptr<QStringList>&, const QString&, const QString&);
     static const NamedScenario<PrefixFn> kM6Prefixes[] = {

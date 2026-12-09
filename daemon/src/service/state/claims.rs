@@ -81,9 +81,10 @@ impl DestinationClaims {
                 .any(|e| &e.run.destination_id == dest_id && !e.is_restore())
     }
 
-    /// Whether a run or key flow on `dest_id` holds the exclusive lock (restores wait for it).
+    /// Whether a run, claim, or key flow on `dest_id` holds the exclusive lock (restores wait for it).
     pub(in crate::service) fn has_exclusive_run(&self, dest_id: &DestinationId) -> bool {
-        self.key_flow_destinations.contains(dest_id)
+        self.claiming_destinations.contains(dest_id)
+            || self.key_flow_destinations.contains(dest_id)
             || self.active_runs.values().any(|e| {
                 &e.run.destination_id == dest_id
                     && (e.exclusive || matches!(e.run.kind, RunKind::Maintenance))

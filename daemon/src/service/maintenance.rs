@@ -94,12 +94,7 @@ fn claim_maintenance_destination(
             dest.id.as_str().to_string(),
         ));
     }
-    if guard.has_active_restore(d_id) {
-        return Err(KesticServiceErr::AlreadyRunning(format!(
-            "a restore is running on destination '{}'",
-            dest.name
-        )));
-    }
+    guard.claims.refuse_while_restoring(d_id)?;
     guard.refuse_while_meta(&dest)?;
     let claim_guard = guard.claim_destination(shared, &dest, is_scheduled)?;
     Ok(MaintenanceClaimContext {
@@ -143,12 +138,12 @@ fn launch_maintenance_run_record(
 ) -> Result<LaunchedMaintenanceRun, KesticServiceErr> {
     // A restore that started while maintenance was being prepared keeps the destination: the
     // exclusive lock of `prune` would fail against its lock.
-    if guard.has_active_restore(d_id) {
+    if guard.claims.has_restore_on(d_id) {
         guard.release_claim(d_id, claim_guard);
         guard.push_state();
-        return Err(KesticServiceErr::AlreadyRunning(format!(
-            "a restore is running on destination '{}'",
-            dest.name
+        return Err(KesticServiceErr::RestoreRunning(format!(
+            "a restore from destination {} runs or waits",
+            d_id
         )));
     }
     let pending_backups: Vec<Backup> = guard
@@ -663,18 +658,7 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
     }
 
     if status == RunStatus::Error && (!is_scheduled || maint_backoff_attempt == 1) {
-        let summary = i18n(kestic_i18n::messages::MAINTENANCE_FAILED).subs(&[&ctx.dest.name]);
-        let body = run
-            .summary_message
-            .clone()
-            .unwrap_or_else(|| i18n("Maintenance failed").to_string());
-        let _ = send_configured_notification(
-            &notif_settings,
-            KesticEvent::MaintenanceFailed,
-            &summary,
-            &body,
-            &maintenance_actions(run_id.as_str()),
-        );
+        notify_maintenance_failed(&notif_settings, &ctx.dest.name, &run);
     }
 
     if let Some(conn) = conn_opt {
@@ -684,6 +668,25 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
 
     start_pending_restores(shared_worker, &ctx.dest.id);
     drain_queued_backups_async(shared_worker);
+}
+
+pub(super) fn notify_maintenance_failed(
+    notif_settings: &kestic_core::model::NotificationSettings,
+    dest_name: &str,
+    run: &Run,
+) {
+    let summary = i18n(kestic_i18n::messages::MAINTENANCE_FAILED).subs(&[dest_name]);
+    let body = run
+        .summary_message
+        .clone()
+        .unwrap_or_else(|| i18n("Maintenance failed").to_string());
+    let _ = send_configured_notification(
+        notif_settings,
+        KesticEvent::MaintenanceFailed,
+        &summary,
+        &body,
+        &maintenance_actions(run.id.as_str()),
+    );
 }
 
 /// Updates prune/check timestamps and the maintenance backoff after a finished run; returns the
