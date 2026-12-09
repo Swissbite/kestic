@@ -88,13 +88,7 @@ pub(crate) fn start_delete_snapshots_preview_async(
                 dest.id.as_str().to_string(),
             ));
         }
-        let backups: Vec<Backup> = guard
-            .config
-            .backups
-            .iter()
-            .filter(|b| b.destination_id == d_id)
-            .cloned()
-            .collect();
+        let backups: Vec<Backup> = guard.config.backups.clone();
         let preview_id = RunId::generate()
             .map_err(|e| KesticServiceErr::Internal(e.to_string()))?
             .as_str()
@@ -202,17 +196,22 @@ struct DeleteClaimContext {
     claim_guard: DestinationClaimGuard,
 }
 
-fn validate_and_consume_preview(
-    guard: &mut DaemonCore,
+fn validate_preview(
+    guard: &DaemonCore,
     preview_id: &str,
     d_id: &DestinationId,
     canonical_ids: &[String],
 ) -> Result<(), KesticServiceErr> {
+    if preview_id.trim().is_empty() {
+        return Err(KesticServiceErr::PreviewRequired(
+            "preview_id is required".into(),
+        ));
+    }
     let now = guard.clock.now_utc();
     let slot = guard
         .ephemeral
         .delete_previews
-        .get_mut(preview_id)
+        .get(preview_id)
         .ok_or_else(|| KesticServiceErr::PreviewRequired("unknown preview_id".into()))?;
 
     let fresh = slot.completed_at.is_some_and(|ts| now - ts <= PREVIEW_TTL);
@@ -226,7 +225,19 @@ fn validate_and_consume_preview(
             "delete preview missing, expired, consumed, or mismatched".into(),
         ));
     }
-    slot.consumed = true;
+    Ok(())
+}
+
+fn consume_preview(
+    guard: &mut DaemonCore,
+    preview_id: &str,
+    d_id: &DestinationId,
+    canonical_ids: &[String],
+) -> Result<(), KesticServiceErr> {
+    validate_preview(guard, preview_id, d_id, canonical_ids)?;
+    if let Some(slot) = guard.ephemeral.delete_previews.get_mut(preview_id) {
+        slot.consumed = true;
+    }
     Ok(())
 }
 
@@ -253,25 +264,11 @@ fn claim_delete_destination(
     guard.refuse_while_meta(&dest)?;
     guard.claims.refuse_while_destination_active(d_id)?;
 
-    // Validate preview BEFORE consuming or claiming; consume + claim atomically in this lock.
-    validate_and_consume_preview(&mut guard, preview_id, d_id, canonical_ids)?;
-    let claim_guard = match guard.claim_destination(shared, &dest, false) {
-        Ok(g) => g,
-        Err(e) => {
-            if let Some(slot) = guard.ephemeral.delete_previews.get_mut(preview_id) {
-                slot.consumed = false;
-            }
-            return Err(e);
-        }
-    };
+    // Validate preview before acquiring claim, but defer consumption until post-preflight launch.
+    validate_preview(&guard, preview_id, d_id, canonical_ids)?;
+    let claim_guard = guard.claim_destination(shared, &dest, false)?;
 
-    let backups: Vec<Backup> = guard
-        .config
-        .backups
-        .iter()
-        .filter(|b| &b.destination_id == d_id)
-        .cloned()
-        .collect();
+    let backups: Vec<Backup> = guard.config.backups.clone();
     Ok(DeleteClaimContext {
         dest,
         backups,
@@ -290,67 +287,90 @@ pub(crate) fn delete_snapshots_async(
 ) -> Result<String, KesticServiceErr> {
     let d_id = parse_dest_id(destination_id)?;
     let canonical_ids = parse_snapshot_ids_json(snapshot_ids_json)?;
-    if preview_id.trim().is_empty() {
-        return Err(KesticServiceErr::PreviewRequired(
-            "preview_id is required".into(),
-        ));
-    }
 
     let mut run_lease = ResticBinaryGate::global().read();
     let mut ctx =
         claim_delete_destination(shared, &d_id, destination_id, &canonical_ids, preview_id)?;
 
-    let (probe, resolved) = probe_before_run(
+    let (probe, resolved) = match probe_before_run(
         shared,
         &ctx.deps.provider,
         ctx.deps.secret_store.as_ref(),
         &d_id,
         &mut ctx.claim_guard,
-    )?;
+    ) {
+        Ok(ok) => ok,
+        Err(err) => {
+            start_pending_restores(shared, &d_id);
+            drain_queued_backups_async(shared);
+            return Err(err);
+        }
+    };
     run_lease.bind(&resolved.binary);
     let preflight_res = preflight_check_with_restic(&ctx.dest, &ctx.deps.runtime(&resolved));
 
-    let (run, cancel, conn_opt, host_key_failure) = {
+    let launch_res = {
         let mut guard = shared.lock_unpoisoned();
         guard.record_probe(probe);
         if guard.claims.has_restore_on(&d_id) {
             guard.release_claim(&d_id, &mut ctx.claim_guard);
             guard.push_state();
-            return Err(KesticServiceErr::RestoreRunning(format!(
+            Err(KesticServiceErr::RestoreRunning(format!(
                 "a restore from destination {} runs or waits",
                 d_id
-            )));
+            )))
+        } else {
+            let host_key_failure = match preflight_res {
+                Err(err) if err.stops_before_restic() => {
+                    let b_err = BackupRunError::Destination(err);
+                    Ok(Some((
+                        backup_run_error_kind(&b_err),
+                        localized_backup_run_error(&b_err),
+                    )))
+                }
+                Err(err) => {
+                    guard.release_claim(&d_id, &mut ctx.claim_guard);
+                    guard.push_state();
+                    Err(KesticServiceErr::DestinationUnreachable(err.to_string()))
+                }
+                Ok(()) => Ok(None),
+            };
+            match host_key_failure {
+                Err(e) => Err(e),
+                Ok(hkf) => match consume_preview(&mut guard, preview_id, &d_id, &canonical_ids) {
+                    Err(e) => {
+                        guard.release_claim(&d_id, &mut ctx.claim_guard);
+                        guard.push_state();
+                        Err(e)
+                    }
+                    Ok(()) => {
+                        let run = Run::new_maintenance(guard.clock.as_ref(), d_id.clone())
+                            .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
+                        guard
+                            .upsert_run_cached(&run, &[])
+                            .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
+                        let ActivatedRun { cancel, conn_opt } = guard.activate_run(
+                            NewActiveRun {
+                                run: &run,
+                                backup_id: None,
+                                display_name: &ctx.dest.name,
+                                dest_id: &d_id,
+                            },
+                            Some(&mut ctx.claim_guard),
+                        );
+                        Ok((run, cancel, conn_opt, hkf))
+                    }
+                },
+            }
         }
-        let host_key_failure = match preflight_res {
-            Err(err) if err.stops_before_restic() => {
-                let b_err = BackupRunError::Destination(err);
-                Some((
-                    backup_run_error_kind(&b_err),
-                    localized_backup_run_error(&b_err),
-                ))
-            }
-            Err(err) => {
-                guard.release_claim(&d_id, &mut ctx.claim_guard);
-                guard.push_state();
-                return Err(KesticServiceErr::DestinationUnreachable(err.to_string()));
-            }
-            Ok(()) => None,
-        };
-        let run = Run::new_maintenance(guard.clock.as_ref(), d_id.clone())
-            .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
-        guard
-            .upsert_run_cached(&run, &[])
-            .map_err(|e| KesticServiceErr::Internal(e.to_string()))?;
-        let ActivatedRun { cancel, conn_opt } = guard.activate_run(
-            NewActiveRun {
-                run: &run,
-                backup_id: None,
-                display_name: &ctx.dest.name,
-                dest_id: &d_id,
-            },
-            Some(&mut ctx.claim_guard),
-        );
-        (run, cancel, conn_opt, host_key_failure)
+    };
+    let (run, cancel, conn_opt, host_key_failure) = match launch_res {
+        Ok(launched) => launched,
+        Err(err) => {
+            start_pending_restores(shared, &d_id);
+            drain_queued_backups_async(shared);
+            return Err(err);
+        }
     };
 
     let run_id_str = run.id.as_str().to_string();
@@ -447,8 +467,13 @@ fn run_delete_steps(
         Ok((targets, _)) => targets,
         Err(err) => {
             out.last_exit = 1;
-            out.error_kind = Some(ErrorKind::Unknown);
-            let msg = redact_secrets(&run_error_detail(&err), secret_strs);
+            let detail = run_error_detail(&err);
+            out.error_kind = Some(if detail.contains("not found on destination") {
+                ErrorKind::SnapshotMissing
+            } else {
+                ErrorKind::Unknown
+            });
+            let msg = redact_secrets(&detail, secret_strs);
             out.failure_detail = Some(msg.clone());
             out.combined_logs
                 .push(kestic_error_line(clock.now_utc(), &msg));
@@ -525,22 +550,21 @@ fn run_delete_steps(
             run.commands.push(prune_res.command_record.clone());
             out.combined_logs.extend(prune_res.timed_log_lines());
             out.last_exit = prune_res.exit_code;
-            if prune_res.exit_code == 0 {
+            if prune_res.presentation.kind == ResticFailureKind::AppendOnly {
+                out.failed = true;
+                out.error_kind = Some(ErrorKind::AppendOnly);
+                out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
+            } else if prune_res.exit_code == 0 {
                 out.stats.pruned = true;
                 out.stats.freed_bytes = parse_prune_freed_bytes(&prune_res.log_lines);
                 out.prune_succeeded_at = Some(clock.now_utc());
             } else if !args.cancel.is_cancelled() {
                 out.failed = true;
-                if prune_res.presentation.kind == ResticFailureKind::AppendOnly {
-                    out.error_kind = Some(ErrorKind::AppendOnly);
-                    out.failure_detail = Some(tr(&ErrorKind::AppendOnly.message(None, false)));
-                } else {
-                    out.error_kind = Some(prune_res.presentation.kind.error_kind());
-                    out.failure_detail = Some(redact_secrets(
-                        &prune_res.presentation.detail_or_summary(),
-                        secret_strs,
-                    ));
-                }
+                out.error_kind = Some(prune_res.presentation.kind.error_kind());
+                out.failure_detail = Some(redact_secrets(
+                    &prune_res.presentation.detail_or_summary(),
+                    secret_strs,
+                ));
             }
         }
         Err(err) => {

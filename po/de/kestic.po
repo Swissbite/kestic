@@ -6300,8 +6300,8 @@ msgstr "Damit werden alle verbleibenden Snapshots entfernt für: %1."
 #: gui/src/restore/DeleteSnapshotsDialog.qml
 msgid "1 snapshot will be permanently deleted from %2. This cannot be undone."
 msgid_plural "%1 snapshots will be permanently deleted from %2. This cannot be undone."
-msgstr[0] "1 Snapshot wird endgültig von %2 entfernt. Das ist nicht rückgängig."
-msgstr[1] "%1 Snapshots werden endgültig von %2 entfernt. Das ist nicht rückgängig."
+msgstr[0] "1 Snapshot wird endgültig von %2 entfernt. Das lässt sich nicht rückgängig machen."
+msgstr[1] "%1 Snapshots werden endgültig von %2 entfernt. Das lässt sich nicht rückgängig machen."
 
 #: gui/src/restore/DeleteSnapshotsDialog.qml
 msgid "Estimated space freed: %1"

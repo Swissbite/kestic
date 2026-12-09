@@ -283,9 +283,7 @@ impl qobject::KesticApp {
         let dest_id = destination_id.to_string();
         let lane = Lane::slow(&format!("delete-preview:{dest_id}"));
         self.start_preview(&DELETE_SNAPSHOTS, lane, move |client| {
-            client
-                .start_delete_snapshots_preview(&dest_id, &ids)
-                .map_err(|e| zbus::Error::Failure(e.to_string()))
+            client.start_delete_snapshots_preview(&dest_id, &ids)
         })
     }
 

@@ -41,6 +41,7 @@ Kirigami.Dialog {
     property string transparentCommand: ""
 
     signal deleted(string runId)
+    signal closedDialog()
 
     function openForSnapshots(destId, destName, ids) {
         destinationId = destId;
@@ -69,6 +70,10 @@ Kirigami.Dialog {
 
     function cancelOngoing() {
         pollTimer.stop();
+        if (startRequest !== 0) {
+            appBackend.forgetDaemonCall(startRequest);
+            startRequest = 0;
+        }
         if (previewLoading && previewId !== "") {
             appBackend.cancelDeleteSnapshotsPreview(previewId);
         }
@@ -84,6 +89,10 @@ Kirigami.Dialog {
 
     onOpened: focusCancel()
     onRejected: cancelOngoing()
+    onClosed: {
+        cancelOngoing();
+        dialog.closedDialog();
+    }
 
     Timer {
         id: pollTimer
@@ -101,6 +110,12 @@ Kirigami.Dialog {
         function onDaemonCallDone(request, ok, result) {
             if (request === dialog.startRequest) {
                 dialog.startRequest = 0;
+                if (!dialog.visible || !dialog.previewLoading) {
+                    if (ok && result !== "") {
+                        dialog.appBackend.cancelDeleteSnapshotsPreview(result);
+                    }
+                    return;
+                }
                 if (!ok || result === "") {
                     dialog.previewLoading = false;
                     dialog.errorText = dialog.appBackend.delete_preview_error !== ""
@@ -113,6 +128,7 @@ Kirigami.Dialog {
                 dialog.pollRequest = dialog.appBackend.pollDeleteSnapshotsPreview(result);
             } else if (request === dialog.pollRequest) {
                 dialog.pollRequest = 0;
+                if (!dialog.visible || !dialog.previewLoading) return;
                 if (!ok || result === "") {
                     dialog.previewLoading = false;
                     dialog.errorText = dialog.appBackend.delete_preview_error !== ""
@@ -211,7 +227,7 @@ Kirigami.Dialog {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: !dialog.previewLoading && dialog.errorText !== ""
-            text: dialog.errorText
+            plainText: dialog.errorText
             actions: [
                 Kirigami.Action {
                     text: Texts.label("retry")
@@ -220,12 +236,12 @@ Kirigami.Dialog {
             ]
         }
 
-        Kirigami.InlineMessage {
+        LiteralMessage {
             objectName: "deleteAllSnapshotsWarning"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning
             visible: dialog.previewReady && dialog.removesAllForBackups.length > 0
-            text: dialog.removesAllForBackups.length > 0
+            plainText: dialog.removesAllForBackups.length > 0
                 ? i18n("This deletes all remaining snapshots of: %1.",
                     dialog.removesAllForBackups.map(function(w) { return w.backup_name; }).join(", "))
                 : ""

@@ -4,8 +4,8 @@
 #![forbid(unsafe_code)]
 
 //! Issue #385 offscreen GUI smoke test (`AC-M7-385-6`): multi-select «Delete Snapshots…»,
-//! preview dialog with all-snapshots warning, NFR-08 default focus on «Cancel», and
-//! single-snapshot context-menu delete across EN and DE.
+//! Esc exiting deleteMode, HTML escaping (`V-06`), preview dialog with all-snapshots warning,
+//! NFR-08 default focus on «Cancel», and single-snapshot context-menu delete across EN/DE & wide/narrow.
 
 use crate::common;
 use common::m3::{M3Rig, StdFakes, latest_variant, wait_for_state};
@@ -24,8 +24,13 @@ fn m7_s385_delete_snapshots_smoke() {
         "KESTIC_M7_385_GUI_INNER",
         |root| {
             let variant = latest_variant();
-            for lang in ["en", "de"] {
-                let sub_root = root.join(lang);
+            for (layout, lang) in [
+                ("wide", "en"),
+                ("wide", "de"),
+                ("narrow", "en"),
+                ("narrow", "de"),
+            ] {
+                let sub_root = root.join(format!("{layout}-{lang}"));
                 fs::create_dir_all(&sub_root).unwrap();
                 let _fakes = StdFakes::start();
                 let rig = M3Rig::start_on(
@@ -36,7 +41,7 @@ fn m7_s385_delete_snapshots_smoke() {
                     datetime!(2026-12-09 10:00:00 UTC),
                     |o| o.enable_scheduler = false,
                 );
-                let fx = rig.add_backup("Home", |_| {});
+                let fx = rig.add_backup("Home <b>&amp;</b>", |_| {});
                 let client = &rig.daemon.client;
 
                 for (name, bytes) in [("a.bin", b"AAA".as_slice()), ("b.bin", b"BBB".as_slice())] {
@@ -59,9 +64,9 @@ fn m7_s385_delete_snapshots_smoke() {
                 }
                 .run_with_env(
                     scene,
-                    "wide",
+                    layout,
                     lang,
-                    &format!("target/smoke-artifacts/{scene}-wide-{lang}.png"),
+                    &format!("target/smoke-artifacts/{scene}-{layout}-{lang}.png"),
                     &[],
                     &[],
                 );

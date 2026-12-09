@@ -67,9 +67,21 @@ Kirigami.ScrollablePage {
     property string pendingDeleteRunId: ""
 
     function destinationCanDelete(destId) {
-        if (!destId) return false;
+        if (!destId || page.group !== "") return false;
         var dest = rootWindow.findDestinationData(destId);
         return dest !== null && !dest.readOnly && !dest.busy;
+    }
+
+    function handleEscape() {
+        if (page.deleteMode) {
+            page.endDeleteMode();
+            return true;
+        }
+        if (page.compareMode) {
+            page.endCompare();
+            return true;
+        }
+        return false;
     }
 
     function destinationNameOf(destId) {
@@ -699,5 +711,6 @@ Kirigami.ScrollablePage {
         onDeleted: function(runId) {
             page.pendingDeleteRunId = runId;
         }
+        onClosedDialog: restoreSnapshotsListView.forceActiveFocus(Qt.TabFocusReason)
     }
 }
