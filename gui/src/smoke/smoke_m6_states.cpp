@@ -1008,4 +1008,128 @@ void run_m6_49_show_command_scene(QQuickWindow* window, QObject* backend,
     smoke_finish("M6", warnings.get(), window, out_path);
 }
 
+namespace {
+
+int run_log_json_dark_checks(QQuickWindow* w, const QString& lang, const QString& out_path) {
+    const QString run_id = qEnvironmentVariable("KESTIC_SMOKE_RUN_ID");
+    QMetaObject::invokeMethod(w, "openRunDetailById", Q_ARG(QVariant, run_id));
+    QObject* backend = child_object(w, "appBackend");
+    const bool loaded = wait_until([&] {
+        finish_incubation(w);
+        return backend && lookup(w, "runDetailPage") != nullptr && lookup(w, "runDetailTabBar") != nullptr
+            && backend->property("selected_run_id").toString() == run_id
+            && !backend->property("selected_run_title").toString().isEmpty();
+    }, 10000);
+    if (!loaded) {
+        smoke_fail("M6", 12870, "the run detail page did not load");
+        return 12870;
+    }
+    lookup<QObject>(w, "runDetailTabBar")->setProperty("currentIndex", 1);
+    finish_incubation(w);
+
+    QAbstractItemModel* logs = model_named(w, "runLogsModel");
+    if (!(logs != nullptr && wait_until([&] { return logs->rowCount() == 4; }, 5000))) {
+        smoke_fail("M6", 12871, "expected 4 log rows");
+        return 12871;
+    }
+    for (int r = 0; r < logs->rowCount(); ++r) {
+        const QString text = role_value(logs, r, "lineText").toString();
+        if (text.contains(QLatin1Char('{')) || text.contains(QLatin1Char('['))
+            || text.contains(QLatin1String("short_id")) || text.contains(QLatin1String("message_type"))) {
+            smoke_fail("M6", 12872, QStringLiteral("(510-1a) row %1 shows raw JSON: %2").arg(r).arg(text));
+            return 12872;
+        }
+    }
+    auto check_eq = [&](int code, const QString& actual, const QString& expected, const char* what) -> bool {
+        if (actual != expected) {
+            smoke_fail("M6", code, QStringLiteral("%1: expected '%2', got '%3'").arg(QLatin1String(what), expected, actual));
+            return false;
+        }
+        return true;
+    };
+    if (!check_eq(12873, role_value(logs, 0, "lineText").toString(),
+                  m3::loc(lang, "Snapshots listed: 2 snapshots", "Snapshots abgerufen: 2 Snapshots"),
+                  "(510-1a) snapshots summary")) return 12873;
+    if (!check_eq(12874, role_value(logs, 1, "lineText").toString(),
+                  m3::loc(lang, "Locks listed: 1 lock", "Sperren abgerufen: 1 Sperre"),
+                  "(510-1a) locks summary")) return 12874;
+    if (!check_eq(12875, role_value(logs, 2, "lineText").toString(),
+                  m3::loc(lang, "restic output: empty list", "restic-Ausgabe: leere Liste"),
+                  "(510-1b) empty list summary")) return 12875;
+
+    QQuickItem* list = lookup(w, "runLogsListView");
+    if (!list) {
+        smoke_fail("M6", 12876, "runLogsListView missing");
+        return 12876;
+    }
+    QQuickItem* err_row = nullptr;
+    if (!wait_until([&] {
+        finish_incubation(w);
+        QMetaObject::invokeMethod(list, "positionViewAtIndex", Q_ARG(int, 3), Q_ARG(int, 0));
+        QCoreApplication::processEvents();
+        auto* content = qvariant_cast<QQuickItem*>(list->property("contentItem"));
+        const QList<QQuickItem*> items = content ? content->childItems() : QList<QQuickItem*>();
+        for (QQuickItem* item : items) {
+            if (item->property("index").isValid() && item->property("index").toInt() == 3
+                && item->property("lineText").isValid()) {
+                err_row = item;
+                break;
+            }
+        }
+        return err_row != nullptr;
+    }, 5000)) {
+        smoke_fail("M6", 12877, "error row missing");
+        return 12877;
+    }
+    QObject* err_label = child_object(err_row, "runLogTextLabel");
+    QObject* sev_label = child_object(err_row, "runLogSeverityLabel");
+    if (!err_label || !sev_label) {
+        smoke_fail("M6", 12878, "error row labels missing");
+        return 12878;
+    }
+    QQmlExpression neg_expr(qmlContext(err_row), err_row, QStringLiteral("Kirigami.Theme.negativeTextColor"));
+    QQmlExpression bg_expr(qmlContext(err_row), err_row, QStringLiteral("Kirigami.Theme.backgroundColor"));
+    const QColor neg = neg_expr.evaluate().value<QColor>();
+    const QColor bg = bg_expr.evaluate().value<QColor>();
+    const QColor text_color = err_label->property("color").value<QColor>();
+    const QColor sev_color = sev_label->property("color").value<QColor>();
+    auto rel_lum = [](const QColor& c) {
+        auto lin = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * lin(c.redF()) + 0.7152 * lin(c.greenF()) + 0.0722 * lin(c.blueF());
+    };
+    const double l1 = std::max(rel_lum(text_color), rel_lum(bg));
+    const double l2 = std::min(rel_lum(text_color), rel_lum(bg));
+    const double contrast = (l1 + 0.05) / (l2 + 0.05);
+    const bool is_dark = rel_lum(bg) < 0.2;
+    if (is_dark) {
+        if (!(neg.isValid() && text_color == sev_color && contrast >= 4.5)) {
+            smoke_fail("M6", 12879, QStringLiteral("(510-2a/b) dark error contrast %1 < 4.5 (neg=%2 text=%3 sev=%4 bg=%5)")
+                .arg(contrast).arg(neg.name(), text_color.name(), sev_color.name(), bg.name()));
+            return 12879;
+        }
+    } else if (!(neg.isValid() && text_color == neg && sev_color == neg)) {
+        smoke_fail("M6", 12879, "(510-2a) error row must use Kirigami.Theme.negativeTextColor");
+        return 12879;
+    }
+    if (text_color == bg) {
+        smoke_fail("M6", 12880, "(510-2b) error text color must differ from background");
+        return 12880;
+    }
+    return 0;
+}
+
+} // namespace
+
+// AC-M7-510-1 and AC-M7-510-2: raw JSON arrays summarized in Info rows, error lines use
+// Kirigami.Theme.negativeTextColor with readable contrast in Breeze Light and Breeze Dark.
+void run_m6_log_json_dark_scene(QQuickWindow* window, const std::shared_ptr<QStringList>& warnings,
+    const QString& out_path, const QString& lang) {
+    const int rc = run_log_json_dark_checks(window, lang, out_path);
+    if (rc != 0) {
+        return;
+    }
+    settle(window);
+    smoke_finish("M6", warnings.get(), window, out_path);
+}
+
 } // namespace kestic::smoke
