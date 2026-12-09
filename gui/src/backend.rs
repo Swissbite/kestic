@@ -416,6 +416,19 @@ pub(crate) mod qobject {
             chosen_source: &QString,
         ) -> QString;
 
+        /// Saves the kit text to `kestic-recovery-kit.txt` on the mounted removable drive
+        /// `mount_point` with read-back verification; returns JSON
+        /// `{"status": "saved" | "saved_in_source" | "error", "message": "…", "path": "…"}`.
+        #[qinvokable]
+        #[cxx_name = "saveRecoveryKitToDrive"]
+        fn save_recovery_kit_to_drive(
+            self: &KesticApp,
+            mount_point: &QString,
+            drive_name: &QString,
+            text: &QString,
+            chosen_source: &QString,
+        ) -> QString;
+
         /// Activates the confirmed kit in place of the kit `replaces_key_id` (empty for a first
         /// kit); the request answers `active`, `active_old_kit_kept`, `not_active` or
         /// `possibly_not_active`. When `allow_retry` is true and the password store is locked,

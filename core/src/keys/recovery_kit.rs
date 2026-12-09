@@ -305,12 +305,54 @@ impl KitFileWrite {
     }
 }
 
+/// Default file name when saving a recovery kit directly to a mounted removable drive.
+pub const REMOVABLE_KIT_FILENAME: &str = "kestic-recovery-kit.txt";
+
+/// Verifies that `path` is a regular file (not a symlink) whose bytes match `expected`.
+pub fn verify_kit_file_contents(path: &Path, expected: &str) -> Result<(), KitFileError> {
+    let meta =
+        std::fs::symlink_metadata(path).map_err(|e| KitFileError::ReadBackFailed(e.to_string()))?;
+    if !meta.file_type().is_file() {
+        return Err(KitFileError::ReadBackFailed(
+            "target is not a regular file".to_owned(),
+        ));
+    }
+    let bytes = std::fs::read(path).map_err(|e| KitFileError::ReadBackFailed(e.to_string()))?;
+    if bytes != expected.as_bytes() {
+        return Err(KitFileError::ReadBackFailed(
+            "file contents did not match".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+/// Writes the kit text to `REMOVABLE_KIT_FILENAME` on a mounted removable drive's `mount_point`
+/// with mode 0600, no overwrite, and read-back verification.
+pub fn write_kit_to_removable_drive(
+    mount_point: &Path,
+    text: &str,
+    sources: &[PathBuf],
+) -> Result<(PathBuf, KitFileWrite), KitFileError> {
+    if mount_point.as_os_str().is_empty() || !mount_point.is_dir() {
+        return Err(KitFileError::MountPointUnavailable);
+    }
+    let path = mount_point.join(REMOVABLE_KIT_FILENAME);
+    let outcome = write_kit_file(&path, text, sources)?;
+    Ok((path, outcome))
+}
+
 /// Why a kit file was not written.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum KitFileError {
     /// A file or link of that name exists; the kit never replaces one.
     #[error("the file exists")]
     Exists,
+    /// The chosen removable drive mount point is missing or not a directory.
+    #[error("the removable drive is not available")]
+    MountPointUnavailable,
+    /// Reading back the written kit file failed or its bytes did not match.
+    #[error("read-back verification failed: {0}")]
+    ReadBackFailed(String),
     #[error("{0}")]
     Failed(String),
 }
@@ -320,6 +362,10 @@ impl KitFileError {
     pub fn message(&self) -> Message {
         match self {
             Self::Exists => Message::new(messages::KIT_FILE_EXISTS),
+            Self::MountPointUnavailable => Message::new(messages::KIT_DRIVE_UNAVAILABLE),
+            Self::ReadBackFailed(reason) => {
+                Message::with_args(messages::KIT_FILE_READ_BACK_FAILED, &[reason])
+            }
             Self::Failed(reason) => Message::with_args(messages::KIT_FILE_FAILED, &[reason]),
         }
     }
@@ -395,6 +441,9 @@ pub fn write_kit_file(
         // A half-written kit would look valid; the file is removed so nothing is relied on.
         std::fs::remove_file(path).ok();
         KitFileError::Failed(e.to_string())
+    })?;
+    verify_kit_file_contents(path, text).inspect_err(|_| {
+        std::fs::remove_file(path).ok();
     })?;
     let target = resolved(path);
     let inside_source = sources

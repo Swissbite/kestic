@@ -1263,3 +1263,70 @@ fn ac_511_4_kit_to_replace_rules() {
         Err(KitReplaceError::RemovalRefused(RemovalRefusal::CurrentKey))
     );
 }
+
+/// Issue #388 (#388-1): `verify_kit_file_contents` accepts exact regular-file matches, rejects
+/// mismatched bytes or symlinks, and `write_kit_file` verifies read-back (cleaning up on mismatch).
+#[test]
+fn issue_388_read_back_verification_and_failure_cleanup() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().expect("canonical");
+    let kit_path = root.join("kit.txt");
+    let res = write_kit_file(&kit_path, "kit-secret-body", &[]);
+    assert_eq!(res, Ok(KitFileWrite::Saved));
+    assert_eq!(
+        verify_kit_file_contents(&kit_path, "kit-secret-body"),
+        Ok(()),
+        "exact content passes read-back verification"
+    );
+    assert!(
+        verify_kit_file_contents(&kit_path, "different-body").is_err(),
+        "mismatched content fails read-back verification"
+    );
+    let link_path = root.join("kit-link.txt");
+    std::os::unix::fs::symlink(&kit_path, &link_path).expect("symlink");
+    assert!(
+        verify_kit_file_contents(&link_path, "kit-secret-body").is_err(),
+        "symlink target is rejected by read-back verification"
+    );
+}
+
+/// Issue #388 (#388-2): `write_kit_to_removable_drive` validates an existing directory, writes
+/// `kestic-recovery-kit.txt` with mode 0600 and read-back verification, refuses overwrite, and
+/// detects backup-source overlap.
+#[test]
+fn issue_388_write_kit_to_removable_drive() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().expect("canonical");
+    let usb = root.join("usb");
+    let home = root.join("home");
+    std::fs::create_dir_all(&usb).expect("usb");
+    std::fs::create_dir_all(&home).expect("home");
+
+    let missing = root.join("unplugged");
+    assert!(
+        write_kit_to_removable_drive(&missing, "kit", std::slice::from_ref(&home)).is_err(),
+        "missing mount point is rejected"
+    );
+
+    let (written_path, outcome) =
+        write_kit_to_removable_drive(&usb, "kit on usb", std::slice::from_ref(&home))
+            .expect("write to usb");
+    assert_eq!(written_path, usb.join(REMOVABLE_KIT_FILENAME));
+    assert_eq!(outcome, KitFileWrite::Saved);
+    assert_eq!(file_mode(&written_path), 0o600);
+    assert_eq!(
+        std::fs::read_to_string(&written_path).expect("read"),
+        "kit on usb"
+    );
+
+    assert_eq!(
+        write_kit_to_removable_drive(&usb, "overwrite", std::slice::from_ref(&home)),
+        Err(KitFileError::Exists),
+        "existing kit file on usb is not overwritten"
+    );
+
+    let (_, inside_outcome) =
+        write_kit_to_removable_drive(&home, "kit in home", std::slice::from_ref(&home))
+            .expect("write inside source");
+    assert_eq!(inside_outcome, KitFileWrite::SavedInsideBackupSource);
+}

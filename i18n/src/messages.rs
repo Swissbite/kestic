@@ -1245,3 +1245,21 @@ pub const KIT_FILE_SOURCES_UNKNOWN: &str =
 
 /// A recovery kit file that could not be written, with the reason.
 pub const KIT_FILE_FAILED: &str = i18n_noop("The kit could not be saved: %1");
+
+/// Read-back verification of a written recovery kit file failed.
+pub const KIT_FILE_READ_BACK_FAILED: &str =
+    i18n_noop("The saved kit could not be verified when reading it back: %1");
+
+/// The chosen removable drive mount point is missing or no longer a directory.
+pub const KIT_DRIVE_UNAVAILABLE: &str =
+    i18n_noop("The selected removable drive is no longer available.");
+
+/// Recovery kit written to a removable drive, verified by reading it back, with unmount advice.
+pub const KIT_DRIVE_SAVED: &str = i18n_noop(
+    "Recovery kit saved to “%1” and verified. Safely eject the drive now so the kit stays separate from this computer.",
+);
+
+/// Recovery kit written to a removable drive that is inside a backup source.
+pub const KIT_DRIVE_SAVED_IN_SOURCE: &str = i18n_noop(
+    "Recovery kit saved to “%1” and verified, but this folder is part of a backup. Move the kit to a separate drive, delete this copy, and safely eject the drive.",
+);

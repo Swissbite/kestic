@@ -33,7 +33,7 @@ use kestic_core::destination::local::{
 use kestic_core::destination::types::cards_ready_first;
 use kestic_core::keys::recovery_kit::{
     KitFileWrite, KitHint, KitHintSnoozes, kit_created_date, kit_file_sources, kit_hint_snoozed,
-    kit_lines, new_kit_passphrase, short_key_id, write_kit_file,
+    kit_lines, new_kit_passphrase, short_key_id, write_kit_file, write_kit_to_removable_drive,
 };
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{Destination, DestinationId, DestinationKind};
@@ -48,7 +48,7 @@ use kestic_i18n::codes::{
     ConnectionNoteCode, ConnectionTestCode, DestinationUpdateOutcome, ErrorKind, ServiceErrorCode,
 };
 use kestic_i18n::messages::{self, Message};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -590,6 +590,32 @@ impl qobject::KesticApp {
                 .map(|state| kit_file_sources(&state.config.backups, &chosen_source.to_string()))
         };
         let reply = save_kit_file_reply(&url.to_string(), &text.to_string(), sources.as_deref());
+        QString::from(&reply.to_string())
+    }
+
+    /// Writes the kit `text` to `kestic-recovery-kit.txt` on the mounted removable drive
+    /// `mount_point` with read-back verification, checking against every saved backup source and
+    /// `chosen_source`. Returns JSON `{"status": "saved" | "saved_in_source" | "error", "message": "…", "path": "…"}`.
+    pub(super) fn save_recovery_kit_to_drive(
+        &self,
+        mount_point: &QString,
+        drive_name: &QString,
+        text: &QString,
+        chosen_source: &QString,
+    ) -> QString {
+        let sources: Option<Vec<PathBuf>> = {
+            let guard = shared_state().lock_unpoisoned();
+            guard
+                .state
+                .as_ref()
+                .map(|state| kit_file_sources(&state.config.backups, &chosen_source.to_string()))
+        };
+        let reply = save_kit_to_drive_reply(
+            &mount_point.to_string(),
+            &drive_name.to_string(),
+            &text.to_string(),
+            sources.as_deref(),
+        );
         QString::from(&reply.to_string())
     }
 
@@ -1159,6 +1185,46 @@ impl qobject::KesticApp {
     }
 }
 
+/// Writes the kit text to `kestic-recovery-kit.txt` on the mounted removable drive `mount_point`
+/// and returns structured JSON: `{"status": "saved" | "saved_in_source" | "error", "message": "…", "path": "…"}`.
+fn save_kit_to_drive_reply(
+    mount_point: &str,
+    drive_name: &str,
+    text: &str,
+    sources: Option<&[PathBuf]>,
+) -> serde_json::Value {
+    let Some(sources) = sources else {
+        return serde_json::json!({
+            "status": "error",
+            "message": tr(&Message::new(messages::KIT_FILE_SOURCES_UNKNOWN)),
+            "path": "",
+        });
+    };
+    let trimmed_mount = mount_point.trim();
+    let display_name = if drive_name.trim().is_empty() {
+        trimmed_mount
+    } else {
+        drive_name.trim()
+    };
+    match write_kit_to_removable_drive(Path::new(trimmed_mount), text, sources) {
+        Ok((path, KitFileWrite::Saved)) => serde_json::json!({
+            "status": "saved",
+            "message": tr(&Message::with_args(messages::KIT_DRIVE_SAVED, &[display_name])),
+            "path": path.to_string_lossy(),
+        }),
+        Ok((path, KitFileWrite::SavedInsideBackupSource)) => serde_json::json!({
+            "status": "saved_in_source",
+            "message": tr(&Message::with_args(messages::KIT_DRIVE_SAVED_IN_SOURCE, &[display_name])),
+            "path": path.to_string_lossy(),
+        }),
+        Err(err) => serde_json::json!({
+            "status": "error",
+            "message": tr(&err.message()),
+            "path": "",
+        }),
+    }
+}
+
 /// Writes the kit text to the dialog URL and returns the structured JSON reply for QML:
 /// `{"status": "saved" | "saved_in_source" | "error", "message": "…"}`.
 fn save_kit_file_reply(url: &str, text: &str, sources: Option<&[PathBuf]>) -> serde_json::Value {
@@ -1348,6 +1414,65 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(home.join("kit-local.txt")).expect("read"),
             "kit local"
+        );
+    }
+
+    /// Issue #388 (#388-3): `save_kit_to_drive_reply` writes `kestic-recovery-kit.txt` to the
+    /// removable drive mount point, verifies read-back, suggests unmounting on success, warns when
+    /// inside a backup source, and rejects missing mount points or existing files.
+    #[test]
+    fn issue_388_save_kit_to_drive_reply_outcomes() {
+        let dir = kestic_test_support::tools::short_tempdir("kestic-kit-drive");
+        let root = dir.path().canonicalize().expect("canonical");
+        let home = root.join("home");
+        let usb = root.join("usb");
+        std::fs::create_dir_all(&home).expect("home");
+        std::fs::create_dir_all(&usb).expect("usb");
+        let sources = vec![home.clone()];
+
+        let missing = save_kit_to_drive_reply(
+            &root.join("missing").to_string_lossy(),
+            "USB-Disk",
+            "kit",
+            Some(&sources),
+        );
+        assert_eq!(missing["status"], "error", "missing mount point -> error");
+
+        let saved = save_kit_to_drive_reply(
+            &usb.to_string_lossy(),
+            "USB-Disk",
+            "kit usb",
+            Some(&sources),
+        );
+        assert_eq!(saved["status"], "saved", "outside source -> saved");
+        let msg = saved["message"].as_str().unwrap_or("");
+        assert!(msg.contains("USB-Disk"), "message names the drive: {msg}");
+        assert!(
+            msg.to_lowercase().contains("unmount") || msg.to_lowercase().contains("eject"),
+            "message suggests unmounting: {msg}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(usb.join("kestic-recovery-kit.txt")).expect("read"),
+            "kit usb"
+        );
+
+        let exists = save_kit_to_drive_reply(
+            &usb.to_string_lossy(),
+            "USB-Disk",
+            "overwrite",
+            Some(&sources),
+        );
+        assert_eq!(exists["status"], "error", "existing file -> error");
+
+        let in_source = save_kit_to_drive_reply(
+            &home.to_string_lossy(),
+            "Home-Disk",
+            "kit home",
+            Some(&sources),
+        );
+        assert_eq!(
+            in_source["status"], "saved_in_source",
+            "inside source -> saved_in_source"
         );
     }
 }

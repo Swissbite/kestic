@@ -28,16 +28,38 @@ ColumnLayout {
 
     spacing: Kirigami.Units.largeSpacing
 
-    // The last result of «Save as File…»: error text, inside-source warning, or plain save.
+    // The last result of «Save as File…» or «Save to Removable Media…»: error text, inside-source
+    // warning, drive success message (with unmount advice), or plain save.
     property string saveError: ""
     property string saveWarning: ""
+    property string saveSuccessMessage: ""
     property bool saved: false
 
     // A new passphrase or address makes another kit: a file saved before holds the old one.
     onKitTextChanged: {
         saveError = "";
         saveWarning = "";
+        saveSuccessMessage = "";
         saved = false;
+    }
+
+    function applySaveReply(res) {
+        if (res && res.status === "saved") {
+            saveError = "";
+            saveWarning = "";
+            saveSuccessMessage = res.message || "";
+            saved = true;
+        } else if (res && res.status === "saved_in_source") {
+            saveError = "";
+            saveWarning = res.message || "";
+            saveSuccessMessage = "";
+            saved = true;
+        } else {
+            saveError = (res && res.message) ? res.message : "";
+            saveWarning = "";
+            saveSuccessMessage = "";
+            saved = false;
+        }
     }
 
     // Writes the kit to `url` (a `file://` URL from the save dialog).
@@ -48,19 +70,18 @@ ColumnLayout {
         } catch (e) {
             res = { status: "error", message: String(e) };
         }
-        if (res && res.status === "saved") {
-            saveError = "";
-            saveWarning = "";
-            saved = true;
-        } else if (res && res.status === "saved_in_source") {
-            saveError = "";
-            saveWarning = res.message || "";
-            saved = true;
-        } else {
-            saveError = (res && res.message) ? res.message : "";
-            saveWarning = "";
-            saved = false;
+        applySaveReply(res);
+    }
+
+    // Writes the kit to `mountPoint` on a removable drive and verifies read-back.
+    function saveToDrive(mountPoint, driveName) {
+        var res;
+        try {
+            res = JSON.parse(appBackend.saveRecoveryKitToDrive(mountPoint, driveName, kitText, chosenSource));
+        } catch (e) {
+            res = { status: "error", message: String(e) };
         }
+        applySaveReply(res);
     }
 
     Controls.Label {
@@ -84,8 +105,9 @@ ColumnLayout {
         }
     }
 
-    RowLayout {
+    Flow {
         Layout.fillWidth: true
+        spacing: Kirigami.Units.smallSpacing
 
         Controls.Button {
             objectName: sheet.namePrefix + "SaveFileButton"
@@ -95,7 +117,13 @@ ColumnLayout {
             onClicked: saveDialogComponent.createObject(sheet).open()
         }
 
-        Item { Layout.fillWidth: true }
+        Controls.Button {
+            objectName: sheet.namePrefix + "SaveMediaButton"
+            text: i18n("Save to Removable Media…")
+            icon.name: "drive-removable-media"
+            Accessible.name: text
+            onClicked: removableMediaDialogComponent.createObject(sheet).open()
+        }
     }
 
     Kirigami.InlineMessage {
@@ -107,7 +135,9 @@ ColumnLayout {
             : (sheet.saveWarning !== "" ? Kirigami.MessageType.Warning : Kirigami.MessageType.Positive)
         text: sheet.saveError !== ""
             ? sheet.saveError
-            : (sheet.saveWarning !== "" ? sheet.saveWarning : i18n("Recovery kit saved."))
+            : (sheet.saveWarning !== ""
+                ? sheet.saveWarning
+                : (sheet.saveSuccessMessage !== "" ? sheet.saveSuccessMessage : i18n("Recovery kit saved.")))
     }
 
     Controls.CheckBox {
@@ -134,6 +164,18 @@ ColumnLayout {
                 destroy();
             }
             onRejected: destroy()
+        }
+    }
+
+    Component {
+        id: removableMediaDialogComponent
+
+        RemovableMediaKitDialog {
+            appBackend: sheet.appBackend
+            namePrefix: sheet.namePrefix
+            onDriveChosen: function(mountPoint, driveName) {
+                sheet.saveToDrive(mountPoint, driveName);
+            }
         }
     }
 }

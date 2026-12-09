@@ -6246,3 +6246,35 @@ msgstr[1] "Alle %1 Stunden"
 #: gui/src/backend/schedules.rs
 msgid "Interval must be between %1 and %2 hours."
 msgstr "Das Intervall muss zwischen %1 und %2 Stunden liegen."
+
+#: i18n/src/messages.rs
+msgid "The saved kit could not be verified when reading it back: %1"
+msgstr "Das gespeicherte Kit konnte beim Zurücklesen nicht geprüft werden: %1"
+
+#: i18n/src/messages.rs
+msgid "The selected removable drive is no longer available."
+msgstr "Das gewählte Wechselmedium ist nicht mehr verfügbar."
+
+#: i18n/src/messages.rs
+msgid "Recovery kit saved to “%1” and verified. Safely eject the drive now so the kit stays separate from this computer."
+msgstr "Wiederherstellungs-Kit auf «%1» gespeichert und zurückgelesen. Hängen Sie das Laufwerk jetzt sicher aus, damit das Kit getrennt von diesem Rechner bleibt."
+
+#: i18n/src/messages.rs
+msgid "Recovery kit saved to “%1” and verified, but this folder is part of a backup. Move the kit to a separate drive, delete this copy, and safely eject the drive."
+msgstr "Wiederherstellungs-Kit auf «%1» gespeichert und zurückgelesen, aber dieser Ordner gehört zu einem Backup. Legen Sie das Kit auf einem getrennten Laufwerk ab, löschen Sie diese Kopie und hängen Sie das Laufwerk sicher aus."
+
+#: gui/src/destination/RecoveryKitSheet.qml
+msgid "Save to Removable Media…"
+msgstr "Auf Wechselmedium speichern…"
+
+#: gui/src/destination/RemovableMediaKitDialog.qml
+msgid "Save to Removable Media"
+msgstr "Auf Wechselmedium speichern"
+
+#: gui/src/destination/RemovableMediaKitDialog.qml
+msgid "Save Here"
+msgstr "Hier speichern"
+
+#: gui/src/destination/RemovableMediaKitDialog.qml
+msgid "Choose a mounted removable drive. The kit is written as a private file and verified afterwards."
+msgstr "Wählen Sie ein eingehängtes Wechselmedium. Das Kit wird als private Datei geschrieben und danach zurückgelesen."
