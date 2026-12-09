@@ -13,7 +13,7 @@ Kestic's **Background service** (`kestic daemon`) starts with your KDE Plasma se
 
 Every new backup defaults to **Daily at `12:00`**. Under **Backup → Schedule**, you can choose:
 
-- **Every n hours (`1`–`23` hours):** Runs at regular hourly intervals (`1` to `23` hours), aligned cleanly to fixed UTC intervals so daylight-saving clock changes never skip or double-run a backup.
+- **Every n hours (`1`–`23` hours):** Runs every 1 to 23 hours on a steady clock schedule (using universal time / UTC internally), so daylight-saving clock changes never skip or double-run a backup.
 - **Daily:** Runs once per day at your chosen local time.
 - **On specific weekdays:** Runs on selected days of the week at your chosen time.
 - **Every n days (`2`–`365` days):** Runs every N days at your chosen time.
@@ -21,9 +21,9 @@ Every new backup defaults to **Daily at `12:00`**. Under **Backup → Schedule**
 
 ### Sleep, shutdown, retries, and overdue alerts
 
-- **Sleep and shutdown catch-up:** If your laptop goes to sleep or Plasma shuts down during a backup, Kestic cleanly signals `restic` to stop and release its repository lock. When your computer wakes up or starts again, Kestic catches up missed scheduled slots with **at most one catch-up run** (covering the latest missed slot) once your destination and run conditions are ready.
-- **Automatic retries (backoff):** If a scheduled run hits a temporary failure (such as a locked repository or offline server), Kestic retries automatically after **5 minutes**, **15 minutes**, and **60 minutes** before waiting for the next regular scheduled slot.
-- **Overdue threshold:** If a backup misses **2 scheduled slots** in a row without a successful run (the default threshold, configurable globally in **Configure Kestic…** or overridden per backup), Kestic marks it **overdue** on the Overview and sends a persistent Plasma notification.
+- **Sleep and shutdown catch-up:** If your laptop goes to sleep or shuts down during a backup, Kestic asks `restic` to stop cleanly and unlock the repository so your next backup will not get stuck. When your computer wakes up or starts again, Kestic catches up with **just one backup run** (instead of running multiple missed backups back-to-back) as soon as your destination and run conditions are ready.
+- **Automatic retries:** If a scheduled run hits a temporary problem (such as a busy repository or an offline server), Kestic waits a little longer each time and retries automatically after **5 minutes**, **15 minutes**, and **60 minutes** before waiting for the next scheduled time.
+- **Overdue alerts:** If a backup misses **2 scheduled times** in a row without succeeding, Kestic marks it **overdue** on the Overview and shows a desktop notification that stays visible until you dismiss it. You can change how many missed backups trigger this alert in **Configure Kestic…** (or set a different number for an individual backup).
 
 ## Run conditions and pausing
 
@@ -44,9 +44,9 @@ If you click **Back Up Now** manually while a run condition is not met, Kestic e
 
 ## Retention
 
-**How retention works in plain English:** Without retention, backups would accumulate snapshots forever. With **Retention**, Kestic keeps dense snapshots of recent days (when you are most likely to notice a mistake) and thinner snapshots further back in time (so you can still recover a file from months ago). Because `restic` stores each changed block only once (deduplication), keeping the **Standard** preset (`7 daily + 4 weekly + 12 monthly = up to 23 snapshots`) does **not** take 23× the disk space — only the changes are stored.
+**How retention works in plain English:** Without retention, backups would accumulate snapshots forever. With **Retention**, Kestic keeps frequent snapshots from recent days (when you are most likely to notice a mistake) and fewer, spaced-out snapshots further back in time (so you can still recover a file from months ago). Because `restic` stores each changed block only once (deduplication), keeping the **Standard** preset (`7 daily + 4 weekly + 12 monthly = up to 23 snapshots`) does **not** take 23× the disk space — only the changes are stored.
 
-**When retention runs:** Kestic runs `restic forget` automatically **right after each successful backup**, removing expired snapshots from the snapshot list immediately (if temporarily blocked by a repository lock, Kestic marks retention pending and retries on the next run). Actual storage space on disk is reclaimed later by scheduled **Clean Up (`restic prune`)** under Maintenance below.
+**When retention runs:** Kestic runs `restic forget` automatically **right after each successful backup**, removing older snapshots that are no longer needed from the list right away (if the repository is temporarily locked, Kestic marks retention pending and retries on the next run). The freed disk space is actually cleared out later during scheduled **Clean Up (`restic prune`)** (see Maintenance below).
 
 Choose a preset or customize your rules under **Backup → Retention**:
 
@@ -55,7 +55,7 @@ Choose a preset or customize your rules under **Backup → Retention**:
 | **Standard** *(default)* | **7 daily, 4 weekly, 12 monthly** |
 | **Economical** | **7 daily, 4 weekly** |
 | **Long** | **7 daily, 4 weekly, 12 monthly, unlimited yearly** |
-| **Custom** | Any combination of counts (last / hourly / daily / weekly / monthly / yearly, numeric or `unlimited`) and calendar time spans (`--keep-within*`, such as `30d`) |
+| **Custom** | Any combination of counts (last / hourly / daily / weekly / monthly / yearly — a specific number or `unlimited`) and calendar time spans (such as keeping everything from the last `30d` / 30 days, via `--keep-within*`) |
 
 ### How combined rules interact
 
@@ -63,19 +63,21 @@ Choose a preset or customize your rules under **Backup → Retention**:
 - **Counts vs. calendar spans:** Count rules (`7 daily`, `4 weekly`, etc.) count **periods that actually have a backup** — if your laptop is turned off for two weeks on vacation, your older snapshots are **not** wiped out. Time-span rules (for example keeping everything within `30d`) count calendar time backwards from your newest snapshot.
 - **Built-in safety protections:**
   - Kestic always requires at least one active keep rule (and never passes `--unsafe-allow-remove-all`), so your newest snapshot is always protected.
-  - Retention groups snapshots per backup by tag (`kestic:<backup-id>`, `--group-by tags`, so changing computer names or paths after adopting a backup does not split retention) and explicitly protects **Metadata snapshots** (`kestic-meta:*`, see [Core concepts](../explanation/concepts.md#metadata-snapshots)) and any snapshot shared by multiple backups.
+  - Kestic applies retention separately to each backup (using its `kestic:<backup-id>` tag via `--group-by tags`, so renaming your computer or taking over a backup on a new machine never splits your history). It also never deletes **Metadata snapshots** (`kestic-meta:*`, see [Core concepts](../explanation/concepts.md#metadata-snapshots)) or any snapshot shared by another backup.
   - Before saving changes, Kestic shows an interactive preview explaining **which rule keeps each snapshot**.
 
 For full details on restic's retention algorithm, see the [official restic forgetting-snapshots documentation](https://restic.readthedocs.io/en/stable/060_forget.html).
 
+If you ever need to remove specific snapshots manually (`forget` + `prune`) outside automatic retention, see [Delete snapshots](./delete-snapshots.md).
+
 ## Maintenance
 
-Removing old snapshots with `forget` updates the snapshot list, while **Maintenance runs** reclaim freed storage space and check repository integrity on each destination:
+Removing old snapshots updates the snapshot list, while **Maintenance runs** actually free up disk space and check your backup files for errors on each destination:
 
 - **Clean Up (`restic prune`):** Default **weekly on Sunday at `12:00`**. Permanently deletes leftover data blocks that are no longer needed by any remaining snapshot, freeing up space on your drive or server.
-- **Verify (`restic check`):** Default **monthly on the first Sunday at `12:00`**. Verifies repository structure, snapshots, and indexes for corruption. Scheduled Verify runs plain `restic check` (without `--read-data`), so it avoids downloading your backup data — keeping cloud bandwidth/egress low. If you ever want a full or sampled data-pack read check (`restic check --read-data` or `--read-data-subset`), you can run it via [Copy Shell Environment](./new-computer.md#terminal-use-alongside-kestic).
+- **Verify (`restic check`):** Default **monthly on the first Sunday at `12:00`**. Checks your backup's structure and file catalog to make sure nothing is damaged. To avoid downloading gigabytes of data (which can incur cloud download fees), scheduled **Verify** checks the backup catalog without re-downloading every file (plain `restic check`, without `--read-data`). *(Experienced users who want a full or sampled check of the raw backup data can run `restic check --read-data` or `--read-data-subset` via [Copy Shell Environment](./new-computer.md#terminal-use-alongside-kestic).)*
 
-**Shared destinations and locks:** Unlike backup runs (which use shared locks so multiple computers can back up safely to the same repository), `restic prune` requires an **exclusive lock** that temporarily blocks other machines. When you connect a destination that already holds snapshots from another computer, Kestic automatically switches scheduled maintenance to **Manual only** so computers do not interrupt each other. Scheduled maintenance runs only on AC power and unmetered networks; you can adjust schedules or run **Clean Up** and **Verify** manually anytime under **Destinations**.
+**If multiple computers share one destination:** Several computers can back up to the same destination at the same time, but **Clean Up** (`restic prune`) needs exclusive access and temporarily blocks other computers from backing up. Because of this, whenever you connect a destination that already has snapshots from another computer, Kestic automatically sets scheduled maintenance to **Manual only** so your computers do not interrupt each other. Scheduled maintenance runs only on AC power and unmetered networks; you can adjust schedules or run **Clean Up** and **Verify** manually anytime under **Destinations**.
 
 For deeper repository maintenance details, see the [official restic working-with-repositories guide](https://restic.readthedocs.io/en/stable/045_working_with_repos.html).
 
@@ -83,6 +85,6 @@ For deeper repository maintenance details, see the [official restic working-with
 
 Open **History** to review every backup, maintenance, and restore run:
 
-- **Result:** Summarizes status, duration, files and bytes processed (or snapshots removed and space freed during maintenance), plus recovery actions and **Help** links if an error occurred.
-- **Log:** Displays structured, human-readable log entries (summarizing raw restic JSON output) with severity filters (**All**, warnings, errors), in-log search (`Ctrl+F`), and **Copy Log**.
+- **Result:** Shows whether the run succeeded, how long it took, and how many files and how much data were processed (or snapshots removed and space freed during maintenance), plus recovery actions and **Help** links if an error occurred.
+- **Log:** Shows easy-to-read log entries with filters (**All**, warnings, errors), search (`Ctrl+F`), and **Copy Log**.
 - **Commands:** Shows the exact `restic` commands and environment variable names (never secret values) executed during that run. You can also preview commands before running them via **Show Command** in action dialogs and `⋮` menus anywhere in Kestic.

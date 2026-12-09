@@ -1,6 +1,6 @@
 ---
 title: Exclude rules
-description: Default excludes, built-in templates, custom glob patterns, and how ! exceptions work in restic.
+description: Default excluded folders, built-in templates, optional wildcard (glob) patterns, and how ! exceptions work in restic.
 section: guides
 order: 24
 ---
@@ -13,11 +13,11 @@ order: 24
 
 When you create a new backup, Kestic starts with sensible defaults so you do not have to configure everything from scratch:
 
-- **`$HOME/.cache`** — application and browser caches.
-- **Your Downloads folder** (detected from your desktop folders / `XDG_DOWNLOAD_DIR`, typically `$HOME/Downloads`).
-- **Cache folders (`--exclude-caches`)** — any folder containing a standard `CACHEDIR.TAG` marker file that apps place inside cache directories.
-- **Trash folders** — `$HOME/.local/share/Trash` and `**/.Trash-*`.
-- **Only this file system (`--one-file-system`)** — prevents crossing into external drives, network shares, or special system mounts located inside your source folder.
+- **Application caches (`$HOME/.cache`)** — temporary files stored by apps and web browsers inside your home folder (`$HOME` stands for your home folder).
+- **Your Downloads folder** (detected automatically from your desktop settings, usually `Downloads` in your home folder).
+- **Cache folders (`--exclude-caches`)** — any folder that apps mark as a temporary cache (with a standard `CACHEDIR.TAG` file).
+- **Trash folders** — your desktop Trash and hidden trash folders on drives (`$HOME/.local/share/Trash` and `**/.Trash-*`).
+- **Only this file system (`--one-file-system`)** — stops a backup from crossing into other drives, network shares, or virtual system folders connected inside your source folder.
 - **Own local repository (automatic)** — if a local destination repository sits inside a backup source, Kestic automatically excludes it last so a backup can never back up itself.
 
 > **Note about Downloads:** Your **Downloads** folder is skipped by default. If you keep important invoices, documents, or photos in Downloads, remove it from **Exclude These Folders** during setup or anytime under **Backup → Exclude Rules**.
@@ -36,14 +36,31 @@ Without enabling Expert Mode, **Backup → Exclude Rules** gives you straightfor
   - **Exclude files larger than** (`--exclude-larger-than`): skips individual files larger than a chosen limit (in `KB`, `MB`, `GB`, or `TB`).
 - **Preview…:** estimates how many files and how much space your current (even unsaved) rules cover before running a backup.
 
+**Exclude These Folders**, **Templates**, and **Expert Rules** are **combined** (they work together, not either/or) — turning on **Expert Mode** adds custom pattern rules on top without replacing any excluded folders or templates you already turned on.
+
+## How Kestic combines and orders exclude rules
+
+*Only using **Exclude These Folders** and **Templates**? You can skip the rest of this page — Kestic handles the rule order automatically. The sections below explain how rules interact if you add custom patterns in **Expert Mode**.*
+
+When Kestic runs `restic backup`, it writes one `--exclude-file` (or `--iexclude-file` when **Ignore upper/lower case** is enabled) in this exact order:
+
+1. **Exclude These Folders** (in the order listed),
+2. **Exclude trash folders** (when enabled under **Templates**),
+3. **Expert Rules** (top to bottom, exactly as written), and
+4. **Automatic own-repository protection** (always last, so a `!` rule can never re-include your own local repository).
+
+Because **Exclude These Folders** comes before **Expert Rules** and excludes entire directories, `restic` never opens or looks inside a folder listed there — a `!` exception in **Expert Rules** cannot re-include a subfolder or file inside it. To exclude most of a folder while keeping one subfolder or file inside it, remove the folder from **Exclude These Folders** and write `folder/*` followed by `!folder/keep` in **Expert Rules** instead.
+
+The other template and expert toggles are passed as separate `restic` flags (`--exclude-caches`, `--one-file-system`, `--exclude-larger-than`, `--exclude-if-present`). They act independently of the exclude file and **cannot be undone by `!` exceptions**.
+
 ## Expert rules and concrete pattern examples
 
-Enabling **Expert Mode** (**Configure Kestic…** or **Enable Expert Mode…**) unlocks the full restic pattern editor inside **Exclude Rules**:
+Enabling **Expert Mode** (**Configure Kestic…** or **Enable Expert Mode…**) unlocks the full restic pattern editor inside **Exclude Rules** (combined with any folders and templates you already set above):
 
-- **Expert Rules (one pattern per line):** supports glob wildcards (`*`, `?`), recursive `**`, `$VAR` expansion, and `!` exceptions (glob patterns, not regular expressions).
+- **Expert Rules (one pattern per line):** supports filename wildcards (`*` for any text, `?` for one character, `**` for any subfolder depth), environment variables like `$HOME`, and `!` exceptions (standard wildcard/glob patterns, not regular expressions).
 - **Ignore upper/lower case (`--iexclude`)** *(passed to restic via `--iexclude-file`)*: makes all folder and pattern exclude rules case-insensitive.
 - **Exclude folders with marker file (`--exclude-if-present`):** comma-separated filenames (for example `.nobackup, .restic-exclude`) that cause any folder containing that file to be skipped.
-- **Test Path…:** checks a sample path against your folder and pattern rules immediately *(note: **Test Path…** evaluates path patterns only — it does not inspect marker files, `CACHEDIR.TAG`, file size limits, or mount boundaries on disk)*.
+- **Test Path…:** checks a sample path against your folder and pattern rules immediately *(note: **Test Path…** checks path patterns only — it does not look on disk for marker files, `CACHEDIR.TAG`, file sizes, or whether a folder is on another drive)*.
 
 **Common pattern examples:**
 
@@ -63,11 +80,11 @@ $HOME/Downloads/*
 !$HOME/Downloads/Receipts
 ```
 
-## Important: the `!` negation trap
+### Important: the `!` negation trap
 
 > **Warning: `!` cannot re-include files inside an already excluded parent folder.**
 >
-> When `restic` sees a rule that excludes an entire directory, it stops descending into that directory completely. Any later `!` exception pointing inside that directory has **no effect**.
+> When `restic` sees a rule that excludes an entire directory (whether in **Exclude These Folders** or in **Expert Rules**), it stops descending into that directory completely. Any later `!` exception pointing inside that directory has **no effect**.
 
 **Does NOT work** (because `$HOME/Downloads` excludes the folder itself, so restic never looks inside):
 
@@ -76,13 +93,13 @@ $HOME/Downloads
 !$HOME/Downloads/important.pdf
 ```
 
-**Works instead** (add `/*` to exclude the *contents* of the folder so restic still checks exceptions inside it — and if `$HOME/Downloads` is still listed under **Exclude These Folders**, remove it there too):
+**Works instead** (remove `$HOME/Downloads` from **Exclude These Folders**, then use `/*` in **Expert Rules** to exclude the *contents* of the folder so restic still checks exceptions inside it):
 
 ```text
 $HOME/Downloads/*
 !$HOME/Downloads/important.pdf
 ```
 
-If you write a shadowed `!` rule in Kestic's **Expert Rules** editor (or if a folder rule in **Exclude These Folders** shadows it), Kestic flags the line live with a warning and offers a one-click fix (for example `Use '$HOME/Downloads/*'`).
+If you write a `!` exception that is blocked by an earlier rule (either in **Expert Rules** or in **Exclude These Folders**), Kestic highlights the line right away with a warning. When the blocking rule is in **Expert Rules**, Kestic offers a one-click fix (for example `Use '$HOME/Downloads/*'`); when the folder is listed in **Exclude These Folders**, remove it there and add `folder/*` above your `!` rule in **Expert Rules**.
 
 For full pattern syntax and edge cases, see the [official restic excluding-files documentation](https://restic.readthedocs.io/en/stable/040_backup.html#excluding-files).

@@ -75,6 +75,7 @@ assets = [
     ["target/release/docs-html/guides/destinations/index.html", "usr/share/doc/kestic/html/guides/destinations/index.html", "644"],
     ["target/release/docs-html/guides/exclude-rules/index.html", "usr/share/doc/kestic/html/guides/exclude-rules/index.html", "644"],
     ["target/release/docs-html/guides/schedule-and-retention/index.html", "usr/share/doc/kestic/html/guides/schedule-and-retention/index.html", "644"],
+    ["target/release/docs-html/guides/delete-snapshots/index.html", "usr/share/doc/kestic/html/guides/delete-snapshots/index.html", "644"],
     ["target/release/docs-html/guides/custom-certificate/index.html", "usr/share/doc/kestic/html/guides/custom-certificate/index.html", "644"],
     ["target/release/docs-html/troubleshooting/index.html", "usr/share/doc/kestic/html/troubleshooting/index.html", "644"],
     ["target/release/docs-html/reference/known-limitations/index.html", "usr/share/doc/kestic/html/reference/known-limitations/index.html", "644"],
