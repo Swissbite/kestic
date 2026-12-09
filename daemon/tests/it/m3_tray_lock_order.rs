@@ -66,7 +66,7 @@ fn tray_menu_during_backup_progress_does_not_block_daemon() {
             let bid = fx.backup.id.clone();
 
             rig.wrapper
-                .hold_with_repeated_output("backup", &status_chunk(1_000));
+                .hold_with_repeated_output("backup", &status_chunk(1));
             client.start_backup(&fx.backup_id_str).expect("StartBackup");
             wait_for_state(&client, Duration::from_secs(10), "run active", |s| {
                 backup_summary(s, &bid).active_run.is_some()
