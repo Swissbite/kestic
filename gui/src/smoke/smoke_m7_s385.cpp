@@ -24,7 +24,7 @@ int delete_snapshots_checks(QQuickWindow* w, const QString& lang, const QString&
     CHECK(19001, tab != nullptr, "Restore tab not found");
     CHECK(19002, click_ui_item(w, tab, "Restore tab"), "switch to Restore tab failed");
     // In narrow mode, RestoreBackupPage opens first; wait for either snapshots or backup row.
-    CHECK(19002, wait_until([&] {
+    CHECK(19031, wait_until([&] {
         finish_incubation(w);
         if (m3::count_visible(w, "restoreSnapshotListItem") >= 2) {
             return true;
@@ -35,7 +35,7 @@ int delete_snapshots_checks(QQuickWindow* w, const QString& lang, const QString&
     if (m3::count_visible(w, "restoreSnapshotListItem") < 2) {
         QQuickItem* b_row = lookup(w, "restoreBackupListItem");
         if (b_row && b_row->isVisible()) {
-            CHECK(19002, click_ui_item(w, b_row, "restore backup row"), "click backup row failed");
+            CHECK(19032, click_ui_item(w, b_row, "restore backup row"), "click backup row failed");
         }
     }
     CHECK(19003, wait_until([&] {
@@ -57,14 +57,14 @@ int delete_snapshots_checks(QQuickWindow* w, const QString& lang, const QString&
             && m3::count_visible(w, "deleteModeToolBar") == 1;
     }, 2000), "deleteModeToolBar did not appear");
     send_key(w, Qt::Key_Escape);
-    CHECK(19006, wait_until([&] {
+    CHECK(19033, wait_until([&] {
         finish_incubation(w);
         return !page->property("deleteMode").toBool() && page->isVisible();
     }, 2000), "Esc did not exit deleteMode while keeping page open");
 
-    // Re-enter deleteMode and select both snapshots (test Space key + click).
+    // Re-enter deleteMode and select both snapshots.
     QMetaObject::invokeMethod(page, "startDeleteMode");
-    CHECK(19006, wait_until([&] {
+    CHECK(19034, wait_until([&] {
         finish_incubation(w);
         return page->property("deleteMode").toBool();
     }, 2000), "re-enter deleteMode failed");
@@ -92,26 +92,16 @@ int delete_snapshots_checks(QQuickWindow* w, const QString& lang, const QString&
     // Wait for dialog preview to finish (2 snapshots -> all-snapshots warning visible).
     QObject* dlg = lookup<QObject>(w, "deleteSnapshotsDialog");
     CHECK(19012, dlg != nullptr, "deleteSnapshotsDialog missing");
-    bool preview_ok = wait_until([&] {
+    CHECK(19013, wait_until([&] {
         finish_incubation(w);
         return is_open(dlg) && dlg->property("previewReady").toBool();
-    }, 10000);
-    if (!preview_ok) {
-        qWarning() << "19013 state: opened=" << dlg->property("opened")
-                   << "previewLoading=" << dlg->property("previewLoading")
-                   << "previewReady=" << dlg->property("previewReady")
-                   << "previewId=" << dlg->property("previewId")
-                   << "errorText=" << dlg->property("errorText")
-                   << "startRequest=" << dlg->property("startRequest")
-                   << "pollRequest=" << dlg->property("pollRequest");
-    }
-    CHECK(19013, preview_ok, "deleteSnapshotsDialog preview did not finish");
+    }, 10000), "deleteSnapshotsDialog preview did not finish");
 
     CHECK(19014, m3::count_visible(w, "deleteAllSnapshotsWarning") == 1,
           "all-snapshots warning missing when deleting all 2 snapshots");
     // V-06: verify `<b>&amp;</b>` in backup name is escaped in LiteralMessage.
     QObject* warn_obj = lookup<QObject>(w, "deleteAllSnapshotsWarning");
-    CHECK(19014, warn_obj && warn_obj->property("text").toString().contains(QStringLiteral("&lt;b&gt;")),
+    CHECK(19035, warn_obj && warn_obj->property("text").toString().contains(QStringLiteral("&lt;b&gt;")),
           "V-06: backup name HTML was not escaped in deleteAllSnapshotsWarning");
     CHECK(19015, m3::count_visible(w, "deleteSnapshotsConsequence") == 1,
           "consequence label missing");
