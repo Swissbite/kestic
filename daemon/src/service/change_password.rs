@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 
 /// Changes the everyday repository password of `dest_id` to `new_password` using the
 /// crash-safe key write path:
-/// 1. Validate `new_password` (S38) before claims/restic.
+/// 1. Validate `new_password` before claims/restic.
 /// 2. Claim destination exclusively (`read_only` / `password_via_env` refused before restic).
 /// 3. Verify stored password, ensure current key is not the recovery kit, and ensure no
 ///    unresolved old daily key is still pending removal.
@@ -69,9 +69,7 @@ pub(crate) fn change_repository_password_unlocked(
     let changed = match flow.change_daily_password(&new_password) {
         Ok(changed) => changed,
         Err(err) => {
-            if !matches!(err, KeyFlowError::SecretStoreLocked(_)) {
-                take_back_change_key(shared, &flow, dest, &new_password);
-            }
+            take_back_change_key(shared, &flow, dest, &new_password);
             return Err(key_flow_err(&err));
         }
     };
@@ -88,16 +86,16 @@ pub(crate) fn change_repository_password_unlocked(
     clear_offers_for(&mut shared.lock_unpoisoned(), &id);
     super::meta::reset_destination(shared, &dest.id);
 
-    let present: Vec<&str> = dest
-        .recovery_kit_key()
-        .filter(|kit| keys_before.get(kit).is_some())
-        .into_iter()
-        .collect();
+    let present = super::recovery_kit::present_staying_keys(dest, &keys_before, &old_entry.id);
+    let has_leftover_duplicates = flow
+        .added_keys()
+        .iter()
+        .any(|entry| entry.id != changed.entry.id);
     let removal = flow.remove_old_daily_key_after_change(&changed, &old_entry, &present);
     settle_daily_removal(shared, &flow, dest, &old_entry.id, removal).map_err(|err| match err {
         KeyFlowError::StayingKeyLost => key_flow_err(&err),
         other => {
-            if persisted {
+            if persisted && !has_leftover_duplicates {
                 let _ = flow.finish();
             }
             KesticServiceErr::KeyFlowFailed(
@@ -110,7 +108,7 @@ pub(crate) fn change_repository_password_unlocked(
         }
     })?;
 
-    if let Err(e) = flow.finish() {
+    if !has_leftover_duplicates && let Err(e) = flow.finish() {
         eprintln!("kestic-daemon: could not remove the key flow record: {e}");
     }
     Ok(shared.lock_unpoisoned().state_publication())

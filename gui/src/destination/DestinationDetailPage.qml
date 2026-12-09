@@ -485,14 +485,26 @@ Kirigami.ScrollablePage {
         Controls.Label {
             objectName: "changeRepoPasswordReasonLabel"
             Layout.fillWidth: true
-            visible: currentData !== null && (currentData.readOnly || currentData.passwordViaEnv || currentData.passwordRejected)
+            visible: currentData !== null
+                && (currentData.readOnly
+                    || currentData.passwordViaEnv
+                    || currentData.passwordRejected
+                    || appBackend.blocking_kind !== ""
+                    || page.unlocking
+                    || page.removingPendingDailyKey)
             text: !currentData
                 ? ""
                 : currentData.readOnly
                     ? i18n("Not available for read-only destinations.")
                     : currentData.passwordViaEnv
                         ? i18n("Uses an environment variable – change via the shell environment.")
-                        : i18n("Update the saved password first.")
+                        : currentData.passwordRejected
+                            ? i18n("Update the saved password first.")
+                            : appBackend.blocking_kind !== ""
+                                ? appBackend.blocking_message
+                                : page.unlocking
+                                    ? i18n("Wait until unlocking finishes.")
+                                    : i18n("Wait until the old key has been removed.")
             textFormat: Text.PlainText
             opacity: 0.75
             wrapMode: Text.WordWrap

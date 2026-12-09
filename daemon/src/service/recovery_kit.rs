@@ -74,20 +74,27 @@ impl KeyFlowMark {
 
 impl Drop for KeyFlowMark {
     fn drop(&mut self) {
-        let has_pending = {
+        let (has_pending_restore, has_queued_backups) = {
             let mut guard = self.shared.lock_unpoisoned();
             guard.claims.key_flow_destinations.remove(&self.dest_id);
-            guard
+            let pending_restore = guard
                 .ephemeral
                 .pending_restores
                 .iter()
-                .any(|p| p.run.destination_id == self.dest_id)
+                .any(|p| p.run.destination_id == self.dest_id);
+            let queued_backups = !guard.ephemeral.queued_backups.is_empty();
+            (pending_restore, queued_backups)
         };
-        if has_pending {
+        if has_pending_restore {
             let shared = Arc::clone(&self.shared);
             let dest_id = self.dest_id.clone();
             std::thread::spawn(move || {
                 super::restore::runner::start_pending_restores(&shared, &dest_id);
+            });
+        } else if has_queued_backups {
+            let shared = Arc::clone(&self.shared);
+            std::thread::spawn(move || {
+                super::destination::availability::drain_queued_backups_async(&shared);
             });
         }
     }
@@ -573,8 +580,36 @@ pub(super) fn inspect_key_flow_files(shared: &Arc<Mutex<DaemonCore>>) {
     }
 }
 
+/// Collects the keys recorded on `dest` that are listed in `keys` and must stay intact while
+/// `removing_id` is removed: the active recovery kit key as well as any parallel pending-removal
+/// slot that belongs to another key.
+pub(super) fn present_staying_keys<'a>(
+    dest: &'a Destination,
+    keys: &KeyList,
+    removing_id: &str,
+) -> Vec<&'a str> {
+    let mut staying = Vec::new();
+    for id in [
+        dest.recovery_kit_key(),
+        dest.recovery_kit_pending_removal
+            .as_ref()
+            .map(|p| p.key_id.as_str()),
+        dest.daily_key_pending_removal
+            .as_ref()
+            .map(|p| p.key_id.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if id != removing_id && keys.get(id).is_some() && !staying.contains(&id) {
+            staying.push(id);
+        }
+    }
+    staying
+}
+
 /// Which pending-removal slot `RemoveKey` is cleaning up.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum PendingSlot {
     RecoveryKit,
     DailyKey,
@@ -620,6 +655,13 @@ pub(crate) fn remove_key_unlocked(
     let keys = flow.stored_keys().map_err(|e| key_flow_err(&e))?;
     let removal = if keys.get(key_id).is_none() {
         Ok(())
+    } else if slot == PendingSlot::DailyKey && keys.current().id == key_id {
+        super::change_password::clear_daily_pending_removal(shared, dest, key_id);
+        let pub_state = shared.lock_unpoisoned().state_publication();
+        pub_state.publish();
+        return Err(removal_refused(
+            "the recorded key is currently active and cannot be removed".to_owned(),
+        ));
     } else {
         let Some((user_name, host_name)) = split_user_host(&pending.user_host) else {
             return Err(removal_refused(
@@ -638,11 +680,7 @@ pub(crate) fn remove_key_unlocked(
                 created: &pending.created,
             },
         };
-        let present: Vec<&str> = dest
-            .recovery_kit_key()
-            .filter(|kit| keys.get(kit).is_some())
-            .into_iter()
-            .collect();
+        let present = present_staying_keys(dest, &keys, key_id);
         flow.remove_pending_key(key_id, &role, &present)
     };
     match slot {

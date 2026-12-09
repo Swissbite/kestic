@@ -6473,6 +6473,14 @@ msgstr "Nutzt eine Umgebungsvariable – über die Shell-Umgebung ändern."
 msgid "Update the saved password first."
 msgstr "Zuerst das gespeicherte Passwort aktualisieren."
 
-#: gui/src/destination/DestinationDetailPage.qml:503
+#: gui/src/destination/DestinationDetailPage.qml:505
+msgid "Wait until unlocking finishes."
+msgstr "Warten, bis das Entsperren abgeschlossen ist."
+
+#: gui/src/destination/DestinationDetailPage.qml:506
+msgid "Wait until the old key has been removed."
+msgstr "Warten, bis der alte Schlüssel entfernt ist."
+
+#: gui/src/destination/DestinationDetailPage.qml:516
 msgid "The new password is active, but the old key (%1) is still in the repository."
 msgstr "Das neue Passwort ist aktiv, aber der alte Schlüssel (%1) liegt noch im Repository."

@@ -7,7 +7,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import net.daester.kestic 1.0
 
-// Guided dialog for changing the backup password inside the repository itself (FR-41a),
+// Guided dialog for changing the backup password inside the repository itself,
 // distinct from UpdatePasswordDialog which only updates the locally saved password.
 Kirigami.Dialog {
     id: dialog
@@ -76,7 +76,7 @@ Kirigami.Dialog {
                 dialog.clearFields();
                 dialog.partialWarning = i18n("The new password is active and saved, but the old key could not be removed yet. You can remove it under Security.");
             } else {
-                dialog.errorText = answer !== "" ? answer : dialog.appBackend.last_action_error;
+                dialog.errorText = answer;
             }
         });
     }
@@ -167,7 +167,6 @@ Kirigami.Dialog {
                 placeholderText: ""
                 Accessible.name: i18n("New backup password")
                 enabled: !dialog.busy
-                implicitWidth: 0
                 Layout.fillWidth: true
                 onAccepted: {
                     if (newPasswordField.text.length > 0 && dialog.ruleProblem === "") {
@@ -190,7 +189,6 @@ Kirigami.Dialog {
                 placeholderText: ""
                 Accessible.name: Texts.label("repeat_backup_password")
                 enabled: !dialog.busy
-                implicitWidth: 0
                 Layout.fillWidth: true
                 onAccepted: {
                     if (dialog.canSubmit) dialog.submit();

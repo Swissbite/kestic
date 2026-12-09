@@ -29,7 +29,7 @@ use kestic_test_support::repo_template::copy_template_repo;
 use kestic_test_support::restic_versions::VersionDependent;
 use serde_json::json;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{LazyLock, Mutex};
@@ -148,6 +148,71 @@ fn ac_m7_386_1_core_change_daily_password_order_and_keys() {
         "(b)-(d) snapshots precedes key remove"
     );
 
+    let add_call = &calls[add_at];
+    assert!(
+        add_call.argv.iter().any(|a| a == "--new-password-file"),
+        "(a) key add uses --new-password-file: {:?}",
+        add_call.argv
+    );
+    let prove_snap = &calls[prove_at];
+    for expected in [
+        "--json",
+        "--no-lock",
+        "--latest",
+        "1",
+        "--key-hint",
+        changed.entry.id.as_str(),
+        "--password-file",
+    ] {
+        assert!(
+            prove_snap.argv.iter().any(|a| a == expected),
+            "(b) prove snapshots missing {expected}: {:?}",
+            prove_snap.argv
+        );
+    }
+    assert!(
+        !prove_snap.env.contains_key("RESTIC_PASSWORD_COMMAND"),
+        "(b) prove snapshots must not pass RESTIC_PASSWORD_COMMAND: {:?}",
+        prove_snap.env
+    );
+    let prove_list = calls[add_at + 1..remove_at]
+        .iter()
+        .find(|c| {
+            c.cmd == "key list"
+                && c.argv.iter().any(|a| a == "--password-file")
+                && c.argv.iter().any(|a| a == changed.entry.id.as_str())
+        })
+        .expect("(b) prove key list with --password-file and --key-hint <new_id>");
+    for expected in [
+        "--json",
+        "--no-lock",
+        "--key-hint",
+        changed.entry.id.as_str(),
+    ] {
+        assert!(
+            prove_list.argv.iter().any(|a| a == expected),
+            "(b) prove key list missing {expected}: {:?}",
+            prove_list.argv
+        );
+    }
+    assert!(
+        !prove_list.env.contains_key("RESTIC_PASSWORD_COMMAND"),
+        "(b) prove key list must not pass RESTIC_PASSWORD_COMMAND: {:?}",
+        prove_list.env
+    );
+    let remove_call = &calls[remove_at];
+    for expected in [
+        old_entry.id.as_str(),
+        "--key-hint",
+        changed.entry.id.as_str(),
+    ] {
+        assert!(
+            remove_call.argv.iter().any(|a| a == expected),
+            "(d) key remove missing {expected}: {:?}",
+            remove_call.argv
+        );
+    }
+
     let ids = rig.key_ids();
     assert!(!ids.contains(&id(1)), "(d) old daily key removed");
     assert!(ids.contains(&changed.entry.id), "(d) new daily key kept");
@@ -219,6 +284,20 @@ fn ac_m7_386_4_core_add_and_prove_failures() {
         "(a3) exactly new daily + kit + other remain"
     );
     assert!(rig.key_ids().contains(&changed.entry.id));
+
+    // (a4) `key add` stores two copies (`copies: 2`) and removing the duplicate fails ->
+    // `flow.added_keys()` keeps the leftover duplicate so callers can avoid deleting the record.
+    let rig = rig_with_kit_and_other();
+    rig.inject("key add", json!({"exit": 1, "store": true, "copies": 2}));
+    rig.inject("key remove", json!({"exit": 1, "stderr": "append-only"}));
+    let flow = rig.flow();
+    let changed = flow
+        .change_daily_password(&secret(&strong_password()))
+        .expect("(a4) succeeds when duplicate cleanup fails");
+    assert!(
+        flow.added_keys().iter().any(|k| k.id != changed.entry.id),
+        "(a4) leftover duplicate stays tracked in flow.added_keys()"
+    );
 
     // (b) `prove` (`snapshots`) fails -> SecretStore untouched, old key untouched.
     let rig = rig_with_kit_and_other();
@@ -340,7 +419,61 @@ fn ac_m7_386_4_core_secret_store_and_removal_refusals() {
         ),
         "(d) staying key missing: {err:?}"
     );
+
+    let mut missing_target = old.clone();
+    missing_target.id = id(88);
+    let err = flow
+        .remove_old_daily_key_after_change(&changed, &missing_target, &[id(2).as_str()])
+        .expect_err("(d) must refuse unlisted target id");
+    assert!(
+        matches!(err, KeyFlowError::RemovalRefused(RemovalRefusal::NotListed)),
+        "(d) unlisted target id: {err:?}"
+    );
+
+    rig.inject("snapshots", json!({"exit": 12}));
+    let err = flow
+        .remove_old_daily_key_after_change(&changed, &old, &[id(2).as_str()])
+        .expect_err("(d) must refuse key remove when pre-remove snapshots proof fails");
+    assert!(
+        matches!(err, KeyFlowError::ProofFailed),
+        "(d) pre-remove proof failed: {err:?}"
+    );
+
+    // If `key list` reports `old` as `current`, removal is refused with `RemovalRefusal::CurrentKey`.
+    let fake_list = serde_json::to_string(&json!([
+        {"current": true, "id": old.id, "userName": old.user_name, "hostName": old.host_name, "created": old.created},
+        {"current": false, "id": changed.entry.id, "userName": changed.entry.user_name, "hostName": changed.entry.host_name, "created": changed.entry.created},
+        {"current": false, "id": id(2), "userName": "kestic", "hostName": "box", "created": "2026-11-01 10:00:00"}
+    ]))
+    .expect("json");
+    rig.inject("key list", json!({"stdout": fake_list, "skip": 1}));
+    let err = flow
+        .remove_old_daily_key_after_change(&changed, &old, &[id(2).as_str()])
+        .expect_err("(d) must refuse removing key reported as current");
+    assert!(
+        matches!(
+            err,
+            KeyFlowError::RemovalRefused(RemovalRefusal::CurrentKey)
+        ),
+        "(d) current key refusal: {err:?}"
+    );
     assert_eq!(rig.count("key remove"), 0, "(d) still zero key removes");
+
+    // AC-M7-386-2 (d): unset and symlinked `$XDG_RUNTIME_DIR` fail closed without `/tmp` fallback.
+    assert!(
+        KeyRuntimeDir::open(None).is_err(),
+        "AC-M7-386-2 (d): missing XDG_RUNTIME_DIR fails closed"
+    );
+    let sym_tmp = TempDir::new().expect("tempdir");
+    let real_rt = sym_tmp.path().join("real-rt");
+    fs::create_dir(&real_rt).expect("mkdir");
+    fs::set_permissions(&real_rt, fs::Permissions::from_mode(0o700)).expect("chmod");
+    let link_rt = sym_tmp.path().join("link-rt");
+    symlink(&real_rt, &link_rt).expect("symlink");
+    assert!(
+        KeyRuntimeDir::open(Some(link_rt.as_os_str())).is_err(),
+        "AC-M7-386-2 (d): symlinked XDG_RUNTIME_DIR fails closed"
+    );
 }
 
 /// Story contract State Table Row 9: hanging `key add`, `prove`, and `key remove` hit

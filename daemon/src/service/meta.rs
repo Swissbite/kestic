@@ -778,6 +778,11 @@ pub(super) fn reset_destination(shared: &Arc<Mutex<DaemonCore>>, dest_id: &Desti
         eprintln!("kestic-daemon: failed to reset the metadata snapshot state of {dest_id}: {err}");
     }
     guard.meta.written.retain(|(_, dest), _| dest != dest_id);
+    guard
+        .meta
+        .retry_gates
+        .retain(|_, gate| &gate.destination != dest_id);
+    guard.meta.forget_due.retain(|(_, dest)| dest != dest_id);
     guard.meta.recheck_due.retain(|(_, dest)| dest != dest_id);
 }
 
