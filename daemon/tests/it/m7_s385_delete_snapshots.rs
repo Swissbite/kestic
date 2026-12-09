@@ -569,7 +569,13 @@ fn ac_m7_385_4_deletes_ids_prunes_records_history_and_vanished_guard() {
                     .unwrap();
                 assert_eq!(wait_for_preview_done(client, &p_vanished).state, "done");
                 let out = Command::new(&variant.bin)
-                    .args(["forget", "--unsafe-allow-remove-all", &older_id])
+                    .args([
+                        "forget",
+                        "--retry-lock",
+                        "15s",
+                        "--unsafe-allow-remove-all",
+                        &older_id,
+                    ])
                     .env("RESTIC_REPOSITORY", &fx.repo_dir)
                     .env("RESTIC_PASSWORD", &fx.password)
                     .env("RESTIC_CACHE_DIR", sub_tmp.join("rcache"))
