@@ -226,6 +226,13 @@ pub struct RecoveryKeyRenewed {
     pub(super) grant: super::flow::RemovalGrant,
 }
 
+/// A new everyday key added, proven, and secured in the password store during a repository
+/// password change, together with the grant required to remove the previous everyday key.
+pub struct DailyKeyChanged {
+    pub entry: KeyEntry,
+    pub(super) grant: super::flow::RemovalGrant,
+}
+
 /// Whether `target` could be removed as the recovery key of `owner` created at `created`, judged
 /// from `keys`, the list read with the stored password: it is listed, it is not the key of the
 /// stored password, and its owner and creation time match. Changes nothing; the removal checks again.

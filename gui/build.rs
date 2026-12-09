@@ -53,6 +53,7 @@ const SMOKE_CPP_FILES: &[&str] = &[
     "src/smoke/smoke_m6_connect.cpp",
     "src/smoke/smoke_m6_host_key.cpp",
     "src/smoke/smoke_m7_s385.cpp",
+    "src/smoke/smoke_m7_change_password.cpp",
 ];
 
 const SMOKE_HEADERS: &[&str] = &[
@@ -81,6 +82,7 @@ const QML_FILES: &[&str] = &[
     "src/window/WindowShortcuts.qml",
     "src/shared/ShowCommandDialog.qml",
     "src/destination/UpdatePasswordDialog.qml",
+    "src/destination/ChangeRepoPasswordDialog.qml",
     "src/backup/RenameBackupDialog.qml",
     "src/backup/RemoveBackupDialog.qml",
     "src/destination/RemoveDestinationDialog.qml",

@@ -777,6 +777,8 @@ pub struct Destination {
     pub secrets: DestinationSecretRefs,
     /// Cohesive recovery-kit state (active kit and/or key pending removal).
     pub recovery_kit: Option<RecoveryKitState>,
+    /// An old everyday key that still has to be removed after the repository password was changed.
+    pub daily_key_pending_removal: Option<PendingKeyRemoval>,
     /// Server-owned flag set when connecting to a read-only or append-only repository.
     pub read_only: bool,
     /// Server-owned flag set when a read-only destination's password has edge whitespace and must
@@ -802,6 +804,8 @@ struct DestinationWire {
     #[serde(default)]
     recovery_kit_pending_removal: Option<PendingKeyRemoval>,
     #[serde(default)]
+    daily_key_pending_removal: Option<PendingKeyRemoval>,
+    #[serde(default)]
     read_only: bool,
     #[serde(default)]
     password_via_env: bool,
@@ -824,6 +828,8 @@ struct DestinationWireRef<'a> {
     recovery_kit_user_host: Option<&'a KeyOwner>,
     #[serde(skip_serializing_if = "Option::is_none")]
     recovery_kit_pending_removal: Option<&'a PendingKeyRemoval>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    daily_key_pending_removal: Option<&'a PendingKeyRemoval>,
     #[serde(skip_serializing_if = "Not::not")]
     read_only: bool,
     #[serde(skip_serializing_if = "Not::not")]
@@ -847,6 +853,7 @@ impl Serialize for Destination {
             recovery_kit_created: active.and_then(|a| a.created.as_deref()),
             recovery_kit_user_host: active.and_then(|a| a.owner.as_ref()),
             recovery_kit_pending_removal: pending,
+            daily_key_pending_removal: self.daily_key_pending_removal.as_ref(),
             read_only: self.read_only,
             password_via_env: self.password_via_env,
             maintenance: &self.maintenance,
@@ -883,12 +890,25 @@ impl<'de> Deserialize<'de> for Destination {
         } else {
             None
         };
+        if let Some(daily) = &wire.daily_key_pending_removal {
+            daily
+                .validate("pending daily key removal")
+                .map_err(serde::de::Error::custom)?;
+            if let Some(active) = recovery_kit.as_ref().and_then(|s| s.active.as_ref())
+                && active.key_id == daily.key_id
+            {
+                return Err(serde::de::Error::custom(
+                    "recovery kit active key_id must not equal daily_key_pending_removal key_id",
+                ));
+            }
+        }
         Ok(Self {
             id: wire.id,
             name: wire.name,
             kind: wire.kind,
             secrets: wire.secrets,
             recovery_kit,
+            daily_key_pending_removal: wire.daily_key_pending_removal,
             read_only: wire.read_only,
             password_via_env: wire.password_via_env,
             maintenance: wire.maintenance,
@@ -903,6 +923,18 @@ pub struct PendingKeyRemoval {
     #[serde(rename = "user_host")]
     pub owner: KeyOwner,
     pub created: String,
+}
+
+impl PendingKeyRemoval {
+    /// Validates that creation timestamp is non-blank (`key_id` and `owner` are validated types).
+    pub fn validate(&self, label: &str) -> Result<(), ModelError> {
+        if self.created.trim().is_empty() {
+            return Err(ModelError::InvalidDestination(format!(
+                "{label} created must not be empty"
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// The recorded recovery key ID that counts as a kit: an empty or blank entry is no kit.
@@ -975,11 +1007,13 @@ impl Destination {
     /// Forgets the recovery kit and everything recorded with it.
     pub fn clear_recovery_kit(&mut self) {
         self.recovery_kit = None;
+        self.daily_key_pending_removal = None;
     }
 
     /// Takes the recovery kit and everything recorded with it from `other`.
     pub fn take_recovery_kit_from(&mut self, other: &Destination) {
         self.recovery_kit = other.recovery_kit.clone();
+        self.daily_key_pending_removal = other.daily_key_pending_removal.clone();
     }
 }
 
@@ -1003,6 +1037,7 @@ impl Destination {
             name,
             kind,
             recovery_kit: None,
+            daily_key_pending_removal: None,
             read_only: false,
             password_via_env: false,
             maintenance: MaintenanceSchedule::default(),
@@ -1020,6 +1055,17 @@ impl Destination {
         }
         if let Some(kit) = &self.recovery_kit {
             kit.validate()?;
+        }
+        if let Some(daily) = &self.daily_key_pending_removal {
+            daily.validate("pending daily key removal")?;
+            if let Some(kit_id) = self.recovery_kit_key()
+                && kit_id == daily.key_id.as_str()
+            {
+                return Err(ModelError::InvalidDestination(
+                    "recovery kit active key_id must not equal daily_key_pending_removal key_id"
+                        .to_string(),
+                ));
+            }
         }
         self.maintenance.validate()?;
         Ok(())
