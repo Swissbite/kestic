@@ -101,6 +101,18 @@ impl DestinationClaims {
             || self.has_restore_on(dest_id)
     }
 
+    /// Whether any active run, preflight claim, metadata dispatch/recheck, restore claim,
+    /// key flow, or scheduled dispatch holds `dest_id` (feeds `DestinationSummaryDto.busy`).
+    pub(in crate::service) fn has_any_activity(&self, dest_id: &DestinationId) -> bool {
+        self.destination_in_use(dest_id)
+            || self
+                .active_runs
+                .values()
+                .any(|e| e.run.destination_id() == dest_id)
+            || self.key_flow_destinations.contains(dest_id)
+            || self.scheduled_dispatch.contains_key(dest_id)
+    }
+
     /// Marks run `run_id` as holding the exclusive lock unless a restore or meta holds `dest_id`.
     pub(in crate::service) fn claim_exclusive_phase(
         &mut self,

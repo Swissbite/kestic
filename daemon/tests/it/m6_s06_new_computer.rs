@@ -1761,6 +1761,18 @@ fn ac_m6_06_4_and_7_offer_invalidated_by_kit_renewal_and_old_kit_kept() {
     );
 }
 
+fn wait_daemon_idle(client: &KesticClient, what: &str) {
+    wait_until_within(TIMEOUT, what, || {
+        client.get_state().is_ok_and(|s| {
+            s.backups.iter().all(|b| !b.meta_pending)
+                && s.destinations.iter().all(|d| !d.busy)
+                && s.recent_runs
+                    .iter()
+                    .all(|r| !matches!(r.status(), RunStatus::Pending | RunStatus::Running))
+        })
+    });
+}
+
 /// AC-M6-06-5: Given B connected (auto-detected with `as_recovery_passphrase = false`) and
 /// adopted `b1` from A, when a file from A's snapshot is restored into a new folder, then (a) its
 /// content is identical and `kestic-meta:b2` reflects B's new key IDs.
@@ -1782,6 +1794,7 @@ fn ac_m6_06_5_connected_and_adopted_backup_restores_identical_file() {
                 "Docs",
                 |_| {},
             );
+            wait_daemon_idle(&rig_a.daemon.client, "A initial metadata snapshot settled");
             let act_a = rig_a
                 .daemon
                 .client
@@ -1791,12 +1804,17 @@ fn ac_m6_06_5_connected_and_adopted_backup_restores_identical_file() {
                 "A activates recovery kit: {}",
                 kit_activation_code(&act_a)
             );
+            wait_daemon_idle(&rig_a.daemon.client, "A post-kit metadata snapshot settled");
             let run_a = rig_a
                 .daemon
                 .client
                 .start_backup(fx.backup.id.as_str())
                 .expect("backup A");
             assert_eq!(wait_run(&rig_a.daemon.client, &run_a), RunStatus::Ok);
+            wait_daemon_idle(
+                &rig_a.daemon.client,
+                "A post-backup metadata recheck settled",
+            );
             wait_until_within(TIMEOUT, "A writes meta snapshot", || {
                 let out = restic_repo_cmd(
                     &variant.bin,
