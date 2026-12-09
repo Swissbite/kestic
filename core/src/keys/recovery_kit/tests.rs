@@ -925,7 +925,7 @@ fn ac_m6_10_1_missing_kit_is_offered() {
 }
 
 /// M6-S10: the overview and tray hint and the kit page decide «has a kit» the same way; an
-/// empty or blank recorded key ID is no kit on both sides.
+/// invalid or blank key ID is rejected by `KeyId::parse` and treated as no kit by `kit_hint`.
 #[test]
 fn m6_s10_one_definition_of_has_a_kit() {
     let mut dest = crate::model::Destination::new(
@@ -935,24 +935,24 @@ fn m6_s10_one_definition_of_has_a_kit() {
         },
     )
     .expect("destination");
-    for (key, has_kit) in [
-        (None, false),
-        (Some(""), false),
-        (Some("  "), false),
-        (Some("4f2a9c"), true),
-    ] {
+    assert!(KeyId::parse("").is_err(), "empty key ID is rejected");
+    assert!(KeyId::parse("  ").is_err(), "blank key ID is rejected");
+    let valid_key = KeyId::parse("4".repeat(64)).expect("key id");
+    for (key, has_kit) in [(None, false), (Some(valid_key), true)] {
         dest.recovery_kit = key.map(|k| crate::model::RecoveryKitState::active(k, None, None));
         assert_eq!(
             dest.has_recovery_kit(),
             has_kit,
-            "kit page and «Security» row for {key:?}"
+            "kit page and «Security» row for has_kit={has_kit}"
         );
         assert_eq!(
             hint(dest.recovery_kit_key(), true, false, false) == KitHint::HasKit,
             has_kit,
-            "overview and tray for {key:?}"
+            "overview and tray for has_kit={has_kit}"
         );
     }
+    assert_eq!(hint(Some(""), true, false, false), KitHint::Missing);
+    assert_eq!(hint(Some("  "), true, false, false), KitHint::Missing);
 }
 
 /// AC-M6-10-3 (a, b): an unreachable destination, a locked password store and a rejected stored
@@ -1162,12 +1162,16 @@ fn ac_m6_06_10_read_only_hides_kit_hint() {
     );
 }
 
-/// AC-M7-511-4 (a): `split_user_host`, `kit_still_applies`, and `refuse_unseen_kit`.
+/// AC-M7-511-4 (a): `KeyOwner::parse`, `kit_still_applies`, and `refuse_unseen_kit`.
 #[test]
 fn ac_511_4_kit_helpers_applicability_and_unseen_check() {
-    assert_eq!(split_user_host("alice@nas"), Some(("alice", "nas")));
-    assert_eq!(split_user_host("a@b@host"), Some(("a@b", "host")));
-    assert_eq!(split_user_host("no-at"), None);
+    let parsed_simple = KeyOwner::parse("alice@nas").expect("simple owner");
+    assert_eq!(parsed_simple.user(), "alice");
+    assert_eq!(parsed_simple.host(), "nas");
+    let parsed_at_user = KeyOwner::parse("a@b@host").expect("owner with @ in user");
+    assert_eq!(parsed_at_user.user(), "a@b");
+    assert_eq!(parsed_at_user.host(), "host");
+    assert!(KeyOwner::parse("no-at").is_err());
 
     let mut original = Destination::new(
         "Repo",
@@ -1186,28 +1190,29 @@ fn ac_511_4_kit_helpers_applicability_and_unseen_check() {
     assert!(!kit_still_applies(&original, Some(&moved)));
     assert!(!kit_still_applies(&original, None));
 
+    let k1 = KeyId::parse("1".repeat(64)).expect("k1");
     assert!(refuse_unseen_kit(&original, "").is_ok());
     assert_eq!(
-        refuse_unseen_kit(&original, "k1"),
+        refuse_unseen_kit(&original, k1.as_str()),
         Err(UnseenKitError {
-            expected: "k1".to_string(),
+            expected: k1.as_str().to_string(),
             recorded: String::new(),
         })
     );
     original.set_active_recovery_kit(
         crate::model::ActiveRecoveryKit {
-            key_id: "k1".to_string(),
+            key_id: k1.clone(),
             created: None,
-            user_host: None,
+            owner: None,
         },
         None,
     );
-    assert!(refuse_unseen_kit(&original, "k1").is_ok());
+    assert!(refuse_unseen_kit(&original, k1.as_str()).is_ok());
     assert_eq!(
         refuse_unseen_kit(&original, ""),
         Err(UnseenKitError {
             expected: String::new(),
-            recorded: "k1".to_string(),
+            recorded: k1.as_str().to_string(),
         })
     );
 }
@@ -1216,9 +1221,10 @@ fn ac_511_4_kit_helpers_applicability_and_unseen_check() {
 /// metadata, current-key refusal, and valid replacement `OldKit`.
 #[test]
 fn ac_511_4_kit_to_replace_rules() {
-    let k1 = "1".repeat(64);
-    let k2 = "2".repeat(64);
-    let k3 = "3".repeat(64);
+    let k1 = KeyId::parse("1".repeat(64)).expect("k1");
+    let k2 = KeyId::parse("2".repeat(64)).expect("k2");
+    let k3 = KeyId::parse("3".repeat(64)).expect("k3");
+    let owner = KeyOwner::new("alice", "laptop").expect("owner");
     let keys = KeyList::parse(&format!(
         r#"[{{"current":true,"id":"{k1}","userName":"alice","hostName":"laptop","created":"2026-12-01 10:00:00"}},
             {{"current":false,"id":"{k2}","userName":"alice","hostName":"laptop","created":"2026-12-01 10:00:00"}}]"#
@@ -1239,7 +1245,7 @@ fn ac_511_4_kit_to_replace_rules() {
         crate::model::ActiveRecoveryKit {
             key_id: k3.clone(),
             created: None,
-            user_host: None,
+            owner: None,
         },
         None,
     );
@@ -1249,13 +1255,13 @@ fn ac_511_4_kit_to_replace_rules() {
         crate::model::ActiveRecoveryKit {
             key_id: k2.clone(),
             created: None,
-            user_host: None,
+            owner: None,
         },
         None,
     );
     let pending = PendingKeyRemoval {
         key_id: k3,
-        user_host: "alice@laptop".to_string(),
+        owner: owner.clone(),
         created: "2026-12-01 10:00:00".to_string(),
     };
     assert_eq!(
@@ -1272,7 +1278,7 @@ fn ac_511_4_kit_to_replace_rules() {
         crate::model::ActiveRecoveryKit {
             key_id: k2.clone(),
             created: Some("2026-12-01 10:00:00".to_string()),
-            user_host: Some("alice@laptop".to_string()),
+            owner: Some(owner.clone()),
         },
         None,
     );
@@ -1280,15 +1286,15 @@ fn ac_511_4_kit_to_replace_rules() {
         .expect("ok")
         .expect("old kit");
     assert_eq!(old.id, k2);
-    assert_eq!(old.user_name, "alice");
-    assert_eq!(old.host_name, "laptop");
-    assert_eq!(old.pending().user_host, "alice@laptop");
+    assert_eq!(old.owner.user(), "alice");
+    assert_eq!(old.owner.host(), "laptop");
+    assert_eq!(old.pending().owner, owner);
 
     dest.set_active_recovery_kit(
         crate::model::ActiveRecoveryKit {
             key_id: k1,
             created: Some("2026-12-01 10:00:00".to_string()),
-            user_host: Some("alice@laptop".to_string()),
+            owner: Some(owner),
         },
         None,
     );

@@ -18,7 +18,7 @@ use crate::destination::{
 use crate::keys::password::{PasswordProblem, check_password};
 use crate::model::{Destination, DestinationKind, DestinationSecretRefs, ResticProvider};
 use crate::provider::{ResticProviderError, resolve_and_check_in};
-use crate::restic::{ResticRuntime, SECRET_KIND_REPO};
+use crate::restic::ResticRuntime;
 use crate::secrets::{InMemorySecretStore, SecretError, SecretStore};
 use std::ffi::OsStr;
 use std::path::Path;
@@ -122,7 +122,7 @@ pub fn resolve_edit_credentials(
             .backend_secret_slots()
             .into_iter()
             .find(|slot| slot.kind == missing)
-            .map_or(missing, |slot| slot.env_name);
+            .map_or_else(|| missing.key_name().into_owned(), |slot| slot.env_name);
         return Err(DestinationEditError::CredentialsRequired(name));
     }
     Ok(credentials)
@@ -256,7 +256,7 @@ pub fn check_edited_connection(
         RepoPasswordDelivery::Command
     };
     let password = store
-        .get_secret(check.saved.id.as_str(), SECRET_KIND_REPO)?
+        .get_secret(&check.saved.id, &crate::secrets::SecretKind::Repo)?
         .ok_or(DestinationEditError::MissingRepoPassword)?;
     let resolved = resolve_and_check_in(check.deps.provider, check.deps.program_search_path)
         .map_err(DestinationEditError::Restic)?;

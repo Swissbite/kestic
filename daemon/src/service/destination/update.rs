@@ -30,10 +30,9 @@ use kestic_core::destination::update::{
 use kestic_core::destination::{DestinationSetupMode, prepare_repository};
 use kestic_core::model::{Destination, DestinationId, DestinationInput, DestinationKind};
 use kestic_core::provider::resolve_and_check_in;
-use kestic_core::restic::SECRET_KIND_REPO;
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::revision::revision_of;
-use kestic_core::secrets::SecretValue;
+use kestic_core::secrets::{SecretKind, SecretValue};
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{ConnectionTestCode, DestinationUpdateOutcome};
 use std::sync::{Arc, Mutex};
@@ -413,7 +412,7 @@ fn init_in_place(
     let store = deps.secret_store.as_ref();
     let password = if repo_password.is_empty() {
         let stored = store
-            .get_secret(dest.id.as_str(), SECRET_KIND_REPO)
+            .get_secret(&dest.id, &SecretKind::Repo)
             .map_err(map_secret_err)?
             .ok_or_else(|| {
                 KesticServiceErr::InvalidInput("missing stored repository password".to_string())
@@ -449,7 +448,7 @@ fn init_in_place(
     // The new repository opens only with this password.
     if !repo_password.is_empty() {
         store
-            .set_secret(dest.id.as_str(), SECRET_KIND_REPO, &password)
+            .set_secret(&dest.id, &SecretKind::Repo, &password)
             .map_err(map_secret_err)?;
     }
     Ok(Accepted {

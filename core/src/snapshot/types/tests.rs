@@ -22,7 +22,8 @@ fn ac_m0_02_5_parses_snapshot_fixture_without_summary() {
 }
 
 fn snapshot_with(summary: &str) -> ResticSnapshot {
-    let raw = format!(r#"{{"id":"a","time":"2026-11-21T16:56:25+01:00","summary":{summary}}}"#);
+    let raw =
+        format!(r#"{{"id":"a1b2c3d4","time":"2026-11-21T16:56:25+01:00","summary":{summary}}}"#);
     serde_json::from_str(&raw).expect("snapshot JSON")
 }
 

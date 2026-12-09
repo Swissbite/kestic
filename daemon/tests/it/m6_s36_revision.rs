@@ -12,11 +12,10 @@ use common::m3::{
     M3DaemonOpts, M3Rig, assert_dbus_error_name, connect_rest_repo, latest_variant, spawn_m3_daemon,
 };
 use common::revision::{backup_revision, destination_revision};
-use kestic_core::destination::credentials::SECRET_KIND_REST;
 use kestic_core::model::{
-    Backup, Destination, DestinationKind, MaintenanceEntrySchedule, MaintenanceSchedule,
+    Backup, Destination, DestinationKind, MaintenanceEntrySchedule, MaintenanceSchedule, TimeOfDay,
 };
-use kestic_core::secrets::SecretStore;
+use kestic_core::secrets::{SecretKind, SecretStore};
 use kestic_daemon::dbus_api::{BackendSecrets, KESTIC_OBJECT_PATH, KesticClient};
 use kestic_i18n::codes::DestinationUpdateOutcome;
 use kestic_test_support::config::load_config;
@@ -132,7 +131,9 @@ fn ac_m6_36_7_revision_in_get_state() {
             );
             let dest_before = dest_rev();
             let maintenance = MaintenanceSchedule {
-                prune: MaintenanceEntrySchedule::Daily { hour: 3, minute: 0 },
+                prune: MaintenanceEntrySchedule::Daily {
+                    time: TimeOfDay::new(3, 0).expect("valid time"),
+                },
                 ..MaintenanceSchedule::default()
             };
             client
@@ -393,7 +394,7 @@ fn ac_m6_36_9_c_d_change_during_the_connection_check() {
             let spare = rig.add_destination("Spare", |_| {});
             let store = isolated_secret_store();
             let password_before = store
-                .get_secret(dest.id.as_str(), "repo")
+                .get_secret(&dest.id, &SecretKind::Repo)
                 .expect("read secret")
                 .map(|s| s.as_str().expect("utf-8").to_string());
 
@@ -425,7 +426,9 @@ fn ac_m6_36_9_c_d_change_during_the_connection_check() {
                     .wait_for('S', "cat", round + 1, Duration::from_secs(10));
                 if change == "maintenance" {
                     let maintenance = MaintenanceSchedule {
-                        prune: MaintenanceEntrySchedule::Daily { hour: 4, minute: 0 },
+                        prune: MaintenanceEntrySchedule::Daily {
+                            time: TimeOfDay::new(4, 0).expect("valid time"),
+                        },
                         ..MaintenanceSchedule::default()
                     };
                     client
@@ -480,7 +483,7 @@ fn ac_m6_36_9_c_d_change_during_the_connection_check() {
                     .wait_for('E', "cat", round + 1, Duration::from_secs(10));
             }
             let password_after = store
-                .get_secret(dest.id.as_str(), "repo")
+                .get_secret(&dest.id, &SecretKind::Repo)
                 .expect("read secret")
                 .map(|s| s.as_str().expect("utf-8").to_string());
             assert_eq!(
@@ -508,7 +511,9 @@ fn ac_m6_36_9_g_init_with_a_stale_revision_creates_nothing() {
                 .update_destination_maintenance(
                     dest.id.as_str(),
                     &MaintenanceSchedule {
-                        prune: MaintenanceEntrySchedule::Daily { hour: 5, minute: 0 },
+                        prune: MaintenanceEntrySchedule::Daily {
+                            time: TimeOfDay::new(5, 0).expect("valid time"),
+                        },
                         ..MaintenanceSchedule::default()
                     },
                 )
@@ -568,7 +573,7 @@ fn ac_m6_36_7_e_9_d_credentials_of_a_rest_destination() {
             let store = isolated_secret_store();
             let stored_rest = || {
                 store
-                    .get_secret(dest.id.as_str(), SECRET_KIND_REST)
+                    .get_secret(&dest.id, &SecretKind::Rest)
                     .expect("read secret")
                     .map(|s| s.as_str().expect("utf-8").to_string())
             };
@@ -621,7 +626,9 @@ fn ac_m6_36_7_e_9_d_credentials_of_a_rest_destination() {
                 .update_destination_maintenance(
                     dest.id.as_str(),
                     &MaintenanceSchedule {
-                        prune: MaintenanceEntrySchedule::Daily { hour: 6, minute: 0 },
+                        prune: MaintenanceEntrySchedule::Daily {
+                            time: TimeOfDay::new(6, 0).expect("valid time"),
+                        },
                         ..MaintenanceSchedule::default()
                     },
                 )
@@ -677,7 +684,9 @@ fn ac_m6_36_9_d_init_keeps_the_password_of_its_new_repository() {
                 .update_destination_maintenance(
                     dest.id.as_str(),
                     &MaintenanceSchedule {
-                        prune: MaintenanceEntrySchedule::Daily { hour: 7, minute: 0 },
+                        prune: MaintenanceEntrySchedule::Daily {
+                            time: TimeOfDay::new(7, 0).expect("valid time"),
+                        },
                         ..MaintenanceSchedule::default()
                     },
                 )
@@ -695,7 +704,7 @@ fn ac_m6_36_9_d_init_keeps_the_password_of_its_new_repository() {
                 "AC-M6-36-9 (d): config.toml unchanged"
             );
             let stored = isolated_secret_store()
-                .get_secret(dest.id.as_str(), "repo")
+                .get_secret(&dest.id, &SecretKind::Repo)
                 .expect("read secret")
                 .map(|s| s.as_str().expect("utf-8").to_string());
             assert_eq!(

@@ -11,7 +11,8 @@ use crate::common::run_isolated_test;
 use kestic_core::config::save_config;
 use kestic_core::model::{
     ActiveRecoveryKit, Backup, BackupId, Destination, DestinationKind, DestinationSecretRefs,
-    MaintenanceEntrySchedule, MaintenanceSchedule, PendingKeyRemoval, Source,
+    KeyId, KeyOwner, MaintenanceEntrySchedule, MaintenanceSchedule, PendingKeyRemoval, Source,
+    TimeOfDay,
 };
 use kestic_daemon::dbus_api::BackendSecrets;
 use kestic_test_support::config::load_config;
@@ -34,24 +35,21 @@ fn forged_destination(name: &str, repo: &std::path::Path) -> Destination {
     dest.secrets.rest_password_ref = Some("forged:rest".to_string());
     dest.maintenance = MaintenanceSchedule {
         prune: MaintenanceEntrySchedule::Daily {
-            hour: 2,
-            minute: 15,
+            time: TimeOfDay::new(2, 15).expect("valid time"),
         },
         check: MaintenanceEntrySchedule::Daily {
-            hour: 3,
-            minute: 30,
+            time: TimeOfDay::new(3, 30).expect("valid time"),
         },
-        ..MaintenanceSchedule::default()
     };
     dest.set_active_recovery_kit(
         ActiveRecoveryKit {
-            key_id: "a".repeat(64),
+            key_id: KeyId::parse("a".repeat(64)).expect("key id"),
             created: Some("2026-12-01T00:00:00Z".to_string()),
-            user_host: Some("mallory@evil".to_string()),
+            owner: Some(KeyOwner::new("mallory", "evil").expect("owner")),
         },
         Some(PendingKeyRemoval {
-            key_id: "b".repeat(64),
-            user_host: "mallory@evil".to_string(),
+            key_id: KeyId::parse("b".repeat(64)).expect("key id"),
+            owner: KeyOwner::new("mallory", "evil").expect("owner"),
             created: "2026-12-01T00:00:00Z".to_string(),
         }),
     );
@@ -115,9 +113,10 @@ fn ac_m7_503_2_dbus_destination_endpoints_ignore_forged_fields() {
             );
 
             let legitimate_maint = MaintenanceSchedule {
-                prune: MaintenanceEntrySchedule::Daily { hour: 4, minute: 0 },
+                prune: MaintenanceEntrySchedule::Daily {
+                    time: TimeOfDay::new(4, 0).expect("valid time"),
+                },
                 check: MaintenanceEntrySchedule::ManualOnly,
-                ..MaintenanceSchedule::default()
             };
             client
                 .update_destination_maintenance(saved.id.as_str(), &legitimate_maint)

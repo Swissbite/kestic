@@ -12,12 +12,15 @@ use common::key_flow_fake::{FakeRig, id, secret};
 use kestic_core::keys::flow::{
     ExpectedRole, KeyFlow, KeyFlowError, RecoveryKeyRenewed, RemovalRefusal,
 };
+use kestic_core::model::{KeyId, KeyOwner};
 use kestic_test_support::password::strong_password;
 use serde_json::json;
 use std::sync::LazyLock;
 
 static OLD_KIT: LazyLock<String> = LazyLock::new(strong_password);
 static NEW_KIT: LazyLock<String> = LazyLock::new(strong_password);
+static OLD_OWNER: LazyLock<KeyOwner> =
+    LazyLock::new(|| KeyOwner::new("kestic", "box").expect("valid owner"));
 
 /// A rig with the Alltags key `id(1)` and the recorded recovery key `id(2)` (K1). The new key
 /// (K2) the fake adds first is `id(10)`.
@@ -27,8 +30,7 @@ fn rig_with_old_kit() -> FakeRig {
 
 fn old_kit_role() -> ExpectedRole<'static> {
     ExpectedRole::RecoveryKey {
-        user_name: "kestic",
-        host_name: "box",
+        owner: &OLD_OWNER,
         created: "2026-11-01 10:00:00",
     }
 }
@@ -62,7 +64,11 @@ fn ac_m6_03_6_a_add_before_remove() {
     let rig = rig_with_old_kit();
     let flow = rig.flow();
     let renewed = renew(&flow).expect("renewed");
-    assert_eq!(renewed.entry.id, id(10), "K2 is the new key");
+    assert_eq!(
+        renewed.entry.id,
+        KeyId::parse(id(10)).expect("key id"),
+        "K2 is the new key"
+    );
     remove_old(&flow, &renewed, &id(2), &old_kit_role()).expect("K1 removed");
     let adds = position(&rig, |c| c.cmd == "key add");
     let removes = position(&rig, |c| c.cmd == "key remove");
@@ -155,9 +161,9 @@ fn ac_m6_03_6_d_fresh_list_checks_id_and_role() {
         Some(KeyFlowError::RemovalRefused(RemovalRefusal::NotListed)),
         "(d) K1 missing from the list"
     );
+    let other_owner = KeyOwner::new("kestic", "elsewhere").expect("valid owner");
     let other_role = ExpectedRole::RecoveryKey {
-        user_name: "kestic",
-        host_name: "elsewhere",
+        owner: &other_owner,
         created: "2026-11-01 10:00:00",
     };
     assert_eq!(

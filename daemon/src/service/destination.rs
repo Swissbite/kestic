@@ -45,11 +45,11 @@ use kestic_core::model::{
 };
 use kestic_core::provider::resolve_and_check_in;
 use kestic_core::restic::gate::ResticBinaryGate;
-use kestic_core::restic::{
-    ResticRunError, ResticRuntime, SECRET_KIND_REPO, refuse_credentials_not_entered,
-};
+use kestic_core::restic::{ResticRunError, ResticRuntime, refuse_credentials_not_entered};
 use kestic_core::schedule::scheduler;
-use kestic_core::secrets::{InMemorySecretStore, SecretError, SecretStore, SecretValue};
+use kestic_core::secrets::{
+    InMemorySecretStore, SecretError, SecretKind, SecretStore, SecretValue,
+};
 use kestic_core::snapshot::ResticSnapshot;
 use kestic_core::sync::LockUnpoisoned;
 use kestic_i18n::codes::{ConnectionNoteCode, ConnectionTestCode};
@@ -578,13 +578,13 @@ fn check_connect_existing_destination(
 fn stored_secret(
     secret_store: &dyn SecretStore,
     dest: &Destination,
-    kind: &str,
+    kind: &SecretKind,
     entered: &str,
 ) -> Result<Option<SecretValue>, SecretError> {
     if !entered.is_empty() {
         return Ok(Some(SecretValue::from_str_secret(entered)));
     }
-    secret_store.get_secret(dest.id.as_str(), kind)
+    secret_store.get_secret(&dest.id, kind)
 }
 
 fn secret_error_result(err: SecretError) -> ConnectionTestResultDto {
@@ -605,7 +605,7 @@ fn resolve_stored_repo_password(
     if repo_password.is_empty() && !is_existing {
         return Ok(None);
     }
-    match stored_secret(secret_store, dest, SECRET_KIND_REPO, repo_password) {
+    match stored_secret(secret_store, dest, &SecretKind::Repo, repo_password) {
         Ok(None) => Err(test_failure(
             ConnectionTestCode::MissingPassword,
             String::new(),
@@ -790,7 +790,7 @@ pub(crate) fn update_destination_password_unlocked(
     run_lease.bind(&resolved.binary);
     let previous_pw = deps
         .secret_store
-        .get_secret(dest.id.as_str(), SECRET_KIND_REPO)
+        .get_secret(&dest.id, &SecretKind::Repo)
         .ok()
         .flatten();
     let candidate = SecretValue::from_str_secret(new_password);
@@ -811,10 +811,10 @@ pub(crate) fn update_destination_password_unlocked(
         let store = deps.secret_store.as_ref();
         match previous_pw {
             Some(prev) => {
-                let _ = store.set_secret(dest.id.as_str(), SECRET_KIND_REPO, &prev);
+                let _ = store.set_secret(&dest.id, &SecretKind::Repo, &prev);
             }
             None => {
-                let _ = store.delete_secret(dest.id.as_str(), SECRET_KIND_REPO);
+                let _ = store.delete_secret(&dest.id, &SecretKind::Repo);
             }
         }
         return Err(err);

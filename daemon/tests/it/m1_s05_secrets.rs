@@ -4,7 +4,8 @@
 use crate::common;
 
 use common::{find_kestic_binary, run_isolated_test};
-use kestic_core::secrets::{FileSecretStore, SecretError, SecretStore, SecretValue};
+use kestic_core::model::DestinationId;
+use kestic_core::secrets::{FileSecretStore, SecretError, SecretKind, SecretStore, SecretValue};
 use kestic_daemon::secrets::SecretServiceStore;
 use kestic_test_support::password::strong_password;
 use std::collections::HashMap;
@@ -39,14 +40,14 @@ fn ac_m1_05_1_05_2_05_3_05_4_kestic_secret_get_over_isolated_dbus_keyring_and_re
             let bin = find_kestic_binary();
 
             let store = common::isolated_secret_store();
-            let dest_id = "k7m2q9xa";
+            let dest_id = DestinationId::parse("k7m2q3xa").expect("dest id");
             let pw = SecretValue::from_str_secret(strong_password());
             store
-                .set_secret(dest_id, "repo", &pw)
+                .set_secret(&dest_id, &SecretKind::Repo, &pw)
                 .expect("set secret in isolated keyring");
 
             // AC-M1-05-2: `kestic secret get <ziel-id>` outputs exact password + Exit 0.
-            let ok_out = kestic_cmd(&["secret", "get", dest_id])
+            let ok_out = kestic_cmd(&["secret", "get", dest_id.as_str()])
                 .output()
                 .expect("run kestic secret get");
             assert_eq!(ok_out.status.code(), Some(0));
@@ -96,37 +97,38 @@ fn ac_m1_05_1_secret_service_set_replace_and_delete_on_headless_keyring() {
         "KESTIC_M1_S05_KEYRING_INNER",
         |_root| {
             let store: &dyn SecretStore = &common::isolated_secret_store();
+            let dest_id = DestinationId::parse("nasprod2").expect("dest id");
             let initial = SecretValue::from_str_secret(strong_password());
             let updated = SecretValue::from_str_secret(strong_password());
 
             store
-                .set_secret("nas-prod", "repo-password", &initial)
+                .set_secret(&dest_id, &SecretKind::Repo, &initial)
                 .expect("write secret to headless keyring");
             assert_eq!(
                 store
-                    .get_secret("nas-prod", "repo-password")
+                    .get_secret(&dest_id, &SecretKind::Repo)
                     .expect("read secret"),
                 Some(initial),
                 "(a) the written secret reads back identically"
             );
 
             store
-                .set_secret("nas-prod", "repo-password", &updated)
+                .set_secret(&dest_id, &SecretKind::Repo, &updated)
                 .expect("replace secret");
             assert_eq!(
                 store
-                    .get_secret("nas-prod", "repo-password")
+                    .get_secret(&dest_id, &SecretKind::Repo)
                     .expect("read replaced secret"),
                 Some(updated),
                 "(b) a second write replaces the value"
             );
 
             store
-                .delete_secret("nas-prod", "repo-password")
+                .delete_secret(&dest_id, &SecretKind::Repo)
                 .expect("delete secret");
             assert_eq!(
                 store
-                    .get_secret("nas-prod", "repo-password")
+                    .get_secret(&dest_id, &SecretKind::Repo)
                     .expect("read deleted secret"),
                 None,
                 "(c) a deleted secret reads as absent"
@@ -150,9 +152,10 @@ fn ac_m1_05_1_parallel_short_lived_clients_keep_the_keyring_serving() {
             const CLIENTS: usize = 16;
             const ROUNDS: usize = 100;
             let store = common::isolated_secret_store();
+            let dest_id = DestinationId::parse("k7m2q3xa").expect("dest id");
             let password = SecretValue::from_str_secret(strong_password());
             store
-                .set_secret("k7m2q9xa", "repo", &password)
+                .set_secret(&dest_id, &SecretKind::Repo, &password)
                 .expect("write secret to headless keyring");
 
             let first_error: Mutex<Option<String>> = Mutex::new(None);
@@ -172,7 +175,7 @@ fn ac_m1_05_1_parallel_short_lived_clients_keep_the_keyring_serving() {
                                     Ok(()) => checks += 1,
                                     Err(e) => record(format!("check_availability: {e}")),
                                 }
-                                match store.get_secret("k7m2q9xa", "repo") {
+                                match store.get_secret(&dest_id, &SecretKind::Repo) {
                                     Ok(read) if read.as_ref() == Some(&password) => reads += 1,
                                     Ok(_) => record("get_secret: wrong or missing value".into()),
                                     Err(e) => record(format!("get_secret: {e}")),
@@ -210,15 +213,16 @@ fn ac_m1_05_1_file_backend_roundtrips_with_mode_0600() {
     let temp = tempfile::tempdir().expect("tempdir");
     let store_path = temp.path().join("secrets.hex");
     let store = FileSecretStore::new(&store_path);
+    let dest_id = DestinationId::parse("s3archiv").expect("dest id");
     let secret = SecretValue::from_str_secret(strong_password());
 
     store
-        .set_secret("s3-archive", "backend-secret-key", &secret)
+        .set_secret(&dest_id, &SecretKind::S3SecretKey, &secret)
         .expect("write fallback secret");
 
     assert_eq!(
         store
-            .get_secret("s3-archive", "backend-secret-key")
+            .get_secret(&dest_id, &SecretKind::S3SecretKey)
             .expect("read fallback secret"),
         Some(secret),
         "(a) the written secret reads back identically"
@@ -231,11 +235,11 @@ fn ac_m1_05_1_file_backend_roundtrips_with_mode_0600() {
     assert_eq!(mode, 0o600, "(b) the secret file must be 0600");
 
     store
-        .delete_secret("s3-archive", "backend-secret-key")
+        .delete_secret(&dest_id, &SecretKind::S3SecretKey)
         .expect("delete fallback secret");
     assert_eq!(
         store
-            .get_secret("s3-archive", "backend-secret-key")
+            .get_secret(&dest_id, &SecretKind::S3SecretKey)
             .expect("read deleted fallback secret"),
         None,
         "(c) a deleted secret reads as absent"
@@ -378,8 +382,8 @@ fn ac_m1_05_1_locked_collection_reports_prompt_required_until_the_prompt_is_acce
 
             let set_err = store
                 .set_secret(
-                    "nas",
-                    "repo-password",
+                    &DestinationId::parse("nasdest2").expect("dest id"),
+                    &SecretKind::Repo,
                     &SecretValue::from_str_secret(strong_password()),
                 )
                 .expect_err("locked collection must reject the write");
@@ -403,6 +407,127 @@ fn ac_m1_05_1_locked_collection_reports_prompt_required_until_the_prompt_is_acce
             store
                 .check_availability()
                 .expect("(d) check_availability must succeed after the unlock");
+        },
+    );
+}
+
+/// AC-M7-528-4 (b): typed `SecretStore` keys (`&DestinationId`, `&SecretKind`) preserve exact
+/// Secret Service D-Bus attributes (`application`, `target_id`, `kind`) across all five
+/// `SecretKind` variants, and `kestic secret get` preserves its documented exit codes (0 on hit,
+/// 1 on missing/invalid destination ID with empty stdout, 2 on unknown secret kind).
+#[test]
+fn ac_m7_528_4_b_secret_service_attributes_and_cli_exit_codes() {
+    run_isolated_test(
+        "ac_m7_528_4_b_secret_service_attributes_and_cli_exit_codes",
+        "KESTIC_M7_528_4B_INNER",
+        |_root| {
+            let store = common::isolated_secret_store();
+            let dest_id = DestinationId::parse("k7m2q3xb").expect("dest id");
+            let kinds = [
+                (SecretKind::Repo, "repo"),
+                (SecretKind::Rest, "rest"),
+                (SecretKind::S3AccessKey, "s3_access_key"),
+                (SecretKind::S3SecretKey, "s3_secret_key"),
+                (
+                    SecretKind::generic_env("B2_ACCOUNT_KEY").expect("valid generic env"),
+                    "env_B2_ACCOUNT_KEY",
+                ),
+            ];
+            let values: Vec<(SecretKind, &str, SecretValue)> = kinds
+                .into_iter()
+                .map(|(k, wire)| (k, wire, SecretValue::from_str_secret(strong_password())))
+                .collect();
+
+            for (kind, wire, val) in &values {
+                store
+                    .set_secret(&dest_id, kind, val)
+                    .expect("store typed secret");
+                assert_eq!(
+                    store.get_secret(&dest_id, kind).expect("read typed secret"),
+                    Some(val.clone()),
+                    "(b) typed SecretServiceStore round-trip for {wire}"
+                );
+            }
+
+            // Inspect raw `org.freedesktop.Secret.Service::SearchItems` attributes on the private bus.
+            block_on(async {
+                let conn = zbus::Connection::session().await.expect("session bus");
+                let service = zbus::Proxy::new(
+                    &conn,
+                    "org.freedesktop.secrets",
+                    "/org/freedesktop/secrets",
+                    "org.freedesktop.Secret.Service",
+                )
+                .await
+                .expect("secret service proxy");
+
+                for (_, wire, _) in &values {
+                    let mut attrs: HashMap<String, String> = HashMap::new();
+                    attrs.insert("application".to_string(), "net.daester.Kestic".to_string());
+                    attrs.insert("target_id".to_string(), dest_id.as_str().to_string());
+                    attrs.insert("kind".to_string(), (*wire).to_string());
+                    let (unlocked, locked): (Vec<OwnedObjectPath>, Vec<OwnedObjectPath>) = service
+                        .call("SearchItems", &(attrs,))
+                        .await
+                        .expect("SearchItems");
+                    assert_eq!(
+                        unlocked.len(),
+                        1,
+                        "(b) exact Secret Service item attributes for kind={wire} (locked={locked:?})"
+                    );
+                }
+            });
+
+            // `kestic secret get` exit code 0 for repo (default + explicit) and generic env kind.
+            let repo_out = kestic_cmd(&["secret", "get", dest_id.as_str()])
+                .output()
+                .expect("run kestic secret get repo");
+            assert_eq!(repo_out.status.code(), Some(0), "(b) repo exit 0");
+            assert_eq!(
+                repo_out.stdout,
+                values[0].2.as_str().expect("utf8").as_bytes(),
+                "(b) repo secret bytes"
+            );
+
+            let env_out = kestic_cmd(&["secret", "get", dest_id.as_str(), "env_B2_ACCOUNT_KEY"])
+                .output()
+                .expect("run kestic secret get env");
+            assert_eq!(env_out.status.code(), Some(0), "(b) generic env exit 0");
+            assert_eq!(
+                env_out.stdout,
+                values[4].2.as_str().expect("utf8").as_bytes(),
+                "(b) generic env secret bytes"
+            );
+
+            // Exit code 1 with empty stdout for unknown valid ID and non-Base32 ID.
+            for missing_id in ["zzzzzzzz", "not-a-valid-id"] {
+                let out = kestic_cmd(&["secret", "get", missing_id])
+                    .output()
+                    .expect("run kestic secret get missing");
+                assert_eq!(
+                    out.status.code(),
+                    Some(1),
+                    "(b) exit 1 for destination id {missing_id:?}"
+                );
+                assert!(
+                    out.stdout.is_empty(),
+                    "(b) empty stdout for destination id {missing_id:?}"
+                );
+            }
+
+            // Exit code 2 with empty stdout for unknown secret kind.
+            let bad_kind = kestic_cmd(&["secret", "get", dest_id.as_str(), "not_a_kind"])
+                .output()
+                .expect("run kestic secret get unknown kind");
+            assert_eq!(
+                bad_kind.status.code(),
+                Some(2),
+                "(b) exit 2 for unknown secret kind"
+            );
+            assert!(
+                bad_kind.stdout.is_empty(),
+                "(b) empty stdout for unknown secret kind"
+            );
         },
     );
 }

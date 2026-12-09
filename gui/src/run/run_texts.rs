@@ -176,7 +176,7 @@ fn backup_result(run: &Run, s: &RunStats) -> String {
         ]),
     ];
     if let Some(id) = &s.snapshot_id {
-        lines.push(i18n("Snapshot created: %1").subs(&[&short_snapshot_id(id)]));
+        lines.push(i18n("Snapshot created: %1").subs(&[&short_snapshot_id(id.as_str())]));
     }
     let removed = removed_snapshot_ids(run);
     if !removed.is_empty() {

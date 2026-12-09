@@ -4,10 +4,14 @@
 use super::*;
 use crate::backup::{ForgetPreviewResult, ForgetPreviewSnapshot};
 use crate::retention::sim::RetentionRule;
-use crate::retention::{KeepCount, RetentionPolicy};
+use crate::retention::{KeepCount, ResticDuration, RetentionPolicy};
 use time::macros::datetime;
 
 const DAY: f64 = 86_400.0;
+
+fn dur(raw: &str) -> ResticDuration {
+    ResticDuration::parse(raw).expect("duration")
+}
 
 fn zurich() -> TimezoneSpec {
     TimezoneSpec::Named("Europe/Zurich".to_string())
@@ -79,7 +83,7 @@ fn ac_m6_29_4_axis_is_compressed_with_now_right() {
 fn ac_m6_29_4_lanes_bands_and_ticks() {
     let policy = RetentionPolicy {
         keep_yearly: Some(KeepCount::Unlimited),
-        keep_within_daily: Some("14d".to_string()),
+        keep_within_daily: Some(dur("14d")),
         ..RetentionPolicy::standard()
     };
     let timeline = example_timeline(&policy, now(), &zurich());
@@ -177,12 +181,12 @@ fn all_rules() -> RetentionPolicy {
         keep_weekly: Some(KeepCount::Count(4)),
         keep_monthly: Some(KeepCount::Count(12)),
         keep_yearly: Some(KeepCount::Unlimited),
-        keep_within: Some("2d".to_string()),
-        keep_within_hourly: Some("3d".to_string()),
-        keep_within_daily: Some("14d".to_string()),
-        keep_within_weekly: Some("2m".to_string()),
-        keep_within_monthly: Some("1y".to_string()),
-        keep_within_yearly: Some("5y".to_string()),
+        keep_within: Some(dur("2d")),
+        keep_within_hourly: Some(dur("3d")),
+        keep_within_daily: Some(dur("14d")),
+        keep_within_weekly: Some(dur("2m")),
+        keep_within_monthly: Some(dur("1y")),
+        keep_within_yearly: Some(dur("5y")),
     }
 }
 
@@ -308,9 +312,9 @@ fn ac_m6_29_4_b_lane_order_by_unit_count_first() {
     );
 
     let some_rules = RetentionPolicy {
-        keep_within_monthly: Some("1y".to_string()),
+        keep_within_monthly: Some(dur("1y")),
         keep_daily: Some(KeepCount::Count(7)),
-        keep_within: Some("2d".to_string()),
+        keep_within: Some(dur("2d")),
         keep_monthly: Some(KeepCount::Count(12)),
         ..RetentionPolicy::empty()
     };

@@ -4,7 +4,7 @@
 //! The fields of the maintenance editor: read from a [`MaintenanceSchedule`], written back to
 //! one and compared with the saved one.
 
-use crate::model::{MaintenanceEntrySchedule, MaintenanceSchedule, NthWeekday, Weekday};
+use crate::model::{MaintenanceEntrySchedule, MaintenanceSchedule, NthWeekday, TimeOfDay, Weekday};
 use serde::{Deserialize, Serialize};
 
 /// How often one maintenance task runs.
@@ -58,34 +58,25 @@ impl MaintenanceEntryForm {
         };
         match *entry {
             MaintenanceEntrySchedule::ManualOnly => base,
-            MaintenanceEntrySchedule::Daily { hour, minute } => Self {
+            MaintenanceEntrySchedule::Daily { time } => Self {
                 kind: MaintenanceFormKind::Daily,
-                hour,
-                minute,
+                hour: time.hour(),
+                minute: time.minute(),
                 ..base
             },
-            MaintenanceEntrySchedule::Weekly {
-                weekday,
-                hour,
-                minute,
-            } => Self {
+            MaintenanceEntrySchedule::Weekly { weekday, time } => Self {
                 kind: MaintenanceFormKind::Weekly,
                 weekday,
-                hour,
-                minute,
+                hour: time.hour(),
+                minute: time.minute(),
                 ..base
             },
-            MaintenanceEntrySchedule::Monthly {
-                nth,
-                weekday,
-                hour,
-                minute,
-            } => Self {
+            MaintenanceEntrySchedule::Monthly { nth, weekday, time } => Self {
                 kind: MaintenanceFormKind::Monthly,
                 nth,
                 weekday,
-                hour,
-                minute,
+                hour: time.hour(),
+                minute: time.minute(),
             },
         }
     }
@@ -99,20 +90,14 @@ impl MaintenanceEntryForm {
             minute,
             ..
         } = self;
+        let time = TimeOfDay::new(hour, minute).unwrap_or(TimeOfDay::NOON);
         match self.kind {
             MaintenanceFormKind::ManualOnly => MaintenanceEntrySchedule::ManualOnly,
-            MaintenanceFormKind::Daily => MaintenanceEntrySchedule::Daily { hour, minute },
-            MaintenanceFormKind::Weekly => MaintenanceEntrySchedule::Weekly {
-                weekday,
-                hour,
-                minute,
-            },
-            MaintenanceFormKind::Monthly => MaintenanceEntrySchedule::Monthly {
-                nth,
-                weekday,
-                hour,
-                minute,
-            },
+            MaintenanceFormKind::Daily => MaintenanceEntrySchedule::Daily { time },
+            MaintenanceFormKind::Weekly => MaintenanceEntrySchedule::Weekly { weekday, time },
+            MaintenanceFormKind::Monthly => {
+                MaintenanceEntrySchedule::Monthly { nth, weekday, time }
+            }
         }
     }
 }
@@ -134,11 +119,7 @@ impl MaintenanceForm {
         MaintenanceFormState {
             dirty: prune_dirty || check != saved.check,
             prune_dirty,
-            maintenance: MaintenanceSchedule {
-                prune,
-                check,
-                ..MaintenanceSchedule::default()
-            },
+            maintenance: MaintenanceSchedule { prune, check },
         }
     }
 }

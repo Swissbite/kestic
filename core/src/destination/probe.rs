@@ -197,7 +197,7 @@ pub(super) fn run_with_repo_password(
         return Err(DestinationError::Runner(
             ResticRunError::MissingBackendSecret {
                 destination: dest.id.clone(),
-                kind,
+                kind: kind.key_name().into_owned(),
             },
         ));
     }

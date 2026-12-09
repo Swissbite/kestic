@@ -42,6 +42,14 @@ const JARGON: &[&str] = &[
     "klartext",
     "prozess",
     "referenziert",
+    "profil",
+    "profile",
+    "profiles",
+    "job",
+    "jobs",
+    "ignore",
+    "advanced",
+    "stored password",
 ];
 
 /// Exceptions: (word, text that may use it, reason).
@@ -80,6 +88,16 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "klartext",
         "Enthält das Passwort im Klartext – ausdrucken oder auf einem getrennten, sicheren Medium aufbewahren, nicht im gesicherten Ordner.",
         "the kit warning is given word for word by the specification",
+    ),
+    (
+        "ignore",
+        "Ignore upper/lower case (--iexclude)",
+        "case-folding option in exclude editor",
+    ),
+    (
+        "ignore",
+        "Ignore upper and lower case",
+        "case-folding option in exclude editor",
     ),
 ];
 

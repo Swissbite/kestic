@@ -14,8 +14,7 @@ use common::m3::{
 use common::{CapturedNotification, run_isolated_test};
 use kestic_core::clock::FakeClock;
 use kestic_core::model::{RunStatus, Schedule};
-use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_test_support::password::strong_password;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -116,8 +115,8 @@ fn ac_m6_25_2_errors_and_overdue_are_persistent_other_notifications_are_not() {
             let err_fx = add_manual(&rig, "ErrBk");
             common::isolated_secret_store()
                 .set_secret(
-                    err_fx.dest.id.as_str(),
-                    SECRET_KIND_REPO,
+                    &err_fx.dest.id,
+                    &SecretKind::Repo,
                     &SecretValue::from_str_secret(strong_password()),
                 )
                 .expect("wrong password");

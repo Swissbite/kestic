@@ -14,10 +14,9 @@ use common::m3::{
     M3Rig, assert_dbus_error_name, backup_summary, dest_summary, latest_variant, wait_for_state,
 };
 use common::revision::destination_revision;
-use kestic_core::excludes::Source;
 use kestic_core::keys::recovery_kit::new_kit_passphrase;
-use kestic_core::model::{Backup, Destination, DestinationKind, RunStatus};
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::model::{Backup, Destination, DestinationKind, RunStatus, Source};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::{BackendSecrets, RestoreOverwrite, RestoreRequest, RestoreTarget};
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::strong_password;
@@ -59,7 +58,7 @@ fn rig(root: &Path, base: &str) -> M3Rig {
 
 fn stored_password(dest: &Destination) -> Option<Vec<u8>> {
     isolated_secret_store()
-        .get_secret(dest.id.as_str(), "repo")
+        .get_secret(&dest.id, &SecretKind::Repo)
         .expect("read password store")
         .map(|v| v.as_bytes().to_vec())
 }
@@ -209,9 +208,9 @@ fn ac_m6_38_3_update_destination_password_toggles_password_via_env() {
             let dest_id = client
                 .add_destination(&dest, "connect", &normal_pw, &none)
                 .expect("AddDestination connect with normal_pw");
-            let mut backup = kestic_core::model::Backup::new(
+            let mut backup = Backup::new(
                 "Docs",
-                kestic_core::excludes::Source::folder(src_dir),
+                Source::folder(src_dir),
                 kestic_core::model::DestinationId::parse(&dest_id).expect("dest id"),
             )
             .expect("backup");
@@ -477,8 +476,8 @@ fn ac_m6_38_4_dbus_stored_edge_space_loads_and_runs() {
             let padded = format!(" {} ", fx.password);
             isolated_secret_store()
                 .set_secret(
-                    fx.dest.id.as_str(),
-                    "repo",
+                    &fx.dest.id,
+                    &SecretKind::Repo,
                     &SecretValue::from_str_secret(padded.clone()),
                 )
                 .expect("store the padded password");

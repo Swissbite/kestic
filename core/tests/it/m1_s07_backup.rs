@@ -82,7 +82,10 @@ fn verify_snapshots_ls_and_transparent_shell(
     );
 
     // AC-M1-07-3: Verify `skip.tmp` is absent from snapshot A via `restic ls`.
-    let snap_id = snaps_a[0].short_id.as_deref().unwrap_or(&snaps_a[0].id);
+    let snap_id = snaps_a[0]
+        .short_id
+        .as_deref()
+        .unwrap_or(snaps_a[0].id.as_str());
     let ls_out = Command::new(&runtime.resolved.binary)
         .args([
             "-r",

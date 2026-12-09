@@ -16,7 +16,7 @@ use kestic_core::model::{Backup, Destination, DestinationKind, ExcludeRules, Sou
 use kestic_core::restic::command_kinds::{
     COMMAND_SITES, CommandContext, CommandKind, show_command, show_restore_commands,
 };
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_i18n::codes::RestoreOverwrite;
 use std::collections::HashSet;
 use std::path::Path;
@@ -221,18 +221,15 @@ fn ac_m6_49_3_no_kind_shows_a_secret() {
     {
         rig.store
             .set_secret(
-                dest.id.as_str(),
-                "repo",
+                &dest.id,
+                &SecretKind::Repo,
                 &SecretValue::from_str_secret(REPO_PASSWORD),
             )
             .expect("repo password");
         for (kind, value) in &secrets {
+            let parsed_kind = SecretKind::parse(kind).expect("valid secret kind");
             rig.store
-                .set_secret(
-                    dest.id.as_str(),
-                    kind.as_str(),
-                    &SecretValue::from_str_secret(value),
-                )
+                .set_secret(&dest.id, &parsed_kind, &SecretValue::from_str_secret(value))
                 .expect("backend secret");
         }
         let backup =

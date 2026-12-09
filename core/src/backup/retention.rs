@@ -156,11 +156,9 @@ fn forget_preview_snapshot(
     action: &str,
     reasons: Vec<String>,
 ) -> ForgetPreviewSnapshot {
-    let short_id = snap
-        .short_id
-        .unwrap_or_else(|| snap.id.chars().take(8).collect());
+    let short_id = snap.short_id.unwrap_or_else(|| snap.id.short().to_string());
     ForgetPreviewSnapshot {
-        snapshot_id: snap.id,
+        snapshot_id: snap.id.as_str().to_string(),
         short_id,
         time: snap.time.to_string(),
         hostname: snap.hostname.unwrap_or_default(),
@@ -194,12 +192,12 @@ pub fn parse_forget_json_output(
             let mut reasons_by_id: BTreeMap<String, Vec<String>> = BTreeMap::new();
             for r in group.reasons {
                 if let Some(snap) = r.snapshot {
-                    reasons_by_id.insert(snap.id, r.matches);
+                    reasons_by_id.insert(snap.id.as_str().to_string(), r.matches);
                 }
             }
 
             for snap in group.keep {
-                let reasons = reasons_by_id.remove(&snap.id).unwrap_or_default();
+                let reasons = reasons_by_id.remove(snap.id.as_str()).unwrap_or_default();
                 result.keep_count += 1;
                 result
                     .snapshots

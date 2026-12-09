@@ -18,9 +18,7 @@ use crate::destination::sftp::KnownHostsPaths;
 use crate::keys::files::KeyFilesError;
 use crate::keys::flow::is_write_refusal_error;
 use crate::model::{Destination, DestinationKind, normalize_rest_url_to_ascii};
-use crate::restic::{
-    ResticExecutionResult, ResticFailureKind, ResticRunError, ResticRuntime, SECRET_KIND_REPO,
-};
+use crate::restic::{ResticExecutionResult, ResticFailureKind, ResticRunError, ResticRuntime};
 use crate::secrets::{SecretError, SecretStore, SecretValue};
 use crate::snapshot::ResticSnapshot;
 use std::path::Path;
@@ -595,7 +593,11 @@ pub fn setup_destination(
         }
     };
     let mut previous = PreviousSecrets::new(dest);
-    previous.replace(runtime.secret_store, SECRET_KIND_REPO, repo_password)?;
+    previous.replace(
+        runtime.secret_store,
+        &crate::secrets::SecretKind::Repo,
+        repo_password,
+    )?;
     match backend.persist(dest, runtime.secret_store) {
         Ok(_) => Ok(prepared),
         Err(err) => {
@@ -738,7 +740,11 @@ pub fn verify_and_update_stored_password(
         return Err(map_execution_failure(dest, &res.result));
     }
 
-    secret_store.set_secret(dest.id.as_str(), SECRET_KIND_REPO, candidate_password)?;
+    secret_store.set_secret(
+        &dest.id,
+        &crate::secrets::SecretKind::Repo,
+        candidate_password,
+    )?;
     Ok(PasswordUpdateResult {
         repository_id: res.repository_id,
         used_env_password,
@@ -750,7 +756,7 @@ pub fn remove_destination_secrets(
     dest: &Destination,
     secret_store: &dyn SecretStore,
 ) -> Result<(), SecretError> {
-    secret_store.delete_secret(dest.id.as_str(), SECRET_KIND_REPO)?;
+    secret_store.delete_secret(&dest.id, &crate::secrets::SecretKind::Repo)?;
     BackendCredentials::delete_all(dest, secret_store)
 }
 

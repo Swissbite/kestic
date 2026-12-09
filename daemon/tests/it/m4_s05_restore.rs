@@ -3356,8 +3356,8 @@ fn m4_s05_update_racing_a_restore_keeps_the_stored_password() {
             common::m3::assert_dbus_error_name(&err, "net.daester.Kestic.Error.RestoreRunning");
             let stored = kestic_core::secrets::SecretStore::get_secret(
                 &common::isolated_secret_store(),
-                fx.dest.id.as_str(),
-                kestic_core::restic::SECRET_KIND_REPO,
+                &fx.dest.id,
+                &kestic_core::secrets::SecretKind::Repo,
             )
             .expect("read the stored password")
             .expect("a stored password");

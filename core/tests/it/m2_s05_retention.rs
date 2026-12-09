@@ -20,8 +20,8 @@ use kestic_core::backup::{
 };
 use kestic_core::config::{AppConfig, save_config};
 use kestic_core::model::{
-    Backup, Destination, DestinationKind, ForgetReason, KeepCount, ModelError, RetentionPeriod,
-    RetentionPolicy, RetentionPreset, Source, validate_restic_duration,
+    Backup, Destination, DestinationKind, ForgetReason, KeepCount, ModelError, ResticDuration,
+    RetentionPeriod, RetentionPolicy, RetentionPreset, Source, validate_restic_duration,
 };
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::snapshot::ResticSnapshot;
@@ -256,13 +256,14 @@ fn ac_m2_05_2_keep_within_durations_passed_verbatim_and_invalid_rejected() {
     for dur in ["30d", "6m", "2y"] {
         assert_eq!(validate_restic_duration(dur).expect("valid dur"), dur);
 
+        let parsed_dur = ResticDuration::parse(dur).expect("valid dur");
         let policy = RetentionPolicy {
-            keep_within: Some(dur.to_string()),
-            keep_within_hourly: Some(dur.to_string()),
-            keep_within_daily: Some(dur.to_string()),
-            keep_within_weekly: Some(dur.to_string()),
-            keep_within_monthly: Some(dur.to_string()),
-            keep_within_yearly: Some(dur.to_string()),
+            keep_within: Some(parsed_dur),
+            keep_within_hourly: Some(parsed_dur),
+            keep_within_daily: Some(parsed_dur),
+            keep_within_weekly: Some(parsed_dur),
+            keep_within_monthly: Some(parsed_dur),
+            keep_within_yearly: Some(parsed_dur),
             ..RetentionPolicy::empty()
         };
         policy.validate().expect("duration policy valid");
@@ -316,36 +317,18 @@ fn ac_m2_05_2_keep_within_durations_passed_verbatim_and_invalid_rejected() {
         );
     }
 
-    let invalid_policies = [
-        RetentionPolicy {
-            keep_within: Some("30x".to_string()),
-            ..RetentionPolicy::empty()
-        },
-        RetentionPolicy {
-            keep_within_hourly: Some("30x".to_string()),
-            ..RetentionPolicy::empty()
-        },
-        RetentionPolicy {
-            keep_within_daily: Some("30x".to_string()),
-            ..RetentionPolicy::empty()
-        },
-        RetentionPolicy {
-            keep_within_weekly: Some("30x".to_string()),
-            ..RetentionPolicy::empty()
-        },
-        RetentionPolicy {
-            keep_within_monthly: Some("30x".to_string()),
-            ..RetentionPolicy::empty()
-        },
-        RetentionPolicy {
-            keep_within_yearly: Some("30x".to_string()),
-            ..RetentionPolicy::empty()
-        },
-    ];
-    for p in invalid_policies {
+    for field in [
+        "keep_within",
+        "keep_within_hourly",
+        "keep_within_daily",
+        "keep_within_weekly",
+        "keep_within_monthly",
+        "keep_within_yearly",
+    ] {
+        let json = format!(r#"{{"{field}":"30x"}}"#);
         assert!(
-            matches!(p.validate(), Err(ModelError::InvalidBackup(_))),
-            "30x must be rejected: {p:?}"
+            serde_json::from_str::<RetentionPolicy>(&json).is_err(),
+            "30x must be rejected on deserialize for {field}"
         );
     }
 }
@@ -441,7 +424,7 @@ fn ac_m2_05_5_never_passes_unsafe_allow_remove_all() {
             ..RetentionPolicy::empty()
         },
         RetentionPolicy {
-            keep_within: Some("30d".to_string()),
+            keep_within: Some(ResticDuration::parse("30d").expect("30d")),
             keep_yearly: Some(KeepCount::Unlimited),
             ..RetentionPolicy::empty()
         },
@@ -452,12 +435,12 @@ fn ac_m2_05_5_never_passes_unsafe_allow_remove_all() {
             keep_weekly: Some(KeepCount::Count(4)),
             keep_monthly: Some(KeepCount::Count(12)),
             keep_yearly: Some(KeepCount::Unlimited),
-            keep_within: Some("1y".to_string()),
-            keep_within_hourly: Some("24h".to_string()),
-            keep_within_daily: Some("7d".to_string()),
-            keep_within_weekly: Some("1m".to_string()),
-            keep_within_monthly: Some("6m".to_string()),
-            keep_within_yearly: Some("2y".to_string()),
+            keep_within: Some(ResticDuration::parse("1y").expect("1y")),
+            keep_within_hourly: Some(ResticDuration::parse("24h").expect("24h")),
+            keep_within_daily: Some(ResticDuration::parse("7d").expect("7d")),
+            keep_within_weekly: Some(ResticDuration::parse("1m").expect("1m")),
+            keep_within_monthly: Some(ResticDuration::parse("6m").expect("6m")),
+            keep_within_yearly: Some(ResticDuration::parse("2y").expect("2y")),
         },
     ];
 
@@ -699,7 +682,7 @@ fn ac_m2_05_7_keep_daily_vs_keep_within_daily_across_gap() {
 
         // Case B: `--keep-within-daily 7d` keeps 15,14,13,12 (removes 1..4).
         backup.retention = RetentionPolicy {
-            keep_within_daily: Some("7d".to_string()),
+            keep_within_daily: Some(ResticDuration::parse("7d").expect("7d")),
             ..RetentionPolicy::empty()
         };
         let preview_within =
@@ -763,7 +746,7 @@ fn ac_m2_05_8_keep_within_anchors_at_newest_snapshot_not_wall_clock_now() {
         let mut backup = Backup::new("Anchor Backup", Source::folder(&src_dir), dest.id.clone())
             .expect("backup");
         backup.retention = RetentionPolicy {
-            keep_within: Some("30d".to_string()),
+            keep_within: Some(ResticDuration::parse("30d").expect("30d")),
             ..RetentionPolicy::empty()
         };
 
@@ -842,7 +825,7 @@ fn ac_m2_05_8_keep_within_anchors_at_newest_snapshot_not_wall_clock_now() {
             1,
             "{label}: newest snapshot must survive forget"
         );
-        assert_eq!(remaining[0].id, kept_snap.snapshot_id);
+        assert_eq!(remaining[0].id.as_str(), kept_snap.snapshot_id);
     }
 }
 
@@ -949,7 +932,7 @@ fn ac_m2_06_2_and_06_6_retention_preview_uses_no_lock_with_reasons_while_backup_
         )
         .expect("list before")
         .into_iter()
-        .map(|s| s.id)
+        .map(|s| s.id.to_string())
         .collect();
         assert_eq!(before_ids.len(), 3, "{label}");
 
@@ -1028,7 +1011,7 @@ fn ac_m2_06_2_and_06_6_retention_preview_uses_no_lock_with_reasons_while_backup_
         )
         .expect("list after")
         .into_iter()
-        .map(|s| s.id)
+        .map(|s| s.id.to_string())
         .collect();
         assert_eq!(
             after_ids, before_ids,
@@ -1057,7 +1040,7 @@ fn ac_m2_06_2_every_reason_of_restic_is_read() {
 
         let mut backup = Backup::new("Reasons Backup", Source::folder(&src_dir), dest.id.clone())
             .expect("backup");
-        let within = |d: &str| Some(d.to_string());
+        let within = |d: &str| Some(ResticDuration::parse(d).expect("valid duration"));
         backup.retention = RetentionPolicy {
             keep_last: Some(KeepCount::Count(1)),
             keep_hourly: Some(KeepCount::Count(2)),
@@ -1146,10 +1129,10 @@ fn parse_forget_json_output_sorts_mixed_offsets_and_fractional_seconds_newest_fi
     // Note: lexicographically "2026-11-17T12:..." > "2026-11-17T10:..." > "2026-11-17T09:...",
     // so only parsed OffsetDateTime sorting yields the true newest-first order.
     let raw_json = r#"[{"keep":[
-        {"id":"snap_oldest_frac000000000000000000000000000000000000000000000000000","short_id":"oldest01","time":"2026-11-17T10:00:00.1Z","paths":["/tmp/unit-src"]},
-        {"id":"snap_middle_plus020000000000000000000000000000000000000000000000000","short_id":"middle02","time":"2026-11-17T12:00:00.25+02:00","paths":["/tmp/unit-src"]}
+        {"id":"0101010101010101010101010101010101010101010101010101010101010101","short_id":"oldest01","time":"2026-11-17T10:00:00.1Z","paths":["/tmp/unit-src"]},
+        {"id":"0202020202020202020202020202020202020202020202020202020202020202","short_id":"middle02","time":"2026-11-17T12:00:00.25+02:00","paths":["/tmp/unit-src"]}
     ],"remove":[
-        {"id":"snap_newest_minus01000000000000000000000000000000000000000000000000","short_id":"newest03","time":"2026-11-17T09:05:00-01:00","paths":["/tmp/unit-src"]}
+        {"id":"0303030303030303030303030303030303030303030303030303030303030303","short_id":"newest03","time":"2026-11-17T09:05:00-01:00","paths":["/tmp/unit-src"]}
     ],"reasons":[]}]"#;
 
     let parsed = parse_forget_json_output(&backup.id, &[raw_json.to_string()]).expect("parse");

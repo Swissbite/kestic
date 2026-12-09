@@ -10,6 +10,7 @@ pub mod progress;
 pub mod retention;
 mod run;
 mod snapshots;
+pub mod source;
 
 pub use dry_run::{
     BackupDryRunResult, ExcludedFolderEstimate, execute_backup_dry_run_with,
@@ -35,3 +36,4 @@ pub use snapshots::{
     SnapshotListAccess, list_destination_snapshots, list_meta_snapshots_for_backup,
     list_snapshots_for_backup,
 };
+pub use source::{Source, SourceIdentity, SourceKind};

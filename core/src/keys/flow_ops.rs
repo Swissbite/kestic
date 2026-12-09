@@ -9,7 +9,7 @@ use super::flow_types::{
     RecoveryKeyCreated, RecoveryKeyRenewed, RemovalRefusal, Staying, StayingAccess,
 };
 use crate::keys::files::FlowKind;
-use crate::keys::list::{KeyEntry, KeyList};
+use crate::keys::list::{KeyEntry, KeyId, KeyList};
 use crate::keys::runner::StepAccess;
 use crate::keys::secret_text::SecretText;
 
@@ -58,7 +58,7 @@ impl KeyFlow<'_> {
         for duplicate in added.duplicates() {
             self.remove_key(
                 &grant,
-                &duplicate.id,
+                duplicate.id.as_str(),
                 &ExpectedRole::DuplicateOf(passphrase),
                 &[Staying {
                     id: added.entry().id.clone(),
@@ -66,11 +66,11 @@ impl KeyFlow<'_> {
                 }],
                 &[],
             )?;
-            self.forget_added(&duplicate.id);
+            self.forget_added(duplicate.id.as_str());
         }
         // The stored Alltags key is untouched and still opens the repository.
         let stored_current = self.list_stored(KeyStep::ProveKey)?.current().id.clone();
-        self.prove_with(&stored_current, StepAccess::Stored, &[passphrase])?;
+        self.prove_with(stored_current.as_str(), StepAccess::Stored, &[passphrase])?;
         Ok((added.into_entry(), grant))
     }
 
@@ -159,7 +159,7 @@ impl KeyFlow<'_> {
         let redact = [entered, new_daily];
         let auth = AddAuth {
             access,
-            hint: Some(&recovery_entry.id),
+            hint: Some(recovery_entry.id.as_str()),
             redact: &redact,
         };
         let added = self.add_key_with(
@@ -170,7 +170,7 @@ impl KeyFlow<'_> {
             1,
         )?;
         let proven = self.prove(&added, new_daily)?;
-        self.prove_with(&recovery_entry.id, access, &redact)?;
+        self.prove_with(recovery_entry.id.as_str(), access, &redact)?;
         let secured = self.secure_stored(&added, new_daily)?;
         let grant = RemovalGrant::new(&added, &proven, &secured).ok_or(
             KeyFlowError::RemovalRefused(RemovalRefusal::OtherDestination),
@@ -178,7 +178,7 @@ impl KeyFlow<'_> {
         for duplicate in added.duplicates() {
             self.remove_key(
                 &grant,
-                &duplicate.id,
+                duplicate.id.as_str(),
                 &ExpectedRole::DuplicateOf(new_daily),
                 &[
                     Staying {
@@ -192,7 +192,7 @@ impl KeyFlow<'_> {
                 ],
                 &[],
             )?;
-            self.forget_added(&duplicate.id);
+            self.forget_added(duplicate.id.as_str());
         }
         Ok(DailyKeyConnected {
             entry: added.into_entry(),
@@ -233,7 +233,7 @@ impl KeyFlow<'_> {
         &self,
         grant: &RemovalGrant,
         recovery: &Staying<'_>,
-        new_daily_id: &str,
+        new_daily_id: &KeyId,
         target: &str,
         role: &ExpectedRole<'_>,
     ) -> Result<(), KeyFlowError> {
@@ -247,7 +247,7 @@ impl KeyFlow<'_> {
             role,
             &[
                 Staying {
-                    id: new_daily_id.to_owned(),
+                    id: new_daily_id.clone(),
                     access: StayingAccess::Stored,
                 },
                 Staying {

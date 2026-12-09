@@ -17,8 +17,7 @@ use common::m3::{
 };
 use common::run_isolated_test;
 use kestic_core::keys::recovery_kit::kit_hint_snooze_path;
-use kestic_core::restic::SECRET_KIND_REPO;
-use kestic_core::secrets::{SecretStore, SecretValue};
+use kestic_core::secrets::{SecretKind, SecretStore, SecretValue};
 use kestic_daemon::dbus_api::KESTIC_BUS_NAME;
 use kestic_test_support::password::strong_password;
 use std::fs;
@@ -171,8 +170,8 @@ fn ac_m6_10_3_blocked_kit_in_overview() {
 
             common::isolated_secret_store()
                 .set_secret(
-                    fixture.dest.id.as_str(),
-                    SECRET_KIND_REPO,
+                    &fixture.dest.id,
+                    &SecretKind::Repo,
                     &SecretValue::from_str_secret(strong_password()),
                 )
                 .expect("overwrite the stored password");

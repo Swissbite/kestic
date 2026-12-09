@@ -290,11 +290,11 @@ impl FindCollector {
             positions: snapshots
                 .iter()
                 .enumerate()
-                .map(|(i, s)| (s.id.clone(), i))
+                .map(|(i, s)| (s.id.as_str().to_string(), i))
                 .collect(),
             snapshots: snapshots
                 .iter()
-                .map(|s| (s.id.clone(), s.time.clone()))
+                .map(|s| (s.id.as_str().to_string(), s.time.clone()))
                 .collect(),
             backup_id: backup_id.map(str::to_string),
             limit_bytes,
@@ -547,7 +547,7 @@ mod tests {
     fn ids(snaps: &[ResticSnapshot]) -> Vec<char> {
         snaps
             .iter()
-            .map(|s| s.id.chars().next().unwrap_or(' '))
+            .map(|s| s.id.as_str().chars().next().unwrap_or(' '))
             .collect()
     }
 
@@ -644,7 +644,7 @@ mod tests {
                 snap('d', "2026-11-11T12:00:00Z", &["kestic:b2"]),
                 snap('e', "2026-11-11T12:00:00Z", &["kestic:b1", "kestic:b2"]),
                 snap('f', "2026-11-11T12:00:00Z", &["daily"]),
-                snap('g', "2026-11-11T12:00:00Z", &["kestic:x9"]),
+                snap('9', "2026-11-11T12:00:00Z", &["kestic:x9"]),
             ]
         };
         let configured = ["b1", "b2"];
@@ -666,7 +666,7 @@ mod tests {
         let orphaned = FindScope::Orphaned {
             backup_id: "x9".to_string(),
         };
-        assert_eq!(ids(&scope_snapshots(all(), &configured, &orphaned)), ['g']);
+        assert_eq!(ids(&scope_snapshots(all(), &configured, &orphaned)), ['9']);
         assert!(scope_snapshots(all(), &configured, &backup("zz")).is_empty());
     }
 
