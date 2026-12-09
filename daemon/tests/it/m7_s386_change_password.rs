@@ -1638,6 +1638,16 @@ fn verify_deadlock_freedom_and_external_cleanup(rig: &Rig, pw2: &str, label: &st
         .change_repository_password(rig.id(), &pw6)
         .expect("(c) repeat change auto-clears externally removed pending key");
     assert_eq!(rig.saved().daily_key_pending_removal, None);
+    let state_after_change = rig.daemon.client.get_state().expect("state after change");
+    assert!(
+        !state_after_change
+            .destinations
+            .iter()
+            .find(|d| d.destination.id == rig.dest.id)
+            .expect("dest summary")
+            .busy,
+        "(c) destination summary busy is false once ChangeRepositoryPassword finishes"
+    );
 
     rig.fail("fail-remove");
     let pw7 = strong_password();
@@ -1659,6 +1669,111 @@ fn verify_deadlock_freedom_and_external_cleanup(rig: &Rig, pw2: &str, label: &st
         .remove_key(rig.id(), &pw6_id)
         .expect("(d) RemoveKey clears already-missing pending key");
     assert_eq!(rig.saved().daily_key_pending_removal, None);
+    let state_after_rem = rig.daemon.client.get_state().expect("state after remove");
+    assert!(
+        !state_after_rem
+            .destinations
+            .iter()
+            .find(|d| d.destination.id == rig.dest.id)
+            .expect("dest summary")
+            .busy,
+        "(d) destination summary busy is false after RemoveKey"
+    );
+
+    verify_leftover_after_obsolete_pending(rig, &pw7);
+}
+
+fn verify_leftover_after_obsolete_pending(rig: &Rig, current_pw: &str) {
+    // Double-fault recovery: obsolete `daily_key_pending_removal == current` alongside a dead-PID
+    // `FlowRecord(ChangePassword, leftover_id)` clears the obsolete entry first, records
+    // `leftover_id`, and refuses with `old_daily_key_pending` (never generic `failed`).
+    let cur_id = rig.keys(current_pw).current().id.clone();
+    let leftover_pw = strong_password();
+    let leftover_file = rig.work.join("leftover.pw");
+    fs::write(&leftover_file, &leftover_pw).expect("write leftover pw");
+    assert!(
+        rig.restic(
+            current_pw,
+            &[
+                "key",
+                "add",
+                "--new-password-file",
+                leftover_file.to_str().unwrap(),
+            ]
+        )
+        .status
+        .success()
+    );
+    let _ = fs::remove_file(&leftover_file);
+    let leftover_id = rig.keys(&leftover_pw).current().id.clone();
+
+    rig.fail("fail-remove");
+    let pw8 = strong_password();
+    let err = rig
+        .daemon
+        .client
+        .change_repository_password(rig.id(), &pw8)
+        .expect_err("keep cur_id pending");
+    assert_eq!(key_flow_code(&err), "old_daily_key_kept");
+    rig.heal("fail-remove");
+    rig.daemon
+        .client
+        .update_destination_password(rig.id(), current_pw)
+        .expect("switch back so daily_key_pending_removal == current");
+    assert_eq!(
+        rig.saved()
+            .daily_key_pending_removal
+            .as_ref()
+            .map(|p| p.key_id.as_str()),
+        Some(cur_id.as_str())
+    );
+
+    let rt_dir = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("rt"));
+    let flow_dir = rt_dir.join("kestic/key-flows");
+    fs::create_dir_all(&flow_dir).expect("flow dir");
+    let rec = FlowRecord {
+        kind: FlowKind::ChangePassword,
+        destination_id: rig.id().to_owned(),
+        before_ids: vec![cur_id],
+        new_id: Some(leftover_id.clone()),
+        started: "2026-12-09T07:00:00Z".to_owned(),
+        pid: 4_294_967_294,
+    };
+    fs::write(
+        flow_dir.join(format!("key-flow-{}.json", rig.id())),
+        serde_json::to_vec(&rec).expect("rec json"),
+    )
+    .expect("write rec");
+
+    let err = rig
+        .daemon
+        .client
+        .change_repository_password(rig.id(), &strong_password())
+        .expect_err("obsolete pending cleared first, leftover recorded as old_daily_key_pending");
+    assert_eq!(
+        key_flow_code(&err),
+        "old_daily_key_pending",
+        "(c) leftover recorded after clearing obsolete current pending"
+    );
+    assert_eq!(
+        rig.saved()
+            .daily_key_pending_removal
+            .as_ref()
+            .map(|p| p.key_id.as_str()),
+        Some(leftover_id.as_str()),
+        "(c) daily_key_pending_removal now holds leftover_id"
+    );
+    rig.daemon
+        .client
+        .remove_key(rig.id(), &leftover_id)
+        .expect("(d) RemoveKey cleans up recorded leftover_id");
+    assert_eq!(rig.saved().daily_key_pending_removal, None);
+    let pw8_id = rig.keys(&pw8).current().id.clone();
+    assert!(
+        rig.restic(current_pw, &["key", "remove", &pw8_id])
+            .status
+            .success()
+    );
 }
 
 fn verify_offer_clear_on_kept(root: &Path, variant: &common::m3::ResticVariant) {
@@ -2411,6 +2526,16 @@ fn verify_concurrent_calls_and_queued_restore(ctx: &ConcurrentCtx<'_>) {
                 .get_run_detail(&queued_restore_id)
                 .is_ok_and(|d| d.run.status == RunStatus::Ok)
         },
+    );
+    let state_after_restore = daemon.client.get_state().expect("state after restore");
+    assert!(
+        !state_after_restore
+            .destinations
+            .iter()
+            .find(|d| d.destination.id == dest.id)
+            .expect("dest summary")
+            .busy,
+        "(b) destination summary busy is false once ChangeRepositoryPassword and queued restore finish"
     );
     let saved = load_config(&daemon.config_path)
         .expect("cfg")

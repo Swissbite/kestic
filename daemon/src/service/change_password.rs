@@ -55,8 +55,19 @@ pub(crate) fn change_repository_password_unlocked(
     let left_over = left_over_change_key(&runtime_dir, dest);
     let flow = session.flow(runtime_dir)?;
     let keys_before = flow.stored_keys().map_err(|e| key_flow_err(&e))?;
-    record_left_over_if_present(shared, dest, left_over.as_deref(), &keys_before)?;
     check_or_clear_pending_daily_key(shared, dest, &keys_before)?;
+    if let Some(recorded_id) =
+        record_left_over_if_present(shared, dest, left_over.as_deref(), &keys_before)?
+    {
+        drop(flow);
+        drop(session);
+        let pub_state = shared.lock_unpoisoned().state_publication();
+        pub_state.publish();
+        return Err(KesticServiceErr::KeyFlowFailed(
+            KeyFlowCode::OldDailyKeyPending,
+            format!("key {recorded_id} is still due for removal"),
+        ));
+    }
 
     let old_entry = keys_before.current().clone();
     if dest.recovery_kit_key() == Some(old_entry.id.as_str()) {
@@ -111,6 +122,8 @@ pub(crate) fn change_repository_password_unlocked(
     if !has_leftover_duplicates && let Err(e) = flow.finish() {
         eprintln!("kestic-daemon: could not remove the key flow record: {e}");
     }
+    drop(flow);
+    drop(session);
     Ok(shared.lock_unpoisoned().state_publication())
 }
 
@@ -155,12 +168,12 @@ fn record_left_over_if_present(
     dest: &Destination,
     left_over: Option<&str>,
     keys_before: &KeyList,
-) -> Result<(), KesticServiceErr> {
+) -> Result<Option<String>, KesticServiceErr> {
     let Some(entry) = left_over
         .and_then(|left| keys_before.get(left))
         .filter(|entry| !entry.current)
     else {
-        return Ok(());
+        return Ok(None);
     };
     let pending = PendingKeyRemoval {
         key_id: entry.id.clone(),
@@ -176,7 +189,7 @@ fn record_left_over_if_present(
             ),
         ));
     }
-    Ok(())
+    Ok(Some(entry.id.clone()))
 }
 
 fn record_daily_pending_removal(

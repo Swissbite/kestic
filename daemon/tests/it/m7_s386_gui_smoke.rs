@@ -50,7 +50,7 @@ fn write_gui_smoke_restic(work: &Path, bin: &Path) -> PathBuf {
              }}\n\
              case \" $* \" in\n\
              \x20 *\" key add \"*) [ -f {w}/arm-key ] && hit {w}/in-key {w}/rel-key ;;\n\
-             \x20 *\" unlock \"*) [ -f {w}/arm-unlock ] && hit {w}/in-unlock {w}/rel-unlock ;;\n\
+             \x20 *\" list locks \"*) [ -f {w}/arm-unlock ] && hit {w}/in-unlock {w}/rel-unlock ;;\n\
              \x20 *\" key remove \"*) [ -f {w}/fail-remove ] && exit 1 ;;\n\
              esac\n\
              exec {bin} \"$@\"\n",

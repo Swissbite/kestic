@@ -90,12 +90,30 @@ Kirigami.ScrollablePage {
     function refreshFromModel() {
         currentData = rootWindow.findDestinationData(destinationId);
         kitStatus = JSON.parse(appBackend.recoveryKitStatus(destinationId));
+        if ((!currentData || currentData.pendingOldDailyKeyId === "") && removePendingDailyErrors[destinationId]) {
+            var errs = Object.assign({}, removePendingDailyErrors);
+            delete errs[destinationId];
+            removePendingDailyErrors = errs;
+        }
     }
 
     Connections {
         target: appBackend
         function onModelsUpdated() {
             page.refreshFromModel();
+        }
+        function onKeyRemovalRetried(destId, ok, errorText) {
+            if (!page.removePendingDailyErrors[destId]) return;
+            var errs = Object.assign({}, page.removePendingDailyErrors);
+            if (ok) {
+                delete errs[destId];
+                page.removePendingDailyErrors = errs;
+                page.refreshFromModel();
+                rootWindow.showToast(Texts.label("old_key_removed"));
+            } else {
+                errs[destId] = errorText;
+                page.removePendingDailyErrors = errs;
+            }
         }
     }
 
@@ -538,6 +556,8 @@ Kirigami.ScrollablePage {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Error
             visible: page.removePendingDailyError !== ""
+                && currentData !== null
+                && currentData.pendingOldDailyKeyId !== ""
             plainText: page.removePendingDailyError
         }
 

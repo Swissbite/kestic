@@ -85,16 +85,16 @@ impl Drop for KeyFlowMark {
             let queued_backups = !guard.ephemeral.queued_backups.is_empty();
             (pending_restore, queued_backups)
         };
-        if has_pending_restore {
+        if has_pending_restore || has_queued_backups {
             let shared = Arc::clone(&self.shared);
             let dest_id = self.dest_id.clone();
             std::thread::spawn(move || {
-                super::restore::runner::start_pending_restores(&shared, &dest_id);
-            });
-        } else if has_queued_backups {
-            let shared = Arc::clone(&self.shared);
-            std::thread::spawn(move || {
-                super::destination::availability::drain_queued_backups_async(&shared);
+                if has_pending_restore {
+                    super::restore::runner::start_pending_restores(&shared, &dest_id);
+                }
+                if has_queued_backups {
+                    super::destination::availability::drain_queued_backups_async(&shared);
+                }
             });
         }
     }
@@ -304,6 +304,8 @@ pub(crate) fn activate_recovery_kit_unlocked(
     if let Err(e) = flow.finish() {
         eprintln!("kestic-daemon: could not remove the key flow record: {e}");
     }
+    drop(flow);
+    drop(session);
     Ok(shared.lock_unpoisoned().state_publication())
 }
 
@@ -657,6 +659,8 @@ pub(crate) fn remove_key_unlocked(
         Ok(())
     } else if slot == PendingSlot::DailyKey && keys.current().id == key_id {
         super::change_password::clear_daily_pending_removal(shared, dest, key_id);
+        drop(flow);
+        drop(session);
         let pub_state = shared.lock_unpoisoned().state_publication();
         pub_state.publish();
         return Err(removal_refused(
@@ -700,6 +704,8 @@ pub(crate) fn remove_key_unlocked(
             }
         }
     }
+    drop(flow);
+    drop(session);
     Ok(shared.lock_unpoisoned().state_publication())
 }
 
@@ -734,5 +740,66 @@ mod tests {
             "another repository"
         );
         assert!(!kit_still_applies(&original, None), "removed");
+    }
+
+    /// AC-M7-386-6: dropping `KeyFlowMark` drains `ephemeral.queued_backups` even when a pending
+    /// restore is also waiting on the destination (no stranded queued backups).
+    #[test]
+    fn ac_m7_386_6_key_flow_mark_drop_drains_queued_backups_alongside_pending_restore() {
+        use crate::service::state::DaemonRunConfig;
+        use kestic_core::model::{BackupId, ResticProvider};
+        use kestic_core::secrets::InMemorySecretStore;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cfg = DaemonRunConfig {
+            config_path: Some(dir.path().join("config.toml")),
+            state_dir: Some(dir.path().join("state")),
+            kestic_binary: Some(dir.path().join("kestic-missing")),
+            secret_store: Some(Arc::new(InMemorySecretStore::new())),
+            enable_system_monitors: false,
+            enable_scheduler: false,
+            ..Default::default()
+        };
+        let mut core = DaemonCore::new(&cfg).expect("daemon core");
+        core.window_active = true;
+        core.config.restic_provider = ResticProvider::Custom {
+            path: dir.path().join("restic-missing"),
+        };
+        let dest = Destination::new(
+            "Repo",
+            DestinationKind::Local {
+                path: dir.path().join("repo"),
+            },
+        )
+        .expect("dest");
+        let shared = Arc::new(Mutex::new(core));
+        let mark = {
+            let mut guard = shared.lock_unpoisoned();
+            let mark = KeyFlowMark::new(&mut guard, &shared, &dest.id);
+            guard
+                .ephemeral
+                .enqueue_backup(BackupId::parse("aaaaaaaa").expect("bid"));
+            guard.push_test_pending_restore(dest, &dir.path().join("restore-target"));
+            mark
+        };
+        drop(mark);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let (restores_empty, backups_empty) = {
+                let guard = shared.lock_unpoisoned();
+                (
+                    guard.ephemeral.pending_restores.is_empty(),
+                    guard.ephemeral.queued_backups.is_empty(),
+                )
+            };
+            if restores_empty && backups_empty {
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "KeyFlowMark::drop must drain both pending_restores ({restores_empty}) and queued_backups ({backups_empty})"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
     }
 }

@@ -115,11 +115,12 @@ int check_unlocking_disables_row(QQuickWindow* w, const QString& gate_dir) {
     CHECK(17354, unlock_act && detail && row && reason, "unlocking check controls missing");
     QMetaObject::invokeMethod(unlock_act, "trigger");
     CHECK(17355, wait_until([&] {
-        return detail->property("unlocking").toBool()
+        return QFile::exists(gate_dir + QStringLiteral("/in-unlock"))
+            && detail->property("unlocking").toBool()
             && !row->isEnabled()
             && reason->isVisible()
             && !reason->property("text").toString().isEmpty();
-    }, 10000), "(a) unlocking must disable row with visible reason");
+    }, 10000), "(a) unlocking gate (in-unlock) must disable row with visible reason");
     QFile rel(gate_dir + QStringLiteral("/rel-unlock"));
     CHECK(17356, rel.open(QIODevice::WriteOnly), "create rel-unlock");
     rel.close();
@@ -418,13 +419,33 @@ int change_password_checks(QQuickWindow* w, const QString& lang, const QString& 
         wait_message_shown(w, pending_banner);
         CHECK_RC(shot(w, other_shot(out_path, "m7-change-repo-password-", "m7-change-repo-password-pending-"), 17345));
 
-        // Heal fail-remove and click «Remove Old Key» action on banner -> banner disappears!
-        QFile::remove(fail_remove);
+        // Trigger «Remove Old Key» while fail-remove is still armed -> error banner appears.
         QQuickItem* rem_btn = visible_button(pending_banner, "Remove Old Key|Alten Schlüssel entfernen");
-        CHECK(17346, rem_btn && click_ui_item(w, rem_btn, "Remove Old Key"),
+        QQuickItem* rem_err = lookup(w, "removePendingOldDailyKeyError");
+        CHECK(17346, rem_btn && rem_err && click_ui_item(w, rem_btn, "Remove Old Key (fail)"),
             "(c) Remove Old Key button on banner failed");
-        CHECK(17347, wait_until([&] { return !pending_banner->isVisible(); }, 25000),
-            "(c) pendingOldDailyKeyBanner did not clear after RemoveKey");
+        CHECK(17383, wait_until([&] { return rem_err->isVisible(); }, 25000),
+            "(c) removePendingOldDailyKeyError did not appear on failed RemoveKey");
+
+        // Heal fail-remove and resolve the pending key via appBackend.removeKey directly
+        // (simulating unlock retry / external RemoveKey) -> both warning and error banners hide!
+        QFile::remove(fail_remove);
+        QQuickItem* detail_page = lookup(w, "destinationDetailPage");
+        const QString dest_id = detail_page ? detail_page->property("destinationId").toString() : QString();
+        const QString pending_id = detail_page
+            ? detail_page->property("currentData").toMap().value(QStringLiteral("pendingOldDailyKeyId")).toString()
+            : QString();
+        CHECK(17384, !dest_id.isEmpty() && !pending_id.isEmpty(),
+            "(c) destinationDetailPage missing destinationId or pendingOldDailyKeyId");
+        QMetaObject::invokeMethod(
+            app_backend,
+            "removeKey",
+            Q_ARG(QString, dest_id),
+            Q_ARG(QString, pending_id)
+        );
+        CHECK(17347, wait_until([&] {
+            return !pending_banner->isVisible() && !rem_err->isVisible();
+        }, 25000), "(c) pendingOldDailyKeyBanner and removePendingOldDailyKeyError did not clear after RemoveKey");
     }
     return 0;
 }

@@ -239,7 +239,10 @@ fn ac_m7_386_4_core_add_and_prove_failures() {
         .change_daily_password(&secret(&strong_password()))
         .err()
         .expect("(a) add failure");
-    assert!(matches!(err, KeyFlowError::NotAdded), "(a) err={err:?}");
+    assert!(
+        matches!(err, KeyFlowError::NotAdded),
+        "(a) expected NotAdded"
+    );
     assert_eq!(rig.count("key remove"), 0, "(a) no key remove");
     assert_eq!(rig.key_ids(), vec![id(1), id(2), id(3)], "(a) keys intact");
     assert_eq!(
@@ -307,7 +310,10 @@ fn ac_m7_386_4_core_add_and_prove_failures() {
         .change_daily_password(&secret(&strong_password()))
         .err()
         .expect("(b) proof failure");
-    assert!(matches!(err, KeyFlowError::ProofFailed), "(b) err={err:?}");
+    assert!(
+        matches!(err, KeyFlowError::ProofFailed),
+        "(b) expected ProofFailed"
+    );
     assert_eq!(rig.count("key remove"), 0, "(b) no key remove");
     assert_eq!(
         rig.store
@@ -348,7 +354,7 @@ fn ac_m7_386_4_core_secret_store_and_removal_refusals() {
                 err,
                 KeyFlowError::SecretNotSecured(_) | KeyFlowError::SecretStoreLocked(_)
             ),
-            "(c) mode {mode}: unexpected err={err:?}"
+            "(c) mode {mode}: expected SecretNotSecured or SecretStoreLocked"
         );
         assert_eq!(rig.count("key remove"), 0, "(c) mode {mode}: no key remove");
         assert!(rig.key_ids().contains(&id(1)), "(c) mode {mode}: old kept");
@@ -380,7 +386,7 @@ fn ac_m7_386_4_core_secret_store_and_removal_refusals() {
         .expect_err("(d) must refuse removing key in present");
     assert!(
         matches!(err, KeyFlowError::RemovalRefused(RemovalRefusal::NotListed)),
-        "(d) recovery key refusal: {err:?}"
+        "(d) expected RemovalRefused(NotListed) for recovery key"
     );
     assert_eq!(rig.count("key remove"), 0, "(d) no key remove called");
 
@@ -392,7 +398,7 @@ fn ac_m7_386_4_core_secret_store_and_removal_refusals() {
             err,
             KeyFlowError::RemovalRefused(RemovalRefusal::NoStayingKey)
         ),
-        "(d) staying key refusal: {err:?}"
+        "(d) expected RemovalRefused(NoStayingKey) for staying key"
     );
 
     let mut wrong_role = old.clone();
@@ -405,7 +411,7 @@ fn ac_m7_386_4_core_secret_store_and_removal_refusals() {
             err,
             KeyFlowError::RemovalRefused(RemovalRefusal::RoleMismatch)
         ),
-        "(d) role mismatch: {err:?}"
+        "(d) expected RemovalRefused(RoleMismatch)"
     );
 
     let missing_kit = id(99);
@@ -417,7 +423,7 @@ fn ac_m7_386_4_core_secret_store_and_removal_refusals() {
             err,
             KeyFlowError::RemovalRefused(RemovalRefusal::StayingKeyMissing)
         ),
-        "(d) staying key missing: {err:?}"
+        "(d) expected RemovalRefused(StayingKeyMissing)"
     );
 
     let mut missing_target = old.clone();
@@ -427,7 +433,7 @@ fn ac_m7_386_4_core_secret_store_and_removal_refusals() {
         .expect_err("(d) must refuse unlisted target id");
     assert!(
         matches!(err, KeyFlowError::RemovalRefused(RemovalRefusal::NotListed)),
-        "(d) unlisted target id: {err:?}"
+        "(d) expected RemovalRefused(NotListed) for unlisted target id"
     );
 
     rig.inject("snapshots", json!({"exit": 12}));
@@ -436,7 +442,7 @@ fn ac_m7_386_4_core_secret_store_and_removal_refusals() {
         .expect_err("(d) must refuse key remove when pre-remove snapshots proof fails");
     assert!(
         matches!(err, KeyFlowError::ProofFailed),
-        "(d) pre-remove proof failed: {err:?}"
+        "(d) expected ProofFailed on pre-remove snapshots exit 12"
     );
 
     // If `key list` reports `old` as `current`, removal is refused with `RemovalRefusal::CurrentKey`.
@@ -455,7 +461,7 @@ fn ac_m7_386_4_core_secret_store_and_removal_refusals() {
             err,
             KeyFlowError::RemovalRefused(RemovalRefusal::CurrentKey)
         ),
-        "(d) current key refusal: {err:?}"
+        "(d) expected RemovalRefused(CurrentKey)"
     );
     assert_eq!(rig.count("key remove"), 0, "(d) still zero key removes");
 
@@ -498,7 +504,7 @@ fn ac_m7_386_row9_step_timeouts() {
             err,
             KeyFlowError::NotAdded | KeyFlowError::Unverifiable { .. }
         ),
-        "add timeout err={err:?}"
+        "expected NotAdded or Unverifiable on key add timeout"
     );
     assert_eq!(rig.count("key remove"), 0, "no remove after add timeout");
     assert_eq!(
@@ -526,7 +532,7 @@ fn ac_m7_386_row9_step_timeouts() {
                 ..
             }
         ),
-        "prove timeout err={err:?}"
+        "expected Unverifiable(ProveKey) on prove timeout"
     );
     assert_eq!(rig.count("key remove"), 0, "no remove after prove timeout");
     assert_eq!(
@@ -552,7 +558,7 @@ fn ac_m7_386_row9_step_timeouts() {
         .expect_err("timeout during remove");
     assert!(
         matches!(err, KeyFlowError::NotRemoved),
-        "remove timeout err={err:?}"
+        "expected NotRemoved on key remove timeout"
     );
     assert_eq!(
         rig.store

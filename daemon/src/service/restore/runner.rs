@@ -1047,6 +1047,47 @@ fn finalize(worker: &RestoreWorker, run: &Run, secrets: &[&str]) {
 }
 
 #[cfg(test)]
+impl DaemonCore {
+    /// Seeds a pending restore for `dest` so unit tests can verify `KeyFlowMark::drop` runs
+    /// both pending restores and queued backup draining.
+    pub(in crate::service) fn push_test_pending_restore(
+        &mut self,
+        dest: kestic_core::model::Destination,
+        target_dir: &std::path::Path,
+    ) {
+        use kestic_core::schedule::scheduler::TimezoneSpec;
+        use kestic_i18n::codes::RestoreOverwrite;
+
+        let target_str = target_dir.to_string_lossy().into_owned();
+        let ctx = RestoreContext::from_config(&self.config, dest.clone(), TimezoneSpec::System);
+        let target = RestoreTarget::NewFolder { dir: target_str };
+        let check = check_target(&target, ctx.repositories());
+        let params = RestoreParams {
+            snapshot_id: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                .to_owned(),
+            selection: Vec::new(),
+            target: Some(target.clone()),
+            overwrite: RestoreOverwrite::Always,
+        };
+        let mut run = Run::new_restore(self.clock.as_ref(), dest.id, None).expect("restore run");
+        run.status = RunStatus::Pending;
+        run.pending_reason = Some(PendingReason::Queued);
+        run.summary_message = Some("test pending restore".to_owned());
+        self.ephemeral.pending_restores.push(PendingRestore {
+            run,
+            setup: RestoreSetup {
+                ctx,
+                params,
+                target,
+                check,
+                from_preview: None,
+                created: Vec::new(),
+            },
+        });
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
