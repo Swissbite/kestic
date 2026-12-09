@@ -29,6 +29,28 @@ Kirigami.ApplicationWindow {
         settingsWindow.showPassiveNotification(msg);
     }
 
+    property string handbookUrlText: ""
+
+    function openHandbookUrlDialog(url) {
+        if (appBackend.hasOpenModalPopup() || resticSourceDialog.opened || settingsCommandDialog.opened || settingsHandbookUrlDialog.opened) {
+            appBackend.copyToClipboard(url);
+            showToast(Texts.label("address_copied") + ": " + url);
+            return;
+        }
+        handbookUrlText = url;
+        settingsHandbookUrlDialog.open();
+    }
+
+    HandbookUrlDialog {
+        id: settingsHandbookUrlDialog
+        objectName: "settingsHandbookUrlDialog"
+        textAreaObjectName: "settingsHandbookUrlTextArea"
+        copyActionObjectName: "settingsHandbookUrlCopyAction"
+        rootWindow: settingsWindow
+        appBackend: settingsWindow.appBackend
+        urlText: settingsWindow.handbookUrlText
+    }
+
     ShowCommandDialog {
         id: settingsCommandDialog
         objectName: "settingsShowCommandDialog"
@@ -156,6 +178,14 @@ Kirigami.ApplicationWindow {
     }
 
     function handleEscape() {
+        if (settingsHandbookUrlDialog.opened || settingsHandbookUrlDialog.visible) {
+            settingsHandbookUrlDialog.close();
+            return true;
+        }
+        if (settingsCommandDialog.opened || settingsCommandDialog.visible) {
+            settingsCommandDialog.close();
+            return true;
+        }
         if (resticSourceDialog.opened || resticSourceDialog.visible) {
             resticSourceDialog.close();
             return true;
@@ -367,6 +397,15 @@ Kirigami.ApplicationWindow {
                         icon.name: resticInstallPanel.detailsExpanded ? "go-up-symbolic" : "go-down-symbolic"
                         text: resticInstallPanel.detailsExpanded ? Texts.label("hide_details") : Texts.label("details")
                         onTriggered: resticInstallPanel.detailsExpanded = !resticInstallPanel.detailsExpanded
+                    },
+                    Kirigami.Action {
+                        objectName: "resticInstallHelpAction"
+                        icon.name: "help-contents-symbolic"
+                        text: Texts.label("help")
+                        onTriggered: {
+                            const fallback = appBackend.openHelpForErrorKind("restic_unavailable");
+                            if (fallback !== "") settingsWindow.openHandbookUrlDialog(fallback);
+                        }
                     }
                 ]
             }

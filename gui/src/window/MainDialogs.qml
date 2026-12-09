@@ -13,6 +13,7 @@ Item {
     required property var appBackend
 
     readonly property alias showCommandDialog: showCommandDialog
+    readonly property alias handbookUrlDialog: handbookUrlDialog
     readonly property alias updatePasswordDialog: updatePasswordDialog
     readonly property alias renameBackupDialog: renameBackupDialog
     readonly property alias removeBackupDialog: removeBackupDialog
@@ -27,6 +28,13 @@ Item {
         appBackend: host.appBackend
         cmdText: host.rootWindow.cmdDialogText
         cmdTitle: host.rootWindow.cmdDialogTitle
+    }
+
+    HandbookUrlDialog {
+        id: handbookUrlDialog
+        rootWindow: host.rootWindow
+        appBackend: host.appBackend
+        urlText: host.rootWindow.handbookUrlText
     }
 
     UpdatePasswordDialog {

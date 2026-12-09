@@ -147,14 +147,7 @@ fn ac_m6_61_2_nach_mvp_sorted_into_three_sections() {
         assert!(rows > 0, "(d) section {name} must contain at least one row");
     }
 
-    for ac in [
-        "AC-M6-07-1",
-        "AC-M6-07-6",
-        "AC-M6-13-3",
-        "AC-M6-13-6",
-        "AC-M6-48-1",
-        "AC-M6-48-4",
-    ] {
+    for ac in ["AC-M6-07-1", "AC-M6-07-6", "AC-M6-48-1", "AC-M6-48-4"] {
         assert!(
             nach_mvp.contains(ac),
             "(e) deferred AC must remain intact: {ac}"
@@ -162,7 +155,14 @@ fn ac_m6_61_2_nach_mvp_sorted_into_three_sections() {
     }
 
     let platform_spec = read("docs/spec/verhalten/plattform-und-qualitaet.md");
-    for ac in ["AC-M6-13-1", "AC-M6-13-2", "AC-M6-13-5", "AC-M6-13-7"] {
+    for ac in [
+        "AC-M6-13-1",
+        "AC-M6-13-2",
+        "AC-M6-13-3",
+        "AC-M6-13-5",
+        "AC-M6-13-6",
+        "AC-M6-13-7",
+    ] {
         assert!(
             platform_spec.contains(ac),
             "(e) graduated handbook AC must live in plattform-und-qualitaet.md: {ac}"

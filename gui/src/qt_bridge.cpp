@@ -10,6 +10,7 @@
 #include <QClipboard>
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QHash>
 #include <QKeyEvent>
@@ -19,6 +20,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QTimer>
+#include <QUrl>
 #include <QVariant>
 
 namespace kestic::bridge {
@@ -422,6 +424,17 @@ void copy_to_clipboard(rust::Str text) {
     if (QClipboard* clipboard = QGuiApplication::clipboard()) {
         clipboard->setText(qtext);
     }
+}
+
+bool open_external_url(rust::Str url) {
+    const QString qurl = QString::fromUtf8(url.data(), static_cast<qsizetype>(url.size()));
+    return QDesktopServices::openUrl(QUrl(qurl));
+}
+
+bool has_open_popup_in_active_window() {
+    QWindow* active = QGuiApplication::focusWindow();
+    auto* win = qobject_cast<QQuickWindow*>(active);
+    return win && topmost_open_popup(win) != nullptr;
 }
 
 rust::String i18n_subs(rust::Str msgid, rust::Slice<const rust::Str> args) {

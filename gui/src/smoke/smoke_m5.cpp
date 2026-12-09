@@ -488,7 +488,7 @@ int scenario_s3_form(const Ctx& c) {
     CHECK_RC(test_s3_connection(w, wrong_secret, 5420, 5421, 5422));
     QQuickItem* banner = lookup(w, "wizDestFeedbackBanner");
     // AC-M5-02-3 (a)
-    CHECK_EQ(5430, banner->property("text").toString(),
+    CHECK_EQ(5430, banner->property("plainText").toString(),
              loc(c.lang,
                  "The destination rejected the login. Check the access data and test again.",
                  "Das Ziel hat die Anmeldung abgelehnt. Prüfen Sie die Zugangsdaten und testen Sie erneut."),
@@ -517,7 +517,7 @@ int scenario_s3_form(const Ctx& c) {
     CHECK_RC(test_s3_connection(w, secret, 5440, 5441, 5442));
     CHECK(5450, wait_until([&] { return next->isEnabled(); }, 2000), "«Next» disabled after a passed test");
     // The bucket of the scenario does not exist yet: the result names it.
-    CHECK_EQ(5451, banner->property("text").toString(),
+    CHECK_EQ(5451, banner->property("plainText").toString(),
              loc(c.lang,
                  "No backup here yet – Kestic will create a new one.\nBucket ‘kestic-en’ does not exist yet. Kestic creates it when the destination is added.",
                  "Hier liegt noch kein Backup – Kestic legt ein neues an.\nBucket «kestic-de» gibt es noch nicht; Kestic legt ihn beim Anlegen des Ziels an."),
@@ -695,7 +695,7 @@ int scenario_sftp_form(const Ctx& c) {
     QMetaObject::invokeMethod(trust, "trigger");
     QQuickItem* banner = lookup(w, "wizDestFeedbackBanner");
     CHECK(5624, wait_until([&] { return next->isEnabled(); }, 15000), "«Next» not enabled after trusting the server");
-    CHECK_EQ(5625, banner->property("text").toString(), loc(c.lang, "No backup here yet – Kestic will create a new one.", "Hier liegt noch kein Backup – Kestic legt ein neues an."), "result after trusting the server");
+    CHECK_EQ(5625, banner->property("plainText").toString(), loc(c.lang, "No backup here yet – Kestic will create a new one.", "Hier liegt noch kein Backup – Kestic legt ein neues an."), "result after trusting the server");
     CHECK(5626, wait_until([&] { return is_closed(dialog); }, 2000), "the dialog stays open");
     scroll_into_view(w, banner);
     wait_until([&] { return banner->property("opacity").toDouble() >= 0.99; }, 2000);
@@ -900,7 +900,7 @@ int scenario_edit_other_repository(const Ctx& c) {
     QQuickItem* banner = lookup(w, "destEditFeedbackBanner");
     const QString message = loc(c.lang, "There is a different repository at this address (ID ",
         "Unter dieser Adresse liegt ein anderes Repository (ID ");
-    CHECK(5704, wait_until([&] { return banner && banner->property("text").toString().startsWith(message); }, 15000),
+    CHECK(5704, wait_until([&] { return banner && banner->property("plainText").toString().startsWith(message); }, 15000),
           "AC-M5-05-7 (b): no message «another backup destination»");
     QObject* save = lookup<QObject>(w, "saveDestinationAction");
     CHECK(5705, save != nullptr && !save->property("enabled").toBool(), "AC-M5-05-7 (a): «Save» enabled");

@@ -39,6 +39,7 @@ Kirigami.ApplicationWindow {
 
     property string cmdDialogText: ""
     property string cmdDialogTitle: ""
+    property string handbookUrlText: ""
     property string pwdDialogDestId: ""
     property string pwdDialogDestName: ""
     property string renameBackupId: ""
@@ -271,6 +272,52 @@ Kirigami.ApplicationWindow {
         dialogs.showCommandDialog.open();
     }
 
+    function hasOpenModalDialog() {
+        for (const dlg of [dialogs.quitConfirmDialog, dialogs.removeDestinationDialog, dialogs.removeBackupDialog,
+                           dialogs.renameBackupDialog, dialogs.updatePasswordDialog, dialogs.showCommandDialog,
+                           dialogs.handbookUrlDialog, dialogs.conditionOverrideDialog, dialogs.unsavedTabSwitchDialog,
+                           restoreDialog]) {
+            if (dlg && dlg.opened) return true;
+        }
+        return false;
+    }
+
+    function openHandbookUrlDialog(url) {
+        if (settingsWindow.visible && settingsWindow.active) {
+            settingsWindow.openHandbookUrlDialog(url);
+            return;
+        }
+        if (aboutWindow.visible && aboutWindow.active) {
+            aboutWindow.openHandbookUrlDialog(url);
+            return;
+        }
+        if (appBackend.hasOpenModalPopup() || hasOpenModalDialog() || restoreDialog.opened) {
+            appBackend.copyToClipboard(url);
+            showToast(Texts.label("address_copied") + ": " + url);
+            return;
+        }
+        handbookUrlText = url;
+        dialogs.handbookUrlDialog.open();
+    }
+
+    function handleUrlOpenResult(fallbackUrl) {
+        if (fallbackUrl !== "") {
+            openHandbookUrlDialog(fallbackUrl);
+        }
+    }
+
+    function openHandbook() {
+        handleUrlOpenResult(appBackend.openHandbook());
+    }
+
+    function openHelpForErrorKind(kind) {
+        handleUrlOpenResult(appBackend.openHelpForErrorKind(kind));
+    }
+
+    function openHelpForConnectionTest(code) {
+        handleUrlOpenResult(appBackend.openHelpForConnectionTest(code));
+    }
+
     function openUpdatePasswordDialog(destId, destName) {
         pwdDialogDestId = destId;
         pwdDialogDestName = destName;
@@ -418,6 +465,13 @@ Kirigami.ApplicationWindow {
         context: Qt.ApplicationShortcut
         enabled: appBackend.daemon_reachable && appBackend.blocking_kind !== "daemon_unreachable" && !root.inWizardLayer
         onActivated: root.openNewBackupWizard(false)
+    }
+
+    Shortcut {
+        objectName: "handbookShortcut"
+        sequence: "F1"
+        context: Qt.ApplicationShortcut
+        onActivated: root.openHandbook()
     }
 
     function isMenuPopupFocused() { return hamburgerMenu.isMenuPopupFocused(); }

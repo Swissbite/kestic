@@ -82,6 +82,14 @@ Controls.Menu {
         }
     }
     Controls.MenuItem {
+        objectName: "handbookMenuItem"
+        action: Kirigami.Action {
+            icon.name: "help-contents-symbolic"
+            text: Texts.label("handbook")
+            onTriggered: hamburgerMenu.rootWindow.openHandbook()
+        }
+    }
+    Controls.MenuItem {
         objectName: "aboutKesticMenuItem"
         action: Kirigami.Action {
             icon.name: "help-about-symbolic"
