@@ -2,20 +2,20 @@
 
 A KDE Plasma desktop app for easy backups with [restic](https://restic.net). Pick what and where. Kestic does the rest and shows you the restic command behind every run. The name combines KDE and restic.
 
-**Status:** MVP complete (`v0.6.0`, milestones M0–M6 manually accepted on TUXEDO OS / KDE Plasma 6.6). See [v0.6.0 release highlights](docs/releases/v0.6.0.md).
+**Status:** Milestone M7 (`v0.7.0`, updates, help and care) feature-complete on `m7`, pending manual acceptance on TUXEDO OS / KDE Plasma 6.6; latest stable MVP release is `v0.6.0`. See [v0.7.0 release highlights](docs/releases/v0.7.0.md) and [v0.6.0 release highlights](docs/releases/v0.6.0.md).
 
 ## Features
 
 - **Guided setup:** Five-step onboarding with ready defaults (home folder, daily schedule, standard retention, common excludes) and a dry-run size estimate before writing anything.
 - **Destinations & restic:** Local folders, external drives, SFTP (with explicit host-key trust), REST, S3, Backblaze B2, Azure, Google Cloud, Swift, and rclone remotes. Uses system `restic >= 0.18.0` or downloads and PGP/SHA-256-verifies a Kestic-managed release.
-- **Background automation:** Schedules with catch-up after sleep or shutdown, AC power / network / Wi-Fi conditions, retries, overdue alerts, per-destination maintenance (clean up & verify), System Tray, and clean sleep / Plasma logout (`SIGTERM`) lock release.
-- **Restore & new computer:** Browse, search, and compare snapshots; restore into a new folder by default or to the original location only after an overwrite preview. Offline ≥128-bit recovery kits and metadata snapshots let you reconnect on a new computer, adopt your backups, and restore your files.
-- **Transparent & accessible:** «Show Command» for every restic action, «Copy Shell Environment» for terminal use without exposing secrets (stored in KWallet / Secret Service), structured run logs, `kestic --help` & `man kestic`, full keyboard navigation, and Orca screen-reader support.
+- **Background automation:** Hourly (`1`–`23` hours), daily, weekly, and monthly schedules with catch-up after sleep or shutdown, AC power / network / Wi-Fi conditions, retries, overdue alerts, per-destination maintenance (clean up & verify), System Tray, and clean sleep / Plasma logout (`SIGTERM`) lock release.
+- **Restore, keys & care:** Browse, search, compare, and safely delete snapshots (with preview); restore into a new folder by default (with the target folder shown in Plasma notifications, the restore banner, and run details) or to the original location only after an overwrite preview. Offline ≥128-bit recovery kits (saveable directly to removable media with read-back verification), in-app repository password rotation, and metadata snapshots let you reconnect on a new computer, adopt your backups, and restore your files.
+- **Help, updates & diagnostics:** Built-in offline and online handbook (**F1** anywhere, plus contextual troubleshooting links on error messages), redacted diagnostic bundle export, signed APT repository with DEP-11 metadata for KDE Discover updates, «Show Command» for every restic action, «Copy Shell Environment» for terminal use without exposing secrets (stored in KWallet / Secret Service), readable run logs, `kestic --help` & `man kestic`, full keyboard navigation, and Orca screen-reader support.
 
 ## Links
 
-- **Website:** [swissbite.github.io/kestic](https://swissbite.github.io/kestic/), a showcase built from [site/](site/) with screenshots rendered by the GUI test suite.
-- **Release highlights:** [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md)
+- **Website & Handbook:** [swissbite.github.io/kestic](https://swissbite.github.io/kestic/) ([Handbook](https://swissbite.github.io/kestic/docs/)), built from [site/](site/) with screenshots rendered by the GUI test suite.
+- **Release highlights:** [docs/releases/v0.7.0.md](docs/releases/v0.7.0.md) · [docs/releases/v0.6.0.md](docs/releases/v0.6.0.md)
 - **Accessibility statement:** [ACCESSIBILITY.md](ACCESSIBILITY.md)
 - **Specification (German):** [docs/spec/](docs/spec/) — start at [backlog.md](docs/spec/backlog.md) and [requirements.md](docs/spec/requirements.md). Internal working specifications under `docs/spec/` are maintained exclusively in German.
 - **UI specification (German):** [docs/spec/ui/index.md](docs/spec/ui/index.md)
