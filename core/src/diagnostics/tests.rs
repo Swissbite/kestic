@@ -849,7 +849,7 @@ fn ac_m7_425_4_nested_and_empty_user_urls_redact_credentials() {
         ),
     ] {
         let err = resolve_diagnostic_save_path(raw).expect_err("nested/empty-user URL rejected");
-        for secret in [
+        for forbidden in [
             "Secret123",
             "Sec/ret123",
             "s3cr3t",
@@ -858,9 +858,8 @@ fn ac_m7_425_4_nested_and_empty_user_urls_redact_credentials() {
             "alice:",
         ] {
             assert!(
-                !err.0.contains(secret),
-                "AC-M7-425-4: error leaked {secret} for {raw}: {}",
-                err.0
+                !err.0.contains(forbidden),
+                "AC-M7-425-4: error leaked credential token"
             );
         }
         assert_eq!(
