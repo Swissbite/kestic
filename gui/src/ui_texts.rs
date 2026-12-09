@@ -135,7 +135,6 @@ gui_texts! {
     // Values
     All = "all" => i18n_noop("All"),
     None = "none" => i18n_noop("None"),
-    Folder = "folder" => i18n_noop("Folder"),
     Drive = "drive" => i18n_noop("Drive"),
     DriveWithLabel = "drive_with_label" => i18n_noop("Drive (%1)"),
     RestServer = "rest_server" => i18n_noop("REST Server"),
@@ -151,6 +150,7 @@ gui_texts! {
     BackupNotConfiguredHere = "backup_not_configured_here" => i18n_noop("Backup not configured here"),
     BackupColon = "backup_colon" => i18n_noop("Backup: %1"),
     DestinationColon = "destination_colon" => i18n_noop("Destination: %1"),
+    FolderColon = "folder_colon" => i18n_noop("Folder: %1"),
     MetadataPending = "metadata_pending" => i18n_noop("Metadata pending"),
     MetadataPendingDetail = "metadata_pending_detail" => i18n_noop("Metadata pending: backup description will be saved on next contact"),
     Interrupted = "interrupted" => i18n_noop("Interrupted"),

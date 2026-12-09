@@ -529,6 +529,44 @@ impl KesticClient {
         self.with_proxy(async |p| p.run_destination_maintenance(destination_id).await)
     }
 
+    pub fn start_delete_snapshots_preview(
+        &self,
+        destination_id: &str,
+        snapshot_ids: &[String],
+    ) -> zbus::Result<String> {
+        let json = serde_json::to_string(snapshot_ids)
+            .map_err(|e| zbus::Error::Failure(format!("failed to serialize snapshot IDs: {e}")))?;
+        self.with_proxy(async |p| {
+            p.start_delete_snapshots_preview(destination_id, json.as_str())
+                .await
+        })
+    }
+
+    pub fn get_delete_snapshots_preview_status(
+        &self,
+        preview_id: &str,
+    ) -> Result<super::DeleteSnapshotsPreviewStatusDto, KesticDbusError> {
+        self.call_json(async |p| p.get_delete_snapshots_preview_status(preview_id).await)
+    }
+
+    pub fn cancel_delete_snapshots_preview(&self, preview_id: &str) -> zbus::Result<()> {
+        self.with_proxy(async |p| p.cancel_delete_snapshots_preview(preview_id).await)
+    }
+
+    pub fn delete_snapshots(
+        &self,
+        destination_id: &str,
+        snapshot_ids: &[String],
+        preview_id: &str,
+    ) -> zbus::Result<String> {
+        let json = serde_json::to_string(snapshot_ids)
+            .map_err(|e| zbus::Error::Failure(format!("failed to serialize snapshot IDs: {e}")))?;
+        self.with_proxy(async |p| {
+            p.delete_snapshots(destination_id, json.as_str(), preview_id)
+                .await
+        })
+    }
+
     pub fn pause_global(&self, duration: &PauseDuration) -> zbus::Result<()> {
         let json = to_failure_arg("duration", duration)?;
         self.with_proxy(async |p| p.pause_global(json.as_str()).await)

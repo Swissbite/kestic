@@ -96,6 +96,8 @@ pub(crate) mod qobject {
         #[qproperty(QString, dry_run_error_kind)]
         #[qproperty(QString, retention_preview_error)]
         #[qproperty(QString, retention_preview_error_kind)]
+        #[qproperty(QString, delete_preview_error)]
+        #[qproperty(QString, delete_preview_error_kind)]
         #[qproperty(bool, global_paused)]
         #[qproperty(QString, global_paused_line)]
         #[qproperty(i32, default_overdue_threshold)]
@@ -647,6 +649,35 @@ pub(crate) mod qobject {
         fn cancel_retention_preview(self: Pin<&mut KesticApp>, preview_id: &QString);
 
         #[qinvokable]
+        #[cxx_name = "startDeleteSnapshotsPreview"]
+        fn start_delete_snapshots_preview(
+            self: Pin<&mut KesticApp>,
+            destination_id: &QString,
+            snapshot_ids_json: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "pollDeleteSnapshotsPreview"]
+        fn poll_delete_snapshots_preview(self: Pin<&mut KesticApp>, preview_id: &QString) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "cancelDeleteSnapshotsPreview"]
+        fn cancel_delete_snapshots_preview(self: Pin<&mut KesticApp>, preview_id: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "deleteSnapshots"]
+        fn delete_snapshots(
+            self: Pin<&mut KesticApp>,
+            destination_id: &QString,
+            snapshot_ids_json: &QString,
+            preview_id: &QString,
+        ) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "isRunFinished"]
+        fn is_run_finished(self: &KesticApp, run_id: &QString) -> bool;
+
+        #[qinvokable]
         #[cxx_name = "forgetDaemonCall"]
         fn forget_daemon_call(self: &KesticApp, request: i32);
 
@@ -1192,6 +1223,8 @@ pub struct KesticAppRust {
     dry_run_error_kind: QString,
     retention_preview_error: QString,
     retention_preview_error_kind: QString,
+    delete_preview_error: QString,
+    delete_preview_error_kind: QString,
     global_paused: bool,
     global_paused_line: QString,
     default_overdue_threshold: i32,

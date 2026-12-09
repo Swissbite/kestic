@@ -50,6 +50,7 @@ model_row!(DestinationRow {
     password_via_env: bool => "passwordViaEnv",
     pending_old_daily_key_id: String => "pendingOldDailyKeyId",
     pending_old_daily_key_short_id: String => "pendingOldDailyKeyShortId",
+    busy: bool => "busy",
 });
 
 #[derive(Default)]
@@ -168,6 +169,7 @@ fn build_destination_row(
             .daily_key_pending_removal
             .as_ref()
             .map_or_default(|p| p.key_id.chars().take(8).collect()),
+        busy: d.busy,
         repository_id: d.repository_id.clone().unwrap_or_default(),
         repository_format_version: d.repository_format_version.map_or(0, i32::from),
     }

@@ -22,6 +22,7 @@ pub use kestic_core::restore::preview::RestorePreviewEntry as RestorePreviewEntr
 pub use kestic_core::restore::target::OriginalLocation as RestoreOriginalDto;
 use kestic_core::schedule::scheduler::PauseDuration;
 use kestic_core::secrets::SecretValue;
+use kestic_core::snapshot::delete::DeleteSnapshotsPreview;
 pub use kestic_core::snapshot::diff::DiffChange as DiffChangeDto;
 pub use kestic_core::snapshot::find::{FindHit as FindHitDto, FindScope};
 pub use kestic_core::snapshot::ls::LsEntry as LsEntryDto;
@@ -394,6 +395,9 @@ pub struct DestinationSummaryDto {
     /// is reachable.
     #[serde(default)]
     pub repository_format_version: Option<u8>,
+    /// Whether any backup, maintenance, metadata, key-flow, or restore claim is active on this destination.
+    #[serde(default)]
+    pub busy: bool,
 }
 
 impl DestinationSummaryDto {
@@ -1153,6 +1157,9 @@ pub(crate) type BackupDryRunStatusDto = PreviewStatusDto<BackupDryRunResult>;
 
 /// Retention preview status returned by `GetRetentionPreviewStatus`.
 pub(crate) type RetentionPreviewStatusDto = PreviewStatusDto<ForgetPreviewResult>;
+
+/// Delete-snapshots preview status returned by `GetDeleteSnapshotsPreviewStatus`.
+pub type DeleteSnapshotsPreviewStatusDto = PreviewStatusDto<DeleteSnapshotsPreview>;
 
 /// Preview of the exclude rule generated for an unreadable path.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -11,19 +11,21 @@ use crate::removable_drives::list_removable_drives;
 use crate::service::{
     DaemonCore, KitRequest, activate_recovery_kit_unlocked, add_destination_unlocked,
     add_exclude_rule_for_item_unlocked, adopt_backups_async, build_diagnostic_report_unlocked,
-    change_repository_password_unlocked, connect_destination_unlocked, detect_source_unlocked,
-    dismiss_old_daily_key_offer_unlocked, drain_queued_backups_async, format_exclude_rule_for_item,
-    get_run_detail_unlocked, list_adoptable_backups_unlocked, list_backup_snapshots_unlocked,
-    list_destination_snapshots_unlocked, preview_destination_maintenance_unlocked,
-    refresh_availability_unlocked, refresh_probe_unlocked, remove_app_managed_restic,
-    remove_destination_unlocked, remove_key_unlocked, remove_old_daily_key_unlocked,
-    replace_host_key_unlocked, repository_summary_unlocked, run_destination_maintenance_async,
-    set_restic_provider_unlocked, start_all_backups_async, start_backup_async,
-    start_backup_dry_run_async, start_backup_override_async, start_draft_backup_dry_run_async,
-    start_restic_install_async, start_restore_async, start_retention_preview_async,
-    start_snapshot_query_async, test_destination_connection_unlocked,
-    trigger_background_availability_probe, trust_host_key_unlocked, unlock_destination_async,
-    update_destination_password_unlocked, update_destination_unlocked, window_closed,
+    change_repository_password_unlocked, connect_destination_unlocked, delete_snapshots_async,
+    detect_source_unlocked, dismiss_old_daily_key_offer_unlocked, drain_queued_backups_async,
+    format_exclude_rule_for_item, get_run_detail_unlocked, list_adoptable_backups_unlocked,
+    list_backup_snapshots_unlocked, list_destination_snapshots_unlocked,
+    preview_destination_maintenance_unlocked, refresh_availability_unlocked,
+    refresh_probe_unlocked, remove_app_managed_restic, remove_destination_unlocked,
+    remove_key_unlocked, remove_old_daily_key_unlocked, replace_host_key_unlocked,
+    repository_summary_unlocked, run_destination_maintenance_async, set_restic_provider_unlocked,
+    start_all_backups_async, start_backup_async, start_backup_dry_run_async,
+    start_backup_override_async, start_delete_snapshots_preview_async,
+    start_draft_backup_dry_run_async, start_restic_install_async, start_restore_async,
+    start_retention_preview_async, start_snapshot_query_async,
+    test_destination_connection_unlocked, trigger_background_availability_probe,
+    trust_host_key_unlocked, unlock_destination_async, update_destination_password_unlocked,
+    update_destination_unlocked, window_closed,
 };
 use crate::single_instance::{InstanceAcquire, SingleInstanceLock};
 
@@ -772,6 +774,53 @@ impl KesticDbusV1Service {
     ) -> Result<String, KesticDbusError> {
         let id = destination_id.to_string();
         self.blocking(move |core| run_destination_maintenance_async(core, &id))
+            .await?
+            .map_err(KesticDbusError::from)
+    }
+
+    #[zbus(name = "StartDeleteSnapshotsPreview")]
+    async fn start_delete_snapshots_preview(
+        &self,
+        destination_id: &str,
+        snapshot_ids_json: &str,
+    ) -> Result<String, KesticDbusError> {
+        let id = destination_id.to_string();
+        let ids = snapshot_ids_json.to_string();
+        self.blocking(move |core| start_delete_snapshots_preview_async(core, &id, &ids))
+            .await?
+            .map_err(KesticDbusError::from)
+    }
+
+    #[zbus(name = "GetDeleteSnapshotsPreviewStatus")]
+    async fn get_delete_snapshots_preview_status(
+        &self,
+        preview_id: &str,
+    ) -> Result<String, KesticDbusError> {
+        let guard = self.core.lock_unpoisoned();
+        let st = guard.get_delete_snapshots_preview_status(preview_id)?;
+        to_json_arg(&st)
+    }
+
+    #[zbus(name = "CancelDeleteSnapshotsPreview")]
+    async fn cancel_delete_snapshots_preview(
+        &self,
+        preview_id: &str,
+    ) -> Result<(), KesticDbusError> {
+        let guard = self.core.lock_unpoisoned();
+        Ok(guard.cancel_delete_snapshots_preview(preview_id)?)
+    }
+
+    #[zbus(name = "DeleteSnapshots")]
+    async fn delete_snapshots(
+        &self,
+        destination_id: &str,
+        snapshot_ids_json: &str,
+        preview_id: &str,
+    ) -> Result<String, KesticDbusError> {
+        let id = destination_id.to_string();
+        let ids = snapshot_ids_json.to_string();
+        let p_id = preview_id.to_string();
+        self.blocking(move |core| delete_snapshots_async(core, &id, &ids, &p_id))
             .await?
             .map_err(KesticDbusError::from)
     }

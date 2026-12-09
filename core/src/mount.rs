@@ -521,3 +521,59 @@ pub fn current_home_dir() -> Option<PathBuf> {
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
 }
+
+/// Replaces the home directory prefix of `path` with `~`, leaving paths with parent-directory
+/// (`..`) traversal components untouched.
+pub fn shorten_home_with(path: &str, home: Option<&Path>) -> String {
+    let Some(home) = home.and_then(Path::to_str) else {
+        return path.to_string();
+    };
+    let home = home.trim_end_matches('/');
+    if home.is_empty()
+        || Path::new(path)
+            .components()
+            .any(|c| matches!(c, Component::ParentDir))
+    {
+        return path.to_string();
+    }
+    match path.strip_prefix(home) {
+        Some("" | "/") => "~".to_string(),
+        Some(rest) if rest.starts_with('/') => format!("~{rest}"),
+        _ => path.to_string(),
+    }
+}
+
+/// Replaces the current `HOME` directory prefix of `path` with `~`.
+pub fn shorten_home(path: &str) -> String {
+    shorten_home_with(path, current_home_dir().as_deref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// AC-M7-496-1 (a): shortens `$HOME` prefixes to `~` while preserving sibling prefixes and
+    /// `..` traversal paths.
+    #[test]
+    fn shorten_home_with_handles_home_and_traversal() {
+        let home = Path::new("/home/alice");
+        assert_eq!(
+            shorten_home_with("/home/alice/Restored/Docs", Some(home)),
+            "~/Restored/Docs"
+        );
+        assert_eq!(shorten_home_with("/home/alice", Some(home)), "~");
+        assert_eq!(
+            shorten_home_with("/home/alice/", Some(Path::new("/home/alice/"))),
+            "~"
+        );
+        assert_eq!(
+            shorten_home_with("/home/alice2/Docs", Some(home)),
+            "/home/alice2/Docs"
+        );
+        assert_eq!(
+            shorten_home_with("/home/alice/../bob/Docs", Some(home)),
+            "/home/alice/../bob/Docs"
+        );
+        assert_eq!(shorten_home_with("/tmp/out", None), "/tmp/out");
+    }
+}

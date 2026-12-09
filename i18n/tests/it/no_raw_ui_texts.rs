@@ -153,6 +153,7 @@ const RUST_SINKS: &[&str] = &[
     "acquire_default(",
     "PortalInhibitGuard::acquire(",
     "JobViewHandle::request(",
+    "JobViewHandle::request_with_destination(",
     "set_last_action_error(",
     "passive_notification(",
     "label: ",

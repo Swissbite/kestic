@@ -12,9 +12,8 @@ use kestic_core::model::{
     BackupId, CommandRecord, MaintenanceOutcome, MaintenanceStats, RestoreStats, Run, RunKind,
     RunStats, RunStatus,
 };
-use kestic_core::mount::current_home_dir;
+use kestic_core::mount::{current_home_dir, shorten_home_with};
 use kestic_i18n::messages::completed_message;
-use std::path::{Component, Path};
 
 /// Page title: «Run on …» for backups, «Maintenance on …» for maintenance runs,
 /// «Description on …» for metadata runs, «Restore on …» for restores.
@@ -101,7 +100,9 @@ pub(crate) fn run_result_summary(
     }
     if let RunKind::Restore { backup_id } = &run.kind {
         if matches!(run.status, RunStatus::Running | RunStatus::Pending) {
-            return String::new();
+            return run.restore.as_ref().map_or_else(String::new, |stats| {
+                active_restore_result(stats, backup_id.as_ref(), backup_name, dest_name)
+            });
         }
         return run.restore.as_ref().map_or_else(
             || i18n("No restore statistics recorded for this run.").to_string(),
@@ -240,25 +241,38 @@ fn maintenance_result(
     lines.join("\n")
 }
 
-/// Replaces the home directory prefix of `path` with `~`, leaving paths with parent-directory
-/// (`..`) traversal components untouched.
-fn shorten_home_with(path: &str, home: Option<&Path>) -> String {
-    let Some(home) = home.and_then(Path::to_str) else {
-        return path.to_string();
-    };
-    let home = home.trim_end_matches('/');
-    if home.is_empty()
-        || Path::new(path)
-            .components()
-            .any(|c| matches!(c, Component::ParentDir))
-    {
-        return path.to_string();
+/// Folder, optional backup and destination lines for a restore run.
+fn restore_context_lines(
+    stats: &RestoreStats,
+    backup_id: Option<&BackupId>,
+    backup_name: &dyn Fn(&BackupId) -> Option<String>,
+    dest_name: &str,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    if !stats.target_dir.trim().is_empty() {
+        let folder = shorten_home_with(&stats.target_dir, current_home_dir().as_deref());
+        lines.push(GuiText::FolderColon.with_args(&[&folder]));
     }
-    match path.strip_prefix(home) {
-        Some("" | "/") => "~".to_string(),
-        Some(rest) if rest.starts_with('/') => format!("~{rest}"),
-        _ => path.to_string(),
+    if let Some(bid) = backup_id {
+        let bname = backup_name(bid).unwrap_or_else(|| GuiText::DeletedBackup.text());
+        lines.push(GuiText::BackupColon.with_args(&[&bname]));
     }
+    lines.push(GuiText::DestinationColon.with_args(&[dest_name]));
+    lines
+}
+
+/// Target folder, optional backup and destination for an active (`Running` or `Pending`)
+/// restore run, without premature file counts. Empty when no target folder is known.
+fn active_restore_result(
+    stats: &RestoreStats,
+    backup_id: Option<&BackupId>,
+    backup_name: &dyn Fn(&BackupId) -> Option<String>,
+    dest_name: &str,
+) -> String {
+    if stats.target_dir.trim().is_empty() {
+        return String::new();
+    }
+    restore_context_lines(stats, backup_id, backup_name, dest_name).join("\n")
 }
 
 /// Result lines of a restore run: restored file counts and size, target folder, backup (if
@@ -303,15 +317,12 @@ fn restore_result(
         parts.push(i18n("%1 restored").subs(&[&format_bytes(stats.bytes_restored)]));
     }
     let mut lines = vec![parts.join(" · ")];
-    if !stats.target_dir.trim().is_empty() {
-        let folder = shorten_home_with(&stats.target_dir, current_home_dir().as_deref());
-        lines.push(i18n("Folder: %1").subs(&[&folder]));
-    }
-    if let Some(bid) = backup_id {
-        let bname = backup_name(bid).unwrap_or_else(|| GuiText::DeletedBackup.text());
-        lines.push(GuiText::BackupColon.with_args(&[&bname]));
-    }
-    lines.push(GuiText::DestinationColon.with_args(&[dest_name]));
+    lines.extend(restore_context_lines(
+        stats,
+        backup_id,
+        backup_name,
+        dest_name,
+    ));
     lines.join("\n")
 }
 

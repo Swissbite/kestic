@@ -676,6 +676,69 @@ fn issue_497_restore_result_summary_edge_cases_and_none() {
     );
 }
 
+/// AC-M7-496-3 (b, c): an active (`Running` or `Pending`) restore run with a recorded
+/// `target_dir` shows its folder, optional backup and destination without premature file counts;
+/// one without `target_dir` keeps the result tab empty.
+#[test]
+fn ac_m7_496_3_active_restore_shows_target_folder_without_counts() {
+    let backup = sample_backup();
+    let names = |id: &BackupId| (id == &backup.id).then(|| "Projects".to_string());
+    let clock = FakeClock::new(datetime!(2026-12-07 17:40:00 UTC));
+
+    let mut running = Run::new_restore(
+        &clock,
+        backup.destination_id.clone(),
+        Some(backup.id.clone()),
+    )
+    .expect("running restore");
+    running.status = RunStatus::Running;
+    running.restore = Some(RestoreStats {
+        target_dir: "/tmp/restoring-here".into(),
+        ..Default::default()
+    });
+    let summary = run_result_summary(&running, &names, "NAS");
+    assert_eq!(
+        summary, "Folder: /tmp/restoring-here\nBackup: Projects\nDestination: NAS",
+        "(b) running restore shows folder, backup and destination"
+    );
+    assert!(
+        !summary.contains("0 files restored"),
+        "(b) running restore must not show premature 0 files restored"
+    );
+
+    let mut pending = running.clone();
+    pending.status = RunStatus::Pending;
+    assert_eq!(
+        run_result_summary(&pending, &names, "NAS"),
+        "Folder: /tmp/restoring-here\nBackup: Projects\nDestination: NAS",
+        "(b) pending restore shows folder, backup and destination"
+    );
+
+    let mut unassigned = Run::new_restore(&clock, backup.destination_id.clone(), None)
+        .expect("unassigned running restore");
+    unassigned.status = RunStatus::Running;
+    unassigned.restore = Some(RestoreStats {
+        target_dir: "/tmp/unassigned-restore".into(),
+        ..Default::default()
+    });
+    assert_eq!(
+        run_result_summary(&unassigned, &names, "NAS"),
+        "Folder: /tmp/unassigned-restore\nDestination: NAS",
+        "(b) unassigned running restore omits Backup line"
+    );
+
+    let mut blank_target = running;
+    blank_target.restore = Some(RestoreStats {
+        target_dir: "   ".into(),
+        ..Default::default()
+    });
+    assert_eq!(
+        run_result_summary(&blank_target, &names, "NAS"),
+        "",
+        "(c) running restore with blank target_dir keeps result tab empty"
+    );
+}
+
 /// Issue #497 (#497-4): under a German GUI locale (`LANG=en_US.UTF-8`, `LANGUAGE=de`), all
 /// restore detail texts translate through the compiled `kestic.mo` catalog using Swiss-German
 /// (no `ß`, restore folder labelled «Ordner»).
@@ -722,6 +785,13 @@ fn issue_497_restore_texts_translate_in_german_gui_locale() {
             run_result_summary(&no_stats, &names, "NAS"),
             "Für diesen Wiederherstellungslauf sind keine Statistiken gespeichert.",
             "(de) ended without stats"
+        );
+        let mut active = run;
+        active.status = RunStatus::Running;
+        assert_eq!(
+            run_result_summary(&active, &names, "NAS"),
+            "Ordner: /tmp/out\nBackup: Projects\nZiel: NAS",
+            "(de) AC-M7-496-3 running restore shows Ordner without counts"
         );
         return;
     }

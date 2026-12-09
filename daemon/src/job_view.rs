@@ -17,11 +17,34 @@ pub(crate) const DEFAULT_JOB_VIEW_DEST: &str = "org.kde.JobViewServer";
 /// Object path of the job view server.
 const JOB_VIEW_SERVER_PATH: &str = "/JobViewServer";
 
+/// Target folder metadata reported to Plasma's job view (`labelName0`, `label0`, `destUrl`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JobDestination {
+    /// Localized field label (e.g. «Folder» / «Ordner»).
+    pub label_name: String,
+    /// Display path shown next to the label (shortened with `~` under `$HOME`).
+    pub display_path: String,
+    /// Percent-encoded `file://` URL of the target folder for Plasma's folder link.
+    pub dest_url: String,
+}
+
+fn insert_destination<'a>(
+    map: &mut HashMap<&'static str, Variant<'a>>,
+    destination: Option<&'a JobDestination>,
+) {
+    if let Some(dest) = destination {
+        map.insert("labelName0", Variant::from(dest.label_name.as_str()));
+        map.insert("label0", Variant::from(dest.display_path.as_str()));
+        map.insert("destUrl", Variant::from(dest.dest_url.as_str()));
+    }
+}
+
 /// Active handle to a registered Plasma job view (`org.kde.JobViewV3`).
 pub struct JobViewHandle {
     conn: Connection,
     dest: String,
     view_path: OwnedObjectPath,
+    destination: Option<JobDestination>,
     terminated: bool,
 }
 
@@ -44,9 +67,22 @@ impl JobViewHandle {
         title: &str,
         capabilities: i32,
     ) -> zbus::Result<Self> {
+        Self::request_with_destination(dest, desktop_entry, title, capabilities, None)
+    }
+
+    /// Requests a new job view with optional target folder metadata (`labelName0`, `label0`,
+    /// `destUrl`) sent in `requestView` hints and every subsequent `update`.
+    pub fn request_with_destination(
+        dest: &str,
+        desktop_entry: &str,
+        title: &str,
+        capabilities: i32,
+        destination: Option<JobDestination>,
+    ) -> zbus::Result<Self> {
         let dest_owned = dest.to_string();
         let entry_owned = desktop_entry.to_string();
         let title_owned = title.to_string();
+        let dest_for_hints = destination.clone();
 
         let (conn, view_path) = block_on(async move {
             let conn = Connection::session().await?;
@@ -61,6 +97,7 @@ impl JobViewHandle {
             let mut hints: HashMap<&str, Variant<'_>> = HashMap::new();
             hints.insert("immediate", Variant::from(true));
             hints.insert("title", Variant::from(title_owned.as_str()));
+            insert_destination(&mut hints, dest_for_hints.as_ref());
 
             let view_path: OwnedObjectPath = proxy
                 .call("requestView", &(entry_owned.as_str(), capabilities, hints))
@@ -72,6 +109,7 @@ impl JobViewHandle {
             conn,
             dest: dest.to_string(),
             view_path,
+            destination,
             terminated: false,
         })
     }
@@ -82,6 +120,7 @@ impl JobViewHandle {
         let dest = self.dest.clone();
         let path = self.view_path.clone();
         let progress = progress.clone();
+        let destination = self.destination.clone();
 
         block_on(async move {
             let proxy =
@@ -94,6 +133,7 @@ impl JobViewHandle {
             props.insert("speed", Variant::from(progress.speed_bytes_per_sec));
             props.insert("elapsedTime", Variant::from(progress.elapsed_ms));
             props.insert("infoMessage", Variant::from(progress.info_message.as_str()));
+            insert_destination(&mut props, destination.as_ref());
 
             proxy.call_noreply("update", &(props,)).await?;
             Ok::<_, zbus::Error>(())
