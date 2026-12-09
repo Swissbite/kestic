@@ -23,7 +23,7 @@ use common::run_isolated_test;
 use kestic_core::config::save_config;
 use kestic_core::keys::files::{FlowKind, FlowRecord, KeyRuntimeDir};
 use kestic_core::keys::list::{KeyId, KeyList, KeyOwner};
-use kestic_core::meta_snapshot::MetaDocument;
+use kestic_core::meta_snapshot::{MetaDocument, MetaKeys};
 use kestic_core::model::{
     ActiveRecoveryKit, Backup, Destination, DestinationId, DestinationKind, PendingKeyRemoval,
     RunKind, RunStatus, Source,
@@ -37,11 +37,13 @@ use kestic_i18n::codes::{RestoreOverwrite, ServiceErrorCode};
 use kestic_test_support::config::load_config;
 use kestic_test_support::password::{assert_no_secret, strong_password};
 use kestic_test_support::process::KillOnDrop;
+use kestic_test_support::repo_template::{add_test_key, copy_template_repo_with_passwords};
 use kestic_test_support::tools::{
     free_loopback_port, rest_server_binary, wait_listening, write_executable,
 };
 use kestic_test_support::wait::wait_until_within;
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -274,46 +276,60 @@ fn wait_daemon_idle(daemon: &M3Daemon, what: &str) {
 }
 
 fn verify_offer_invalidation_and_retry_gate_meta(root: &Path, variant: &common::m3::ResticVariant) {
-    // Set up a source repo with a real Kestic recovery kit + backup + `kestic-meta` so
+    // Seed a source repo with a daily key + recovery kit key (`TEST_KDF`) + `kestic-meta` so
     // `ConnectDestination` recognizes the recovery passphrase and produces `OldDailyKeyOffer`.
-    let src_rig = Rig::start(
-        root,
-        &variant.sub("offersrc"),
-        &variant.bus_name("M7S386OffSrc"),
-        &variant.bin,
-        true,
-    );
-    let kit_pw = strong_password();
-    src_rig
-        .daemon
-        .client
-        .activate_recovery_kit(src_rig.id(), &kit_pw, true, "")
-        .expect("kit");
-    let src_dir = src_rig.work.join("src");
-    fs::create_dir_all(&src_dir).expect("src");
-    fs::write(src_dir.join("a.txt"), "hello").expect("file");
-    let src_backup =
-        Backup::new("Docs", Source::folder(&src_dir), src_rig.dest.id.clone()).expect("backup");
-    let src_b_id = src_rig
-        .daemon
-        .client
-        .add_backup(&src_backup)
-        .expect("add backup");
-    let old_daily_id = src_rig.keys(&src_rig.password).current().id.to_string();
-    wait_meta_daily_key(
-        &variant.bin,
-        &src_rig.work,
-        &src_rig.repo,
-        &src_rig.password,
-        &src_b_id,
-        &old_daily_id,
-    );
-    let repo = src_rig.repo.clone();
-    drop(src_rig);
-
     let sub = variant.sub("offer");
     let work = root.join(&sub);
     fs::create_dir_all(&work).expect("work");
+    let repo = work.join("src-repo");
+    let old_daily_pw = strong_password();
+    let kit_pw = strong_password();
+    let tpl = copy_template_repo_with_passwords(&variant.bin, &repo, &old_daily_pw, Some(&kit_pw));
+    let old_daily_id = KeyId::parse(&tpl.daily_key_id).expect("old daily key id");
+    let kit_id = KeyId::parse(tpl.kit_key_id.as_deref().expect("kit key id")).expect("kit key id");
+    let src_dir = work.join("meta-src");
+    fs::create_dir_all(&src_dir).expect("meta-src");
+    fs::write(src_dir.join("a.txt"), "hello").expect("file");
+    let src_dest =
+        Destination::new("Src", DestinationKind::Local { path: repo.clone() }).expect("dest");
+    let src_backup = Backup::new("Docs", Source::folder(&src_dir), src_dest.id).expect("backup");
+    let meta_doc = MetaDocument::new(
+        &src_backup,
+        MetaKeys {
+            daily_key_id: Some(old_daily_id),
+            recovery_key_id: Some(kit_id),
+        },
+    );
+    let mut meta_cmd = Command::new(&variant.bin);
+    meta_cmd
+        .args([
+            "-r",
+            repo.to_str().unwrap(),
+            "backup",
+            "--stdin",
+            "--stdin-filename",
+            "kestic-meta.json",
+            "--tag",
+            &format!("kestic-meta:{}", src_backup.id.as_str()),
+            "--host",
+            "other-host",
+        ])
+        .env("RESTIC_PASSWORD", &old_daily_pw)
+        .env("RESTIC_CACHE_DIR", work.join("cache"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null());
+    let mut child = meta_cmd.spawn().expect("spawn meta backup");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(&meta_doc.to_bytes())
+        .expect("write meta");
+    assert!(
+        child.wait().expect("wait meta").success(),
+        "write meta snapshot"
+    );
+
     let fail_meta = work.join("fail-meta");
     let wrapper = work.join("meta-wrapper");
     write_executable(
@@ -452,8 +468,7 @@ fn verify_no_kit_and_deleted_kit(root: &Path, variant: &common::m3::ResticVarian
 }
 
 /// AC-M7-386-1 (a)-(f) against real restic **0.18.0 and latest**: happy path with recovery kit +
-/// another computer's key + `kestic-meta` rewrite (`daily_key_id == new_id`), plus no-kit and
-/// externally deleted kit destinations.
+/// another computer's key + `kestic-meta` rewrite (`daily_key_id == new_id`).
 #[test]
 fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
     run_isolated_test(
@@ -479,26 +494,7 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                     .expect("kit recorded")
                     .to_owned();
 
-                let other_file = rig.work.join("other.pw");
-                fs::write(&other_file, &other_pw).expect("other pw");
-                assert!(
-                    rig.restic(
-                        &rig.password,
-                        &[
-                            "key",
-                            "add",
-                            "--host",
-                            "other-pc",
-                            "--new-password-file",
-                            other_file.to_str().unwrap(),
-                        ],
-                    )
-                    .status
-                    .success(),
-                    "{label}: add other key"
-                );
-                fs::remove_file(&other_file).expect("rm other pw");
-                let other_id = rig.keys(&other_pw).current().id.to_string();
+                let other_id = add_test_key(&rig.repo, &rig.password, &other_pw, Some("other-pc"));
                 let old_id = rig.keys(&rig.password).current().id.to_string();
 
                 let src = rig.work.join("src");
@@ -585,17 +581,43 @@ fn ac_m7_386_1_change_password_happy_path_keeps_kit_and_other_key() {
                     &new_id,
                 );
 
-                // Also works with no recovery kit & externally deleted recovery kit, invalidates
-                // `OldDailyKeyOffer`, and clears prior `meta.retry_gates` without needing a backup.
-                verify_no_kit_and_deleted_kit(root, &variant);
-                verify_offer_invalidation_and_retry_gate_meta(root, &variant);
-
                 let calls = rig.calls().join("\n");
                 let cfg_text = fs::read_to_string(&rig.daemon.config_path).expect("config");
                 for secret in [&rig.password, &new_pw, &kit_pw, &other_pw] {
                     assert_no_secret(&calls, secret, "calls.log");
                     assert_no_secret(&cfg_text, secret, "config.toml");
                 }
+            }
+        },
+    );
+}
+
+/// AC-M7-386-1 against real restic **0.18.0 and latest**: `ChangeRepositoryPassword` succeeds for
+/// destinations without a recovery kit and when a recorded kit was externally deleted.
+#[test]
+fn ac_m7_386_1_no_kit_and_externally_deleted_kit() {
+    run_isolated_test(
+        "ac_m7_386_1_no_kit_and_externally_deleted_kit",
+        "KESTIC_M7_386_1_NOKIT_INNER",
+        |root| {
+            for variant in restic_variants_all(VersionDependent::KeyList) {
+                verify_no_kit_and_deleted_kit(root, &variant);
+            }
+        },
+    );
+}
+
+/// AC-M7-386-1 against real restic **0.18.0 and latest**: `ChangeRepositoryPassword` invalidates
+/// an active `OldDailyKeyOffer` and clears prior `meta.retry_gates` so the scheduler rewrites
+/// `kestic-meta` without needing another backup.
+#[test]
+fn ac_m7_386_1_offer_invalidation_and_retry_gate_meta() {
+    run_isolated_test(
+        "ac_m7_386_1_offer_invalidation_and_retry_gate_meta",
+        "KESTIC_M7_386_1_OFFER_INNER",
+        |root| {
+            for variant in restic_variants_all(VersionDependent::KeyList) {
+                verify_offer_invalidation_and_retry_gate_meta(root, &variant);
             }
         },
     );
@@ -870,43 +892,18 @@ fn ac_m7_386_3_refuses_read_only_and_password_via_env() {
                 let bus = variant.bus_name("M7S386RoEnv");
                 let rig = Rig::start(root, &sub, &bus, &variant.bin, false);
 
-                // Initialize a repo directly with `RESTIC_PASSWORD` having edge whitespace so
-                // `AddDestination("connect")` sets `password_via_env = true` (AC-M6-06-11), then
-                // also add a normal key so we can toggle `password_via_env` back off cleanly.
+                // Seed a repo with `TEST_KDF` edge-whitespace password so `AddDestination("connect")`
+                // sets `password_via_env = true` (AC-M6-06-11), plus a normal key so we can toggle
+                // `password_via_env` back off cleanly.
                 let edge_repo = rig.work.join("edge-repo");
-                fs::create_dir_all(&edge_repo).expect("edge-repo");
                 let edge_pw = format!(" {} ", strong_password());
                 let normal_pw = strong_password();
-                assert!(
-                    Command::new(&variant.bin)
-                        .args(["-r", edge_repo.to_str().unwrap(), "init"])
-                        .env("RESTIC_PASSWORD", &edge_pw)
-                        .env("RESTIC_CACHE_DIR", rig.work.join("cache"))
-                        .status()
-                        .expect("init edge repo")
-                        .success(),
-                    "{label}: init edge-whitespace repo"
+                copy_template_repo_with_passwords(
+                    &variant.bin,
+                    &edge_repo,
+                    &edge_pw,
+                    Some(&normal_pw),
                 );
-                let normal_file = rig.work.join("normal.pw");
-                fs::write(&normal_file, &normal_pw).expect("normal pw");
-                assert!(
-                    Command::new(&variant.bin)
-                        .args([
-                            "-r",
-                            edge_repo.to_str().unwrap(),
-                            "key",
-                            "add",
-                            "--new-password-file",
-                            normal_file.to_str().unwrap(),
-                        ])
-                        .env("RESTIC_PASSWORD", &edge_pw)
-                        .env("RESTIC_CACHE_DIR", rig.work.join("cache"))
-                        .status()
-                        .expect("add normal key")
-                        .success(),
-                    "{label}: add normal key to edge repo"
-                );
-                fs::remove_file(&normal_file).expect("rm normal pw");
                 let edge_dest = Destination::new(
                     "EdgeDest",
                     DestinationKind::Local {
@@ -1359,7 +1356,10 @@ fn verify_append_only_rest_change(root: &Path, variant: &common::m3::ResticVaria
     let ao_sub = variant.sub("ao");
     let ao_work = root.join(&ao_sub);
     let ao_data = ao_work.join("rest-data");
-    fs::create_dir_all(&ao_data).expect("mkdir rest-data");
+    let old_pw = strong_password();
+    let new_pw = strong_password();
+    let tpl = copy_template_repo_with_passwords(&variant.bin, &ao_data, &old_pw, None);
+    let old_id = KeyId::parse(&tpl.daily_key_id).expect("old key id");
     let port = free_loopback_port();
     let addr = format!("127.0.0.1:{port}");
     let mut cmd = Command::new(rest_server_binary());
@@ -1386,8 +1386,6 @@ fn verify_append_only_rest_change(root: &Path, variant: &common::m3::ResticVaria
         root,
         M3DaemonOpts::on_request(&ao_sub, &variant.bus_name("M7S386Ao"), &variant.bin),
     );
-    let old_pw = strong_password();
-    let new_pw = strong_password();
     let rest_url = format!("http://{addr}");
     let dest = Destination::new(
         "AppendOnly",
@@ -1399,20 +1397,8 @@ fn verify_append_only_rest_change(root: &Path, variant: &common::m3::ResticVaria
     .expect("rest dest");
     let dest_id = daemon
         .client
-        .add_destination(&dest, "init", &old_pw, &BackendSecrets::default())
-        .expect("init append-only rest dest");
-
-    let old_keys_out = Command::new(&variant.bin)
-        .args(["-r", &format!("rest:{rest_url}"), "key", "list", "--json"])
-        .env("RESTIC_PASSWORD", &old_pw)
-        .env("RESTIC_CACHE_DIR", ao_work.join("cache"))
-        .output()
-        .expect("key list");
-    let old_id = KeyList::parse(&String::from_utf8_lossy(&old_keys_out.stdout))
-        .expect("parse")
-        .current()
-        .id
-        .clone();
+        .add_destination(&dest, "connect", &old_pw, &BackendSecrets::default())
+        .expect("connect append-only rest dest");
 
     let err = daemon
         .client

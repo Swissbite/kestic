@@ -75,6 +75,22 @@ pub fn copy_template_repo_with_passwords(
     }
 }
 
+/// Adds an additional cheap-[`TEST_KDF`] key protected by `new_pw` (with optional `hostname`
+/// metadata) to an existing repository, using `existing_pw` to unlock the master key, and returns
+/// the new key's 64-hex ID.
+pub fn add_test_key(
+    repo: &Path,
+    existing_pw: &str,
+    new_pw: &str,
+    hostname: Option<&str>,
+) -> String {
+    let (mut template_key, master) = open_matching_key_with_json(repo, existing_pw);
+    if let Some(host) = hostname {
+        template_key["hostname"] = Value::from(host);
+    }
+    write_key(repo, &template_key, &master, new_pw)
+}
+
 /// Writes a valid restic-encrypted exclusive lock file into `repo/locks/` using the repository's
 /// master key decrypted with `password`, returning the lock file's 64-hex ID.
 pub fn write_exclusive_lock(repo: &Path, password: &str) -> String {
@@ -264,8 +280,9 @@ fn open_key(key: &Value, password: &str) -> Value {
         .expect("key file: MAC mismatch (wrong password or changed restic format)")
 }
 
-/// Decrypts the master key from whichever key file in `repo/keys/` matches `password`.
-fn open_matching_key(repo: &Path, password: &str) -> Value {
+/// Decrypts the master key from whichever key file in `repo/keys/` matches `password`, returning
+/// both that key file's JSON metadata and the decrypted master key JSON.
+fn open_matching_key_with_json(repo: &Path, password: &str) -> (Value, Value) {
     for entry in fs::read_dir(repo.join("keys")).expect("read keys dir") {
         let path = entry.expect("key entry").path();
         let json: Value =
@@ -275,10 +292,15 @@ fn open_matching_key(repo: &Path, password: &str) -> Value {
             "restic key KDF changed; update repo_template.rs"
         );
         if let Some(master) = try_open_key(&json, password) {
-            return master;
+            return (json, master);
         }
     }
     panic!("no key in {} matches password", repo.join("keys").display());
+}
+
+/// Decrypts the master key from whichever key file in `repo/keys/` matches `password`.
+fn open_matching_key(repo: &Path, password: &str) -> Value {
+    open_matching_key_with_json(repo, password).1
 }
 
 /// Current wall-clock UTC time formatted as RFC 3339 (`YYYY-MM-DDTHH:MM:SSZ`) for restic lock JSON.
@@ -672,6 +694,27 @@ mod tests {
                 stripped_bom.status.code(),
                 Some(EXIT_WRONG_PASSWORD),
                 "{label}: BOM-stripped password rejected"
+            );
+            // (c) `add_test_key` adds another cheap-KDF key with optional custom hostname.
+            let extra_pw = strong_password();
+            let extra_id = add_test_key(&two_key.path, &daily_pw, &extra_pw, Some("other-pc"));
+            let out_extra = restic_on_env(
+                &restic,
+                &two_key.path,
+                &extra_pw,
+                &["--no-lock", "key", "list", "--json"],
+            );
+            assert!(out_extra.status.success(), "{label}: extra key opens repo");
+            let extra_keys: Vec<Value> =
+                serde_json::from_slice(&out_extra.stdout).expect("extra key list json");
+            assert_eq!(extra_keys.len(), 3, "{label}: now 3 keys");
+            assert!(
+                extra_keys.iter().any(|k| {
+                    k["id"] == extra_id
+                        && k["current"] == Value::Bool(true)
+                        && k["hostName"] == "other-pc"
+                }),
+                "{label}: extra key has matching id, current=true, and hostName=other-pc"
             );
         }
     }
