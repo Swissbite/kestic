@@ -97,25 +97,31 @@ fn ac_m6_68_2_modules_grouped_by_glossary_areas() {
     }
 
     let architecture = read("docs/spec/architecture.md");
-    for (area, modules, files) in [
+    for (area, required_modules, files) in [
         (
             "run",
-            "`history`, `log`",
+            ["`history`", "`log`"],
             ["core/src/run/history.rs", "core/src/run/log.rs"],
         ),
         (
             "schedule",
-            "`form`, `scheduler`",
+            ["`form`", "`scheduler`"],
             [
                 "core/src/schedule/form.rs",
                 "core/src/schedule/scheduler.rs",
             ],
         ),
     ] {
-        assert!(
-            architecture.contains(&format!("| `{area}` | {modules} |")),
-            "(b) architecture.md has no core area row `{area}`: {modules}"
-        );
+        let row = architecture
+            .lines()
+            .find(|line| line.starts_with(&format!("| `{area}` |")))
+            .unwrap_or_else(|| panic!("(b) architecture.md has no core area row `{area}`"));
+        for module in required_modules {
+            assert!(
+                row.contains(module),
+                "(b) architecture.md core area row `{area}` does not list {module}: {row}"
+            );
+        }
         for file in files {
             assert!(exists(file), "(b) {file} is missing");
         }
@@ -137,10 +143,16 @@ fn ac_m6_68_2_modules_grouped_by_glossary_areas() {
         "(b) daemon/src/service/schedule.rs is missing"
     );
 
-    assert!(
-        architecture.contains("| `state` | `cache`, `summary` |"),
-        "(c) architecture.md has no daemon area row `state`: `cache`, `summary`"
-    );
+    let state_row = architecture
+        .lines()
+        .find(|line| line.starts_with("| `state` |"))
+        .expect("(c) architecture.md has no daemon area row `state`");
+    for module in ["`cache`", "`summary`"] {
+        assert!(
+            state_row.contains(module),
+            "(c) architecture.md daemon area row `state` does not list {module}: {state_row}"
+        );
+    }
     for file in [
         "daemon/src/service/state.rs",
         "daemon/src/service/state/cache.rs",

@@ -72,6 +72,15 @@ ColumnLayout {
                 icon.name: "configure-symbolic"
                 text: Texts.label("settings")
                 onTriggered: headerArea.rootWindow.openSettingsWindow()
+            },
+            Kirigami.Action {
+                id: blockingHelpAction
+                objectName: "blockingHelpAction"
+                visible: headerArea.appBackend.blocking_kind === "secret_store_locked"
+                    || headerArea.appBackend.blocking_kind === "restic_unavailable"
+                icon.name: "help-contents-symbolic"
+                text: Texts.label("help")
+                onTriggered: headerArea.rootWindow.openHelpForErrorKind(headerArea.appBackend.blocking_kind)
             }
         ]
     }

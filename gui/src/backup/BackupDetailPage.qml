@@ -245,8 +245,8 @@ Kirigami.ScrollablePage {
         Kirigami.InlineMessage {
             objectName: "backupDetailErrorBanner"
             Layout.fillWidth: true
-            type: Kirigami.MessageType.Error
-            visible: currentData !== null && currentData.hasError
+            type: currentData && currentData.hasError ? Kirigami.MessageType.Error : Kirigami.MessageType.Warning
+            visible: currentData !== null && (currentData.hasError || currentData.errorKind !== "") && currentData.errorSummary !== ""
             text: currentData ? currentData.errorSummary : ""
             actions: [
                 Kirigami.Action {
@@ -267,6 +267,13 @@ Kirigami.ScrollablePage {
                             appBackend.startBackup(backupId);
                         }
                     }
+                },
+                Kirigami.Action {
+                    objectName: "backupHelpAction"
+                    icon.name: "help-contents-symbolic"
+                    visible: currentData !== null && currentData.errorKind !== ""
+                    text: Texts.label("help")
+                    onTriggered: if (currentData) rootWindow.openHelpForErrorKind(currentData.errorKind)
                 }
             ]
         }

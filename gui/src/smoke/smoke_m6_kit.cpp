@@ -1410,7 +1410,7 @@ int s01_connect_missing_repo_checks(QQuickWindow* w, const QString& lang, const 
     QQuickItem* feedback = lookup(w, "wizDestFeedbackBanner");
     CHECK(17191, wait_until([&] {
         return feedback && feedback->isVisible()
-            && feedback->property("text").toString().contains(m3::loc(lang, "No backup here.", "Hier liegt kein Backup."));
+            && feedback->property("plainText").toString().contains(m3::loc(lang, "No backup here.", "Hier liegt kein Backup."));
     }, 10000), "AC-M6-01-12(d): feedback says No backup here.");
     CHECK(17192, wizard->property("step").toInt() == 2 && !next->isEnabled(),
         "AC-M6-01-12(d): Next stays disabled after missing-repo failure");

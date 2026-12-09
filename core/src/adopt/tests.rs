@@ -655,3 +655,24 @@ fn ac_m6_05_7_other_host_detected() {
         "a host differing in case"
     );
 }
+
+/// AC-M7-511-6 (b): `is_known_backup_id` and `find_known_backup_id` detect both configured IDs
+/// and `adopted_from` origin IDs.
+#[test]
+fn ac_511_6_known_backup_id_deduplication() {
+    let b1 = backup_with(OLD, Some(OTHER));
+    let configured = vec![b1];
+    let old_id = BackupId::parse(OLD).expect("old");
+    let other_id = BackupId::parse(OTHER).expect("other");
+    let fresh_id = BackupId::parse(NEW).expect("new");
+
+    assert!(is_known_backup_id(&configured, &old_id));
+    assert!(is_known_backup_id(&configured, &other_id));
+    assert!(!is_known_backup_id(&configured, &fresh_id));
+
+    assert_eq!(
+        find_known_backup_id(&configured, &[fresh_id.clone(), other_id.clone()]),
+        Some(&other_id)
+    );
+    assert_eq!(find_known_backup_id(&configured, &[fresh_id]), None);
+}

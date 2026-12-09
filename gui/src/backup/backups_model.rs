@@ -48,6 +48,7 @@ model_row!(BackupRow {
     // restic is still finding files: bar without end point, no percentage.
     active_scanning: bool => "activeScanning",
     error_summary: String => "errorSummary",
+    error_kind: String => "errorKind",
     error_action: String => "errorAction",
     schedule_summary: String => "scheduleSummary",
     retention_summary: String => "retentionSummary",
@@ -182,6 +183,7 @@ fn build_backup_row(
         } else {
             String::new()
         },
+        error_kind: b.error_kind.map_or_default(|k| k.as_str().to_string()),
         error_action: b.error_action.map_or_default(|a| a.as_str().to_string()),
         schedule_summary: format_schedule_summary(&b.backup.schedule),
         retention_summary: format_retention_summary(&b.backup.retention),

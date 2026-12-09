@@ -712,7 +712,7 @@ int open_edit_page_with_result(QQuickWindow* w, QQuickItem** test, QQuickItem** 
     show_on_page(w, "destinationEditPage", *test);
     CHECK(2003, click_ui_item(w, *test, "Test Connection"), "click on «Test Connection» failed");
     *banner = lookup(w, "destEditFeedbackBanner");
-    CHECK(2004, wait_until([&] { return *banner && (*banner)->isVisible() && !(*banner)->property("text").toString().isEmpty(); }, 15000),
+    CHECK(2004, wait_until([&] { return *banner && (*banner)->isVisible() && !(*banner)->property("plainText").toString().isEmpty(); }, 15000),
           "no result after the connection test");
     *add_new = lookup(w, "destEditAddAsNewButton");
     CHECK(2005, wait_until([&] {

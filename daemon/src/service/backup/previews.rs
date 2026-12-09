@@ -109,25 +109,25 @@ impl DaemonCore {
         &self,
         preview_id: &str,
     ) -> Result<BackupDryRunStatusDto, KesticServiceErr> {
-        preview_status(&self.dry_runs, preview_id)
+        preview_status(&self.ephemeral.dry_runs, preview_id)
     }
 
     pub(crate) fn cancel_backup_dry_run(&self, preview_id: &str) -> Result<(), KesticServiceErr> {
-        cancel_preview(&self.dry_runs, preview_id)
+        cancel_preview(&self.ephemeral.dry_runs, preview_id)
     }
 
     pub(crate) fn get_retention_preview_status(
         &self,
         preview_id: &str,
     ) -> Result<RetentionPreviewStatusDto, KesticServiceErr> {
-        preview_status(&self.retention_previews, preview_id)
+        preview_status(&self.ephemeral.retention_previews, preview_id)
     }
 
     pub(crate) fn cancel_retention_preview(
         &self,
         preview_id: &str,
     ) -> Result<(), KesticServiceErr> {
-        cancel_preview(&self.retention_previews, preview_id)
+        cancel_preview(&self.ephemeral.retention_previews, preview_id)
     }
 }
 
@@ -239,7 +239,7 @@ pub(crate) fn start_backup_dry_run_async(
         if let Some(ex) = override_excludes {
             backup.excludes = ex;
         }
-        let (preview_id, cancel) = register_preview(&mut guard.dry_runs)?;
+        let (preview_id, cancel) = register_preview(&mut guard.ephemeral.dry_runs)?;
         (
             backup,
             dest,
@@ -264,7 +264,7 @@ pub(crate) fn start_backup_dry_run_async(
     };
     launch_preview(
         shared,
-        |core| &mut core.dry_runs,
+        |core| &mut core.ephemeral.dry_runs,
         PreviewLaunch {
             preview_id,
             deps,
@@ -311,7 +311,7 @@ pub(crate) fn start_draft_backup_dry_run_async(
 
     let (deps, state_dir, mount_inspector, preview_id, cancel) = {
         let mut guard = shared.lock_unpoisoned();
-        let (preview_id, cancel) = register_preview(&mut guard.dry_runs)?;
+        let (preview_id, cancel) = register_preview(&mut guard.ephemeral.dry_runs)?;
         (
             guard.restic_deps(),
             guard.state_dir.clone(),
@@ -341,7 +341,7 @@ pub(crate) fn start_draft_backup_dry_run_async(
     };
     launch_preview(
         shared,
-        |core| &mut core.dry_runs,
+        |core| &mut core.ephemeral.dry_runs,
         PreviewLaunch {
             preview_id,
             deps,
@@ -364,7 +364,7 @@ pub(crate) fn start_retention_preview_async(
     let (mut backup, dest, deps, preview_id, cancel) = {
         let mut guard = shared.lock_unpoisoned();
         let (backup, dest) = guard.backup_with_destination(&b_id)?;
-        let (preview_id, cancel) = register_preview(&mut guard.retention_previews)?;
+        let (preview_id, cancel) = register_preview(&mut guard.ephemeral.retention_previews)?;
         (backup, dest, guard.restic_deps(), preview_id, cancel)
     };
     backup.retention = retention;
@@ -374,7 +374,7 @@ pub(crate) fn start_retention_preview_async(
     };
     launch_preview(
         shared,
-        |core| &mut core.retention_previews,
+        |core| &mut core.ephemeral.retention_previews,
         PreviewLaunch {
             preview_id,
             deps,

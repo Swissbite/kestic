@@ -300,6 +300,7 @@ impl qobject::KesticApp {
         self.as_mut().set_selected_run_status_color(empty.clone());
         self.as_mut().set_selected_run_result_summary(empty.clone());
         self.as_mut().set_selected_run_error_summary(empty.clone());
+        self.as_mut().set_selected_run_error_kind(empty.clone());
         self.as_mut().set_selected_run_error_action(empty.clone());
         self.as_mut().set_selected_run_error_raw(empty.clone());
         self.as_mut()
@@ -403,6 +404,9 @@ impl qobject::KesticApp {
         });
         self.as_mut()
             .set_selected_run_error_summary(QString::from(&error_summary));
+        self.as_mut().set_selected_run_error_kind(QString::from(
+            detail.error_kind.map_or("", |k| k.as_str()),
+        ));
         self.as_mut().set_selected_run_error_action(QString::from(
             detail.error_action.map_or("", |a| a.as_str()),
         ));

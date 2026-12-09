@@ -134,3 +134,12 @@ Quelle: [verhalten/schluessel.md](verhalten/schluessel.md), [verhalten/oberflaec
 - [x] **AC-M6-36-13** – wenn sich der Benutzer auf dem Referenzsystem während eines laufenden Backups auf ein SFTP- oder REST-Ziel abmeldet und wieder anmeldet, dann steht der Lauf als `unterbrochen` im Verlauf, am Ziel liegt keine Sperre dieses Rechners, und das Backup startet danach wieder. Live auf `m6` (`928806b9`, nach #482 und #485) geprüft: Plasma-Abmeldung während aktivem SFTP-Backup räumt sauber auf (Exit 130, keine veralteten Sperren auf dem NAS), Verlauf zeigt «Unterbrochen, weil Kestic beendet wurde», Folgeläufe laufen sauber durch.
 - [x] **AC-M6-41-11** – wenn die fünf Abläufe aus AC-M6-24-1 (b) und das Tray-Menü mit Orca am Desktop bedient werden, dann liest Orca Namen, Status und Fehler wie in AC-M6-41-1 bis -10, und der Titel des Tray-Eintrags enthält den Gesamtstatus. Orca-Durchlauf der fünf Kernabläufe und des Systemabschnitt-Statustitels live auf Plasma 6.6 abgenommen.
 - [x] **Exit-Kriterium** – neuer Rechner mit Wiederherstellungs-Kit, echtes Ziel (ein zweiter Rechner oder ein frischer Benutzer richtet Kestic mit dem Wiederherstellungs-Kit gegen ein echtes Ziel ein, übernimmt die Backups und stellt eine Datei wieder her). Live gegen ein echtes Synology-SFTP-Ziel abgenommen: mit Wiederherstellungs-Kit neu verbunden, Backups übernommen und 621'041 Dateien sauber wiederhergestellt.
+
+## M7 Handbuch
+
+Quelle: [verhalten/plattform-und-qualitaet.md](verhalten/plattform-und-qualitaet.md)
+
+- [ ] **AC-M6-13-6** – *Gegeben* ein Mensch ohne restic-Kenntnisse, *wenn* er mit dem Handbuch allein ein Backup einrichtet und eine Datei wiederherstellt, *dann* (a) findet er die Antworten ohne weitere Hilfe.
+  1. Kestic aus dem `.deb` auf einem System ohne Vorkenntnisse öffnen, mit `F1` oder über das Hauptmenü «Handbuch» das Offline-Handbuch öffnen.
+  2. Allein anhand der Kapitel «Erstes Backup einrichten», «Ziele» und «Dateien wiederherstellen» ein Backup auf ein Test-Ziel einrichten, sichern und eine Datei wiederherstellen.
+  3. Rückmeldung: «geht» oder der Abschnitt, bei dem eine Angabe fehlt oder unklar ist.

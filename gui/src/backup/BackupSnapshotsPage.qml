@@ -102,6 +102,13 @@ Kirigami.ScrollablePage {
                 Kirigami.Action {
                     text: Texts.label("retry")
                     onTriggered: appBackend.loadBackupSnapshots(backupId)
+                },
+                Kirigami.Action {
+                    objectName: "backupSnapshotsHelpAction"
+                    icon.name: "help-contents-symbolic"
+                    visible: appBackend.snapshots_error_kind !== ""
+                    text: Texts.label("help")
+                    onTriggered: rootWindow.openHelpForErrorKind(appBackend.snapshots_error_kind)
                 }
             ]
         }

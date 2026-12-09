@@ -6203,6 +6203,22 @@ msgstr "%1 wiederhergestellt"
 msgid "Folder: %1"
 msgstr "Ordner: %1"
 
+#: gui/src/ui_texts.rs
+msgid "Address copied"
+msgstr "Adresse kopiert"
+
+#: gui/src/ui_texts.rs
+msgid "Handbook"
+msgstr "Handbuch"
+
+#: gui/src/ui_texts.rs
+msgid "Help"
+msgstr "Hilfe"
+
+#: gui/src/window/HandbookUrlDialog.qml
+msgid "No browser could be opened. Copy this address to open it in a browser:"
+msgstr "Es konnte kein Browser geöffnet werden. Kopieren Sie diese Adresse, um sie im Browser zu öffnen:"
+
 #: gui/src/backup/BackupScheduleEditPage.qml
 msgid "Every n hours"
 msgstr "Alle n Stunden"
