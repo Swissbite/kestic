@@ -357,9 +357,10 @@ jobs:
       - name: Generate static HTML gallery and advisory diff
         if: needs.test.result != 'skipped'
         continue-on-error: true
+        timeout-minutes: 3
         run: |
           if [ -d baseline-smoke-artifacts ]; then
-            python3 scripts/smoke-gallery.py smoke-artifacts --baseline baseline-smoke-artifacts
+            python3 scripts/smoke-gallery.py smoke-artifacts --baseline baseline-smoke-artifacts --timeout-seconds 90
           else
             python3 scripts/smoke-gallery.py smoke-artifacts
           fi

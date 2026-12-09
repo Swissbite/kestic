@@ -16,7 +16,6 @@ use super::error::{
     localized_source_check_reason, manual_run_blocked_reason, run_error_detail, service_error_kind,
 };
 use super::restore::runner::start_pending_restores;
-use super::run::errors::{destination_transport, run_blocks_schedule};
 use super::run::supervision::{RunSupervision, SupervisionConfig};
 use super::state::summary::{ActivatedRun, NewActiveRun};
 use super::state::{DaemonCore, ResticDeps, probe_before_run};
@@ -39,6 +38,7 @@ use kestic_core::mount::{MountInspector, SourceCheckResult, current_home_dir};
 use kestic_core::provider::ResolvedRestic;
 use kestic_core::restic::gate::ResticBinaryGate;
 use kestic_core::restic::{CancelHandle, ResticRuntime, redact_secrets};
+use kestic_core::run::errors::{destination_transport, run_blocks_schedule};
 use kestic_core::run::log::kestic_error_line;
 use kestic_core::schedule::scheduler::{
     self, evaluate_run_conditions, mark_maintenance_slot_handled,
@@ -215,7 +215,7 @@ fn run_destination_maintenance_internal(
             return Err(KesticServiceErr::SleepInProgress);
         }
         let now = guard.clock.now_utc();
-        guard.availability_probe_count += 1;
+        guard.probes.availability_probe_count += 1;
         // A server whose host key is unknown, changed or cannot be checked is reachable;
         // maintenance stops at the key and says why.
         let reachable: Result<(), &DestinationError> = match &preflight_res {
@@ -223,7 +223,7 @@ fn run_destination_maintenance_internal(
             _ => Ok(()),
         };
         let dto = DestinationAvailabilityDto::from_probe(&d_id, &reachable, now.unix_timestamp());
-        guard.dest_availability.insert(d_id.clone(), dto);
+        guard.probes.dest_availability.insert(d_id.clone(), dto);
 
         let host_key_failure = match preflight_res {
             Err(err) if err.stops_before_restic() => {
@@ -633,9 +633,10 @@ fn finalize_maintenance_run_state(input: MaintenanceFinalizeInput<'_>) {
     let run_id = run.id.clone();
     let (state_dto, notif_settings, maint_backoff_attempt) = {
         let mut guard = shared_worker.lock_unpoisoned();
-        guard.active_runs.remove(&run_id);
+        guard.claims.active_runs.remove(&run_id);
         if let Some(stale_count) = ops.detected_stale_locks {
             guard
+                .caches
                 .dest_stale_locks
                 .insert(ctx.dest.id.clone(), stale_count);
         }
@@ -801,7 +802,8 @@ fn collect_start_all_entries(shared: &Arc<Mutex<DaemonCore>>) -> Vec<StartAllEnt
                 let unmet_text =
                     (!unmet.is_empty()).then(|| guard.localized_unmet_conditions(&unmet));
                 let has_error = guard
-                    .runs_cache
+                    .caches
+                    .runs
                     .iter()
                     .find(|r| {
                         r.is_backup_run_of(&s.backup.id)
@@ -943,9 +945,7 @@ fn record_start_all_pending_and_skipped(
     let (conn_opt, state_dto) = {
         let mut guard = shared.lock_unpoisoned();
         for backup in queued_entries {
-            if !guard.queued_backups.contains(&backup.id) {
-                guard.queued_backups.push_back(backup.id.clone());
-            }
+            guard.ephemeral.enqueue_backup(backup.id.clone());
             let msg = tr(&PendingReasonCode::Queue.waiting_message(""));
             upsert_pending_run_entry(&mut guard, &backup, PendingReason::Queued, msg);
         }

@@ -1161,3 +1161,105 @@ fn ac_m6_06_10_read_only_hides_kit_hint() {
         "AC-M6-06-10 (a): tray hides Create Recovery Kit when only read-only destinations exist"
     );
 }
+
+/// AC-M7-511-4 (a): `split_user_host`, `kit_still_applies`, and `refuse_unseen_kit`.
+#[test]
+fn ac_511_4_kit_helpers_applicability_and_unseen_check() {
+    assert_eq!(split_user_host("alice@nas"), Some(("alice", "nas")));
+    assert_eq!(split_user_host("a@b@host"), Some(("a@b", "host")));
+    assert_eq!(split_user_host("no-at"), None);
+
+    let mut original = Destination::new(
+        "Repo",
+        DestinationKind::Local {
+            path: PathBuf::from("/backups/a"),
+        },
+    )
+    .expect("dest");
+    let mut renamed = original.clone();
+    renamed.name = "Renamed".to_string();
+    let mut moved = original.clone();
+    moved.kind = DestinationKind::Local {
+        path: PathBuf::from("/backups/b"),
+    };
+    assert!(kit_still_applies(&original, Some(&renamed)));
+    assert!(!kit_still_applies(&original, Some(&moved)));
+    assert!(!kit_still_applies(&original, None));
+
+    assert!(refuse_unseen_kit(&original, "").is_ok());
+    assert_eq!(
+        refuse_unseen_kit(&original, "k1"),
+        Err(UnseenKitError {
+            expected: "k1".to_string(),
+            recorded: String::new(),
+        })
+    );
+    original.recovery_kit_key_id = Some("k1".to_string());
+    assert!(refuse_unseen_kit(&original, "k1").is_ok());
+    assert_eq!(
+        refuse_unseen_kit(&original, ""),
+        Err(UnseenKitError {
+            expected: String::new(),
+            recorded: "k1".to_string(),
+        })
+    );
+}
+
+/// AC-M7-511-4 (a): `kit_to_replace` handles no-kit, unlisted kit, pending removal, missing
+/// metadata, current-key refusal, and valid replacement `OldKit`.
+#[test]
+fn ac_511_4_kit_to_replace_rules() {
+    let k1 = "1".repeat(64);
+    let k2 = "2".repeat(64);
+    let k3 = "3".repeat(64);
+    let keys = KeyList::parse(&format!(
+        r#"[{{"current":true,"id":"{k1}","userName":"alice","hostName":"laptop","created":"2026-12-01 10:00:00"}},
+            {{"current":false,"id":"{k2}","userName":"alice","hostName":"laptop","created":"2026-12-01 10:00:00"}}]"#
+    ))
+    .expect("keys");
+
+    let mut dest = Destination::new(
+        "Repo",
+        DestinationKind::Local {
+            path: PathBuf::from("/backups/a"),
+        },
+    )
+    .expect("dest");
+
+    assert_eq!(kit_to_replace(&dest, &keys, None), Ok(None));
+
+    dest.recovery_kit_key_id = Some(k3.clone());
+    assert_eq!(kit_to_replace(&dest, &keys, None), Ok(None));
+
+    dest.recovery_kit_key_id = Some(k2.clone());
+    let pending = PendingKeyRemoval {
+        key_id: k3,
+        user_host: "alice@laptop".to_string(),
+        created: "2026-12-01 10:00:00".to_string(),
+    };
+    assert_eq!(
+        kit_to_replace(&dest, &keys, Some(&pending)),
+        Err(KitReplaceError::OldKitPending(pending.key_id.clone()))
+    );
+
+    assert_eq!(
+        kit_to_replace(&dest, &keys, None),
+        Err(KitReplaceError::MissingKitMetadata)
+    );
+
+    dest.recovery_kit_user_host = Some("alice@laptop".to_string());
+    dest.recovery_kit_created = Some("2026-12-01 10:00:00".to_string());
+    let old = kit_to_replace(&dest, &keys, None)
+        .expect("ok")
+        .expect("old kit");
+    assert_eq!(old.id, k2);
+    assert_eq!(old.user_name, "alice");
+    assert_eq!(old.host_name, "laptop");
+    assert_eq!(old.pending().user_host, "alice@laptop");
+
+    dest.recovery_kit_key_id = Some(k1);
+    assert_eq!(
+        kit_to_replace(&dest, &keys, None),
+        Err(KitReplaceError::RemovalRefused(RemovalRefusal::CurrentKey))
+    );
+}

@@ -296,6 +296,15 @@ Kirigami.ScrollablePage {
                 type: Kirigami.MessageType.Error
                 visible: page.dryRunState === "error"
                 text: page.dryRunError !== "" ? page.dryRunError : i18n("Preview failed.")
+                actions: [
+                    Kirigami.Action {
+                        objectName: "dryRunHelpAction"
+                        icon.name: "help-contents-symbolic"
+                        visible: appBackend.dry_run_error_kind !== ""
+                        text: Texts.label("help")
+                        onTriggered: rootWindow.openHelpForErrorKind(appBackend.dry_run_error_kind)
+                    }
+                ]
             }
 
             Kirigami.PlaceholderMessage {
@@ -470,6 +479,15 @@ Kirigami.ScrollablePage {
                 type: Kirigami.MessageType.Error
                 visible: page.retentionPreviewState === "error"
                 text: page.retentionPreviewError !== "" ? page.retentionPreviewError : i18n("Preview failed.")
+                actions: [
+                    Kirigami.Action {
+                        objectName: "retentionPreviewHelpAction"
+                        icon.name: "help-contents-symbolic"
+                        visible: appBackend.retention_preview_error_kind !== ""
+                        text: Texts.label("help")
+                        onTriggered: rootWindow.openHelpForErrorKind(appBackend.retention_preview_error_kind)
+                    }
+                ]
             }
 
             Kirigami.PlaceholderMessage {

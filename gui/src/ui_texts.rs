@@ -39,6 +39,7 @@ macro_rules! gui_texts {
 
 gui_texts! {
     // Actions
+    AddressCopied = "address_copied" => i18n_noop("Address copied"),
     Back = "back" => i18n_noop("Back"),
     BackUpNowAnyway = "back_up_now_anyway" => i18n_noop("Back Up Now Anyway"),
     Cancel = "cancel" => i18n_noop("Cancel"),
@@ -49,6 +50,8 @@ gui_texts! {
     Copy = "copy" => i18n_noop("Copy"),
     CreateKitEllipsis = "create_kit_ellipsis" => i18n_noop("Create Kit…"),
     Exclude = "exclude" => i18n_noop("Exclude"),
+    Handbook = "handbook" => i18n_noop("Handbook"),
+    Help = "help" => i18n_noop("Help"),
     HideDetails = "hide_details" => i18n_noop("Hide Details"),
     Keep = "keep" => i18n_noop("Keep"),
     Next = "next" => i18n_noop("Next"),

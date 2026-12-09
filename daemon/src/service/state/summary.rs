@@ -3,7 +3,7 @@
 
 //! State DTO, backup/destination summary, overall status, and tray state builders for `DaemonCore`.
 
-use super::{ActiveRunEntry, DaemonCore, Interruption, SimulatedOverallStatus};
+use super::{DaemonCore, Interruption, SimulatedOverallStatus};
 use crate::dbus_api::{
     ActiveRunProgressDto, BackupAvailabilityDto, BackupSummaryDto, BlockingStateDto,
     DaemonStateDto, DestinationSummaryDto, OverallStatusDto, OverallStatusKind, ResticStatusDto,
@@ -12,21 +12,24 @@ use crate::dbus_api::{
 use crate::dbus_server::{emit_run_updated, emit_status_changed, emit_status_changed_async};
 use crate::i18n::{DaemonTimeFormat, i18n, tr};
 use crate::service::destination::availability::DestinationClaimGuard;
-use crate::service::run::errors::{self, extract_last_run_error_info};
 use crate::tray::{KesticTrayState, TrayBackupItem, TrayHandle, compute_tray_presentation};
 use kestic_core::keys::recovery_kit::combined_kit_hint;
 use kestic_core::model::{
     Backup, BackupId, Destination, DestinationId, NestedSourceConflict, Run, RunId, RunKind,
-    RunStatus, Schedule, find_nested_source_warnings, lint_exclude_rules,
+    RunStatus, find_nested_source_warnings, lint_exclude_rules,
 };
 use kestic_core::restic::CancelHandle;
 use kestic_core::revision::revision_of;
+use kestic_core::run::errors::{self, extract_last_run_error_info};
 use kestic_core::run::history::{BackupRuntimeState, PauseState};
 use kestic_core::schedule::scheduler::{
     BackupScheduleEvalInput, BackupScheduleEvaluation, DestinationMaintenanceEvalInput,
-    DestinationMaintenanceNeed, UnmetPrecondition, collect_pending_preconditions,
-    evaluate_backup_schedule, evaluate_destination_maintenance, evaluate_run_conditions,
+    DestinationMaintenanceNeed, evaluate_backup_schedule, evaluate_destination_maintenance,
     is_pause_active,
+};
+use kestic_core::status::{
+    BackupPendingInput, BackupStatusSummary, PendingReasonsSummary, collect_overall_counts,
+    maintenance_pending_code, resolve_backup_pending_summary, select_worst_overall_kind,
 };
 use kestic_core::time_text::next_backup_text;
 use kestic_i18n::codes::{PendingReasonCode, RunKindCode, RunProgressPhase};
@@ -53,27 +56,6 @@ pub(in crate::service) struct NewActiveRun<'a> {
 pub(in crate::service) struct ActivatedRun {
     pub(in crate::service) cancel: CancelHandle,
     pub(in crate::service) conn_opt: Option<Connection>,
-}
-
-struct OverallStatusCounts {
-    failed_count: usize,
-    overdue_count: usize,
-    warning_count: usize,
-    running_count: usize,
-    waiting_count: usize,
-    global_paused: bool,
-    any_paused: bool,
-    all_paused: bool,
-    has_interrupted: bool,
-    has_cancelled: bool,
-    has_never_run: bool,
-    all_manual: bool,
-}
-
-struct PendingReasonsSummary {
-    codes: Vec<PendingReasonCode>,
-    retry_at_unix: Option<i64>,
-    unmet_run_conditions: Vec<PendingReasonCode>,
 }
 
 #[derive(Clone, Copy)]
@@ -168,7 +150,7 @@ impl DaemonCore {
         dest_id: &DestinationId,
         claim_guard: &mut DestinationClaimGuard,
     ) {
-        self.claiming_destinations.remove(dest_id);
+        self.claims.claiming_destinations.remove(dest_id);
         claim_guard.disarm();
     }
 
@@ -179,30 +161,23 @@ impl DaemonCore {
         new: NewActiveRun<'_>,
         claim_guard: Option<&mut DestinationClaimGuard>,
     ) -> ActivatedRun {
-        let cancel = CancelHandle::new();
-        let entry = ActiveRunEntry {
-            run: new.run.clone(),
-            backup_id: new.backup_id.cloned(),
+        let progress = ActiveRunProgressDto {
+            run_id: new.run.id.as_str().to_string(),
+            kind: run_kind_code(&new.run.kind),
+            backup_id: new.backup_id.map(|id| id.as_str().to_string()),
             backup_name: new.display_name.to_string(),
-            progress: ActiveRunProgressDto {
-                run_id: new.run.id.as_str().to_string(),
-                kind: run_kind_code(&new.run.kind),
-                backup_id: new.backup_id.map(|id| id.as_str().to_string()),
-                backup_name: new.display_name.to_string(),
-                // Maintenance has no percentage; its texts check `backup_id: None` first.
-                phase: RunProgressPhase::Scanning,
-                percent_done: 0.0,
-                bytes_done: 0,
-                total_bytes: 0,
-                files_done: 0,
-                speed_bps: 0,
-                seconds_remaining: 0,
-            },
-            cancel: cancel.clone(),
-            interruption: None,
-            exclusive: false,
+            // Maintenance has no percentage; its texts check `backup_id: None` first.
+            phase: RunProgressPhase::Scanning,
+            percent_done: 0.0,
+            bytes_done: 0,
+            total_bytes: 0,
+            files_done: 0,
+            speed_bps: 0,
+            seconds_remaining: 0,
         };
-        self.active_runs.insert(new.run.id.clone(), entry);
+        let cancel =
+            self.claims
+                .insert_active_run(new.run, new.backup_id, new.display_name, progress);
         if let Some(claim_guard) = claim_guard {
             self.release_claim(new.dest_id, claim_guard);
         }
@@ -220,7 +195,8 @@ impl DaemonCore {
     /// A run that ends after `SIGTERM` counts as stopped by it, also one that started in the
     /// moment before the daemon marked the running ones.
     pub(in crate::service) fn run_interruption(&self, run_id: &RunId) -> Option<Interruption> {
-        self.active_runs
+        self.claims
+            .active_runs
             .get(run_id)
             .and_then(|e| e.interruption)
             .or_else(|| self.signal_received().then_some(Interruption::Stop))
@@ -229,7 +205,7 @@ impl DaemonCore {
     /// Computes full state snapshot (`DaemonStateDto`) and synchronized `KesticTrayState`.
     pub(crate) fn build_state_and_tray(&self) -> (DaemonStateDto, KesticTrayState) {
         let now = self.clock.now_utc();
-        let (mut restic_status, secret_store_status, blocking) = self.cached_probe.clone();
+        let (mut restic_status, secret_store_status, blocking) = self.probes.cached_probe.clone();
         restic_status.install_id = self.running_restic_install();
         let nested_map = find_nested_source_warnings(&self.config.backups);
         let global_pause_raw = self.global_pause_cached();
@@ -292,7 +268,8 @@ impl DaemonCore {
         });
 
         let recent_runs = self
-            .runs_cache
+            .caches
+            .runs
             .iter()
             .take(200)
             .cloned()
@@ -312,7 +289,7 @@ impl DaemonCore {
                     let pending_forget = run
                         .backup_id()
                         .is_some_and(|bid| self.is_pending_forget_cached(bid));
-                    let unreadable = self.run_unreadable_cache.get(&run.id);
+                    let unreadable = self.caches.run_unreadable.get(&run.id);
                     let info = extract_last_run_error_info(
                         Some(&run),
                         transport,
@@ -357,13 +334,15 @@ impl DaemonCore {
         );
 
         let active_run = self
+            .claims
             .active_runs
             .values()
             .find(|entry| entry.backup_id.as_ref() == Some(&backup.id))
             .map(|entry| entry.run.clone());
 
         let last_run = self
-            .runs_cache
+            .caches
+            .runs
             .iter()
             .find(|r| {
                 r.is_backup_run_of(&backup.id)
@@ -371,7 +350,8 @@ impl DaemonCore {
             })
             .cloned()
             .or_else(|| {
-                self.runs_cache
+                self.caches
+                    .runs
                     .iter()
                     .find(|r| r.is_backup_run_of(&backup.id))
                     .cloned()
@@ -384,7 +364,7 @@ impl DaemonCore {
             pending_forget,
             last_run
                 .as_ref()
-                .and_then(|r| self.run_unreadable_cache.get(&r.id)),
+                .and_then(|r| self.caches.run_unreadable.get(&r.id)),
         );
         if err_info.wrong_password {
             dest_password_rejected.insert(backup.destination_id.clone(), true);
@@ -394,9 +374,11 @@ impl DaemonCore {
         let dest_busy = self.is_destination_busy(&backup.destination_id);
         let rs = self.backup_runtime_state(&backup.id);
         let last_success_at = self.last_successful_backup_at_cached(&backup.id);
-        let missing_last_snapshot =
-            self.missing_snapshots
-                .missing(&self.runs_cache, &backup.id, &backup.destination_id);
+        let missing_last_snapshot = self.caches.missing_snapshots.missing(
+            &self.caches.runs,
+            &backup.id,
+            &backup.destination_id,
+        );
 
         let eval = evaluate_backup_schedule(
             &BackupScheduleEvalInput {
@@ -490,51 +472,19 @@ impl DaemonCore {
             has_error,
             dest_busy,
         } = input;
-        let interrupted_recovery = active_run.is_none()
-            && !eval.is_paused
-            && !has_error
-            && eval.due_slot.is_none()
-            && last_run.is_some_and(|r| r.status == RunStatus::Interrupted);
-
-        let effective_unmet = if active_run.is_some() || eval.is_paused || has_error {
-            Vec::new()
-        } else if !eval.unmet_preconditions.is_empty() {
-            eval.unmet_preconditions.clone()
-        } else if self.queued_backups.contains(&backup.id) {
-            vec![UnmetPrecondition::Queued]
-        } else if interrupted_recovery {
-            collect_pending_preconditions(
-                availability.source_available,
-                availability.destination_available,
-                &backup.run_conditions,
-                &self.system_env,
-                dest_busy,
-                eval.in_backoff,
-            )
-        } else {
-            Vec::new()
-        };
-
-        let codes = effective_unmet
-            .iter()
-            .map(PendingReasonCode::from)
-            .collect();
-        let retry_at_unix = effective_unmet
-            .contains(&UnmetPrecondition::Backoff)
-            .then(|| rs.backoff_until.map(|t| t.unix_timestamp()))
-            .flatten();
-
-        let unmet_run_conditions =
-            evaluate_run_conditions(&backup.run_conditions, &self.system_env)
-                .iter()
-                .map(PendingReasonCode::from)
-                .collect();
-
-        PendingReasonsSummary {
-            codes,
-            retry_at_unix,
-            unmet_run_conditions,
-        }
+        resolve_backup_pending_summary(&BackupPendingInput {
+            backup,
+            runtime_state: rs,
+            eval,
+            source_available: availability.source_available,
+            destination_available: availability.destination_available,
+            has_active_run: active_run.is_some(),
+            last_run,
+            has_error,
+            dest_busy,
+            is_queued: self.ephemeral.queued_backups.contains(&backup.id),
+            system_env: &self.system_env,
+        })
     }
 
     fn build_destination_summary(
@@ -555,7 +505,12 @@ impl DaemonCore {
             .get(&dest.id)
             .copied()
             .unwrap_or(false);
-        let stale_lock_count = self.dest_stale_locks.get(&dest.id).copied().unwrap_or(0);
+        let stale_lock_count = self
+            .caches
+            .dest_stale_locks
+            .get(&dest.id)
+            .copied()
+            .unwrap_or(0);
         let has_stale_lock = stale_lock_count > 0;
         let ds = self.destination_maintenance_state(&dest.id);
         let pending_forget_count = self
@@ -566,6 +521,7 @@ impl DaemonCore {
             .count();
         // Maintenance waits for every other run on the destination, restores included.
         let dest_busy = self
+            .claims
             .active_runs
             .values()
             .any(|e| e.run.destination_id == dest.id);
@@ -583,14 +539,15 @@ impl DaemonCore {
             &self.timezone,
         );
         let last_maintenance_run = self
-            .runs_cache
+            .caches
+            .runs
             .iter()
             .find(|r| r.destination_id == dest.id && matches!(r.kind, RunKind::Maintenance))
             .cloned();
-        let maintenance_running = self
-            .active_runs
-            .values()
-            .any(|e| e.run.destination_id == dest.id && matches!(e.run.kind, RunKind::Maintenance));
+        let maintenance_running =
+            self.claims.active_runs.values().any(|e| {
+                e.run.destination_id == dest.id && matches!(e.run.kind, RunKind::Maintenance)
+            });
         let maint_failed = last_maintenance_run
             .as_ref()
             .is_some_and(|r| r.status == RunStatus::Error);
@@ -640,23 +597,7 @@ impl DaemonCore {
         reachable: bool,
         dest_busy: bool,
     ) -> Option<PendingReasonCode> {
-        // An open `forget` alone is not due maintenance work.
-        let any_work = m_eval.prune_due || m_eval.check_due;
-        if !any_work || m_eval.due_now {
-            None
-        } else if !reachable {
-            Some(PendingReasonCode::DestinationUnreachable)
-        } else if self.system_env.on_battery {
-            Some(PendingReasonCode::OnBattery)
-        } else if self.system_env.network_metered {
-            Some(PendingReasonCode::Metered)
-        } else if dest_busy {
-            Some(PendingReasonCode::Queue)
-        } else if m_eval.in_backoff {
-            Some(PendingReasonCode::Backoff)
-        } else {
-            None
-        }
+        maintenance_pending_code(m_eval, reachable, dest_busy, &self.system_env)
     }
 
     fn build_tray_state(&self, input: TrayInput<'_>) -> KesticTrayState {
@@ -674,10 +615,10 @@ impl DaemonCore {
         let tray_backups = backups
             .iter()
             .map(|b| {
-                let is_running_dest = self
-                    .active_runs
-                    .values()
-                    .any(|r| r.run.destination_id == b.backup.destination_id && !r.admits_backup());
+                let is_running_dest =
+                    self.claims.active_runs.values().any(|r| {
+                        r.run.destination_id == b.backup.destination_id && !r.admits_backup()
+                    });
                 let label = match b.availability.blocked_reason {
                     Some(reason) if !b.availability.available => {
                         let reason = tr(&reason.message(b.availability.source_status));
@@ -746,6 +687,7 @@ impl DaemonCore {
     ) -> OverallStatusDto {
         // A backup or maintenance comes first: «Cancel Running Backup» in the tray acts on it.
         let active_run_progress = self
+            .claims
             .active_runs
             .values()
             .filter(|e| !e.is_meta())
@@ -756,9 +698,27 @@ impl DaemonCore {
             return self.compute_simulated_overall_status(sim, active_run_progress);
         }
 
-        let shown_runs = self.active_runs.values().filter(|e| !e.is_meta()).count();
-        let counts = collect_overall_counts(backups, shown_runs, global_pause.is_some());
-        let worst_kind = select_worst_overall_kind(blocking, backups.is_empty(), &counts);
+        let shown_runs = self
+            .claims
+            .active_runs
+            .values()
+            .filter(|e| !e.is_meta())
+            .count();
+        let summaries: Vec<BackupStatusSummary<'_>> = backups
+            .iter()
+            .map(|b| BackupStatusSummary {
+                has_error: b.has_error,
+                is_overdue: b.is_overdue,
+                is_paused: b.is_paused,
+                last_snapshot_missing: b.last_snapshot_missing,
+                pending_primary_code: b.pending_primary_code,
+                active_run: b.active_run.as_ref(),
+                last_run: b.last_run.as_ref(),
+                schedule: &b.backup.schedule,
+            })
+            .collect();
+        let counts = collect_overall_counts(&summaries, shown_runs, global_pause.is_some());
+        let worst_kind = select_worst_overall_kind(blocking.is_some(), backups.is_empty(), &counts);
         let (tray_status, overlay) =
             compute_tray_presentation(worst_kind, counts.running_count > 0, counts.any_paused);
 
@@ -840,91 +800,6 @@ impl DaemonCore {
             backups_have_attention: matches!(sim, SimulatedOverallStatus::Overdue),
             destinations_have_attention: false,
         }
-    }
-}
-
-fn collect_overall_counts(
-    backups: &[BackupSummaryDto],
-    running_count: usize,
-    global_paused: bool,
-) -> OverallStatusCounts {
-    OverallStatusCounts {
-        failed_count: backups.iter().filter(|b| b.has_error).count(),
-        overdue_count: backups.iter().filter(|b| b.is_overdue).count(),
-        warning_count: backups
-            .iter()
-            .filter(|b| {
-                b.last_snapshot_missing
-                    || b.last_run
-                        .as_ref()
-                        .is_some_and(|r| r.status == RunStatus::Warning)
-            })
-            .count(),
-        running_count,
-        waiting_count: backups
-            .iter()
-            .filter(|b| {
-                b.pending_primary_code.is_some()
-                    || (b.active_run.is_none()
-                        && !b.is_paused
-                        && !b.has_error
-                        && b.last_run
-                            .as_ref()
-                            .is_some_and(|r| r.status == RunStatus::Pending))
-            })
-            .count(),
-        global_paused,
-        any_paused: global_paused || backups.iter().any(|b| b.is_paused),
-        all_paused: !backups.is_empty() && backups.iter().all(|b| b.is_paused),
-        has_interrupted: backups.iter().any(|b| {
-            b.last_run
-                .as_ref()
-                .is_some_and(|r| r.status == RunStatus::Interrupted)
-        }),
-        has_cancelled: backups.iter().any(|b| {
-            b.last_run
-                .as_ref()
-                .is_some_and(|r| r.status == RunStatus::Cancelled)
-        }),
-        has_never_run: backups
-            .iter()
-            .any(|b| b.active_run.is_none() && b.last_run.is_none()),
-        all_manual: !backups.is_empty()
-            && backups
-                .iter()
-                .all(|b| matches!(b.backup.schedule, Schedule::ManualOnly)),
-    }
-}
-
-fn select_worst_overall_kind(
-    blocking: Option<&BlockingStateDto>,
-    no_backups: bool,
-    c: &OverallStatusCounts,
-) -> OverallStatusKind {
-    if blocking.is_some() {
-        OverallStatusKind::Blocked
-    } else if c.failed_count > 0 {
-        OverallStatusKind::Error
-    } else if c.overdue_count > 0 {
-        OverallStatusKind::Overdue
-    } else if c.warning_count > 0 {
-        OverallStatusKind::Warning
-    } else if c.running_count > 0 {
-        OverallStatusKind::Running
-    } else if c.waiting_count > 0 {
-        OverallStatusKind::Pending
-    } else if c.global_paused || c.all_paused {
-        OverallStatusKind::Paused
-    } else if c.has_interrupted {
-        OverallStatusKind::Interrupted
-    } else if c.has_cancelled {
-        OverallStatusKind::Cancelled
-    } else if c.has_never_run || no_backups {
-        OverallStatusKind::NeverRun
-    } else if c.all_manual {
-        OverallStatusKind::ManualOnly
-    } else {
-        OverallStatusKind::Ok
     }
 }
 

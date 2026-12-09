@@ -39,7 +39,34 @@ Kirigami.ApplicationWindow {
 
     Shortcut {
         sequence: "Escape"
+        enabled: !aboutHandbookUrlDialog.opened && !aboutHandbookUrlDialog.visible
         onActivated: aboutWindow.close()
+    }
+
+    property string handbookUrlText: ""
+
+    function showToast(msg) {
+        aboutWindow.showPassiveNotification(msg);
+    }
+
+    function openHandbookUrlDialog(url) {
+        if (appBackend.hasOpenModalPopup() || aboutHandbookUrlDialog.opened) {
+            appBackend.copyToClipboard(url);
+            showToast(Texts.label("address_copied") + ": " + url);
+            return;
+        }
+        handbookUrlText = url;
+        aboutHandbookUrlDialog.open();
+    }
+
+    HandbookUrlDialog {
+        id: aboutHandbookUrlDialog
+        objectName: "aboutHandbookUrlDialog"
+        textAreaObjectName: "aboutHandbookUrlTextArea"
+        copyActionObjectName: "aboutHandbookUrlCopyAction"
+        rootWindow: aboutWindow
+        appBackend: aboutWindow.appBackend
+        urlText: aboutWindow.handbookUrlText
     }
 
     header: Kirigami.InlineMessage {

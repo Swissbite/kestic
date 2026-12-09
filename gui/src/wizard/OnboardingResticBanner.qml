@@ -23,6 +23,8 @@ ColumnLayout {
         || appBackend.restic_install_state === "running"
         || appBackend.restic_install_state === "error"
 
+    readonly property var hostWindow: Controls.ApplicationWindow.window
+
     Timer {
         interval: 250
         repeat: true
@@ -43,6 +45,17 @@ ColumnLayout {
                 text: Texts.label("download_restic")
                 enabled: banner.appBackend.restic_offer_download && banner.appBackend.restic_offer_enabled
                 onTriggered: banner.appBackend.startResticInstall()
+            },
+            Kirigami.Action {
+                objectName: banner.inlineObjectName + "HelpAction"
+                icon.name: "help-contents-symbolic"
+                text: Texts.label("help")
+                onTriggered: {
+                    const fallback = banner.appBackend.openHelpForErrorKind("restic_unavailable");
+                    if (fallback !== "" && banner.hostWindow && typeof banner.hostWindow.openHandbookUrlDialog === "function") {
+                        banner.hostWindow.openHandbookUrlDialog(fallback);
+                    }
+                }
             }
         ]
     }

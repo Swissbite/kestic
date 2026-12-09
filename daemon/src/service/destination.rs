@@ -12,14 +12,18 @@ use self::connect::{claim_new_destination, clear_offers_for};
 use self::host_keys::SftpSetupGuard;
 use super::error::{
     KesticServiceErr, map_config_err, map_destination_err, map_provider_err, map_secret_err,
-    parse_setup_mode, refuse_invalid_password,
+    parse_setup_mode, password_problem_err,
 };
 use super::state::DaemonCore;
 use super::state::summary::StatePublication;
 use crate::dbus_api::{BackendSecrets, ConnectionTestResultDto, DetectedSetupMode};
-use kestic_core::adopt::has_other_host;
 use kestic_core::clock::Clock;
 use kestic_core::config::ConfigError;
+use kestic_core::destination::connect::{
+    ConnectPasswordError, NewDestinationPasswordError,
+    manual_maintenance_when_shared as apply_shared_maintenance, missing_login,
+    normalize_new_destination_fields, validate_new_destination_password,
+};
 use kestic_core::destination::credentials::BackendCredentials;
 use kestic_core::destination::generic::{GenericInputError, missing_program};
 use kestic_core::destination::known_hosts::HostKeyError;
@@ -27,6 +31,7 @@ use kestic_core::destination::local::canonicalize_local_path;
 use kestic_core::destination::local::{NotALocalPath, connection_notes};
 use kestic_core::destination::repo_identity::connection_changed;
 use kestic_core::destination::sftp::KnownHostsPathError;
+use kestic_core::destination::update::{apply_password_change, validate_password_change};
 use kestic_core::destination::{
     DEFAULT_CONNECT_TIMEOUT, DestinationError, DestinationSetupMode, RepositoryProbe,
     check_existing_repository_with_fallback, list_snapshots_with_password_delivery, local,
@@ -35,8 +40,7 @@ use kestic_core::destination::{
 };
 use kestic_core::maintenance::current_local_hostname;
 use kestic_core::model::{
-    Destination, DestinationId, DestinationKind, DestinationSecretRefs, MaintenanceEntrySchedule,
-    MaintenanceSchedule, ModelError, ResticProvider,
+    Destination, DestinationId, DestinationKind, MaintenanceSchedule, ModelError, ResticProvider,
 };
 use kestic_core::provider::resolve_and_check_in;
 use kestic_core::restic::gate::ResticBinaryGate;
@@ -59,12 +63,7 @@ impl DaemonCore {
         &self,
         id: &DestinationId,
     ) -> Result<(), KesticServiceErr> {
-        if self.has_restore_on(id) {
-            return Err(KesticServiceErr::RestoreRunning(format!(
-                "a restore from destination {id} runs or waits"
-            )));
-        }
-        Ok(())
+        self.claims.refuse_while_restoring(id)
     }
 
     /// A destination stays as it is while a run, maintenance, adoption or metadata write uses it.
@@ -72,12 +71,7 @@ impl DaemonCore {
         &self,
         id: &DestinationId,
     ) -> Result<(), KesticServiceErr> {
-        if self.is_destination_busy(id) || self.has_active_meta(id) {
-            return Err(KesticServiceErr::AlreadyRunning(format!(
-                "a run is already active on destination {id}"
-            )));
-        }
-        Ok(())
+        self.claims.refuse_while_destination_active(id)
     }
 
     /// Removes the destination from the configuration and its secrets; returns it.
@@ -104,8 +98,8 @@ impl DaemonCore {
         self.persist_config(next)?;
         clear_offers_for(self, &id);
         remove_destination_secrets(&removed, self.secret_store.as_ref()).map_err(map_secret_err)?;
-        self.dest_availability.remove(&id);
-        self.dest_stale_locks.remove(&id);
+        self.probes.dest_availability.remove(&id);
+        self.caches.dest_stale_locks.remove(&id);
         let _ = self.clear_destination_state_cached(&id);
         Ok(removed)
     }
@@ -391,19 +385,6 @@ fn refuse_missing_credentials(
         .map_err(|err| KesticServiceErr::InvalidInput(err.to_string()))
 }
 
-/// The first S3 key or secret variable that is missing; the REST password stays optional because a REST server may
-/// accept a user name without one.
-fn missing_login(creds: &BackendCredentials, kind: &DestinationKind) -> Option<String> {
-    if matches!(
-        kind,
-        DestinationKind::S3 { .. } | DestinationKind::Generic { .. }
-    ) {
-        creds.first_missing(kind)
-    } else {
-        None
-    }
-}
-
 /// Escapes control characters so raw paths in DTO details stay single-line and printable while
 /// leaving offending printable characters (quotes, `%`, `$`, `\`) readable.
 fn escape_control_chars(text: &str) -> String {
@@ -662,18 +643,15 @@ pub(crate) fn add_destination_unlocked(
     let mut dest: Destination = serde_json::from_str(dest_json)
         .map_err(|e| KesticServiceErr::InvalidInput(format!("invalid destination JSON: {e}")))?;
     let setup_mode = parse_setup_mode(mode)?;
-    if repo_password.is_empty() {
-        return Err(KesticServiceErr::InvalidInput(
-            "repository password must not be empty".to_string(),
-        ));
-    }
-    if setup_mode == DestinationSetupMode::InitNew {
-        refuse_invalid_password(repo_password)?;
-    } else if repo_password.contains('\0') {
-        return Err(KesticServiceErr::InvalidInput(
-            "repository password must not contain NUL".to_string(),
-        ));
-    }
+    validate_new_destination_password(setup_mode, repo_password).map_err(|err| match err {
+        NewDestinationPasswordError::Empty => {
+            KesticServiceErr::InvalidInput("repository password must not be empty".to_string())
+        }
+        NewDestinationPasswordError::ContainsNul => {
+            KesticServiceErr::InvalidInput("repository password must not contain NUL".to_string())
+        }
+        NewDestinationPasswordError::InvalidPassword(problem) => password_problem_err(problem),
+    })?;
     let backend = BackendSecrets::parse(backend_secrets_json)
         .map_err(KesticServiceErr::InvalidInput)?
         .credentials();
@@ -684,10 +662,7 @@ pub(crate) fn add_destination_unlocked(
         )));
     }
 
-    dest.secrets = DestinationSecretRefs::for_destination(&dest.id, &dest.kind);
-    dest.read_only = false;
-    dest.password_via_env = false;
-    dest.clear_recovery_kit();
+    normalize_new_destination_fields(&mut dest);
     dest.validate_input()
         .map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
 
@@ -759,20 +734,17 @@ pub(super) fn manual_maintenance_when_shared(
     dest: &mut Destination,
     listed: Result<&[ResticSnapshot], &DestinationError>,
 ) {
-    let shared = match listed {
-        Ok(snapshots) => has_other_host(snapshots, &current_local_hostname()),
+    let snapshots = match listed {
+        Ok(snapshots) => Some(snapshots),
         Err(err) => {
             eprintln!(
                 "kestic-daemon: snapshots of the connected destination {} not listed: {err}",
                 dest.id
             );
-            true
+            None
         }
     };
-    if shared {
-        dest.maintenance.prune = MaintenanceEntrySchedule::ManualOnly;
-        dest.maintenance.check = MaintenanceEntrySchedule::ManualOnly;
-    }
+    apply_shared_maintenance(dest, snapshots, &current_local_hostname());
 }
 
 /// `RemoveDestination`: removes the destination, then the lines of its SFTP server from Kestic's
@@ -796,14 +768,13 @@ pub(crate) fn update_destination_password_unlocked(
     let mut run_lease = ResticBinaryGate::global().read();
     let id =
         DestinationId::parse(dest_id).map_err(|e| KesticServiceErr::InvalidInput(e.to_string()))?;
-    if new_password.is_empty() {
+    if let Err(err) = validate_password_change(new_password) {
         return Err(KesticServiceErr::InvalidInput(
-            "password must not be empty".to_string(),
-        ));
-    }
-    if new_password.contains('\0') {
-        return Err(KesticServiceErr::InvalidInput(
-            "password must not contain NUL".to_string(),
+            match err {
+                ConnectPasswordError::Empty => "password must not be empty",
+                ConnectPasswordError::ContainsNul => "password must not contain NUL",
+            }
+            .to_string(),
         ));
     }
     // Held until the new password is stored, so no key flow starts while it changes.
@@ -834,15 +805,10 @@ pub(crate) fn update_destination_password_unlocked(
         .map_err(map_destination_err)?;
     let persist_result = {
         let mut guard = shared.lock_unpoisoned();
-        if guard
-            .config
-            .destination(&dest.id)
-            .is_some_and(|current| current.password_via_env != updated_pw.used_env_password)
+        let mut next = guard.config.clone();
+        if let Some(target) = next.destinations.iter_mut().find(|d| d.id == dest.id)
+            && apply_password_change(target, updated_pw.used_env_password)
         {
-            let mut next = guard.config.clone();
-            if let Some(target) = next.destinations.iter_mut().find(|d| d.id == dest.id) {
-                target.password_via_env = updated_pw.used_env_password;
-            }
             guard.persist_config(next)
         } else {
             Ok(())

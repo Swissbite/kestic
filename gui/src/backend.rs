@@ -66,6 +66,7 @@ pub(crate) mod qobject {
         #[qproperty(bool, snapshots_loading)]
         #[qproperty(QString, snapshots_backup_id)]
         #[qproperty(QString, snapshots_error)]
+        #[qproperty(QString, snapshots_error_kind)]
         #[qproperty(QString, selected_run_id)]
         #[qproperty(QString, selected_run_title)]
         #[qproperty(QString, selected_run_status_line)]
@@ -74,6 +75,7 @@ pub(crate) mod qobject {
         #[qproperty(QString, selected_run_status_color)]
         #[qproperty(QString, selected_run_result_summary)]
         #[qproperty(QString, selected_run_error_summary)]
+        #[qproperty(QString, selected_run_error_kind)]
         #[qproperty(QString, selected_run_error_action)]
         #[qproperty(QString, selected_run_error_raw)]
         #[qproperty(QString, selected_run_unreadable_json)]
@@ -91,7 +93,9 @@ pub(crate) mod qobject {
         #[qproperty(bool, quit_has_running_run)]
         #[qproperty(QString, quit_running_backup_name)]
         #[qproperty(QString, dry_run_error)]
+        #[qproperty(QString, dry_run_error_kind)]
         #[qproperty(QString, retention_preview_error)]
+        #[qproperty(QString, retention_preview_error_kind)]
         #[qproperty(bool, global_paused)]
         #[qproperty(QString, global_paused_line)]
         #[qproperty(i32, default_overdue_threshold)]
@@ -109,6 +113,7 @@ pub(crate) mod qobject {
         #[qproperty(bool, restore_overview_loading)]
         #[qproperty(bool, restore_snapshots_loading)]
         #[qproperty(QString, restore_snapshots_error)]
+        #[qproperty(QString, restore_snapshots_error_kind)]
         type KesticApp = super::KesticAppRust;
 
         #[qsignal]
@@ -767,6 +772,30 @@ pub(crate) mod qobject {
         fn recovery_action_label(self: &KesticApp, action_code: &QString) -> QString;
 
         #[qinvokable]
+        #[cxx_name = "openHandbook"]
+        fn open_handbook(self: &KesticApp) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "openHelpForErrorKind"]
+        fn open_help_for_error_kind(self: &KesticApp, error_kind: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "openHelpForConnectionTest"]
+        fn open_help_for_connection_test(self: &KesticApp, code: &QString) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "connectionTestHasHelp"]
+        fn connection_test_has_help(self: &KesticApp, code: &QString) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "hasOpenModalPopup"]
+        fn has_open_modal_popup(self: &KesticApp) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "clearConnectionTestError"]
+        fn clear_connection_test_error(self: Pin<&mut KesticApp>);
+
+        #[qinvokable]
         #[cxx_name = "pauseGlobal"]
         fn pause_global(self: Pin<&mut KesticApp>, duration_kind: &QString);
 
@@ -1002,6 +1031,7 @@ pub(crate) use daemon_call::finish_pending_calls;
 pub(crate) use daemon_call::{Lane, call_daemon_on, send_to_daemon};
 mod destinations;
 mod forms;
+mod handbook;
 mod previews;
 mod restic_install;
 pub(crate) mod restore;
@@ -1092,6 +1122,7 @@ pub struct KesticAppRust {
     snapshots_loading: bool,
     snapshots_backup_id: QString,
     snapshots_error: QString,
+    snapshots_error_kind: QString,
     selected_run_id: QString,
     selected_run_title: QString,
     selected_run_status_line: QString,
@@ -1100,6 +1131,7 @@ pub struct KesticAppRust {
     selected_run_status_color: QString,
     selected_run_result_summary: QString,
     selected_run_error_summary: QString,
+    selected_run_error_kind: QString,
     selected_run_error_action: QString,
     selected_run_error_raw: QString,
     selected_run_unreadable_json: QString,
@@ -1118,7 +1150,9 @@ pub struct KesticAppRust {
     quit_has_running_run: bool,
     quit_running_backup_name: QString,
     dry_run_error: QString,
+    dry_run_error_kind: QString,
     retention_preview_error: QString,
+    retention_preview_error_kind: QString,
     global_paused: bool,
     global_paused_line: QString,
     default_overdue_threshold: i32,
@@ -1136,6 +1170,7 @@ pub struct KesticAppRust {
     restore_overview_loading: bool,
     restore_snapshots_loading: bool,
     restore_snapshots_error: QString,
+    restore_snapshots_error_kind: QString,
 }
 
 use crate::i18n::dbus_error_text;

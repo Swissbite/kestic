@@ -151,6 +151,8 @@ impl qobject::KesticApp {
         self.as_mut().set_restore_snapshots_loading(true);
         self.as_mut()
             .set_restore_snapshots_error(cxx_qt_lib::QString::from(""));
+        self.as_mut()
+            .set_restore_snapshots_error_kind(cxx_qt_lib::QString::default());
         self.as_mut().restore_snapshots_updated();
         let asked = backup_id.clone();
         self.call_daemon(
@@ -194,12 +196,22 @@ impl qobject::KesticApp {
         }
         if snapshots_done {
             let error = snapshots_error_text();
+            let kind = snapshots_error_kind();
             self.as_mut()
                 .set_restore_snapshots_error(cxx_qt_lib::QString::from(&error));
+            self.as_mut()
+                .set_restore_snapshots_error_kind(cxx_qt_lib::QString::from(kind));
         }
         if snapshots_done {
             self.as_mut().restore_snapshots_updated();
         }
+    }
+}
+
+fn snapshots_error_kind() -> &'static str {
+    match &restore_cache().lock_unpoisoned().backup_snapshots {
+        Some((_, Ok(dto))) => dto.current_error_kind.map_or("", |k| k.as_str()),
+        _ => "",
     }
 }
 
