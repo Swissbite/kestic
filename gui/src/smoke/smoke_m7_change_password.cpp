@@ -210,7 +210,7 @@ int change_password_checks(QQuickWindow* w, const QString& lang, const QString& 
     CHECK_RC(check_unlocking_disables_row(w, gate_dir));
     QQuickItem* row = lookup(w, "changeRepoPasswordRow");
     CHECK(17308, row && row->isEnabled(), "(a) writable destination enables row");
-    CHECK_EQ(17309, row->property("labelText").toString(),
+    CHECK_EQ(17309, row->property("text").toString(),
         m3::loc(lang, "Change Repository Password…", "Repo-Passwort ändern…"),
         "(a) row label");
     CHECK(17374, !m3::accessible_name(row).isEmpty(), "(d) changeRepoPasswordRow Accessible.name missing");

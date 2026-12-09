@@ -482,11 +482,14 @@ Kirigami.ScrollablePage {
             onClicked: page.openRecoveryKit()
         }
 
-        NavRow {
+        Controls.ItemDelegate {
             id: changeRepoPasswordRow
             objectName: "changeRepoPasswordRow"
-            effect: i18n("Change the backup password in this destination")
-            iconSource: "dialog-password-symbolic"
+            Layout.fillWidth: true
+            activeFocusOnTab: true
+            text: i18n("Change Repository Password…")
+            Accessible.name: text
+            Accessible.description: i18n("Change the backup password in this destination")
             enabled: currentData !== null
                 && !currentData.readOnly
                 && !currentData.passwordViaEnv
@@ -494,9 +497,26 @@ Kirigami.ScrollablePage {
                 && !page.unlocking
                 && !page.removingPendingDailyKey
                 && appBackend.blocking_kind === ""
-            labelText: i18n("Change Repository Password…")
             onClicked: if (currentData) {
                 rootWindow.openChangeRepoPasswordDialog(destinationId, currentData.name, page.kitStatus.has_kit);
+            }
+
+            FocusRing {
+                target: changeRepoPasswordRow
+            }
+
+            contentItem: RowLayout {
+                spacing: Kirigami.Units.smallSpacing
+                Kirigami.Icon {
+                    source: "dialog-password-symbolic"
+                    Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                }
+                Controls.Label {
+                    text: changeRepoPasswordRow.text
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
+                }
             }
         }
 
