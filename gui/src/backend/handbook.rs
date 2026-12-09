@@ -4,7 +4,7 @@
 //! Handbook URL resolution and external browser opening for `KesticApp`.
 
 use super::qobject::KesticApp;
-use crate::qt_bridge::ffi::open_external_url;
+use crate::qt_bridge::ffi::{has_open_popup_in_active_window, open_external_url};
 use cxx_qt_lib::QString;
 use kestic_core::docs::{
     DocTarget, OFFLINE_DOCS_DIR, help_target_for_connection_test, help_target_for_error_kind,
@@ -89,6 +89,6 @@ impl KesticApp {
 
     /// Whether the active window currently shows an open modal popup or dialog.
     pub(super) fn has_open_modal_popup(&self) -> bool {
-        crate::qt_bridge::ffi::has_open_popup_in_active_window()
+        has_open_popup_in_active_window()
     }
 }

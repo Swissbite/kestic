@@ -442,7 +442,7 @@ int scenario_handbook_f1(const Ctx& c) {
           "(b) F1 did not trigger in New Backup Wizard");
     CHECK_EQ(18075, read_url_log(log_path).constLast(), expected_url, "(b) F1 Wizard URL");
     finish_incubation(w);
-    CHECK_RC(shot(w, c.out_path, 18134));
+    CHECK_RC(shot(w, c.out_path, 18112));
     return 0;
 }
 
