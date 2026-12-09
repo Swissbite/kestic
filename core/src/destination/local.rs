@@ -76,51 +76,16 @@ fn is_valid_display_host(host_part: &str) -> bool {
     }
 }
 
-fn is_real_display_host(host_part: &str) -> bool {
-    if !is_valid_display_host(host_part) {
-        return false;
-    }
-    if host_part.starts_with('[') {
-        return true;
-    }
-    let host = host_part.split_once(':').map_or(host_part, |(h, _)| h);
-    if host.eq_ignore_ascii_case("localhost") {
-        return true;
-    }
-    if !host.contains('.') {
-        return false;
-    }
-    let is_ipv4 =
-        host.split('.').count() == 4 && host.split('.').all(|octet| octet.parse::<u8>().is_ok());
-    let has_alpha_tld = host
-        .rsplit('.')
-        .next()
-        .is_some_and(|tld| tld.len() >= 2 && tld.bytes().all(|b| b.is_ascii_alphabetic()));
-    is_ipv4 || has_alpha_tld
-}
-
-fn find_last_host_slash_at(slice: &str) -> Option<usize> {
+fn find_last_display_host_at(rest: &str) -> Option<usize> {
     let mut best = None;
-    for (rel, _) in slice.match_indices('@') {
-        let host = &slice[rel + 1..];
-        let Some(slash) = host.find('/') else {
-            continue;
-        };
-        if is_valid_display_host(&host[..slash]) {
+    for (rel, _) in rest.match_indices('@') {
+        let after = &rest[rel + 1..];
+        let host_end = after.find(['/', '?', '#']).unwrap_or(after.len());
+        if is_valid_display_host(&after[..host_end]) {
             best = Some(rel);
         }
     }
     best
-}
-
-fn find_trailing_host_at(slice: &str) -> Option<usize> {
-    let (before_at, after_at) = slice.rsplit_once('@')?;
-    let host_part = after_at.split(['?', '#']).next().unwrap_or(after_at);
-    if !host_part.contains('/') && is_valid_display_host(host_part) {
-        Some(before_at.len())
-    } else {
-        None
-    }
 }
 
 /// `address` without user name and password (`smb://user:pw@nas/x` → `smb://nas/x`), so it can
@@ -129,46 +94,13 @@ pub(crate) fn address_for_display(address: &str) -> String {
     let Some((scheme, rest)) = address.split_once("://") else {
         return address.to_string();
     };
-    let authority_end = rest.find('/').unwrap_or(rest.len());
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..authority_end];
     if authority.starts_with('[') && authority.contains(']') && !authority.contains('@') {
         return address.to_string();
     }
-    if let Some((user, after_colon)) = authority.split_once(':') {
-        let digit_port = !after_colon.is_empty() && after_colon.bytes().all(|b| b.is_ascii_digit());
-        let path_tail = &rest[authority_end..];
-        if !user.is_empty()
-            && digit_port
-            && authority_end < rest.len()
-            && !authority.contains('@')
-            && (user.contains('.') || user.eq_ignore_ascii_case("localhost"))
-            && find_last_host_slash_at(path_tail).is_none_or(|r| {
-                let after = &path_tail[r + 1..];
-                let slash = after.find('/').unwrap_or(after.len());
-                !is_real_display_host(&after[..slash])
-            })
-        {
-            return address.to_string();
-        }
-        let slash_at = find_last_host_slash_at(path_tail).map(|r| authority_end + r);
-        let trailing_at = find_trailing_host_at(path_tail).map(|r| authority_end + r);
-        let auth_host_looks_real = authority
-            .rsplit_once('@')
-            .is_some_and(|(_, h)| is_real_display_host(h));
-        if auth_host_looks_real
-            && slash_at.is_none()
-            && trailing_at.is_none()
-            && let Some(at) = authority.rfind('@')
-        {
-            return format!("{scheme}://{}", &rest[at + 1..]);
-        }
-        if let Some(at) = trailing_at.max(slash_at) {
-            return format!("{scheme}://{}", &rest[at + 1..]);
-        }
-        if let Some(at) = authority.rfind('@') {
-            return format!("{scheme}://{}", &rest[at + 1..]);
-        }
-        if !digit_port && let Some(at) = rest.rfind('@') {
+    if authority.contains(':') {
+        if let Some(at) = find_last_display_host_at(rest).or_else(|| rest.rfind('@')) {
             return format!("{scheme}://{}", &rest[at + 1..]);
         }
     } else if let Some(at) = authority.rfind('@') {

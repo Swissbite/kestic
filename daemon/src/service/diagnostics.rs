@@ -60,7 +60,6 @@ pub(crate) fn build_diagnostic_report_unlocked(
             .ephemeral
             .old_daily_key_offers
             .values()
-            .filter(|offer| offer.expires_at > now)
             .map(|offer| offer.recovery_passphrase().to_secret_value())
             .collect();
         let (restic_dto, secret_dto, _) = guard.probes.cached_probe.clone();

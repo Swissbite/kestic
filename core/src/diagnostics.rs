@@ -10,8 +10,9 @@ use crate::keys::recovery_kit::redact_recovery_passphrases;
 use crate::model::{DestinationKind, Run, RunKind};
 use crate::process::bounded_command::{OUTPUT_LIMIT, output_within};
 use crate::restic::command_kinds::{
-    counts_as_secret, find_json_escaped_multiline_close, find_multiline_close, has_secret_keyword,
-    quoted_value_end, redact_option_secrets_with, redact_url_passwords_with,
+    counts_as_secret, find_json_escaped_multiline_close, find_multiline_close,
+    find_unescaped_json_string_end, has_secret_keyword, quoted_value_end,
+    redact_option_secrets_with, redact_url_passwords_with,
 };
 use crate::restic::redact_secrets;
 use std::fmt::Write as _;
@@ -281,17 +282,23 @@ fn redact_secret_assignments_and_auth(text: &str) -> String {
 #[derive(Clone, Copy)]
 enum MultilineState {
     Quote(&'static str),
-    BracketArray(usize),
+    BracketArray {
+        depth: usize,
+        inner_quote: Option<&'static str>,
+    },
 }
 
 fn ends_with_escaped_delimiter(s: &str) -> bool {
-    if s.ends_with("\\n") || s.ends_with("\\r") || s.ends_with("\\t") {
+    let b = s.as_bytes();
+    if b.len() >= 2
+        && b[b.len() - 2] == b'\\'
+        && matches!(b[b.len() - 1], b'n' | b'r' | b't' | b'b' | b'f')
+    {
         return true;
     }
-    s.len() >= 6
-        && s.is_char_boundary(s.len() - 6)
-        && &s[s.len() - 6..s.len() - 4] == "\\u"
-        && s[s.len() - 4..].bytes().all(|b| b.is_ascii_hexdigit())
+    b.len() >= 6
+        && &b[b.len() - 6..b.len() - 4] == b"\\u"
+        && b[b.len() - 4..].iter().all(u8::is_ascii_hexdigit)
 }
 
 fn tail_starts_with_true_keyword(val_tail: &str) -> bool {
@@ -375,10 +382,35 @@ fn object_marks_value_secret(line: &str, pos: usize) -> bool {
     false
 }
 
-fn advance_bracket_depth(line: &str, mut depth: usize) -> Result<usize, usize> {
+fn advance_bracket_depth(
+    line: &str,
+    mut depth: usize,
+    mut inner_quote: Option<&'static str>,
+) -> Result<usize, (usize, Option<&'static str>)> {
     let mut i = 0;
     while i < line.len() {
+        if let Some(delim) = inner_quote {
+            if let Some(close_end) = find_multiline_close(&line[i..], delim) {
+                i += close_end;
+                inner_quote = None;
+                continue;
+            }
+            return Err((depth, Some(delim)));
+        }
         let slice = &line[i..];
+        if let Some(delim) = if slice.starts_with("\"\"\"") {
+            Some("\"\"\"")
+        } else if slice.starts_with("'''") {
+            Some("'''")
+        } else {
+            None
+        } {
+            if let Some(close_end) = find_multiline_close(&slice[3..], delim) {
+                i += 3 + close_end;
+                continue;
+            }
+            return Err((depth, Some(delim)));
+        }
         if let Some(qlen) = quoted_value_end(slice) {
             i += qlen;
             continue;
@@ -396,44 +428,168 @@ fn advance_bracket_depth(line: &str, mut depth: usize) -> Result<usize, usize> {
             }
         }
     }
-    Err(depth)
+    Err((depth, inner_quote))
+}
+
+fn is_toml_section_header(trimmed: &str) -> bool {
+    trimmed.starts_with('[')
+        && trimmed.ends_with(']')
+        && !trimmed.contains('=')
+        && !trimmed.contains(':')
+}
+
+fn line_marks_colon_env_secret(line: &str) -> bool {
+    for (colon_idx, _) in line.match_indices(':') {
+        let lhs = line[..colon_idx].trim_end_matches([' ', '\t']);
+        let rhs = line[colon_idx + 1..].trim_start_matches([' ', '\t']);
+        if let Some(key) = extract_quoted_key(lhs) {
+            if key.eq_ignore_ascii_case("name")
+                && extract_first_quoted_string(rhs).is_some_and(counts_as_secret)
+            {
+                return true;
+            }
+            if key.eq_ignore_ascii_case("secret") && tail_starts_with_true_keyword(rhs) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn mark_toml_secret_blocks(lines: &[&str], secret: &mut [bool]) {
+    let mut start = 0usize;
+    while start < lines.len() {
+        let trimmed_start = lines[start].trim();
+        let is_section = is_toml_section_header(trimmed_start);
+        if !is_section
+            && (trimmed_start.is_empty() || trimmed_start.starts_with('{') || trimmed_start == "[")
+        {
+            start += 1;
+            continue;
+        }
+        let mut end = start + 1;
+        while end < lines.len() {
+            let t = lines[end].trim();
+            if is_toml_section_header(t)
+                || t.starts_with('{')
+                || t == "["
+                || (!is_section && t.is_empty())
+            {
+                break;
+            }
+            end += 1;
+        }
+        let has_marker = (start..end).any(|i| {
+            let trimmed = lines[i].trim();
+            extract_toml_env_name(trimmed).is_some_and(|n| counts_as_secret(&n))
+                || line_sets_secret_true(trimmed)
+        });
+        if has_marker {
+            secret[start..end].fill(true);
+        }
+        start = end;
+    }
+}
+
+fn mark_json_secret_braces(lines: &[&str], secret: &mut [bool]) {
+    let mut stack: Vec<(usize, bool)> = Vec::new();
+    let mut secret_ids: Vec<usize> = Vec::new();
+    let mut line_frame: Vec<Option<usize>> = vec![None; lines.len()];
+    let mut next_id = 0usize;
+    for (idx, line) in lines.iter().enumerate() {
+        let frame_before = stack.last().map(|&(id, _)| id);
+        let mut first_opened: Option<usize> = None;
+        let mut i = 0;
+        while i < line.len() {
+            let slice = &line[i..];
+            if let Some(qlen) = quoted_value_end(slice) {
+                i += qlen;
+                continue;
+            }
+            let Some(ch) = slice.chars().next() else {
+                break;
+            };
+            i += ch.len_utf8();
+            if ch == '{' {
+                stack.push((next_id, false));
+                if first_opened.is_none() {
+                    first_opened = Some(next_id);
+                }
+                next_id += 1;
+            } else if ch == '}'
+                && let Some((id, has_marker)) = stack.pop()
+                && has_marker
+            {
+                secret_ids.push(id);
+            }
+        }
+        line_frame[idx] = if line.trim_start().starts_with('{') {
+            first_opened.or(frame_before)
+        } else {
+            frame_before
+        };
+        if let Some((_, has_marker)) = stack.last_mut()
+            && line_marks_colon_env_secret(line)
+        {
+            *has_marker = true;
+        }
+    }
+    for (id, has_marker) in stack {
+        if has_marker {
+            secret_ids.push(id);
+        }
+    }
+    for (idx, frame_id) in line_frame.into_iter().enumerate() {
+        if let Some(id) = frame_id
+            && secret_ids.contains(&id)
+        {
+            secret[idx] = true;
+        }
+    }
+}
+
+fn compute_secret_env_lines(lines: &[&str], treat_value_as_secret: bool) -> Vec<bool> {
+    if treat_value_as_secret {
+        return vec![true; lines.len()];
+    }
+    let mut secret = vec![false; lines.len()];
+    mark_toml_secret_blocks(lines, &mut secret);
+    mark_json_secret_braces(lines, &mut secret);
+    secret
 }
 
 fn redact_secret_assignments_and_auth_with(text: &str, treat_value_as_secret: bool) -> String {
+    let chunks: Vec<&str> = text.split_inclusive('\n').collect();
+    let lines: Vec<&str> = chunks
+        .iter()
+        .map(|chunk| chunk.strip_suffix('\n').unwrap_or(chunk))
+        .collect();
+    let line_env_secret = compute_secret_env_lines(&lines, treat_value_as_secret);
     let mut out = String::with_capacity(text.len());
     let mut multiline_state: Option<MultilineState> = None;
-    let mut env_var_name: Option<String> = None;
-    let mut env_flag_secret = false;
-    for chunk in text.split_inclusive('\n') {
-        let (line, nl) = match chunk.strip_suffix('\n') {
-            Some(l) => (l, "\n"),
-            None => (chunk, ""),
-        };
+    for (idx, (&chunk, &line)) in chunks.iter().zip(&lines).enumerate() {
+        let nl = if chunk.ends_with('\n') { "\n" } else { "" };
+        let env_secret = line_env_secret[idx];
         if let Some(state) = multiline_state {
             let close_info = match state {
                 MultilineState::Quote(delim) => {
                     find_multiline_close(line, delim).map(|c| (delim, c))
                 }
-                MultilineState::BracketArray(depth) => match advance_bracket_depth(line, depth) {
-                    Ok(close_end) => Some(("]", close_end)),
-                    Err(next_depth) => {
-                        multiline_state = Some(MultilineState::BracketArray(next_depth));
-                        None
+                MultilineState::BracketArray { depth, inner_quote } => {
+                    match advance_bracket_depth(line, depth, inner_quote) {
+                        Ok(close_end) => Some(("]", close_end)),
+                        Err((next_depth, next_quote)) => {
+                            multiline_state = Some(MultilineState::BracketArray {
+                                depth: next_depth,
+                                inner_quote: next_quote,
+                            });
+                            None
+                        }
                     }
-                },
+                }
             };
             if let Some((close_token, close_end)) = close_info {
                 let rest = &line[close_end..];
-                if let Some(name) = extract_toml_env_name(rest.trim()) {
-                    env_var_name = Some(name);
-                    env_flag_secret = false;
-                }
-                if line_sets_secret_true(rest.trim()) {
-                    env_flag_secret = true;
-                }
-                let env_secret = treat_value_as_secret
-                    || env_flag_secret
-                    || env_var_name.as_deref().is_some_and(counts_as_secret);
                 let (redacted_rest, reopened) =
                     redact_line_with_multiline(rest, treat_value_as_secret, env_secret);
                 out.push_str(close_token);
@@ -443,22 +599,6 @@ fn redact_secret_assignments_and_auth_with(text: &str, treat_value_as_secret: bo
             }
             continue;
         }
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') {
-            env_var_name = None;
-            env_flag_secret = false;
-        } else {
-            if let Some(name) = extract_toml_env_name(trimmed) {
-                env_var_name = Some(name);
-                env_flag_secret = false;
-            }
-            if line_sets_secret_true(trimmed) {
-                env_flag_secret = true;
-            }
-        }
-        let env_secret = treat_value_as_secret
-            || env_flag_secret
-            || env_var_name.as_deref().is_some_and(counts_as_secret);
         let (redacted_line, opened_multiline) =
             redact_line_with_multiline(line, treat_value_as_secret, env_secret);
         out.push_str(&redacted_line);
@@ -480,7 +620,7 @@ fn redact_line_with_multiline(
             redact_assignment_line(&line[..lhs_end], treat_value_as_secret, env_secret);
         let open_token = match state {
             MultilineState::Quote(delim) => delim,
-            MultilineState::BracketArray(_) => "[",
+            MultilineState::BracketArray { .. } => "[",
         };
         return (
             format!("{redacted_lhs}{open_token}{DIAGNOSTIC_REDACTED}"),
@@ -505,10 +645,10 @@ fn unclosed_rhs_state(rhs: &str) -> Option<MultilineState> {
         return Some(MultilineState::Quote(delim));
     }
     if rhs.starts_with('[')
-        && let Err(depth) = advance_bracket_depth(rhs, 0)
+        && let Err((depth, inner_quote)) = advance_bracket_depth(rhs, 0, None)
         && depth > 0
     {
-        return Some(MultilineState::BracketArray(depth));
+        return Some(MultilineState::BracketArray { depth, inner_quote });
     }
     None
 }
@@ -857,7 +997,7 @@ fn extract_key_before_eq(prefix: &str) -> Option<&str> {
         {
             key = &key[5..];
         } else if key.len() > 1
-            && matches!(key.as_bytes()[0], b'n' | b'r' | b't')
+            && matches!(key.as_bytes()[0], b'n' | b'r' | b't' | b'b' | b'f')
             && !has_secret_keyword(key)
             && !key.eq_ignore_ascii_case("value")
             && !key.eq_ignore_ascii_case("name")
@@ -880,13 +1020,13 @@ fn redacted_rhs_token(tail: &str) -> (String, usize) {
                 6 + close_end,
             );
         }
-        let end = tail.find(['"', '\n', '\r']).unwrap_or(tail.len());
-        if end <= 6 {
+        let inner_end = find_unescaped_json_string_end(after_open);
+        if inner_end == 0 {
             return (String::new(), 0);
         }
         return (
             format!("\\\"\\\"\\\"{DIAGNOSTIC_REDACTED}\\\"\\\"\\\""),
-            end,
+            6 + inner_end,
         );
     }
     if tail.starts_with('[') {

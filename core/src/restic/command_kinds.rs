@@ -538,39 +538,17 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
             .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>'))
             .unwrap_or(tail.len());
         let url_part = &tail[..url_end];
-        let auth_end = url_part.find('/').unwrap_or(url_part.len());
+        let auth_end = url_part.find(['/', '?', '#']).unwrap_or(url_part.len());
         let authority = &url_part[..auth_end];
-        let line_end = {
-            let eol = tail.find(['\n', '\r']).unwrap_or(tail.len());
-            let has_non_digit_password = authority
-                .split_once(':')
-                .is_some_and(|(_, p)| !p.is_empty() && !p.bytes().all(|b| b.is_ascii_digit()));
-            if has_non_digit_password {
-                eol
-            } else {
-                eol.min(find_next_url_scheme_offset(tail, url_end).unwrap_or(tail.len()))
-            }
-        };
-        let glued_delim = tail
-            .as_bytes()
-            .get(url_end)
-            .is_some_and(|b| matches!(b, b'"' | b'\'' | b'<' | b'>'));
+        let line_end = tail.find(['\n', '\r']).unwrap_or(tail.len());
         let is_ipv6_host = authority.starts_with('[') && host_len_at(authority) == authority.len();
         if !is_ipv6_host
             && let Some((userinfo, host_part)) = authority.rsplit_once('@')
             && is_valid_url_host_or_rclone_path(host_part, userinfo)
         {
-            let host_looks_real = is_real_url_host(host_part);
-            let path_tail = &tail[auth_end..url_end];
-            let has_slash_host_in_url = find_host_slash_at(path_tail, path_tail.len()).is_some();
-            let has_any_host_in_url = find_valid_host_at_in_slice(path_tail).is_some();
-            let has_later_slash_host_on_line =
-                find_host_slash_at(&tail[url_end..line_end], line_end - url_end).is_some();
-            let take_fast_path = !userinfo.contains(':')
-                || (!has_slash_host_in_url
-                    && !has_any_host_in_url
-                    && ((auth_end < url_end && host_looks_real) || !has_later_slash_host_on_line));
-            if take_fast_path {
+            let has_later_host_on_line =
+                find_valid_host_at_in_slice(&tail[auth_end..line_end]).is_some();
+            if !userinfo.contains(':') || !has_later_host_on_line {
                 let at_idx = userinfo.len();
                 append_redacted_userinfo(&mut out, userinfo, placeholder);
                 out.push('@');
@@ -579,47 +557,16 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
             }
         }
         if !is_ipv6_host
-            && let Some((user, after_colon)) = authority.split_once(':')
-            && !is_host_like_port(
-                user,
-                after_colon,
-                &tail[auth_end..url_end],
-                auth_end < url_end,
-                glued_delim,
-            )
+            && let Some((user, _after_colon)) = authority.split_once(':')
+            && let Some(rel) = find_valid_host_at_in_slice(&tail[user.len() + 1..line_end])
         {
-            let plain_limit = line_end;
-            let slash_in_url = find_host_slash_at(tail, url_end);
-            let slash_on_line = find_host_slash_at(tail, line_end);
-            let host_in_url = find_host_at(tail, auth_end, url_end, url_end);
-            let real_slash_in_url = slash_in_url.is_some_and(|s| {
-                let after = &tail[s + 1..];
-                let hlen = host_len_at(after);
-                is_real_url_host(&after[..hlen])
-            });
-            let best_at = if real_slash_in_url {
-                match (slash_in_url, host_in_url) {
-                    (Some(s), Some(h)) => Some(s.max(h)),
-                    _ => slash_in_url,
-                }
-            } else if let Some(l) = slash_on_line.filter(|&l| l >= url_end) {
-                Some(l)
-            } else {
-                match (slash_in_url, host_in_url) {
-                    (Some(s), Some(h)) => Some(s.max(h)),
-                    _ => slash_in_url
-                        .or(host_in_url)
-                        .or_else(|| find_host_at(tail, auth_end, url_end, plain_limit)),
-                }
-            };
-            if let Some(at_idx) = best_at {
-                out.push_str(user);
-                out.push(':');
-                out.push_str(placeholder);
-                out.push('@');
-                rest = &tail[at_idx + 1..];
-                continue;
-            }
+            let at_idx = user.len() + 1 + rel;
+            out.push_str(user);
+            out.push(':');
+            out.push_str(placeholder);
+            out.push('@');
+            rest = &tail[at_idx + 1..];
+            continue;
         }
         if auth_end == 0 {
             out.push_str(url_part);
@@ -631,49 +578,6 @@ pub(crate) fn redact_url_passwords_with(text: &str, placeholder: &str) -> String
     }
     out.push_str(rest);
     out
-}
-
-fn find_next_url_scheme_offset(tail: &str, from: usize) -> Option<usize> {
-    const KNOWN_SCHEMES: [&str; 15] = [
-        "http", "https", "ftp", "ftps", "sftp", "ssh", "smb", "s3", "rest", "rclone", "file", "b2",
-        "azure", "gs", "swift",
-    ];
-    let mut search = from;
-    while let Some(rel) = tail[search..].find("://") {
-        let idx = search + rel;
-        let prefix = &tail[from..idx];
-        let scheme = prefix
-            .rsplit(|c: char| {
-                c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';' | '<' | '(' | '[' | '{')
-            })
-            .next()
-            .unwrap_or("");
-        if KNOWN_SCHEMES.iter().any(|s| scheme.eq_ignore_ascii_case(s)) {
-            return Some(idx);
-        }
-        search = idx + 3;
-    }
-    None
-}
-
-fn is_real_url_host(host_part: &str) -> bool {
-    if host_part.starts_with('[') {
-        return is_valid_url_host_port(host_part);
-    }
-    let host = host_part.split_once(':').map_or(host_part, |(h, _)| h);
-    if host.eq_ignore_ascii_case("localhost") {
-        return true;
-    }
-    if !host.contains('.') {
-        return false;
-    }
-    let is_ipv4 =
-        host.split('.').count() == 4 && host.split('.').all(|octet| octet.parse::<u8>().is_ok());
-    let has_alpha_tld = host
-        .rsplit('.')
-        .next()
-        .is_some_and(|tld| tld.len() >= 2 && tld.bytes().all(|b| b.is_ascii_alphabetic()));
-    is_ipv4 || has_alpha_tld
 }
 
 fn is_valid_url_host_or_rclone_path(host_part: &str, userinfo: &str) -> bool {
@@ -693,26 +597,6 @@ fn is_valid_url_host_or_rclone_path(host_part: &str, userinfo: &str) -> bool {
         .is_some_and(|(h, p)| !h.is_empty() && !p.is_empty() && is_valid_url_host_port(h))
 }
 
-fn is_host_like_port(
-    user: &str,
-    after_colon: &str,
-    path_tail: &str,
-    has_slash: bool,
-    glued_delim: bool,
-) -> bool {
-    let has_real_slash_host = find_host_slash_at(path_tail, path_tail.len()).is_some_and(|s| {
-        let after = &path_tail[s + 1..];
-        let hlen = host_len_at(after);
-        is_real_url_host(&after[..hlen])
-    });
-    !after_colon.is_empty()
-        && after_colon.bytes().all(|b| b.is_ascii_digit())
-        && has_slash
-        && !glued_delim
-        && !has_real_slash_host
-        && (user.contains('.') || user.eq_ignore_ascii_case("localhost"))
-}
-
 fn find_valid_host_at_in_slice(slice: &str) -> Option<usize> {
     let mut best = None;
     for (rel, ch) in slice.char_indices() {
@@ -725,7 +609,7 @@ fn find_valid_host_at_in_slice(slice: &str) -> Option<usize> {
             continue;
         }
         let host = &after[..host_len];
-        if !is_valid_url_host_port(host) {
+        if !is_valid_url_host_or_rclone_path(host, "u:p") {
             continue;
         }
         let next = after.as_bytes().get(host_len).copied();
@@ -802,74 +686,6 @@ fn host_len_at(after: &str) -> usize {
     after
         .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '.' | '-' | '_' | ':'))
         .unwrap_or(after.len())
-}
-
-/// Finds the rightmost `@<host>/` on `tail[..limit]` when a password may contain `@` or `/`.
-fn find_host_slash_at(tail: &str, limit: usize) -> Option<usize> {
-    let slice = &tail[..limit];
-    let mut best = None;
-    for (rel, ch) in slice.char_indices() {
-        if ch != '@' {
-            continue;
-        }
-        let after = &slice[rel + 1..];
-        let host_len = host_len_at(after);
-        if host_len > 0
-            && after[..host_len].bytes().any(|b| b.is_ascii_alphanumeric())
-            && after.as_bytes().get(host_len) == Some(&b'/')
-        {
-            best = Some(rel);
-        }
-    }
-    best
-}
-
-/// Finds the `@` introducing the host of a URL whose password contained `/` or whitespace/quotes.
-fn find_host_at(tail: &str, auth_end: usize, url_end: usize, limit: usize) -> Option<usize> {
-    if let Some(at_rel) = find_valid_host_at_in_slice(&tail[auth_end..url_end]) {
-        return Some(auth_end + at_rel);
-    }
-    if limit <= auth_end {
-        return None;
-    }
-    let slice = &tail[auth_end..limit];
-    // Prefer the rightmost `@<host>/` on the line, otherwise `@<host>` at token boundary.
-    let mut best_with_slash = None;
-    let mut best_plain = None;
-    for (rel, ch) in slice.char_indices() {
-        if ch != '@' {
-            continue;
-        }
-        let after = &slice[rel + 1..];
-        let host_len = host_len_at(after);
-        if host_len == 0 {
-            continue;
-        }
-        let host = &after[..host_len];
-        if !host.bytes().any(|b| b.is_ascii_alphanumeric()) {
-            continue;
-        }
-        let next = after.as_bytes().get(host_len).copied();
-        let ipv6_rclone_path = after.starts_with('[')
-            && next == Some(b':')
-            && after
-                .get(host_len + 1..)
-                .is_some_and(|r| !r.is_empty() && !r.starts_with(char::is_whitespace));
-        if next == Some(b'/') || ipv6_rclone_path {
-            best_with_slash = Some(auth_end + rel);
-        } else if next.is_none()
-            || next.is_some_and(|b| {
-                b.is_ascii_whitespace()
-                    || matches!(
-                        b,
-                        b'"' | b'\'' | b')' | b'>' | b']' | b'}' | b',' | b';' | b'?' | b'#'
-                    )
-            })
-        {
-            best_plain = Some(auth_end + rel);
-        }
-    }
-    best_with_slash.or(best_plain)
 }
 
 fn append_redacted_userinfo(out: &mut String, userinfo: &str, placeholder: &str) {
@@ -1050,14 +866,31 @@ fn option_end(tail: &str, query: bool) -> usize {
         }
         return 0;
     }
-    let unquoted_end = if query {
-        value.find(|c: char| matches!(c, '&' | '#' | '"' | '\'' | '\\') || c.is_whitespace())
-    } else {
-        value.find(|c: char| {
-            matches!(c, ',' | ';' | ':' | '?' | '&' | '"' | '\'') || c.is_whitespace()
-        })
-    };
-    unquoted_end.map_or(tail.len(), |rel| value_start + rel)
+    for (i, ch) in value.char_indices() {
+        if ch.is_whitespace() || ch == '&' {
+            return value_start + i;
+        }
+        if query && ch == '#' {
+            return value_start + i;
+        }
+        if !query && matches!(ch, ',' | ';' | ':' | '?') {
+            return value_start + i;
+        }
+        if matches!(ch, '"' | '\'') && value[i + 1..].chars().next().is_none_or(is_quote_boundary) {
+            return value_start + i;
+        }
+        if query
+            && ch == '\\'
+            && value[i..].starts_with("\\\"")
+            && value[i + 2..]
+                .chars()
+                .next()
+                .is_none_or(|n| n == '"' || is_quote_boundary(n))
+        {
+            return value_start + i;
+        }
+    }
+    tail.len()
 }
 
 fn is_quote_boundary(ch: char) -> bool {
@@ -1077,6 +910,28 @@ fn count_unescaped_quotes(s: &str) -> usize {
     count
 }
 
+fn starts_with_field_assignment(s: &str) -> bool {
+    let trimmed = s.trim_start();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if let Some(after_q) = trimmed
+        .strip_prefix('"')
+        .or_else(|| trimmed.strip_prefix('\''))
+    {
+        let q = trimmed.chars().next().unwrap_or('"');
+        if let Some(end) = after_q.find(q) {
+            let after_key = after_q[end + 1..].trim_start();
+            return after_key.starts_with(':') || after_key.starts_with('=');
+        }
+        return false;
+    }
+    let ident_len = trimmed
+        .find(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '-' | '.'))
+        .unwrap_or(trimmed.len());
+    ident_len > 0 && trimmed[ident_len..].trim_start().starts_with('=')
+}
+
 fn double_quoted_value_end(value: &str) -> usize {
     let mut chars = value.char_indices().skip(1).peekable();
     while let Some((i, c)) = chars.next() {
@@ -1086,15 +941,32 @@ fn double_quoted_value_end(value: &str) -> usize {
         }
         if c == '"' {
             let rest = &value[i + 1..];
-            let nested_outer_close =
-                rest.starts_with('"') && rest[1..].chars().next().is_none_or(is_quote_boundary);
-            let is_broken_internal_quote =
-                count_unescaped_quotes(rest) == 1 && rest.trim_end().ends_with('"');
-            if rest.is_empty()
-                || nested_outer_close
-                || (rest.chars().next().is_some_and(is_quote_boundary) && !is_broken_internal_quote)
-            {
+            if rest.is_empty() {
                 return i + 1;
+            }
+            let line_rest = rest.split(['\n', '\r']).next().unwrap_or(rest);
+            if rest.starts_with('"') {
+                let after_second = &line_rest[1..];
+                if after_second.chars().next().is_none_or(is_quote_boundary)
+                    && count_unescaped_quotes(after_second).is_multiple_of(2)
+                {
+                    return i + 1;
+                }
+                chars.next();
+                continue;
+            }
+            if rest.chars().next().is_some_and(is_quote_boundary) {
+                let line_odd = !count_unescaped_quotes(line_rest).is_multiple_of(2);
+                let seg = line_rest
+                    .split([',', ';', '}', ']'])
+                    .next()
+                    .unwrap_or(line_rest);
+                let space_non_key_quotes = rest.starts_with([' ', '\t'])
+                    && seg.contains('"')
+                    && !starts_with_field_assignment(seg);
+                if !line_odd && !space_non_key_quotes {
+                    return i + 1;
+                }
             }
         } else if matches!(c, '\n' | '\r') {
             return i;
@@ -1166,22 +1038,75 @@ pub(crate) fn find_multiline_close(slice: &str, delim: &str) -> Option<usize> {
     None
 }
 
-/// Finds the closing triple quote of a JSON-escaped multi-line basic string (`\"\"\"`).
-pub(crate) fn find_json_escaped_multiline_close(slice: &str) -> Option<usize> {
+/// Finds the end of the enclosing JSON-escaped string (before an unescaped `"` or line break).
+pub(crate) fn find_unescaped_json_string_end(after: &str) -> usize {
+    let bytes = after.as_bytes();
     let mut i = 0;
-    while i < slice.len() {
-        let rest = &slice[i..];
-        if rest.starts_with("\\\"\\\"\\\"") {
-            return Some(i + 6);
-        }
-        if rest.starts_with("\\\\\\\"") {
-            i += 4;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            let mut bs = 1;
+            while bytes.get(i + bs) == Some(&b'\\') {
+                bs += 1;
+            }
+            if bytes.get(i + bs) == Some(&b'"') {
+                if bs.is_multiple_of(2) {
+                    return i + bs;
+                }
+                i += bs + 1;
+                continue;
+            }
+            i += bs;
+            if bs % 2 == 1
+                && let Some(ch) = after[i..].chars().next()
+            {
+                i += ch.len_utf8();
+            }
             continue;
         }
-        let ch = rest.chars().next()?;
-        if matches!(ch, '"' | '\n' | '\r') {
+        if matches!(bytes[i], b'"' | b'\n' | b'\r') {
+            return i;
+        }
+        let Some(ch) = after[i..].chars().next() else {
+            break;
+        };
+        i += ch.len_utf8();
+    }
+    after.len()
+}
+
+/// Finds the closing triple quote of a JSON-escaped multi-line basic string (`\"\"\"`).
+pub(crate) fn find_json_escaped_multiline_close(slice: &str) -> Option<usize> {
+    let bytes = slice.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' {
+            let mut bs = 1;
+            while bytes.get(i + bs) == Some(&b'\\') {
+                bs += 1;
+            }
+            if bytes.get(i + bs) == Some(&b'"') {
+                if bs.is_multiple_of(2) {
+                    return None;
+                }
+                let toml_bs = (bs - 1) / 2;
+                if toml_bs.is_multiple_of(2) && slice[i + bs - 1..].starts_with("\\\"\\\"\\\"") {
+                    return Some(i + bs + 5);
+                }
+                i += bs + 1;
+                continue;
+            }
+            i += bs;
+            if bs % 2 == 1
+                && let Some(ch) = slice[i..].chars().next()
+            {
+                i += ch.len_utf8();
+            }
+            continue;
+        }
+        if matches!(bytes[i], b'"' | b'\n' | b'\r') {
             return None;
         }
+        let ch = slice[i..].chars().next()?;
         i += ch.len_utf8();
     }
     None
@@ -1194,7 +1119,7 @@ pub(crate) fn quoted_value_end(value: &str) -> Option<usize> {
         if let Some(close_end) = find_json_escaped_multiline_close(after) {
             return Some(6 + close_end);
         }
-        return Some(value.find(['"', '\n', '\r']).unwrap_or(value.len()));
+        return Some(6 + find_unescaped_json_string_end(after));
     }
     if let Some(after) = value.strip_prefix("\"\"\"") {
         return Some(find_multiline_close(after, "\"\"\"").map_or(value.len(), |c| 3 + c));

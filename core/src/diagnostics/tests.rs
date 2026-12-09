@@ -654,14 +654,13 @@ fn ac_m7_425_4_rejects_non_local_urls() {
         single_slash_cred_err.0
     );
 
-    let port_url_with_at_path =
-        resolve_diagnostic_save_path("smb://nas.local:445/share/user@file.txt")
-            .expect_err("smb:// URL with port and @ in filename rejected");
+    let port_url_with_at_path = resolve_diagnostic_save_path("smb://nas.local/share/user@file.txt")
+        .expect_err("smb:// URL without port and @ in filename rejected");
     assert!(
         port_url_with_at_path
             .0
-            .contains("smb://nas.local:445/share/user@file.txt"),
-        "AC-M7-425-4: port URL must preserve path segment containing @: {}",
+            .contains("smb://nas.local/share/user@file.txt"),
+        "AC-M7-425-4: passwordless URL must preserve path segment containing @: {}",
         port_url_with_at_path.0
     );
 
@@ -678,13 +677,28 @@ fn ac_m7_425_4_rejects_non_local_urls() {
         "AC-M7-425-4: @-before-/ error keeps host/path"
     );
 
-    let port_url_with_at_dir =
-        resolve_diagnostic_save_path("smb://nas.local:445/user@dir/file.txt")
-            .expect_err("smb:// URL with port and @ in subfolder rejected");
+    let port_url_with_at_dir = resolve_diagnostic_save_path("smb://nas.local/user@dir/file.txt")
+        .expect_err("smb:// URL with @ in subfolder rejected");
     assert_eq!(
-        port_url_with_at_dir.0, "smb://nas.local:445/user@dir/file.txt",
-        "AC-M7-425-4: port URL must preserve @ in path directory: {}",
+        port_url_with_at_dir.0, "smb://nas.local/user@dir/file.txt",
+        "AC-M7-425-4: passwordless URL must preserve @ in path directory: {}",
         port_url_with_at_dir.0
+    );
+
+    let ipv6_port_url_with_at = resolve_diagnostic_save_path("smb://[::1]:445/share/user@file.txt")
+        .expect_err("smb:// IPv6 URL with port and @ in filename rejected");
+    assert_eq!(
+        ipv6_port_url_with_at.0, "smb://[::1]:445/share/user@file.txt",
+        "AC-M7-425-4: passwordless IPv6 port URL must preserve @ in path: {}",
+        ipv6_port_url_with_at.0
+    );
+
+    let port_url_notes = resolve_diagnostic_save_path("smb://nas.local:445/share/notes.txt")
+        .expect_err("smb:// URL with port and plain filename rejected");
+    assert_eq!(
+        port_url_notes.0, "smb://nas.local:445/share/notes.txt",
+        "AC-M7-425-4: port URL without @ preserves full path: {}",
+        port_url_notes.0
     );
 
     let pathless_digit_slash_err =
@@ -769,6 +783,15 @@ fn ac_m7_425_4_nested_and_empty_user_urls_redact_credentials() {
         single_slash_digit_space.0
     );
 
+    let single_slash_query_err =
+        resolve_diagnostic_save_path("file:/alice:SecretPw99@nas.local?q=1/2")
+            .expect_err("single-slash query-slash file:/ URL rejected");
+    assert!(
+        !single_slash_query_err.0.contains("SecretPw99"),
+        "AC-M7-425-4: file:/ query with slash must redact password: {}",
+        single_slash_query_err.0
+    );
+
     for (raw, expected) in [
         ("smb://alice:pw@v1.0/Secret123@nas.local", "smb://nas.local"),
         (
@@ -777,6 +800,10 @@ fn ac_m7_425_4_nested_and_empty_user_urls_redact_credentials() {
         ),
         ("smb://:Sec/ret123@nas.local/repo", "smb://nas.local/repo"),
         ("smb://alice:1234/s3cr3t@[::1]:path", "smb://[::1]:path"),
+        (
+            "smb://alice.smith:1234/MySecret@nas.local",
+            "smb://nas.local",
+        ),
         (
             "smb://alice.smith:1234/MySecret@nas.local/repo",
             "smb://nas.local/repo",
@@ -956,10 +983,12 @@ fn ac_m7_425_2_url_and_shlex_redaction_regressions() {
         "https://alice:foo@bar _SpaceAtSecret_@nas.local/repo".to_string(),
         "https://alice:p1@p2/p3PathlessAtSecret@nas.local".to_string(),
         "https://alice:Sec1@bob/Sec2PathlessHostSecret@nas.local:8000".to_string(),
-        "https://alice:UrlPassOne@nas.local/repo bob@example.org/docs".to_string(),
+        "https://alice:UrlPassOne@nas.local/repo status=ok".to_string(),
+        "https://nas.local/repo bob@example.org/docs".to_string(),
         "https://[::1]:8000/repo contact@example.org".to_string(),
-        "smb://nas.local:445/share/user@file.txt".to_string(),
-        "smb://nas.local:445/user@dir/file.txt".to_string(),
+        "smb://nas.local/share/user@file.txt".to_string(),
+        "smb://nas.local/user@dir/file.txt".to_string(),
+        "smb://nas.local:445/share/notes.txt".to_string(),
         "(https://alice:sec retParen@nas.local)".to_string(),
         "<https://alice:sec retAngle@nas.local>".to_string(),
         "url=https://alice:sec retComma@nas.local,mode=1".to_string(),
@@ -1015,20 +1044,28 @@ fn ac_m7_425_2_url_and_shlex_redaction_regressions() {
     assert_no_markerless_secret(&report, mixed_shlex_3, "mixed shlex 3");
     assert_no_markerless_secret(&report, mixed_shlex_dollar, "mixed shlex dollar prefix");
     assert!(
-        report.contains("bob@example.org/docs"),
-        "AC-M7-425-2: non-secret path after complete URL must remain intact"
+        report.contains("https://alice:***REDACTED***@nas.local/repo status=ok"),
+        "AC-M7-425-2: non-email tail after credentialed URL must remain intact:\n{report}"
+    );
+    assert!(
+        report.contains("https://nas.local/repo bob@example.org/docs"),
+        "AC-M7-425-2: path after passwordless URL must remain intact:\n{report}"
     );
     assert!(
         report.contains("https://[::1]:8000/repo contact@example.org"),
         "AC-M7-425-2: passwordless IPv6 host:port + email must remain intact"
     );
     assert!(
-        report.contains("smb://nas.local:445/share/user@file.txt"),
-        "AC-M7-425-2: port URL filename containing @ must remain intact"
+        report.contains("smb://nas.local/share/user@file.txt"),
+        "AC-M7-425-2: passwordless URL filename containing @ must remain intact"
     );
     assert!(
-        report.contains("smb://nas.local:445/user@dir/file.txt"),
-        "AC-M7-425-2: port URL subfolder containing @ must remain intact"
+        report.contains("smb://nas.local/user@dir/file.txt"),
+        "AC-M7-425-2: passwordless URL subfolder containing @ must remain intact"
+    );
+    assert!(
+        report.contains("smb://nas.local:445/share/notes.txt"),
+        "AC-M7-425-2: port URL without @ must remain intact"
     );
 }
 
@@ -1081,7 +1118,7 @@ fn ac_m7_425_2_access_key_id_quote_pair_and_nested_url_redaction() {
 /// empty-username `/` URLs, `=` before quoted `:` fields, multiple inline TOML env entries,
 /// `B2_APPLICATION_KEY_ID` / `secret_key_id`, IPv6 rclone `:path`, underscore hosts, and space boundaries.
 #[test]
-fn ac_m7_425_2_r5_nested_url_empty_user_env_and_key_id_redaction() {
+fn ac_m7_425_2_nested_url_empty_user_env_and_key_id_redaction() {
     let input = [
         "https://alice:pw@v1.0/Secret123@nas.local",
         "https://alice:pw@v1.0/Secret123@nas.local:8000",
@@ -1095,7 +1132,8 @@ fn ac_m7_425_2_r5_nested_url_empty_user_env_and_key_id_redaction() {
         r#"recovery_kit_key_id = "4f2a9c0b12345678""#,
         "rclone::webdav,url=https://u:pw-Rc88@[::1]:path",
         "https://alice:pw@rest_server/repo",
-        "https://alice:pw/sub@nas.local/repo bob@example.org/docs",
+        "https://alice:pw/sub@nas.local/repo status=ok",
+        "https://nas.local/repo bob@example.org/docs",
     ]
     .join("\n");
 
@@ -1135,8 +1173,12 @@ fn ac_m7_425_2_r5_nested_url_empty_user_env_and_key_id_redaction() {
         "AC-M7-425-2: underscore hostname must be preserved after redaction:\n{redacted}"
     );
     assert!(
-        redacted.contains("https://alice:***REDACTED***@nas.local/repo bob@example.org/docs"),
-        "AC-M7-425-2: following email/path after space must not be swallowed:\n{redacted}"
+        redacted.contains("https://alice:***REDACTED***@nas.local/repo status=ok"),
+        "AC-M7-425-2: trailing option after space must not be swallowed:\n{redacted}"
+    );
+    assert!(
+        redacted.contains("https://nas.local/repo bob@example.org/docs"),
+        "AC-M7-425-2: email after passwordless URL must not be swallowed:\n{redacted}"
     );
 }
 
@@ -1144,7 +1186,7 @@ fn ac_m7_425_2_r5_nested_url_empty_user_env_and_key_id_redaction() {
 /// pathless digit-space URLs, JSON-escaped TOML multiline strings, array RHS values, escaped
 /// `\n` before quoted keys, JSON `EnvVar` objects, and passwords containing whitespace + `://`.
 #[test]
-fn ac_m7_425_2_r6_json_multiline_arrays_env_and_ipv6_rclone_redaction() {
+fn ac_m7_425_2_json_multiline_arrays_env_and_ipv6_rclone_redaction() {
     let journal_lines = vec![
         "rclone::webdav,url=https://u:pw/1@[::1]:path".to_string(),
         "rclone::webdav,url=https://u:pw/1@[::1]:path/sub".to_string(),
@@ -1211,7 +1253,7 @@ fn ac_m7_425_2_r6_json_multiline_arrays_env_and_ipv6_rclone_redaction() {
 /// AC-M7-425-2, AC-M7-425-3: regression tests for option/multiline alignment, multi-line `[`
 /// arrays, escaped delimiters (`\n`/`\uXXXX`/`:`), and JSON/TOML `EnvVar` secret flag order.
 #[test]
-fn ac_m7_425_2_r7_multiline_arrays_escaped_delims_and_env_object_redaction() {
+fn ac_m7_425_2_multiline_arrays_escaped_delims_and_env_object_redaction() {
     let journal_lines = vec![
         r#"{"err":"msg: password=\"\"\"JsonMultilineSecret\"\"\"","ok":true}"#.to_string(),
         r#"msg: password="""Json" Secret""""#.to_string(),
@@ -1285,7 +1327,7 @@ fn ac_m7_425_2_r7_multiline_arrays_escaped_delims_and_env_object_redaction() {
 /// AC-M7-425-2: regression tests for scheme-in-space-password URLs, dotted-user numeric URL
 /// passwords, digit-prefixed IPv6 rclone `:path`, and `@<domain>/sub/<sec>@<real_host>` URLs.
 #[test]
-fn ac_m7_425_2_r7_url_dotted_user_scheme_ipv6_and_subdir_redaction() {
+fn ac_m7_425_2_url_dotted_user_scheme_ipv6_and_subdir_redaction() {
     let input = [
         "https://alice:foo https://bar@nas.local/repo",
         "https://alice.smith:1234/MySecret@nas.local/repo",
@@ -1295,8 +1337,9 @@ fn ac_m7_425_2_r7_url_dotted_user_scheme_ipv6_and_subdir_redaction() {
         "https://alice:pw@v1.a/sub/Secret123@nas.local",
         "https://alice:pw@v1.ab/sub/Secret123@nas.local",
         "https://[::1]:8000/repo contact@example.org",
-        "smb://nas.local:445/share/user@file.txt",
-        "smb://nas.local:445/user@dir/file.txt",
+        "smb://nas.local/share/user@file.txt",
+        "smb://nas.local/user@dir/file.txt",
+        "smb://nas.local:445/share/notes.txt",
         "rclone::webdav,url=https://u:pw-Rc88@h.example.org:path",
     ]
     .join("\n");
@@ -1320,8 +1363,9 @@ fn ac_m7_425_2_r7_url_dotted_user_scheme_ipv6_and_subdir_redaction() {
     for preserved in [
         "@[::1]:123dir/sub",
         "https://[::1]:8000/repo contact@example.org",
-        "smb://nas.local:445/share/user@file.txt",
-        "smb://nas.local:445/user@dir/file.txt",
+        "smb://nas.local/share/user@file.txt",
+        "smb://nas.local/user@dir/file.txt",
+        "smb://nas.local:445/share/notes.txt",
         "https://u:***REDACTED***@h.example.org:path",
     ] {
         assert!(
@@ -1329,4 +1373,124 @@ fn ac_m7_425_2_r7_url_dotted_user_scheme_ipv6_and_subdir_redaction() {
             "AC-M7-425-2: non-secret URL form `{preserved}` must stay intact:\n{redacted}"
         );
     }
+}
+
+/// AC-M7-425-2, AC-M7-425-3: regression tests for UTF-8 char boundaries in escaped delimiters,
+/// unclosed/backslash-ended JSON-escaped triple quotes, multi-line TOML/JSON `EnvVar` field orders,
+/// triple-quoted inner `]` inside bracket arrays, and `\b`/`\f` escape keys.
+#[test]
+fn ac_m7_425_2_utf8_delimiters_json_triple_quotes_and_multiline_env_redaction() {
+    let pretty_json_env = [
+        "[",
+        "  {",
+        r#"    "name": "PUBLIC_REGION","#,
+        r#"    "value": "eu-central-1""#,
+        "  },",
+        "  {",
+        r#"    "name": "AWS_SECRET_ACCESS_KEY","#,
+        r#"    "value": "LeakedPrettyJson""#,
+        "  },",
+        "  {",
+        r#"    "value": "LeakedPrettyJsonRev","#,
+        r#"    "name": "AWS_SECRET_ACCESS_KEY""#,
+        "  }",
+        "]",
+    ]
+    .join("\n");
+
+    let input = [
+        r#"€abc"password"="NoPanicUtf8" €abcauthorization: Bearer NoPanicUtf8"#,
+        "a🙂bAuthorization: Bearer NoPanicEmoji",
+        r#""🙂a"password"="NoPanicEmojiKey""#,
+        r#"€\u003c"password"="SecretUtf8Json" €\nAuthorization: Bearer SecretUtf8Auth"#,
+        r#"a🙂\nAuthorization: Bearer SecretEmojiAuth"#,
+        r#""🙂\t"password"="SecretEmojiKey""#,
+        r#"{"err":"password=\"\"\"UnclosedJsonTripleSecret"}"#,
+        r#"{"err":"password=\"\"\"EscapedBackslashSecret\\\\\"\"\"","ok":true}"#,
+        r#"{"err":"password=\"\"\"InnerQuote\\\"\"\"StillSecret\"\"\"","ok":true}"#,
+        "[[destinations.kind.env]]\nsecret = true\nname = \"CUSTOM_FIELD\"\nvalue = \"LeakedTomlSecretFirst\"",
+        "[[destinations.kind.env]]\nvalue = \"LeakedTomlValueFirst\"\nname = \"AWS_SECRET_ACCESS_KEY\"",
+        &pretty_json_env,
+        "password = [\n  \"\"\"\n  SecretLine1 ]\n  LeakedArrayMultilineSecret\n  \"\"\"\n]",
+        r#"{"err":"msg\bpw=BackspaceSecret"}"#,
+        r#"{"err":"msg\fpw=FormfeedSecret"}"#,
+    ]
+    .join("\n");
+
+    let redacted = redact_diagnostic_text(&input, &[]);
+    for leaked in [
+        "SecretUtf8Json",
+        "SecretUtf8Auth",
+        "SecretEmojiAuth",
+        "SecretEmojiKey",
+        "UnclosedJsonTripleSecret",
+        "EscapedBackslashSecret",
+        "StillSecret",
+        "LeakedTomlSecretFirst",
+        "LeakedTomlValueFirst",
+        "LeakedPrettyJson",
+        "LeakedPrettyJsonRev",
+        "SecretLine1",
+        "LeakedArrayMultilineSecret",
+        "BackspaceSecret",
+        "FormfeedSecret",
+    ] {
+        assert!(
+            !redacted.contains(leaked),
+            "AC-M7-425-2: redacted output must not leak {leaked}:\n{redacted}"
+        );
+    }
+    assert!(
+        redacted.contains(r#"","ok":true}"#),
+        "AC-M7-425-2: JSON trailing object field after escaped triple quotes must remain intact:\n{redacted}"
+    );
+    assert!(
+        redacted.contains(r#""value": "eu-central-1""#),
+        "AC-M7-425-2: non-secret pretty JSON EnvVar value must remain intact:\n{redacted}"
+    );
+}
+
+/// AC-M7-425-2: regression tests for fail-closed URL query/fragment/dotted-user/later-host forms
+/// and unquoted option/doubled-quote boundaries.
+#[test]
+fn ac_m7_425_2_fail_closed_url_and_option_quote_boundary_redaction() {
+    let input = [
+        "https://alice:SecretPw99@nas.local?q=1/2",
+        "https://alice.smith:1234/MySecret@nas/repo",
+        "https://alice:1234 https://SecretPw@nas.local/repo",
+        "https://alice:pw@a.bc/d Secret123@nas.local/repo",
+        "https://alice:pw@a.bc Secret123@nas.local",
+        "https://nas.local?token=abc\"LeakTailQuery",
+        "rclone::sftp,pass=abc'LeakTailSq:/srv",
+        r#"rclone::sftp,pass="abc"" LeakTailDoubled":/srv"#,
+        r#"password = "pre" LeakTailLaterQuote"post", host = "nas.local""#,
+        r#"{"url":"https://nas.local?token=QueryValidJsonSecret","ok":true}"#,
+    ]
+    .join("\n");
+
+    let redacted = redact_diagnostic_text(&input, &[]);
+    for leaked in [
+        "SecretPw99",
+        "MySecret",
+        "SecretPw",
+        "Secret123",
+        "LeakTailQuery",
+        "LeakTailSq",
+        "LeakTailDoubled",
+        "LeakTailLaterQuote",
+        "QueryValidJsonSecret",
+    ] {
+        assert!(
+            !redacted.contains(leaked),
+            "AC-M7-425-2: redacted output must not leak {leaked}:\n{redacted}"
+        );
+    }
+    assert!(
+        redacted.contains(r#"host = "nas.local""#),
+        "AC-M7-425-2: sibling quoted assignment after broken quote must remain intact:\n{redacted}"
+    );
+    assert!(
+        redacted.contains(r#"","ok":true}"#),
+        "AC-M7-425-2: JSON wrapper after query secret must remain intact:\n{redacted}"
+    );
 }

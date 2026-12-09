@@ -371,7 +371,13 @@ fn ac_m7_425_1_and_2_diagnostic_export_contains_all_sections_and_redacts_all_sec
             );
             assert!(
                 content.contains("## restic")
-                    && content.contains(state.restic_status.version.as_deref().unwrap_or_default())
+                    && content.contains(
+                        state
+                            .restic_status
+                            .version
+                            .as_deref()
+                            .expect("restic version in daemon state")
+                    )
                     && content.contains(&v.bin.to_string_lossy().into_owned()),
                 "(b) restic info"
             );

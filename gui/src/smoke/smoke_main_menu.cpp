@@ -117,7 +117,8 @@ int check_about_page(const Ctx& c, int depth_before) {
 }
 
 /// (a) The ☰ button is visible at the right end of the header and has an accessible name;
-/// (b) a mouse click opens the menu with exactly «Configure Kestic…» and «About Kestic»; (c) a
+/// (b) a mouse click opens the menu with the four expected entries («Configure Kestic…»,
+/// «Handbook», «Export Diagnostics…», and «About Kestic»); (c) a
 /// click on «About Kestic» opens it in a window of its own; (d) Tab reaches the button, Space
 /// opens the menu, the arrow keys reach «About Kestic» and Return opens it; (e) Escape closes
 /// the open menu and the focus stays on the button; (f) Ctrl+Shift+, opens the settings while
@@ -181,7 +182,7 @@ int scenario_main_menu(const Ctx& c) {
 }
 
 /// Over the overview of a configured Kestic (three backups), (a) the overview shows the backups,
-/// not the welcome screen, and (b) a click on ☰ opens the same static menu with its two entries.
+/// not the welcome screen, and (b) a click on ☰ opens the same static menu with its four entries.
 int scenario_main_menu_configured(const Ctx& c) {
     QQuickWindow* w = c.window;
     QAbstractItemModel* backups = model_named(w, "backupsModel");
